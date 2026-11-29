@@ -266,16 +266,29 @@ impl LiveServers {
     }
 }
 
+/// What one watcher event means for the page: reads (`Access`) never matter, and neither does the watched
+/// root itself or one of its ancestors (FSEvents reports the directory a file lives in, and the tempdir or
+/// folder the watch was created in, after the fact, without any file change: that is not a reason to reload).
+/// Everything else goes by its paths.
+fn event_reload(root: &Path, ev: &notify::Event) -> Option<Reload> {
+    if matches!(ev.kind, notify::EventKind::Access(_)) {
+        return None;
+    }
+    reload_kind(
+        ev.paths
+            .iter()
+            .map(PathBuf::as_path)
+            .filter(|p| !root.starts_with(p)),
+    )
+}
+
 /// Recursive watcher on `root` that debounces bursts into one broadcast. `None` when the
 /// platform watcher cannot start (the page then just never auto-reloads).
 fn watch(root: &Path, tx: broadcast::Sender<&'static str>) -> Option<notify::RecommendedWatcher> {
     let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel::<Reload>();
+    let watched = root.to_path_buf();
     let mut w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        let Ok(ev) = res else { return };
-        if matches!(ev.kind, notify::EventKind::Access(_)) {
-            return;
-        }
-        if let Some(k) = reload_kind(ev.paths.iter().map(PathBuf::as_path)) {
+        if let Some(k) = res.ok().and_then(|ev| event_reload(&watched, &ev)) {
             let _ = ev_tx.send(k);
         }
     })
@@ -600,6 +613,45 @@ mod tests {
         assert_eq!(reload_kind(std::iter::empty()), None);
     }
 
+    // Regression (#816): FSEvents reports the watched directory itself (created, metadata changed) after
+    // `watch()` started, sometimes in the same batch as the first file. The directory is not a file change:
+    // it must neither reload the page nor turn a css save into a full reload.
+    #[test]
+    fn events_for_the_watched_root_itself_are_not_a_change() {
+        use notify::event::{CreateKind, MetadataKind, ModifyKind, RemoveKind};
+        use notify::{Event, EventKind};
+        let root = Path::new("/r");
+        let at = |kind, paths: &[&str]| {
+            let mut ev = Event::new(kind);
+            for p in paths {
+                ev = ev.add_path(PathBuf::from(p));
+            }
+            event_reload(root, &ev)
+        };
+        let created = EventKind::Create(CreateKind::Folder);
+        let meta = EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any));
+        assert_eq!(at(created, &["/r"]), None);
+        assert_eq!(at(meta, &["/r"]), None);
+        assert_eq!(at(EventKind::Remove(RemoveKind::Folder), &["/r"]), None);
+        assert_eq!(at(meta, &["/"]), None);
+        assert_eq!(at(meta, &["/r/"]), None);
+        // The late root event next to a css save stays a css swap.
+        assert_eq!(at(meta, &["/r", "/r/a.css"]), Some(Reload::Css));
+        assert_eq!(at(created, &["/", "/r", "/r/a.css"]), Some(Reload::Css));
+        // The same class that must still reload: a subdirectory, another file, a sibling that merely shares the prefix.
+        assert_eq!(at(created, &["/r/sub"]), Some(Reload::Full));
+        assert_eq!(at(meta, &["/r", "/r/index.html"]), Some(Reload::Full));
+        assert_eq!(at(created, &["/r2"]), Some(Reload::Full));
+        // Reads are never a change.
+        assert_eq!(
+            at(
+                EventKind::Access(notify::event::AccessKind::Any),
+                &["/r/a.css"]
+            ),
+            None
+        );
+    }
+
     #[test]
     fn root_is_the_nearest_marker_folder_bounded_by_the_worktree() {
         let d = tempfile::tempdir().unwrap();
@@ -703,14 +755,6 @@ mod tests {
         let root = d.path().canonicalize().unwrap();
         let (tx, mut rx) = broadcast::channel(8);
         let _w = watch(&root, tx).expect("watcher");
-        // Timing workaround, root cause unproven: the watcher can report the tempdir itself late under
-        // load (a directory path is a Full reload), which flaked the v1.5.0-alpha.1 release build.
-        // Drain until quiet (the hang ceiling bounds it), then expect only the events this test causes.
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let quiet_by = tokio::time::Instant::now() + atlas_core::scaling::HANG;
-        while tokio::time::Instant::now() < quiet_by
-            && tokio::time::timeout(DEBOUNCE * 3, rx.recv()).await.is_ok()
-        {}
         std::fs::write(root.join("a.css"), "a{}").unwrap();
         let m = tokio::time::timeout(atlas_core::scaling::HANG, rx.recv())
             .await

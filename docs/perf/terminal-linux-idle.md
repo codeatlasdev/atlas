@@ -68,11 +68,13 @@ What changed:
 
 The row above that says xterm.js costs 1.5 % with its helper textarea focused is the same cause as the native sink's: a collapsed caret in a focused textarea keeps WebKit's caret animator and display link running (97 wakeups a second). `keepTextareaAtRest` (`apps/desktop/src/lib/xtermInput.ts`, the guard that already emptied the textarea for #23) now leaves it on the native sink's selected U+200B placeholder (`components/terminal/sink.ts`) once it has been quiet for 1.5 s.
 
-| xterm.js terminal, idle, page focused | total CPU (3 windows, load 0.6-1.8 before) | wakeups/s |
-|---|---|---|
-| helper textarea focused, main | 1.50 / 1.52 / 1.58 % | 97-99 |
-| helper textarea focused, this change | 0.56 / 0.56 / 0.52 % | 19-20 |
-| nothing focused, this change | 0.57 / 0.55 / 0.53 % | 20-21 |
+| xterm.js terminal, idle, page focused | total CPU (3 windows) | wakeups/s | load before |
+|---|---|---|---|
+| helper textarea focused, main | 0.96 / 0.91 / 0.88 % | 96-98 | 2.17 (marked) / 1.10 / 1.43 |
+| helper textarea focused, this change | 0.32 / 0.32 / 0.32 % | 18-21 | 1.38 / 1.03 / 1.15 |
+| nothing focused, this change | 0.33 / 0.32 / 0.34 % | 20-21 | 1.35 / 1.23 / 1.20 |
+
+Measured on main after the dependency update ([#791](https://github.com/codeatlasdev/atlas/pull/791): Rust 1.100, xterm.js 6.0.0 unchanged, Svelte 5.59, Vite 8.3), the machine freshly rebooted (fewer processes, so lower absolute numbers than the first series, which on the earlier boot read 1.50-1.58 % focused on main and 0.52-0.56 % with the change, 97-99 against 19-20 wakeups/s; both series are in the raw file, `before-rebase` and `main-791`). Compare within a series only.
 
 Windows alternated main / change / unfocused, same release build, private headless sway, one idle bash terminal, 30 s after 25 s of settling; raw: [xterm-focused-caret-wakeups.jsonl](xterm-focused-caret-wakeups.jsonl). A focused terminal now costs what an unfocused one does.
 
@@ -89,9 +91,9 @@ The caret cost is per focused editable, so the same private-sway method was run 
 | nothing focused (reference) | 0.51 % | 18 | |
 | sidebar "Filter worktrees" input | 2.32 % | 124 | a text input with a collapsed caret |
 | chat composer (`<textarea>`, chat tab with omp ready) | 2.22 / 2.29 % | 131 | the same, blurred: 0.55 % / 20 |
-| editor (CodeMirror), before | 22.2 / 22.2 % | 814 / 787 | blurred: 0.53 % / 19 |
+| editor (CodeMirror), before | 22.2 / 22.2 % (14.0 % on main after #791) | 814 / 787 (873) | blurred: 0.53 % / 19 |
 | editor, `.cm-cursorLayer` animation off by a style rule (experiment, from the run log) | 2.18 / 2.19 % | 126 / 124 | |
-| editor, this change | 2.28 / 2.27 % | 124 / 123 | |
+| editor, this change | 2.28 / 2.27 % (1.41 / 1.40 % on main after #791) | 124 / 123 (129 / 126) | |
 
 - **The editor's 22 % was not the native caret.** CodeMirror blinks its drawn caret with a CSS animation (`cm-blink` on `.cm-cursorLayer`), and WebKitGTK ticks it at the display rate for as long as the editor is focused: the UI process's main thread alone woke 200 times a second. `editor/blinkRest.ts` rests the animation after 10 s without a key, click or focus (GTK's own `gtk-cursor-blink-timeout`; the native terminal's blink does the same, `term/blink.rs`), and any edit or caret move starts it again. What is left (2.3 %) is the native caret of the contenteditable.
 - **Inputs and the chat composer keep their 2.2-2.3 %.** It is the collapsed-caret cost this page started with, but these fields hold the user's own text and the caret in them is the thing they are looking at: a selected placeholder would replace what they typed, and hiding the caret (`caret-color: transparent` does not stop the animator either, measured) would make the field unusable. The composer takes focus with its tab, so a visible, idle chat pays it; a search field is open only while it is used. They are reported, not changed.

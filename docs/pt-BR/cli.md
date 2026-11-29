@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "420ab6abcb05b8a11323beb9b9ffbfa578994899"
+source_sha: "96e08b09898a765cf87e27a8eb432f399a210560"
 translation: machine
 ---
 
@@ -201,6 +201,7 @@ Para o atlas que é dono do projeto: pede a ele pelo socket de controle que pare
 ```text
 atlas doctor [--json]
 atlas doctor --hygiene [--dry-run | --fix] [--json]
+atlas doctor --bundle [--json]
 ```
 
 O `atlas doctor` simples verifica a instalação, cada item com o único comando que o corrige, e sai com 1 quando algo está quebrado:
@@ -227,6 +228,22 @@ O `--fix` encerra os órfãos (SIGTERM, 3 s, SIGKILL, pids exatos, nunca um pid 
 | o `--fix` deixou um processo rodando após o SIGKILL | `1` |
 
 O `--json` imprime `{"report": …, "fixed": …|null}`, o mesmo valor que o painel do desktop e a ferramenta `atlas_hygiene` do MCP leem.
+
+### `atlas doctor --bundle`
+
+Imprime o pacote de diagnóstico para um relato de bug, para quando o app nem abre. É o relatório por trás de **Copiar detalhes** no Atlas Desktop: os dois chamam uma só sonda (`atlas_host::bundle`) e um teste mantém os dois textos iguais linha a linha; só o cabeçalho muda (`Where: atlas doctor --bundle`). Tudo é feito no melhor esforço e com limite de tempo, então uma ferramenta ausente ou um hostd morto vira uma linha do relatório, nunca uma falha. Não combina com `--hygiene`.
+
+- **Versões**: a CLI e o host de terminais (`not running` quando o hostd não está rodando ou não responde à chamada `info` em 2 s; o pacote nunca o inicia). A versão do próprio app não é conhecida daqui, então o `--json` deixa `versions.app` vazio.
+- **Máquina**: distro (`/etc/os-release`), kernel, sessão (`XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP` e o compositor quando a variável do socket dele diz qual é), uma linha por GPU com o driver (`/sys/class/drm`), a versão do módulo NVIDIA (`/proc/driver/nvidia/version`), as versões do Mesa, do GTK e do WebKitGTK (`pkg-config`, senão `pacman`, `dpkg` ou `rpm`, cada consulta limitada a 1,5 s) e as variáveis `WEBKIT_`, `GDK_`, `GSK_`, `LIBGL_`, `MESA_`, `LIBVA_`, `__NV_` e `__GLX_` que você definiu. A CLI consulta os pacotes do sistema, então não consegue nomear o WebKitGTK ou o GTK que um AppImage embute; o **Copiar detalhes** do app consegue.
+- **Como o Atlas foi instalado**: `$APPIMAGE`, o binário que rodou e o gerenciador de pacotes dono dele (`pacman`, `apt`, `dnf`, `zypper`), e se `atlas` e `atlas-desktop` estão em `~/.local/bin`.
+- **Falhas**: core dumps das últimas 24 horas de executáveis `atlas*` e `WebKit*` (`coredumpctl list`, limitado a 3 s: hora, sinal, pid e executável, nunca o core; `unavailable` quando a ferramenta não existe, falha ou estoura o tempo) e os relatórios de falha do próprio Atlas: quando o mais novo aconteceu, há quanto tempo, e a linha da mensagem (nunca o backtrace). O `--json` traz os três mais novos.
+- **Logs**: as últimas 40 linhas (do último 1 MiB) de `~/.atlas/desktop/app.log`, `~/.atlas/desktop/stderr.log` e `~/.atlas/hostd.log`, com linhas idênticas repetidas reduzidas a `(repeated N×)`; um log ausente ou vazio fica de fora.
+
+Tokens são ocultados e o seu diretório home aparece como `~`. No macOS a linha do SO traz a versão do `sw_vers` e o pacote acrescenta o kernel e a versão do WebKit; no Windows acrescenta o build e a versão do runtime WebView2. O que um SO não sabe dizer fica de fora (core dumps só são consultados ao `systemd-coredump` no Linux).
+
+| Saída | Código |
+|---|---|
+| o pacote em texto ou, com `--json`, o mesmo payload que o app monta (camelCase) | `0` |
 
 ## `atlas init`
 

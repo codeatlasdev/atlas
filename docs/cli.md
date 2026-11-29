@@ -199,6 +199,7 @@ Stops the atlas that owns the project: asks it over the control socket to stop e
 ```text
 atlas doctor [--json]
 atlas doctor --hygiene [--dry-run | --fix] [--json]
+atlas doctor --bundle [--json]
 ```
 
 Plain `atlas doctor` checks the install, each with the one command that fixes it, and exits 1 when something is broken:
@@ -225,6 +226,22 @@ It lists:
 | `--fix` left a process running after SIGKILL | `1` |
 
 `--json` prints `{"report": …, "fixed": …|null}`, the same value the desktop panel and the MCP tool `atlas_hygiene` read.
+
+### `atlas doctor --bundle`
+
+Prints the diagnostics bundle for a bug report, for when the app does not open at all. It is the report behind **Copy details** in Atlas Desktop: both call one probe (`atlas_host::bundle`) and a test keeps the two texts line for line the same; only the head differs (`Where: atlas doctor --bundle`). Everything is best effort and bounded, so a missing tool or a dead hostd is a line in the report, never a failure. It does not combine with `--hygiene`.
+
+- **Versions**: the CLI, and the terminal host (`not running` when hostd is not running or does not answer its `info` call within 2 s; the bundle never starts it). The app's own version is not known from here, so `--json` leaves `versions.app` empty.
+- **Machine**: distro (`/etc/os-release`), kernel, session (`XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP`, and the compositor when its socket variable says which), one line per GPU with its driver (`/sys/class/drm`), the NVIDIA module version (`/proc/driver/nvidia/version`), the Mesa, GTK and WebKitGTK versions (`pkg-config`, else `pacman`, `dpkg` or `rpm`, each query bounded to 1.5 s) and the `WEBKIT_`, `GDK_`, `GSK_`, `LIBGL_`, `MESA_`, `LIBVA_`, `__NV_` and `__GLX_` variables you set. The CLI asks the system packages, so it cannot name the WebKitGTK or GTK an AppImage bundles; **Copy details** in the app can.
+- **How Atlas was installed**: `$APPIMAGE`, the binary that ran and the package manager that owns it (`pacman`, `apt`, `dnf`, `zypper`), and whether `atlas` and `atlas-desktop` are in `~/.local/bin`.
+- **Crashes**: core dumps of the last 24 hours for `atlas*` and `WebKit*` executables (`coredumpctl list`, bounded to 3 s: time, signal, pid and executable, never the core; `unavailable` when the tool is missing, fails or times out), and Atlas's own crash reports: when the newest happened and how long ago, and its message line (never the backtrace). `--json` carries the newest three.
+- **Logs**: the last 40 lines (of the last 1 MiB) of `~/.atlas/desktop/app.log`, `~/.atlas/desktop/stderr.log` and `~/.atlas/hostd.log`, identical repeated lines collapsed to `(repeated N×)`; a log that is missing or empty is left out.
+
+Tokens are redacted and your home directory is written as `~`. On macOS the OS line carries the version from `sw_vers` and the bundle adds the kernel and the WebKit version; on Windows it adds the build and the WebView2 runtime version. What an OS cannot tell is left out (core dumps are asked of `systemd-coredump` on Linux only).
+
+| Output | Exit |
+|---|---|
+| the bundle as text, or with `--json` the same payload the app builds (camelCase) | `0` |
 
 ## `atlas init`
 

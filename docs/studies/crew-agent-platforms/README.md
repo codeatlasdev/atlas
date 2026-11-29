@@ -1,5 +1,7 @@
 # Atlas Crew next to OpenBot, n8n Nod and agentes.chat: what is missing
 
+> **Dated history.** Written 2026-11-20 against 1.5.0-alpha.27. The current plan is [docs/architecture/crew-autonomous-organizations/](../../architecture/crew-autonomous-organizations/README.md) and the milestones [#808](https://github.com/codeatlasdev/atlas/issues/808) (1.5.0-alpha.28) and [#672](https://github.com/codeatlasdev/atlas/issues/672) (1.5.0-alpha.29). Issue states in this study are as of that date.
+
 Study of 2026-11-20. Research only: no code, no issues. It answers three questions:
 
 1. What do [OpenBot](https://openbot.run/pt), [n8n Nod](https://nod.n8n.io/) and [agentes.chat](https://github.com/agentes-chat/agentes-chat) let people do, and what system sits behind each?

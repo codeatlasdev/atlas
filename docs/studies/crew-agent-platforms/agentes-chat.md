@@ -264,6 +264,8 @@ They do not use the phrase "agent computing". Their phrase for the computer is "
 
 ## 7. Code map (paths → what they do)
 
+Every path in this table is in the agentes-chat repository at `98c39c4`, not in Atlas.
+
 | Path | What it does |
 |---|---|
 | `README.md`, `SELF_HOSTING.md` (162 KB), `CLAUDE.md` (62 KB), `COMMERCIAL.md`, `CLA.md`, `NOTICE` | Product pitch + feature table; full self-host guide; contributor/agent map of the code and non-negotiables; licensing |

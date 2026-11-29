@@ -101,3 +101,145 @@ async fn a_corrupt_telegram_config_is_set_aside_and_reported_in_the_status() {
     assert_eq!(std::fs::read(aside).unwrap(), torn);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// What the owner types on Telegram is answered in the language of the machine running hostd, `/mode` included
+// (the mode names and the not-found line come from the catalog, never from the process language).
+#[tokio::test(flavor = "multi_thread")]
+async fn mode_replies_on_telegram_speak_the_server_language() {
+    use super::attachments::{daemon_with_telegram_speaking, fake_telegram, wait_for};
+    let msg = |id: i64, text: &str| json!({"update_id": id, "message": {"message_id": id, "chat": {"id": 42}, "text": text}});
+    for (lang, want) in [
+        (
+            "en",
+            [
+                "Revisor: Ask",
+                "Revisor is now in Bypass mode. It applies from the next tool call.",
+                "Revisor: Bypass",
+                "Crewmate 'Nobody' not found.",
+            ],
+        ),
+        (
+            "pt-BR",
+            [
+                "Revisor: Perguntar",
+                "Revisor agora está no modo Bypass. Vale a partir da próxima chamada de ferramenta.",
+                "Revisor: Bypass",
+                "Crewmate 'Nobody' não encontrado.",
+            ],
+        ),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("hostd");
+        let first = daemon(&dir).await;
+        first
+            .call(
+                "crewmate_create",
+                json!({"name": "Revisor", "role": "r", "agent": "claude", "mode": "ask", "engine": {"kind": "claude"}}),
+            )
+            .await
+            .unwrap();
+        first.call("shutdown", json!({})).await.ok();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        let updates = json!([
+            msg(1, "/mode"),
+            msg(2, "/mode revisor bypass"),
+            msg(3, "/mode"),
+            msg(4, "/mode Nobody edits"),
+        ]);
+        let (base, _paths, sent) = fake_telegram(updates, vec![], 0).await;
+        let client = daemon_with_telegram_speaking(&dir, &base, lang).await;
+        wait_for("the replies", || (sent.lock().len() >= 4).then_some(())).await;
+        assert_eq!(*sent.lock(), want, "{lang}");
+        client.call("shutdown", json!({})).await.ok();
+    }
+}
+
+// Every reply to what the owner sends, from a real hostd, in each language of the catalog: with no crewmate (the
+// list, "which crewmate", a name that does not exist) and with one (a prompt over the limit, a photo Telegram
+// refuses, a task that is queued). The names, the limit and the task id go in as they are.
+#[tokio::test(flavor = "multi_thread")]
+async fn replies_to_the_owner_on_telegram_speak_the_server_language() {
+    use super::attachments::{daemon_with_telegram_speaking, fake_telegram, wait_for};
+    let text = |id: i64, text: &str| json!({"update_id": id, "message": {"message_id": id, "chat": {"id": 42}, "text": text}});
+    let photo = |id: i64| {
+        json!({"update_id": id, "message": {"message_id": id, "chat": {"id": 42},
+        "photo": [{"file_id": "p", "width": 1280, "height": 960, "file_size": 90000}]}})
+    };
+    for (lang, none, which, which_photo, not_found, too_long, no_photo, queued) in [
+        (
+            "en",
+            "No crewmates configured.",
+            "Which crewmate? Use /task <name> <text>",
+            "Which crewmate? Send the photo with the caption /task <name> <text>",
+            "Crewmate \"Nobody\" not found.",
+            "The prompt is over 20000 characters.",
+            "Not queued: the photo could not be fetched (over 5 MiB)",
+            ("Task ", " queued."),
+        ),
+        (
+            "pt-BR",
+            "Nenhum crewmate configurado.",
+            "Qual crewmate? Use /task <nome> <texto>",
+            "Qual crewmate? Envie a foto com a legenda /task <nome> <texto>",
+            "Crewmate \"Nobody\" não encontrado.",
+            "O prompt tem mais de 20000 caracteres.",
+            "Tarefa não enfileirada: não foi possível baixar a foto (over 5 MiB)",
+            ("Tarefa ", " na fila."),
+        ),
+    ] {
+        // No crewmate yet.
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("hostd");
+        let updates = json!([
+            text(1, "/crew"),
+            text(2, "hello"),
+            photo(3),
+            text(4, "/task Nobody hi")
+        ]);
+        let (base, _paths, sent) = fake_telegram(updates, vec![], 0).await;
+        let client = daemon_with_telegram_speaking(&dir, &base, lang).await;
+        wait_for("the replies", || (sent.lock().len() >= 4).then_some(())).await;
+        assert_eq!(
+            *sent.lock(),
+            [none, which, which_photo, not_found],
+            "{lang}"
+        );
+        client.call("shutdown", json!({})).await.ok();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        // One crewmate.
+        client_with_crewmate(&dir).await;
+        let updates = json!([
+            text(1, &format!("/task Eyes {}", "x".repeat(20_001))),
+            photo(2),
+            text(3, "/task Eyes hi")
+        ]);
+        let (base, _paths, sent) = fake_telegram(updates, vec![], 5 * 1024 * 1024 + 1).await;
+        let client = daemon_with_telegram_speaking(&dir, &base, lang).await;
+        wait_for("the replies", || (sent.lock().len() >= 3).then_some(())).await;
+        let sent = sent.lock().clone();
+        assert_eq!(
+            (sent[0].as_str(), sent[1].as_str()),
+            (too_long, no_photo),
+            "{lang}"
+        );
+        let id = sent[2]
+            .strip_prefix(queued.0)
+            .and_then(|r| r.strip_suffix(queued.1))
+            .unwrap_or_else(|| panic!("{lang}: {:?}", sent[2]));
+        assert!(
+            !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'),
+            "{id}"
+        );
+        client.call("shutdown", json!({})).await.ok();
+    }
+}
+
+/// A crewmate Eyes on `dir`, made by a daemon that is stopped again.
+async fn client_with_crewmate(dir: &std::path::Path) {
+    let first = daemon(dir).await;
+    super::fixture::create_crewmate(&first, "Eyes").await;
+    first.call("shutdown", json!({})).await.ok();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+}

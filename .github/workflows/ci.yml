@@ -95,18 +95,6 @@ jobs:
         with:
           tests: ${{ needs.plan.outputs.tested != 'true' }}
 
-      # TEMPORARY (#816): failure rate of the live-server watcher test on macOS. Reverted before merge.
-      - name: Loop watcher_broadcasts x200
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          fails=0
-          for i in $(seq 1 200); do
-            cargo nextest run -p atlas-desktop --locked --test-threads 1 watcher_broadcasts >loop.log 2>&1 || { fails=$((fails+1)); echo "--- run $i FAILED"; grep -E "left:|right:|panicked" loop.log; }
-          done
-          echo "LOOP-RESULT failures=$fails/200"
-          [ "$fails" = 0 ]
-
   # The whole workspace, Atlas Desktop included (Linux build: WebKitGTK, xterm.js terminals).
   rust-linux:
     name: Rust (Linux)

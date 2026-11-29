@@ -6,10 +6,16 @@ name: Toolchain drift
 # issue labelled `dependencies` that lists each one behind, with the release date; a release younger than 7 days is
 # marked as still in cooldown, like Dependabot's. The issue is edited in place and closed when nothing is behind. The
 # decision logic is tested in scripts/toolchain-drift.test.ts. Not part of the required `CI` check.
+# A pull request that edits the workflow or its script runs it too (never from a fork: its token cannot write issues),
+# because `workflow_dispatch` only works for a workflow file that is already on the default branch.
 on:
   workflow_dispatch:
   schedule:
     - cron: "17 6 * * 1"
+  pull_request:
+    paths:
+      - ".github/workflows/toolchain-drift.yml"
+      - "scripts/toolchain-drift.ts"
 
 permissions:
   contents: read
@@ -21,7 +27,7 @@ concurrency:
 jobs:
   drift:
     name: Report toolchains behind their latest stable
-    if: ${{ github.repository == 'codeatlasdev/atlas' }}
+    if: ${{ github.repository == 'codeatlasdev/atlas' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

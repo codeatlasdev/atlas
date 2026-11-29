@@ -56,13 +56,22 @@ watch_release() {
   [[ "$conclusion" == success ]] || die "release run $id: $conclusion (gh run view $id --log-failed)"
 }
 
+# release.yml builds every release (a stable promotion included) as a DRAFT. A maintainer's offline key signs its SHA256SUMS and
+# publishes it (scripts/release-sign.sh); with a key configured an unsigned release is never published, and the site is not
+# deployed for it. Failing here leaves the draft in place: fix the cause and re-run `scripts/release-sign.sh <tag>`.
+sign_release() {
+  run scripts/release-sign.sh "$1" || die "$1 is built but still a draft (not public): sign and publish it with scripts/release-sign.sh $1 (docs/release.md, \"Release signing\")"
+}
+
 # Builds and publishes a tag that is already on origin: dispatches release.yml from main with that tag.
 publish_existing() {
   local since
   since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   run gh workflow run release.yml --repo codeatlasdev/atlas --ref main -f tag="$1"
   watch_release "$1" "$since"
+  sign_release "$1"
   deploy_site "$1"
+  notify_reporters "$1"
 }
 
 [[ -n "$request" || -n "$publish_tag" ]] || die "usage: bun run release <alpha|beta|rc|stable|patch|X.Y.Z[-pre.N]> [--dry-run] [--skip-checks] [--force-soak] [--bump major] | --publish vX.Y.Z[-pre.N]"
@@ -77,6 +86,15 @@ deploy_site() {
   echo "▶ deploying the site"
   if [[ $dry == 1 ]]; then echo "+ bun run site:deploy"; return 0; fi
   bun run site:deploy || echo "⚠ site deploy failed; $1 is published and the site picks it up from GitHub within ~1 minute. Retry: bun run site:deploy" >&2
+}
+
+# Last step: comments "Fixed in <tag> (<channel>)" on the issues closed since the previous release and on their duplicates
+# (scripts/release-notify.ts, docs/release.md "Telling reporters"). Never fails the release: it is already published, and the
+# script is safe to run again by hand: bun run release:notify <tag> [--dry-run].
+notify_reporters() {
+  echo "▶ telling the reporters of the issues this release closed"
+  if [[ $dry == 1 ]]; then echo "+ bun scripts/release-notify.ts $1"; return 0; fi
+  bun scripts/release-notify.ts "$1" || echo "⚠ could not tell every reporter; $1 is published. Retry: bun run release:notify $1" >&2
 }
 
 if [[ -n "$publish_tag" ]]; then
@@ -200,4 +218,6 @@ run git tag -a "$tag" -m "$tag_msg"
 since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 run git push --atomic origin "$target" "$tag"
 watch_release "$tag" "$since"
+sign_release "$tag"
 deploy_site "$tag"
+notify_reporters "$tag"

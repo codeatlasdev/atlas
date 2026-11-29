@@ -3,16 +3,18 @@
 	 * Native chat for an omp pipe-mode agent: reads the pty's JSONL stream into `ChatState`
 	 * (see `rpc.ts`) and writes commands back. The transcript and composer are in `chat/`.
 	 */
+	import { frameBatch } from "#lib/frameBatch.ts";
 	import { usePoll } from "#lib/clock.svelte.ts";
 	import { onMount } from "svelte";
 	import { primaryKey } from "#lib/keys.ts";
-	import { listen } from "@tauri-apps/api/event";
 	import { toast } from "@codeatlasdev/ui";
 	import { SquareTerminal } from "@lucide/svelte";
-	import { host, b64bytes } from "#lib/host.ts";
+	import { host } from "#lib/host.ts";
+	import { openPtyStream } from "#lib/ptyChannel.ts";
+	import { ptyStream } from "#lib/ptyStream.ts";
 	import { hostEvents } from "#lib/hostEventsApp.ts";
 	import { errText } from "#lib/api.ts";
-	import { apply, emptyChat, LineBuffer, type ChatState, type UiRequest } from "#lib/rpc.ts";
+	import { applyBatch, emptyChat, LineBuffer, type ChatState, type UiRequest } from "#lib/rpc.ts";
 	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 	import { worktreeFiles } from "#lib/stores/files.svelte.ts";
 	import Composer, { type Pasted } from "./chat/Composer.svelte";
@@ -48,14 +50,8 @@
 		void host.ptyWrite(tab.pty, `${JSON.stringify(cmd)}\n`).catch((e) => toast.error(errText(e)));
 	}
 
-	function feed(bytes: Uint8Array, replay: boolean) {
-		if (replay) {
-			chat = emptyChat();
-			lines.reset();
-			askedHistory = false;
-		}
-		for (const l of lines.push(dec.decode(bytes, { stream: !replay }))) apply(chat, l);
-		chat = chat;
+	/** What the chat does once a batch of lines is in the transcript. */
+	function after() {
 		if (chat.ready && !askedHistory) {
 			askedHistory = true;
 			send({ type: "get_messages", id: "history" });
@@ -67,30 +63,60 @@
 		}
 	}
 
+	// omp streams the whole message so far in every delta (30 a second and more): at most ~8 applies a second, newest delta only
+	// (rpc.coalesce). Applying every delta, or every frame, kept the web and UI processes busy at 30+ updates a second
+	// (36 % of a core on a GPU, docs/perf/linux-webkit-study.md); text appearing in 120 ms steps reads as typing.
+	const frames = frameBatch<string>(
+		(ls) => {
+			applyBatch(chat, ls);
+			chat = chat;
+			after();
+		},
+		{ minIntervalMs: 120 },
+	);
+
+	function feed(bytes: Uint8Array, replay: boolean) {
+		if (replay) {
+			// The replay is the whole history: what was waiting for a frame is part of it.
+			frames.stop();
+			chat = emptyChat();
+			lines.reset();
+			askedHistory = false;
+		}
+		const ls = lines.push(dec.decode(bytes, { stream: !replay }));
+		if (!replay) return frames.push(ls);
+		applyBatch(chat, ls);
+		chat = chat;
+		after();
+	}
+
 	const poll = () => send({ type: "get_state", id: "state" });
 	usePoll(STATE_POLL_MS, () => focused, poll);
 
 	onMount(() => {
-		let alive = true;
 		const offs: (() => void)[] = [];
-		const ready = listen<{ data: string; replay: boolean }>(`pty://${tab.pty}`, (e) =>
-			feed(b64bytes(e.payload.data), e.payload.replay),
-		).then((u) => (alive ? offs.push(u) : u()));
-		// After the listener is live: the replay hostd sends at once would otherwise be lost (see ptyStream.ts).
-		const attach = () =>
-			void ready
-				.then(() => {
-					if (alive && tab.pty) return host.ptyAttach(tab.pty, true);
+		// History first, then live output (see ptyStream.ts); the reset of a replay is `feed`'s own.
+		const stream = tab.pty
+			? ptyStream({
+					open: (f) => openPtyStream(tab.pty!, f),
+					attached: async () => {},
+					write: (b, replay, done) => {
+						feed(b, replay);
+						done();
+					},
+					reset: () => {},
 				})
-				.catch(() => {});
-		attach();
-		offs.push(hostEvents.onReconnected(attach));
-		// hostd dropped this view for not reading (a hidden webview); the replay redraws the transcript.
-		if (tab.pty) offs.push(hostEvents.onDropped(tab.pty, attach));
+			: undefined;
+		if (stream) {
+			offs.push(() => stream.dispose());
+			offs.push(hostEvents.onReconnected(() => stream.reattach()));
+			// hostd dropped this view for not reading (a hidden webview); the replay redraws the transcript.
+			offs.push(hostEvents.onDropped(tab.pty!, () => stream.reattach()));
+		}
 		window.setTimeout(poll, 1500);
 		void worktreeFiles(tab.worktreeId).then((f) => (atFiles = f));
 		return () => {
-			alive = false;
+			frames.stop();
 			offs.forEach((u) => u());
 			if (tab.pty) void host.ptyDetach(tab.pty).catch(() => {});
 		};
@@ -160,19 +186,19 @@
 				{#each chat.thinkingLevels as l (l)}<option value={l}>{l}</option>{/each}
 			</select>
 		{/if}
-		{#if chat.contextPercent !== null}<span class="dim"
-				>{m.workbench_chat_context({
+		{#if chat.contextPercent !== null}<span class="dim">
+				{m.workbench_chat_context({
 					percent: formatNumber(chat.contextPercent / 100, { style: "percent", maximumFractionDigits: 0 }),
-				})}</span
-			>{/if}
+				})}
+			</span>{/if}
 		{#if chat.status}<span class="dim">{chat.status}</span>{/if}
 		<span class="spacer"></span>
-		<button title={m.workbench_chat_compact_title()} onclick={() => send({ type: "compact", id: "compact" })}
-			>{m.workbench_chat_compact()}</button
-		>
-		<button title={m.workbench_chat_raw_protocol()} onclick={() => (tab.rawView = true)}
-			><SquareTerminal size={13} /></button
-		>
+		<button title={m.workbench_chat_compact_title()} onclick={() => send({ type: "compact", id: "compact" })}>
+			{m.workbench_chat_compact()}
+		</button>
+		<button title={m.workbench_chat_raw_protocol()} onclick={() => (tab.rawView = true)}>
+			<SquareTerminal size={13} />
+		</button>
 	</div>
 	{#if searchOpen}
 		<!-- svelte-ignore a11y_autofocus -->

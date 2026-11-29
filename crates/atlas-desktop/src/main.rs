@@ -26,6 +26,7 @@ mod browser_keys_mac;
 #[cfg(windows)]
 mod browser_keys_win;
 mod capture;
+mod clipboard_scope;
 mod cmds;
 mod commit_msg;
 mod crash_card;
@@ -46,6 +47,7 @@ mod github_app;
 mod github_auth;
 mod host;
 mod hotkeys;
+mod issue_search;
 mod lifecycle;
 #[cfg(any(target_os = "linux", test))]
 mod linux_gfx;
@@ -60,10 +62,13 @@ mod loose_fs;
 mod native_ui;
 mod natives;
 mod open_path;
-mod pty_batch;
+mod pty_feed;
+mod pty_stream;
 mod registry;
 mod remote;
 mod shell_env;
+#[cfg(test)]
+mod test_hostd;
 // Capture: the pure, tested parts are driven only by the macOS side; elsewhere the commands answer "not available".
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod shots;
@@ -81,9 +86,9 @@ mod swipe_mac;
 mod swipe_mac;
 #[cfg(test)]
 mod swipe_trace;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod term;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[path = "term_stub.rs"]
 mod term;
 mod tray;
@@ -167,6 +172,7 @@ macro_rules! handlers {
             cmds::hygiene_fix,
             cmds::projects_add,
             cmds::system_ui_sounds,
+            cmds::audio_output_available,
             cmds::locale_get,
             cmds::locale_set,
             cmds::live_resync,
@@ -206,6 +212,7 @@ macro_rules! handlers {
             diag::diag_frontend_error,
             crash_card::crash_card_pending,
             crash_card::crash_card_dismiss,
+            issue_search::issue_search,
             cmds::open_in_editor,
             cmds::open_url,
             cmds::reveal,
@@ -231,6 +238,9 @@ macro_rules! handlers {
             shell_env::shell_set,
             host::host_call,
             host::host_pty_list,
+            pty_stream::pty_stream,
+            pty_stream::pty_stream_ack,
+            pty_stream::pty_stream_stop,
             host::host_status,
             host::host_take_prompt,
             host::host_restart,
@@ -311,6 +321,7 @@ macro_rules! handlers {
             browser::window_region_png,
             capture::capture_cmd,
             term::term_open,
+            term::term_capability,
             term::term_bounds,
             term::term_slide,
             term::term_close,
@@ -327,6 +338,7 @@ macro_rules! handlers {
             term::term_key,
             term::term_paste,
             term::term_paste_clipboard,
+            term::term_paste_primary,
             term::term_text,
             term::term_wheel,
             term::term_copy,
@@ -347,6 +359,7 @@ macro_rules! handlers {
             term::term_recolor,
             term::term_set_prefs,
             term::term_focus,
+            term::term_preedit,
             term::term_jump_prompt,
             term::term_scroll_to,
             term::term_select_all,
@@ -479,17 +492,31 @@ fn visible_on_any(win: (i32, i32, i32, i32), screens: &[(i32, i32, i32, i32)]) -
     })
 }
 
-/// Whether the main window is see-through. Only macOS shows anything through it (vibrancy behind the sidebar); on
-/// Linux the page paints an opaque backdrop (`html.opaque-window`), so an alpha window gives WebKitGTK and the
-/// compositor per-frame alpha blending of the whole window for nothing. Same mechanism as tauri-apps/tauri#15471
-/// (measured on macOS: ~8x GPU power for a static page); the Linux cost is inferred, not measured.
+/// Whether the main window is see-through. macOS shows vibrancy through it (behind the sidebar). On Linux the page paints
+/// an opaque backdrop (`html.opaque-window`), so an alpha window gives WebKitGTK and the compositor per-frame alpha
+/// blending of the whole window for nothing (same mechanism as tauri-apps/tauri#15471; the Linux cost is inferred, not
+/// measured), EXCEPT when the native terminal is on: it is a Wayland subsurface BELOW the page and shows through a hole
+/// the page cuts over its slot, so the window must have an alpha channel. That is the opt-in `gpuTerminal` setting on
+/// a Wayland session (`term::window_wanted`), decided here, before any page exists.
 fn window_transparent(configured: bool) -> bool {
-    transparent_on(configured, std::env::consts::OS)
+    #[cfg(target_os = "linux")]
+    let native_terminal = {
+        let wanted = term::window_wanted();
+        term::set_window_clear(wanted);
+        wanted
+    };
+    #[cfg(not(target_os = "linux"))]
+    let native_terminal = false;
+    transparent_on(configured, std::env::consts::OS, native_terminal)
 }
 
 /// [`window_transparent`] for an explicit OS name (`std::env::consts::OS`), so every platform's answer is testable.
-fn transparent_on(configured: bool, os: &str) -> bool {
-    configured && os != "linux"
+fn transparent_on(configured: bool, os: &str, native_terminal: bool) -> bool {
+    if os == "linux" {
+        native_terminal
+    } else {
+        configured
+    }
 }
 
 /// What window-state saves and restores. Not VISIBLE: showing is `boot`'s call (first frame). Not DECORATIONS:
@@ -552,7 +579,9 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
         .find(|w| w.label == "main")
         .ok_or_else(|| tauri::Error::WindowNotFound)?;
     let (theme, script) = boot::window_boot(cache.as_ref());
-    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), cfg)?;
+    // The app's own page only: the browser tabs are separate webviews and never get the clipboard (#740).
+    let mut builder =
+        clipboard_scope::own_page(tauri::WebviewWindowBuilder::from_config(app.handle(), cfg)?);
     match agent_mode::current_store() {
         agent_mode::Store::Default => {}
         agent_mode::Store::Isolated(id) => builder = builder.data_store_identifier(id),
@@ -882,18 +911,31 @@ mod window_tests {
     #[test]
     fn the_main_window_is_transparent_only_where_something_shows_through() {
         assert!(
-            !transparent_on(true, "linux"),
+            !transparent_on(true, "linux", false),
             "Linux: opaque page, no vibrancy"
         );
         assert!(
-            transparent_on(true, "macos"),
+            transparent_on(false, "linux", true),
+            "Linux with the native terminal: it shows through a hole in the page"
+        );
+        assert!(
+            transparent_on(true, "macos", false),
             "macOS: vibrancy shows through"
         );
-        assert!(transparent_on(true, "windows"), "Windows keeps what it had");
+        assert!(
+            transparent_on(true, "windows", false),
+            "Windows keeps what it had"
+        );
         for os in ["linux", "macos", "windows"] {
             assert!(
-                !transparent_on(false, os),
+                !transparent_on(false, os, false),
                 "never transparent when not configured"
+            );
+        }
+        for os in ["macos", "windows"] {
+            assert!(
+                !transparent_on(false, os, true),
+                "the Linux terminal's window rule is Linux's only"
             );
         }
     }

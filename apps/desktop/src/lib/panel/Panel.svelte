@@ -16,11 +16,16 @@
 	import StateTimeline from "./StateTimeline.svelte";
 	import { hex } from "./color.ts";
 	import { metrics } from "./metrics.svelte.ts";
+	import { provideLiveRev } from "./liveRev.svelte.ts";
+	import { windowFocus } from "#lib/stores/windowFocus.svelte.ts";
 	import { emptyPanel, lastLines, serviceRows, stackKind } from "./overview.ts";
 	import { isGreen, needsAttention } from "./serviceState.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { project }: { project: ProjectView } = $props();
+	/** `visible`: this panel's tab is the one on screen (a mounted tab behind another keeps its component alive). */
+	let { project, visible = true }: { project: ProjectView; visible?: boolean } = $props();
+	// The charts, sparklines and timeline redraw on this revision, which stands still while nobody can see them.
+	const revision = provideLiveRev(() => visible && windowFocus.focused);
 
 	let live = $derived(store.live[project.id]);
 	let cfg = $derived(store.configs[project.id]);
@@ -29,12 +34,16 @@
 
 	let quick = $derived((cfg?.services ?? []).filter((s) => s.target?.how === "browser"));
 	let services = $derived(serviceRows(cfg?.services ?? [], live?.services, project.running));
-	let names = $derived(services.map((s) => s.name));
+	// The names as one string first: the runner re-sends every row every few seconds (a new `services` array with the same
+	// names), and an array of names that is new each time rebuilt the charts' series and the timeline's lanes for nothing
+	// (a canvas redraw per chart, ~6 ms of the web process per event, docs/perf/linux-webkit-study.md). A string compares by value.
+	let nameKey = $derived(services.map((s) => s.name).join("\0"));
+	let names = $derived(nameKey ? nameKey.split("\0") : []);
 	let upNames = $derived(new Set(live?.services.filter(isGreen).map((s) => s.name)));
 
 	// ── KPIs: recomputed once per published metrics revision (≤1/s) ──
 	let kpi = $derived.by(() => {
-		void metrics.rev;
+		void revision.rev;
 		const t = metrics.totals(project.id);
 		return {
 			mem: t.mem,
@@ -56,9 +65,9 @@
 	// Segments mutate in place (no reactivity inside the history): copy per revision so the
 	// timeline sees new objects, and use the sample time as its right edge so bands advance.
 	let timelineData = $derived.by(() => {
-		void metrics.rev;
+		void revision.rev;
 		return {
-			end: Date.now(),
+			end: metrics.sampledAt(project.id),
 			lanes: names.map((name) => ({
 				name,
 				segments: metrics.service(project.id, name).segments.map((s) => ({ ...s })),

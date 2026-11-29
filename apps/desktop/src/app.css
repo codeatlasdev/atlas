@@ -42,6 +42,13 @@ html.opaque-window,
 html.opaque-window body {
 	background: var(--ca-surface-sunken) !important;
 }
+/* Linux with the native terminal in use (`startGround` ran): the terminal is a Wayland subsurface BELOW the page, so the
+   root must not paint over its slot. The ground engine owns the backdrop (`.window-ground`, one hole per slot), as on
+   macOS; more specific than the rule above, so it wins. */
+html.ground-holes.opaque-window,
+html.ground-holes.opaque-window body {
+	background: transparent !important;
+}
 /* Windows and Linux: no traffic lights over the content, the peeking sidebar can use the full height. */
 html.opaque-window .peek-panel {
 	top: 8px;
@@ -423,6 +430,15 @@ html.ground-holes .space-wash {
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;
 	}
+}
+
+/* A resting window (hidden, or blurred past `blurGraceMs`: lib/clock.svelte.ts sets `data-resting`) runs no CSS motion: WebKitGTK
+   never reports a window on another workspace or behind another as hidden, and one running animation keeps the whole
+   web process -> UI process -> compositor pipeline at 60 fps (docs/perf/linux-webkit-study.md). */
+html[data-resting] *,
+html[data-resting] *::before,
+html[data-resting] *::after {
+	animation-play-state: paused !important;
 }
 
 /* Native app feel: `nativeFeel()` (kit, started in lib/shell/session.svelte.ts) hides every focus ring until the keyboard

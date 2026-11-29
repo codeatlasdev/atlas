@@ -127,6 +127,19 @@ jobs:
         with:
           tests: ${{ needs.plan.outputs.tested != 'true' }}
 
+      # CPU-only parser throughput of `Vt::feed` per corpus against the committed baseline (docs/perf/terminal-linux.md):
+      # a ratio to a calibration workload timed in the same process, so a faster or slower runner does not matter, a slower
+      # parser does. Linux only (the baseline is x86-64 Linux; the GPU and latency numbers are local, never in CI).
+      - name: Install Bun
+        if: ${{ needs.plan.outputs.tested != 'true' }}
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true
+
+      - name: Terminal parser throughput gate
+        if: ${{ needs.plan.outputs.tested != 'true' }}
+        run: bun scripts/term-parser-gate.ts
+
   # The Linux app, opened: the debug build with the frontend bundled runs on a private headless sway (Mesa
   # llvmpipe, no GPU) and fails on a crash, a window that never maps, a blank page or an error in the app's log
   # (scripts/linux-launch-check.sh, #283). Principle: Linux ships nothing that no CI job has opened. The screenshot
@@ -148,7 +161,7 @@ jobs:
         timeout-minutes: 10
         uses: ./.github/actions/apt-packages
         with:
-          packages: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev libssl-dev sway grim dbus libgl1-mesa-dri libegl1 libgles2 xwayland fonts-dejavu-core
+          packages: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev libssl-dev sway grim dbus libgl1-mesa-dri libegl1 libgles2 xwayland fonts-dejavu-core wtype foot
 
       - name: Install Rust
         run: rustup show active-toolchain || rustup toolchain install
@@ -187,6 +200,26 @@ jobs:
           bun scripts/linux-startup-bench.ts --out startup-bench-out/report.json \
             --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
             --env ATLAS_BIN="$PWD/target/debug/atlas" target/debug/atlas-desktop
+
+      # What the running app costs in the states a user leaves it in (#289): CPU per process over 30 s in each gated state, on
+      # llvmpipe like every runner. Budgets (GATE_BUDGET in scripts/linux-idle-bench.ts): a project open, a running stack, an idle
+      # terminal, a streaming chat, a terminal flood, a resting crew window; wtype and foot give the instance's seat a keyboard and
+      # a second window. Fails over budget, or when a gated state could not be measured or did not happen.
+      - name: Idle CPU gate
+        env:
+          ATLAS_BIN: ${{ github.workspace }}/target/debug/atlas
+        run: |
+          scripts/linux-idle-gate.sh --out idle-gate-out \
+            --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 target/debug/atlas-desktop
+
+      - name: Idle gate report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-linux-idle-gate
+          path: idle-gate-out/
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Screenshot and logs
         if: ${{ !cancelled() }}
@@ -284,18 +317,31 @@ jobs:
       - name: Test
         if: ${{ needs.plan.outputs.tested != 'true' }}
         timeout-minutes: 15
-        shell: bash
+        shell: pwsh
         env:
           WATCHDOG_TOKEN: ${{ github.token }}
           WATCHDOG_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          rm -f watchdog.stop
-          pwsh -NoProfile -File scripts/ci-watchdog.ps1 &
-          watchdog=$!
-          unset WATCHDOG_TOKEN
-          stop_watchdog() { touch watchdog.stop; sleep 6; kill "$watchdog" 2>/dev/null || true; }
-          trap stop_watchdog EXIT
-          cargo nextest run --workspace --locked --profile ci 2>&1 | tee nextest.log
+          $ErrorActionPreference = 'Continue'
+          Remove-Item watchdog.stop -ErrorAction SilentlyContinue
+          $watchdog = Start-Process pwsh -ArgumentList '-NoProfile', '-File', 'scripts/ci-watchdog.ps1' -PassThru -NoNewWindow
+          Remove-Item Env:WATCHDOG_TOKEN
+          $code = 1
+          try {
+            # The tests run from a stock PowerShell, with its PATH: no sh, bash or sleep (#260). Not from Git Bash: with
+            # that PATH, a `git clone` or `git push` to a local path run from a Git Bash child exited 0xC0000005 on this
+            # runner (scratch runs 45264147915, 45264420364), where the same clone from PowerShell exits 0.
+            $env:PATH = (pwsh -NoProfile -File scripts/ci-stock-path.ps1)
+            if ($LASTEXITCODE -eq 0) {
+              cargo nextest run --workspace --locked --profile ci 2>&1 | Tee-Object -FilePath nextest.log
+              $code = $LASTEXITCODE
+            }
+          } finally {
+            New-Item watchdog.stop -ItemType File -Force | Out-Null
+            Start-Sleep -Seconds 6
+            Stop-Process -Id $watchdog.Id -ErrorAction SilentlyContinue
+          }
+          exit $code
 
       - name: Doctests
         if: ${{ needs.plan.outputs.tested != 'true' }}
@@ -402,7 +448,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -420,6 +466,21 @@ jobs:
         uses: ./.github/actions/apt-packages
         with:
           packages: ffmpeg
+
+      # The flicker-sweep fixture tests run the real `atlas config check` and `atlas down` (target/debug/atlas) on Linux and
+      # Windows too (#260). Same cache as the Rust jobs, saved from main only.
+      - name: Rust toolchain
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') }}
+
+      - name: Build the CLI
+        shell: bash
+        run: cargo build --locked -p atlas-cli
 
       - name: PyYAML (scripts/test-labels.sh)
         shell: bash
@@ -482,7 +543,7 @@ jobs:
         run: echo "v=$(sed -n 's/^flutter_rust_bridge = "=\([0-9.]*\)"$/\1/p' apps/mobile/native/Cargo.toml)" >> "$GITHUB_OUTPUT"
 
       - name: Install flutter_rust_bridge_codegen
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: flutter_rust_bridge_codegen@${{ steps.frb.outputs.v }}
 
@@ -512,7 +573,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: services/push-relay/go.mod
           cache: false
@@ -582,7 +643,7 @@ jobs:
           persist-credentials: false
 
       - name: cargo deny check
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
         with:
           command: check
 
@@ -600,7 +661,7 @@ jobs:
           persist-credentials: false
 
       - name: Install zizmor
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: zizmor
 

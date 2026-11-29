@@ -19,6 +19,7 @@
 			<p class="signin-title">{m.crew_onboarding_engine_sign_in_use_your_own_provider()}</p>
 			<p class="signin-hint">{m.crew_onboarding_engine_sign_in_provider_hint({ agentId })}</p>
 			<label class="field-label" for="prov-url">{m.crew_onboarding_engine_sign_in_base_url()}</label>
+			<!-- i18n-ignore: an example gateway URL, not prose -->
 			<input
 				id="prov-url"
 				class="ssh-input"
@@ -154,9 +155,9 @@
 				style="display:inline;vertical-align:middle;margin-right:4px"
 			/>{m.crew_onboarding_engine_sign_in_use_your_own_provider()}
 		</button>
-		<button class="text-link" onclick={() => ob.recheckSignin()} style="font-size:12px"
-			>{m.crew_onboarding_check_again()}</button
-		>
+		<button class="text-link" onclick={() => ob.recheckSignin()} style="font-size:12px">
+			{m.crew_onboarding_check_again()}
+		</button>
 	{:else}
 		<button class="text-link" onclick={() => ob.closeProviderMode()} style="font-size:12px;margin-top:8px">
 			{m.crew_onboarding_engine_sign_in_use_direct_key_instead()}

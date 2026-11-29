@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use atlas_core::clock::Clock;
 use atlas_core::scaling::HANG;
 use atlas_lsp::install::{Failure, Launch, Progress, Source};
 use atlas_lsp::manager::{Config, Manager, Overrides, Push, Resolver, State};
@@ -67,11 +68,13 @@ struct Rig {
 fn cfg() -> Config {
     Config {
         idle_shutdown: Duration::from_millis(300),
+        max_idle: 1,
         init_timeout: HANG,
         max_restarts: 3,
         restart_window: Duration::from_secs(60),
         restart_backoff: Duration::from_millis(30),
         request_timeout: HANG,
+        clock: Clock::default(),
     }
 }
 
@@ -407,6 +410,30 @@ async fn initialization_options_override_is_sent_in_initialize() {
     let cfg = r.req(&f, "test/config", Value::Null).await;
     assert_eq!(cfg[0]["check"]["command"], "check", "{cfg}");
     assert_eq!(cfg[0]["checkOnSave"], true, "defaults survive the merge");
+}
+
+// Regression: a TypeScript project cost ~1.35 GB because tsserver spawned its syntax server
+// (~170 MB) and the `typingsInstaller` (~57 MB) next to the semantic one (docs/perf/linux-webkit-round2.md).
+// What the server is told in `initialize` is the only lever, so pin what it receives, with the
+// project's own TypeScript in play too (its `tsserver.path` must not replace the syntax-server option).
+#[tokio::test]
+async fn typescript_is_told_to_spawn_no_syntax_server_and_no_typings_installer() {
+    let r = rig(None, &[]);
+    std::fs::write(r.project.join("package.json"), "{}").unwrap();
+    let lib = r.project.join("node_modules/typescript/lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::write(lib.join("tsserver.js"), "").unwrap();
+    let f = r.file("a.ts");
+    r.m.open(&f, "typescript", String::new(), 1, None).await;
+    let sent = r.req(&f, "test/init", Value::Null).await;
+    assert_eq!(sent["tsserver"]["useSyntaxServer"], "never", "{sent}");
+    assert_eq!(sent["disableAutomaticTypingAcquisition"], true, "{sent}");
+    assert_eq!(
+        sent["tsserver"]["path"],
+        lib.join("tsserver.js").to_string_lossy().as_ref(),
+        "the project's TypeScript is still used: {sent}"
+    );
+    assert_eq!(sent["hostInfo"], "atlas", "defaults survive: {sent}");
 }
 
 #[tokio::test]

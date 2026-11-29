@@ -172,6 +172,30 @@ async fn stuck_raw_reader_does_not_block_the_program() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The desktop feeds xterm.js from a raw stream (`pty_attach_raw`) and has to know whether the first bytes it reads
+/// are the history (the terminal resets before them) or none at all (an empty ring still resets the view): the
+/// attach answer says how many bytes the replay holds, and a stream attached without replay says 0.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_raw_attach_says_how_many_bytes_of_replay_it_queued() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Session::spawn(shell_req("echo atlas-raw-replay"), dir.path()).unwrap();
+    until_exited(&s).await;
+    let ring = s.buf.lock().ring_bytes();
+    assert!(!ring.is_empty());
+
+    let (tx, mut rx) = mpsc::channel(RAW_QUEUE);
+    let info = s.attach_raw(1, tx, true);
+    assert_eq!(info["replay"], ring.len());
+    assert_eq!(
+        rx.recv().await.unwrap(),
+        ring,
+        "the replay is the first chunk"
+    );
+
+    let (tx, _rx) = mpsc::channel(RAW_QUEUE);
+    assert_eq!(s.attach_raw(2, tx, false)["replay"], 0);
+}
+
 /// A pty running `script` through the platform shell, in the temp dir.
 fn shell_req(script: &str) -> PtyCreate {
     let argv = if cfg!(windows) {
@@ -371,6 +395,10 @@ async fn a_tab_without_argv_starts_the_probed_login_shell_not_the_inherited_one(
 /// stays bounded, the program is not slowed, a healthy attacher misses nothing, and a reattach
 /// with replay continues. Unix only: it needs a fast byte source.
 // Regression: #109, hostd queued every `pty_output` for a client that stopped reading, without limit.
+// Flaky on Linux CI (#668): the program started printing the moment it was spawned, and an attach with no replay only
+// gets what comes after it, so a runner that kept the test thread off the CPU for a few ms between `spawn` and `attach`
+// lost the first chunk (`saw 40984581 of 41943040 bytes`). Now the program waits (`read`) for a line the test writes
+// once both clients are attached, and the healthy client is not subject to the cap, whatever stalls the test thread.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_attacher_that_never_reads_is_dropped_and_the_others_keep_streaming() {
@@ -379,13 +407,15 @@ async fn an_attacher_that_never_reads_is_dropped_and_the_others_keep_streaming()
 
     const TOTAL: usize = 40 * 1024 * 1024;
     let dir = tempfile::tempdir().unwrap();
-    let script = format!("head -c {TOTAL} /dev/zero | tr '\\0' a; echo END; sleep 30");
+    let script = format!("read go; head -c {TOTAL} /dev/zero | tr '\\0' a; echo END; sleep 30");
     let s = Session::spawn(shell_req(&script), dir.path()).unwrap();
 
     let (stuck, mut stuck_rx) = super::out_channel();
-    let (healthy, mut healthy_rx) = super::out_channel();
+    // Reads as fast as the test thread runs, and never held to the cap: this one is about the stuck client.
+    let (healthy, mut healthy_rx) = super::out_channel_with_cap(usize::MAX);
     s.attach(1, stuck.clone(), false, true);
     s.attach(2, healthy, false, true);
+    s.write(b"go\n").unwrap();
 
     let decode = |line: &str| -> Option<Vec<u8>> {
         let v: serde_json::Value = serde_json::from_str(line).unwrap();
@@ -404,7 +434,8 @@ async fn an_attacher_that_never_reads_is_dropped_and_the_others_keep_streaming()
         );
         while let Some(line) = healthy_rx.try_recv() {
             if let Some(b) = decode(&line) {
-                seen += b.len();
+                // The `a`s the program prints: the echo of `go` and `END` are not counted.
+                seen += b.iter().filter(|&&c| c == b'a').count();
                 text_tail.push_str(&String::from_utf8_lossy(&b));
                 let keep = text_tail.len().saturating_sub(16);
                 text_tail.drain(..keep);
@@ -420,10 +451,7 @@ async fn an_attacher_that_never_reads_is_dropped_and_the_others_keep_streaming()
         stuck_max <= OUT_CAP + 128 * 1024,
         "queued {stuck_max} bytes for a client that never reads"
     );
-    assert!(
-        seen >= TOTAL,
-        "the healthy attacher saw {seen} of {TOTAL} bytes"
-    );
+    assert_eq!(seen, TOTAL, "the healthy attacher missed output");
     // The stuck one is unsubscribed, and its queue ends with the reason.
     {
         let b = s.buf.lock();
@@ -510,7 +538,7 @@ fn pty_exit_is_delivered_even_to_a_connection_over_its_cap() {
 
 /// Every `pty_title` line a listener got, in order.
 #[cfg(unix)]
-fn titles(rx: &mut super::OutRx) -> Vec<String> {
+fn titles_pushed(rx: &mut super::OutRx) -> Vec<String> {
     let mut got = Vec::new();
     while let Some(l) = rx.try_recv() {
         let v: serde_json::Value = serde_json::from_str(&l).unwrap();
@@ -521,6 +549,50 @@ fn titles(rx: &mut super::OutRx) -> Vec<String> {
     got
 }
 
+/// A program that sets `titles` one after another, and every `pty_title` push a client attached from the start got.
+///
+/// The pty reader folds what arrives within one 8 ms window into a single chunk and a chunk yields only its LAST
+/// title (`TitleParser::feed`), so two titles that land in one window are one push, or none when the last equals the
+/// title already shown. Spacing the program's titles by a `sleep 0.02` only made that rare, and a loaded runner
+/// stretched it (#549: `["x"]` instead of `["x", "y", "x"]`). Here the program does not print title N until the test has
+/// seen chunk N-1 handled: after each title it prints a marker line, the test waits for the marker to show in the
+/// ring (the chunk is then past `set_title`, which runs before the output is stored) and only then lets the next
+/// title out. However slow the machine, every title is alone in its chunk.
+#[cfg(unix)]
+async fn titles_set_one_at_a_time(titles: &[&str]) -> (Vec<String>, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let gate = |i: usize| dir.path().join(format!("gate{i}"));
+    let steps: String = titles
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            format!(
+                "while [ ! -e '{}' ]; do sleep 0.01; done; printf '\\033]0;%s\\007mark{i}\\n' '{t}'; ",
+                gate(i).display()
+            )
+        })
+        .collect();
+    let s = Session::spawn(shell_req(&steps), dir.path()).unwrap();
+    // A title pushed before the client is attached is not replayed: nothing is printed before the first gate.
+    let (tx, mut rx) = super::out_channel();
+    s.attach(1, tx, false, false);
+    for (i, title) in titles.iter().enumerate() {
+        std::fs::write(gate(i), b"").unwrap();
+        let t0 = std::time::Instant::now();
+        while !s.read_text(50).contains(&format!("mark{i}")) {
+            assert!(
+                t0.elapsed() < atlas_core::scaling::HANG,
+                "title {i} ({:?}) never came out of the pty; saw {:?}",
+                title,
+                s.read_text(50)
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+    let shown = s.title.lock().clone();
+    (titles_pushed(&mut rx), shown)
+}
+
 // Incident (#110, "terminal freezes with 7+ agents"): omp redraws its title on every spinner frame, usually
 // with the same text as the frame before. Each OSC became a `pty_title` push to every attached client, and
 // each push became a Tauri event for ~4 webview listeners: hundreds of identical events a second across the
@@ -528,26 +600,10 @@ fn titles(rx: &mut super::OutRx) -> Vec<String> {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_title_repeated_by_the_program_is_pushed_once() {
-    let dir = tempfile::tempdir().unwrap();
-    // `sleep 0.02` keeps each OSC in its own 8 ms coalescing window, so the parser sees every one.
-    // The program waits for `go`, created after the attach: a title pushed before the client is
-    // attached is not replayed, so on a loaded CI runner the first one was lost.
-    let go = dir.path().join("go");
-    let script = format!(
-        "while [ ! -e '{}' ]; do sleep 0.01; done; for t in a a a b b a a a; do printf '\\033]0;%s\\007' $t; sleep 0.02; done",
-        go.display()
-    );
-    let s = Session::spawn(shell_req(&script), dir.path()).unwrap();
-    let (tx, mut rx) = super::out_channel();
-    s.attach(1, tx, false, false);
-    std::fs::write(&go, b"").unwrap();
-    until_exited(&s).await;
-    assert_eq!(titles(&mut rx), ["a", "b", "a"], "one push per change");
-    assert_eq!(
-        *s.title.lock(),
-        "a",
-        "the stored title is still the last one"
-    );
+    let (pushed, stored) =
+        titles_set_one_at_a_time(&["a", "a", "a", "b", "b", "a", "a", "a"]).await;
+    assert_eq!(pushed, ["a", "b", "a"], "one push per change");
+    assert_eq!(stored, "a", "the stored title is still the last one");
 }
 
 // Class of the incident above: a title set again to what it already is must not even wake the clients, but one
@@ -555,18 +611,21 @@ async fn a_title_repeated_by_the_program_is_pushed_once() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_title_that_returns_to_an_earlier_value_is_a_change() {
-    let dir = tempfile::tempdir().unwrap();
-    let go = dir.path().join("go");
-    let script = format!(
-        "while [ ! -e '{}' ]; do sleep 0.01; done; for t in x y x; do printf '\\033]0;%s\\007' $t; sleep 0.02; done",
-        go.display()
+    let (pushed, _) = titles_set_one_at_a_time(&["x", "y", "x"]).await;
+    assert_eq!(pushed, ["x", "y", "x"]);
+}
+
+// The cause of #549, pinned where it lives: titles that reach the parser in one chunk (one coalescing window) are one
+// title, the last. Not a bug (a tab only ever shows the last), and the reason a test must not count on a sleep to
+// keep two titles apart.
+#[test]
+fn titles_in_one_chunk_yield_only_the_last() {
+    let mut p = TitleParser::default();
+    assert_eq!(
+        p.feed(b"\x1b]0;x\x07\x1b]0;y\x07\x1b]0;x\x07").as_deref(),
+        Some("x"),
+        "x, y, x in one window is just x: with x already shown, no push at all"
     );
-    let s = Session::spawn(shell_req(&script), dir.path()).unwrap();
-    let (tx, mut rx) = super::out_channel();
-    s.attach(1, tx, false, false);
-    std::fs::write(&go, b"").unwrap();
-    until_exited(&s).await;
-    assert_eq!(titles(&mut rx), ["x", "y", "x"]);
 }
 
 // Incident (#110, "terminal freezes with many agents"): `pty_list` built every session's `summary()`, and the summary
@@ -1123,4 +1182,87 @@ async fn output_during_a_slow_scrollback_rewrite_is_buffered_up_to_the_ring_size
     s.signal("KILL").unwrap();
     let file = std::fs::read(&bin).unwrap();
     assert_eq!(file[file.len() - held..], all[all.len() - held..]);
+}
+
+/// Voluntary context switches (every return from a sleep) of the thread named `name` in this process.
+#[cfg(target_os = "linux")]
+fn wakeups_of(name: &str) -> u64 {
+    for t in std::fs::read_dir("/proc/self/task").unwrap().flatten() {
+        let comm = std::fs::read_to_string(t.path().join("comm")).unwrap_or_default();
+        if comm.trim() != name {
+            continue;
+        }
+        let status = std::fs::read_to_string(t.path().join("status")).unwrap();
+        return status
+            .lines()
+            .find_map(|l| l.strip_prefix("voluntary_ctxt_switches:"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+    }
+    panic!("no thread named {name}");
+}
+
+// Incident (Linux idle, #289): the reader polled the pty master with a 100 ms bound only to notice `freeze`'s stop
+// flag, so every open terminal woke hostd's reader thread ten times a second for as long as it lived, with nothing to
+// read. It sleeps until the program prints or `freeze` wakes it.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quiet_terminals_reader_sleeps_instead_of_polling() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Session::spawn(shell_req("sleep 30"), dir.path()).unwrap();
+    let name = super::stream::reader_name(&s.id);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let before = wakeups_of(&name);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let woke = wakeups_of(&name) - before;
+    assert!(
+        woke <= 1,
+        "the reader woke {woke} times in 1.5 s with nothing to read (a 100 ms poll tick is 15)"
+    );
+    // Output still wakes it at once.
+    let (tx, mut rx) = mpsc::channel(RAW_QUEUE);
+    s.attach_raw(1, tx, false);
+    s.write(b"echo hi\n").unwrap();
+    let mut seen = Vec::new();
+    while !String::from_utf8_lossy(&seen).contains("hi") {
+        let chunk = tokio::time::timeout(atlas_core::scaling::HANG, rx.recv())
+            .await
+            .expect("a program's output reached nobody")
+            .unwrap();
+        seen.extend(chunk);
+    }
+    s.kill().await;
+}
+
+// Without the poll tick, `freeze` must wake the reader itself: a lost wake would leave the live upgrade waiting out
+// its 3 s bound. After a failed handoff `thaw` starts a reader that reads again.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn freeze_stops_a_blocked_reader_at_once_and_thaw_reads_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Session::spawn(shell_req("while read x; do echo got-$x; done"), dir.path()).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let t0 = std::time::Instant::now();
+    let (state, fd) = s.freeze().await.unwrap();
+    let took = t0.elapsed();
+    assert!(!state.exited && fd.is_some());
+    assert!(
+        took < Duration::from_millis(1500),
+        "freeze waited {took:?} for the reader"
+    );
+    s.thaw();
+    let (tx, mut rx) = mpsc::channel(RAW_QUEUE);
+    s.attach_raw(1, tx, false);
+    s.write(b"7\n").unwrap();
+    let mut seen = Vec::new();
+    while !String::from_utf8_lossy(&seen).contains("got-7") {
+        let chunk = tokio::time::timeout(atlas_core::scaling::HANG, rx.recv())
+            .await
+            .expect("a thawed terminal's output reached nobody")
+            .unwrap();
+        seen.extend(chunk);
+    }
+    s.kill().await;
 }

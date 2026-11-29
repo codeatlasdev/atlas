@@ -80,13 +80,14 @@
 
 <section class="chan" aria-labelledby="chan-title" data-setting="update-channel">
 	<div class="head">
-		<h3 id="chan-title">{m.settings_updates_channel_title()}</h3>
+		<h3 id="chan-title">{m.settings_registry_general_update_channel_label()}</h3>
 		<Tooltip content={m.settings_updates_channel_tooltip()} side="top">
 			<Info size={13} aria-label={m.settings_updates_channel_about_aria()} />
 		</Tooltip>
-		{#if u.channelsLoading}<span class="busy"
-				><Spinner size={11} /> {m.crew_settings_browsers_row_checking()}</span
-			>{/if}
+		{#if u.channelsLoading}<span class="busy">
+				<Spinner size={11} />
+				{m.crew_settings_browsers_row_checking()}
+			</span>{/if}
 	</div>
 
 	{#if stage}<p class="stage">{stage}</p>{/if}
@@ -123,7 +124,7 @@
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<div class="seg" aria-disabled={locked} onkeydown={onkey}>
 					<SegmentedControl
-						aria-label={m.settings_updates_channel_title()}
+						aria-label={m.settings_registry_general_update_channel_label()}
 						size="sm"
 						disabled={locked}
 						value={shown}
@@ -134,8 +135,9 @@
 				{#if shownCard}
 					<p class="promise" id="chan-desc">
 						<span class="tag tone-{shownCard.tone}">{channelCopy(shownCard.view, "risk_label")}</span>
-						{#if shownCard.installed}<span class="tag plain">{m.settings_updates_channel_installed()}</span
-							>{/if}
+						{#if shownCard.installed}<span class="tag plain">
+								{m.settings_updates_channel_installed()}
+							</span>{/if}
 						{channelCopy(shownCard.view, "promise")}
 					</p>
 					<p
@@ -172,9 +174,9 @@
 				</Alert>
 			{/if}
 			<div class="actions">
-				<Button variant="ghost" size="sm" disabled={saving} onclick={() => (pending = null)}
-					>{m.common_action_cancel()}</Button
-				>
+				<Button variant="ghost" size="sm" disabled={saving} onclick={() => (pending = null)}>
+					{m.common_action_cancel()}
+				</Button>
 				{#if confirm.downgrade}
 					<Button variant="glass" size="sm" disabled={saving || !!u.running} onclick={downgrade}>
 						{#snippet leading()}<TriangleAlert size={13} />{/snippet}

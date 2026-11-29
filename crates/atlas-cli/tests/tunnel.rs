@@ -15,7 +15,7 @@ use atlas_core::scaling::HANG;
 use serde_json::Value;
 
 mod common;
-use common::{free_port, libc_kill, wait_for};
+use common::{libc_kill, reserve_port, wait_for};
 
 const BIN: &str = env!("CARGO_BIN_EXE_atlas");
 
@@ -53,6 +53,8 @@ struct Fixture {
     fake: PathBuf,
     ssh_log: PathBuf,
     fail_file: PathBuf,
+    /// The claim on `local_port` (see [`common::reserve_port`]), released with the fixture.
+    _lease: common::PortLease,
 }
 
 impl Fixture {
@@ -60,7 +62,8 @@ impl Fixture {
     /// `open_tunnel: true` action `t` writing `ran.txt`.
     fn new(tunnel_enabled: bool) -> Self {
         let dir = tempfile::TempDir::new().unwrap();
-        let local_port = free_port();
+        let lease = reserve_port();
+        let local_port = lease.port();
         let fake = dir.path().join("fake-ssh");
         std::fs::write(&fake, FAKE_SSH).unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -93,7 +96,8 @@ actions:
         let fail_file = dir.path().join("fail-msg");
         Self {
             dir,
-            local_port,
+            local_port: lease.port(),
+            _lease: lease,
             fake,
             ssh_log,
             fail_file,
@@ -194,6 +198,23 @@ impl Headless {
     }
 }
 
+impl Fixture {
+    /// Why a probe of the port failed: the tunnel's own log (it says "already accepting connections; not starting
+    /// ssh" when atlas took someone else's listener), what the fake ssh was asked, which fake ssh still runs, and what
+    /// atlas printed. A one-line "assertion failed" on a CI runner explained nothing (#496).
+    fn diagnose(&self, h: &Headless) -> String {
+        let log = std::fs::read_to_string(self.logs().join("tunnel.log")).unwrap_or_default();
+        format!(
+            "127.0.0.1:{} refused a connection while atlas reports the tunnel up\n-- status tunnel: {}\n-- ssh invocations: {:?}\n-- fake ssh pids: {:?}\n-- .logs/tunnel.log:\n{log}\n-- atlas stdout:\n{}\n-- atlas stderr:\n{}",
+            self.local_port,
+            self.status()["tunnel"],
+            self.invocations(),
+            fake_ssh_pids(self),
+            h.stdout(),
+            h.stderr()
+        )
+    }
+}
 impl Drop for Headless {
     fn drop(&mut self) {
         self.stop();
@@ -235,11 +256,13 @@ fn enabled_tunnel_starts_at_boot_with_expected_ssh_args_and_stops_on_exit() {
     assert_eq!(st["tunnel"]["local_port"], f.local_port);
     assert_eq!(st["tunnel"]["ssh_host"], "fake-host");
     assert_eq!(st["tunnel"]["remote"], "db.internal:5432");
-    assert!(port_open(f.local_port));
+    // Our own ssh was started (a foreign listener adopted instead would leave this empty, #496)...
+    let inv = f.invocations();
+    assert_eq!(inv.len(), 1, "{}", f.diagnose(&h));
+    // ...so the fake ssh holds the port for as long as atlas runs.
+    assert!(port_open(f.local_port), "{}", f.diagnose(&h));
 
     // Exact ssh invocation (BatchMode, keepalive from config, -N, -L).
-    let inv = f.invocations();
-    assert_eq!(inv.len(), 1, "{inv:?}");
     assert_eq!(
         inv[0],
         format!(
@@ -262,6 +285,46 @@ fn enabled_tunnel_starts_at_boot_with_expected_ssh_args_and_stops_on_exit() {
     });
     assert!(!port_open(f.local_port));
     assert!(!f.logs().join(".tunnel.pid").exists());
+}
+
+/// Guards #496 (`enabled_tunnel_starts_at_boot…` saw the status say `running` and then a refused connection on
+/// Linux CI). The race, made deterministic: a listener that is not atlas's holds the tunnel's local port when atlas
+/// starts, and goes away later. Contract (docs/runtime.md, SSH tunnel): the foreign listener is used as is and atlas
+/// starts no ssh, since a tunnel opened by hand is a legitimate setup; when it stops answering, the next health pass
+/// starts atlas's own ssh. The old test read the port once and failed whenever the foreign listener died between
+/// the status turning `running` and that read.
+#[test]
+fn a_foreign_listener_on_the_port_is_used_then_replaced_by_atlas_own_ssh_when_it_goes() {
+    require_python!();
+    let f = Fixture::new(true);
+    let foreign =
+        std::net::TcpListener::bind(("127.0.0.1", f.local_port)).expect("the leased port is free");
+    let mut h = f.spawn_headless();
+    f.wait_tunnel("running", HANG);
+    assert!(
+        f.invocations().is_empty(),
+        "atlas must not start ssh over a live foreign listener: {}",
+        f.diagnose(&h)
+    );
+    wait_for("foreign listener noted in tunnel.log", HANG, || {
+        std::fs::read_to_string(f.logs().join("tunnel.log"))
+            .ok()
+            .filter(|t| t.contains("already accepting connections; not starting ssh"))
+    });
+
+    // The foreign listener goes away: atlas notices on its next pass and brings up its own forward.
+    drop(foreign);
+    wait_for("atlas's own ssh took over the port", HANG, || {
+        (f.invocations().len() == 1 && fake_ssh_pids(&f).len() == 1 && port_open(f.local_port))
+            .then_some(())
+    });
+    f.wait_tunnel("running", HANG);
+    assert_eq!(f.invocations().len(), 1, "{}", f.diagnose(&h));
+
+    h.stop();
+    wait_for("ssh gone", HANG, || {
+        fake_ssh_pids(&f).is_empty().then_some(())
+    });
 }
 
 #[test]
@@ -574,7 +637,8 @@ fn a_remote_service_is_forwarded_like_a_local_one_and_comes_back_after_a_drop() 
     require_python!();
     let dir = tempfile::TempDir::new().unwrap();
     let (remote_port, _echo) = echo_server();
-    let local_port = free_port();
+    let lease = reserve_port();
+    let local_port = lease.port();
     let fake = dir.path().join("fake-ssh");
     std::fs::write(&fake, FORWARDING_SSH).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();

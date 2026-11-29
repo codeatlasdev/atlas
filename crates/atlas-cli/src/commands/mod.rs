@@ -2,6 +2,7 @@ use anyhow::Result;
 
 pub mod cache;
 pub mod config;
+pub mod crash_fingerprint;
 pub mod crew;
 pub mod crew_spawn;
 pub mod deploy;
@@ -20,6 +21,7 @@ pub mod dev;
 pub mod doctor;
 pub(crate) mod doctor_bundle;
 pub(crate) mod doctor_checks;
+pub(crate) mod doctor_winpath;
 pub mod down;
 pub mod heavy;
 pub mod hook;

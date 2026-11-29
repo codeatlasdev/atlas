@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { Button, toast } from "@codeatlasdev/ui";
+	import { clock } from "#lib/clock.svelte.ts";
+	import { Button, Switch, toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import { hostCall } from "#lib/host.ts";
 	import Group from "#lib/settings/Group.svelte";
@@ -9,6 +10,12 @@
 	import PairQr from "#lib/components/PairQr.svelte";
 	import BrowsersRow from "#lib/crew/settings/BrowsersRow.svelte";
 	import TelegramRow from "#lib/crew/settings/TelegramRow.svelte";
+	import VoiceRows from "#lib/crew/settings/VoiceRows.svelte";
+	import { DICTATION_STROKE } from "#lib/crew/voice/key.ts";
+	import { dictationKey, setMode } from "#lib/crew/voice/mode.svelte.ts";
+	import type { KeyMode } from "#lib/crew/voice/dictation.svelte.ts";
+	import { IS_MAC, label as keyLabel } from "#lib/keys.ts";
+	import GithubAppCard from "#lib/crew/settings/GithubAppCard.svelte";
 	import { secondsLeft, type PairStart } from "#lib/settings/mobile.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import {
@@ -16,10 +23,13 @@
 		saveCrewSettings,
 		type CrewServerSettings,
 	} from "#lib/crew/settings/crewSettings.ts";
+	import { modeLabel, selectableModes } from "#lib/crew/permissionMode.ts";
+	import type { CrewPolicy } from "#lib/crew/permissionMode.ts";
 	import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 	import type { AgentIntegration } from "#lib/stores/agentIntegration.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 
 	type Device = { node_id: string; name: string; revoked: boolean };
 
@@ -57,7 +67,7 @@
 		for (const h of remoteServers) {
 			void loadHost(h.key).catch(() => {});
 		}
-		const t = setInterval(() => {
+		const off = clock.every(1000, () => {
 			now = Date.now();
 			// Keep QR codes ticking; poll for new pairings while a code is live.
 			for (const [key, p] of Object.entries(pairings)) {
@@ -65,8 +75,8 @@
 					void loadHost(key).catch(() => {});
 				}
 			}
-		}, 1000);
-		return () => clearInterval(t);
+		});
+		return off;
 	});
 
 	async function startPair(key: string) {
@@ -98,7 +108,13 @@
 	}
 
 	async function doRemoveServer(key: string, name: string) {
-		if (!confirm(m.settings_agents_crew_remove_confirm({ name }))) return;
+		if (
+			!(await confirmDialog(m.settings_agents_crew_remove_confirm({ name }), {
+				confirmLabel: m.common_action_remove(),
+				destructive: true,
+			}))
+		)
+			return;
 		try {
 			await crew.removeServer(key);
 			toast.success(m.settings_agents_crew_removed({ name }));
@@ -115,6 +131,14 @@
 			toast.error(errText(e));
 		} finally {
 			pausing = { ...pausing, [key]: false };
+		}
+	}
+
+	async function savePolicy(key: string, patch: Partial<CrewPolicy>) {
+		try {
+			await crew.setPolicy(key, patch);
+		} catch (e) {
+			toast.error(errText(e));
 		}
 	}
 
@@ -236,8 +260,41 @@
 		{/if}
 
 		{#if online}
+			{@const policy = crew.policyOf(h.key)}
+			<Row
+				id="crew-default-mode-{h.key}"
+				label={m.crew_permission_default_label()}
+				description={m.crew_permission_default_hint()}
+			>
+				<select
+					class="input mode-select"
+					value={policy.default_approval}
+					aria-label={m.crew_permission_default_label()}
+					onchange={(e) =>
+						void savePolicy(h.key, {
+							default_approval: (e.currentTarget as HTMLSelectElement)
+								.value as CrewPolicy["default_approval"],
+						})}
+				>
+					{#each selectableModes(policy) as mode (mode)}
+						<option value={mode}>{modeLabel(mode)}</option>
+					{/each}
+				</select>
+			</Row>
+			<Row
+				id="crew-allow-bypass-{h.key}"
+				label={m.crew_permission_allow_bypass_label()}
+				description={m.crew_permission_allow_bypass_hint()}
+			>
+				<Switch
+					aria-label={m.crew_permission_allow_bypass_label()}
+					checked={policy.allow_bypass}
+					onchange={(v) => void savePolicy(h.key, { allow_bypass: v })}
+				/>
+			</Row>
 			<BrowsersRow hostKey={h.key} />
 			<TelegramRow hostKey={h.key} />
+			<VoiceRows hostKey={h.key} />
 		{/if}
 
 		<Row
@@ -245,11 +302,15 @@
 			label={m.settings_agents_crew_remove_server()}
 			description={m.settings_agents_crew_remove_hint()}
 		>
-			<Button size="sm" variant="ghost" onclick={() => doRemoveServer(h.key, h.name)}
-				>{m.common_action_remove()}</Button
-			>
+			<Button size="sm" variant="ghost" onclick={() => doRemoveServer(h.key, h.name)}>
+				{m.common_action_remove()}
+			</Button>
 		</Row>
 	</Group>
+
+	{#if online}
+		<GithubAppCard hostKey={h.key} serverName={h.name} />
+	{/if}
 {/each}
 
 <Group title={m.settings_agents_crew_add_server()}>
@@ -286,15 +347,38 @@
 
 <!-- i18n-ignore: a product name -->
 <Group title="GitHub">
-	<!-- i18n-ignore: a product name -->
-	<Row id="crew-github" label="GitHub" description={m.settings_agents_crew_github_description()}>
+	<Row
+		id="crew-github"
+		label={m.crew_github_app_simple_title()}
+		description={m.crew_github_app_simple_description()}
+	>
 		<Button
 			size="sm"
 			variant="ghost"
 			onclick={() => {
 				updates.open = false;
-			}}>{m.settings_agents_crew_open_workspace()}</Button
+			}}
 		>
+			{m.settings_agents_crew_open_workspace()}
+		</Button>
+	</Row>
+</Group>
+
+<Group title={m.crew_voice_settings_title()}>
+	<Row
+		id="crew-dictation-key"
+		label={m.crew_voice_key()}
+		description={m.crew_voice_key_hint({ shortcut: keyLabel(DICTATION_STROKE, IS_MAC) })}
+	>
+		<select
+			class="input mode-select"
+			value={dictationKey.mode}
+			aria-label={m.crew_voice_key()}
+			onchange={(e) => setMode((e.currentTarget as HTMLSelectElement).value as KeyMode)}
+		>
+			<option value="hold">{m.crew_voice_key_hold()}</option>
+			<option value="tap">{m.crew_voice_key_tap()}</option>
+		</select>
 	</Row>
 </Group>
 
@@ -310,8 +394,10 @@
 			onclick={() => {
 				updates.open = false;
 				replayCrewOnboarding();
-			}}>{m.settings_agents_crew_replay()}</Button
+			}}
 		>
+			{m.settings_agents_crew_replay()}
+		</Button>
 	</Row>
 </Group>
 
@@ -374,6 +460,10 @@
 	}
 	.input::placeholder {
 		color: var(--ca-text-tertiary, var(--ca-text-secondary));
+	}
+	.mode-select {
+		flex: none;
+		min-width: 0;
 	}
 	.short-replies-form {
 		display: flex;

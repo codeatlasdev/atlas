@@ -97,18 +97,18 @@
 <header data-tauri-drag-region class:inset={!docks.sidebar}>
 	<Crumbs />
 	{#if folder}
-		<span class="detected" title={m.shell_project_header_a_plain_folder_atlas_shows()}
-			>{m.shell_project_header_folder()}</span
-		>
+		<span class="detected" title={m.shell_project_header_a_plain_folder_atlas_shows()}>
+			{m.shell_project_header_folder()}
+		</span>
 	{:else}
 		<span class="pill t-{health.tone}" title={health.label}>
 			<span class="dot" class:pulse={health.tone === "ok"}></span>{health.label}
 		</span>
 	{/if}
 	{#if !folder && p.config_source === "detected"}
-		<span class="detected" title={m.shell_project_header_no_atlas_yaml_in_this()}
-			>{m.shell_project_header_auto_detected()}</span
-		>
+		<span class="detected" title={m.shell_project_header_no_atlas_yaml_in_this()}>
+			{m.shell_project_header_auto_detected()}
+		</span>
 		<Button
 			variant="ghost"
 			size="sm"
@@ -160,9 +160,9 @@
 		{/if}
 		<DropdownMenu align="end">
 			{#snippet triggerChild(props)}
-				<button type="button" {...props} class="more" aria-label={m.shell_project_header_project_menu()}
-					><Ellipsis size={16} /></button
-				>
+				<button type="button" {...props} class="more" aria-label={m.shell_project_header_project_menu()}>
+					<Ellipsis size={16} />
+				</button>
 			{/snippet}
 			<DropdownMenuItem onclick={() => store.run("ed", () => api.openEditor(p.id))}>
 				<Code size={14} />
@@ -216,8 +216,10 @@
 								type="button"
 								{...props}
 								class="split-arrow"
-								aria-label={m.shell_project_header_start_with_profile()}><ChevronDown size={13} /></button
+								aria-label={m.shell_project_header_start_with_profile()}
 							>
+								<ChevronDown size={13} />
+							</button>
 						{/snippet}
 						<DropdownMenuLabel>{m.shell_project_header_start_with_profile()}</DropdownMenuLabel>
 						{#each p.profiles as prof (prof)}
@@ -253,9 +255,10 @@
 	:global(html.opaque-window) header.inset {
 		padding-left: 10px;
 	}
-	/* Windows: the caption buttons sit over the row's right end (WindowControls.svelte). */
+	/* Windows and floating Linux: the caption buttons sit over the row's right end (WindowControls.svelte). The band
+	   only widens the row's own padding: a tiling WM has no buttons (--caption-controls 0px) and keeps its 10px (#739). */
 	:global(html.custom-chrome) header {
-		padding-right: var(--caption-controls);
+		padding-right: max(10px, var(--caption-controls));
 	}
 	header > :global(.crumbs) {
 		flex: 0 1 auto;
@@ -304,31 +307,15 @@
 		border-radius: 50%;
 		background: var(--c);
 	}
-	/* The expanding halo is a pseudo-element animated with transform + opacity (a box-shadow would repaint each frame). */
+	/* Healthy is a settled state: a still halo, no loop (one infinite animation keeps WebKitGTK compositing at 60 fps). */
 	.dot.pulse::after {
 		content: "";
 		position: absolute;
 		inset: 0;
 		border-radius: 50%;
 		background: color-mix(in oklab, var(--c) 55%, transparent);
-		animation: live 2.4s ease-out infinite;
-	}
-	@keyframes live {
-		0% {
-			transform: scale(1);
-			opacity: 1;
-		}
-		70%,
-		100% {
-			transform: scale(2.8);
-			opacity: 0;
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.dot.pulse::after {
-			animation: none;
-			opacity: 0;
-		}
+		transform: scale(2);
+		opacity: 0.5;
 	}
 	.grow {
 		flex: 1 1 24px;

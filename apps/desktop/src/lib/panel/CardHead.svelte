@@ -45,18 +45,18 @@
 			<K size={13} class="kind" />
 			<span class="n">{service.name}</span>
 			{#if service.restarts}
-				<span class="badge" title={m.panel_card_head_restarts_since_the_stack_started()}
-					>↻ {service.restarts}</span
-				>
+				<span class="badge" title={m.panel_card_head_restarts_since_the_stack_started()}>
+					↻ {service.restarts}
+				</span>
 			{/if}
 		</div>
 		<div class="meta">
-			<span class="state state-{service.state}"
-				>{stateLabel(service.state)}{service.completed_ok ? " ✓" : ""}</span
-			>
-			{#if service.paused_by}<span class="dim"
-					>{m.panel_card_head_paused_by({ paused_by: service.paused_by })}</span
-				>{/if}
+			<span class="state state-{service.state}">
+				{stateLabel(service.state)}{service.completed_ok ? " ✓" : ""}
+			</span>
+			{#if service.paused_by}<span class="dim">
+					{m.panel_card_head_paused_by({ paused_by: service.paused_by })}
+				</span>{/if}
 			{#if service.deselected}<span class="dim">{m.panel_card_head_not_selected()}</span>{/if}
 		</div>
 	</div>
@@ -87,7 +87,7 @@
 		gap: 10px;
 		min-width: 0;
 	}
-	/* A soft halo behind the ring while the service is up: the one looping animation here. */
+	/* A still halo behind the ring while the service is up (a settled state does not loop). */
 	.ring {
 		position: relative;
 		display: grid;
@@ -99,20 +99,9 @@
 		inset: 4px;
 		border-radius: 50%;
 		background: var(--ca-semantic-success);
-		opacity: 0;
-		animation: halo 2.4s ease-out infinite;
+		opacity: 0.18;
+		transform: scale(1.2);
 		pointer-events: none;
-	}
-	@keyframes halo {
-		0% {
-			opacity: 0.35;
-			transform: scale(0.7);
-		}
-		70%,
-		100% {
-			opacity: 0;
-			transform: scale(1.5);
-		}
 	}
 	.id {
 		min-width: 0;

@@ -4,6 +4,8 @@
 	"cmd_misc_cache_totals": "Line of `atlas cache status` (the total, then one per project after the project name): cache hits and misses, and the time hits saved.",
 	"cmd_misc_config_ports": "Heading of the service port list printed by `atlas config check` when the project has a port offset; {offset} is the number added to each port.",
 	"cmd_misc_config_valid": "Output of `atlas config check` when atlas.yaml has no errors; {path} is the file.",
+	"cmd_misc_crash_fingerprint_none": "Error of the hidden 'atlas crash-fingerprint' when a crash report has no message and no frame inside the executable to key on. {path} is the report file.",
+	"cmd_misc_crash_fingerprint_unreadable": "Error of the hidden 'atlas crash-fingerprint' when the report (or the --resolved file) cannot be read. {path} is the file, {error} the system's reason.",
 	"cmd_misc_dc_app_mismatch": "Detail of the desktop-app check when the app's version differs from the CLI's; {version} may be dc_unknown_version.",
 	"cmd_misc_dc_app_missing": "Detail of the desktop-app check on a machine with a graphical session and no app.",
 	"cmd_misc_dc_app_none": "Detail of the desktop-app check on a machine with no graphical session, which is fine.",
@@ -15,7 +17,7 @@
 	"cmd_misc_dc_atlas_elsewhere_fix": "Fix of the new-terminal check when another `atlas` comes first on PATH.",
 	"cmd_misc_dc_atlas_found": "Detail of the new-terminal check when it passes: the path a new terminal resolves `atlas` to.",
 	"cmd_misc_dc_atlas_missing": "Detail of the new-terminal check when it fails (the case behind issue #265).",
-	"cmd_misc_dc_atlas_missing_fix": "Fix of the new-terminal check when it fails; {command} is the curl line of the installer.",
+	"cmd_misc_dc_atlas_missing_fix": "Fix of the new-terminal check when it fails; {command} is the installer line (curl on macOS and Linux, irm on Windows).",
 	"cmd_misc_dc_fix_label": "Label before the command or step that fixes a failing check in `atlas doctor`, under the check's label.",
 	"cmd_misc_dc_host_ok": {
 		"description": "Detail of the terminal-host check when hostd answers the handshake.",
@@ -46,13 +48,13 @@
 	"cmd_misc_dc_unknown_version": "Shown as the version of an installed desktop app whose version could not be read: `<path> is an unknown version, the CLI is 1.5.0`.",
 	"cmd_misc_dc_why_hostd_silent": "Cause of a silent hostd: the handshake timed out.",
 	"cmd_misc_dc_why_probe_not_run": "Cause shown when the probe thread failed to run.",
+	"cmd_misc_dc_why_registry": {
+		"description": "Cause of a failed probe on Windows: neither the system nor the user Path value of the registry (what a new terminal gets its PATH from) could be read.",
+		"platform": "windows"
+	},
 	"cmd_misc_dc_why_shell_no_path": "Cause of a failed probe: the shell answered without a PATH.",
 	"cmd_misc_dc_why_shell_silent": "Cause of a failed probe: the login shell took too long.",
 	"cmd_misc_dc_why_start_failed": "Cause of a failed probe: the login shell could not be started.",
-	"cmd_misc_dc_why_windows": {
-		"description": "Cause of a skipped probe: a new terminal on Windows reads the registry's Path, not a shell rc.",
-		"platform": "windows"
-	},
 	"cmd_misc_dev_runner_already": "Output of `atlas dev --detach` when a runner already owns the project. The two commands stay as typed.",
 	"cmd_misc_dev_runner_started": "Output of `atlas dev --detach` once the background runner answers. The two commands stay as typed.",
 	"cmd_misc_doctor_dir_row": "Row of an Atlas temp or cache folder: its size against its cap.",
@@ -101,7 +103,12 @@
 	"cmd_misc_mcp_not_dir": "Error of `atlas mcp --dir`. Lowercase: the CLI puts `error:` before it.",
 	"cmd_misc_release_checksum_mismatch": "Error of `atlas update` and `atlas desktop`: the downloaded file does not match its sha256. Lowercase: the CLI puts `error:` before it.",
 	"cmd_misc_release_ctx_missing_asset": "Context of a failed download of a release file (the archive or its .sha256) in `atlas update` and `atlas desktop`.",
+	"cmd_misc_release_ctx_missing_signed": "Context of a failed download of SHA256SUMS or SHA256SUMS.sig for a signed release in `atlas update` and `atlas desktop`; {missing} is the missing-file sentence (cmd_misc_release_ctx_missing_asset).",
 	"cmd_misc_release_no_checksum": "Error of `atlas update` and `atlas desktop`: the checksum file is missing, so nothing is installed. Lowercase: the CLI puts `error:` before it.",
+	"cmd_misc_release_predates_signing": "Warning of `atlas update` and `atlas desktop` after a signing key is configured, when the chosen release is older than the first signed one; printed after a coloured marker.",
+	"cmd_misc_release_refusing_asset": "Context of an error of `atlas update` and `atlas desktop`: the signed SHA256SUMS has no usable line for the file, so nothing is installed. Lowercase: the CLI puts `error:` before it.",
+	"cmd_misc_release_sig_invalid": "Error of `atlas update` and `atlas desktop`: the signature of the release's SHA256SUMS is not valid for any maintainer key, so nothing is installed. Lowercase: the CLI puts `error:` before it.",
+	"cmd_misc_release_signed_by": "Line of `atlas update` and `atlas desktop` after a release's checksum signature verified, after a green check mark; {key} is the maintainer key's name.",
 	"cmd_misc_run_cache_ctx_key": "Context of `atlas run --cache` when an output path is bad or a declared tool cannot report its version.",
 	"cmd_misc_run_cache_hit": "Line on stderr of `atlas run --cache` when a stored result was restored instead of running the command; {key} is 12 characters, {count} the restored files.",
 	"cmd_misc_run_cache_not_stored_failed": "Line on stderr of `atlas run --cache`: only an exit code 0 is stored unless --cache-failures is set.",

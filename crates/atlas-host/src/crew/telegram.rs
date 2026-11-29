@@ -20,6 +20,8 @@ use crate::crew::store::{Task, TaskState};
 use crate::paths::Loaded;
 use crate::server::Hub;
 
+mod voice_notes;
+
 // ─── config ──────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -149,6 +151,34 @@ enum LinkAttempt {
     Wrong,
 }
 
+// ─── language ────────────────────────────────────────────────────────────────
+
+/// The hostd directories whose bridge speaks a fixed language (tests): a daemon the test cannot reach into
+/// builds its own bridge, so the language is registered by the directory it serves.
+#[cfg(test)]
+static SPEAKING: Mutex<Vec<(PathBuf, &'static str)>> = Mutex::new(Vec::new());
+
+/// The bridge serving `dir` speaks `tag` whatever the machine is set to (tests).
+#[cfg(test)]
+pub(crate) fn speak_in(dir: &Path, tag: &'static str) {
+    SPEAKING.lock().push((dir.to_path_buf(), tag));
+}
+
+#[cfg(test)]
+fn fixed_lang(dir: &Path) -> Option<&'static str> {
+    SPEAKING
+        .lock()
+        .iter()
+        .rev()
+        .find(|(d, _)| d == dir)
+        .map(|(_, t)| *t)
+}
+
+#[cfg(not(test))]
+fn fixed_lang(_dir: &Path) -> Option<&'static str> {
+    None
+}
+
 // ─── bridge ──────────────────────────────────────────────────────────────────
 
 pub(crate) struct TelegramBridge {
@@ -161,6 +191,8 @@ pub(crate) struct TelegramBridge {
     link: Mutex<Option<LinkCode>>,
     /// A language fixed for this bridge (tests); `None` follows the machine, see [`TelegramBridge::lang`].
     lang: Option<&'static str>,
+    /// Voice notes echoed and waiting for Send, Edit or Cancel (`voice_notes`).
+    voice: Mutex<voice_notes::VoiceState>,
 }
 
 impl TelegramBridge {
@@ -183,6 +215,7 @@ impl TelegramBridge {
                 (TelegramConfig::default(), None)
             }
         };
+        let lang = fixed_lang(&dir);
         Self {
             corrupt_aside,
             dir,
@@ -190,7 +223,8 @@ impl TelegramBridge {
             hub_weak: OnceLock::new(),
             config: Mutex::new(config),
             link: Mutex::new(None),
-            lang: None,
+            lang,
+            voice: Mutex::new(Default::default()),
         }
     }
 
@@ -263,6 +297,11 @@ impl TelegramBridge {
         status
     }
 
+    /// Whether `chat_id` is one of the owner's linked chats.
+    pub(crate) fn is_linked(&self, chat_id: i64) -> bool {
+        self.config.lock().chats.contains(&chat_id)
+    }
+
     /// True if at least one chat is linked.
     pub(crate) fn has_linked_chat(&self) -> bool {
         !self.config.lock().chats.is_empty()
@@ -287,6 +326,17 @@ impl TelegramBridge {
                 let _ = client.post(&url).json(&body).send().await;
             }
         });
+    }
+
+    /// Tell every linked chat that a call of `tool` by `crewmate_name` waited for an answer nobody gave and was
+    /// denied.
+    pub(crate) fn send_unanswered(&self, crewmate_name: &str, tool: &str) {
+        self.send_message(&t_in!(
+            self.lang(),
+            "cmd_hostd_approval_unanswered",
+            crewmate = crewmate_name,
+            tool = tool
+        ));
     }
 
     /// Tell every linked chat how `task` of `crewmate_name` ended: `done` with what the engine answered, or
@@ -532,6 +582,12 @@ impl TelegramBridge {
 
         // Format: "a:{req}:{1|0}"
         let parts: Vec<&str> = data.splitn(3, ':').collect();
+        // Format: "v:{note}:{s|e|c}", a tap on the echo of a voice note (`voice_notes`).
+        if parts.len() == 3 && parts[0] == "v" {
+            self.handle_voice_tap(chat_id, msg_id, parts[1], parts[2])
+                .await;
+            return;
+        }
         // Format: "r:{task}:{o|r}", the answer to a refusal (`send_refusal`).
         if parts.len() == 3 && parts[0] == "r" {
             self.answer_refusal(chat_id, msg_id, parts[1], parts[2] == "o")
@@ -595,11 +651,7 @@ impl TelegramBridge {
         let delivered = self
             .hub()
             .is_some_and(|hub| hub.crew.answer_action(task_id, answer.to_string()));
-        let text = match (delivered, override_it) {
-            (false, _) => t_in!(self.lang(), "crew_telegram_refusal_gone"),
-            (true, true) => t_in!(self.lang(), "crew_telegram_refusal_overridden"),
-            (true, false) => t_in!(self.lang(), "crew_telegram_refusal_retrying"),
-        };
+        let text = refusal_text(self.lang(), delivered, override_it);
         let token = self.config.lock().token.clone();
         if token.is_empty() {
             return;
@@ -674,11 +726,30 @@ impl TelegramBridge {
             return;
         }
 
+        // A voice note: transcribed here, echoed, and only a tap on Send makes a task of it.
+        if msg["voice"].is_object() || msg["audio"].is_object() {
+            self.handle_voice(chat_id, msg).await;
+            return;
+        }
+
+        // After a tap on Edit, the next plain message is the corrected text of that note.
+        if self.take_correction(chat_id, text).await {
+            return;
+        }
+
         // `/ui <message>`: the same message, for a task that changes what people see (`Task.ui`).
         let (ui, text) = strip_ui(text);
         // A UI task needs its message: a task with an empty prompt is never useful, so say how and queue nothing.
         if ui && text.is_empty() {
             self.reply(chat_id, &t_in!(self.lang(), "crew_telegram_ui_usage"))
+                .await;
+            return;
+        }
+
+        // /mode: every crewmate's permission mode; `/mode [<crewmate>] <ask|edits|bypass>` changes one. Only a linked
+        // chat gets here (the one above returns for any other), and that chat is the owner's.
+        if text == "/mode" || text.starts_with("/mode ") {
+            self.handle_mode(chat_id, text["/mode".len()..].trim())
                 .await;
             return;
         }
@@ -712,7 +783,8 @@ impl TelegramBridge {
                     .await;
                 return;
             }
-            self.create_task(chat_id, name, prompt, &[], ui).await;
+            self.create_task(chat_id, name, prompt, &[], ui, false)
+                .await;
             return;
         }
 
@@ -721,12 +793,88 @@ impl TelegramBridge {
             let crewmates = hub.crew.store.list_crewmates();
             if crewmates.len() == 1 {
                 let name = crewmates[0].name.clone();
-                self.create_task(chat_id, &name, text, &[], ui).await;
+                self.create_task(chat_id, &name, text, &[], ui, false).await;
             } else {
                 self.reply(chat_id, &t_in!(self.lang(), "crew_telegram_which_crewmate"))
                     .await;
             }
         }
+    }
+
+    /// `/mode` (no arguments): each crewmate and its permission mode. `/mode [<crewmate>] <ask|edits|bypass>`:
+    /// change one (the only crewmate when none is named), through the same command the apps use, so it is audited
+    /// with this chat as the device, broadcast, and a call that waits is decided again at once.
+    async fn handle_mode(&self, chat_id: i64, args: &str) {
+        use crate::crew::store::Mode;
+        let lang = self.lang();
+        let Some(hub) = self.hub() else {
+            return;
+        };
+        let label = |m: Mode| match m {
+            Mode::Ask => t_in!(lang, "cmd_hostd_mode_ask"),
+            Mode::Edits => t_in!(lang, "cmd_hostd_mode_edits"),
+            Mode::Bypass => t_in!(lang, "cmd_hostd_mode_bypass"),
+        };
+        let crewmates = hub.crew.store.list_crewmates();
+        if args.is_empty() {
+            let text = if crewmates.is_empty() {
+                t_in!(lang, "cmd_hostd_telegram_mode_none")
+            } else {
+                crewmates
+                    .iter()
+                    .map(|c| {
+                        t_in!(
+                            lang,
+                            "cmd_hostd_telegram_mode_line",
+                            name = c.name.as_str(),
+                            mode = label(c.mode)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            self.reply(chat_id, &text).await;
+            return;
+        }
+        // The last word is the mode; what comes before it names the crewmate.
+        let (name, word) = match args.rsplit_once(char::is_whitespace) {
+            Some((n, w)) => (n.trim(), w),
+            None => ("", args),
+        };
+        let Ok(mode) = Mode::parse(word) else {
+            self.reply(chat_id, &t_in!(lang, "cmd_hostd_telegram_mode_usage"))
+                .await;
+            return;
+        };
+        let target = if name.is_empty() {
+            (crewmates.len() == 1).then(|| &crewmates[0])
+        } else {
+            crewmates.iter().find(|c| c.name.eq_ignore_ascii_case(name))
+        };
+        let Some(c) = target else {
+            let text = if name.is_empty() {
+                t_in!(lang, "cmd_hostd_telegram_mode_usage")
+            } else {
+                t_in!(lang, "cmd_hostd_telegram_mode_not_found", name = name)
+            };
+            self.reply(chat_id, &text).await;
+            return;
+        };
+        let device = format!("telegram:{chat_id}");
+        let text = match crate::crew::approval::set_approval(&hub, &c.id, mode.as_str(), &device) {
+            Ok(_) => t_in!(
+                lang,
+                "cmd_hostd_telegram_mode_set",
+                name = c.name.as_str(),
+                mode = label(mode)
+            ),
+            Err(why) => t_in!(
+                lang,
+                "cmd_hostd_telegram_mode_refused",
+                why = String::from(why)
+            ),
+        };
+        self.reply(chat_id, &text).await;
     }
 
     /// A photo message: the largest size Telegram made of it becomes the image of a task whose prompt is the
@@ -781,7 +929,8 @@ impl TelegramBridge {
                     name: format!("telegram-{}.jpg", msg["message_id"].as_i64().unwrap_or(0)),
                     bytes,
                 };
-                self.create_task(chat_id, &name, prompt, &[image], ui).await;
+                self.create_task(chat_id, &name, prompt, &[image], ui, false)
+                    .await;
             }
             Err(e) => {
                 self.reply(
@@ -796,6 +945,14 @@ impl TelegramBridge {
     /// The bytes of a Telegram file: `getFile` for its path, then the file endpoint. Through the same base URL
     /// and `/bot<token>/` segment as every other call (`api_url`, `file_url`), never more than the image cap.
     async fn download_file(&self, file_id: &str) -> Result<Vec<u8>, String> {
+        self.download_limited(file_id, crate::crew::attachments::MAX_BYTES)
+            .await
+    }
+
+    /// [`download_file`](Self::download_file) with the cap of the caller (a voice note may be 20 MB). Err starts
+    /// with `over ` when the file is larger than `max`.
+    async fn download_limited(&self, file_id: &str, max: usize) -> Result<Vec<u8>, String> {
+        let over = || format!("over {} MiB", max / (1024 * 1024));
         let token = self.config.lock().token.clone();
         if token.is_empty() {
             return Err("no token".into());
@@ -817,13 +974,8 @@ impl TelegramBridge {
             .filter(|_| info["ok"] == true)
             .ok_or_else(|| "getFile refused".to_string())?;
         // Telegram says how big it is before it is downloaded: refuse an oversize file without fetching it.
-        if info["result"]["file_size"].as_u64().unwrap_or(0)
-            > crate::crew::attachments::MAX_BYTES as u64
-        {
-            return Err(format!(
-                "over {} MiB",
-                crate::crew::attachments::MAX_BYTES / (1024 * 1024)
-            ));
+        if info["result"]["file_size"].as_u64().unwrap_or(0) > max as u64 {
+            return Err(over());
         }
         let mut resp = client
             .get(file_url(&self.api_base, &token, path))
@@ -836,11 +988,8 @@ impl TelegramBridge {
         let mut bytes = Vec::new();
         while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
             bytes.extend_from_slice(&chunk);
-            if bytes.len() > crate::crew::attachments::MAX_BYTES {
-                return Err(format!(
-                    "over {} MiB",
-                    crate::crew::attachments::MAX_BYTES / (1024 * 1024)
-                ));
+            if bytes.len() > max {
+                return Err(over());
             }
         }
         Ok(bytes)
@@ -853,6 +1002,7 @@ impl TelegramBridge {
         prompt: &str,
         images: &[crate::crew::attachments::Incoming],
         ui: bool,
+        dictated: bool,
     ) {
         let Some(hub) = self.hub() else {
             return;
@@ -884,6 +1034,7 @@ impl TelegramBridge {
         }
         let mut task = crate::crew::store::Task::new("telegram", prompt);
         task.ui = ui;
+        task.dictated = dictated;
         let task_id = task.id.clone();
         if let Err(e) =
             crate::crew::attachments::attach(&hub.crew.store, &crewmate.id, &mut task, images)
@@ -941,12 +1092,36 @@ impl TelegramBridge {
     }
 }
 
+/// What the card message of a refused task becomes after a tap: the answer taken, or that nothing waits.
+fn refusal_text(lang: &str, delivered: bool, override_it: bool) -> String {
+    match (delivered, override_it) {
+        (false, _) => t_in!(lang, "crew_telegram_refusal_gone"),
+        (true, true) => t_in!(lang, "crew_telegram_refusal_overridden"),
+        (true, false) => t_in!(lang, "crew_telegram_refusal_retrying"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::TelegramBridge;
     use crate::crew::store::{Task, TaskState};
     use serde_json::{Value, json};
     use std::time::Duration;
+
+    /// A Telegram API that is there and hangs up at once. `reply` is fire-and-forget, so what the tests need is
+    /// an answer, not a bot. A closed port (`127.0.0.1:1`) is NOT that on Windows: a connect to a port nobody
+    /// listens on is retried by the stack for about 2 s, so each reply of a 20-iteration test cost 2 s (a 42 s
+    /// test in the Windows job's JUnit report, #520), where Linux refuses at once.
+    fn closed_api() -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                drop(s);
+            }
+        });
+        format!("http://127.0.0.1:{port}")
+    }
 
     #[test]
     fn start_link_generates_six_digit_code() {
@@ -996,7 +1171,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let b = std::sync::Arc::new(TelegramBridge::new_with_api(
             tmp.path().to_path_buf(),
-            "http://localhost:1".to_string(),
+            closed_api(),
         ));
         {
             b.config.lock().token = "tok".to_string();
@@ -1027,7 +1202,7 @@ mod tests {
     }
 
     fn bridge(tmp: &tempfile::TempDir) -> TelegramBridge {
-        let b = TelegramBridge::new_with_api(tmp.path().to_path_buf(), "http://127.0.0.1:1");
+        let b = TelegramBridge::new_with_api(tmp.path().to_path_buf(), closed_api());
         b.config.lock().token = "tok".to_string();
         b
     }
@@ -1095,10 +1270,7 @@ mod tests {
     #[tokio::test]
     async fn unlinked_chat_message_returns_quickly() {
         let tmp = tempfile::tempdir().unwrap();
-        let b = TelegramBridge::new_with_api(
-            tmp.path().to_path_buf(),
-            "http://127.0.0.1:1".to_string(),
-        );
+        let b = TelegramBridge::new_with_api(tmp.path().to_path_buf(), closed_api());
         {
             b.config.lock().token = "tok".to_string();
         }
@@ -1245,6 +1417,50 @@ mod tests {
             let mut task = Task::new("test", "x");
             task.state = TaskState::Failed;
             b.send_outcome("Ana", &task);
+            assert_eq!(telegram_call(&api).await.1["text"], want, "{lang}");
+        }
+    }
+
+    // The three endings of a refused task's card, in each language of the catalog.
+    #[test]
+    fn the_card_message_after_a_tap_speaks_the_server_language() {
+        use super::refusal_text;
+        for (lang, gone, overridden, retrying) in [
+            (
+                "en",
+                "This task is no longer waiting.",
+                "Overridden: the work is accepted.",
+                "Retrying with the reasons.",
+            ),
+            (
+                "pt-BR",
+                "Esta tarefa não está mais esperando.",
+                "Trabalho aceito mesmo assim.",
+                "Nova tentativa com os motivos.",
+            ),
+        ] {
+            assert_eq!(refusal_text(lang, false, true), gone, "{lang}");
+            assert_eq!(refusal_text(lang, false, false), gone, "{lang}");
+            assert_eq!(refusal_text(lang, true, true), overridden, "{lang}");
+            assert_eq!(refusal_text(lang, true, false), retrying, "{lang}");
+        }
+    }
+
+    // A call nobody answered is told in the server language; the tool id and the crewmate's name go in as they are.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_unanswered_call_is_told_in_the_server_language() {
+        for (lang, want) in [
+            (
+                "en",
+                "Ana waited for approval to run Bash, but nobody answered. The call was denied.",
+            ),
+            (
+                "pt-BR",
+                "Ana aguardou aprovação para executar Bash, mas ninguém respondeu. A chamada foi negada.",
+            ),
+        ] {
+            let (b, api, _tmp) = bridge_speaking(lang).await;
+            b.send_unanswered("Ana", "Bash");
             assert_eq!(telegram_call(&api).await.1["text"], want, "{lang}");
         }
     }

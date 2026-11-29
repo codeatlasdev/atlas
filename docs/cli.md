@@ -157,9 +157,11 @@ Starts all selected services (everything unless narrowed by `SERVICE…` / `--pr
 
 `--ci` does not serve the control socket. Both `--ci` and `--headless` run `pre_command` before starting services (see [pre_command](configuration.md#pre_command)).
 
+`ATLAS_CI_MIN_WAIT_SECS=<n>` replaces the 10 s minimum wait (a number of seconds; anything else keeps 10). Atlas's own test suites set it low for services that never die; a pipeline that wants to catch a service dying right after it starts should leave it alone.
+
 ### One instance per project
 
-`--ci`, `--headless` and `--detach` take the same singleton lock as the TUI. If another `atlas dev` already runs for that directory `--ci` and `--headless` print `atlas dev is already running (pid N); use 'atlas dev --status'` and exit `1`, without touching any process. The plain TUI **attaches** to a runner, and only when the lock holder is another TUI (which cannot be attached to) does it ask `Kill it and restart? [y/N]`; see [Runtime › Singleton](runtime.md#singleton-and-the-control-socket).
+`--ci`, `--headless` and `--detach` take the same singleton lock as the TUI. If another `atlas dev` already runs for that directory `--ci` and `--headless` print `` `atlas dev` is already running (pid N). Check it with `atlas dev --status`. `` and exit `1`, without touching any process. The plain TUI **attaches** to a runner, and only when the lock holder is another TUI (which cannot be attached to) does it ask `Kill it and restart? [y/N]`; see [Runtime › Singleton](runtime.md#singleton-and-the-control-socket).
 
 ### Update prompt (`atlas dev`)
 
@@ -201,7 +203,7 @@ atlas doctor --hygiene [--dry-run | --fix] [--json]
 
 Plain `atlas doctor` checks the install, each with the one command that fixes it, and exits 1 when something is broken:
 
-- **new terminal**: starts your account's shell the way a terminal does (Linux: interactive, not login; macOS: login) and asks which `atlas` it runs. Fails when there is none (re-run the installer), warns when another `atlas` comes first on `PATH` or the shell does not answer in 6 s.
+- **new terminal**: starts your account's shell the way a terminal does (Linux: interactive, not login; macOS: login) and asks which `atlas` it runs. On Windows a new terminal takes its `PATH` from the registry, not from a shell, so doctor reads the system `Path` (`HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`) and your user `Path` (`HKCU\Environment`), expands `%USERPROFILE%`-style references, and looks for `atlas.exe` along them in that order (with the `PATHEXT` extensions). Fails when there is none (re-run the installer), warns when another `atlas` comes first on `PATH` or the shell does not answer in 6 s (on Windows: when the registry cannot be read).
 - **this terminal**: whether `~/.atlas/bin` is on this shell's `PATH` (prints the `export` line).
 - **desktop app**: installed, and on the CLI's version (`atlas update`); missing with a graphical session suggests `atlas desktop`.
 - **terminal host**: whether hostd answers (it starts on demand, so only a warning).

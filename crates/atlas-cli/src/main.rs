@@ -94,6 +94,10 @@ enum Commands {
     #[command(hide = true, name = "crew-spawn")]
     CrewSpawn(commands::crew_spawn::CrewSpawnArgs),
 
+    /// The fingerprint of a crash report, to look for its issue
+    #[command(hide = true, name = "crash-fingerprint")]
+    CrashFingerprint(commands::crash_fingerprint::CrashFingerprintArgs),
+
     /// Inspect and drive Atlas Desktop terminals: ls, read, send, kill, wait
     Term(commands::hostd::TermArgs),
 
@@ -145,10 +149,16 @@ async fn main() {
     // with a ready-to-run gh issue command. Skipped when RUST_BACKTRACE is set.
     crash::install_panic_hook();
 
+    // A crewmate's `gh` is a link to this binary (`atlas_host::crew::gh_shim`): before any parsing, so it never
+    // reads like an `atlas` command line.
+    if atlas_host::crew::gh_shim::invoked_as(std::env::args_os().next().as_deref()) {
+        std::process::exit(atlas_host::crew::gh_shim::run());
+    }
+
     if let Err(e) = run().await {
-        eprintln!("{} {e}", chrome::error());
+        eprintln!("{} {}", chrome::error(), chrome::error_text(&e));
         for cause in e.chain().skip(1) {
-            eprintln!("  {} {cause}", chrome::caused_by());
+            eprintln!("  {} {}", chrome::caused_by(), chrome::cause_text(cause));
         }
         std::process::exit(1);
     }
@@ -249,11 +259,15 @@ async fn run() -> Result<()> {
     // MCP is a long-lived stdio protocol and hooks are machine-to-machine (stdout is parsed
     // by the agent): no update check, no notices.
     let is_mcp = matches!(
+        &command,
+        Commands::Crew(a) if matches!(a.command, commands::crew::CrewCommands::GitCredential(_))
+    ) || matches!(
         command,
         Commands::Mcp(_)
             | Commands::Hook(_)
             | Commands::Hostd(_)
             | Commands::CrewSpawn(_)
+            | Commands::CrashFingerprint(_)
             | Commands::Term(_)
             | Commands::Wt { .. }
             | Commands::Browser(_)
@@ -286,6 +300,7 @@ async fn run() -> Result<()> {
         Commands::Hook(args) => args.run().await?,
         Commands::Hostd(args) => args.run().await?,
         Commands::CrewSpawn(args) => args.run().await?,
+        Commands::CrashFingerprint(args) => args.run().await?,
         Commands::Term(args) => args.run().await?,
         Commands::Wt { command, json } => (commands::wt::WtArgs { command, json }).run().await?,
         Commands::Browser(args) => args.run().await?,

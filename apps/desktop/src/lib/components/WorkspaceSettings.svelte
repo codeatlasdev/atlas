@@ -94,6 +94,7 @@
 		description={m.settings_general_workspace_where_atlas_creates_checkouts_leave()}
 		stack
 	>
+		<!-- i18n-ignore: an example path, not prose -->
 		<TextInput
 			mono
 			width="100%"
@@ -177,7 +178,7 @@
 			size="sm"
 			value={auto.mode}
 			items={[
-				{ value: "off", label: m.settings_general_git_option_off() },
+				{ value: "off", label: m.settings_capture_timer_off() },
 				{ value: "merged", label: m.settings_general_workspace_cleanup_merged() },
 				{ value: "idle", label: m.settings_general_workspace_cleanup_idle() },
 			]}
@@ -207,9 +208,9 @@
 			label={c.name}
 			description={m.settings_general_workspace_cleaned({ when: ago(c.at), branch: c.branch })}
 		>
-			<Button size="sm" variant="glass" onclick={() => restore(c)}
-				>{m.settings_general_workspace_restore()}</Button
-			>
+			<Button size="sm" variant="glass" onclick={() => restore(c)}>
+				{m.settings_general_workspace_restore()}
+			</Button>
 		</Row>
 	{/each}
 </Group>
@@ -228,8 +229,10 @@
 			size="sm"
 			variant="destructive"
 			disabled={!Object.values(picked).some(Boolean)}
-			onclick={deleteSelected}>{m.settings_general_workspace_delete_selected()}</Button
+			onclick={deleteSelected}
 		>
+			{m.settings_general_workspace_delete_selected()}
+		</Button>
 	</Row>
 	{#each linked as p (p.id)}
 		{@const s = stats[p.id]}

@@ -13,7 +13,7 @@ This page is the honest version of "how much can you trust an Atlas download". I
 |---|---|---|
 | Dependency policy | `cargo deny check` (advisories from the RustSec database, licenses on an allow-list, duplicate and banned crates) runs in `bun run check`, in CI (`cargo-deny` job) and before every release. The one ignored advisory has a written reason. | [`deny.toml`](https://github.com/codeatlasdev/atlas/blob/main/deny.toml) |
 | Pinned inputs | `Cargo.lock` and `bun.lock` are committed. CI, the gate that every release runs first (`bun run check`) and the release build use `--locked`, the desktop build uses `bun install --frozen-lockfile`, and the Rust toolchain is pinned. | `Cargo.lock`, `rust-toolchain.toml` |
-| Update PRs | Dependabot opens weekly, grouped updates for Cargo, the two npm projects and GitHub Actions, so a pending dependency change is a reviewable pull request. A new version waits 7 days (`cooldown`) before its pull request, so a compromised or yanked release is usually caught first. | [`.github/dependabot.yml`](https://github.com/codeatlasdev/atlas/blob/main/.github/dependabot.yml) |
+| Update PRs | Dependabot opens weekly updates for every manifest of the repo: Cargo (the workspace and the phone app's native crate), the five bun projects, Dart and Ruby (Atlas Mobile), the push relay's Go module and builder image, and GitHub Actions (workflows and composite actions). Minor and patch updates come grouped, one pull request per ecosystem, and each major gets its own; the action pins come as one pull request for all. A new version waits 7 days (`cooldown`) before its pull request, so a compromised or yanked release is usually caught first. `bun run deps:outdated` reports the same set locally. | [`.github/dependabot.yml`](https://github.com/codeatlasdev/atlas/blob/main/.github/dependabot.yml) |
 | Pinned actions | Every `uses:` in the workflows is pinned to a full commit SHA with the exact version in a comment (`# v7.0.1`). | `.github/workflows/*.yml`, `.github/actions/*` |
 | Workflow audit | actionlint (syntax, expressions, shellcheck of `run:` blocks) and [zizmor](https://docs.zizmor.sh) (template injection, credential persistence, cache poisoning, excessive permissions, unpinned actions) run in `bun run check` and the `Workflow lint` CI job. Every suppression is in `.github/zizmor.yml` with its reason. | `scripts/lint-workflows.sh` |
 | Least privilege CI | Every workflow sets `permissions: contents: read`; the `Plan` job adds `actions: read` and `pull-requests: read`, the `CI` aggregate job has none, and only the `publish` job of `release.yml` raises it (`contents: write`). Every checkout uses `persist-credentials: false`. Pull requests from forks run with a read-only token and no secrets; untrusted text (the pull request title) reaches scripts only through `env`. | `.github/workflows/*.yml` |
@@ -26,14 +26,14 @@ This page is the honest version of "how much can you trust an Atlas download". I
 
 ## What is deliberately not claimed
 
-- **No SLSA level.** Atlas builds on GitHub-hosted runners from the tag, but publishes no signed provenance document and claims no SLSA level.
-- **No GitHub artifact attestations yet.** They need the GitHub Actions OIDC token of a hosted run (`id-token: write`), which release builds now have, so they are possible; they are not enabled. A hosted job that only attests files already uploaded would prove "these bytes were uploaded", not "these bytes were built from this commit", so attest the build job's own output when this is turned on.
+- **No SLSA level.** Atlas builds on GitHub-hosted runners from the tag and the `attest` job records a GitHub attestation for the published assets, but claims no SLSA level above build level 1.
+- **The attestation is of what `publish` collected, not of what each build job produced.** The `attest` job runs after the build jobs, over the `SHA256SUMS` that `publish` computed from their artifacts, so it proves "this workflow run published these bytes", not "these bytes were built from this commit". Attesting each build job's own output would prove more; it is not done.
 - **Developer ID signing needs the secrets.** A build without them (a fork, or before they are configured) is ad-hoc signed and Gatekeeper may ask for confirmation on first open of a downloaded app; a signed build still needs one online check for a bare CLI binary, which cannot be stapled. The installer and `atlas update` fetch with `curl`, which is the path that works without a prompt.
 - **Not reproducible bit for bit.** Code signing and the macOS bundle embed timestamps; nothing here promises two builds are byte identical.
-- **No signed checksum file yet** (it is in the list below). The SBOM is best effort, see the table above.
+- **The signed checksum file is enforced from the first signed release, not before.** Until then `signed_since` is unset and clients check the `.sha256` only ([docs/release.md](release.md#release-signing)). The SBOM is best effort, see the table above.
 - **No third-party audit.** Dependencies are screened by `cargo deny`, not reviewed line by line.
 
-Provenance in one sentence: *built on GitHub-hosted runners from the tag, Developer ID signed and notarized on macOS (ad-hoc without the secrets), checksummed.*
+Provenance in one sentence: *built on GitHub-hosted runners from the tag, Developer ID signed and notarized on macOS (ad-hoc without the secrets), checksummed, attested by GitHub, and (from the first signed release) `SHA256SUMS` signed offline by a maintainer.*
 
 ## Release checklist addition
 
@@ -138,20 +138,9 @@ Apply at <https://www.bestpractices.dev> with the repository URL. The table maps
 
 The criteria text is on the badge site and changes; re-read each answer when you apply.
 
-### 9. A signed `SHA256SUMS`
+### 9. A signed `SHA256SUMS` (built; enforced from the first signed release)
 
-Today a `.sha256` next to an asset protects against a corrupted download, not against a tampered release, because both come from the same place. Publish one `SHA256SUMS` per release and sign it with one of:
-
-```bash
-# keyless, bound to the maintainer's identity, logged in Rekor; opens a browser
-shasum -a 256 atlas-*.tar.gz Atlas-*.dmg Atlas-*.app.tar.gz > SHA256SUMS
-cosign sign-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json
-
-# or a plain key pair, no network needed
-minisign -Sm SHA256SUMS
-```
-
-Verify with `cosign verify-blob --bundle SHA256SUMS.sigstore.json --certificate-identity <maintainer email> --certificate-oidc-issuer <issuer> SHA256SUMS`, or `minisign -Vm SHA256SUMS -P <public key>`. Put the public key or identity in `SECURITY.md`. The Scorecard *Signed-Releases* check looks for `*.sigstore.json`, `*.minisig`, `*.sig` and `*.asc` among the release assets, so this also improves that score. Teach `atlas update` to verify the signature only once it ships with a pinned public key; until then it is documentation, not a guarantee.
+A `.sha256` next to an asset protects against a corrupted download, not against a tampered release, because both come from the same place. Each release's `SHA256SUMS` is now signed offline by a maintainer (OpenSSH `sshsig`, namespace `atlas-release`; `scripts/release-sign.sh`) and the CLI verifies it with the keys in `crates/atlas-core/data/release-keys.json`, which is what a stolen upload token, a compromised account or a poisoned workflow cannot forge. Why an offline SSH key and not Sigstore keyless or minisign as the trust anchor, the threat table, key rotation and the transition: [docs/release.md](release.md#release-signing) and `SECURITY.md#verifying-downloads`. The Scorecard *Signed-Releases* check looks for `*.sig` among the release assets, so the first signed release also improves that score. Remaining: turn on immutable releases (below) at that release.
 
 ### 10. Developer ID signing and notarization
 

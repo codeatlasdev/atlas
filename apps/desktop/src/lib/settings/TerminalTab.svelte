@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button, Select, SegmentedControl, Switch } from "@codeatlasdev/ui";
-	import { gpu, setGpuTerminal } from "#lib/stores/gpu.svelte.ts";
+	import { gpu } from "#lib/stores/gpu.svelte.ts";
+	import { setGpuTerminal } from "#lib/stores/gpuControl.ts";
 	import { prefs } from "#lib/stores/prefs.svelte.ts";
 	import { themes } from "#lib/stores/theme.svelte.ts";
 	import type { Prefs } from "#lib/prefs.ts";
@@ -51,7 +52,7 @@
 </script>
 
 <Group title={m.settings_terminal_tab_renderer()}>
-	{#if gpu.supported}
+	{#if gpu.offered}
 		<Row
 			id="gpu"
 			label={m.settings_terminal_tab_fast_terminal_gpu()}
@@ -66,9 +67,14 @@
 				{#if gpu.terminal && gpu.hostTooOld}
 					<div class="notice">
 						<span>{m.settings_terminal_tab_the_running_terminal_host_is()}</span>
-						<Button size="sm" variant="outlined" onclick={restart}
-							>{m.settings_terminal_tab_restart_terminal_host()}</Button
-						>
+						<Button size="sm" variant="outlined" onclick={restart}>
+							{m.settings_terminal_tab_restart_terminal_host()}
+						</Button>
+					</div>
+				{/if}
+				{#if gpu.restartNeeded}
+					<div class="notice">
+						<span>{m.settings_terminal_tab_restart_to_apply_fast_terminal()}</span>
 					</div>
 				{/if}
 			{/snippet}
@@ -76,12 +82,12 @@
 	{/if}
 	<Row
 		id="host-restart"
-		label={m.settings_terminal_tab_terminal_host()}
+		label={m.settings_host_name()}
 		description={m.settings_terminal_tab_the_background_process_that_keeps()}
 	>
-		<Button size="sm" variant="outlined" onclick={restart}
-			>{m.settings_terminal_tab_restart_terminal_host()}</Button
-		>
+		<Button size="sm" variant="outlined" onclick={restart}>
+			{m.settings_terminal_tab_restart_terminal_host()}
+		</Button>
 	</Row>
 </Group>
 
@@ -315,7 +321,7 @@
 					{ value: "both", label: m.settings_terminal_tab_option_both() },
 					{ value: "left", label: m.settings_terminal_tab_option_left() },
 					{ value: "right", label: m.settings_terminal_tab_option_right() },
-					{ value: "none", label: m.settings_general_git_option_off() },
+					{ value: "none", label: m.settings_capture_timer_off() },
 				]}
 				onchange={(v) => save({ option_as_alt: v as Prefs["terminal"]["option_as_alt"] })}
 			/>

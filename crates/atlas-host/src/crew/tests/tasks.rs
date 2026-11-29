@@ -164,9 +164,10 @@ async fn pty_agent_starts_inside_the_crewmate_project() {
     .await;
 
     let ran_in = std::fs::read_to_string(&mark).expect("agent ran");
+    // Both sides canonical (a temp dir is a symlink on macOS: `/var` is `/private/var`, #597).
     assert_eq!(
-        ran_in.trim(),
-        project.canonicalize().unwrap().to_string_lossy()
+        atlas_core::paths::canonical(std::path::Path::new(ran_in.trim())).unwrap(),
+        atlas_core::paths::canonical(&project).unwrap()
     );
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
@@ -816,7 +817,7 @@ async fn crewmate_tasks_json_contract() {
 /// Guards against a rename breaking the TS types that read this field.
 #[test]
 fn crewmate_setup_step_serializes_as_snake_case() {
-    use crate::crew::store::{Approval, Crewmate};
+    use crate::crew::store::{Crewmate, Mode};
 
     let crewmate_with_step = Crewmate {
         id: "test-id".into(),
@@ -824,7 +825,7 @@ fn crewmate_setup_step_serializes_as_snake_case() {
         role: String::new(),
         agent: "omp".into(),
         workdir: None,
-        approval: Approval::Auto,
+        mode: Mode::Bypass,
         routines: vec![],
         triggers: vec![],
         look: None,
@@ -832,6 +833,7 @@ fn crewmate_setup_step_serializes_as_snake_case() {
         project: None,
         setup_step: Some("name".into()),
         short_replies: None,
+        spoken_replies: false,
         created_at: 0,
     };
     let v = serde_json::to_value(&crewmate_with_step).unwrap();

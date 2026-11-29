@@ -19,6 +19,7 @@
 	"workbench_explorer_menu_stage": "File tree menu item that stages the file's changes",
 	"workbench_explorer_new_file": "File tree button and menu item",
 	"workbench_explorer_new_file_name": "Accessible name of the field that names a new file",
+	"workbench_explorer_new_file_placeholder": "Placeholder of the inline box where you type the name of a new file in the file panel: an example file name with an extension.",
 	"workbench_explorer_new_folder": "File tree button and menu item",
 	"workbench_explorer_new_name": "Accessible name of the field that renames a file",
 	"workbench_explorer_reveal_active_file": "File tree header button that selects the open file in the tree",
@@ -64,7 +65,10 @@
 	"workbench_markdown_bar_link": "Tooltip and accessible name of the Markdown toolbar button that inserts a link.",
 	"workbench_markdown_bar_markdown_formatting": "Accessible name (aria-label, read by screen readers) of a <div> element, in MarkdownBar (apps/desktop/src/lib/components/MarkdownBar.svelte). Extracted by i18n:extract: refine this description on review.",
 	"workbench_markdown_bar_numbered_list": "Tooltip and accessible name of the Markdown toolbar button that turns lines into a numbered list.",
-	"workbench_markdown_bar_preview": "Tooltip and accessible name of the Markdown toolbar button that shows the rendered Markdown instead of the source.",
+	"workbench_markdown_bar_preview": {
+		"description": "Tooltip and accessible name of the Markdown toolbar button that shows the rendered Markdown instead of the source.",
+		"distinct": "a button (a verb, 'Pré-visualizar'); the other is a row label (a noun)"
+	},
 	"workbench_new_tab_menu_close_all": "Tab menu item that closes every tab of the group",
 	"workbench_new_tab_menu_close_others": "Tab menu item that closes every tab of the group but the active one",
 	"workbench_new_tab_menu_new_omp_chat": "Menu item that opens a chat with omp",

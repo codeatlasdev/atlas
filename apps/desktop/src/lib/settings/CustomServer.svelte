@@ -84,7 +84,7 @@
 
 <div class="custom">
 	<label class="field">
-		<span class="name">{m.settings_editor_custom_command()}</span>
+		<span class="name">{m.settings_agents_agent_command()}</span>
 		<FieldInput
 			class="text mono"
 			style="width: 100%"
@@ -101,6 +101,7 @@
 
 	<label class="field">
 		<span class="name">{m.settings_editor_custom_args()}</span>
+		<!-- i18n-ignore: an example flag, not prose -->
 		<FieldInput
 			class="text mono"
 			style="width: 100%"
@@ -180,8 +181,10 @@
 			size="sm"
 			variant="outlined"
 			disabled={!hasCustom(pref) && !argsDraft && !initDraft && !settingsDraft}
-			onclick={reset}>{m.settings_editor_custom_reset()}</Button
+			onclick={reset}
 		>
+			{m.settings_editor_custom_reset()}
+		</Button>
 		<span class="note">{m.settings_editor_custom_apply_note()}</span>
 	</div>
 </div>

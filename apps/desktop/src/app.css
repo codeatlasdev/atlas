@@ -42,6 +42,13 @@ html.opaque-window,
 html.opaque-window body {
 	background: var(--ca-surface-sunken) !important;
 }
+/* Linux with the native terminal in use (`startGround` ran): the terminal is a Wayland subsurface BELOW the page, so the
+   root must not paint over its slot. The ground engine owns the backdrop (`.window-ground`, one hole per slot), as on
+   macOS; more specific than the rule above, so it wins. */
+html.ground-holes.opaque-window,
+html.ground-holes.opaque-window body {
+	background: transparent !important;
+}
 /* Windows and Linux: no traffic lights over the content, the peeking sidebar can use the full height. */
 html.opaque-window .peek-panel {
 	top: 8px;
@@ -74,7 +81,7 @@ html.custom-chrome.tiling-wm {
 	--dur: 200ms;
 	--dur-slow: 260ms;
 
-	/* Space accent; the shell overrides these on the content root per space. */
+	/* Space accent defaults; each layer overrides them (SpaceLayer) and the few leaves outside a layer carry their own (+layout.svelte). */
 	--space-accent: var(--ca-brand-main);
 	--space-tint: transparent;
 	--dot-ok: var(--atlas-state-success, var(--ca-semantic-success));
@@ -125,6 +132,13 @@ html.custom-chrome.tiling-wm {
 	display: flex;
 	height: 100vh;
 	overflow: hidden;
+}
+
+/* Holds the crew workspace's place (same box and ground as `.crewmates-workspace`) while its module loads. */
+.crew-pending {
+	width: 100%;
+	height: 100%;
+	background: var(--ca-surface-base);
 }
 
 /* The pinned sidebar takes its width from the flex row; hiding animates it to 0 so the
@@ -251,21 +265,21 @@ html.custom-chrome.tiling-wm {
 html.ground-holes .content {
 	background: transparent;
 }
-html.ground-holes .content::before {
+html.ground-holes .space-wash {
 	display: none;
 }
 /* With the sidebar hidden the content owns the whole window. */
 .content.full {
 	margin-left: var(--window-pad);
 }
-/* A wash of the space's hue behind everything, so each space feels like its own place. */
-.content::before {
-	content: "";
+/* A wash of the space's hue behind everything, so each space feels like its own place. A leaf of its own that carries
+   `--space-tint` (+layout.svelte): on `.content` or `.app` the custom property would restyle everything below it. */
+.space-wash {
 	position: absolute;
 	z-index: -1;
 	inset: 0;
 	pointer-events: none;
-	background: radial-gradient(120% 60% at 0% 0%, var(--space-tint), transparent 70%);
+	background: radial-gradient(120% 60% at 0% 0%, var(--space-tint, transparent), transparent 70%);
 	transition: background var(--dur-slow) var(--ease);
 }
 
@@ -416,6 +430,15 @@ html.ground-holes .content::before {
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;
 	}
+}
+
+/* A resting window (hidden, or blurred past `blurGraceMs`: lib/clock.svelte.ts sets `data-resting`) runs no CSS motion: WebKitGTK
+   never reports a window on another workspace or behind another as hidden, and one running animation keeps the whole
+   web process -> UI process -> compositor pipeline at 60 fps (docs/perf/linux-webkit-study.md). */
+html[data-resting] *,
+html[data-resting] *::before,
+html[data-resting] *::after {
+	animation-play-state: paused !important;
 }
 
 /* Native app feel: `nativeFeel()` (kit, started in lib/shell/session.svelte.ts) hides every focus ring until the keyboard

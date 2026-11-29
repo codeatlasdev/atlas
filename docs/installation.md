@@ -140,7 +140,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 - **Scope:** `atlas.exe`, `atlas-desktop.exe`, the NSIS installer and `Atlas-Setup.exe` of each release, built by GitHub Actions from the version tag and signed by SignPath after a maintainer approves the request. Signing is **pending the Foundation's approval**; until then these files are unsigned.
 - **Team roles:** Committers and reviewers are the repository maintainers ([GOVERNANCE.md](https://github.com/codeatlasdev/atlas/blob/main/GOVERNANCE.md)). Approvers are the members of the GitHub team [`atlas-maintainers`](https://github.com/orgs/codeatlasdev/teams/atlas-maintainers).
-- **Privacy:** Atlas does not transfer data to other systems unless you ask it to. No telemetry, analytics, crash reporting or accounts. The one request it makes on its own is an update check that reads the public releases of `codeatlasdev/atlas` on GitHub (Atlas Desktop has a *Check for updates automatically* switch in Settings); installing or updating downloads the release from GitHub. Nothing is sent to CodeAtlas or SignPath. The full list is in [PRIVACY.md](https://github.com/codeatlasdev/atlas/blob/main/PRIVACY.md).
+- **Privacy:** Atlas does not transfer data to other systems unless you ask it to. No telemetry, analytics, crash reporting or accounts. The one request it makes on its own is an update check that reads the public releases of `codeatlasdev/atlas` on GitHub (Atlas Desktop has a *Check automatically* switch under Settings → General → Updates); installing or updating downloads the release from GitHub. Nothing is sent to CodeAtlas or SignPath. The full list is in [PRIVACY.md](https://github.com/codeatlasdev/atlas/blob/main/PRIVACY.md).
 
 ## Update
 
@@ -168,8 +168,8 @@ You need:
 
   ```bash
   sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu-gtk-module libappindicator-gtk3 librsvg xdotool   # Arch
-  sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev   # Debian/Ubuntu
-  sudo dnf install webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel libxdo-devel   # Fedora
+  sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libasound2-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev   # Debian/Ubuntu
+  sudo dnf install webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel libxdo-devel alsa-lib-devel   # Fedora
   ```
 
   The CLI alone needs none of them (`cargo build --release -p atlas-cli`).

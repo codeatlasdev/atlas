@@ -487,7 +487,10 @@ mod tests {
     #[test]
     fn gtk_overlay_scrollbars_are_turned_off_unless_the_user_chose() {
         assert!(overlay_scrolling_off(lookup(&[])));
-        assert!(overlay_scrolling_off(lookup(&[("GTK_OVERLAY_SCROLLING", "")])));
+        assert!(overlay_scrolling_off(lookup(&[(
+            "GTK_OVERLAY_SCROLLING",
+            ""
+        )])));
         for v in ["0", "1", "true"] {
             assert!(
                 !overlay_scrolling_off(lookup(&[("GTK_OVERLAY_SCROLLING", v)])),

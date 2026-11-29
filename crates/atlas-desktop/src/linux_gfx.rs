@@ -207,9 +207,23 @@ fn default_im_module() -> ImModule {
     im
 }
 
+/// Whether Atlas turns GTK's overlay scrollbars off: unless the user set `GTK_OVERLAY_SCROLLING` themselves (to anything,
+/// `1` included). With them on, every scroll of an `overflow: auto` element, by the user or by script, starts a fade
+/// animation that WebKitGTK draws at 60 Hz for about four seconds after the scroll, with no style, layout or paint work
+/// behind it (#289). A streaming chat scrolls on every line it adds: measured 20.6 % of a core against 17.2 % without.
+/// No CSS reaches it (`scrollbar-width`, `scrollbar-color`, `::-webkit-scrollbar`, `overflow`, `will-change` and
+/// `contain` were tried): only an element with no scrollbar (`overflow: hidden`) is free of it.
+pub fn overlay_scrolling_off(var: impl Fn(&str) -> Option<String>) -> bool {
+    var("GTK_OVERLAY_SCROLLING").is_none_or(|v| v.is_empty())
+}
+
 /// Write the line to the app log (Linux only: nothing else paints through WebKitGTK).
 #[cfg(target_os = "linux")]
 pub fn log_startup() {
+    if overlay_scrolling_off(|k| std::env::var(k).ok()) {
+        // SAFETY: as in `default_im_module`: this runs before GTK, WebKit and the workers that read the environment.
+        unsafe { std::env::set_var("GTK_OVERLAY_SCROLLING", "0") };
+    }
     let im = default_im_module();
     let env: BTreeMap<String, String> = std::env::vars().collect();
     let nvidia = std::fs::read_to_string("/proc/driver/nvidia/version").ok();
@@ -466,5 +480,19 @@ mod tests {
             im(&[("WAYLAND_DISPLAY", "wayland-1")], false),
             (ImModule::NoInputMethod, 1)
         );
+    }
+
+    /// #289: a scroll of any `overflow: auto` element starts GTK's overlay-scrollbar animation, which WebKitGTK draws
+    /// at 60 Hz for ~4 s after each scroll (the chat does it on every line a streaming answer adds).
+    #[test]
+    fn gtk_overlay_scrollbars_are_turned_off_unless_the_user_chose() {
+        assert!(overlay_scrolling_off(lookup(&[])));
+        assert!(overlay_scrolling_off(lookup(&[("GTK_OVERLAY_SCROLLING", "")])));
+        for v in ["0", "1", "true"] {
+            assert!(
+                !overlay_scrolling_off(lookup(&[("GTK_OVERLAY_SCROLLING", v)])),
+                "{v}"
+            );
+        }
     }
 }

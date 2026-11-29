@@ -155,16 +155,16 @@ enum LinkAttempt {
 
 /// The hostd directories whose bridge speaks a fixed language (tests): a daemon the test cannot reach into
 /// builds its own bridge, so the language is registered by the directory it serves.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 static SPEAKING: Mutex<Vec<(PathBuf, &'static str)>> = Mutex::new(Vec::new());
 
 /// The bridge serving `dir` speaks `tag` whatever the machine is set to (tests).
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn speak_in(dir: &Path, tag: &'static str) {
     SPEAKING.lock().push((dir.to_path_buf(), tag));
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn fixed_lang(dir: &Path) -> Option<&'static str> {
     SPEAKING
         .lock()
@@ -174,7 +174,7 @@ fn fixed_lang(dir: &Path) -> Option<&'static str> {
         .map(|(_, t)| *t)
 }
 
-#[cfg(not(test))]
+#[cfg(not(all(test, unix)))]
 fn fixed_lang(_dir: &Path) -> Option<&'static str> {
     None
 }

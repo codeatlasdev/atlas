@@ -60,11 +60,46 @@ What changed:
 | native, this change | 0.48 / 0.46 / 0.49 % | 18 | 1.41 / 0.50 / 1.76 |
 | xterm.js, this change (unfocused page, as the earlier tables) | 0.56 / 0.53 / 0.57 % | 20 | 0.73 / 0.94 / 1.30 |
 | xterm.js, base | 1.12 / 1.09 / 1.01 % | 30 | 1.10 / 1.99 / 0.66 |
-| xterm.js, helper textarea focused (this change; the sink fix does not apply to it) | 1.54 / 1.52 / 1.47 % | 97 | 0.63 / 2.31 / 1.07 |
+| xterm.js, helper textarea focused (the sink fix does not apply to it; fixed by the next section) | 1.54 / 1.52 / 1.47 % | 97 | 0.63 / 2.31 / 1.07 |
 
 **The 0.5 % target is met: 0.46-0.49 % against 0.53-0.57 % for xterm.js.** Base measured higher than the 1.1-1.2 % above (2.0-2.1 %): this machine has 433 processes (hostd's scan alone: 0.7 %) and the build has `debug-assertions`; read the comparison within this table only. Windows that started at load 2 or more are marked: the focused-xterm window at 2.31 is in the row above (marked, 1.52 %), one at 13.6 (1.50 %) is `discarded` by `summ.py` and in no cell; its repeat started at 1.07 (1.47 %). Raw windows with the per-thread split: [terminal-linux-idle-wakeups.jsonl](terminal-linux-idle-wakeups.jsonl); tools: [terminal-linux-idle-tools/](terminal-linux-idle-tools/). What is left (18 wakeups/s, none of them traced further): the web process (7), the app's tokio worker (3.7), hostd's sweeper (0.5/s) and tokio workers. [INFERENCE: the web process's remaining wakeups are WebKit's own timers; no stack was taken.] The 16 ms process-table scan was timed with a Python loop over `/proc/*/stat` on this machine.
 
-Not changed: `xterm.js` with its helper textarea focused costs 1.5 % for the same reason (a collapsed caret in a textarea); the fix would be the same selection trick on xterm's own textarea and is not part of this change.
+## A focused xterm.js terminal, and the other focused fields ([#289](https://github.com/codeatlasdev/atlas/issues/289))
+
+The row above that says xterm.js costs 1.5 % with its helper textarea focused is the same cause as the native sink's: a collapsed caret in a focused textarea keeps WebKit's caret animator and display link running (97 wakeups a second). `keepTextareaAtRest` (`apps/desktop/src/lib/xtermInput.ts`, the guard that already emptied the textarea for #23) now leaves it on the native sink's selected U+200B placeholder (`components/terminal/sink.ts`) once it has been quiet for 1.5 s.
+
+| xterm.js terminal, idle, page focused | total CPU (3 windows) | wakeups/s | load before |
+|---|---|---|---|
+| helper textarea focused, main | 0.96 / 0.91 / 0.88 % | 96-98 | 2.17 (marked) / 1.10 / 1.43 |
+| helper textarea focused, this change | 0.32 / 0.32 / 0.32 % | 18-21 | 1.38 / 1.03 / 1.15 |
+| nothing focused, this change | 0.33 / 0.32 / 0.34 % | 20-21 | 1.35 / 1.23 / 1.20 |
+
+Measured on main after the dependency update ([#791](https://github.com/codeatlasdev/atlas/pull/791): Rust 1.100, xterm.js 6.0.0 unchanged, Svelte 5.59, Vite 8.3), the machine freshly rebooted (fewer processes, so lower absolute numbers than the first series, which on the earlier boot read 1.50-1.58 % focused on main and 0.52-0.56 % with the change, 97-99 against 19-20 wakeups/s; both series are in the raw file, `before-rebase` and `main-791`). Compare within a series only.
+
+Windows alternated main / change / unfocused, same release build, private headless sway, one idle bash terminal, 30 s after 25 s of settling; raw: [xterm-focused-caret-wakeups.jsonl](xterm-focused-caret-wakeups.jsonl). A focused terminal now costs what an unfocused one does.
+
+**Why the placeholder is set after a delay, not at once.** The first version rested at every keyup and measured the same 0.55 %, and broke the PRIMARY selection: a `wl-copy --primary` sentinel became the placeholder after the first capital letter (xterm lets the browser insert capitals, spaces and non-ASCII, which replaces the selected placeholder; the sweep then selected a new one). WebKitGTK publishes a range selection made inside a user gesture, which includes the timers it queues for about a second. Emptying the field exactly as before after each key (a collapsed caret publishes nothing) and setting the placeholder only after `REST_DELAY_MS` (1.5 s) of quiet keeps the sentinel through typing, IME commits and paste (`terminal-linux-idle-tools/bisect.sh` logs every write to the field and the PRIMARY content after each key). The cost is a collapsed caret while the user types and for 1.5 s after.
+
+Checked live on the private sway, a focused xterm.js terminal reading what the pty receives (`terminal-linux-idle-tools/live.sh`, `stty raw` + `cat`), main against this change, byte for byte the same: typing with capitals and a Backspace, `é ç ñ ü 你`, arrows, Ctrl+C, Ctrl+Shift+V paste of two lines, and with a private fcitx5 (pinyin) preedit, commit with space, commit with Enter, Backspace inside a preedit (`你好women中文` both). No placeholder byte ever reached the pty. Not checked: a native `paste` event from a middle-click (the synthetic button 2 from `swaymsg seat cursor press` never produced a paste event in main either, so it is covered by the unit test only); screen reader mode (unit test only: the textarea stays empty and never rests).
+
+### Other focused fields
+
+The caret cost is per focused editable, so the same private-sway method was run with each other always-focused surface idle (release build, 30 s windows after 25 s):
+
+| focused, idle | CPU | wakeups/s | what it is |
+|---|---|---|---|
+| nothing focused (reference) | 0.51 % | 18 | |
+| sidebar "Filter worktrees" input | 2.32 % | 124 | a text input with a collapsed caret |
+| chat composer (`<textarea>`, chat tab with omp ready) | 2.22 / 2.29 % | 131 | the same, blurred: 0.55 % / 20 |
+| editor (CodeMirror), before | 22.2 / 22.2 % (14.0 % on main after #791) | 814 / 787 (873) | blurred: 0.53 % / 19 |
+| editor, `.cm-cursorLayer` animation off by a style rule (experiment, from the run log) | 2.18 / 2.19 % | 126 / 124 | |
+| editor, this change | 2.28 / 2.27 % (1.41 / 1.40 % on main after #791) | 124 / 123 (129 / 126) | |
+
+- **The editor's 22 % was not the native caret.** CodeMirror blinks its drawn caret with a CSS animation (`cm-blink` on `.cm-cursorLayer`), and WebKitGTK ticks it at the display rate for as long as the editor is focused: the UI process's main thread alone woke 200 times a second. `editor/blinkRest.ts` rests the animation after 10 s without a key, click or focus (GTK's own `gtk-cursor-blink-timeout`; the native terminal's blink does the same, `term/blink.rs`), and any edit or caret move starts it again. What is left (2.3 %) is the native caret of the contenteditable.
+- **Inputs and the chat composer keep their 2.2-2.3 %.** It is the collapsed-caret cost this page started with, but these fields hold the user's own text and the caret in them is the thing they are looking at: a selected placeholder would replace what they typed, and hiding the caret (`caret-color: transparent` does not stop the animator either, measured) would make the field unusable. The composer takes focus with its tab, so a visible, idle chat pays it; a search field is open only while it is used. They are reported, not changed.
+- **A chat tab whose process has not said `ready` costs 24 % of a core** (900-1,700 wakeups a second, focused or not): `Transcript.svelte` shows `<Spinner />` with "Starting omp…" and WebKitGTK animates it at the display rate. Seen with a stand-in process that never answered; it stops when omp reports ready (the `ready` rows above). Not changed here.
+
+Tests (each seen red first; `xtermInput.test.ts` drives the real `@xterm/xterm` with the event order WebKitGTK produces): the textarea rests only after the quiet period and never before; every key empties it in its own task and restarts the period (collapsed selection, so nothing for PRIMARY); typing, an IME composition (including a pause in the middle of it) and a second composition send exactly the composed text and never the placeholder; paste sends once; screen reader mode never rests; `stop()` leaves no timer. Breaking the code on purpose: `REST_DELAY_MS = 0` fails 11 tests, not emptying the placeholder at `compositionstart` fails the two composition tests, resting in screen reader mode fails its test. `editor/blinkRest.test.ts`: the class appears after 10 s, an edit or a caret move removes it and restarts the period, a held key never lets it rest, a destroyed editor leaves no timer, the stylesheet carries the `animation: none !important` rule for that class, and the editor built by `editorExtensions` has it (removing it from `setup.ts` fails that test).
 
 ## Tests
 

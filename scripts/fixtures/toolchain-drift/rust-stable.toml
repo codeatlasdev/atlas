@@ -1,0 +1,6 @@
+manifest-version = "2"
+date = "2026-11-27"
+
+[pkg.rustc]
+version = "1.100.1 (20ddd0171 2026-11-25)"
+git_commit_hash = "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf"

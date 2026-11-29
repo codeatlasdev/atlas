@@ -10,7 +10,11 @@
 # - <cache-dir> holds the .deb files the install needed (what the runner image did not have), `packages.txt` and
 #   `image.txt` (the runner image version they were saved on). Restored by actions/cache, keyed by OS, arch and package list,
 #   with the image version only in the key it is saved under, so a new runner image still restores the last cache:
-#   - same image version: they are installed with dpkg and no mirror is asked;
+#   - same image version: apt-get installs those files with `--no-download`, and no mirror is asked. Not `dpkg -i`: dpkg
+#     takes the files in name order and refuses an upgrade whose new half `Breaks` the installed other half
+#     (libasound2-data 1.2.15.3-1ubuntu1.2 before libasound2t64, on image 20261122), and leaves the files it did unpack
+#     half-installed, so the mirror round after it failed too ("unmet dependencies", PR #812). apt orders the pair and,
+#     when it cannot solve, stops before dpkg runs, so the mirror round starts from a clean system;
 #   - older image: they are put in apt's archive directory and the normal path below runs, so apt downloads only what is
 #     missing or newer and reuses the rest. The files that are still the installed versions are cached again.
 # - otherwise: apt-get update and the download from azure.archive.ubuntu.com, and when that fails or runs out of time the
@@ -65,7 +69,11 @@ shopt -s nullglob
 image="${CI_APT_IMAGE:-${ImageVersion:-}}"
 cached=("$dir"/*.deb)
 if [[ -f "$dir/packages.txt" && -f "$dir/image.txt" && "$(cat "$dir/image.txt")" == "$image" && -n "$image" ]]; then
-  if ((${#cached[@]} == 0)) || ${sudo_cmd[@]+"${sudo_cmd[@]}"} dpkg -i "${cached[@]}"; then
+  local_debs=()
+  for f in ${cached[@]+"${cached[@]}"}; do
+    case "$f" in /*) local_debs+=("$f") ;; *) local_debs+=("$PWD/$f") ;; esac # apt reads a path as a file only with a /
+  done
+  if ((${#cached[@]} == 0)) || ${sudo_cmd[@]+"${sudo_cmd[@]}"} apt-get install -y -q --no-install-recommends --no-download "${apt_opts[@]}" "${local_debs[@]}"; then
     log "${pkgs[*]} installed from the cache (${#cached[@]} files, no mirror)"
     exit 0
   fi

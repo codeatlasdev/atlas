@@ -45,7 +45,7 @@ runs:
         read -ra pkgs <<<"$PACKAGES"
         "$GITHUB_WORKSPACE/scripts/ci-apt.sh" "$CACHE_DIR" "${pkgs[@]}"
 
-    # Saved only from main and release branches (same rule as the cargo cache): root installs these files with dpkg
+    # Saved only from main and release branches (same rule as the cargo cache): root installs these files with apt-get
     # later, so a pull request never writes them.
     - name: Save the packages
       if: ${{ steps.cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) }}

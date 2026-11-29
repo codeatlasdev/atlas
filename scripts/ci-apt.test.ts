@@ -1,5 +1,5 @@
 // scripts/ci-apt.sh, the CI's apt install (#604): from the cache without asking a mirror, and with a time limit and one retry
-// when it has to. `sudo`, `apt-get` and `dpkg` are shims that log every call; the verdicts (what ran, what was cached, the
+// when it has to. `sudo`, `apt-get` and `dpkg-query` are shims that log every call; the verdicts (what ran, what was cached, the
 // exit status) are the script's. "Slow" is a shim that hangs, and the limits are seconds here, not minutes.
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -23,6 +23,8 @@ if [ -n "$NET_FAIL" ]; then case "$*" in
   *--download-only*) echo "Err:1 http://x/ubuntu resolute/main amd64 libva2 amd64 2.23.0-1"; echo "  Connection failed [IP: 1.2.3.4 80]"; echo "E: Failed to fetch http://x/ubuntu/pool/libva2.deb"; exit 100 ;;
 esac; fi
 [ -z "$UNKNOWN_PACKAGE" ] || case "$*" in *--download-only*) echo "E: Unable to locate package nosuchpkg"; exit 100 ;; esac
+# The cache's own install (local files, no download): what apt prints when it cannot solve them, before dpkg runs.
+[ -z "$LOCAL_FAILS" ] || case "$*" in *--no-download*) echo "E: Unmet dependencies."; exit 100 ;; esac
 case "$*" in
 *--download-only*)
   # The Nth download call hangs while N <= HANG_DOWNLOADS: a mirror that gives a few bytes a minute.
@@ -62,7 +64,6 @@ function runner() {
 	shim("sudo", '#!/bin/sh\nexec "$@"\n');
 	shim("apt-get", APT_GET);
 	shim("dpkg-query", DPKG_QUERY);
-	shim("dpkg", `#!/bin/sh\necho "dpkg $*" >> "$LOG"\n[ -z "$DPKG_FAILS" ]\n`);
 	const run = (env: Record<string, string> = {}, ...packages: string[]) => {
 		const p = Bun.spawnSync(["bash", script, cache, ...(packages.length ? packages : ["ffmpeg", "sway"])], {
 			env: {
@@ -102,7 +103,7 @@ describe.skipIf(process.platform === "win32")("ci-apt.sh", () => {
 		expect(readFileSync(join(r.cache, "packages.txt"), "utf8")).toBe("ffmpeg\nsway\n");
 	});
 
-	test("a warm cache installs with dpkg and never asks the mirror", () => {
+	test("a warm cache installs its files through apt, without a download, and never asks the mirror", () => {
 		const r = runner();
 		expect(r.run().code).toBe(0);
 		const warm = r.calls().length;
@@ -110,7 +111,10 @@ describe.skipIf(process.platform === "win32")("ci-apt.sh", () => {
 		expect(res.code).toBe(0);
 		const after = r.calls().slice(warm);
 		expect(after).toHaveLength(1);
-		expect(after[0]).toMatch(/^dpkg -i .*libbar_1_amd64\.deb .*libfoo_1_amd64\.deb$/);
+		// Through apt's resolver (it orders an upgrade pair that Breaks its old half; dpkg -i in name order did not, #812),
+		// as absolute paths (apt reads an argument as a file only with a /).
+		expect(after[0]).toMatch(/^apt-get install .*--no-download .* \/\S*\/libbar_1_amd64\.deb \/\S*\/libfoo_1_amd64\.deb$/);
+		expect(after[0]).not.toContain("update");
 		expect(res.out).toContain("from the cache");
 	});
 
@@ -119,7 +123,7 @@ describe.skipIf(process.platform === "win32")("ci-apt.sh", () => {
 		expect(r.run().code).toBe(0);
 		// A new runner: the first run's downloads are not in its apt archives.
 		for (const f of ["libfoo_1_amd64.deb", "libbar_1_amd64.deb"]) rmSync(join(r.archives, f));
-		const res = r.run({ DPKG_FAILS: "1" });
+		const res = r.run({ LOCAL_FAILS: "1" });
 		expect(res.code).toBe(0);
 		expect(res.out).toContain("did not install");
 		expect(r.calls().filter((c) => c.startsWith("apt-get update"))).toHaveLength(2);
@@ -226,7 +230,7 @@ describe.skipIf(process.platform === "win32")("ci-apt.sh", () => {
 		const res = r.run({ CI_APT_IMAGE: "image-2", FOO: "2" });
 		expect(res.code).toBe(0);
 		const after = r.calls().slice(warm);
-		expect(after.some((c) => c.startsWith("dpkg -i"))).toBe(false); // not the same-image fast path
+		expect(after.some((c) => c.includes("--no-download"))).toBe(false); // not the same-image fast path
 		expect(after.map((c) => c.split(" ").slice(0, 2).join(" "))).toEqual(["apt-get update", "apt-get install", "apt-get install"]);
 		expect(res.out).toContain("2 cached files from an older runner image put in apt's archives");
 		// libbar was reused from the cache; libfoo 1 was replaced by 2 and is not cached any more.
@@ -236,7 +240,7 @@ describe.skipIf(process.platform === "win32")("ci-apt.sh", () => {
 		const again = r.calls().length;
 		expect(r.run({ CI_APT_IMAGE: "image-2" }).code).toBe(0);
 		expect(r.calls().slice(again)).toHaveLength(1);
-		expect(r.calls().slice(again)[0]).toMatch(/^dpkg -i/);
+		expect(r.calls().slice(again)[0]).toMatch(/^apt-get install .*--no-download/);
 	});
 
 	test("an older image's cache with the mirror down fails as the network, not as a cache problem", () => {

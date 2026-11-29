@@ -1,6 +1,9 @@
 name: apt-diag
 on:
   workflow_dispatch:
+  push:
+    branches: [fix/ci-apt-cache-resolver]
+    paths: [.github/workflows/apt-diag.yml]
 permissions:
   contents: read
 jobs:

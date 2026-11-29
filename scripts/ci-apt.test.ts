@@ -23,6 +23,10 @@ if [ -n "$NET_FAIL" ]; then case "$*" in
   *--download-only*) echo "Err:1 http://x/ubuntu resolute/main amd64 libva2 amd64 2.23.0-1"; echo "  Connection failed [IP: 1.2.3.4 80]"; echo "E: Failed to fetch http://x/ubuntu/pool/libva2.deb"; exit 100 ;;
 esac; fi
 [ -z "$UNKNOWN_PACKAGE" ] || case "$*" in *--download-only*) echo "E: Unable to locate package nosuchpkg"; exit 100 ;; esac
+# A file given by path whose version is also in the package lists is fetched by its archive name (apt picks the mirror's copy
+# of the same version), and --no-download forbids the fetch unless apt's archive directory already holds that file: a runner
+# that has only the restored cache dir fails on the stale-list packages (run 46299549709, "Unable to fetch some archives").
+[ -z "$ARCHIVE_LOOKUP" ] || case "$*" in *--no-download*) for a; do case "$a" in *.deb) [ -e "$ARCHIVES/$(basename "$a")" ] || { echo "E: Unable to fetch some archives, maybe run apt update or try with --fix-missing?"; exit 100; } ;; esac; done ;; esac
 # The cache's own install (local files, no download): what apt prints when it cannot solve them, before dpkg runs.
 [ -z "$LOCAL_FAILS" ] || case "$*" in *--no-download*) echo "E: Unmet dependencies."; exit 100 ;; esac
 case "$*" in
@@ -30,7 +34,7 @@ case "$*" in
   # The Nth download call hangs while N <= HANG_DOWNLOADS: a mirror that gives a few bytes a minute.
   n=$(grep -c -e '--download-only' "$LOG")
   if [ "$n" -le "\${HANG_DOWNLOADS:-0}" ]; then exec sleep 60; fi
-  : > "$ARCHIVES/libfoo_\${FOO:-1}_amd64.deb"
+  [ -n "$MIRROR_LACKS_FOO" ] || : > "$ARCHIVES/libfoo_\${FOO:-1}_amd64.deb"
   : > "$ARCHIVES/libbar_1_amd64.deb"
   ;;
 update*) ;;
@@ -72,6 +76,8 @@ function runner() {
 				LOG: log,
 				ARCHIVES: archives,
 				INSTALLED: join(d, "installed"),
+				ARCHIVE_LOOKUP: "1",
+				GITHUB_OUTPUT: join(d, "output"),
 				CI_APT_IMAGE: "image-1",
 				CI_APT_ARCHIVES: archives,
 				CI_APT_MIRROR: "", // only the image's own sources; the fast mirror has its tests below
@@ -86,7 +92,9 @@ function runner() {
 	// The fast mirror on: an x86_64 Ubuntu whose os-release names a codename.
 	const fast = { CI_APT_MIRROR: "http://fast.test/ubuntu/", CI_APT_ARCH: "x86_64", CI_APT_OS_RELEASE: join(d, "os-release") };
 	const calls = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
-	return { run, calls, cache, archives, fast };
+	// The action's Save step reads this: true only when the packages came from the cache itself.
+	const fromCache = () => (existsSync(join(d, "output")) ? readFileSync(join(d, "output"), "utf8") : "").trim().split("\n").filter((l) => l.startsWith("from-cache=")).pop();
+	return { run, calls, cache, archives, fast, fromCache };
 }
 
 describe.skipIf(process.platform === "win32")("ci-apt.sh", () => {
@@ -101,6 +109,7 @@ describe.skipIf(process.platform === "win32")("ci-apt.sh", () => {
 		// The two downloaded files, not the one the image already had, and the package list the cache is keyed by.
 		expect(readdirSync(r.cache).sort()).toEqual(["image.txt", "libbar_1_amd64.deb", "libfoo_1_amd64.deb", "packages.txt"]);
 		expect(readFileSync(join(r.cache, "packages.txt"), "utf8")).toBe("ffmpeg\nsway\n");
+		expect(r.fromCache()).toBe("from-cache=false");
 	});
 
 	test("a warm cache installs its files through apt, without a download, and never asks the mirror", () => {
@@ -116,6 +125,24 @@ describe.skipIf(process.platform === "win32")("ci-apt.sh", () => {
 		expect(after[0]).toMatch(/^apt-get install .*--no-download .* \/\S*\/libbar_1_amd64\.deb \/\S*\/libfoo_1_amd64\.deb$/);
 		expect(after[0]).not.toContain("update");
 		expect(res.out).toContain("from the cache");
+		expect(r.fromCache()).toBe("from-cache=true");
+	});
+
+	// Run 46299549709: the cache held all 248 files, yet apt stopped with "Unable to fetch some archives": on a new runner the files
+	// were only in the restored dir, and apt asks its archive directory for any package whose version is also in the lists.
+	test("a cache on a runner that has only the restored dir installs: its files are put in apt's archives first", () => {
+		const r = runner();
+		expect(r.run().code).toBe(0);
+		for (const f of ["libfoo_1_amd64.deb", "libbar_1_amd64.deb"]) rmSync(join(r.archives, f));
+		const warm = r.calls().length;
+		const res = r.run();
+		expect(res.code).toBe(0);
+		expect(res.out).toContain("installed from the cache (2 files, no mirror)");
+		expect(res.out).not.toContain("did not install");
+		const after = r.calls().slice(warm);
+		expect(after).toHaveLength(1);
+		expect(after[0]).toContain("--no-download");
+		expect(r.fromCache()).toBe("from-cache=true");
 	});
 
 	test("a cache whose packages do not install is dropped and the mirror is used, which fills the cache again", () => {
@@ -128,6 +155,20 @@ describe.skipIf(process.platform === "win32")("ci-apt.sh", () => {
 		expect(res.out).toContain("did not install");
 		expect(r.calls().filter((c) => c.startsWith("apt-get update"))).toHaveLength(2);
 		expect(readdirSync(r.cache).sort()).toEqual(["image.txt", "libbar_1_amd64.deb", "libfoo_1_amd64.deb", "packages.txt"]);
+		// This run did not install from the cache: the action saves a fresh one, which later runs restore first.
+		expect(r.fromCache()).toBe("from-cache=false");
+	});
+
+	// A cache that did not install still holds files apt reuses (it downloads only what is missing): they stay in the new cache,
+	// or the cache saved after the fallback would be the incomplete one again.
+	test("after a cache that did not install, the files apt reused from it are cached again with what it downloaded", () => {
+		const r = runner();
+		expect(r.run().code).toBe(0);
+		for (const f of ["libfoo_1_amd64.deb", "libbar_1_amd64.deb"]) rmSync(join(r.archives, f));
+		const res = r.run({ LOCAL_FAILS: "1", MIRROR_LACKS_FOO: "1" }); // the mirror only downloads libbar: libfoo is the cache's
+		expect(res.code).toBe(0);
+		expect(readdirSync(r.cache).sort()).toEqual(["image.txt", "libbar_1_amd64.deb", "libfoo_1_amd64.deb", "packages.txt"]);
+		expect(r.fromCache()).toBe("from-cache=false");
 	});
 
 	// Incident (#604): a mirror that crawled held the job for 14 min, then 25+ min. A stalled download is ended and retried once.
@@ -236,6 +277,7 @@ describe.skipIf(process.platform === "win32")("ci-apt.sh", () => {
 		// libbar was reused from the cache; libfoo 1 was replaced by 2 and is not cached any more.
 		expect(readdirSync(r.cache).sort()).toEqual(["image.txt", "libbar_1_amd64.deb", "libfoo_2_amd64.deb", "packages.txt"]);
 		expect(readFileSync(join(r.cache, "image.txt"), "utf8")).toBe("image-2\n");
+		expect(r.fromCache()).toBe("from-cache=false");
 		// The next run on image 2 is the fast path.
 		const again = r.calls().length;
 		expect(r.run({ CI_APT_IMAGE: "image-2" }).code).toBe(0);

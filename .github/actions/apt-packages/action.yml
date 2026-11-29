@@ -21,12 +21,19 @@ runs:
         PACKAGES: ${{ inputs.packages }}
       run: |
         # `base` is what the cache is for (OS, arch, package list; `v1` is the manual bump when the cache format changes).
-        # The image version is only in the key a cache is saved under: it changes with every runner image, and a restore
-        # that needed it would miss on every new image until `main` had saved (scripts/ci-apt.sh uses an older image's
-        # files as a head start: apt fetches only what is missing or newer).
+        # Caches are immutable, so a run that did not install from the cache itself (it was cold, from an older runner image,
+        # or what it restored did not install) saves a new one under `base-image-run-attempt`; restores prefer the newest
+        # of the same image, then the newest of any image (scripts/ci-apt.sh uses an older image's files as a head start:
+        # apt fetches only what is missing or newer). A run that installed from its cache saves nothing, so the repository
+        # holds one cache per package list and image version, plus one per time a cache stopped installing; GitHub drops
+        # what was not restored for 7 days and the least recently used past 10 GB (the three lists are ~270 MB per image).
         base="apt-v1-${ImageOS:-linux}-$(uname -m)-$(printf '%s' "$PACKAGES" | sha256sum | cut -c1-16)"
-        echo "base=$base" >> "$GITHUB_OUTPUT"
-        echo "key=$base-${ImageVersion:-none}" >> "$GITHUB_OUTPUT"
+        image="${ImageVersion:-none}"
+        {
+          echo "image=$base-$image-"
+          echo "base=$base-"
+          echo "key=$base-$image-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        } >> "$GITHUB_OUTPUT"
 
     - name: Restore the packages
       id: cache
@@ -34,9 +41,12 @@ runs:
       with:
         path: ${{ runner.temp }}/apt-debs
         key: ${{ steps.key.outputs.key }}
-        restore-keys: ${{ steps.key.outputs.base }}-
+        restore-keys: |
+          ${{ steps.key.outputs.image }}
+          ${{ steps.key.outputs.base }}
 
     - name: Install
+      id: install
       shell: bash
       env:
         PACKAGES: ${{ inputs.packages }}
@@ -46,9 +56,9 @@ runs:
         "$GITHUB_WORKSPACE/scripts/ci-apt.sh" "$CACHE_DIR" "${pkgs[@]}"
 
     # Saved only from main and release branches (same rule as the cargo cache): root installs these files with apt-get
-    # later, so a pull request never writes them.
+    # later, so a pull request never writes them. Not when the script installed from the cache itself (`from-cache`).
     - name: Save the packages
-      if: ${{ steps.cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) }}
+      if: ${{ steps.install.outputs.from-cache != 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) }}
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/apt-debs

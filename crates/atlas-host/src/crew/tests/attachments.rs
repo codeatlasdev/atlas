@@ -713,8 +713,12 @@ async fn a_telegram_photo_creates_a_task_with_the_image() {
             .any(|p| p == "/file/bot123:abc/photos/file_1.jpg"),
         "the file must come from /file/bot<token>/: {seen:?}"
     );
-    let queued = wait_for("the confirmation", || sent.lock().first().cloned()).await;
-    assert!(queued.contains("queued"), "{queued}");
+    // Not the first text: the task may fail at once on a machine without the agent (CI), and that notice can reach
+    // the fake before the confirmation does.
+    wait_for("the confirmation", || {
+        sent.lock().iter().find(|t| t.contains("queued")).cloned()
+    })
+    .await;
     client.call("shutdown", json!({})).await.ok();
 }
 

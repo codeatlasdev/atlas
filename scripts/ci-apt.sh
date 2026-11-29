@@ -10,9 +10,18 @@
 # - <cache-dir> holds the .deb files the install needed (what the runner image did not have), `packages.txt` and
 #   `image.txt` (the runner image version they were saved on). Restored by actions/cache, keyed by OS, arch and package list,
 #   with the image version only in the key it is saved under, so a new runner image still restores the last cache:
-#   - same image version: they are installed with dpkg and no mirror is asked;
-#   - older image: they are put in apt's archive directory and the normal path below runs, so apt downloads only what is
+#   Every cached file is first put in apt's archive directory: for a package whose version is also in the package lists apt
+#   fetches the file by its archive name, even when it is given by path, and `--no-download` forbids that fetch unless the
+#   file is there (run 46299549709: "Unable to fetch some archives" with all 248 files restored). Then:
+#   - same image version: apt-get installs those files with `--no-download`, and no mirror is asked. Not `dpkg -i`: dpkg
+#     takes the files in name order and refuses an upgrade whose new half `Breaks` the installed other half
+#     (libasound2-data 1.2.15.3-1ubuntu1.2 before libasound2t64, on image 20261122), and leaves the files it did unpack
+#     half-installed, so the mirror round after it failed too ("unmet dependencies", PR #812). apt orders the pair and,
+#     when it cannot solve, stops before dpkg runs, so the mirror round starts from a clean system;
+#   - older image, or a same-image set that did not install: the normal path below runs, so apt downloads only what is
 #     missing or newer and reuses the rest. The files that are still the installed versions are cached again.
+#   `from-cache=true|false` goes to $GITHUB_OUTPUT: the action saves a new cache for every run that did not install from
+#   the cache itself, so a cache that stopped installing (or an older image's) is replaced, not kept for ever.
 # - otherwise: apt-get update and the download from azure.archive.ubuntu.com, and when that fails or runs out of time the
 #   same from the image's own sources; then the install from what was downloaded. Every call has a time limit, so a stalled
 #   mirror fails in minutes, not at the job's limit; the downloaded files are copied into <cache-dir> for the action to save.
@@ -64,14 +73,27 @@ bounded() {
 shopt -s nullglob
 image="${CI_APT_IMAGE:-${ImageVersion:-}}"
 cached=("$dir"/*.deb)
+# The files apt already had before anything of the cache is put there: they are the image's, not the cache's.
+had=" $(printf '%s ' "$archives"/*.deb) "
+from_cache() { if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "from-cache=$1" >>"$GITHUB_OUTPUT"; fi; }
+if ((${#cached[@]} > 0)); then
+  ${sudo_cmd[@]+"${sudo_cmd[@]}"} cp "${cached[@]}" "$archives"/ || log "could not seed apt's archives from the cache; downloading everything"
+fi
 if [[ -f "$dir/packages.txt" && -f "$dir/image.txt" && "$(cat "$dir/image.txt")" == "$image" && -n "$image" ]]; then
-  if ((${#cached[@]} == 0)) || ${sudo_cmd[@]+"${sudo_cmd[@]}"} dpkg -i "${cached[@]}"; then
+  local_debs=()
+  for f in ${cached[@]+"${cached[@]}"}; do
+    case "$f" in /*) local_debs+=("$f") ;; *) local_debs+=("$PWD/$f") ;; esac # apt reads a path as a file only with a /
+  done
+  if ((${#cached[@]} == 0)) || ${sudo_cmd[@]+"${sudo_cmd[@]}"} apt-get install -y -q --no-install-recommends --no-download "${apt_opts[@]}" "${local_debs[@]}"; then
+    from_cache true
     log "${pkgs[*]} installed from the cache (${#cached[@]} files, no mirror)"
     exit 0
   fi
   log "the cached packages did not install; using a mirror"
+  # The files stay in apt's archives (it reuses what is still current) and are cached again below if they are installed.
   rm -f "$dir/packages.txt" "$dir/image.txt" "${cached[@]}"
-  cached=()
+elif ((${#cached[@]} > 0)); then
+  log "${#cached[@]} cached files from an older runner image put in apt's archives"
 fi
 
 # The mirrors to try, in order; "" is the image's own sources. The fast one needs Ubuntu on amd64 (arm64 is on ports.ubuntu.com).
@@ -145,12 +167,6 @@ round() {
 }
 
 mkdir -p "$dir"
-had=" $(printf '%s ' "$archives"/*.deb) "
-# An older image's cache: its files are what apt may reuse, so put them where apt looks.
-if ((${#cached[@]} > 0)); then
-  ${sudo_cmd[@]+"${sudo_cmd[@]}"} cp "${cached[@]}" "$archives"/ || log "could not seed apt's archives from the cache; downloading everything"
-  log "${#cached[@]} cached files from an older runner image put in apt's archives"
-fi
 downloaded=0
 for m in "${rounds[@]}"; do
   if round "$m"; then
@@ -187,4 +203,5 @@ for f in "$archives"/*.deb; do
 done
 printf '%s\n' "${pkgs[@]}" >"$dir/packages.txt"
 printf '%s\n' "$image" >"$dir/image.txt"
+from_cache false
 log "${pkgs[*]} installed from ${round_mirror:-the image sources}; $kept files cached"

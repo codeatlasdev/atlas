@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Every dependency of the repo, one command per job (docs/contributing.md, "Updating dependencies"):
 #   scripts/deps.sh outdated   read-only: what is behind its latest release, per ecosystem
+#   scripts/deps.sh toolchains  read-only: only the pinned toolchains (Rust, Go, Flutter, tauri-cli) against their latest stable
 #   scripts/deps.sh update     move everything to its latest release (majors included), minus the holds below
 # The set of manifests is the same as .github/dependabot.yml. A missing tool skips its ecosystem with a note.
 # After `update`: `bun run check:changed`, fix what a major broke, or add a hold here with its reason.
@@ -29,17 +30,15 @@ outdated() {
   if has flutter; then (cd apps/mobile && flutter pub outdated) || true; else skip flutter flutter; fi
   head_ "bundler (apps/mobile)"
   if has bundle; then (cd apps/mobile && bundle outdated --only-explicit) || true; else skip bundle bundler; fi
-  head_ "toolchains (pinned -> latest stable)"
-  local rust go flutter
-  rust=$(curl -fsS https://static.rust-lang.org/dist/channel-rust-stable.toml | sed -n '/^\[pkg.rustc\]/,/^version/s/^version = "\([0-9.]*\).*/\1/p' || true)
-  go=$(curl -fsS 'https://go.dev/dl/?mode=json' | sed -n 's/.*"version": *"go\([0-9.]*\)".*/\1/p' | head -1 || true)
-  flutter=$(curl -fsS https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json |
-    bun -e 'const j=await Bun.stdin.json();console.log(j.releases.find(r=>r.hash===j.current_release.stable).version)' || true)
-  echo "rust     $(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml) -> ${rust:-?}  (rust-toolchain.toml)"
-  echo "go       $(sed -n 's/^go //p' services/push-relay/go.mod) -> ${go:-?}  (go.mod and services/push-relay/Dockerfile)"
-  echo "flutter  $(sed -n 's/^  flutter: *//p' apps/mobile/pubspec.yaml) -> ${flutter:-?}  (apps/mobile/pubspec.yaml)"
-  echo "tauri-cli $(scripts/setup.sh --tauri-version) -> $(curl -fsS -A atlas-deps https://crates.io/api/v1/crates/tauri-cli | sed -n 's/.*"max_stable_version":"\([^"]*\)".*/\1/p' || true)  (scripts/setup.sh)"
+  toolchains
   echo "github actions: Dependabot (.github/dependabot.yml) moves the SHA pins"
+}
+
+# Rust, Go, Flutter and tauri-cli against their latest stable, each with its release date and the 7-day cooldown
+# (scripts/toolchain-drift.ts). `--sync-issue` is the weekly workflow's: it keeps the one issue in step.
+toolchains() {
+  head_ "toolchains (pinned -> latest stable)"
+  bun scripts/toolchain-drift.ts "$@"
 }
 
 update() {
@@ -58,10 +57,12 @@ update() {
   echo
   echo "Next: bun run check:changed. Not moved by this script: rust-toolchain.toml, the Flutter pin in apps/mobile/pubspec.yaml,"
   echo "the Go builder image (services/push-relay/Dockerfile, same minor as go.mod), TAURI_CLI_VERSION (scripts/setup.sh)."
+  echo "'scripts/deps.sh toolchains' lists which of them are behind; the weekly Toolchain drift workflow keeps an issue of it."
 }
 
 case "${1:-}" in
   outdated) outdated ;;
+  toolchains) shift; toolchains "$@" ;;
   update) update ;;
-  *) echo "usage: scripts/deps.sh outdated|update" >&2; exit 2 ;;
+  *) echo "usage: scripts/deps.sh outdated|toolchains|update" >&2; exit 2 ;;
 esac

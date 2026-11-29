@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use atlas_i18n::t;
+use atlas_i18n::t_in;
 use serde_json::{Value, json};
 
 use super::{TelegramBridge, api_url};
@@ -71,6 +71,7 @@ fn data(id: &str, action: char) -> String {
 impl TelegramBridge {
     /// A voice note (or an audio file) from a linked chat.
     pub(super) async fn handle_voice(&self, chat_id: i64, msg: &Value) {
+        let lang = self.lang();
         let Some(hub) = self.hub() else {
             return;
         };
@@ -102,8 +103,8 @@ impl TelegramBridge {
         };
         let Some(crewmate) = crewmate else {
             let text = match &name {
-                Some(n) => t!("cmd_hostd_telegram_mode_not_found", name = n.as_str()),
-                None => t!("cmd_hostd_telegram_voice_which"),
+                Some(n) => t_in!(lang, "cmd_hostd_telegram_mode_not_found", name = n.as_str()),
+                None => t_in!(lang, "cmd_hostd_telegram_voice_which"),
             };
             self.reply(chat_id, &text).await;
             return;
@@ -113,7 +114,8 @@ impl TelegramBridge {
         if size > MAX_BYTES {
             self.reply(
                 chat_id,
-                &t!(
+                &t_in!(
+                    lang,
                     "cmd_hostd_telegram_voice_too_big",
                     mb = (MAX_BYTES / (1024 * 1024)).to_string()
                 ),
@@ -128,12 +130,13 @@ impl TelegramBridge {
             Ok(b) => b,
             Err(e) => {
                 let text = if e.starts_with("over ") {
-                    t!(
+                    t_in!(
+                        lang,
                         "cmd_hostd_telegram_voice_too_big",
                         mb = (MAX_BYTES / (1024 * 1024)).to_string()
                     )
                 } else {
-                    t!("cmd_hostd_telegram_voice_unreadable")
+                    t_in!(lang, "cmd_hostd_telegram_voice_unreadable")
                 };
                 self.reply(chat_id, &text).await;
                 return;
@@ -144,7 +147,7 @@ impl TelegramBridge {
             match voice::engine::decode_to_pcm(&dir, &bytes, audio::MAX_SECONDS).await {
                 Ok(v) => v,
                 Err(_) => {
-                    self.reply(chat_id, &t!("cmd_hostd_telegram_voice_unreadable"))
+                    self.reply(chat_id, &t_in!(lang, "cmd_hostd_telegram_voice_unreadable"))
                         .await;
                     return;
                 }
@@ -155,16 +158,17 @@ impl TelegramBridge {
         let transcript = match heard {
             Ok(t) => t,
             Err(f) => {
-                self.reply(chat_id, &failure_text(&f)).await;
+                self.reply(chat_id, &failure_text(self.lang(), &f)).await;
                 return;
             }
         };
         if transcript.text.trim().is_empty() {
-            self.reply(chat_id, &t!("cmd_hostd_telegram_voice_silent"))
+            self.reply(chat_id, &t_in!(lang, "cmd_hostd_telegram_voice_silent"))
                 .await;
             return;
         }
-        let mut echo = t!(
+        let mut echo = t_in!(
+            lang,
             "cmd_hostd_telegram_voice_echo",
             text = transcript.text.as_str(),
             engine = transcript.label.as_str(),
@@ -172,7 +176,8 @@ impl TelegramBridge {
         );
         if longer {
             echo.push('\n');
-            echo.push_str(&t!(
+            echo.push_str(&t_in!(
+                lang,
                 "cmd_hostd_telegram_voice_truncated",
                 seconds = audio::MAX_SECONDS.to_string()
             ));
@@ -197,10 +202,13 @@ impl TelegramBridge {
         crewmate_id: &str,
         transcript: &str,
     ) -> Option<String> {
+        let lang = self.lang();
         let origin = format!("telegram:{chat_id}");
         let verdict = match card::waiting(hub, crewmate_id) {
             card::Waiting::Nothing => return None,
-            card::Waiting::Several => return Some(t!("cmd_hostd_telegram_voice_answer_several")),
+            card::Waiting::Several => {
+                return Some(t_in!(lang, "cmd_hostd_telegram_voice_answer_several"));
+            }
             card::Waiting::Approval { pane, req } => {
                 card::approve(hub, &pane, &req, transcript, None, &origin)
             }
@@ -209,8 +217,9 @@ impl TelegramBridge {
             }
         };
         Some(match verdict {
-            Ok(v) => verdict_text(&v, transcript),
-            Err(e) => e,
+            Ok(v) => verdict_text(lang, &v, transcript),
+            // Nothing was decided (a stale request, a card that is gone): why, as the apps would say it.
+            Err(why) => t_in!(lang, "cmd_hostd_telegram_voice_answer_failed", why = why),
         })
     }
 
@@ -236,9 +245,9 @@ impl TelegramBridge {
             "chat_id": chat_id,
             "text": echo,
             "reply_markup": {"inline_keyboard": [[
-                {"text": t!("cmd_hostd_telegram_voice_send"), "callback_data": data(&id, 's')},
-                {"text": t!("common_action_edit"), "callback_data": data(&id, 'e')},
-                {"text": t!("common_action_cancel"), "callback_data": data(&id, 'c')},
+                {"text": t_in!(self.lang(), "cmd_hostd_telegram_voice_send"), "callback_data": data(&id, 's')},
+                {"text": t_in!(self.lang(), "common_action_edit"), "callback_data": data(&id, 'e')},
+                {"text": t_in!(self.lang(), "common_action_cancel"), "callback_data": data(&id, 'c')},
             ]]},
         });
         if let Some(client) = crate::crew::push::HTTP.as_ref() {
@@ -252,6 +261,7 @@ impl TelegramBridge {
 
     /// A tap on a button of an echo (`v:<id>:<s|e|c>`).
     pub(super) async fn handle_voice_tap(&self, chat_id: i64, msg_id: i64, id: &str, action: &str) {
+        let lang = self.lang();
         // A tap from a chat that is not the owner's is ignored, like any other message from it.
         if !self.config.lock().chats.contains(&chat_id) {
             return;
@@ -274,21 +284,37 @@ impl TelegramBridge {
         };
         match (action, taken) {
             (_, None) => {
-                self.edit_text(chat_id, msg_id, &t!("cmd_hostd_telegram_voice_gone"))
-                    .await;
+                self.edit_text(
+                    chat_id,
+                    msg_id,
+                    &t_in!(lang, "cmd_hostd_telegram_voice_gone"),
+                )
+                .await;
             }
             ("e", _) => {
-                self.edit_text(chat_id, msg_id, &t!("cmd_hostd_telegram_voice_edit"))
-                    .await;
+                self.edit_text(
+                    chat_id,
+                    msg_id,
+                    &t_in!(lang, "cmd_hostd_telegram_voice_edit"),
+                )
+                .await;
             }
             ("s", Some(Some(p))) => {
-                self.edit_text(chat_id, msg_id, &t!("cmd_hostd_telegram_voice_sent"))
-                    .await;
+                self.edit_text(
+                    chat_id,
+                    msg_id,
+                    &t_in!(lang, "cmd_hostd_telegram_voice_sent"),
+                )
+                .await;
                 self.queue_dictated(chat_id, &p.crewmate, &p.text).await;
             }
             ("c", Some(Some(_))) => {
-                self.edit_text(chat_id, msg_id, &t!("cmd_hostd_telegram_voice_cancelled"))
-                    .await;
+                self.edit_text(
+                    chat_id,
+                    msg_id,
+                    &t_in!(lang, "cmd_hostd_telegram_voice_cancelled"),
+                )
+                .await;
             }
             _ => {}
         }
@@ -314,7 +340,8 @@ impl TelegramBridge {
             .and_then(|h| h.crew.store.load_crewmate(&p.crewmate).ok())
             .map(|c| c.name)
             .unwrap_or_default();
-        let echo = t!(
+        let echo = t_in!(
+            self.lang(),
             "cmd_hostd_telegram_voice_echo_edited",
             text = text,
             crewmate = name.as_str()
@@ -330,8 +357,11 @@ impl TelegramBridge {
             .and_then(|h| h.crew.store.load_crewmate(crewmate_id).ok())
             .map(|c| c.name);
         let Some(name) = name else {
-            self.reply(chat_id, &t!("cmd_hostd_telegram_voice_gone"))
-                .await;
+            self.reply(
+                chat_id,
+                &t_in!(self.lang(), "cmd_hostd_telegram_voice_gone"),
+            )
+            .await;
             return;
         };
         self.create_task(chat_id, &name, text, &[], false, true)
@@ -356,48 +386,50 @@ impl TelegramBridge {
 }
 
 /// What the chat is told of a verdict (`voice_card`): what was decided, or why nothing was.
-fn verdict_text(v: &Value, transcript: &str) -> String {
+fn verdict_text(lang: &str, v: &Value, transcript: &str) -> String {
     match v["verdict"].as_str().unwrap_or_default() {
-        "allow" => t!("cmd_hostd_telegram_voice_answer_allowed"),
-        "deny" => t!("cmd_hostd_telegram_voice_answer_denied"),
-        "choice" => t!(
+        "allow" => t_in!(lang, "cmd_hostd_telegram_voice_answer_allowed"),
+        "deny" => t_in!(lang, "cmd_hostd_telegram_voice_answer_denied"),
+        "choice" => t_in!(
+            lang,
             "cmd_hostd_telegram_voice_answer_choice",
             choice = v["choice"].as_str().unwrap_or_default()
         ),
-        "comment" => t!(
+        "comment" => t_in!(
+            lang,
             "cmd_hostd_telegram_voice_answer_comment",
             text = transcript.trim()
         ),
         "needs_tap" => match v["reason"].as_str() {
-            Some("bypass") => t!("cmd_hostd_telegram_voice_answer_tap_bypass"),
-            Some("rail") => t!("cmd_hostd_telegram_voice_answer_tap_rail"),
-            Some("destructive") => t!("cmd_hostd_telegram_voice_answer_tap_destructive"),
+            Some("bypass") => t_in!(lang, "cmd_hostd_telegram_voice_answer_tap_bypass"),
+            Some("rail") => t_in!(lang, "cmd_hostd_telegram_voice_answer_tap_rail"),
+            Some("destructive") => t_in!(lang, "cmd_hostd_telegram_voice_answer_tap_destructive"),
             // `untrusted` never gets here (only a linked chat does); if it did, nothing was decided either.
-            Some(_) => t!("cmd_hostd_telegram_voice_answer_unclear"),
-            None => t!("cmd_hostd_telegram_voice_answer_tap_card"),
+            Some(_) => t_in!(lang, "cmd_hostd_telegram_voice_answer_unclear"),
+            None => t_in!(lang, "cmd_hostd_telegram_voice_answer_tap_card"),
         },
-        _ => t!("cmd_hostd_telegram_voice_answer_unclear"),
+        _ => t_in!(lang, "cmd_hostd_telegram_voice_answer_unclear"),
     }
 }
 
 /// What the chat is told when a transcription failed.
-fn failure_text(f: &crate::protocol::Failure) -> String {
+fn failure_text(lang: &str, f: &crate::protocol::Failure) -> String {
     use crate::protocol::Failure;
+    let plain = |why: &str| t_in!(lang, "cmd_hostd_telegram_voice_failed_plain", why = why);
     let Failure::Coded(c) = f else {
-        return t!(
-            "cmd_hostd_telegram_voice_failed_plain",
-            why = String::from(f.clone()).as_str()
-        );
+        return plain(&String::from(f.clone()));
     };
     match c.code {
-        voice::OFF => t!("cmd_hostd_telegram_voice_off"),
-        voice::NOT_INSTALLED => t!("cmd_hostd_telegram_voice_not_installed"),
-        voice::ENGINE_FAILED => t!(
+        voice::OFF => t_in!(lang, "cmd_hostd_telegram_voice_off"),
+        voice::NOT_INSTALLED => t_in!(lang, "cmd_hostd_telegram_voice_not_installed"),
+        voice::ENGINE_FAILED => t_in!(
+            lang,
             "cmd_hostd_telegram_voice_failed",
             engine = c.args.get("engine").and_then(Value::as_str).unwrap_or(""),
             detail = c.args.get("detail").and_then(Value::as_str).unwrap_or("")
         ),
-        _ => c.message.clone(),
+        // The other codes are the apps' (too long, bad format, forbidden): a decoded note never meets them.
+        _ => plain(&c.message),
     }
 }
 
@@ -438,6 +470,56 @@ mod tests {
             assert!(d.len() <= 64, "callback_data is at most 64 bytes");
             let parts: Vec<&str> = d.splitn(3, ':').collect();
             assert_eq!(parts, ["v", "0123456789ab", &a.to_string()]);
+        }
+    }
+
+    // What the owner is told of a spoken answer and of a failed transcription, in each language of the catalog; what
+    // he said, the engine's name and the engine's own detail are passed as they are.
+    #[test]
+    fn verdicts_and_failures_speak_the_server_language() {
+        use crate::protocol::Failure;
+        for (lang, allowed, bypass, comment, engine_failed, plain) in [
+            (
+                "en",
+                "Allowed once, by voice.",
+                "This one needs a tap: the crewmate is in Bypass. Nothing was decided.",
+                "Nothing was decided: \"allow {x}\" is not exactly allow or deny. Tap Allow or Deny on the request.",
+                "Not transcribed: whisper.cpp (small) failed (sem {memória}). No other engine was tried.",
+                "Not transcribed: the voice engine is stopped",
+            ),
+            (
+                "pt-BR",
+                "Permitido uma vez, por voz.",
+                "Esta precisa de um toque: o crewmate está em Bypass. Nada foi decidido.",
+                "Nada foi decidido: \"allow {x}\" não é exatamente permitir ou negar. Toque em Permitir ou Negar no pedido.",
+                "Não transcrito: whisper.cpp (small) falhou (sem {memória}). Nenhum outro motor foi tentado.",
+                "Não transcrito: the voice engine is stopped",
+            ),
+        ] {
+            let said = "allow {x}";
+            assert_eq!(
+                verdict_text(lang, &json!({"verdict": "allow"}), said),
+                allowed
+            );
+            assert_eq!(
+                verdict_text(
+                    lang,
+                    &json!({"verdict": "needs_tap", "reason": "bypass"}),
+                    said
+                ),
+                bypass
+            );
+            assert_eq!(
+                verdict_text(lang, &json!({"verdict": "comment"}), said),
+                comment
+            );
+            let coded =
+                Failure::Coded(voice::engine_failed("whisper.cpp (small)", "sem {memória}"));
+            assert_eq!(failure_text(lang, &coded), engine_failed);
+            assert_eq!(
+                failure_text(lang, &Failure::from("the voice engine is stopped")),
+                plain
+            );
         }
     }
 }

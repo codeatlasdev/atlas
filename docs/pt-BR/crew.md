@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "ec0b3ad11e88e1fac4d5383ac548d90d47020f5a"
+source_sha: "acabbc601d53ff2d6dd3513d66ba41e212b73d47"
 translation: machine
 ---
 
@@ -215,7 +215,7 @@ Uma recusa deixa a tarefa parada em `waiting_action` com uma ação `refused`, `
 
 Uma tarefa marcada como **`ui`** muda o que as pessoas veem, então só termina `done` com pelo menos **2 imagens que o próprio agente anexou** (a ferramenta `capture` dele, antes e depois, topo e fim da página). Uma imagem que *você* enviou com o prompt nunca conta: a prova é o que o agente olhou. Uma tarefa `ui` que termina com menos fica parada em `waiting_action` com uma ação `prove_ui`, `{"kind": "prove_ui", "reason": "Could not prove it: this is a UI task and the agent attached 1 of 2 captures. …"}`, exibida no mesmo card de uma recusa. O UI gate roda depois das [proteções](#proteções-contra-o-próprio-agente): um trabalho que as proteções recusaram e que você aceitou com `override` ainda precisa se mostrar.
 
-Marque uma tarefa como `ui` com `crewmate_task {ui: true}`, com um `/ui ` no começo da mensagem no campo de mensagem do desktop ou no Telegram (`/ui /task Ana restyle the header`, ou `/ui restyle the header` para um único crewmate), ou deixe o agente fazer isso com a ferramenta MCP `set_ui` quando a tarefa acabar mudando a interface. A marca só liga a regra: um agente não consegue desligá-la e não consegue levantar um card `prove_ui` sozinho (uma linha `ATLAS_ACTION` desse tipo é ignorada). Um `/ui` sem mensagem depois dele não é uma tarefa: o Telegram responde `Usage: /ui <message>, or /ui /task <crewmate-name> <message>` e o campo de mensagem do desktop pede para você adicionar uma mensagem e mantém o que você digitou; nada entra na fila nos dois casos (uma foto com a legenda `/ui` ainda funciona, a imagem é o conteúdo).
+Marque uma tarefa como `ui` com `crewmate_task {ui: true}`, com um `/ui ` no começo da mensagem no campo de mensagem do desktop ou no Telegram (`/ui /task Ana restyle the header`, ou `/ui restyle the header` para um único crewmate), ou deixe o agente fazer isso com a ferramenta MCP `set_ui` quando a tarefa acabar mudando a interface. A marca só liga a regra: um agente não consegue desligá-la e não consegue levantar um card `prove_ui` sozinho (uma linha `ATLAS_ACTION` desse tipo é ignorada). Um `/ui` sem mensagem depois dele não é uma tarefa: o Telegram responde como usá-lo (`Usage: /ui <message>, or /ui /task <crewmate-name> <message>` em inglês) e o campo de mensagem do desktop pede para você adicionar uma mensagem e mantém o que você digitou; nada entra na fila nos dois casos (uma foto com a legenda `/ui` ainda funciona, a imagem é o conteúdo).
 
 O card mostra as capturas do agente (miniaturas que você toca para ampliar) e o motivo, no Atlas Desktop, no Atlas Mobile (o card da tarefa no chat e o Captain's call da aba Crew) e no Telegram (as imagens como um grupo de mídia de no máximo 10, as mais recentes, depois a mensagem com os botões). Responda `crewmate_action_answer` com:
 
@@ -413,7 +413,7 @@ Um bot do Telegram por crew server; todo chat vinculado vê todos os crewmates d
 3. Clique em **Vincular chat** para gerar um código de 6 dígitos válido por 10 minutos (`crew_telegram_link`) e envie ao seu bot `/start <code>` no Telegram. Repita para cada chat. **Bloqueio:** o quinto código errado (de qualquer chat) invalida o código ativo, e até o certo passa a ser recusado; clique em **Vincular chat** de novo para gerar outro. Quatro erros de digitação não bloqueiam.
 4. **Remover** apaga o token; os chats vinculados deixam de receber mensagens.
 
-Os chats vinculados recebem os resultados das tarefas (truncados em 4000 caracteres) e os pedidos de aprovação como botões Allow / Deny. Comandos:
+Os chats vinculados recebem os resultados das tarefas (truncados em 4000 caracteres) e os pedidos de aprovação como botões Permitir / Negar. O bot responde no idioma de exibição da máquina que roda o crew server, inglês ou português do Brasil (`atlas config lang` nela mostra e define o idioma, e a próxima mensagem já o segue). Só as palavras do próprio Atlas são traduzidas: o que um crewmate escreveu (um resultado, um erro), os motivos das barreiras, os nomes das ferramentas e os comandos que você digita (`/task`, `/mode`) ficam como estão. As respostas que o hostd publica no GitHub ficam em inglês, porque o repositório inteiro as lê. Comandos:
 
 | Comando | O que faz |
 |---|---|

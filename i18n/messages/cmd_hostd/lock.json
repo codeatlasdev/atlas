@@ -48,6 +48,7 @@
     "cmd_hostd_telegram_voice_answer_choice": "d81a144db3ad",
     "cmd_hostd_telegram_voice_answer_comment": "5a73ae9c45d5",
     "cmd_hostd_telegram_voice_answer_denied": "fc45e5d8d905",
+    "cmd_hostd_telegram_voice_answer_failed": "28fc1c8f7748",
     "cmd_hostd_telegram_voice_answer_several": "9ea32fd230b4",
     "cmd_hostd_telegram_voice_answer_tap_bypass": "6020854e3540",
     "cmd_hostd_telegram_voice_answer_tap_card": "03146bfff691",

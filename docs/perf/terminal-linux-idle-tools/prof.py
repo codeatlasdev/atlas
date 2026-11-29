@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # prof.py <seconds> [out.jsonl label]: per-thread CPU ticks + timeslices (schedstat col3 = wakeups run) over a window for the instance's processes
 import os,sys,time,json,glob
-D='/home/matheus/.cache/gti-run'
+D=os.environ.get('GTI_DIR','/home/matheus/.cache/gti-run')
 secs=float(sys.argv[1]); out=sys.argv[2] if len(sys.argv)>2 else None; label=sys.argv[3] if len(sys.argv)>3 else ''
 def pids():
     r={}

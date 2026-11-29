@@ -31,6 +31,7 @@ import {
 	rectangularSelection,
 } from "@codemirror/view";
 import { bracketColors } from "#lib/editor/bracketColors.ts";
+import { blinkRest } from "#lib/editor/blinkRest.ts";
 import { indentGuides, renderWhitespace, rulers } from "#lib/editor/guides.ts";
 import { editorKeymap } from "#lib/editor/keymap.ts";
 import { localizedEditor } from "#lib/editor/phrases.ts";
@@ -145,6 +146,7 @@ export function editorExtensions(opts: EditorSetupOptions): EditorSetup {
 		highlightSpecialChars(),
 		history(),
 		drawSelection(),
+		blinkRest(),
 		dropCursor(),
 		EditorState.allowMultipleSelections.of(true),
 		indentOnInput(),

@@ -1,0 +1,24 @@
+{
+  "versions": [
+    {
+      "num": "3.0.0-alpha.6",
+      "created_at": "2026-11-06T12:01:23.038586Z",
+      "yanked": false
+    },
+    {
+      "num": "3.0.0-alpha.5",
+      "created_at": "2026-10-14T21:21:07.754224Z",
+      "yanked": false
+    },
+    {
+      "num": "2.13.0",
+      "created_at": "2026-11-28T13:33:43.226281Z",
+      "yanked": false
+    },
+    {
+      "num": "2.12.6",
+      "created_at": "2026-11-18T12:39:36.714564Z",
+      "yanked": false
+    }
+  ]
+}

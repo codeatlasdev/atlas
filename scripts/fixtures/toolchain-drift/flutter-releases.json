@@ -1,0 +1,21 @@
+{
+  "current_release": {
+    "beta": "8f89a71e053b014bf8b7c19d19a4de35ea10ddbd",
+    "dev": "13a2fb10b838971ce211230f8ffdd094c14af02c",
+    "stable": "ae9b586f34a8443573f82ef57c3bf914a908cbf7"
+  },
+  "releases": [
+    {
+      "hash": "ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+      "channel": "stable",
+      "version": "3.50.1",
+      "release_date": "2026-11-20T00:24:27.186534Z"
+    },
+    {
+      "hash": "ab2912035e160d9cad6306df307576da6128ebdb",
+      "channel": "stable",
+      "version": "3.50.0",
+      "release_date": "2026-11-11T19:05:47.758707Z"
+    }
+  ]
+}

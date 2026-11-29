@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "36c3de6d565ded522a49051d602feac6a6d2e7d0"
+source_sha: "92d68236565b27a82507fc03b8a4cbca773e84fe"
 translation: machine
 ---
 
@@ -135,6 +135,7 @@ Todo manifesto do repositório, num lugar só: Cargo (o workspace e `apps/mobile
 - O `bun run deps:outdated` só lê: para cada gerenciador de pacotes, o que tem versão mais nova, majors incluídas, e as toolchains fixadas (Rust, Go, Flutter, `tauri-cli`) contra a estável mais nova.
 - O `bun run deps:update` (`scripts/deps.sh`) leva tudo para a versão mais nova, majors incluídas: `cargo upgrade --incompatible` e depois `cargo update`, `npm-check-updates -u` em cada projeto bun (configuração: `.ncurc.json`), `go get -u`, `flutter pub upgrade --major-versions`, `bundle update`. Sem a ferramenta, aquela parte é pulada com um aviso. Depois rode `bun run check:changed` e corrija o que uma major quebrou.
 - As toolchains mudam à mão, cada uma num lugar: `rust-toolchain.toml`, `flutter:` em `apps/mobile/pubspec.yaml` (o CI lê dali), a linha `go` de `services/push-relay/go.mod` com a mesma minor no `Dockerfile` dele, e `TAURI_CLI_VERSION` em `scripts/setup.sh` (mesma minor do crate `tauri`).
+- Ninguém precisa lembrar de olhar: o workflow semanal `Toolchain drift` (`.github/workflows/toolchain-drift.yml`, também `workflow_dispatch`) roda `scripts/deps.sh toolchains --sync-issue`. Ele mantém UMA issue aberta com o rótulo `dependencies` que lista cada toolchain atrás da estável mais nova, com a data do lançamento, e marca como em carência (cooldown) o lançamento com menos de 7 dias (a mesma espera do Dependabot). A issue é editada no lugar e fechada quando nada está atrás. `scripts/deps.sh toolchains` imprime a mesma tabela localmente. Atualizar uma toolchain é um pull request comum: mude o pin (e as cópias da mesma minor) e rode `bun run check:changed`.
 
 Versões retidas, cada uma com o motivo onde é definida:
 

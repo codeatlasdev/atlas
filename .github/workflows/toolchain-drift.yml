@@ -1,0 +1,44 @@
+name: Toolchain drift
+
+# Dependabot never moves the pinned toolchains: Rust (rust-toolchain.toml), Go (services/push-relay/go.mod and its
+# Dockerfile), Flutter (apps/mobile/pubspec.yaml) and tauri-cli (scripts/setup.sh). Once a week this compares them with
+# their latest stable release (scripts/toolchain-drift.ts, the `toolchains` part of scripts/deps.sh) and keeps ONE open
+# issue labelled `dependencies` that lists each one behind, with the release date; a release younger than 7 days is
+# marked as still in cooldown, like Dependabot's. The issue is edited in place and closed when nothing is behind. The
+# decision logic is tested in scripts/toolchain-drift.test.ts. Not part of the required `CI` check.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolchain-drift
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    name: Report toolchains behind their latest stable
+    if: ${{ github.repository == 'codeatlasdev/atlas' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # the checkout
+      issues: write # create, edit and close the one issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true
+
+      - name: Compare the pins with the latest stable and update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/deps.sh toolchains --sync-issue

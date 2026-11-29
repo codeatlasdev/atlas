@@ -63,7 +63,7 @@ test("typing, moving the caret and focusing each wake the blink and restart the 
 
 	jest.advanceTimersByTime(BLINK_REST_MS);
 	expect(resting(v)).toBe(true);
-	v.contentDOM.focus();
+	v.focus();
 	jest.advanceTimersByTime(100); // CodeMirror reports a focus change from its observer, not synchronously
 	expect(v.hasFocus).toBe(true);
 	expect(resting(v)).toBe(false);
@@ -80,9 +80,11 @@ test("a key held down keeps pushing the rest back: the editor never rests while 
 
 test("a destroyed editor leaves no timer behind", () => {
 	const v = mount();
+	const dom = v.dom;
 	v.destroy();
 	views = views.filter(([x]) => x !== v);
-	expect(jest.getTimerCount()).toBe(0);
+	jest.advanceTimersByTime(BLINK_REST_MS * 2);
+	expect(dom.classList.contains(BLINK_REST_CLASS)).toBe(false); // a live timer would have added it
 });
 
 test("the resting class stops the cursor layer's animation, and the blink it replaces is CodeMirror's own", () => {

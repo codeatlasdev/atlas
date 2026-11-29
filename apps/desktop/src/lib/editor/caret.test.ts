@@ -22,7 +22,8 @@ function rule(sheet: string, sel: string): string {
 	const out: string[] = [];
 	for (const m of sheet.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
 		const selectors = m[1].split(",").map((x) => x.trim());
-		if (selectors.some((x) => x.endsWith(sel))) out.push(m[2]);
+		// `editor/blinkRest.ts` stills the caret (solid, still drawn) after 10 s idle: a rule scoped to its class is not "hidden".
+		if (selectors.some((x) => x.endsWith(sel)) && !m[1].includes("cm-blink-rest")) out.push(m[2]);
 	}
 	return out.join(";");
 }

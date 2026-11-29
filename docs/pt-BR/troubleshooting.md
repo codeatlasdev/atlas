@@ -1,7 +1,7 @@
 ---
 title: "Solução de problemas"
 source: troubleshooting.md
-source_sha: "40d224e50c65c81086092275d558e41e059d38c0"
+source_sha: "e1bc3165a5fe47a617faffbb4c04d75ad9195743"
 translation: machine
 ---
 
@@ -109,4 +109,6 @@ Se a CLI entra em pânico, ela imprime um caminho como `crash-<unix_ms>-<pid>.to
 
 O Atlas Desktop avisa na próxima inicialização: se um relatório de falha (ou o host de terminais morrendo sozinho) é mais novo que o último que você dispensou, um cartão no canto inferior direito diz **O Atlas fechou inesperadamente na última vez**, com **Reportar** (a tela de relatório de sempre, com dados ocultados, e nada é enviado até você apertar *Reportar issue*) e **Dispensar**. Dispensar guarda o horário em `~/.atlas/desktop/crash-ack`, então o cartão não volta para essa falha; a primeira execução só olha os últimos 7 dias.
 
-Abra uma issue em [github.com/codeatlasdev/atlas/issues](https://github.com/codeatlasdev/atlas/issues) com a saída completa de `atlas version` (ela nomeia o build exato), o seu SO, o que você rodou e as linhas relevantes de `.logs/<service>.log` (oculte os secrets). Problemas de segurança vão pelo [SECURITY.md](https://github.com/codeatlasdev/atlas/blob/main/SECURITY.md), não por issues públicas.
+Para anexar o que um relato precisa saber da sua máquina (distro, sessão, GPU, como o Atlas foi instalado, falhas do último dia e o fim dos logs), rode `atlas doctor --bundle` e cole a saída na issue ([`atlas doctor`](cli.md#atlas-doctor)). É o texto do **Copiar detalhes** do Atlas Desktop, então funciona quando o app nem abre, e é ocultado do mesmo jeito. Dê uma olhada antes de postar.
+
+Abra uma issue em [github.com/codeatlasdev/atlas/issues](https://github.com/codeatlasdev/atlas/issues) com a saída completa de `atlas version` (ela nomeia o build exato) ou, melhor, de `atlas doctor --bundle`, o seu SO, o que você rodou e as linhas relevantes de `.logs/<service>.log` (oculte os secrets). Problemas de segurança vão pelo [SECURITY.md](https://github.com/codeatlasdev/atlas/blob/main/SECURITY.md), não por issues públicas.

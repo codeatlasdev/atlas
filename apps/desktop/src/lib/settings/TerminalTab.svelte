@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button, Select, SegmentedControl, Switch } from "@codeatlasdev/ui";
-	import { gpu, setGpuTerminal } from "#lib/stores/gpu.svelte.ts";
+	import { gpu } from "#lib/stores/gpu.svelte.ts";
+	import { setGpuTerminal } from "#lib/stores/gpuControl.ts";
 	import { prefs } from "#lib/stores/prefs.svelte.ts";
 	import { themes } from "#lib/stores/theme.svelte.ts";
 	import type { Prefs } from "#lib/prefs.ts";
@@ -51,7 +52,7 @@
 </script>
 
 <Group title={m.settings_terminal_tab_renderer()}>
-	{#if gpu.supported}
+	{#if gpu.offered}
 		<Row
 			id="gpu"
 			label={m.settings_terminal_tab_fast_terminal_gpu()}
@@ -66,9 +67,14 @@
 				{#if gpu.terminal && gpu.hostTooOld}
 					<div class="notice">
 						<span>{m.settings_terminal_tab_the_running_terminal_host_is()}</span>
-						<Button size="sm" variant="outlined" onclick={restart}
-							>{m.settings_terminal_tab_restart_terminal_host()}</Button
-						>
+						<Button size="sm" variant="outlined" onclick={restart}>
+							{m.settings_terminal_tab_restart_terminal_host()}
+						</Button>
+					</div>
+				{/if}
+				{#if gpu.restartNeeded}
+					<div class="notice">
+						<span>{m.settings_terminal_tab_restart_to_apply_fast_terminal()}</span>
 					</div>
 				{/if}
 			{/snippet}
@@ -79,9 +85,9 @@
 		label={m.settings_host_name()}
 		description={m.settings_terminal_tab_the_background_process_that_keeps()}
 	>
-		<Button size="sm" variant="outlined" onclick={restart}
-			>{m.settings_terminal_tab_restart_terminal_host()}</Button
-		>
+		<Button size="sm" variant="outlined" onclick={restart}>
+			{m.settings_terminal_tab_restart_terminal_host()}
+		</Button>
 	</Row>
 </Group>
 

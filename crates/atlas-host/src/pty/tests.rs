@@ -172,6 +172,30 @@ async fn stuck_raw_reader_does_not_block_the_program() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The desktop feeds xterm.js from a raw stream (`pty_attach_raw`) and has to know whether the first bytes it reads
+/// are the history (the terminal resets before them) or none at all (an empty ring still resets the view): the
+/// attach answer says how many bytes the replay holds, and a stream attached without replay says 0.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_raw_attach_says_how_many_bytes_of_replay_it_queued() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Session::spawn(shell_req("echo atlas-raw-replay"), dir.path()).unwrap();
+    until_exited(&s).await;
+    let ring = s.buf.lock().ring_bytes();
+    assert!(!ring.is_empty());
+
+    let (tx, mut rx) = mpsc::channel(RAW_QUEUE);
+    let info = s.attach_raw(1, tx, true);
+    assert_eq!(info["replay"], ring.len());
+    assert_eq!(
+        rx.recv().await.unwrap(),
+        ring,
+        "the replay is the first chunk"
+    );
+
+    let (tx, _rx) = mpsc::channel(RAW_QUEUE);
+    assert_eq!(s.attach_raw(2, tx, false)["replay"], 0);
+}
+
 /// A pty running `script` through the platform shell, in the temp dir.
 fn shell_req(script: &str) -> PtyCreate {
     let argv = if cfg!(windows) {
@@ -371,6 +395,10 @@ async fn a_tab_without_argv_starts_the_probed_login_shell_not_the_inherited_one(
 /// stays bounded, the program is not slowed, a healthy attacher misses nothing, and a reattach
 /// with replay continues. Unix only: it needs a fast byte source.
 // Regression: #109, hostd queued every `pty_output` for a client that stopped reading, without limit.
+// Flaky on Linux CI (#668): the program started printing the moment it was spawned, and an attach with no replay only
+// gets what comes after it, so a runner that kept the test thread off the CPU for a few ms between `spawn` and `attach`
+// lost the first chunk (`saw 40984581 of 41943040 bytes`). Now the program waits (`read`) for a line the test writes
+// once both clients are attached, and the healthy client is not subject to the cap, whatever stalls the test thread.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_attacher_that_never_reads_is_dropped_and_the_others_keep_streaming() {
@@ -379,13 +407,15 @@ async fn an_attacher_that_never_reads_is_dropped_and_the_others_keep_streaming()
 
     const TOTAL: usize = 40 * 1024 * 1024;
     let dir = tempfile::tempdir().unwrap();
-    let script = format!("head -c {TOTAL} /dev/zero | tr '\\0' a; echo END; sleep 30");
+    let script = format!("read go; head -c {TOTAL} /dev/zero | tr '\\0' a; echo END; sleep 30");
     let s = Session::spawn(shell_req(&script), dir.path()).unwrap();
 
     let (stuck, mut stuck_rx) = super::out_channel();
-    let (healthy, mut healthy_rx) = super::out_channel();
+    // Reads as fast as the test thread runs, and never held to the cap: this one is about the stuck client.
+    let (healthy, mut healthy_rx) = super::out_channel_with_cap(usize::MAX);
     s.attach(1, stuck.clone(), false, true);
     s.attach(2, healthy, false, true);
+    s.write(b"go\n").unwrap();
 
     let decode = |line: &str| -> Option<Vec<u8>> {
         let v: serde_json::Value = serde_json::from_str(line).unwrap();
@@ -404,7 +434,8 @@ async fn an_attacher_that_never_reads_is_dropped_and_the_others_keep_streaming()
         );
         while let Some(line) = healthy_rx.try_recv() {
             if let Some(b) = decode(&line) {
-                seen += b.len();
+                // The `a`s the program prints: the echo of `go` and `END` are not counted.
+                seen += b.iter().filter(|&&c| c == b'a').count();
                 text_tail.push_str(&String::from_utf8_lossy(&b));
                 let keep = text_tail.len().saturating_sub(16);
                 text_tail.drain(..keep);
@@ -420,10 +451,7 @@ async fn an_attacher_that_never_reads_is_dropped_and_the_others_keep_streaming()
         stuck_max <= OUT_CAP + 128 * 1024,
         "queued {stuck_max} bytes for a client that never reads"
     );
-    assert!(
-        seen >= TOTAL,
-        "the healthy attacher saw {seen} of {TOTAL} bytes"
-    );
+    assert_eq!(seen, TOTAL, "the healthy attacher missed output");
     // The stuck one is unsubscribed, and its queue ends with the reason.
     {
         let b = s.buf.lock();
@@ -1154,4 +1182,87 @@ async fn output_during_a_slow_scrollback_rewrite_is_buffered_up_to_the_ring_size
     s.signal("KILL").unwrap();
     let file = std::fs::read(&bin).unwrap();
     assert_eq!(file[file.len() - held..], all[all.len() - held..]);
+}
+
+/// Voluntary context switches (every return from a sleep) of the thread named `name` in this process.
+#[cfg(target_os = "linux")]
+fn wakeups_of(name: &str) -> u64 {
+    for t in std::fs::read_dir("/proc/self/task").unwrap().flatten() {
+        let comm = std::fs::read_to_string(t.path().join("comm")).unwrap_or_default();
+        if comm.trim() != name {
+            continue;
+        }
+        let status = std::fs::read_to_string(t.path().join("status")).unwrap();
+        return status
+            .lines()
+            .find_map(|l| l.strip_prefix("voluntary_ctxt_switches:"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+    }
+    panic!("no thread named {name}");
+}
+
+// Incident (Linux idle, #289): the reader polled the pty master with a 100 ms bound only to notice `freeze`'s stop
+// flag, so every open terminal woke hostd's reader thread ten times a second for as long as it lived, with nothing to
+// read. It sleeps until the program prints or `freeze` wakes it.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quiet_terminals_reader_sleeps_instead_of_polling() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Session::spawn(shell_req("sleep 30"), dir.path()).unwrap();
+    let name = super::stream::reader_name(&s.id);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let before = wakeups_of(&name);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let woke = wakeups_of(&name) - before;
+    assert!(
+        woke <= 1,
+        "the reader woke {woke} times in 1.5 s with nothing to read (a 100 ms poll tick is 15)"
+    );
+    // Output still wakes it at once.
+    let (tx, mut rx) = mpsc::channel(RAW_QUEUE);
+    s.attach_raw(1, tx, false);
+    s.write(b"echo hi\n").unwrap();
+    let mut seen = Vec::new();
+    while !String::from_utf8_lossy(&seen).contains("hi") {
+        let chunk = tokio::time::timeout(atlas_core::scaling::HANG, rx.recv())
+            .await
+            .expect("a program's output reached nobody")
+            .unwrap();
+        seen.extend(chunk);
+    }
+    s.kill().await;
+}
+
+// Without the poll tick, `freeze` must wake the reader itself: a lost wake would leave the live upgrade waiting out
+// its 3 s bound. After a failed handoff `thaw` starts a reader that reads again.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn freeze_stops_a_blocked_reader_at_once_and_thaw_reads_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Session::spawn(shell_req("while read x; do echo got-$x; done"), dir.path()).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let t0 = std::time::Instant::now();
+    let (state, fd) = s.freeze().await.unwrap();
+    let took = t0.elapsed();
+    assert!(!state.exited && fd.is_some());
+    assert!(
+        took < Duration::from_millis(1500),
+        "freeze waited {took:?} for the reader"
+    );
+    s.thaw();
+    let (tx, mut rx) = mpsc::channel(RAW_QUEUE);
+    s.attach_raw(1, tx, false);
+    s.write(b"7\n").unwrap();
+    let mut seen = Vec::new();
+    while !String::from_utf8_lossy(&seen).contains("got-7") {
+        let chunk = tokio::time::timeout(atlas_core::scaling::HANG, rx.recv())
+            .await
+            .expect("a thawed terminal's output reached nobody")
+            .unwrap();
+        seen.extend(chunk);
+    }
+    s.kill().await;
 }

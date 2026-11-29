@@ -163,9 +163,9 @@
 					>
 						{#if t.agent}<AgentLogo agent={t.agent} size={13} /><AgentGlyph
 								state={agents.status[t.id]?.state ?? "idle"}
-							/>{:else if t.kind === "editor" && t.path}<span class="ico" data-contrast-decorative
-								>{@html fileIcon(t.path.split("/").pop() ?? t.label)}</span
-							>{:else}<Icon size={13} />{/if}
+							/>{:else if t.kind === "editor" && t.path}<span class="ico" data-contrast-decorative>
+								{@html fileIcon(t.path.split("/").pop() ?? t.label)}
+							</span>{:else}<Icon size={13} />{/if}
 						{#if renaming === t.id}
 							<!-- svelte-ignore a11y_autofocus -->
 							<input
@@ -258,7 +258,10 @@
 									props={{ worktreeId: t.worktreeId, focused: focused && t.id === g.activeTab }}
 								/>
 							{:else if project && t.kind === "services"}
-								<Lazy load={() => import("#lib/panel/Panel.svelte")} props={{ project }} />
+								<Lazy
+									load={() => import("#lib/panel/Panel.svelte")}
+									props={{ project, visible: t.id === g.activeTab && space.live }}
+								/>
 							{:else if project && t.kind === "logs"}
 								<Lazy
 									load={() => import("#lib/components/Logs.svelte")}

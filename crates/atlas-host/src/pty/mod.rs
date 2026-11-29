@@ -24,6 +24,7 @@ mod lifecycle;
 mod master;
 mod out;
 mod spawn;
+mod stop;
 mod stream;
 mod title;
 
@@ -34,7 +35,6 @@ use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
@@ -57,6 +57,11 @@ pub use out::{OUT_CAP, Out, OutRx, Refused, channel as out_channel};
 /// the program, as in a native terminal) instead of hostd buffering without limit.
 pub type RawOut = mpsc::Sender<Vec<u8>>;
 pub const RAW_QUEUE: usize = 16;
+
+/// Ids of the sessions that were dropped (tests only): the way a test asks "did the last reference to this terminal go?".
+#[cfg(test)]
+pub(crate) static RELEASED: std::sync::LazyLock<Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(Default::default);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Meta {
@@ -153,7 +158,7 @@ pub struct Session {
     dir: PathBuf,
     /// Set by `freeze`: the reader thread stops after its current read and the
     /// coalescer flushes and signals `frozen` instead of finishing the session.
-    stop: Arc<AtomicBool>,
+    stop: Arc<stop::Stop>,
     frozen: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     /// Set when the process runs as a crewmate's own user: it is reached through the spawn helper.
     #[cfg(unix)]
@@ -208,6 +213,13 @@ impl Session {
         {
             None
         }
+    }
+}
+
+#[cfg(test)]
+impl Drop for Session {
+    fn drop(&mut self) {
+        RELEASED.lock().insert(self.id.clone());
     }
 }
 

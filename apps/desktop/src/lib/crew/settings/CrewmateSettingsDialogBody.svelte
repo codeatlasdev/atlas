@@ -24,6 +24,7 @@
 	import AuditSection from "#lib/crew/settings/AuditSection.svelte";
 	import "#lib/crew/settings/settings.css";
 	import { m } from "#lib/i18n/m.ts";
+	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 
 	interface Props {
 		open?: boolean;
@@ -99,7 +100,13 @@
 
 	async function deleteCrewmate() {
 		if (!crew.selected || !crewmate) return;
-		if (!confirm(m.crew_settings_crewmate_dialog_delete_confirm({ name: crewmate.name }))) return;
+		if (
+			!(await confirmDialog(m.crew_settings_crewmate_dialog_delete_confirm({ name: crewmate.name }), {
+				confirmLabel: m.common_action_delete(),
+				destructive: true,
+			}))
+		)
+			return;
 		try {
 			await crew.deleteCrewmate(crew.selected.hostKey, crewmate.id);
 			open = false;
@@ -139,9 +146,9 @@
 		<div class="settings-content" class:closing={!open} role="region" aria-label={activeLabel}>
 			<header class="pane-head">
 				<h3>{activeLabel}</h3>
-				<button class="pane-close" aria-label={m.common_action_close()} onclick={() => (open = false)}
-					><X size={16} /></button
-				>
+				<button class="pane-close" aria-label={m.common_action_close()} onclick={() => (open = false)}>
+					<X size={16} />
+				</button>
 			</header>
 			<div class="settings-pane">
 				{#if activeSection === "general"}

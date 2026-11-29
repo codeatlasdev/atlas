@@ -33,7 +33,7 @@ runs:
         rustup target add $TARGETS
 
     # The version is apps/mobile/.ruby-version: without it setup-ruby has nothing to install and fails.
-    - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+    - uses: ruby/setup-ruby@78c62f2208e480ce3d5ae4dfd9b9e181acf48b63 # v1.344.0
       with:
         working-directory: apps/mobile
 
@@ -41,3 +41,12 @@ runs:
       shell: bash
       working-directory: apps/mobile
       run: bundle install
+
+    # fastlane asks `xcodebuild -showBuildSettings` first, with 3 s and 4 retries by default. A busy hosted macOS
+    # runner needs longer: PR #720's iOS rehearsal failed there before building anything (2026-11-21). The same call
+    # starts `ios_beta` on a release tag.
+    - name: Time for xcodebuild on a hosted runner
+      shell: bash
+      run: |
+        echo "FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT=60" >> "$GITHUB_ENV"
+        echo "FASTLANE_XCODEBUILD_SETTINGS_RETRIES=3" >> "$GITHUB_ENV"

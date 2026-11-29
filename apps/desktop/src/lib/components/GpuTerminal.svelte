@@ -15,11 +15,21 @@
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { termFocus } from "#lib/stores/termFocus.svelte.ts";
 	import { runCommand } from "#lib/keymap.svelte.ts";
-	import { fontStep, keyToSend, producesInput, termAction, type TermAction } from "#lib/termKeys.ts";
+	import {
+		fontStep,
+		keyToSend,
+		nativeKey,
+		producesInput,
+		termAction,
+		type TermAction,
+	} from "#lib/termKeys.ts";
+	import { IS_MAC } from "#lib/keys.ts";
 	import { watchSlot } from "#lib/native/slot.ts";
 	import { shellQuote } from "./terminal/geometry.ts";
 	import { NativeView, listenFontFallback, termPrefs } from "./terminal/nativeView.ts";
 	import { Pointer } from "./terminal/pointer.ts";
+	import { SINK_REST, sinkBox, type CursorStats, type SinkBox } from "./terminal/ime.ts";
+	import { restSink, sinkText } from "./terminal/sink.ts";
 	import TermSearchBar from "./terminal/TermSearchBar.svelte";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -124,6 +134,9 @@
 	function onkeyup(e: KeyboardEvent) {
 		if (e.key === "Meta") void pointer.metaChanged(false);
 		if (e.code === "AltLeft" || e.code === "AltRight") optionSide = null;
+		// A key the page did not take (a stray arrow) can collapse the sink's selection to a caret, which starts
+		// WebKit's caret animator again (`terminal/sink.ts`).
+		if (input && !e.isComposing) restSink(input);
 	}
 
 	/** Font size this terminal is at (⌘+ / ⌘− step it; a `terminal.font_size` change resets it). */
@@ -181,6 +194,15 @@
 			e.preventDefault();
 			return runTermAction(action);
 		}
+		// Linux: Ctrl+Shift+C / V / F (the view takes no input of its own; the page forwards).
+		const chord = nativeKey(e, IS_MAC);
+		if (chord) {
+			e.preventDefault();
+			if (chord === "search") return openSearch();
+			if (chord === "copy") return runTermAction({ kind: "copy" });
+			if (!readonly) void invoke("term_paste_clipboard", { tab }).catch(quiet);
+			return;
+		}
 		if (readonly) return void (producesInput(e) && e.preventDefault());
 		const send = keyToSend(e, prefs.value.terminal.option_as_alt, optionSide);
 		if (!send) return;
@@ -190,14 +212,42 @@
 
 	function oninput(e: Event) {
 		if ((e as InputEvent).isComposing) return;
-		const text = input!.value;
-		input!.value = "";
+		const text = sinkText(input!.value);
+		restSink(input!);
 		if (text && !readonly)
 			void invoke("term_key", { tab, key: "", text, shift: false, alt: false, ctrl: false }).catch(quiet);
 	}
 
+	/**
+	 * An input method (fcitx5, ibus) is composing: WebKit runs the GTK IM context on the sink. The sink moves onto the
+	 * cursor so the candidate window opens there, and the renderer draws the preedit at the cursor.
+	 */
+	async function oncompositionstart() {
+		if (!input) return;
+		const stats = await invoke<Record<string, CursorStats>>("term_stats").catch(
+			() => ({}) as Record<string, CursorStats>,
+		);
+		const s = stats[tab];
+		const box = sinkBox(s, prefs.value.terminal);
+		if (box) placeSink(box);
+	}
+
+	function oncompositionupdate(e: CompositionEvent) {
+		if (!readonly) void invoke("term_preedit", { tab, text: e.data ?? "" }).catch(quiet);
+	}
+
 	function oncompositionend() {
+		void invoke("term_preedit", { tab, text: "" }).catch(quiet);
+		placeSink(SINK_REST);
 		oninput(new InputEvent("input"));
+	}
+
+	function placeSink(b: SinkBox) {
+		if (!input) return;
+		input.style.left = `${b.left}px`;
+		input.style.top = `${b.top}px`;
+		input.style.width = `${b.width}px`;
+		input.style.height = `${b.height}px`;
 	}
 
 	/**
@@ -335,9 +385,12 @@
 			{onkeydown}
 			{onkeyup}
 			{oninput}
+			{oncompositionstart}
+			{oncompositionupdate}
 			{oncompositionend}
 			onfocus={() => {
 				termFocus.on = true;
+				if (input) restSink(input);
 				void invoke("term_focus", { tab, focused: true }).catch(quiet);
 			}}
 			onblur={() => {
@@ -345,6 +398,7 @@
 				void invoke("term_focus", { tab, focused: false }).catch(quiet);
 			}}
 			{oncopy}
+			oncut={(e) => e.preventDefault()}
 			{onpaste}></textarea>
 	</div>
 </div>
@@ -371,12 +425,15 @@
 	.area.link {
 		cursor: pointer;
 	}
-	/* Focus target for keys/IME/paste; the native view draws the terminal. */
+	/* Focus target for keys/IME/paste; the native view draws the terminal. It has NO area (xterm.js's helper textarea is
+	   the same): a focused 1 px textarea still blinks its caret, which makes WebKit repaint and the compositor commit the
+	   whole window twice a second (#774). Even with no area a focused collapsed caret keeps WebKit's caret animator and so
+	   the display link running (~80 wakeups a second): the sink rests on a selected placeholder instead (`terminal/sink.ts`). */
 	.sink {
 		position: absolute;
 		opacity: 0;
-		width: 1px;
-		height: 1px;
+		width: 0;
+		height: 0;
 		padding: 0;
 		border: 0;
 		resize: none;

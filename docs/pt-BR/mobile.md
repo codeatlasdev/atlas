@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "8ce370369a41d54af709913955acf1608f10828a"
+source_sha: "8e97b27ab01f569873151eda1b85687fb2d5f7bf"
 translation: machine
 ---
 
@@ -25,7 +25,7 @@ Cada celular pareado é uma linha: **Celular A3F9** (o app envia o mesmo nome, "
 | Permissão | Permite |
 | --- | --- |
 | Ver projetos, logs e agentes | estado de projetos e serviços, logs e pesquisa, abas e respostas de agentes, lista de terminais, os arquivos alterados de um projeto e os diffs deles (`git_status`, `git_diff`); ler as imagens da tarefa de um crewmate, o audit e o uso |
-| Reiniciar serviços, executar ações, enviar prompts | reiniciar, iniciar e parar um serviço, subir uma stack, rodar uma ação (a etapa de confirmação aparece no celular), enviar um prompt a um agente ocioso ou concluído, abrir um terminal novo (`pty_open`), fazer stage e unstage de arquivos, fazer commit (com a mensagem gerada por IA), fazer push e abrir um pull request (`git_stage`, `git_unstage`, `git_commit`, `git_commit_message`, `git_push`, `git_pr_create`); enviar uma tarefa, com imagens, a um crewmate (enviar uma imagem é a mesma permissão); responder a pergunta de um crewmate (`crewmate_answer`) ou um card, inclusive um segredo que ele pede (antes, Face ID) |
+| Reiniciar serviços, executar ações, enviar prompts | reiniciar, iniciar e parar um serviço, subir ou parar uma stack, rodar uma ação (a etapa de confirmação aparece no celular), enviar um prompt a um agente ocioso ou concluído, abrir um terminal novo (`pty_open`), fazer stage e unstage de arquivos, fazer commit (com a mensagem gerada por IA), fazer push e abrir um pull request (`git_stage`, `git_unstage`, `git_commit`, `git_commit_message`, `git_push`, `git_pr_create`); enviar uma tarefa, com imagens, a um crewmate (enviar uma imagem é a mesma permissão); responder a pergunta de um crewmate (`crewmate_answer`) ou um card, inclusive um segredo que ele pede (antes, Face ID) |
 | Responder aos prompts de permissão dos agentes | permitir ou negar uma chamada de ferramenta do Claude Code ou do Codex |
 | Acompanhar terminais | saída ao vivo do terminal |
 | Digitar nos terminais | teclas digitadas; o app também pede Face ID ou biometria antes de cada sessão |
@@ -60,6 +60,22 @@ Um caminho para a conexão e outro para os estados, para que uma tela nova não 
 - **Obter uma conexão:** `requireMux(ref, device)` num provider, `requireMuxOf(ref, device)` num handler de widget (`lib/core/connection/require_mux.dart`). Os dois esperam enquanto o link abre e devolvem a conexão ativa, ou lançam `DeviceOffline` (o computador está desligado) ou `DeviceProtocolMismatch` (a seção acima). `errorText(e)` transforma um erro capturado na única frase a mostrar. Uma atualização em segundo plano que não pode esperar usa `liveMux(ref, device)` e pula quando o valor é nulo.
 - **Renderizar um `AsyncValue`:** `AsyncView` (`lib/core/ui/async_view.dart`) desenha o carregamento (o único spinner), o erro com **Try again**, o estado vazio, o estado offline e o de divergência de protocolo; a tela só fornece o builder dos dados e o texto. Uma lista que lê `value ?? []` mostra "vazio" enquanto ainda carrega: nunca faça isso.
 - **Um computador que não está conectado:** `ReachingView` (tela cheia: conectando, não foi possível conectar, ou a mensagem de atualização) e `OfflineStrip` (uma linha sobre uma tela que continua mostrando o histórico). `test/goldens/<os>/async_view_states.png` fixa o conjunto.
+
+## Projetos na tela inicial
+
+`project_list` responde `{projects: [...]}`, uma entrada por projeto do registro do desktop (`<diretório do hostd>/desktop/projects.json`; checkouts SSH são ignorados, o desktop cuida deles), na ordem do registro. Cada entrada tem `id`, `root`, `name`, `running`, `services` e `agents`, mais o que o celular precisa para agrupar e filtrar. Tudo vem da leitura de arquivos (a lista é consultada a cada 5 segundos para cada entrada, então não há processo `git`):
+
+| Campo | Significado |
+| --- | --- |
+| `kind` | `"project"` quando a raiz tem `atlas.yaml`/`atlas.yml` ou é um checkout git (um diretório ou arquivo `.git` na raiz); senão `"folder"` (uma pasta aberta uma vez, como `~/Downloads`) |
+| `repo` | a raiz do repositório principal: a própria raiz de um checkout principal, ou, numa worktree vinculada, a raiz do checkout de onde ela foi criada; `null` quando a pasta não é um checkout git |
+| `branch` | o branch do HEAD do checkout; `null` com HEAD solto ou fora do git |
+| `worktree` | `true` para uma worktree vinculada (o `.git` dela é um arquivo apontando para `<principal>/.git/worktrees/<nome>`), para o celular agrupá-la sob `repo` |
+| `pinned` | o fixado da entrada do registro (`false` quando ausente) |
+
+Entradas cuja pasta não existe mais no disco são omitidas. As stacks das entradas são consultadas em paralelo.
+
+`project_service {id, op, service?}`: `op` é `restart`, `start` ou `stop` para um `service` (obrigatório), `up` para subir a stack em segundo plano, ou `down` para parar a stack inteira (o **Stop** do desktop; `service` não é usado). `down` numa stack que não está rodando também responde `{}`; se a stack ainda estiver viva 10 segundos depois do pedido de encerramento, falha com uma mensagem dizendo que ela ainda está encerrando.
 
 ## Revisar e entregar pelo celular
 
@@ -383,6 +399,7 @@ Um caminho, uma tag: `bun run mobile:release 1.2.0` (numa `main` atualizada, com
 0. **Gate de CI:** nada é compilado até o CI (`ci.yml`) passar no commit da tag (`scripts/ci-passed.sh`, o mesmo gate da versão do desktop e da CLI). Uma tag num commit vermelho ou ainda em execução espera até 2 horas por essa execução e depois não envia nada.
 1. **Sem supervisão:** compila a versão `1.2.0` (da tag; só `mobile-vX.Y.Z`) com um build number para as duas lojas e a envia ao **TestFlight** e à faixa **Play internal testing**.
 2. **Depois da sua aprovação:** o job `store` espera o environment `mobile-store`. Os required reviewers dele aprovam pela execução (**Review deployments**). Ele então promove esse mesmo build, nunca um novo: `fastlane ios_release` o envia à revisão da App Store e a Apple o publica assim que aprova; `fastlane android_release` o move do internal testing para produção, para todos os usuários de uma vez. Sem aprovação em 30 dias, a execução expira e a versão fica com os testers. Uma correção é a próxima tag (`mobile-v1.2.1`).
+3. **O APK na tag, desde o primeiro build:** assim que o build Android entra no internal testing, o job `apk` baixa o APK universal que o Google Play gera dele (`fastlane android_apk`, esperando até 20 minutos enquanto o Play o gera) e cria a GitHub release da tag como **pre-release**, com `atlas-mobile-1.2.0.apk` e o `.sha256` dele, para que uma tag nunca tenha uma página de release vazia. Depois da aprovação das lojas, o job `store` transforma essa mesma release numa release normal. O `scripts/mobile-apk-release.sh` faz as duas coisas (`testing`, `store`) e sempre passa `--latest=false`: o `/releases/latest` é o que os instaladores da CLI e do desktop seguem, e todo cliente que lê a lista de releases ignora tags `mobile-v` (não são semver). O Play assina esse APK com a chave de assinatura do app, a mesma de uma instalação pela Play Store, então um atualiza o outro; um APK compilado e assinado no CI levaria a chave de upload e o Android recusaria a atualização entre os dois. O iOS não tem equivalente: a Apple só permite a App Store e o TestFlight.
 
 Commits e pull requests nunca publicam nada. Uma execução iniciada à mão (Actions, **Run workflow**) compila só para testers e mantém a versão do `pubspec.yaml`. Localmente, `bun run mobile:beta` faz o passo 1, e `BUILD_NUMBER=<n> VERSION=1.2.0 bundle exec fastlane release` o passo 2. Nenhum segredo está no repositório: as lanes leem o ambiente; o CI lê os secrets do environment `mobile-beta` (passo 1) e do `mobile-store` (passo 2: a chave do App Store Connect e a service account do Play).
 
@@ -404,6 +421,8 @@ Uma vez por loja, à mão: crie o registro do app (`br.com.codeatlas.atlas.mobil
 **Ensaio em todo pull request que mexe no caminho de release** (o workflow, `.github/actions/mobile-store-setup`, `apps/mobile/fastlane`, `ios/`, `android/`, o pubspec e os arquivos de Ruby): o mesmo workflow roda só os jobs `rehearsal`, `fastlane ios_rehearse` (macOS: `flutter build ios` e um archive do Xcode do scheme `prod`, sem assinatura) e `fastlane android_rehearse` (Linux: o app bundle `prod`, assinado com a chave de debug). Mesmo flavor, flags, versão do Flutter e Ruby de um release, sem segredo, sem environment e sem upload, então uma build de loja quebrada aparece no pull request e não numa tag de release. Todo job de loja começa pela mesma composite action, `.github/actions/mobile-store-setup` (Flutter pelo pubspec, bun, os targets de Rust, Ruby pelo `apps/mobile/.ruby-version`, `bundle install`).
 
 **Estado das lojas do qual o pipeline depende** (configurado uma vez; conferido em 2026-11-20): o App Store Connect tem a versão 1.0.0 com descrição, palavras-chave, capturas de tela (iPhone de 6,9 polegadas), contato e notas para a revisão, privacidade do app (ID do dispositivo para funcionalidade, não vinculado), classificação etária 4+, direitos de conteúdo (sem conteúdo de terceiros) e preço gratuito em todos os territórios. O `ios_release` envia pela chave de API com `precheck_include_in_app_purchases: false` (o precheck não consegue ler compras dentro do app por uma chave) e declara que não usa criptografia não isenta (o Info.plist também diz isso). O Play tem todas as tarefas de Conteúdo do app concluídas e as configurações da loja (categoria Ferramentas, contato `contato@codeatlas.com.br`, site). **A primeira versão de produção no Play é um passo manual, uma vez só:** um app nunca publicado é um "app de rascunho" e a API se recusa a lançar qualquer coisa nele, então o `android_release` cria essa primeira versão de produção como rascunho e avisa; termine no Play Console (Visão geral da publicação → Enviar para revisão). Todo release seguinte sai pelo workflow.
+
+**As notas para a App Review** ficam em [`apps/mobile/store/app-review-notes.txt`](https://github.com/codeatlasdev/atlas/blob/main/apps/mobile/store/app-review-notes.txt), o texto de App Store Connect > Informações para a revisão do app > Notas. A primeira revisão da Apple para a 1.0.0 (2026-11-20, Guideline 2.1, Information Needed) pediu seis coisas a todo envio novo, e o arquivo responde a cada uma: uma gravação de tela num aparelho físico, do lançamento do app até o fluxo típico (anexada às informações de revisão, não como link), o propósito e o público do app, como chegar às funções (o computador de demonstração embutido, já que o app não tem contas), os serviços externos (só os relays iroh da n0), diferenças regionais (nenhuma) e material regulado (nenhum). Quando uma versão muda o que o revisor vê, atualize o arquivo e a gravação na mesma mudança e copie o texto para o App Store Connect antes de aprovar a etapa `mobile-store`.
 
 ### Painéis das lojas a partir de um agente (opcional)
 

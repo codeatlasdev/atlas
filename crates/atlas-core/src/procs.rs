@@ -29,6 +29,22 @@ pub fn table() -> Vec<Proc> {
     imp::table()
 }
 
+/// The rows of `roots` and every process below them by parent links (the rows [`tree`] would walk), without reading the
+/// whole machine where the OS lets us: Linux follows the kernel's `children` lists, so the cost is the size of the
+/// subtrees, not of the process table. Everywhere else, or on a kernel without those lists, it is [`table`] filtered.
+pub fn subtree(roots: &[u32]) -> Vec<Proc> {
+    if roots.is_empty() {
+        return Vec::new();
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(rows) = imp::subtree(roots) {
+        return rows;
+    }
+    let rows = table();
+    let keep: HashSet<u32> = roots.iter().flat_map(|&r| tree(r, &rows)).collect();
+    rows.into_iter().filter(|p| keep.contains(&p.pid)).collect()
+}
+
 /// Start time of `pid` as Unix seconds, `None` when it is gone or unreadable.
 pub fn start_time(pid: u32) -> Option<u64> {
     imp::start_time(pid)
@@ -254,19 +270,77 @@ mod imp {
 #[cfg(target_os = "linux")]
 mod imp {
     use super::Proc;
+    use std::path::Path;
 
     pub fn table() -> Vec<Proc> {
-        let Ok(dir) = std::fs::read_dir("/proc") else {
+        table_in(Path::new("/proc"), &boot_time)
+    }
+
+    /// The rows of `roots` and every process below them, read from the kernel's per-thread `children` lists instead of
+    /// a scan of every process of the machine. `None` when the kernel has no such lists (no `CONFIG_PROC_CHILDREN`):
+    /// the caller scans the table.
+    pub fn subtree(roots: &[u32]) -> Option<Vec<Proc>> {
+        subtree_in(Path::new("/proc"), &boot_time, roots)
+    }
+
+    pub(super) fn subtree_in(
+        root: &Path,
+        boot: &dyn Fn() -> Option<u64>,
+        roots: &[u32],
+    ) -> Option<Vec<Proc>> {
+        let boot = boot()?;
+        let mut seen: std::collections::HashSet<u32> = roots.iter().copied().collect();
+        let mut queue: std::collections::VecDeque<u32> = seen.iter().copied().collect();
+        let mut rows = Vec::new();
+        while let Some(pid) = queue.pop_front() {
+            let Some(row) = stat(root, pid, boot) else {
+                continue;
+            };
+            rows.push(row);
+            let Ok(tasks) = std::fs::read_dir(root.join(pid.to_string()).join("task")) else {
+                continue;
+            };
+            // A child is listed under the thread that forked it: every thread's list is read.
+            for task in tasks.flatten() {
+                match std::fs::read_to_string(task.path().join("children")) {
+                    Ok(kids) => {
+                        for kid in kids
+                            .split_whitespace()
+                            .filter_map(|k| k.parse::<u32>().ok())
+                        {
+                            if seen.insert(kid) {
+                                queue.push_back(kid);
+                            }
+                        }
+                    }
+                    // The thread is listed and the file is not: either the kernel has no such file, or the thread
+                    // exited since the listing. The table scan answers both.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+                    Err(_) => {}
+                }
+            }
+        }
+        Some(rows)
+    }
+
+    /// The table of the `/proc`-shaped tree at `root`; `boot` reads the boot time (injected so a test
+    /// can count the reads).
+    pub(super) fn table_in(root: &Path, boot: &dyn Fn() -> Option<u64>) -> Vec<Proc> {
+        let Ok(dir) = std::fs::read_dir(root) else {
+            return Vec::new();
+        };
+        // One read for the whole scan: it used to be one per process (405 x 3 KB every 2 s in hostd).
+        let Some(boot) = boot() else {
             return Vec::new();
         };
         dir.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<u32>().ok())
-            .filter_map(stat)
+            .filter_map(|pid| stat(root, pid, boot))
             .collect()
     }
 
     /// `/proc/<pid>/stat`: `pid (comm) state ppid ... starttime(22)`.
-    fn stat(pid: u32) -> Option<Proc> {
-        let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    fn stat(root: &Path, pid: u32, boot: u64) -> Option<Proc> {
+        let s = std::fs::read_to_string(root.join(pid.to_string()).join("stat")).ok()?;
         // comm may hold spaces and parentheses: the fields resume after the LAST ')'.
         let (head, rest) = s.rsplit_once(')')?;
         let name = head.split_once('(')?.1.to_string();
@@ -276,7 +350,7 @@ mod imp {
         Some(Proc {
             pid,
             ppid,
-            start: boot_time()? + ticks / clk_tck(),
+            start: boot + ticks / clk_tck(),
             name,
         })
     }
@@ -286,19 +360,122 @@ mod imp {
         (unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).max(1) as u64
     }
 
+    /// Boot time as Unix seconds. Constant for the life of this process, so `/proc/stat` is read once, not
+    /// per scan (a failed read is not cached).
     fn boot_time() -> Option<u64> {
-        std::fs::read_to_string("/proc/stat")
+        static BOOT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        if let Some(b) = BOOT.get() {
+            return Some(*b);
+        }
+        let b = std::fs::read_to_string("/proc/stat")
             .ok()?
             .lines()
-            .find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())
+            .find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())?;
+        Some(*BOOT.get_or_init(|| b))
     }
 
     pub fn start_time(pid: u32) -> Option<u64> {
-        stat(pid).map(|p| p.start)
+        stat(Path::new("/proc"), pid, boot_time()?).map(|p| p.start)
     }
 
     pub fn environ(pid: u32) -> Option<Vec<u8>> {
         std::fs::read(format!("/proc/{pid}/environ")).ok()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::cell::Cell;
+
+        /// A `/proc` of `n` processes: `<pid>/stat` lines in the kernel's format.
+        fn fake_proc(n: u32) -> tempfile::TempDir {
+            let d = tempfile::tempdir().unwrap();
+            for pid in 2..2 + n {
+                let dir = d.path().join(pid.to_string());
+                std::fs::create_dir(&dir).unwrap();
+                // pid (comm) state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt utime stime
+                // cutime cstime priority nice threads itrealvalue starttime(22)
+                let stat = format!(
+                    "{pid} (weird) name) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0 {}",
+                    pid * 100
+                );
+                std::fs::write(dir.join("stat"), stat).unwrap();
+            }
+            std::fs::create_dir(d.path().join("self")).unwrap(); // not a pid
+            d
+        }
+
+        // Incident (#289, docs/perf/linux-webkit-study.md): hostd's 2 s sweep read /proc/stat once per
+        // process of the machine (405 x 3 KB per scan, 2.9 % of a core per open terminal, doing nothing).
+        #[test]
+        fn a_scan_reads_the_boot_time_once_however_many_processes_there_are() {
+            let proc = fake_proc(50);
+            let reads = Cell::new(0);
+            let boot = || {
+                reads.set(reads.get() + 1);
+                Some(1_700_000_000)
+            };
+            let rows = table_in(proc.path(), &boot);
+            assert_eq!(
+                rows.len(),
+                50,
+                "every numeric entry is a row, `self` is not"
+            );
+            assert!(
+                reads.get() <= 1,
+                "read the boot time {} times for 50 processes",
+                reads.get()
+            );
+            let tck = clk_tck();
+            let row = rows.iter().find(|r| r.pid == 7).unwrap();
+            assert_eq!(row.name, "weird) name", "comm may hold parentheses");
+            assert_eq!(row.ppid, 1);
+            assert_eq!(row.start, 1_700_000_000 + 700 / tck);
+        }
+
+        #[test]
+        fn an_unreadable_boot_time_gives_no_rows_rather_than_start_times_of_zero() {
+            let proc = fake_proc(3);
+            assert!(table_in(proc.path(), &|| None).is_empty());
+        }
+
+        /// `<pid>/task/<tid>/children` of the fake `/proc` (the kernel's file: space separated pids).
+        fn children(d: &std::path::Path, pid: u32, tid: u32, kids: &str) {
+            let t = d.join(pid.to_string()).join("task").join(tid.to_string());
+            std::fs::create_dir_all(&t).unwrap();
+            std::fs::write(t.join("children"), kids).unwrap();
+        }
+
+        #[test]
+        fn a_subtree_follows_the_children_files_of_every_thread_and_ignores_the_rest_of_the_machine()
+         {
+            let proc = fake_proc(500);
+            let d = proc.path();
+            // 10 -> 11, 12 (the second one forked by another thread of 10); 11 -> 13. Everything else is unrelated.
+            children(d, 10, 10, "11 ");
+            children(d, 10, 11, "12 ");
+            children(d, 11, 11, "13 ");
+            let boot = || Some(1_700_000_000);
+            let mut pids: Vec<u32> = subtree_in(d, &boot, &[10])
+                .expect("children files exist")
+                .iter()
+                .map(|r| r.pid)
+                .collect();
+            pids.sort_unstable();
+            assert_eq!(pids, [10, 11, 12, 13]);
+            // A root that is gone gives no row; two roots are walked once each even when one is below the other.
+            assert!(subtree_in(d, &boot, &[900_000]).unwrap().is_empty());
+            assert_eq!(subtree_in(d, &boot, &[10, 11]).unwrap().len(), 4);
+        }
+
+        // A kernel built without CONFIG_PROC_CHILDREN has no such file: the caller must scan the table instead, not
+        // conclude that nothing runs below its terminals (that would let a session's leftovers outlive it).
+        #[test]
+        fn a_kernel_without_children_files_says_so_instead_of_returning_an_empty_subtree() {
+            let proc = fake_proc(5);
+            std::fs::create_dir_all(proc.path().join("3").join("task").join("3")).unwrap();
+            assert!(subtree_in(proc.path(), &|| Some(1_700_000_000), &[3]).is_none());
+        }
     }
 }
 
@@ -416,5 +593,34 @@ mod tests {
         // argv words are not mistaken for variables.
         assert_eq!(find_var(&env, "x"), None);
         assert!(imp::parse_procargs2(&b[..6]).is_none());
+    }
+
+    // Incident (Linux idle, #289): hostd's 2 s session tracker read `/proc/<pid>/stat` of EVERY process of the machine to
+    // find the few below its terminals (0.5-0.6 % of a core on a machine with ~450 processes, per tick of nothing).
+    #[cfg(unix)]
+    #[test]
+    fn a_subtree_is_the_root_and_everything_below_it_and_nothing_else() {
+        let mut sh = std::process::Command::new("sh")
+            .args(["-c", "sleep 30 & sleep 30 & wait"])
+            .spawn()
+            .unwrap();
+        let root = sh.id();
+        let end = std::time::Instant::now() + crate::scaling::HANG;
+        let mut rows = subtree(&[root]);
+        while rows.len() < 3 && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            rows = subtree(&[root]);
+        }
+        let _ = sh.kill();
+        let _ = sh.wait();
+        let me = std::process::id();
+        let pids: Vec<u32> = rows.iter().map(|r| r.pid).collect();
+        assert_eq!(rows.len(), 3, "the shell and its two sleeps: {rows:?}");
+        assert!(pids.contains(&root) && !pids.contains(&me));
+        assert!(
+            rows.iter().filter(|r| r.ppid == root).count() == 2,
+            "{rows:?}"
+        );
+        assert!(subtree(&[]).is_empty());
     }
 }

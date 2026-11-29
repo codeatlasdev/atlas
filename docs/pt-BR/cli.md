@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "fe58f715f9ce48105d34bcfafe0fc3fbe11a8379"
+source_sha: "420ab6abcb05b8a11323beb9b9ffbfa578994899"
 translation: machine
 ---
 
@@ -159,6 +159,8 @@ Inicia todos os serviços selecionados (tudo, a menos que `SERVICE…` / `--prof
 
 O `--ci` não serve o socket de controle. Tanto o `--ci` quanto o `--headless` rodam o `pre_command` antes de iniciar os serviços (veja [pre_command](configuration.md#pre_command)).
 
+`ATLAS_CI_MIN_WAIT_SECS=<n>` substitui a espera mínima de 10 s (um número de segundos; qualquer outra coisa mantém 10). As suítes de teste do próprio Atlas o definem baixo para serviços que nunca morrem; um pipeline que quer pegar um serviço morrendo logo depois de iniciar deve deixá-lo como está.
+
 ### Uma instância por projeto
 
 `--ci`, `--headless` e `--detach` usam o mesmo lock de instância única da TUI. Se outro `atlas dev` já roda nesse diretório, `--ci` e `--headless` imprimem ``O `atlas dev` já está rodando (pid N). Veja o estado com `atlas dev --status`.`` e saem com `1`, sem tocar em nenhum processo. A TUI simples **se conecta** a um runner, e só quando quem detém o lock é outra TUI (à qual não dá para se conectar) ela pergunta `Encerrar o processo e reiniciar? [s/N]`; veja [Runtime](runtime.md#singleton-e-o-socket-de-controle) (instância única e socket de controle).
@@ -203,7 +205,7 @@ atlas doctor --hygiene [--dry-run | --fix] [--json]
 
 O `atlas doctor` simples verifica a instalação, cada item com o único comando que o corrige, e sai com 1 quando algo está quebrado:
 
-- **novo terminal**: inicia o shell da sua conta do jeito que um terminal faz (Linux: interativo, não login; macOS: login) e pergunta qual `atlas` ele roda. Falha quando não há nenhum (rode o instalador de novo) e avisa quando outro `atlas` vem antes no `PATH` ou quando o shell não responde em 6 s.
+- **novo terminal**: inicia o shell da sua conta do jeito que um terminal faz (Linux: interativo, não login; macOS: login) e pergunta qual `atlas` ele roda. No Windows um novo terminal pega o `PATH` do registro, não de um shell; por isso o doctor lê o `Path` do sistema (`HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`) e o `Path` do seu usuário (`HKCU\Environment`), expande referências como `%USERPROFILE%` e procura o `atlas.exe` ao longo deles, nessa ordem (com as extensões do `PATHEXT`). Falha quando não há nenhum (rode o instalador de novo) e avisa quando outro `atlas` vem antes no `PATH` ou quando o shell não responde em 6 s (no Windows: quando o registro não pode ser lido).
 - **este terminal**: se `~/.atlas/bin` está no `PATH` deste shell (imprime a linha `export`).
 - **app desktop**: instalado e na versão da CLI (`atlas update`); ausente em uma sessão gráfica, sugere `atlas desktop`.
 - **host de terminais**: se o hostd responde (ele inicia sob demanda, então é só um aviso).

@@ -19,14 +19,9 @@ jobs:
         env:
           D: ${{ runner.temp }}/apt-debs
         run: |
-          echo "ImageVersion=$ImageVersion"; cat "$D/image.txt" "$D/packages.txt"
-          ls "$D" | wc -l
-          ls /var/cache/apt/archives | head; ls /var/lib/apt/lists | head -5; ls /var/lib/apt/lists | wc -l
-          apt-cache policy libasound2t64 libgssapi-krb5-2 ffmpeg libva2 | head -40
           shopt -s nullglob; f=("$D"/*.deb)
-          echo "--- simulate"
-          sudo apt-get install -s -y --no-install-recommends --no-download "${f[@]}" 2>&1 | grep -v '^Inst\|^Conf' | head -60 || true
-          echo "--- real, debug"
-          sudo apt-get install -y --no-install-recommends --no-download -o Debug::pkgAcquire=1 -o Debug::pkgAcquire::Auth=0 "${f[@]}" 2>&1 | tail -60 || true
-          echo "--- by name from lists"
-          sudo apt-get install -s -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev libssl-dev fish ffmpeg 2>&1 | grep -c '^Inst' || true
+          echo "files: ${#f[@]}"
+          sudo cp "${f[@]}" /var/cache/apt/archives/
+          echo "--- real, archives seeded, explicit files"
+          sudo apt-get install -y -q --no-install-recommends --no-download "${f[@]}" 2>&1 | tail -15; echo "exit ${PIPESTATUS[0]}"
+          dpkg-query -W libasound2t64 libgssapi-krb5-2 ffmpeg libwebkit2gtk-4.1-dev

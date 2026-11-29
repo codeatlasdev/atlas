@@ -1,6 +1,6 @@
 #!/bin/bash
 # inst.sh up <bin> [ENV=val...] | down | dbg ... : private headless sway (gles2, renderD128) + private dbus + agent instance. Nothing in caller's env.
-D=/home/matheus/.cache/gti-run; B=/home/matheus/.cache/GpuTermIdle/bin
+D=${GTI_DIR:-/home/matheus/.cache/gti-run}; B=${GTI_BIN:-/home/matheus/.cache/GpuTermIdle/bin}
 cmd=$1; shift
 case $cmd in
 up)

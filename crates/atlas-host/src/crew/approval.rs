@@ -899,11 +899,7 @@ fn notify_unanswered(hub: &Hub, crewmate_id: &str, task_id: &str, tool: &str) {
         .load_crewmate(crewmate_id)
         .map(|c| c.name)
         .unwrap_or_default();
-    hub.crew.telegram.send_message(&atlas_i18n::t!(
-        "cmd_hostd_approval_unanswered",
-        crewmate = name,
-        tool = tool
-    ));
+    hub.crew.telegram.send_unanswered(&name, tool);
 }
 
 // ── changing the mode ────────────────────────────────────────────────────────

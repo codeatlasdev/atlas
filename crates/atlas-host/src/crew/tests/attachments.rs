@@ -612,9 +612,19 @@ pub(super) async fn fake_telegram(
     (base, paths, sent)
 }
 
-/// A hostd whose Telegram bridge talks to `base`, with chat 42 already linked. `ATLAS_TELEGRAM_API` is read
-/// when the daemon starts and is process-wide, so it is held only for that moment, under one lock.
+/// A hostd whose Telegram bridge talks to `base`, with chat 42 already linked, and speaks English whatever
+/// the machine is set to. `ATLAS_TELEGRAM_API` is read when the daemon starts and is process-wide, so it is
+/// held only for that moment, under one lock.
 pub(super) async fn daemon_with_telegram(dir: &std::path::Path, base: &str) -> HostClient {
+    daemon_with_telegram_speaking(dir, base, "en").await
+}
+
+/// [`daemon_with_telegram`] whose bridge speaks `lang`.
+pub(super) async fn daemon_with_telegram_speaking(
+    dir: &std::path::Path,
+    base: &str,
+    lang: &'static str,
+) -> HostClient {
     static ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(
@@ -622,6 +632,7 @@ pub(super) async fn daemon_with_telegram(dir: &std::path::Path, base: &str) -> H
         json!({"token": "123:abc", "chats": [42]}).to_string(),
     )
     .unwrap();
+    crate::crew::telegram::speak_in(dir, lang);
     let _g = ENV.lock().await;
     // SAFETY: serialised by ENV; nothing else in the test binary reads it between set and the daemon's start.
     unsafe { std::env::set_var("ATLAS_TELEGRAM_API", base) };
@@ -702,8 +713,12 @@ async fn a_telegram_photo_creates_a_task_with_the_image() {
             .any(|p| p == "/file/bot123:abc/photos/file_1.jpg"),
         "the file must come from /file/bot<token>/: {seen:?}"
     );
-    let queued = wait_for("the confirmation", || sent.lock().first().cloned()).await;
-    assert!(queued.contains("queued"), "{queued}");
+    // Not the first text: the task may fail at once on a machine without the agent (CI), and that notice can reach
+    // the fake before the confirmation does.
+    wait_for("the confirmation", || {
+        sent.lock().iter().find(|t| t.contains("queued")).cloned()
+    })
+    .await;
     client.call("shutdown", json!({})).await.ok();
 }
 

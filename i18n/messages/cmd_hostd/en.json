@@ -161,6 +161,7 @@
 	"cmd_hostd_telegram_voice_answer_choice": "Answered: {choice}",
 	"cmd_hostd_telegram_voice_answer_comment": "Nothing was decided: \"{text}\" is not exactly allow or deny. Tap Allow or Deny on the request.",
 	"cmd_hostd_telegram_voice_answer_denied": "Denied, by voice.",
+	"cmd_hostd_telegram_voice_answer_failed": "Nothing was decided: {why}",
 	"cmd_hostd_telegram_voice_answer_several": "More than one thing waits for you, so a voice answer could land on the wrong one. Answer on the card.",
 	"cmd_hostd_telegram_voice_answer_tap_bypass": "This one needs a tap: the crewmate is in Bypass. Nothing was decided.",
 	"cmd_hostd_telegram_voice_answer_tap_card": "This card needs a tap on screen. Nothing was decided.",

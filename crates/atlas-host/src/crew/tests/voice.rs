@@ -17,7 +17,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
-use super::attachments::{daemon_with_telegram, wait_for};
+use super::attachments::{daemon_with_telegram_speaking, wait_for};
 use super::fixture::{create_crewmate, daemon, fake_agent, lock_agent_bin, wait_task_state};
 use crate::HostClient;
 use crate::crew::attachments::CHUNK;
@@ -1023,8 +1023,14 @@ async fn fake_telegram_live(file: Vec<u8>) -> (String, Arc<Mutex<Vec<Value>>>, C
                             .into_bytes(),
                     )
                 } else if method == "getFile" {
+                    // A file id "huge" is a file over every cap (Telegram says so before it is fetched).
+                    let size: u64 = if body["file_id"] == "huge" {
+                        99_000_000
+                    } else {
+                        1000
+                    };
                     c.lock().push((method, body));
-                    ("application/json", json!({"ok": true, "result": {"file_id": "f", "file_size": 1000, "file_path": "voice/file_1.oga"}}).to_string().into_bytes())
+                    ("application/json", json!({"ok": true, "result": {"file_id": "f", "file_size": size, "file_path": "voice/file_1.oga"}}).to_string().into_bytes())
                 } else {
                     c.lock().push((method, body));
                     (
@@ -1081,6 +1087,16 @@ impl Rig {
     /// A crew server with crewmate Eyes, voice on, a fake whisper.cpp and ffmpeg, and chat 42 linked to a
     /// fake Telegram.
     pub(super) async fn new(transcript: &str, whisper_fails: bool, voice_on: bool) -> Self {
+        Self::speaking("en", transcript, whisper_fails, voice_on).await
+    }
+
+    /// [`Rig::new`] whose Telegram bridge speaks `lang`.
+    pub(super) async fn speaking(
+        lang: &'static str,
+        transcript: &str,
+        whisper_fails: bool,
+        voice_on: bool,
+    ) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("hostd");
         let first = daemon(&dir).await;
@@ -1101,7 +1117,7 @@ impl Rig {
             .unwrap();
         }
         let (base, queue, calls) = fake_telegram_live(b"OggS fake opus".to_vec()).await;
-        let client = daemon_with_telegram(&dir, &base).await;
+        let client = daemon_with_telegram_speaking(&dir, &base, lang).await;
         Self {
             dir,
             client,
@@ -1113,7 +1129,7 @@ impl Rig {
         }
     }
 
-    fn push(&mut self, update: Value) {
+    pub(super) fn push(&mut self, update: Value) {
         let mut u = update;
         u["update_id"] = json!(self.next_update);
         self.next_update += 1;
@@ -1134,7 +1150,7 @@ impl Rig {
         self.push(json!({"message": {"message_id": 8, "chat": {"id": chat}, "text": text}}));
     }
 
-    fn tap(&mut self, chat: i64, data: &str) {
+    pub(super) fn tap(&mut self, chat: i64, data: &str) {
         self.push(json!({"callback_query": {"id": "cb", "data": data, "message": {"message_id": 500, "chat": {"id": chat}}}}));
     }
 
@@ -1401,5 +1417,97 @@ async fn a_telegram_voice_note_with_voice_off_is_told_so() {
         "no engine ran while voice was off"
     );
     no_audio_left(&rig.dir);
+    rig.done().await;
+}
+
+// The owner reads the voice flow in the language of the machine running hostd: the echo, its three buttons, and
+// what the message becomes after a tap. The words he said and the engine's name are passed as they are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_telegram_voice_note_speaks_the_server_language() {
+    let mut rig = Rig::speaking("pt-BR", "open src slash main dot rs", false, true).await;
+    rig.note(42, 40_000, None);
+    let echo = rig.nth("sendMessage", 1).await;
+    assert_eq!(
+        echo["text"],
+        "open src/main.rs\n\nMotor: whisper.cpp (small). Para Eyes. Nada é enviado até você tocar em Enviar como tarefa."
+    );
+    let labels: Vec<_> = echo["reply_markup"]["inline_keyboard"][0]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["text"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(labels, ["Enviar como tarefa", "Editar", "Cancelar"]);
+
+    rig.tap(42, &Rig::button(&echo, "Editar"));
+    let ask = rig.nth("editMessageText", 1).await;
+    assert_eq!(
+        ask["text"],
+        "Envie o texto corrigido na próxima mensagem. Nada é enviado até você tocar em Enviar como tarefa."
+    );
+    rig.text(42, "open src/lib.rs");
+    let again = rig.nth("sendMessage", 2).await;
+    assert_eq!(
+        again["text"],
+        "open src/lib.rs\n\nPara Eyes, como você corrigiu. Nada é enviado até você tocar em Enviar como tarefa."
+    );
+    rig.tap(42, &Rig::button(&again, "Cancelar"));
+    assert_eq!(
+        rig.nth("editMessageText", 2).await["text"],
+        "Cancelado. Nada foi enviado."
+    );
+    rig.tap(42, &Rig::button(&again, "Enviar como tarefa"));
+    assert_eq!(
+        rig.nth("editMessageText", 3).await["text"],
+        "Esse áudio não está mais aguardando."
+    );
+    assert!(rig.tasks().is_empty());
+    rig.done().await;
+
+    let mut rig = Rig::speaking("pt-BR", "open src slash main dot rs", false, true).await;
+    rig.note(42, 40_000, None);
+    let echo = rig.nth("sendMessage", 1).await;
+    rig.tap(42, &Rig::button(&echo, "Enviar como tarefa"));
+    assert_eq!(
+        rig.nth("editMessageText", 1).await["text"],
+        "Enviado como tarefa."
+    );
+    let task = wait_for("the dictated task", || rig.tasks().into_iter().next()).await;
+    assert_eq!(task["prompt"], "open src/main.rs");
+    rig.done().await;
+}
+
+// The refusals of a voice note, in the server language: voice off, a failing engine (its detail untouched), a file
+// over Telegram's limit before and after `getFile` says how big it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_refusals_of_a_telegram_voice_note_speak_the_server_language() {
+    let mut rig = Rig::speaking("pt-BR", "x", false, false).await;
+    rig.note(42, 40_000, None);
+    assert_eq!(
+        rig.nth("sendMessage", 1).await["text"],
+        "A voz está desligada neste crew. Ligue no Atlas Desktop."
+    );
+    rig.done().await;
+
+    let mut rig = Rig::speaking("pt-BR", "x", true, true).await;
+    rig.note(42, 40_000, None);
+    let said = rig.nth("sendMessage", 1).await;
+    let text = said["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("Não transcrito: whisper.cpp (small) falhou (")
+            && text.contains("out of memory")
+            && text.ends_with("). Nenhum outro motor foi tentado."),
+        "{text}"
+    );
+    rig.done().await;
+
+    let mut rig = Rig::speaking("pt-BR", "x", false, true).await;
+    let too_big =
+        "Áudios acima de 20 MB não podem ser baixados (limite do Telegram). Envie um mais curto.";
+    rig.note(42, 20 * 1024 * 1024 + 1, None);
+    assert_eq!(rig.nth("sendMessage", 1).await["text"], too_big);
+    rig.push(json!({"message": {"message_id": 9, "chat": {"id": 42},
+        "voice": {"file_id": "huge", "file_size": 1000, "duration": 3, "mime_type": "audio/ogg"}}}));
+    assert_eq!(rig.nth("sendMessage", 2).await["text"], too_big);
     rig.done().await;
 }

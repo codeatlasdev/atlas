@@ -62,6 +62,7 @@
 	"cmd_hostd_telegram_voice_answer_choice": "Chat reply when a spoken choice answered a choice card",
 	"cmd_hostd_telegram_voice_answer_comment": "Chat reply when a spoken answer to a prompt was more than an exact allow or deny",
 	"cmd_hostd_telegram_voice_answer_denied": "Chat reply when a spoken deny answered a permission prompt",
+	"cmd_hostd_telegram_voice_answer_failed": "Telegram reply to a voice note that tried to answer a prompt or card that cannot be answered any more; {why} is the technical cause, untranslated.",
 	"cmd_hostd_telegram_voice_answer_several": "Chat reply: several cards or prompts wait for the same crewmate",
 	"cmd_hostd_telegram_voice_answer_tap_bypass": "Chat reply: a spoken allow was refused because the crewmate is in Bypass",
 	"cmd_hostd_telegram_voice_answer_tap_card": "Chat reply: a card that cannot be answered by voice",

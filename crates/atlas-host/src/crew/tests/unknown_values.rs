@@ -111,6 +111,7 @@ async fn unknown_values_fixture_is_real_payload() {
         comment_id: None,
         branch: Some("feat/x".into()),
         reply_comment_id: None,
+        base: None,
         requester: None,
     });
     let mut tasks = json!({"tasks": [

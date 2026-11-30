@@ -36,6 +36,17 @@ void main() {
     expect(o.replyCommentId, 9001);
   });
 
+  // #803: a task from a PR event carries the PR's base.
+  test('a ci_passed task keeps its kind, branch and base', () {
+    final o = CrewmateTask.fromJson(
+      (fixture['pr_task'] as Map).cast<String, dynamic>(),
+    ).origin!;
+    expect(o.kind, 'ci_passed');
+    expect(o.number, 12);
+    expect(o.branch, 'feat/parser');
+    expect(o.base, 'main');
+  });
+
   test('a task without an origin has none', () {
     final raw = Map<String, dynamic>.from(fixture['task'] as Map)
       ..remove('origin');
@@ -55,5 +66,10 @@ void main() {
     expect(d(['mention']), 'When you are mentioned in o/r');
     expect(d(['issue_assigned']), 'When an issue is assigned to you in o/r');
     expect(d(['pr_review_comment']), 'When a PR gets a review comment in o/r');
+    expect(d(['ci_passed']), 'When CI passes in o/r');
+    expect(
+      d(['pr_synchronize']),
+      'When commits are pushed to a PR in o/r',
+    );
   });
 }

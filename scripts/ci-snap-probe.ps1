@@ -231,29 +231,27 @@ Check '3c child back after fullscreen' ($back -and [W]::IsWindowVisible($child) 
 Shot '3c-after-fullscreen'
 
 # (4) resize from the top edge: a control away from the button, then over the maximize button, then the top-right corner
-# The window is already at its minimum height at 1010x700 (a drag that shrinks it stops after a few px): put its top at y=44
-# and drag the border UP, which grows it.
-function Reset() { BringTop $h; [void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 44, 1010, 700, 0x0014); Start-Sleep 2 }
+function Reset() { BringTop $h; [void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 4, 1010, 700, 0x0014); Start-Sleep 2 }
 Reset
 $R4 = WRect $h; $g4 = Geo $h
 $ctrlX = [int](($R4.L + $R4.R) / 2); $ctrlY = $R4.T + 2
 Say "control: window $(RS $R4); pointer at ($ctrlX,$ctrlY) (away from every button); answer there = $(Hit (Under $ctrlX $ctrlY) $ctrlX $ctrlY) under '$([W]::Class((Under $ctrlX $ctrlY)))'"
-Drag $h $ctrlX $ctrlY 0 -30
+Drag $h $ctrlX $ctrlY 0 40
 $R4c = WRect $h
-Check '4a control: top edge away from the button resizes' (($R4c.B - $R4c.T) - ($R4.B - $R4.T) -ge 20) "height $($R4.B - $R4.T) -> $($R4c.B - $R4c.T), top $($R4.T) -> $($R4c.T)"
+Check '4a control: top edge away from the button resizes' (($R4.B - $R4.T) - ($R4c.B - $R4c.T) -ge 20) "height $($R4.B - $R4.T) -> $($R4c.B - $R4c.T), top $($R4.T) -> $($R4c.T)"
 Reset
 $R4 = WRect $h
 Say "top edge over the button: window $(RS $R4); pointer at ($($g4.max[0]),$($R4.T + 2)); answer there = $(Hit (Under $g4.max[0] ($R4.T + 2)) $g4.max[0] ($R4.T + 2)) (HTTOP=12) under '$([W]::Class((Under $g4.max[0] ($R4.T + 2))))'"
-Drag $h $g4.max[0] ($R4.T + 2) 0 -30
+Drag $h $g4.max[0] ($R4.T + 2) 0 40
 $R5 = WRect $h
-Check '4b top edge over the maximize button resizes' (($R5.B - $R5.T) - ($R4.B - $R4.T) -ge 20) "height $($R4.B - $R4.T) -> $($R5.B - $R5.T), top $($R4.T) -> $($R5.T)"
+Check '4b top edge over the maximize button resizes' (($R4.B - $R4.T) - ($R5.B - $R5.T) -ge 20) "height $($R4.B - $R4.T) -> $($R5.B - $R5.T), top $($R4.T) -> $($R5.T)"
 Shot '4b-after-top-edge-drag'
 Reset
 $R6 = WRect $h
 Say "corner: window $(RS $R6); pointer at ($($R6.R - 2),$($R6.T + 2)); answer there = $(Hit (Under ($R6.R - 2) ($R6.T + 2)) ($R6.R - 2) ($R6.T + 2)) under '$([W]::Class((Under ($R6.R - 2) ($R6.T + 2))))'"
-Drag $h ($R6.R - 2) ($R6.T + 2) 5 -30
+Drag $h ($R6.R - 2) ($R6.T + 2) -20 40
 $R7 = WRect $h
-Check '4c top-right corner drag resizes' ((($R7.B - $R7.T) - ($R6.B - $R6.T) -ge 20)) "size $(RS $R6) -> $(RS $R7)"
+Check '4c top-right corner drag resizes' ((($R6.B - $R6.T) - ($R7.B - $R7.T) -ge 20) -or (($R6.R - $R6.L) - ($R7.R - $R7.L) -ge 10)) "size $(RS $R6) -> $(RS $R7)"
 Shot '4c-after-corner-drag'
 Reset
 

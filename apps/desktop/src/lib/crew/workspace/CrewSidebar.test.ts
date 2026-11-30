@@ -24,7 +24,15 @@ const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { parseGroups } = await import("#lib/crew/groups.ts");
 
 const groups = parseGroups(fixture.group_list);
-const mate = (c, name) => ({ ...c, name, state: "idle", queued: 0, approval: "ask", triggers: [], routines: [] });
+const mate = (c, name) => ({
+	...c,
+	name,
+	state: "idle",
+	queued: 0,
+	approval: "ask",
+	triggers: [],
+	routines: [],
+});
 const inAlpha = (name, id) => mate({ ...fixture.crewmate_in_group, id }, name);
 const loose = (name, id) => mate({ ...fixture.crewmate_in_default_group, id }, name);
 

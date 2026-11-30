@@ -33,6 +33,10 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out PT p);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
   [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
+  [DllImport("user32.dll")] public static extern bool GetClipCursor(out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClipCursor(IntPtr r);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   public static string Class(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
   public static IntPtr MainOf(uint pid) {
@@ -88,17 +92,25 @@ function BringTop($h) {
   [void][W]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 0x0003)   # back to NOTOPMOST, still on top
   Start-Sleep -Milliseconds 500
 }
-function Drag($h, $x, $y, $dx, $dy) {
+function Drag($h, $x, $y, $dx, $dy, $how = 'abs') {
+  [void][W]::ClipCursor([IntPtr]::Zero)
   MoveTo ($x) ($y + 15); MoveTo $x $y; Start-Sleep -Milliseconds 300
   [W]::Button($true); Start-Sleep -Milliseconds 300
   $steps = @()
   for ($i = 1; $i -le 10; $i++) {
-    MoveTo ($x + [int]($dx * $i / 10)) ($y + [int]($dy * $i / 10))
+    $tx = $x + [int]($dx * $i / 10); $ty = $y + [int]($dy * $i / 10)
+    if ($how -eq 'set') { [void][W]::SetCursorPos($tx, $ty); Start-Sleep -Milliseconds 150 } else { MoveTo $tx $ty }
     $c = New-Object W+PT; [void][W]::GetCursorPos([ref]$c)
-    $steps += "cursor($($c.X),$($c.Y)) window $(RS (WRect $h))"
+    $k = New-Object W+RECT; [void][W]::GetClipCursor([ref]$k)
+    $steps += "to($tx,$ty) cursor($($c.X),$($c.Y)) clip$(RS $k) lbutton=$(([W]::GetAsyncKeyState(1) -band 0x8000) -ne 0) window $(RS (WRect $h))"
   }
   Start-Sleep -Milliseconds 300; [W]::Button($false); Start-Sleep -Milliseconds 800
-  Say "drag steps: $($steps -join ' | ')"
+  [void][W]::ClipCursor([IntPtr]::Zero)
+  Say "drag ($how) steps:`nSNAP-PROBE:   $($steps -join "`nSNAP-PROBE:   ")"
+}
+function Answers($h, $x, $y) {
+  $u = Under $x $y
+  "point ($x,$y): top-level answers $(Hit $h $x $y); window under '$([W]::Class($u))' answers $(Hit $u $x $y)"
 }
 function Geo($h) {
   $cr = New-Object W+RECT; [void][W]::GetClientRect($h, [ref]$cr)
@@ -230,30 +242,34 @@ $uB = [W]::Class((Under $g3.max[0] $g3.max[1]))
 Check '3c child back after fullscreen' ($back -and [W]::IsWindowVisible($child) -and ($uB -eq 'AtlasMaximizeButton') -and (Close2 (($cr3.L + $cr3.R) / 2) $g3.max[0] 2)) "left fullscreen=$back, window $(RS (WRect $h)), child visible=$([W]::IsWindowVisible($child)) $(RS $cr3), window under the button '$uB'"
 Shot '3c-after-fullscreen'
 
-# (4) resize from the top edge: a control away from the button, then over the maximize button, then the top-right corner
-# The window is already at its minimum height at 1010x700 (a drag that shrinks it stops after a few px): put its top at y=44
-# and drag the border UP, which grows it.
-function Reset() { BringTop $h; [void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 44, 1010, 700, 0x0014); Start-Sleep 2 }
+# (4) resize from the top edge. The window is 1010x730 (the minimum outer size is about 1008x696, so a drag that shrinks
+# the height by 25 has room). A control away from the button, with two ways of moving the pointer, then over the maximize
+# button, then the top-right corner.
+function Reset() { BringTop $h; [void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 4, 1010, 730, 0x0014); Start-Sleep 2 }
 Reset
 $R4 = WRect $h; $g4 = Geo $h
-$ctrlX = [int](($R4.L + $R4.R) / 2); $ctrlY = $R4.T + 2
-Say "control: window $(RS $R4); pointer at ($ctrlX,$ctrlY) (away from every button); answer there = $(Hit (Under $ctrlX $ctrlY) $ctrlX $ctrlY) under '$([W]::Class((Under $ctrlX $ctrlY)))'"
-Drag $h $ctrlX $ctrlY 0 -30
-$R4c = WRect $h
-Check '4a control: top edge away from the button resizes' (($R4c.B - $R4c.T) - ($R4.B - $R4.T) -ge 20) "height $($R4.B - $R4.T) -> $($R4c.B - $R4c.T), top $($R4.T) -> $($R4c.T)"
+$ctrlX = [int](($R4.L + $R4.R) / 2)
+foreach ($dy in 1, 2, 3) { Say "control row T+$($dy): $(Answers $h $ctrlX ($R4.T + $dy))" }
+Say "over the button, T+2: $(Answers $h $g4.max[0] ($R4.T + 2))"
+Say "corner, T+2: $(Answers $h ($R4.R - 2) ($R4.T + 2))"
+foreach ($how in 'abs', 'set') {
+  Reset
+  $Ra = WRect $h
+  Drag $h $ctrlX ($Ra.T + 2) 0 25 $how
+  $Rb = WRect $h
+  Check "4a control ($how): top edge away from the button resizes" (($Ra.B - $Ra.T) - ($Rb.B - $Rb.T) -ge 15) "height $($Ra.B - $Ra.T) -> $($Rb.B - $Rb.T), top $($Ra.T) -> $($Rb.T)"
+}
 Reset
 $R4 = WRect $h
-Say "top edge over the button: window $(RS $R4); pointer at ($($g4.max[0]),$($R4.T + 2)); answer there = $(Hit (Under $g4.max[0] ($R4.T + 2)) $g4.max[0] ($R4.T + 2)) (HTTOP=12) under '$([W]::Class((Under $g4.max[0] ($R4.T + 2))))'"
-Drag $h $g4.max[0] ($R4.T + 2) 0 -30
+Drag $h $g4.max[0] ($R4.T + 2) 0 25
 $R5 = WRect $h
-Check '4b top edge over the maximize button resizes' (($R5.B - $R5.T) - ($R4.B - $R4.T) -ge 20) "height $($R4.B - $R4.T) -> $($R5.B - $R5.T), top $($R4.T) -> $($R5.T)"
+Check '4b top edge over the maximize button resizes' (($R4.B - $R4.T) - ($R5.B - $R5.T) -ge 15) "height $($R4.B - $R4.T) -> $($R5.B - $R5.T), top $($R4.T) -> $($R5.T)"
 Shot '4b-after-top-edge-drag'
 Reset
 $R6 = WRect $h
-Say "corner: window $(RS $R6); pointer at ($($R6.R - 2),$($R6.T + 2)); answer there = $(Hit (Under ($R6.R - 2) ($R6.T + 2)) ($R6.R - 2) ($R6.T + 2)) under '$([W]::Class((Under ($R6.R - 2) ($R6.T + 2))))'"
-Drag $h ($R6.R - 2) ($R6.T + 2) 5 -30
+Drag $h ($R6.R - 2) ($R6.T + 2) 0 25
 $R7 = WRect $h
-Check '4c top-right corner drag resizes' ((($R7.B - $R7.T) - ($R6.B - $R6.T) -ge 20)) "size $(RS $R6) -> $(RS $R7)"
+Check '4c top-right corner drag resizes' (($R6.B - $R6.T) - ($R7.B - $R7.T) -ge 15) "size $(RS $R6) -> $(RS $R7)"
 Shot '4c-after-corner-drag'
 Reset
 

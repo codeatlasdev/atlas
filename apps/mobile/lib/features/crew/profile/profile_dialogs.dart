@@ -5,6 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 
 /// Edits the one-line job description; null when cancelled.
 Future<String?> askRole(BuildContext context, String current) async {
@@ -84,6 +85,17 @@ Future<bool> confirmDeleteCrewmate(BuildContext context) => _confirm(
   action: 'Delete',
 );
 
+/// Archiving stops a crewmate and refuses its tasks, so it asks first; pause and resume do not.
+Future<bool> confirmArchiveCrewmate(BuildContext context, String name) {
+  final l = context.l10n;
+  return _confirm(
+    context,
+    title: l.mobile_crew_status_archive_title(name),
+    message: l.mobile_crew_status_archive_body,
+    action: l.mobile_crew_status_archive,
+  );
+}
+
 Future<bool> confirmRemoveAutomation(BuildContext context, String what) =>
     _confirm(
       context,
@@ -114,7 +126,7 @@ Future<bool> _confirm(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('Cancel'),
+          child: Text(ctx.l10n.common_action_cancel),
         ),
         TextButton(
           onPressed: () => Navigator.pop(ctx, true),

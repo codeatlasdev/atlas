@@ -21,6 +21,7 @@ import 'package:atlas_mobile/features/crew/automations.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/chat_motion.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/features/crew/crew_status.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_audit_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/ops/crewmate_usage_screen.dart';
@@ -111,6 +112,24 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       'id': widget.crewmateId,
       'text': saved,
     });
+  }
+
+  /// Pause, resume (restore) or archive this crewmate. Archiving asks first; a refusal or an unreachable
+  /// computer is said, and the list stays as it was.
+  Future<void> _setStatus(
+    CrewmateEntry crewmate,
+    CrewmateStatusAction a,
+  ) async {
+    if (a == CrewmateStatusAction.archive &&
+        !await confirmArchiveCrewmate(context, crewmate.name)) {
+      return;
+    }
+    if (!mounted) return;
+    try {
+      await setCrewmateStatus(ref, widget.device, widget.crewmateId, a);
+    } on Object catch (e) {
+      if (mounted) _toast(crewmateRefusalText(context.l10n, e));
+    }
   }
 
   Future<void> _deleteCrewmate() async {
@@ -300,6 +319,9 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
         .firstOrNull;
 
     final hostName = crewData?.hostName ?? widget.device.name;
+    final statusSupported = ref.watch(
+      crewmateStatusSupportedProvider(widget.device),
+    );
     final state = crewmate == null
         ? CrewState.idle
         : CrewState.of(crewmate.state);
@@ -506,6 +528,22 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                         ),
                       ],
                     ),
+
+                    // Only on a crew server that has statuses; nothing for a status this build does not know.
+                    if (statusSupported && crewmate.statusActions.isNotEmpty)
+                      ProfileGroup(
+                        children: [
+                          for (final a in crewmate.statusActions)
+                            ProfileRow(
+                              icon: a.icon,
+                              label: a.label(
+                                context.l10n,
+                                archived: crewmate.isArchived,
+                              ),
+                              onTap: () => _setStatus(crewmate, a),
+                            ),
+                        ],
+                      ),
 
                     ProfileGroup(
                       children: [

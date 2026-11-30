@@ -18,6 +18,7 @@
 		}
 	],
 	"hostd_wire_closed": "hostd closed the connection",
+	"hostd_wire_crewmate_archived": "This crewmate is archived. Restore it to send it a task.",
 	"hostd_wire_disconnected": "hostd disconnected",
 	"hostd_wire_events_dropped": "Terminal events were dropped under load. Terminals were resynced.",
 	"hostd_wire_feature_agents": "agent status",

@@ -5,6 +5,7 @@
 	"hostd_wire_busy": "Error (code hostd.busy): hostd refused the connection because it is overloaded. It is shown in the one toast that folds host failures.",
 	"hostd_wire_cli_not_found": "The app cannot find the atlas command line program that starts the terminal host (code hostd.cli_not_found). {command} is the installer line for this OS, shown as is; the Windows variant says it runs in PowerShell.",
 	"hostd_wire_closed": "A call failed because the terminal host (hostd) closed the connection before it answered (code hostd.closed). Technical: hostd is the process name.",
+	"hostd_wire_crewmate_archived": "Error (code crew.crewmate.archived): a task was sent to an archived crewmate, which takes no new tasks. The code's {id} argument is not shown.",
 	"hostd_wire_disconnected": "A call failed because the connection to the terminal host (hostd) was already gone (code hostd.disconnected). Technical: hostd is the process name.",
 	"hostd_wire_events_dropped": "Warning toast when the terminal host event stream fell behind and the app re-read the terminals (code hostd.events_dropped).",
 	"hostd_wire_feature_agents": "Name of what a terminal host without the agents capability lacks, inside the list of hostd_wire_older_features: which agent runs in which tab.",

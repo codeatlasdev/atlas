@@ -18,6 +18,7 @@
 		}
 	],
 	"hostd_wire_closed": "O hostd encerrou a conexão",
+	"hostd_wire_crewmate_archived": "Este crewmate está arquivado. Restaure-o para enviar uma tarefa.",
 	"hostd_wire_disconnected": "A conexão com o hostd caiu",
 	"hostd_wire_events_dropped": "Alguns eventos dos terminais se perderam sob carga. Os terminais foram ressincronizados.",
 	"hostd_wire_feature_agents": "status dos agentes",

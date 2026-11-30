@@ -67,8 +67,20 @@ class DemoCrewServer {
     };
     crewmate.tasks.insert(0, task);
     crewmate.queued++;
-    // Simulate task running then done.
+    // A paused crewmate holds its queue until it resumes.
+    if (crewmate.status == 'active') _run(crewmate, task, ui: ui);
+    return null;
+  }
+
+  /// Simulates a queued task running, then done. A task cancelled meanwhile (the crewmate was paused or archived)
+  /// stays as it was.
+  void _run(
+    DemoCrewmate crewmate,
+    Map<String, dynamic> task, {
+    required bool ui,
+  }) {
     bus.later(const Duration(milliseconds: 500), () {
+      if (task['state'] != 'queued' || crewmate.status != 'active') return;
       task['state'] = 'running';
       task['started_at'] = demoNowSeconds();
       crewmate.state = 'working';
@@ -76,6 +88,7 @@ class DemoCrewServer {
       _pushCrewmateTask(crewmate, task);
     });
     bus.later(const Duration(milliseconds: 2800), () {
+      if (task['state'] != 'running') return;
       if (ui) return _parkUnproven(crewmate, task);
       task['state'] = 'done';
       task['finished_at'] = demoNowSeconds();
@@ -89,7 +102,40 @@ class DemoCrewServer {
       };
       _pushCrewmateTask(crewmate, task);
     });
-    return null;
+  }
+
+  /// `crewmate_pause` / `crewmate_archive` / `crewmate_resume` as hostd does them (idempotent): pausing or
+  /// archiving cancels the running task (error `paused`) and holds the queue; resuming, from either, starts the
+  /// held queue again. Every client is told by `crewmate_updated`.
+  DemoReply _setStatus(String cmd, String? id) {
+    final crewmate = _crewmates[id];
+    if (crewmate == null) return DemoReply(error: 'crewmate $id not found');
+    final to = switch (cmd) {
+      'crewmate_pause' => 'paused',
+      'crewmate_archive' => 'archived',
+      _ => 'active',
+    };
+    if (crewmate.status != to) {
+      crewmate.status = to;
+      if (to != 'active') {
+        for (final task in crewmate.tasks) {
+          if (task['state'] != 'running') continue;
+          task['state'] = 'cancelled';
+          task['error'] = 'paused';
+          task['finished_at'] = demoNowSeconds();
+          crewmate.state = 'idle';
+          _pushCrewmateTask(crewmate, task);
+        }
+      } else {
+        for (final task in crewmate.tasks.reversed) {
+          if (task['state'] == 'queued') {
+            _run(crewmate, task, ui: task['ui'] == true);
+          }
+        }
+      }
+      bus.emit({'ev': 'crewmate_updated', 'crewmate_id': crewmate.id});
+    }
+    return DemoReply(data: {'id': crewmate.id, 'status': crewmate.status});
   }
 
   /// A UI task finishes with one capture of its own: not the two it needs, so it parks on `prove_ui` like
@@ -349,7 +395,14 @@ class DemoCrewServer {
         final crewmateId = args['id'] as String?;
         final crewmate = _crewmates[crewmateId];
         data = {'tasks': crewmate?.tasks ?? const []};
+      case 'crewmate_pause' || 'crewmate_resume' || 'crewmate_archive':
+        return _setStatus(cmd, args['id'] as String?);
       case 'crewmate_task':
+        if (_crewmates[args['id'] as String?]?.status == 'archived') {
+          return _refuse('crew.crewmate.archived', {
+            'id': args['id'],
+          }, 'crewmate ${args['id']} is archived');
+        }
         error = _createCrewmateTask(
           args['id'] as String?,
           args['prompt'] as String? ?? '',

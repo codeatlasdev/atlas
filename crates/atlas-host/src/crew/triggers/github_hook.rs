@@ -129,6 +129,11 @@ async fn process(hub: &Arc<Hub>, event: &str, payload: &Value) {
         }
     };
     for crewmate in hub.crew.store.list_crewmates() {
+        // A held crewmate (paused or archived) starts nothing from this delivery, and none of its GitHub work is
+        // looked up for it.
+        if hub.crew.may_start(&crewmate.id).is_err() {
+            continue;
+        }
         for trigger in crewmate.triggers.iter().filter(|t| t.enabled) {
             let Some((watched, cfg)) = Cfg::for_trigger(&crewmate, trigger, own_login.clone())
             else {

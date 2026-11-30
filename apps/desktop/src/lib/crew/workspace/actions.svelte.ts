@@ -7,6 +7,7 @@ import { errText } from "#lib/api.ts";
 import { randomLook } from "#lib/crew/look.ts";
 import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
+import type { StatusAction } from "#lib/crew/status.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
 import { confirmDialog } from "#lib/stores/ask.svelte.ts";
@@ -52,17 +53,33 @@ class Recruit {
 
 export const recruit = new Recruit();
 
-/** Row context menu: "profile" opens the crewmate, "delete" asks first. */
-export async function handleContextAction(hostKey: string, crewmateId: string, action: "profile" | "delete") {
+/** What a row's context menu can ask for. */
+export type ContextAction = "profile" | "delete" | StatusAction;
+
+/**
+ * Row context menu: "profile" opens the crewmate, "delete" and "archive" ask first, and pause / resume / restore
+ * go straight to the crew server (the list refreshes from `crewmate_updated`); a refusal is a toast.
+ */
+export async function handleContextAction(hostKey: string, crewmateId: string, action: ContextAction) {
+	const name = () =>
+		crew.servers.find((h) => h.key === hostKey)?.crewmates.find((c) => c.id === crewmateId)?.name ?? "";
 	if (action === "delete") {
-		const name =
-			crew.servers.find((h) => h.key === hostKey)?.crewmates.find((c) => c.id === crewmateId)?.name ?? "";
-		const ok = await confirmDialog(m.crew_settings_crewmate_dialog_delete_confirm({ name }), {
+		const ok = await confirmDialog(m.crew_settings_crewmate_dialog_delete_confirm({ name: name() }), {
 			confirmLabel: m.common_action_delete(),
 			destructive: true,
 		});
 		if (ok) void crew.deleteCrewmate(hostKey, crewmateId);
-	} else {
+	} else if (action === "profile") {
 		void crew.select(hostKey, crewmateId);
+	} else {
+		if (
+			action === "archive" &&
+			!(await confirmDialog(m.crew_status_archive_confirm({ name: name() }), {
+				confirmLabel: m.crew_status_action_archive(),
+				destructive: true,
+			}))
+		)
+			return;
+		await crew.setStatus(hostKey, crewmateId, action).catch((e) => toast.error(errText(e)));
 	}
 }

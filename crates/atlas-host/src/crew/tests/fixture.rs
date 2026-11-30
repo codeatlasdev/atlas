@@ -237,3 +237,20 @@ pub(super) fn log_task(dir: &Path, crewmate_id: &str, task_id: &str) -> String {
     store.append_task(crewmate_id, &t).unwrap();
     task_id.to_string()
 }
+
+/// The running hub of the hostd in `dir`, to call a start path (a tick, a trigger, a task finishing) in process.
+pub(super) async fn hub_of(dir: &Path) -> std::sync::Arc<crate::server::Hub> {
+    for _ in 0..200 {
+        let found = crate::crew::hub::TEST_HUBS
+            .lock()
+            .iter()
+            .rev()
+            .find(|(d, _)| d == dir)
+            .and_then(|(_, h)| h.upgrade());
+        if let Some(h) = found {
+            return h;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("no hub for {}", dir.display());
+}

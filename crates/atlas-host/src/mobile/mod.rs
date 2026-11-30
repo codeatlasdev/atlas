@@ -548,6 +548,9 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewmateCreate { .. }
         | C::CrewmateUpdate { .. }
         | C::CrewmateDelete { .. }
+        | C::CrewmatePause { .. }
+        | C::CrewmateResume { .. }
+        | C::CrewmateArchive { .. }
         | C::CrewmateMemorySet { .. }
         | C::CrewmateRoutineSet { .. } => Scope::Act,
         C::PushRegister { .. } | C::PushUnregister { .. } => Scope::Read,

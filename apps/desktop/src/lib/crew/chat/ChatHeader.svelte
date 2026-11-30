@@ -4,7 +4,7 @@
 	 * Stop buttons while a task runs, and the offline banner of its crew server.
 	 */
 	import { ChevronDown, Terminal, TriangleAlert, X } from "@lucide/svelte";
-	import type { Crewmate } from "#lib/crew.ts";
+	import type { Crewmate, CrewmateStatus } from "#lib/crew.ts";
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import type { CrewmateState as FaceState } from "#lib/crew/crewmateFace.ts";
 	import ModeBadge from "./ModeBadge.svelte";
@@ -22,6 +22,8 @@
 		now: number;
 		hostOnline: boolean;
 		serverName: string;
+		/** Standing of the crewmate (already gated on the server's capability). */
+		status?: CrewmateStatus;
 		onsettings: () => void;
 		onterminal: () => void;
 		onstop: () => void;
@@ -34,6 +36,7 @@
 		now,
 		hostOnline,
 		serverName,
+		status = "active",
 		onsettings,
 		onterminal,
 		onstop,
@@ -52,7 +55,18 @@
 	>
 		<CrewmateFace seed={crewmate.id} look={crewmate.look} state={faceState} size={30} />
 		<span class="pill-text">
-			<span class="pill-name">{crewmate.name}</span>
+			<span class="pill-name">
+				{crewmate.name}
+				{#if status !== "active"}
+					<span class="status-tag" data-status={status}>
+						{status === "paused"
+							? m.crew_status_paused()
+							: status === "archived"
+								? m.crew_status_archived()
+								: m.crew_unknown_update()}
+					</span>
+				{/if}
+			</span>
 			<span class="pill-status" data-state={crewmate.state}>
 				<span class="pill-dot" aria-hidden="true"></span>
 				{#if crewmate.state === "working"}
@@ -138,6 +152,20 @@
 	.pill-name {
 		font-size: 14px;
 		font-weight: 600;
+	}
+	.status-tag {
+		margin-left: 6px;
+		font-size: 10.5px;
+		font-weight: 500;
+		color: var(--ca-semantic-warning);
+		background: color-mix(in oklab, var(--ca-semantic-warning) 14%, transparent);
+		border-radius: 10px;
+		padding: 1px 6px;
+	}
+	.status-tag[data-status="archived"],
+	.status-tag[data-status="unknown"] {
+		color: var(--ca-text-secondary);
+		background: color-mix(in oklab, var(--ca-outline-subtle) 60%, transparent);
 	}
 	.pill-status {
 		display: inline-flex;

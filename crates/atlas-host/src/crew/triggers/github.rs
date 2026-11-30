@@ -65,12 +65,13 @@ pub(super) async fn run(hub_weak: Weak<Hub>) {
 }
 
 async fn poll_all(hub: &Arc<Hub>) {
-    // Paused: not even polled, so nothing is fired and nothing is marked seen behind the user's back.
-    if hub.crew.is_paused() {
-        return;
-    }
     let api = hub.crew.github();
     for crewmate in hub.crew.store.list_crewmates() {
+        // Held (the server, or this crewmate): not even polled, so nothing is fired and nothing is marked seen
+        // behind the user's back.
+        if hub.crew.may_start(&crewmate.id).is_err() {
+            continue;
+        }
         for trigger in crewmate.triggers.iter().filter(|t| t.enabled) {
             if matches!(trigger.kind, TriggerKind::Github { .. }) {
                 poll_trigger(hub, api.as_ref(), &crewmate, trigger).await;

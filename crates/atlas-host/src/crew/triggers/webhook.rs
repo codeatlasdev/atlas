@@ -45,6 +45,10 @@ pub(crate) fn handle(hub: &Arc<Hub>, crewmate_id: &str, token: &str, body: &str)
     let Some(trigger) = trigger else {
         return "403 Forbidden";
     };
+    // Held (the server, a paused or an archived crewmate): the caller is told nothing started.
+    if hub.crew.may_start(crewmate_id).is_err() {
+        return "503 Service Unavailable";
+    }
     // Trim body to a reasonable summary length (by characters: a byte cut can split a letter).
     let body = body.trim();
     let event: String = if body.chars().count() <= 200 {

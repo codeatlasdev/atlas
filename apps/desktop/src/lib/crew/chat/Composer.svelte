@@ -35,6 +35,8 @@
 		footer?: Snippet;
 		/** The microphone: hold to talk, the text lands in the box. Without it there is no mic button. */
 		dictation?: Dictation;
+		/** Nothing can be typed or sent (an archived crewmate takes no tasks); `placeholder` says why. */
+		disabled?: boolean;
 		/** The crew server cannot transcribe (it predates dictation): the microphone is off, and says why. */
 		dictationUnsupported?: boolean;
 		onsend: () => void;
@@ -53,6 +55,7 @@
 		footer,
 		dictation,
 		dictationUnsupported = false,
+		disabled = false,
 		onsend,
 	}: Props = $props();
 
@@ -211,7 +214,7 @@
 			<button
 				class="pill-add"
 				aria-label={m.crew_chat_composer_attach()}
-				disabled={images.length >= MAX_ATTACHMENTS}
+				disabled={disabled || images.length >= MAX_ATTACHMENTS}
 				onclick={() => picker?.click()}
 			>
 				<Plus size={16} />
@@ -238,6 +241,7 @@
 			bind:this={box}
 			rows={1}
 			{placeholder}
+			{disabled}
 			aria-label={label}
 			data-composer={hook}
 			onkeydown={(e) => {
@@ -268,7 +272,7 @@
 						? m.crew_voice_stop()
 						: m.crew_voice_dictate()}
 				title={dictationUnsupported ? m.crew_voice_unsupported() : m.crew_voice_dictate_tip({ shortcut })}
-				disabled={dictationUnsupported || dictation.phase === "transcribing"}
+				disabled={disabled || dictationUnsupported || dictation.phase === "transcribing"}
 				onpointerdown={micDown}
 				onpointerup={() => letGo("pointer")}
 				onpointercancel={() => letGo("pointer")}
@@ -285,7 +289,7 @@
 			class="pill-send"
 			class:active={!!value.trim()}
 			aria-label={m.crew_chat_composer_send()}
-			disabled={!value.trim() || busy}
+			disabled={disabled || !value.trim() || busy}
 			onclick={onsend}
 		>
 			<ArrowUp size={15} />

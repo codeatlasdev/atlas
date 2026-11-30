@@ -165,6 +165,8 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
             "spoken_replies": b.spoken_replies,
             "state": state,
             "queued": queued,
+            // `active`, `paused` or `archived` (`status.json`): this crewmate only, apart from the server's `paused`.
+            "status": hub.crew.store.crewmate_status(&b.id).as_str(),
         });
         if let Some(task_id) = running_task {
             let pane_key = pane::key(&b.id, &task_id);

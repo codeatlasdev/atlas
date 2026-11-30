@@ -105,6 +105,8 @@
 							isFavorite={favoriteEntry?.hostKey === hostKey && favoriteEntry?.crewmate.id === crewmate.id}
 							onclick={() => select(hostKey, crewmate.id)}
 							onFavorite={() => setFavorite(hostKey, crewmate.id)}
+							status={crew.statusOf(hostKey, crewmate)}
+							statusActions={crew.statusActionsOf(hostKey, crewmate)}
 							onContextAction={(action) => handleContextAction(hostKey, crewmate.id, action)}
 						/>
 					</div>

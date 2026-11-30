@@ -10,6 +10,9 @@
 	import { Check, CircleX, Ellipsis, TriangleAlert } from "@lucide/svelte";
 	import ModeBadge from "#lib/crew/chat/ModeBadge.svelte";
 	import { modeOf } from "#lib/crew/permissionMode.ts";
+	import type { CrewmateStatus } from "#lib/crew.ts";
+	import type { StatusAction } from "#lib/crew/status.ts";
+	import type { ContextAction } from "#lib/crew/workspace/actions.svelte.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -18,6 +21,8 @@
 		active = false,
 		unread = false,
 		onclick,
+		status = "active",
+		statusActions = [],
 		onContextAction,
 		isFavorite,
 		onFavorite,
@@ -26,7 +31,11 @@
 		active?: boolean;
 		unread?: boolean;
 		onclick?: () => void;
-		onContextAction?: (action: "profile" | "delete") => void;
+		/** Standing of the crewmate (already gated on the server's capability): paused and archived show a tag. */
+		status?: CrewmateStatus;
+		/** What the menu offers on top of Profile and Delete. */
+		statusActions?: StatusAction[];
+		onContextAction?: (action: ContextAction) => void;
 		isFavorite?: boolean;
 		onFavorite?: () => void;
 	} = $props();
@@ -60,14 +69,21 @@
 		return dateTime(d, { month: "short", day: "numeric" });
 	}
 
-	function handleContextAction(action: "profile" | "delete") {
+	function handleContextAction(action: ContextAction) {
 		menuOpen = false;
 		onContextAction?.(action);
 	}
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="row-wrap" class:active class:unread onmouseleave={() => (menuOpen = false)} in:rowIn>
+<div
+	class="row-wrap"
+	class:active
+	class:unread
+	class:archived={status === "archived"}
+	onmouseleave={() => (menuOpen = false)}
+	in:rowIn
+>
 	<button class="row" class:active class:unread {onclick} aria-current={active ? "page" : undefined}>
 		<!-- Avatar with presence badge -->
 		<div class="avatar-wrap">
@@ -100,6 +116,11 @@
 				<span class="name" class:bold={unread}>{crewmate.name}</span>
 				{#if tag}
 					<span class="role-tag">{tag}</span>
+				{/if}
+				{#if status === "paused" || status === "archived"}
+					<span class="status-tag" data-status={status}>
+						{status === "paused" ? m.crew_status_paused() : m.crew_status_archived()}
+					</span>
 				{/if}
 				<span class="time">{fmtTime(crewmate.last?.ts)}</span>
 			</div>
@@ -177,6 +198,17 @@
 					<button role="menuitem" class="menu-item" onclick={() => handleContextAction("profile")}>
 						{m.crew_workspace_crewmate_list_row_profile()}
 					</button>
+					{#each statusActions as act (act)}
+						<button role="menuitem" class="menu-item" onclick={() => handleContextAction(act)}>
+							{act === "pause"
+								? m.crew_status_action_pause()
+								: act === "resume"
+									? m.crew_status_action_resume()
+									: act === "restore"
+										? m.crew_status_action_restore()
+										: m.crew_status_action_archive()}
+						</button>
+					{/each}
 					<button role="menuitem" class="menu-item danger" onclick={() => handleContextAction("delete")}>
 						{m.common_action_delete()}
 					</button>
@@ -324,6 +356,25 @@
 		max-width: 120px;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+
+	/* An archived crewmate stays listed, dimmed. */
+	.row-wrap.archived .row {
+		opacity: 0.55;
+	}
+	.status-tag {
+		font-size: 10px;
+		font-weight: 500;
+		color: var(--ca-semantic-warning);
+		background: color-mix(in oklab, var(--ca-semantic-warning) 14%, transparent);
+		border-radius: 10px;
+		padding: 1px 6px;
+		white-space: nowrap;
+		flex: none;
+	}
+	.status-tag[data-status="archived"] {
+		color: var(--ca-text-secondary);
+		background: color-mix(in oklab, var(--ca-outline-subtle) 60%, transparent);
 	}
 
 	.time {

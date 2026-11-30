@@ -28,6 +28,7 @@
 //! | `limits`      | name/role/prompt limits (characters, not bytes)                          |
 //! | `mobile_payloads` | the audit, usage, engine-limits and settings replies the phone's crew screens read |
 //! | `push`        | `push_register`: the token and its relay grant, the phone's wire shape   |
+//! | `crewmate_status` | `crewmate_pause` / `crewmate_resume` / `crewmate_archive`: one crewmate held, `may_start` on every start path |
 //! | `pause`       | `crew_pause` / `crew_resume`: the kill switch, its persistence, its event |
 //! | `restart`     | tasks in flight when hostd restarts: resumed, capped, answered, held while paused |
 //! | `untrusted`   | text from GitHub/webhooks: author filter, quoting, no bypass flags       |
@@ -73,6 +74,7 @@ mod automations;
 mod capture;
 #[cfg(unix)]
 mod crewmate_state;
+mod crewmate_status;
 #[cfg(unix)]
 mod crewmates;
 #[cfg(unix)]

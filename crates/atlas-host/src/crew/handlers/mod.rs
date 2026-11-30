@@ -6,4 +6,5 @@
 pub(super) mod audit;
 pub(super) mod crewmates;
 pub(super) mod settings;
+pub(crate) mod status;
 pub(super) mod tasks;

@@ -7,8 +7,10 @@ import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/ui/agent_logo.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
+import 'package:atlas_mobile/features/crew/crew_status.dart';
 import 'package:atlas_mobile/features/crew/crew_text.dart';
 
 class ProfileHeader extends StatelessWidget {
@@ -63,6 +65,14 @@ class ProfileHeader extends StatelessWidget {
               color: color,
               pulse: state.pulses,
             ),
+            if (crewmate.statusLabel(context.l10n) case final status?)
+              ProfileChip(
+                icon: crewmate.isArchived
+                    ? Icons.inventory_2_outlined
+                    : Icons.pause_circle_outline_rounded,
+                label: status,
+                color: crewmate.isArchived ? c.muted : c.warning,
+              ),
             ProfileChip(
               label: crewmate.agent,
               child: AgentLogo(crewmate.agent, size: 14),

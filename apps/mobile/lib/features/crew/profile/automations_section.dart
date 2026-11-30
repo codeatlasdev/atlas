@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/automations.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_rows.dart';
 
@@ -84,7 +85,13 @@ class TriggerRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AtlasColors.of(context);
-    final desc = describeTrigger(trigger.kind, tz: trigger.tz);
+    // A kind this build does not know has no editor: it is described, toggled and deleted, never edited.
+    final editable = trigger.kind is! UnknownTrigger;
+    final desc = describeTrigger(
+      trigger.kind,
+      tz: trigger.tz,
+      unknown: context.l10n.mobile_crew_unknown_update,
+    );
     final nextStr = trigger.nextFire != null
         ? describeNext(trigger.nextFire!, now)
         : null;
@@ -108,7 +115,7 @@ class TriggerRow extends StatelessWidget {
           children: [
             Expanded(
               child: InkWell(
-                onTap: onEdit,
+                onTap: editable ? onEdit : null,
                 borderRadius: BorderRadius.circular(Space.radiusSm),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: Space.xs),
@@ -146,11 +153,12 @@ class TriggerRow extends StatelessWidget {
               onChanged: onToggle,
               activeThumbColor: c.accent,
             ),
-            IconButton(
-              icon: Icon(Icons.edit_outlined, size: 16, color: c.faint),
-              onPressed: onEdit,
-              tooltip: 'Edit',
-            ),
+            if (editable)
+              IconButton(
+                icon: Icon(Icons.edit_outlined, size: 16, color: c.faint),
+                onPressed: onEdit,
+                tooltip: 'Edit',
+              ),
           ],
         ),
       ),

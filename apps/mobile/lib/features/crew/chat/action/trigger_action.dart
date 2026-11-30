@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/widgets/pill_buttons.dart';
 
 /// `add_trigger`: the crewmate proposes an automation; the user adds it or skips.
@@ -48,7 +49,7 @@ class AddTriggerAction extends StatelessWidget {
         const SizedBox(height: Space.sm),
         if (triggerKind != null) ...[
           Text(
-            _describeTriggerKind(triggerKind),
+            _describeTriggerKind(context, triggerKind),
             style: Theme.of(context).textTheme.bodyMedium!
                 .copyWith(color: c.text),
           ),
@@ -88,18 +89,21 @@ class AddTriggerAction extends StatelessWidget {
   }
 }
 
-String _describeTriggerKind(TriggerKind kind) => switch (kind) {
-  ScheduleTrigger(:final cron) => 'Schedule: $cron',
-  IntervalTrigger(:final everySecs) => 'Every ${_formatInterval(everySecs)}',
-  WebhookTrigger() => 'Webhook',
-  GithubTrigger(:final repo, :final events) =>
-    'GitHub: $repo (${events.join(', ')})',
-  FileTrigger(:final path, :final glob) =>
-    'File: $path${glob != null ? '/$glob' : ''}',
-  CrewmateTrigger(:final fromCrewmate, :final on) =>
-    'After $fromCrewmate ($on)',
-  ServiceTrigger(:final service, :final on) => 'Service $service ($on)',
-};
+String _describeTriggerKind(BuildContext context, TriggerKind kind) =>
+    switch (kind) {
+      ScheduleTrigger(:final cron) => 'Schedule: $cron',
+      IntervalTrigger(:final everySecs) =>
+        'Every ${_formatInterval(everySecs)}',
+      WebhookTrigger() => 'Webhook',
+      GithubTrigger(:final repo, :final events) =>
+        'GitHub: $repo (${events.join(', ')})',
+      FileTrigger(:final path, :final glob) =>
+        'File: $path${glob != null ? '/$glob' : ''}',
+      CrewmateTrigger(:final fromCrewmate, :final on) =>
+        'After $fromCrewmate ($on)',
+      ServiceTrigger(:final service, :final on) => 'Service $service ($on)',
+      UnknownTrigger() => context.l10n.mobile_crew_unknown_update,
+    };
 
 String _formatInterval(int secs) {
   if (secs < 60) return '${secs}s';

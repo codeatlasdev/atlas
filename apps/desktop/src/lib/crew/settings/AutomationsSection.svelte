@@ -4,7 +4,7 @@
 	import { clock } from "#lib/clock.svelte.ts";
 	import { Button } from "@codeatlasdev/ui";
 	import type { Crewmate, Trigger, TriggerKind } from "#lib/crew.ts";
-	import { describeNext, describeTrigger } from "#lib/crew/automations.ts";
+	import { describeNext, describeTrigger, isEditableTrigger } from "#lib/crew/automations.ts";
 	import { optionIn } from "#lib/crew/motion.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
@@ -22,6 +22,8 @@
 	onMount(() => clock.every(1000, () => (now = Date.now())));
 
 	function openDialog(t: Trigger | null) {
+		// A kind this build does not know has no form: it stays as saved and goes back unchanged with the list.
+		if (t && !isEditableTrigger(t.kind)) return;
 		editing = t;
 		dialogOpen = true;
 	}
@@ -70,6 +72,7 @@
 					type="checkbox"
 					role="switch"
 					checked={trig.enabled}
+					disabled={!isEditableTrigger(trig.kind)}
 					aria-label={m.crew_settings_automations_section_automation_on()}
 					onclick={(e) => e.stopPropagation()}
 					onchange={(e) =>

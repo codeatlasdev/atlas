@@ -8,6 +8,7 @@ import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/markdown/atlas_markdown.dart';
 import 'package:atlas_mobile/core/ui/motion_size.dart';
 import 'package:atlas_mobile/features/crew/chat/action_card.dart';
@@ -243,7 +244,7 @@ class _CrewmateBubble extends StatelessWidget {
               .copyWith(color: c.muted),
         );
 
-      default: // done
+      case 'done':
         final groups = stepGroups(
           task.steps,
           false,
@@ -265,6 +266,13 @@ class _CrewmateBubble extends StatelessWidget {
             ],
             _CrewmateBubbleResult(task: task),
           ],
+        );
+
+      default: // a state a newer crew server added
+        content = Text(
+          context.l10n.mobile_crew_unknown_update,
+          style: Theme.of(context).textTheme.bodyLarge!
+              .copyWith(color: c.muted),
         );
     }
 

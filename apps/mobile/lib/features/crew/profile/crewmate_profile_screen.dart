@@ -155,6 +155,8 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
   }
 
   Future<void> _editAutomation(CrewmateEntry crewmate, Trigger trigger) async {
+    // A kind this build does not know has no editor; the list keeps it as the server sent it.
+    if (trigger.kind is UnknownTrigger) return;
     final result = await showAutomationEditor(
       context,
       existing: trigger,
@@ -173,7 +175,10 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
   ) async {
     if (!await confirmRemoveAutomation(
       context,
-      describeTrigger(trigger.kind),
+      describeTrigger(
+        trigger.kind,
+        unknown: context.l10n.mobile_crew_unknown_update,
+      ),
     )) {
       return;
     }

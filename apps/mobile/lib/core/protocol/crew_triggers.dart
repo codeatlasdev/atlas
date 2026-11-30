@@ -36,11 +36,21 @@ sealed class TriggerKind {
         service: j['service'] as String? ?? '',
         on: j['on'] as String? ?? 'failed',
       ),
-      _ => ScheduleTrigger(cron: ''),
+      // A kind a newer crew server added: kept as it came, shown read-only, sent back unchanged on save.
+      _ => UnknownTrigger(Map<String, dynamic>.of(j)),
     };
   }
 
   Map<String, dynamic> toJson();
+}
+
+/// A trigger kind this build does not know (a newer crew server added it). The editor cannot change it, so it holds
+/// the wire object whole and writes it back byte for byte: saving the list must never drop or rewrite it.
+class UnknownTrigger extends TriggerKind {
+  const UnknownTrigger(this.raw);
+  final Map<String, dynamic> raw;
+  @override
+  Map<String, dynamic> toJson() => raw;
 }
 
 class ScheduleTrigger extends TriggerKind {

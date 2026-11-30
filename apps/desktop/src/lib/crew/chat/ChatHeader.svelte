@@ -63,6 +63,8 @@
 						: m.crew_chat_header_working()}
 				{:else if crewmate.state === "needs_you"}
 					{m.crew_chat_header_needs_you()}
+				{:else if crewmate.state === "unknown"}
+					{m.crew_unknown_update()}
 				{:else}
 					{agentLabel}
 				{/if}

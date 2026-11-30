@@ -19,7 +19,6 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/transport/transport.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
-import 'package:atlas_mobile/core/ui/backdrop.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_chat_screen.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_status.dart';
@@ -250,7 +249,7 @@ void main() {
         final rec = await open(t);
 
         await t.tap(find.text('Archive'));
-        await t.pumpAndSettle();
+        await settle(t);
         expect(find.text('Archive Reviewer?'), findsOneWidget);
         await t.tap(find.text('Cancel'));
         await settle(t);
@@ -258,7 +257,7 @@ void main() {
         expect(find.text('Archived'), findsNothing);
 
         await t.tap(find.text('Archive'));
-        await t.pumpAndSettle();
+        await settle(t);
         await t.tap(find.widgetWithText(TextButton, 'Archive'));
         await settle(t);
         expect(rec.sent.singleWhere((s) => s.cmd == 'crewmate_archive').args, {
@@ -324,6 +323,7 @@ void main() {
         );
         Future<void> show(String status) => t.pumpWidget(
           MaterialApp(
+            theme: atlasTheme(),
             home: Scaffold(
               body: CrewmateRow(
                 entry: entry(status),

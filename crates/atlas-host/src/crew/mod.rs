@@ -34,7 +34,7 @@ pub(crate) mod engine_login;
 pub(crate) mod events;
 pub(crate) mod github;
 pub(crate) mod gitrun;
-mod handlers;
+pub(crate) mod handlers;
 mod hub;
 pub mod locate;
 pub mod mcp;

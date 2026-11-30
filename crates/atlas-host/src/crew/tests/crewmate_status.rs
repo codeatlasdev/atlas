@@ -158,10 +158,15 @@ impl Rig {
 
     /// The free crewmate got `n` tasks from a start path, and the held one none, however long we look.
     async fn only_free_started(&self, n: usize) {
-        until("the free crewmate's tasks", async || {
-            (tasks_of(&self.client, &self.free).await.len() == n).then_some(())
-        })
-        .await;
+        let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+        while tasks_of(&self.client, &self.free).await.len() != n {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the free crewmate should have {n} tasks: {:?}",
+                tasks_of(&self.client, &self.free).await
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         tokio::time::sleep(QUIET).await;
         assert!(
             tasks_of(&self.client, &self.held).await.is_empty(),
@@ -210,7 +215,14 @@ async fn pausing_one_crewmate_cancels_its_task_holds_its_queue_and_leaves_the_ot
     // The other crewmate runs a task to its end while this one is held.
     std::fs::remove_file(&r.hang).unwrap();
     let other = task(&r.client, &r.free, "unaffected").await;
-    wait_task_state(&r.client, &r.free, &other, "done", atlas_core::scaling::HANG).await;
+    wait_task_state(
+        &r.client,
+        &r.free,
+        &other,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
 
     // A new task for the held crewmate queues behind the held one; nothing starts.
     let later = task(&r.client, &r.held, "third").await;
@@ -360,7 +372,8 @@ async fn a_status_change_is_pushed_to_every_client_and_info_names_the_capability
 // #685 acceptance: an archived crewmate refuses `crewmate_task` with a code, keeps every file, still lists its
 // triggers as the owner set them (they start nothing), and `crewmate_resume` brings it back.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_archived_crewmate_refuses_tasks_with_its_code_keeps_every_file_and_resume_restores_it() {
+async fn an_archived_crewmate_refuses_tasks_with_its_code_keeps_every_file_and_resume_restores_it()
+{
     let r = Rig::new().await;
     let id = &r.held;
     r.client
@@ -401,7 +414,7 @@ async fn an_archived_crewmate_refuses_tasks_with_its_code_keeps_every_file_and_r
         .unwrap_err();
     let c = coded(&e);
     assert_eq!(c.code, "crew.crewmate.archived", "{e:#}");
-    assert_eq!(c.args, json!({"id": id}));
+    assert_eq!(serde_json::Value::Object(c.args.clone()), json!({"id": id}));
     assert_eq!(c.message, format!("crewmate {id} is archived"));
     assert_eq!(
         tasks_of(&r.client, id).await.len(),
@@ -556,7 +569,14 @@ async fn resuming_the_crew_does_not_resume_a_paused_crewmate() {
     let t = task(&r.client, &r.held, "still held").await;
     r.client.call("crew_resume", json!({})).await.unwrap();
     let other = task(&r.client, &r.free, "runs").await;
-    wait_task_state(&r.client, &r.free, &other, "done", atlas_core::scaling::HANG).await;
+    wait_task_state(
+        &r.client,
+        &r.free,
+        &other,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
     tokio::time::sleep(QUIET).await;
     assert_eq!(task_state(&r.client, &r.held, &t).await, "queued");
     r.client.call("shutdown", json!({})).await.ok();
@@ -605,7 +625,8 @@ async fn start_path_schedule_and_interval() {
         .await;
     }
     r.pause_held().await;
-    crate::crew::triggers::tick_schedule(&r.hub, crate::crew::now_s());
+    // A new interval trigger starts counting when it is saved: two hours on, both are due.
+    crate::crew::triggers::tick_schedule(&r.hub, crate::crew::now_s() + 7200);
     r.only_free_started(2).await;
     r.client.call("shutdown", json!({})).await.ok();
 }
@@ -659,7 +680,11 @@ async fn start_path_service() {
     let r = Rig::new().await;
     let project = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(project.path().join(".logs")).unwrap();
-    std::fs::write(project.path().join(".logs").join("web.log"), "crash: boom\n").unwrap();
+    std::fs::write(
+        project.path().join(".logs").join("web.log"),
+        "crash: boom\n",
+    )
+    .unwrap();
     for id in [&r.held, &r.free] {
         set_triggers(
             &r.client,

@@ -1214,7 +1214,9 @@ pub(crate) async fn answer(
         cmd @ (HostCmd::CrewmatePause { .. }
         | HostCmd::CrewmateResume { .. }
         | HostCmd::CrewmateArchive { .. }
-        | HostCmd::CrewmateTask { .. }) => crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await,
+        | HostCmd::CrewmateTask { .. }) => {
+            crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
+        }
         cmd => handle(hub, cmd, conn_id).await.map_err(Failure::Text),
     }
 }

@@ -34,6 +34,7 @@
       ],
       "spoken_replies": false,
       "state": "idle",
+      "status": "active",
       "triggers": [
         {
           "enabled": true,

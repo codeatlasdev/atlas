@@ -18,7 +18,11 @@ use atlas_core::progress::Coded;
 pub(crate) const ARCHIVED: &str = "crew.crewmate.archived";
 
 pub(crate) fn archived(id: &str) -> Coded {
-    Coded::new(ARCHIVED, json!({"id": id}), format!("crewmate {id} is archived"))
+    Coded::new(
+        ARCHIVED,
+        json!({"id": id}),
+        format!("crewmate {id} is archived"),
+    )
 }
 
 /// What `crewmate_pause` / `crewmate_resume` / `crewmate_archive` ask for.

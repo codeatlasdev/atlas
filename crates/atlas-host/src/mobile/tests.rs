@@ -1875,6 +1875,21 @@ async fn a_read_phone_reviews_but_cannot_commit_and_act_can() {
     assert_eq!(r["error"], "unknown project", "{r}");
 }
 
+/// #685: pausing, resuming or archiving one crewmate is `act`, directly and through the relay's `crew_call`.
+#[test]
+fn a_crewmate_status_command_needs_act() {
+    use crate::protocol::HostCmd;
+    for name in ["crewmate_pause", "crewmate_resume", "crewmate_archive"] {
+        for cmd in [
+            json!({"cmd": name, "args": {"id": "c"}}),
+            json!({"cmd": "crew_call", "args": {"server": "s", "cmd": name, "args": {"id": "c"}}}),
+        ] {
+            let c: HostCmd = serde_json::from_value(cmd.clone()).unwrap();
+            assert_eq!(super::required_scope(&c), Ok(super::Scope::Act), "{cmd}");
+        }
+    }
+}
+
 /// Gap #5: the crew-level settings (short replies and its model) are readable with `read` and writable with
 /// `act`, also through the relay's `crew_call`. They used to fall through to the default-deny.
 #[test]

@@ -14,8 +14,8 @@ use crate::paths::{self, Loaded};
 
 pub(crate) mod jsonl;
 mod origin;
-mod tasklog;
 mod status;
+mod tasklog;
 pub(crate) use status::Status;
 mod usage;
 pub use origin::{GithubOrigin, GithubOriginKind, GithubUser};

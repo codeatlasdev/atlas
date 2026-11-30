@@ -465,9 +465,7 @@ pub(crate) fn fire(
 ) {
     if let Err(hold) = hub.crew.may_start(crewmate_id) {
         // i18n-ignore: log
-        eprintln!(
-            "atlas crew: held ({hold:?}): trigger {trigger_id} of {crewmate_id} not fired"
-        );
+        eprintln!("atlas crew: held ({hold:?}): trigger {trigger_id} of {crewmate_id} not fired");
         return;
     }
     let Ok(mut crewmate) = hub.crew.store.load_crewmate(crewmate_id) else {

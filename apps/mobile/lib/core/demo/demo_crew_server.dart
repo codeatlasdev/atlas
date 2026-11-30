@@ -277,7 +277,8 @@ class DemoCrewServer {
       'wait_ms': 0,
       if (held) 'rail': pending?['rail'],
       if (allow && scope == 'task' && !held) 'scope': 'task',
-      if (comment != null && comment.trim().isNotEmpty) 'comment': comment.trim(),
+      if (comment != null && comment.trim().isNotEmpty)
+        'comment': comment.trim(),
     });
     crewmate.pendingApproval = null;
     crewmate.state = 'idle';
@@ -517,7 +518,9 @@ class DemoCrewServer {
         final mode = asked == 'auto' ? 'bypass' : asked as String;
         if (mode == 'bypass' &&
             !_ops.allowBypass &&
-            DemoCrewmate.supportsApproval(args['agent'] as String? ?? 'claude')) {
+            DemoCrewmate.supportsApproval(
+              args['agent'] as String? ?? 'claude',
+            )) {
           return _refuse(
             'crew.approval.bypass_disabled',
             const {},

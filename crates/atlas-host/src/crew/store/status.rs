@@ -54,6 +54,7 @@ impl CrewStore {
     }
 
     fn read_status(&self, id: &str) -> io::Result<Status> {
+        // tree-access: status.json in the crew store's own crewmate dir (hostd's, never the crewmate's work tree)
         match std::fs::read(self.status_path(id)) {
             Ok(data) => serde_json::from_slice::<File>(&data)
                 .map(|f| f.status)

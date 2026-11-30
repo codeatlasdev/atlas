@@ -427,3 +427,69 @@ async fn a_failed_task_edits_the_comment_with_the_error() {
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// #685: a paused crewmate's GitHub trigger is not even polled: the mention waits in the feed, nothing is marked seen,
+// and once the crewmate is resumed the same mention starts its task, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paused_crewmate_is_not_polled_and_gets_the_mention_after_the_resume() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let api = seeded();
+    api.events.lock().push(mention_event("ev-1", 100));
+    *TEST_GITHUB_API.lock() = Some(api.clone());
+    *TEST_GITHUB_POLL.lock() = Some(Duration::from_millis(100));
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().done("ok").script(),
+    ));
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Nami").await;
+    client
+        .call("crewmate_pause", json!({"id": id}))
+        .await
+        .unwrap();
+    let staged = std::mem::take(&mut *api.events.lock());
+    client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": id, "triggers": [
+                {"id": "gh", "kind": {"type": "github", "repo": "o/r", "events": ["mention"], "handle": "nami"},
+                 "enabled": true, "prompt": "Handle this: {{event}}"}]}),
+        )
+        .await
+        .unwrap();
+    *api.events.lock() = staged;
+
+    // Many polls go by while the crewmate is paused: nothing starts, and no baseline is taken behind the owner's back.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(tasks_of(&client, &id).await.is_empty());
+    assert!(
+        !dir.join("crew").join(&id).join("gh_seen.jsonl").exists(),
+        "a paused crewmate was polled"
+    );
+
+    client
+        .call("crewmate_resume", json!({"id": id}))
+        .await
+        .unwrap();
+    // Resumed, the trigger takes its baseline at the head of the feed (history), so a mention that comes now starts.
+    until("the baseline", async || {
+        dir.join("crew")
+            .join(&id)
+            .join("gh_seen.jsonl")
+            .exists()
+            .then_some(())
+    })
+    .await;
+    api.events.lock().push(mention_event("ev-2", 100));
+    until("the task after the resume", async || {
+        (!tasks_of(&client, &id).await.is_empty()).then_some(())
+    })
+    .await;
+    *TEST_GITHUB_API.lock() = None;
+    *TEST_GITHUB_POLL.lock() = None;
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}

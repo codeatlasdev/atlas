@@ -1543,7 +1543,11 @@ mod tests {
             PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
         };
         let rows = process_rows();
-        eprintln!("PROBE user={:?} rows={}", std::env::var("USERNAME"), rows.len());
+        eprintln!(
+            "PROBE user={:?} rows={}",
+            std::env::var("USERNAME"),
+            rows.len()
+        );
         let mut orphans = 0;
         for r in &rows {
             if r.ppid != 0 && !rows.iter().any(|p| p.pid == r.ppid) {
@@ -1561,8 +1565,15 @@ mod tests {
         }
         eprintln!("PROBE rows with a dead parent: {orphans}");
         for name in [
-            "winlogon.exe", "dwm.exe", "csrss.exe", "wininit.exe", "services.exe", "lsass.exe",
-            "smss.exe", "explorer.exe", "fontdrvhost.exe",
+            "winlogon.exe",
+            "dwm.exe",
+            "csrss.exe",
+            "wininit.exe",
+            "services.exe",
+            "lsass.exe",
+            "smss.exe",
+            "explorer.exe",
+            "fontdrvhost.exe",
         ] {
             for r in rows.iter().filter(|r| r.exe.eq_ignore_ascii_case(name)) {
                 let q = imp::Proc::open(r.pid, PROCESS_QUERY_LIMITED_INFORMATION).is_some();

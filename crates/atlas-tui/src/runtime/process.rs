@@ -761,7 +761,10 @@ mod tests {
             }
             held.push(c);
         }
-        eprintln!("PROBE reuse of {dead}: after {reused:?} spawns of {}", held.len());
+        eprintln!(
+            "PROBE reuse of {dead}: after {reused:?} spawns of {}",
+            held.len()
+        );
         if reused.is_some() {
             let root = dead as i32;
             let table = process_table();

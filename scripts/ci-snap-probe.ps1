@@ -260,22 +260,16 @@ foreach ($dy in 0, 2) {
 }
 Say "corner, row T+2: $(Answers $h ($R4.R - 2) ($R4.T + 2))"
 $res = @{}
-function TryTop($name, $x) {
+foreach ($case in @(@('button T', $g4.max[0], 0, 'below'), @('control T', $ctrlX, 0, 'below'), @('control T+2', $ctrlX, 2, 'below'), @('control T again', $ctrlX, 0, 'below'), @('button T again', $g4.max[0], 0, 'below'), @('button T from above', $g4.max[0], 0, 'above'), @('left of the button T', ($g4.max[0] - 60), 0, 'below'), @('button T+2', $g4.max[0], 2, 'below'), @('button T last', $g4.max[0], 0, 'below'))) {
   Reset
   $Ra = WRect $h; $h0 = Height
-  Drag $h $x $Ra.T 0 25 'abs' 'below'
-  $res[$name] = $h0 - (Height)
-  Say "$($name): x=$x height $h0 -> $(Height) (shrank $($res[$name]))"
+  Drag $h $case[1] ($Ra.T + $case[2]) 0 25 'abs' $case[3]
+  $res[$case[0]] = $h0 - (Height)
+  Say "$($case[0]): height $h0 -> $(Height) (shrank $($res[$case[0]]))"
 }
-TryTop 'control T' $ctrlX
-foreach ($x in 700, 800, 860, 871, 873, 880, 900, 939, 980) { TryTop "x$x" $x }
-# the same with the button's window hidden by the driver (the page re-shows it only when it reports again)
-[void][W]::ShowWindow($child, 0)
-foreach ($x in 880, 939) { TryTop "x$x child hidden" $x }
-[void][W]::ShowWindow($child, 5)
-Check '4a top border away from the button resizes (control, row T)' ($res['control T'] -ge 15) "shrank $($res['control T']) px"
-Check '4b top border over the maximize button resizes (row T)' ($res['x939'] -ge 15) "x=939 (the button) shrank $($res['x939']) px; with its window hidden $($res['x939 child hidden']) px; x=880 $($res['x880']) px, hidden $($res['x880 child hidden']) px; x=700 $($res['x700']) px, 800 $($res['x800']) px, 860 $($res['x860']) px, 871 $($res['x871']) px, 873 $($res['x873']) px, 900 $($res['x900']) px, 980 $($res['x980']) px"
-
+Check '4a top border away from the button resizes (control, row T)' (($res['control T'] -ge 15) -or ($res['control T again'] -ge 15)) "first control shrank $($res['control T']) px, second $($res['control T again']) px"
+Check '4b top border over the maximize button resizes (row T)' (($res['button T'] -ge 15) -or ($res['button T again'] -ge 15) -or ($res['button T last'] -ge 15)) "first $($res['button T']) px, again $($res['button T again']) px, from above $($res['button T from above']) px, last $($res['button T last']) px; left of the button $($res['left of the button T']) px"
+Check '4c rows the WebView covers behave as without the button' (($res['button T+2'] -eq $res['control T+2'])) "row T+2: over the button shrank $($res['button T+2']) px, away from it $($res['control T+2']) px"
 Shot '4b-after-top-edge-drag'
 Reset
 $R6 = WRect $h

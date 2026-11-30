@@ -34,14 +34,11 @@ pub struct Frame {
     pub maximized: bool,
 }
 
-/// The answer over the button's window: `HTMAXBUTTON`; `HTTOP` on the rows of the top resize band (the button window
-/// covers them, so it must answer for the border itself: passing the question on with `HTTRANSPARENT` reached no window
-/// that resizes); or pass it on (`HTTRANSPARENT`) for a point that is not the button, as before it had a window.
+/// The answer over the button's window: `HTMAXBUTTON`, or pass the question on (`HTTRANSPARENT`) so the window under it
+/// answers, as it did before the button had a window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     MaxButton,
-    /// The top resize border, under the button's rectangle.
-    TopEdge,
     Pass,
 }
 
@@ -77,12 +74,12 @@ pub fn hit_test(button: Option<&MaxButton>, point: (i32, i32), frame: Frame) -> 
     };
     let (x, y) = point;
     let inside = x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-    // The button reaches the window's top edge, where the first rows are the border that resizes the window: those rows
-    // stay the border until the window is maximized (a maximized window has no band, so a flick into the corner counts).
-    match (inside, frame.maximized || y >= frame.top_border) {
-        (false, _) => Hit::Pass,
-        (true, true) => Hit::MaxButton,
-        (true, false) => Hit::TopEdge,
+    // The button reaches the window's top edge, where the first rows are the border that resizes the window: that
+    // band stays the window's until it is maximized (a maximized window has no band, so a flick into the corner counts).
+    if inside && (frame.maximized || y >= frame.top_border) {
+        Hit::MaxButton
+    } else {
+        Hit::Pass
     }
 }
 
@@ -235,12 +232,12 @@ mod tests {
     }
 
     #[test]
-    fn the_top_resize_band_stays_a_border_while_the_window_has_one() {
+    fn the_top_resize_band_stays_the_windows_while_it_has_one() {
         let b = button(1.0);
         let x = centre(1.0).0;
         // The button reaches the window's top edge: its first rows are the border that resizes the window.
         for y in 0..RESTORED.top_border {
-            assert_eq!(hit_test(Some(&b), (x, y), RESTORED), Hit::TopEdge, "y {y}");
+            assert_eq!(hit_test(Some(&b), (x, y), RESTORED), Hit::Pass, "y {y}");
         }
         assert_eq!(
             hit_test(Some(&b), (x, RESTORED.top_border), RESTORED),
@@ -265,7 +262,7 @@ mod tests {
             top_border: 16,
             maximized: false,
         };
-        assert_eq!(hit_test(Some(&b), (x, 12), band), Hit::TopEdge);
+        assert_eq!(hit_test(Some(&b), (x, 12), band), Hit::Pass);
         assert_eq!(hit_test(Some(&b), (x, 16), band), Hit::MaxButton);
     }
 

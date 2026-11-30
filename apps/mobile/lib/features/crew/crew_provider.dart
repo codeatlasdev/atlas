@@ -43,6 +43,7 @@ bool isCrewListPush(Map<String, dynamic> e) {
       ev == 'crewmate_updated' ||
       ev == 'crewmate_approval_unanswered' ||
       ev == 'crew_paused' ||
+      ev == 'group_changed' ||
       ev.startsWith('agent_status');
 }
 

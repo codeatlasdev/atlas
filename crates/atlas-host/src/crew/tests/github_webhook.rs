@@ -845,3 +845,205 @@ async fn the_poll_takes_over_when_the_hook_fails_and_skips_what_the_webhook_hand
         "the poll answered what the webhook had handled"
     );
 }
+
+// ─── ci_passed and pr_synchronize by webhook (#803) ──────────────────────────────────────────────────────────────────
+
+use super::github_pr_events::{BRANCH, HEAD, NUMBER, REPO, run, stage_runs, stage_world};
+
+/// How many times the crew read check runs: one per `check_run` delivery that got as far as asking.
+fn check_run_reads(rig: &Rig) -> usize {
+    rig.api
+        .reads()
+        .iter()
+        .filter(|p| p.contains("/check-runs"))
+        .count()
+}
+
+/// A negative needs a moment: what a delivery would have started has started by then.
+async fn settle() {
+    tokio::time::sleep(Duration::from_millis(300)).await;
+}
+
+fn three_checks(last: Option<&str>) -> [Value; 3] {
+    [
+        run("lint", "completed", Some("success")),
+        run("test", "completed", Some("success")),
+        match last {
+            Some(c) => run("build", "completed", Some(c)),
+            None => run("build", "in_progress", None),
+        },
+    ]
+}
+
+async fn rig_for_prs(events: Value) -> (Rig, String) {
+    rig(
+        Some(URL),
+        &[REPO],
+        json!({"events": events, "authors": ["contributor"]}),
+    )
+    .await
+}
+
+// Acceptance of #803: a PR whose 3 checks all pass starts exactly one `ci_passed` task, after the last check finishes,
+// with the PR number in `{{event}}`; a re-run on the same commit starts no second one. The deliveries are the recorded
+// `check_run` payload; the PR, its check runs and its rules are what the (fake) GitHub answers for the recorded PR.
+#[tokio::test(flavor = "multi_thread")]
+async fn three_passing_checks_start_one_ci_passed_task_after_the_last_and_a_rerun_starts_none() {
+    let (rig, id) = rig_for_prs(json!(["ci_passed"])).await;
+    stage_world(&rig.api, &three_checks(None));
+
+    // `lint` and `test` complete; `build` is still running.
+    for guid in ["g-1", "g-2"] {
+        let (code, body) = rig
+            .deliver("check_run", guid, "check_run_completed_pr", |_| {})
+            .await;
+        assert_eq!(code, 202, "{body}");
+    }
+    until("both deliveries to look at the checks", async || {
+        (check_run_reads(&rig) >= 2).then_some(())
+    })
+    .await;
+    assert!(rig.tasks(&id).await.is_empty(), "before the last check");
+
+    // `build` completes.
+    stage_runs(&rig.api, &three_checks(Some("success")));
+    let (code, _) = rig
+        .deliver("check_run", "g-3", "check_run_completed_pr", |_| {})
+        .await;
+    assert_eq!(code, 202);
+    let task = until("the ci_passed task", async || {
+        rig.tasks(&id).await.first().cloned()
+    })
+    .await;
+    assert_eq!(task["origin"]["kind"], "ci_passed", "{task}");
+    assert_eq!(task["origin"]["number"], NUMBER);
+    assert_eq!(task["origin"]["branch"], BRANCH);
+    assert_eq!(task["origin"]["base"], "main");
+    assert_eq!(task["no_auto"], true);
+    let prompt = task["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains(&format!("#{NUMBER}")) && prompt.contains(HEAD) && prompt.contains("3 ran"),
+        "{prompt}"
+    );
+
+    // The claim is in the trigger's seen file, durably.
+    let seen =
+        std::fs::read_to_string(rig.dir.join("crew").join(&id).join("gh0_seen.jsonl")).unwrap();
+    assert!(seen.contains(&format!("ci_passed:{REPO}:{HEAD}")), "{seen}");
+
+    // A re-run of one check on the same commit completes: a new delivery, a new check run, the same head.
+    let reads = check_run_reads(&rig);
+    let (code, _) = rig
+        .deliver("check_run", "g-4", "check_run_completed_pr", |p| {
+            p["check_run"]["id"] = json!(424242)
+        })
+        .await;
+    assert_eq!(code, 202);
+    until("the re-run to be looked at", async || {
+        (check_run_reads(&rig) > reads).then_some(())
+    })
+    .await;
+    settle().await;
+    assert_eq!(
+        rig.tasks(&id).await.len(),
+        1,
+        "the re-run started a second task"
+    );
+}
+
+// Three checks that end in the same second are three deliveries processed at once, each of which finds every check
+// passed: exactly one of them may start the task.
+#[tokio::test(flavor = "multi_thread")]
+async fn deliveries_that_arrive_together_start_one_ci_passed_task() {
+    let (rig, id) = rig_for_prs(json!(["ci_passed"])).await;
+    stage_world(&rig.api, &three_checks(Some("success")));
+    let send = |i: u64| {
+        let rig = &rig;
+        async move {
+            rig.deliver(
+                "check_run",
+                &format!("g-par-{i}"),
+                "check_run_completed_pr",
+                |p| p["check_run"]["id"] = json!(5000 + i),
+            )
+            .await
+        }
+    };
+    for (code, body) in [tokio::join!(send(0), send(1), send(2))]
+        .into_iter()
+        .flat_map(|(a, b, c)| [a, b, c])
+    {
+        assert_eq!(code, 202, "{body}");
+    }
+    until("the task", async || rig.tasks(&id).await.first().cloned()).await;
+    until("every delivery to look at the checks", async || {
+        (check_run_reads(&rig) >= 3).then_some(())
+    })
+    .await;
+    settle().await;
+    assert_eq!(rig.tasks(&id).await.len(), 1);
+}
+
+// A failed or still unfinished set of checks starts nothing, and nothing is claimed: the commit passing later does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_check_claims_nothing_so_the_commit_passing_after_a_rerun_still_fires() {
+    let (rig, id) = rig_for_prs(json!(["ci_passed"])).await;
+    stage_world(&rig.api, &three_checks(Some("failure")));
+    let (code, _) = rig
+        .deliver("check_run", "g-f1", "check_run_completed_pr", |_| {})
+        .await;
+    assert_eq!(code, 202);
+    until("the failed commit to be looked at", async || {
+        (check_run_reads(&rig) >= 1).then_some(())
+    })
+    .await;
+    settle().await;
+    assert!(rig.tasks(&id).await.is_empty());
+
+    stage_runs(&rig.api, &three_checks(Some("success")));
+    rig.deliver("check_run", "g-f2", "check_run_completed_pr", |_| {})
+        .await;
+    until("the task after the re-run passed", async || {
+        rig.tasks(&id).await.first().cloned()
+    })
+    .await;
+}
+
+// Acceptance of #803: a push to an open PR starts one `pr_synchronize` task. GitHub reports it as a `pull_request`
+// `synchronize` delivery (recorded shape); the crew's own push is skipped, and a `push` to a branch (which the
+// webhook has no use for: it is the poll's feed that lists pushes) starts nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_push_to_an_open_pr_starts_one_pr_synchronize_task_and_a_push_without_a_pr_none() {
+    let (rig, id) = rig_for_prs(json!(["pr_synchronize"])).await;
+
+    let (code, body) = rig
+        .deliver("pull_request", "g-s1", "pull_request_synchronize", |_| {})
+        .await;
+    assert_eq!(code, 202, "{body}");
+    let task = until("the pr_synchronize task", async || {
+        rig.tasks(&id).await.first().cloned()
+    })
+    .await;
+    assert_eq!(task["origin"]["kind"], "pr_synchronize", "{task}");
+    assert_eq!(task["origin"]["number"], NUMBER);
+    assert_eq!(task["origin"]["branch"], BRANCH);
+    assert_eq!(task["origin"]["base"], "main");
+    assert_eq!(task["origin"]["requester"]["login"], "dev");
+    assert!(task["prompt"].as_str().unwrap().contains(HEAD));
+
+    // GitHub redelivers: refused as a duplicate. A push to a branch with no PR, and the crew's own push to the PR.
+    let (code, body) = rig
+        .deliver("pull_request", "g-s1", "pull_request_synchronize", |_| {})
+        .await;
+    assert_eq!((code, body.as_str()), (200, r#"{"duplicate":true}"#));
+    let (code, _) = rig.deliver("push", "g-p1", "push", |_| {}).await;
+    assert_eq!(code, 202);
+    let (code, _) = rig
+        .deliver("pull_request", "g-s2", "pull_request_synchronize", |p| {
+            p["sender"]["login"] = json!("nami-bot")
+        })
+        .await;
+    assert_eq!(code, 202);
+    settle().await;
+    assert_eq!(rig.tasks(&id).await.len(), 1);
+}

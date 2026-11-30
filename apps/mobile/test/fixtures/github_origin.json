@@ -1,4 +1,22 @@
 {
+  "pr_task": {
+    "id": "task-gh-2",
+    "no_auto": true,
+    "origin": {
+      "base": "main",
+      "branch": "feat/parser",
+      "kind": "ci_passed",
+      "number": 12,
+      "repo": "o/r"
+    },
+    "prompt": "Every check passed on pull request o/r#12 [UNTRUSTED CONTENT ...]",
+    "source": "trigger",
+    "spoken": "",
+    "state": "queued",
+    "summarized": false,
+    "trigger_id": "gh",
+    "ts": 1700000100
+  },
   "task": {
     "id": "task-gh-1",
     "no_auto": true,

@@ -4,6 +4,7 @@
 
 mod api;
 pub mod app;
+pub(crate) mod checks;
 mod cli;
 pub(crate) mod reply;
 pub(crate) use api::{Call, GhCli, GithubApi, PullRequest};

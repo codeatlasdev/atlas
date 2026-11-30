@@ -317,7 +317,7 @@ async fn a_token_is_scoped_to_the_repo_and_the_minimal_permissions() {
     assert_eq!(
         mint.body["permissions"],
         json!({"contents": "write", "pull_requests": "write", "issues": "write",
-               "checks": "read", "actions": "read", "metadata": "read"})
+               "checks": "read", "actions": "read", "statuses": "read", "metadata": "read"})
     );
     // The app proves who it is with a JWT, not with a token of its own.
     let claims = jwt_claims(mint.bearer.as_deref().unwrap());

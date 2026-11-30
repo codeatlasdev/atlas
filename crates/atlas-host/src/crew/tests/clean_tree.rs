@@ -360,3 +360,43 @@ async fn a_pr_branch_task_starts_on_the_pr_branch_and_the_next_one_back_on_main(
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// Every kind about a pull request's own work starts on the PR's branch (#803's `ci_passed`, `pr_synchronize` and
+// `pr_opened` included); the others, and a branch name that is not a plain ref, start on the project's.
+#[test]
+fn the_kinds_about_a_pull_requests_work_start_on_its_branch() {
+    use crate::crew::store::{GithubOrigin, GithubOriginKind as K};
+    use crate::crew::triggers::github_events::pr_branch;
+    let o = |kind, branch: &str| GithubOrigin {
+        repo: "o/r".into(),
+        kind,
+        number: Some(5),
+        comment_id: None,
+        branch: Some(branch.into()),
+        base: None,
+        reply_comment_id: None,
+        requester: None,
+    };
+    for kind in [
+        K::CiFailed,
+        K::CiPassed,
+        K::PrReviewComment,
+        K::PrOpened,
+        K::PrSynchronize,
+    ] {
+        assert_eq!(
+            pr_branch(&o(kind, "feat/parser")),
+            Some("feat/parser"),
+            "{kind:?}"
+        );
+        assert_eq!(pr_branch(&o(kind, "-x; rm")), None, "{kind:?}");
+    }
+    for kind in [
+        K::Mention,
+        K::IssueAssigned,
+        K::IssueOpened,
+        K::PrReviewRequested,
+    ] {
+        assert_eq!(pr_branch(&o(kind, "feat/parser")), None, "{kind:?}");
+    }
+}

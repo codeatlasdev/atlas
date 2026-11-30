@@ -893,7 +893,7 @@ fn a_group_whose_name_is_taken_by_another_group_is_refused_without_rename_and_no
         dst.list_crewmates().is_empty(),
         "no crewmate was written either"
     );
-    assert_eq!(dst.list_groups(), [other.clone()]);
+    assert_eq!(dst.list_groups(), std::slice::from_ref(&other));
 
     let report = archive::import(&dst, &bytes[..], true).unwrap();
     assert_eq!(report.groups[0].name, "Alpha (2)");

@@ -421,7 +421,7 @@ fn an_unreadable_group_file_is_skipped_and_its_members_read_as_default() {
             .iter()
             .map(|g| g.id.clone())
             .collect::<Vec<_>>(),
-        [good.id.clone()]
+        std::slice::from_ref(&good.id)
     );
     assert_eq!(s.group_of("a").as_deref(), Some(good.id.as_str()));
     assert_eq!(s.group_of("b"), None);

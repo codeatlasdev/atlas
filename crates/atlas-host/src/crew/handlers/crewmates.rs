@@ -539,7 +539,7 @@ fn warm_checkout(hub: &Hub, crewmate: &Crewmate) {
     let git = hub
         .crew
         .store
-        .git_for_checkout(&id, &project::work_dir_for(&dir, &id, iso.as_ref()));
+        .git_for_checkout(&id, &project::task_tree(&dir, &id, None, iso.as_ref()));
     tokio::spawn(async move {
         if let Err(e) = project::prepare(&project, &id, &dir, iso, &git).await {
             // i18n-ignore: log

@@ -75,9 +75,9 @@ impl Ctx {
         }
     }
 
-    /// The crewmate's checkout (or its own folder).
-    pub(crate) fn work_dir(&self, hub: &Hub, id: &str) -> String {
-        project::work_dir_for(&hub.crew.dir, id, self.isolated())
+    /// The tree task `task_id` of crewmate `id` works in (or its own folder): [`project::task_tree`].
+    pub(crate) fn work_dir(&self, hub: &Hub, id: &str, task_id: &str) -> String {
+        project::task_tree(&hub.crew.dir, id, Some(task_id), self.isolated())
             .to_string_lossy()
             .into_owned()
     }

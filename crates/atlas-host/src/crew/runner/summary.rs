@@ -140,6 +140,7 @@ fn shorter(out: &Output, text: &str) -> Option<String> {
 pub(super) async fn maybe_summarize(
     hub: &Hub,
     crewmate: &Crewmate,
+    task_id: &str,
     outcome: Result<String, String>,
     agent_env: &BTreeMap<String, String>,
 ) -> (Result<String, String>, Option<String>, bool) {
@@ -178,7 +179,7 @@ pub(super) async fn maybe_summarize(
         agent_env,
         &runtime,
         &ctx.exec(),
-        &ctx.work_dir(hub, &crewmate.id),
+        &ctx.work_dir(hub, &crewmate.id, task_id),
     )
     .await
     {

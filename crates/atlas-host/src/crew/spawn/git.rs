@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use super::exec::{Becoming, identity_for, spawn_becoming};
 use super::protocol::{GitReq, Response};
 use super::server::Config;
-use super::validate::dir_in;
+use super::validate::{COMMIT_IDENTITY, dir_in};
 
 /// Where `git` is looked up, in order. Pinned, never taken from the request or the crewmate's `PATH`.
 pub const GIT_DIRS: [&str; 3] = ["/usr/bin", "/usr/local/bin", "/bin"];
@@ -86,6 +86,9 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
     if let Some(t) = &req.token {
         cmd.env("ATLAS_GIT_TOKEN", t);
     }
+    if req.args[0] == "commit" {
+        cmd.envs(COMMIT_IDENTITY);
+    }
     // The crewmate's memory cap applies to its git too: a hook that eats memory is killed with the leaf, not the helper.
     #[cfg(target_os = "linux")]
     let leaf = cfg.memory.leaf(&req.user)?;
@@ -100,10 +103,14 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
             leaf: procs,
             tty: false,
             cwd: &req.cwd,
-            // The limit is for what git prints (a runaway diff). A clone or fetch writes pack files into the tree, so
-            // it has none (its stdout is a few lines).
-            max_file: (!matches!(req.args[0].as_str(), "clone" | "fetch" | "pull"))
-                .then_some(MAX_OUTPUT),
+            // The limit is for what git prints (a runaway diff). A clone, fetch, pull or checkout writes pack and
+            // working files into the tree (a file of the project may be larger), `add` and `commit` write objects, so
+            // they have none (their stdout is a few lines).
+            max_file: (!matches!(
+                req.args[0].as_str(),
+                "clone" | "fetch" | "pull" | "checkout" | "add" | "commit"
+            ))
+            .then_some(MAX_OUTPUT),
         },
     )?;
     // The parent's copies of the stdio fds close with the `Command`; only the files remain.

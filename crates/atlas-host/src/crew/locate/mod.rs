@@ -273,7 +273,7 @@ pub fn work_tree(
     crewmate: &super::store::Crewmate,
     iso: Option<&super::spawn::layout::Isolated>,
 ) -> Result<PathBuf, String> {
-    super::project::current_work_dir(hostd_dir, crewmate, iso)
+    super::project::current_work_dir(hostd_dir, crewmate, None, iso)
 }
 
 /// A capture error as the agent of `locate` should read it: the message starts with `capture:` (or

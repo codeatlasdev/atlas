@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use super::outcome::persist;
 use crate::crew::github::reply::Reporter;
 use crate::crew::gitrun::Git;
-use crate::crew::project::{current_branch, work_dir_for};
+use crate::crew::project::{current_branch, task_tree};
 use crate::crew::store::{Step, Task, TaskState};
 use crate::server::Hub;
 
@@ -46,9 +46,10 @@ pub(super) async fn start(hub: &Hub, crewmate_id: &str, task: &mut Task) {
         return;
     };
     // Where the agent works: an isolated crewmate's own folder, not the crew home.
-    let dir = work_dir_for(
+    let dir = task_tree(
         &hub.crew.dir,
         crewmate_id,
+        Some(&task.id),
         hub.crew.store.isolated(crewmate_id).as_ref(),
     );
     let git = hub.crew.store.git_in(&dir);

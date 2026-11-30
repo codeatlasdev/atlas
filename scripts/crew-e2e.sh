@@ -546,6 +546,25 @@ srv test -s "$DIRC/home/env.log" || fail "C's git hooks never ran: the check bel
 if srv grep -q -e "$LOGIN_TOKEN" -e ATLAS_GIT_TOKEN "$DIRC/home/env.log"; then fail "the crew user's GitHub login is in a git process of crewmate C"; fi
 [[ $(as_user "$CUSER" git -C "$DIRC/work" config remote.origin.url) == "file://$MIRROR" ]] || fail "C's origin is not hostd's mirror"
 [[ $(as_user "$CUSER" git -C "$DIRC/work" config remote.origin.pushurl) == "file:///srv/e2e-src" ]] || fail "C's pushes do not go to the project"
+
+# (10b) #802: every task starts on its base with a clean tree. C's next task leaves its tree on another branch with a new
+# file (the guards park it: accept the work as it is); the task after it must find `main` and nothing to commit, and what
+# the first left is on crew/<id>/leftover-<task>, committed by C itself through the helper, and audited.
+T=$(send_task "$CMC" "E2E_MESS")
+wait_task "$CMC" "$T" waiting_action 60
+hostd crewmate_action_answer "$(jq -nc --arg id "$CMC" --arg t "$T" '{id: $id, task: $t, value: "override"}')" >/dev/null
+wait_task "$CMC" "$T" "done" 60
+wait_idle "$CMC"
+[[ $(as_user "$CUSER" git -C "$DIRC/work" rev-parse --abbrev-ref HEAD) == e2e-stray ]] || fail "control: the mess did not leave C's tree on another branch"
+T2=$(send_task "$CMC" "E2E_LOOK")
+wait_task "$CMC" "$T2" "done" 60
+LOOK=$(task_json "$CMC" "$T2" | jq -r .result)
+[[ $LOOK == "look: main 0" ]] || fail "the task after a mess did not start on main with a clean tree: $LOOK"
+LEFTOVER="crew/$CMC/leftover-$T"
+[[ $(as_user "$CUSER" git -C "$DIRC/work" show "$LEFTOVER:e2e-notes.txt") == wip ]] || fail "what the task left is not on $LEFTOVER"
+hostd crewmate_audit "$(jq -nc --arg id "$CMC" '{id: $id}')" | jq -e --arg b "$LEFTOVER" '[.entries[] | select(.kind == "leftover_saved" and .branch == $b)] | length == 1' >/dev/null ||
+  fail "the audit does not say the leftovers were saved on $LEFTOVER"
+echo "clean tree: the next task started on main with nothing to commit; the leftovers are on $LEFTOVER (committed by C, audited)"
 GH_CALLS=$(srv_sh "wc -l < $HOME_DIR/e2e-gh.log")
 hostd crewmate_delete "$(jq -nc --arg id "$CMC" '{id: $id}')" >/dev/null
 srv_sh "rm -rf /usr/local/bin/gh /srv/e2e-src $HOME_DIR/e2e-gh.log"

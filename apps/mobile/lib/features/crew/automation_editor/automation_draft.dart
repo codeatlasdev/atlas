@@ -29,6 +29,8 @@ enum AutomationKind {
     FileTrigger() => AutomationKind.file,
     CrewmateTrigger() => AutomationKind.crewmate,
     ServiceTrigger() => AutomationKind.service,
+    UnknownTrigger() =>
+      AutomationKind.schedule, // never edited: the list shows it read-only
   };
 }
 

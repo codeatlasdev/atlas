@@ -150,7 +150,11 @@ class CrewmateEntry {
 
   /// What it may run without asking. Changes with `crewmate_set_approval`; every client sees it live.
   final PermissionMode mode;
-  final String state; // idle | working | needs_you
+  final String
+  state; // idle | working | needs_you, or a state a newer crew server added
+
+  /// False for a state this build does not know ("Update Atlas to see this"); it is shown as idle otherwise.
+  bool get stateKnown => const {'idle', 'working', 'needs_you'}.contains(state);
 
   /// False for an engine with no approval channel (codex, opencode): it always runs unattended, `mode` is Bypass and
   /// cannot change.

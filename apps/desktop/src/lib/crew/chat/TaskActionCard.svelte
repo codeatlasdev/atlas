@@ -154,6 +154,11 @@
 				{m.crew_chat_task_action_card_not_now()}
 			</Button>
 		</div>
+	{:else if action.kind === "unknown"}
+		<div class="action-title">{m.crew_unknown_update()}</div>
+		<div class="action-btns">
+			<Button variant="ghost" size="sm" onclick={cancel}>{m.common_action_cancel()}</Button>
+		</div>
 	{:else if action.kind === "refused" || action.kind === "prove_ui"}
 		<div class="action-title">
 			{action.kind === "prove_ui"

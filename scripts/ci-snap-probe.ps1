@@ -243,34 +243,37 @@ Check '3c child back after fullscreen' ($back -and [W]::IsWindowVisible($child) 
 Shot '3c-after-fullscreen'
 
 # (4) resize from the top edge. The window is 1010x730 (the minimum outer size is about 1008x696, so a drag that shrinks
-# the height by 25 has room). A control away from the button, with two ways of moving the pointer, then over the maximize
-# button, then the top-right corner.
+# the height by 25 has room). Without the button's window the WebView covers client rows 0..: only the 1 px non-client border
+# above the client area (screen row T) and the corners are the window's, so the controls are measured at row T and at T+2.
 function Reset() { BringTop $h; [void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 4, 1010, 730, 0x0014); Start-Sleep 2 }
+function Height() { $r = WRect $h; $r.B - $r.T }
 Reset
 $R4 = WRect $h; $g4 = Geo $h
 $ctrlX = [int](($R4.L + $R4.R) / 2)
-foreach ($dy in 1, 2, 3) { Say "control row T+$($dy): $(Answers $h $ctrlX ($R4.T + $dy))" }
-Say "over the button, T+2: $(Answers $h $g4.max[0] ($R4.T + 2))"
-Say "corner, T+2: $(Answers $h ($R4.R - 2) ($R4.T + 2))"
-foreach ($how in 'abs', 'set') {
-  Reset
-  $Ra = WRect $h
-  Drag $h $ctrlX ($Ra.T + 2) 0 25 $how
-  $Rb = WRect $h
-  Check "4a control ($how): top edge away from the button resizes" (($Ra.B - $Ra.T) - ($Rb.B - $Rb.T) -ge 15) "height $($Ra.B - $Ra.T) -> $($Rb.B - $Rb.T), top $($Ra.T) -> $($Rb.T)"
+Say "child window rect $(RS (WRect $child)) (its top is client row 0, screen row $((WRect $child).T))"
+foreach ($dy in 0, 2) {
+  Say "control row T+$($dy): $(Answers $h $ctrlX ($R4.T + $dy))"
+  Say "over the button, row T+$($dy): $(Answers $h $g4.max[0] ($R4.T + $dy))"
 }
-Reset
-$R4 = WRect $h
-Drag $h $g4.max[0] ($R4.T + 2) 0 25
-$R5 = WRect $h
-Check '4b top edge over the maximize button resizes' (($R4.B - $R4.T) - ($R5.B - $R5.T) -ge 15) "height $($R4.B - $R4.T) -> $($R5.B - $R5.T), top $($R4.T) -> $($R5.T)"
+Say "corner, row T+2: $(Answers $h ($R4.R - 2) ($R4.T + 2))"
+$res = @{}
+foreach ($case in @(@('control T', $ctrlX, 0), @('control T+2', $ctrlX, 2), @('button T', $g4.max[0], 0), @('button T+2', $g4.max[0], 2))) {
+  Reset
+  $Ra = WRect $h; $h0 = Height
+  Drag $h $case[1] ($Ra.T + $case[2]) 0 25
+  $res[$case[0]] = $h0 - (Height)
+  Say "$($case[0]): height $h0 -> $(Height) (shrank $($res[$case[0]]))"
+}
+Check '4a top border away from the button resizes (control, row T)' ($res['control T'] -ge 15) "shrank $($res['control T']) px"
+Check '4b top border over the maximize button resizes (row T)' ($res['button T'] -ge 15) "shrank $($res['button T']) px"
+Check '4c rows the WebView covers behave as without the button' (($res['button T+2'] -eq $res['control T+2'])) "row T+2: over the button shrank $($res['button T+2']) px, away from it $($res['control T+2']) px"
 Shot '4b-after-top-edge-drag'
 Reset
 $R6 = WRect $h
 Drag $h ($R6.R - 2) ($R6.T + 2) 0 25
 $R7 = WRect $h
-Check '4c top-right corner drag resizes' (($R6.B - $R6.T) - ($R7.B - $R7.T) -ge 15) "size $(RS $R6) -> $(RS $R7)"
-Shot '4c-after-corner-drag'
+Check '4d top-right corner drag resizes' (($R6.B - $R6.T) - ($R7.B - $R7.T) -ge 15) "size $(RS $R6) -> $(RS $R7)"
+Shot '4d-after-corner-drag'
 Reset
 
 # the flyout once more, with the real cursor on the button

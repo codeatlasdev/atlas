@@ -455,6 +455,13 @@ html[data-kbd] :focus-visible {
 	scrollbar-color: var(--atlas-scrollbar-thumb, color-mix(in oklab, var(--ca-text-primary) 22%, transparent))
 		transparent;
 }
+/* Linux: Atlas turns GTK's overlay scrollbars off (linux_gfx.rs, #289), so WebKitGTK draws GTK's own 21 px bar unless the
+   ::-webkit-scrollbar rules below apply, and WebKit uses them only while `scrollbar-width` and `scrollbar-color` both
+   compute to `auto`. Each of them alone gives the 21 px bar (the kit's own `*` rule sets scrollbar-color too). */
+html.linux * {
+	scrollbar-width: auto;
+	scrollbar-color: auto;
+}
 ::-webkit-scrollbar {
 	width: 6px;
 	height: 6px;

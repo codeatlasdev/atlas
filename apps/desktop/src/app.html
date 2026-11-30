@@ -14,6 +14,9 @@
 					// buttons (WindowControls.svelte) except on a Linux tiling WM, which owns the window.
 					if (!mac) h.classList.add("custom-chrome");
 					if (window.__ATLAS_TILING__) h.classList.add("tiling-wm");
+					// Linux only (WebKitGTK draws GTK's own 21 px scrollbar unless app.css lets its ::-webkit-scrollbar rules apply).
+					// i18n-ignore: same inline pre-paint test as `mac` above (keys.ts cannot be imported here), and `custom-chrome` already forks on it
+					if (!mac && !/Win/.test(navigator.platform)) h.classList.add("linux");
 					var s = localStorage.getItem("ca-scheme");
 					var p = localStorage.getItem("ca-preset");
 					var scheme = s ? JSON.parse(s) : "system";

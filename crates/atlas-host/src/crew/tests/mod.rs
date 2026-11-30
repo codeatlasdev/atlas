@@ -79,6 +79,7 @@ mod capture;
 mod clean_tree;
 #[cfg(unix)]
 mod crewmate_state;
+#[cfg(unix)]
 mod crewmate_status;
 #[cfg(unix)]
 mod crewmates;

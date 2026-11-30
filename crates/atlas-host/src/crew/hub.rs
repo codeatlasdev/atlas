@@ -28,7 +28,7 @@ pub(crate) enum Hold {
 }
 
 /// The running hub of each hostd dir, for the tests that call a start path (a tick, a trigger) in process.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) static TEST_HUBS: Mutex<Vec<(std::path::PathBuf, std::sync::Weak<Hub>)>> =
     Mutex::new(Vec::new());
 
@@ -177,7 +177,7 @@ impl CrewHub {
 
     pub(crate) fn start(self: &Arc<Self>, hub: std::sync::Weak<Hub>) {
         let _ = self.hub_ref.set(hub.clone());
-        #[cfg(test)]
+        #[cfg(all(test, unix))]
         TEST_HUBS.lock().push((self.dir.clone(), hub.clone()));
         // Uploads abandoned before this start (an app killed mid-send) are thrown away now, not at the next
         // upload of their crewmate, which may never come.

@@ -324,7 +324,7 @@ async fn two_projects_on_different_repos_prepare_concurrently() {
         &format!(
             "case \"$*\" in\n  *repo-a*) echo $$ >> \"{p}\"; sleep 300 & wait;;\nesac\n\
              for a in \"$@\"; do last=\"$a\"; done\n\
-             case \"$1\" in\n  clone) mkdir -p \"$last/.git\";;\n  worktree) for a in \"$@\"; do w=\"$a\"; done; mkdir -p \"$w/.git\";;\n  rev-parse) echo origin/main;;\nesac\nexit 0",
+             case \"$1\" in\n  clone) mkdir -p \"$last/.git\";;\n  worktree) if [ \"$2\" = add ]; then for a in \"$@\"; do w=\"$p\"; p=\"$a\"; done; mkdir -p \"$w/.git\"; fi;;\n  rev-parse) echo origin/main;;\nesac\nexit 0",
             p = tmp.path().join("git.pid").display()
         ),
     );

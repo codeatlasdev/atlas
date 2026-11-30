@@ -39,7 +39,7 @@ fn seeded() -> Arc<FakeGithub> {
 /// Add the GitHub automation, the way a user does: a new trigger starts at the head of the feed (what
 /// GitHub already lists is history), so the feed the test staged is held back until the baseline
 /// is written, then it is "what happened after".
-async fn watch_repo(
+pub(super) async fn watch_repo(
     client: &HostClient,
     dir: &std::path::Path,
     api: &FakeGithub,
@@ -68,7 +68,7 @@ async fn watch_repo(
     *api.events.lock() = staged;
 }
 
-async fn tasks_of(client: &HostClient, id: &str) -> Vec<Value> {
+pub(super) async fn tasks_of(client: &HostClient, id: &str) -> Vec<Value> {
     client
         .call("crewmate_tasks", json!({"id": id, "limit": 20}))
         .await
@@ -78,7 +78,7 @@ async fn tasks_of(client: &HostClient, id: &str) -> Vec<Value> {
         .clone()
 }
 
-async fn until<T>(what: &str, mut f: impl AsyncFnMut() -> Option<T>) -> T {
+pub(super) async fn until<T>(what: &str, mut f: impl AsyncFnMut() -> Option<T>) -> T {
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
     loop {
         if let Some(v) = f().await {

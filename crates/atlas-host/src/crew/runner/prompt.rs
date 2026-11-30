@@ -118,7 +118,7 @@ async fn prepare_work_dir(
     let dir = if let Some(proj) = &crewmate.project {
         // Not checked out yet (a first task, or one sent while the background clone runs): say so on the task.
         let iso = hub.crew.store.isolated(&crewmate.id);
-        let work = project::work_dir_for(&hub.crew.dir, &crewmate.id, iso.as_ref());
+        let work = project::task_tree(&hub.crew.dir, &crewmate.id, Some(&task.id), iso.as_ref());
         if let ProjectRef::Git { url, .. } = proj
             && !crate::crew::spawn::layout::has_checkout(&work)
         {
@@ -135,12 +135,44 @@ async fn prepare_work_dir(
         let git = hub.crew.store.git_for_checkout(&crewmate.id, &work);
         let git = crate::crew::github::app::with_project_token(hub, &crewmate.id, git).await;
         let mirror = crate::crew::mirror::mirror_for(proj, iso.as_ref(), &git);
+        let task_id = task.id.clone();
+        let previous = previous_task(hub, &crewmate.id, &task_id);
+        let resume = task.resumed || super::recover::recovered_wait(task);
+        let origin_branch = task
+            .origin
+            .as_ref()
+            .and_then(triggers::github_events::pr_branch)
+            .map(str::to_string);
         let checkout = async {
             let p = project::prepare(proj, &crewmate.id, &hub.crew.dir, iso.clone(), &git).await?;
             crate::crew::github::app::use_project_origin(hub, &crewmate.id, &git, &p).await;
-            // non-fatal; an isolated checkout is fetched by the crewmate itself (from hostd's mirror unless it has a
-            // GitHub token of its own), never by hostd
-            let _ = project::fetch(&p, &git, mirror.as_ref()).await;
+            match proj {
+                // The tree starts clean on the task's base. An isolated checkout is fetched by the crewmate itself (from
+                // hostd's mirror unless it has a GitHub token of its own), never by hostd.
+                ProjectRef::Git { branch, .. } => {
+                    let start = project::TaskStart {
+                        crewmate_id: &crewmate.id,
+                        task_id: &task_id,
+                        previous: previous.as_deref(),
+                        branch: branch.as_deref(),
+                        pr_branch: origin_branch.as_deref(),
+                        resume,
+                    };
+                    for kept in project::start_task(&p, &git, mirror.as_ref(), &start).await? {
+                        hub.crew.audit.record(
+                            Some(&crewmate.id),
+                            "leftover_saved",
+                            serde_json::json!({
+                                "task_id": task_id,
+                                "branch": kept,
+                                "left_by": previous,
+                            }),
+                        );
+                    }
+                }
+                // A folder of the operator's own: never moved to another branch; brought up to date when it is clean.
+                ProjectRef::Path { .. } => project::refresh_folder(&p, &git).await,
+            }
             Ok::<_, String>(p)
         };
         let cancelled = async {
@@ -167,9 +199,10 @@ async fn prepare_work_dir(
         p.to_string_lossy().to_string()
     } else {
         crewmate.workdir.clone().unwrap_or_else(|| {
-            project::work_dir_for(
+            project::task_tree(
                 &hub.crew.dir,
                 &crewmate.id,
+                Some(&task.id),
                 hub.crew.store.isolated(&crewmate.id).as_ref(),
             )
             .to_string_lossy()
@@ -179,6 +212,17 @@ async fn prepare_work_dir(
     // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
     let _ = std::fs::create_dir_all(&dir);
     Ok(dir)
+}
+
+/// The task that ran in the crewmate's tree before `task_id`: what that task left there is named after it. The newest
+/// task that got as far as starting (a queued or cancelled-while-queued one never touched the tree).
+fn previous_task(hub: &Hub, crewmate_id: &str, task_id: &str) -> Option<String> {
+    hub.crew
+        .store
+        .read_tasks(crewmate_id, 20)
+        .into_iter()
+        .find(|t| t.id != task_id && t.started_at.is_some())
+        .map(|t| t.id)
 }
 
 /// The prompt line about the user's time zone and the time there (empty without a zone).

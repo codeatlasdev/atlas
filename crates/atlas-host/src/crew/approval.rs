@@ -622,13 +622,14 @@ impl Reply {
 }
 
 /// Where the crewmate's agent works: its project's tree, else its `workdir`, else its own folder (the same
-/// answer `runner::prompt::prepare_work_dir` gives).
-fn work_dir_of(hub: &Hub, c: &Crewmate) -> PathBuf {
+/// answer `runner::prompt::prepare_work_dir` gives). `task_id`: the task whose tree it is, `None` for the crewmate's.
+fn work_dir_of(hub: &Hub, c: &Crewmate, task_id: Option<&str>) -> PathBuf {
     match (&c.project, &c.workdir) {
         (None, Some(w)) => PathBuf::from(w),
-        _ => project::work_dir_for(
+        _ => project::task_tree(
             &hub.crew.dir,
             &c.id,
+            task_id,
             hub.crew.store.isolated(&c.id).as_ref(),
         ),
     }
@@ -637,7 +638,9 @@ fn work_dir_of(hub: &Hub, c: &Crewmate) -> PathBuf {
 /// [`classify`] for a call of `pane`: the crewmate's current mode and work tree, the task's marks and grants.
 fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
     let crewmate = pane::crewmate_id(pane).and_then(|id| hub.crew.store.load_crewmate(id).ok());
-    let work = crewmate.as_ref().map(|c| work_dir_of(hub, c));
+    let work = crewmate
+        .as_ref()
+        .map(|c| work_dir_of(hub, c, pane::task_id(pane, &c.id)));
     let settings = hub.crew.store.load_crew_settings();
     // The crew can take Bypass away; a crewmate still in it (it was set before) is in Ask.
     let mode = match crewmate.as_ref().map_or(Mode::Ask, |c| c.mode) {
@@ -861,7 +864,7 @@ fn crewmate_work(hub: &Hub, id: &str) -> Option<PathBuf> {
         .store
         .load_crewmate(id)
         .ok()
-        .map(|c| work_dir_of(hub, &c))
+        .map(|c| work_dir_of(hub, &c, None))
 }
 
 /// Add what the agent must be told about a mode change to a reply, by the channel its engine has: omp as a

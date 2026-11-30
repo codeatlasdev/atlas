@@ -73,9 +73,14 @@ export async function installUiKit() {
  * A sub-component that shares its parent's folder is `Dir/Name` (`DropdownMenu/DropdownMenuItem`); its export is `Name`.
  */
 export async function realKitComponent(name) {
+	return (await import(realKitPath(name))).default;
+}
+
+/** The file of a kit component (`Name` or `Dir/Name`) under the installed package. */
+export function realKitPath(name) {
 	const root = dirname(createRequire(import.meta.url).resolve("@codeatlasdev/ui/package.json"));
 	const [dir, file = dir] = name.split("/");
-	return (await import(join(root, "dist/components", dir, `${file}.svelte`))).default;
+	return join(root, "dist/components", dir, `${file}.svelte`);
 }
 
 /**

@@ -63,7 +63,7 @@
 		transition: stroke 200ms ease-out;
 	}
 	.s-starting .arc {
-		animation: spin 1s linear infinite;
+		animation: spin 1s linear 8;
 		transform-origin: 14px 14px;
 	}
 	.core {

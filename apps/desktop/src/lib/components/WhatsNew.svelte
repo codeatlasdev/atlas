@@ -823,7 +823,7 @@
 		height: 12px;
 		border-radius: 6px;
 		background: color-mix(in oklab, var(--ca-text-primary) 9%, transparent);
-		animation: pulse 1.4s ease-in-out infinite;
+		animation: pulse 1.4s ease-in-out 6;
 	}
 	.skeleton i:first-child {
 		height: 28px;
@@ -908,7 +908,7 @@
 		width: 30%;
 		transform: none;
 		transition: none;
-		animation: slide 1.2s ease-in-out infinite;
+		animation: slide 1.2s ease-in-out 7;
 	}
 	@keyframes slide {
 		from {

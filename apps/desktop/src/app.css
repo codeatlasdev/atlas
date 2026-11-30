@@ -409,7 +409,7 @@ html.ground-holes .space-wash {
 }
 .dot.warn {
 	background: var(--dot-warn);
-	animation: pulse 1.4s ease-in-out infinite;
+	animation: pulse 1.4s ease-in-out 6;
 }
 .dot.fail {
 	--glow: var(--dot-fail);
@@ -430,6 +430,20 @@ html.ground-holes .space-wash {
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;
 	}
+}
+
+/* A loading indicator moves for a few seconds, then rests as the still shape it is drawn as (the text beside it says what is
+   going on): one running animation holds WebKitGTK's web -> UI -> compositor pipeline at 60 fps, 16-30 % of a core for a
+   chat tab whose agent is slow to start, about 100 times what the same tab costs without it (atlas#815). The kit sets
+   these in an `@layer`, so an unlayered rule decides; only the count is ours, the kit still owns the motion. The counts
+   are about 8 s of motion each (0.8 s spinner turns, 1.4 s skeleton sweeps). */
+.ca-spinner {
+	animation-iteration-count: 10;
+}
+.ca-skeleton,
+.ca-skeleton::after,
+.ca-progress__indicator--indeterminate {
+	animation-iteration-count: 6;
 }
 
 /* A resting window (hidden, or blurred past `blurGraceMs`: lib/clock.svelte.ts sets `data-resting`) runs no CSS motion: WebKitGTK
@@ -527,7 +541,7 @@ html {
 	inset: 0 auto 0 0;
 	width: 30%;
 	background: var(--ca-brand-main);
-	animation: native-load 1.1s ease-in-out infinite;
+	animation: native-load 1.1s ease-in-out 8;
 }
 @keyframes native-load {
 	from {

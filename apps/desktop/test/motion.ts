@@ -8,6 +8,7 @@
  * (and its `::before` / `::after`) is matched against every rule; the winner by specificity then order decides.
  * `prefers-reduced-motion: reduce` blocks are skipped (that is the reduced case, tested by the global rule in app.css).
  */
+import { dirname, join } from "node:path";
 import { compile } from "svelte/compiler";
 
 const PSEUDO = /::(?:before|after)$/;
@@ -86,4 +87,124 @@ export function transitionsOf(root: Element, prop: string): string[] {
 			}),
 		)
 		.map(([label, text]) => `${label} {transition: ${text}}`);
+}
+
+/** Sheets that stand for a kit `@layer` (see `loadKitStyles`). */
+const layered = new WeakSet<object>();
+
+/**
+ * The kit's own styles for a component (`dist/components/<Name>/<Name>.svelte`). The kit writes them inside `@layer
+ * ca.components`, which happy-dom drops, and a layer always loses to the app's unlayered CSS whatever the specificity.
+ * So the layer wrapper is removed here and the sheet is remembered: `loops` ranks it below every unlayered rule.
+ */
+export async function loadKitStyles(names: string[]) {
+	const { realKitPath } = await import("./uiKit.ts");
+	const sheets: HTMLStyleElement[] = [];
+	const tokens = join(dirname(realKitPath("Spinner")), "../../styles/tokens.css");
+	const sources = [[tokens, await Bun.file(tokens).text()]];
+	for (const name of names) {
+		const p = realKitPath(name);
+		sources.push([
+			p,
+			compile(await Bun.file(p).text(), { filename: p, generate: "client", dev: true }).css?.code ?? "",
+		]);
+	}
+	for (const [, css] of sources) {
+		const sheet = Object.assign(document.createElement("style"), { textContent: unlayer(css) });
+		sheets.push(sheet);
+	}
+	document.head.append(...sheets);
+	for (const s of sheets) layered.add(s.sheet);
+	return () => sheets.forEach((s) => s.remove());
+}
+
+/** `@layer a, b;` statements and the `@layer x { ... }` wrapper removed, its rules kept. */
+function unlayer(css: string): string {
+	css = css.replace(/@layer[^{;]*;/g, "");
+	for (let at = css.indexOf("@layer"); at >= 0; at = css.indexOf("@layer")) {
+		const open = css.indexOf("{", at);
+		let depth = 1;
+		let i = open + 1;
+		for (; depth && i < css.length; i++) depth += css[i] === "{" ? 1 : css[i] === "}" ? -1 : 0;
+		css = css.slice(0, at) + css.slice(open + 1, i - 1) + css.slice(i);
+	}
+	return css;
+}
+
+export type Loop = { label: string; name: string; seconds: number; count: number };
+
+const KEYWORDS =
+	/^(infinite|none|linear|ease|ease-in|ease-out|ease-in-out|normal|reverse|alternate|alternate-reverse|both|forwards|backwards|running|paused)$/;
+const secondsOf = (t: string) => parseFloat(t) / (/\dms$/.test(t) ? 1000 : 1);
+
+/** `animation: <name> <duration> <timing> <count>` (the parts a loop depends on), custom properties already resolved. */
+function parseAnimation(value: string) {
+	const t = value.split(/\s+(?![^(]*\))/);
+	const time = t.find((x) => /^[\d.]+m?s$/.test(x));
+	return {
+		name:
+			t.find((x) => !KEYWORDS.test(x) && !/^[\d.]+m?s$/.test(x) && !/^[\d.]+$/.test(x) && !x.includes("(")) ??
+			"none",
+		seconds: time ? secondsOf(time) : 0,
+		count: t.includes("infinite") ? Infinity : Number(t.find((x) => /^\d+(\.\d+)?$/.test(x)) ?? 1),
+	};
+}
+
+/**
+ * The animations a rendered tree would run, resolved through the cascade: layered (kit) rules lose to unlayered ones,
+ * then specificity, then order; `animation` and the longhands `animation-duration` / `animation-iteration-count`
+ * apply in that order, so an app rule that only sets the iteration count changes what the kit's shorthand declared.
+ * `count` is `Infinity` for `infinite`. Elements with no animation (or `none`) are left out.
+ */
+export function loops(root: Element): Loop[] {
+	const hit = [...document.styleSheets].flatMap((sheet) => {
+		return [...rulesOf(sheet.cssRules)].map((rule) => ({ rule, layered: layered.has(sheet) }));
+	});
+	const matches = (el: Element, sel: string) => {
+		try {
+			return el.matches(sel);
+		} catch {
+			return false; // a selector happy-dom cannot parse (`:is([data-style=...], :root:not(...))`) matches nothing here
+		}
+	};
+	/** `var(--x)` -> the value some `:root` rule gives `--x` (the kit's tokens). */
+	const resolve = (v: string): string =>
+		v.replace(/var\((--[\w-]+)(?:,\s*([^)]*))?\)/g, (_, name, fallback = "") => {
+			const decl = hit
+				.map(({ rule }) => rule.style.getPropertyValue(name))
+				.filter(Boolean)
+				.pop();
+			return decl ? resolve(decl.trim()) : fallback;
+		});
+	const out: Loop[] = [];
+	for (const el of [root, ...root.querySelectorAll("*")]) {
+		for (const pseudo of ["", "::before", "::after"]) {
+			const decls: { layered: boolean; spec: number; order: number; prop: string; value: string }[] = [];
+			hit.forEach(({ rule, layered }, order) => {
+				for (const sel of rule.selectorText.split(/,(?![^(]*\))/).map((x) => x.trim())) {
+					if ((PSEUDO.exec(sel)?.[0] ?? "") !== pseudo || !matches(el, sel.replace(PSEUDO, ""))) continue;
+					for (const prop of [
+						"animation",
+						"animation-name",
+						"animation-duration",
+						"animation-iteration-count",
+					]) {
+						const value = rule.style.getPropertyValue(prop);
+						if (value) decls.push({ layered, spec: specificity(sel), order, prop, value: resolve(value) });
+					}
+				}
+			});
+			decls.sort((a, b) => +!a.layered - +!b.layered || a.spec - b.spec || a.order - b.order);
+			let loop = { name: "none", seconds: 0, count: 1 };
+			for (const { prop, value } of decls) {
+				if (prop === "animation") loop = parseAnimation(value);
+				else if (prop === "animation-name") loop.name = value;
+				else if (prop === "animation-duration") loop.seconds = secondsOf(value);
+				else loop.count = value.trim() === "infinite" ? Infinity : Number(value);
+			}
+			if (loop.name !== "none")
+				out.push({ label: `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}${pseudo}`, ...loop });
+		}
+	}
+	return out;
 }

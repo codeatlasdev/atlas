@@ -415,7 +415,7 @@
 		flex: 1;
 	}
 	:global(.spin) {
-		animation: spin 1s linear infinite;
+		animation: spin 1s linear 8;
 	}
 	@keyframes spin {
 		to {

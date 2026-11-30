@@ -157,6 +157,11 @@
     pt-BR: 'Say "quem desenvolve", the plural "desenvolvedores" or "pessoa desenvolvedora"; "Modo de Desenvolvedor" is the Windows name.'
 - term: agent
   pt-BR: agente
+- term: group
+  pt-BR: grupo
+  gender:
+    pt-BR: m
+  note: 'a crew group, the project-sized unit inside one crew server (docs/crew.md, #804); in the UI just "group", never "organization" or "crew" for it. "o grupo"'
 - term: project
   pt-BR: projeto
 - term: service

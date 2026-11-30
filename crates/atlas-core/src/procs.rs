@@ -105,7 +105,11 @@ pub fn tagged_any(key: &str) -> Vec<(Proc, String)> {
 
 /// `root` and every process below it by parent links, parents before children. A child counts
 /// only when it started no earlier than its parent (a recorded ppid outlives its parent and pids
-/// are reused). Never includes pid 0/1 or this process.
+/// are reused). A parent that is not in `rows` or whose start is unknown (0) has no children: read
+/// as "started at 0", every process that ever recorded that pid as its parent would pass the test
+/// above, and on Windows that is winlogon, csrss and the rest of the interactive session whenever
+/// a pid the session recorded at boot has gone to a short-lived process of ours (#520). Never
+/// includes pid 0/1 or this process.
 pub fn tree(root: u32, rows: &[Proc]) -> Vec<u32> {
     let me = std::process::id();
     let start: HashMap<u32, u64> = rows.iter().map(|r| (r.pid, r.start)).collect();
@@ -115,12 +119,14 @@ pub fn tree(root: u32, rows: &[Proc]) -> Vec<u32> {
     }
     let mut seen: HashSet<u32> = HashSet::from([root]);
     let mut out = Vec::new();
-    if start.contains_key(&root) && root > 1 && root != me {
+    if start.get(&root).is_some_and(|&b| b > 0) && root > 1 && root != me {
         out.push(root);
     }
     let mut queue = std::collections::VecDeque::from([root]);
     while let Some(p) = queue.pop_front() {
-        let born = start.get(&p).copied().unwrap_or(0);
+        let Some(&born) = start.get(&p).filter(|&&b| b > 0) else {
+            continue;
+        };
         for &c in kids.get(&p).into_iter().flatten() {
             if c > 1 && c != me && seen.insert(c) && start.get(&c).copied().unwrap_or(0) >= born {
                 out.push(c);
@@ -579,6 +585,37 @@ mod tests {
         assert_eq!(tree(100, &rows), vec![100, 200, 300]);
         assert_eq!(tree(200, &rows), vec![200, 300]);
         assert!(tree(7777, &rows).is_empty());
+    }
+
+    // Incident (#520, the Windows CI runner lost its interactive session during the manager tests): a service's root
+    // exited and its pid went to a short-lived process of ours within the same second, so `reap_session` saw the root
+    // as still running (pid and start second unchanged) while the table it had read a moment earlier did not list it
+    // any more. Walking down from a root missing from the table read its start as 0 and returned every process that
+    // ever recorded the number as its parent: here winlogon (7000) and csrss (7001) of a session whose smss (7140) is
+    // long gone, with dwm below winlogon.
+    #[test]
+    fn a_root_missing_from_the_table_or_with_an_unknown_start_has_no_tree() {
+        let p = |pid, ppid, start| Proc {
+            pid,
+            ppid,
+            start,
+            name: String::new(),
+        };
+        let session = [
+            p(7000, 7140, 100),
+            p(7001, 7140, 100),
+            p(7002, 7000, 100),
+            p(4, 0, 1),
+        ];
+        assert!(tree(7140, &session).is_empty(), "root not in the table");
+        let mut blind = session.to_vec();
+        blind.push(p(7140, 4, 0));
+        assert!(tree(7140, &blind).is_empty(), "root start unknown");
+        // The same number held by a live process that started after the session: only its own child follows it.
+        let mut real = session.to_vec();
+        real.push(p(7140, 4, 150));
+        real.push(p(7200, 7140, 160));
+        assert_eq!(tree(7140, &real), vec![7140, 7200]);
     }
 
     #[cfg(target_os = "macos")]

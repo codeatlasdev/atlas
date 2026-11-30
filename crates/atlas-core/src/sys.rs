@@ -691,6 +691,11 @@ mod imp {
         if pid == std::process::id() {
             return false;
         }
+        // Defence in depth (#520): whatever walked here, never end the system or the interactive session.
+        let system = exe_path(pid).is_some_and(|p| super::is_system_image(&p.to_string_lossy()));
+        if system {
+            return false;
+        }
         let Some(p) = Proc::open(pid, PROCESS_TERMINATE) else {
             return false;
         };
@@ -1084,9 +1089,35 @@ fn descendants_by(root: u32, rows: &[ProcRow], born: &dyn Fn(u32) -> Option<u64>
     out
 }
 
+/// Images of the interactive session and the system core. Nothing Atlas starts is one of these, so a kill that
+/// reaches one has followed a stale or reused pid (Windows hands a number to a new process within seconds, and a
+/// recorded parent pid outlives its process): ending any of them takes the whole session down (winlogon, csrss,
+/// wininit, lsass, smss, services), or the desktop (dwm, explorer, fontdrvhost). The CI runner lost its session that
+/// way, or looked like it did (#520).
+#[cfg(any(windows, test))]
+const SYSTEM_IMAGES: [&str; 9] = [
+    "winlogon.exe",
+    "csrss.exe",
+    "dwm.exe",
+    "wininit.exe",
+    "services.exe",
+    "lsass.exe",
+    "smss.exe",
+    "explorer.exe",
+    "fontdrvhost.exe",
+];
+
+/// Whether `image` (a file name or a full path) is one of the [`SYSTEM_IMAGES`], whatever its case.
+#[cfg(any(windows, test))]
+fn is_system_image(image: &str) -> bool {
+    let name = image.rsplit(['\\', '/']).next().unwrap_or(image);
+    SYSTEM_IMAGES.iter().any(|s| name.eq_ignore_ascii_case(s))
+}
+
 /// The pids [`kill_tree`] ends for `root`: `root` and its descendants, and nothing when `root` is not running
 /// (its number may belong to a stranger by now) or is `me` or one of `me`'s ancestors (by the table's recorded
-/// parents: the test runner, the CI runner). The process table is never trusted to name a pid that is not ours.
+/// parents: the test runner, the CI runner) or a system process ([`SYSTEM_IMAGES`]). The process table is never
+/// trusted to name a pid that is not ours.
 #[cfg(any(windows, test))]
 fn tree_targets(
     root: u32,
@@ -1103,12 +1134,23 @@ fn tree_targets(
         protected.push(r.ppid);
         at = r.ppid;
     }
-    if protected.contains(&root) || born(root).is_none() {
+    let system = |p: u32| {
+        rows.iter()
+            .find(|r| r.pid == p)
+            .is_some_and(|r| is_system_image(&r.exe))
+    };
+    if protected.contains(&root) || born(root).is_none() || system(root) {
         return Vec::new();
     }
+    // Rows of system processes are left out before the walk: nothing below one of them is ours either.
+    let ours: Vec<ProcRow> = rows
+        .iter()
+        .filter(|r| !is_system_image(&r.exe))
+        .cloned()
+        .collect();
     let mut out = vec![root];
     out.extend(
-        descendants_by(root, rows, born)
+        descendants_by(root, &ours, born)
             .into_iter()
             .filter(|p| !protected.contains(p)),
     );
@@ -1592,6 +1634,84 @@ mod tests {
         let under = [row(7000, 101), row(101, 100), row(100, 4), row(4, 1)];
         let born = running(&[(7000, 90), (101, 80), (100, 10), (4, 1)]);
         assert!(tree_targets(100, 7000, &under, &born).is_empty());
+    }
+
+    // Defence in depth (#520): even when a walk of the table wrongly names them, the interactive session and the
+    // system core are never in a tree to end.
+    #[test]
+    fn the_system_images_are_recognised_by_name_path_and_case_and_nothing_else_is() {
+        for n in [
+            "winlogon.exe",
+            "WINLOGON.EXE",
+            r"C:\Windows\System32\dwm.exe",
+            "csrss.exe",
+            "wininit.exe",
+            "services.exe",
+            "lsass.exe",
+            "smss.exe",
+            "explorer.exe",
+            "fontdrvhost.exe",
+        ] {
+            assert!(is_system_image(n), "{n}");
+        }
+        for n in [
+            "",
+            "node.exe",
+            "winlogon",
+            "mywinlogon.exe",
+            "dwm.exe.bak",
+            r"C:\dwm.exe\node.exe",
+            "cmd.exe",
+        ] {
+            assert!(!is_system_image(n), "{n}");
+        }
+    }
+
+    #[test]
+    fn a_tree_never_ends_a_system_process_even_when_the_table_says_it_is_a_child() {
+        let sys = |pid, ppid, exe: &str| ProcRow {
+            pid,
+            ppid,
+            exe: exe.to_string(),
+        };
+        // 100 -> 101 (winlogon, per a fake link that passed the creation-time check) -> 102 (dwm) and 103 (node): its whole subtree is left out.
+        let rows = [
+            sys(100, 1, "cmd.exe"),
+            sys(101, 100, "winlogon.exe"),
+            sys(102, 101, "dwm.exe"),
+            sys(103, 101, "node.exe"),
+            sys(104, 100, "ping.exe"),
+        ];
+        let born = running(&[(100, 50), (101, 60), (102, 70), (103, 70), (104, 60)]);
+        assert_eq!(tree_targets(100, 7000, &rows, &born), vec![100, 104]);
+        // A system process as the root itself: nothing, whatever runs below it.
+        assert!(tree_targets(101, 7000, &rows, &born).is_empty());
+    }
+
+    // The same refusal where it matters, with a real process: a copy of cmd.exe named like the session's winlogon
+    // runs under the test and force_kill leaves it alone (the test then ends it itself).
+    #[cfg(windows)]
+    #[test]
+    fn force_kill_refuses_a_process_named_like_the_session_and_ends_any_other() {
+        let dir = std::env::temp_dir().join(format!("atlas-sys-guard-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let comspec = std::env::var_os("COMSPEC").map(PathBuf::from).unwrap();
+        let fake = dir.join("winlogon.exe");
+        std::fs::copy(&comspec, &fake).unwrap();
+        let mut guarded = std::process::Command::new(&fake)
+            .args(["/d", "/c", "ping -n 60 127.0.0.1 >NUL"])
+            .no_window()
+            .spawn()
+            .unwrap();
+        assert!(!force_kill(guarded.id()), "a system image is never killed");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(guarded.try_wait().unwrap().is_none(), "still running");
+        guarded.kill().unwrap();
+        guarded.wait().unwrap();
+        let mut plain = shell("ping -n 60 127.0.0.1 >NUL").spawn().unwrap();
+        assert!(force_kill(plain.id()));
+        plain.wait().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

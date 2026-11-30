@@ -88,7 +88,8 @@ pub fn process_table() -> Vec<ProcEntry> {
 
 /// Snapshot of the whole process table (Toolhelp). Windows has no process groups: `pgid` is 0,
 /// which [`KillTree`] never signals. A recorded parent pid outlives its process and pids are
-/// reused, so a row whose parent was created after it is cut loose (`ppid` 0).
+/// reused, so a row keeps its parent only when both creation times are known and the parent is not
+/// younger than the child (see [`link_parents`]).
 #[cfg(windows)]
 pub fn process_table() -> Vec<ProcEntry> {
     let rows = atlas_core::sys::process_rows();
@@ -96,15 +97,24 @@ pub fn process_table() -> Vec<ProcEntry> {
         .iter()
         .filter_map(|r| Some((r.pid, atlas_core::sys::start_time_secs(r.pid)?)))
         .collect();
+    let pairs: Vec<(u32, u32)> = rows.iter().map(|r| (r.pid, r.ppid)).collect();
+    link_parents(&pairs, &|pid| born.get(&pid).copied())
+}
+
+/// The process table as `(pid, parent pid)` pairs with `born` the creation time of a pid (`None`: unreadable or no
+/// such process). A recorded parent pid survives its process and Windows reuses pids within seconds, so a row keeps
+/// its parent only when BOTH creation times are known and the parent is no younger than the child: anything else is
+/// cut loose (`ppid` 0). A walk down from a pid we hold can then never reach a process that merely recorded that
+/// number before it was ours (winlogon, whose own parent is long gone, is one: the CI runner lost its interactive
+/// session, #520); one whose creation time cannot be read is never a descendant of anything.
+#[cfg(any(windows, test))]
+fn link_parents(rows: &[(u32, u32)], born: &dyn Fn(u32) -> Option<u64>) -> Vec<ProcEntry> {
     rows.iter()
-        .map(|r| {
-            let stale_parent = matches!(
-                (born.get(&r.ppid), born.get(&r.pid)),
-                (Some(p), Some(c)) if p > c
-            );
+        .map(|&(pid, ppid)| {
+            let linked = matches!((born(ppid), born(pid)), (Some(p), Some(c)) if p <= c);
             ProcEntry {
-                pid: r.pid as i32,
-                ppid: if stale_parent { 0 } else { r.ppid as i32 },
+                pid: pid as i32,
+                ppid: if linked { ppid as i32 } else { 0 },
                 pgid: 0,
             }
         })
@@ -530,6 +540,47 @@ mod tests {
         // Cycle-safe.
         let cyc = [e(10, 11, 10), e(11, 10, 11)];
         assert_eq!(descendants(10, &cyc).len(), 1);
+    }
+
+    // Incident (#520, Windows CI runner lost its interactive session mid-test): the snapshot's parent pid survives its
+    // process and Windows reuses numbers. Here 4928 is a stale parent number of winlogon (6920) that a test's service
+    // got afterwards; with winlogon's creation time unreadable the old code kept the link, so stopping the service
+    // walked down into winlogon and ended it.
+    #[test]
+    fn a_row_with_a_recycled_or_unreadable_parent_is_cut_loose_and_never_a_descendant() {
+        let rows = [
+            (4928, 4),
+            (6920, 4928),
+            (6921, 6920),
+            (7000, 4928),
+            (7001, 7000),
+        ];
+        let ent = |born: &[(u32, u64)]| {
+            let b: std::collections::HashMap<u32, u64> = born.iter().copied().collect();
+            link_parents(&rows, &|p| b.get(&p).copied())
+        };
+        let kids = |t: &[ProcEntry]| -> Vec<i32> {
+            let mut v: Vec<i32> = descendants(4928, t).iter().map(|d| d.pid).collect();
+            v.sort();
+            v
+        };
+        // 4928 is the service's pid (born 900); 7000 is really its child (born 910, 7001 under it);
+        // winlogon 6920 (born 100) is older than its recorded parent, and 6921 follows winlogon.
+        let known = [
+            (4, 1),
+            (4928, 900),
+            (6920, 100),
+            (6921, 100),
+            (7000, 910),
+            (7001, 911),
+        ];
+        assert_eq!(kids(&ent(&known)), vec![7000, 7001]);
+        // winlogon's creation time unreadable (a user without rights to open it): still not 4928's child.
+        let unreadable = [(4, 1), (4928, 900), (6921, 100), (7000, 910), (7001, 911)];
+        assert_eq!(kids(&ent(&unreadable)), vec![7000, 7001]);
+        // a child whose own creation time is unreadable is not followed either.
+        let child_blind = [(4, 1), (4928, 900), (6920, 100), (7001, 911)];
+        assert_eq!(kids(&ent(&child_blind)), Vec::<i32>::new());
     }
 
     #[test]

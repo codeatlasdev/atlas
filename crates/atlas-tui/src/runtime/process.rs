@@ -111,11 +111,7 @@ pub fn process_table() -> Vec<ProcEntry> {
 fn link_parents(rows: &[(u32, u32)], born: &dyn Fn(u32) -> Option<u64>) -> Vec<ProcEntry> {
     rows.iter()
         .map(|&(pid, ppid)| {
-            let linked = if std::env::var_os("ATLAS_GUARD_OFF").is_some() {
-                !matches!((born(ppid), born(pid)), (Some(p), Some(c)) if p > c)
-            } else {
-                matches!((born(ppid), born(pid)), (Some(p), Some(c)) if p <= c)
-            }; // TEMPORARY (#520)
+            let linked = matches!((born(ppid), born(pid)), (Some(p), Some(c)) if p <= c);
             ProcEntry {
                 pid: pid as i32,
                 ppid: if linked { ppid as i32 } else { 0 },

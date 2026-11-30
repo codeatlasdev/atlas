@@ -751,7 +751,6 @@ mod imp {
         }
         // Defence in depth (#520): whatever walked here, never end the system or the interactive session.
         let system = exe_path(pid).is_some_and(|p| super::is_system_image(&p.to_string_lossy()));
-        let system = system && std::env::var_os("ATLAS_GUARD_OFF").is_none(); // TEMPORARY (#520)
         audit_kill(pid, system);
         if system {
             return false;
@@ -1199,15 +1198,13 @@ fn tree_targets(
             .find(|r| r.pid == p)
             .is_some_and(|r| is_system_image(&r.exe))
     };
-    let off = std::env::var_os("ATLAS_GUARD_OFF").is_some(); // TEMPORARY (#520)
-    let system = |p: u32| !off && system(p);
     if protected.contains(&root) || born(root).is_none() || system(root) {
         return Vec::new();
     }
     // Rows of system processes are left out before the walk: nothing below one of them is ours either.
     let ours: Vec<ProcRow> = rows
         .iter()
-        .filter(|r| off || !is_system_image(&r.exe))
+        .filter(|r| !is_system_image(&r.exe))
         .cloned()
         .collect();
     let mut out = vec![root];

@@ -364,12 +364,11 @@ jobs:
           retention-days: 3
 
   rust-windows-loop:
-    name: Rust (Windows loop TEMPORARY ${{ matrix.guard }} ${{ matrix.n }})
+    name: Rust (Windows loop TEMPORARY ${{ matrix.n }})
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8]
-        guard: [off, on]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     needs: plan
     if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' }}
     runs-on: windows-latest
@@ -420,7 +419,6 @@ jobs:
           Remove-Item watchdog.stop -ErrorAction SilentlyContinue
           $env:ATLAS_KILL_AUDIT = Join-Path $env:RUNNER_TEMP 'kill-audit.log'
           $env:ATLAS_KILL_AUDIT_ALL = '1'
-          if ('${{ matrix.guard }}' -eq 'off') { $env:ATLAS_GUARD_OFF = '1' }
           $watchdog = Start-Process pwsh -ArgumentList '-NoProfile', '-File', 'scripts/ci-watchdog.ps1' -PassThru -NoNewWindow
           Remove-Item Env:WATCHDOG_TOKEN
           $code = 1
@@ -464,7 +462,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: nextest-windows-loop-${{ matrix.guard }}-${{ matrix.n }}-${{ github.run_attempt }}
+          name: nextest-windows-loop-${{ matrix.n }}-${{ github.run_attempt }}
           path: |
             nextest.log
             watchdog.log

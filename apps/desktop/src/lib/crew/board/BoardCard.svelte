@@ -1,6 +1,7 @@
 <script lang="ts">
 	/** BoardCard — one task on the board; clicking it opens the chat at that task. */
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import { faceOf } from "#lib/crew/crewmateFace.ts";
 	import { workingLabel } from "#lib/crew/stepPhrase.ts";
 	import { actionLabel, elapsed, finishedLabel, queuedLabel } from "#lib/crew/board/boardText.ts";
 	import type { BoardCard, ColumnId } from "#lib/crew/board.ts";
@@ -19,7 +20,12 @@
 	onclick={onopen}
 >
 	<div class="card-head">
-		<CrewmateFace seed={card.crewmate.id} state={card.crewmate.state} size={22} look={card.crewmate.look} />
+		<CrewmateFace
+			seed={card.crewmate.id}
+			state={faceOf(card.crewmate.state)}
+			size={22}
+			look={card.crewmate.look}
+		/>
 		<span class="card-name">{card.crewmate.name}</span>
 
 		{#if column === "working"}

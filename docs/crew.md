@@ -557,6 +557,10 @@ The **Crew** tab lists every crewmate across paired computers (state dot, last m
 
 When you add a Mac in Atlas Desktop, phones get a `mobile_invite` push (`computer_invite` event) and show a **Pair** sheet; dismissing it calls `mobile_invite_dismiss`.
 
+### Apps older than the crew server
+
+A phone or desktop can be older than the crew server it talks to, and a newer server may send a task state, a card kind, a GitHub origin or event, an automation trigger kind or a crewmate state the app has never seen. The app never fails on it and never drops it: the item stays in its list, and says **Update Atlas to see this** where its text would be (the thread of a task, the crewmate's row or header, the Needs you column of the board, the card of an action). An automation of a kind the app cannot edit is listed read-only: its on/off switch and delete work, and **saving any other automation sends it back to the server exactly as it came**, so an old app never rewrites or drops it.
+
 ## MCP tools for the agent
 
 Each crewmate's agent gets a stdio MCP server, `atlas-crew-mcp` (`atlas mcp --crewmate <id>`; `--bot` is a hidden alias), registered for the task. Environment: `ATLAS_HOOK_PORT`, `ATLAS_HOOK_TOKEN`, `ATLAS_CREWMATE_ID`, `ATLAS_PANE_KEY`.

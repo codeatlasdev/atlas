@@ -27,5 +27,6 @@
 	"crew_permission_rail_no_auto": "Retido até no Bypass: esta tarefa veio do GitHub ou de um webhook.",
 	"crew_permission_rail_protected_path": "Retido até no Bypass: mexe em um arquivo ou pasta protegidos.",
 	"crew_permission_settings_mode": "Modo de permissão",
-	"crew_permission_settings_mode_hint": "O que este crewmate pode fazer sem perguntar a você. Também dá para trocar na caixa de mensagem."
+	"crew_permission_settings_mode_hint": "O que este crewmate pode fazer sem perguntar a você. Também dá para trocar na caixa de mensagem.",
+	"crew_unknown_update": "Atualize o Atlas para ver isto"
 }

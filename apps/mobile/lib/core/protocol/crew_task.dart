@@ -11,6 +11,20 @@ class TaskAction {
   final String kind;
   final Map<String, dynamic> data;
 
+  /// The kinds this build has a card for; any other is one a newer crew server added ("Update Atlas to see this").
+  static const knownKinds = {
+    'connect_github',
+    'provide_secret',
+    'input',
+    'choose',
+    'sign_in_engine',
+    'add_trigger',
+    'refused',
+    'prove_ui',
+  };
+
+  bool get known => knownKinds.contains(kind);
+
   String? get reason => data['reason'] as String?;
   String? get name => data['name'] as String?;
   String? get label => data['label'] as String?;
@@ -156,6 +170,18 @@ class CrewmateTask {
     this.spoken = '',
   });
 
+  /// The states this build knows; any other is one a newer crew server added ("Update Atlas to see this").
+  static const knownStates = {
+    'queued',
+    'running',
+    'done',
+    'failed',
+    'cancelled',
+    'waiting_action',
+  };
+
+  bool get stateKnown => knownStates.contains(state);
+
   /// The line of a queued task: a bare "Queued", or why it is not starting ("Queued · server busy").
   String get queuedLabel =>
       waitingFor == null ? 'Queued' : 'Queued · $waitingFor';
@@ -217,7 +243,8 @@ class CrewmateTask {
 class GithubOrigin {
   final String repo;
 
-  /// mention | issue_assigned | ci_failed | pr_review_comment
+  /// mention | issue_assigned | ci_failed | pr_review_comment, or a kind a newer crew server added (nothing here
+  /// switches on it, so it is read as sent).
   final String kind;
   final int? number;
   final int? commentId;

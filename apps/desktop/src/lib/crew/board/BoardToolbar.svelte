@@ -1,6 +1,7 @@
 <script lang="ts">
 	/** BoardToolbar — the board's filters: crewmate chips, source, search, and the done column's range. */
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
+	import { faceOf } from "#lib/crew/crewmateFace.ts";
 	import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 	import type { BoardFilters, BoardSource } from "#lib/crew/board/boardFilters.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -29,7 +30,7 @@
 					onclick={() => filters.toggleCrewmate(key)}
 					aria-pressed={filters.selectedCrewmates.has(key)}
 				>
-					<CrewmateFace seed={crewmate.id} state={crewmate.state} size={16} look={crewmate.look} />
+					<CrewmateFace seed={crewmate.id} state={faceOf(crewmate.state)} size={16} look={crewmate.look} />
 					<span class="crewmate-chip-name">{crewmate.name}</span>
 				</button>
 			{/each}

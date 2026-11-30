@@ -143,7 +143,9 @@ export function boardColumns(entries: BoardEntry[], now: number, opts?: BoardFil
 				}
 				break;
 
+			// A state a newer crew server added: shown under Needs you, which says "Update Atlas to see this".
 			case "waiting_action":
+			case "unknown":
 				needsYou.push(e);
 				break;
 

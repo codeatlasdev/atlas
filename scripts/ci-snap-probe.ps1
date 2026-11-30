@@ -273,14 +273,8 @@ foreach ($x in 700, 800, 860, 871, 873, 880, 900, 939, 980) { TryTop "x$x" $x }
 [void][W]::ShowWindow($child, 0)
 foreach ($x in 880, 939) { TryTop "x$x child hidden" $x }
 [void][W]::ShowWindow($child, 5)
-# Baseline in the same process: destroy the button's window altogether (WM_CLOSE reaches DestroyWindow through its default
-# procedure; the page reports again only on a change, and nothing changes while this runs).
-[void][W]::SendMessage($child, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Milliseconds 800
-$gone = [W]::FindWindowEx($h, [IntPtr]::Zero, 'AtlasMaximizeButton', $null) -eq [IntPtr]::Zero
-Say "button window destroyed: $gone; window under the old button centre: '$([W]::Class((Under $g4.max[0] ($R4.T + 20))))'"
-foreach ($x in 880, 939, 980) { TryTop "x$x no child window" $x }
 Check '4a top border away from the button resizes (control, row T)' ($res['control T'] -ge 15) "shrank $($res['control T']) px"
-Check '4b top border over the maximize button resizes (row T)' ($res['x939'] -ge 15) "x=939 (the button) shrank $($res['x939']) px; with its window hidden $($res['x939 child hidden']) px; x=880 $($res['x880']) px, hidden $($res['x880 child hidden']) px; with NO child window at all: x=880 $($res['x880 no child window']) px, x=939 $($res['x939 no child window']) px, x=980 $($res['x980 no child window']) px; x=700 $($res['x700']) px, 800 $($res['x800']) px, 860 $($res['x860']) px, 871 $($res['x871']) px, 873 $($res['x873']) px, 900 $($res['x900']) px, 980 $($res['x980']) px"
+Check '4b top border over the maximize button resizes (row T)' ($res['x939'] -ge 15) "x=939 (the button) shrank $($res['x939']) px; with its window hidden $($res['x939 child hidden']) px; x=880 $($res['x880']) px, hidden $($res['x880 child hidden']) px; x=700 $($res['x700']) px, 800 $($res['x800']) px, 860 $($res['x860']) px, 871 $($res['x871']) px, 873 $($res['x873']) px, 900 $($res['x900']) px, 980 $($res['x980']) px"
 
 Shot '4b-after-top-edge-drag'
 Reset

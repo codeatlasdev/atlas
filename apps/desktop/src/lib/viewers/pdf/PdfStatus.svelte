@@ -69,7 +69,7 @@
 		border: 2px solid var(--ca-outline-subtle);
 		border-top-color: var(--space-accent, var(--ca-brand-main));
 		border-radius: 50%;
-		animation: spin 0.8s linear infinite;
+		animation: spin 0.8s linear 10;
 	}
 	@keyframes spin {
 		to {

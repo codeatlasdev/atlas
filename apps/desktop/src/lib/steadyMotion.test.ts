@@ -11,7 +11,6 @@ import { infiniteAnimations, loadStyles, transitionsOf } from "../../test/motion
 // Real components with their real compiled CSS: the check is on what the elements would run, not on the source text.
 const { flushSync, mount, unmount } = await import("svelte");
 const { default: CardHead } = await import("./panel/CardHead.svelte");
-const { default: StatusRing } = await import("./components/StatusRing.svelte");
 const { default: CrewmateFace } = await import("./crew/CrewmateFace.svelte");
 
 const src = (p: string) => new URL(p, import.meta.url).pathname;
@@ -39,9 +38,13 @@ test("a running service card is still: its halo does not loop", async () => {
 	expect(infiniteAnimations(t)).toEqual([]);
 });
 
-test("the loop detector sees a service that is starting (its ring spins)", async () => {
-	const t = await render(StatusRing, { state: "starting" }, ["./components/StatusRing.svelte"]);
-	expect(infiniteAnimations(t).join()).toContain("spin");
+// A service that is starting is changing, so its ring may turn; not for ever (loadingMotion.test.ts, #815).
+test("the loop detector sees what loops for ever: a crewmate's working hat", async () => {
+	const t = await render(CrewmateFace, { seed: "a", state: "working", look: { hat: "beanie" } }, [
+		"./crew/CrewmateFace.svelte",
+		"./crew/CrewmateHat.svelte",
+	]);
+	expect(infiniteAnimations(t).join()).toContain("pom");
 });
 
 test("an idle and a sleeping crewmate are still, a working one with a hat loops", async () => {

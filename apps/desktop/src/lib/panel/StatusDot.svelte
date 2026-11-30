@@ -31,7 +31,7 @@
 		background: var(--atlas-state-info, var(--ca-semantic-info));
 	}
 	.pulse {
-		animation: pulse 1.4s ease-in-out infinite;
+		animation: pulse 1.4s ease-in-out 6;
 	}
 	@keyframes pulse {
 		50% {

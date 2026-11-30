@@ -2,7 +2,7 @@
 import "../../test/setup.ts";
 import { afterEach, expect, mock, test } from "bun:test";
 import views from "./__fixtures__/project-views.json";
-import { infiniteAnimations, loadStyles } from "../../test/motion.ts";
+import { infiniteAnimations, loadStyles, loops } from "../../test/motion.ts";
 
 // Incident (#289, docs/perf/linux-webkit-study.md): a project whose services are all up kept the header's halo, the
 // sidebar dot's ring and the space strip's breathing running for as long as the app was open, which holds WebKitGTK's
@@ -79,14 +79,19 @@ test("a project header whose services are all up is still", async () => {
 	expect(infiniteAnimations(t)).toEqual([]);
 });
 
-test("a healthy project's row in the sidebar is still, a starting one pulses (the loop detector sees it)", async () => {
+// A starting one pulses to say so, for a few seconds (loadingMotion.test.ts, #815): `infinite` would keep the compositor at 60 fps.
+test("a healthy project's row in the sidebar is still, a starting one pulses for a few seconds", async () => {
 	const ok = up(["running"], "ok");
 	const starting = up(["running", "starting"], "go");
 	store.projects = [ok, starting];
 	const css = ["./components/sidebar/ProjectHead.svelte"];
 	const row = (r) => render(ProjectHead, { r, active: false }, css);
 	expect(infiniteAnimations(await row(ok))).toEqual([]);
-	expect(infiniteAnimations(await row(starting)).join()).toContain("pulse");
+	const t = await row(starting);
+	expect(infiniteAnimations(t)).toEqual([]);
+	const pulse = loops(t).filter((l) => l.name === "pulse");
+	expect(pulse.length).toBeGreaterThan(0);
+	expect(pulse.every((l) => l.seconds * l.count >= 2 && l.seconds * l.count <= 15)).toBe(true);
 });
 
 test("the space strip does not breathe for a running stack", async () => {

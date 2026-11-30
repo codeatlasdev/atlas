@@ -125,7 +125,7 @@
 		color: var(--ca-semantic-warning);
 	}
 	:global(.spin) {
-		animation: lsp-spin 1s linear infinite;
+		animation: lsp-spin 1s linear 8;
 	}
 	@keyframes lsp-spin {
 		to {

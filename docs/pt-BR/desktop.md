@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "ec84a45fad289f00c3e939493347d7e18ab41a5c"
+source_sha: "d6df67d9b624392068946f247345b05d4d5a92ce"
 translation: machine
 ---
 
@@ -160,7 +160,7 @@ Como funciona (`snap_hit.rs` decide, `snap_win.rs` é o lado Win32, `shell/maxim
 
 ### Movimento e janela em repouso
 
-Uma única animação CSS em execução mantém o processo web, o processo de UI e o compositor do WebKitGTK a 60 fps, por menor que seja (um ponto de 12 px: 13 % de um núcleo com GPU, 44 % com llvmpipe; `docs/perf/linux-webkit-study.md`). Por isso: **um estado estável não anima.** Um serviço, projeto ou pílula de atualização saudável e um tripulante dormindo ou parado ficam imóveis; só o que está mudando (um serviço iniciando, um tripulante trabalhando, um spinner) fica em loop, e uma barra que cresce se move em passos, não por uma `transition` a cada amostra. `steadyMotion.test.ts` e `steadyMotionProject.test.ts` montam os componentes reais com o CSS compilado e falham diante de qualquer animação `infinite` (ou transição em `transform`) numa renderização estável (`test/motion.ts` resolve a cascata, que o happy-dom não resolve).
+Uma única animação CSS em execução mantém o processo web, o processo de UI e o compositor do WebKitGTK a 60 fps, por menor que seja (um ponto de 12 px: 13 % de um núcleo com GPU, 44 % com llvmpipe; `docs/perf/linux-webkit-study.md`). Por isso: **um estado estável não anima.** Um serviço, projeto ou pílula de atualização saudável e um tripulante dormindo ou parado ficam imóveis; só o que está mudando (um serviço iniciando, um tripulante trabalhando) fica em loop, e uma barra que cresce se move em passos, não por uma `transition` a cada amostra. **Um indicador de carregamento também descansa:** o spinner, o skeleton e a barra indeterminada do kit, o anel do serviço, a barra de carga da aba do navegador e os demais spinners giram por cerca de 8 s (um `animation-iteration-count` finito; o `app.css` define o dos componentes do kit, que ficam num `@layer`) e depois ficam como a forma parada em que são desenhados. Uma aba de chat com o agente lento para dizer `ready` custava 16-30 % de um núcleo só com o spinner (atlas#815, `docs/perf/loading-spinner-rest.md`). Uma nova animação de carregamento nunca usa `infinite`. O `loadingMotion.test.ts` verifica isso nos componentes reais. `steadyMotion.test.ts` e `steadyMotionProject.test.ts` montam os componentes reais com o CSS compilado e falham diante de qualquer animação `infinite` (ou transição em `transform`) numa renderização estável (`test/motion.ts` resolve a cascata, que o happy-dom não resolve).
 
 O WebKitGTK no Wayland nunca informa que uma janela sem foco, ou em outra área de trabalho, está oculta (`visibilityState` continua `visible`, o rAF segue rodando), então "pausar quando oculta" não pode depender de `document.hidden`. O relógio do app (`lib/clock.svelte.ts`) é o sinal: com a janela sem foco além de `blurGraceMs` (60 s) ou o documento oculto, ela está em *repouso*; o app para os próprios temporizadores, define `html[data-resting]` (o `app.css` pausa toda animação CSS sob ele) e avisa os loops por `clock.onRest`. O foco traz tudo de volta de uma vez.
 

@@ -546,25 +546,34 @@ pub fn normalize_public_url(raw: &str) -> Result<Option<String>, String> {
     if raw.is_empty() {
         return Ok(None);
     }
+    normalize_https_url(raw, "public_url", ": GitHub's payloads cross the internet").map(Some)
+}
+
+/// An `https` URL as hostd keeps one (`public_url`, a group's repositories): a host and no user name,
+/// password, query or fragment, no trailing slash, at most 200 characters. `what` names it in the errors;
+/// `why_https` ends the error of another scheme.
+pub(crate) fn normalize_https_url(
+    raw: &str,
+    what: &str,
+    why_https: &str,
+) -> Result<String, String> {
     if raw.len() > 200 {
-        return Err("public_url is longer than 200 characters".into());
+        return Err(format!("{what} is longer than 200 characters"));
     }
-    let url = url::Url::parse(raw).map_err(|e| format!("public_url is not a URL: {e}"))?;
+    let url = url::Url::parse(raw).map_err(|e| format!("{what} is not a URL: {e}"))?;
     if url.scheme() != "https" {
-        return Err(
-            "public_url must be an https:// URL: GitHub's payloads cross the internet".into(),
-        );
+        return Err(format!("{what} must be an https:// URL{why_https}"));
     }
     if url.host_str().is_none_or(str::is_empty) {
-        return Err("public_url has no host".into());
+        return Err(format!("{what} has no host"));
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err("public_url must not carry a user name or password".into());
+        return Err(format!("{what} must not carry a user name or password"));
     }
     if url.query().is_some() || url.fragment().is_some() {
-        return Err("public_url must not have a query or a fragment".into());
+        return Err(format!("{what} must not have a query or a fragment"));
     }
-    Ok(Some(url.as_str().trim_end_matches('/').to_string()))
+    Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
 /// Agents at once when `crew.json` says nothing: a handful, so one busy server is not swamped by every crewmate
@@ -1146,6 +1155,9 @@ enum Secrets {
 pub mod archive;
 #[cfg(test)]
 mod archive_tests;
+#[cfg(test)]
+mod group_tests;
+pub mod groups;
 mod hooktoken;
 pub(crate) use hooktoken::constant_time_eq;
 #[cfg(test)]

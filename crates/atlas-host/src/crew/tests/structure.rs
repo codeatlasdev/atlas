@@ -59,6 +59,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "the crew store's export and import, ids checked by valid_id",
     ),
     (
+        "crew/store/groups.rs",
+        "the crew store's group files and membership files, ids checked by valid_id",
+    ),
+    (
         "crew/store/hooktoken.rs",
         "the crewmate's hook token file in the crew store",
     ),

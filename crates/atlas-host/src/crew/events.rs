@@ -21,6 +21,12 @@ pub(crate) fn crewmate_updated(crewmate_id: &str) -> String {
     json!({"ev": "crewmate_updated", "crewmate_id": crewmate_id}).to_string()
 }
 
+/// `{"ev":"group_changed","group_id":…}`: a crew group was made, renamed, deleted or got or lost a member (#804).
+/// Clients list the groups again.
+pub(crate) fn group_changed(group_id: &str) -> String {
+    json!({"ev": "group_changed", "group_id": group_id}).to_string()
+}
+
 /// `{"ev":"crew_paused","paused":bool}`: the kill switch flipped (`crew_pause` / `crew_resume`).
 /// The contract fixture `apps/desktop/src/__fixtures__/crew_paused_event.json` is made from this.
 pub(crate) fn crew_paused(paused: bool) -> String {

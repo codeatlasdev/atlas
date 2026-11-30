@@ -464,6 +464,8 @@ pub fn push_scope(ev: &str) -> Option<Scope> {
         "crewmate_task" => Scope::Read,
         // A crewmate's definition changed (its permission mode included): the phone reads it again.
         "crewmate_updated" | "crewmate_approval_unanswered" => Scope::Read,
+        // A crew group was made, renamed, deleted or got or lost a member: the phone lists groups again.
+        "group_changed" => Scope::Read,
         "atlas_update" => Scope::Read,
         "computer_invite" => Scope::Read,
         _ => return None,
@@ -545,6 +547,12 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // Switching the permission mode is what answering a prompt amounts to (a phone that may allow a call may
         // allow the next ones): it needs the same grant. The phone's own connection names it in the audit.
         C::CrewmateSetApproval { .. } => Scope::Approve,
+        // Groups carry the rules their members work under (#805 to #807): changing them is `act`, reading them `read`.
+        C::GroupList {} => Scope::Read,
+        C::GroupCreate { .. }
+        | C::GroupUpdate { .. }
+        | C::GroupDelete { .. }
+        | C::CrewmateSetGroup { .. } => Scope::Act,
         C::CrewmateCreate { .. }
         | C::CrewmateUpdate { .. }
         | C::CrewmateDelete { .. }

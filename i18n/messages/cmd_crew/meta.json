@@ -32,6 +32,7 @@
   "cmd_crew_engine_missing": "Warning of `atlas crew install` when an engine's installer fails on the server. {agent} is the engine id, {reason} the installer's last line or the fallback, {line} the vendor's install command. i18n-allow glossary:agent",
   "cmd_crew_export_exists": "Error of `atlas crew export` when the output file exists.",
   "cmd_crew_export_failed": "Error of `atlas crew export` for any other failure. {reason} is the server's own message.",
+  "cmd_crew_export_group": "Line under the summary of `atlas crew export`, one per crew group in the archive: its name and id. Indented like the crewmate lines above it.",
   "cmd_crew_export_no_secrets": "Line of `atlas crew export` without --with-secrets.",
   "cmd_crew_export_not_included": "Last line of `atlas crew export`.",
   "cmd_crew_export_secrets": "Warning line of `atlas crew export --with-secrets`.",

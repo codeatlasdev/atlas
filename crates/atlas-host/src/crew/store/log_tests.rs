@@ -590,7 +590,7 @@ fn an_archive_of_a_log_with_step_deltas_and_compaction_round_trips() {
     // One archive taken with deltas in the file, one after a compaction.
     let with_deltas = {
         let mut b = Vec::new();
-        archive::export(&src, &["c".to_string()], false, &mut b).unwrap();
+        archive::export(&src, &["c".to_string()], &[], false, &mut b).unwrap();
         b
     };
     for round in 0..80 {
@@ -599,7 +599,7 @@ fn an_archive_of_a_log_with_step_deltas_and_compaction_round_trips() {
     }
     let compacted = {
         let mut b = Vec::new();
-        archive::export(&src, &["c".to_string()], false, &mut b).unwrap();
+        archive::export(&src, &["c".to_string()], &[], false, &mut b).unwrap();
         b
     };
 

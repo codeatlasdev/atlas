@@ -15,14 +15,17 @@ use crate::commands::deploy::remote::shq;
 /// new binary from any other failure.
 const UNKNOWN_FLAG: &str = "unexpected argument";
 
-/// Shell that streams the archive to stdout, as the crew user, in its data dir. Crewmate ids are
+/// Shell that streams the archive to stdout, as the crew user, in its data dir. Crewmate and group ids are
 /// quoted: they come from the command line.
-pub fn export_script(crewmates: &[String], with_secrets: bool) -> String {
+pub fn export_script(crewmates: &[String], groups: &[String], with_secrets: bool) -> String {
     let mut s = format!(
         "u=$({WHICH_USER}); sudo -n -u \"$u\" {INSTALL_DIR}/atlas hostd --crew-export --dir \"/var/lib/$u/.atlas\""
     );
     for id in crewmates {
         s.push_str(&format!(" --crewmate {}", shq(id)));
+    }
+    for id in groups {
+        s.push_str(&format!(" --group {}", shq(id)));
     }
     if with_secrets {
         s.push_str(" --with-secrets");
@@ -202,25 +205,36 @@ mod tests {
 
     #[test]
     fn export_runs_the_servers_atlas_as_the_crew_user_in_its_dir_and_streams_to_stdout() {
-        let sh = export_script(&[], false);
+        let sh = export_script(&[], &[], false);
         assert!(sh.contains(WHICH_USER));
         assert!(
             sh.contains("sudo -n -u \"$u\" /usr/local/lib/atlas-crew/atlas hostd --crew-export")
         );
         assert!(sh.contains("--dir \"/var/lib/$u/.atlas\""));
         // Secrets are opt-in and a selection is optional: neither is in the default script.
-        assert!(!sh.contains("--with-secrets") && !sh.contains("--crewmate"));
+        assert!(
+            !sh.contains("--with-secrets") && !sh.contains("--crewmate") && !sh.contains("--group")
+        );
         // A failure must reach the caller.
         assert!(!sh.contains("|| true"));
     }
 
     #[test]
     fn export_passes_secrets_and_the_selection_and_quotes_every_id() {
-        let sh = export_script(&["abc".into(), "x'; rm -rf /; '".into()], true);
+        let sh = export_script(&["abc".into(), "x'; rm -rf /; '".into()], &[], true);
         assert!(sh.ends_with("--with-secrets"), "{sh}");
         assert!(sh.contains("--crewmate 'abc'"));
         // The hostile id stays one quoted word.
         assert!(sh.contains(r"--crewmate 'x'\''; rm -rf /; '\'''"), "{sh}");
+    }
+
+    // A group export names the group ids and quotes them like crewmate ids (#804).
+    #[test]
+    fn export_passes_group_ids_quoted() {
+        let sh = export_script(&[], &["g-1".into(), "x'; rm -rf /; '".into()], false);
+        assert!(sh.contains("--group 'g-1'"), "{sh}");
+        assert!(sh.contains(r"--group 'x'\''; rm -rf /; '\'''"), "{sh}");
+        assert!(!sh.contains("--crewmate"));
     }
 
     #[test]

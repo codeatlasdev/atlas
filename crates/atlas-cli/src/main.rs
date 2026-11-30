@@ -416,12 +416,15 @@ mod tests {
             "a",
             "--crewmate",
             "b",
+            "--group",
+            "g1",
             "--with-secrets",
         ])) {
             Ok(Action::Command(Commands::Crew(a))) => match a.command {
                 C::Export(e) => {
                     assert_eq!(e.output.as_deref(), Some(std::path::Path::new("b.tar.gz")));
                     assert_eq!(e.crewmates, ["a", "b"]);
+                    assert_eq!(e.groups, ["g1"]);
                     assert!(e.with_secrets);
                 }
                 other => panic!("{other:?}"),

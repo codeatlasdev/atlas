@@ -195,6 +195,10 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
                 "attachments": agent,
             });
         }
+        // The crew group it is in; absent for the default group (a client from before groups ignores it).
+        if let Some(group) = hub.crew.store.group_of(&b.id) {
+            v["group"] = json!(group);
+        }
         if let Some(engine) = &b.engine {
             let approval_supported = crate::crew::engine::can_ask(&engine.kind);
             v["engine"] = json!({"kind": engine.kind});

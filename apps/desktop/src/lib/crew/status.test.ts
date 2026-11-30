@@ -1,7 +1,15 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
 import { hasStatusCap, STATUS_COMMAND, statusActions, statusOf } from "./status.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { normalizeCrewmate } from "./wire.ts";
+
+// The real `crewmate_list` reply, written by hostd's own test (UPDATE_FIXTURES=1 cargo test -p atlas-host
+// crewmate_list_json_contract): one crewmate paused, one archived, the rest active.
+const real = JSON.parse(
+	readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures/crewmate_list.json"), "utf8"),
+);
 
 const base = { id: "c1", name: "Nami", role: "", agent: "omp", approval: "ask", state: "idle", queued: 0 };
 
@@ -62,5 +70,18 @@ describe("hasStatusCap reads `info.caps`", () => {
 		expect(hasStatusCap(["pty_attach_raw"])).toBe(false);
 		expect(hasStatusCap(undefined)).toBe(false);
 		expect(hasStatusCap("crewmate_status")).toBe(false);
+	});
+});
+
+describe("the real crewmate_list reply", () => {
+	test("each crewmate's status is read as hostd serialized it, apart from the crew-wide `paused`", () => {
+		const status = Object.fromEntries(real.crewmates.map((c) => [c.id, normalizeCrewmate(c).status]));
+		expect(status).toEqual({
+			"crewmate-working": "active",
+			"crewmate-done": "active",
+			"crewmate-opencode": "paused",
+			"crewmate-archived": "archived",
+		});
+		expect(real.paused).toBe(false);
 	});
 });

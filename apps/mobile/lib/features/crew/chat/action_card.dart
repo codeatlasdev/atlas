@@ -15,6 +15,7 @@ import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/action/action_parts.dart';
 import 'package:atlas_mobile/features/crew/chat/action/choose_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/engine_action.dart';
@@ -23,6 +24,7 @@ import 'package:atlas_mobile/features/crew/chat/action/retry_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/text_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/trigger_action.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
+import 'package:atlas_mobile/features/crew/widgets/pill_buttons.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_card_frame.dart';
 import 'package:atlas_mobile/features/crew/chat/image_source.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
@@ -269,7 +271,22 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         title: 'Could not prove this UI work',
         reasons: [if (action.reason != null) action.reason!],
       ),
-      _ => _text(action, busy, title: action.label ?? 'Response needed'),
+      // A card a newer crew server added: nothing to answer here, the task can still be cancelled.
+      _ => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.l10n.mobile_crew_unknown_update,
+            style: Theme.of(context).textTheme.bodyMedium!
+                .copyWith(color: AtlasColors.of(context).muted),
+          ),
+          const SizedBox(height: Space.sm),
+          OutlinePillButton(
+            label: 'Cancel task',
+            onPressed: busy ? null : _cancel,
+          ),
+        ],
+      ),
     };
 
     return CrewmateCardFrame(

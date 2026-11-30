@@ -222,6 +222,9 @@ List<BoardColumn> boardColumns(
         if (inDoneWindow) done.add(card.withFailed());
       case 'cancelled':
         if (inDoneWindow) done.add(card.withCancelled());
+      default:
+        // A state a newer crew server added: under Needs you, where the thread says "Update Atlas to see this".
+        needsYou.add(card);
     }
   }
 

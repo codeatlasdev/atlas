@@ -157,6 +157,12 @@
 				<div class="task-note"><X size={12} aria-hidden="true" /> {m.crew_chat_task_message_cancelled()}</div>
 			</div>
 		</div>
+	{:else if t.state === "unknown"}
+		<div class="msg-in" class:group-start={groupStart} in:msgIn>
+			<div class="msg-in-body">
+				<div class="task-note">{m.crew_unknown_update()}</div>
+			</div>
+		</div>
 	{:else if card.live && t.action}
 		<div class="msg-in" class:group-start={groupStart} in:msgIn>
 			<div class="msg-in-body">

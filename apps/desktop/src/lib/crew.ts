@@ -32,14 +32,16 @@ export interface CrewServer {
 	admin?: AdminAddress;
 }
 
-export type CrewmateState = "idle" | "working" | "needs_you";
+/** `unknown`: a state a newer crew server sent that this build does not know (`wire.ts` maps it). */
+export type CrewmateState = "idle" | "working" | "needs_you" | "unknown";
 /** What a crewmate's agent may do without asking (hostd `mode`): nothing, file edits in its tree, or every call but the rails. */
 export type PermissionMode = "ask" | "edits" | "bypass";
 /** How long an "Allow" lasts: this call (default), or the same kind of call for the rest of that task. */
 export type ApprovalScope = "once" | "task";
 /** What forced a question even in Bypass: a protected path, or a task started from GitHub or a webhook. */
 export type ApprovalRail = "protected_path" | "no_auto";
-export type TaskState = "queued" | "running" | "done" | "failed" | "cancelled" | "waiting_action";
+/** `unknown`: as for `CrewmateState`. */
+export type TaskState = "queued" | "running" | "done" | "failed" | "cancelled" | "waiting_action" | "unknown";
 export type TaskSource = "mobile" | "desktop" | "telegram" | "routine" | "trigger";
 
 // ─── Task actions ─────────────────────────────────────────────────────────────
@@ -52,7 +54,9 @@ export type TaskAction =
 	| { kind: "sign_in_engine"; engine: string }
 	| { kind: "add_trigger"; trigger: Trigger["kind"]; prompt: string; reason: string }
 	| { kind: "refused"; reasons: string[] }
-	| { kind: "prove_ui"; reason: string };
+	| { kind: "prove_ui"; reason: string }
+	/** A card kind a newer crew server sent that this build does not know (`wire.ts` maps it). */
+	| { kind: "unknown" };
 
 // ─── Triggers ────────────────────────────────────────────────────────────────
 

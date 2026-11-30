@@ -113,8 +113,14 @@ function githubEventPhrase(event: string): string {
 		case "pr_review_comment":
 			return m.crew_automation_describe_github_review_comment();
 		default:
-			return event.replace(/_/g, " ");
+			// An event a newer crew server added: the list it came in is kept whole, only the words are neutral (#680).
+			return m.crew_unknown_update();
 	}
+}
+
+/** True when this build can edit the trigger; a kind a newer crew server added is shown read-only and sent back as is. */
+export function isEditableTrigger(kind: { type: string }): boolean {
+	return ["schedule", "interval", "webhook", "github", "file", "crewmate", "service"].includes(kind.type);
 }
 
 /**
@@ -170,7 +176,7 @@ export function describeTrigger(kind: Trigger["kind"], tz?: string): string {
 				? m.crew_automation_describe_service_failed({ name: kind.service })
 				: m.crew_automation_describe_service_recovered({ name: kind.service });
 		default:
-			return "";
+			return m.crew_unknown_update();
 	}
 }
 

@@ -67,6 +67,10 @@ mod pty_stream;
 mod registry;
 mod remote;
 mod shell_env;
+#[cfg(any(windows, test))]
+mod snap_hit;
+#[cfg(windows)]
+mod snap_win;
 #[cfg(test)]
 mod test_hostd;
 // Capture: the pure, tested parts are driven only by the macOS side; elsewhere the commands answer "not available".
@@ -450,6 +454,8 @@ macro_rules! handlers {
             shots::editor::shots_editor_close,
             agent::send::agent_send,
             shell_env::settings_patch,
+            #[cfg(windows)]
+            snap_win::snap_max_rect,
             $($extra)*
         ]
     };

@@ -687,71 +687,12 @@ mod imp {
         force_kill(pid)
     }
 
-    // TEMPORARY (#520): every kill is appended to $ATLAS_KILL_AUDIT with the victim's image, parent, start and caller.
-    fn audit_kill(pid: u32, refused: bool) {
-        let Some(path) = std::env::var_os("ATLAS_KILL_AUDIT") else {
-            return;
-        };
-        let rows = process_rows();
-        let row = rows.iter().find(|r| r.pid == pid);
-        let image = row.map_or_else(|| "?".to_string(), |r| r.exe.clone());
-        let system = [
-            "winlogon.exe",
-            "csrss.exe",
-            "dwm.exe",
-            "wininit.exe",
-            "services.exe",
-            "lsass.exe",
-            "smss.exe",
-            "explorer.exe",
-            "fontdrvhost.exe",
-            "svchost.exe",
-        ]
-        .iter()
-        .any(|n| image.eq_ignore_ascii_case(n));
-        let bt = std::backtrace::Backtrace::force_capture().to_string();
-        let callers: Vec<&str> = bt
-            .lines()
-            .filter(|l| l.contains("atlas_") && !l.contains("audit_kill"))
-            .take(6)
-            .map(str::trim)
-            .collect();
-        let line = format!(
-            "{}KILL t={:?} pid={pid} image={image} ppid={:?} start={:?} by pid={} test={:?} callers={}\n",
-            if refused {
-                "!! REFUSED SYSTEM "
-            } else if system {
-                "!! SYSTEM "
-            } else {
-                ""
-            },
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .ok(),
-            row.map(|r| r.ppid),
-            start_time_secs(pid),
-            std::process::id(),
-            std::thread::current().name(),
-            callers.join(" <- ")
-        );
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-        {
-            use std::io::Write as _;
-            let _ = f.write_all(line.as_bytes());
-        }
-    }
-
     pub fn force_kill(pid: u32) -> bool {
         if pid == std::process::id() {
             return false;
         }
         // Defence in depth (#520): whatever walked here, never end the system or the interactive session.
         let system = exe_path(pid).is_some_and(|p| super::is_system_image(&p.to_string_lossy()));
-        audit_kill(pid, system);
         if system {
             return false;
         }

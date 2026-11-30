@@ -13,6 +13,7 @@
 //! | `triggers`    | routines, webhooks, crewmate-chain triggers, trigger validation          |
 //! | `automations` | triggers in `crewmate_list`, the `add_trigger` action                    |
 //! | `projects`    | Git/path projects, checkout before the first task                        |
+//! | `clean_tree`  | every task starts from a clean tree at its base; leftovers kept on a branch (#802) |
 //! | `engines`     | conversational engines: sessions, secrets, approvals, omp extension      |
 //! | `engine_stop` | pause, cancel and the task timeout end an engine turn and its child process |
 //! | `engine_login`| `crew_engine_login` / `crew_engine_status`: sign an engine in from a phone, expired sign-ins |
@@ -74,6 +75,8 @@ mod audit;
 mod automations;
 #[cfg(unix)]
 mod capture;
+#[cfg(unix)]
+mod clean_tree;
 #[cfg(unix)]
 mod crewmate_state;
 #[cfg(unix)]

@@ -19,6 +19,9 @@
 #   E2E_HANG <n>             starts `sleep <n>` as a child and waits for it: a tool the agent started
 #   E2E_HANG_ONCE <n>        like E2E_HANG, but a run that hostd resumed after a restart ("was interrupted")
 #                            finishes at once
+#   E2E_MESS                 leaves its work tree the way a careless task does: on another branch, with a new file
+#   E2E_LOOK                 answers `look: <branch> <lines of git status --porcelain>`: what the tree looked like when it
+#                            started (a task starts on its base, clean)
 # `sleep <n>` is how the script finds the process tree on the server.
 if [ "$1" = auth ]; then
   # Like the real engine, it runs the hooks of the user's own config at startup (a SessionStart hook).
@@ -107,6 +110,15 @@ case "$prompt" in
   *E2E_HANG_ONCE*)
     case "$prompt" in *"was interrupted"*) reply "fake-claude resumed"; exit 0 ;; esac
     n=$(arg_of E2E_HANG_ONCE)
+    ;;
+  *E2E_MESS*)
+    git checkout -q -b e2e-stray && echo wip >e2e-notes.txt
+    reply "fake-claude left a mess"
+    exit 0
+    ;;
+  *E2E_LOOK*)
+    reply "look: $(git rev-parse --abbrev-ref HEAD) $(git status --porcelain | wc -l)"
+    exit 0
     ;;
   *E2E_HANG*)
     n=$(arg_of E2E_HANG)

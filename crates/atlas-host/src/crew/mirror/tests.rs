@@ -301,7 +301,17 @@ async fn a_private_repository_reaches_a_crewmate_through_hostds_mirror_and_the_t
     remote.take(&src);
     let m = mirror_for(&project, Some(&cm.iso), &cm.git);
     assert!(m.is_some());
-    fetch(&work, &cm.git, m.as_ref()).await.unwrap();
+    let task = crate::crew::project::TaskStart {
+        crewmate_id: ID,
+        task_id: "t",
+        previous: None,
+        branch: None,
+        pr_branch: None,
+        resume: false,
+    };
+    crate::crew::project::start_task(&work, &cm.git, m.as_ref(), &task)
+        .await
+        .unwrap();
     *crate::crew::proc::TEST_GH_PROGRAM.lock() = None;
     assert_eq!(git(&work, &["rev-list", "--count", "HEAD"]), "2");
 

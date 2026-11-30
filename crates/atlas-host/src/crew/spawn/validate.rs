@@ -21,8 +21,10 @@ pub fn is_engine_binary(bin: &str) -> bool {
 }
 /// The only git subcommands hostd may run as a crewmate: what the guards, the checkout and the GitHub
 /// reply read from the tree (`diff`, `ls-files`, `log`, `status`, `rev-parse`, `symbolic-ref`,
-/// `merge-base`, `remote`, `worktree`), and the three that talk to the network (`clone`, `fetch`, `pull`).
-pub const GIT_SUBCOMMANDS: [&str; 12] = [
+/// `merge-base`, `remote`, `worktree`, `rev-list`), the three that talk to the network (`clone`, `fetch`, `pull`), and
+/// the ones that start a task on a clean tree (`checkout`, `add`, `commit`: what the last task left is committed on a
+/// leftover branch first, as [`COMMIT_IDENTITY`]).
+pub const GIT_SUBCOMMANDS: [&str; 16] = [
     "clone",
     "fetch",
     "pull",
@@ -35,6 +37,18 @@ pub const GIT_SUBCOMMANDS: [&str; 12] = [
     "log",
     "merge-base",
     "worktree",
+    "rev-list",
+    "checkout",
+    "add",
+    "commit",
+];
+/// Who a `git commit` of hostd's is (author and committer): the crewmate has no identity of its own configured, and
+/// the commit is Atlas's (the leftovers of a task), not the agent's.
+pub const COMMIT_IDENTITY: [(&str, &str); 4] = [
+    ("GIT_AUTHOR_NAME", "Atlas crew"),
+    ("GIT_AUTHOR_EMAIL", "crew@atlas.invalid"),
+    ("GIT_COMMITTER_NAME", "Atlas crew"),
+    ("GIT_COMMITTER_EMAIL", "crew@atlas.invalid"),
 ];
 /// Longest a git request may run before the helper ends it (a clone of a large repo).
 pub const MAX_GIT_SECS: u64 = 3600;
@@ -320,7 +334,7 @@ mod tests {
             "-c",
             "--exec-path=/x",
             "push",
-            "commit",
+            "reset",
             "gc",
             "hook",
             "daemon",

@@ -122,12 +122,15 @@ fn never() -> globset::GlobMatcher {
 fn own_trees(hub: &Hub, crewmate: &crate::crew::store::Crewmate) -> Vec<PathBuf> {
     // A crewmate that runs as its own Linux user works in its own folder, not in the crew home.
     let iso = hub.crew.store.isolated(&crewmate.id);
-    let mut trees = vec![crate::crew::project::work_dir_for(
+    let mut trees = vec![crate::crew::project::task_tree(
         &hub.crew.dir,
         &crewmate.id,
+        None,
         iso.as_ref(),
     )];
-    if let Ok(dir) = crate::crew::project::current_work_dir(&hub.crew.dir, crewmate, iso.as_ref()) {
+    if let Ok(dir) =
+        crate::crew::project::current_work_dir(&hub.crew.dir, crewmate, None, iso.as_ref())
+    {
         trees.push(dir);
     }
     trees

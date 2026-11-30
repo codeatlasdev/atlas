@@ -124,7 +124,7 @@ async fn finish_summarized(
         Err(_) => String::new(),
     };
     let (final_outcome, reply_full, was_summarized) =
-        maybe_summarize(hub, crewmate, outcome, agent_env).await;
+        maybe_summarize(hub, crewmate, &task.id, outcome, agent_env).await;
     task.reply_full = reply_full;
     task.summarized = was_summarized;
     finish_task(hub, crewmate, task, final_outcome, steps);

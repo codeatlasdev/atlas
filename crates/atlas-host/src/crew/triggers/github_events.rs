@@ -755,10 +755,10 @@ fn plain_ref(b: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'/' | b'-'))
 }
 
-/// The instruction that makes a task about a PR's own work (a CI fix, a review comment, a new PR) work on its branch: the
-/// one part of such a task the crewmate's instructions (not the untrusted block) must carry. `None` for any other task
-/// (a review request is read, not pushed to) and for a branch name that is not a plain ref.
-pub(crate) fn branch_instruction(origin: &GithubOrigin) -> Option<String> {
+/// The branch a task about a PR's own work (a CI failure or success, a review comment, a new PR, new commits) works on
+/// instead of the project's, when it is a plain ref name. A review request is read, not pushed to: it has none. The one
+/// place that decides it: the instruction below and the tree the task starts on (`project::start_task`) both read it.
+pub(crate) fn pr_branch(origin: &GithubOrigin) -> Option<&str> {
     if !matches!(
         origin.kind,
         GithubOriginKind::CiFailed
@@ -769,7 +769,14 @@ pub(crate) fn branch_instruction(origin: &GithubOrigin) -> Option<String> {
     ) {
         return None;
     }
-    let b = origin.branch.as_deref().filter(|b| plain_ref(b))?;
+    origin.branch.as_deref().filter(|b| plain_ref(b))
+}
+
+/// The instruction that makes a task about a PR's own work work on its branch: the one part of such a task the
+/// crewmate's instructions (not the untrusted block) must carry. `None` for any other task (a review request is read,
+/// not pushed to) and for a branch name that is not a plain ref.
+pub(crate) fn branch_instruction(origin: &GithubOrigin) -> Option<String> {
+    let b = pr_branch(origin)?;
     Some(format!(
         "This task is about the branch {b} of {}. Before changing anything run `git fetch origin {b} && git checkout {b}`, \
          make the fix there, and push to that same branch.\n",

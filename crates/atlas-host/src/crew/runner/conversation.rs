@@ -329,7 +329,7 @@ async fn settle_reply(
     task.spoken = super::spoken::agent_line(&reply).unwrap_or_default();
     task.reply = Some(super::spoken::without_line(&reply));
     let (final_outcome, reply_full, was_summarized) =
-        maybe_summarize(hub, crewmate, Ok(reply), env).await;
+        maybe_summarize(hub, crewmate, &task.id, Ok(reply), env).await;
     task.reply_full = reply_full;
     task.summarized = was_summarized;
     finish_task(hub, crewmate, task, final_outcome, vec![]);

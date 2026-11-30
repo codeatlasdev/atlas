@@ -471,16 +471,17 @@ impl Drop for RemoveOnDrop {
     }
 }
 
-/// The checkout the crewmate's change is in: its own work dir, else its project's.
-fn root_of(hostd_dir: &Path, store: &CrewStore, crewmate: &Crewmate) -> PathBuf {
+/// The checkout the task's change is in: its own work dir, else its project's tree for that task.
+fn root_of(hostd_dir: &Path, store: &CrewStore, crewmate: &Crewmate, task_id: &str) -> PathBuf {
     crewmate
         .workdir
         .as_ref()
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            super::project::work_dir_for(
+            super::project::task_tree(
                 hostd_dir,
                 &crewmate.id,
+                Some(task_id),
                 store.isolated(&crewmate.id).as_ref(),
             )
         })
@@ -498,7 +499,7 @@ pub async fn handle(
     let crewmate = store
         .load_crewmate(crewmate_id)
         .map_err(|e| format!("ui_gate: cannot read the crewmate: {e}"))?;
-    let root = root_of(hostd_dir, store, &crewmate);
+    let root = root_of(hostd_dir, store, &crewmate, task_id);
     // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
     if !root.is_dir() {
         return Err(format!(

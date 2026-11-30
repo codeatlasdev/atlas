@@ -22,9 +22,19 @@ pub fn work_dir(base_dir: &Path, crewmate_id: &str) -> PathBuf {
     crewmate_dir_in(base_dir, crewmate_id).join("work")
 }
 
-/// The crewmate's working directory: `/var/lib/atlas-cm/<slug>/work` when it runs as its own user
-/// (the agent cannot enter the crew home), else [`work_dir`].
-pub fn work_dir_for(base_dir: &Path, crewmate_id: &str, iso: Option<&Isolated>) -> PathBuf {
+/// The tree a task of crewmate `crewmate_id` runs in: `/var/lib/atlas-cm/<slug>/work` when the crewmate runs as its own
+/// user (the agent cannot enter the crew home), else [`work_dir`]. `task_id` is the task, or `None` for code that has no
+/// task in hand and wants the crewmate's own tree (its file watcher, its shell, `locate`).
+///
+/// The one place that decides which tree a task works in. Today a crewmate runs one task at a time in one tree, so every
+/// task gets the same one (each starts clean at its base, [`start_task`]); concurrent tasks (#802, PR 2) give each its own
+/// slot, and only this function changes.
+pub fn task_tree(
+    base_dir: &Path,
+    crewmate_id: &str,
+    _task_id: Option<&str>,
+    iso: Option<&Isolated>,
+) -> PathBuf {
     match iso {
         Some(iso) => iso.work(),
         None => work_dir(base_dir, crewmate_id),
@@ -35,19 +45,21 @@ pub fn work_dir_for(base_dir: &Path, crewmate_id: &str, iso: Option<&Isolated>) 
 /// project, the folder of a Path project, else its own `workdir` or `work/`. The same answer
 /// `runner::prompt::prepare_work_dir` ends up with, for code that only needs to read the tree.
 /// A crewmate that runs as its own Linux user works in its own folder (`iso`), like the agent does.
+/// `task_id` as in [`task_tree`].
 pub fn current_work_dir(
     base_dir: &Path,
     crewmate: &crate::crew::store::Crewmate,
+    task_id: Option<&str>,
     iso: Option<&Isolated>,
 ) -> Result<PathBuf, String> {
     let dir = match &crewmate.project {
-        Some(ProjectRef::Git { .. }) => work_dir_for(base_dir, &crewmate.id, iso),
+        Some(ProjectRef::Git { .. }) => task_tree(base_dir, &crewmate.id, task_id, iso),
         Some(ProjectRef::Path { path }) => prepare_path(path)?,
         None => crewmate
             .workdir
             .as_ref()
             .map(PathBuf::from)
-            .unwrap_or_else(|| work_dir_for(base_dir, &crewmate.id, iso)),
+            .unwrap_or_else(|| task_tree(base_dir, &crewmate.id, task_id, iso)),
     };
     // tree-access: `work/` is an entry of the root-owned slug dir (nobody can replace it) or an operator-set path; stat only
     if dir.is_dir() {
@@ -82,18 +94,21 @@ pub async fn prepare(
     }
 }
 
-// ─── fetch ────────────────────────────────────────────────────────────────────
+// ─── fetch and start a task ───────────────────────────────────────────────────
 
-/// Fetch latest changes (git only, non-destructive). Call before each turn.
+/// Fetch the project's latest refs (git only; changes no branch and no file of the tree).
 ///
-/// For a worktree of the shared clone: fetches in the shared repo, then fast-forward pulls in the worktree only
-/// when there are no local modifications. For a crewmate that runs as its own user: its checkout is a full clone, so
-/// it fetches and pulls **in its own `work_dir`** (never in a directory its own git output names: it is the
-/// crewmate's to change), after hostd brought `mirror` up to date when the crewmate has no GitHub token of its own.
+/// For a worktree of the shared clone: fetches in the shared repo. For a crewmate that runs as its own user: its
+/// checkout is a full clone, so it fetches **in its own `work_dir`** (never in a directory its own git output names: it is
+/// the crewmate's to change), after hostd brought `mirror` up to date when the crewmate has no GitHub token of its own.
 ///
 /// `git` runs every command: the crewmate itself for an isolated checkout (its `.git/config` is the
 /// crewmate's), hostd otherwise.
-pub async fn fetch(work_dir: &Path, git: &Git, mirror: Option<&Mirror>) -> Result<(), String> {
+pub(crate) async fn fetch(
+    work_dir: &Path,
+    git: &Git,
+    mirror: Option<&Mirror>,
+) -> Result<(), String> {
     let upload_pack = mirror.map(Mirror::upload_pack);
     if git.is_crewmate() {
         if let Some(m) = mirror
@@ -148,17 +163,6 @@ pub async fn fetch(work_dir: &Path, git: &Git, mirror: Option<&Mirror>) -> Resul
             let _ = git_out(git, Some(&shared_dir), &["fetch", "--quiet"], true).await;
         }
     }
-
-    // Pull in the worktree only when the working tree is clean.
-    let status = git_out(git, Some(work_dir), &["status", "--porcelain"], false)
-        .await
-        .unwrap_or_default();
-    if status.is_empty() {
-        let mut args = fetch_args("pull", &upload_pack);
-        args.insert(1, "--ff-only");
-        let _ = git_out(git, Some(work_dir), &args, true).await;
-    }
-
     Ok(())
 }
 
@@ -170,6 +174,198 @@ fn fetch_args<'a>(sub: &'a str, upload_pack: &'a Option<String>) -> Vec<&'a str>
         args.push(u);
     }
     args
+}
+
+/// A folder project (`ProjectRef::Path`, the operator's own checkout, if it is one): fetched, and fast-forwarded when it
+/// has no local modifications. Never moved to another branch or cleaned: it is not the crew's tree. Failures are ignored.
+pub async fn refresh_folder(dir: &Path, git: &Git) {
+    let _ = fetch(dir, git, None).await;
+    let clean = git_out(git, Some(dir), &["status", "--porcelain"], false)
+        .await
+        .is_ok_and(|s| s.is_empty());
+    if clean {
+        let _ = git_out(git, Some(dir), &["pull", "--quiet", "--ff-only"], true).await;
+    }
+}
+
+/// What one task starts from (see [`start_task`]).
+pub struct TaskStart<'a> {
+    pub crewmate_id: &'a str,
+    pub task_id: &'a str,
+    /// The task that ran in this tree before this one: what it left is named after it.
+    pub previous: Option<&'a str>,
+    /// The project's branch (`project.branch`); `None`: the remote's default.
+    pub branch: Option<&'a str>,
+    /// The branch of the pull request the task is about (a failed check, a review comment): the base instead of
+    /// the project's, when the remote has it. Already a plain ref name (`triggers::github_events::pr_branch`).
+    pub pr_branch: Option<&'a str>,
+    /// The task runs again after a restart (or after a wait for an answer): it continues its own work, so its tree is
+    /// left as it is.
+    pub resume: bool,
+}
+
+/// Put the tree of a starting task on its base, clean: fetch, keep what the last task left, check the base out.
+///
+/// The base is the task's PR branch when it has one the remote knows, else the project's branch, else the remote's
+/// default. What the last task left (another branch's commits no remote has, edits, new files) is committed on a new
+/// branch `crew/<crewmate>/leftover-<task>` (`task` is the one that left it) and its names are returned, for the audit:
+/// nothing is ever discarded, and a tree that cannot be kept fails the start instead of being reset.
+///
+/// The tree's local branch follows the base: `atlas/<crewmate>/<base>` in a worktree of the shared clone (git allows a
+/// branch in one worktree only), the base's own name in an isolated crewmate's own clone. `git` is who runs it, as in
+/// [`fetch`]. Uncommitted work of a task that is **resumed** is its own: only the fetch runs.
+pub async fn start_task(
+    work: &Path,
+    git: &Git,
+    mirror: Option<&Mirror>,
+    t: &TaskStart<'_>,
+) -> Result<Vec<String>, String> {
+    fetch(work, git, mirror).await?;
+    if t.resume {
+        return Ok(vec![]);
+    }
+    if t.branch.is_some_and(|b| b.is_empty() || b.starts_with('-')) {
+        return Err(format!(
+            "project branch {:?} is not a branch name",
+            t.branch
+        ));
+    }
+    let g = Tree { git, work };
+
+    // The base: the PR's branch (fetched by name when the general fetch did not bring it), the project's, the default.
+    let mut base = None;
+    if let Some(p) = t.pr_branch {
+        let remote_ref = format!("refs/remotes/origin/{p}");
+        if !g.has_ref(&remote_ref).await {
+            let upload_pack = mirror.map(Mirror::upload_pack);
+            let refspec = format!("{p}:{remote_ref}");
+            let mut args = fetch_args("fetch", &upload_pack);
+            args.extend(["origin", &refspec]);
+            let _ = g.out(&args, true).await;
+        }
+        if g.has_ref(&remote_ref).await {
+            base = Some(p.to_string());
+        }
+    }
+    let base = match (base, t.branch) {
+        (Some(b), _) => b,
+        (None, Some(b)) => b.to_string(),
+        (None, None) => g
+            .out(&["rev-parse", "--abbrev-ref", "origin/HEAD"], false)
+            .await?
+            .trim_start_matches("origin/")
+            .to_string(),
+    };
+    let local = if git.is_crewmate() {
+        base.clone()
+    } else {
+        format!("atlas/{}/{base}", t.crewmate_id)
+    };
+
+    // What the last task left: edits and new files, and commits no remote has (on HEAD, or on the branch about to be
+    // reset). Each goes on a branch of its own first.
+    let prefix = format!("crew/{}/leftover-", t.crewmate_id);
+    let wanted = format!("{prefix}{}", ref_part(t.previous.unwrap_or(t.task_id)));
+    let mut kept = vec![];
+    let dirty = !g.out(&["status", "--porcelain"], false).await?.is_empty();
+    if dirty || g.has_unpushed("HEAD", None).await {
+        let name = g.free_branch(&wanted).await?;
+        g.out(&["checkout", "-q", "-b", &name], false).await?;
+        if dirty {
+            g.out(&["add", "-A"], false).await?;
+            g.out(
+                &[
+                    "commit",
+                    "-q",
+                    "--no-verify",
+                    "--no-gpg-sign",
+                    "-m",
+                    // i18n-ignore: git commit message, machine output
+                    "Atlas crew: what the previous task left in the work tree",
+                ],
+                false,
+            )
+            .await?;
+        }
+        kept.push(name);
+    }
+    let local_ref = format!("refs/heads/{local}");
+    if g.has_ref(&local_ref).await && g.has_unpushed(&local_ref, Some(&prefix)).await {
+        let name = g.free_branch(&wanted).await?;
+        g.out(&["checkout", "-q", "-b", &name, &local], false)
+            .await?;
+        kept.push(name);
+    }
+
+    g.out(
+        &[
+            "checkout",
+            "-q",
+            "-B",
+            &local,
+            "--track",
+            &format!("origin/{base}"),
+        ],
+        true,
+    )
+    .await?;
+    Ok(kept)
+}
+
+/// One tree and who runs git in it.
+struct Tree<'a> {
+    git: &'a Git,
+    work: &'a Path,
+}
+
+impl Tree<'_> {
+    async fn out(&self, args: &[&str], net: bool) -> Result<String, String> {
+        git_out(self.git, Some(self.work), args, net).await
+    }
+
+    async fn has_ref(&self, name: &str) -> bool {
+        self.out(&["rev-parse", "--verify", "--quiet", name], false)
+            .await
+            .is_ok()
+    }
+
+    /// `tip` has a commit no remote-tracking branch has (and, with `kept_prefix`, no leftover branch of it either).
+    async fn has_unpushed(&self, tip: &str, kept_prefix: Option<&str>) -> bool {
+        let kept = kept_prefix.map(|p| format!("--glob=refs/heads/{p}*"));
+        let mut args = vec!["rev-list", "-n", "1", tip, "--not", "--remotes"];
+        args.extend(kept.as_deref());
+        self.out(&args, false)
+            .await
+            .is_ok_and(|out| !out.is_empty())
+    }
+
+    /// `wanted`, or `wanted-2`, `wanted-3`, ... : the first local branch name that is free.
+    async fn free_branch(&self, wanted: &str) -> Result<String, String> {
+        for n in 1..100 {
+            let name = if n == 1 {
+                wanted.to_string()
+            } else {
+                format!("{wanted}-{n}")
+            };
+            if !self.has_ref(&format!("refs/heads/{name}")).await {
+                return Ok(name);
+            }
+        }
+        Err(format!("no free branch name for {wanted}"))
+    }
+}
+
+/// `name` as one part of a branch name: letters, digits, `-`, `_` and `.`; anything else becomes `-`.
+fn ref_part(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
 }
 
 /// Take a deleted crewmate's checkout out of the shared clone: `git worktree remove --force` (the
@@ -521,6 +717,20 @@ pub(crate) fn parse_github_repo(remote: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// What a task does first on an existing checkout: [`start_task`] on the remote's default branch.
+    #[cfg(unix)]
+    async fn start(work: &Path, git: &Git, mirror: Option<&Mirror>) {
+        let t = TaskStart {
+            crewmate_id: "c",
+            task_id: "t",
+            previous: None,
+            branch: None,
+            pr_branch: None,
+            resume: false,
+        };
+        start_task(work, git, mirror, &t).await.unwrap();
+    }
+
     fn sh(dir: &Path, args: &[&str]) {
         let ok = std::process::Command::new("git")
             .args(args)
@@ -696,19 +906,75 @@ mod tests {
                 "two",
             ],
         );
-        fetch(
+        start(
             &w,
             &git,
             crate::crew::mirror::mirror_for(&p, Some(&iso), &git).as_ref(),
         )
-        .await
-        .unwrap();
+        .await;
         let log = std::process::Command::new("git")
             .args(["log", "--oneline"])
             .current_dir(&w)
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&log.stdout).lines().count(), 2);
+    }
+
+    // #802: an isolated crewmate's next task starts on its base, clean, and what the last task left (another branch,
+    // an edit, a new file) is committed on `crew/<id>/leftover-<task>` by the crewmate itself, through the real
+    // spawn helper (`checkout`, `add`, `commit` are in its allowlist; the commit is Atlas's, whatever identity the
+    // crewmate has).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_isolated_crewmates_next_task_starts_clean_and_keeps_what_was_left() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        sh(&w, &["checkout", "-q", "-b", "stray"]);
+        std::fs::write(w.join("NOTES.md"), "x\n").unwrap();
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "second",
+            previous: Some("first"),
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+        };
+        let kept = start_task(&w, &git, None, &start).await.unwrap();
+
+        let leftover = format!("crew/{id}/leftover-first");
+        assert_eq!(kept, vec![leftover.clone()]);
+        assert_eq!(
+            git_out(&w, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+            "main"
+        );
+        assert_eq!(git_out(&w, &["status", "--porcelain"]).trim(), "");
+        assert!(
+            !w.join("NOTES.md").exists(),
+            "the stray file is on the leftover branch only"
+        );
+        assert_eq!(
+            git_out(&w, &["show", &format!("{leftover}:NOTES.md")]),
+            "x\n"
+        );
+        assert_eq!(
+            git_out(&w, &["log", "-1", "--format=%an", &leftover]).trim(),
+            "Atlas crew"
+        );
+        // A tree that is already clean and on its base keeps nothing.
+        let again = start_task(&w, &git, None, &start).await.unwrap();
+        assert!(again.is_empty(), "{again:?}");
     }
 
     // Security review of the crew isolation, N4: `fetch` ran `git worktree list` in the crewmate's checkout and
@@ -831,13 +1097,12 @@ mod tests {
                 "two",
             ],
         );
-        fetch(
+        start(
             &w,
             &git,
             crate::crew::mirror::mirror_for(&p, Some(&iso), &git).as_ref(),
         )
-        .await
-        .unwrap();
+        .await;
         *crate::crew::proc::TEST_GH_PROGRAM.lock() = None;
 
         let seen = std::fs::read_to_string(&log).unwrap_or_default();
@@ -858,13 +1123,14 @@ mod tests {
     }
 
     #[test]
-    fn work_dir_for_is_the_store_dir_without_isolation_and_the_crewmates_own_with_it() {
+    fn task_tree_is_the_store_dir_without_isolation_and_the_crewmates_own_with_it() {
         let base = Path::new("/h");
         let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
-        assert_eq!(work_dir_for(base, id, None), work_dir(base, id));
+        assert_eq!(task_tree(base, id, None, None), work_dir(base, id));
+        assert_eq!(task_tree(base, id, Some("t1"), None), work_dir(base, id));
         let iso = Isolated::under("/r", id).unwrap();
         assert_eq!(
-            work_dir_for(base, id, Some(&iso)),
+            task_tree(base, id, Some("t1"), Some(&iso)),
             PathBuf::from("/r/3f2a9c1e5b7d/work")
         );
     }
@@ -915,11 +1181,11 @@ mod tests {
         std::fs::create_dir_all(iso.work()).unwrap();
         std::fs::create_dir_all(work_dir(&base, id)).unwrap();
         assert_eq!(
-            current_work_dir(&base, &mate, Some(&iso)).unwrap(),
+            current_work_dir(&base, &mate, None, Some(&iso)).unwrap(),
             iso.work()
         );
         assert_eq!(
-            current_work_dir(&base, &mate, None).unwrap(),
+            current_work_dir(&base, &mate, None, None).unwrap(),
             work_dir(&base, id)
         );
     }

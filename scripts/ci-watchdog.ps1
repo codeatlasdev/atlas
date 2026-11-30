@@ -201,6 +201,7 @@ foreach ($d in @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3')) { Say
 Push-Remote 'Windows test telemetry: started' ('Started; run {0}' -f $runUrl)
 
 $prev = @{}
+$auditSeen = 0
 $n = 0
 $headline = 'started'
 while ($true) {
@@ -221,6 +222,15 @@ while ($true) {
                     Say ('!! KILL {0}: {1} GB working set, {2} GB physical memory free' -f (Short $big $byId), (Gb $big.WorkingSetSize), (Gb $freeBytes))
                     Stop-Process -Id $big.ProcessId -Force -ErrorAction SilentlyContinue
                 }
+            }
+        }
+
+        # TEMPORARY (#520): every kill the product made (atlas_core::sys::force_kill), from ATLAS_KILL_AUDIT.
+        if ($env:ATLAS_KILL_AUDIT -and (Test-Path $env:ATLAS_KILL_AUDIT)) {
+            $all = @(Get-Content $env:ATLAS_KILL_AUDIT -ErrorAction SilentlyContinue)
+            if ($all.Count -gt $script:auditSeen) {
+                foreach ($l in $all[$script:auditSeen..($all.Count - 1)]) { if ($l -like '!!*' -or $env:ATLAS_KILL_AUDIT_ALL) { Say $l } }
+                $script:auditSeen = $all.Count
             }
         }
 

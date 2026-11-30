@@ -314,19 +314,6 @@ jobs:
       #   runner). It says when a runner process disappears and kills a test process that holds the runner's memory.
       #   `watchdog.stop` ends it when the tests end. The token goes to the watchdog alone: it is unset before the
       #   tests start.
-      - name: Probe (TEMPORARY, #520)
-        if: ${{ needs.plan.outputs.tested != 'true' }}
-        timeout-minutes: 12
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          whoami
-          whoami /priv | Select-String 'Debug'
-          whoami /groups | Select-String 'Mandatory Label'
-          qwinsta
-          cargo test -p atlas-core --lib --locked zz_probe -- --nocapture --test-threads=1
-          cargo test -p atlas-tui --lib --locked zz_probe -- --nocapture --test-threads=1
-
       - name: Test
         if: ${{ needs.plan.outputs.tested != 'true' }}
         timeout-minutes: 15
@@ -372,6 +359,113 @@ jobs:
           path: |
             nextest.log
             watchdog.log
+            target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 3
+
+  rust-windows-loop:
+    name: Rust (Windows loop TEMPORARY ${{ matrix.n }})
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
+    needs: plan
+    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' }}
+    runs-on: windows-latest
+    # A normal run takes 5-12 min (Test step 3-6, Doctests under 1). A runner that froze mid-step never runs a step timeout
+    # (#520) and GitHub only notices ~45-50 min later. The job's own limit is kept by the service (a frozen job "runs to the
+    # job cap", actions/runner-images#14938) and is above the sum of the step limits (gate ~4 + Test 15 + Doctests 5), so a
+    # job that ends by it is a stalled runner, which ci-rerun-lost (scripts/ci-lost-runner.ts, `stalled`) reruns after 30 min
+    # instead of ~50. The next loss shows whether the service ends it: "exceeded the maximum execution time of 30m0s" in
+    # place of "lost communication".
+    timeout-minutes: 30
+    # `checks: write` only for the watchdog's check run (scripts/ci-watchdog.ps1, issue #520). A fork's pull request
+    # gets a read-only token whatever is declared here: the watchdog then keeps to the log.
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Everything but the tests (toolchain, nextest, cache, fmt, clippy). The tests are steps of this job, not of
+      # the action: a composite step cannot have `timeout-minutes`.
+      - uses: ./.github/actions/rust-gate
+        with:
+          tests: ${{ needs.plan.outputs.tested != 'true' }}
+          defer-tests: "true"
+
+      # Issue #520: this job lost its runner 10 times since 2026-11-15 ("The hosted runner lost communication with
+      # the server" after exactly 50 min), 4 times in this step with its step timeout never firing, so the runner
+      # itself died or froze; the job's live log is not kept either. The tests take 3-4 min. What this step leaves:
+      # - a hang in the tests fails the step after 15 min with its log (nextest ends a single test after 3 min,
+      #   `.config/nextest.toml`), instead of taking the runner with it; the log is a file as well, to upload below;
+      # - scripts/ci-watchdog.ps1 samples memory, commit charge, page file, handles, disk queue and free space, the
+      #   top processes and the tests running now every 15 s, to the live log, to `watchdog.log` and, off the runner,
+      #   to a check run "Windows test telemetry (#520)" updated every 30 s (the one place that outlives a lost
+      #   runner). It says when a runner process disappears and kills a test process that holds the runner's memory.
+      #   `watchdog.stop` ends it when the tests end. The token goes to the watchdog alone: it is unset before the
+      #   tests start.
+      - name: Test
+        if: ${{ needs.plan.outputs.tested != 'true' }}
+        timeout-minutes: 20
+        shell: pwsh
+        env:
+          WATCHDOG_TOKEN: ${{ github.token }}
+          WATCHDOG_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Remove-Item watchdog.stop -ErrorAction SilentlyContinue
+          $watchdog = Start-Process pwsh -ArgumentList '-NoProfile', '-File', 'scripts/ci-watchdog.ps1' -PassThru -NoNewWindow
+          Remove-Item Env:WATCHDOG_TOKEN
+          $code = 1
+          try {
+            # The tests run from a stock PowerShell, with its PATH: no sh, bash or sleep (#260). Not from Git Bash: with
+            # that PATH, a `git clone` or `git push` to a local path run from a Git Bash child exited 0xC0000005 on this
+            # runner (scratch runs 45264147915, 45264420364), where the same clone from PowerShell exits 0.
+            $env:PATH = (pwsh -NoProfile -File scripts/ci-stock-path.ps1)
+            if ($LASTEXITCODE -eq 0) {
+              $env:ATLAS_KILL_AUDIT = Join-Path $env:RUNNER_TEMP 'kill-audit.log'
+              $wl = (Get-CimInstance Win32_Process -Filter "Name='winlogon.exe'" | Select-Object -First 1).CreationDate.Ticks
+              $end = (Get-Date).AddMinutes(11)
+              $i = 0; $fails = 0
+              while ((Get-Date) -lt $end) {
+                $i++
+                cargo nextest run -p atlas-tui --locked --profile ci -E 'test(/runtime::manager::/)' --no-fail-fast 2>&1 | Tee-Object -FilePath nextest.log -Append
+                $c = $LASTEXITCODE
+                if ($c -ne 0) { $fails++ }
+                $wl2 = (Get-CimInstance Win32_Process -Filter "Name='winlogon.exe'" | Select-Object -First 1).CreationDate.Ticks
+                "LOOP $i exit=$c fails=$fails winlogon_same=$($wl -eq $wl2)"
+                if ($wl -ne $wl2) { '!! LOOP SESSION LOST'; break }
+              }
+              "LOOP DONE iterations=$i fails=$fails"
+              $code = 0
+            }
+          } finally {
+            New-Item watchdog.stop -ItemType File -Force | Out-Null
+            Start-Sleep -Seconds 6
+            Stop-Process -Id $watchdog.Id -ErrorAction SilentlyContinue
+          }
+          exit $code
+
+      - name: Doctests
+        if: ${{ needs.plan.outputs.tested != 'true' }}
+        timeout-minutes: 5
+        shell: bash
+        run: cargo test --workspace --locked --doc
+
+      # What the next hang or runner loss shows: the nextest log (SLOW/TIMEOUT lines name the test that hung), the
+      # JUnit report (every test with its time) and the watchdog's samples, kept briefly.
+      - name: Nextest log and JUnit report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nextest-windows-loop-${{ matrix.n }}-${{ github.run_attempt }}
+          path: |
+            nextest.log
+            watchdog.log
+            ${{ runner.temp }}/kill-audit.log
             target/nextest/ci/junit.xml
           if-no-files-found: ignore
           retention-days: 3

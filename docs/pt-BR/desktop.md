@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "f2f21e3477c01fd7a4446a999d28c30edacf7eac"
+source_sha: "ec84a45fad289f00c3e939493347d7e18ab41a5c"
 translation: machine
 ---
 
@@ -153,7 +153,7 @@ O Windows não tem barra de título nativa: a janela é `decorations: false` e a
 Como funciona (`snap_hit.rs` decide, `snap_win.rs` é o lado Win32, `shell/maximizeRect.ts` o lado da página):
 
 - A página mede o botão de maximizar (px CSS na viewport, mais `devicePixelRatio`, que leva o zoom da página e a escala do monitor) e o envia com `snap_max_rect` na partida e sempre que a janela é redimensionada, o idioma ou a direção do texto muda (da direita para a esquerda os botões trocam de lado), a caixa do botão muda ou a razão muda. Tela cheia, botão ausente ou sair da página enviam `null`.
-- No Windows 11 (build 22000 ou posterior; o Windows 10 não muda: nada é criado e o botão da página funciona como antes) o Rust põe uma janela filha da janela principal exatamente sobre ele, acima do WebView2. Ela nunca pinta. Responde `HTMAXBUTTON`, exceto na faixa de redimensionamento do topo (`SM_CYFRAME`), que repassa (`HTTRANSPARENT`) enquanto a janela não está maximizada, então redimensionar pela borda de cima continua funcionando; uma janela maximizada não tem faixa, então um movimento rápido até o canto conta. A janela principal também responde `WM_GETTITLEBARINFOEX` com esse retângulo, que os Windows 11 mais novos usam para posicionar o menu.
+- No Windows 11 (build 22000 ou posterior; o Windows 10 não muda: nada é criado e o botão da página funciona como antes) o Rust põe uma janela filha da janela principal exatamente sobre ele, acima do WebView2. Ela nunca pinta. Responde `HTMAXBUTTON`, exceto na faixa de redimensionamento do topo (`SM_CYFRAME`), que repassa (`HTTRANSPARENT`) enquanto a janela não está maximizada, então essas linhas respondem como antes de o botão ter uma janela; uma janela maximizada não tem faixa, então um movimento rápido até o canto conta. A janela principal também responde `WM_GETTITLEBARINFOEX` com esse retângulo, que os Windows 11 mais novos usam para posicionar o menu.
 - Essa janela recebe o mouse ali, então a página não vê nenhum: hover e clique voltam como eventos `snap://max` (`enter`, `leave`, `down`, `up`) e o botão os desenha; soltar o botão depois de pressioná-lo nele maximiza ou restaura. Teclado e leitores de tela usam o botão da própria página.
 - Minimizar e Fechar não são janelas nativas: o menu só precisa do botão de maximizar, e eles continuam funcionando como botões da página.
 - Fora deste escopo: Mica ou Acrílico (a janela continua opaca) e a largura mínima de 980 px: a Microsoft pede no máximo 500 epx para a janela caber em todas as zonas de encaixe.

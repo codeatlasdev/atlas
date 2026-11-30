@@ -61,7 +61,11 @@ async fn unknown_values_fixture_is_real_payload() {
     let mut list = client.call("crewmate_list", json!({})).await.unwrap();
     for c in list["crewmates"].as_array_mut().unwrap() {
         let id = c["id"].as_str().unwrap().to_string();
-        c["id"] = json!(if id == newer { "crewmate-newer" } else { "crewmate-automated" });
+        c["id"] = json!(if id == newer {
+            "crewmate-newer"
+        } else {
+            "crewmate-automated"
+        });
         assert_eq!(c["state"], "idle");
         for t in c["triggers"].as_array_mut().into_iter().flatten() {
             let t = t.as_object_mut().unwrap();
@@ -74,8 +78,16 @@ async fn unknown_values_fixture_is_real_payload() {
     let (auto, newer) = (0, 1);
     assert_eq!(crewmates[newer]["id"], "crewmate-newer");
     replace(&mut list, &format!("/crewmates/{newer}/state"), "idle");
-    replace(&mut list, &format!("/crewmates/{auto}/triggers/1/kind/type"), "webhook");
-    replace(&mut list, &format!("/crewmates/{auto}/triggers/2/kind/events/1"), "ci_failed");
+    replace(
+        &mut list,
+        &format!("/crewmates/{auto}/triggers/1/kind/type"),
+        "webhook",
+    );
+    replace(
+        &mut list,
+        &format!("/crewmates/{auto}/triggers/2/kind/events/1"),
+        "ci_failed",
+    );
 
     // `crewmate_tasks`: the real `Task` serializer, one task per unknown value, and a known one to sit beside them.
     let mut parked = task("task-card", TaskState::WaitingAction);
@@ -85,7 +97,9 @@ async fn unknown_values_fixture_is_real_payload() {
     });
     let mut proposes = task("task-add-trigger", TaskState::WaitingAction);
     proposes.action = Some(TaskAction::AddTrigger {
-        trigger: TriggerKind::Schedule { cron: "0 9 * * *".into() },
+        trigger: TriggerKind::Schedule {
+            cron: "0 9 * * *".into(),
+        },
         prompt: "Review".into(),
         reason: "every morning".into(),
     });
@@ -132,7 +146,12 @@ async fn unknown_values_fixture_is_real_payload() {
             panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::unknown_values")
         }))
         .unwrap();
-        assert_eq!(stored, live, "{} changed: rerun with UPDATE_FIXTURES=1", p.display());
+        assert_eq!(
+            stored,
+            live,
+            "{} changed: rerun with UPDATE_FIXTURES=1",
+            p.display()
+        );
     }
     crate::crew::runner::set_test_agent_bin(None);
 }

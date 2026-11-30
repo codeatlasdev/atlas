@@ -254,16 +254,48 @@ pub(crate) async fn decide(
             )))
         }
         ("IssuesEvent", "opened") if wants("issue_opened") => {
-            legacy(api, repo, ev_type, &p["issue"], cfg).await
+            let number = p["issue"]["number"]
+                .as_u64()
+                .ok_or("event without a number")?;
+            let issue = api.issue(repo, number).await?;
+            if !trusted(cfg, &[&issue]) {
+                return Ok(None);
+            }
+            let text = format!("Issue {repo}#{number} \"{}\" was opened.", title_of(&issue));
+            Ok(Some(fired(
+                text,
+                repo,
+                GithubOriginKind::IssueOpened,
+                Some(number),
+                None,
+                None,
+            )))
         }
         ("PullRequestEvent", "opened") if wants("pr_opened") => {
-            legacy(api, repo, ev_type, &p["pull_request"], cfg).await
+            about_pr(
+                api,
+                repo,
+                &p["pull_request"],
+                (GithubOriginKind::PrOpened, "was opened"),
+                cfg,
+            )
+            .await
         }
         // The feed reports a review request as a PullRequestEvent; the old type name never occurs.
         ("PullRequestEvent", "review_requested") | ("PullRequestReviewRequestedEvent", _)
             if wants("pr_review_requested") =>
         {
-            legacy(api, repo, ev_type, &p["pull_request"], cfg).await
+            about_pr(
+                api,
+                repo,
+                &p["pull_request"],
+                (
+                    GithubOriginKind::PrReviewRequested,
+                    "has a review requested from you",
+                ),
+                cfg,
+            )
+            .await
         }
         ("ReleaseEvent", _) if wants("release") => {
             let name = p["release"]["name"]
@@ -279,25 +311,85 @@ pub(crate) async fn decide(
     }
 }
 
-/// An event the trigger wants that only says "this happened to that issue or PR": the title, once
-/// the real association of whoever opened it is known to be accepted.
-async fn legacy(
+/// An event the trigger wants that says "this happened to that PR": its number, branch and base from the event's
+/// `pull_request` (the feed lists only `{base, head, number}`), and the title once the real association of whoever opened
+/// it is known to be accepted.
+async fn about_pr(
     api: &dyn GithubApi,
     repo: &str,
-    ev_type: &str,
-    subject: &Value,
+    pr: &Value,
+    (kind, what): (GithubOriginKind, &str),
     cfg: &Cfg,
 ) -> Result<Option<Fired>, String> {
-    let number = subject["number"].as_u64().ok_or("event without a number")?;
+    let number = pr["number"].as_u64().ok_or("event without a number")?;
     let obj = api.issue(repo, number).await?;
     if !trusted(cfg, &[&obj]) {
         return Ok(None);
     }
-    let text = format!("{ev_type} in {repo}: {}", title_of(&obj));
-    Ok(Some(Fired {
-        event: untrusted_event("a GitHub event", &text),
-        origin: None,
-    }))
+    let refs = Refs::of(pr);
+    let text = format!(
+        "Pull request {repo}#{number} \"{}\" {what}{}.",
+        title_of(&obj),
+        refs.describe()
+    );
+    Ok(Some(
+        fired(text, repo, kind, Some(number), None, refs.branch()).base(refs.base),
+    ))
+}
+
+/// The two ends of a pull request, as the event or the REST object names them.
+struct Refs<'a> {
+    head: Option<&'a str>,
+    base: Option<&'a str>,
+    /// The head lives in another repository: its branch is not one the crew's checkout has.
+    fork: bool,
+}
+
+impl<'a> Refs<'a> {
+    fn of(pr: &'a Value) -> Self {
+        let (head, base) = (&pr["head"], &pr["base"]);
+        // Both the feed's trimmed object and the REST one carry the repository id.
+        let fork = matches!(
+            (head["repo"]["id"].as_u64(), base["repo"]["id"].as_u64()),
+            (Some(h), Some(b)) if h != b
+        );
+        let name = |r: &'a Value| r["ref"].as_str().filter(|s| !s.is_empty());
+        Self {
+            head: name(head),
+            base: name(base),
+            fork,
+        }
+    }
+
+    /// The branch the work is on; none for a fork.
+    fn branch(&self) -> Option<String> {
+        self.head.filter(|_| !self.fork).map(String::from)
+    }
+
+    /// ` (branch x into y)`, ` (branch x from a fork into y)`, or nothing when the event names neither end.
+    fn describe(&self) -> String {
+        let from = self.head.map(|h| {
+            format!(
+                "branch {h}{}",
+                if self.fork { " from a fork" } else { "" }
+            )
+        });
+        match (from, self.base) {
+            (Some(h), Some(b)) => format!(" ({h} into {b})"),
+            (Some(h), None) => format!(" ({h})"),
+            (None, Some(b)) => format!(" (into {b})"),
+            (None, None) => String::new(),
+        }
+    }
+}
+
+impl Fired {
+    fn base(mut self, base: Option<&str>) -> Self {
+        if let Some(o) = &mut self.origin {
+            o.base = base.map(String::from);
+        }
+        self
+    }
 }
 
 fn fired(
@@ -316,6 +408,7 @@ fn fired(
             number,
             comment_id,
             branch,
+            base: None,
             reply_comment_id: None,
             requester: None,
         }),
@@ -437,13 +530,15 @@ fn plain_ref(b: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'/' | b'-'))
 }
 
-/// The instruction that makes a CI-fix or review-comment task work on the PR's own branch: the one
-/// part of such a task the crewmate's instructions (not the untrusted block) must carry. `None`
-/// for any other task and for a branch name that is not a plain ref.
+/// The instruction that makes a task about a PR's own work (a CI fix, a review comment, a new PR) work on its branch: the
+/// one part of such a task the crewmate's instructions (not the untrusted block) must carry. `None` for any other task
+/// (a review request is read, not pushed to) and for a branch name that is not a plain ref.
 pub(crate) fn branch_instruction(origin: &GithubOrigin) -> Option<String> {
     if !matches!(
         origin.kind,
-        GithubOriginKind::CiFailed | GithubOriginKind::PrReviewComment
+        GithubOriginKind::CiFailed
+            | GithubOriginKind::PrReviewComment
+            | GithubOriginKind::PrOpened
     ) {
         return None;
     }

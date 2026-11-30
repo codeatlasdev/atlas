@@ -718,6 +718,7 @@ mod tests {
     use super::*;
 
     /// What a task does first on an existing checkout: [`start_task`] on the remote's default branch.
+    #[cfg(unix)]
     async fn start(work: &Path, git: &Git, mirror: Option<&Mirror>) {
         let t = TaskStart {
             crewmate_id: "c",

@@ -6,7 +6,8 @@
 //! subclassed and the main window's procedure is never asked. So the page reports its button ([`snap_max_rect`]) and
 //! a small child window of the main window, created here and raised above WebView2, sits exactly over it:
 //!
-//! - it answers `HTMAXBUTTON` (through [`hit_test`]: the top resize band stays the window's) and never paints, so the
+//! - it answers `HTMAXBUTTON` (through [`hit_test`]) and, on the rows of the top resize border it covers, `HTTOP`; it
+//!   never paints, so the
 //!   page's button shows through;
 //! - it takes the mouse there, so the page sees none: hover and press go back to the page as `snap://max` events
 //!   (`enter`, `leave`, `down`, `up`) for it to draw, and a release that began on the button maximizes or restores;
@@ -31,7 +32,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, FindWindowExW,
-    GWLP_USERDATA, GetWindowLongPtrW, GetWindowRect, HTCAPTION, HTMAXBUTTON, HTTRANSPARENT,
+    GWLP_USERDATA, GetWindowLongPtrW, GetWindowRect, HTCAPTION, HTMAXBUTTON, HTTOP, HTTRANSPARENT,
     HWND_TOP, IsZoomed, LWA_ALPHA, MSGFLT_ALLOW, RegisterClassExW, SM_CYFRAME, SW_MAXIMIZE,
     SW_RESTORE, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SWP_SHOWWINDOW, SendMessageW, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
@@ -243,10 +244,13 @@ unsafe extern "system" fn sink_proc(
                 };
                 match hit_test(sink.button.get().as_ref(), (p.x, p.y), frame) {
                     Hit::MaxButton => LRESULT(HTMAXBUTTON as isize),
+                    Hit::TopEdge => LRESULT(HTTOP as isize),
                     Hit::Pass => LRESULT(HTTRANSPARENT as isize),
                 }
             }
-            WM_NCMOUSEMOVE => {
+            // The button's own mouse messages carry `HTMAXBUTTON`; on the border rows (`HTTOP`) the default procedure
+            // does what it does for any border: the cursor, and a drag that resizes the window.
+            WM_NCMOUSEMOVE if wparam.0 == HTMAXBUTTON as usize => {
                 if !sink.tracking.replace(true) {
                     let mut track = TRACKMOUSEEVENT {
                         cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -259,6 +263,14 @@ unsafe extern "system" fn sink_proc(
                 }
                 LRESULT(0)
             }
+            // Moving from the button onto the border rows under it ends the hover the page is drawing.
+            WM_NCMOUSEMOVE => {
+                if sink.tracking.replace(false) {
+                    sink.pressed.set(false);
+                    emit(sink, "leave");
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
             WM_NCMOUSELEAVE => {
                 sink.tracking.set(false);
                 sink.pressed.set(false);
@@ -266,12 +278,12 @@ unsafe extern "system" fn sink_proc(
                 LRESULT(0)
             }
             // Handled here, not by the default procedure, which would track a caption button of the system's own metrics.
-            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => {
+            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if wparam.0 == HTMAXBUTTON as usize => {
                 sink.pressed.set(true);
                 emit(sink, "down");
                 LRESULT(0)
             }
-            WM_NCLBUTTONUP => {
+            WM_NCLBUTTONUP if wparam.0 == HTMAXBUTTON as usize => {
                 // Only a press that began on the button counts, as for every caption button.
                 if sink.pressed.replace(false) {
                     let cmd = if IsZoomed(sink.parent).as_bool() {

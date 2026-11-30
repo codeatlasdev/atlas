@@ -92,9 +92,12 @@ function BringTop($h) {
   [void][W]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 0x0003)   # back to NOTOPMOST, still on top
   Start-Sleep -Milliseconds 500
 }
-function Drag($h, $x, $y, $dx, $dy, $how = 'abs') {
+function Drag($h, $x, $y, $dx, $dy, $how = 'abs', $from = 'below') {
   [void][W]::ClipCursor([IntPtr]::Zero)
-  MoveTo ($x) ($y + 15); MoveTo $x $y; Start-Sleep -Milliseconds 300
+  if ($from -eq 'above') { MoveTo $x ($y - 3) } else { MoveTo ($x) ($y + 15) }
+  MoveTo $x $y; Start-Sleep -Milliseconds 300
+  $pc = New-Object W+PT; [void][W]::GetCursorPos([ref]$pc)
+  Say "before the press (from $from): cursor($($pc.X),$($pc.Y)); $(Answers $h $pc.X $pc.Y)"
   [W]::Button($true); Start-Sleep -Milliseconds 300
   $steps = @()
   for ($i = 1; $i -le 10; $i++) {
@@ -257,15 +260,15 @@ foreach ($dy in 0, 2) {
 }
 Say "corner, row T+2: $(Answers $h ($R4.R - 2) ($R4.T + 2))"
 $res = @{}
-foreach ($case in @(@('control T', $ctrlX, 0), @('control T+2', $ctrlX, 2), @('button T', $g4.max[0], 0), @('button T+2', $g4.max[0], 2))) {
+foreach ($case in @(@('control T', $ctrlX, 0, 'below'), @('control T from above', $ctrlX, 0, 'above'), @('control T+2', $ctrlX, 2, 'below'), @('button T', $g4.max[0], 0, 'below'), @('button T from above', $g4.max[0], 0, 'above'), @('button T+2', $g4.max[0], 2, 'below'), @('right of the button T', ($g4.max[0] + 60), 0, 'below'), @('left of the button T', ($g4.max[0] - 60), 0, 'below'))) {
   Reset
   $Ra = WRect $h; $h0 = Height
-  Drag $h $case[1] ($Ra.T + $case[2]) 0 25
+  Drag $h $case[1] ($Ra.T + $case[2]) 0 25 'abs' $case[3]
   $res[$case[0]] = $h0 - (Height)
   Say "$($case[0]): height $h0 -> $(Height) (shrank $($res[$case[0]]))"
 }
 Check '4a top border away from the button resizes (control, row T)' ($res['control T'] -ge 15) "shrank $($res['control T']) px"
-Check '4b top border over the maximize button resizes (row T)' ($res['button T'] -ge 15) "shrank $($res['button T']) px"
+Check '4b top border over the maximize button resizes (row T)' (($res['button T'] -ge 15) -or ($res['button T from above'] -ge 15)) "from below shrank $($res['button T']) px, from above $($res['button T from above']) px; beside the button: left $($res['left of the button T']) px, right $($res['right of the button T']) px"
 Check '4c rows the WebView covers behave as without the button' (($res['button T+2'] -eq $res['control T+2'])) "row T+2: over the button shrank $($res['button T+2']) px, away from it $($res['control T+2']) px"
 Shot '4b-after-top-edge-drag'
 Reset

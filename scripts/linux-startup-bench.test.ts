@@ -290,6 +290,18 @@ describe("the real script on a private sway", () => {
 		expect((JSON.parse(readFileSync(join(dir, "out.json"), "utf8")) as Report).runs[0].evidence).toBe(ev);
 	});
 
+	// #591: a soak of many warm starts must go past a miss, keep the evidence of each and count them; --hold is how long a started app stays.
+	test.skipIf(!hasSway)("--keep-going runs every start, keeps the evidence of each miss and counts them", () => {
+		const app = fake("flaky", `n=$(cat "$HOME/.flaky" 2>/dev/null || echo 0)\necho $((n+1)) > "$HOME/.flaky"\n[ "$n" = 1 ] && exec sleep 30\nprintf '5.0 main\\n77.5 js:ready:gate\\n' >> "$ATLAS_BOOT_TRACE"\nexec sleep 30`);
+		const out = join(dir, "soak/report.json");
+		const x = Bun.spawnSync(["bun", script, "--runs", "4", "--idle-cpu", "0", "--hold", "0", "--ready-timeout", "3", "--keep-going", "--no-check", "--out", out, app], { cwd: root, stdout: "pipe", stderr: "pipe" });
+		const err = x.stderr.toString();
+		expect(x.exitCode).toBe(0);
+		expect(err).toContain("4 starts, 1 never reached app_ready");
+		expect((JSON.parse(readFileSync(out, "utf8")) as Report).runs.map((r) => r.readyMs === null)).toEqual([false, true, false, false]);
+		expect(existsSync(join(dir, "soak/evidence/run-2/evidence.json"))).toBe(true);
+	}, 60_000);
+
 	// The trace is the contract with boot.rs: an app that writes js:ready:gate to ATLAS_BOOT_TRACE has reached app_ready.
 	test.skipIf(!hasSway)("an app that writes js:ready:gate to ATLAS_BOOT_TRACE gets its time reported", () => {
 		const app = fake("ready", `printf '5.0 main\\n77.5 js:ready:gate\\n78.0 show:ready\\n' >> "$ATLAS_BOOT_TRACE"\nexec sleep 30`);

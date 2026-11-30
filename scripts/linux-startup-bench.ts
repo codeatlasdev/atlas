@@ -12,6 +12,9 @@
 //   --idle-settle S   seconds after `app_ready` before the memory snapshot (default 30)
 //   --idle-cpu S      seconds the idle CPU is averaged over, after the snapshot (default 60); 0 skips the idle run
 //   --ready-timeout S seconds for `app_ready` to arrive (default 90)
+//   --hold S          seconds a started app is kept after `app_ready` before it is stopped (default 4)
+//   --keep-going      do not stop at the first start without `app_ready`: a soak of N starts that keeps the evidence of every miss and
+//                     prints how many there were (the run still fails when there is one)
 //   --size WxH        virtual display (default 1440x900)
 //   --env K=V         extra environment for the app (repeatable; CI passes WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1)
 //   --out FILE        where the JSON report goes (default linux-startup-out/report.json)
@@ -583,11 +586,12 @@ async function inner() {
 	seedProbeRc(process.env.HOME as string);
 	const results: Run[] = [];
 	let failed = false;
+	const holdS = Number(arg("hold", "4"));
 	const one = async (kind: Run["kind"], i: number) => {
 		const tag = `${process.pid}-${i}`;
 		const trace = join(tmp, `trace-${i}.txt`);
 		const l = await launch({ bin, envs, kind, trace, tag, readyTimeoutS: readyS, evidenceDir: join(dirname(resolve(out)), "evidence", `run-${i + 1}`) });
-		if (l.run.readyMs !== null) await Bun.sleep(4000); // the hostd spawn and the login-shell probes finish after app_ready
+		if (l.run.readyMs !== null) await Bun.sleep(holdS * 1000); // the hostd spawn and the login-shell probes finish after app_ready
 		l.run.marks = existsSync(trace) ? parseTrace(readFileSync(trace, "utf8")) : l.run.marks;
 		const log = join(process.env.HOME as string, ".bench-probes");
 		l.run.loginShells = existsSync(log) ? countProbes(readFileSync(log, "utf8")) : {};
@@ -602,8 +606,9 @@ async function inner() {
 		// The first launch of a fresh HOME shows the welcome deck, which animates at 60 fps (under llvmpipe that is ~50% of a core, the
 		// whole of the "idle" CPU of a fresh install). Everything after it, idle included, is the app of someone who finished onboarding.
 		if (i === 0) finishOnboarding(process.env.HOME as string);
-		if (failed) break;
+		if (failed && !flag("keep-going")) break;
 	}
+	if (flag("keep-going")) console.error(`${results.length} starts, ${results.filter((x) => x.readyMs === null).length} never reached app_ready`);
 	let idle: Idle | null = null;
 	let mach = machine(null);
 	if (!failed && cpuS > 0) {

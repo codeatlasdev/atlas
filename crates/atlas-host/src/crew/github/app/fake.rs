@@ -141,7 +141,7 @@ pub(crate) fn conversion() -> Value {
         "client_secret": CLIENT_SECRET, "webhook_secret": WEBHOOK_SECRET, "pem": KEY,
         "owner": {"login": "acme", "id": 1, "type": "Organization"},
         "permissions": {"contents": "write", "pull_requests": "write", "issues": "write",
-                        "checks": "read", "actions": "read", "metadata": "read"},
+                        "checks": "read", "actions": "read", "statuses": "read", "metadata": "read"},
         "events": ["issues"], "created_at": "2026-11-19T10:00:00Z"
     })
 }

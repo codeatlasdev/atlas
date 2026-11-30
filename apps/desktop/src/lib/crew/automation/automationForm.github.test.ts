@@ -19,6 +19,14 @@ describe("a task that came from GitHub", () => {
 		expect(out.origin.number).toBe(12);
 		expect(out.origin.reply_comment_id).toBe(9001);
 	});
+
+	// #803: a task from a PR event carries the PR's number, branch and base.
+	test("keeps the base and kind of a ci_passed task", () => {
+		const out = normalizeTask(fixture.pr_task);
+		expect(out.origin).toEqual(fixture.pr_task.origin);
+		expect(out.origin.kind).toBe("ci_passed");
+		expect(out.origin.base).toBe("main");
+	});
 });
 
 // Incident guarded: the editor rebuilt a GitHub automation as {type, repo, events}, and

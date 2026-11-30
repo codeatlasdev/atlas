@@ -27,6 +27,7 @@
 				"issues": "write",
 				"metadata": "read",
 				"pull_requests": "write",
+				"statuses": "read",
 				"workflows": "write"
 			},
 			"description": "Atlas Crew on my box: crewmates that work on the repositories you pick.",
@@ -58,7 +59,8 @@
 				"contents": "write",
 				"issues": "write",
 				"metadata": "read",
-				"pull_requests": "write"
+				"pull_requests": "write",
+				"statuses": "read"
 			},
 			"description": "Atlas Crew on my box: crewmates that work on the repositories you pick.",
 			"hook_attributes": {
@@ -95,7 +97,8 @@
 				"contents": "write",
 				"issues": "write",
 				"metadata": "read",
-				"pull_requests": "write"
+				"pull_requests": "write",
+				"statuses": "read"
 			},
 			"slug": "atlas-crew-box",
 			"webhook": {

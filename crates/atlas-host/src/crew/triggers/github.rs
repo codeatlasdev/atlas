@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use super::github_events::{Cfg, decide};
+use super::github_events::{Cfg, ci_passed_open_prs, decide};
 use crate::crew::github::GithubApi;
 use crate::crew::store::{Crewmate, Trigger, TriggerKind};
 use crate::server::Hub;
@@ -148,6 +148,10 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
             );
             hold(key);
         }
+        // What is already green is history too: claimed now, so only the commits whose checks pass from here on fire.
+        if wants_ci_passed(&cfg) {
+            poll_ci(hub, api, crewmate, trigger, &cfg, &seen_path, true).await;
+        }
         return;
     }
 
@@ -214,14 +218,110 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
             );
         }
     }
+    // `ci_passed` is not in the feed: the open PRs' head commits are asked about, a bounded number per poll.
+    if wants_ci_passed(&cfg) {
+        poll_ci(hub, api, crewmate, trigger, &cfg, &seen_path, false).await;
+    }
     // Back to normal polling once the whole feed was dealt with.
     if resuming && !undecided {
         let _ = std::fs::remove_file(&hooked);
     }
 }
 
+/// Whether the trigger asked for `ci_passed`.
+fn wants_ci_passed(cfg: &Cfg) -> bool {
+    cfg.events.iter().any(|e| e == "ci_passed")
+}
+
+/// The poll's `ci_passed` (no GitHub App, so no `check_run` delivery): the head commits of the repo's open PRs whose
+/// checks all passed, each claimed in the seen file before it fires, so it fires once however often it is asked. With
+/// `baseline` (a trigger's first poll) they are claimed and not fired: a commit that was already green is history.
+async fn poll_ci(
+    hub: &Arc<Hub>,
+    api: &dyn GithubApi,
+    crewmate: &Crewmate,
+    trigger: &Trigger,
+    cfg: &Cfg,
+    seen_path: &std::path::Path,
+    baseline: bool,
+) {
+    let TriggerKind::Github { repo, .. } = &trigger.kind else {
+        return;
+    };
+    let claimed = load_seen(seen_path);
+    let fired = match ci_passed_open_prs(api, repo, cfg, &|k| claimed.contains(k)).await {
+        Ok(f) => f,
+        Err(e) => {
+            // i18n-ignore: log
+            eprintln!("triggers/github: {repo}: open PRs: {e}");
+            return;
+        }
+    };
+    for f in fired {
+        let Some(claim_key) = f.claim.as_deref() else {
+            continue;
+        };
+        match claim(seen_path, claim_key) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(e) => {
+                // i18n-ignore: log
+                eprintln!(
+                    "triggers/github: {repo}: cannot record {claim_key} for crewmate {}: {e}; not fired, not polled for {} min",
+                    crewmate.id,
+                    BACKOFF.as_secs() / 60
+                );
+                hold(format!("{}:{}", crewmate.id, trigger.id));
+                return;
+            }
+        }
+        if baseline {
+            continue;
+        }
+        super::fire(
+            hub,
+            &crewmate.id,
+            &trigger.id,
+            &trigger.prompt,
+            super::Event::Github {
+                text: &f.event,
+                origin: f.origin,
+            },
+        );
+    }
+}
+
+/// Held while a claim is read and written: a webhook of the same trigger may claim the same commit at once (three
+/// `check_run` deliveries end within a second), and exactly one of them must win.
+static CLAIMS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// Claim `key` in the seen file at `path`: `true` when it was not there (it is now, flushed to disk), `false` when it
+/// was. Durable before it fires, like an event id: a crash can lose a fire, never repeat one.
+pub(super) fn claim(path: &std::path::Path, key: &str) -> std::io::Result<bool> {
+    let _held = CLAIMS.lock();
+    if load_seen(path).contains(key) {
+        return Ok(false);
+    }
+    append_seen(path, &[key])?;
+    Ok(true)
+}
+
+/// [`claim`] for a webhook delivery. The trigger's webhook is then what covers its repo, so the poll must not take the
+/// seen file for a new trigger's baseline (it would answer the feed's old events): the covered marker is written too.
+pub(super) fn claim_from_hook(
+    dir: &std::path::Path,
+    trigger_id: &str,
+    key: &str,
+) -> std::io::Result<bool> {
+    let hooked = dir.join(format!("{trigger_id}_seen.hooked"));
+    if !hooked.exists() {
+        std::fs::write(&hooked, b"")?;
+    }
+    claim(&dir.join(format!("{trigger_id}_seen.jsonl")), key)
+}
+
 /// When a feed event happened, in unix seconds.
-fn created_at(ev: &serde_json::Value) -> Option<i64> {
+pub(super) fn created_at(ev: &serde_json::Value) -> Option<i64> {
     Some(
         ev["created_at"]
             .as_str()?

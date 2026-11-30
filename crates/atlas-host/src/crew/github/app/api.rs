@@ -145,6 +145,16 @@ impl GithubApi for Routed {
         })
     }
 
+    fn rest_get(&self, repo: &str, path: &str) -> Call<'_, Value> {
+        let (repo, path) = (repo.to_string(), path.to_string());
+        Box::pin(async move {
+            match self.get(&repo, &format!("repos/{repo}/{path}")).await? {
+                Some(v) => Ok(v),
+                None => self.cli.rest_get(&repo, &path).await,
+            }
+        })
+    }
+
     /// What `gh run view --log-failed` prints, from the REST API: the log of each failed job of the run.
     fn failed_log(&self, repo: &str, run_id: u64) -> Call<'_, String> {
         let repo = repo.to_string();

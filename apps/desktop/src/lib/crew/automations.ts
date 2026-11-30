@@ -104,6 +104,10 @@ function githubEventPhrase(event: string): string {
 			return m.crew_automation_describe_github_issue_opened();
 		case "ci_failed":
 			return m.crew_automation_describe_github_ci_failed();
+		case "ci_passed":
+			return m.crew_automation_describe_github_ci_passed();
+		case "pr_synchronize":
+			return m.crew_automation_describe_github_pr_synchronize();
 		case "release":
 			return m.crew_automation_describe_github_release();
 		case "mention":

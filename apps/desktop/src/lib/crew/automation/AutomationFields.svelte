@@ -17,6 +17,8 @@
 		{ ev: "pr_review_requested", label: m.crew_automation_fields_github_review_requested() },
 		{ ev: "issue_opened", label: m.crew_automation_fields_github_issue_opened() },
 		{ ev: "ci_failed", label: m.crew_automation_fields_github_ci_failed() },
+		{ ev: "ci_passed", label: m.crew_automation_fields_github_ci_passed() },
+		{ ev: "pr_synchronize", label: m.crew_automation_fields_github_pr_synchronize() },
 		{ ev: "release", label: m.crew_automation_fields_github_release() },
 		{ ev: "mention", label: m.crew_automation_fields_github_mention() },
 		{ ev: "issue_assigned", label: m.crew_automation_fields_github_issue_assigned() },

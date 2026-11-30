@@ -31,6 +31,13 @@ pub(crate) struct FakeGithub {
     pub writes: Mutex<Vec<Write>>,
     /// Fail every create/edit with this message.
     pub write_error: Mutex<Option<String>>,
+    /// `GET repos/<repo>/<path>` by path (with its query), for [`GithubApi::rest_get`]: what GitHub's REST API answers.
+    /// A path nobody staged is a 404.
+    pub rest: Mutex<HashMap<String, Value>>,
+    /// Paths `rest_get` fails on, with the message (a GitHub status line such as `GitHub answered 403: ...`).
+    pub rest_errors: Mutex<HashMap<String, String>>,
+    /// Every path `rest_get` was asked for, in order: what the crew spent API calls on.
+    pub rest_reads: Mutex<Vec<String>>,
     next_comment: Mutex<u64>,
 }
 
@@ -44,6 +51,23 @@ impl FakeGithub {
 
     pub(crate) fn writes(&self) -> Vec<Write> {
         self.writes.lock().clone()
+    }
+
+    /// Stage the answer of `GET repos/<repo>/<path>`.
+    pub(crate) fn stage(&self, path: &str, body: Value) {
+        self.rest.lock().insert(path.to_string(), body);
+    }
+
+    /// Make `GET repos/<repo>/<path>` fail with `message`.
+    pub(crate) fn stage_error(&self, path: &str, message: &str) {
+        self.rest_errors
+            .lock()
+            .insert(path.to_string(), message.to_string());
+    }
+
+    /// The paths `rest_get` was asked for so far.
+    pub(crate) fn reads(&self) -> Vec<String> {
+        self.rest_reads.lock().clone()
     }
 
     /// How many times the poll read `repo`'s events. Only the Unix-only `github_webhook` tests ask.
@@ -90,6 +114,14 @@ impl GithubApi for FakeGithub {
             self.review_comments.lock().get(&id).cloned(),
             format!("review comment {id}"),
         );
+        Box::pin(async move { v })
+    }
+    fn rest_get(&self, _repo: &str, path: &str) -> Call<'_, Value> {
+        self.rest_reads.lock().push(path.to_string());
+        let v = match self.rest_errors.lock().get(path) {
+            Some(e) => Err(e.clone()),
+            None => found(self.rest.lock().get(path).cloned(), path.to_string()),
+        };
         Box::pin(async move { v })
     }
     fn failed_log(&self, _repo: &str, run_id: u64) -> Call<'_, String> {

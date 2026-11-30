@@ -386,6 +386,7 @@ mod tests {
             comment_id: None,
             branch: Some(b.into()),
             reply_comment_id: None,
+            base: None,
             requester: None,
         };
         t.origin = Some(origin("feat/x"));

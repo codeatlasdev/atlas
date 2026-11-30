@@ -8,7 +8,9 @@
 
 use serde_json::Value;
 
+use super::github::created_at;
 use super::{author_allowed, untrusted_event};
+use crate::crew::github::checks::{self, RequiredCache};
 use crate::crew::github::{GithubApi, REPLY_MARKER};
 use crate::crew::store::{Crewmate, GithubOrigin, GithubOriginKind, Trigger, TriggerKind};
 
@@ -67,6 +69,10 @@ pub(crate) struct Fired {
     /// The `{{event}}` text, already wrapped as untrusted.
     pub event: String,
     pub origin: Option<GithubOrigin>,
+    /// A key the caller must claim in the trigger's seen file before it fires this task, and drop the task when it was
+    /// claimed already: what makes `ci_passed` fire once per head commit however many check runs (or deliveries, or
+    /// polls) say the same thing.
+    pub claim: Option<String>,
 }
 
 pub(crate) async fn decide(
@@ -253,17 +259,148 @@ pub(crate) async fn decide(
                 branch,
             )))
         }
+        // A check run that ended well: the PR of its commit, if every check of that commit did.
+        ("CheckRunEvent", _)
+            if wants("ci_passed")
+                && matches!(
+                    p["check_run"]["conclusion"].as_str(),
+                    Some("success" | "neutral" | "skipped")
+                ) =>
+        {
+            let run = &p["check_run"];
+            let sha = run["head_sha"]
+                .as_str()
+                .ok_or("check run without a commit")?;
+            let mut numbers: Vec<u64> = run["pull_requests"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|pr| pr["number"].as_u64())
+                .collect();
+            // A check run of a fork's commit lists no PR: ask GitHub which PRs the commit is in.
+            if numbers.is_empty() {
+                let prs = api.rest_get(repo, &format!("commits/{sha}/pulls")).await?;
+                numbers = prs
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|pr| pr["state"] == "open")
+                    .filter_map(|pr| pr["number"].as_u64())
+                    .collect();
+            }
+            let mut required = RequiredCache::new();
+            for number in numbers {
+                let pr = api.rest_get(repo, &format!("pulls/{number}")).await?;
+                // A check of an older commit that ends after a push is not about the PR's head any more.
+                if pr["head"]["sha"].as_str() != Some(sha) {
+                    continue;
+                }
+                if let Some(f) = ci_passed_for(api, repo, &pr, cfg, &mut required).await? {
+                    return Ok(Some(f));
+                }
+            }
+            Ok(None)
+        }
+        // Commits pushed to a PR (webhook only: the events feed lists a `PushEvent` instead, below).
+        ("PullRequestEvent", "synchronize") if wants("pr_synchronize") => {
+            let number = p["pull_request"]["number"]
+                .as_u64()
+                .ok_or("event without a number")?;
+            if ev["actor"]["login"]
+                .as_str()
+                .is_some_and(|l| l.eq_ignore_ascii_case(&cfg.own_login))
+            {
+                return Ok(None);
+            }
+            let pr = api.rest_get(repo, &format!("pulls/{number}")).await?;
+            synchronized(repo, &pr, cfg)
+        }
+        // The poll's `pr_synchronize`: a push to a branch that has an open PR, whose head is the pushed commit.
+        ("PushEvent", _) if wants("pr_synchronize") => {
+            let Some(branch) = p["ref"]
+                .as_str()
+                .and_then(|r| r.strip_prefix("refs/heads/"))
+            else {
+                return Ok(None);
+            };
+            let (before, head) = (
+                p["before"].as_str().unwrap_or(""),
+                p["head"].as_str().unwrap_or(""),
+            );
+            let none = |s: &str| s.is_empty() || s.bytes().all(|b| b == b'0');
+            // A branch just created or just deleted, or the crew's own push.
+            if none(before)
+                || none(head)
+                || ev["actor"]["login"]
+                    .as_str()
+                    .is_some_and(|l| l.eq_ignore_ascii_case(&cfg.own_login))
+            {
+                return Ok(None);
+            }
+            let owner = repo.split('/').next().unwrap_or(repo);
+            let prs = api
+                .rest_get(repo, &format!("pulls?state=open&head={owner}:{branch}"))
+                .await?;
+            let Some(pr) = prs
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|pr| pr["head"]["sha"].as_str() == Some(head))
+            else {
+                return Ok(None);
+            };
+            // The push that opened the PR is `pr_opened`'s, not a new commit on it.
+            if created_at(pr)
+                .zip(created_at(ev))
+                .is_some_and(|(opened, pushed)| opened >= pushed)
+            {
+                return Ok(None);
+            }
+            synchronized(repo, pr, cfg)
+        }
         ("IssuesEvent", "opened") if wants("issue_opened") => {
-            legacy(api, repo, ev_type, &p["issue"], cfg).await
+            let number = p["issue"]["number"]
+                .as_u64()
+                .ok_or("event without a number")?;
+            let issue = api.issue(repo, number).await?;
+            if !trusted(cfg, &[&issue]) {
+                return Ok(None);
+            }
+            let text = format!("Issue {repo}#{number} \"{}\" was opened.", title_of(&issue));
+            Ok(Some(fired(
+                text,
+                repo,
+                GithubOriginKind::IssueOpened,
+                Some(number),
+                None,
+                None,
+            )))
         }
         ("PullRequestEvent", "opened") if wants("pr_opened") => {
-            legacy(api, repo, ev_type, &p["pull_request"], cfg).await
+            about_pr(
+                api,
+                repo,
+                &p["pull_request"],
+                (GithubOriginKind::PrOpened, "was opened"),
+                cfg,
+            )
+            .await
         }
         // The feed reports a review request as a PullRequestEvent; the old type name never occurs.
         ("PullRequestEvent", "review_requested") | ("PullRequestReviewRequestedEvent", _)
             if wants("pr_review_requested") =>
         {
-            legacy(api, repo, ev_type, &p["pull_request"], cfg).await
+            about_pr(
+                api,
+                repo,
+                &p["pull_request"],
+                (
+                    GithubOriginKind::PrReviewRequested,
+                    "has a review requested from you",
+                ),
+                cfg,
+            )
+            .await
         }
         ("ReleaseEvent", _) if wants("release") => {
             let name = p["release"]["name"]
@@ -273,31 +410,89 @@ pub(crate) async fn decide(
             Ok(Some(Fired {
                 event: untrusted_event("a GitHub event", &text),
                 origin: None,
+                claim: None,
             }))
         }
         _ => Ok(None),
     }
 }
 
-/// An event the trigger wants that only says "this happened to that issue or PR": the title, once
-/// the real association of whoever opened it is known to be accepted.
-async fn legacy(
+/// An event the trigger wants that says "this happened to that PR": its number, branch and base from the event's
+/// `pull_request` (the feed lists only `{base, head, number}`), and the title once the real association of whoever opened
+/// it is known to be accepted.
+async fn about_pr(
     api: &dyn GithubApi,
     repo: &str,
-    ev_type: &str,
-    subject: &Value,
+    pr: &Value,
+    (kind, what): (GithubOriginKind, &str),
     cfg: &Cfg,
 ) -> Result<Option<Fired>, String> {
-    let number = subject["number"].as_u64().ok_or("event without a number")?;
+    let number = pr["number"].as_u64().ok_or("event without a number")?;
     let obj = api.issue(repo, number).await?;
     if !trusted(cfg, &[&obj]) {
         return Ok(None);
     }
-    let text = format!("{ev_type} in {repo}: {}", title_of(&obj));
-    Ok(Some(Fired {
-        event: untrusted_event("a GitHub event", &text),
-        origin: None,
-    }))
+    let refs = Refs::of(pr);
+    let text = format!(
+        "Pull request {repo}#{number} \"{}\" {what}{}.",
+        title_of(&obj),
+        refs.describe()
+    );
+    Ok(Some(
+        fired(text, repo, kind, Some(number), None, refs.branch()).base(refs.base),
+    ))
+}
+
+/// The two ends of a pull request, as the event or the REST object names them.
+struct Refs<'a> {
+    head: Option<&'a str>,
+    base: Option<&'a str>,
+    /// The head lives in another repository: its branch is not one the crew's checkout has.
+    fork: bool,
+}
+
+impl<'a> Refs<'a> {
+    fn of(pr: &'a Value) -> Self {
+        let (head, base) = (&pr["head"], &pr["base"]);
+        // Both the feed's trimmed object and the REST one carry the repository id.
+        let fork = matches!(
+            (head["repo"]["id"].as_u64(), base["repo"]["id"].as_u64()),
+            (Some(h), Some(b)) if h != b
+        );
+        let name = |r: &'a Value| r["ref"].as_str().filter(|s| !s.is_empty());
+        Self {
+            head: name(head),
+            base: name(base),
+            fork,
+        }
+    }
+
+    /// The branch the work is on; none for a fork.
+    fn branch(&self) -> Option<String> {
+        self.head.filter(|_| !self.fork).map(String::from)
+    }
+
+    /// ` (branch x into y)`, ` (branch x from a fork into y)`, or nothing when the event names neither end.
+    fn describe(&self) -> String {
+        let from = self
+            .head
+            .map(|h| format!("branch {h}{}", if self.fork { " from a fork" } else { "" }));
+        match (from, self.base) {
+            (Some(h), Some(b)) => format!(" ({h} into {b})"),
+            (Some(h), None) => format!(" ({h})"),
+            (None, Some(b)) => format!(" (into {b})"),
+            (None, None) => String::new(),
+        }
+    }
+}
+
+impl Fired {
+    fn base(mut self, base: Option<&str>) -> Self {
+        if let Some(o) = &mut self.origin {
+            o.base = base.map(String::from);
+        }
+        self
+    }
 }
 
 fn fired(
@@ -310,16 +505,139 @@ fn fired(
 ) -> Fired {
     Fired {
         event: untrusted_event("a GitHub event", &text),
+        claim: None,
         origin: Some(GithubOrigin {
             repo: repo.to_string(),
             kind,
             number,
             comment_id,
             branch,
+            base: None,
             reply_comment_id: None,
             requester: None,
         }),
     }
+}
+
+/// The claim key of `ci_passed` for a commit: once per head commit, in the trigger's seen file.
+fn claim_key(repo: &str, sha: &str) -> String {
+    format!("ci_passed:{}:{sha}", repo.to_ascii_lowercase())
+}
+
+/// `pr_synchronize` for an open PR whose author is accepted. `pr` is the REST object (`pulls/<n>`).
+fn synchronized(repo: &str, pr: &Value, cfg: &Cfg) -> Result<Option<Fired>, String> {
+    let number = pr["number"].as_u64().ok_or("PR without a number")?;
+    if pr["state"] != "open" || !trusted(cfg, &[pr]) {
+        return Ok(None);
+    }
+    let refs = Refs::of(pr);
+    let text = format!(
+        "New commits were pushed to pull request {repo}#{number} \"{}\"{}, head {}.",
+        title_of(pr),
+        refs.describe(),
+        pr["head"]["sha"].as_str().unwrap_or("?"),
+    );
+    Ok(Some(
+        fired(
+            text,
+            repo,
+            GithubOriginKind::PrSynchronize,
+            Some(number),
+            None,
+            refs.branch(),
+        )
+        .base(refs.base),
+    ))
+}
+
+/// `ci_passed` for an open PR (the REST object): its head commit's checks, when its author is accepted. `required`
+/// caches the required checks per base branch for the caller's round.
+async fn ci_passed_for(
+    api: &dyn GithubApi,
+    repo: &str,
+    pr: &Value,
+    cfg: &Cfg,
+    required: &mut RequiredCache,
+) -> Result<Option<Fired>, String> {
+    let number = pr["number"].as_u64().ok_or("PR without a number")?;
+    let (Some(sha), Some(base)) = (pr["head"]["sha"].as_str(), pr["base"]["ref"].as_str()) else {
+        return Ok(None);
+    };
+    // The author is checked before anything is looked up: a stranger's PR costs no API call.
+    if pr["state"] != "open" || !trusted(cfg, &[pr]) {
+        return Ok(None);
+    }
+    let Some(passed) = checks::passed(api, repo, base, sha, required).await? else {
+        return Ok(None);
+    };
+    let ran = if passed.ran == 0 {
+        format!("0 ran, {} skipped (all skipped)", passed.skipped)
+    } else {
+        format!("{} ran, {} skipped", passed.ran, passed.skipped)
+    };
+    let refs = Refs::of(pr);
+    let text = format!(
+        "Every check passed on pull request {repo}#{number} \"{}\"{}, head {sha}: {ran}.",
+        title_of(pr),
+        refs.describe(),
+    );
+    let mut f = fired(
+        text,
+        repo,
+        GithubOriginKind::CiPassed,
+        Some(number),
+        None,
+        refs.branch(),
+    )
+    .base(refs.base);
+    f.claim = Some(claim_key(repo, sha));
+    Ok(Some(f))
+}
+
+/// How many open PRs one poll looks the checks of up: the most recently updated, so a repository with hundreds of open
+/// PRs costs the same as one with ten. At most `1 + 2 × MAX_CI_PRS` calls, plus 2 per base branch once checks pass.
+pub(crate) const MAX_CI_PRS: usize = 10;
+
+/// The poll's `ci_passed`: the open PRs of `repo` whose head commit's checks all passed and that `claimed` does not
+/// know yet, newest first. A PR whose lookup fails is logged and left for the next poll.
+pub(crate) async fn ci_passed_open_prs(
+    api: &dyn GithubApi,
+    repo: &str,
+    cfg: &Cfg,
+    claimed: &(dyn Fn(&str) -> bool + Sync),
+) -> Result<Vec<Fired>, String> {
+    let list = api
+        .rest_get(
+            repo,
+            "pulls?state=open&sort=updated&direction=desc&per_page=30",
+        )
+        .await?;
+    let mut required = RequiredCache::new();
+    let (mut out, mut looked) = (Vec::new(), 0);
+    for pr in list.as_array().into_iter().flatten() {
+        if looked == MAX_CI_PRS {
+            break;
+        }
+        let Some(sha) = pr["head"]["sha"].as_str() else {
+            continue;
+        };
+        if claimed(&claim_key(repo, sha)) || !trusted(cfg, &[pr]) {
+            continue;
+        }
+        looked += 1;
+        match ci_passed_for(api, repo, pr, cfg, &mut required).await {
+            Ok(Some(f)) => out.push(f),
+            Ok(None) => {}
+            Err(e) => {
+                // i18n-ignore: log
+                eprintln!(
+                    "triggers/github: {repo}: checks of PR {}: {e}; will retry",
+                    pr["number"]
+                );
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Every object whose text reaches the prompt must come from an accepted author. No association
@@ -437,13 +755,17 @@ fn plain_ref(b: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'/' | b'-'))
 }
 
-/// The instruction that makes a CI-fix or review-comment task work on the PR's own branch: the one
-/// part of such a task the crewmate's instructions (not the untrusted block) must carry. `None`
-/// for any other task and for a branch name that is not a plain ref.
+/// The instruction that makes a task about a PR's own work (a CI fix, a review comment, a new PR) work on its branch: the
+/// one part of such a task the crewmate's instructions (not the untrusted block) must carry. `None` for any other task
+/// (a review request is read, not pushed to) and for a branch name that is not a plain ref.
 pub(crate) fn branch_instruction(origin: &GithubOrigin) -> Option<String> {
     if !matches!(
         origin.kind,
-        GithubOriginKind::CiFailed | GithubOriginKind::PrReviewComment
+        GithubOriginKind::CiFailed
+            | GithubOriginKind::PrReviewComment
+            | GithubOriginKind::PrOpened
+            | GithubOriginKind::CiPassed
+            | GithubOriginKind::PrSynchronize
     ) {
         return None;
     }

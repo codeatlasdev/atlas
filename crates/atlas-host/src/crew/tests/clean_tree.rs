@@ -90,7 +90,7 @@ fn shared_clone(hostd: &Path) -> PathBuf {
 /// `git status --porcelain`, then the files of the tree.
 const LOOK: &str = r#"
 mkdir -p "$LOG"
-n=$(ls "$LOG" | wc -l)
+n=$(ls "$LOG" | wc -l | tr -d " ")
 { git rev-parse --abbrev-ref HEAD; echo "--status"; git status --porcelain; echo "--files"; ls; } > "$LOG/tmp-$n"
 mv "$LOG/tmp-$n" "$LOG/run-$n"
 "#;

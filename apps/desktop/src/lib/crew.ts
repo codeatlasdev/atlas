@@ -211,10 +211,21 @@ export interface Crewmate {
 /** Where a task from GitHub came from and where its reply goes (hostd's `GithubOrigin`). */
 export interface GithubOrigin {
 	repo: string;
-	kind: "mention" | "issue_assigned" | "ci_failed" | "pr_review_comment";
+	kind:
+		| "mention"
+		| "issue_assigned"
+		| "ci_failed"
+		| "pr_review_comment"
+		| "pr_opened"
+		| "pr_review_requested"
+		| "issue_opened"
+		| "ci_passed"
+		| "pr_synchronize";
 	number?: number;
 	comment_id?: number;
 	branch?: string;
+	/** The branch a PR merges into (the PR kinds). */
+	base?: string;
 	reply_comment_id?: number;
 }
 

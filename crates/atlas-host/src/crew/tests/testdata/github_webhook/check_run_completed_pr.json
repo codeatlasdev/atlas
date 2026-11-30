@@ -1,0 +1,52 @@
+{
+  "action": "completed",
+  "check_run": {
+    "id": 141860276788,
+    "name": "Rust (Linux)",
+    "status": "completed",
+    "conclusion": "success",
+    "head_sha": "2c2960f66eee5fd01204906e1940f573c8514dd2",
+    "html_url": "https://github.com/codeatlasdev/atlas/actions/runs/46422263908/job/141860276788",
+    "app": {
+      "id": 15368,
+      "slug": "github-actions"
+    },
+    "check_suite": {
+      "id": 125562354595,
+      "head_branch": "dependabot/bun/bun-minor-patch-0facd8e386"
+    },
+    "pull_requests": [
+      {
+        "number": 828,
+        "head": {
+          "ref": "dependabot/bun/bun-minor-patch-0facd8e386",
+          "sha": "2c2960f66eee5fd01204906e1940f573c8514dd2"
+        },
+        "base": {
+          "ref": "main"
+        }
+      }
+    ]
+  },
+  "repository": {
+    "id": 1296269,
+    "full_name": "codeatlasdev/atlas",
+    "name": "atlas",
+    "private": true,
+    "owner": {
+      "login": "o",
+      "id": 583231,
+      "type": "Organization"
+    }
+  },
+  "sender": {
+    "login": "github-actions[bot]",
+    "id": 41898282,
+    "type": "Bot",
+    "site_admin": false
+  },
+  "installation": {
+    "id": 7,
+    "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNw=="
+  }
+}

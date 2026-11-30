@@ -15,6 +15,16 @@ pub enum GithubOriginKind {
     CiFailed,
     /// A review comment on a PR's diff.
     PrReviewComment,
+    /// A pull request was opened; `number`, `branch` and `base` are its own.
+    PrOpened,
+    /// A review of a pull request was requested; same fields as `PrOpened`.
+    PrReviewRequested,
+    /// An issue was opened.
+    IssueOpened,
+    /// Every check of a PR's head commit completed and none failed; `number`, `branch` and `base` are the PR's.
+    CiPassed,
+    /// Commits were pushed to an open PR; same fields as `CiPassed`.
+    PrSynchronize,
 }
 
 /// The issue, PR or comment a task answers. Serialized on the task as `origin`.
@@ -32,6 +42,9 @@ pub struct GithubOrigin {
     /// The branch the work belongs to (a PR's head, a failed run's branch): where a PR is looked up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// The branch a pull request merges into, for the kinds about a pull request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
     /// The progress comment the crewmate posted for this task, once it exists (so a restart keeps
     /// editing it instead of posting a second one).
     #[serde(default, skip_serializing_if = "Option::is_none")]

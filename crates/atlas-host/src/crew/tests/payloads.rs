@@ -112,6 +112,7 @@ fn github_origin_fixture_is_real_payload() {
         comment_id: Some(200),
         branch: Some("feat/parser".into()),
         reply_comment_id: Some(9001),
+        base: None,
         requester: None,
     });
     let trigger: Trigger = serde_json::from_value(json!({
@@ -122,11 +123,33 @@ fn github_origin_fixture_is_real_payload() {
                  "handle": "nami", "assignee": "nami-bot"}
     }))
     .unwrap();
-    let live = json!({"task": task, "trigger": trigger});
+    // #803: a task from a PR event carries the PR's base too.
+    let mut pr_task = Task::new(
+        "trigger",
+        "Every check passed on pull request o/r#12 [UNTRUSTED CONTENT ...]",
+    );
+    pr_task.id = "task-gh-2".to_string();
+    pr_task.ts = 1700000100;
+    pr_task.state = TaskState::Queued;
+    pr_task.no_auto = true;
+    pr_task.trigger_id = Some("gh".to_string());
+    pr_task.origin = Some(GithubOrigin {
+        repo: "o/r".into(),
+        kind: GithubOriginKind::CiPassed,
+        number: Some(12),
+        comment_id: None,
+        branch: Some("feat/parser".into()),
+        reply_comment_id: None,
+        base: Some("main".into()),
+        requester: None,
+    });
+    let live = json!({"task": task, "pr_task": pr_task, "trigger": trigger});
 
     // The keys the clients read.
     assert_eq!(live["task"]["origin"]["kind"], "pr_review_comment");
     assert_eq!(live["task"]["origin"]["reply_comment_id"], 9001);
+    assert_eq!(live["pr_task"]["origin"]["kind"], "ci_passed");
+    assert_eq!(live["pr_task"]["origin"]["base"], "main");
     assert_eq!(live["trigger"]["kind"]["handle"], "nami");
     assert_eq!(
         live["trigger"]["kind"]["authors"],

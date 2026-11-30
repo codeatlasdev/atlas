@@ -243,12 +243,16 @@ class CrewmateTask {
 class GithubOrigin {
   final String repo;
 
-  /// mention | issue_assigned | ci_failed | pr_review_comment, or a kind a newer crew server added (nothing here
-  /// switches on it, so it is read as sent).
+  /// mention | issue_assigned | ci_failed | pr_review_comment | pr_opened | pr_review_requested | issue_opened |
+  /// ci_passed | pr_synchronize, or a kind a newer crew server added (nothing here switches on it, so it is read as
+  /// sent).
   final String kind;
   final int? number;
   final int? commentId;
   final String? branch;
+
+  /// The branch a PR merges into (the PR kinds).
+  final String? base;
   final int? replyCommentId;
 
   const GithubOrigin({
@@ -257,6 +261,7 @@ class GithubOrigin {
     this.number,
     this.commentId,
     this.branch,
+    this.base,
     this.replyCommentId,
   });
 
@@ -266,6 +271,7 @@ class GithubOrigin {
     number: (j['number'] as num?)?.toInt(),
     commentId: (j['comment_id'] as num?)?.toInt(),
     branch: j['branch'] as String?,
+    base: j['base'] as String?,
     replyCommentId: (j['reply_comment_id'] as num?)?.toInt(),
   );
 }

@@ -13,6 +13,8 @@ const _githubEventOptions = [
   ('pr_review_requested', 'Review requested'),
   ('issue_opened', 'Issue opened'),
   ('ci_failed', 'CI fails'),
+  ('ci_passed', 'CI passes'),
+  ('pr_synchronize', 'PR updated'),
   ('release', 'Release published'),
   ('mention', 'You are mentioned'),
   ('issue_assigned', 'Issue assigned to you'),

@@ -143,16 +143,35 @@ async fn process(hub: &Arc<Hub>, event: &str, payload: &Value) {
                 continue;
             }
             match decide_delivery(api.clone(), event, payload, &watched, &cfg).await {
-                Ok(Some(fired)) => super::fire(
-                    hub,
-                    &crewmate.id,
-                    &trigger.id,
-                    &trigger.prompt,
-                    super::Event::Github {
-                        text: &fired.event,
-                        origin: fired.origin,
-                    },
-                ),
+                Ok(Some(fired)) => {
+                    // `ci_passed` fires once per head commit: every check run that ends says "passed" once the last
+                    // one has, and a re-run says it again.
+                    if let Some(key) = &fired.claim {
+                        let dir = hub.crew.store.crewmate_dir(&crewmate.id);
+                        match super::github::claim_from_hook(&dir, &trigger.id, key) {
+                            Ok(true) => {}
+                            Ok(false) => continue,
+                            Err(e) => {
+                                // i18n-ignore: log
+                                eprintln!(
+                                    "atlas crew: github webhook: cannot record {key} for crewmate {}: {e}; not fired",
+                                    crewmate.id
+                                );
+                                continue;
+                            }
+                        }
+                    }
+                    super::fire(
+                        hub,
+                        &crewmate.id,
+                        &trigger.id,
+                        &trigger.prompt,
+                        super::Event::Github {
+                            text: &fired.event,
+                            origin: fired.origin,
+                        },
+                    )
+                }
                 Ok(None) => {}
                 Err(e) => {
                     // i18n-ignore: log
@@ -244,6 +263,19 @@ impl GithubApi for FromPayload {
     }
     fn review_comment(&self, _repo: &str, id: u64) -> Call<'_, Value> {
         self.find(&["comment"], "review comment", id, "id")
+    }
+    /// The PR the delivery carries (a `synchronize` has the whole object, with its `author_association`) is answered
+    /// from it; every other read goes to GitHub.
+    fn rest_get(&self, repo: &str, path: &str) -> Call<'_, Value> {
+        let number = path
+            .strip_prefix("pulls/")
+            .and_then(|n| n.parse::<u64>().ok());
+        match number {
+            Some(n) if self.payload["pull_request"]["number"].as_u64() == Some(n) => {
+                self.find(&["pull_request"], "PR", n, "number")
+            }
+            _ => self.inner.rest_get(repo, path),
+        }
     }
     fn failed_log(&self, repo: &str, run_id: u64) -> Call<'_, String> {
         self.inner.failed_log(repo, run_id)

@@ -97,6 +97,8 @@ const _githubEventPhrase = <String, String>{
   'pr_review_requested': 'your review is requested',
   'issue_opened': 'an issue is opened',
   'ci_failed': 'CI fails',
+  'ci_passed': 'CI passes',
+  'pr_synchronize': 'commits are pushed to a PR',
   'release': 'a release is published',
   'mention': 'you are mentioned',
   'issue_assigned': 'an issue is assigned to you',

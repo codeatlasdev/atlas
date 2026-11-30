@@ -133,6 +133,8 @@ describe("describeTrigger", () => {
 		expect(d(["pr_opened"])).toBe("When a PR is opened in owner/repo");
 		expect(d(["ci_failed"])).toBe("When CI fails in owner/repo");
 		expect(d(["pr_review_requested"])).toBe("When your review is requested in owner/repo");
+		expect(d(["ci_passed"])).toBe("When CI passes in owner/repo");
+		expect(d(["pr_synchronize"])).toBe("When commits are pushed to a PR in owner/repo");
 		expect(d(["issue_opened"])).toBe("When an issue is opened in owner/repo");
 		expect(d(["release"])).toBe("When a release is published in owner/repo");
 		expect(d(["pr_opened", "ci_failed"])).toBe("When a PR is opened or CI fails in owner/repo");

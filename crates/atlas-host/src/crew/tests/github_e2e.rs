@@ -428,6 +428,245 @@ async fn a_failed_task_edits_the_comment_with_the_error() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// ─── ci_passed and pr_synchronize without a GitHub App: the poll (#803) ──────────────────────────────────────────────
+
+use super::github_pr_events::{
+    BRANCH, HEAD, NUMBER, REPO as PR_REPO, branch_query, pull, push_event, run, stage_runs,
+    stage_world,
+};
+
+/// A hostd polling the fake GitHub every 100 ms as it would every 2 minutes, with `api` as GitHub.
+async fn polling_hostd(
+    tmp: &tempfile::TempDir,
+    api: &Arc<FakeGithub>,
+) -> (HostClient, std::path::PathBuf, String) {
+    let dir = tmp.path().join("hostd");
+    *TEST_GITHUB_API.lock() = Some(api.clone());
+    *TEST_GITHUB_POLL.lock() = Some(Duration::from_millis(100));
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().done("ok").script(),
+    ));
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Nami").await;
+    (client, dir, id)
+}
+
+fn reset() {
+    *TEST_GITHUB_API.lock() = None;
+    *TEST_GITHUB_POLL.lock() = None;
+    crate::crew::runner::set_test_agent_bin(None);
+}
+
+fn check_run_reads(api: &FakeGithub) -> usize {
+    api.reads()
+        .iter()
+        .filter(|p| p.contains("/check-runs"))
+        .count()
+}
+
+async fn seen_of(dir: &std::path::Path, id: &str) -> String {
+    std::fs::read_to_string(dir.join("crew").join(id).join("gh_seen.jsonl")).unwrap_or_default()
+}
+
+// Acceptance of #803 without an App (the maintainers' poll fallback): the checks of an open PR's head commit are looked
+// up on the poll; one `ci_passed` task starts when they have all passed, not before, and never a second for that
+// commit, however many polls follow and whatever a re-run adds. A commit already claimed costs no more lookups.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_poll_starts_one_ci_passed_task_per_head_commit_and_stops_asking_about_it() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage_world(
+        &api,
+        &[
+            run("lint", "completed", Some("success")),
+            run("test", "completed", Some("success")),
+            run("build", "in_progress", None),
+        ],
+    );
+    let (client, dir, id) = polling_hostd(&tmp, &api).await;
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"repo": PR_REPO, "events": ["ci_passed"], "authors": ["contributor"]}),
+    )
+    .await;
+
+    // The third check is still running: the poll asks, and nothing starts.
+    until("the poll to look at the checks", async || {
+        (check_run_reads(&api) >= 2).then_some(())
+    })
+    .await;
+    assert!(tasks_of(&client, &id).await.is_empty());
+
+    stage_runs(
+        &api,
+        &[
+            run("lint", "completed", Some("success")),
+            run("test", "completed", Some("success")),
+            run("build", "completed", Some("success")),
+        ],
+    );
+    let task = until("the ci_passed task", async || {
+        tasks_of(&client, &id).await.first().cloned()
+    })
+    .await;
+    assert_eq!(task["origin"]["kind"], "ci_passed", "{task}");
+    assert_eq!(task["origin"]["number"], NUMBER);
+    assert_eq!(task["origin"]["branch"], BRANCH);
+    assert!(
+        task["prompt"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("#{NUMBER}"))
+    );
+    assert!(
+        seen_of(&dir, &id)
+            .await
+            .contains(&format!("ci_passed:{PR_REPO}:{HEAD}"))
+    );
+
+    // A re-run adds a check run on the same commit; the poll keeps coming. No second task, and no more lookups.
+    stage_runs(
+        &api,
+        &[
+            run("lint", "completed", Some("success")),
+            run("lint", "in_progress", None),
+        ],
+    );
+    let reads = check_run_reads(&api);
+    let polls = api
+        .reads()
+        .iter()
+        .filter(|p| *p == super::github_pr_events::OPEN_PRS)
+        .count();
+    until("more polls", async || {
+        (api.reads()
+            .iter()
+            .filter(|p| *p == super::github_pr_events::OPEN_PRS)
+            .count()
+            >= polls + 3)
+            .then_some(())
+    })
+    .await;
+    assert_eq!(
+        check_run_reads(&api),
+        reads,
+        "a claimed commit was looked up again"
+    );
+    assert_eq!(tasks_of(&client, &id).await.len(), 1);
+
+    reset();
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A trigger enabled while a PR is already green does not answer it (like the feed's old events): the commit is claimed
+// at the baseline and nothing starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_already_green_when_the_trigger_is_added_is_history() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    stage_world(&api, &[run("lint", "completed", Some("success"))]);
+    let (client, dir, id) = polling_hostd(&tmp, &api).await;
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"repo": PR_REPO, "events": ["ci_passed"], "authors": ["contributor"]}),
+    )
+    .await;
+    until("the baseline to claim the green commit", async || {
+        seen_of(&dir, &id)
+            .await
+            .contains(&format!("ci_passed:{PR_REPO}:{HEAD}"))
+            .then_some(())
+    })
+    .await;
+    let polls = api
+        .reads()
+        .iter()
+        .filter(|p| *p == super::github_pr_events::OPEN_PRS)
+        .count();
+    until("more polls", async || {
+        (api.reads()
+            .iter()
+            .filter(|p| *p == super::github_pr_events::OPEN_PRS)
+            .count()
+            >= polls + 3)
+            .then_some(())
+    })
+    .await;
+    assert!(tasks_of(&client, &id).await.is_empty());
+
+    reset();
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// Acceptance of #803 without an App: a push to a branch with an open PR starts one `pr_synchronize` task, a push to a
+// branch with no PR (here also the recorded one to `main`) none. The poll sees pushes in the events feed.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_poll_starts_one_pr_synchronize_task_for_a_push_to_an_open_pr_and_none_without_one() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let api = Arc::new(FakeGithub::new("nami-bot"));
+    api.stage(&branch_query(BRANCH), json!([pull()]));
+    api.stage(&branch_query("docs/crew-agent-platforms-study"), json!([]));
+    let mut to_pr = push_event(BRANCH, HEAD, "2026-11-30T13:10:00Z");
+    to_pr["id"] = json!("push-to-pr");
+    let mut to_branch = push_event(
+        "docs/crew-agent-platforms-study",
+        "7974ef8b206b0ea7888a803aafd4f1725c7b1c7e",
+        "2026-11-30T13:11:00Z",
+    );
+    to_branch["id"] = json!("push-to-branch");
+    api.events.lock().extend([to_branch, to_pr]);
+    let (client, dir, id) = polling_hostd(&tmp, &api).await;
+    watch_repo(
+        &client,
+        &dir,
+        &api,
+        &id,
+        json!({"repo": PR_REPO, "events": ["pr_synchronize"], "authors": ["contributor"]}),
+    )
+    .await;
+
+    let task = until("the pr_synchronize task", async || {
+        tasks_of(&client, &id).await.first().cloned()
+    })
+    .await;
+    assert_eq!(task["origin"]["kind"], "pr_synchronize", "{task}");
+    assert_eq!(task["origin"]["number"], NUMBER);
+    assert_eq!(task["origin"]["branch"], BRANCH);
+    assert_eq!(
+        task["origin"]["requester"]["login"], "mvilacad",
+        "who pushed"
+    );
+    assert_eq!(task["origin"]["base"], "main");
+    assert!(task["prompt"].as_str().unwrap().contains(HEAD));
+    // Both events were decided and recorded; the push to the branch without a PR made nothing, and the polls that
+    // follow list the same events again and make nothing more.
+    until("both pushes decided", async || {
+        let seen = seen_of(&dir, &id).await;
+        (seen.contains("push-to-pr") && seen.contains("push-to-branch")).then_some(())
+    })
+    .await;
+    let polls = api.event_reads.lock().len();
+    until("more polls", async || {
+        (api.event_reads.lock().len() >= polls + 3).then_some(())
+    })
+    .await;
+    assert_eq!(tasks_of(&client, &id).await.len(), 1);
+
+    reset();
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // #685: a paused crewmate's GitHub trigger is not even polled: the mention waits in the feed, nothing is marked seen,
 // and once the crewmate is resumed the same mention starts its task, once.
 #[tokio::test(flavor = "multi_thread")]

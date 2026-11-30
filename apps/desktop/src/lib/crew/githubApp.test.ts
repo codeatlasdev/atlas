@@ -140,6 +140,7 @@ describe("what the card shows", () => {
 			{ name: "actions", level: "read" },
 			{ name: "checks", level: "read" },
 			{ name: "metadata", level: "read" },
+			{ name: "statuses", level: "read" },
 		]);
 	});
 

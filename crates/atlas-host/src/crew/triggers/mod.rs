@@ -61,6 +61,8 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
                 "pr_review_requested",
                 "issue_opened",
                 "ci_failed",
+                "ci_passed",
+                "pr_synchronize",
                 "release",
                 "mention",
                 "issue_assigned",

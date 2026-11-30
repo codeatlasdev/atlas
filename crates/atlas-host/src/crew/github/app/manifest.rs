@@ -18,12 +18,13 @@ const HOME: &str = "https://atlas.codeatlas.com.br";
 const NAME_MAX: usize = 34;
 
 /// The permissions every app is created with: the minimum the crew uses.
-pub(crate) const PERMISSIONS: [(&str, &str); 6] = [
+pub(crate) const PERMISSIONS: [(&str, &str); 7] = [
     ("contents", "write"),
     ("pull_requests", "write"),
     ("issues", "write"),
     ("checks", "read"),
     ("actions", "read"),
+    ("statuses", "read"),
     ("metadata", "read"),
 ];
 
@@ -136,7 +137,7 @@ mod tests {
             m["default_permissions"],
             json!({
                 "contents": "write", "pull_requests": "write", "issues": "write",
-                "checks": "read", "actions": "read", "metadata": "read"
+                "checks": "read", "actions": "read", "statuses": "read", "metadata": "read"
             })
         );
         assert_eq!(

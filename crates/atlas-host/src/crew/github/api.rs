@@ -30,6 +30,9 @@ pub(crate) trait GithubApi: Send + Sync {
     fn issue_comment(&self, repo: &str, id: u64) -> Call<'_, Value>;
     /// The REST object of a PR review comment (`repos/<repo>/pulls/comments/<id>`).
     fn review_comment(&self, repo: &str, id: u64) -> Call<'_, Value>;
+    /// Any other read of the repo's REST API: `GET repos/<repo>/<path>` (the path may carry a query), the JSON body.
+    /// The PR, check-run, status and branch-rule reads of `ci_passed` and `pr_synchronize` (`checks`) go through it.
+    fn rest_get(&self, repo: &str, path: &str) -> Call<'_, Value>;
     /// The output of `gh run view <run> --log-failed`, whole (the caller caps it).
     fn failed_log(&self, repo: &str, run_id: u64) -> Call<'_, String>;
     /// The open PR whose head is `branch`, if any (`gh pr list --head`).
@@ -92,6 +95,11 @@ impl GithubApi for GhCli {
 
     fn review_comment(&self, repo: &str, id: u64) -> Call<'_, Value> {
         let path = format!("repos/{repo}/pulls/comments/{id}");
+        Box::pin(async move { gh_json(&["api", &path]).await })
+    }
+
+    fn rest_get(&self, repo: &str, path: &str) -> Call<'_, Value> {
+        let path = format!("repos/{repo}/{path}");
         Box::pin(async move { gh_json(&["api", &path]).await })
     }
 

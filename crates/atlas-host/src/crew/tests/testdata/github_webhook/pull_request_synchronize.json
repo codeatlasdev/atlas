@@ -1,0 +1,55 @@
+{
+  "action": "synchronize",
+  "number": 828,
+  "before": "bf6ef5e94af50a04186edd1283d18ba58244d9f7",
+  "after": "2c2960f66eee5fd01204906e1940f573c8514dd2",
+  "pull_request": {
+    "number": 828,
+    "state": "open",
+    "draft": false,
+    "title": "chore(deps): Bump the bun-minor-patch group across 2 directories with 1 update",
+    "author_association": "CONTRIBUTOR",
+    "user": {
+      "login": "dependabot[bot]",
+      "id": 49699333
+    },
+    "head": {
+      "ref": "dependabot/bun/bun-minor-patch-0facd8e386",
+      "sha": "2c2960f66eee5fd01204906e1940f573c8514dd2",
+      "repo": {
+        "id": 1415141600,
+        "full_name": "codeatlasdev/atlas"
+      }
+    },
+    "base": {
+      "ref": "main",
+      "sha": "bf6ef5e94af50a04186edd1283d18ba58244d9f7",
+      "repo": {
+        "id": 1415141600,
+        "full_name": "codeatlasdev/atlas"
+      }
+    },
+    "url": "https://api.github.com/repos/codeatlasdev/atlas/pulls/828"
+  },
+  "repository": {
+    "id": 1415141600,
+    "full_name": "codeatlasdev/atlas",
+    "name": "atlas",
+    "private": false,
+    "owner": {
+      "login": "codeatlasdev",
+      "id": 178835397,
+      "type": "Organization"
+    }
+  },
+  "sender": {
+    "login": "dev",
+    "id": 5001,
+    "type": "User",
+    "site_admin": false
+  },
+  "installation": {
+    "id": 7,
+    "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNw=="
+  }
+}

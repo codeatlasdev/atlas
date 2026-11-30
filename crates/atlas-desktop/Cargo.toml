@@ -109,7 +109,12 @@ tauri-plugin-single-instance = "2"
 # so a lone bump breaks the Windows build (#156). They move together when webview2-com does.
 webview2-com = "0.39"
 windows-core = "0.62"
-windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Media_Speech", "Win32_System_Com"] }
+windows = { version = "0.62", features = [
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_Media_Speech", "Win32_System_Com",
+    # snap_win.rs (the native maximize button): child window, hit test, subclass, DPI, Windows version.
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_SystemInformation",
+    "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Wdk_System_SystemServices",
+] }
 
 [dev-dependencies]
 # `tauri::test`: the pin wall is tested through the real IPC pipeline on the mock runtime (shots/pin.rs).

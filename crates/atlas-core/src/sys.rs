@@ -1535,6 +1535,49 @@ mod tests {
         }
     }
 
+    // TEMPORARY PROBE (#520), removed before the PR is ready.
+    #[cfg(windows)]
+    #[test]
+    fn zz_probe_system_processes() {
+        use windows_sys::Win32::System::Threading::{
+            PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+        };
+        let rows = process_rows();
+        eprintln!("PROBE user={:?} rows={}", std::env::var("USERNAME"), rows.len());
+        let mut orphans = 0;
+        for r in &rows {
+            if r.ppid != 0 && !rows.iter().any(|p| p.pid == r.ppid) {
+                orphans += 1;
+                let q = imp::Proc::open(r.pid, PROCESS_QUERY_LIMITED_INFORMATION).is_some();
+                let t = imp::Proc::open(r.pid, PROCESS_TERMINATE).is_some();
+                eprintln!(
+                    "PROBE dead-parent row {} pid={} ppid={} start={:?} query_limited={q} terminate_open={t}",
+                    r.exe,
+                    r.pid,
+                    r.ppid,
+                    start_time_secs(r.pid)
+                );
+            }
+        }
+        eprintln!("PROBE rows with a dead parent: {orphans}");
+        for name in [
+            "winlogon.exe", "dwm.exe", "csrss.exe", "wininit.exe", "services.exe", "lsass.exe",
+            "smss.exe", "explorer.exe", "fontdrvhost.exe",
+        ] {
+            for r in rows.iter().filter(|r| r.exe.eq_ignore_ascii_case(name)) {
+                let q = imp::Proc::open(r.pid, PROCESS_QUERY_LIMITED_INFORMATION).is_some();
+                let t = imp::Proc::open(r.pid, PROCESS_TERMINATE).is_some();
+                eprintln!(
+                    "PROBE {name} pid={} ppid={} parent_exists={} start={:?} query_limited={q} terminate_open={t}",
+                    r.pid,
+                    r.ppid,
+                    rows.iter().any(|p| p.pid == r.ppid),
+                    start_time_secs(r.pid)
+                );
+            }
+        }
+    }
+
     fn row(pid: u32, ppid: u32) -> ProcRow {
         ProcRow {
             pid,

@@ -314,6 +314,19 @@ jobs:
       #   runner). It says when a runner process disappears and kills a test process that holds the runner's memory.
       #   `watchdog.stop` ends it when the tests end. The token goes to the watchdog alone: it is unset before the
       #   tests start.
+      - name: Probe (TEMPORARY, #520)
+        if: ${{ needs.plan.outputs.tested != 'true' }}
+        timeout-minutes: 12
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          whoami
+          whoami /priv | Select-String 'Debug'
+          whoami /groups | Select-String 'Mandatory Label'
+          qwinsta
+          cargo test -p atlas-core --lib --locked zz_probe -- --nocapture --test-threads=1
+          cargo test -p atlas-tui --lib --locked zz_probe -- --nocapture --test-threads=1
+
       - name: Test
         if: ${{ needs.plan.outputs.tested != 'true' }}
         timeout-minutes: 15

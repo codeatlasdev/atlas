@@ -69,9 +69,9 @@ describe("normalizeCrewmate", () => {
 		expect(out.last.text).toBe("done");
 	});
 
-	test("a crewmate that never answered has no last and is returned as is", () => {
+	test("a crewmate that never answered has no last and comes back with the same fields", () => {
 		const c = { ...base };
-		expect(normalizeCrewmate(c)).toBe(c);
+		expect(normalizeCrewmate(c)).toEqual(c);
 	});
 });
 

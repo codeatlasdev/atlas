@@ -2,14 +2,40 @@
  * The boundary between hostd's wire shapes and the UI's: hostd sends unix seconds, every timestamp the UI holds is
  * milliseconds. The store calls these once per response so no component ever sees seconds.
  */
-import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
+import type { Crewmate, CrewmateTask, TaskAction } from "#lib/crew.ts";
 
 const toMs = (secs: number | undefined) => (secs != null ? secs * 1000 : secs);
+
+/**
+ * What a newer crew server may send that this build has never seen (#680): a task or crewmate state, a card kind. The
+ * app maps each to `unknown`, which every screen shows as "Update Atlas to see this", never throwing and never
+ * dropping the item. Triggers are not mapped: the list is sent back whole on save, so an unknown trigger stays raw and
+ * the screens call `describeTrigger`, which says the same words.
+ */
+const TASK_STATES = new Set(["queued", "running", "done", "failed", "cancelled", "waiting_action"]);
+const CREWMATE_STATES = new Set(["idle", "working", "needs_you"]);
+const ACTION_KINDS = new Set([
+	"connect_github",
+	"provide_secret",
+	"input",
+	"choose",
+	"sign_in_engine",
+	"add_trigger",
+	"refused",
+	"prove_ui",
+]);
+
+const knownState = <S extends string>(known: Set<string>, state: S): S | "unknown" =>
+	known.has(state) ? state : "unknown";
+
+const knownAction = (a: TaskAction): TaskAction => (ACTION_KINDS.has(a.kind) ? a : { kind: "unknown" });
 
 /** A task with `ts`, `started_at`, `finished_at` and every step's `ts` in milliseconds. */
 export function normalizeTask(t: CrewmateTask): CrewmateTask {
 	return {
 		...t,
+		state: knownState(TASK_STATES, t.state),
+		...(t.action ? { action: knownAction(t.action) } : {}),
 		ts: t.ts * 1000,
 		started_at: toMs(t.started_at),
 		finished_at: toMs(t.finished_at),
@@ -28,8 +54,11 @@ export function normalizeTask(t: CrewmateTask): CrewmateTask {
  */
 export function normalizeCrewmate(c: Crewmate): Crewmate {
 	const parked = c.waiting_task != null || c.last?.state === "waiting_action";
-	const fixed: Crewmate = c.state === "working" && parked ? { ...c, state: "needs_you" } : c;
-	return fixed.last ? { ...fixed, last: { ...fixed.last, ts: fixed.last.ts * 1000 } } : fixed;
+	const state = knownState(CREWMATE_STATES, c.state);
+	const out: Crewmate = { ...c, state: state === "working" && parked ? "needs_you" : state };
+	if (c.waiting_task) out.waiting_task = { ...c.waiting_task, action: knownAction(c.waiting_task.action) };
+	if (c.last) out.last = { ...c.last, state: knownState(TASK_STATES, c.last.state), ts: c.last.ts * 1000 };
+	return out;
 }
 
 /** `c` as `needs_you` when one of its `tasks` (already loaded for the open chat) is parked on a card. */

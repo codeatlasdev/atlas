@@ -36,6 +36,7 @@ export function finishedLabel(ts: number | undefined): string {
 /** Action kind → human readable short label. */
 export function actionLabel(card: BoardCard): string {
 	const a = card.task.action;
+	if (!a && card.task.state === "unknown") return m.crew_unknown_update();
 	if (!a)
 		return card.crewmate.pending_approval
 			? m.crew_workspace_board_wants_approval()
@@ -55,6 +56,8 @@ export function actionLabel(card: BoardCard): string {
 			return m.crew_workspace_board_add_trigger();
 		case "refused":
 			return m.crew_workspace_board_work_refused();
+		case "unknown":
+			return m.crew_unknown_update();
 		default:
 			return m.crew_workspace_board_needs_input();
 	}

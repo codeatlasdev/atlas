@@ -104,8 +104,9 @@ const _githubEventPhrase = <String, String>{
 };
 
 /// Produce a human-readable one-liner for a [TriggerKind].
-/// Pass [tz] to append the timezone to schedule descriptions.
-String describeTrigger(TriggerKind kind, {String? tz}) {
+/// Pass [tz] to append the timezone to schedule descriptions. [unknown] is the catalog's "Update Atlas to see this",
+/// said for a trigger kind or a GitHub event this build does not know.
+String describeTrigger(TriggerKind kind, {String? tz, String unknown = ''}) {
   return switch (kind) {
     ScheduleTrigger(:final cron) => () {
       final spec = scheduleFromCron(cron);
@@ -143,7 +144,7 @@ String describeTrigger(TriggerKind kind, {String? tz}) {
     WebhookTrigger() => 'Webhook',
     GithubTrigger(:final events, :final repo) => () {
       final phrases = events
-          .map((e) => _githubEventPhrase[e] ?? e.replaceAll('_', ' '))
+          .map((e) => _githubEventPhrase[e] ?? unknown)
           .toList();
       final String list;
       if (phrases.isEmpty) {
@@ -161,6 +162,7 @@ String describeTrigger(TriggerKind kind, {String? tz}) {
       'When $fromCrewmate ${on == 'done' ? 'finishes' : 'fails'}',
     ServiceTrigger(:final service, :final on) =>
       'When $service ${on == 'failed' ? 'fails' : 'recovers'}',
+    UnknownTrigger() => unknown,
   };
 }
 

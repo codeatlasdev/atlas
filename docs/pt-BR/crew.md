@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "49ce0bfc7c67fc43a0153448a5d43c024f962aec"
+source_sha: "a0009962f1f059b12f7e8c0692815d7488d1f000"
 translation: machine
 ---
 
@@ -553,6 +553,10 @@ O celular fala só com os Macs pareados; o hostd do Mac repassa os pedidos para 
 A aba **Crew** lista todos os crewmates de todos os computadores pareados (ponto de estado, última mensagem, hora). Cada crew server tem um botão **Pause all** e, enquanto está pausado, um banner **Crew paused** com **Resume**. Os crewmates que esperam por você aparecem em um card "needs you" no topo das abas Computers e Crew. Um crewmate abre como um chat (balões de prompt e resposta, passos recolhidos, Allow / Deny embutidos, campo de mensagem que enfileira) e uma tela de perfil: função, aprovação, automações, memória (View / Edit) e exclusão.
 
 Quando você adiciona um Mac no Atlas Desktop, os celulares recebem um push `mobile_invite` (evento `computer_invite`) e mostram uma tela **Pair**; dispensá-la chama `mobile_invite_dismiss`.
+
+### Apps mais antigos que o crew server
+
+Um celular ou desktop pode ser mais antigo que o crew server com o qual fala, e um servidor mais novo pode mandar um estado de tarefa, um tipo de card, uma origem ou um evento do GitHub, um tipo de gatilho de automação ou um estado de crewmate que o app nunca viu. O app nunca falha por isso e nunca descarta o item: ele continua na lista e diz **Atualize o Atlas para ver isto** onde estaria o texto (a conversa da tarefa, a linha ou o cabeçalho do crewmate, a coluna Needs you do board, o card da ação). Uma automação de um tipo que o app não sabe editar aparece somente leitura: o interruptor e a exclusão funcionam, e **salvar qualquer outra automação a devolve ao servidor exatamente como veio**, então um app antigo nunca a reescreve nem a perde.
 
 ## Ferramentas MCP para o agente
 

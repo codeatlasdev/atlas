@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/inset_row.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
@@ -40,6 +41,11 @@ class CrewmateRow extends StatelessWidget {
         c.warning,
       ),
       CrewState.needsYou => ('needs you', c.warning),
+      // A state a newer crew server added reads as idle everywhere else; here it says why it looks so.
+      _ when !crewmate.stateKnown => (
+        context.l10n.mobile_crew_unknown_update,
+        c.muted,
+      ),
       _ => (crewPreview(crewmate.last?.text ?? ''), c.muted),
     };
     // Telegram's chat row: avatar, name and time on one line, the last message under

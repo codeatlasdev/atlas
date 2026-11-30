@@ -21,6 +21,10 @@ pub enum GithubOriginKind {
     PrReviewRequested,
     /// An issue was opened.
     IssueOpened,
+    /// Every check of a PR's head commit completed and none failed; `number`, `branch` and `base` are the PR's.
+    CiPassed,
+    /// Commits were pushed to an open PR; same fields as `CiPassed`.
+    PrSynchronize,
 }
 
 /// The issue, PR or comment a task answers. Serialized on the task as `origin`.

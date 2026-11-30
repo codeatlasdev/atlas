@@ -3,6 +3,7 @@
   "state": "open",
   "draft": false,
   "title": "chore(deps): Bump the bun-minor-patch group across 2 directories with 1 update",
+  "created_at": "2026-11-30T12:48:56Z",
   "author_association": "CONTRIBUTOR",
   "user": {
     "login": "dependabot[bot]",

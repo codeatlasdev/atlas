@@ -52,8 +52,8 @@
 pub(crate) mod github_fake;
 mod github_hook_events;
 mod github_in;
-mod github_pr_events;
 mod github_out;
+mod github_pr_events;
 mod payloads;
 mod structure;
 mod time_contract;

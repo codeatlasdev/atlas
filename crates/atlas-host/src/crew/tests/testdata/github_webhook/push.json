@@ -1,0 +1,32 @@
+{
+  "ref": "refs/heads/docs/crew-agent-platforms-study",
+  "before": "bd7a5450997f8efd66e8c7c18a534a2793f5d6ce",
+  "after": "7974ef8b206b0ea7888a803aafd4f1725c7b1c7e",
+  "created": false,
+  "deleted": false,
+  "forced": false,
+  "repository": {
+    "id": 1415141600,
+    "full_name": "codeatlasdev/atlas",
+    "name": "atlas",
+    "private": false,
+    "owner": {
+      "login": "codeatlasdev",
+      "id": 178835397,
+      "type": "Organization"
+    }
+  },
+  "pusher": {
+    "name": "mvilacad"
+  },
+  "sender": {
+    "login": "mvilacad",
+    "id": 34039851,
+    "type": "User",
+    "site_admin": false
+  },
+  "installation": {
+    "id": 7,
+    "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNw=="
+  }
+}

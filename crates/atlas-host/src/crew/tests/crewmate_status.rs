@@ -743,3 +743,39 @@ async fn start_path_file() {
     );
     client.call("shutdown", json!({})).await.ok();
 }
+
+// A task sent on Telegram (`/task <name> <text>`) goes through the same rule as `crewmate_task`: an archived crewmate
+// refuses it and says so, a paused one queues it and it waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn start_path_telegram() {
+    use super::attachments::{daemon_with_telegram_speaking, fake_telegram, wait_for};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let first = daemon(&dir).await;
+    let archived = create_crewmate(&first, "Gone").await;
+    let paused = create_crewmate(&first, "Held").await;
+    set_status(&first, "crewmate_archive", &archived).await;
+    set_status(&first, "crewmate_pause", &paused).await;
+    first.call("shutdown", json!({})).await.ok();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let msg = |id: i64, text: &str| json!({"update_id": id, "message": {"message_id": id, "chat": {"id": 42}, "text": text}});
+    let updates = json!([msg(1, "/task Gone hello"), msg(2, "/task Held hello")]);
+    let (base, _paths, sent) = fake_telegram(updates, vec![], 0).await;
+    let client = daemon_with_telegram_speaking(&dir, &base, "en").await;
+    wait_for("the replies", || (sent.lock().len() >= 2).then_some(())).await;
+    let sent = sent.lock().clone();
+    assert_eq!(
+        sent[0],
+        format!("Not queued: crewmate {archived} is archived")
+    );
+    assert!(
+        sent[1].starts_with("Task ") && sent[1].ends_with(" queued."),
+        "{sent:?}"
+    );
+    assert!(tasks_of(&client, &archived).await.is_empty());
+    let held = tasks_of(&client, &paused).await;
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0]["state"], "queued", "{held:?}");
+    client.call("shutdown", json!({})).await.ok();
+}

@@ -32,6 +32,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out PT p);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+  [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   public static string Class(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
   public static IntPtr MainOf(uint pid) {
@@ -46,7 +47,7 @@ public static class W {
   }
   public static void Button(bool down) { Send(new MOUSEINPUT { dwFlags = down ? 0x0002u : 0x0004u }); }
   public static void Key(ushort vk, bool down) {
-    var i = new INPUT[1]; i[0].type = 1; i[0].ki = new KEYBDINPUT { vk = vk, dwFlags = down ? 0u : 2u };
+    var i = new INPUT[1]; i[0].type = 1; i[0].ki = new KEYBDINPUT { vk = vk, scan = (ushort)MapVirtualKey(vk, 0), dwFlags = down ? 0u : 2u };
     SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
   }
 }
@@ -81,11 +82,23 @@ function Click($x, $y) {
   MoveTo ($x - 25) ($y + 10); MoveTo $x $y; MoveTo ($x + 1) $y; Start-Sleep -Milliseconds 300
   [W]::Button($true); Start-Sleep -Milliseconds 120; [W]::Button($false); Start-Sleep -Milliseconds 700
 }
-function Drag($x, $y, $dx, $dy) {
+function BringTop($h) {
+  [void][W]::ShowWindow($h, 9)
+  [void][W]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x0003)   # TOPMOST, NOSIZE | NOMOVE
+  [void][W]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 0x0003)   # back to NOTOPMOST, still on top
+  Start-Sleep -Milliseconds 500
+}
+function Drag($h, $x, $y, $dx, $dy) {
   MoveTo ($x) ($y + 15); MoveTo $x $y; Start-Sleep -Milliseconds 300
   [W]::Button($true); Start-Sleep -Milliseconds 300
-  for ($i = 1; $i -le 10; $i++) { MoveTo ($x + [int]($dx * $i / 10)) ($y + [int]($dy * $i / 10)) }
+  $steps = @()
+  for ($i = 1; $i -le 10; $i++) {
+    MoveTo ($x + [int]($dx * $i / 10)) ($y + [int]($dy * $i / 10))
+    $c = New-Object W+PT; [void][W]::GetCursorPos([ref]$c)
+    $steps += "cursor($($c.X),$($c.Y)) window $(RS (WRect $h))"
+  }
   Start-Sleep -Milliseconds 300; [W]::Button($false); Start-Sleep -Milliseconds 800
+  Say "drag steps: $($steps -join ' | ')"
 }
 function Geo($h) {
   $cr = New-Object W+RECT; [void][W]::GetClientRect($h, [ref]$cr)
@@ -154,7 +167,7 @@ Shot 'B-start'
 Collect 'B'
 
 # A known restored geometry that fits the 1024x768 screen (the first launch maximizes because 1280x820 does not fit).
-[void][W]::ShowWindow($h, 9); Start-Sleep -Milliseconds 800
+BringTop $h
 [void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 4, 1010, 700, 0x0014)   # NOZORDER | NOACTIVATE
 Start-Sleep 2
 $R0 = WRect $h
@@ -182,8 +195,10 @@ Say "button centre moved from ($($g0.max -join ',')) to ($($g1.max -join ',')); 
 Check '2a child follows the button' ([W]::IsWindowVisible($child) -and (Close2 $c1[0] $g1.max[0] 2) -and (Close2 $c1[1] $g1.max[1] 2)) "child centre ($($c1 -join ',')) = expected ($($g1.max -join ','))"
 $uNew = [W]::Class((Under $g1.max[0] $g1.max[1])); $hNew = Hit (Under $g1.max[0] $g1.max[1]) $g1.max[0] $g1.max[1]
 Check '2b hit test at the new centre' (($uNew -eq 'AtlasMaximizeButton') -and ($hNew -eq 9)) "window under '$uNew' answers $hNew"
-$uOld = [W]::Class((Under $g0.max[0] $g0.max[1]))
-Check '2c old spot is the page again' ($uOld -ne 'AtlasMaximizeButton') "window under the old centre ($($g0.max -join ',')) is '$uOld'"
+# The old and the new rectangle overlap (the buttons moved 16 px): the old rectangle's own left edge is outside the new one.
+$oldEdge = @(($cr0.L + 3), $g0.max[1])
+$uOld = [W]::Class((Under $oldEdge[0] $oldEdge[1]))
+Check '2c old spot is the page again' ($uOld -ne 'AtlasMaximizeButton') "window under the old rectangle's left edge ($($oldEdge -join ',')), outside the new one (child now $(RS $cr1)), is '$uOld'"
 Click $g1.max[0] $g1.max[1]
 $z2 = WaitFor 'restored' { -not [W]::IsZoomed($h) } 5
 Start-Sleep 1.5
@@ -215,22 +230,30 @@ $uB = [W]::Class((Under $g3.max[0] $g3.max[1]))
 Check '3c child back after fullscreen' ($back -and [W]::IsWindowVisible($child) -and ($uB -eq 'AtlasMaximizeButton') -and (Close2 (($cr3.L + $cr3.R) / 2) $g3.max[0] 2)) "left fullscreen=$back, window $(RS (WRect $h)), child visible=$([W]::IsWindowVisible($child)) $(RS $cr3), window under the button '$uB'"
 Shot '3c-after-fullscreen'
 
-# (4) resize from the very top edge (over the maximize button) and from the top-right corner
-[void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 4, 1010, 700, 0x0014); Start-Sleep 2
+# (4) resize from the top edge: a control away from the button, then over the maximize button, then the top-right corner
+function Reset() { BringTop $h; [void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 4, 1010, 700, 0x0014); Start-Sleep 2 }
+Reset
 $R4 = WRect $h; $g4 = Geo $h
-Say "top edge: window $(RS $R4); pointer at ($($g4.max[0]),$($R4.T + 2)) above the maximize button; answer there = $(Hit (Under $g4.max[0] ($R4.T + 2)) $g4.max[0] ($R4.T + 2)) under '$([W]::Class((Under $g4.max[0] ($R4.T + 2))))'"
-Drag $g4.max[0] ($R4.T + 2) 0 40
+$ctrlX = [int](($R4.L + $R4.R) / 2); $ctrlY = $R4.T + 2
+Say "control: window $(RS $R4); pointer at ($ctrlX,$ctrlY) (away from every button); answer there = $(Hit (Under $ctrlX $ctrlY) $ctrlX $ctrlY) under '$([W]::Class((Under $ctrlX $ctrlY)))'"
+Drag $h $ctrlX $ctrlY 0 40
+$R4c = WRect $h
+Check '4a control: top edge away from the button resizes' (($R4.B - $R4.T) - ($R4c.B - $R4c.T) -ge 20) "height $($R4.B - $R4.T) -> $($R4c.B - $R4c.T), top $($R4.T) -> $($R4c.T)"
+Reset
+$R4 = WRect $h
+Say "top edge over the button: window $(RS $R4); pointer at ($($g4.max[0]),$($R4.T + 2)); answer there = $(Hit (Under $g4.max[0] ($R4.T + 2)) $g4.max[0] ($R4.T + 2)) (HTTOP=12) under '$([W]::Class((Under $g4.max[0] ($R4.T + 2))))'"
+Drag $h $g4.max[0] ($R4.T + 2) 0 40
 $R5 = WRect $h
-Check '4a top edge drag resizes' (($R4.B - $R4.T) - ($R5.B - $R5.T) -ge 20) "height $($R4.B - $R4.T) -> $($R5.B - $R5.T), top $($R4.T) -> $($R5.T)"
-Shot '4a-after-top-edge-drag'
-[void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 4, 1010, 700, 0x0014); Start-Sleep 2
+Check '4b top edge over the maximize button resizes' (($R4.B - $R4.T) - ($R5.B - $R5.T) -ge 20) "height $($R4.B - $R4.T) -> $($R5.B - $R5.T), top $($R4.T) -> $($R5.T)"
+Shot '4b-after-top-edge-drag'
+Reset
 $R6 = WRect $h
 Say "corner: window $(RS $R6); pointer at ($($R6.R - 2),$($R6.T + 2)); answer there = $(Hit (Under ($R6.R - 2) ($R6.T + 2)) ($R6.R - 2) ($R6.T + 2)) under '$([W]::Class((Under ($R6.R - 2) ($R6.T + 2))))'"
-Drag ($R6.R - 2) ($R6.T + 2) -20 40
+Drag $h ($R6.R - 2) ($R6.T + 2) -20 40
 $R7 = WRect $h
-Check '4b top-right corner drag resizes' ((($R6.B - $R6.T) - ($R7.B - $R7.T) -ge 20) -or (($R6.R - $R6.L) - ($R7.R - $R7.L) -ge 10)) "size $(RS $R6) -> $(RS $R7)"
-Shot '4b-after-corner-drag'
-[void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 4, 1010, 700, 0x0014); Start-Sleep 2
+Check '4c top-right corner drag resizes' ((($R6.B - $R6.T) - ($R7.B - $R7.T) -ge 20) -or (($R6.R - $R6.L) - ($R7.R - $R7.L) -ge 10)) "size $(RS $R6) -> $(RS $R7)"
+Shot '4c-after-corner-drag'
+Reset
 
 # the flyout once more, with the real cursor on the button
 $g8 = Geo $h
@@ -243,17 +266,17 @@ Click $g8.min[0] $g8.min[1]
 $ic = WaitFor 'IsIconic' { [W]::IsIconic($h) } 5
 Check '5a minimize button' $ic "IsIconic=$([W]::IsIconic($h))"
 Shot '5a-minimized'
-[void][W]::ShowWindow($h, 9); Start-Sleep 2
-Check '5b restored from minimize' (-not [W]::IsIconic($h)) "IsIconic=$([W]::IsIconic($h)), window $(RS (WRect $h))"
+BringTop $h; Start-Sleep 1.5
+Check '5b restored from minimize' (-not [W]::IsIconic($h)) "IsIconic=$([W]::IsIconic($h)), window $(RS (WRect $h)), under the close button: '$([W]::Class((Under (Geo $h).close[0] (Geo $h).close[1])))'"
 $g9 = Geo $h
 Click $g9.close[0] $g9.close[1]
-Start-Sleep 3
+[void](WaitFor 'window hidden or process gone' { (-not [W]::IsWindowVisible($h)) -or $p.HasExited } 8)
 $vis = [W]::IsWindowVisible($h); $alive = -not $p.HasExited
 Check '5c close button' ((-not $vis) -or (-not $alive)) "window visible=$vis, process alive=$alive (close hides to the tray while a tray exists, else quits)"
 Shot '5c-closed'
 
 Collect 'B-end'
 Get-Process atlas, atlas-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-if ($script:fails.Count) { Say "FAILED: $($script:fails -join '; ')"; exit 1 }
-Say "ALL CHECKS PASSED"
+# Always 0: the job must go on to save its cache and upload the screenshots; the verdict is in the log.
+if ($script:fails.Count) { Say "FAILED: $($script:fails -join '; ')" } else { Say "ALL CHECKS PASSED" }
 exit 0

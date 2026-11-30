@@ -7,7 +7,10 @@
 //! How the tree is found depends on what the OS lets us see:
 //!
 //! - **Linux** reads `ATLAS_SESSION=<id>` from every process's environment (inherited by every
-//!   descendant, even one that `setsid`s or double-forks away from the parent chain).
+//!   descendant, even one that `setsid`s or double-forks away from the parent chain). Beside it
+//!   `ATLAS_SESSION_OWNER=<id>` names the registry that started the process
+//!   ([`Registry::owner_id`]): a sweep reaps only what its own registry started, never the
+//!   processes of another hostd on the machine (#826).
 //! - **macOS** (SIP) and **Windows** do not let a process read another's environment, so the tag
 //!   cannot be read back. Membership is **tracked while the owner lives**: [`Registry::track`]
 //!   snapshots each live root's descendants by parent links and records every member as
@@ -34,6 +37,10 @@ use crate::procs::{self, Proc};
 
 /// The environment variable that names a process's owner session.
 pub const SESSION_ENV: &str = "ATLAS_SESSION";
+
+/// The environment variable that names the registry that started the process (see
+/// [`Registry::owner_id`]). Set beside [`SESSION_ENV`], so every descendant carries both.
+pub const OWNER_ENV: &str = "ATLAS_SESSION_OWNER";
 
 /// How long a write waits for the registry lock before giving up. Writers hold it for one
 /// read-modify-fsync; ten seconds is far past any honest queue and still ends a stuck one.
@@ -226,6 +233,29 @@ impl Registry {
 
     fn file(&self) -> PathBuf {
         self.dir.join("registry.json")
+    }
+
+    /// Who this registry is, for the tags of the processes started under it: 12 hex characters of
+    /// the SHA-256 of its canonical folder. The same folder gives the same id in every process and
+    /// every version (a hostd and its successor, `atlas doctor`), two folders never share one. A
+    /// registry only ever ends processes that carry its own id, or that it recorded (#826).
+    pub fn owner_id(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let sum = Sha256::digest(canonical_lenient(&self.dir).to_string_lossy().as_bytes());
+        hex::encode(&sum[..6])
+    }
+
+    /// The environment that puts a process, and every descendant, into `session` of this registry.
+    pub fn tag_env(&self, session: &str) -> [(&'static str, String); 2] {
+        [
+            (SESSION_ENV, session.to_string()),
+            (OWNER_ENV, self.owner_id()),
+        ]
+    }
+
+    /// Make `cmd` start inside `session` of this registry.
+    pub fn tag_command(&self, cmd: &mut std::process::Command, session: &str) {
+        cmd.envs(self.tag_env(session));
     }
 
     /// Read-modify-write under an exclusive lock (several daemons and CLIs share the file).
@@ -454,6 +484,25 @@ impl Registry {
     }
 }
 
+/// `p` with its longest existing ancestor canonicalized: the registry folder may not exist yet when
+/// its first process is tagged, and its id must not change once it does (a symlinked home).
+fn canonical_lenient(p: &Path) -> PathBuf {
+    let mut tail = Vec::new();
+    let mut cur = p;
+    loop {
+        if let Ok(c) = cur.canonicalize() {
+            return tail.iter().rev().fold(c, |acc, t| acc.join(t));
+        }
+        match (cur.parent(), cur.file_name()) {
+            (Some(parent), Some(name)) => {
+                tail.push(name);
+                cur = parent;
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
+}
+
 pub fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -519,6 +568,16 @@ pub struct Orphan {
     pub project: Option<String>,
 }
 
+/// A process found carrying a tag.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tagged {
+    pub proc: Proc,
+    /// Its [`SESSION_ENV`].
+    pub session: String,
+    /// Its [`OWNER_ENV`]: the registry that started it. `None` for a tag from before owners.
+    pub owner: Option<String>,
+}
+
 /// What a scan saw.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Scan {
@@ -545,13 +604,17 @@ pub const REGISTRATION_GRACE_SECS: u64 = 60;
 /// its inputs, so the rules are testable without processes:
 ///
 /// - `tagged`: processes whose environment names a session (Linux; empty where it cannot be
-///   read). A tag whose session has no live owner is an orphan; one whose session nobody
-///   registered is an orphan only after [`REGISTRATION_GRACE_SECS`].
+///   read), only those `owner_id` (the registry's [`Registry::owner_id`]) started: a tag naming
+///   another owner is left alone however old, and a tag without an owner (from before owners)
+///   counts only when the registry recorded its session. Of ours, a tag whose session has no
+///   live owner is an orphan; one whose session nobody registered is an orphan only after
+///   [`REGISTRATION_GRACE_SECS`].
 /// - `members`: recorded descendants (macOS, Windows, and Linux too). A member that still
 ///   matches its recorded `(pid, start)` under a session whose owner is gone is an orphan.
 /// - a registered root whose owner died brings its current parent-chain tree in.
 pub fn classify(
-    tagged: &[(Proc, String)],
+    owner_id: &str,
+    tagged: &[Tagged],
     roots: &[Root],
     members: &[Member],
     table: &[Proc],
@@ -575,11 +638,25 @@ pub fn classify(
             project: r.and_then(|r| r.project.clone()),
         }
     };
-    for (p, session) in tagged {
+    for Tagged {
+        proc: p,
+        session,
+        owner,
+    } in tagged
+    {
         if !seen.insert(p.pid) {
             continue;
         }
-        if live.contains(session) {
+        let ours = match owner {
+            Some(o) => o == owner_id,
+            // Before owners a tag named only a session: this registry's when it recorded it.
+            None => known.contains(session.as_str()),
+        };
+        if !ours {
+            // Another registry's process (another hostd, an instance, a test): its session is
+            // unknown here because it was never ours, not because it ended (#826).
+            scan.live += 1;
+        } else if live.contains(session) {
             scan.live += 1;
         } else if known.contains(session.as_str())
             || now.saturating_sub(p.start) >= REGISTRATION_GRACE_SECS
@@ -622,10 +699,29 @@ pub fn classify(
 
 /// Scan the machine against `registry`.
 pub fn scan(registry: &Registry) -> Scan {
+    scan_at(registry, now_secs())
+}
+
+/// [`scan`] as of `now` (seconds since the epoch): tests step past the registration grace.
+fn scan_at(registry: &Registry, now: u64) -> Scan {
     let table = procs::table();
-    let tagged = procs::tagged_any(SESSION_ENV);
+    let tagged: Vec<Tagged> = procs::tagged_any(SESSION_ENV, OWNER_ENV)
+        .into_iter()
+        .map(|(proc, session, owner)| Tagged {
+            proc,
+            session,
+            owner,
+        })
+        .collect();
     let store = registry.load();
-    classify(&tagged, &store.roots, &store.members, &table, now_secs())
+    classify(
+        &registry.owner_id(),
+        &tagged,
+        &store.roots,
+        &store.members,
+        &table,
+        now,
+    )
 }
 
 /// End `orphans`: SIGTERM all, wait up to `grace`, SIGKILL what remains. Each pid is re-checked
@@ -748,11 +844,6 @@ impl Registry {
         let _ = self.remove_session(session);
         left
     }
-}
-
-/// Make `cmd` start inside `session`: the tag every descendant inherits.
-pub fn tag_command(cmd: &mut std::process::Command, session: &str) {
-    cmd.env(SESSION_ENV, session);
 }
 
 /// The size in bytes of everything under `path` (symlinks are counted as themselves, never

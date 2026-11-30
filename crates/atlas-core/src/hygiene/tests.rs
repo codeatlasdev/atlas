@@ -68,18 +68,31 @@ const DEAD: Owner = Owner {
     start: 42,
 };
 
+/// A tagged process row: `owner` is the registry id its `ATLAS_SESSION_OWNER` names (`None`: a tag
+/// from before owners).
+fn tag_row(pid: u32, start: u64, session: &str, owner: Option<&str>) -> Tagged {
+    Tagged {
+        proc: proc_row(pid, 1, start),
+        session: session.into(),
+        owner: owner.map(str::to_string),
+    }
+}
+
+const ME: &str = "aaaaaaaaaaaa";
+const OTHER: &str = "bbbbbbbbbbbb";
+
 #[test]
 fn a_tag_of_a_session_with_a_dead_owner_is_an_orphan_and_a_live_owners_is_not() {
     let me = Owner::current();
     let roots = vec![root("alive", me, 10, 5), root("dead", DEAD, 20, 5)];
     let tagged = vec![
-        (proc_row(11, 1, 6), "alive".to_string()),
-        (proc_row(21, 1, 6), "dead".to_string()),
-        // A tag nobody registered: unknown session, nobody to wait for.
-        (proc_row(31, 1, 6), "ghost".to_string()),
-        (proc_row(21, 1, 6), "dead".to_string()),
+        tag_row(11, 6, "alive", Some(ME)),
+        tag_row(21, 6, "dead", Some(ME)),
+        // A tag this registry started and never recorded: nobody to wait for.
+        tag_row(31, 6, "ghost", Some(ME)),
+        tag_row(21, 6, "dead", Some(ME)),
     ];
-    let scan = classify(&tagged, &roots, &[], &[], 1_000_000);
+    let scan = classify(ME, &tagged, &roots, &[], &[], 1_000_000);
     assert_eq!(scan.live, 1);
     let pids: Vec<u32> = scan.orphans.iter().map(|o| o.pid).collect();
     assert_eq!(pids, vec![21, 31], "deduplicated, sorted");
@@ -90,12 +103,9 @@ fn a_tag_of_a_session_with_a_dead_owner_is_an_orphan_and_a_live_owners_is_not() 
 #[test]
 fn a_tag_nobody_registered_is_an_orphan_only_after_the_registration_grace() {
     let now = 1_000_000;
-    let fresh = (proc_row(1, 1, now - 5), "new".to_string());
-    let old = (
-        proc_row(2, 1, now - REGISTRATION_GRACE_SECS),
-        "old".to_string(),
-    );
-    let scan = classify(&[fresh, old], &[], &[], &[], now);
+    let fresh = tag_row(1, now - 5, "new", Some(ME));
+    let old = tag_row(2, now - REGISTRATION_GRACE_SECS, "old", Some(ME));
+    let scan = classify(ME, &[fresh, old], &[], &[], &[], now);
     assert_eq!(
         scan.orphans.iter().map(|o| o.pid).collect::<Vec<_>>(),
         vec![2]
@@ -103,8 +113,109 @@ fn a_tag_nobody_registered_is_an_orphan_only_after_the_registration_grace() {
     assert_eq!(scan.live, 1);
     // A REGISTERED session whose owner died is an orphan at once, however young the process.
     let roots = vec![root("dead", DEAD, 9, 1)];
-    let young = (proc_row(3, 1, now - 1), "dead".to_string());
-    assert_eq!(classify(&[young], &roots, &[], &[], now).orphans.len(), 1);
+    let young = tag_row(3, now - 1, "dead", Some(ME));
+    assert_eq!(
+        classify(ME, &[young], &roots, &[], &[], now).orphans.len(),
+        1
+    );
+}
+
+// #826: two hostds on one machine have two registries. A process the other one tagged, older
+// than the grace, is unknown to this registry; this registry must not end it, however old, and
+// neither a tag from before owners.
+#[test]
+fn a_process_another_registry_started_is_never_an_orphan_however_old() {
+    let now = 1_000_000;
+    let old = now - 100 * REGISTRATION_GRACE_SECS;
+    let tagged = vec![
+        tag_row(5, old, "theirs", Some(OTHER)),
+        tag_row(6, old, "ancient", None),
+        tag_row(7, old, "mine", Some(ME)),
+    ];
+    let scan = classify(ME, &tagged, &[], &[], &[], now);
+    assert_eq!(
+        scan.orphans.iter().map(|o| o.pid).collect::<Vec<_>>(),
+        vec![7],
+        "only the tag this registry started is an orphan of it"
+    );
+    assert_eq!(scan.live, 2, "left alone");
+}
+
+// A tag from before owners names a session; it is this registry's only when the registry recorded
+// it, and then a dead owner ends it (a hostd that crashed under the upgrade, an agent instance).
+#[test]
+fn a_tag_without_an_owner_is_an_orphan_only_when_its_session_is_recorded_here_and_dead() {
+    let now = 1_000_000;
+    let old = now - 100 * REGISTRATION_GRACE_SECS;
+    let roots = vec![
+        root("recorded-dead", DEAD, 90, 1),
+        root("recorded-alive", Owner::current(), 91, 1),
+    ];
+    let tagged = vec![
+        tag_row(1, old, "recorded-dead", None),
+        tag_row(2, old, "recorded-alive", None),
+        tag_row(3, old, "unrecorded", None),
+    ];
+    let scan = classify(ME, &tagged, &roots, &[], &[], now);
+    assert_eq!(
+        scan.orphans.iter().map(|o| o.pid).collect::<Vec<_>>(),
+        vec![1]
+    );
+    assert_eq!(scan.live, 2);
+}
+
+// The id is the registry's folder, nothing else: the same folder is the same owner in every
+// process and version, two folders never are, and a folder that does not exist yet keeps its id
+// once it does.
+#[test]
+fn the_owner_id_names_the_folder_and_survives_its_creation() {
+    let d = tempfile::tempdir().unwrap();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    let before = Registry::at(&a).owner_id();
+    assert_eq!(before.len(), 12);
+    assert_ne!(before, Registry::at(&b).owner_id());
+    assert_eq!(before, Registry::in_existing(&a).owner_id());
+    std::fs::create_dir_all(&a).unwrap();
+    Registry::at(&a).prune().unwrap();
+    assert_eq!(before, Registry::at(&a).owner_id());
+    assert_eq!(before, Registry::at(&a.join("..").join("a")).owner_id());
+}
+
+// #826 with real processes: instance B's terminal, tagged by B's registry and older than the grace
+// (B's `sleep` is recorded in B only), seen by A's sweep. The tag is read from /proc.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_sweep_reads_another_registrys_live_process_and_leaves_it_alone() {
+    let (_a, a) = registry();
+    let (_b, b) = registry();
+    let session = new_session_id();
+    let ghost = new_session_id();
+    let spawn = |reg: &Registry, session: &str| {
+        let mut cmd = std::process::Command::new("sleep");
+        cmd.arg("300");
+        reg.tag_command(&mut cmd, session);
+        cmd.spawn().unwrap()
+    };
+    let mut theirs = spawn(&b, &session);
+    let mut mine = spawn(&a, &ghost);
+    let start = procs::start_time(theirs.id()).unwrap();
+    b.add_root(root(&session, Owner::current(), theirs.id(), start))
+        .unwrap();
+    let later = now_secs() + REGISTRATION_GRACE_SECS + 5;
+    let found = scan_at(&a, later);
+    let _ = theirs.kill();
+    let _ = theirs.wait();
+    let _ = mine.kill();
+    let _ = mine.wait();
+    let pids: Vec<u32> = found.orphans.iter().map(|o| o.pid).collect();
+    assert!(
+        !pids.contains(&theirs.id()),
+        "A's sweep took B's process for an orphan: {pids:?}"
+    );
+    assert!(
+        pids.contains(&mine.id()),
+        "A's own unrecorded leftover must still be reaped: {pids:?}"
+    );
 }
 
 #[test]
@@ -139,7 +250,7 @@ fn a_registered_root_whose_owner_died_brings_its_parent_chain_in_even_without_a_
     let me = Owner::current();
     let roots = vec![root("s", dead_root, me.pid, me.start)];
     let table = procs::table();
-    let scan = classify(&[], &roots, &[], &table, now_secs());
+    let scan = classify(ME, &[], &roots, &[], &table, now_secs());
     let _ = kid.kill();
     let _ = kid.wait();
     assert!(
@@ -213,7 +324,7 @@ fn tracked_tree(reg: &Registry, session: &str, owner: Owner) -> (std::process::C
     );
     let mut cmd = std::process::Command::new("sh");
     cmd.arg("-c").arg(&script);
-    tag_command(&mut cmd, session);
+    reg.tag_command(&mut cmd, session);
     let child = cmd.spawn().unwrap();
     let start = procs::start_time(child.id()).unwrap();
     reg.add_root(root(session, owner, child.id(), start))
@@ -391,7 +502,7 @@ fn on_linux_a_daemonized_grandchild_is_found_by_its_tag_without_ever_being_track
         "( sleep 300 & echo $! > {} ) & wait; exec sleep 300",
         marker.path().display()
     ));
-    tag_command(&mut cmd, &session);
+    reg.tag_command(&mut cmd, &session);
     let mut child = cmd.spawn().unwrap();
     let start = procs::start_time(child.id()).unwrap();
     reg.add_root(root(&session, Owner::current(), child.id(), start))
@@ -788,7 +899,7 @@ fn a_session_handed_to_a_new_owner_is_not_an_orphan_when_the_old_owner_dies() {
     };
     let mut cmd = std::process::Command::new("sleep");
     cmd.arg("300");
-    tag_command(&mut cmd, &session);
+    reg.tag_command(&mut cmd, &session);
     let mut term = cmd.spawn().unwrap();
     let term_start = procs::start_time(term.id()).unwrap();
     reg.add_root(root(&session, old_owner, term.id(), term_start))
@@ -821,7 +932,7 @@ fn a_dry_run_sweep_reports_the_orphans_and_the_caps_but_changes_nothing() {
     let session = new_session_id();
     let mut cmd = std::process::Command::new("sleep");
     cmd.arg("300");
-    tag_command(&mut cmd, &session);
+    reg.tag_command(&mut cmd, &session);
     let mut orphan = cmd.spawn().unwrap();
     let start = procs::start_time(orphan.id()).unwrap();
     reg.add_root(root(&session, DEAD, orphan.id(), start))

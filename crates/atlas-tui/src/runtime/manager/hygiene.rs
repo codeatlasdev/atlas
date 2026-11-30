@@ -20,7 +20,7 @@ impl ServiceManager {
 
     /// Make `cmd` start inside `name`'s session.
     pub(crate) fn tag_spawn(&self, cmd: &mut tokio::process::Command, name: &str) {
-        cmd.env(hygiene::SESSION_ENV, self.session_tag(name));
+        cmd.envs(self.hygiene.tag_env(&self.session_tag(name)));
     }
 
     /// Record the root process just spawned for `name`: a crash of this process leaves the record,

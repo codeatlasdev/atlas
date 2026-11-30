@@ -177,6 +177,8 @@ export interface Crewmate {
 	pending_approval?: PendingApproval;
 	/** The task parked on a card (any kind), when there is one; hostd 1.5.0-alpha.26 and later send it. */
 	waiting_task?: { id: string; action: TaskAction; result?: string };
+	/** The crew group it is in (#804); absent for the default group and on a crew server without groups. */
+	group?: string;
 	/** Unvalidated wire value; render through `normalizeLook`. */
 	look?: unknown;
 	/** Engine config (set by the onboarding conversation). */

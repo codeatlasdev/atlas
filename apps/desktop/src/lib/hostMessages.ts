@@ -176,6 +176,16 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_voice_bad_audio();
 		case "crew.voice.forbidden":
 			return m.hostd_wire_voice_forbidden();
+		case "crew.group.not_found":
+			return m.hostd_wire_group_not_found();
+		case "crew.group.name_taken": {
+			const name = s("name");
+			return name === undefined ? undefined : m.hostd_wire_group_name_taken({ name });
+		}
+		case "crew.group.not_empty":
+			return m.hostd_wire_group_not_empty();
+		case "crew.group.forbidden":
+			return m.hostd_wire_group_forbidden();
 		default:
 			return undefined;
 	}

@@ -1,0 +1,259 @@
+# TEMPORARY (#271): drives the release app with real input and logs what the window does. Removed before the final head.
+# Launch A: the desktop exe alone in a temp dir (no atlas.exe beside it): why "Terminal host not reachable" shows on a bare runner.
+# Launch B: target/release, atlas.exe beside atlas-desktop.exe (the installer's layout): every check below.
+$ErrorActionPreference = 'Continue'
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @"
+using System; using System.Runtime.InteropServices; using System.Text; using System.Collections.Generic;
+public static class W {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public UIntPtr extra; }
+  [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort vk, scan; public uint dwFlags, time; public UIntPtr extra; }
+  [StructLayout(LayoutKind.Explicit)] public struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public MOUSEINPUT mi; [FieldOffset(8)] public KEYBDINPUT ki; }
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint SendInput(uint n, INPUT[] i, int size);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref PT p);
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(PT p);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string cls, string name);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc p, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out PT p);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  public static string Class(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
+  public static IntPtr MainOf(uint pid) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h)) { RECT r; GetWindowRect(h, out r); if (r.R - r.L > 300) { found = h; return false; } } return true; }, IntPtr.Zero);
+    return found;
+  }
+  static void Send(MOUSEINPUT m) { var i = new INPUT[1]; i[0].type = 0; i[0].mi = m; SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); }
+  public static void MoveAbs(int x, int y) {
+    int w = GetSystemMetrics(0), h = GetSystemMetrics(1);
+    Send(new MOUSEINPUT { dx = (int)Math.Ceiling(x * 65535.0 / (w - 1)), dy = (int)Math.Ceiling(y * 65535.0 / (h - 1)), dwFlags = 0x0001 | 0x8000 });
+  }
+  public static void Button(bool down) { Send(new MOUSEINPUT { dwFlags = down ? 0x0002u : 0x0004u }); }
+  public static void Key(ushort vk, bool down) {
+    var i = new INPUT[1]; i[0].type = 1; i[0].ki = new KEYBDINPUT { vk = vk, dwFlags = down ? 0u : 2u };
+    SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
+  }
+}
+"@
+[void][W]::SetProcessDPIAware()
+$script:fails = @()
+function Say($m) { Write-Host "SNAP-PROBE: $m" }
+function Check($name, $ok, $detail) {
+  if ($ok) { Say "CHECK $name PASS: $detail" } else { Say "CHECK $name FAIL: $detail"; $script:fails += $name }
+}
+New-Item -ItemType Directory -Force snap-probe | Out-Null
+$scr = [System.Windows.Forms.Screen]::PrimaryScreen
+function Shot($name) {
+  $b = $scr.Bounds
+  $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+  $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+  $bmp.Save((Join-Path $PWD "snap-probe/$name.png")); $g.Dispose(); $bmp.Dispose()
+  Say "screenshot $name.png"
+}
+function Hit($h, $x, $y) { [int64][W]::SendMessage($h, 0x84, [IntPtr]::Zero, [IntPtr](($y -shl 16) -bor ($x -band 0xFFFF))) }
+function Under($x, $y) { $p = New-Object W+PT; $p.X = $x; $p.Y = $y; [W]::WindowFromPoint($p) }
+function WRect($h) { $r = New-Object W+RECT; [void][W]::GetWindowRect($h, [ref]$r); $r }
+function RS($r) { "($($r.L),$($r.T) $($r.R - $r.L)x$($r.B - $r.T))" }
+function Close2($a, $b, $tol) { [Math]::Abs($a - $b) -le $tol }
+function SameRect($a, $b, $tol) { (Close2 $a.L $b.L $tol) -and (Close2 $a.T $b.T $tol) -and (Close2 $a.R $b.R $tol) -and (Close2 $a.B $b.B $tol) }
+function WaitFor($what, [scriptblock]$cond, $secs = 10) {
+  for ($i = 0; $i -lt $secs * 5; $i++) { if (& $cond) { return $true }; Start-Sleep -Milliseconds 200 }
+  Say "timed out waiting for: $what"; return $false
+}
+function MoveTo($x, $y) { [W]::MoveAbs($x, $y); Start-Sleep -Milliseconds 150 }
+function Click($x, $y) {
+  MoveTo ($x - 25) ($y + 10); MoveTo $x $y; MoveTo ($x + 1) $y; Start-Sleep -Milliseconds 300
+  [W]::Button($true); Start-Sleep -Milliseconds 120; [W]::Button($false); Start-Sleep -Milliseconds 700
+}
+function Drag($x, $y, $dx, $dy) {
+  MoveTo ($x) ($y + 15); MoveTo $x $y; Start-Sleep -Milliseconds 300
+  [W]::Button($true); Start-Sleep -Milliseconds 300
+  for ($i = 1; $i -le 10; $i++) { MoveTo ($x + [int]($dx * $i / 10)) ($y + [int]($dy * $i / 10)) }
+  Start-Sleep -Milliseconds 300; [W]::Button($false); Start-Sleep -Milliseconds 800
+}
+function Geo($h) {
+  $cr = New-Object W+RECT; [void][W]::GetClientRect($h, [ref]$cr)
+  $o = New-Object W+PT; [void][W]::ClientToScreen($h, [ref]$o)
+  $s = [W]::GetDpiForWindow($h) / 96.0
+  # WindowControls.svelte: close, maximize, minimize are 46 CSS px each from the right edge, 48 CSS px tall.
+  @{ s = $s; cw = $cr.R; ch = $cr.B
+     max = @([int]($o.X + $cr.R - 69 * $s), [int]($o.Y + 24 * $s))
+     min = @([int]($o.X + $cr.R - 115 * $s), [int]($o.Y + 24 * $s))
+     close = @([int]($o.X + $cr.R - 23 * $s), [int]($o.Y + 24 * $s))
+     mid = @([int]($o.X + $cr.R / 2), [int]($o.Y + $cr.B / 2)) }
+}
+function Launch($exe, $logs) {
+  $p = Start-Process $exe -PassThru
+  Say "started $exe pid $($p.Id)"
+  $h = [IntPtr]::Zero
+  for ($i = 0; $i -lt 90 -and $h -eq [IntPtr]::Zero; $i++) {
+    Start-Sleep 1
+    if ($p.HasExited) { Say "app exited early, code $($p.ExitCode)"; return $null }
+    $h = [W]::MainOf($p.Id)
+  }
+  if ($h -eq [IntPtr]::Zero) { Say "no visible main window after 90 s"; return $null }
+  @{ p = $p; h = $h }
+}
+function Collect($tag) {
+  foreach ($f in 'desktop/app.log', 'hostd.log') {
+    $src = Join-Path $HOME ".atlas/$f"
+    if (Test-Path $src) {
+      $dst = "snap-probe/$tag-" + ($f -replace '/', '-')
+      Copy-Item $src $dst
+      Say "---- $tag $f (last 25 lines) ----"
+      Get-Content $src -Tail 25 | ForEach-Object { Write-Host "SNAP-PROBE-LOG[$tag $f]: $_" }
+    } else { Say "${tag}: no $src" }
+  }
+}
+
+Say "OS $([Environment]::OSVersion.VersionString) ($((Get-CimInstance Win32_OperatingSystem).Caption))"
+Say "WebView2 runtime $((Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv)"
+Say "screen $($scr.Bounds.Width)x$($scr.Bounds.Height), work area $($scr.WorkingArea)"
+
+# ---- Launch A: no atlas.exe beside the app -------------------------------------------------------------------------
+$bare = Join-Path $env:RUNNER_TEMP 'atlas-bare'
+New-Item -ItemType Directory -Force $bare | Out-Null
+Copy-Item (Join-Path $PWD 'target/release/atlas-desktop.exe') $bare
+Say "launch A: $(Get-ChildItem $bare | ForEach-Object Name) only; atlas.exe beside it: $(Test-Path (Join-Path $bare 'atlas.exe')); ~/.atlas/bin/atlas.exe: $(Test-Path (Join-Path $HOME '.atlas/bin/atlas.exe'))"
+$a = Launch (Join-Path $bare 'atlas-desktop.exe')
+if ($a) {
+  Start-Sleep 25
+  Shot 'A-no-cli'
+  Collect 'A'
+  Stop-Process -Id $a.p.Id -Force -ErrorAction SilentlyContinue
+  Get-Process atlas, atlas-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep 3
+}
+Remove-Item (Join-Path $HOME '.atlas/desktop/app.log') -ErrorAction SilentlyContinue
+
+# ---- Launch B: the installer's layout ------------------------------------------------------------------------------
+$exe = Join-Path $PWD 'target/release/atlas-desktop.exe'
+Say "launch B: atlas.exe beside the app: $(Test-Path (Join-Path $PWD 'target/release/atlas.exe'))"
+$b = Launch $exe
+if (-not $b) { Say "FAIL cannot test without a window"; exit 1 }
+$h = $b.h; $p = $b.p
+Say "main window $h class $([W]::Class($h)) zoomed=$([W]::IsZoomed($h))"
+Start-Sleep 20
+Shot 'B-start'
+Collect 'B'
+
+# A known restored geometry that fits the 1024x768 screen (the first launch maximizes because 1280x820 does not fit).
+[void][W]::ShowWindow($h, 9); Start-Sleep -Milliseconds 800
+[void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 4, 1010, 700, 0x0014)   # NOZORDER | NOACTIVATE
+Start-Sleep 2
+$R0 = WRect $h
+$g0 = Geo $h
+$child = [W]::FindWindowEx($h, [IntPtr]::Zero, 'AtlasMaximizeButton', $null)
+Check '0 setup' (($child -ne [IntPtr]::Zero) -and -not [W]::IsZoomed($h)) "restored window $(RS $R0), child window found=$($child -ne [IntPtr]::Zero), dpi scale $($g0.s)"
+$cr0 = WRect $child
+Say "child rect restored $(RS $cr0); expected button centre ($($g0.max -join ',')), child centre ($([int](($cr0.L + $cr0.R) / 2)),$([int](($cr0.T + $cr0.B) / 2)))"
+Check '0 child over the button' ((Close2 (($cr0.L + $cr0.R) / 2) $g0.max[0] 2) -and (Close2 (($cr0.T + $cr0.B) / 2) $g0.max[1] 2)) "WM_NCHITTEST at the button centre = $(Hit (Under $g0.max[0] $g0.max[1]) $g0.max[0] $g0.max[1]) (9 = HTMAXBUTTON)"
+Shot '0-restored'
+
+# (1) a real click maximizes, a second restores
+Click $g0.max[0] $g0.max[1]
+$z = WaitFor 'IsZoomed' { [W]::IsZoomed($h) } 5
+$R1 = WRect $h; $wa = $scr.WorkingArea
+Say "after click 1: IsZoomed=$z window $(RS $R1), work area ($($wa.Left),$($wa.Top) $($wa.Width)x$($wa.Height))"
+Check '1a click maximizes' ($z -and (Close2 $R1.L $wa.Left 16) -and (Close2 $R1.T $wa.Top 16) -and (Close2 ($R1.R - $R1.L) $wa.Width 32) -and (Close2 ($R1.B - $R1.T) $wa.Height 32)) "IsZoomed=$z, rect $(RS $R1) vs work area ($($wa.Width)x$($wa.Height)) within the frame's invisible border"
+Start-Sleep 1.5
+Shot '1a-maximized'
+# (2) the child followed the page's button
+$g1 = Geo $h
+$cr1 = WRect $child
+$c1 = @([int](($cr1.L + $cr1.R) / 2), [int](($cr1.T + $cr1.B) / 2))
+Say "button centre moved from ($($g0.max -join ',')) to ($($g1.max -join ',')); child window $(RS $cr1), visible=$([W]::IsWindowVisible($child))"
+Check '2a child follows the button' ([W]::IsWindowVisible($child) -and (Close2 $c1[0] $g1.max[0] 2) -and (Close2 $c1[1] $g1.max[1] 2)) "child centre ($($c1 -join ',')) = expected ($($g1.max -join ','))"
+$uNew = [W]::Class((Under $g1.max[0] $g1.max[1])); $hNew = Hit (Under $g1.max[0] $g1.max[1]) $g1.max[0] $g1.max[1]
+Check '2b hit test at the new centre' (($uNew -eq 'AtlasMaximizeButton') -and ($hNew -eq 9)) "window under '$uNew' answers $hNew"
+$uOld = [W]::Class((Under $g0.max[0] $g0.max[1]))
+Check '2c old spot is the page again' ($uOld -ne 'AtlasMaximizeButton') "window under the old centre ($($g0.max -join ',')) is '$uOld'"
+Click $g1.max[0] $g1.max[1]
+$z2 = WaitFor 'restored' { -not [W]::IsZoomed($h) } 5
+Start-Sleep 1.5
+$R2 = WRect $h
+Say "after click 2: IsZoomed=$([W]::IsZoomed($h)) window $(RS $R2) (before: $(RS $R0))"
+Check '1b second click restores' ($z2 -and (SameRect $R2 $R0 2)) "rect $(RS $R2) = previous $(RS $R0)"
+$g2 = Geo $h; $cr2 = WRect $child
+Check '2d child back over the restored button' ((Close2 (($cr2.L + $cr2.R) / 2) $g2.max[0] 2) -and (Close2 (($cr2.T + $cr2.B) / 2) $g2.max[1] 2)) "child $(RS $cr2), expected centre ($($g2.max -join ','))"
+Shot '1b-restored'
+
+# (3) F11: click in the page for focus, then F11
+Click $g2.mid[0] $g2.mid[1]
+Say "foreground window is the app: $([W]::GetForegroundWindow() -eq $h)"
+[W]::Key(0x7A, $true); Start-Sleep -Milliseconds 80; [W]::Key(0x7A, $false)
+$mon = $scr.Bounds
+$fs = WaitFor 'fullscreen' { $r = WRect $h; ($r.R - $r.L) -ge $mon.Width -and ($r.B - $r.T) -ge $mon.Height } 8
+Start-Sleep 1.5
+$RF = WRect $h
+Say "after F11: window $(RS $RF), screen $($mon.Width)x$($mon.Height)"
+Check '3a F11 went fullscreen' $fs "window $(RS $RF)"
+$visF = [W]::IsWindowVisible($child); $uF = [W]::Class((Under $g2.max[0] $g2.max[1]))
+Check '3b child hidden in fullscreen' ((-not $visF) -and ($uF -ne 'AtlasMaximizeButton')) "child visible=$visF, window under the old point is '$uF'"
+Shot '3-fullscreen'
+[W]::Key(0x7A, $true); Start-Sleep -Milliseconds 80; [W]::Key(0x7A, $false)
+$back = WaitFor 'leave fullscreen' { $r = WRect $h; ($r.R - $r.L) -lt $mon.Width } 8
+Start-Sleep 2
+$g3 = Geo $h; $cr3 = WRect $child
+$uB = [W]::Class((Under $g3.max[0] $g3.max[1]))
+Check '3c child back after fullscreen' ($back -and [W]::IsWindowVisible($child) -and ($uB -eq 'AtlasMaximizeButton') -and (Close2 (($cr3.L + $cr3.R) / 2) $g3.max[0] 2)) "left fullscreen=$back, window $(RS (WRect $h)), child visible=$([W]::IsWindowVisible($child)) $(RS $cr3), window under the button '$uB'"
+Shot '3c-after-fullscreen'
+
+# (4) resize from the very top edge (over the maximize button) and from the top-right corner
+[void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 4, 1010, 700, 0x0014); Start-Sleep 2
+$R4 = WRect $h; $g4 = Geo $h
+Say "top edge: window $(RS $R4); pointer at ($($g4.max[0]),$($R4.T + 2)) above the maximize button; answer there = $(Hit (Under $g4.max[0] ($R4.T + 2)) $g4.max[0] ($R4.T + 2)) under '$([W]::Class((Under $g4.max[0] ($R4.T + 2))))'"
+Drag $g4.max[0] ($R4.T + 2) 0 40
+$R5 = WRect $h
+Check '4a top edge drag resizes' (($R4.B - $R4.T) - ($R5.B - $R5.T) -ge 20) "height $($R4.B - $R4.T) -> $($R5.B - $R5.T), top $($R4.T) -> $($R5.T)"
+Shot '4a-after-top-edge-drag'
+[void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 4, 1010, 700, 0x0014); Start-Sleep 2
+$R6 = WRect $h
+Say "corner: window $(RS $R6); pointer at ($($R6.R - 2),$($R6.T + 2)); answer there = $(Hit (Under ($R6.R - 2) ($R6.T + 2)) ($R6.R - 2) ($R6.T + 2)) under '$([W]::Class((Under ($R6.R - 2) ($R6.T + 2))))'"
+Drag ($R6.R - 2) ($R6.T + 2) -20 40
+$R7 = WRect $h
+Check '4b top-right corner drag resizes' ((($R6.B - $R6.T) - ($R7.B - $R7.T) -ge 20) -or (($R6.R - $R6.L) - ($R7.R - $R7.L) -ge 10)) "size $(RS $R6) -> $(RS $R7)"
+Shot '4b-after-corner-drag'
+[void][W]::SetWindowPos($h, [IntPtr]::Zero, 6, 4, 1010, 700, 0x0014); Start-Sleep 2
+
+# the flyout once more, with the real cursor on the button
+$g8 = Geo $h
+MoveTo ($g8.max[0] - 30) ($g8.max[1] + 20); MoveTo $g8.max[0] $g8.max[1]; MoveTo ($g8.max[0] + 1) $g8.max[1]; Start-Sleep 4
+Shot '6-flyout'
+MoveTo ($g8.mid[0]) ($g8.mid[1]); Start-Sleep 1
+
+# (5) minimize and close are still page buttons
+Click $g8.min[0] $g8.min[1]
+$ic = WaitFor 'IsIconic' { [W]::IsIconic($h) } 5
+Check '5a minimize button' $ic "IsIconic=$([W]::IsIconic($h))"
+Shot '5a-minimized'
+[void][W]::ShowWindow($h, 9); Start-Sleep 2
+Check '5b restored from minimize' (-not [W]::IsIconic($h)) "IsIconic=$([W]::IsIconic($h)), window $(RS (WRect $h))"
+$g9 = Geo $h
+Click $g9.close[0] $g9.close[1]
+Start-Sleep 3
+$vis = [W]::IsWindowVisible($h); $alive = -not $p.HasExited
+Check '5c close button' ((-not $vis) -or (-not $alive)) "window visible=$vis, process alive=$alive (close hides to the tray while a tray exists, else quits)"
+Shot '5c-closed'
+
+Collect 'B-end'
+Get-Process atlas, atlas-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+if ($script:fails.Count) { Say "FAILED: $($script:fails -join '; ')"; exit 1 }
+Say "ALL CHECKS PASSED"
+exit 0

@@ -784,6 +784,34 @@ async fn left_the_parent_chain(shell: u32, daemon: u32) -> bool {
     false
 }
 
+// #826: another hostd's sweep reads every process's tag. A terminal names the registry it was
+// started under (the hostd dir's), and a client cannot rename it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_carries_the_owner_tag_of_this_hostds_registry() {
+    let dir = tempfile::tempdir().unwrap();
+    let seen = dir.path().join("seen");
+    let mut req = shell_req(&format!(
+        "echo \"$ATLAS_SESSION $ATLAS_SESSION_OWNER\" > {}; exec sleep 300",
+        seen.display()
+    ));
+    req.env
+        .insert("ATLAS_SESSION_OWNER".into(), "someone-else".into());
+    let s = Session::spawn(req, dir.path()).unwrap();
+    let mut line = String::new();
+    for _ in 0..200 {
+        line = std::fs::read_to_string(&seen).unwrap_or_default();
+        if line.ends_with('\n') {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    s.kill().await;
+    let registry =
+        atlas_core::hygiene::Registry::in_existing(&crate::paths::hygiene_base(dir.path()));
+    assert_eq!(line.trim(), format!("{} {}", s.id, registry.owner_id()));
+}
+
 // Incident (#127): closing a terminal killed the shell, but the dev server or browser it had
 // daemonized kept running for good. hostd records what runs under each terminal while it lives;
 // the close ends all of it.

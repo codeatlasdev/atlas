@@ -157,7 +157,7 @@ async fn a_service_env_cannot_retag_its_tree() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("seen");
     let mut config = cfg(&format!(
-        "echo \"$ATLAS_SESSION\" > {}; sleep 30",
+        "echo \"$ATLAS_SESSION $ATLAS_SESSION_OWNER\" > {}; sleep 30",
         out.display()
     ));
     config
@@ -176,7 +176,11 @@ async fn a_service_env_cannot_retag_its_tree() {
     })
     .await;
     mgr.stop_service("svc").await;
-    assert_eq!(seen.trim(), mgr.session_tag("svc"));
+    // The owner tag names this run's registry: a hostd or another run never takes it for its own.
+    assert_eq!(
+        seen.trim(),
+        format!("{} {}", mgr.session_tag("svc"), mgr.hygiene.owner_id())
+    );
 }
 
 // The run itself dies (SIGKILL, crash): nothing stops its services. The registry still names the

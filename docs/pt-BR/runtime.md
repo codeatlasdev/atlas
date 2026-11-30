@@ -1,7 +1,7 @@
 ---
 title: "Runtime"
 source: runtime.md
-source_sha: "026727becce61c35923129e59e6c01522fe5287c"
+source_sha: "ad67962e32e666d7028cdc4febb2e696bb2c7742"
 translation: machine
 ---
 
@@ -154,7 +154,7 @@ O Atlas deliberadamente nunca mata "o que estiver escutando na porta configurada
 
 O `.pids` e a cadeia de pais não pegam um processo que **virou daemon** (um navegador aberto por uma execução de testes, um dev server que se separou por fork: ele é reatribuído ao init/launchd e deixa de descender do serviço). Por isso tudo que o Atlas inicia pertence a uma **sessão**: um serviço (`<run>:<service>`), uma ação (`<run>:action/<label>`), uma sessão interativa (`<run>:session/<label>`), um terminal do hostd (o seu id), uma instância `atlas desktop --agent`. Cada raiz iniciada é registrada em `~/.atlas/hygiene/registry.json` com o seu dono `(pid, start time)` (um pid sozinho é reutilizado; o start time identifica um processo para sempre). Como o resto da árvore de uma sessão é encontrado depende do SO:
 
-- **Linux** lê `ATLAS_SESSION=<session>` do ambiente de cada processo (definido por último em todo spawn, então o `env:` de um serviço não consegue reetiquetar a árvore). Ele é herdado por todo descendente, inclusive com `setsid` e fork duplo, então um neto que virou daemon é encontrado mesmo que ninguém o tenha visto.
+- **Linux** lê `ATLAS_SESSION=<session>` do ambiente de cada processo (definido por último em todo spawn, então o `env:` de um serviço não consegue reetiquetar a árvore). Ele é herdado por todo descendente, inclusive com `setsid` e fork duplo, então um neto que virou daemon é encontrado mesmo que ninguém o tenha visto. `ATLAS_SESSION_OWNER=<id>` ao lado dele nomeia o registro que iniciou o processo (12 caracteres hex de um hash da pasta do registro, então dois hostds com `ATLAS_HOSTD_DIR` diferentes, ou um build de desenvolvimento ao lado do app, nunca compartilham um). Uma varredura só encerra processos cujo id de dono é o do próprio registro, ou uma tag antiga sem dono cuja sessão o registro gravou: ela nunca toma os processos de outro Atlas por órfãos só porque não conhece a sessão deles.
 - **macOS e Windows não conseguem ler o ambiente de outro processo** (o macOS com SIP devolve o argv mas não o ambiente, mesmo para o mesmo usuário; o Windows não tem API para isso). Lá o dono **registra a participação enquanto vive**: no spawn e a cada 2 s (o `atlas dev` no seu tick de health, o hostd no seu próprio tick, uma ação a cada segundo) ele tira um snapshot da tabela de processos e registra todo descendente de cada raiz viva como `(pid, start)`. Um neto que depois vira daemon e é reatribuído ao launchd continua conhecido, porque foi visto antes sob a sua raiz. **A janela:** um processo que faz fork e se separa entre dois snapshots (em menos de cerca de 2 s) nunca é visto e escapa no macOS e no Windows. É um limite do SO, não algo para ajustar; o `atlas doctor --hygiene` avisa isso.
 
 Então:

@@ -1082,7 +1082,9 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_instances_own_hostd_knows_its_session_and_never_reaps_it() {
-        use atlas_core::hygiene::{REGISTRATION_GRACE_SECS, SESSION_ENV, classify, now_secs};
+        use atlas_core::hygiene::{
+            REGISTRATION_GRACE_SECS, SESSION_ENV, Tagged, classify, now_secs,
+        };
         let root = tempfile::tempdir().unwrap();
         let s = session_in(root.path(), "a1").unwrap();
         std::fs::create_dir_all(s.hostd()).unwrap();
@@ -1108,9 +1110,19 @@ mod tests {
         ));
         let tagged = atlas_core::procs::tagged(SESSION_ENV, &session);
         assert!(tagged.iter().any(|p| p.pid == child.id()), "{tagged:?}");
-        let tagged: Vec<_> = tagged.into_iter().map(|p| (p, session.clone())).collect();
+        // The instance's tag names a session and no owner registry: hostd takes it for its own only
+        // because the registry above records it.
+        let tagged: Vec<_> = tagged
+            .into_iter()
+            .map(|proc| Tagged {
+                proc,
+                session: session.clone(),
+                owner: None,
+            })
+            .collect();
         let later = now_secs() + REGISTRATION_GRACE_SECS + 5;
         let scan = classify(
+            &hostd_view.owner_id(),
             &tagged,
             &hostd_view.roots(),
             &hostd_view.members(),

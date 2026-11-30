@@ -233,7 +233,7 @@ pub(super) async fn run_action_streaming(
         .stderr(Stdio::piped());
     if let Some(o) = &owner {
         // Last, so an `env:` entry can never retag the tree into another session.
-        cmd.env(atlas_core::hygiene::SESSION_ENV, &o.session);
+        cmd.envs(o.registry.tag_env(&o.session));
     }
     let Ok(mut child) = cmd.spawn() else {
         let msg = format!("failed to spawn: {command}");

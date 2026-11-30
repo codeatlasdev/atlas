@@ -86,9 +86,10 @@ pub fn tagged(key: &str, value: &str) -> Vec<Proc> {
         .collect()
 }
 
-/// Every live process carrying `key`, with its value: the whole tagged population in one pass
-/// (what `doctor --hygiene` and the periodic sweep group by owner). Never includes this process.
-pub fn tagged_any(key: &str) -> Vec<(Proc, String)> {
+/// Every live process carrying `key`, with its value and the value of `also` (`None` when it has
+/// none): the whole tagged population in one pass (what `doctor --hygiene` and the periodic sweep
+/// group by owner). Never includes this process.
+pub fn tagged_any(key: &str, also: &str) -> Vec<(Proc, String, Option<String>)> {
     if !ENV_READABLE {
         return Vec::new();
     }
@@ -97,8 +98,10 @@ pub fn tagged_any(key: &str) -> Vec<(Proc, String)> {
         .into_iter()
         .filter(|p| p.pid != me && p.pid > 1)
         .filter_map(|p| {
-            let v = env_var(p.pid, key)?;
-            Some((p, v))
+            let env = imp::environ(p.pid)?;
+            let v = find_var(&env, key)?;
+            let o = find_var(&env, also);
+            Some((p, v, o))
         })
         .collect()
 }

@@ -341,7 +341,16 @@ impl Session {
         // Every descendant inherits the owner tag, even one that daemonizes: when the terminal
         // closes or hostd dies, `atlas_core::hygiene` reaps whatever still carries it. Last, so a
         // client's own environment can never retag a process into another session.
-        env.push((atlas_core::hygiene::SESSION_ENV.into(), id.clone()));
+        // The owner tag names this hostd's registry: another hostd's sweep (an agent instance, a dev
+        // build, a test) never takes the process for an orphan of its own (#826).
+        let registry =
+            atlas_core::hygiene::Registry::in_existing(&crate::paths::hygiene_base(scroll_dir));
+        env.extend(
+            registry
+                .tag_env(&id)
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v)),
+        );
         #[cfg(unix)]
         let mut iso = None;
         #[cfg(unix)]

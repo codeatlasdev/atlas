@@ -201,23 +201,6 @@ jobs:
             --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
             --env ATLAS_BIN="$PWD/target/debug/atlas" target/debug/atlas-desktop
 
-      # TEMPORARY (#591): warm-start soak, reverted before the final head.
-      - name: Warm start soak (300 starts, 1 s hold)
-        if: ${{ !cancelled() }}
-        run: |
-          bun scripts/linux-startup-bench.ts --runs 300 --idle-cpu 0 --hold 1 --keep-going --no-check --out startup-bench-out/soak1/report.json \
-            --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
-            --env ATLAS_BIN="$PWD/target/debug/atlas" target/debug/atlas-desktop 2>&1 | tee soak1.log
-          ! grep -qE '[1-9][0-9]* never reached app_ready' soak1.log
-
-      - name: Warm start soak (100 starts, 4 s hold)
-        if: ${{ !cancelled() }}
-        run: |
-          bun scripts/linux-startup-bench.ts --runs 100 --idle-cpu 0 --hold 4 --keep-going --no-check --out startup-bench-out/soak2/report.json \
-            --env WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
-            --env ATLAS_BIN="$PWD/target/debug/atlas" target/debug/atlas-desktop 2>&1 | tee soak2.log
-          ! grep -qE '[1-9][0-9]* never reached app_ready' soak2.log
-
       # What the running app costs in the states a user leaves it in (#289): CPU per process over 30 s in each gated state, on
       # llvmpipe like every runner. Budgets (GATE_BUDGET in scripts/linux-idle-bench.ts): a project open, a running stack, an idle
       # terminal, a streaming chat, a terminal flood, a resting crew window; wtype and foot give the instance's seat a keyboard and

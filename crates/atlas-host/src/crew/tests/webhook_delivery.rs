@@ -1,0 +1,213 @@
+//! Webhook deliveries through a real hostd (#676): a replayed delivery id enqueues one task, also
+//! across a hostd restart, and a body longer than the 200-character summary is written whole to a
+//! file the task can read — never outside the untrusted wrapper. Unix only: the shared fixture's
+//! fake agent is a `/bin/sh` script.
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use super::fixture::{create_crewmate, daemon, fake_agent, lock_agent_bin, use_agent_bin};
+use crate::HostClient;
+
+const TOKEN: &str = "tok-676";
+
+/// POST `body` with extra raw headers (each already ending in `\r\n`); the whole reply.
+async fn post(dir: &Path, id: &str, body: &str, headers: &str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let env = std::fs::read_to_string(crate::paths::hook_endpoint(dir)).unwrap();
+    let get = |k: &str| {
+        env.lines()
+            .find_map(|l| l.strip_prefix(&format!("{k}=")))
+            .unwrap()
+            .to_string()
+    };
+    let mut s = tokio::net::TcpStream::connect(format!("127.0.0.1:{}", get("ATLAS_HOOK_PORT")))
+        .await
+        .unwrap();
+    let req = format!(
+        "POST /crew/{id}/hook/{TOKEN} HTTP/1.1\r\nContent-Length: {}\r\nX-Atlas-Hook-Token: {}\r\n{headers}\r\n{body}",
+        body.len(),
+        get("ATLAS_HOOK_TOKEN")
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut r = String::new();
+    let _ = s.read_to_string(&mut r).await;
+    r
+}
+
+async fn set_webhook(client: &HostClient, id: &str) {
+    client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": id, "triggers": [
+                {"id": "wh1", "kind": {"type": "webhook", "token": TOKEN},
+                 "enabled": true, "prompt": "hook: {{event}}"}
+            ]}),
+        )
+        .await
+        .expect("crewmate_triggers_set failed");
+}
+
+async fn tasks(client: &HostClient, id: &str) -> Vec<Value> {
+    let v = client
+        .call("crewmate_tasks", json!({"id": id, "limit": 50}))
+        .await
+        .unwrap();
+    v["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["trigger_id"] == "wh1")
+        .cloned()
+        .collect()
+}
+
+async fn wait_tasks(client: &HostClient, id: &str, n: usize) -> Vec<Value> {
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    loop {
+        let ts = tasks(client, id).await;
+        if ts.len() >= n {
+            return ts;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "expected {n} webhook tasks, saw {}",
+            ts.len()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+async fn audited(client: &HostClient, kind: &str) -> Vec<Value> {
+    let v = client
+        .call("crew_audit", json!({"limit": 500}))
+        .await
+        .unwrap();
+    v["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == kind)
+        .cloned()
+        .collect()
+}
+
+// Regression #676: the request had no delivery id, so a retried POST fired twice. The claim is
+// durable (the same code GitHub deliveries use), so a restart remembers it too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replayed_delivery_id_enqueues_one_task_even_across_a_restart() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let fake_bin = fake_agent(tmp.path(), "claude", "exit 0");
+    use_agent_bin(&fake_bin);
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "DeliveryMate").await;
+    set_webhook(&client, &id).await;
+
+    let r = post(&dir, &id, "first", "X-Atlas-Delivery: d-1\r\n").await;
+    assert!(r.contains("204"), "{r}");
+    wait_tasks(&client, &id, 1).await;
+
+    let r = post(&dir, &id, "first", "X-Atlas-Delivery: d-1\r\n").await;
+    assert!(
+        r.contains("200") && r.contains("{\"duplicate\":true}"),
+        "a replay must answer 200 duplicate: {r}"
+    );
+    assert_eq!(
+        tasks(&client, &id).await.len(),
+        1,
+        "one task per delivery id"
+    );
+    assert!(
+        !audited(&client, "webhook_duplicate").await.is_empty(),
+        "the replay is audited"
+    );
+
+    // The Idempotency-Key alias claims the same way.
+    let r = post(&dir, &id, "second", "Idempotency-Key: d-2\r\n").await;
+    assert!(r.contains("204"), "{r}");
+    wait_tasks(&client, &id, 2).await;
+    let r = post(&dir, &id, "second", "Idempotency-Key: d-2\r\n").await;
+    assert!(r.contains("{\"duplicate\":true}"), "{r}");
+    assert_eq!(tasks(&client, &id).await.len(), 2);
+
+    // A hostd restart remembers the ids: the claim is on disk.
+    client.call("shutdown", json!({})).await.ok();
+    let client2 = daemon(&dir).await;
+    let r = post(&dir, &id, "first", "X-Atlas-Delivery: d-1\r\n").await;
+    assert!(r.contains("{\"duplicate\":true}"), "after a restart: {r}");
+    assert_eq!(tasks(&client2, &id).await.len(), 2);
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client2.call("shutdown", json!({})).await.ok();
+}
+
+// Regression #676: the body was cut to 200 characters before the prompt saw it, so the rest was
+// lost. The summary stays in the prompt (inside the untrusted wrapper); the whole body goes to a
+// file the task can read, and the prompt says where.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_body_is_written_whole_to_a_file_the_task_can_read() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let fake_bin = fake_agent(tmp.path(), "claude", "exit 0");
+    use_agent_bin(&fake_bin);
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "BodyMate").await;
+    set_webhook(&client, &id).await;
+
+    let tail = "TAIL-676-unique";
+    let body = format!("{}{tail}", "x".repeat(250));
+    let r = post(&dir, &id, &body, "").await;
+    assert!(r.contains("204"), "{r}");
+    let ts = wait_tasks(&client, &id, 1).await;
+    let prompt = ts[0]["prompt"].as_str().unwrap();
+
+    assert!(
+        prompt.contains(crate::crew::triggers::UNTRUSTED_PREAMBLE_MARK),
+        "the summary stays untrusted-wrapped: {prompt}"
+    );
+    assert!(
+        prompt.contains(&"x".repeat(200)),
+        "the summary is there: {prompt}"
+    );
+    assert!(
+        !prompt.contains(tail),
+        "the cut-off rest must not sit in the prompt"
+    );
+
+    let note = "written to ";
+    let start = prompt
+        .find(note)
+        .expect("the prompt must name the body file")
+        + note.len();
+    let end = start + prompt[start..].find(';').expect("the note ends at ';'");
+    let read = std::fs::read_to_string(&prompt[start..end]).expect("the body file is readable");
+    assert_eq!(read, body, "the file holds the whole body");
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// The id is written to a file and an audit line, so it is bounded and plain like GitHub's.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invalid_delivery_id_is_refused() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let fake_bin = fake_agent(tmp.path(), "claude", "exit 0");
+    use_agent_bin(&fake_bin);
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "BadIdMate").await;
+    set_webhook(&client, &id).await;
+
+    let r = post(&dir, &id, "hello", "X-Atlas-Delivery: bad id!\r\n").await;
+    assert!(r.contains("400"), "an invalid delivery id is 400: {r}");
+    assert_eq!(tasks(&client, &id).await.len(), 0);
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}

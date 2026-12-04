@@ -51,6 +51,7 @@
 //! | `voice_answers` | spoken replies and voice answers (#648): what needs a tap, exact phrases, choice cards, `spoken`, the fixtures |
 //! | `unknown_values` | the fixture of values an old client has never seen (a new state, card, trigger, origin, event): both apps must tolerate it |
 //! | `prove_ui`    | a `ui` task needs two agent captures to be done: the card, override/retry, Telegram |
+//! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
 
 pub(crate) mod github_fake;
 mod github_hook_events;
@@ -143,3 +144,5 @@ mod untrusted;
 mod voice;
 #[cfg(unix)]
 mod voice_answers;
+#[cfg(unix)]
+mod webhook_delivery;

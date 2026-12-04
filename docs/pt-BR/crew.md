@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "ee865498e3d7fae79adb7b25824f964fa643c465"
+source_sha: "13b16087ea13730bfe0ae69373a84144501a5856"
 translation: machine
 ---
 
@@ -297,6 +297,8 @@ As automações (`triggers` no protocolo) iniciam uma tarefa sozinhas. Crie uma 
 | Agendamento | `schedule` | `cron`: 5 campos, avaliado no `tz` da automação (UTC quando não definido) |
 | Intervalo | `interval` | `every_secs` ≥ 60 |
 | Webhook | `webhook` | `token`, chamado como `POST /crew/<crewmate id>/hook/<token>` no hook server (webhooks configurados antes da renomeação continuam funcionando em `/bots/<crewmate id>/hook/<token>`) |
+
+**Chamadas de webhook.** O token é comparado em tempo constante com o de toda automação de webhook ativa do crewmate. O corpo (até 1 MiB) é o `{{event}}`: os primeiros 200 caracteres ficam no bloco de conteúdo não confiável do prompt, e quando é mais longo o corpo inteiro é guardado para a tarefa (`<pasta do crewmate>/webhook-bodies/<id da tarefa>`, os 50 mais novos) e copiado para o diretório de trabalho do agente quando a tarefa começa, como `.atlas/attachments/<id da tarefa>/webhook-body.txt` (fora do git; um agente isolado não entra na pasta do crew, então lê essa cópia, e uma tarefa retomada após um reinício a recebe de novo). O prompt nomeia esse caminho, fora do texto citado (o arquivo é tão pouco confiável quanto o texto). Envie `X-Atlas-Delivery: <id>` (ou `Idempotency-Key: <id>`) para que uma nova tentativa não inicie uma segunda tarefa: o id é registrado em `<pasta do crewmate>/webhook-deliveries.jsonl` (os últimos 1000, em disco antes de a tarefa começar, então um reinício não os esquece), e uma repetição recebe `200 {"duplicate":true}`, não inicia nada e é auditada como `webhook_duplicate {crewmate, trigger, delivery}`. Um id tem de 1 a 64 letras, dígitos ou `-`; qualquer outra coisa é `400`. Um crew pausado responde `503` sem registrar o id, então a nova tentativa ainda vale; um id que não pode ser gravado responde `500`. Sem o cabeçalho, cada chamada inicia uma tarefa (`204`).
 | GitHub | `github` | `repo` (`owner/repo`), `events`: `mention`, `issue_assigned`, `pr_review_comment`, `ci_failed`, `ci_passed`, `pr_synchronize`, `pr_opened`, `pr_review_requested`, `issue_opened`, `release`, `authors`: quem pode iniciar uma tarefa, `handle` (para `mention`) e `assignee` (para `issue_assigned`), veja [GitHub: entrada e saída](#github-entrada-e-saída). Consultado a cada 2 minutos com o `gh` |
 | Arquivo | `file` | `path` (observado recursivamente), `glob` opcional (`*.md` corresponde a arquivos Markdown em qualquer profundidade, `docs/*.md` é relativo a `path`; um glob que não é interpretado não corresponde a nada). Uma mudança dentro da própria worktree do crewmate nunca a dispara. Uma edição (path, glob, prompt), um desligamento ou uma exclusão vale em até 2 minutos, sem reiniciar o hostd: o observador antigo para e, numa edição, um novo começa |
 | Após o crewmate | `crewmate` | `from_crewmate` (id), `on`: `done` ou `failed`. Uma tarefa iniciada assim lembra os crewmates que levaram a ela (`chain`); um crewmate que já está nessa cadeia não é iniciado de novo, então dois crewmates que se disparam mutuamente rodam uma rodada e param (auditoria `chain_refused`) |

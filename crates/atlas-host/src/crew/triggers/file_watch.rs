@@ -15,6 +15,32 @@ use tokio::sync::mpsc;
 use crate::crew::store::{Trigger, TriggerKind};
 use crate::server::Hub;
 
+/// Test-only: how often the rescan runs instead of every 2 minutes.
+#[cfg(test)]
+pub(crate) static TEST_FILE_RESCAN: parking_lot::Mutex<Option<Duration>> =
+    parking_lot::Mutex::new(None);
+
+/// Test-only: the debounce window instead of 5 s.
+#[cfg(test)]
+pub(crate) static TEST_FILE_DEBOUNCE: parking_lot::Mutex<Option<Duration>> =
+    parking_lot::Mutex::new(None);
+
+fn rescan_every() -> Duration {
+    #[cfg(test)]
+    if let Some(d) = *TEST_FILE_RESCAN.lock() {
+        return d;
+    }
+    Duration::from_secs(120)
+}
+
+fn debounce() -> Duration {
+    #[cfg(test)]
+    if let Some(d) = *TEST_FILE_DEBOUNCE.lock() {
+        return d;
+    }
+    Duration::from_secs(5)
+}
+
 pub(super) async fn run(hub_weak: Weak<Hub>) {
     let mut registered: HashSet<String> = HashSet::new();
     // Initial pass.
@@ -22,7 +48,7 @@ pub(super) async fn run(hub_weak: Weak<Hub>) {
         register_new(&hub, &hub_weak, &mut registered);
     }
     // Rescan every 2 minutes to pick up triggers added after startup.
-    let mut interval = tokio::time::interval(Duration::from_secs(120));
+    let mut interval = tokio::time::interval(rescan_every());
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         interval.tick().await;
@@ -192,8 +218,8 @@ async fn notify_loop(
             Some(_) => continue,
             None => return,
         };
-        // Debounce: absorb further events for 5 s.
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        // Debounce: absorb further events (5 s; test-overridable).
+        tokio::time::sleep(debounce()).await;
         let mut last = changed;
         while let Ok(p) = rx.try_recv() {
             if filter.accepts(Path::new(&p)) {

@@ -91,7 +91,7 @@ services:
 | `dir` | string | raiz do projeto | Diretório de trabalho, relativo à raiz do projeto. |
 | `port` | integer (u16) | nenhum | Porta TCP. Usada para sondar prontidão e saúde, mostrada na barra lateral, injetada no processo filho como `PORT` e alvo padrão de `open_key`. |
 | `health` | string | nenhum | URL HTTP(S) usada como sonda de saúde no lugar da checagem simples da porta. O Atlas envia um `GET` de verdade (timeout de 2 s, redirecionamentos não seguidos): **2xx e 3xx são saudáveis**; 4xx/5xx, timeouts e erros de conexão não são. `https://` funciona. |
-| `ready_log` | regex | nenhum | Uma linha de stdout/stderr (sem ANSI) que case com esta regex do Rust marca o serviço como pronto. Ela substitui a sonda de porta/health desse serviço e satisfaz os dependentes `log_ready`. Precisa ser uma regex válida. |
+| `ready_log` | regex | nenhum | Uma linha de stdout/stderr (sem ANSI) que case com esta regex do Rust marca o serviço como pronto. Ela substitui a sonda de porta/health (liveness) desse serviço e satisfaz os dependentes `log_ready`; uma sonda `ready:` continua rodando, com o caminho `http:` relativo resolvido pela `port` do serviço. Precisa ser uma regex válida. |
 | `depends_on` | lista ou map | nenhum | Condição de partida, veja [depends_on](#depends_on). |
 | `restart` | `no` \| `on_failure` \| `always` | `no` | Veja [política de reinício](#política-de-reinício). |
 | `max_restarts` | integer | `5` | Reinícios consecutivos antes de desistir (`Failed`). `0` = ilimitado. |

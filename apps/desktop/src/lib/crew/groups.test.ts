@@ -6,7 +6,16 @@
 // crewmates.
 import { describe, expect, test } from "bun:test";
 import fixture from "../../__fixtures__/crew_groups.json" with { type: "json" };
-import { GROUPS_CAP, hasGroups, layout, parseGroups, visibleGroups } from "./groups.ts";
+import {
+	GROUP_STATUS_CAP,
+	GROUPS_CAP,
+	groupActions,
+	hasGroups,
+	hasGroupStatus,
+	layout,
+	parseGroups,
+	visibleGroups,
+} from "./groups.ts";
 import { shortcutOrder } from "./crewmateOrder.ts";
 import { groupSections } from "./sidebar.ts";
 import { normalizeCrewmate } from "./wire.ts";
@@ -39,8 +48,14 @@ const all = [
 describe("the real group_list reply", () => {
 	test("is read whole: id, name, repositories and members", () => {
 		expect(groups).toEqual([
-			{ id: "group-fixture-a", name: "Alpha", projects: ["https://github.com/acme/alpha"], members: [A, B] },
-			{ id: "group-fixture-b", name: "Beta", projects: [], members: [] },
+			{
+				id: "group-fixture-a",
+				name: "Alpha",
+				projects: ["https://github.com/acme/alpha"],
+				members: [A, B],
+				status: "active",
+			},
+			{ id: "group-fixture-b", name: "Beta", projects: [], members: [], status: "active" },
 		]);
 	});
 
@@ -155,5 +170,31 @@ describe("the hero is left out of the list but not out of its group", () => {
 			["box one", "Beta", 0, true],
 			["box two", "Alpha", 0, false],
 		]);
+	});
+});
+
+describe("a paused group", () => {
+	test("the real group_pause reply says paused, and a status this build does not know holds like a pause", () => {
+		const [g] = parseGroups({ groups: [fixture.group_pause] });
+		expect(g.status).toBe("paused");
+		const future = { ...fixture.group_pause, status: "quarantined" };
+		expect(parseGroups({ groups: [future] })[0].status).toBe("paused");
+		// A server before group statuses sends none.
+		const { status: _, ...old } = fixture.group_pause;
+		expect(parseGroups({ groups: [old] })[0].status).toBe("active");
+	});
+
+	test("the header offers the one action that undoes the status, and nothing without the capability", () => {
+		expect(groupActions("active", true)).toEqual(["pause"]);
+		expect(groupActions("paused", true)).toEqual(["resume"]);
+		expect(groupActions("paused", false)).toEqual([]);
+		expect(hasGroupStatus({ caps: ["crew", GROUP_STATUS_CAP] })).toBe(true);
+		expect(hasGroupStatus({ caps: ["crew", GROUPS_CAP] })).toBe(false);
+	});
+
+	test("the layout carries the status of each group to its section", () => {
+		const paused = parseGroups({ groups: [fixture.group_pause] });
+		const l = layout([entry("ssh:one", A)], [{ key: "ssh:one", name: "box one", groups: paused }], hostName);
+		expect(l.groups[0].status).toBe("paused");
 	});
 });

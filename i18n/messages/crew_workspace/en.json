@@ -160,6 +160,8 @@
 	"crew_workspace_sidebar_footer_resume_all": "Resume all",
 	"crew_workspace_sidebar_footer_user": "User",
 	"crew_workspace_sidebar_group_empty": "No crewmates in this group yet",
+	"crew_workspace_sidebar_group_pause": "Pause group {name}",
+	"crew_workspace_sidebar_group_resume": "Resume group {name}",
 	"crew_workspace_sidebar_header_new_crewmate": "New crewmate",
 	"crew_workspace_sidebar_header_search": "Search ({key})",
 	"crew_workspace_ssh_bad_port": "\"{port}\" is not a port. Use a number from 1 to 65535.",

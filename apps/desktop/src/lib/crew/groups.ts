@@ -19,7 +19,22 @@ export interface CrewGroup {
 	projects: string[];
 	/** Ids of its crewmates. */
 	members: string[];
+	/** `paused`: its members' tasks were cancelled and nothing of theirs starts (`group_pause`, #685). */
+	status: GroupStatus;
 }
+
+export type GroupStatus = "active" | "paused";
+
+/** The capability a crew server reports in `info.caps` when it has `group_pause` and `group_resume`. */
+export const GROUP_STATUS_CAP = "group_status";
+
+/** The hostd command of each action on a group (`args: {id}`). */
+export const GROUP_STATUS_COMMAND = { pause: "group_pause", resume: "group_resume" } as const;
+export type GroupAction = keyof typeof GROUP_STATUS_COMMAND;
+
+/** What the header of a group offers: nothing on a server without the capability. */
+export const groupActions = (status: GroupStatus, supported: boolean): GroupAction[] =>
+	!supported ? [] : status === "paused" ? ["resume"] : ["pause"];
 
 /** The capability a crew server reports in `info.caps` when it has groups. */
 export const GROUPS_CAP = "crew_groups";
@@ -37,7 +52,9 @@ export function parseGroups(reply: unknown): CrewGroup[] {
 		if (typeof o.id !== "string" || o.id === "" || typeof o.name !== "string") continue;
 		const names = (v: unknown) =>
 			Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-		out.push({ id: o.id, name: o.name, projects: names(o.projects), members: names(o.members) });
+		// A status this build does not know holds like a pause (a newer hostd): the safe reading.
+		const status: GroupStatus = o.status === undefined || o.status === "active" ? "active" : "paused";
+		out.push({ id: o.id, name: o.name, projects: names(o.projects), members: names(o.members), status });
 	}
 	return out;
 }
@@ -48,6 +65,12 @@ export function hasGroups(info: unknown): boolean {
 	return Array.isArray(caps) && caps.includes(GROUPS_CAP);
 }
 
+/** Whether a crew server's `info` reply says a group can be paused. */
+export function hasGroupStatus(info: unknown): boolean {
+	const caps = (info as { caps?: unknown } | null)?.caps;
+	return Array.isArray(caps) && caps.includes(GROUP_STATUS_CAP);
+}
+
 /** A group of one server with the crewmates that are in it. */
 export type GroupSection = {
 	hostKey: string;
@@ -55,6 +78,7 @@ export type GroupSection = {
 	hostName: string;
 	id: string;
 	name: string;
+	status: GroupStatus;
 	crewmates: { hostKey: string; crewmate: Crewmate }[];
 };
 
@@ -84,6 +108,7 @@ export function layout(
 				hostName: hostName(s.key),
 				id: g.id,
 				name: g.name,
+				status: g.status,
 				crewmates: all
 					.filter((e) => e.hostKey === s.key && e.crewmate.group === g.id)
 					.map(({ hostKey, crewmate }) => ({ hostKey, crewmate })),

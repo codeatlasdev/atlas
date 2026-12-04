@@ -7,6 +7,7 @@ import { errText } from "#lib/api.ts";
 import { randomLook } from "#lib/crew/look.ts";
 import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
+import type { GroupAction } from "#lib/crew/groups.ts";
 import type { StatusAction } from "#lib/crew/status.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -82,4 +83,9 @@ export async function handleContextAction(hostKey: string, crewmateId: string, a
 			return;
 		await crew.setStatus(hostKey, crewmateId, action).catch((e) => toast.error(errText(e)));
 	}
+}
+
+/** The pause / resume button of a group's header in the sidebar: straight to the crew server, a refusal is a toast. */
+export async function handleGroupAction(hostKey: string, groupId: string, action: GroupAction) {
+	await crew.setGroupStatus(hostKey, groupId, action).catch((e) => toast.error(errText(e)));
 }

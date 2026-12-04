@@ -13,7 +13,15 @@ import { errText } from "#lib/api.ts";
 import { normalizeTask, withParkedTask } from "#lib/crew/wire.ts";
 import { toSent, type PendingImage } from "#lib/crew/attachments.ts";
 import { anyPaused, parseCrewList, pausedFromEvent } from "#lib/crew/pause.ts";
-import { hasGroups, parseGroups, type CrewGroup } from "#lib/crew/groups.ts";
+import {
+	GROUP_STATUS_COMMAND,
+	groupActions,
+	hasGroups,
+	hasGroupStatus,
+	parseGroups,
+	type CrewGroup,
+	type GroupAction,
+} from "#lib/crew/groups.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 import {
 	STATUS_COMMAND,
@@ -75,6 +83,8 @@ interface ServerEntry {
 	groups?: CrewGroup[];
 	/** Whether the server reports the `crew_groups` capability; asked once, a server's hostd only changes on restart. */
 	groupsCap?: boolean;
+	/** Whether the server reports the `group_status` capability (`group_pause`, `group_resume`); read with `groupsCap`. */
+	groupStatusCap?: boolean;
 	/** Whether the last `crewmate_list` call succeeded. */
 	ok: boolean;
 	/** Why the last `crewmate_list` failed (shown in the sidebar with Retry). */
@@ -311,6 +321,20 @@ class CrewStore {
 		await hostCall(STATUS_COMMAND[action], { ...hostArgs(hostKey), id });
 		await this.refreshHost(hostKey);
 		if (this.selected?.hostKey === hostKey && this.selected.crewmateId === id) await this.loadTasks();
+	}
+
+	/** What the header of group `id` offers: nothing on a server without `group_status`. */
+	groupActionsOf(hostKey: string, id: string): GroupAction[] {
+		const h = this.servers.find((s) => s.key === hostKey);
+		const g = h?.groups?.find((x) => x.id === id);
+		return g ? groupActions(g.status, h?.groupStatusCap === true) : [];
+	}
+
+	/** Pause or resume a whole group; a refusal rejects with hostd's (coded) error. */
+	async setGroupStatus(hostKey: string, id: string, action: GroupAction): Promise<void> {
+		await hostCall(GROUP_STATUS_COMMAND[action], { ...hostArgs(hostKey), id });
+		await this.refreshHost(hostKey);
+		if (this.selected?.hostKey === hostKey) await this.loadTasks();
 	}
 
 	// ─── tasks ────────────────────────────────────────────────────────────────
@@ -617,8 +641,9 @@ class CrewStore {
 		try {
 			let cap = this.servers.find((h) => h.key === key)?.groupsCap;
 			if (cap === undefined) {
-				cap = hasGroups(await hostCall<unknown>("info", hostArgs(key)));
-				this.#patchServer(key, { groupsCap: cap });
+				const info = await hostCall<unknown>("info", hostArgs(key));
+				cap = hasGroups(info);
+				this.#patchServer(key, { groupsCap: cap, groupStatusCap: hasGroupStatus(info) });
 			}
 			this.#patchServer(key, {
 				groups: cap ? parseGroups(await hostCall<unknown>("group_list", hostArgs(key))) : [],

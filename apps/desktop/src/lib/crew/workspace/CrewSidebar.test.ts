@@ -108,3 +108,34 @@ test("a server with no groups looks as it does today: no group header, the host 
 	expect(texts(target, ".group-hd")).toEqual([]);
 	expect(texts(target, ".host-hd")).toEqual(["box one", "box two"]);
 });
+
+test("a paused group says so in its header and offers Resume; an active one offers Pause; no capability, no button", async () => {
+	const paused = parseGroups({ groups: [fixture.group_pause] });
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true },
+		{
+			key: "ssh:one",
+			name: "box one",
+			ok: true,
+			groupsCap: true,
+			groupStatusCap: true,
+			groups: [...paused, { ...groups[1], status: "active" }],
+			crewmates: [inAlpha("Aria", "a1"), inAlpha("Bo", "b1")],
+		},
+		{
+			key: "ssh:old",
+			name: "old box",
+			ok: true,
+			groupsCap: true,
+			groups: paused,
+			crewmates: [inAlpha("Dee", "d2")],
+		},
+	];
+	const target = await render();
+	// The two paused groups wear the tag (Alpha of each box), the active Beta does not.
+	expect(texts(target, ".group-hd .status-tag")).toEqual(["Paused", "Paused"]);
+	expect(target.querySelectorAll(".group-hd")[0].dataset.status).toBe("paused");
+	const labels = [...target.querySelectorAll(".group-act")].map((b) => b.getAttribute("aria-label"));
+	// box one: Alpha (paused) resumes, Beta (active) pauses; the old box has no button at all.
+	expect(labels).toEqual([`Resume group ${paused[0].name}`, `Pause group ${groups[1].name}`]);
+});

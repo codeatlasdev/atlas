@@ -133,6 +133,9 @@ enum CrewmateStatusAction {
 /// The `info.caps` entry of a crew server that knows crewmate statuses and their commands.
 const crewmateStatusCap = 'crewmate_status';
 
+/// The `info.caps` entry of a crew server that can pause a group (`group_pause`, `group_resume`).
+const groupStatusCap = 'group_status';
+
 class CrewmateEntry {
   const CrewmateEntry({
     required this.id,

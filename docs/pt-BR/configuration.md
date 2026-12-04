@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "86e6d09cb84d39c590e4034e60cb5faf66621b8d"
+source_sha: "295e3b102577b338371ff95c9649f09c05370271"
 translation: machine
 ---
 

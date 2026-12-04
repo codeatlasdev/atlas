@@ -1053,7 +1053,7 @@ impl From<Failure> for String {
 /// | `crew.group.not_found` | `id` | no group with this id on this server |
 /// | `crew.group.name_taken` | `name` | another group has this name (compared without case) |
 /// | `crew.group.not_empty` | `id`, `members` (how many) | a group with members is not deleted: move them out first |
-/// | `crew.group.forbidden` | none | a crewmate's own connection changed a group |
+/// | `crew.group.forbidden` | none | a crewmate's own connection used a group command (to read or to change) |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.

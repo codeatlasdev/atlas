@@ -16,14 +16,10 @@ pub const NAME_TAKEN: &str = "crew.group.name_taken";
 pub const NOT_EMPTY: &str = "crew.group.not_empty";
 pub const FORBIDDEN: &str = "crew.group.forbidden";
 
-/// A group change from a crewmate's own connection: a crewmate never moves itself or another between groups
-/// (a group will carry the rules and secrets its members get).
+/// A group command from a crewmate's own connection, to read or to change: a crewmate never moves itself or
+/// another between groups (a group will carry the rules and secrets its members get).
 pub(crate) fn forbidden() -> Coded {
-    Coded::new(
-        FORBIDDEN,
-        json!({}),
-        "only the owner can change crew groups",
-    )
+    Coded::new(FORBIDDEN, json!({}), "only the owner can use crew groups")
 }
 
 pub(crate) fn name_taken(name: &str) -> Coded {
@@ -136,8 +132,7 @@ fn update(
     name: Option<&str>,
     projects: Option<&[String]>,
 ) -> Result<Value, Failure> {
-    let before = hub.crew.store.load_group(id).map_err(failure)?;
-    let g = hub
+    let (before, g) = hub
         .crew
         .store
         .update_group(id, name, projects)
@@ -174,12 +169,11 @@ fn delete(hub: &Hub, id: &str) -> Result<Value, Failure> {
 /// `CrewmateSetGroup`: `group` of `None` is the default group.
 fn set_group(hub: &Hub, id: &str, group: Option<&str>) -> Result<Value, Failure> {
     let store = &hub.crew.store;
-    let before = store.group_of(id);
-    store.assign_group(id, group).map_err(failure)?;
+    let before = store.assign_group(id, group).map_err(failure)?;
     let crewmate = store
         .load_crewmate(id)
         .map_err(|_| format!("crewmate {id} not found"))?;
-    let after = store.group_of(id);
+    let after = group.map(str::to_string);
     if before != after {
         hub.crew.audit.record(
             Some(id),

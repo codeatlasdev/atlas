@@ -34,7 +34,7 @@
 	"hostd_wire_github_app_exists": "A GitHub App is already set up on this crew server. Remove it first to create another.",
 	"hostd_wire_github_app_forbidden": "Only the owner of the crew server can set up its GitHub App.",
 	"hostd_wire_github_app_none": "This crew server has no GitHub App yet.",
-	"hostd_wire_group_forbidden": "Only the owner can change crew groups.",
+	"hostd_wire_group_forbidden": "Only the owner can use crew groups.",
 	"hostd_wire_group_name_taken": "A group named {name} already exists on this crew server. Pick another name.",
 	"hostd_wire_group_not_empty": "This group still has crewmates. Move them to another group, then delete it.",
 	"hostd_wire_group_not_found": "This crew server has no group with that id. Reload the list.",

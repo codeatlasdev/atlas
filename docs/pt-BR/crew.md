@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "8dd01bdb870e163ce13e187beecdd0b9353493d1"
+source_sha: "d85e42df4eace2f6e12500700f7d54521768269e"
 translation: machine
 ---
 
@@ -147,7 +147,7 @@ atlas crew import ubuntu@newserver.example.com aria.tar.gz [--rename]
 
 - **Formato desconhecido.** Um arquivo compactado com um `format` que esta versão não lê é recusado por inteiro ("update atlas").
 - **Colisões de id.** Um id de crewmate que já existe no servidor é recusado, e nada é importado. `--rename` dá novos ids aos crewmates em colisão; uma automação que dispara depois de um crewmate e seguia um deles passa a seguir o novo id. As automações importadas começam do zero (`last_fired` apagado).
-- **Grupos.** `export --group <id>` (repita para vários) grava o grupo e seus membros; uma exportação do servidor inteiro grava todos os grupos; `--crewmate` sozinho não grava grupo, então esses crewmates chegam no grupo padrão. Um arquivo com grupo é do formato 2: um Atlas mais antigo o recusa ("atualize o atlas") em vez de descartar o grupo. A importação recria o grupo com seus membros. Um id ou nome de grupo (sem diferenciar maiúsculas) que já existe no servidor recusa a importação, e `--rename` dá ao grupo um novo id e o nome `<nome> (2)`. O arquivo de um grupo não leva segredo.
+- **Grupos.** `export --group <id>` (repita para vários) grava o grupo e seus membros; uma exportação do servidor inteiro grava todos os grupos; `--crewmate` sozinho não grava grupo, então esses crewmates chegam no grupo padrão. Um arquivo com grupo é do formato 2: um Atlas mais antigo o recusa ("atualize o atlas") em vez de descartar o grupo. A importação recria o grupo com seus membros. Um id ou nome de grupo (sem diferenciar maiúsculas) que já existe no servidor recusa a importação, e `--rename` dá ao grupo um novo id quando o id está em uso e o nome `<nome> (2)` quando o nome está em uso (só muda o que colide). O arquivo de um grupo não leva segredo.
 - **Configurações.** O `crew.json` só é restaurado em um servidor que não tem nenhum: um crew em funcionamento mantém as próprias configurações e o próprio estado de pausa.
 - **Caminhos seguros.** Uma entrada que não é `manifest.json`, `crew.json`, `groups/<id>.json` nem `crew/<id>/<one of the files above>` (um `..`, um caminho absoluto, aninhamento) faz o arquivo compactado inteiro ser recusado.
 
@@ -201,7 +201,7 @@ Um crew server pode rodar os crews de vários projetos. Um **grupo** é o crew d
 - **Arquivos, não campos.** `<hostd dir>/groups/<id>.json` (id, nome, `projects`: URLs https de repositório normalizadas como `public_url`, `created_at`; 0600) e `<hostd dir>/crew/<id do crewmate>/group.json` (`{"group": "<id>"}`). Nenhum dos dois é campo de `crew.json` ou `crewmate.json`, então um hostd revertido para uma versão anterior aos grupos os deixa, e a cada membro, como estão.
 - **Nomes.** De 1 a 40 caracteres, únicos no servidor sem diferenciar maiúsculas.
 - **Excluir** é recusado enquanto o grupo tem membros (`crew.group.not_empty`): mova-os para fora com `crewmate_set_group` primeiro.
-- Toda mudança é auditada (`group_created`, `group_updated`, `group_deleted` no crew; `config_changed` com `field: "group"` no crewmate) e enviada como `group_changed`. O processo de um crewmate não pode alterar um grupo (`crew.group.forbidden`).
+- Toda mudança é auditada (`group_created`, `group_updated`, `group_deleted` no crew; `config_changed` com `field: "group"` no crewmate) e enviada como `group_changed`, também quando um crewmate membro é excluído. O processo de um crewmate não pode ler nem alterar grupos (`crew.group.forbidden`).
 
 ## Tarefas e aprovações
 
@@ -819,7 +819,7 @@ Até lá, um limite que precisa mudar muda em `detectors.mjs` e é informado no 
 
 ## Auditoria
 
-O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate dir>/audit.jsonl` (modo 0600, um objeto JSON por linha: `seq`, `ts`, `kind`, `crewmate_id`, mais os campos do tipo). Eventos do crew inteiro (um crewmate criado ou excluído, o crew pausado ou retomado) vão para `<hostd dir>/crew-audit.jsonl`, que sobrevive a um crewmate excluído.
+O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate dir>/audit.jsonl` (modo 0600, um objeto JSON por linha: `seq`, `ts`, `kind`, `crewmate_id`, mais os campos do tipo). Eventos do crew inteiro (um crewmate criado ou excluído, um grupo criado, atualizado ou excluído, o crew pausado ou retomado) vão para `<hostd dir>/crew-audit.jsonl`, que sobrevive a um crewmate excluído.
 
 | `kind` | Escrito quando | Campos |
 |---|---|---|
@@ -943,10 +943,11 @@ Para quem contribui. Um conceito por arquivo; o comentário de documentação do
 <hostd dir>/crew.json                  crew-level settings
 <hostd dir>/groups/<group id>.json      a crew group (0600): id, name, projects, created_at
 <hostd dir>/groups/<group id>/          what a group owns beyond a few keys (instructions, secrets, status: later items)
-<hostd dir>/crew-audit.jsonl            crew-wide audit (crewmates created/deleted, pause/resume)
+<hostd dir>/crew-audit.jsonl            crew-wide audit (crewmates created/deleted, groups created/updated/deleted, pause/resume)
 <hostd dir>/capture/                      package.json, package-lock.json, runner.mjs, detectors.mjs, node_modules/playwright, browsers/ (atlas crew browsers install)
 <hostd dir>/crew/<crewmate id>/
     crewmate.json                      definition (0600)
+    group.json                         the crewmate's group (`{"group": "<id>"}`); absent in the default group
     tasks.jsonl                        task log: a full record per state change (last one per id wins) plus one `{"step_of", "step"}` line per live step; compacted to one record per task once it has doubled past 4 MiB
     tasks.idx                          the task log's index (order and latest state per task, plus a fingerprint of the log), so a restart parses only what was appended since; a missing or mismatching one is rebuilt from the log
     attachments/<task id>/<name>       a task's images (0600): sent with it, or screenshots the agent took (`capture`)

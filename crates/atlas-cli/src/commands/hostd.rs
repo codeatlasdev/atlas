@@ -234,6 +234,13 @@ impl AtlasCommand for HostdArgs {
                         new_id = &g.new_id,
                         old_id = &g.old_id
                     )
+                } else if g.old_name != g.name {
+                    t!(
+                        "cmd_hostd_imported_group_renamed_name",
+                        name = &g.name,
+                        new_id = &g.new_id,
+                        old_name = &g.old_name
+                    )
                 } else {
                     t!(
                         "cmd_hostd_imported_group",

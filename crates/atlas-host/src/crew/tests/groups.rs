@@ -428,6 +428,13 @@ async fn every_group_change_is_pushed_to_every_client() {
     wait_event(&mut events, "group_changed", two).await;
     set_group(&a, &mate, None).await.unwrap();
     wait_event(&mut events, "group_changed", two).await;
+    // Deleting a member tells its group, which can then be deleted.
+    set_group(&a, &mate, Some(two)).await.unwrap();
+    wait_event(&mut events, "group_changed", two).await;
+    a.call("crewmate_delete", json!({"id": mate}))
+        .await
+        .unwrap();
+    wait_event(&mut events, "group_changed", two).await;
     a.call("group_delete", json!({"id": two})).await.unwrap();
     wait_event(&mut events, "group_changed", two).await;
     a.call("shutdown", json!({})).await.ok();

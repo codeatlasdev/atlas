@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "57d5d67e0959204ba8e36c0e41f43ade614fc797"
+source_sha: "ee865498e3d7fae79adb7b25824f964fa643c465"
 translation: machine
 ---
 
@@ -298,7 +298,7 @@ As automações (`triggers` no protocolo) iniciam uma tarefa sozinhas. Crie uma 
 | Intervalo | `interval` | `every_secs` ≥ 60 |
 | Webhook | `webhook` | `token`, chamado como `POST /crew/<crewmate id>/hook/<token>` no hook server (webhooks configurados antes da renomeação continuam funcionando em `/bots/<crewmate id>/hook/<token>`) |
 | GitHub | `github` | `repo` (`owner/repo`), `events`: `mention`, `issue_assigned`, `pr_review_comment`, `ci_failed`, `ci_passed`, `pr_synchronize`, `pr_opened`, `pr_review_requested`, `issue_opened`, `release`, `authors`: quem pode iniciar uma tarefa, `handle` (para `mention`) e `assignee` (para `issue_assigned`), veja [GitHub: entrada e saída](#github-entrada-e-saída). Consultado a cada 2 minutos com o `gh` |
-| Arquivo | `file` | `path` (observado recursivamente), `glob` opcional (`*.md` corresponde a arquivos Markdown em qualquer profundidade, `docs/*.md` é relativo a `path`; um glob que não é interpretado não corresponde a nada). Uma mudança dentro da própria worktree do crewmate nunca a dispara |
+| Arquivo | `file` | `path` (observado recursivamente), `glob` opcional (`*.md` corresponde a arquivos Markdown em qualquer profundidade, `docs/*.md` é relativo a `path`; um glob que não é interpretado não corresponde a nada). Uma mudança dentro da própria worktree do crewmate nunca a dispara. Uma edição (path, glob, prompt), um desligamento ou uma exclusão vale em até 2 minutos, sem reiniciar o hostd: o observador antigo para e, numa edição, um novo começa |
 | Após o crewmate | `crewmate` | `from_crewmate` (id), `on`: `done` ou `failed`. Uma tarefa iniciada assim lembra os crewmates que levaram a ela (`chain`); um crewmate que já está nessa cadeia não é iniciado de novo, então dois crewmates que se disparam mutuamente rodam uma rodada e param (auditoria `chain_refused`) |
 | Serviço | `service` | `project_dir`, `service`, `on`: `failed` ou `recovered` |
 

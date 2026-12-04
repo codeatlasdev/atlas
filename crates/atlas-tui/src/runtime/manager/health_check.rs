@@ -27,6 +27,8 @@ impl ServiceManager {
             name: String,
             health_url: Option<String>,
             port: Option<u16>,
+            /// Resolves a bare-path `ready.http` even when `ready_log` drives liveness (#837).
+            ready_port: Option<u16>,
             pid: Option<u32>,
             child_alive: bool,
             timeout: Duration,
@@ -131,8 +133,9 @@ impl ServiceManager {
             {
                 continue;
             }
-            // `ready_log` replaces the probe: the log reader promotes Starting →
-            // Running, and a live child is healthy. Never flip it on a port check.
+            // `ready_log` replaces the *liveness* probe: the log reader promotes
+            // Starting → Running, and a live child is healthy. Never flip it on a port
+            // check. Readiness (`ready:`) still resolves against the service port (#837).
             let log_driven = svc.sched.ready_log.is_some() && child_alive;
             params.push(CheckParams {
                 name: name.clone(),
@@ -142,6 +145,7 @@ impl ServiceManager {
                     svc.status.health_url.clone()
                 },
                 port: if log_driven { None } else { svc.status.port },
+                ready_port: svc.status.port,
                 pid,
                 child_alive,
                 timeout: svc.probes.timeout,
@@ -183,7 +187,7 @@ impl ServiceManager {
                     };
                 let ready = match (&p.ready, healthy) {
                     (Some(probe), true) => {
-                        Some(crate::runtime::probe::check_ready(probe, p.port, &p.dir).await)
+                        Some(crate::runtime::probe::check_ready(probe, p.ready_port, &p.dir).await)
                     }
                     _ => None,
                 };

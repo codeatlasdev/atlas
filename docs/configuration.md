@@ -89,7 +89,7 @@ services:
 | `dir` | string | project root | Working directory, relative to the project root. |
 | `port` | integer (u16) | none | TCP port. Used for readiness/health probing, shown in the sidebar, injected into the child as `PORT`, and default target of `open_key`. |
 | `health` | string | none | HTTP(S) URL used as the health probe instead of the plain port check. Atlas sends a real `GET` (2 s timeout, redirects not followed): **2xx and 3xx are healthy**, 4xx/5xx, timeouts and connection errors are not. `https://` works. |
-| `ready_log` | regex | none | A stdout/stderr line (ANSI stripped) matching this Rust regex marks the service ready. It replaces the port/health probe for that service and satisfies `log_ready` dependents. Must be a valid regex. |
+| `ready_log` | regex | none | A stdout/stderr line (ANSI stripped) matching this Rust regex marks the service ready. It replaces the port/health liveness probe for that service and satisfies `log_ready` dependents; a `ready:` probe still runs, its bare `http:` path resolved against the service `port`. Must be a valid regex. |
 | `depends_on` | list or map | none | Start gate, see [depends_on](#depends_on). |
 | `restart` | `no` \| `on_failure` \| `always` | `no` | See [restart policy](#restart-policy). |
 | `max_restarts` | integer | `5` | Consecutive restarts before giving up (`Failed`). `0` = unlimited. |

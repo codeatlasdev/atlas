@@ -279,7 +279,7 @@ pub(crate) fn stage(
 /// screenshots (the project's own `.gitignore` is never touched, and the file ignores itself too). It is
 /// hostd's own file in a directory hostd made: the checkout and its `.git` are the crewmate's, and hostd
 /// neither runs git in them nor edits what is inside `.git`. Best effort.
-fn keep_out_of_git(work_dir: &Path) {
+pub(crate) fn keep_out_of_git(work_dir: &Path) {
     let ignore = format!("{WORK_SUBDIR}/.gitignore");
     let _ = layout::write_beneath(work_dir, &ignore, &mut &b"*\n"[..]);
 }

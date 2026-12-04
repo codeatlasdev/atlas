@@ -38,6 +38,9 @@ pub(crate) struct CrewHub {
     github_api: Arc<Routed>,
     /// In-progress device-flow login, if any.
     pub(crate) github_login: tokio::sync::Mutex<Option<GithubLoginHandle>>,
+    /// The webhook-trigger delivery log of each crewmate (`triggers::webhook`), opened on first use.
+    pub(crate) webhook_deliveries:
+        Mutex<std::collections::HashMap<String, Arc<super::github::app::webhook::DeliveryLog>>>,
     /// Senders that wake when GitHub gets connected (connect_github action kind).
     pub(crate) github_connect_waiters: parking_lot::Mutex<Vec<tokio::sync::oneshot::Sender<()>>>,
     /// Senders for user-input actions keyed by task_id.
@@ -89,6 +92,7 @@ impl CrewHub {
             runners: Arc::new(runner::RunnerMap::new()),
             hub_ref: std::sync::OnceLock::new(),
             ask_waiters: parking_lot::Mutex::new(std::collections::HashMap::new()),
+            webhook_deliveries: Mutex::new(std::collections::HashMap::new()),
             github_login: tokio::sync::Mutex::new(None),
             github_connect_waiters: parking_lot::Mutex::new(vec![]),
             action_waiters: parking_lot::Mutex::new(std::collections::HashMap::new()),

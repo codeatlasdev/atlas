@@ -130,6 +130,8 @@ async fn serve(
         .to_string();
     let (mut len, mut tok) = (0usize, String::new());
     let (mut signature, mut delivery, mut event) = (None, None, None);
+    // A webhook trigger's own delivery id: `X-Atlas-Delivery`, else `Idempotency-Key`.
+    let (mut atlas_delivery, mut idempotency_key) = (None, None);
     loop {
         line.clear();
         if r.read_line(&mut line).await? == 0 || line.trim().is_empty() {
@@ -142,6 +144,8 @@ async fn serve(
                 "x-hub-signature-256" => signature = Some(v.trim().to_string()),
                 "x-github-delivery" => delivery = Some(v.trim().to_string()),
                 "x-github-event" => event = Some(v.trim().to_string()),
+                "x-atlas-delivery" => atlas_delivery = Some(v.trim().to_string()),
+                "idempotency-key" => idempotency_key = Some(v.trim().to_string()),
                 _ => {}
             }
         }
@@ -180,7 +184,8 @@ async fn serve(
         {
             if let Some(bh) = crew_hub.as_ref().and_then(|w| w.upgrade()) {
                 let body_str = String::from_utf8_lossy(&body_bytes).to_string();
-                route_crew(&bh, &path, &body_str).await
+                let webhook_delivery = atlas_delivery.or(idempotency_key);
+                route_crew(&bh, &path, webhook_delivery.as_deref(), &body_str).await
             } else {
                 ("503 Service Unavailable", String::new())
             }
@@ -325,7 +330,8 @@ async fn route(hub: &AgentHub, can_approve: bool, path: &str, v: &Value) -> (&'s
 /// Route a crewmate-specific request (path under `/crew/`, or a pre-rename `/bots/` webhook).
 ///
 /// Handles:
-/// - `POST /crew/<id>/hook/<token>`  — webhook trigger (`webhook::parse_webhook_path` owns the shape)
+/// - `POST /crew/<id>/hook/<token>`  — webhook trigger (`webhook::parse_webhook_path` owns the shape; the optional
+///   `X-Atlas-Delivery` / `Idempotency-Key` header makes a retry a no-op)
 /// - `POST /crew/<id>/ask`           — ask_user call from an engine; blocks until answered
 /// - `POST /crew/<id>/set_profile`   — update crewmate name/role from within a task
 /// - `POST /crew/<id>/capture`       — the capture tool: Playwright screenshots, attached to the task
@@ -336,11 +342,17 @@ async fn route(hub: &AgentHub, can_approve: bool, path: &str, v: &Value) -> (&'s
 async fn route_crew(
     hub: &Arc<crate::server::Hub>,
     path: &str,
+    webhook_delivery: Option<&str>,
     body: &str,
 ) -> (&'static str, String) {
     if let Some((crewmate_id, token)) = crate::crew::triggers::webhook::parse_webhook_path(path) {
-        let status = crate::crew::triggers::webhook::handle(hub, &crewmate_id, &token, body);
-        return (status, String::new());
+        return crate::crew::triggers::webhook::handle(
+            hub,
+            &crewmate_id,
+            &token,
+            webhook_delivery,
+            body,
+        );
     }
     let Some((crewmate_id, subpath)) = path
         .strip_prefix("/crew/")

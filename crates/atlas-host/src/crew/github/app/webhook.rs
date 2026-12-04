@@ -27,6 +27,8 @@ use super::service::AppService;
 
 const STATE_FILE: &str = "github-webhook.json";
 const DELIVERIES_FILE: &str = "github-deliveries.jsonl";
+/// A crewmate's webhook-trigger delivery ids (`POST /crew/<id>/hook/<token>`), in its own folder.
+pub(crate) const WEBHOOK_DELIVERIES_FILE: &str = "webhook-deliveries.jsonl";
 /// Delivery ids remembered. GitHub's own redelivery window is three days; this holds far more than a busy repo
 /// sends in that time.
 const KEEP_IDS: usize = 1000;
@@ -83,7 +85,7 @@ pub(crate) fn check_signature(secret: &str, header: Option<&str>, body: &[u8]) -
     }
 }
 
-/// `X-GitHub-Delivery` is a GUID. Bounded and plain, because it is written to a file and an audit line.
+/// `X-GitHub-Delivery` is a GUID (a webhook trigger's `X-Atlas-Delivery` follows the same rule). Bounded and plain, because it is written to a file and an audit line.
 pub(crate) fn valid_delivery_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
@@ -133,7 +135,11 @@ impl DeliveryLog {
     }
 
     pub(crate) fn open_capped(dir: &Path, keep: usize, max_bytes: u64) -> Self {
-        let path = dir.join(DELIVERIES_FILE);
+        Self::open_file(dir.join(DELIVERIES_FILE), keep, max_bytes)
+    }
+
+    /// The log kept in `path` (any file name: a crewmate's webhook deliveries live in its own folder).
+    pub(crate) fn open_file(path: PathBuf, keep: usize, max_bytes: u64) -> Self {
         let mut seen = Seen::default();
         for line in crate::crew::store::jsonl::read_lines(&path) {
             let id = line.trim();

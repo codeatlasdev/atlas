@@ -135,7 +135,11 @@ async fn a_replayed_delivery_id_enqueues_one_task_even_across_a_restart() {
     assert_eq!(tasks(&client, &id).await.len(), 2);
 
     // A hostd restart remembers the ids: the claim is on disk.
+    // Wait for the socket to go (as `restart.rs` does): a new daemon started while the old one is still
+    // shutting down cannot take its place, and `daemon` would never connect.
     client.call("shutdown", json!({})).await.ok();
+    drop(client);
+    tokio::time::sleep(Duration::from_millis(600)).await;
     let client2 = daemon(&dir).await;
     let r = post(&dir, &id, "first", "X-Atlas-Delivery: d-1\r\n").await;
     assert!(r.contains("{\"duplicate\":true}"), "after a restart: {r}");

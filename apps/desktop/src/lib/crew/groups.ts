@@ -48,6 +48,30 @@ export function hasGroups(info: unknown): boolean {
 	return Array.isArray(caps) && caps.includes(GROUPS_CAP);
 }
 
+/**
+ * Reads one server's groups: whether it has them (`info.caps`) is asked again after `reset` (the server reconnected,
+ * maybe upgraded), and of overlapping reads only the newest answers (a slow older reply never replaces a newer one).
+ */
+export class GroupsReader {
+	#cap: boolean | undefined;
+	#latest = 0;
+
+	/** Forget what the server reported: the next read asks `info` again. */
+	reset(): void {
+		this.#cap = undefined;
+	}
+
+	/** The groups, `[]` on a server without them, or `null` when a newer read started meanwhile. Throws what a call throws. */
+	async read(info: () => Promise<unknown>, list: () => Promise<unknown>): Promise<CrewGroup[] | null> {
+		const mine = ++this.#latest;
+		const cap = this.#cap ?? hasGroups(await info());
+		if (mine !== this.#latest) return null;
+		this.#cap = cap;
+		const groups = cap ? parseGroups(await list()) : [];
+		return mine === this.#latest ? groups : null;
+	}
+}
+
 /** A group of one server with the crewmates that are in it. */
 export type GroupSection = {
 	hostKey: string;

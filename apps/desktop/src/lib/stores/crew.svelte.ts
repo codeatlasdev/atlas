@@ -13,7 +13,7 @@ import { errText } from "#lib/api.ts";
 import { normalizeTask, withParkedTask } from "#lib/crew/wire.ts";
 import { toSent, type PendingImage } from "#lib/crew/attachments.ts";
 import { anyPaused, parseCrewList, pausedFromEvent } from "#lib/crew/pause.ts";
-import { hasGroups, parseGroups, type CrewGroup } from "#lib/crew/groups.ts";
+import { GroupsReader, type CrewGroup } from "#lib/crew/groups.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 import {
 	DEFAULT_POLICY,
@@ -63,8 +63,6 @@ interface ServerEntry {
 	policy?: CrewPolicy;
 	/** The crew groups of this server (`group_list`); empty on a server without groups. */
 	groups?: CrewGroup[];
-	/** Whether the server reports the `crew_groups` capability; asked once, a server's hostd only changes on restart. */
-	groupsCap?: boolean;
 	/** Whether the last `crewmate_list` call succeeded. */
 	ok: boolean;
 	/** Why the last `crewmate_list` failed (shown in the sidebar with Retry). */
@@ -559,6 +557,8 @@ class CrewStore {
 			const { crewmates, paused } = parseCrewList(
 				await hostCall<{ crewmates: Crewmate[]; paused?: boolean }>("crewmate_list", hostArgs(key)),
 			);
+			// Back after a failure (a restart, maybe an upgrade): what the server can do is asked again.
+			if (!this.servers[idx].ok) this.#groupReaders.get(key)?.reset();
 			this.servers[idx] = { ...this.servers[idx], crewmates, paused, ok: true, error: undefined };
 			if (!this.servers[idx].policy) void this.loadPolicy(key);
 			void this.loadGroups(key);
@@ -571,19 +571,20 @@ class CrewStore {
 
 	/** Read a server's crew groups (`group_list`) when it has them; a failure keeps the last list. */
 	private async loadGroups(key: string): Promise<void> {
+		let reader = this.#groupReaders.get(key);
+		if (!reader) this.#groupReaders.set(key, (reader = new GroupsReader()));
 		try {
-			let cap = this.servers.find((h) => h.key === key)?.groupsCap;
-			if (cap === undefined) {
-				cap = hasGroups(await hostCall<unknown>("info", hostArgs(key)));
-				this.#patchServer(key, { groupsCap: cap });
-			}
-			this.#patchServer(key, {
-				groups: cap ? parseGroups(await hostCall<unknown>("group_list", hostArgs(key))) : [],
-			});
+			const groups = await reader.read(
+				() => hostCall<unknown>("info", hostArgs(key)),
+				() => hostCall<unknown>("group_list", hostArgs(key)),
+			);
+			if (groups) this.#patchServer(key, { groups });
 		} catch {
 			/* the crewmate list says whether the server is reachable */
 		}
 	}
+
+	#groupReaders = new Map<string, GroupsReader>();
 
 	#patchServer(key: string, patch: Partial<ServerEntry>) {
 		const idx = this.servers.findIndex((h) => h.key === key);

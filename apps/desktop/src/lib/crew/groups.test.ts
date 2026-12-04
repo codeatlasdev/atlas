@@ -6,7 +6,7 @@
 // crewmates.
 import { describe, expect, test } from "bun:test";
 import fixture from "../../__fixtures__/crew_groups.json" with { type: "json" };
-import { GROUPS_CAP, hasGroups, layout, parseGroups, visibleGroups } from "./groups.ts";
+import { GROUPS_CAP, GroupsReader, hasGroups, layout, parseGroups, visibleGroups } from "./groups.ts";
 import { shortcutOrder } from "./crewmateOrder.ts";
 import { groupSections } from "./sidebar.ts";
 import { normalizeCrewmate } from "./wire.ts";
@@ -155,5 +155,68 @@ describe("the hero is left out of the list but not out of its group", () => {
 			["box one", "Beta", 0, true],
 			["box two", "Alpha", 0, false],
 		]);
+	});
+});
+
+describe("GroupsReader", () => {
+	const upgraded = { caps: [GROUPS_CAP] };
+	const gate = () => {
+		let open: (v: unknown) => void = () => {};
+		const p = new Promise((r) => (open = r));
+		return { p, open };
+	};
+
+	// A server that was upgraded to groups while the window stayed open shows its groups after it reconnects.
+	test("asks the capability again after a reset, and not before", async () => {
+		const reader = new GroupsReader();
+		let info = { caps: [] as string[] };
+		let infoCalls = 0;
+		const read = () =>
+			reader.read(
+				async () => (infoCalls++, info),
+				async () => fixture.group_list,
+			);
+		expect(await read()).toEqual([]);
+		info = upgraded;
+		expect(await read()).toEqual([]);
+		expect(infoCalls).toBe(1);
+		reader.reset();
+		expect(await read()).toEqual(parseGroups(fixture.group_list));
+		expect(infoCalls).toBe(2);
+	});
+
+	// Two overlapping reads: the older one answers last and must not replace the newer one's list.
+	test("a reply that arrives after a newer read started is dropped", async () => {
+		const reader = new GroupsReader();
+		const slow = gate();
+		const older = reader.read(
+			async () => upgraded,
+			() => slow.p,
+		);
+		const newer = await reader.read(
+			async () => upgraded,
+			async () => ({ groups: [{ id: "g2", name: "New" }] }),
+		);
+		expect(newer?.map((g) => g.id)).toEqual(["g2"]);
+		slow.open({ groups: [{ id: "g1", name: "Old" }] });
+		expect(await older).toBeNull();
+	});
+
+	test("a failing call throws and leaves the capability unasked", async () => {
+		const reader = new GroupsReader();
+		await expect(
+			reader.read(
+				async () => {
+					throw new Error("down");
+				},
+				async () => ({}),
+			),
+		).rejects.toThrow("down");
+		expect(
+			await reader.read(
+				async () => upgraded,
+				async () => fixture.group_list,
+			),
+		).toHaveLength(parseGroups(fixture.group_list).length);
 	});
 });

@@ -251,6 +251,12 @@
         "id"
       ]
     },
+    "crewmate_archive": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
     "crewmate_attachment": {
       "optional": [
         "limit",
@@ -327,6 +333,18 @@
       "required": [
         "id",
         "text"
+      ]
+    },
+    "crewmate_pause": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "crewmate_resume": {
+      "optional": [],
+      "required": [
+        "id"
       ]
     },
     "crewmate_routine_set": {
@@ -584,6 +602,18 @@
     "group_list": {
       "optional": [],
       "required": []
+    },
+    "group_pause": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "group_resume": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
     },
     "group_update": {
       "optional": [

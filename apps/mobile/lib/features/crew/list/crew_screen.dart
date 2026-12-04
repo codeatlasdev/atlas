@@ -28,6 +28,7 @@ import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/invite_sheet.dart';
 import 'package:atlas_mobile/features/crew/list/crew_skeleton.dart';
 import 'package:atlas_mobile/features/crew/list/crew_deck.dart';
+import 'package:atlas_mobile/features/crew/list/crew_group_header.dart';
 import 'package:atlas_mobile/features/crew/list/crewmate_row.dart';
 import 'package:atlas_mobile/features/crew/list/needs_you_card.dart';
 import 'package:atlas_mobile/features/crew/list/pause_card.dart';
@@ -504,13 +505,10 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
         SliverToBoxAdapter(
           child: Padding(
             padding: headerPadding,
-            child: SectionHeader(
-              g.group.name,
-              trailing: Text(
-                g.hostName,
-                style: Theme.of(context).textTheme.bodySmall!
-                    .copyWith(color: c.muted),
-              ),
+            child: CrewGroupHeader(
+              device: g.device,
+              hostName: g.hostName,
+              group: g.group,
             ),
           ),
         ),

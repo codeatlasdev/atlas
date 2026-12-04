@@ -13,7 +13,7 @@ use crate::crew::store::TriggerKind;
 use crate::server::Hub;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum State {
+pub(crate) enum State {
     Unknown,
     Running,
     Failed,
@@ -54,7 +54,7 @@ pub(super) async fn run(hub_weak: Weak<Hub>) {
     }
 }
 
-fn check(
+pub(crate) fn check(
     hub: &Arc<Hub>,
     crewmate_id: &str,
     trigger: &crate::crew::store::Trigger,

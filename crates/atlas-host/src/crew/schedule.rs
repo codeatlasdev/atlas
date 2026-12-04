@@ -88,12 +88,12 @@ pub(crate) fn start(hub_weak: Weak<Hub>) {
 }
 
 pub(crate) fn tick(hub: &std::sync::Arc<Hub>, now_s: u64) {
-    // Paused: a due routine is skipped, not queued for later.
-    if hub.crew.is_paused() {
-        return;
-    }
     let crewmates = hub.crew.store.list_crewmates();
     for mut crewmate in crewmates {
+        // Held (the server, or this crewmate): a due routine is skipped, not queued for later.
+        if hub.crew.may_start(&crewmate.id).is_err() {
+            continue;
+        }
         let mut fired: Vec<(usize, crate::crew::store::Task)> = Vec::new();
         for (i, routine) in crewmate.routines.iter().enumerate() {
             if !routine.enabled {

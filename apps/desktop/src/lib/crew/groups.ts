@@ -19,7 +19,22 @@ export interface CrewGroup {
 	projects: string[];
 	/** Ids of its crewmates. */
 	members: string[];
+	/** `paused`: its members' tasks were cancelled and nothing of theirs starts (`group_pause`, #685). */
+	status: GroupStatus;
 }
+
+export type GroupStatus = "active" | "paused";
+
+/** The capability a crew server reports in `info.caps` when it has `group_pause` and `group_resume`. */
+export const GROUP_STATUS_CAP = "group_status";
+
+/** The hostd command of each action on a group (`args: {id}`). */
+export const GROUP_STATUS_COMMAND = { pause: "group_pause", resume: "group_resume" } as const;
+export type GroupAction = keyof typeof GROUP_STATUS_COMMAND;
+
+/** What the header of a group offers: nothing on a server without the capability. */
+export const groupActions = (status: GroupStatus, supported: boolean): GroupAction[] =>
+	!supported ? [] : status === "paused" ? ["resume"] : ["pause"];
 
 /** The capability a crew server reports in `info.caps` when it has groups. */
 export const GROUPS_CAP = "crew_groups";
@@ -37,7 +52,9 @@ export function parseGroups(reply: unknown): CrewGroup[] {
 		if (typeof o.id !== "string" || o.id === "" || typeof o.name !== "string") continue;
 		const names = (v: unknown) =>
 			Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-		out.push({ id: o.id, name: o.name, projects: names(o.projects), members: names(o.members) });
+		// A status this build does not know holds like a pause (a newer hostd): the safe reading.
+		const status: GroupStatus = o.status === undefined || o.status === "active" ? "active" : "paused";
+		out.push({ id: o.id, name: o.name, projects: names(o.projects), members: names(o.members), status });
 	}
 	return out;
 }
@@ -48,25 +65,45 @@ export function hasGroups(info: unknown): boolean {
 	return Array.isArray(caps) && caps.includes(GROUPS_CAP);
 }
 
+/** Whether a crew server's `info` reply says a group can be paused. */
+export function hasGroupStatus(info: unknown): boolean {
+	const caps = (info as { caps?: unknown } | null)?.caps;
+	return Array.isArray(caps) && caps.includes(GROUP_STATUS_CAP);
+}
+
 /**
  * Reads one server's groups: whether it has them (`info.caps`) is asked again after `reset` (the server reconnected,
  * maybe upgraded), and of overlapping reads only the newest answers (a slow older reply never replaces a newer one).
  */
 export class GroupsReader {
 	#cap: boolean | undefined;
+	#statusCap = false;
 	#latest = 0;
+
+	/** Whether the server the last read answered can pause a group (`group_status`); false until one has answered. */
+	get statusCap(): boolean {
+		return this.#statusCap;
+	}
 
 	/** Forget what the server reported: the next read asks `info` again. */
 	reset(): void {
 		this.#cap = undefined;
+		this.#statusCap = false;
 	}
 
 	/** The groups, `[]` on a server without them, or `null` when a newer read started meanwhile. Throws what a call throws. */
 	async read(info: () => Promise<unknown>, list: () => Promise<unknown>): Promise<CrewGroup[] | null> {
 		const mine = ++this.#latest;
-		const cap = this.#cap ?? hasGroups(await info());
+		let cap = this.#cap;
+		let statusCap = this.#statusCap;
+		if (cap === undefined) {
+			const reply = await info();
+			cap = hasGroups(reply);
+			statusCap = hasGroupStatus(reply);
+		}
 		if (mine !== this.#latest) return null;
 		this.#cap = cap;
+		this.#statusCap = statusCap;
 		const groups = cap ? parseGroups(await list()) : [];
 		return mine === this.#latest ? groups : null;
 	}
@@ -79,6 +116,7 @@ export type GroupSection = {
 	hostName: string;
 	id: string;
 	name: string;
+	status: GroupStatus;
 	crewmates: { hostKey: string; crewmate: Crewmate }[];
 };
 
@@ -108,6 +146,7 @@ export function layout(
 				hostName: hostName(s.key),
 				id: g.id,
 				name: g.name,
+				status: g.status,
 				crewmates: all
 					.filter((e) => e.hostKey === s.key && e.crewmate.group === g.id)
 					.map(({ hostKey, crewmate }) => ({ hostKey, crewmate })),

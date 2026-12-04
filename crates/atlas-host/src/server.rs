@@ -1210,11 +1210,20 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::voice::handle(hub, cmd, &origin).await
         }
+        // One crewmate's status, and the task an archived crewmate refuses with `crew.crewmate.archived`.
+        cmd @ (HostCmd::CrewmatePause { .. }
+        | HostCmd::CrewmateResume { .. }
+        | HostCmd::CrewmateArchive { .. }
+        | HostCmd::CrewmateTask { .. }) => {
+            crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
+        }
         // Crew groups fail with codes a client writes its own sentence from (`crew.group.*`).
         cmd @ (HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }
         | HostCmd::GroupUpdate { .. }
         | HostCmd::GroupDelete { .. }
+        | HostCmd::GroupPause { .. }
+        | HostCmd::GroupResume { .. }
         | HostCmd::CrewmateSetGroup { .. }) => {
             let origin = hub.origin_of(conn_id);
             crate::crew::groups::handle(hub, cmd, &origin)
@@ -1519,7 +1528,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
         | HostCmd::CrewmateDelete { .. }
-        | HostCmd::CrewmateTask { .. }
         | HostCmd::CrewmateAttachmentPut { .. }
         | HostCmd::CrewmateAttachment { .. }
         | HostCmd::CrewmateTasks { .. }
@@ -1615,10 +1623,16 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewVoiceSet { .. }
         | HostCmd::CrewmateVoicePut { .. }
         | HostCmd::CrewmateTranscribe { .. }
+        | HostCmd::CrewmatePause { .. }
+        | HostCmd::CrewmateResume { .. }
+        | HostCmd::CrewmateArchive { .. }
+        | HostCmd::CrewmateTask { .. }
         | HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }
         | HostCmd::GroupUpdate { .. }
         | HostCmd::GroupDelete { .. }
+        | HostCmd::GroupPause { .. }
+        | HostCmd::GroupResume { .. }
         | HostCmd::CrewmateSetGroup { .. } => Err("handled by connection".into()),
     }
 }

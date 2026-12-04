@@ -87,8 +87,12 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
     v.push("upgrade");
     if crew_host {
         v.push("crew");
+        // `crewmate_pause`, `crewmate_resume`, `crewmate_archive` and `status` in `crewmate_list`.
+        v.push("crewmate_status");
         // Crew groups (#804): `group_*`, `crewmate_set_group`, the `group_changed` event, `group` on a listed crewmate.
         v.push("crew_groups");
+        // `group_pause` and `group_resume`, and `status` on a listed group (#685).
+        v.push("group_status");
     }
     v
 }
@@ -624,6 +628,21 @@ pub enum HostCmd {
     CrewmateDelete {
         id: String,
     },
+    /// Stop one crewmate (cap `crewmate_status`): its running task is cancelled with the error `paused`, its
+    /// queue is held and its triggers, routines and GitHub events start nothing. Other crewmates keep running.
+    /// Replies `{id, status}`.
+    CrewmatePause {
+        id: String,
+    },
+    /// Undo `crewmate_pause` or `crewmate_archive`: the queue runs and the automations fire again.
+    CrewmateResume {
+        id: String,
+    },
+    /// Pause one crewmate and refuse its new tasks (`crew.crewmate.archived`). Every file stays;
+    /// `crewmate_resume` restores it.
+    CrewmateArchive {
+        id: String,
+    },
     /// Switch a crewmate's permission mode (owner clients only: Desktop, Mobile, the owner's Telegram chat).
     /// Applies from the next tool call, calls already waiting are re-decided at once. Replies with the
     /// crewmate as `crewmate_list` shows it; a refusal is coded (`crew.approval.*`, see [`REPLY_CODES`]).
@@ -652,6 +671,18 @@ pub enum HostCmd {
     },
     /// Delete a group that has no members (`crew.group.not_empty` otherwise).
     GroupDelete {
+        id: String,
+    },
+    /// Stop a whole group (cap `group_status`): the running tasks of its members are cancelled with the error
+    /// `paused`, their queues are held and their triggers, routines and GitHub events start nothing, whatever the
+    /// members' own status is. Other groups and the default group keep running. Replies the group (`status`
+    /// `paused`); `crew.group.not_found` for an unknown id.
+    GroupPause {
+        id: String,
+    },
+    /// Undo `group_pause`: the members' queues run and their automations fire again (a member that is paused or
+    /// archived itself stays so). Replies the group.
+    GroupResume {
         id: String,
     },
     /// Put a crewmate in `group`, or back in the default group when `group` is absent or `null`. Replies with the
@@ -1039,6 +1070,7 @@ impl From<Failure> for String {
 /// | `crew.approval.bypass_disabled` | none | `bypass is not allowed on this crew` |
 /// | `crew.approval.unsupported_engine` | `engine`, `mode` | `<engine> has no approval channel: it always runs unattended` |
 /// | `crew.approval.forbidden` | none | `only the owner can change a permission mode` |
+/// | `crew.crewmate.archived` | `id` | `crewmate <id> is archived` |
 /// | `crew.github_app.exists` | none | an app is already set up |
 /// | `crew.github_app.code_expired` | none | the manifest code is used or past its hour |
 /// | `crew.github_app.conversion_failed` | `status` (GitHub's HTTP status, 0 when it was not reached) | GitHub refused the conversion |
@@ -1065,6 +1097,7 @@ pub const REPLY_CODES: &[&str] = &[
     APPROVAL_BYPASS_DISABLED,
     APPROVAL_UNSUPPORTED_ENGINE,
     APPROVAL_FORBIDDEN,
+    crate::crew::CREWMATE_ARCHIVED,
     crate::crew::github::app::EXISTS,
     crate::crew::github::app::CODE_EXPIRED,
     crate::crew::github::app::CONVERSION_FAILED,
@@ -1307,6 +1340,7 @@ mod tests {
             crate::crew::approval::bypass_disabled(),
             crate::crew::approval::unsupported_engine("codex", crate::crew::store::Mode::Ask),
             crate::crew::approval::forbidden(),
+            crate::crew::handlers::status::archived("crewmate-1"),
             crate::crew::github::app::exists(),
             crate::crew::github::app::code_expired(),
             crate::crew::github::app::conversion_failed(503, "GitHub refused the conversion: down"),

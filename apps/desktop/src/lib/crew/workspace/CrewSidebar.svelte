@@ -4,6 +4,7 @@
 	 * server and project, crew-server failure rows and the footer. It also publishes the on-screen order for ⌘1…⌘9.
 	 */
 	import { flip } from "svelte/animate";
+	import { Pause, Play } from "@lucide/svelte";
 	import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { shortcutOrder } from "#lib/crew/crewmateOrder.ts";
@@ -16,7 +17,7 @@
 	} from "#lib/crew/sidebar.ts";
 	import { layout, visibleGroups } from "#lib/crew/groups.ts";
 	import { upperFirst } from "#lib/i18n/fmt.ts";
-	import { handleContextAction } from "#lib/crew/workspace/actions.svelte.ts";
+	import { handleContextAction, handleGroupAction } from "#lib/crew/workspace/actions.svelte.ts";
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
 	import SidebarHeader from "#lib/crew/workspace/SidebarHeader.svelte";
@@ -101,9 +102,26 @@
 			</div>
 		{/each}
 		{#each listedGroups as g (g.hostKey + g.id)}
-			<div class="host-hd group-hd">
+			<div class="host-hd group-hd" data-status={g.status}>
 				<span class="group-name">{g.name}</span>
+				{#if g.status === "paused"}
+					<span class="status-tag">{m.crew_status_paused()}</span>
+				{/if}
 				<span class="group-server">{g.hostName}</span>
+				{#each crew.groupActionsOf(g.hostKey, g.id) as act (act)}
+					<button
+						class="group-act"
+						title={act === "pause"
+							? m.crew_workspace_sidebar_group_pause({ name: g.name })
+							: m.crew_workspace_sidebar_group_resume({ name: g.name })}
+						aria-label={act === "pause"
+							? m.crew_workspace_sidebar_group_pause({ name: g.name })
+							: m.crew_workspace_sidebar_group_resume({ name: g.name })}
+						onclick={() => void handleGroupAction(g.hostKey, g.id, act)}
+					>
+						{#if act === "pause"}<Pause size={12} />{:else}<Play size={12} />{/if}
+					</button>
+				{/each}
 			</div>
 			{#if g.empty}
 				<p class="empty-sub group-empty">{m.crew_workspace_sidebar_group_empty()}</p>
@@ -139,6 +157,8 @@
 							isFavorite={favoriteEntry?.hostKey === hostKey && favoriteEntry?.crewmate.id === crewmate.id}
 							onclick={() => select(hostKey, crewmate.id)}
 							onFavorite={() => setFavorite(hostKey, crewmate.id)}
+							status={crew.statusOf(hostKey, crewmate)}
+							statusActions={crew.statusActionsOf(hostKey, crewmate)}
 							onContextAction={(action) => handleContextAction(hostKey, crewmate.id, action)}
 						/>
 					</div>
@@ -193,6 +213,35 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-weight: 400;
+	}
+	/* A paused group: the same tag a paused crewmate wears. */
+	.status-tag {
+		flex: none;
+		font-size: 10px;
+		font-weight: 500;
+		letter-spacing: 0;
+		color: var(--ca-semantic-warning);
+		background: color-mix(in oklab, var(--ca-semantic-warning) 14%, transparent);
+		border-radius: 10px;
+		padding: 1px 6px;
+		white-space: nowrap;
+	}
+	.group-act {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 20px;
+		height: 20px;
+		border: none;
+		border-radius: 6px;
+		background: none;
+		color: var(--ca-text-secondary);
+		cursor: default;
+	}
+	.group-act:hover {
+		background: var(--ca-vibrancy-fill);
+		color: var(--ca-text-primary);
 	}
 	.group-empty {
 		padding: 2px 12px 6px;

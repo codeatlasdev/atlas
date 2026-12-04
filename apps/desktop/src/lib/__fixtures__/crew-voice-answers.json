@@ -63,6 +63,7 @@
 		"routines": [],
 		"spoken_replies": true,
 		"state": "idle",
+		"status": "active",
 		"triggers": []
 	},
 	"task_agent_line": {

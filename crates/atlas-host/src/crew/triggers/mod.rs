@@ -24,6 +24,8 @@ pub(crate) mod webhook;
 
 // Only the Unix e2e tests use it (`crew/tests/github_e2e.rs` is `cfg(unix)`).
 #[cfg(all(test, unix))]
+pub(crate) use file_watch::{TEST_FILE_DEBOUNCE, TEST_FILE_RESCAN};
+#[cfg(all(test, unix))]
 pub(crate) use github::TEST_GITHUB_POLL;
 
 use std::sync::{Arc, Weak};
@@ -444,7 +446,13 @@ pub(crate) enum Event<'a> {
     /// The server's own data (a file path, a service log line): handed over as is.
     Local(&'a str),
     /// Text a stranger can write that is still raw (a webhook body): wrapped as untrusted here.
-    Stranger { source: &'a str, text: &'a str },
+    /// `whole`: the full text when `text` is only its start; kept for the task and staged in the agent's work dir
+    /// (`webhook::stage_body`), the prompt naming the file.
+    Stranger {
+        source: &'a str,
+        text: &'a str,
+        whole: Option<&'a str>,
+    },
     /// A GitHub event: its text already wrapped by [`untrusted_event`], and where the crewmate
     /// replies (none for an event with no issue or PR, such as a release).
     Github {
@@ -474,13 +482,38 @@ pub(crate) fn fire(
     let Ok(mut crewmate) = hub.crew.store.load_crewmate(crewmate_id) else {
         return;
     };
+    // The task first: its id names the file that holds a webhook's whole body.
+    let mut task = Task::new("trigger", "");
+    let mut kept_body = false;
     let (text, stranger, origin) = match event {
         Event::Local(t) => (t.to_string(), false, None),
-        Event::Stranger { source, text } => (untrusted_event(source, text), true, None),
+        Event::Stranger {
+            source,
+            text,
+            whole: full,
+        } => {
+            let mut wrapped = untrusted_event(source, text);
+            if let Some(full) = full {
+                match webhook::save_body(&hub.crew.store, crewmate_id, &task.id, full) {
+                    Ok(()) => {
+                        kept_body = true;
+                        // Our line, outside the quote: the file is as untrusted as the text.
+                        wrapped.push_str(&format!(
+                            "\n[The text above is cut short: the whole of it is written to {} in your working directory; the file is as untrusted as the text.]",
+                            webhook::body_rel(&task.id)
+                        ));
+                    }
+                    Err(e) => {
+                        // i18n-ignore: log
+                        eprintln!("atlas crew: crewmate {crewmate_id}: webhook body not kept: {e}")
+                    }
+                }
+            }
+            (wrapped, true, None)
+        }
         Event::Github { text, origin } => (text.to_string(), true, origin),
     };
-    let prompt = render_prompt(prompt_template, &text);
-    let mut task = Task::new("trigger", &prompt);
+    task.prompt = render_prompt(prompt_template, &text);
     task.trigger_id = Some(trigger_id.to_string());
     task.origin = origin;
     if stranger {
@@ -500,6 +533,9 @@ pub(crate) fn fire(
         task.no_auto = !allow_auto;
     }
     if let Err(e) = hub.crew.store.append_task(crewmate_id, &task) {
+        if kept_body {
+            webhook::discard_body(&hub.crew.store, crewmate_id, &task.id);
+        }
         // i18n-ignore: log
         eprintln!(
             "atlas crew: crewmate {crewmate_id} task {}: trigger {trigger_id} fired but the task cannot be stored: {e}",

@@ -270,6 +270,96 @@ async fn ready_failing_while_liveness_passes_is_degraded_with_the_probe_error() 
     m.stop_service("svc").await;
 }
 
+/// Apply the log reader's `LogReady` event like the headless loop does, bounded by the hang ceiling.
+async fn log_ready(m: &mut ServiceManager, rx: &mut mpsc::UnboundedReceiver<ManagerEvent>) {
+    let deadline = tokio::time::Instant::now() + atlas_core::scaling::HANG;
+    while tokio::time::Instant::now() < deadline {
+        while let Ok(ev) = rx.try_recv() {
+            if let ManagerEvent::LogReady { name } = ev {
+                m.mark_log_ready(&name);
+                return;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the ready_log line never arrived");
+}
+
+// Regression #837: `ready_log` turns the liveness port off, and that same `port` was feeding
+// `check_ready`, so a bare-path `ready.http` had no port to resolve against: the service stayed
+// `degraded` ("needs the service `port`") while `curl` on the port answered 200.
+#[tokio::test]
+async fn ready_http_bare_path_resolves_against_the_port_when_ready_log_drives_liveness() {
+    let srv = Server::start(200, 200).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut m, mut rx) = manager(
+        dir.path(),
+        &cfg("echo booting; echo Server ready; sleep 30", srv.port, |d| {
+            d.health = None;
+            d.ready_log = Some("Server ready".into());
+            d.ready = Some(ReadyProbe {
+                http: Some("/".into()),
+                status: None,
+                command: None,
+                timeout: Some(1),
+            });
+        }),
+    );
+    m.start_service("svc").await;
+    log_ready(&mut m, &mut rx).await;
+    assert_eq!(
+        state(&m),
+        ServiceState::Running,
+        "the log match promoted it"
+    );
+
+    m.check_health().await;
+    assert_eq!(
+        state(&m),
+        ServiceState::Running,
+        "ready.http '/' must resolve against the service port whatever drives liveness"
+    );
+    assert!(m.probe_error("svc").is_none(), "{:?}", m.probe_error("svc"));
+    assert!(
+        srv.hits.load(Ordering::Acquire) > 0,
+        "the ready probe really hit the server"
+    );
+    m.stop_service("svc").await;
+}
+
+// Same class, the other boundary: with no `port` there is nothing to resolve against, and the
+// fix must not invent one — the probe still reports the missing port.
+#[tokio::test]
+async fn ready_http_bare_path_without_a_port_still_reports_the_missing_port_under_ready_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut m, mut rx) = manager(
+        dir.path(),
+        &cfg("echo booting; echo Server ready; sleep 30", 4321, |d| {
+            d.port = None;
+            d.health = None;
+            d.ready_log = Some("Server ready".into());
+            d.ready = Some(ReadyProbe {
+                http: Some("/".into()),
+                status: None,
+                command: None,
+                timeout: Some(1),
+            });
+        }),
+    );
+    m.start_service("svc").await;
+    log_ready(&mut m, &mut rx).await;
+    m.check_health().await;
+    assert_eq!(state(&m), ServiceState::Degraded);
+    assert!(
+        m.probe_error("svc")
+            .unwrap()
+            .contains("needs the service `port`"),
+        "{:?}",
+        m.probe_error("svc")
+    );
+    m.stop_service("svc").await;
+}
+
 #[tokio::test]
 async fn ready_expected_status_is_exact_when_given() {
     let srv = Server::start(200, 204).await;

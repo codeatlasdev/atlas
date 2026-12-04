@@ -74,6 +74,13 @@ pub(super) async fn prepare_task(
         task,
         std::path::Path::new(&work_dir),
     );
+    // A webhook's whole body, if it had one (the prompt names where).
+    triggers::webhook::stage_body(
+        &hub.crew.store,
+        &crewmate.id,
+        &task.id,
+        std::path::Path::new(&work_dir),
+    );
     // With the GitHub App, say which identity commits (it is in the env; the requester's trailer is a hook's).
     let commits = if crate::crew::github::app::uses_app(hub, &crewmate.id) {
         crate::crew::github::app::commit_note()

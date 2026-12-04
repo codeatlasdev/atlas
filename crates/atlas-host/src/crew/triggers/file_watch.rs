@@ -1,60 +1,162 @@
 //! File-change trigger watcher using `notify`.
 //!
-//! One watcher task is spawned per `File` trigger. Falls back to 30 s polling
+//! One watcher task runs per enabled `File` trigger. Falls back to 30 s polling
 //! if `notify` fails to initialise or the path does not yet exist.
-//! New triggers are picked up every 2 minutes via a rescan loop.
+//! A rescan every 2 minutes starts new triggers and stops the watcher of one that was deleted,
+//! disabled or edited (the edited one restarts from its new definition).
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime};
 
 use notify::{RecursiveMode, Watcher};
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 
-use crate::crew::store::{Trigger, TriggerKind};
+use crate::crew::store::TriggerKind;
 use crate::server::Hub;
 
-pub(super) async fn run(hub_weak: Weak<Hub>) {
-    let mut registered: HashSet<String> = HashSet::new();
-    // Initial pass.
-    if let Some(hub) = hub_weak.upgrade() {
-        register_new(&hub, &hub_weak, &mut registered);
+/// Test-only: how often the rescan runs instead of every 2 minutes.
+#[cfg(test)]
+pub(crate) static TEST_FILE_RESCAN: parking_lot::Mutex<Option<Duration>> =
+    parking_lot::Mutex::new(None);
+
+/// Test-only: the debounce window instead of 5 s.
+#[cfg(test)]
+pub(crate) static TEST_FILE_DEBOUNCE: parking_lot::Mutex<Option<Duration>> =
+    parking_lot::Mutex::new(None);
+
+fn rescan_every() -> Duration {
+    #[cfg(test)]
+    if let Some(d) = *TEST_FILE_RESCAN.lock() {
+        return d;
     }
-    // Rescan every 2 minutes to pick up triggers added after startup.
-    let mut interval = tokio::time::interval(Duration::from_secs(120));
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        interval.tick().await;
-        let Some(hub) = hub_weak.upgrade() else { break };
-        register_new(&hub, &hub_weak, &mut registered);
-    }
+    Duration::from_secs(120)
 }
 
-fn register_new(hub: &Arc<Hub>, hub_weak: &Weak<Hub>, registered: &mut HashSet<String>) {
-    let crewmates = hub.crew.store.list_crewmates();
+fn debounce() -> Duration {
+    #[cfg(test)]
+    if let Some(d) = *TEST_FILE_DEBOUNCE.lock() {
+        return d;
+    }
+    Duration::from_secs(5)
+}
+
+/// What a running watcher was started from. A trigger whose fingerprint differs from its watcher's
+/// (or that is gone, or disabled) has that watcher stopped; a new or changed one is started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Fingerprint {
+    path: String,
+    glob: Option<String>,
+    prompt: String,
+    own: Vec<PathBuf>,
+}
+
+/// The watchers that should run now: every enabled `File` trigger of every crewmate, by
+/// `crewmate:trigger` key. A deleted crewmate or trigger is simply absent.
+fn desired(
+    crewmates: &[crate::crew::store::Crewmate],
+    own_trees: impl Fn(&crate::crew::store::Crewmate) -> Vec<PathBuf>,
+) -> HashMap<String, Fingerprint> {
+    let mut out = HashMap::new();
     for crewmate in crewmates {
         for trigger in &crewmate.triggers {
             if !trigger.enabled {
                 continue;
             }
             if let TriggerKind::File { path, glob } = &trigger.kind {
-                let key = format!("{}:{}", crewmate.id, trigger.id);
-                if registered.contains(&key) {
-                    continue;
-                }
-                registered.insert(key);
-                let filter = Filter::new(glob.as_deref(), path, own_trees(hub, &crewmate));
-                spawn_watcher(
-                    hub_weak.clone(),
-                    crewmate.id.clone(),
-                    trigger.clone(),
-                    path.clone(),
-                    filter,
+                out.insert(
+                    format!("{}:{}", crewmate.id, trigger.id),
+                    Fingerprint {
+                        path: path.clone(),
+                        glob: glob.clone(),
+                        prompt: trigger.prompt.clone(),
+                        own: own_trees(crewmate),
+                    },
                 );
             }
         }
     }
+    out
+}
+
+/// What a rescan does: the keys whose watcher stops (gone, disabled or changed) and the ones that
+/// start (new or changed). A key in both is a restart; one in neither is kept.
+fn plan(
+    running: &HashMap<String, Fingerprint>,
+    desired: &HashMap<String, Fingerprint>,
+) -> (Vec<String>, Vec<String>) {
+    let stop = running
+        .iter()
+        .filter(|(k, fp)| desired.get(*k) != Some(*fp))
+        .map(|(k, _)| k.clone())
+        .collect();
+    let start = desired
+        .iter()
+        .filter(|(k, fp)| running.get(*k) != Some(*fp))
+        .map(|(k, _)| k.clone())
+        .collect();
+    (stop, start)
+}
+
+pub(super) async fn run(hub_weak: Weak<Hub>) {
+    let mut watchers: HashMap<String, (Fingerprint, JoinHandle<()>)> = HashMap::new();
+    // Initial pass, then a rescan every 2 minutes: it picks up triggers added after startup and
+    // follows edits, disables and deletes.
+    let mut interval = tokio::time::interval(rescan_every());
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        interval.tick().await;
+        let Some(hub) = hub_weak.upgrade() else { break };
+        rescan(&hub, &hub_weak, &mut watchers);
+    }
+    for (_, (_, handle)) in watchers {
+        handle.abort();
+    }
+}
+
+fn rescan(
+    hub: &Arc<Hub>,
+    hub_weak: &Weak<Hub>,
+    watchers: &mut HashMap<String, (Fingerprint, JoinHandle<()>)>,
+) {
+    let crewmates = hub.crew.store.list_crewmates();
+    let want = desired(&crewmates, |c| own_trees(hub, c));
+    let running: HashMap<String, Fingerprint> = watchers
+        .iter()
+        .map(|(k, (fp, _))| (k.clone(), fp.clone()))
+        .collect();
+    let (stop, start) = plan(&running, &want);
+    for key in stop {
+        if let Some((_, handle)) = watchers.remove(&key) {
+            handle.abort();
+        }
+    }
+    for key in start {
+        let fp = want[&key].clone();
+        let (crewmate_id, trigger_id) = key.split_once(':').expect("a crewmate:trigger key");
+        let filter = Filter::new(fp.glob.as_deref(), &fp.path, fp.own.clone());
+        let handle = spawn_watcher(
+            hub_weak.clone(),
+            crewmate_id.to_string(),
+            trigger_id.to_string(),
+            fp.path.clone(),
+            filter,
+        );
+        watchers.insert(key, (fp, handle));
+    }
+}
+
+/// The prompt of the trigger as it is stored now, or `None` when it is gone, disabled or no longer a
+/// file trigger: a watcher must not fire a trigger that changed since the last rescan.
+fn live_prompt(hub: &Hub, crewmate_id: &str, trigger_id: &str) -> Option<String> {
+    let crewmate = hub.crew.store.load_crewmate(crewmate_id).ok()?;
+    crewmate
+        .triggers
+        .into_iter()
+        .find(|t| t.id == trigger_id && t.enabled && matches!(t.kind, TriggerKind::File { .. }))
+        .map(|t| t.prompt)
 }
 
 /// Which changes under a watched path start a task: the ones that match the trigger's `glob` (against
@@ -139,10 +241,10 @@ fn own_trees(hub: &Hub, crewmate: &crate::crew::store::Crewmate) -> Vec<PathBuf>
 fn spawn_watcher(
     hub_weak: Weak<Hub>,
     crewmate_id: String,
-    trigger: Trigger,
+    trigger_id: String,
     path: String,
     filter: Filter,
-) {
+) -> JoinHandle<()> {
     let watch_path = PathBuf::from(&path);
     let (tx_cb, rx) = mpsc::unbounded_channel::<String>();
     let watcher_result = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
@@ -161,27 +263,27 @@ fn spawn_watcher(
                     .is_err()
                 {
                     // Path not accessible yet — use poll fallback.
-                    poll_fallback(hub_weak, crewmate_id, trigger, path, filter).await;
+                    poll_fallback(hub_weak, crewmate_id, trigger_id, path, filter).await;
                     return;
                 }
                 // Keep watcher alive for the duration of the task.
                 let _watcher = watcher;
-                notify_loop(hub_weak, crewmate_id, trigger, rx, filter).await;
+                notify_loop(hub_weak, crewmate_id, trigger_id, rx, filter).await;
             }
             Err(e) => {
                 // i18n-ignore: log
                 eprintln!("triggers/file: notify init failed ({e}), using 30 s poll");
-                poll_fallback(hub_weak, crewmate_id, trigger, path, filter).await;
+                poll_fallback(hub_weak, crewmate_id, trigger_id, path, filter).await;
             }
         }
-    });
+    })
 }
 
 /// Receive change events, debounce 5 s, then fire.
 async fn notify_loop(
     hub_weak: Weak<Hub>,
     crewmate_id: String,
-    trigger: Trigger,
+    trigger_id: String,
     mut rx: mpsc::UnboundedReceiver<String>,
     filter: Filter,
 ) {
@@ -192,8 +294,8 @@ async fn notify_loop(
             Some(_) => continue,
             None => return,
         };
-        // Debounce: absorb further events for 5 s.
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        // Debounce: absorb further events (5 s; test-overridable).
+        tokio::time::sleep(debounce()).await;
         let mut last = changed;
         while let Ok(p) = rx.try_recv() {
             if filter.accepts(Path::new(&p)) {
@@ -203,11 +305,14 @@ async fn notify_loop(
         let Some(hub) = hub_weak.upgrade() else {
             return;
         };
+        let Some(prompt) = live_prompt(&hub, &crewmate_id, &trigger_id) else {
+            continue;
+        };
         super::fire(
             &hub,
             &crewmate_id,
-            &trigger.id,
-            &trigger.prompt,
+            &trigger_id,
+            &prompt,
             super::Event::Local(&last),
         );
     }
@@ -217,7 +322,7 @@ async fn notify_loop(
 async fn poll_fallback(
     hub_weak: Weak<Hub>,
     crewmate_id: String,
-    trigger: Trigger,
+    trigger_id: String,
     path: String,
     filter: Filter,
 ) {
@@ -242,11 +347,14 @@ async fn poll_fallback(
             if !filter.accepts(Path::new(&path)) {
                 continue;
             }
+            let Some(prompt) = live_prompt(&hub, &crewmate_id, &trigger_id) else {
+                continue;
+            };
             super::fire(
                 &hub,
                 &crewmate_id,
-                &trigger.id,
-                &trigger.prompt,
+                &trigger_id,
+                &prompt,
                 super::Event::Local(&path),
             );
         }
@@ -256,6 +364,114 @@ async fn poll_fallback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn crewmate(id: &str, triggers: serde_json::Value) -> crate::crew::store::Crewmate {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": "n", "role": "", "agent": "claude", "approval": "ask",
+            "created_at": 0, "triggers": triggers,
+        }))
+        .unwrap()
+    }
+
+    fn file_trigger(glob: &str, prompt: &str, enabled: bool) -> serde_json::Value {
+        serde_json::json!({
+            "id": "f1", "enabled": enabled, "prompt": prompt,
+            "kind": {"type": "file", "path": "/watched", "glob": glob},
+        })
+    }
+
+    /// The rescan of `crewmates` against the watchers that run `before`: (stopped, started), sorted.
+    fn rescan_of(
+        before: &[crate::crew::store::Crewmate],
+        after: &[crate::crew::store::Crewmate],
+    ) -> (Vec<String>, Vec<String>) {
+        let own = |_: &crate::crew::store::Crewmate| vec![PathBuf::from("/own")];
+        let (mut stop, mut start) = plan(&desired(before, own), &desired(after, own));
+        stop.sort();
+        start.sort();
+        (stop, start)
+    }
+
+    #[test]
+    fn an_unchanged_trigger_keeps_its_watcher() {
+        let c = [crewmate(
+            "a",
+            serde_json::json!([file_trigger("*.md", "p", true)]),
+        )];
+        assert_eq!(rescan_of(&c, &c), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_new_trigger_starts_and_a_non_file_one_never_does() {
+        let none = [crewmate("a", serde_json::json!([]))];
+        let with = [crewmate(
+            "a",
+            serde_json::json!([
+                file_trigger("*.md", "p", true),
+                {"id": "i", "enabled": true, "prompt": "x", "kind": {"type": "interval", "every_secs": 60}},
+            ]),
+        )];
+        assert_eq!(rescan_of(&none, &with), (vec![], vec!["a:f1".to_string()]));
+    }
+
+    #[test]
+    fn an_edited_glob_or_prompt_restarts_the_watcher() {
+        let old = [crewmate(
+            "a",
+            serde_json::json!([file_trigger("*.md", "p", true)]),
+        )];
+        for edited in [
+            file_trigger("*.txt", "p", true),
+            file_trigger("*.md", "q", true),
+        ] {
+            let new = [crewmate("a", serde_json::json!([edited]))];
+            assert_eq!(
+                rescan_of(&old, &new),
+                (vec!["a:f1".to_string()], vec!["a:f1".to_string()])
+            );
+        }
+    }
+
+    #[test]
+    fn a_changed_path_or_own_tree_restarts_the_watcher() {
+        let c = [crewmate(
+            "a",
+            serde_json::json!([file_trigger("*.md", "p", true)]),
+        )];
+        let mut moved = c.clone();
+        moved[0].triggers[0].kind = TriggerKind::File {
+            path: "/elsewhere".into(),
+            glob: Some("*.md".into()),
+        };
+        assert_eq!(
+            rescan_of(&c, &moved),
+            (vec!["a:f1".to_string()], vec!["a:f1".to_string()])
+        );
+        let before = desired(&c, |_| vec![PathBuf::from("/own")]);
+        let after = desired(&c, |_| vec![PathBuf::from("/own"), PathBuf::from("/other")]);
+        assert_eq!(
+            plan(&before, &after),
+            (vec!["a:f1".to_string()], vec!["a:f1".to_string()])
+        );
+    }
+
+    #[test]
+    fn a_disabled_removed_or_deleted_trigger_stops_without_restarting() {
+        let on = [crewmate(
+            "a",
+            serde_json::json!([file_trigger("*.md", "p", true)]),
+        )];
+        let stopped = (vec!["a:f1".to_string()], vec![]);
+        let off = [crewmate(
+            "a",
+            serde_json::json!([file_trigger("*.md", "p", false)]),
+        )];
+        assert_eq!(rescan_of(&on, &off), stopped);
+        let removed = [crewmate("a", serde_json::json!([]))];
+        assert_eq!(rescan_of(&on, &removed), stopped);
+        // The crewmate itself is deleted: it is no longer listed at all.
+        assert_eq!(rescan_of(&on, &[]), stopped);
+    }
 
     fn filter(glob: Option<&str>, own: &[&str]) -> Filter {
         Filter::new(glob, "/watched", own.iter().map(PathBuf::from).collect())

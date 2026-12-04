@@ -11,6 +11,7 @@
 //! | `crewmates`   | create/update, the look, caps, secrets, the `crewmate_list` contract     |
 //! | `crewmate_state` | `crewmate_list`'s `state`: working, needs_you (any card), idle, and the transitions between them |
 //! | `triggers`    | routines, webhooks, crewmate-chain triggers, trigger validation          |
+//! | `file_watch`  | file triggers: an edited glob or prompt and a disable take effect within one rescan (#678) |
 //! | `automations` | triggers in `crewmate_list`, the `add_trigger` action                    |
 //! | `projects`    | Git/path projects, checkout before the first task                        |
 //! | `clean_tree`  | every task starts from a clean tree at its base; leftovers kept on a branch (#802) |
@@ -51,6 +52,7 @@
 //! | `voice_answers` | spoken replies and voice answers (#648): what needs a tap, exact phrases, choice cards, `spoken`, the fixtures |
 //! | `unknown_values` | the fixture of values an old client has never seen (a new state, card, trigger, origin, event): both apps must tolerate it |
 //! | `prove_ui`    | a `ui` task needs two agent captures to be done: the card, override/retry, Telegram |
+//! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
 
 pub(crate) mod github_fake;
 mod github_hook_events;
@@ -87,6 +89,8 @@ mod engine_login;
 mod engine_stop;
 #[cfg(unix)]
 mod engines;
+#[cfg(unix)]
+mod file_watch;
 #[cfg(unix)]
 mod fixture;
 #[cfg(unix)]
@@ -143,3 +147,5 @@ mod untrusted;
 mod voice;
 #[cfg(unix)]
 mod voice_answers;
+#[cfg(unix)]
+mod webhook_delivery;

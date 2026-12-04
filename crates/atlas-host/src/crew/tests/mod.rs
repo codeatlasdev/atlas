@@ -25,6 +25,7 @@
 //! | `telegram`    | setting Telegram up from a client, the status payload                     |
 //! | `payloads`    | payloads that are pure values: summarized task, the push event (Windows too) |
 //! | `guards`      | the guards against the agent: refusal parks the task, override and retry |
+//! | `groups`      | crew groups (#804): the commands and their codes, restart and rollback, push, audit, scopes, the fixtures |
 //! | `isolation`   | crewmates as their own Linux users (#200): create/delete, files, hooks, engines |
 //! | `hygiene`     | chain loops, GitHub dedupe and baseline, a delete with a turn still running |
 //! | `limits`      | name/role/prompt limits (characters, not bytes)                          |
@@ -98,6 +99,8 @@ mod github_app;
 mod github_e2e;
 #[cfg(unix)]
 mod github_webhook;
+#[cfg(unix)]
+mod groups;
 #[cfg(unix)]
 mod guards;
 #[cfg(unix)]

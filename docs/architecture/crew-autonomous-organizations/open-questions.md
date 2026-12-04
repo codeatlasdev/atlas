@@ -7,7 +7,7 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | # | Question | Recommendation if undecided | Waits |
 |---|---|---|---|
 | Q1 | Who is Crew for next: one developer, a small team, or people who do not code? (also asked in PR #669) | One developer running crews on their own repositories. Every item in .29 serves that; teams come with R1. | Roadmap order |
-| Q2 | Is one crew server one organization, or can an organization span several servers (the desktop's `crew-servers.json`)? | One server is one organization until a real need for more appears. hostd cannot talk to another hostd today. | R1 |
+| Q2 | Is one crew server one organization, or can an organization span several servers (the desktop's `crew-servers.json`)? | **Decided 2026-11-30 (#804, [crew-groups.md](crew-groups.md)).** A crew server hosts several groups; a group lives on one server; a crewmate is in one group, or in the implicit default group. Teams and charters (R1, #698) are built inside a group later. A group never spans servers: hostd cannot talk to another hostd, and the desktop and the phone list the groups of every server side by side. | R1, #801 |
 | Q3 | Should "quiet" runs show anywhere (a counter on the crewmate), or vanish? | Count them on the crewmate and in the audit; never notify. | W1, N1 |
 
 ## Authority

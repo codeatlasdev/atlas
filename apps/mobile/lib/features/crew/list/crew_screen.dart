@@ -23,6 +23,7 @@ import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/protocol_banner.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/features/crew/crew_groups.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/invite_sheet.dart';
 import 'package:atlas_mobile/features/crew/list/crew_skeleton.dart';
@@ -131,6 +132,9 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
     final failed = <({MacDevice device, Object error})>[];
     // Computers still on their first answer: neither their crew nor an error to show yet.
     final reaching = <MacDevice>[];
+    // The crew groups (#804) of each crew server, for the logbook.
+    final serverGroups =
+        <({MacDevice device, String hostName, List<CrewGroup> groups})>[];
     for (final device in devices) {
       final crew = ref.watch(crewProvider(device));
       if (crew.isLoading && !crew.hasValue) {
@@ -160,6 +164,13 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
             device: device,
             hostName: data.hostName,
             online: online,
+          ));
+        }
+        if (data.isCrewServer) {
+          serverGroups.add((
+            device: device,
+            hostName: data.hostName,
+            groups: ref.watch(crewGroupsProvider(device)).value ?? const [],
           ));
         }
       }
@@ -443,31 +454,11 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                           ],
                         ),
                       ],
-                      const SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            Space.lg,
-                            Space.md,
-                            Space.lg,
-                            0,
-                          ),
-                          child: SectionHeader('Logbook'),
-                        ),
-                      ),
-                      SliverList.list(
-                        children: [
-                          for (var i = 0; i < allEntries.length; i++)
-                            EnterFade(
-                              index: i,
-                              child: CrewmateRow(
-                                entry: allEntries[i],
-                                showServer: multipleServers,
-                                last: i == allEntries.length - 1,
-                                onTap: () =>
-                                    _openCrewmate(context, allEntries[i]),
-                              ),
-                            ),
-                        ],
+                      ..._logbook(
+                        context,
+                        allEntries,
+                        multipleServers,
+                        serverGroups,
                       ),
                       const SliverToBoxAdapter(
                         child: SizedBox(
@@ -480,6 +471,73 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
         ],
       ),
     );
+  }
+
+  /// The logbook: one list as ever, or, when a crew server has groups (#804), a list per group naming its server
+  /// and then the crewmates of the default group under the usual heading.
+  List<Widget> _logbook(
+    BuildContext context,
+    List<CrewEntry> allEntries,
+    bool multipleServers,
+    List<({MacDevice device, String hostName, List<CrewGroup> groups})>
+    serverGroups,
+  ) {
+    final c = AtlasColors.of(context);
+    final split = groupCrewEntries(allEntries, serverGroups);
+    const headerPadding = EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, 0);
+    Widget rows(List<CrewEntry> entries, bool showServer) => SliverList.list(
+      children: [
+        for (var i = 0; i < entries.length; i++)
+          EnterFade(
+            index: i,
+            child: CrewmateRow(
+              entry: entries[i],
+              showServer: showServer,
+              last: i == entries.length - 1,
+              onTap: () => _openCrewmate(context, entries[i]),
+            ),
+          ),
+      ],
+    );
+    return [
+      for (final g in split.groups) ...[
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: headerPadding,
+            child: SectionHeader(
+              g.group.name,
+              trailing: Text(
+                g.hostName,
+                style: Theme.of(context).textTheme.bodySmall!
+                    .copyWith(color: c.muted),
+              ),
+            ),
+          ),
+        ),
+        if (g.entries.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, 0),
+              child: Text(
+                'No crewmates in this group yet',
+                style: Theme.of(context).textTheme.bodyMedium!
+                    .copyWith(color: c.muted),
+              ),
+            ),
+          )
+        else
+          rows(g.entries, false),
+      ],
+      if (split.groups.isEmpty || split.rest.isNotEmpty) ...[
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: headerPadding,
+            child: SectionHeader('Logbook'),
+          ),
+        ),
+        rows(split.rest, multipleServers),
+      ],
+    ];
   }
 
   void _openCrewmate(BuildContext context, CrewEntry e) {

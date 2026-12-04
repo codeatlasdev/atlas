@@ -35,6 +35,7 @@ pub(crate) mod events;
 pub(crate) mod github;
 pub(crate) mod gitrun;
 mod handlers;
+pub(crate) use handlers::groups;
 mod hub;
 pub mod locate;
 pub mod mcp;
@@ -65,15 +66,17 @@ use crate::server::Hub;
 
 pub use store::archive::{self, ImportError, ImportReport, Manifest};
 
-/// `atlas hostd --crew-export`: the archive of this hostd dir's crewmates to `out`. Reads the files
-/// directly, so it works with the daemon stopped (an uninstall exports before it removes anything).
+/// `atlas hostd --crew-export`: the archive of this hostd dir's crewmates (and groups, see
+/// [`archive::export`]) to `out`. Reads the files directly, so it works with the daemon stopped (an
+/// uninstall exports before it removes anything).
 pub fn export_archive(
     dir: &std::path::Path,
     ids: &[String],
+    groups: &[String],
     with_secrets: bool,
     out: &mut impl std::io::Write,
 ) -> anyhow::Result<Manifest> {
-    archive::export(&store::CrewStore::new(dir), ids, with_secrets, out)
+    archive::export(&store::CrewStore::new(dir), ids, groups, with_secrets, out)
 }
 
 /// `atlas hostd --crew-import`: the other direction. A running daemon picks the new crewmates up on its

@@ -13,6 +13,7 @@ import { errText } from "#lib/api.ts";
 import { normalizeTask, withParkedTask } from "#lib/crew/wire.ts";
 import { toSent, type PendingImage } from "#lib/crew/attachments.ts";
 import { anyPaused, parseCrewList, pausedFromEvent } from "#lib/crew/pause.ts";
+import { GroupsReader, type CrewGroup } from "#lib/crew/groups.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 import {
 	DEFAULT_POLICY,
@@ -60,6 +61,8 @@ interface ServerEntry {
 	paused?: boolean;
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
 	policy?: CrewPolicy;
+	/** The crew groups of this server (`group_list`); empty on a server without groups. */
+	groups?: CrewGroup[];
 	/** Whether the last `crewmate_list` call succeeded. */
 	ok: boolean;
 	/** Why the last `crewmate_list` failed (shown in the sidebar with Retry). */
@@ -554,13 +557,38 @@ class CrewStore {
 			const { crewmates, paused } = parseCrewList(
 				await hostCall<{ crewmates: Crewmate[]; paused?: boolean }>("crewmate_list", hostArgs(key)),
 			);
+			// Back after a failure (a restart, maybe an upgrade): what the server can do is asked again.
+			if (!this.servers[idx].ok) this.#groupReaders.get(key)?.reset();
 			this.servers[idx] = { ...this.servers[idx], crewmates, paused, ok: true, error: undefined };
 			if (!this.servers[idx].policy) void this.loadPolicy(key);
+			void this.loadGroups(key);
 		} catch (e) {
 			// Keep the crewmates we last saw: a crew server that restarted (redeploy, reboot) must not make the crew vanish
 			// from the sidebar; say why instead, and the next refresh brings it back.
 			this.servers[idx] = { ...this.servers[idx], ok: false, error: errText(e) };
 		}
+	}
+
+	/** Read a server's crew groups (`group_list`) when it has them; a failure keeps the last list. */
+	private async loadGroups(key: string): Promise<void> {
+		let reader = this.#groupReaders.get(key);
+		if (!reader) this.#groupReaders.set(key, (reader = new GroupsReader()));
+		try {
+			const groups = await reader.read(
+				() => hostCall<unknown>("info", hostArgs(key)),
+				() => hostCall<unknown>("group_list", hostArgs(key)),
+			);
+			if (groups) this.#patchServer(key, { groups });
+		} catch {
+			/* the crewmate list says whether the server is reachable */
+		}
+	}
+
+	#groupReaders = new Map<string, GroupsReader>();
+
+	#patchServer(key: string, patch: Partial<ServerEntry>) {
+		const idx = this.servers.findIndex((h) => h.key === key);
+		if (idx >= 0) this.servers[idx] = { ...this.servers[idx], ...patch };
 	}
 
 	/** Re-read every crew server that failed last time (window refocus, a Retry button). */
@@ -604,6 +632,11 @@ class CrewStore {
 			return;
 		}
 
+		if (payload.ev === "group_changed") {
+			// Like every crew event it names no server: re-read them all.
+			void Promise.all(this.servers.map((h) => this.refreshHost(h.key)));
+			return;
+		}
 		if (pausedFromEvent(payload) !== null) {
 			// The event carries no server key (like every crew event): re-read them all, the lists are authoritative.
 			void Promise.all(this.servers.map((h) => this.refreshHost(h.key)));

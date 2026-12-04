@@ -253,6 +253,10 @@ pub struct ExportArgs {
     /// Only this crewmate id (repeat for several); default every crewmate
     #[arg(long = "crewmate", value_name = "ID")]
     pub crewmates: Vec<String>,
+    /// Only the crew group with this id and its members (repeat for several); with `--crewmate` too, those
+    /// crewmates come along. Default: every crewmate and every group
+    #[arg(long = "group", value_name = "ID")]
+    pub groups: Vec<String>,
     /// Include per-crewmate secrets and webhook tokens (the file is then written 0600: guard it)
     #[arg(long)]
     pub with_secrets: bool,
@@ -268,6 +272,7 @@ impl ExportArgs {
             ssh,
             output: None,
             crewmates: vec![],
+            groups: vec![],
             with_secrets,
         }
     }
@@ -286,7 +291,7 @@ impl AtlasCommand for ExportArgs {
             .ssh
             .remote(&self.ssh_target)
             .exec_to_file(
-                &transfer::export_script(&self.crewmates, self.with_secrets),
+                &transfer::export_script(&self.crewmates, &self.groups, self.with_secrets),
                 &dest,
             )
             .await?;
@@ -322,6 +327,12 @@ impl AtlasCommand for ExportArgs {
         );
         for c in &m.crewmates {
             println!("    {} ({})", c.name, c.id);
+        }
+        for g in &m.groups {
+            println!(
+                "    {}",
+                t!("cmd_crew_export_group", name = &g.name, id = &g.id)
+            );
         }
         if m.secrets {
             println!("\x1b[33m!\x1b[0m {}", t!("cmd_crew_export_secrets"));

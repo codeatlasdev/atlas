@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "13b16087ea13730bfe0ae69373a84144501a5856"
+source_sha: "8bcf31fa8112ffa8fb55a56a11569bdee4347686"
 translation: machine
 ---
 
@@ -123,6 +123,7 @@ Servidores Graviton, Oracle Ampere A1 e Hetzner CAX funcionam do mesmo jeito: `a
 ```sh
 atlas crew export ubuntu@myserver.example.com                      # atlas-crew-myserver.example.com-<date>.tar.gz aqui
 atlas crew export ubuntu@myserver.example.com -o aria.tar.gz --crewmate <id> --with-secrets
+atlas crew export ubuntu@myserver.example.com -o alpha.tar.gz --group <group id>   # um grupo do crew e seus membros
 atlas crew import ubuntu@newserver.example.com aria.tar.gz [--rename]
 ```
 
@@ -130,7 +131,9 @@ atlas crew import ubuntu@newserver.example.com aria.tar.gz [--rename]
 
 | No arquivo compactado | Observações |
 |---|---|
-| `manifest.json` (sempre o primeiro) | `format` (atualmente `1`), `atlas_version`, `created_at`, se tem segredos, e os ids e nomes dos crewmates |
+| `manifest.json` (sempre o primeiro) | `format` (`1`; `2` quando leva um grupo do crew), `atlas_version`, `created_at`, se tem segredos, os ids e nomes dos crewmates e `groups` (id e nome) |
+| `groups/<id>.json` | o arquivo de um grupo do crew (só no formato 2): nome, repositórios e toda chave que uma versão posterior acrescentou |
+| `crew/<id>/group.json` | a participação de um membro de um grupo exportado |
 | `crew.json` | as configurações gerais do crew; `paused` nunca é levado |
 | `crew/<id>/crewmate.json` | definição e automações, escritas no formato atual (um servidor instalado como Atlas Bot exporta com os nomes novos) |
 | `crew/<id>/memory.md`, `tasks.jsonl`, `usage.jsonl`, `usage-<date>.jsonl.gz` | memória, histórico de tarefas, uso (o arquivo ativo e o histórico rotacionado) |
@@ -144,8 +147,9 @@ atlas crew import ubuntu@newserver.example.com aria.tar.gz [--rename]
 
 - **Formato desconhecido.** Um arquivo compactado com um `format` que esta versão não lê é recusado por inteiro ("update atlas").
 - **Colisões de id.** Um id de crewmate que já existe no servidor é recusado, e nada é importado. `--rename` dá novos ids aos crewmates em colisão; uma automação que dispara depois de um crewmate e seguia um deles passa a seguir o novo id. As automações importadas começam do zero (`last_fired` apagado).
+- **Grupos.** `export --group <id>` (repita para vários) grava o grupo e seus membros; uma exportação do servidor inteiro grava todos os grupos; `--crewmate` sozinho não grava grupo, então esses crewmates chegam no grupo padrão. Um arquivo com grupo é do formato 2: um Atlas mais antigo o recusa ("atualize o atlas") em vez de descartar o grupo. A importação recria o grupo com seus membros. Um id ou nome de grupo (sem diferenciar maiúsculas) que já existe no servidor recusa a importação, e `--rename` dá ao grupo um novo id quando o id está em uso e o nome `<nome> (2)` quando o nome está em uso (só muda o que colide). O arquivo de um grupo não leva segredo.
 - **Configurações.** O `crew.json` só é restaurado em um servidor que não tem nenhum: um crew em funcionamento mantém as próprias configurações e o próprio estado de pausa.
-- **Caminhos seguros.** Uma entrada que não é `manifest.json`, `crew.json` nem `crew/<id>/<one of the files above>` (um `..`, um caminho absoluto, aninhamento) faz o arquivo compactado inteiro ser recusado.
+- **Caminhos seguros.** Uma entrada que não é `manifest.json`, `crew.json`, `groups/<id>.json` nem `crew/<id>/<one of the files above>` (um `..`, um caminho absoluto, aninhamento) faz o arquivo compactado inteiro ser recusado.
 
 ## Autenticar os agentes
 
@@ -189,6 +193,15 @@ Você gerencia crewmates pelo Atlas Desktop, pelo Atlas Mobile, pelo Telegram ou
 Configurações do crew (`crew_settings_get` / `crew_settings_set`): `short_replies` (ativado por padrão) resume respostas longas, opcionalmente com `short_replies_model`; `max_agents` (padrão 4, no mínimo 1) é quantos agentes o servidor roda ao mesmo tempo; `agent_memory_max` (em bytes, no mínimo 64 MiB, `0` volta ao padrão) é a memória que um agente pode usar ([abaixo](#um-usuário-linux-por-crewmate)); `default_approval` e `allow_bypass` ([Modos de permissão](#modos-de-permissão)). `crew_settings_get` também retorna `memory_cap`: `{available: true, bytes}` ou `{available: false, reason}`. Ficam salvas em `<hostd dir>/crew.json`.
 
 Um novo crewmate começa com uma conversa curta de configuração (projeto, role, login do engine) no chat dele.
+
+### Grupos
+
+Um crew server pode rodar os crews de vários projetos. Um **grupo** é o crew de um projeto em um servidor: um nome, os repositórios do projeto e os membros. Um crewmate está em um grupo ou em nenhum; quem está em nenhum está no **grupo padrão**, que não tem arquivo, então um servidor que nunca criou um grupo funciona exatamente como antes e não precisa de migração. Um grupo vive em um servidor; o Atlas Desktop e o Atlas Mobile listam os grupos de todos os servidores lado a lado, cada um com o nome do seu servidor. Os times ([#698](https://github.com/codeatlasdev/atlas/issues/698)) serão construídos dentro de um grupo. Projeto: [crew-groups.md](../architecture/crew-autonomous-organizations/crew-groups.md).
+
+- **Arquivos, não campos.** `<hostd dir>/groups/<id>.json` (id, nome, `projects`: URLs https de repositório normalizadas como `public_url`, `created_at`; 0600) e `<hostd dir>/crew/<id do crewmate>/group.json` (`{"group": "<id>"}`). Nenhum dos dois é campo de `crew.json` ou `crewmate.json`, então um hostd revertido para uma versão anterior aos grupos os deixa, e a cada membro, como estão.
+- **Nomes.** De 1 a 40 caracteres, únicos no servidor sem diferenciar maiúsculas.
+- **Excluir** é recusado enquanto o grupo tem membros (`crew.group.not_empty`): mova-os para fora com `crewmate_set_group` primeiro.
+- Toda mudança é auditada (`group_created`, `group_updated`, `group_deleted` no crew; `config_changed` com `field: "group"` no crewmate) e enviada como `group_changed`, também quando um crewmate membro é excluído. O processo de um crewmate não pode ler nem alterar grupos (`crew.group.forbidden`).
 
 ## Tarefas e aprovações
 
@@ -808,7 +821,7 @@ Até lá, um limite que precisa mudar muda em `detectors.mjs` e é informado no 
 
 ## Auditoria
 
-O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate dir>/audit.jsonl` (modo 0600, um objeto JSON por linha: `seq`, `ts`, `kind`, `crewmate_id`, mais os campos do tipo). Eventos do crew inteiro (um crewmate criado ou excluído, o crew pausado ou retomado) vão para `<hostd dir>/crew-audit.jsonl`, que sobrevive a um crewmate excluído.
+O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate dir>/audit.jsonl` (modo 0600, um objeto JSON por linha: `seq`, `ts`, `kind`, `crewmate_id`, mais os campos do tipo). Eventos do crew inteiro (um crewmate criado ou excluído, um grupo criado, atualizado ou excluído, o crew pausado ou retomado) vão para `<hostd dir>/crew-audit.jsonl`, que sobrevive a um crewmate excluído.
 
 | `kind` | Escrito quando | Campos |
 |---|---|---|
@@ -826,7 +839,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `secret_set` | `crewmate_secret_set` | `name` |
 | `audit_gap` (nível do crew) | o hub de agentes descartou eventos sob carga | `dropped` |
 
-Tipos no nível do crew: `crewmate_created`, `crewmate_deleted`, `paused`, `resumed`, `audit_gap`.
+Tipos no nível do crew: `crewmate_created`, `crewmate_deleted`, `group_created`, `group_updated`, `group_deleted`, `paused`, `resumed`, `audit_gap`.
 
 **Quem respondeu.** `device` é `desktop` para qualquer cliente no socket do servidor, o que inclui a CLI e, para um crew server, o relay do Mac: uma aprovação que um celular envia pelo relay a um crew server aparece como `desktop` lá. Um celular conectado direto a um hostd é `phone:<node id>`; o Telegram é `telegram:<chat id>`. Uma chamada que um modo ou uma permissão da tarefa liberou não tem `device` (a troca de modo que decidiu uma chamada em espera nomeia quem trocou).
 
@@ -930,10 +943,13 @@ Para quem contribui. Um conceito por arquivo; o comentário de documentação do
 
 ```text
 <hostd dir>/crew.json                  crew-level settings
-<hostd dir>/crew-audit.jsonl            crew-wide audit (crewmates created/deleted, pause/resume)
+<hostd dir>/groups/<group id>.json      a crew group (0600): id, name, projects, created_at
+<hostd dir>/groups/<group id>/          what a group owns beyond a few keys (instructions, secrets, status: later items)
+<hostd dir>/crew-audit.jsonl            crew-wide audit (crewmates created/deleted, groups created/updated/deleted, pause/resume)
 <hostd dir>/capture/                      package.json, package-lock.json, runner.mjs, detectors.mjs, node_modules/playwright, browsers/ (atlas crew browsers install)
 <hostd dir>/crew/<crewmate id>/
     crewmate.json                      definition (0600)
+    group.json                         the crewmate's group (`{"group": "<id>"}`); absent in the default group
     tasks.jsonl                        task log: a full record per state change (last one per id wins) plus one `{"step_of", "step"}` line per live step; compacted to one record per task once it has doubled past 4 MiB
     tasks.idx                          the task log's index (order and latest state per task, plus a fingerprint of the log), so a restart parses only what was appended since; a missing or mismatching one is rebuilt from the log
     attachments/<task id>/<name>       a task's images (0600): sent with it, or screenshots the agent took (`capture`)
@@ -1024,6 +1040,9 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crewmate_create` | `{name, role, agent, approval?, mode?, workdir?, look?, engine?, project?}` | o crewmate; sem `mode` (nem o legado `approval`) começa no `default_approval` do crew (`bypass` para um engine que não consegue perguntar) |
 | `crewmate_update` | `{id, name?, role?, agent?, approval?, look?, spoken_replies?, …}` | o crewmate; `spoken_replies` pede ao agente dele uma linha `spoken:` ([Respostas faladas](#respostas-faladas)) |
 | `crewmate_set_approval` | `{id, mode}` (`ask`, `edits`, `bypass`) | o crewmate; só clientes do dono (escopo `approve` no Mobile); recusas codificadas `crew.approval.bypass_disabled`, `crew.approval.unsupported_engine`, `crew.approval.forbidden`; veja [Modos de permissão](#modos-de-permissão) |
+| `group_list` | `{}` | `{groups:[{id, name, projects, created_at, members:[id do crewmate]}]}`, do mais antigo; capacidade `crew_groups`; escopo `read` no Mobile |
+| `group_create`, `group_update`, `group_delete` | `{name, projects?}`, `{id, name?, projects?}`, `{id}` | o grupo, o grupo, `{}`; codificados `crew.group.name_taken`, `crew.group.not_found`, `crew.group.not_empty`, `crew.group.forbidden`; escopo `act` no Mobile; push `{"ev":"group_changed","group_id"}` (escopo `read`) |
+| `crewmate_set_group` | `{id, group?}` | o crewmate; `group` ausente ou `null` é o grupo padrão; escopo `act` no Mobile |
 | `agent_approve` | `{pane, req, allow, scope?, comment?}` | `{}`; `scope` é `once` (padrão) ou `task`; `comment` chega ao agente |
 | `agent_approve_voice` | `{pane, req, transcript, lang?}` | `{verdict, comment?, reason?}`; escopo Mobile `approve`. Veja [Respostas por voz aos cards](#respostas-por-voz-aos-cards) |
 | `crewmate_action_answer_voice` | `{id, task, transcript, lang?}` | `{verdict, choice?, reason?}`; escopo Mobile `act` |
@@ -1085,6 +1104,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 - `pending_approval` existe só em `needs_you`; uma tarefa parada em qualquer card (`waiting_task`) também é `needs_you`, embora o runner dela continue ocupado, então `running_task` está presente ali e o Stop funciona. Um servidor anterior a isso (1.5.0-alpha.26 e antes) dizia `working`; o desktop corrige isso onde a resposta ainda mostra o card.
 - `waiting_task` (ausente, a menos que uma tarefa esteja parada em um card): `{id, action, result, attachments}`, o card em que a tarefa está (a que o runner segura, ou a parada mais recente) e as imagens que o agente tirou para ela (só as do agente, como registros). O Captain's call do Atlas Mobile lista a partir dele um crewmate com um card `refused` ou `prove_ui`, com Retry e Override ali mesmo. A presença dele faz `state` ser `needs_you`, seja qual for o tipo de card.
 - `spoken_replies` (bool, sempre presente): o agente é instruído a terminar as respostas com uma linha `spoken:`.
+- `group` (string, só para membro de um grupo): o id do grupo do crew ([Grupos](#grupos)). Ausente no grupo padrão e em um servidor anterior aos grupos.
 - `triggers` está sempre presente; `next_fire` é calculado pelo servidor.
 
 ### Objeto de tarefa

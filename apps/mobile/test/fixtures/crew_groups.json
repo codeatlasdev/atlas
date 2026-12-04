@@ -1,0 +1,78 @@
+{
+  "crewmate_in_default_group": {
+    "agent": "claude",
+    "approval": "auto",
+    "id": "crewmate-fixture-c",
+    "mode": "bypass",
+    "name": "Cy",
+    "queued": 0,
+    "role": "r",
+    "routines": [],
+    "spoken_replies": false,
+    "state": "idle",
+    "triggers": []
+  },
+  "crewmate_in_group": {
+    "agent": "claude",
+    "approval": "auto",
+    "group": "group-fixture-a",
+    "id": "crewmate-fixture-a",
+    "mode": "bypass",
+    "name": "Aria",
+    "queued": 0,
+    "role": "r",
+    "routines": [],
+    "spoken_replies": false,
+    "state": "idle",
+    "triggers": []
+  },
+  "group_changed_event": {
+    "ev": "group_changed",
+    "group_id": "group-fixture-a"
+  },
+  "group_list": {
+    "groups": [
+      {
+        "created_at": 1700000000,
+        "id": "group-fixture-a",
+        "members": [
+          "crewmate-fixture-a",
+          "crewmate-fixture-b"
+        ],
+        "name": "Alpha",
+        "projects": [
+          "https://github.com/acme/alpha"
+        ]
+      },
+      {
+        "created_at": 1700000000,
+        "id": "group-fixture-b",
+        "members": [],
+        "name": "Beta",
+        "projects": []
+      }
+    ]
+  },
+  "refusal_not_empty": {
+    "args": {
+      "id": "group-fixture-a",
+      "members": 2
+    },
+    "code": "crew.group.not_empty",
+    "message": "group Alpha still has 2 member(s); move them out first"
+  },
+  "set_group": {
+    "agent": "claude",
+    "approval": "auto",
+    "group": "group-fixture-a",
+    "id": "crewmate-fixture-b",
+    "mode": "bypass",
+    "name": "Bo",
+    "queued": 0,
+    "role": "r",
+    "routines": [],
+    "spoken_replies": false,
+    "state": "idle",
+    "triggers": []
+  }
+}

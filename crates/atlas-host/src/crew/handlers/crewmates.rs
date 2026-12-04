@@ -195,6 +195,10 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
                 "attachments": agent,
             });
         }
+        // The crew group it is in; absent for the default group (a client from before groups ignores it).
+        if let Some(group) = hub.crew.store.group_of(&b.id) {
+            v["group"] = json!(group);
+        }
         if let Some(engine) = &b.engine {
             let approval_supported = crate::crew::engine::can_ask(&engine.kind);
             v["engine"] = json!({"kind": engine.kind});
@@ -425,6 +429,7 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         eprintln!("atlas crew: delete {id}: a turn is still running after {DELETE_WAITS:?}");
     }
     let name = hub.crew.store.load_crewmate(&id).ok().map(|c| c.name);
+    let group = hub.crew.store.group_of(&id);
     // An isolated crewmate's checkout is a full clone in its own directory: it goes with the Linux user
     // (`deprovision`, purge), not out of a shared clone's worktree list.
     if hub.crew.store.isolated(&id).is_none()
@@ -445,6 +450,10 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
     hub.crew
         .audit
         .record(None, "crewmate_deleted", json!({"id": id, "name": name}));
+    // Its group loses a member with the directory.
+    if let Some(group) = group {
+        hub.broadcast(events::group_changed(&group));
+    }
     Ok(json!({}))
 }
 

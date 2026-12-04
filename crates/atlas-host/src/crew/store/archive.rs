@@ -5,12 +5,17 @@
 //! Layout (the manifest is always the first entry; there is no other kind of entry):
 //!
 //! ```text
-//! manifest.json                 [`Manifest`]: format version, atlas version, crewmates, created_at
+//! manifest.json                 [`Manifest`]: format version, atlas version, crewmates, groups, created_at
 //! crew.json                     crew-wide settings (never `paused`)
+//! groups/<id>.json              a crew group's file (format 2, only when the export names groups, #804)
 //! crew/<id>/crewmate.json       definition + automations (a pre-rename `bot.json` is written under this name)
 //! crew/<id>/memory.md  tasks.jsonl  usage.jsonl  usage-<date>.jsonl.gz
+//! crew/<id>/group.json          the membership, for a member of an exported group
 //! crew/<id>/secrets.json        only with `secrets: true`
 //! ```
+//!
+//! An archive without groups is format 1 and imports on every atlas that reads the archive at all; one with
+//! groups is format 2, which an older atlas refuses whole ("update atlas") instead of dropping the groups.
 //!
 //! Never exported: the `work/` checkout, `session.json` (an agent session id means nothing on another
 //! machine), `<trigger>_seen.jsonl` (per-machine GitHub dedupe) and agent sign-in files (they live outside
@@ -24,11 +29,14 @@ use std::path::Component;
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
+use super::groups::{Group, MEMBERSHIP, normalize_projects, valid_id, valid_name};
 use super::{CrewSettings, CrewStore, Crewmate, TriggerKind, now_s};
 use crate::paths;
 
-/// Bumped when the layout changes in a way an older import cannot read.
+/// The layout of an archive without groups. Bumped when the layout changes in a way an older import cannot read.
 pub const FORMAT_VERSION: u32 = 1;
+/// An archive that carries crew groups (`groups/<id>.json`, `crew/<id>/group.json`).
+pub const FORMAT_GROUPS: u32 = 2;
 /// The first entry of every archive.
 pub const MANIFEST: &str = "manifest.json";
 const SETTINGS: &str = "crew.json";
@@ -43,6 +51,12 @@ pub struct ManifestCrewmate {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ManifestGroup {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
     pub format: u32,
     /// The atlas version that wrote the archive.
@@ -52,6 +66,9 @@ pub struct Manifest {
     /// Whether `secrets.json` files and webhook tokens are inside.
     pub secrets: bool,
     pub crewmates: Vec<ManifestCrewmate>,
+    /// The crew groups inside (format 2); absent in a format 1 archive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<ManifestGroup>,
 }
 
 #[derive(Debug)]
@@ -60,12 +77,14 @@ pub enum ImportError {
     Unreadable(String),
     /// A tar without `manifest.json` first: not one of ours.
     NoManifest,
-    /// A `format` newer (or older, unknown) than [`FORMAT_VERSION`].
+    /// A `format` this atlas does not read (it reads [`FORMAT_VERSION`] and [`FORMAT_GROUPS`]).
     UnsupportedFormat(u32),
     /// An entry or id that could write outside its crewmate's directory, or is not in the layout.
     BadEntry(String),
     /// These ids already exist and `--rename` was not given.
     Collision(Vec<String>),
+    /// These groups (by name) already exist on this server, by id or by name, and `--rename` was not given.
+    GroupCollision(Vec<String>),
     Io(String),
 }
 
@@ -76,13 +95,18 @@ impl std::fmt::Display for ImportError {
             Self::NoManifest => write!(f, "not a crew archive (no {MANIFEST} first)"),
             Self::UnsupportedFormat(v) => write!(
                 f,
-                "archive format {v} is not supported by this atlas (it reads format {FORMAT_VERSION}); update atlas"
+                "archive format {v} is not supported by this atlas (it reads formats {FORMAT_VERSION} to {FORMAT_GROUPS}); update atlas"
             ),
             Self::BadEntry(e) => write!(f, "refused unsafe archive entry: {e}"),
             Self::Collision(ids) => write!(
                 f,
                 "crewmate id(s) already on this server: {}; pass --rename to import them under new ids",
                 ids.join(", ")
+            ),
+            Self::GroupCollision(names) => write!(
+                f,
+                "group(s) already on this server: {}; pass --rename to import them under new ids and names",
+                names.join(", ")
             ),
             Self::Io(e) => write!(f, "{e}"),
         }
@@ -105,8 +129,19 @@ pub struct Imported {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct ImportedGroup {
+    pub old_id: String,
+    pub new_id: String,
+    /// The name it was stored under (`rename` may have changed it).
+    pub name: String,
+    /// The name it had in the archive.
+    pub old_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct ImportReport {
     pub imported: Vec<Imported>,
+    pub groups: Vec<ImportedGroup>,
     /// `crew.json` was restored (the target had none).
     pub settings_restored: bool,
 }
@@ -116,7 +151,12 @@ pub struct ImportReport {
 /// stays out.
 pub fn is_exported(name: &str, with_secrets: bool) -> bool {
     match name {
-        DEFINITION | super::LEGACY_FILE | "memory.md" | "tasks.jsonl" | "usage.jsonl" => true,
+        DEFINITION
+        | super::LEGACY_FILE
+        | MEMBERSHIP
+        | "memory.md"
+        | "tasks.jsonl"
+        | "usage.jsonl" => true,
         "secrets.json" => with_secrets,
         n => super::usage::is_rotated_name(n),
     }
@@ -177,15 +217,6 @@ fn strip_webhook_secrets(c: &mut Crewmate) {
     }
 }
 
-/// An id read from an archive is a directory name: one plain path component.
-fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
 fn append(
     b: &mut tar::Builder<impl Write>,
     path: &str,
@@ -199,25 +230,58 @@ fn append(
     b.append_data(&mut h, path, data)
 }
 
-/// Write the archive of `ids` (every crewmate when empty) to `out`. An id that does not exist is an
-/// error, never a quietly smaller archive.
+/// Write the archive to `out`: every crewmate and every group when `ids` and `groups` are both empty, else
+/// the crewmates of `ids` plus the members of every group in `groups`, with those groups (the group file and
+/// each member's membership). Crewmates chosen by `ids` alone travel without a group. An id that does not
+/// exist is an error, never a quietly smaller archive.
 pub fn export(
     store: &CrewStore,
     ids: &[String],
+    groups: &[String],
     with_secrets: bool,
     out: &mut impl Write,
 ) -> anyhow::Result<Manifest> {
     let mut crewmates = store.list_crewmates();
     crewmates.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
-    if !ids.is_empty() {
-        if let Some(missing) = ids.iter().find(|i| !crewmates.iter().any(|c| &c.id == *i)) {
-            // i18n-ignore: the answer of `hostd --crew-export` on the crew server (another machine, maybe another language), relayed by `atlas crew export`
-            bail!("no crewmate with id {missing} on this server");
+    if let Some(missing) = ids.iter().find(|i| !crewmates.iter().any(|c| &c.id == *i)) {
+        // i18n-ignore: the answer of `hostd --crew-export` on the crew server (another machine, maybe another language), relayed by `atlas crew export`
+        bail!("no crewmate with id {missing} on this server");
+    }
+    let all_groups = store.list_groups();
+    let whole = ids.is_empty() && groups.is_empty();
+    let chosen: Vec<Group> = if whole {
+        all_groups
+    } else {
+        let mut chosen = Vec::new();
+        for id in groups {
+            let Some(g) = all_groups.iter().find(|g| &g.id == id) else {
+                // i18n-ignore: the answer of `hostd --crew-export` on the crew server (another machine, maybe another language), relayed by `atlas crew export`
+                bail!("no group with id {id} on this server");
+            };
+            if !chosen.iter().any(|c: &Group| c.id == g.id) {
+                chosen.push(g.clone());
+            }
         }
-        crewmates.retain(|c| ids.contains(&c.id));
+        chosen
+    };
+    let members = store.group_members();
+    // The chosen group a crewmate leaves in, if it is in one.
+    let group_of = |crewmate: &str| {
+        chosen.iter().find(|g| {
+            members
+                .get(&g.id)
+                .is_some_and(|m| m.iter().any(|i| i == crewmate))
+        })
+    };
+    if !whole {
+        crewmates.retain(|c| ids.contains(&c.id) || group_of(&c.id).is_some());
     }
     let manifest = Manifest {
-        format: FORMAT_VERSION,
+        format: if chosen.is_empty() {
+            FORMAT_VERSION
+        } else {
+            FORMAT_GROUPS
+        },
         atlas_version: env!("CARGO_PKG_VERSION").into(),
         created_at: now_s(),
         secrets: with_secrets,
@@ -226,6 +290,13 @@ pub fn export(
             .map(|c| ManifestCrewmate {
                 id: c.id.clone(),
                 name: c.name.clone(),
+            })
+            .collect(),
+        groups: chosen
+            .iter()
+            .map(|g| ManifestGroup {
+                id: g.id.clone(),
+                name: g.name.clone(),
             })
             .collect(),
     };
@@ -250,6 +321,14 @@ pub fn export(
         &serde_json::to_vec_pretty(&settings)?,
         false,
     )?;
+    for g in &chosen {
+        append(
+            &mut b,
+            &format!("groups/{}.json", g.id),
+            &serde_json::to_vec_pretty(g)?,
+            true,
+        )?;
+    }
     for mut c in crewmates {
         let id = c.id.clone();
         let dir = store.crewmate_dir(&id);
@@ -263,6 +342,14 @@ pub fn export(
             &serde_json::to_vec_pretty(&c)?,
             true,
         )?;
+        if let Some(g) = group_of(&id) {
+            append(
+                &mut b,
+                &format!("crew/{id}/{MEMBERSHIP}"),
+                &serde_json::to_vec_pretty(&serde_json::json!({ "group": g.id }))?,
+                true,
+            )?;
+        }
         let files = ["memory.md", "tasks.jsonl", "usage.jsonl", "secrets.json"]
             .map(String::from)
             .into_iter()
@@ -306,10 +393,12 @@ struct Parsed {
     settings: Option<Vec<u8>>,
     /// `(crewmate id, file name) → bytes`
     files: BTreeMap<(String, String), Vec<u8>>,
+    /// `group id → groups/<id>.json`
+    groups: BTreeMap<String, Vec<u8>>,
 }
 
-/// An entry path must be `manifest.json`, `crew.json` or `crew/<plain id>/<allowed file>`: no `..`,
-/// no absolute path, no nesting.
+/// An entry path must be `manifest.json`, `crew.json`, `groups/<plain id>.json` or
+/// `crew/<plain id>/<allowed file>`: no `..`,
 fn classify(path: &str) -> Result<Entry<'_>, ImportError> {
     let bad = || ImportError::BadEntry(path.to_string());
     let p = std::path::Path::new(path);
@@ -321,6 +410,10 @@ fn classify(path: &str) -> Result<Entry<'_>, ImportError> {
         [MANIFEST] => Ok(Entry::Manifest),
         [SETTINGS] => Ok(Entry::Settings),
         ["crew", id, file] if valid_id(id) && is_exported(file, true) => Ok(Entry::File(id, file)),
+        ["groups", file] => match file.strip_suffix(".json") {
+            Some(id) if valid_id(id) => Ok(Entry::Group(id)),
+            _ => Err(bad()),
+        },
         _ => Err(bad()),
     }
 }
@@ -329,6 +422,7 @@ enum Entry<'a> {
     Manifest,
     Settings,
     File(&'a str, &'a str),
+    Group(&'a str),
 }
 
 fn parse(r: impl Read) -> Result<Parsed, ImportError> {
@@ -337,6 +431,7 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
     let mut manifest: Option<Manifest> = None;
     let mut settings = None;
     let mut files = BTreeMap::new();
+    let mut groups = BTreeMap::new();
     for (i, entry) in archive.entries().map_err(unreadable)?.enumerate() {
         let mut entry = entry.map_err(unreadable)?;
         let path = entry
@@ -355,7 +450,7 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
                 let m: Manifest = serde_json::from_slice(&data)
                     .map_err(|e| ImportError::Unreadable(format!("manifest: {e}")))?;
                 // Checked as soon as it is read: a future format may change what follows.
-                if m.format != FORMAT_VERSION {
+                if m.format != FORMAT_VERSION && m.format != FORMAT_GROUPS {
                     return Err(ImportError::UnsupportedFormat(m.format));
                 }
                 manifest = Some(m);
@@ -363,6 +458,9 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
             Entry::Settings => settings = Some(data),
             Entry::File(id, file) => {
                 files.insert((id.to_string(), file.to_string()), data);
+            }
+            Entry::Group(id) => {
+                groups.insert(id.to_string(), data);
             }
         }
     }
@@ -380,10 +478,29 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
             "crew/{id}/… is not in the manifest"
         )));
     }
+    for g in &manifest.groups {
+        if !valid_id(&g.id) {
+            return Err(ImportError::BadEntry(format!("group id {:?}", g.id)));
+        }
+    }
+    if let Some(id) = groups
+        .keys()
+        .find(|id| !manifest.groups.iter().any(|g| &g.id == *id))
+    {
+        return Err(ImportError::BadEntry(format!(
+            "groups/{id}.json is not in the manifest"
+        )));
+    }
+    if manifest.format < FORMAT_GROUPS && (!manifest.groups.is_empty() || !groups.is_empty()) {
+        return Err(ImportError::BadEntry(
+            "groups in an archive of format 1".into(),
+        ));
+    }
     Ok(Parsed {
         manifest,
         settings,
         files,
+        groups,
     })
 }
 
@@ -429,6 +546,27 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
         remap_crewmate(&mut c, &map, true);
         definitions.push((m.id.clone(), c));
     }
+    let planned = plan_groups(store, &parsed, rename)?;
+    let group_map: HashMap<String, String> = planned
+        .iter()
+        .map(|(old, g)| (old.clone(), g.id.clone()))
+        .collect();
+    // A member's group, decoded now like the definitions: a corrupt membership refuses the whole import.
+    let mut memberships: HashMap<String, String> = HashMap::new();
+    for m in &parsed.manifest.crewmates {
+        if let Some(data) = parsed.files.get(&(m.id.clone(), MEMBERSHIP.to_string())) {
+            #[derive(Deserialize)]
+            struct Membership {
+                group: String,
+            }
+            let ms: Membership = serde_json::from_slice(data)
+                .map_err(|e| ImportError::Unreadable(format!("crew/{}/{MEMBERSHIP}: {e}", m.id)))?;
+            // A group the archive does not carry is the default group.
+            if let Some(new) = group_map.get(&ms.group) {
+                memberships.insert(m.id.clone(), new.clone());
+            }
+        }
+    }
     let settings: Option<CrewSettings> = parsed
         .settings
         .as_deref()
@@ -436,6 +574,11 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
         .transpose()
         .map_err(|e| ImportError::Unreadable(format!("crew.json: {e}")))?;
 
+    for (_, g) in &planned {
+        store
+            .save_group(g)
+            .map_err(|e| ImportError::Io(e.to_string()))?;
+    }
     let mut imported = Vec::new();
     for (old_id, c) in definitions {
         let new_id = c.id.clone();
@@ -447,9 +590,14 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
             .range((old_id.clone(), String::new())..)
             .take_while(|((id, _), _)| *id == old_id);
         for ((_, file), data) in own {
-            if file != DEFINITION && file != super::LEGACY_FILE {
+            if file != DEFINITION && file != super::LEGACY_FILE && file != MEMBERSHIP {
                 paths::write_private(&dir.join(file), data)?;
             }
+        }
+        if let Some(group) = memberships.get(&old_id) {
+            store
+                .assign_group(&new_id, Some(group))
+                .map_err(|e| ImportError::Io(e.to_string()))?;
         }
         imported.push(Imported {
             old_id,
@@ -467,6 +615,103 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
     };
     Ok(ImportReport {
         imported,
+        groups: planned
+            .into_iter()
+            .map(|(old_id, g)| ImportedGroup {
+                old_name: parsed
+                    .manifest
+                    .groups
+                    .iter()
+                    .find(|m| m.id == old_id)
+                    .map_or_else(|| g.name.clone(), |m| m.name.clone()),
+                old_id,
+                new_id: g.id,
+                name: g.name,
+            })
+            .collect(),
         settings_restored,
     })
+}
+
+/// The groups of an archive as they will be stored: `(old id, group)`. Ids and names are checked here,
+/// before the first write. A group whose id is taken, or whose name another group has (compared without
+/// case), is refused, or with `rename` gets a fresh id and a free name (`<name> (2)`).
+fn plan_groups(
+    store: &CrewStore,
+    parsed: &Parsed,
+    rename: bool,
+) -> Result<Vec<(String, Group)>, ImportError> {
+    let incoming: Vec<String> = parsed
+        .manifest
+        .groups
+        .iter()
+        .map(|g| g.id.clone())
+        .collect();
+    let ids = plan_ids(
+        &incoming,
+        |id| store.group_exists(id),
+        rename,
+        paths::new_id,
+    )
+    .map_err(|e| match e {
+        ImportError::Collision(taken) => ImportError::GroupCollision(
+            parsed
+                .manifest
+                .groups
+                .iter()
+                .filter(|g| taken.contains(&g.id))
+                .map(|g| g.name.clone())
+                .collect(),
+        ),
+        e => e,
+    })?;
+    let mut taken: HashSet<String> = store
+        .list_groups()
+        .iter()
+        .map(|g| g.name.to_lowercase())
+        .collect();
+    let (mut planned, mut clashes) = (Vec::new(), Vec::new());
+    for m in &parsed.manifest.groups {
+        let data = parsed
+            .groups
+            .get(&m.id)
+            .ok_or_else(|| ImportError::BadEntry(format!("groups/{}.json is missing", m.id)))?;
+        let mut g: Group = serde_json::from_slice(data)
+            .map_err(|e| ImportError::Unreadable(format!("groups/{}.json: {e}", m.id)))?;
+        if g.id != m.id {
+            return Err(ImportError::BadEntry(format!(
+                "groups/{}.json says id {}",
+                m.id, g.id
+            )));
+        }
+        let bad = |e: String| ImportError::BadEntry(format!("groups/{}.json: {e}", m.id));
+        g.name = valid_name(&g.name).map_err(|e| bad(e.to_string()))?;
+        g.projects = normalize_projects(&g.projects).map_err(bad)?;
+        if taken.contains(&g.name.to_lowercase()) {
+            if !rename {
+                clashes.push(g.name.clone());
+                continue;
+            }
+            g.name = free_group_name(&g.name, &taken);
+        }
+        taken.insert(g.name.to_lowercase());
+        g.id = ids[&m.id].clone();
+        planned.push((m.id.clone(), g));
+    }
+    if !clashes.is_empty() {
+        return Err(ImportError::GroupCollision(clashes));
+    }
+    Ok(planned)
+}
+
+/// `<name> (2)`, `<name> (3)`, ... the first that is not in `taken` (lower case), cut to fit the name limit.
+fn free_group_name(name: &str, taken: &HashSet<String>) -> String {
+    (2..)
+        .map(|n| {
+            let suffix = format!(" ({n})");
+            let keep = super::groups::MAX_GROUP_NAME - suffix.chars().count();
+            name.chars().take(keep).collect::<String>() + &suffix
+        })
+        .find(|c| !taken.contains(&c.to_lowercase()))
+        .expect("an unbounded range has a free name")
 }

@@ -1,0 +1,404 @@
+//! Crew groups (#804): several groups on one crew server, a crewmate in one of them, the rest in the
+//! implicit default group. The layout and why it is built this way are in
+//! `docs/architecture/crew-autonomous-organizations/crew-groups.md`.
+//!
+//! ```text
+//! <crew dir>/groups/<id>.json      the group file: id, name, projects, created_at (+ keys later items add)
+//! <crew dir>/groups/<id>/          what a group owns that is not a few small keys (#805, #685)
+//! <crew dir>/crew/<crewmate>/group.json   {"group": "<id>"}; no file = the default group
+//! ```
+//!
+//! Never a field of `crew.json` or `crewmate.json`: a rolled-back hostd rewrites those two and drops what
+//! it does not know, and it knows nothing of these files. Membership is on the crewmate's side so a
+//! deleted crewmate (its directory goes) cannot leave a group naming it.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{CrewStore, FILE, LEGACY_FILE, normalize_https_url, now_s};
+use crate::paths;
+
+/// Directory of the group files under the crew dir.
+const DIR: &str = "groups";
+/// A crewmate's membership file.
+pub(crate) const MEMBERSHIP: &str = "group.json";
+/// A group's name: 1 to this many characters once trimmed.
+pub const MAX_GROUP_NAME: usize = 40;
+/// Repositories one group names.
+pub const MAX_PROJECTS: usize = 50;
+
+/// One writer at a time for every group and membership change (handlers build their own stores over
+/// the same files, like `DELETED`): the name check, the member count of a delete and the write are one
+/// step, so two creates never take one name and a delete never races a move into the group.
+static CHANGES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// A group file. Keys this version does not know are kept and written back (`extra`), so what #805 to
+/// #807 add survives a rewrite by a hostd that reads them as unknown.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    /// Normalized repository URLs ([`normalize_repo_url`]); empty: no bound.
+    #[serde(default)]
+    pub projects: Vec<String>,
+    pub created_at: u64,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, Value>,
+}
+
+#[derive(Debug)]
+pub enum GroupError {
+    /// An argument that cannot be used: `field` is the argument, `reason` says why.
+    Invalid {
+        field: &'static str,
+        reason: String,
+    },
+    NameTaken(String),
+    NotFound(String),
+    /// The group still has this many members.
+    NotEmpty(usize),
+    /// No crewmate with this id on this server.
+    NoCrewmate(String),
+    Io(io::Error),
+}
+
+impl std::fmt::Display for GroupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid { field, reason } => write!(f, "{field}: {reason}"),
+            Self::NameTaken(n) => write!(f, "a group named {n} already exists"),
+            Self::NotFound(id) => write!(f, "group {id} not found"),
+            Self::NotEmpty(n) => write!(f, "the group still has {n} member(s)"),
+            Self::NoCrewmate(id) => write!(f, "crewmate {id} not found"),
+            Self::Io(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for GroupError {}
+
+impl From<io::Error> for GroupError {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+/// An id is one plain path component: a group or crewmate id read from a request, an archive or a file
+/// never leaves its directory.
+pub(crate) fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// A repository URL as a group keeps it: what [`normalize_https_url`] makes of any `https` URL (a host, no
+/// credentials, query or fragment, no trailing slash, host in lower case) without a trailing `.git`, and
+/// with a path (`https://github.com/<owner>/<repo>`, not a bare host). #806 compares a project and an
+/// event's repository as strings in this form.
+pub fn normalize_repo_url(raw: &str) -> Result<String, String> {
+    let raw = raw.trim();
+    // The URL parser reads `https:///a/b` as host `a`: a repository URL says its host.
+    if raw
+        .split_once("://")
+        .is_some_and(|(_, rest)| rest.starts_with(['/', '\\']))
+    {
+        return Err("a repository URL has no host".into());
+    }
+    let url = normalize_https_url(raw, "a repository URL", "")?;
+    let url = url
+        .strip_suffix(".git")
+        .unwrap_or(&url)
+        .trim_end_matches('/')
+        .to_string();
+    let parsed =
+        url::Url::parse(&url).map_err(|e| format!("a repository URL is not a URL: {e}"))?;
+    if parsed.path().trim_matches('/').is_empty() {
+        return Err("a repository URL names the repository after the host".into());
+    }
+    Ok(url)
+}
+
+/// `projects` as a group keeps them: each normalized, a repeat dropped, order kept.
+pub fn normalize_projects(raw: &[String]) -> Result<Vec<String>, String> {
+    if raw.len() > MAX_PROJECTS {
+        return Err(format!("a group names at most {MAX_PROJECTS} repositories"));
+    }
+    let mut out: Vec<String> = Vec::with_capacity(raw.len());
+    for r in raw {
+        let n = normalize_repo_url(r).map_err(|e| format!("{r}: {e}"))?;
+        if !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    Ok(out)
+}
+
+pub(crate) fn valid_name(name: &str) -> Result<String, GroupError> {
+    let name = name.trim();
+    let bad = |reason: &str| GroupError::Invalid {
+        field: "name",
+        reason: reason.into(),
+    };
+    if name.is_empty() || name.chars().count() > MAX_GROUP_NAME {
+        return Err(bad(&format!("must be 1 to {MAX_GROUP_NAME} characters")));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(bad("must not contain control characters"));
+    }
+    Ok(name.to_string())
+}
+
+fn projects_of(raw: &[String]) -> Result<Vec<String>, GroupError> {
+    normalize_projects(raw).map_err(|reason| GroupError::Invalid {
+        field: "projects",
+        reason,
+    })
+}
+
+impl CrewStore {
+    /// `<crew dir>/groups/`
+    pub fn groups_dir(&self) -> PathBuf {
+        self.base.join(DIR)
+    }
+
+    fn group_path(&self, id: &str) -> Result<PathBuf, GroupError> {
+        if !valid_id(id) {
+            return Err(GroupError::NotFound(id.to_string()));
+        }
+        Ok(self.groups_dir().join(format!("{id}.json")))
+    }
+
+    /// `<crew dir>/crew/<id>/group.json`
+    fn membership_path(&self, crewmate_id: &str) -> PathBuf {
+        self.crewmate_dir(crewmate_id).join(MEMBERSHIP)
+    }
+
+    /// Whether a group file with this id is on disk (readable or not).
+    pub fn group_exists(&self, id: &str) -> bool {
+        self.group_path(id).is_ok_and(|p| p.exists())
+    }
+
+    /// One group. A file whose `id` is not its name is not this group (a copy would shadow another).
+    pub fn load_group(&self, id: &str) -> Result<Group, GroupError> {
+        let path = self.group_path(id)?;
+        let data = match std::fs::read(&path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Err(GroupError::NotFound(id.to_string()));
+            }
+            other => other?,
+        };
+        let group: Group = serde_json::from_slice(&data)
+            .map_err(|e| GroupError::Io(io::Error::new(io::ErrorKind::InvalidData, e)))?;
+        if group.id != id {
+            return Err(GroupError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{} says id {}", path.display(), group.id),
+            )));
+        }
+        Ok(group)
+    }
+
+    /// Write a group file atomically, 0600.
+    pub fn save_group(&self, group: &Group) -> Result<(), GroupError> {
+        let path = self.group_path(&group.id)?;
+        let data = serde_json::to_vec_pretty(group)
+            .map_err(|e| GroupError::Io(io::Error::new(io::ErrorKind::InvalidData, e)))?;
+        paths::write_private(&path, &data)?;
+        Ok(())
+    }
+
+    /// Every readable group, oldest first (by the second it was made, then by name, so the order is the same
+    /// on every call). One that cannot be read is skipped and named in hostd's log:
+    /// its members read as the default group until it is fixed (their membership files are left alone).
+    pub fn list_groups(&self) -> Vec<Group> {
+        let Ok(rd) = std::fs::read_dir(self.groups_dir()) else {
+            return vec![];
+        };
+        let mut groups: Vec<Group> = rd
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let id = name.strip_suffix(".json")?.to_string();
+                self.load_group(&id)
+                    .inspect_err(|err| {
+                        // i18n-ignore: log
+                        eprintln!("atlas crew: group {id} skipped, unreadable: {err}")
+                    })
+                    .ok()
+            })
+            .collect();
+        groups.sort_by_cached_key(|g| (g.created_at, g.name.to_lowercase(), g.id.clone()));
+        groups
+    }
+
+    /// Create a group named `name` for `projects` (normalized here). The name is unique on the server,
+    /// compared without regard to case.
+    pub fn create_group(&self, name: &str, projects: &[String]) -> Result<Group, GroupError> {
+        let name = valid_name(name)?;
+        let projects = projects_of(projects)?;
+        let _changes = CHANGES.lock();
+        self.name_free(&name, None)?;
+        let group = Group {
+            id: paths::new_id(),
+            name,
+            projects,
+            created_at: now_s(),
+            extra: Default::default(),
+        };
+        self.save_group(&group)?;
+        Ok(group)
+    }
+
+    /// Change the name and/or the projects of a group; what is `None` stays. Keys the file holds that this
+    /// version does not know are written back as they were. Returns the group as it was and as it is now
+    /// (the "as it was" is read under the lock, for the audit).
+    pub fn update_group(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        projects: Option<&[String]>,
+    ) -> Result<(Group, Group), GroupError> {
+        let name = name.map(valid_name).transpose()?;
+        let projects = projects.map(projects_of).transpose()?;
+        let _changes = CHANGES.lock();
+        let before = self.load_group(id)?;
+        let mut group = before.clone();
+        if let Some(name) = name {
+            self.name_free(&name, Some(id))?;
+            group.name = name;
+        }
+        if let Some(projects) = projects {
+            group.projects = projects;
+        }
+        self.save_group(&group)?;
+        Ok((before, group))
+    }
+
+    /// Delete a group that has no members, with the directory it owns (`groups/<id>/`).
+    pub fn delete_group(&self, id: &str) -> Result<(), GroupError> {
+        let path = self.group_path(id)?;
+        let _changes = CHANGES.lock();
+        self.load_group(id)?;
+        let members = self.group_members().remove(id).map_or(0, |m| m.len());
+        if members > 0 {
+            return Err(GroupError::NotEmpty(members));
+        }
+        std::fs::remove_file(&path)?;
+        match std::fs::remove_dir_all(self.groups_dir().join(id)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// The group a crewmate is in: `None` for the default group (no membership file, or one that names a
+    /// group that cannot be read).
+    pub fn group_of(&self, crewmate_id: &str) -> Option<String> {
+        let id = self.membership(crewmate_id)?;
+        self.load_group(&id).is_ok().then_some(id)
+    }
+
+    /// The group id a crewmate's membership file names, whether or not that group still reads.
+    fn membership(&self, crewmate_id: &str) -> Option<String> {
+        if !valid_id(crewmate_id) {
+            return None;
+        }
+        #[derive(Deserialize)]
+        struct Membership {
+            group: String,
+        }
+        let data = std::fs::read(self.membership_path(crewmate_id)).ok()?;
+        serde_json::from_slice::<Membership>(&data)
+            .ok()
+            .map(|m| m.group)
+            .filter(|g| valid_id(g))
+    }
+
+    /// Group id → the ids of its members, sorted. A group with no member has no entry.
+    pub fn group_members(&self) -> BTreeMap<String, Vec<String>> {
+        let live: std::collections::HashSet<String> =
+            self.list_groups().into_iter().map(|g| g.id).collect();
+        let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for dir in self.list_crewmate_dirs() {
+            // A folder with neither definition is not a crewmate (a leftover `group.json`).
+            if !(dir.join(FILE).exists() || dir.join(LEGACY_FILE).exists()) {
+                continue;
+            }
+            let Some(id) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+                continue;
+            };
+            if let Some(group) = self.membership(&id).filter(|g| live.contains(g)) {
+                out.entry(group).or_default().push(id);
+            }
+        }
+        for members in out.values_mut() {
+            members.sort();
+        }
+        out
+    }
+
+    /// Put a crewmate in `group`, or with `None` back in the default group. The crewmate and the group
+    /// must exist; a deleted crewmate is never brought back as a directory. Returns the group it was in
+    /// (read under the lock, for the audit).
+    pub fn assign_group(
+        &self,
+        crewmate_id: &str,
+        group: Option<&str>,
+    ) -> Result<Option<String>, GroupError> {
+        let _changes = CHANGES.lock();
+        let before = self.group_of(crewmate_id);
+        let gone = || GroupError::NoCrewmate(crewmate_id.to_string());
+        if !valid_id(crewmate_id) {
+            return Err(gone());
+        }
+        match group {
+            Some(group) => {
+                self.load_group(group)?;
+                let data = serde_json::to_vec_pretty(&serde_json::json!({ "group": group }))
+                    .map_err(|e| GroupError::Io(io::Error::new(io::ErrorKind::InvalidData, e)))?;
+                // Checked and written under the lock a delete takes: it is before the delete (and
+                // removed with the directory) or after it (and refused), never in between.
+                self.with_live_dir(crewmate_id, |dir| {
+                    if !(dir.join(FILE).exists() || dir.join(LEGACY_FILE).exists()) {
+                        return Err(gone());
+                    }
+                    paths::write_private(&dir.join(MEMBERSHIP), &data)?;
+                    Ok(())
+                })
+                .ok_or_else(gone)??;
+            }
+            None => {
+                self.with_live_dir(crewmate_id, |dir| {
+                    if !(dir.join(FILE).exists() || dir.join(LEGACY_FILE).exists()) {
+                        return Err(gone());
+                    }
+                    match std::fs::remove_file(dir.join(MEMBERSHIP)) {
+                        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
+                        _ => Ok(()),
+                    }
+                })
+                .ok_or_else(gone)??;
+            }
+        }
+        Ok(before)
+    }
+
+    /// `name` is not another group's name (case-insensitive); `own` is the id being renamed.
+    fn name_free(&self, name: &str, own: Option<&str>) -> Result<(), GroupError> {
+        let lower = name.to_lowercase();
+        if self
+            .list_groups()
+            .iter()
+            .any(|g| Some(g.id.as_str()) != own && g.name.to_lowercase() == lower)
+        {
+            return Err(GroupError::NameTaken(name.to_string()));
+        }
+        Ok(())
+    }
+}

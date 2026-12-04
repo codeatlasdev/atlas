@@ -2,8 +2,10 @@
 //! non-empty) store. These tests use real stores and the real tar.gz bytes, never a mock.
 
 use super::archive::{
-    self, FORMAT_VERSION, ImportError, MANIFEST, Manifest, is_exported, plan_ids, remap_crewmate,
+    self, FORMAT_GROUPS, FORMAT_VERSION, ImportError, MANIFEST, Manifest, is_exported, plan_ids,
+    remap_crewmate,
 };
+use super::groups::Group;
 use super::*;
 
 fn crewmate(id: &str, name: &str) -> Crewmate {
@@ -84,7 +86,7 @@ fn populated() -> (tempfile::TempDir, CrewStore) {
 
 fn export_bytes(s: &CrewStore, ids: &[String], with_secrets: bool) -> Vec<u8> {
     let mut out = Vec::new();
-    archive::export(s, ids, with_secrets, &mut out).unwrap();
+    archive::export(s, ids, &[], with_secrets, &mut out).unwrap();
     out
 }
 
@@ -281,7 +283,7 @@ fn a_selection_exports_only_those_crewmates() {
 fn exporting_an_unknown_crewmate_is_an_error_not_an_empty_archive() {
     let (_t, src) = populated();
     let mut out = Vec::new();
-    let e = archive::export(&src, &["nope".to_string()], false, &mut out).unwrap_err();
+    let e = archive::export(&src, &["nope".to_string()], &[], false, &mut out).unwrap_err();
     assert!(e.to_string().contains("nope"), "{e}");
 }
 
@@ -307,14 +309,14 @@ fn the_manifest_records_version_format_crewmates_and_time() {
 fn an_unknown_format_version_is_refused_and_nothing_is_written() {
     let (_t, src) = populated();
     let good = export_bytes(&src, &[], false);
-    let future = rewrite_manifest(&good, |m| m.format = FORMAT_VERSION + 1);
+    let future = rewrite_manifest(&good, |m| m.format = FORMAT_GROUPS + 1);
     let t2 = tempfile::tempdir().unwrap();
     let dst = CrewStore::new(t2.path());
 
     let e = archive::import(&dst, &future[..], false).unwrap_err();
 
     assert!(
-        matches!(e, ImportError::UnsupportedFormat(v) if v == FORMAT_VERSION + 1),
+        matches!(e, ImportError::UnsupportedFormat(v) if v == FORMAT_GROUPS + 1),
         "{e}"
     );
     assert!(dst.list_crewmates().is_empty());
@@ -692,4 +694,339 @@ fn an_import_entry_with_a_bad_rotated_usage_name_is_refused() {
         assert!(matches!(e, ImportError::BadEntry(_)), "{bad}: {e}");
         assert!(dst.list_crewmates().is_empty(), "{bad}");
     }
+}
+
+// ── crew groups (#804): a group moves with its members ───────────────────────
+
+/// `populated()` plus a third crewmate and two groups: Alpha (aaa, bbb; one repository) and Beta (ccc).
+fn grouped() -> (tempfile::TempDir, CrewStore, Group, Group) {
+    let (t, s) = populated();
+    s.save_crewmate(&crewmate("ccc", "Cy")).unwrap();
+    s.set_secret("ccc", "API_KEY", "hunter2").unwrap();
+    let alpha = s
+        .create_group("Alpha", &["https://github.com/acme/alpha".to_string()])
+        .unwrap();
+    let beta = s.create_group("Beta", &[]).unwrap();
+    s.assign_group("aaa", Some(&alpha.id)).unwrap();
+    s.assign_group("bbb", Some(&alpha.id)).unwrap();
+    s.assign_group("ccc", Some(&beta.id)).unwrap();
+    (t, s, alpha, beta)
+}
+
+fn export_groups(s: &CrewStore, ids: &[&str], groups: &[&str], secrets: bool) -> Vec<u8> {
+    let strings = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut out = Vec::new();
+    archive::export(s, &strings(ids), &strings(groups), secrets, &mut out).unwrap();
+    out
+}
+
+fn members_of(s: &CrewStore, group: &str) -> Vec<String> {
+    s.group_members().remove(group).unwrap_or_default()
+}
+
+// Acceptance (#804): a group exported from server A and imported on server B has the same members and the
+// same group, and no secret unless the export asked for secrets.
+#[test]
+fn a_group_exported_from_one_server_arrives_on_another_with_its_members_and_no_secret() {
+    let (_t, src, alpha, _beta) = grouped();
+    let bytes = export_groups(&src, &[], &[&alpha.id], false);
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+
+    let m = archive::read_manifest(&bytes[..]).unwrap();
+    assert_eq!(m.format, FORMAT_GROUPS);
+    assert_eq!(
+        m.groups,
+        [archive::ManifestGroup {
+            id: alpha.id.clone(),
+            name: "Alpha".into()
+        }]
+    );
+    let report = archive::import(&dst, &bytes[..], false).unwrap();
+
+    assert_eq!(report.groups.len(), 1);
+    assert_eq!(report.groups[0].new_id, alpha.id);
+    assert_eq!(dst.load_group(&alpha.id).unwrap(), alpha, "the same group");
+    assert_eq!(members_of(&dst, &alpha.id), ["aaa", "bbb"]);
+    assert_eq!(dst.group_of("aaa").as_deref(), Some(alpha.id.as_str()));
+    let ids: Vec<_> = dst.list_crewmates().into_iter().map(|c| c.id).collect();
+    assert!(
+        !ids.contains(&"ccc".to_string()),
+        "a member of another group stays behind"
+    );
+    // No secret anywhere in what travelled: not as a file, not in any entry's bytes.
+    for (path, data) in read_all(&bytes) {
+        let text = String::from_utf8_lossy(&data);
+        assert!(!path.ends_with("secrets.json"), "{path}");
+        assert!(
+            !text.contains("hunter2") && !text.contains("s3cret-hook"),
+            "{path}"
+        );
+    }
+    assert!(dst.secret_env("aaa").is_empty());
+
+    // Asked for: the member's own secrets come along, still no key in the group file.
+    let with = export_groups(&src, &[], &[&alpha.id], true);
+    let secrets: Vec<_> = read_all(&with)
+        .into_iter()
+        .filter(|(p, _)| p.ends_with("secrets.json"))
+        .collect();
+    assert_eq!(secrets.len(), 2);
+    let group_file = read_all(&with)
+        .into_iter()
+        .find(|(p, _)| p.starts_with("groups/"))
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&group_file.1).contains("hunter2"));
+}
+
+#[test]
+fn a_whole_server_export_carries_every_group_and_a_selection_of_crewmates_carries_none() {
+    let (_t, src, alpha, beta) = grouped();
+    let all = entry_names(&export_groups(&src, &[], &[], false));
+    for want in [
+        format!("groups/{}.json", alpha.id),
+        format!("groups/{}.json", beta.id),
+        "crew/aaa/group.json".to_string(),
+        "crew/ccc/group.json".to_string(),
+    ] {
+        assert!(all.contains(&want), "{want} in {all:?}");
+    }
+
+    let picked = export_groups(&src, &["aaa"], &[], false);
+    let names = entry_names(&picked);
+    assert!(
+        !names
+            .iter()
+            .any(|n| n.starts_with("groups/") || n.ends_with("group.json")),
+        "{names:?}"
+    );
+    let m = archive::read_manifest(&picked[..]).unwrap();
+    assert_eq!(
+        m.format, FORMAT_VERSION,
+        "no group inside: every atlas that reads archives reads it"
+    );
+    assert!(m.groups.is_empty());
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+    archive::import(&dst, &picked[..], false).unwrap();
+    assert_eq!(dst.group_of("aaa"), None, "it lands in the default group");
+    assert!(dst.list_groups().is_empty());
+}
+
+#[test]
+fn a_group_and_a_crewmate_outside_it_travel_together_and_the_outsider_stays_in_the_default_group() {
+    let (_t, src, alpha, _beta) = grouped();
+    let bytes = export_groups(&src, &["ccc"], &[&alpha.id], false);
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+    archive::import(&dst, &bytes[..], false).unwrap();
+    assert_eq!(members_of(&dst, &alpha.id), ["aaa", "bbb"]);
+    assert_eq!(dst.group_of("ccc"), None);
+    assert!(dst.load_crewmate("ccc").is_ok());
+}
+
+#[test]
+fn an_empty_group_exports_and_imports_and_an_unknown_group_is_an_error() {
+    let (_t, src, _alpha, _beta) = grouped();
+    let empty = src.create_group("Empty", &[]).unwrap();
+    let bytes = export_groups(&src, &[], &[&empty.id], false);
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+    let report = archive::import(&dst, &bytes[..], false).unwrap();
+    assert!(report.imported.is_empty());
+    assert_eq!(dst.load_group(&empty.id).unwrap().name, "Empty");
+
+    let mut out = Vec::new();
+    let e = archive::export(&src, &[], &["nope".to_string()], false, &mut out).unwrap_err();
+    assert!(e.to_string().contains("nope"), "{e}");
+}
+
+// The same `rename` rule as crewmates: a group id or name that is taken refuses the import, with nothing written.
+#[test]
+fn a_group_that_is_already_there_refuses_the_import_and_rename_gives_it_a_new_id_and_name() {
+    let (_t, src, alpha, _beta) = grouped();
+    let bytes = export_groups(&src, &[], &[&alpha.id], false);
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+    archive::import(&dst, &bytes[..], false).unwrap();
+
+    // Crewmates collide too: it is `--rename` that moves everything to new ids.
+    let again = archive::import(&dst, &bytes[..], true).unwrap();
+
+    assert_eq!(again.groups.len(), 1);
+    let (old, new) = (&again.groups[0].old_id, &again.groups[0].new_id);
+    assert_eq!(old, &alpha.id);
+    assert_ne!(new, &alpha.id);
+    assert_eq!(again.groups[0].name, "Alpha (2)");
+    assert_eq!(dst.load_group(new).unwrap().name, "Alpha (2)");
+    assert_eq!(dst.load_group(new).unwrap().projects, alpha.projects);
+    assert_eq!(
+        members_of(&dst, &alpha.id),
+        ["aaa", "bbb"],
+        "the first copy is untouched"
+    );
+    let renamed: Vec<_> = again.imported.iter().map(|i| i.new_id.clone()).collect();
+    assert_eq!(renamed.len(), 2);
+    assert_eq!(members_of(&dst, new), {
+        let mut r = renamed.clone();
+        r.sort();
+        r
+    });
+}
+
+#[test]
+fn a_group_whose_name_is_taken_by_another_group_is_refused_without_rename_and_nothing_is_written() {
+    let (_t, src, alpha, _beta) = grouped();
+    let bytes = export_groups(&src, &[], &[&alpha.id], false);
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+    let other = dst.create_group("ALPHA", &[]).unwrap();
+
+    let e = archive::import(&dst, &bytes[..], false).unwrap_err();
+
+    assert!(
+        matches!(&e, ImportError::GroupCollision(n) if n == &["Alpha"]),
+        "{e}"
+    );
+    assert!(e.to_string().contains("--rename"), "{e}");
+    assert!(
+        dst.list_crewmates().is_empty(),
+        "no crewmate was written either"
+    );
+    assert_eq!(dst.list_groups(), std::slice::from_ref(&other));
+
+    let report = archive::import(&dst, &bytes[..], true).unwrap();
+    assert_eq!(report.groups[0].name, "Alpha (2)");
+    assert_eq!(
+        report.groups[0].new_id, alpha.id,
+        "its id was free: it stays"
+    );
+    assert_eq!(dst.list_groups().len(), 2);
+    assert_eq!(members_of(&dst, &other.id), Vec::<String>::new());
+}
+
+// What an archive may not do: a group the manifest does not list, one in a format that has none, a bad
+// name, a membership that is not JSON. Each refuses the whole import before a byte is written.
+#[test]
+fn a_hostile_or_corrupt_group_in_an_archive_refuses_the_whole_import() {
+    let (_t, src, alpha, _beta) = grouped();
+    let good = export_groups(&src, &[], &[&alpha.id], false);
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+    let nothing_written = |why: &str| {
+        assert!(dst.list_crewmates().is_empty(), "{why}");
+        assert!(dst.list_groups().is_empty(), "{why}");
+        assert!(!t2.path().join("groups").exists(), "{why}");
+    };
+
+    let extra = with_extra_entry(&good, "groups/other.json");
+    let e = archive::import(&dst, &extra[..], false).unwrap_err();
+    assert!(matches!(e, ImportError::BadEntry(_)), "{e}");
+    nothing_written("a group the manifest does not list");
+
+    let v1 = rewrite_manifest(&good, |m| m.format = FORMAT_VERSION);
+    let e = archive::import(&dst, &v1[..], false).unwrap_err();
+    assert!(matches!(e, ImportError::BadEntry(_)), "{e}");
+    nothing_written("groups in format 1");
+
+    for bad in [
+        "groups/../x.json",
+        "groups/a/b.json",
+        "groups/x.txt",
+        "groups/.json",
+        "groups/ü.json",
+    ] {
+        let evil = with_extra_entry(&good, bad);
+        let e = archive::import(&dst, &evil[..], false).unwrap_err();
+        assert!(matches!(e, ImportError::BadEntry(_)), "{bad}: {e}");
+        nothing_written(bad);
+    }
+
+    let mut entries = read_all(&good);
+    for (path, data) in &mut entries {
+        if path.starts_with("groups/") {
+            let mut g: serde_json::Value = serde_json::from_slice(data).unwrap();
+            g["name"] = "x".repeat(41).into();
+            *data = serde_json::to_vec(&g).unwrap();
+        }
+    }
+    let e = archive::import(&dst, &build(&entries)[..], false).unwrap_err();
+    assert!(matches!(e, ImportError::BadEntry(_)), "{e}");
+    nothing_written("a name over the limit");
+
+    let mut entries = read_all(&good);
+    for (path, data) in &mut entries {
+        if path == "crew/aaa/group.json" {
+            *data = b"{not json".to_vec();
+        }
+    }
+    let e = archive::import(&dst, &build(&entries)[..], false).unwrap_err();
+    assert!(matches!(e, ImportError::Unreadable(_)), "{e}");
+    nothing_written("a membership that is not JSON");
+
+    let mut entries = read_all(&good);
+    for (path, data) in &mut entries {
+        if path.starts_with("groups/") {
+            let mut g: serde_json::Value = serde_json::from_slice(data).unwrap();
+            g["projects"] = serde_json::json!(["http://not-https.example/x"]);
+            *data = serde_json::to_vec(&g).unwrap();
+        }
+    }
+    let e = archive::import(&dst, &build(&entries)[..], false).unwrap_err();
+    assert!(matches!(e, ImportError::BadEntry(_)), "{e}");
+    nothing_written("a repository that is not an https URL");
+}
+
+#[test]
+fn a_membership_that_names_a_group_the_archive_does_not_carry_is_the_default_group() {
+    let (_t, src, alpha, _beta) = grouped();
+    let good = export_groups(&src, &[], &[&alpha.id], false);
+    let mut entries = read_all(&good);
+    for (path, data) in &mut entries {
+        if path == "crew/aaa/group.json" {
+            *data = br#"{"group":"somewhere-else"}"#.to_vec();
+        }
+    }
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+    archive::import(&dst, &build(&entries)[..], false).unwrap();
+    assert_eq!(dst.group_of("aaa"), None);
+    assert_eq!(dst.group_of("bbb").as_deref(), Some(alpha.id.as_str()));
+    assert!(!t2.path().join("crew/aaa/group.json").exists());
+}
+
+// The membership file is the one the store reads, written 0600 like the rest, and the group file keeps the
+// keys a later item adds.
+#[test]
+fn an_imported_group_keeps_keys_it_does_not_know_and_its_files_are_private() {
+    let (_t, src, alpha, _beta) = grouped();
+    let path = src.groups_dir().join(format!("{}.json", alpha.id));
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    v["max_agents"] = 2.into();
+    std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
+    let bytes = export_groups(&src, &[], &[&alpha.id], false);
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+    archive::import(&dst, &bytes[..], false).unwrap();
+    assert_eq!(dst.load_group(&alpha.id).unwrap().extra["max_agents"], 2);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for rel in [
+            format!("groups/{}.json", alpha.id),
+            "crew/aaa/group.json".to_string(),
+        ] {
+            let mode = std::fs::metadata(t2.path().join(&rel))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600, "{rel}");
+        }
+    }
+}
+
+#[test]
+fn is_exported_lets_the_membership_file_in() {
+    assert!(is_exported("group.json", false));
 }

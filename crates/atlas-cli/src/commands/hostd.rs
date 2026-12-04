@@ -68,6 +68,10 @@ pub struct HostdArgs {
     /// With `--crew-export`: only these crewmate ids (repeat); default every crewmate
     #[arg(long = "crewmate", value_name = "ID", requires = "crew_export")]
     pub crewmates: Vec<String>,
+    /// With `--crew-export`: only these crew group ids (repeat) with their members; default every crewmate and
+    /// every group
+    #[arg(long = "group", value_name = "ID", requires = "crew_export")]
+    pub groups: Vec<String>,
     /// With `--crew-export`: include secrets and webhook tokens
     #[arg(long, requires = "crew_export")]
     pub with_secrets: bool,
@@ -199,6 +203,7 @@ impl AtlasCommand for HostdArgs {
             let m = atlas_host::crew::export_archive(
                 &dir,
                 &self.crewmates,
+                &self.groups,
                 self.with_secrets,
                 &mut out,
             )?;
@@ -218,6 +223,30 @@ impl AtlasCommand for HostdArgs {
                     )
                 } else {
                     t!("cmd_hostd_imported", name = &i.name, new_id = &i.new_id)
+                };
+                println!("{line}");
+            }
+            for g in &r.groups {
+                let line = if g.old_id != g.new_id {
+                    t!(
+                        "cmd_hostd_imported_group_renamed",
+                        name = &g.name,
+                        new_id = &g.new_id,
+                        old_id = &g.old_id
+                    )
+                } else if g.old_name != g.name {
+                    t!(
+                        "cmd_hostd_imported_group_renamed_name",
+                        name = &g.name,
+                        new_id = &g.new_id,
+                        old_name = &g.old_name
+                    )
+                } else {
+                    t!(
+                        "cmd_hostd_imported_group",
+                        name = &g.name,
+                        new_id = &g.new_id
+                    )
                 };
                 println!("{line}");
             }

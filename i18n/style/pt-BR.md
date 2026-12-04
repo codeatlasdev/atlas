@@ -69,6 +69,7 @@ A fonte dos termos é o `i18n/glossary.yaml`; a tabela explica as decisões:
 | stash, tag, checkout, fork | iguais | o stash, a tag, o checkout, o fork |
 | crewmate | crewmate | o crewmate (nome do produto) |
 | crew server | crew server | o crew server (nome do produto) |
+| group (de um crew server) | grupo | o grupo; o crew server continua sendo o servidor inteiro |
 | terminal | terminal | o terminal |
 | shell | shell | o shell |
 | repository | repositório | o repositório |

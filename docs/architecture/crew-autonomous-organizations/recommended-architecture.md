@@ -266,7 +266,7 @@ Each recommendation names: what already exists, what is missing, why it is neede
 
 | ID | Layer | Builds on | Note |
 |---|---|---|---|
-| R1 | Organization entity, teams, charters, `reports_to`, per-team policy | A1, W2 | `organization.json` in the crew dir; crewmate fields optional; org graph view. One crew server is one organization until a multi-server need is shown. |
+| R1 | Teams, charters, `reports_to`, per-team policy, inside a group | A1, W2, G1 | Crew groups ([crew-groups.md](crew-groups.md), #804) are the organization unit: a group is a file under `groups/` and a crewmate's `group.json`. Teams, charters and `reports_to` are optional files built inside one group; crewmate fields stay optional; org graph view. |
 | R2 | Goals with metrics and review cadence | W1, W3, R3 | `goals.json`; review is a schedule trigger; progress is evidence posted through a hook route. |
 | R3 | Organization memory: scoped knowledge records with provenance | D1, O1 | hostd-owned `knowledge/<scope>.jsonl`; `memory.md` stays the private scope. |
 | R4 | Digests and value reports, measured only | N1, W3 | A hostd job, no agent turn needed. |

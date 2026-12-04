@@ -1,16 +1,17 @@
 # Dependency graph
 
-Which capability must exist before which. IDs are the recommendations in [recommended-architecture.md](recommended-architecture.md). An arrow `X --> Y` means "Y needs X". Solid nodes are in the `1.5.0-alpha.29` milestone; the R nodes are on the roadmap.
+Which capability must exist before which. IDs are the recommendations in [recommended-architecture.md](recommended-architecture.md). An arrow `X --> Y` means "Y needs X". Solid nodes are in the `1.5.0-alpha.29` milestone, except F1 and A6, which ship earlier in `1.5.0-alpha.28` ([#808](https://github.com/codeatlasdev/atlas/issues/808)) because crew groups (G1, #804) and pausing one crewmate or one group need them. G1 is new in alpha.28 ([crew-groups.md](crew-groups.md)). The R nodes are on the roadmap.
 
 ```mermaid
 flowchart LR
-  F1[F1 clients tolerate unknown values]
+  F1[F1 clients tolerate unknown values: .28]
+  G1[G1 crew groups: .28]
   A1[A1 policy as data]
   A2[A2 project profiles]
   A3[A3 autonomy only on askable engines]
   A4[A4 egress per crewmate + browser sandbox]
   A5[A5 approval records + hash]
-  A6[A6 per-crewmate status]
+  A6[A6 per-crewmate and per-group status: .28]
   D1[D1 run record]
   D2[D2 tool-call journal + recovery turn]
   D3[D3 command ids]
@@ -23,7 +24,9 @@ flowchart LR
   O1[O1 audit fields]
 
   F1 --> D1
+  F1 --> G1
   F1 --> A6
+  G1 --> A6
   F1 --> N2
   A1 --> A2
   A1 --> A3
@@ -66,6 +69,7 @@ flowchart LR
   end
   A1 --> R1
   W2 --> R1
+  G1 --> R1
   W1 --> R2
   W3 --> R2
   R3 --> R2
@@ -92,7 +96,8 @@ flowchart LR
 
 | Edge | Reason |
 |---|---|
-| F1 before D1, A6, N2 | They add fields and enum values that old desktop and mobile builds read. A strict decoder would crash or hide the board. |
+| F1 before D1, A6, N2, G1 | They add fields and enum values that old desktop and mobile builds read. A strict decoder would crash or hide the board. |
+| G1 before A6, R1 | A group's pause status is one more file in the group's layout, and teams (R1) are built inside a group. |
 | A1 before A2 | A project profile is a policy file plus a descriptive file; without a policy engine the profile is only text in the prompt. |
 | A1 before A3 | "Automatic origin" is a policy input; the refusal of unattended engines is a policy decision. |
 | A1 before A4 | Egress rules per crewmate are read from the same policy files. |
@@ -109,4 +114,4 @@ flowchart LR
 
 ## Critical path
 
-`F1 -> D1 -> W1 -> N1 -> W3 -> W2` is the longest chain inside the milestone. `A1 -> A2 -> W4 -> N2` runs in parallel with it after A1. A1 and F1 have no dependencies and start first; D3, A6 and O1 are short and can run beside anything once their single parent lands.
+`F1 -> D1 -> W1 -> N1 -> W3 -> W2` is the longest chain inside the milestone. `A1 -> A2 -> W4 -> N2` runs in parallel with it after A1. A1 and F1 have no dependencies and start first; D3, A6 and O1 are short and can run beside anything once their single parent lands. F1, G1 and A6 are delivered in `1.5.0-alpha.28`, before the rest.

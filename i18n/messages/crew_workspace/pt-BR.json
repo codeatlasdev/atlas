@@ -159,6 +159,7 @@
 	"crew_workspace_sidebar_footer_paused": "Pausado",
 	"crew_workspace_sidebar_footer_resume_all": "Retomar tudo",
 	"crew_workspace_sidebar_footer_user": "Usuário",
+	"crew_workspace_sidebar_group_empty": "Nenhum crewmate neste grupo ainda",
 	"crew_workspace_sidebar_header_new_crewmate": "Novo crewmate",
 	"crew_workspace_sidebar_header_search": "Pesquisar ({key})",
 	"crew_workspace_ssh_bad_port": "\"{port}\" não é uma porta. Use um número de 1 a 65535.",

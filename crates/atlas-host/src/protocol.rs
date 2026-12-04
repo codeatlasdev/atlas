@@ -89,6 +89,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crew");
         // `crewmate_pause`, `crewmate_resume`, `crewmate_archive` and `status` in `crewmate_list`.
         v.push("crewmate_status");
+        // Crew groups (#804): `group_*`, `crewmate_set_group`, the `group_changed` event, `group` on a listed crewmate.
+        v.push("crew_groups");
     }
     v
 }
@@ -647,6 +649,35 @@ pub enum HostCmd {
         /// `ask`, `edits` or `bypass`.
         mode: String,
     },
+    /// The crew groups of this crew server (cap `crew_groups`, #804): `{groups: [{id, name, projects, created_at,
+    /// members: [crewmate id]}]}`, oldest first. Crewmates of no group are in the default group and are in none.
+    GroupList {},
+    /// A new group: `name` (1 to 40 characters, unique on the server without regard to case) and the repository
+    /// URLs of its project (`projects`, https only, normalized). Replies with the group.
+    GroupCreate {
+        name: String,
+        #[serde(default)]
+        projects: Vec<String>,
+    },
+    /// Rename a group and/or replace its repositories; what is absent stays. Replies with the group.
+    GroupUpdate {
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        projects: Option<Vec<String>>,
+    },
+    /// Delete a group that has no members (`crew.group.not_empty` otherwise).
+    GroupDelete {
+        id: String,
+    },
+    /// Put a crewmate in `group`, or back in the default group when `group` is absent or `null`. Replies with the
+    /// crewmate as `crewmate_list` shows it.
+    CrewmateSetGroup {
+        id: String,
+        #[serde(default)]
+        group: Option<String>,
+    },
     CrewmateTask {
         id: String,
         prompt: String,
@@ -1037,6 +1068,10 @@ impl From<Failure> for String {
 /// | `crew.voice.too_long` | `max_seconds` | the dictation is over the cap |
 /// | `crew.voice.bad_audio` | none | the audio is not 16 kHz mono 16-bit PCM WAV |
 /// | `crew.voice.forbidden` | none | a non-owner changed the voice settings |
+/// | `crew.group.not_found` | `id` | no group with this id on this server |
+/// | `crew.group.name_taken` | `name` | another group has this name (compared without case) |
+/// | `crew.group.not_empty` | `id`, `members` (how many) | a group with members is not deleted: move them out first |
+/// | `crew.group.forbidden` | none | a crewmate's own connection changed a group |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
@@ -1060,6 +1095,10 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::voice::TOO_LONG,
     crate::crew::voice::BAD_AUDIO,
     crate::crew::voice::FORBIDDEN,
+    crate::crew::groups::NOT_FOUND,
+    crate::crew::groups::NAME_TAKEN,
+    crate::crew::groups::NOT_EMPTY,
+    crate::crew::groups::FORBIDDEN,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -1302,6 +1341,10 @@ mod tests {
             crate::crew::voice::too_long(),
             crate::crew::voice::bad_audio(),
             crate::crew::voice::forbidden(),
+            crate::crew::groups::not_found("g-1a2b"),
+            crate::crew::groups::name_taken("Alpha"),
+            crate::crew::groups::not_empty("g-1a2b", "Alpha", 2),
+            crate::crew::groups::forbidden(),
         ];
         let errors: Vec<Value> = samples
             .iter()

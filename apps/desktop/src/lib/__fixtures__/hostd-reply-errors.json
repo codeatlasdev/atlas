@@ -18,7 +18,11 @@
 		"crew.voice.engine_failed",
 		"crew.voice.too_long",
 		"crew.voice.bad_audio",
-		"crew.voice.forbidden"
+		"crew.voice.forbidden",
+		"crew.group.not_found",
+		"crew.group.name_taken",
+		"crew.group.not_empty",
+		"crew.group.forbidden"
 	],
 	"errors": [
 		{
@@ -219,6 +223,33 @@
 			"args": {},
 			"code": "crew.voice.forbidden",
 			"message": "only the owner can change the voice settings"
+		},
+		{
+			"args": {
+				"id": "g-1a2b"
+			},
+			"code": "crew.group.not_found",
+			"message": "group g-1a2b not found"
+		},
+		{
+			"args": {
+				"name": "Alpha"
+			},
+			"code": "crew.group.name_taken",
+			"message": "a group named Alpha already exists"
+		},
+		{
+			"args": {
+				"id": "g-1a2b",
+				"members": 2
+			},
+			"code": "crew.group.not_empty",
+			"message": "group Alpha still has 2 member(s); move them out first"
+		},
+		{
+			"args": {},
+			"code": "crew.group.forbidden",
+			"message": "only the owner can change crew groups"
 		}
 	]
 }

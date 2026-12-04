@@ -9,12 +9,13 @@
 	import { shortcutOrder } from "#lib/crew/crewmateOrder.ts";
 	import {
 		favoriteOf,
-		groupSections,
 		loadFavorites,
 		saveFavorites,
 		visibleSections,
 		withFavorite,
 	} from "#lib/crew/sidebar.ts";
+	import { layout, visibleGroups } from "#lib/crew/groups.ts";
+	import { upperFirst } from "#lib/i18n/fmt.ts";
 	import { handleContextAction } from "#lib/crew/workspace/actions.svelte.ts";
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
@@ -39,12 +40,23 @@
 				)
 			: crew.allCrewmates,
 	);
-	const sections = $derived(groupSections(crew.allCrewmates, crew.servers));
+	// Crew groups (#804) first, each naming its server; the crewmates of no group stay under their server. A server
+	// that never made a group lists exactly as before.
+	const laidOut = $derived(
+		layout(
+			crew.allCrewmates,
+			crew.servers,
+			(hostKey) =>
+				crew.servers.find((h) => h.key === hostKey)?.name ?? upperFirst(m.common_os_your_computer()),
+		),
+	);
+	const sections = $derived(laidOut.sections);
 	const listed = $derived(visibleSections(sections, nonFavCrewmates));
+	const listedGroups = $derived(visibleGroups(laidOut.groups, nonFavCrewmates));
 
 	// ⌘1…⌘9 follow what is on screen: the first mate, then the list (commands.svelte.ts reads it from the store).
 	$effect(() => {
-		crew.sidebarOrder = shortcutOrder(favoriteEntry, sections);
+		crew.sidebarOrder = shortcutOrder(favoriteEntry, sections, laidOut.groups);
 	});
 
 	function setFavorite(hostKey: string, crewmateId: string) {
@@ -88,8 +100,30 @@
 				<button class="text-link" onclick={() => void crew.retryFailed()}>{m.common_action_retry()}</button>
 			</div>
 		{/each}
+		{#each listedGroups as g (g.hostKey + g.id)}
+			<div class="host-hd group-hd">
+				<span class="group-name">{g.name}</span>
+				<span class="group-server">{g.hostName}</span>
+			</div>
+			{#if g.empty}
+				<p class="empty-sub group-empty">{m.crew_workspace_sidebar_group_empty()}</p>
+			{/if}
+			{#each g.crewmates as { hostKey, crewmate } (crewmate.id)}
+				<div animate:flip={{ duration: 200 }}>
+					<CrewmateListRow
+						{crewmate}
+						active={isActive(hostKey, crewmate.id)}
+						unread={crew.hasUnread(hostKey, crewmate.id)}
+						isFavorite={favoriteEntry?.hostKey === hostKey && favoriteEntry?.crewmate.id === crewmate.id}
+						onclick={() => select(hostKey, crewmate.id)}
+						onFavorite={() => setFavorite(hostKey, crewmate.id)}
+						onContextAction={(action) => handleContextAction(hostKey, crewmate.id, action)}
+					/>
+				</div>
+			{/each}
+		{/each}
 		{#each listed as section (section.hostKey)}
-			{#if sections.length > 1}
+			{#if sections.length > 1 || laidOut.groups.length > 0}
 				<div class="host-hd">{section.hostName}</div>
 			{/if}
 			{#each section.projects as pg (pg.projectName ?? "__none__")}
@@ -138,6 +172,32 @@
 		letter-spacing: 0.06em;
 		color: var(--ca-text-secondary);
 		padding: 10px 12px 2px;
+	}
+
+	/* A crew group (#804): its name, and the crew server it lives on as a property of the group. */
+	.group-hd {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 8px;
+		text-transform: none;
+	}
+	.group-name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--ca-text-primary);
+	}
+	.group-server {
+		flex: none;
+		max-width: 45%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 400;
+	}
+	.group-empty {
+		padding: 2px 12px 6px;
 	}
 
 	/* Project sub-header within a host section */

@@ -33,6 +33,7 @@
     "cmd_crew_engine_missing": "fe2814907ac6",
     "cmd_crew_export_exists": "89a19e25ac6e",
     "cmd_crew_export_failed": "7aa9f3f538db",
+    "cmd_crew_export_group": "26f5d7c6571d",
     "cmd_crew_export_no_secrets": "01f855b0a056",
     "cmd_crew_export_not_included": "a5b280a7d757",
     "cmd_crew_export_secrets": "8821bdcc24bb",

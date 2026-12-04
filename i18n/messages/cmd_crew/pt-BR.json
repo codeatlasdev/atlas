@@ -49,6 +49,7 @@
 	"cmd_crew_engine_missing": "O {agent} não foi instalado no servidor ({reason}). Os crewmates que o usam não rodam até ele ser instalado: corrija isso e rode `atlas crew install` de novo, ou instale com o comando do fornecedor, `{line}`.",
 	"cmd_crew_export_exists": "{path} já existe. Escolha outro arquivo com `-o` (uma exportação nunca sobrescreve).",
 	"cmd_crew_export_failed": "Não foi possível exportar de {target}: {reason}",
+	"cmd_crew_export_group": "grupo {name} ({id})",
 	"cmd_crew_export_no_secrets": "Segredos e tokens de webhook ficaram de fora (`--with-secrets` os inclui)",
 	"cmd_crew_export_not_included": "Logins de agentes e checkouts de projetos nunca são exportados: entre de novo nos agentes com `atlas crew login`",
 	"cmd_crew_export_secrets": "Este arquivo contém segredos e tokens de webhook (modo 0600). Mantenha-o privado e exclua-o quando terminar.",

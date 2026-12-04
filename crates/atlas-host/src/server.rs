@@ -1217,6 +1217,15 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateTask { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
+        // Crew groups fail with codes a client writes its own sentence from (`crew.group.*`).
+        cmd @ (HostCmd::GroupList {}
+        | HostCmd::GroupCreate { .. }
+        | HostCmd::GroupUpdate { .. }
+        | HostCmd::GroupDelete { .. }
+        | HostCmd::CrewmateSetGroup { .. }) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::groups::handle(hub, cmd, &origin)
+        }
         cmd => handle(hub, cmd, conn_id).await.map_err(Failure::Text),
     }
 }
@@ -1615,7 +1624,12 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmatePause { .. }
         | HostCmd::CrewmateResume { .. }
         | HostCmd::CrewmateArchive { .. }
-        | HostCmd::CrewmateTask { .. } => Err("handled by connection".into()),
+        | HostCmd::CrewmateTask { .. }
+        | HostCmd::GroupList {}
+        | HostCmd::GroupCreate { .. }
+        | HostCmd::GroupUpdate { .. }
+        | HostCmd::GroupDelete { .. }
+        | HostCmd::CrewmateSetGroup { .. } => Err("handled by connection".into()),
     }
 }
 

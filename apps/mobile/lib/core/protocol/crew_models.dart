@@ -153,6 +153,7 @@ class CrewmateEntry {
     this.shortReplies,
     this.spokenReplies = false,
     this.look,
+    this.group,
   });
   final String id;
   final String name;
@@ -161,6 +162,9 @@ class CrewmateEntry {
   /// The crewmate's look as the crew server stores it (`look` in crewmate_list), untrusted:
   /// `CrewLook.from` keeps each valid field and falls back per field.
   final Map<String, dynamic>? look;
+
+  /// The crew group it is in (#804); null for the default group and on a crew server before groups.
+  final String? group;
   final String agent;
 
   /// What it may run without asking. Changes with `crewmate_set_approval`; every client sees it live.
@@ -249,6 +253,7 @@ class CrewmateEntry {
     shortReplies: j['short_replies'] as bool?,
     spokenReplies: j['spoken_replies'] == true,
     look: (j['look'] as Map?)?.cast<String, dynamic>(),
+    group: j['group'] as String?,
   );
 }
 

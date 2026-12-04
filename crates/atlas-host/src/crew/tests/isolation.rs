@@ -442,7 +442,7 @@ async fn an_export_of_an_isolated_crewmate_carries_its_current_memory() {
         .unwrap();
     let store = crate::crew::store::CrewStore::new(&hostd).with_isolation(Some(r.setup()));
     let mut out = Vec::new();
-    crate::crew::store::archive::export(&store, &[], false, &mut out).unwrap();
+    crate::crew::store::archive::export(&store, &[], &[], false, &mut out).unwrap();
     let mut a = tar::Archive::new(flate2::read::GzDecoder::new(&out[..]));
     let mut found = None;
     for e in a.entries().unwrap() {

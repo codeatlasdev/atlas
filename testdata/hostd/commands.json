@@ -369,6 +369,14 @@
         "mode"
       ]
     },
+    "crewmate_set_group": {
+      "optional": [
+        "group"
+      ],
+      "required": [
+        "id"
+      ]
+    },
     "crewmate_task": {
       "optional": [
         "attachments",
@@ -575,6 +583,33 @@
       "required": [
         "paths",
         "root"
+      ]
+    },
+    "group_create": {
+      "optional": [
+        "projects"
+      ],
+      "required": [
+        "name"
+      ]
+    },
+    "group_delete": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "group_list": {
+      "optional": [],
+      "required": []
+    },
+    "group_update": {
+      "optional": [
+        "name",
+        "projects"
+      ],
+      "required": [
+        "id"
       ]
     },
     "info": {

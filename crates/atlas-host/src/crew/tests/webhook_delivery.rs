@@ -150,17 +150,29 @@ async fn a_replayed_delivery_id_enqueues_one_task_even_across_a_restart() {
 }
 
 // Regression #676: the body was cut to 200 characters before the prompt saw it, so the rest was
-// lost. The summary stays in the prompt (inside the untrusted wrapper); the whole body goes to a
-// file the task can read, and the prompt says where.
+// lost. The summary stays in the prompt (inside the untrusted wrapper); the whole body is copied into
+// the work dir (an isolated agent cannot enter the crew home), and the prompt names that file.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_long_body_is_written_whole_to_a_file_the_task_can_read() {
+async fn a_long_body_is_staged_whole_in_the_work_dir_and_named_in_the_prompt() {
     let _bin_lock = lock_agent_bin().await;
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("hostd");
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
     let fake_bin = fake_agent(tmp.path(), "claude", "exit 0");
     use_agent_bin(&fake_bin);
     let client = daemon(&dir).await;
-    let id = create_crewmate(&client, "BodyMate").await;
+    let id = client
+        .call(
+            "crewmate_create",
+            json!({"name": "BodyMate", "role": "r", "agent": "claude", "approval": "auto",
+                   "workdir": work.to_string_lossy()}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     set_webhook(&client, &id).await;
 
     let tail = "TAIL-676-unique";
@@ -169,6 +181,7 @@ async fn a_long_body_is_written_whole_to_a_file_the_task_can_read() {
     assert!(r.contains("204"), "{r}");
     let ts = wait_tasks(&client, &id, 1).await;
     let prompt = ts[0]["prompt"].as_str().unwrap();
+    let task_id = ts[0]["id"].as_str().unwrap();
 
     assert!(
         prompt.contains(crate::crew::triggers::UNTRUSTED_PREAMBLE_MARK),
@@ -183,14 +196,39 @@ async fn a_long_body_is_written_whole_to_a_file_the_task_can_read() {
         "the cut-off rest must not sit in the prompt"
     );
 
+    // The prompt names a path relative to the work dir, never one in the crew home.
     let note = "written to ";
     let start = prompt
         .find(note)
         .expect("the prompt must name the body file")
         + note.len();
-    let end = start + prompt[start..].find(';').expect("the note ends at ';'");
-    let read = std::fs::read_to_string(&prompt[start..end]).expect("the body file is readable");
-    assert_eq!(read, body, "the file holds the whole body");
+    let end = start + prompt[start..].find(' ').expect("the path ends at a space");
+    let named = &prompt[start..end];
+    assert_eq!(
+        named,
+        format!(".atlas/attachments/{task_id}/webhook-body.txt")
+    );
+    assert!(
+        !named.contains(dir.to_string_lossy().as_ref()),
+        "the agent cannot enter the crew home: {named}"
+    );
+
+    // The copy is made when the task starts: the agent finds the whole body where it works.
+    let staged = work.join(named);
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    while !staged.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{staged:?} was not staged"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(std::fs::read_to_string(&staged).unwrap(), body);
+    // Kept out of git, like the task's images.
+    assert!(work.join(".atlas/attachments/.gitignore").exists());
+    // hostd keeps its own copy under the task id, so a restart stages it again.
+    let kept = dir.join(format!("crew/{id}/webhook-bodies/{task_id}"));
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), body);
 
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();

@@ -13,13 +13,17 @@
 
 use std::sync::Arc;
 
+use crate::crew::attachments;
 use crate::crew::github::app::webhook::{DeliveryLog, WEBHOOK_DELIVERIES_FILE, valid_delivery_id};
-use crate::crew::store::{Trigger, TriggerKind, constant_time_eq};
+use crate::crew::spawn::layout;
+use crate::crew::store::{CrewStore, Trigger, TriggerKind, constant_time_eq};
 use crate::server::Hub;
 
 /// Ids remembered per crewmate, and the size past which the file is cut back (as for GitHub's).
 const KEEP_IDS: usize = 1000;
 const IDS_MAX_BYTES: u64 = 128 * 1024;
+/// Folder of a crewmate's whole bodies, one file per task.
+const BODIES_DIR: &str = "webhook-bodies";
 /// Whole bodies kept per crewmate (the newest); older files are removed as new ones are written.
 const KEEP_BODIES: usize = 50;
 /// Characters of the body that sit in the prompt.
@@ -77,41 +81,86 @@ fn delivery_log(hub: &Hub, crewmate_id: &str) -> std::sync::Arc<DeliveryLog> {
         .clone()
 }
 
-/// Write the whole `body` to a new file in the crewmate's folder and drop the oldest past [`KEEP_BODIES`].
-fn write_body(hub: &Hub, crewmate_id: &str, body: &str) -> Result<std::path::PathBuf, String> {
-    let dir = hub
-        .crew
-        .store
+/// `<crewmate dir>/webhook-bodies/<task id>`: hostd's copy of the whole body of the task a webhook started.
+fn body_path(store: &CrewStore, crewmate_id: &str, task_id: &str) -> std::path::PathBuf {
+    store
         .crewmate_dir(crewmate_id)
-        .join("webhook-bodies");
-    // tree-access: hostd's own folder of the crewmate, never its working tree
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    // Seconds, zero-padded: names sort oldest first (the random tail keeps two in one second apart).
-    let name = format!(
-        "{:012}-{}.txt",
-        crate::crew::now_s(),
-        crate::paths::random_hex(4).map_err(|e| e.to_string())?
-    );
-    let path = dir.join(name);
+        .join(BODIES_DIR)
+        // tree-access: task_id is the id hostd just gave the task (`paths::new_id`), never the sender's
+        .join(task_id)
+}
+
+/// Where the agent finds the body, relative to its work dir (under the folder of the task's attachments, which is
+/// kept out of git): the path the prompt names and [`stage_body`] writes.
+pub(crate) fn body_rel(task_id: &str) -> String {
+    format!("{}/{task_id}/webhook-body.txt", attachments::WORK_SUBDIR)
+}
+
+/// Keep the whole `body` of task `task_id` (0600), and drop the oldest copies past [`KEEP_BODIES`]. The agent may run
+/// as another user and cannot enter the crew home: [`stage_body`] copies it where the agent works.
+pub(crate) fn save_body(
+    store: &CrewStore,
+    crewmate_id: &str,
+    task_id: &str,
+    body: &str,
+) -> Result<(), String> {
+    let path = body_path(store, crewmate_id, task_id);
     crate::paths::write_private(&path, body.as_bytes())
         .map_err(|e| format!("{}: {e}", path.display()))?;
+    let Some(dir) = path.parent() else {
+        return Ok(());
+    };
     // tree-access: hostd's own folder of the crewmate, never its working tree
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
-        files.sort();
-        let extra = files.len().saturating_sub(KEEP_BODIES);
-        for old in files.into_iter().take(extra) {
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        // tree-access: hostd's own folder of the crewmate, never its working tree
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    files.sort();
+    let extra = files.len().saturating_sub(KEEP_BODIES);
+    for (_, old) in files.into_iter().take(extra) {
+        if old != path {
+            // tree-access: hostd's own folder of the crewmate, never its working tree
             let _ = std::fs::remove_file(old);
         }
     }
-    Ok(path)
+    Ok(())
+}
+
+/// Forget the body of a task that was never stored.
+pub(crate) fn discard_body(store: &CrewStore, crewmate_id: &str, task_id: &str) {
+    // tree-access: hostd's own folder of the crewmate, never its working tree
+    let _ = std::fs::remove_file(body_path(store, crewmate_id, task_id));
+}
+
+/// Copy the task's body (if it has one) into `work_dir` for the agent, never following a link in its tree, and keep it
+/// out of git like the task's images. Rewritten at every start, so a task resumed after a restart still has it. A copy
+/// that is gone is named in hostd's log: the task still runs.
+pub(crate) fn stage_body(
+    store: &CrewStore,
+    crewmate_id: &str,
+    task_id: &str,
+    work_dir: &std::path::Path,
+) {
+    let src = body_path(store, crewmate_id, task_id);
+    // tree-access: hostd-owned (the crew store), never a crewmate's tree
+    let Ok(mut f) = std::fs::File::open(&src) else {
+        return;
+    };
+    match layout::write_beneath(work_dir, &body_rel(task_id), &mut f) {
+        Ok(()) => attachments::keep_out_of_git(work_dir),
+        // i18n-ignore: log
+        Err(e) => eprintln!("atlas crew: webhook body of task {task_id} not staged: {e}"),
+    }
 }
 
 /// Handle a webhook POST for `crewmate_id` / `token`; `delivery` is `X-Atlas-Delivery` or `Idempotency-Key`.
 /// Returns the status line and the reply body.
 ///
 /// The first 200 characters of the body are the `{{event}}` summary, handed over as untrusted text (quoted, behind a
-/// fixed preamble); a longer body is also written whole to a file the prompt names. The task runs as `ask` unless the
+/// fixed preamble); a longer body is also written whole to a file in the agent's work dir that the prompt names. The task runs as `ask` unless the
 /// trigger has `allow_auto`. Order: unknown crewmate `404`, wrong token `403`, bad delivery id `400`, paused crew
 /// `503` (before the id is claimed, so the retry is not taken for a replay), id unwritable `500`, replay
 /// `200 {"duplicate":true}` (audited, crew-wide, as `webhook_duplicate`), otherwise `204`.
@@ -167,18 +216,6 @@ pub(crate) fn handle(
     } else {
         trimmed.to_string()
     };
-    let body_file = if long {
-        match write_body(hub, crewmate_id, body) {
-            Ok(p) => Some(p),
-            Err(e) => {
-                // i18n-ignore: log
-                eprintln!("atlas crew: crewmate {crewmate_id}: webhook body not kept: {e}");
-                None
-            }
-        }
-    } else {
-        None
-    };
     let (prompt_template, trigger_id) = (trigger.prompt.clone(), trigger.id.clone());
     super::fire(
         hub,
@@ -188,7 +225,7 @@ pub(crate) fn handle(
         super::Event::Stranger {
             source: "a webhook request body",
             text: &event,
-            body_file: body_file.as_deref(),
+            whole: long.then_some(body),
         },
     );
     ("204 No Content", String::new())

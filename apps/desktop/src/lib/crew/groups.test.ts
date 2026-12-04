@@ -10,6 +10,7 @@ import {
 	GROUP_STATUS_CAP,
 	GROUPS_CAP,
 	groupActions,
+	GroupsReader,
 	hasGroups,
 	hasGroupStatus,
 	layout,
@@ -196,5 +197,80 @@ describe("a paused group", () => {
 		const paused = parseGroups({ groups: [fixture.group_pause] });
 		const l = layout([entry("ssh:one", A)], [{ key: "ssh:one", name: "box one", groups: paused }], hostName);
 		expect(l.groups[0].status).toBe("paused");
+	});
+});
+
+describe("GroupsReader", () => {
+	const upgraded = { caps: [GROUPS_CAP] };
+	const gate = () => {
+		let open: (v: unknown) => void = () => {};
+		const p = new Promise((r) => (open = r));
+		return { p, open };
+	};
+
+	// A server that was upgraded to groups while the window stayed open shows its groups after it reconnects.
+	test("asks the capability again after a reset, and not before", async () => {
+		const reader = new GroupsReader();
+		let info = { caps: [] as string[] };
+		let infoCalls = 0;
+		const read = () =>
+			reader.read(
+				async () => (infoCalls++, info),
+				async () => fixture.group_list,
+			);
+		expect(await read()).toEqual([]);
+		info = upgraded;
+		expect(await read()).toEqual([]);
+		expect(infoCalls).toBe(1);
+		reader.reset();
+		expect(await read()).toEqual(parseGroups(fixture.group_list));
+		expect(infoCalls).toBe(2);
+	});
+
+	// The pause button is offered from what the same `info` reply said, and forgotten with it on a reset.
+	test("reports group_status from the info reply it read, and forgets it on reset", async () => {
+		const reader = new GroupsReader();
+		const list = async () => fixture.group_list;
+		await reader.read(async () => ({ caps: [GROUPS_CAP, GROUP_STATUS_CAP] }), list);
+		expect(reader.statusCap).toBe(true);
+		reader.reset();
+		expect(reader.statusCap).toBe(false);
+		await reader.read(async () => ({ caps: [GROUPS_CAP] }), list);
+		expect(reader.statusCap).toBe(false);
+	});
+
+	// Two overlapping reads: the older one answers last and must not replace the newer one's list.
+	test("a reply that arrives after a newer read started is dropped", async () => {
+		const reader = new GroupsReader();
+		const slow = gate();
+		const older = reader.read(
+			async () => upgraded,
+			() => slow.p,
+		);
+		const newer = await reader.read(
+			async () => upgraded,
+			async () => ({ groups: [{ id: "g2", name: "New" }] }),
+		);
+		expect(newer?.map((g) => g.id)).toEqual(["g2"]);
+		slow.open({ groups: [{ id: "g1", name: "Old" }] });
+		expect(await older).toBeNull();
+	});
+
+	test("a failing call throws and leaves the capability unasked", async () => {
+		const reader = new GroupsReader();
+		await expect(
+			reader.read(
+				async () => {
+					throw new Error("down");
+				},
+				async () => ({}),
+			),
+		).rejects.toThrow("down");
+		expect(
+			await reader.read(
+				async () => upgraded,
+				async () => fixture.group_list,
+			),
+		).toHaveLength(parseGroups(fixture.group_list).length);
 	});
 });

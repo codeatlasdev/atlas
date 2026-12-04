@@ -802,6 +802,16 @@ impl CrewStore {
             .any(|(base, d)| *base == self.base && d == id)
     }
 
+    /// Run `f` on `crew/<id>/` (not created) holding the lock `delete_crewmate_dir` holds while it removes,
+    /// so what `f` checks and writes is before a delete (and removed by it) or after (and `None`).
+    pub(crate) fn with_live_dir<R>(&self, id: &str, f: impl FnOnce(&Path) -> R) -> Option<R> {
+        let deleted = DELETED.lock();
+        if deleted.iter().any(|(b, d)| *b == self.base && d == id) {
+            return None;
+        }
+        Some(f(&self.crewmate_dir(id)))
+    }
+
     /// `crew/<id>/`, created; an error for a deleted crewmate. Every write goes through here.
     fn writable_dir(&self, id: &str) -> io::Result<PathBuf> {
         let dir = self.crewmate_dir(id);

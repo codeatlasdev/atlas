@@ -85,7 +85,7 @@ fn a_group_name_is_trimmed_limited_and_unique_ignoring_case() {
     ));
     // Its own name, in another case, is a rename and not a clash.
     assert_eq!(
-        s.update_group(&beta.id, Some("BETA"), None).unwrap().name,
+        s.update_group(&beta.id, Some("BETA"), None).unwrap().1.name,
         "BETA"
     );
     assert_eq!(s.list_groups().len(), 3);
@@ -109,6 +109,10 @@ fn repository_urls_normalize_like_the_public_url_and_a_repeat_collapses() {
         ),
         (
             "https://github.com/acme/alpha.git/",
+            "https://github.com/acme/alpha",
+        ),
+        (
+            "https://github.com/acme/alpha/.git",
             "https://github.com/acme/alpha",
         ),
     ] {
@@ -177,12 +181,13 @@ fn an_update_changes_only_what_it_names() {
     let g = s
         .create_group("Alpha", &urls(&["https://github.com/acme/alpha"]))
         .unwrap();
-    let renamed = s.update_group(&g.id, Some("Gamma"), None).unwrap();
+    let (_, renamed) = s.update_group(&g.id, Some("Gamma"), None).unwrap();
     assert_eq!(
         (renamed.name.as_str(), renamed.projects.len()),
         ("Gamma", 1)
     );
-    let cleared = s.update_group(&g.id, None, Some(&[])).unwrap();
+    let (before, cleared) = s.update_group(&g.id, None, Some(&[])).unwrap();
+    assert_eq!(before.name, "Gamma");
     assert_eq!(
         (cleared.name.as_str(), cleared.projects.len()),
         ("Gamma", 0)
@@ -360,6 +365,37 @@ fn deleting_a_crewmate_empties_its_place_in_the_group() {
     s.delete_crewmate_dir("a").unwrap();
     assert!(s.group_members().get(&g.id).is_none_or(Vec::is_empty));
     s.delete_group(&g.id).unwrap();
+}
+
+// A move that lost the race against a delete left `crew/<id>/` with only `group.json`: it is no
+// crewmate, so it is no member and the group can go.
+#[test]
+fn a_folder_with_only_a_membership_file_is_no_member() {
+    let (t, s) = store_with(&["a"]);
+    let g = s.create_group("Alpha", &[]).unwrap();
+    s.assign_group("a", Some(&g.id)).unwrap();
+    s.delete_crewmate_dir("a").unwrap();
+    std::fs::create_dir_all(t.path().join("crew/a")).unwrap();
+    std::fs::write(
+        t.path().join("crew/a").join(super::groups::MEMBERSHIP),
+        format!(r#"{{"group":"{}"}}"#, g.id),
+    )
+    .unwrap();
+    assert!(!s.group_members().contains_key(&g.id));
+    s.delete_group(&g.id).unwrap();
+}
+
+// A delete that lands first is never followed by a write into the directory it removed.
+#[test]
+fn assigning_a_deleted_crewmate_leaves_nothing_behind() {
+    let (t, s) = store_with(&["a"]);
+    let g = s.create_group("Alpha", &[]).unwrap();
+    s.delete_crewmate_dir("a").unwrap();
+    assert!(matches!(
+        s.assign_group("a", Some(&g.id)),
+        Err(GroupError::NoCrewmate(_))
+    ));
+    assert!(!t.path().join("crew/a").exists());
 }
 
 #[test]

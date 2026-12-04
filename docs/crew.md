@@ -145,7 +145,7 @@ atlas crew import ubuntu@newserver.example.com aria.tar.gz [--rename]
 
 - **Unknown format.** An archive with a `format` this version does not read is refused whole ("update atlas").
 - **Id collisions.** A crewmate id that already exists on the server is refused, and nothing is imported. `--rename` gives colliding crewmates new ids; an after-crewmate automation that followed one of them follows its new id. Imported automations start fresh (`last_fired` cleared).
-- **Groups.** `export --group <id>` (repeat for several) writes the group and its members; a whole-server export writes every group; `--crewmate` alone writes no group, so those crewmates arrive in the default group. An archive with a group is format 2: an older Atlas refuses it ("update atlas") instead of dropping the group. Import recreates the group with its members. A group id or name (compared without case) already on the server refuses the import, and `--rename` gives the group a new id and the name `<name> (2)`. A group file carries no secret.
+- **Groups.** `export --group <id>` (repeat for several) writes the group and its members; a whole-server export writes every group; `--crewmate` alone writes no group, so those crewmates arrive in the default group. An archive with a group is format 2: an older Atlas refuses it ("update atlas") instead of dropping the group. Import recreates the group with its members. A group id or name (compared without case) already on the server refuses the import, and `--rename` gives the group a new id when the id is taken and the name `<name> (2)` when the name is taken (only what clashes changes). A group file carries no secret.
 - **Settings.** `crew.json` is restored only on a server that has none: a running crew keeps its own settings and its pause state.
 - **Safe paths.** An entry that is not `manifest.json`, `crew.json`, `groups/<id>.json` or `crew/<id>/<one of the files above>` (a `..`, an absolute path, nesting) refuses the whole archive.
 
@@ -199,7 +199,7 @@ A crew server can run the crews of several projects. A **group** is one project'
 - **Files, not fields.** `<hostd dir>/groups/<id>.json` (id, name, `projects`: https repository URLs normalized like `public_url`, `created_at`; 0600) and `<hostd dir>/crew/<crewmate id>/group.json` (`{"group": "<id>"}`). Neither is a field of `crew.json` or `crewmate.json`, so a hostd rolled back to a version before groups leaves them, and every member, as they are.
 - **Names.** 1 to 40 characters, unique on the server without regard to case.
 - **Delete** is refused while the group has members (`crew.group.not_empty`): move them out with `crewmate_set_group` first.
-- Every change is audited (`group_created`, `group_updated`, `group_deleted` crew-wide; `config_changed` with `field: "group"` on the crewmate) and pushed as `group_changed`. A crewmate's own process cannot change a group (`crew.group.forbidden`).
+- Every change is audited (`group_created`, `group_updated`, `group_deleted` crew-wide; `config_changed` with `field: "group"` on the crewmate) and pushed as `group_changed`, also when a member crewmate is deleted. A crewmate's own process can neither read nor change groups (`crew.group.forbidden`).
 
 ## Tasks and approvals
 
@@ -832,7 +832,7 @@ Until then, a threshold that needs to change is changed in `detectors.mjs` and r
 
 ## Audit
 
-What a crewmate did and who decided what, kept on the crew server in `<crewmate dir>/audit.jsonl` (mode 0600, one JSON object per line: `seq`, `ts`, `kind`, `crewmate_id`, plus the fields of the kind). Crew-wide events (a crewmate created or deleted, the crew paused or resumed) go to `<hostd dir>/crew-audit.jsonl`, which outlives a deleted crewmate.
+What a crewmate did and who decided what, kept on the crew server in `<crewmate dir>/audit.jsonl` (mode 0600, one JSON object per line: `seq`, `ts`, `kind`, `crewmate_id`, plus the fields of the kind). Crew-wide events (a crewmate created or deleted, a group created, updated or deleted, the crew paused or resumed) go to `<hostd dir>/crew-audit.jsonl`, which outlives a deleted crewmate.
 
 | `kind` | Written when | Fields |
 |---|---|---|
@@ -956,10 +956,11 @@ For contributors. One concept per file; the module doc comment at the top of eac
 <hostd dir>/crew.json                  crew-level settings
 <hostd dir>/groups/<group id>.json      a crew group (0600): id, name, projects, created_at
 <hostd dir>/groups/<group id>/          what a group owns beyond a few keys (instructions, secrets, status: later items)
-<hostd dir>/crew-audit.jsonl            crew-wide audit (crewmates created/deleted, pause/resume)
+<hostd dir>/crew-audit.jsonl            crew-wide audit (crewmates created/deleted, groups created/updated/deleted, pause/resume)
 <hostd dir>/capture/                      package.json, package-lock.json, runner.mjs, detectors.mjs, node_modules/playwright, browsers/ (atlas crew browsers install)
 <hostd dir>/crew/<crewmate id>/
     crewmate.json                      definition (0600)
+    group.json                         the crewmate's group (`{"group": "<id>"}`); absent in the default group
     tasks.jsonl                        task log: a full record per state change (last one per id wins) plus one `{"step_of", "step"}` line per live step; compacted to one record per task once it has doubled past 4 MiB
     tasks.idx                          the task log's index (order and latest state per task, plus a fingerprint of the log), so a restart parses only what was appended since; a missing or mismatching one is rebuilt from the log
     attachments/<task id>/<name>       a task's images (0600): sent with it, or screenshots the agent took (`capture`)

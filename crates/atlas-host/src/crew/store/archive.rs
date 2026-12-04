@@ -134,6 +134,8 @@ pub struct ImportedGroup {
     pub new_id: String,
     /// The name it was stored under (`rename` may have changed it).
     pub name: String,
+    /// The name it had in the archive.
+    pub old_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -616,6 +618,12 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
         groups: planned
             .into_iter()
             .map(|(old_id, g)| ImportedGroup {
+                old_name: parsed
+                    .manifest
+                    .groups
+                    .iter()
+                    .find(|m| m.id == old_id)
+                    .map_or_else(|| g.name.clone(), |m| m.name.clone()),
                 old_id,
                 new_id: g.id,
                 name: g.name,

@@ -71,6 +71,44 @@ export function hasGroupStatus(info: unknown): boolean {
 	return Array.isArray(caps) && caps.includes(GROUP_STATUS_CAP);
 }
 
+/**
+ * Reads one server's groups: whether it has them (`info.caps`) is asked again after `reset` (the server reconnected,
+ * maybe upgraded), and of overlapping reads only the newest answers (a slow older reply never replaces a newer one).
+ */
+export class GroupsReader {
+	#cap: boolean | undefined;
+	#statusCap = false;
+	#latest = 0;
+
+	/** Whether the server the last read answered can pause a group (`group_status`); false until one has answered. */
+	get statusCap(): boolean {
+		return this.#statusCap;
+	}
+
+	/** Forget what the server reported: the next read asks `info` again. */
+	reset(): void {
+		this.#cap = undefined;
+		this.#statusCap = false;
+	}
+
+	/** The groups, `[]` on a server without them, or `null` when a newer read started meanwhile. Throws what a call throws. */
+	async read(info: () => Promise<unknown>, list: () => Promise<unknown>): Promise<CrewGroup[] | null> {
+		const mine = ++this.#latest;
+		let cap = this.#cap;
+		let statusCap = this.#statusCap;
+		if (cap === undefined) {
+			const reply = await info();
+			cap = hasGroups(reply);
+			statusCap = hasGroupStatus(reply);
+		}
+		if (mine !== this.#latest) return null;
+		this.#cap = cap;
+		this.#statusCap = statusCap;
+		const groups = cap ? parseGroups(await list()) : [];
+		return mine === this.#latest ? groups : null;
+	}
+}
+
 /** A group of one server with the crewmates that are in it. */
 export type GroupSection = {
 	hostKey: string;

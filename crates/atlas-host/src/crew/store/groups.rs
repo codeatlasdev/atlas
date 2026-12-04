@@ -111,7 +111,11 @@ pub fn normalize_repo_url(raw: &str) -> Result<String, String> {
         return Err("a repository URL has no host".into());
     }
     let url = normalize_https_url(raw, "a repository URL", "")?;
-    let url = url.strip_suffix(".git").unwrap_or(&url).to_string();
+    let url = url
+        .strip_suffix(".git")
+        .unwrap_or(&url)
+        .trim_end_matches('/')
+        .to_string();
     let parsed =
         url::Url::parse(&url).map_err(|e| format!("a repository URL is not a URL: {e}"))?;
     if parsed.path().trim_matches('/').is_empty() {
@@ -253,17 +257,19 @@ impl CrewStore {
     }
 
     /// Change the name and/or the projects of a group; what is `None` stays. Keys the file holds that this
-    /// version does not know are written back as they were.
+    /// version does not know are written back as they were. Returns the group as it was and as it is now
+    /// (the "as it was" is read under the lock, for the audit).
     pub fn update_group(
         &self,
         id: &str,
         name: Option<&str>,
         projects: Option<&[String]>,
-    ) -> Result<Group, GroupError> {
+    ) -> Result<(Group, Group), GroupError> {
         let name = name.map(valid_name).transpose()?;
         let projects = projects.map(projects_of).transpose()?;
         let _changes = CHANGES.lock();
-        let mut group = self.load_group(id)?;
+        let before = self.load_group(id)?;
+        let mut group = before.clone();
         if let Some(name) = name {
             self.name_free(&name, Some(id))?;
             group.name = name;
@@ -272,7 +278,7 @@ impl CrewStore {
             group.projects = projects;
         }
         self.save_group(&group)?;
-        Ok(group)
+        Ok((before, group))
     }
 
     /// Delete a group that has no members, with the directory it owns (`groups/<id>/`).
@@ -320,6 +326,10 @@ impl CrewStore {
             self.list_groups().into_iter().map(|g| g.id).collect();
         let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for dir in self.list_crewmate_dirs() {
+            // A folder with neither definition is not a crewmate (a leftover `group.json`).
+            if !(dir.join(FILE).exists() || dir.join(LEGACY_FILE).exists()) {
+                continue;
+            }
             let Some(id) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else {
                 continue;
             };
@@ -334,31 +344,49 @@ impl CrewStore {
     }
 
     /// Put a crewmate in `group`, or with `None` back in the default group. The crewmate and the group
-    /// must exist; a deleted crewmate is never brought back as a directory.
-    pub fn assign_group(&self, crewmate_id: &str, group: Option<&str>) -> Result<(), GroupError> {
+    /// must exist; a deleted crewmate is never brought back as a directory. Returns the group it was in
+    /// (read under the lock, for the audit).
+    pub fn assign_group(
+        &self,
+        crewmate_id: &str,
+        group: Option<&str>,
+    ) -> Result<Option<String>, GroupError> {
         let _changes = CHANGES.lock();
-        let dir = self.crewmate_dir(crewmate_id);
-        if !valid_id(crewmate_id)
-            || self.is_deleted(crewmate_id)
-            || !(dir.join(FILE).exists() || dir.join(LEGACY_FILE).exists())
-        {
-            return Err(GroupError::NoCrewmate(crewmate_id.to_string()));
+        let before = self.group_of(crewmate_id);
+        let gone = || GroupError::NoCrewmate(crewmate_id.to_string());
+        if !valid_id(crewmate_id) {
+            return Err(gone());
         }
         match group {
             Some(group) => {
                 self.load_group(group)?;
-                self.writable_dir(crewmate_id)
-                    .map_err(|_| GroupError::NoCrewmate(crewmate_id.to_string()))?;
                 let data = serde_json::to_vec_pretty(&serde_json::json!({ "group": group }))
                     .map_err(|e| GroupError::Io(io::Error::new(io::ErrorKind::InvalidData, e)))?;
-                paths::write_private(&self.membership_path(crewmate_id), &data)?;
+                // Checked and written under the lock a delete takes: it is before the delete (and
+                // removed with the directory) or after it (and refused), never in between.
+                self.with_live_dir(crewmate_id, |dir| {
+                    if !(dir.join(FILE).exists() || dir.join(LEGACY_FILE).exists()) {
+                        return Err(gone());
+                    }
+                    paths::write_private(&dir.join(MEMBERSHIP), &data)?;
+                    Ok(())
+                })
+                .ok_or_else(gone)??;
             }
-            None => match std::fs::remove_file(self.membership_path(crewmate_id)) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
-                _ => {}
-            },
+            None => {
+                self.with_live_dir(crewmate_id, |dir| {
+                    if !(dir.join(FILE).exists() || dir.join(LEGACY_FILE).exists()) {
+                        return Err(gone());
+                    }
+                    match std::fs::remove_file(dir.join(MEMBERSHIP)) {
+                        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
+                        _ => Ok(()),
+                    }
+                })
+                .ok_or_else(gone)??;
+            }
         }
-        Ok(())
+        Ok(before)
     }
 
     /// `<crew dir>/groups/<id>/status.json`: a group's own status, a file of its own like a crewmate's.

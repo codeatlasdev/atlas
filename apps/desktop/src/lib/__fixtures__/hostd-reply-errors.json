@@ -249,7 +249,7 @@
 		{
 			"args": {},
 			"code": "crew.group.forbidden",
-			"message": "only the owner can change crew groups"
+			"message": "only the owner can use crew groups"
 		}
 	]
 }

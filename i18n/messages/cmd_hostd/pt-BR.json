@@ -106,6 +106,7 @@
 	"cmd_hostd_imported": "{name} importado ({new_id})",
 	"cmd_hostd_imported_group": "grupo {name} importado ({new_id})",
 	"cmd_hostd_imported_group_renamed": "grupo {name} importado ({new_id}), era {old_id}",
+	"cmd_hostd_imported_group_renamed_name": "grupo {name} importado ({new_id}), se chamava {old_name}",
 	"cmd_hostd_imported_renamed": "{name} importado ({new_id}), era {old_id}",
 	"cmd_hostd_kept": "Mantido como está. Reinicie depois: atlas hostd --restart (ou feche os terminais e rode atlas hostd --reconcile).",
 	"cmd_hostd_login_no_terminal": "o hostd respondeu sem um terminal",

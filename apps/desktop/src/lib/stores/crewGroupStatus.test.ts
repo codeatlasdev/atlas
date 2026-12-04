@@ -50,10 +50,7 @@ const statusOn = (host: string) => crew.servers.find((h) => h.key === host).grou
 
 beforeAll(async () => {
 	await crew.init();
-	await until(
-		() => crew.servers.every((h) => h.groupsCap !== undefined && h.groups?.length),
-		"both servers' groups are read",
-	);
+	await until(() => crew.servers.every((h) => h.groups?.length), "both servers' groups are read");
 });
 
 describe("group pause and resume", () => {

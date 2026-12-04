@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{CrewStore, FILE, LEGACY_FILE, normalize_https_url, now_s};
+use super::{CrewStore, FILE, LEGACY_FILE, Status, normalize_https_url, now_s};
 use crate::paths;
 
 /// Directory of the group files under the crew dir.
@@ -299,7 +299,7 @@ impl CrewStore {
     }
 
     /// The group id a crewmate's membership file names, whether or not that group still reads.
-    fn membership(&self, crewmate_id: &str) -> Option<String> {
+    pub(super) fn membership(&self, crewmate_id: &str) -> Option<String> {
         if !valid_id(crewmate_id) {
             return None;
         }
@@ -359,6 +359,49 @@ impl CrewStore {
             },
         }
         Ok(())
+    }
+
+    /// `<crew dir>/groups/<id>/status.json`: a group's own status, a file of its own like a crewmate's.
+    fn group_status_path(&self, id: &str) -> PathBuf {
+        self.groups_dir().join(id).join(super::status::FILE)
+    }
+
+    /// A group's status, `active` or `paused` (#685). No file is `active`. A file that cannot be read, or that
+    /// holds a status this hostd does not know, holds the group paused (and is said in the log), like a
+    /// crewmate's own: the owner's `group_resume` is the way out. Any status but `active` holds.
+    pub(crate) fn group_status(&self, id: &str) -> Status {
+        if !valid_id(id) {
+            return Status::Active;
+        }
+        let path = self.group_status_path(id);
+        super::status::read_at(&path).unwrap_or_else(|e| {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: {} is unreadable ({e}); group {id} stays paused until it is resumed",
+                path.display()
+            );
+            Status::Paused
+        })
+    }
+
+    /// Store a group's status. The group must exist; one writer at a time with the group changes, so a
+    /// delete never leaves `groups/<id>/status.json` behind a group that is gone.
+    pub(crate) fn set_group_status(&self, id: &str, status: Status) -> Result<(), GroupError> {
+        let _changes = CHANGES.lock();
+        self.load_group(id)?;
+        Ok(super::status::write_at(
+            &self.group_status_path(id),
+            status,
+        )?)
+    }
+
+    /// The group that holds this crewmate paused, if any: the group its membership file names, when that
+    /// group's status is not `active`. Asked of the membership file, not of a group that reads: a group file
+    /// that cannot be read must not let its members run while the group is paused (its status file is next to
+    /// it). A group that was deleted has no status file (the delete removes its directory) and holds nobody.
+    pub(crate) fn group_holding(&self, crewmate_id: &str) -> Option<String> {
+        let id = self.membership(crewmate_id)?;
+        (self.group_status(&id) != Status::Active).then_some(id)
     }
 
     /// `name` is not another group's name (case-insensitive); `own` is the id being renamed.

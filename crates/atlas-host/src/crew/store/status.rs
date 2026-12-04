@@ -1,5 +1,7 @@
 //! A crewmate's status (#685): `active`, `paused` or `archived`, in `crew/<id>/status.json`.
 //!
+//! (A crew group's status, `groups/<id>/status.json`, is the same file with the same rules: `store::groups`.)
+//!
 //! A file of its own, never a field of `crewmate.json`: a rolled-back hostd rewrites that file and drops
 //! what it does not know, and a crewmate paused at night would be running again in the morning. No file
 //! is `active` (every crewmate before this existed). A file that cannot be read or holds a status this
@@ -7,14 +9,14 @@
 //! holds the crew, until the owner resumes it (`set_status` keeps the old bytes aside).
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use super::CrewStore;
 use crate::paths;
 
-const FILE: &str = "status.json";
+pub(super) const FILE: &str = "status.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -47,6 +49,40 @@ struct File {
     since: u64,
 }
 
+/// The status in the file at `path`: no file is `active`, one that cannot be parsed is `InvalidData`.
+/// Shared with a group's status (`groups/<id>/status.json`), which has the same shape and the same rules.
+pub(super) fn read_at(path: &Path) -> io::Result<Status> {
+    // tree-access: status.json in the crew store's own dirs (hostd's, never the crewmate's work tree)
+    match std::fs::read(path) {
+        Ok(data) => serde_json::from_slice::<File>(&data)
+            .map(|f| f.status)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Status::Active),
+        Err(e) => Err(e),
+    }
+}
+
+/// Store `status` at `path`. An unreadable file is first kept as `<name>.corrupt-<unix_ms>`: this is the
+/// owner's explicit decision, the one way out of the fail-closed state. `active` is written like any other
+/// status; it reads the same as no file.
+pub(super) fn write_at(path: &Path, status: Status) -> io::Result<()> {
+    if read_at(path).is_err_and(|e| e.kind() == io::ErrorKind::InvalidData) {
+        let aside = paths::set_aside_corrupt(path)?;
+        // i18n-ignore: log
+        eprintln!(
+            "atlas crew: unreadable {} kept as {}",
+            path.display(),
+            aside.display()
+        );
+    }
+    let data = serde_json::to_vec_pretty(&File {
+        status,
+        since: super::now_s(),
+    })
+    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    paths::write_private(path, &data)
+}
+
 impl CrewStore {
     /// `<crewmate_dir>/status.json`
     pub(crate) fn status_path(&self, id: &str) -> PathBuf {
@@ -54,14 +90,7 @@ impl CrewStore {
     }
 
     fn read_status(&self, id: &str) -> io::Result<Status> {
-        // tree-access: status.json in the crew store's own crewmate dir (hostd's, never the crewmate's work tree)
-        match std::fs::read(self.status_path(id)) {
-            Ok(data) => serde_json::from_slice::<File>(&data)
-                .map(|f| f.status)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Status::Active),
-            Err(e) => Err(e),
-        }
+        read_at(&self.status_path(id))
     }
 
     /// The crewmate's status. Unreadable counts as `paused`, and is said in the log.
@@ -76,28 +105,9 @@ impl CrewStore {
         })
     }
 
-    /// Store `status`. An unreadable file is first kept as `status.json.corrupt-<unix_ms>`: this is the
-    /// owner's explicit decision, the one way out of the fail-closed state. `active` removes the file,
-    /// so a crewmate that was never touched and one that was restored look the same on disk.
+    /// Store `status` for a crewmate (see [`write_at`]).
     pub(crate) fn set_crewmate_status(&self, id: &str, status: Status) -> io::Result<()> {
         let dir = self.writable_dir(id)?;
-        let path = dir.join(FILE);
-        if self
-            .read_status(id)
-            .is_err_and(|e| e.kind() == io::ErrorKind::InvalidData)
-        {
-            let aside = paths::set_aside_corrupt(&path)?;
-            // i18n-ignore: log
-            eprintln!(
-                "atlas crew: unreadable status.json kept as {}",
-                aside.display()
-            );
-        }
-        let data = serde_json::to_vec_pretty(&File {
-            status,
-            since: super::now_s(),
-        })
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        paths::write_private(&path, &data)
+        write_at(&dir.join(FILE), status)
     }
 }

@@ -603,6 +603,18 @@
       "optional": [],
       "required": []
     },
+    "group_pause": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "group_resume": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
     "group_update": {
       "optional": [
         "name",

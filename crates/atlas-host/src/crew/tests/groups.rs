@@ -538,6 +538,8 @@ fn group_commands_have_phone_scopes_and_the_push_reaches_a_phone() {
         ("group_create", json!({"name": "A"})),
         ("group_update", json!({"id": "g", "name": "B"})),
         ("group_delete", json!({"id": "g"})),
+        ("group_pause", json!({"id": "g"})),
+        ("group_resume", json!({"id": "g"})),
         ("crewmate_set_group", json!({"id": "c", "group": "g"})),
     ] {
         assert_eq!(scope_of(cmd, args.clone()), Ok(Scope::Act), "{cmd}");
@@ -620,6 +622,11 @@ async fn group_fixtures_are_real_payloads() {
     };
     let event: Value =
         serde_json::from_str(&crate::crew::events::group_changed(&alpha_id)).unwrap();
+    let paused = client
+        .call("group_pause", json!({"id": alpha_id}))
+        .await
+        .unwrap();
+    assert_eq!(paused["status"], "paused", "{paused}");
 
     // Stable ids and times, in the order the real reply has them (oldest first, then by name).
     let ids = [
@@ -659,6 +666,11 @@ async fn group_fixtures_are_real_payloads() {
             .unwrap()
             .sort_by_key(|m| m.as_str().unwrap().to_string());
     }
+    let mut paused_pinned = pin(&paused);
+    paused_pinned["members"]
+        .as_array_mut()
+        .unwrap()
+        .sort_by_key(|m| m.as_str().unwrap().to_string());
     let strip = |mut c: Value| {
         c["id"] = if c["id"] == a.as_str() {
             json!("crewmate-fixture-a")
@@ -676,6 +688,7 @@ async fn group_fixtures_are_real_payloads() {
             "set_group": pin(&switched),
             "group_changed_event": pin(&event),
             "refusal_not_empty": pin(&refusal),
+            "group_pause": paused_pinned,
         }),
     );
     client.call("shutdown", json!({})).await.ok();

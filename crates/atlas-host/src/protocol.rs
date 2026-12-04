@@ -91,6 +91,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crewmate_status");
         // Crew groups (#804): `group_*`, `crewmate_set_group`, the `group_changed` event, `group` on a listed crewmate.
         v.push("crew_groups");
+        // `group_pause` and `group_resume`, and `status` on a listed group (#685).
+        v.push("group_status");
     }
     v
 }
@@ -669,6 +671,18 @@ pub enum HostCmd {
     },
     /// Delete a group that has no members (`crew.group.not_empty` otherwise).
     GroupDelete {
+        id: String,
+    },
+    /// Stop a whole group (cap `group_status`): the running tasks of its members are cancelled with the error
+    /// `paused`, their queues are held and their triggers, routines and GitHub events start nothing, whatever the
+    /// members' own status is. Other groups and the default group keep running. Replies the group (`status`
+    /// `paused`); `crew.group.not_found` for an unknown id.
+    GroupPause {
+        id: String,
+    },
+    /// Undo `group_pause`: the members' queues run and their automations fire again (a member that is paused or
+    /// archived itself stays so). Replies the group.
+    GroupResume {
         id: String,
     },
     /// Put a crewmate in `group`, or back in the default group when `group` is absent or `null`. Replies with the

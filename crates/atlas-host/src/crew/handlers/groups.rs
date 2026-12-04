@@ -1,13 +1,16 @@
-//! Crew groups (#804): `group_list`, `group_create`, `group_update`, `group_delete` and `crewmate_set_group`.
+//! Crew groups (#804): `group_list`, `group_create`, `group_update`, `group_delete` and `crewmate_set_group`, and
+//! `group_pause` / `group_resume` (#685).
 //! The files and the rules are in `store::groups`; this is what a client sees: replies, coded refusals, the
 //! audit and the `group_changed` push. Design: `docs/architecture/crew-autonomous-organizations/crew-groups.md`.
 
 use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
-use super::super::events;
+use super::super::store::Status;
 use super::super::store::groups::{Group, GroupError};
+use super::super::{events, runner};
 use super::crewmates::crewmate_json;
+use super::status::cancel_running;
 use crate::protocol::{Failure, HostCmd, invalid_argument};
 use crate::server::Hub;
 
@@ -65,10 +68,11 @@ fn failure(e: GroupError) -> Failure {
 }
 
 /// A group as clients read it: the group file's keys (what later items add to the file show up here without a
-/// change) and `members`, the ids of its crewmates.
-fn group_json(g: &Group, members: &[String]) -> Value {
+/// change), `members`, the ids of its crewmates, and `status` (`active` or `paused`, `groups/<id>/status.json`).
+fn group_json(hub: &Hub, g: &Group, members: &[String]) -> Value {
     let mut v = serde_json::to_value(g).unwrap_or_default();
     v["members"] = json!(members);
+    v["status"] = json!(hub.crew.store.group_status(&g.id).as_str());
     v
 }
 
@@ -95,6 +99,8 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
             update(hub, &id, name.as_deref(), projects.as_deref())
         }
         HostCmd::GroupDelete { id } => delete(hub, &id),
+        HostCmd::GroupPause { id } => change_status(hub, &id, Status::Paused, origin),
+        HostCmd::GroupResume { id } => change_status(hub, &id, Status::Active, origin),
         HostCmd::CrewmateSetGroup { id, group } => set_group(hub, &id, group.as_deref()),
         _ => Err("not a group command".into()),
     }
@@ -108,7 +114,7 @@ fn list(hub: &Hub) -> Value {
         .store
         .list_groups()
         .iter()
-        .map(|g| group_json(g, members.get(&g.id).map_or(&[][..], Vec::as_slice)))
+        .map(|g| group_json(hub, g, members.get(&g.id).map_or(&[][..], Vec::as_slice)))
         .collect();
     json!({ "groups": groups })
 }
@@ -126,7 +132,7 @@ fn create(hub: &Hub, name: &str, projects: &[String]) -> Result<Value, Failure> 
         json!({"id": g.id, "name": g.name, "projects": g.projects}),
     );
     hub.broadcast(events::group_changed(&g.id));
-    Ok(group_json(&g, &[]))
+    Ok(group_json(hub, &g, &[]))
 }
 
 /// `GroupUpdate`
@@ -154,7 +160,7 @@ fn update(
     changed("name", json!(before.name), json!(g.name));
     changed("projects", json!(before.projects), json!(g.projects));
     hub.broadcast(events::group_changed(&g.id));
-    Ok(group_json(&g, &members_of(hub, &g.id)))
+    Ok(group_json(hub, &g, &members_of(hub, &g.id)))
 }
 
 /// `GroupDelete`: refused while the group has members (`crew.group.not_empty`).
@@ -171,7 +177,44 @@ fn delete(hub: &Hub, id: &str) -> Result<Value, Failure> {
     Ok(json!({}))
 }
 
-/// `CrewmateSetGroup`: `group` of `None` is the default group.
+/// `GroupPause` / `GroupResume`: store the status first (a worker that pops between this and the cancel sees the
+/// hold), then end the running task of every member (`cancelled`, error `paused`) or start the queues again.
+/// Idempotent (a phone button can be tapped twice): the second one changes and audits nothing.
+fn change_status(hub: &Hub, id: &str, to: Status, origin: &str) -> Result<Value, Failure> {
+    let store = &hub.crew.store;
+    let g = store.load_group(id).map_err(failure)?;
+    let before = store.group_status(id);
+    store.set_group_status(id, to).map_err(failure)?;
+    let members = members_of(hub, id);
+    if to != Status::Active {
+        for m in &members {
+            cancel_running(hub, m);
+        }
+    } else if before != Status::Active {
+        runner::resume_all(hub);
+    }
+    if (to == Status::Active) != (before == Status::Active) {
+        let kind = if to == Status::Active {
+            "group_resumed"
+        } else {
+            "group_paused"
+        };
+        hub.crew.audit.record(
+            None,
+            kind,
+            json!({"id": g.id, "name": g.name, "from": before.as_str(), "device": origin}),
+        );
+        hub.broadcast(events::group_changed(id));
+        for m in &members {
+            hub.broadcast(events::crewmate_updated(m));
+        }
+    }
+    Ok(group_json(hub, &g, &members))
+}
+
+/// `CrewmateSetGroup`: `group` of `None` is the default group. Moving a crewmate into a paused group holds it at
+/// once (its running task is cancelled, error `paused`); moving it out of one lets its queue run, if its own
+/// status allows.
 fn set_group(hub: &Hub, id: &str, group: Option<&str>) -> Result<Value, Failure> {
     let store = &hub.crew.store;
     let before = store.group_of(id);
@@ -181,6 +224,15 @@ fn set_group(hub: &Hub, id: &str, group: Option<&str>) -> Result<Value, Failure>
         .map_err(|_| format!("crewmate {id} not found"))?;
     let after = store.group_of(id);
     if before != after {
+        let paused = |g: &Option<String>| {
+            g.as_deref()
+                .is_some_and(|g| store.group_status(g) != Status::Active)
+        };
+        if paused(&after) && !paused(&before) {
+            cancel_running(hub, id);
+        } else if paused(&before) && !paused(&after) {
+            runner::resume_all(hub);
+        }
         hub.crew.audit.record(
             Some(id),
             "config_changed",

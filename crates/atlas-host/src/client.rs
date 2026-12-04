@@ -178,6 +178,8 @@ const QUICK: &[&str] = &[
     "group_create",
     "group_delete",
     "group_list",
+    "group_pause",
+    "group_resume",
     "group_update",
     "info",
     "lsp_apply_edit_result",

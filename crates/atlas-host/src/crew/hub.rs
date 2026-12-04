@@ -16,11 +16,13 @@ use super::telegram::TelegramBridge;
 use super::{PushToken, pane, push, runner, schedule, triggers};
 use crate::server::Hub;
 
-/// What holds a crewmate (`CrewHub::may_start`): the server's kill switch, or the crewmate's own status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What holds a crewmate (`CrewHub::may_start`): the server's kill switch, its group's status, or its own status.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Hold {
     /// `crew_pause`: the whole server.
     Server,
+    /// `group_pause` (or a group status file that cannot be read): the crewmate's group, by id.
+    Group(String),
     /// `crewmate_pause` (or a `status.json` that cannot be read).
     Paused,
     /// `crewmate_archive`.
@@ -127,11 +129,15 @@ impl CrewHub {
     /// The one question every path that starts work asks (a queued task, a routine, an interval or
     /// schedule trigger, a webhook, a GitHub event, a watched file, a service, a crewmate chain, a restart's
     /// recovery): may this crewmate start something now? `Ok` when nothing holds it. Otherwise the answer
-    /// names what does, in this order: the server's kill switch (`crew_pause`), then the crewmate's own status
-    /// (`crewmate_pause`, `crewmate_archive`). The crewmate's group goes between the two (#801, `group_pause`).
+    /// names what does, in this order: the server's kill switch (`crew_pause`), then the crewmate's group
+    /// (`group_pause`), then the crewmate's own status (`crewmate_pause`, `crewmate_archive`). So a crewmate
+    /// whose own status is `active` is still held by a paused group, and `crewmate_resume` does not lift it.
     pub(crate) fn may_start(&self, crewmate_id: &str) -> Result<(), Hold> {
         if self.is_paused() {
             return Err(Hold::Server);
+        }
+        if let Some(group) = self.store.group_holding(crewmate_id) {
+            return Err(Hold::Group(group));
         }
         match self.store.crewmate_status(crewmate_id) {
             store::Status::Active => Ok(()),

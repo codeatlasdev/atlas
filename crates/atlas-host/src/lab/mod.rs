@@ -151,6 +151,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::GroupCreate { .. }
         | C::GroupUpdate { .. }
         | C::GroupDelete { .. }
+        | C::GroupPause { .. }
+        | C::GroupResume { .. }
         | C::CrewmateTask { .. }
         | C::CrewmateAttachmentPut { .. }
         | C::CrewmateAttachment { .. }

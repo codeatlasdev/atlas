@@ -2,7 +2,6 @@
 	import { Tooltip } from "@codeatlasdev/ui";
 	import { Play, RotateCw, ScrollText, Square, SquareTerminal } from "@lucide/svelte";
 	import type { Component } from "svelte";
-	import { guarded } from "#lib/components/tooltipGuard.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { kbd } from "#lib/keys.ts";
 
@@ -94,7 +93,7 @@
 			{#snippet triggerChild(props)}
 				<!-- The kit's own wrapper button would nest this one; the control is the trigger. -->
 				<button
-					{...guarded(props)}
+					{...props}
 					class="b"
 					disabled={b.off}
 					aria-label={b.label}

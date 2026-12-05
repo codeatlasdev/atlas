@@ -606,8 +606,8 @@
 	.row:hover {
 		background: var(--ca-action-hover);
 	}
-	/* Keyboard cursor: only visible during keyboard navigation (lib/native.ts sets data-kbd). */
-	:global([data-kbd]) .row.cur:focus {
+	/* Keyboard cursor: only visible during keyboard navigation (app.html sets data-ca-focus). */
+	:global([data-ca-focus="keyboard"]) .row.cur:focus {
 		box-shadow: inset 0 0 0 1px var(--space-accent, var(--ca-brand-main));
 	}
 	.row:focus {

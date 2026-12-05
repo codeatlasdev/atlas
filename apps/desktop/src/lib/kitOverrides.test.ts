@@ -26,18 +26,20 @@ test("app.css has no per-component disabled rule for the kit's buttons", () => {
 	expect(css).not.toMatch(/\.ca-btn[^{]*aria-disabled/);
 });
 
-// `nativeFeel()` (kit) sets `html[data-ca-native]`, and base.css then owns: no outline without `data-kbd`, no link/image drag,
+// `nativeFeel()` (kit) sets `html[data-ca-native]`, and base.css then owns: no link/image drag,
 // no overscroll. app.css kept its own copies from before the kit had them; only the
 // keyboard ring's look (Atlas's offset) is ours.
 test("app.css leaves the native-feel rules the kit now owns to the kit", () => {
-	expect(css).not.toMatch(/html:not\(\[data-kbd\]\)/);
+	expect(css).not.toMatch(/data-kbd/);
 	expect(css).not.toMatch(/-webkit-user-drag/);
 	expect(css).not.toMatch(/^button,\s*\n\[role="button"\],/m);
 	expect(css).not.toMatch(/overscroll-behavior/);
 });
 
-test("the keyboard ring is the one rule app.css still owns", () => {
-	expect(css).toMatch(/html\[data-kbd\] :focus-visible\s*\{[^}]*outline:\s*2px solid var\(--ca-focus-ring\)/);
+// Kit 5.0 owns the ring and its modality (`html[data-ca-focus]`, #1229): app.css only moves it closer to the control.
+test("the keyboard ring is the kit's; app.css only sets its offset", () => {
+	expect(css).toMatch(/:root\s*\{[^}]*--ca-focus-ring-offset:\s*1px/);
+	expect(css).not.toMatch(/html\[data-ca-focus[^{]*:focus-visible/);
 });
 
 // Incident (ui#136, fixed in kit 4.0.0): `nativeFeel()` filtered the context menu by `.selectable` while its CSS opted

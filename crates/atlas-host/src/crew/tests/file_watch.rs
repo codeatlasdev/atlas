@@ -130,10 +130,11 @@ async fn an_edited_glob_stops_the_old_pattern_and_starts_the_new_one() {
     // The new watcher fired, so the rescan that aborted the old one already ran: the old pattern
     // must stay dead across a window of several rescans. `touch_until_fired` writes `b.txt` again
     // every 600 ms (longer than the 200 ms debounce) until the new watcher fires, so a write the new
-    // watcher reports late is a real change and a legitimate `b.txt` task. Every fire after the edit
-    // carries the stored prompt (`txt: `, re-read when it fires): each must name `b.txt`, and there
-    // can be no more of them than writes of `b.txt` (one write fired twice, or two live watchers,
-    // would exceed it); a fire of the old watcher would name `c.md` (or `a.md`).
+    // watcher reports late is a real change and a legitimate `b.txt` task: the number of `b.txt`
+    // tasks is not this test's subject (it can only be bounded by the writes, which says nothing
+    // about which write fired). Every fire after the edit carries the stored prompt (`txt: `,
+    // re-read when it fires), so a fire of the old watcher shows up as a `txt: ` task naming `c.md`
+    // (or `a.md`): each one must name `b.txt`.
     touch(&watched, "c.md");
     quiet(1).await;
     let after_edit: Vec<String> = fired(&client, &id)

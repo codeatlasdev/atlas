@@ -128,11 +128,15 @@ pub(crate) async fn handle_coded(
             attachments,
             t::Marks { ui, dictated },
         ),
-        HostCmd::CrewmateLimitsSet { id, memory_max } => {
+        HostCmd::CrewmateLimitsSet {
+            id,
+            memory_max,
+            concurrency,
+        } => {
             if origin.starts_with("crewmate:") {
                 return Err("only the owner can change a crewmate's limits".into());
             }
-            s::set_limits(hub, &id, memory_max).await
+            s::set_limits(hub, &id, memory_max, concurrency).await
         }
         HostCmd::CrewSettingsSet {
             short_replies,

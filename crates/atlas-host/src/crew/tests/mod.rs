@@ -30,6 +30,7 @@
 //! | `isolation`   | crewmates as their own Linux users (#200): create/delete, files, hooks, engines |
 //! | `hygiene`     | chain loops, GitHub dedupe and baseline, a delete with a turn still running |
 //! | `slot_limits` | agent slots and memory caps per group and per crewmate (#807): group busy, the coded refusal, the caps and their OOM message, the files |
+//! | `concurrency` | several tasks of one crewmate at once, each in its own worktree, removed at its end (#802) |
 //! | `limits`      | name/role/prompt limits (characters, not bytes)                          |
 //! | `mobile_payloads` | the audit, usage, engine-limits and settings replies the phone's crew screens read |
 //! | `push`        | `push_register`: the token and its relay grant, the phone's wire shape   |
@@ -82,6 +83,8 @@ mod automations;
 mod capture;
 #[cfg(unix)]
 mod clean_tree;
+#[cfg(unix)]
+mod concurrency;
 #[cfg(unix)]
 mod crewmate_state;
 #[cfg(unix)]

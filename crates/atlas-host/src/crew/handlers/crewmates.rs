@@ -117,10 +117,12 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         });
         // The card a task is parked on (a guard refused it, a UI task owes captures, a question, a secret, a
         // sign-in): the task whose runner is held, else the newest parked one.
-        let waiting = running_task
-            .as_deref()
-            .and_then(|id| hub.crew.store.task(&b.id, id))
-            .filter(parked)
+        let waiting = hub
+            .crew
+            .runners
+            .running_tasks(&b.id)
+            .iter()
+            .find_map(|id| hub.crew.store.task(&b.id, id).filter(parked))
             .or_else(|| {
                 hub.crew
                     .store
@@ -172,6 +174,16 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
             let pane_key = pane::key(&b.id, &task_id);
             v["running_task"] = json!({ "id": task_id, "pane": pane_key });
         }
+        // Several tasks at once (`concurrency` above 1, #802): all of them, oldest first, as `running_task` is.
+        let running_tasks = hub.crew.runners.running_tasks(&b.id);
+        if running_tasks.len() > 1 {
+            v["running_tasks"] = json!(
+                running_tasks
+                    .iter()
+                    .map(|t| json!({ "id": t, "pane": pane::key(&b.id, t) }))
+                    .collect::<Vec<_>>()
+            );
+        }
         if let Some(pa) = pending_approval {
             v["pending_approval"] = pa;
         }
@@ -203,8 +215,15 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         }
         // What this crewmate may use on its own (`limits.json`, #807); absent while it has no limit of its own.
         let limits = hub.crew.store.crewmate_limits(&b.id);
-        if limits.memory_max.is_some() {
-            v["limits"] = json!({ "memory_max": limits.memory_max });
+        if limits.memory_max.is_some() || limits.concurrency.is_some() {
+            let mut l = json!({});
+            if let Some(m) = limits.memory_max {
+                l["memory_max"] = json!(m);
+            }
+            if let Some(n) = limits.concurrency {
+                l["concurrency"] = json!(n);
+            }
+            v["limits"] = l;
         }
         if let Some(engine) = &b.engine {
             let approval_supported = crate::crew::engine::can_ask(&engine.kind);

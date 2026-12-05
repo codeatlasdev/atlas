@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "f7b1cde38e2c9040706fef00fb54207b5cd30e00"
+source_sha: "0dd6ed1ceb1eddf1e38003a752838907f2247ffc"
 translation: machine
 ---
 
@@ -202,6 +202,15 @@ Um crew server pode rodar os crews de vários projetos. Um **grupo** é o crew d
 - **Nomes.** De 1 a 40 caracteres, únicos no servidor sem diferenciar maiúsculas.
 - **Excluir** é recusado enquanto o grupo tem membros (`crew.group.not_empty`): mova-os para fora com `crewmate_set_group` primeiro.
 - Toda mudança é auditada (`group_created`, `group_updated`, `group_deleted` no crew; `config_changed` com `field: "group"` no crewmate) e enviada como `group_changed`, também quando um crewmate membro é excluído. O processo de um crewmate não pode ler nem alterar grupos (`crew.group.forbidden`).
+
+### Várias tarefas de um crewmate ao mesmo tempo
+
+Um crewmate roda uma tarefa por vez, a menos que tenha `concurrency` (`crewmate_limits_set {id, concurrency}`, de 1 a 8, padrão 1; `0` tira o limite; guardado em `crew/<id>/limits.json`, listado em `limits`; só para um crewmate com projeto Git, senão `hostd.invalid_argument`). Com `concurrency: N`, até N tarefas dele rodam ao mesmo tempo, e cada uma trabalha em **um worktree próprio**, `<pasta do crewmate>/tasks/<id da tarefa>` (`/var/lib/atlas-cm/<slug>/tasks/<id da tarefa>` para um crewmate que roda como o próprio usuário, criado pelo git do crewmate no clone dele; o provisionamento cria `tasks/`), um worktree ligado ao clone do crewmate na base da tarefa, em uma branch `atlas/<id do crewmate>/task-<id da tarefa>/<base>`. Nenhuma tarefa vê a branch nem as mudanças não commitadas de outra. Quando a tarefa termina (done, failed ou cancelled) o worktree dela é removido e o que ela deixou (edições, arquivos novos, commits que nenhum remote tem) fica em `crew/<id do crewmate>/leftover-<id da tarefa>` e é auditado (`leftover_saved`), nunca descartado. Uma tarefa que um restart interrompeu retoma no worktree dela. Compartilhados pelas tarefas: o arquivo de memória e os segredos do crewmate. Um crewmate com `concurrency: 1` continua na sua única árvore, e cada tarefa começa limpa na base dela ([acima](#uma-árvore-limpa-para-cada-tarefa)).
+
+- **Vagas.** Cada tarefa concorrente ocupa uma vaga do servidor e uma do grupo, como qualquer agente: com `max_agents` atingido a próxima espera (`waiting_for: "server busy"`, ou `"group busy"`).
+- **Memória.** O leaf do crewmate guarda todos os agentes dele, então o `memory.max` é o limite (o dele, o do grupo ou o do servidor) vezes `concurrency`; o `memory_budget` conta assim. Uma morte por falta de memória encerra todos os agentes do leaf e informa esse total.
+- **Sem serviços.** Dois `atlas dev` do mesmo repositório em um servidor são uma questão em aberto ([#695](https://github.com/codeatlasdev/atlas/issues/695)): até ser respondida, uma tarefa que roda ao lado de outras é instruída a não iniciar serviços.
+- O `crewmate_list` traz `running_tasks` (todas as tarefas em execução, a mais antiga primeiro) enquanto mais de uma roda; `running_task` continua sendo a mais antiga. Pausar um crewmate ou o grupo dele cancela todas.
 
 ### Vagas de agente e limites de memória por grupo e por crewmate
 

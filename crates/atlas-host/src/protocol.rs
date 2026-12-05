@@ -700,11 +700,15 @@ pub enum HostCmd {
     },
     /// Set what one crewmate may use (cap `crew_limits`, `crew/<id>/limits.json`); what is absent stays. `memory_max`:
     /// bytes its agent may use (at least 64 MiB; `0` takes it off, its group's and then the server's cap apply).
-    /// Replies with the crewmate as `crewmate_list` shows it.
+    /// `concurrency`: tasks it runs at once, each in a worktree of its own (1 to 8; `0` takes it off, back to 1; only a
+    /// crewmate with a Git project, `hostd.invalid_argument` otherwise). Replies with the crewmate as `crewmate_list`
+    /// shows it.
     CrewmateLimitsSet {
         id: String,
         #[serde(default)]
         memory_max: Option<u64>,
+        #[serde(default)]
+        concurrency: Option<usize>,
     },
     /// Put a crewmate in `group`, or back in the default group when `group` is absent or `null`. Replies with the
     /// crewmate as `crewmate_list` shows it.

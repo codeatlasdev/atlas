@@ -201,6 +201,15 @@ A crew server can run the crews of several projects. A **group** is one project'
 - **Delete** is refused while the group has members (`crew.group.not_empty`): move them out with `crewmate_set_group` first.
 - Every change is audited (`group_created`, `group_updated`, `group_deleted` crew-wide; `config_changed` with `field: "group"` on the crewmate) and pushed as `group_changed`, also when a member crewmate is deleted. A crewmate's own process can neither read nor change groups (`crew.group.forbidden`).
 
+### Several tasks of one crewmate at once
+
+A crewmate runs one task at a time unless it has a `concurrency` (`crewmate_limits_set {id, concurrency}`, 1 to 8, default 1; `0` takes it off; stored in `crew/<id>/limits.json`, listed in `limits`; only a crewmate with a Git project, else `hostd.invalid_argument`). With `concurrency: N` up to N of its tasks run at once, and each works in **a worktree of its own**, `<crewmate dir>/tasks/<task id>` (`/var/lib/atlas-cm/<slug>/tasks/<task id>` for a crewmate that runs as its own user, made by the crewmate's git in its clone; provisioning makes `tasks/`), a linked worktree of the crewmate's clone at the task's base on a branch `atlas/<crewmate id>/task-<task id>/<base>`. No task sees another's branch or uncommitted changes. When the task ends (done, failed or cancelled) its worktree is removed and what it left (edits, new files, commits no remote has) is kept on `crew/<crewmate id>/leftover-<task id>` and audited (`leftover_saved`), never discarded. A task a restart interrupted resumes in its own worktree. Shared by the tasks: the crewmate's memory file and secrets. A crewmate with `concurrency: 1` keeps working in its one tree, each task starting clean at its base ([above](#a-clean-tree-for-every-task)).
+
+- **Slots.** Every concurrent task takes a slot of the server and one of its group, like any agent: with `max_agents` reached the next one waits (`waiting_for: "server busy"`, or `"group busy"`).
+- **Memory.** The crewmate's leaf holds all its agents, so its `memory.max` is the cap (its own, its group's or the server's) times `concurrency`; `memory_budget` counts it that way. An OOM kill ends every agent of the leaf and names that total.
+- **No services.** Two `atlas dev` of one repository on one server are an open question ([#695](https://github.com/codeatlasdev/atlas/issues/695)): until it is answered a task that runs beside others is told not to start services.
+- `crewmate_list` carries `running_tasks` (every running task, oldest first) while more than one runs; `running_task` stays the oldest. Pausing a crewmate or its group cancels all of them.
+
 ### Agent slots and memory caps per group and per crewmate
 
 The server's `max_agents` is shared out by group, and the memory cap by crewmate (cap `crew_limits`).

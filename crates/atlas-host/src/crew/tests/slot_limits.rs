@@ -20,12 +20,12 @@ use crate::crew::store::{CrewSettings, CrewStore};
 const GIB: u64 = 1 << 30;
 
 /// Holds the agent-binary lock of one test and clears the override when it ends.
-struct Guard {
+pub(super) struct Guard {
     _lock: tokio::sync::MutexGuard<'static, ()>,
 }
 
 impl Guard {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         Self {
             _lock: lock_agent_bin().await,
         }
@@ -48,7 +48,7 @@ fn code_of(e: &anyhow::Error) -> Coded {
 
 /// An agent that holds until `<dir>/release` exists and, as it starts, writes the panes that are alive to
 /// `<dir>/seen` (one line per start): the test reads what ran at once from it, not from a poll that can miss.
-fn holding_agent(dir: &Path) -> PathBuf {
+pub(super) fn holding_agent(dir: &Path) -> PathBuf {
     let live = dir.join("live");
     std::fs::create_dir_all(&live).unwrap();
     fake_agent(
@@ -65,7 +65,7 @@ fn holding_agent(dir: &Path) -> PathBuf {
 }
 
 /// The most agents of `members` that were alive at the same time, from `seen`.
-fn peak_of(dir: &Path, members: &[&str]) -> usize {
+pub(super) fn peak_of(dir: &Path, members: &[&str]) -> usize {
     std::fs::read_to_string(dir.join("seen"))
         .unwrap_or_default()
         .lines()
@@ -82,7 +82,7 @@ fn peak_of(dir: &Path, members: &[&str]) -> usize {
         .unwrap_or(0)
 }
 
-async fn send(client: &HostClient, crewmate: &str) -> String {
+pub(super) async fn send(client: &HostClient, crewmate: &str) -> String {
     let v = client
         .call(
             "crewmate_task",
@@ -93,7 +93,7 @@ async fn send(client: &HostClient, crewmate: &str) -> String {
     v["task"]["id"].as_str().unwrap().to_string()
 }
 
-async fn task_of(client: &HostClient, crewmate: &str, task: &str) -> Value {
+pub(super) async fn task_of(client: &HostClient, crewmate: &str, task: &str) -> Value {
     let v = client
         .call("crewmate_tasks", json!({"id": crewmate, "limit": 50}))
         .await
@@ -108,7 +108,7 @@ async fn task_of(client: &HostClient, crewmate: &str, task: &str) -> Value {
 }
 
 /// Wait until the task is `queued` with `waiting_for` = `word`.
-async fn waits_for(client: &HostClient, crewmate: &str, task: &str, word: &str) {
+pub(super) async fn waits_for(client: &HostClient, crewmate: &str, task: &str, word: &str) {
     let start = Instant::now();
     loop {
         let t = task_of(client, crewmate, task).await;
@@ -123,7 +123,7 @@ async fn waits_for(client: &HostClient, crewmate: &str, task: &str, word: &str) 
     }
 }
 
-async fn running(client: &HostClient, crewmate: &str, task: &str) {
+pub(super) async fn running(client: &HostClient, crewmate: &str, task: &str) {
     let start = Instant::now();
     loop {
         let t = task_of(client, crewmate, task).await;
@@ -138,7 +138,7 @@ async fn running(client: &HostClient, crewmate: &str, task: &str) {
     }
 }
 
-async fn group(client: &HostClient, name: &str, members: &[&str]) -> String {
+pub(super) async fn group(client: &HostClient, name: &str, members: &[&str]) -> String {
     let g = client
         .call("group_create", json!({"name": name}))
         .await
@@ -153,7 +153,7 @@ async fn group(client: &HostClient, name: &str, members: &[&str]) -> String {
     id
 }
 
-async fn set_servers_agents(client: &HostClient, n: usize) {
+pub(super) async fn set_servers_agents(client: &HostClient, n: usize) {
     client
         .call("crew_settings_set", json!({"max_agents": n}))
         .await

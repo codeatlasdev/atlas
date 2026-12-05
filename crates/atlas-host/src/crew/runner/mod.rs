@@ -1,8 +1,10 @@
-//! One-at-a-time FIFO task runner per crewmate.
+//! FIFO task runner per crewmate.
 //!
 //! Each crewmate has a `CrewmateRunner` with an in-memory queue and one background worker task. The
 //! worker pops tasks, runs each one (a conversational engine turn, or the agent in a terminal), waits
-//! for it to finish (or times out after 2 h) and updates the task state.
+//! for it to finish (or times out after 2 h) and updates the task state. One task at a time, unless the crewmate's
+//! `concurrency` (`limits.json`, #802) says more: the worker then starts up to that many at once, each in a
+//! worktree of its own (`tree`), and ends when the queue is empty and the last one has ended.
 //!
 //! | file           | what it owns                                                      |
 //! |----------------|-------------------------------------------------------------------|
@@ -15,6 +17,7 @@
 //! | `github`       | GitHub login a project needs                                      |
 //! | `reporting`    | a GitHub task's reply comment: posted, edited, finished           |
 //! | `slots`        | how many agents run at once on the server                          |
+//! | `tree`         | the worktree of a task that runs beside others (`concurrency`)    |
 //! | `outcome`      | waiting for the agent, recording and announcing the result        |
 //! | `guard`, `tape`| refusing work that weakens tests, strays, invents or overclaims   |
 //! | `summary`      | short replies                                                     |
@@ -44,6 +47,8 @@ pub(crate) use slots::BUSY as SERVER_BUSY;
 pub(crate) use slots::TEST_MAX_AGENTS;
 mod summary;
 mod tape;
+mod tree;
+pub(crate) use tree::tasks_at_once_of;
 #[cfg(test)]
 mod testing;
 
@@ -88,8 +93,8 @@ const TASK_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
 struct CrewmateRunner {
     queue: VecDeque<Task>,
-    /// task_id of the currently executing task.
-    running: Option<String>,
+    /// task_ids of the tasks executing now, oldest first (several only with `concurrency` above 1).
+    running: Vec<String>,
     notify: Arc<tokio::sync::Notify>,
     /// True while a tokio worker task is alive for this crewmate.
     worker_active: bool,
@@ -99,7 +104,7 @@ impl CrewmateRunner {
     fn new() -> Self {
         Self {
             queue: VecDeque::new(),
-            running: None,
+            running: vec![],
             notify: Arc::new(tokio::sync::Notify::new()),
             worker_active: false,
         }
@@ -115,9 +120,18 @@ impl RunnerMap {
         Self(Mutex::new(HashMap::new()))
     }
 
-    /// Return the task_id currently running for `crewmate_id`, if any.
+    /// Return the task_id currently running for `crewmate_id`, if any (the oldest, with several running).
     pub fn running_task(&self, crewmate_id: &str) -> Option<String> {
-        self.0.lock().get(crewmate_id)?.running.clone()
+        self.0.lock().get(crewmate_id)?.running.first().cloned()
+    }
+
+    /// Every task running for `crewmate_id`, oldest first.
+    pub fn running_tasks(&self, crewmate_id: &str) -> Vec<String> {
+        self.0
+            .lock()
+            .get(crewmate_id)
+            .map(|r| r.running.clone())
+            .unwrap_or_default()
     }
 
     /// Drop the runner of a deleted crewmate once its worker has ended (`run_worker` expects its
@@ -200,7 +214,7 @@ pub(crate) fn cancel_all(hub: &Hub, reason: &str) {
     let running: Vec<(String, String)> = {
         let map = hub.crew.runners.0.lock();
         map.iter()
-            .filter_map(|(c, r)| r.running.clone().map(|t| (c.clone(), t)))
+            .flat_map(|(c, r)| r.running.iter().map(|t| (c.clone(), t.clone())))
             .collect()
     };
     for (crewmate_id, task_id) in running {
@@ -274,7 +288,7 @@ pub(crate) fn cancel_with(
             let before = runner.queue.len();
             runner.queue.retain(|t| t.id != task_id);
             let removed_from_queue = runner.queue.len() < before;
-            is_running = runner.running.as_deref() == Some(task_id);
+            is_running = runner.running.iter().any(|t| t == task_id);
             if !removed_from_queue && !is_running {
                 return Err(format!(
                     "task {task_id} not found for crewmate {crewmate_id}"
@@ -320,10 +334,48 @@ pub(crate) fn cancel_with(
 
 // ─── worker loop ─────────────────────────────────────────────────────────────
 
+/// A started task, in `running` until this is dropped (the task ended, or panicked): the worker is told, so it starts
+/// the next one.
+struct Running {
+    hub: Arc<Hub>,
+    crewmate_id: String,
+    task_id: String,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let notify = {
+            let mut map = self.hub.crew.runners.0.lock();
+            map.get_mut(&self.crewmate_id).map(|runner| {
+                runner.running.retain(|t| *t != self.task_id);
+                runner.notify.clone()
+            })
+        };
+        if let Some(n) = notify {
+            n.notify_one();
+        }
+    }
+}
+
+/// The concurrency of a crewmate changed: its worker looks again at how many it may start.
+pub(crate) fn limits_changed(hub: &Hub, crewmate_id: &str) {
+    if let Some(r) = hub.crew.runners.0.lock().get(crewmate_id) {
+        r.notify.notify_one();
+    }
+}
+
+/// What the worker does next.
+enum Next {
+    Start(Box<Task>),
+    Wait(Arc<tokio::sync::Notify>),
+    Done,
+}
+
 async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
     loop {
-        // Pop next task from the queue.
-        let task = {
+        // How many may run now: read before the lock (a store read), applied under it.
+        let at_once = tree::tasks_at_once(&hub, &crewmate.id);
+        let next = {
             let mut map = hub.crew.runners.0.lock();
             let runner = map
                 .get_mut(&crewmate.id)
@@ -334,41 +386,38 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                 runner.worker_active = false;
                 return;
             }
-            match runner.queue.pop_front() {
-                Some(t) => {
-                    runner.running = Some(t.id.clone());
-                    t
-                }
-                None => {
-                    runner.worker_active = false;
-                    return;
-                }
+            if !runner.queue.is_empty() && runner.running.len() < at_once {
+                let t = runner.queue.pop_front().expect("queue is not empty");
+                runner.running.push(t.id.clone());
+                Next::Start(Box::new(t))
+            } else if runner.queue.is_empty() && runner.running.is_empty() {
+                runner.worker_active = false;
+                Next::Done
+            } else {
+                // Full, or nothing to start while others run: a task ending, a new one or a new limit wakes it.
+                Next::Wait(runner.notify.clone())
             }
         };
-
-        let task_id = task.id.clone();
-        run_one(&hub, &crewmate, task).await;
-
-        // Clear running.
-        {
-            let mut map = hub.crew.runners.0.lock();
-            if let Some(runner) = map.get_mut(&crewmate.id) {
-                runner.running = None;
+        match next {
+            Next::Done => return,
+            Next::Wait(n) => n.notified().await,
+            Next::Start(task) => {
+                let task = *task;
+                let guard = Running {
+                    hub: hub.clone(),
+                    crewmate_id: crewmate.id.clone(),
+                    task_id: task.id.clone(),
+                };
+                let (hub, crewmate) = (hub.clone(), crewmate.clone());
+                tokio::spawn(async move {
+                    let _running = guard;
+                    let task_id = task.id.clone();
+                    run_one(&hub, &crewmate, task).await;
+                    // The worktree a task of its own had goes with it, before the next one may take its place.
+                    tree::release(&hub, &crewmate, &task_id).await;
+                });
             }
         }
-
-        // If the queue is now empty, wait for a notification before checking again.
-        let notify = {
-            let map = hub.crew.runners.0.lock();
-            map.get(&crewmate.id)
-                .filter(|r| r.queue.is_empty())
-                .map(|r| r.notify.clone())
-        };
-        if let Some(n) = notify {
-            n.notified().await;
-            // Re-check: there may be work now.
-        }
-        let _ = task_id;
     }
 }
 

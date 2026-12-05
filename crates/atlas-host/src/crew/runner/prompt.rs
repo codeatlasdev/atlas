@@ -87,12 +87,23 @@ pub(super) async fn prepare_task(
     } else {
         String::new()
     };
+    // A task that works in a worktree of its own runs beside others of this crewmate (#802): no services.
+    let beside = if std::path::Path::new(&work_dir).starts_with(project::tasks_dir(
+        &hub.crew.dir,
+        &crewmate.id,
+        hub.crew.store.isolated(&crewmate.id).as_ref(),
+    )) {
+        "Other tasks of this crewmate run at the same time, each in its own work tree. \
+         Do not start services (atlas dev) for this task: another task may need the same ports.\n"
+    } else {
+        ""
+    };
     let prompt = task_prompt(
         crewmate,
         &work_dir,
         &memory,
         &format!(
-            "{}{commits}{}{}{}",
+            "{beside}{}{commits}{}{}{}",
             attachments::prompt_block(&staged),
             crate::crew::voice::prompt_note(task),
             super::spoken::instruction(crewmate),
@@ -125,7 +136,23 @@ async fn prepare_work_dir(
     let dir = if let Some(proj) = &crewmate.project {
         // Not checked out yet (a first task, or one sent while the background clone runs): say so on the task.
         let iso = hub.crew.store.isolated(&crewmate.id);
-        let work = project::task_tree(&hub.crew.dir, &crewmate.id, Some(&task.id), iso.as_ref());
+        let resume = task.resumed || super::recover::recovered_wait(task);
+        // The crewmate's own tree, and the task's: the same, unless the crewmate runs several tasks at once (#802), when
+        // each works in a worktree of its own. A task that already has one keeps it (a restart); a resumed task that
+        // has none was started in the crewmate's tree and finishes there.
+        let main = project::task_tree(&hub.crew.dir, &crewmate.id, None, iso.as_ref());
+        let mut work =
+            project::task_tree(&hub.crew.dir, &crewmate.id, Some(&task.id), iso.as_ref());
+        let own_existed = work != main;
+        let own_tree = own_existed
+            || (matches!(proj, ProjectRef::Git { .. })
+                && !resume
+                && super::tree::tasks_at_once(hub, &crewmate.id) > 1);
+        // A worktree that is already there is the task's own work in progress (a second turn, a restart): never reset.
+        let resume = resume || own_existed;
+        if own_tree {
+            work = project::tasks_dir(&hub.crew.dir, &crewmate.id, iso.as_ref()).join(&task.id);
+        }
         if let ProjectRef::Git { url, .. } = proj
             && !crate::crew::spawn::layout::has_checkout(&work)
         {
@@ -144,7 +171,6 @@ async fn prepare_work_dir(
         let mirror = crate::crew::mirror::mirror_for(proj, iso.as_ref(), &git);
         let task_id = task.id.clone();
         let previous = previous_task(hub, &crewmate.id, &task_id);
-        let resume = task.resumed || super::recover::recovered_wait(task);
         let origin_branch = task
             .origin
             .as_ref()
@@ -157,6 +183,7 @@ async fn prepare_work_dir(
                 // The tree starts clean on the task's base. An isolated checkout is fetched by the crewmate itself (from
                 // hostd's mirror unless it has a GitHub token of its own), never by hostd.
                 ProjectRef::Git { branch, .. } => {
+                    let task_branch = project::task_branch(&crewmate.id, &task_id);
                     let start = project::TaskStart {
                         crewmate_id: &crewmate.id,
                         task_id: &task_id,
@@ -164,8 +191,15 @@ async fn prepare_work_dir(
                         branch: branch.as_deref(),
                         pr_branch: origin_branch.as_deref(),
                         resume,
+                        task_branch: own_tree.then_some(task_branch.as_str()),
                     };
-                    for kept in project::start_task(&p, &git, mirror.as_ref(), &start).await? {
+                    // `p` is the crewmate's clone; the task works in its own worktree of it.
+                    let started = if own_tree {
+                        project::start_task_tree(&p, &work, &git, mirror.as_ref(), &start).await?
+                    } else {
+                        project::start_task(&p, &git, mirror.as_ref(), &start).await?
+                    };
+                    for kept in started {
                         hub.crew.audit.record(
                             Some(&crewmate.id),
                             "leftover_saved",
@@ -180,7 +214,11 @@ async fn prepare_work_dir(
                 // A folder of the operator's own: never moved to another branch; brought up to date when it is clean.
                 ProjectRef::Path { .. } => project::refresh_folder(&p, &git).await,
             }
-            Ok::<_, String>(p)
+            Ok::<_, String>(if own_tree && matches!(proj, ProjectRef::Git { .. }) {
+                work.clone()
+            } else {
+                p
+            })
         };
         let cancelled = async {
             loop {

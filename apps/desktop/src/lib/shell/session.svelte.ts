@@ -4,6 +4,7 @@
  */
 import { colorScheme, toast } from "@codeatlasdev/ui";
 import { nativeFeel } from "@codeatlasdev/ui/kit";
+import { reclaimReopenedModals } from "./reopenedModals.ts";
 import { allowContextMenu } from "#lib/contextMenu.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -234,6 +235,8 @@ export function startSession(): () => void {
 	hooks.launchAgent = (id, agent, prompt) => agents.launch(id, agent, { prompt });
 	exposeStores();
 	const stopFeel = nativeFeel({ blockZoom: true, allowContextMenu });
+	// A dialog opened again during its exit is the modal it was (kit workaround, shell/reopenedModals.ts, ui#1789).
+	const stopReopened = reclaimReopenedModals();
 	// A press on a terminal/browser closes menus and popovers like a press on the page does.
 	const stopNativeClicks = startNativeClicks();
 	// A press on a native view gives it the keyboard, even when a closing menu restores focus to its trigger.
@@ -286,6 +289,7 @@ export function startSession(): () => void {
 		agents.dispose();
 		crew.dispose();
 		stopFeel();
+		stopReopened();
 		stopNativeClicks();
 		stopNativeFocus();
 		stopHitMap();

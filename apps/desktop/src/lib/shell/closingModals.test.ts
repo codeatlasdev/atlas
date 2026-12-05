@@ -24,6 +24,7 @@ const { flushSync, mount, unmount, createRawSnippet } = await import("svelte");
 const { proxy } = await import("svelte/internal/client");
 const { realKitComponent } = await import("../../../test/uiKit.ts");
 const { until } = await import("../../../test/until.ts");
+const { reclaimReopenedModals } = await import("./reopenedModals.ts");
 
 const EXIT_MS = 150;
 const modals = new Set<Element>();
@@ -88,12 +89,15 @@ afterAll(() => {
 });
 
 let host: HTMLElement;
+let stop = () => {};
 const apps: unknown[] = [];
 beforeEach(() => {
 	host = document.createElement("div");
 	document.body.append(host);
 });
 afterEach(() => {
+	stop();
+	stop = () => {};
 	while (apps.length) unmount(apps.pop());
 	modals.clear();
 	exits.clear();
@@ -234,4 +238,55 @@ test("a popover dismissed by a press outside it lets the next click through once
 test("app.css gives a closing kit floating layer pointer-events: none (menus, popovers, tooltips)", () => {
 	const css = readFileSync(new URL("../../app.css", import.meta.url), "utf8");
 	expect(css).toMatch(/\[popover\]\[data-state="closed"\]\s*\{[^}]*pointer-events:\s*none/);
+});
+
+// codeatlasdev/ui#1789 (still open on 5.0.0): a dialog opened again during its exit keeps the node, but the kit's release
+// (close(), inert, show()) is never undone, so it stays non-modal and inert and nobody can use it. Atlas's own module
+// (`reopenedModals.ts`) makes it the modal it was; this fails without it.
+test("opening the dialog again during its exit makes it the modal it was (no inert dialog)", async () => {
+	stop = reclaimReopenedModals();
+	const { props, dialog } = await openKit("Dialog");
+	pressScrim(dialog);
+	flushSync();
+	await frames();
+	expect(dialog.matches(":modal")).toBe(false);
+	props.open = true;
+	flushSync();
+	await Promise.resolve();
+	expect(dialog.getAttribute("data-state")).toBe("open");
+	expect(dialog.matches(":modal")).toBe(true);
+	expect(dialog.inert).toBe(false);
+	const next = addNextButton();
+	expect(press(next)).toBe(false);
+	expect(press(dialog.querySelector("button.in"))).toBe(true);
+	// The old exit ends now (the kit had its animation to wait for): a dialog that was opened again is not removed.
+	finishExits();
+	await frames();
+	expect(dialog.isConnected).toBe(true);
+});
+
+// Kit 5.0 (ui#1334, `createPresence` ignores animations that never end): a spinner inside a closing modal must not keep it
+// mounted. Atlas's old module cancelled such animations by hand; this runs the real kit with one in the dialog.
+test("a spinner that never ends inside a closing modal does not keep it mounted", async () => {
+	const { props, dialog } = await openKit("Dialog");
+	const forever = {
+		playState: "running",
+		finished: new Promise(() => {}),
+		effect: { getComputedTiming: () => ({ endTime: Infinity }) },
+		cancel() {},
+		finish() {},
+	};
+	const base = Element.prototype.getAnimations;
+	Element.prototype.getAnimations = function (o) {
+		return [...base.call(this, o), ...(this === dialog ? [forever] : [])];
+	};
+	try {
+		props.open = false;
+		flushSync();
+		await frames();
+		await endExit(dialog);
+		expect(document.querySelector("dialog")).toBeNull();
+	} finally {
+		Element.prototype.getAnimations = base;
+	}
 });

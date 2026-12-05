@@ -731,7 +731,14 @@ async fn start_path_file() {
     r.pause_held().await;
     r.client.call("shutdown", json!({})).await.ok();
     tokio::time::sleep(Duration::from_millis(500)).await;
+    let before = crate::crew::triggers::test_watching(&format!("{}:file", r.free)).0;
     let client = daemon(&r.dir).await;
+    // The watcher starts on hostd's first rescan and never sees a change made before it watches:
+    // write only once it runs (the hook counts the watchers started in this process).
+    until("the free crewmate's watcher", async || {
+        (crate::crew::triggers::test_watching(&format!("{}:file", r.free)).0 > before).then_some(())
+    })
+    .await;
     std::fs::write(watched.path().join("a.txt"), "x").unwrap();
     until("the free crewmate's task from the file", async || {
         (!tasks_of(&client, &r.free).await.is_empty()).then_some(())

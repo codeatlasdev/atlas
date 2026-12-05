@@ -157,6 +157,12 @@ fn write_atomic_via(
 /// cover the rest for about 250 ms. A replace that outlasts them (a writer descheduled in the middle of the replace, an
 /// antivirus scan holding the temp file longer) still shows as the error.
 pub fn read_replaced(path: &Path) -> io::Result<Vec<u8>> {
+    read_replaced_observing(path, || {})
+}
+
+/// [`read_replaced`] that calls `on_gap` each time it meets the missing name and is about to wait it out: the seam that
+/// lets a test close a gap only after the reader has seen it, instead of timing the writer against the scheduler.
+fn read_replaced_observing(path: &Path, mut on_gap: impl FnMut()) -> io::Result<Vec<u8>> {
     let mut attempt = 0;
     loop {
         match fs::read(path) {
@@ -166,8 +172,7 @@ pub fn read_replaced(path: &Path) -> io::Result<Vec<u8>> {
                     && e.kind() == io::ErrorKind::NotFound
                     && replace_in_flight(path) =>
             {
-                #[cfg(test)]
-                NOT_FOUND_RETRIES.with(|c| c.set(c.get() + 1));
+                on_gap();
             }
             // The replace may have ended between the failed open and the look for its temp file: one more open.
             Err(e) if e.kind() == io::ErrorKind::NotFound => return fs::read(path),
@@ -176,12 +181,6 @@ pub fn read_replaced(path: &Path) -> io::Result<Vec<u8>> {
         std::thread::sleep(std::time::Duration::from_millis(1 << attempt));
         attempt += 1;
     }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// How many `NotFound` opens this thread's [`read_replaced`] waited out (tests only): proof that a test met the gap.
-    static NOT_FOUND_RETRIES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// [`read_replaced`] as UTF-8 text.
@@ -352,58 +351,80 @@ mod tests {
     /// net. The writer keeps the name present almost always (`sys::replace_file`: POSIX rename, `std::fs::rename` only
     /// where that cannot be done at all), but the POSIX rename is not atomic against an open either, and a replace of
     /// another writer or a filesystem that does leave it missing for a moment is not ours to promise about. The
-    /// replace step is given as one that removes the target, waits 5 ms and renames, so the window is open on every OS
-    /// and for every write: a reader still gets the old file or the new one.
+    /// replace step is given as one that removes the target and renames only after the reader has met the missing
+    /// name (and the reader holds its retry until the rename is done), so every gap is met and closed in a fixed order
+    /// on every OS, whatever the load of the machine (#855: a fixed 3 ms gap timed against the reader's budget failed
+    /// on a loaded Windows runner). A reader still gets the old file or the new one.
     #[test]
     fn a_reader_survives_a_replace_that_leaves_the_name_missing_for_a_while() {
+        use std::sync::atomic::AtomicU32;
+        const GAPS: u32 = 39;
+        fn wait_until(what: &str, cond: impl Fn() -> bool) {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while !cond() {
+                assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+                std::thread::yield_now();
+            }
+        }
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("status.json");
         write_atomic(&path, b"0", Mode::Default).unwrap();
         let done = Arc::new(AtomicBool::new(false));
+        // Gaps the reader has met / gaps the writer has closed again.
+        let (met, closed) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
         let reader = {
-            let (path, done) = (path.clone(), done.clone());
+            let (path, done, met, closed) =
+                (path.clone(), done.clone(), met.clone(), closed.clone());
             std::thread::spawn(move || {
                 let mut opens = 0u32;
                 while !done.load(Ordering::Relaxed) {
-                    let got = read_to_string_replaced(&path).unwrap_or_else(|e| {
+                    let got = read_replaced_observing(&path, || {
+                        let gap = met.fetch_add(1, Ordering::SeqCst) + 1;
+                        wait_until("the writer to close the gap", || {
+                            closed.load(Ordering::SeqCst) >= gap
+                        });
+                    })
+                    .map(String::from_utf8)
+                    .unwrap_or_else(|e| {
                         panic!("the name was missing for a reader after {opens} opens: {e}")
-                    });
+                    })
+                    .unwrap();
                     assert!(got.parse::<u32>().is_ok(), "{got:?}");
                     opens += 1;
                 }
-                (opens, NOT_FOUND_RETRIES.with(std::cell::Cell::get))
+                opens
             })
         };
-        let delete_then_rename = |from: &Path, to: &Path| {
-            fs::remove_file(to)?;
-            // Held open by spinning, not sleeping: a sleep on a loaded CI runner (macOS) can outlast the reader's
-            // whole budget, which says nothing about the reader.
-            let until = std::time::Instant::now() + std::time::Duration::from_millis(3);
-            while std::time::Instant::now() < until {
-                std::hint::spin_loop();
-            }
-            fs::rename(from, to)
-        };
-        for n in 1..40 {
+        let mut gap = 0;
+        for n in 1..=GAPS {
             write_atomic_via(
                 &path,
                 n.to_string().as_bytes(),
                 Mode::Default,
-                delete_then_rename,
+                |from: &Path, to: &Path| {
+                    fs::remove_file(to)?;
+                    gap += 1;
+                    wait_until("the reader to meet the missing name", || {
+                        met.load(Ordering::SeqCst) >= gap
+                    });
+                    fs::rename(from, to)?;
+                    closed.store(gap, Ordering::SeqCst);
+                    Ok(())
+                },
             )
             .unwrap();
         }
         done.store(true, Ordering::Relaxed);
-        let (opens, rode_out) = reader.join().unwrap();
+        let opens = reader.join().unwrap();
         assert!(opens > 0);
-        // The test cannot pass by never meeting the gap: the reader met the missing name and waited it out. The window
-        // is 3 ms in each of 39 replaces, the reader opens continuously, and its first retries wait 1 ms and 2 ms: a
-        // hit takes two or three retries to recover, well inside its 250 ms budget.
-        assert!(
-            rode_out > 0,
-            "the reader never met the missing name in {opens} opens"
+        // The test cannot pass by never meeting the gap: every one of the gaps was met by the reader, which waited it
+        // out and read the new file.
+        assert_eq!(
+            met.load(Ordering::SeqCst),
+            GAPS,
+            "gaps met in {opens} opens"
         );
-        assert_eq!(fs::read_to_string(&path).unwrap(), "39");
+        assert_eq!(fs::read_to_string(&path).unwrap(), GAPS.to_string());
         assert_eq!(leftovers(dir.path()), Vec::<String>::new());
     }
 

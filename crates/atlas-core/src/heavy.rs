@@ -1009,25 +1009,30 @@ mod tests {
         for s in [100, 200, 300] {
             d.record_run("gate", s);
         }
+        // The ETA counts down from the job's start in whole seconds, so it is 200 minus the seconds that passed
+        // between the start and the status read. Those are measured, not assumed: a loaded CI runner (Windows) took
+        // 3 s between the two calls, and a fixed "198..=200" read that as a wrong ETA.
+        let t0 = std::time::Instant::now();
         let mut a = job(&d, "gate");
         assert!(a.try_start(1).unwrap());
         let _b = job(&d, "gate");
         let _c = job(&d, "gate");
         let _unknown = job(&d, "never-seen");
         let st = d.status(1);
+        let lo = 200u64.saturating_sub(t0.elapsed().as_secs() + 1);
         assert_eq!(st.running[0].avg_s, Some(200));
         let eta = st.running[0].eta_s.unwrap();
         assert!(
-            (198..=200).contains(&eta),
-            "running job ends ~200 s after its start: {eta}"
+            (lo..=200).contains(&eta),
+            "running job ends ~200 s after its start: {eta} (at least {lo})"
         );
         let q: Vec<_> = st.queued.iter().map(|e| e.eta_s).collect();
         assert!(
-            (198..=200).contains(&q[0].unwrap()),
-            "first waiter starts when the holder ends"
+            (lo..=200).contains(&q[0].unwrap()),
+            "first waiter starts when the holder ends: {q:?} (at least {lo})"
         );
         assert!(
-            (398..=400).contains(&q[1].unwrap()),
+            (lo + 200..=400).contains(&q[1].unwrap()),
             "second waits for the first as well: {q:?}"
         );
         assert_eq!(

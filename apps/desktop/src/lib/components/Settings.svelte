@@ -54,7 +54,7 @@
 		<div class="pane" bind:this={paneEl}>
 			<div class="close">
 				<IconButton
-					variant="text"
+					variant="ghost"
 					size="sm"
 					aria-label={m.settings_general_close_settings()}
 					onclick={() => (u.open = false)}

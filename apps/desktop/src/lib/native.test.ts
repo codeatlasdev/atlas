@@ -19,20 +19,23 @@ const menu = (target) => {
 	return e;
 };
 
-test("focus rings are for the keyboard: Tab / arrows set data-kbd, a pointer press clears it", () => {
-	stop = nativeFeel();
+// The kit hides a ring after a pointer press from `html[data-ca-focus]`, which the theme init script writes. Atlas has its
+// own init script in app.html, so the modality tracking lives there: run that script as the webview does.
+test("focus rings are for the keyboard: a key sets data-ca-focus=keyboard, a pointer press sets pointer", async () => {
+	const { readFileSync } = await import("node:fs");
+	const html = readFileSync(new URL("../app.html", import.meta.url), "utf8");
+	const script = html.match(/<script id="ca-theme-init">([\s\S]*?)<\/script>/)?.[1] ?? "";
+	new Function(script)();
 	const root = document.documentElement;
-	expect("kbd" in root.dataset).toBe(false);
+	expect(root.dataset.caFocus).toBeUndefined();
 	key({ key: "Tab" });
-	expect("kbd" in root.dataset).toBe(true);
+	expect(root.dataset.caFocus).toBe("keyboard");
 	window.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-	expect("kbd" in root.dataset).toBe(false);
+	expect(root.dataset.caFocus).toBe("pointer");
+	key({ key: "s", metaKey: true });
+	expect(root.dataset.caFocus).toBe("pointer");
 	key({ key: "ArrowDown" });
-	expect("kbd" in root.dataset).toBe(true);
-	key({ key: "a" });
-	window.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-	key({ key: "a" });
-	expect("kbd" in root.dataset).toBe(false);
+	expect(root.dataset.caFocus).toBe("keyboard");
 });
 
 test("the browser context menu is blocked on chrome and kept in text fields, editors and .ca-selectable", () => {
@@ -113,11 +116,11 @@ test("links and images cannot be dragged out of the window", () => {
 	expect(e.defaultPrevented).toBe(true);
 });
 
-test("cleanup removes every listener and the data-kbd flag", () => {
+test("cleanup removes every listener and the native flag", () => {
 	stop = nativeFeel();
-	key({ key: "Tab" });
+	expect("caNative" in document.documentElement.dataset).toBe(true);
 	stop();
-	expect("kbd" in document.documentElement.dataset).toBe(false);
+	expect("caNative" in document.documentElement.dataset).toBe(false);
 	const e = new KeyboardEvent("keydown", { key: "=", metaKey: true, bubbles: true, cancelable: true });
 	window.dispatchEvent(e);
 	expect(e.defaultPrevented).toBe(false);

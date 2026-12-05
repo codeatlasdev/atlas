@@ -5,8 +5,9 @@ import { readFileSync } from "node:fs";
 
 // Incident (codeatlasdev/atlas#501): open a modal, close it by clicking outside it, click another button at once: the
 // click did nothing and a second one was needed. A kit modal stays a modal (`showModal()`, the rest of the page inert)
-// until its 150 ms exit animation ends, so a press on the page in that window is dropped by the browser. These tests run
-// the REAL kit components (Dialog, AlertDialog, Drawer, Sheet, Popover) and the real `closingLayers` module.
+// until its 150 ms exit animation ends, so a press on the page in that window is dropped by the browser. Kit 5.0 releases
+// the modal when `open` turns false (the Atlas workaround for it is gone); these tests run the REAL kit components
+// (Dialog, AlertDialog, Drawer, Sheet, Popover) and keep that behaviour from regressing.
 //
 // happy-dom has no top layer, no inertness, no hit-testing and no animation engine, so the browser half is modelled by
 // the three small stand-ins below, each written from the platform's rule and checked against WebKit (Playwright, same
@@ -17,12 +18,11 @@ import { readFileSync } from "node:fs";
 //      `ca-dialog-out` / `ca-overlay-out`, 150 ms. Here it runs until the test ends it (`endExit`): the exit is a state
 //      the test holds the dialog in, not a 150 ms race against a real timer (the tests pressed "mid-exit" 40 ms after the
 //      dismissal and timed out or lost the window on a loaded machine, where those 40 ms took longer than the exit).
-// The workaround must give the page its clicks back AT ONCE and still let the exit fade play, so the tests press one
-// microtask after the dismissal (nothing has rendered yet) and again mid-exit.
+// The kit (5.0, `release()` in primitives/layer.js) gives the page its clicks back AT ONCE and still lets the exit fade
+// play, so the tests press one microtask after the dismissal (nothing has rendered yet) and again mid-exit.
 const { flushSync, mount, unmount, createRawSnippet } = await import("svelte");
 const { proxy } = await import("svelte/internal/client");
 const { realKitComponent } = await import("../../../test/uiKit.ts");
-const { releaseClosingModals } = await import("./closingLayers.ts");
 const { until } = await import("../../../test/until.ts");
 
 const EXIT_MS = 150;
@@ -87,7 +87,6 @@ afterAll(() => {
 	Element.prototype.getAnimations = saved.getAnimations;
 });
 
-let stop = () => {};
 let host: HTMLElement;
 const apps: unknown[] = [];
 beforeEach(() => {
@@ -95,8 +94,6 @@ beforeEach(() => {
 	document.body.append(host);
 });
 afterEach(() => {
-	stop();
-	stop = () => {};
 	while (apps.length) unmount(apps.pop());
 	modals.clear();
 	exits.clear();
@@ -173,7 +170,6 @@ async function openKit(name: string) {
 
 for (const name of Object.keys(modalKinds)) {
 	test(`${name}: the next click after an outside dismissal runs its handler once, at once and mid-exit`, async () => {
-		stop = releaseClosingModals();
 		const { props, dialog } = await openKit(name);
 		const next = addNextButton();
 		// The page is inert while the modal is up: the control (the model agrees with the browser).
@@ -190,58 +186,14 @@ for (const name of Object.keys(modalKinds)) {
 		expect(dialog.isConnected).toBe(true);
 		expect(press(next)).toBe(true);
 		expect(clicks).toBe(2);
-		// The exit ends and the layer is removed, with the scrim stand-in.
+		// The exit ends and the layer is removed.
 		await endExit(dialog);
 		expect(modals.size).toBe(0);
 		expect(document.querySelector("dialog")).toBeNull();
-		expect(document.querySelector(".closing-scrim")).toBeNull();
 	});
 }
 
-test("a released dialog keeps fading: still in the page, inert, not modal, with a scrim stand-in, until the exit ends", async () => {
-	stop = releaseClosingModals();
-	const { props, dialog } = await openKit("Dialog");
-	pressScrim(dialog);
-	flushSync();
-	expect(props.open).toBe(false);
-	await frames();
-	expect(dialog.isConnected).toBe(true);
-	expect(dialog.getAttribute("data-state")).toBe("closed");
-	expect(dialog.hasAttribute("open")).toBe(true);
-	expect(dialog.matches(":modal")).toBe(false);
-	expect(dialog.inert).toBe(true);
-	const scrim = document.querySelector(".closing-scrim");
-	expect(scrim).not.toBeNull();
-	expect(scrim.nextElementSibling).toBe(dialog);
-	await endExit(dialog);
-	expect(dialog.isConnected).toBe(false);
-});
-
-test("opening the dialog again during its exit makes it the modal it was (no inert shell, no stray scrim)", async () => {
-	stop = releaseClosingModals();
-	const { props, dialog } = await openKit("Dialog");
-	pressScrim(dialog);
-	flushSync();
-	await frames();
-	expect(dialog.matches(":modal")).toBe(false);
-	props.open = true;
-	flushSync();
-	await Promise.resolve();
-	expect(dialog.getAttribute("data-state")).toBe("open");
-	expect(dialog.matches(":modal")).toBe(true);
-	expect(dialog.inert).toBe(false);
-	expect(document.querySelector(".closing-scrim")).toBeNull();
-	const next = addNextButton();
-	expect(press(next)).toBe(false);
-	expect(press(dialog.querySelector("button.in"))).toBe(true);
-	// The old exit ends now (the kit had its animation to wait for): a dialog that was opened again is not removed.
-	finishExits();
-	await frames();
-	expect(dialog.isConnected).toBe(true);
-});
-
 test("a control focused during the exit keeps focus when the kit removes the layer and restores the opener", async () => {
-	stop = releaseClosingModals();
 	const opener = addNextButton();
 	opener.focus();
 	const { dialog } = await openKit("Dialog");
@@ -259,62 +211,7 @@ test("a control focused during the exit keeps focus when the kit removes the lay
 	expect(document.activeElement).toBe(other);
 });
 
-// The control: without the workaround the kit keeps the closing dialog modal for its whole exit animation and the click
-// is dropped. When this goes red the kit releases the modal itself: delete `closingLayers.ts` (see its header).
-test("without the workaround, a click during the exit animation of a Dialog is dropped (the kit bug)", async () => {
-	const { props, dialog } = await openKit("Dialog");
-	const next = addNextButton();
-	pressScrim(dialog);
-	flushSync();
-	expect(props.open).toBe(false);
-	await frames();
-	expect(dialog.isConnected).toBe(true);
-	expect(dialog.matches(":modal")).toBe(true);
-	expect(press(next)).toBe(false);
-	expect(clicks).toBe(0);
-	// Once the exit animation ends the kit releases it and the same click works: the loss is the window, not the button.
-	await endExit(dialog);
-	expect(press(next)).toBe(true);
-	expect(clicks).toBe(1);
-});
-
-test("a spinner that never ends inside a closing modal is cancelled and no longer keeps it alive", async () => {
-	stop = releaseClosingModals();
-	const Component = await realKitComponent("Dialog");
-	const props = proxy({ open: true, title: "t", children: body });
-	apps.push(flushSync(() => mount(Component, { target: host, props })));
-	await until(
-		() => document.querySelector("dialog")?.matches(":modal"),
-		"the kit opens the dialog as a modal",
-	);
-	const dialog = document.querySelector("dialog");
-	const forever = {
-		playState: "running",
-		finished: new Promise(() => {}),
-		effect: { getComputedTiming: () => ({ endTime: Infinity }) },
-		cancel() {
-			this.playState = "idle";
-		},
-		finish() {
-			throw new Error("InvalidStateError: cannot finish an infinite animation");
-		},
-	};
-	const base = Element.prototype.getAnimations;
-	Element.prototype.getAnimations = function (o) {
-		return [...base.call(this, o), ...(this === dialog && forever.playState === "running" ? [forever] : [])];
-	};
-	props.open = false;
-	flushSync();
-	await frames();
-	expect(forever.playState).toBe("idle");
-	// The kit's own exit animation is all that is left to wait for.
-	await endExit(dialog);
-	Element.prototype.getAnimations = base;
-	expect(document.querySelector("dialog")).toBeNull();
-});
-
 test("a popover dismissed by a press outside it lets the next click through once", async () => {
-	stop = releaseClosingModals();
 	// The harness declares a kit Popover whose trigger spreads the kit's props, as every Atlas popover does. Another file's
 	// stub of the package entry must not replace it: the real components are pointed at again here.
 	await (

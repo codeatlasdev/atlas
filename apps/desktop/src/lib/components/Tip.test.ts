@@ -69,10 +69,9 @@ test("showing the tooltip never re-creates the control: it keeps keyboard focus 
 	done();
 });
 
-// Kit bug (codeatlasdev/ui issue drafted in the report): the tooltip closes on the trigger's pointerleave / blur / Escape
-// only. Cmd-Tab, a space switch or a hidden window while the pointer rests on the control delivers neither, so the
-// tooltip stays open over whatever comes next. Until a kit release closes on window blur / visibilitychange itself,
-// Tip does it.
+// Cmd-Tab, a space switch or a hidden window while the pointer rests on the control delivers no pointerleave / blur, so
+// a tooltip stayed open over whatever came next. Kit 5.0 closes a hint on window blur and visibilitychange itself
+// (FloatingLayer); this keeps it that way.
 async function openOnHover(target) {
 	const ctl = target.querySelector(".ctl");
 	ctl.dispatchEvent(new FocusEvent("focus"));
@@ -101,14 +100,4 @@ test("the tooltip closes when the page becomes hidden", async () => {
 	await tick();
 	expect(target.querySelector(".ctl").getAttribute("data-state")).toBe("closed");
 	done();
-});
-
-test("unmounting a Tip forgets its trigger, so a later blur touches nothing", async () => {
-	const { closeAll, tracked } = await import("./tooltipGuard.ts");
-	const { done } = setup();
-	expect(tracked()).toBeGreaterThan(0);
-	done();
-	flushSync();
-	expect(tracked()).toBe(0);
-	expect(() => closeAll()).not.toThrow();
 });

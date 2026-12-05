@@ -5,7 +5,7 @@
     "": {
       "name": "atlas-desktop",
       "dependencies": {
-        "@codeatlasdev/ui": "^4.6.0",
+        "@codeatlasdev/ui": "^5.0.0",
         "@codemirror/autocomplete": "^6.20.4",
         "@codemirror/commands": "^6.11.1",
         "@codemirror/lang-css": "^6.3.1",
@@ -88,7 +88,7 @@
 
     "@bytecodealliance/preview3-shim": ["@bytecodealliance/preview3-shim@0.6.1", "", { "dependencies": { "@bytecodealliance/jco-node-fs": "0.3.2", "@bytecodealliance/preview2-shim": "^0.25.0" } }, "sha512-61mEfjfgGmZhEMA0H3waawPKvYd3za9y0vJ7pmQz/9yvm4FR6Ef+cmqhnxDE7ezsM07MY1btP92ymmgsgFwxmg=="],
 
-    "@codeatlasdev/ui": ["@codeatlasdev/ui@4.6.0", "", { "dependencies": { "@floating-ui/dom": "1.8.0", "@internationalized/date": "3.12.4", "@lucide/svelte": "1.55.0", "clsx": "2.1.1", "esm-env": "1.2.2" }, "peerDependencies": { "@deck.gl/core": "~9.4.0", "@deck.gl/mapbox": "~9.4.0", "@deck.gl/maplibre": "~9.4.0", "@resvg/resvg-js": "^2.6.0", "@sveltejs/kit": "^2.12.0 || ^3.0.0", "@tanstack/svelte-table": "^9.2.4", "astro": "^5.0.0 || ^6.0.0 || ^7.0.0", "axe-core": "^4.0.0", "echarts": "^6.0.0", "mapbox-gl": "^3.0.0", "maplibre-gl": "^5.0.0 || ^6.0.0", "png-to-ico": "^3.0.0", "shiki": "^4.0.0", "svelte": "^5.33.0", "typescript": ">=5.0.0" }, "optionalPeers": ["@deck.gl/core", "@deck.gl/mapbox", "@deck.gl/maplibre", "@resvg/resvg-js", "@sveltejs/kit", "@tanstack/svelte-table", "astro", "axe-core", "echarts", "mapbox-gl", "maplibre-gl", "png-to-ico", "shiki", "typescript"], "bin": { "ca-ui-mcp": "dist/bin/ca-ui-mcp.js", "codeatlas-ui": "dist/bin/codeatlas-ui.js" } }, "sha512-hh/2YIN+VbW2U+qrfa10ncgRrwFvbo5/oUGR+6zTxEipJwH0+SjiZhbeJ9IchxFiX5tS9S059th6/Gg6Wg+jaQ=="],
+    "@codeatlasdev/ui": ["@codeatlasdev/ui@5.0.0", "", { "dependencies": { "@floating-ui/dom": "1.8.0", "@internationalized/date": "3.12.4", "@lucide/svelte": "1.82.0", "clsx": "2.1.1", "esm-env": "1.2.2" }, "peerDependencies": { "@dagrejs/dagre": "^3.1.0", "@deck.gl/aggregation-layers": "~9.4.0", "@deck.gl/core": "~9.4.0", "@deck.gl/layers": "~9.4.0", "@deck.gl/mapbox": "~9.4.0", "@deck.gl/maplibre": "~9.4.0", "@lexical/history": "^0.53.0", "@lexical/rich-text": "^0.53.0", "@resvg/resvg-js": "^2.6.0", "@sveltejs/kit": "^2.12.0 || ^3.0.0", "@tanstack/svelte-table": "^9.2.4", "astro": "^5.0.0 || ^6.0.0 || ^7.0.0", "axe-core": "^4.0.0", "echarts": "^6.0.0", "elkjs": "^0.12.0", "h3-js": "^4.0.0", "html-to-image": "^1.11.0", "jspdf": "^3.0.0 || ^4.0.0", "lexical": "^0.53.0", "mapbox-gl": "^3.0.0", "maplibre-gl": "^5.0.0 || ^6.0.0", "png-to-ico": "^3.0.0", "satori": "^0.64.0", "shiki": "^4.0.0", "svelte": "^5.33.0", "typescript": ">=5.0.0", "yjs": "^13.6.0" }, "optionalPeers": ["@dagrejs/dagre", "@deck.gl/aggregation-layers", "@deck.gl/core", "@deck.gl/layers", "@deck.gl/mapbox", "@deck.gl/maplibre", "@lexical/history", "@lexical/rich-text", "@resvg/resvg-js", "@sveltejs/kit", "@tanstack/svelte-table", "astro", "axe-core", "echarts", "elkjs", "h3-js", "html-to-image", "jspdf", "lexical", "mapbox-gl", "maplibre-gl", "png-to-ico", "satori", "shiki", "typescript", "yjs"], "bin": { "ca-ui-mcp": "dist/bin/ca-ui-mcp.js", "codeatlas-ui": "dist/bin/codeatlas-ui.js" } }, "sha512-BYFdOc6Rtcl9y783nwLJowUur56pXaKSSiw/688G1d+PUWBs8+dvBM9nQOFSypyZkyLtitVYgyG7gO3xfIOTYA=="],
 
     "@codemirror/autocomplete": ["@codemirror/autocomplete@6.20.4", "", { "dependencies": { "@codemirror/language": "^6.0.0", "@codemirror/state": "^6.0.0", "@codemirror/view": "^6.17.0", "@lezer/common": "^1.0.0" } }, "sha512-yF8RhOf2SXlg00+qtupzLhrglcas61boqaONiNcbPIebHCpJocpqTBA6dyrtUrQO47hqyTdeob/3XnYilT7TaQ=="],
 
@@ -688,7 +688,7 @@
 
     "@bytecodealliance/preview3-shim/@bytecodealliance/preview2-shim": ["@bytecodealliance/preview2-shim@0.25.0", "", { "dependencies": { "@bytecodealliance/jco-node-fs": "0.3.2" } }, "sha512-6ZSDRJ8hJc/febZepzd68z3KzLcOXyCOKtRm8LB2rgAU88xV7ykq6dMb5I4a+sBh1cuV2Yb1159gDzI1q8UsoQ=="],
 
-    "@codeatlasdev/ui/@lucide/svelte": ["@lucide/svelte@1.55.0", "", { "peerDependencies": { "svelte": "^5" } }, "sha512-CTxJ3qbkDK2oCW1VJYKhqAUfOongRJqc9YWmJZn8E06QpCU7i5yAnUny4h/zMNy/iYpMtGiJDRSb6AVIornuXg=="],
+    "@codeatlasdev/ui/@lucide/svelte": ["@lucide/svelte@1.82.0", "", { "peerDependencies": { "svelte": "^5" } }, "sha512-IpYZspXMi5EsdxQyad9hSg90FZOCQyQhfIyHUWFZJei8OY0uS82rnBDpIo76765lEaMa3rtjAtv/+If8tlpXaQ=="],
 
     "@emnapi/core/tslib": ["tslib@2.8.1", "", {}, "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w=="],
 

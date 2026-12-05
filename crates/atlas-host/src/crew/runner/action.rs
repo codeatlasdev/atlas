@@ -22,7 +22,7 @@ pub(super) enum AnswerResult {
 
 /// Parse the last `ATLAS_ACTION: {…}` line in `text`.
 /// Unknown kinds fall back to `Input`.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn parse_atlas_action(text: &str) -> Option<TaskAction> {
     parse_atlas_action_for(text, None)
 }

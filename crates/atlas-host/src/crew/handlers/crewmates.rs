@@ -362,15 +362,18 @@ pub(crate) fn create(
         placed?;
         authors?;
     }
-    hub.crew.audit.record(
-        None,
-        "crewmate_created",
-        json!({
-            "id": id, "name": crewmate.name, "agent": crewmate.agent, "mode": crewmate.mode,
-            "engine": crewmate.engine, "project": crewmate.project, "group": group,
-            "authors": defaults.authors,
-        }),
-    );
+    let mut created = json!({
+        "id": id, "name": crewmate.name, "agent": crewmate.agent, "mode": crewmate.mode,
+        "engine": crewmate.engine, "project": crewmate.project,
+    });
+    // Only for a crewmate made in a group: what it was given by the group's defaults.
+    if let Some(g) = &group {
+        created["group"] = json!(g);
+        if let Some(a) = &defaults.authors {
+            created["authors"] = json!(a);
+        }
+    }
+    hub.crew.audit.record(None, "crewmate_created", created);
     if let Some(g) = &group {
         hub.broadcast(events::group_changed(g));
     }

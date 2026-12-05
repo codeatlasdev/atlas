@@ -16,11 +16,9 @@ import { anyPaused, parseCrewList, pausedFromEvent } from "#lib/crew/pause.ts";
 import {
 	GROUP_STATUS_COMMAND,
 	GroupsReader,
-	parseSecretNames,
 	groupActions,
 	type CrewGroup,
 	type GroupAction,
-	type GroupDefaults,
 } from "#lib/crew/groups.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 import {
@@ -342,37 +340,6 @@ class CrewStore {
 	/** Whether the server of `hostKey` can edit what a group carries for its members. */
 	groupConfigOf(hostKey: string): boolean {
 		return this.servers.find((s) => s.key === hostKey)?.groupConfigCap === true;
-	}
-
-	/** A group's instructions, `""` when it has none. */
-	async groupInstructions(hostKey: string, id: string): Promise<string> {
-		const r = await hostCall<{ text?: string }>("group_instructions", { ...hostArgs(hostKey), id });
-		return typeof r?.text === "string" ? r.text : "";
-	}
-
-	/** Replace a group's instructions (blank removes them); each member reads them from its next task. */
-	async setGroupInstructions(hostKey: string, id: string, text: string): Promise<void> {
-		await hostCall("group_instructions_set", { ...hostArgs(hostKey), id, text });
-		await this.refreshHost(hostKey);
-	}
-
-	/** The names of a group's secrets, sorted. Never a value: hostd has no command that returns one. */
-	async groupSecretNames(hostKey: string, id: string): Promise<string[]> {
-		return parseSecretNames(await hostCall<unknown>("group_secrets", { ...hostArgs(hostKey), id }));
-	}
-
-	async setGroupSecret(hostKey: string, id: string, key: string, value: string): Promise<void> {
-		await hostCall("group_secret_set", { ...hostArgs(hostKey), id, key, value });
-	}
-
-	async deleteGroupSecret(hostKey: string, id: string, key: string): Promise<void> {
-		await hostCall("group_secret_delete", { ...hostArgs(hostKey), id, key });
-	}
-
-	/** Replace what a crewmate created in the group starts from; existing members keep what they have. */
-	async setGroupDefaults(hostKey: string, id: string, defaults: GroupDefaults): Promise<void> {
-		await hostCall("group_defaults_set", { ...hostArgs(hostKey), id, defaults });
-		await this.refreshHost(hostKey);
 	}
 
 	// ─── tasks ────────────────────────────────────────────────────────────────

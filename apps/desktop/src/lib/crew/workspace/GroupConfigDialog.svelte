@@ -9,14 +9,18 @@
 	import { Trash2 } from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
 	import { BUILTIN_AGENTS } from "#lib/agentRegistry.ts";
+	import type { CrewGroup, GroupDefaults } from "#lib/crew/groups.ts";
 	import {
 		GROUP_AUTHORS,
 		MAX_GROUP_INSTRUCTIONS,
+		deleteGroupSecret,
+		groupInstructions,
+		groupSecretNames,
 		isSecretName,
-		type CrewGroup,
-		type GroupDefaults,
-	} from "#lib/crew/groups.ts";
-	import { crew } from "#lib/stores/crew.svelte.ts";
+		setGroupDefaults,
+		setGroupInstructions,
+		setGroupSecret,
+	} from "#lib/crew/groupConfig.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 
@@ -56,8 +60,8 @@
 
 	async function load() {
 		try {
-			savedInstructions = instructions = await crew.groupInstructions(hostKey, group.id);
-			names = await crew.groupSecretNames(hostKey, group.id);
+			savedInstructions = instructions = await groupInstructions(hostKey, group.id);
+			names = await groupSecretNames(hostKey, group.id);
 		} catch (e) {
 			toast.error(errText(e));
 		}
@@ -86,16 +90,16 @@
 
 	const saveInstructions = () =>
 		run(async () => {
-			await crew.setGroupInstructions(hostKey, group.id, instructions);
+			await setGroupInstructions(hostKey, group.id, instructions);
 			savedInstructions = instructions;
 		});
 
 	const addSecret = () =>
 		run(async () => {
-			await crew.setGroupSecret(hostKey, group.id, newName.trim(), newValue);
+			await setGroupSecret(hostKey, group.id, newName.trim(), newValue);
 			newName = "";
 			newValue = "";
-			names = await crew.groupSecretNames(hostKey, group.id);
+			names = await groupSecretNames(hostKey, group.id);
 		});
 
 	const removeSecret = (name: string) =>
@@ -105,8 +109,8 @@
 				destructive: true,
 			});
 			if (!ok) return;
-			await crew.deleteGroupSecret(hostKey, group.id, name);
-			names = await crew.groupSecretNames(hostKey, group.id);
+			await deleteGroupSecret(hostKey, group.id, name);
+			names = await groupSecretNames(hostKey, group.id);
 		});
 
 	const saveDefaults = () =>
@@ -115,7 +119,7 @@
 			if (mode === "ask" || mode === "edits" || mode === "bypass") d.mode = mode;
 			if (engineKind) d.engine = { kind: engineKind, ...(model.trim() ? { model: model.trim() } : {}) };
 			if (authorList.length) d.authors = authorList;
-			await crew.setGroupDefaults(hostKey, group.id, d);
+			await setGroupDefaults(hostKey, group.id, d);
 		});
 </script>
 

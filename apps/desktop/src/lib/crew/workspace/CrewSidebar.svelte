@@ -19,7 +19,7 @@
 	import { upperFirst } from "#lib/i18n/fmt.ts";
 	import { handleContextAction, handleGroupAction } from "#lib/crew/workspace/actions.svelte.ts";
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
-	import GroupConfigDialog from "#lib/crew/workspace/GroupConfigDialog.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
 	import SidebarHeader from "#lib/crew/workspace/SidebarHeader.svelte";
 	import SidebarFooter from "#lib/crew/workspace/SidebarFooter.svelte";
@@ -192,7 +192,24 @@
 </div>
 
 {#if configFor}
-	<GroupConfigDialog bind:open={configOpen} hostKey={configFor.hostKey} group={configFor.group} />
+	<!-- Its code loads the first time a group's settings open: the startup bundle does not carry it. -->
+	<Lazy
+		load={() => import("#lib/crew/workspace/GroupConfigDialog.svelte")}
+		props={{
+			get open() {
+				return configOpen;
+			},
+			set open(v: boolean) {
+				configOpen = v;
+			},
+			get hostKey() {
+				return configFor?.hostKey ?? "";
+			},
+			get group() {
+				return configFor?.group as CrewGroup;
+			},
+		}}
+	/>
 {/if}
 
 <style>

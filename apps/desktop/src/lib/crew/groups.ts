@@ -33,17 +33,8 @@ export interface GroupDefaults {
 	authors?: string[];
 }
 
-/** The kinds of GitHub author a default can name (hostd refuses any other). */
-export const GROUP_AUTHORS = ["owner", "member", "collaborator", "contributor", "anyone"] as const;
-
 /** The capability a crew server reports in `info.caps` when groups carry instructions, secrets and defaults (#805). */
 export const GROUP_CONFIG_CAP = "group_config";
-
-/** Characters of a group's instructions (hostd refuses more). */
-export const MAX_GROUP_INSTRUCTIONS = 10_000;
-
-/** A secret's name is an environment variable name (hostd refuses any other). */
-export const isSecretName = (name: string): boolean => /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name);
 
 /** The defaults of a group as hostd wrote them: a key of an unexpected type is dropped, never trusted. */
 export function parseDefaults(v: unknown): GroupDefaults {
@@ -56,12 +47,6 @@ export function parseDefaults(v: unknown): GroupDefaults {
 	}
 	if (Array.isArray(o.authors)) out.authors = o.authors.filter((x): x is string => typeof x === "string");
 	return out;
-}
-
-/** The names of a `group_secrets` reply. Never a value: hostd sends none. */
-export function parseSecretNames(reply: unknown): string[] {
-	const names = (reply as { names?: unknown } | null)?.names;
-	return Array.isArray(names) ? names.filter((x): x is string => typeof x === "string") : [];
 }
 
 export type GroupStatus = "active" | "paused";

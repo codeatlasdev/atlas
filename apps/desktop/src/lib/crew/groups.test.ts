@@ -15,13 +15,12 @@ import {
 	hasGroupConfig,
 	hasGroups,
 	hasGroupStatus,
-	isSecretName,
 	parseDefaults,
-	parseSecretNames,
 	layout,
 	parseGroups,
 	visibleGroups,
 } from "./groups.ts";
+import { isSecretName, parseSecretNames } from "./groupConfig.ts";
 import { shortcutOrder } from "./crewmateOrder.ts";
 import { groupSections } from "./sidebar.ts";
 import { normalizeCrewmate } from "./wire.ts";

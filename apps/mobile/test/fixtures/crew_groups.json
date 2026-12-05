@@ -10,6 +10,7 @@
     "routines": [],
     "spoken_replies": false,
     "state": "idle",
+    "status": "active",
     "triggers": []
   },
   "crewmate_in_group": {
@@ -24,6 +25,7 @@
     "routines": [],
     "spoken_replies": false,
     "state": "idle",
+    "status": "active",
     "triggers": []
   },
   "group_changed_event": {
@@ -42,16 +44,31 @@
         "name": "Alpha",
         "projects": [
           "https://github.com/acme/alpha"
-        ]
+        ],
+        "status": "active"
       },
       {
         "created_at": 1700000000,
         "id": "group-fixture-b",
         "members": [],
         "name": "Beta",
-        "projects": []
+        "projects": [],
+        "status": "active"
       }
     ]
+  },
+  "group_pause": {
+    "created_at": 1700000000,
+    "id": "group-fixture-a",
+    "members": [
+      "crewmate-fixture-a",
+      "crewmate-fixture-b"
+    ],
+    "name": "Alpha",
+    "projects": [
+      "https://github.com/acme/alpha"
+    ],
+    "status": "paused"
   },
   "refusal_not_empty": {
     "args": {
@@ -73,6 +90,7 @@
     "routines": [],
     "spoken_replies": false,
     "state": "idle",
+    "status": "active",
     "triggers": []
   }
 }

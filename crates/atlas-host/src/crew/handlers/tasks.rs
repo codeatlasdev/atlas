@@ -5,7 +5,9 @@ use serde_json::{Value, json};
 use super::super::attachments::{self, Sent};
 use super::super::store::{AskAnswer, Task, TaskAction, TaskState, Trigger};
 use super::super::{events, now_s, runner, triggers};
+use super::status;
 use crate::paths;
+use crate::protocol::Failure;
 use crate::server::Hub;
 
 /// The longest prompt a task takes (docs/crew.md): characters, not bytes.
@@ -29,25 +31,27 @@ pub(crate) fn send_task(
     tz: Option<String>,
     images: Vec<Sent>,
     marks: Marks,
-) -> Result<Value, String> {
+) -> Result<Value, Failure> {
     let store = &hub.crew.store;
     // Whatever refuses the task also drops the pieces its images were uploaded in.
-    let refuse = |e: String| {
+    let refuse = |e: Failure| {
         attachments::discard_uploads(store, &id, &images);
         Err(e)
     };
     let crewmate = match store.load_crewmate(&id) {
         Ok(c) => c,
-        Err(_) => return refuse(format!("crewmate {id} not found")),
+        Err(_) => return refuse(format!("crewmate {id} not found").into()),
     };
+    // An archived crewmate takes no tasks. A paused one does: the task waits for the resume.
+    if hub.crew.is_archived(&id) {
+        return refuse(status::archived(&id).into());
+    }
     let prompt = prompt.trim();
     if prompt.is_empty() {
         return refuse("prompt must not be empty".into());
     }
     if prompt.chars().count() > MAX_PROMPT_CHARS {
-        return refuse(format!(
-            "prompt must be at most {MAX_PROMPT_CHARS} characters"
-        ));
+        return refuse(format!("prompt must be at most {MAX_PROMPT_CHARS} characters").into());
     }
     let mut task = Task::new(source, prompt);
     task.tz = tz;
@@ -55,14 +59,14 @@ pub(crate) fn send_task(
     task.dictated = marks.dictated;
     let incoming = match attachments::resolve(store, &id, &images) {
         Ok(v) => v,
-        Err(e) => return refuse(e),
+        Err(e) => return refuse(e.into()),
     };
     attachments::discard_uploads(store, &id, &images);
     attachments::attach(store, &id, &mut task, &incoming)?;
     if let Err(e) = store.append_task(&id, &task) {
         // tree-access: attachments of a task hostd just made, under the crew store (task.id is hostd's own)
         let _ = std::fs::remove_dir_all(attachments::task_dir(store, &id, &task.id));
-        return Err(format!("append_task: {e}"));
+        return Err(format!("append_task: {e}").into());
     }
     let task_val = serde_json::to_value(&task).map_err(|e| e.to_string())?;
     runner::enqueue(hub, store, &crewmate, task);

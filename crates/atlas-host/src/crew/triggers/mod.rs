@@ -19,7 +19,7 @@ mod file_watch;
 mod github;
 pub(crate) mod github_events;
 pub(crate) mod github_hook;
-mod service;
+pub(crate) mod service;
 pub(crate) mod webhook;
 
 // Only the Unix e2e tests use it (`crew/tests/github_e2e.rs` is `cfg(unix)`).
@@ -178,12 +178,13 @@ pub(crate) fn yolo_for(mode: crate::crew::store::Mode, task: &Task, can_ask: boo
 /// Tick `Schedule` and `Interval` triggers. Call every ~30 s from a background
 /// task (or directly from tests via `tick_schedule`).
 pub(crate) fn tick_schedule(hub: &Arc<Hub>, now_s: u64) {
-    // Paused: nothing fires, and nothing is queued for later (a skipped fire is not made up).
-    if hub.crew.is_paused() {
-        return;
-    }
     let crewmates = hub.crew.store.list_crewmates();
     for crewmate in crewmates {
+        // Held (the server, or this crewmate): nothing fires, and nothing is queued for later (a skipped fire
+        // is not made up).
+        if hub.crew.may_start(&crewmate.id).is_err() {
+            continue;
+        }
         // Collect trigger indices that should fire this tick.
         let indices: Vec<usize> = crewmate
             .triggers
@@ -257,9 +258,6 @@ pub(crate) fn on_task_finished(
     task_id: &str,
     state: TaskState,
 ) {
-    if hub.crew.is_paused() {
-        return;
-    }
     let on_str = match state {
         TaskState::Done => "done",
         TaskState::Failed => "failed",
@@ -308,7 +306,8 @@ pub(crate) fn on_task_finished(
             })
             .collect();
 
-        if indices.is_empty() {
+        // A held crewmate (the server, or the one the chain reaches) starts nothing: the fire is skipped.
+        if indices.is_empty() || hub.crew.may_start(&crewmate.id).is_err() {
             continue;
         }
         let now = now_s();
@@ -464,7 +463,7 @@ pub(crate) enum Event<'a> {
 /// Enqueue a trigger-fired task and update `last_fired` on the trigger.
 ///
 /// Loads a fresh copy of the crewmate, so callers do not need to hold a mutable
-/// reference. No-op if the crewmate no longer exists, the crew is paused (the fire is skipped, not
+/// reference. No-op if the crewmate no longer exists, the crew or the crewmate is held (`may_start`: the fire is skipped, not
 /// queued) or the task cannot be written (logged). A task from a stranger's text runs as `ask`
 /// unless the trigger has `allow_auto`.
 pub(crate) fn fire(
@@ -474,9 +473,9 @@ pub(crate) fn fire(
     prompt_template: &str,
     event: Event<'_>,
 ) {
-    if hub.crew.is_paused() {
+    if let Err(hold) = hub.crew.may_start(crewmate_id) {
         // i18n-ignore: log
-        eprintln!("atlas crew: paused: trigger {trigger_id} of {crewmate_id} not fired");
+        eprintln!("atlas crew: held ({hold:?}): trigger {trigger_id} of {crewmate_id} not fired");
         return;
     }
     let Ok(mut crewmate) = hub.crew.store.load_crewmate(crewmate_id) else {

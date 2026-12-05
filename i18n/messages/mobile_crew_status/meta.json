@@ -1,0 +1,30 @@
+{
+	"mobile_crew_status_archive": "Menu action and confirm button: stops a crewmate and refuses new tasks, keeping every file",
+	"mobile_crew_status_archive_body": "Body of the confirmation before archiving a crewmate",
+	"mobile_crew_status_archive_title": "Title of the confirmation before archiving a crewmate; {name} is the crewmate's name",
+	"mobile_crew_status_archived": "Badge on a crewmate that is archived: it takes no new tasks, its files are kept",
+	"mobile_crew_status_composer_archived": "Hint of the disabled message field in the chat of an archived crewmate",
+	"mobile_crew_status_composer_paused": "Hint of the message field in the chat of a paused crewmate: a task is accepted and held until it resumes",
+	"mobile_crew_status_error_archived": "Shown when a task is refused because the crewmate is archived (code crew.crewmate.archived)",
+	"mobile_crew_status_error_generic": "Shown when pause, resume, archive or restore fails; {reason} is the server's own text",
+	"mobile_crew_status_group_error": {
+		"description": "Snackbar when pausing or resuming a crew group fails; reason is the server's own text (#685).",
+		"distinct": "a crew group's state, not a crewmate's"
+	},
+	"mobile_crew_status_group_pause": {
+		"description": "Tooltip and accessibility label of the button in a crew group's header on the Crew tab that pauses the whole group (#685).",
+		"distinct": "a crew group's state, not a crewmate's"
+	},
+	"mobile_crew_status_group_paused": {
+		"description": "Badge next to a crew group's name on the Crew tab while the whole group is paused (#685).",
+		"distinct": "a crew group's state, not a crewmate's"
+	},
+	"mobile_crew_status_group_resume": {
+		"description": "Tooltip and accessibility label of the button in a paused crew group's header on the Crew tab that resumes the whole group (#685).",
+		"distinct": "a crew group's state, not a crewmate's"
+	},
+	"mobile_crew_status_pause": "Menu action on an active crewmate: cancels its running task and holds its queue",
+	"mobile_crew_status_paused": "Badge on a crewmate that is paused: its running task was cancelled and its queue is held",
+	"mobile_crew_status_restore": "Menu action on an archived crewmate: makes it active again",
+	"mobile_crew_status_resume": "Menu action on a paused crewmate: it starts its queued tasks again"
+}

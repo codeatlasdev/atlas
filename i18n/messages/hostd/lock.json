@@ -6,6 +6,7 @@
     "hostd_wire_busy": "6543c1cf9099",
     "hostd_wire_cli_not_found": "82db0e86538a",
     "hostd_wire_closed": "9c77acba29da",
+    "hostd_wire_crewmate_archived": "4cea99973e72",
     "hostd_wire_disconnected": "b981511f5277",
     "hostd_wire_events_dropped": "b50a69d5ecdf",
     "hostd_wire_feature_agents": "cfb82570ab0e",

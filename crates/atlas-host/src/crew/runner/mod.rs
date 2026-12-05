@@ -179,7 +179,7 @@ fn push(hub: &Hub, crewmate: &Crewmate, task: Task, front: bool) {
             runner.queue.push_back(task);
         }
         notify = runner.notify.clone();
-        should_spawn = !hub.crew.is_paused() && !runner.worker_active;
+        should_spawn = hub.crew.may_start(&crewmate_id).is_ok() && !runner.worker_active;
         if should_spawn {
             runner.worker_active = true;
         }
@@ -211,7 +211,8 @@ pub(crate) fn cancel_all(hub: &Hub, reason: &str) {
     }
 }
 
-/// `crew_resume`: start a worker for every crewmate that has queued tasks and none running.
+/// `crew_resume` and `crewmate_resume`: start a worker for every crewmate that has queued tasks, none running
+/// and nothing holding it (`may_start`: a paused or archived crewmate keeps its queue).
 pub(crate) fn resume_all(hub: &Hub) {
     let Some(hub_arc) = hub.crew.hub_arc() else {
         return;
@@ -219,7 +220,9 @@ pub(crate) fn resume_all(hub: &Hub) {
     let waiting: Vec<String> = {
         let mut map = hub.crew.runners.0.lock();
         map.iter_mut()
-            .filter(|(_, r)| !r.queue.is_empty() && !r.worker_active)
+            .filter(|(id, r)| {
+                !r.queue.is_empty() && !r.worker_active && hub.crew.may_start(id).is_ok()
+            })
             .map(|(id, r)| {
                 r.worker_active = true;
                 id.clone()
@@ -256,7 +259,7 @@ pub(crate) fn cancel(
     cancel_with(hub, store, crewmate_id, task_id, None)
 }
 
-fn cancel_with(
+pub(crate) fn cancel_with(
     hub: &Hub,
     store: &CrewStore,
     crewmate_id: &str,
@@ -327,7 +330,7 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                 .expect("runner entry always present");
             // Checked under the same lock `enqueue` and `resume_all` use, so a pause between two
             // tasks can never be missed: the worker ends and the queue stays for `resume_all`.
-            if hub.crew.is_paused() {
+            if hub.crew.may_start(&crewmate.id).is_err() {
                 runner.worker_active = false;
                 return;
             }

@@ -110,3 +110,6 @@ class HostRefusal implements Exception {
 const approvalBypassDisabled = 'crew.approval.bypass_disabled';
 const approvalUnsupportedEngine = 'crew.approval.unsupported_engine';
 const approvalForbidden = 'crew.approval.forbidden';
+
+/// `crewmate_task` on an archived crewmate (args `{id}`).
+const crewmateArchived = 'crew.crewmate.archived';

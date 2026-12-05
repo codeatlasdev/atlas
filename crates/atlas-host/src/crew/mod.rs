@@ -34,7 +34,7 @@ pub(crate) mod engine_login;
 pub(crate) mod events;
 pub(crate) mod github;
 pub(crate) mod gitrun;
-mod handlers;
+pub(crate) mod handlers;
 pub(crate) use handlers::groups;
 mod hub;
 pub mod locate;
@@ -64,6 +64,7 @@ use serde_json::{Value, json};
 use crate::protocol::HostCmd;
 use crate::server::Hub;
 
+pub(crate) use handlers::status::ARCHIVED as CREWMATE_ARCHIVED;
 pub use store::archive::{self, ImportError, ImportReport, Manifest};
 
 /// `atlas hostd --crew-export`: the archive of this hostd dir's crewmates (and groups, see
@@ -94,6 +95,42 @@ pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;
 pub(crate) use push::PushToken;
 pub(crate) use store::{Crewmate, Task, now_s};
+
+/// The crew commands whose failure can carry a code (`crew.crewmate.archived`), or that need to know who asked:
+/// `crewmate_task` and one crewmate's status. Called from `server::answer`.
+pub(crate) async fn handle_coded(
+    hub: &Hub,
+    cmd: HostCmd,
+    origin: &str,
+) -> Result<Value, crate::protocol::Failure> {
+    use handlers::{status as st, tasks as t};
+    if !hub.crew_host {
+        return Err("this computer is not a crew server (atlas crew install)".into());
+    }
+    match cmd {
+        HostCmd::CrewmatePause { id } => st::change(hub, &id, st::Change::Pause, origin),
+        HostCmd::CrewmateResume { id } => st::change(hub, &id, st::Change::Resume, origin),
+        HostCmd::CrewmateArchive { id } => st::change(hub, &id, st::Change::Archive, origin),
+        HostCmd::CrewmateTask {
+            id,
+            prompt,
+            source,
+            tz,
+            attachments,
+            ui,
+            dictated,
+        } => t::send_task(
+            hub,
+            id,
+            prompt,
+            source,
+            tz,
+            attachments,
+            t::Marks { ui, dictated },
+        ),
+        _ => Err("not a crew command".into()),
+    }
+}
 
 /// Route a crew `HostCmd`. Called from `server.rs handle()`.
 pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
@@ -154,23 +191,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         ),
         HostCmd::CrewmateDelete { id } => c::delete(hub, id).await,
 
-        HostCmd::CrewmateTask {
-            id,
-            prompt,
-            source,
-            tz,
-            attachments,
-            ui,
-            dictated,
-        } => t::send_task(
-            hub,
-            id,
-            prompt,
-            source,
-            tz,
-            attachments,
-            t::Marks { ui, dictated },
-        ),
         HostCmd::CrewmateAttachmentPut {
             id,
             upload,

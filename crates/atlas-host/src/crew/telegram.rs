@@ -1023,6 +1023,19 @@ impl TelegramBridge {
             .await;
             return;
         };
+        // An archived crewmate takes no tasks (a paused one does: the task waits).
+        if hub.crew.is_archived(&crewmate.id) {
+            self.reply(
+                chat_id,
+                &t_in!(
+                    self.lang(),
+                    "crew_telegram_not_queued",
+                    reason = crate::crew::handlers::status::archived(&crewmate.id).message
+                ),
+            )
+            .await;
+            return;
+        }
         let max = crate::crew::handlers::tasks::MAX_PROMPT_CHARS;
         if prompt.chars().count() > max {
             self.reply(

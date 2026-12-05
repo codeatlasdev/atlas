@@ -512,11 +512,12 @@ html {
    `--ca-focus-ring`, `--ca-action-disabled-bg`; each derived to its contrast floor in theme/derive.ts).
    Only the blur is ours: the window is transparent (tauri-apps/tauri#15471), and the scrim, menus, popovers and tooltips
    float over content that moves, so a backdrop blur only costs frames. Each has its own kit token (4.0.0: `--ca-scrim-blur`,
-   `--ca-tooltip-blur`), so the shared `--ca-blur-ultra-thin` (Tabs, Pagination, `.glass-ultra-thin`) keeps the kit's value. */
+   `--ca-tooltip-blur`; 5.0: `--ca-sheet-blur`, read by Dialog, Drawer and Sheet), so the shared `--ca-blur-ultra-thin` (Tabs, Pagination, `.glass-ultra-thin`) keeps the kit's value. */
 :root {
 	--ca-scrim-blur: none;
 	--ca-overlay-blur: none;
 	--ca-tooltip-blur: none;
+	--ca-sheet-blur: none;
 }
 
 /* The loading strip of every native view (`lib/native/indicator.ts`): 2 px above the view, never over it. Brand colour,

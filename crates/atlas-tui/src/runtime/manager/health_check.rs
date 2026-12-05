@@ -33,6 +33,8 @@ impl ServiceManager {
             child_alive: bool,
             timeout: Duration,
             ready: Option<crate::config::ReadyProbe>,
+            /// This tick runs the `ready` probe (see `Probes::ready_due`).
+            ready_due: bool,
             dir: std::path::PathBuf,
         }
 
@@ -102,8 +104,9 @@ impl ServiceManager {
                 continue;
             }
             // `ready_log` is the only readiness signal: a Starting service stays
-            // Starting (no pid-alive promotion) until the regex matched once.
-            if state == ServiceState::Starting
+            // Starting (no pid-alive promotion) until the regex matched once. The same for one
+            // `start_timeout` failed while its process lives on: only the log line revives it.
+            if matches!(state, ServiceState::Starting | ServiceState::Failed)
                 && child_alive
                 && svc.sched.ready_log.is_some()
                 && !svc
@@ -150,6 +153,7 @@ impl ServiceManager {
                 child_alive,
                 timeout: svc.probes.timeout,
                 ready: svc.probes.ready.clone(),
+                ready_due: svc.probes.ready_due(),
                 dir: svc
                     .dir
                     .as_ref()
@@ -186,7 +190,7 @@ impl ServiceManager {
                         },
                     };
                 let ready = match (&p.ready, healthy) {
-                    (Some(probe), true) => {
+                    (Some(probe), true) if p.ready_due => {
                         Some(crate::runtime::probe::check_ready(probe, p.ready_port, &p.dir).await)
                     }
                     _ => None,
@@ -226,16 +230,26 @@ impl ServiceManager {
                 svc.status.state,
                 ServiceState::Running | ServiceState::Degraded | ServiceState::Unhealthy
             );
+        if !healthy {
+            // A liveness miss puts the `ready` probe back on every tick until it passes again.
+            svc.probes.ready_passed_at = None;
+        }
         if !healthy && !hang_tracked {
             svc.probes.live.observe(false, svc.probes.threshold);
             self.set_state_if_changed(name, ServiceState::Failed);
             return;
         }
         let live = svc.probes.live.observe(healthy, svc.probes.threshold);
+        // `None` = not run this tick: it passed within `READY_EVERY`, so there is no error to keep.
         svc.probes.ready_error = match &ready {
             Some(Err(e)) => Some(e.clone()),
             _ => None,
         };
+        match &ready {
+            Some(Ok(())) => svc.probes.ready_passed_at = Some(now),
+            Some(Err(_)) => svc.probes.ready_passed_at = None,
+            None => {}
+        }
         let repeated = svc
             .probes
             .ctx

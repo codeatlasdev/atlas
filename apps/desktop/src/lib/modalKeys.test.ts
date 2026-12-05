@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../test/setup.ts";
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { tauriMock } from "../../test/tauri.ts";
 
 // Incident (codeatlasdev/atlas#66): with Settings open the app shortcuts still ran behind it (⌘B toggled the sidebar,
 // ⌘T opened a terminal, ⌘N a worktree dialog on top of Settings). A modal makes the page behind it inert for pointer
@@ -8,8 +9,8 @@ import { afterEach, expect, mock, test } from "bun:test";
 // The kit announces layers as a `layerchange` event on `document` (`detail.modal`); the keymap must run nothing while a
 // modal is open, from the three ways a command is reached: a key on the window, a stroke forwarded from a native page,
 // a native menu item. The kit's real event is pinned in kitOverlays.test.ts, which owns the real-kit setup.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 const { register, dispatch, dispatchStroke, runCommand } = await import("./keymap.svelte.ts");
 const { startModalWatch } = await import("./modalOpen.ts");

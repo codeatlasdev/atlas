@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../test/setup.ts";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { tauriMock } from "../../test/tauri.ts";
 
 // First-run pass on 1.5.0-alpha.26 (`atlas desktop debug a11y`): the "…" of the project header and the "+" of a tab strip
 // were a kit menu button wrapping a `<span aria-label>` (the button had no name of its own), and the sidebar's
@@ -11,7 +12,7 @@ import { afterAll, afterEach, expect, mock, test } from "bun:test";
 window.__TAURI_INTERNALS__ = { invoke: async () => [], transformCallback: () => 0 };
 // The real `@tauri-apps/api/window` links `SERIALIZE_TO_IPC_FN` from `api/core`, which any other suite's `core` mock
 // lacks (module mocks are process-wide): neither these components nor this test touch the window (DiffView.test.ts).
-mock.module("@tauri-apps/api/window", () => ({
+tauriMock("@tauri-apps/api/window", () => ({
 	getCurrentWindow: () => ({ onFocusChanged: async () => () => {} }),
 }));
 await (await import("../../test/uiKit.ts")).useRealKit("DropdownMenu", "DropdownMenu/DropdownMenuItem");

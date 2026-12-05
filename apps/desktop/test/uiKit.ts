@@ -5,15 +5,15 @@
  * suites only need `toast`. Component tests (Tip, kitOverlays) get real components through `useRealKit` /
  * `realKitComponent`, which extend this same module instead of replacing it.
  */
-import { mock } from "bun:test";
+import { afterAll } from "bun:test";
+import { stubKit } from "./mockModule.ts";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
-// A module mock is process-wide within one test file's run and the last `mock.module` of the specifier wins, so the
-// stubs and the real components are ONE module that every call extends: a suite that asks for a real `Tooltip` must not
-// take `toast` away from a suite that shares its process. `bun run test` isolates files (`--parallel`), so this no longer
-// leaks across files (it once left a stub `document` in place for every file after it, and a stub `Popover` broke the
-// status-bar test when the crew onboarding suite happened to run first).
+// A module mock is process-wide and the last `mock.module` of the specifier wins, so within one file the stubs and the
+// real components are ONE module that every call extends: a suite that asks for a real `Tooltip` must not take `toast`
+// away from a suite that shares its file. Across files it is undone (#857): a stub kit left behind made the status-bar
+// test render nothing when an editor suite happened to run before it.
 const KIT_COMPONENTS = [
 	"Button",
 	"Dialog",
@@ -59,12 +59,21 @@ const kit = {
 	colorScheme: { preset: "", setPreset() {} },
 	...Object.fromEntries(KIT_COMPONENTS.map((n) => [n, Stub])),
 };
-const publish = () => mock.module("@codeatlasdev/ui", () => ({ ...kit }));
+const base = { ...kit };
+// The stub and the real components a file asked for end with the file: the next one starts from `base`, and the real
+// kit comes back (test/mockModule.ts).
+const publish = async () => {
+	await stubKit(() => ({ ...kit }));
+	afterAll(() => {
+		for (const k of Object.keys(kit)) delete kit[k];
+		Object.assign(kit, base);
+	});
+};
 
 export async function installUiKit() {
 	// Every export a component in these suites' import graphs names (Tip's Tooltip, ErrorPanel's Button, …) must exist,
 	// or an unrelated file that loads later in the run fails with "Export named 'X' not found": a stub component each.
-	publish();
+	await publish();
 }
 
 /**
@@ -94,7 +103,7 @@ export async function useRealKit(...names) {
 			await Promise.all(names.map(async (n) => [n.split("/").pop(), await realKitComponent(n)])),
 		),
 	);
-	publish();
+	await publish();
 }
 
 /** A real kit module by its path under `dist/` (plain `.js`: no component, no store), same reason as `realKitComponent`. */

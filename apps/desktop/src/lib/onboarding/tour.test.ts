@@ -1,14 +1,15 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import { until } from "../../../test/until.ts";
 
 // Regression (#849 sweep): the guided tour on a screen that lacks some or all of its anchors (no project, no service
 // cards, a panel that goes away mid-tour). Real Tour, real onboarding state; the anchors are plain elements with a box
 // (happy-dom lays nothing out, so the boxes are given).
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 await (await import("../../../test/uiKit.ts")).useRealKit("Kbd", "Button");
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: Tour } = await import("../../../test/TourHostHarness.svelte");

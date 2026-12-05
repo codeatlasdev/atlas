@@ -1,13 +1,14 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 
 // Settings > General > Display language: the real row over the real store, with the real kit Select. Only the IPC is
 // a fake that answers like `locale_set` does (the real reply shape is pinned by locale.test.ts's Rust fixture).
 const calls: { cmd: string; args?: Record<string, unknown> }[] = [];
 let refuse: string | null = null;
 let mockReply: object | null = null;
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	// Process-wide and live: only the language commands are answered, anything else another file's module asks gets null.
 	invoke: async (cmd: string, args?: Record<string, unknown>) => {
 		if (cmd !== "locale_get" && cmd !== "locale_set") return null;
@@ -18,7 +19,7 @@ mock.module("@tauri-apps/api/core", () => ({
 		return { locale: tag ?? "en", preference: tag, source: tag ? "file" : "os", supported: ["en", "pt-BR"] };
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const toasts: string[] = [];
 await (await import("../../../../test/uiKit.ts")).useRealKit("Select");
 const kit = await import("@codeatlasdev/ui");

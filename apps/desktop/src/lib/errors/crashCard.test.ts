@@ -1,9 +1,10 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 
 const calls: [string, unknown][] = [];
 let pending: unknown = null;
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: unknown) => {
 		calls.push([cmd, args]);
 		if (cmd === "crash_card_pending") {
@@ -13,7 +14,7 @@ mock.module("@tauri-apps/api/core", () => ({
 		return null;
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 const saved = Object.getOwnPropertyDescriptor(globalThis, "$state");
 Object.defineProperty(globalThis, "$state", { value: (v) => v, configurable: true, writable: true });

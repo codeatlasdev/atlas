@@ -1,20 +1,28 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import { stubLayout } from "../../../test/viewport.ts";
 import { until } from "../../../test/until.ts";
 
 // Regression #308: 2000 matches + 200 file headers were 2200 rows in the DOM, each with an inline file icon.
 // The list now windows its rows (VirtualList); keyboard navigation is by row index and must keep working on rows
 // that are not in the DOM yet.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+// Globals this file sets go back when it ends (#857): the next file draws on real frames.
+const realFrame = globalThis.requestAnimationFrame;
+const realResize = globalThis.ResizeObserver;
 globalThis.ResizeObserver ??= class {
 	observe() {}
 	unobserve() {}
 	disconnect() {}
 };
+afterAll(() => {
+	globalThis.requestAnimationFrame = realFrame;
+	globalThis.ResizeObserver = realResize;
+});
 // happy-dom does no layout: give the list a 600px viewport like a real panel (row heights stay the estimate).
 let restoreLayout;
 beforeEach(() => (restoreLayout = stubLayout(600, 22)));

@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
 import { resolve } from "node:path";
 
 // `Tip` is the kit's Tooltip plus the command's current key binding ("Toggle left dock  ⌘B"). It used to build the
@@ -10,7 +11,7 @@ import { resolve } from "node:path";
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
 await (await import("../../../test/uiKit.ts")).useRealKit("Tooltip");
 let binding = "⌘B";
-mock.module(resolve(import.meta.dir, "../keymap.svelte.ts"), () => ({ shortcutFor: () => binding }));
+await mockModule(resolve(import.meta.dir, "../keymap.svelte.ts"), () => ({ shortcutFor: () => binding }));
 
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: Harness } = await import("../../../test/TipHarness.svelte");
@@ -67,6 +68,13 @@ test("showing the tooltip never re-creates the control: it keeps keyboard focus 
 	expect(target.querySelector(".ctl")).toBe(before);
 	expect(document.activeElement).toBe(before);
 	done();
+});
+
+// The shared clock (`#lib/clock.svelte.ts`) is one per run and listens to these two events: a test that blurs or hides the
+// page must say it came back, or every later file that draws on a real frame finds the page resting (#857).
+afterEach(() => {
+	window.dispatchEvent(new Event("focus"));
+	document.dispatchEvent(new Event("visibilitychange"));
 });
 
 // Cmd-Tab, a space switch or a hidden window while the pointer rests on the control delivers no pointerleave / blur, so

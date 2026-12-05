@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import { m } from "#lib/i18n/m.ts";
 import { inLocale } from "../../../test/locale.ts";
 
@@ -14,9 +15,9 @@ import { inLocale } from "../../../test/locale.ts";
 // Real kit Drawer, real store, real renderer: what is asserted is the markup a reader gets.
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
 let invokeImpl = async (_cmd, _args) => ({});
-mock.module("@tauri-apps/api/core", () => ({ invoke: (cmd, args) => invokeImpl(cmd, args) }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: (cmd, args) => invokeImpl(cmd, args) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 await (await import("../../../test/uiKit.ts")).useRealKit("Drawer", "Button", "Spinner");
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { updates: u } = await import("#lib/stores/updates.svelte.ts");

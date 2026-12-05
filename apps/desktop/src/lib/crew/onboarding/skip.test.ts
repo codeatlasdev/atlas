@@ -1,14 +1,15 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 import { until } from "../../../../test/until.ts";
 
 // Regression (#849): on the Crew screen with no crew server, Skip on the Atlas Crew setup replaced the whole window with
 // the error boundary ("The object can not be found here."): the overlay's teardown put its node back before a sibling
 // that Svelte had already removed. Real overlay, real Lazy, real `{#if}` host.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 await (await import("../../../../test/uiKit.ts")).useRealKit("Kbd");
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: Harness } = await import("../../../../test/CrewOnboardingHostHarness.svelte");

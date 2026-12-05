@@ -1,18 +1,19 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 
 // What goes on the wire for a task whose text was dictated: `crewmate_task` carries `dictated: true` (hostd then tells
 // the agent to expect homophones), only when some of the draft was spoken, and a button's answer never does. Real
 // `ChatState` and `crew.sendTask`; only the Tauri boundary is stubbed, and it records every host call.
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (_cmd: string, a: { cmd: string; args: Record<string, unknown> }) => {
 		calls.push({ cmd: a.cmd, args: a.args });
 		return {};
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../../test/uiKit.ts")).installUiKit();
 
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.

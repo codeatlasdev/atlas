@@ -70,3 +70,6 @@ plugin({
 // a test that needs another one sets it with `inLocale` (test/locale.ts) and gets "en" back.
 await compileMessages(true);
 await import("#lib/i18n/locale.svelte.ts");
+
+// The Tauri JS API is mocked once for the whole run (see test/tauri.ts); files install their fakes with `tauriMock`.
+await import("./tauri.ts");

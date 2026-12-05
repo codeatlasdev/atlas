@@ -1,24 +1,26 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 import views from "../../lib/__fixtures__/project-views.json";
 
 // Issue #499: opening `~/Downloads` showed "Auto-detected", "Save as atlas.yaml" and Start for a folder that is not a
 // project. The header is the real component over the REAL serialization of both views (fixture written by the
 // desktop's `projects.rs` tests), so the `kind` it branches on is the field Rust sends. Dynamic imports on purpose:
 // the Svelte loader registered by test/setup.ts and the mocks must exist before these modules load.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
 const { projectsMock } = await import("../../../test/projectsMock.ts");
-mock.module("#lib/components/sidebar/projects.ts", () => projectsMock());
+await mockModule("#lib/components/sidebar/projects.ts", () => projectsMock(), { real: false });
 // The crumbs, the right-dock toggle and the activity buttons load the shell store and native layers, which bun cannot
 // link (the theme store pulls the whole kit); they are replaced by marker elements and the header around them is real.
 const { default: NamedStub } = await import("../../../test/NamedStub.svelte");
 const stub = (name: string) => ({ default: (anchor, props) => NamedStub(anchor, { ...props, name }) });
-mock.module("#lib/shell/Crumbs.svelte", () => stub("crumbs"));
-mock.module("#lib/shell/RightToggle.svelte", () => stub("right-toggle"));
-mock.module("#lib/panel/PanelOps.svelte", () => stub("panel-ops"));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+await mockModule("#lib/shell/Crumbs.svelte", () => stub("crumbs"), { real: false });
+await mockModule("#lib/shell/RightToggle.svelte", () => stub("right-toggle"), { real: false });
+await mockModule("#lib/panel/PanelOps.svelte", () => stub("panel-ops"), { real: false });
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 await (
 	await import("../../../test/uiKit.ts")
 ).useRealKit(

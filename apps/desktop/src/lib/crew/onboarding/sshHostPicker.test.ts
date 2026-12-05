@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 import hostsFixture from "../../__fixtures__/ssh-hosts.json";
 import keyFixture from "../../__fixtures__/crew-key-lookup.json";
 
@@ -9,12 +10,12 @@ import keyFixture from "../../__fixtures__/crew-key-lookup.json";
 // `ssh_hosts_list` returns is the REAL serialization of the Rust `SshHost` (`__fixtures__/ssh-hosts.json`, written by
 // `UPDATE_FIXTURES=1 cargo test -p atlas-core ssh_config`), never a hand-written payload.
 window.__TAURI_INTERNALS__ = { invoke: async () => null, transformCallback: () => 0 };
-mock.module("@tauri-apps/api/window", () => ({
+tauriMock("@tauri-apps/api/window", () => ({
 	getCurrentWindow: () => ({ onFocusChanged: async () => () => {} }),
 }));
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let hostsAnswer: () => unknown = () => hostsFixture;
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: Record<string, unknown>) => {
 		calls.push({ cmd, args });
 		if (cmd === "crew_servers_list") return [];
@@ -23,7 +24,7 @@ mock.module("@tauri-apps/api/core", () => ({
 		return {};
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
 await uiKit.useRealKit(

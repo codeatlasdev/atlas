@@ -1,10 +1,11 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
 import { resolve } from "node:path";
 
 const stub = await import("../../../test/ImgStub.svelte");
-mock.module(resolve(import.meta.dir, "ImageViewer.svelte"), () => stub);
+await mockModule(resolve(import.meta.dir, "ImageViewer.svelte"), () => stub);
 
 // Dynamic on purpose: the setup's Svelte loader must be registered before these modules load,
 // and static imports are hoisted above it.

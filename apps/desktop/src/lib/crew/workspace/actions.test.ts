@@ -1,8 +1,9 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../../test/uiKit.ts")).installUiKit();
 
 const saved = Object.getOwnPropertyDescriptor(globalThis, "$state");
@@ -11,6 +12,9 @@ afterAll(() => {
 	if (saved) Object.defineProperty(globalThis, "$state", saved);
 	else delete globalThis.$state;
 });
+
+// `crew` is a singleton every later file in the run shares: what a test swaps on it goes back when the test ends (#857).
+afterEach(() => mock.restore());
 
 const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
@@ -21,7 +25,7 @@ const { handleContextAction, handleGroupProjects } = await import("./actions.sve
 // without anyone being asked. The question is the app's own dialog now, and "no" must delete nothing.
 test("deleting a crewmate from the list asks in the app first and deletes nothing on no", async () => {
 	const deleted = [];
-	crew.deleteCrewmate = async (host, id) => void deleted.push([host, id]);
+	spyOn(crew, "deleteCrewmate").mockImplementation(async (host, id) => void deleted.push([host, id]));
 	const pending = handleContextAction("h1", "c1", "delete");
 	await Promise.resolve();
 	expect(ask.current, "the question is open and nothing is deleted yet").not.toBeNull();
@@ -42,7 +46,7 @@ test("deleting a crewmate from the list asks in the app first and deletes nothin
 // one click and send their action with the crewmate's server and id.
 test("archive asks in the app first and sends nothing on no; pause, resume and restore do not ask", async () => {
 	const sent = [];
-	crew.setStatus = async (host, id, action) => void sent.push([host, id, action]);
+	spyOn(crew, "setStatus").mockImplementation(async (host, id, action) => void sent.push([host, id, action]));
 	const pending = handleContextAction("h1", "c1", "archive");
 	await Promise.resolve();
 	expect(ask.current, "the question is open").not.toBeNull();
@@ -68,9 +72,7 @@ test("archive asks in the app first and sends nothing on no; pause, resume and r
 });
 
 test("a refusal of the crew server is said, not thrown", async () => {
-	crew.setStatus = async () => {
-		throw new Error("crewmate c1 is archived");
-	};
+	spyOn(crew, "setStatus").mockRejectedValue(new Error("crewmate c1 is archived"));
 	await handleContextAction("h1", "c1", "pause");
 });
 
@@ -78,8 +80,10 @@ test("a refusal of the crew server is said, not thrown", async () => {
 // typed to the group's own server, and leaving the question sends nothing.
 test("editing a group's repositories asks with the current list and sends the typed one", async () => {
 	const sent = [];
-	crew.groupProjects = () => ["https://github.com/acme/alpha"];
-	crew.setGroupProjects = async (host, id, projects) => void sent.push([host, id, projects]);
+	spyOn(crew, "groupProjects").mockImplementation(() => ["https://github.com/acme/alpha"]);
+	spyOn(crew, "setGroupProjects").mockImplementation(
+		async (host, id, projects) => void sent.push([host, id, projects]),
+	);
 	const pending = handleGroupProjects("h1", "g1", "Alpha");
 	await Promise.resolve();
 	expect(ask.current.input).toBe("https://github.com/acme/alpha");

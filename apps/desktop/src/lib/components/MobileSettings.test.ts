@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import devicesFixture from "../__fixtures__/mobile-devices.json";
 import pairStartFixture from "../__fixtures__/mobile-pair-start.json";
 import { m } from "#lib/i18n/m.ts";
@@ -17,7 +18,7 @@ let devices: Args[] = [];
 let pairError: string | null = null;
 /** Resolvers waiting for the pane's next `mobile_devices` read: the pane polls, the test awaits that signal. */
 let nextRead: (() => void)[] = [];
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, a: { cmd: string; args: Args }) => {
 		if (cmd !== "host_call") return null;
 		calls.push({ cmd: a.cmd, args: a.args });
@@ -34,8 +35,8 @@ mock.module("@tauri-apps/api/core", () => ({
 		return {};
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 await (
 	await import("../../../test/uiKit.ts")
 ).useRealKit(

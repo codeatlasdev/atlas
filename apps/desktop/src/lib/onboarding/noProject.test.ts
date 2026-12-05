@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
 import { resolve } from "node:path";
 import { projectsMock } from "../../../test/projectsMock.ts";
 import { showFirstProject } from "./flow.ts";
@@ -18,11 +19,13 @@ test("a no-project window gets the first-project state unless the overlay or the
 });
 
 const calls = [];
-mock.module(resolve(import.meta.dir, "../components/sidebar/projects.ts"), () =>
-	projectsMock({ addProject: () => calls.push("add"), showDiscover: () => calls.push("find") }),
+await mockModule(
+	resolve(import.meta.dir, "../components/sidebar/projects.ts"),
+	() => projectsMock({ addProject: () => calls.push("add"), showDiscover: () => calls.push("find") }),
+	{ real: false },
 );
 // The standing Hero draws the globe with the theme store, which bun cannot load (Vite-only `import.meta.glob`).
-mock.module(resolve(import.meta.dir, "./Hero.svelte"), () => ({ default: () => {} }));
+await mockModule(resolve(import.meta.dir, "./Hero.svelte"), () => ({ default: () => {} }), { real: false });
 await (await import("../../../test/uiKit.ts")).useRealKit("EmptyState", "Button");
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { store } = await import("#lib/stores/projects.svelte.ts");

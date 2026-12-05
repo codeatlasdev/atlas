@@ -1,19 +1,20 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 import fx from "../../__fixtures__/crew-voice-answers.json" with { type: "json" };
 
 // #842: every conversational choice card ends with a client-made "Other…" that opens a field for the owner's own
 // answer. Real `TaskActionCard` (the `choose` action) and `AskCard` (an agent's question with options); only the
 // Tauri boundary is stubbed, so the answer the card sends is the wire shape hostd parses.
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (_cmd: string, a: { cmd: string; args: Record<string, unknown> }) => {
 		calls.push({ cmd: a.cmd, args: a.args });
 		return {};
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
 await uiKit.useRealKit("Button");

@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 
 // The window's capture handler (`onKeydownCapture`) with real DOM focus: which element counts as "a terminal has focus"
 // and what the handler does with the event. The per-platform keymap decisions (Windows/Linux vs macOS, terminal focused
@@ -10,10 +11,10 @@ import { afterEach, beforeAll, expect, mock, test } from "bun:test";
 // Module mocks must be in place before the modules under test load, which hoisted static imports cannot do: hence the
 // dynamic imports below (same pattern as modalKeys.test.ts).
 window.__TAURI_INTERNALS__ = { invoke: async () => null, transformCallback: () => 0 };
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 // The real `window` module links `SERIALIZE_TO_IPC_FN` from `api/core`, which the `core` mock above lacks.
-mock.module("@tauri-apps/api/window", () => ({
+tauriMock("@tauri-apps/api/window", () => ({
 	getCurrentWindow: () => ({ onFocusChanged: async () => () => {} }),
 }));
 const { register } = await import("../keymap.svelte.ts");

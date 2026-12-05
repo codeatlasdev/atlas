@@ -1,12 +1,13 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 
 // #289 (docs/perf/linux-webkit-study.md): a streaming chat spent 36.5 % of a core on a GPU because every delta rebuilt the
 // whole message (`{@html marked.parse(text)}`) and re-evaluated the list. The real Transcript over the real ChatState:
 // a delta may touch only the DOM of the block that grew. MutationObserver reports what the browser would re-layout.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../../test/uiKit.ts")).useRealKit("Spinner");
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: Harness } = await import("../../../../test/TranscriptHarness.svelte");

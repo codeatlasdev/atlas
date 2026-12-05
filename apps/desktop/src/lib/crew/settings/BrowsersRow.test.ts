@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 import fixture from "../../../__fixtures__/crew_browsers_status.json" with { type: "json" };
 
 // A crew server's settings row for the capture browsers, against the real `BrowsersRow` and `CrewBrowsers`. Only the
@@ -11,7 +12,7 @@ let status: unknown = fixture.missing;
 let installError: string | null = null;
 let saveFails: string | null = null;
 let lineHandler: ((e: { payload: { line: string; is_err: boolean } }) => void) | undefined;
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: Record<string, unknown>) => {
 		calls.push({ cmd, args });
 		if (cmd === "crew_browsers_status") {
@@ -30,7 +31,7 @@ mock.module("@tauri-apps/api/core", () => ({
 		return {};
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({
+tauriMock("@tauri-apps/api/event", () => ({
 	listen: async (name: string, cb: typeof lineHandler) => {
 		if (name === "crew://install-line") lineHandler = cb;
 		return () => {};

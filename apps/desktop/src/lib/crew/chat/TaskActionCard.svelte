@@ -10,6 +10,7 @@
 	import { describeTrigger } from "#lib/crew/automations.ts";
 	import GithubDeviceFlow from "#lib/crew/GithubDeviceFlow.svelte";
 	import ActionTextAnswer from "./ActionTextAnswer.svelte";
+	import ChoiceOther from "./ChoiceOther.svelte";
 	import type { ChatState } from "./chat.svelte.ts";
 	import type { Attachment } from "#lib/crew/attachments.ts";
 	import ActionImages from "./ActionImages.svelte";
@@ -126,6 +127,11 @@
 					</div>
 				</button>
 			{/each}
+			<ChoiceOther
+				letter={String.fromCharCode(65 + action.options.length)}
+				disabled={submitting}
+				onsubmit={answer}
+			/>
 		</div>
 		<VoiceMic
 			session={voice}

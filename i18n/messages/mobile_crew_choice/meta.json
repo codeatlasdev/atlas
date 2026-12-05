@@ -1,0 +1,5 @@
+{
+	"mobile_crew_choice_other": "Last option of every choice card on the phone: opens a field to type your own answer.",
+	"mobile_crew_choice_other_hint": "Placeholder of the field that opens under Other… on a choice card.",
+	"mobile_crew_choice_send": "Button under the field of Other… that sends the typed answer to the crewmate's question."
+}

@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "76bbbd643440769ca16a448c21c72e74f6aa670f"
+source_sha: "50cf559e70ccdda3863805db3e6ba0f06302ebd1"
 translation: machine
 ---
 
@@ -208,7 +208,7 @@ Um crew server pode rodar os crews de vários projetos. Um **grupo** é o crew d
 
 Uma tarefa é um prompt (e, opcionalmente, [imagens](#imagens-nas-tarefas)). Origens: `mobile`, `desktop`, `telegram`, `routine`, `trigger`. Um crewmate roda uma tarefa por vez (em um pty ou como turnos de engine headless); as demais ficam na fila. Uma tarefa espera na fila enquanto o crewmate dela roda outra e também enquanto o servidor já roda `max_agents` agentes (a tarefa mostra `waiting_for: "server busy"` e o chat também); uma tarefa que só espera por você (um login do GitHub, um card de ação) não ocupa vaga de agente. O checkout do projeto faz parte da tarefa: cada chamada `git` tem prazo de 120 s e é encerrada junto com os processos que iniciou, o lock de checkout é por repositório (dois repositórios fazem checkout ao mesmo tempo) e cancelar a tarefa durante o checkout a interrompe e nunca inicia o agente. Uma tarefa termina em `done`, `failed` ou `cancelled`, com limite rígido de 2 horas (o agente e os processos que ele iniciou são encerrados ao passar disso). Os prompts têm de 1 a 20000 caracteres (contados como caracteres, não bytes; os maiores são recusados, inclusive pelo Telegram), e nomes e roles têm o mesmo limite. Enquanto trabalha, os passos que o agente reporta aparecem ao vivo no chat, agrupados sob o título que ele mesmo definiu.
 
-Uma tarefa também pode parar e esperar por **você** (`waiting_action`): conectar o GitHub, fornecer um segredo, responder a uma pergunta, escolher uma opção, fazer o login de um engine, decidir sobre um trabalho que as [proteções](#proteções-contra-o-próprio-agente) recusaram ou mostrar uma [tarefa de UI](#tarefas-de-ui-e-prova) que voltou sem prova. As respostas passam por `crewmate_action_answer`; um segredo é gravado no `secrets.json` do crewmate e nunca fica salvo na tarefa. Um agente propõe uma ação terminando o turno com uma linha `ATLAS_ACTION: {...}`.
+Uma tarefa também pode parar e esperar por **você** (`waiting_action`): conectar o GitHub, fornecer um segredo, responder a uma pergunta, escolher uma opção, fazer o login de um engine, decidir sobre um trabalho que as [proteções](#proteções-contra-o-próprio-agente) recusaram ou mostrar uma [tarefa de UI](#tarefas-de-ui-e-prova) que voltou sem prova. As respostas passam por `crewmate_action_answer`; todo card de escolha (uma ação `choose` e uma pergunta `ask_user`) termina com uma opção **Outro…** que o Desktop e o Mobile adicionam por conta própria, seja qual for a oferta do agente: ela abre um campo, escolhê-la não envia nada, um texto vazio ou só com espaços não pode ser enviado, e o texto digitado vai ao agente como a resposta (`crewmate_action_answer {value}` para um `choose`, `crewmate_answer {text}` para um `ask_user`; o hostd aceita qualquer texto, então nenhum cliente ou servidor precisa ser atualizado). Prompts de permissão e aprovação e os outros cards de ação nunca a recebem. Um segredo é gravado no `secrets.json` do crewmate e nunca fica salvo na tarefa. Um agente propõe uma ação terminando o turno com uma linha `ATLAS_ACTION: {...}`.
 
 ### Uma árvore limpa para cada tarefa
 

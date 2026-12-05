@@ -288,3 +288,87 @@ async fn an_ask_user_question_takes_one_answer() {
     );
     client.call("shutdown", json!({})).await.ok();
 }
+
+// #842: every choice card ends with an "Other…" the client adds, so the answer to a `choose` card can be any text the
+// owner typed, not only one of its options: hostd hands it to the agent as it is, and records it on the task.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_choose_card_takes_free_text_that_is_not_one_of_its_options() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = choosing_omp(tmp.path());
+    let _engine = Engine::omp(&bin).await;
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let v = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Gerente", "role": "r", "agent": "omp", "approval": "auto",
+                   "engine": {"kind": "omp"}}),
+        )
+        .await
+        .unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    let task = send(&client, &id).await;
+    let parked = wait_task_state(
+        &client,
+        &id,
+        &task,
+        "waiting_action",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    assert_eq!(parked["action"]["options"], json!(["A", "B"]), "{parked}");
+
+    answer(&client, &id, &task, "Registrar no Cloudflare")
+        .await
+        .unwrap();
+    let working = wait_task_state(&client, &id, &task, "running", Duration::from_secs(10)).await;
+    assert_eq!(working["answer"], "Registrar no Cloudflare", "{working}");
+    std::fs::write(tmp.path().join("run/release"), "").unwrap();
+    wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    let seen = std::fs::read_to_string(tmp.path().join("run/prompt.1")).unwrap();
+    assert!(
+        seen.contains("Registrar no Cloudflare"),
+        "the agent got the typed text: {seen}"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// The same escape hatch on the agent's own `ask_user` card: typed text is the answer even when the agent said
+// `allow_text: false` (the client offers "Other…" whatever it said), and the agent reads it as the answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_user_question_takes_typed_text_even_when_the_agent_allowed_none() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Asker").await;
+    let task = log_task(&dir, &id, "task-ask");
+    let (d, crewmate) = (dir.clone(), id.clone());
+    let asked = tokio::spawn(async move {
+        post(
+            &d,
+            &format!("/crew/{crewmate}/ask"),
+            json!({"ask_id": "q2", "question": "Which?", "allow_text": false,
+                   "pane_key": format!("crew:{crewmate}:task-ask"),
+                   "options": [{"key": "a", "title": "A"}]}),
+        )
+        .await
+    });
+    let start = std::time::Instant::now();
+    while task_json(&client, &id, &task).await["ask"]["id"] != "q2" {
+        assert!(start.elapsed() < atlas_core::scaling::HANG, "never asked");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    client
+        .call(
+            "crewmate_answer",
+            json!({"id": id, "ask_id": "q2", "text": "outro domínio"}),
+        )
+        .await
+        .unwrap();
+    let reply: Value = serde_json::from_str(&asked.await.unwrap()).unwrap();
+    assert_eq!(reply["answer"], "outro domínio", "{reply}");
+    assert_eq!(
+        task_json(&client, &id, &task).await["ask"]["answered"],
+        json!({"kind": "text", "value": "outro domínio"})
+    );
+    client.call("shutdown", json!({})).await.ok();
+}

@@ -370,11 +370,20 @@ mod tests {
         let path = dir.path().join("status.json");
         write_atomic(&path, b"0", Mode::Default).unwrap();
         let done = Arc::new(AtomicBool::new(false));
-        // Gaps the reader has met / gaps the writer has closed again.
-        let (met, closed) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+        // Gaps the reader has met / the writer has closed again / the reader has read through. The writer opens the next
+        // gap only after the reader has read through the last one, so one read rides out one gap (as in production,
+        // where a gap is a single replace) and never chains into the next one inside the same call.
+        let met = Arc::new(AtomicU32::new(0));
+        let closed = Arc::new(AtomicU32::new(0));
+        let served = Arc::new(AtomicU32::new(0));
         let reader = {
-            let (path, done, met, closed) =
-                (path.clone(), done.clone(), met.clone(), closed.clone());
+            let (path, done, met, closed, served) = (
+                path.clone(),
+                done.clone(),
+                met.clone(),
+                closed.clone(),
+                served.clone(),
+            );
             std::thread::spawn(move || {
                 let mut opens = 0u32;
                 while !done.load(Ordering::Relaxed) {
@@ -390,6 +399,7 @@ mod tests {
                     })
                     .unwrap();
                     assert!(got.parse::<u32>().is_ok(), "{got:?}");
+                    served.store(met.load(Ordering::SeqCst), Ordering::SeqCst);
                     opens += 1;
                 }
                 opens
@@ -409,6 +419,9 @@ mod tests {
                     });
                     fs::rename(from, to)?;
                     closed.store(gap, Ordering::SeqCst);
+                    wait_until("the reader to read through the gap", || {
+                        served.load(Ordering::SeqCst) >= gap
+                    });
                     Ok(())
                 },
             )

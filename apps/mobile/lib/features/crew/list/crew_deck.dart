@@ -7,9 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/floating_tab_bar.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/features/crew/crew_status.dart';
 
 class CrewDeck extends StatelessWidget {
   const CrewDeck({
@@ -112,36 +114,41 @@ class DeckMate extends StatelessWidget {
     final c = AtlasColors.of(context);
     final crewmate = entry.crewmate;
     final state = CrewState.of(crewmate.state, online: entry.online);
+    final status = crewmate.statusLabel(context.l10n);
     return Semantics(
       button: true,
-      label: '${crewmate.name}, ${state.word}',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: entry.online ? onTap : null,
-        child: SizedBox(
-          width: 96,
-          child: Column(
-            children: [
-              const SizedBox(height: Space.md),
-              Crewmate(
-                seed: crewmate.id,
-                look: crewmate.look,
-                state: state,
-                size: 92,
-              ),
-              const SizedBox(height: Space.xs),
-              Text(
-                crewmate.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: entry.online ? c.text : c.muted,
+      label:
+          '${crewmate.name}, ${state.word}${status == null ? '' : ', $status'}',
+      child: Opacity(
+        opacity: crewmate.isArchived ? .55 : 1,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: entry.online ? onTap : null,
+          child: SizedBox(
+            width: 96,
+            child: Column(
+              children: [
+                const SizedBox(height: Space.md),
+                Crewmate(
+                  seed: crewmate.id,
+                  look: crewmate.look,
+                  state: state,
+                  size: 92,
                 ),
-              ),
-              const SizedBox(height: 2),
-              StateDot(state: state),
-            ],
+                const SizedBox(height: Space.xs),
+                Text(
+                  crewmate.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: entry.online ? c.text : c.muted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                StateDot(state: state),
+              ],
+            ),
           ),
         ),
       ),

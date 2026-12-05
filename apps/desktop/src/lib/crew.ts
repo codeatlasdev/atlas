@@ -34,6 +34,11 @@ export interface CrewServer {
 
 /** `unknown`: a state a newer crew server sent that this build does not know (`wire.ts` maps it). */
 export type CrewmateState = "idle" | "working" | "needs_you" | "unknown";
+/**
+ * One crewmate's standing (the `status` of a `crewmate_list` entry; separate from `state`, what it is doing, and from
+ * the crew-wide `paused` kill switch). `unknown`: a status a newer crew server sent that this build does not know.
+ */
+export type CrewmateStatus = "active" | "paused" | "archived" | "unknown";
 /** What a crewmate's agent may do without asking (hostd `mode`): nothing, file edits in its tree, or every call but the rails. */
 export type PermissionMode = "ask" | "edits" | "bypass";
 /** How long an "Allow" lasts: this call (default), or the same kind of call for the rest of that task. */
@@ -175,6 +180,8 @@ export interface Crewmate {
 	/** The permission mode. Absent on a crew server whose hostd predates permission modes (read it with `modeOf`). */
 	mode?: PermissionMode;
 	state: CrewmateState;
+	/** Absent on a crew server that predates `crewmate_status` (read it with `statusOf`). */
+	status?: CrewmateStatus;
 	queued: number;
 	last?: CrewmateLast;
 	running_task?: { id: string; pane?: string };

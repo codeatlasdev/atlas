@@ -9,6 +9,7 @@ import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
+import 'package:atlas_mobile/features/crew/crew_status.dart';
 import 'package:atlas_mobile/features/crew/crew_text.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_badge.dart';
 
@@ -50,91 +51,99 @@ class CrewmateRow extends StatelessWidget {
     };
     // Telegram's chat row: avatar, name and time on one line, the last message under
     // it, a hairline divider that starts after the avatar.
-    return InsetRow(
-      onTap: entry.online ? onTap : null,
-      last: last,
-      leading: Crewmate(
-        seed: crewmate.id,
-        look: crewmate.look,
-        state: state,
-        size: 54,
-        animate: state == CrewState.working || state == CrewState.needsYou,
-      ),
-      lines: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                crewmate.name,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium!.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: entry.online ? c.text : c.muted,
-                ),
-              ),
-            ),
-            if (when.isNotEmpty)
-              Text(
-                when,
-                style: Theme.of(context).textTheme.bodyMedium!
-                    .copyWith(color: c.muted),
-              ),
-          ],
+    // An archived crewmate stays listed, dimmed.
+    return Opacity(
+      opacity: crewmate.isArchived ? .55 : 1,
+      child: InsetRow(
+        onTap: entry.online ? onTap : null,
+        last: last,
+        leading: Crewmate(
+          seed: crewmate.id,
+          look: crewmate.look,
+          state: state,
+          size: 54,
+          animate: state == CrewState.working || state == CrewState.needsYou,
         ),
-        const SizedBox(height: 3),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Text(
-                preview,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodyLarge!
-                    .copyWith(height: 1.3, color: previewColor),
-              ),
-            ),
-            if (state == CrewState.needsYou) ...[
-              const SizedBox(width: Space.sm),
-              Container(
-                margin: const EdgeInsets.only(top: 2),
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: c.warning,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  '!',
-                  style: Theme.of(context).textTheme.bodySmall!
-                      .copyWith(color: c.ground, fontWeight: FontWeight.w800),
-                ),
-              ),
-            ],
-          ],
-        ),
-        // The mode wherever the crewmate appears: amber for Bypass only, the server beside it when there are several.
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: Space.md,
+        lines: [
+          Row(
             children: [
-              ModeBadge(
-                mode: crewmate.mode,
-                fixed: !crewmate.approvalSupported,
+              Expanded(
+                child: Text(
+                  crewmate.name,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium!.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: entry.online ? c.text : c.muted,
+                  ),
+                ),
               ),
-              if (showServer && entry.hostName.isNotEmpty)
+              if (crewmate.statusLabel(context.l10n) != null) ...[
+                const SizedBox(width: Space.sm),
+                CrewmateStatusBadge(crewmate: crewmate),
+              ],
+              if (when.isNotEmpty)
                 Text(
-                  entry.hostName,
-                  style: Theme.of(context).textTheme.bodySmall!
+                  when,
+                  style: Theme.of(context).textTheme.bodyMedium!
                       .copyWith(color: c.muted),
                 ),
             ],
           ),
-        ),
-      ],
+          const SizedBox(height: 3),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  preview,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyLarge!
+                      .copyWith(height: 1.3, color: previewColor),
+                ),
+              ),
+              if (state == CrewState.needsYou) ...[
+                const SizedBox(width: Space.sm),
+                Container(
+                  margin: const EdgeInsets.only(top: 2),
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    color: c.warning,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    '!',
+                    style: Theme.of(context).textTheme.bodySmall!
+                        .copyWith(color: c.ground, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          // The mode wherever the crewmate appears: amber for Bypass only, the server beside it when there are several.
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: Space.md,
+              children: [
+                ModeBadge(
+                  mode: crewmate.mode,
+                  fixed: !crewmate.approvalSupported,
+                ),
+                if (showServer && entry.hostName.isNotEmpty)
+                  Text(
+                    entry.hostName,
+                    style: Theme.of(context).textTheme.bodySmall!
+                        .copyWith(color: c.muted),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

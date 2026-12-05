@@ -13,8 +13,21 @@ import { errText } from "#lib/api.ts";
 import { normalizeTask, withParkedTask } from "#lib/crew/wire.ts";
 import { toSent, type PendingImage } from "#lib/crew/attachments.ts";
 import { anyPaused, parseCrewList, pausedFromEvent } from "#lib/crew/pause.ts";
-import { GroupsReader, type CrewGroup } from "#lib/crew/groups.ts";
+import {
+	GROUP_STATUS_COMMAND,
+	GroupsReader,
+	groupActions,
+	type CrewGroup,
+	type GroupAction,
+} from "#lib/crew/groups.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
+import {
+	STATUS_COMMAND,
+	hasStatusCap,
+	statusActions,
+	statusOf,
+	type StatusAction,
+} from "#lib/crew/status.ts";
 import {
 	DEFAULT_POLICY,
 	approveArgs,
@@ -30,6 +43,7 @@ import type {
 	AdminAddress,
 	CrewServer,
 	CrewmateProject,
+	CrewmateStatus,
 	CrewmateSelection,
 	CrewmateTask,
 	CrewmateUsageRecord,
@@ -59,10 +73,14 @@ interface ServerEntry {
 	crewmates: Crewmate[];
 	/** The crew server is paused (`crewmate_list.paused`, `crew_paused`): nothing runs, queues are held. */
 	paused?: boolean;
+	/** The server lists `crewmate_status` in `info.caps`; absent until read (and again after a failed refresh). */
+	statusCap?: boolean;
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
 	policy?: CrewPolicy;
 	/** The crew groups of this server (`group_list`); empty on a server without groups. */
 	groups?: CrewGroup[];
+	/** Whether the server reports the `group_status` capability (`group_pause`, `group_resume`); read with the groups. */
+	groupStatusCap?: boolean;
 	/** Whether the last `crewmate_list` call succeeded. */
 	ok: boolean;
 	/** Why the last `crewmate_list` failed (shown in the sidebar with Retry). */
@@ -280,6 +298,39 @@ class CrewStore {
 	/** Any server paused: the workspace banner. */
 	get anyPaused(): boolean {
 		return anyPaused(this.servers);
+	}
+
+	// ─── crewmate status ──────────────────────────────────────────────────────
+
+	/** The standing of `c` on `hostKey`: always active on a crew server without the capability (no badge there). */
+	statusOf(hostKey: string, c: Crewmate): CrewmateStatus {
+		return this.servers.find((h) => h.key === hostKey)?.statusCap === true ? statusOf(c) : "active";
+	}
+
+	/** What a person may do to `c`: nothing on a server without the capability or for a status this build does not know. */
+	statusActionsOf(hostKey: string, c: Crewmate): StatusAction[] {
+		return statusActions(statusOf(c), this.servers.find((h) => h.key === hostKey)?.statusCap === true);
+	}
+
+	/** Pause, resume, restore or archive one crewmate; a refusal rejects with hostd's (coded) error. */
+	async setStatus(hostKey: string, id: string, action: StatusAction): Promise<void> {
+		await hostCall(STATUS_COMMAND[action], { ...hostArgs(hostKey), id });
+		await this.refreshHost(hostKey);
+		if (this.selected?.hostKey === hostKey && this.selected.crewmateId === id) await this.loadTasks();
+	}
+
+	/** What the header of group `id` offers: nothing on a server without `group_status`. */
+	groupActionsOf(hostKey: string, id: string): GroupAction[] {
+		const h = this.servers.find((s) => s.key === hostKey);
+		const g = h?.groups?.find((x) => x.id === id);
+		return g ? groupActions(g.status, h?.groupStatusCap === true) : [];
+	}
+
+	/** Pause or resume a whole group; a refusal rejects with hostd's (coded) error. */
+	async setGroupStatus(hostKey: string, id: string, action: GroupAction): Promise<void> {
+		await hostCall(GROUP_STATUS_COMMAND[action], { ...hostArgs(hostKey), id });
+		await this.refreshHost(hostKey);
+		if (this.selected?.hostKey === hostKey) await this.loadTasks();
 	}
 
 	// ─── tasks ────────────────────────────────────────────────────────────────
@@ -561,12 +612,26 @@ class CrewStore {
 			if (!this.servers[idx].ok) this.#groupReaders.get(key)?.reset();
 			this.servers[idx] = { ...this.servers[idx], crewmates, paused, ok: true, error: undefined };
 			if (!this.servers[idx].policy) void this.loadPolicy(key);
+			if (this.servers[idx].statusCap === undefined) void this.loadStatusCap(key);
 			void this.loadGroups(key);
 		} catch (e) {
 			// Keep the crewmates we last saw: a crew server that restarted (redeploy, reboot) must not make the crew vanish
 			// from the sidebar; say why instead, and the next refresh brings it back.
-			this.servers[idx] = { ...this.servers[idx], ok: false, error: errText(e) };
+			// The capabilities are read again once it is back: it may have been upgraded meanwhile.
+			this.servers[idx] = { ...this.servers[idx], ok: false, error: errText(e), statusCap: undefined };
 		}
+	}
+
+	/** Whether the server has crewmate statuses (`info.caps`); an unreadable `info` leaves it unknown, read again next refresh. */
+	private async loadStatusCap(key: string): Promise<void> {
+		let statusCap: boolean;
+		try {
+			statusCap = hasStatusCap((await hostCall<{ caps?: unknown }>("info", hostArgs(key))).caps);
+		} catch {
+			return;
+		}
+		const idx = this.servers.findIndex((h) => h.key === key);
+		if (idx >= 0) this.servers[idx] = { ...this.servers[idx], statusCap };
 	}
 
 	/** Read a server's crew groups (`group_list`) when it has them; a failure keeps the last list. */
@@ -578,7 +643,7 @@ class CrewStore {
 				() => hostCall<unknown>("info", hostArgs(key)),
 				() => hostCall<unknown>("group_list", hostArgs(key)),
 			);
-			if (groups) this.#patchServer(key, { groups });
+			if (groups) this.#patchServer(key, { groups, groupStatusCap: reader.statusCap });
 		} catch {
 			/* the crewmate list says whether the server is reachable */
 		}

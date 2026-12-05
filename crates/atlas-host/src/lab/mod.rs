@@ -142,12 +142,17 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateCreate { .. }
         | C::CrewmateUpdate { .. }
         | C::CrewmateDelete { .. }
+        | C::CrewmatePause { .. }
+        | C::CrewmateResume { .. }
+        | C::CrewmateArchive { .. }
         | C::CrewmateSetApproval { .. }
         | C::CrewmateSetGroup { .. }
         | C::GroupList {}
         | C::GroupCreate { .. }
         | C::GroupUpdate { .. }
         | C::GroupDelete { .. }
+        | C::GroupPause { .. }
+        | C::GroupResume { .. }
         | C::CrewmateTask { .. }
         | C::CrewmateAttachmentPut { .. }
         | C::CrewmateAttachment { .. }

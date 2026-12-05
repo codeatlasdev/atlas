@@ -37,3 +37,39 @@ test("deleting a crewmate from the list asks in the app first and deletes nothin
 	await again;
 	expect(deleted).toEqual([["h1", "c1"]]);
 });
+
+// #685: archiving asks first (it cancels the running task and refuses new ones); pausing, resuming and restoring are
+// one click and send their action with the crewmate's server and id.
+test("archive asks in the app first and sends nothing on no; pause, resume and restore do not ask", async () => {
+	const sent = [];
+	crew.setStatus = async (host, id, action) => void sent.push([host, id, action]);
+	const pending = handleContextAction("h1", "c1", "archive");
+	await Promise.resolve();
+	expect(ask.current, "the question is open").not.toBeNull();
+	expect(ask.current.destructive).toBe(true);
+	ask.current.resolve(false);
+	await pending;
+	expect(sent).toEqual([]);
+
+	const again = handleContextAction("h1", "c1", "archive");
+	await Promise.resolve();
+	ask.current.resolve(true);
+	await again;
+	expect(sent).toEqual([["h1", "c1", "archive"]]);
+
+	const asked = ask.current;
+	for (const action of ["pause", "resume", "restore"]) await handleContextAction("h2", "c2", action);
+	expect(ask.current, "no new question was opened").toBe(asked);
+	expect(sent.slice(1)).toEqual([
+		["h2", "c2", "pause"],
+		["h2", "c2", "resume"],
+		["h2", "c2", "restore"],
+	]);
+});
+
+test("a refusal of the crew server is said, not thrown", async () => {
+	crew.setStatus = async () => {
+		throw new Error("crewmate c1 is archived");
+	};
+	await handleContextAction("h1", "c1", "pause");
+});

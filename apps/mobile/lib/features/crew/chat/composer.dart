@@ -33,7 +33,15 @@ class ChatComposer extends ConsumerStatefulWidget {
     required this.queued,
     required this.onSend,
     this.voice = false,
+    this.enabled = true,
+    this.hint,
   });
+
+  /// False for an archived crewmate: nothing can be typed, attached or sent.
+  final bool enabled;
+
+  /// Shown in the empty field instead of "Message" (a paused or archived crewmate says what happens to a task).
+  final String? hint;
 
   final TextEditingController controller;
   final bool sending;
@@ -343,27 +351,34 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
               ValueListenableBuilder<TextEditingValue>(
                 valueListenable: controller,
                 builder: (_, value, _) {
-                  final ready = value.text.trim().isNotEmpty && !sending;
+                  final ready =
+                      widget.enabled &&
+                      value.text.trim().isNotEmpty &&
+                      !sending;
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       // Attach: the camera or the photo library; the picked images wait above the field.
                       Padding(
                         padding: const EdgeInsets.only(right: Space.sm),
-                        child: GlassRoundButton(
-                          icon: Icons.add_photo_alternate_outlined,
-                          label: 'Attach image',
-                          onTap: _images.length >= maxAttachments
-                              ? () => _fail(
-                                  'A task takes at most $maxAttachments images',
-                                )
-                              : _chooseSource,
+                        child: _Disabled(
+                          off: !widget.enabled,
+                          child: GlassRoundButton(
+                            icon: Icons.add_photo_alternate_outlined,
+                            label: 'Attach image',
+                            onTap: _images.length >= maxAttachments
+                                ? () => _fail(
+                                    'A task takes at most $maxAttachments images',
+                                  )
+                                : _chooseSource,
+                          ),
                         ),
                       ),
                       Expanded(
                         child: GlassPill(
                           child: TextField(
                             controller: controller,
+                            enabled: widget.enabled,
                             minLines: 1,
                             maxLines: 6,
                             cursorColor: c.text,
@@ -375,9 +390,11 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                                   fontWeight: FontWeight.w400,
                                 ),
                             decoration: InputDecoration(
-                              hintText: online
-                                  ? 'Message'
-                                  : 'Offline — queued when back',
+                              hintText:
+                                  widget.hint ??
+                                  (online
+                                      ? 'Message'
+                                      : 'Offline — queued when back'),
                               hintStyle: Theme.of(context)
                                   .textTheme
                                   .titleMedium!
@@ -404,10 +421,13 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
                       if (widget.voice)
                         Padding(
                           padding: const EdgeInsets.only(left: Space.sm),
-                          child: GlassRoundButton(
-                            icon: Icons.mic_none_rounded,
-                            label: context.l10n.mobile_voice_dictate,
-                            onTap: _dictate,
+                          child: _Disabled(
+                            off: !widget.enabled,
+                            child: GlassRoundButton(
+                              icon: Icons.mic_none_rounded,
+                              label: context.l10n.mobile_voice_dictate,
+                              onTap: _dictate,
+                            ),
                           ),
                         ),
                       _SendSlot(
@@ -457,6 +477,19 @@ class _ChatComposerState extends ConsumerState<ChatComposer>
       ),
     );
   }
+}
+
+/// [child] dimmed and untouchable while [off].
+class _Disabled extends StatelessWidget {
+  const _Disabled({required this.off, required this.child});
+  final bool off;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: off,
+    child: Opacity(opacity: off ? .4 : 1, child: child),
+  );
 }
 
 /// One picked image above the field: a small square with a remove button.

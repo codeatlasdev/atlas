@@ -20,6 +20,7 @@
       },
       "spoken_replies": false,
       "state": "working",
+      "status": "active",
       "triggers": []
     },
     {
@@ -46,6 +47,7 @@
       ],
       "spoken_replies": false,
       "state": "idle",
+      "status": "active",
       "triggers": [
         {
           "enabled": true,
@@ -85,6 +87,21 @@
       "routines": [],
       "spoken_replies": false,
       "state": "idle",
+      "status": "paused",
+      "triggers": []
+    },
+    {
+      "agent": "claude",
+      "approval": "auto",
+      "id": "crewmate-archived",
+      "mode": "bypass",
+      "name": "Retired",
+      "queued": 0,
+      "role": "Left the crew",
+      "routines": [],
+      "spoken_replies": false,
+      "state": "idle",
+      "status": "archived",
       "triggers": []
     }
   ],

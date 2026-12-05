@@ -555,6 +555,59 @@ async fn a_paused_crew_does_not_take_the_delivery() {
     .await;
 }
 
+// #685: one crewmate paused: the delivery is taken by the route (it is the crew's, not the crewmate's), and the paused
+// crewmate gets no task from it; the other crewmate watching the same repo does. The same comment id starts after the
+// resume, on a new delivery.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paused_crewmate_gets_no_task_from_a_delivery_and_the_other_one_does() {
+    let (rig, id) = rig(Some(URL), &["o/r"], json!({})).await;
+    let other = create_crewmate(&rig.client, "Other").await;
+    let watch = rig.client.call("crewmate_list", json!({})).await.unwrap()["crewmates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id.as_str())
+        .unwrap()["triggers"]
+        .clone();
+    rig.client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": other, "triggers": watch}),
+        )
+        .await
+        .unwrap();
+    rig.client
+        .call("crewmate_pause", json!({"id": id}))
+        .await
+        .unwrap();
+    let (code, body) = rig
+        .deliver("issue_comment", "guid-c1", "issue_comment_created", |_| {})
+        .await;
+    assert_eq!(code, 202, "{body}");
+    until("the other crewmate's task", async || {
+        task_for(&rig.tasks(&other).await, 100).cloned()
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        rig.tasks(&id).await.is_empty(),
+        "a paused crewmate got a task"
+    );
+
+    rig.client
+        .call("crewmate_resume", json!({"id": id}))
+        .await
+        .unwrap();
+    let (code, _) = rig
+        .deliver("issue_comment", "guid-c2", "issue_comment_created", |_| {})
+        .await;
+    assert_eq!(code, 202);
+    until("the task after the resume", async || {
+        task_for(&rig.tasks(&id).await, 100).cloned()
+    })
+    .await;
+}
+
 // A stranger's comment is accepted by the route (it is GitHub's delivery) and ignored by the trigger, as the poll
 // ignores it; the trigger that opts in (`authors: anyone`) gets it, wrapped as untrusted text.
 #[tokio::test(flavor = "multi_thread")]

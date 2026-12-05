@@ -16,6 +16,24 @@ use super::telegram::TelegramBridge;
 use super::{PushToken, pane, push, runner, schedule, triggers};
 use crate::server::Hub;
 
+/// What holds a crewmate (`CrewHub::may_start`): the server's kill switch, its group's status, or its own status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Hold {
+    /// `crew_pause`: the whole server.
+    Server,
+    /// `group_pause` (or a group status file that cannot be read): the crewmate's group, by id.
+    Group(String),
+    /// `crewmate_pause` (or a `status.json` that cannot be read).
+    Paused,
+    /// `crewmate_archive`.
+    Archived,
+}
+
+/// The running hub of each hostd dir, for the tests that call a start path (a tick, a trigger) in process.
+#[cfg(all(test, unix))]
+pub(crate) static TEST_HUBS: Mutex<Vec<(std::path::PathBuf, std::sync::Weak<Hub>)>> =
+    Mutex::new(Vec::new());
+
 pub(crate) struct CrewHub {
     pub(crate) store: CrewStore,
     /// The append-only audit (`audit::Audit`): the one writer of every `audit.jsonl`.
@@ -112,6 +130,31 @@ impl CrewHub {
         self.paused.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// The one question every path that starts work asks (a queued task, a routine, an interval or
+    /// schedule trigger, a webhook, a GitHub event, a watched file, a service, a crewmate chain, a restart's
+    /// recovery): may this crewmate start something now? `Ok` when nothing holds it. Otherwise the answer
+    /// names what does, in this order: the server's kill switch (`crew_pause`), then the crewmate's group
+    /// (`group_pause`), then the crewmate's own status (`crewmate_pause`, `crewmate_archive`). So a crewmate
+    /// whose own status is `active` is still held by a paused group, and `crewmate_resume` does not lift it.
+    pub(crate) fn may_start(&self, crewmate_id: &str) -> Result<(), Hold> {
+        if self.is_paused() {
+            return Err(Hold::Server);
+        }
+        if let Some(group) = self.store.group_holding(crewmate_id) {
+            return Err(Hold::Group(group));
+        }
+        match self.store.crewmate_status(crewmate_id) {
+            store::Status::Active => Ok(()),
+            store::Status::Paused => Err(Hold::Paused),
+            store::Status::Archived => Err(Hold::Archived),
+        }
+    }
+
+    /// Whether this crewmate takes no tasks at all: `crewmate_task` says `crew.crewmate.archived`.
+    pub(crate) fn is_archived(&self, crewmate_id: &str) -> bool {
+        self.store.crewmate_status(crewmate_id) == store::Status::Archived
+    }
+
     /// Flip the kill switch (`crew_pause` / `crew_resume`), store it in `crew.json` and tell the
     /// clients. Pausing cancels every running task (`cancelled`, error "paused") and keeps the
     /// queues; resuming starts them. Doing either twice changes nothing.
@@ -144,6 +187,8 @@ impl CrewHub {
 
     pub(crate) fn start(self: &Arc<Self>, hub: std::sync::Weak<Hub>) {
         let _ = self.hub_ref.set(hub.clone());
+        #[cfg(all(test, unix))]
+        TEST_HUBS.lock().push((self.dir.clone(), hub.clone()));
         // Uploads abandoned before this start (an app killed mid-send) are thrown away now, not at the next
         // upload of their crewmate, which may never come.
         super::attachments::sweep_stale_uploads(&self.store);

@@ -115,6 +115,8 @@
 	"crew_workspace_sidebar_footer_resume_all": "Item of the footer menu: resumes every paused crew server.",
 	"crew_workspace_sidebar_footer_user": "Accessible name of the button that opens the footer menu (the user's avatar).",
 	"crew_workspace_sidebar_group_empty": "Muted line under a crew group's header in the Crew sidebar when the group has no crewmate (#804).",
+	"crew_workspace_sidebar_group_pause": "Accessible label and tooltip of the button in a crew group's header in the Crew sidebar that pauses the whole group (#685).",
+	"crew_workspace_sidebar_group_resume": "Accessible label and tooltip of the button in a paused crew group's header in the Crew sidebar that resumes the whole group (#685).",
 	"crew_workspace_sidebar_header_new_crewmate": "Accessible name of the + button of the sidebar and name of the New crewmate command of the crew search.",
 	"crew_workspace_sidebar_header_search": "Accessible name of the magnifier button of the sidebar; {key} is the shortcut that opens the crew search, spelled for the platform.",
 	"crew_workspace_ssh_bad_port": "Error of the crew server address field: the part after the colon is not a TCP port.",

@@ -61,6 +61,7 @@
   "root": "/Users/me/shop",
   "status": {
     "hint": "atlas dev is not running; start it in a terminal",
+    "last_exit": null,
     "reason": "no status file",
     "running": false,
     "setup": null

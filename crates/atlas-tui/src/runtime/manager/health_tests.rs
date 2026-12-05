@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
@@ -22,13 +22,24 @@ struct Server {
     status: Arc<AtomicU16>,
     ready_status: Arc<AtomicU16>,
     hits: Arc<AtomicUsize>,
+    /// Requests for `/ready` only.
+    ready_hits: Arc<AtomicUsize>,
     task: tokio::task::JoinHandle<()>,
 }
 
 impl Server {
     async fn start(status: u16, ready_status: u16) -> Self {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Self::start_on("127.0.0.1:0", status, ready_status)
+            .await
+            .unwrap()
+    }
+
+    /// Bound to `addr` (`[::1]:0` for an IPv6-only server), or the bind error.
+    async fn start_on(addr: &str, status: u16, ready_status: u16) -> std::io::Result<Self> {
+        let listener = tokio::net::TcpListener::bind(addr).await?;
         let port = listener.local_addr().unwrap().port();
+        let ready_hits = Arc::new(AtomicUsize::new(0));
+        let rh = ready_hits.clone();
         let status = Arc::new(AtomicU16::new(status));
         let ready_status = Arc::new(AtomicU16::new(ready_status));
         let hits = Arc::new(AtomicUsize::new(0));
@@ -38,12 +49,13 @@ impl Server {
                 let Ok((mut sock, _)) = listener.accept().await else {
                     break;
                 };
-                let (s, r, h) = (s.clone(), r.clone(), h.clone());
+                let (s, r, h, rh) = (s.clone(), r.clone(), h.clone(), rh.clone());
                 tokio::spawn(async move {
                     let mut buf = [0u8; 2048];
                     let n = sock.read(&mut buf).await.unwrap_or(0);
                     let req = String::from_utf8_lossy(&buf[..n]);
                     let code = if req.starts_with("GET /ready") {
+                        rh.fetch_add(1, Ordering::AcqRel);
                         r.load(Ordering::Acquire)
                     } else {
                         s.load(Ordering::Acquire)
@@ -64,13 +76,14 @@ impl Server {
                 });
             }
         });
-        Self {
+        Ok(Self {
             port,
             status,
             ready_status,
             hits,
+            ready_hits,
             task,
-        }
+        })
     }
 }
 
@@ -267,6 +280,159 @@ async fn ready_failing_while_liveness_passes_is_degraded_with_the_probe_error() 
     m.check_health().await;
     assert_eq!(state(&m), ServiceState::Running);
     assert!(m.probe_error("svc").is_none());
+    m.stop_service("svc").await;
+}
+
+fn ready_cfg(port: u16, tweak: impl FnOnce(&mut ServiceDef)) -> ProjectConfig {
+    cfg("sleep 30", port, |d| {
+        d.ready = Some(ReadyProbe {
+            http: Some("/ready".into()),
+            status: None,
+            command: None,
+            timeout: Some(1),
+        });
+        tweak(d);
+    })
+}
+
+fn ready_hits(srv: &Server) -> usize {
+    srv.ready_hits.load(Ordering::Acquire)
+}
+
+/// Field report #838 item 5: with `ready: { http: / }` the dev server rendered a page every second for
+/// the life of the service. The probe runs every tick until it first passes, then once per `READY_EVERY`.
+#[tokio::test]
+async fn ready_probes_every_tick_until_it_passes_then_on_the_slow_cadence() {
+    let srv = Server::start(200, 500).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut m, _rx) = manager(dir.path(), &ready_cfg(srv.port, |_| {}));
+    m.start_service("svc").await;
+    m.update_state("svc", ServiceState::Running);
+    for tick in 1..=3 {
+        m.check_health().await;
+        assert_eq!(
+            ready_hits(&srv),
+            tick,
+            "a failing ready probe runs every tick"
+        );
+    }
+    assert_eq!(state(&m), ServiceState::Degraded);
+
+    srv.ready_status.store(200, Ordering::Release);
+    m.check_health().await;
+    assert_eq!(state(&m), ServiceState::Running);
+    assert_eq!(ready_hits(&srv), 4, "the tick it passes");
+    for _ in 0..10 {
+        m.check_health().await;
+    }
+    assert_eq!(
+        ready_hits(&srv),
+        4,
+        "ten more ticks after it passed hit /ready zero times"
+    );
+    assert_eq!(
+        state(&m),
+        ServiceState::Running,
+        "no probe is no verdict change"
+    );
+
+    // The slow cadence elapses: exactly one more probe, then quiet again.
+    m.services.get_mut("svc").unwrap().probes.ready_passed_at =
+        Instant::now().checked_sub(super::types::READY_EVERY + Duration::from_secs(1));
+    m.check_health().await;
+    m.check_health().await;
+    assert_eq!(ready_hits(&srv), 5, "one probe per READY_EVERY");
+
+    // The slow probe still catches a regression: the endpoint breaks, the next due probe degrades.
+    srv.ready_status.store(500, Ordering::Release);
+    m.services.get_mut("svc").unwrap().probes.ready_passed_at =
+        Instant::now().checked_sub(super::types::READY_EVERY + Duration::from_secs(1));
+    m.check_health().await;
+    assert_eq!(state(&m), ServiceState::Degraded);
+    m.stop_service("svc").await;
+}
+
+/// The other two re-arming events: a liveness miss, and a respawn.
+#[tokio::test]
+async fn a_liveness_miss_or_a_restart_puts_ready_back_on_every_tick() {
+    let srv = Server::start(200, 200).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut m, _rx) = manager(
+        dir.path(),
+        &ready_cfg(srv.port, |d| {
+            d.health_timeout = Some(1);
+            d.failure_threshold = Some(5);
+        }),
+    );
+    up(&mut m).await;
+    assert_eq!(ready_hits(&srv), 1);
+    m.check_health().await;
+    assert_eq!(ready_hits(&srv), 1, "passed: quiet");
+
+    // Liveness miss (grace) …
+    srv.status.store(0, Ordering::Release);
+    m.check_health().await;
+    srv.status.store(200, Ordering::Release);
+    m.check_health().await;
+    assert_eq!(
+        ready_hits(&srv),
+        2,
+        "the first answer after a miss re-checks readiness at once"
+    );
+    m.check_health().await;
+    assert_eq!(ready_hits(&srv), 2, "and is quiet again once it passes");
+
+    // … and a restart: the new process is probed from its first tick.
+    m.restart_service("svc").await;
+    m.update_state("svc", ServiceState::Running);
+    m.check_health().await;
+    assert_eq!(
+        ready_hits(&srv),
+        3,
+        "a respawned service is not 'already ready'"
+    );
+    m.stop_service("svc").await;
+}
+
+// Field report #838 item 3: Astro/Vite on macOS listen on `[::1]` only. The port probe and a bare-path
+// `ready.http` must follow the service onto that family.
+#[tokio::test]
+async fn a_service_on_ipv6_loopback_only_goes_running_and_ready() {
+    let Ok(srv) = Server::start_on("[::1]:0", 200, 200).await else {
+        eprintln!("skipped: this host has no IPv6 loopback");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (mut m, mut rx) = manager(
+        dir.path(),
+        &ready_cfg(srv.port, |d| {
+            d.health = None; // liveness is the port probe
+        }),
+    );
+    m.start_service("svc").await;
+    // The spawn's watcher promotes Starting → Running once the port answers.
+    let deadline = tokio::time::Instant::now() + atlas_core::scaling::HANG;
+    loop {
+        let ev = tokio::time::timeout_at(deadline, rx.recv())
+            .await
+            .expect("the port probe never saw the ::1 listener")
+            .expect("event channel closed");
+        if let ManagerEvent::StateChanged { name, state } = ev
+            && state == ServiceState::Running
+        {
+            m.update_state(&name, state);
+            break;
+        }
+    }
+    m.check_health().await;
+    assert_eq!(
+        state(&m),
+        ServiceState::Running,
+        "liveness and the bare-path ready probe both reached [::1]: {:?}",
+        m.probe_error("svc")
+    );
+    assert!(ready_hits(&srv) > 0, "the ready probe hit the ::1 server");
+    assert_eq!(m.ready_ok("svc"), Some(true));
     m.stop_service("svc").await;
 }
 

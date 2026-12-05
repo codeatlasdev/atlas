@@ -264,10 +264,8 @@ pub(crate) struct Sched {
     /// The foreign process that held this service's port when it was last started (or
     /// re-checked while the conflict stood): `atlas_status` `port_conflict`, the sidebar note.
     pub(crate) port_conflict: Option<crate::runtime::port_conflict::PortConflict>,
-    /// `start_timeout` in seconds: how long Starting may last before a warning.
+    /// `start_timeout` in seconds: how long Starting may last before the service is `failed`.
     pub(crate) start_timeout: u64,
-    /// The start-timeout warning (and critical alert) already fired this spawn.
-    pub(crate) start_warned: bool,
     /// When the current spawn entered Starting (waiting note + timeout clock).
     pub(crate) starting_since: Option<std::time::Instant>,
     /// When the child was spawned (min-uptime gate for services with no probe).
@@ -301,6 +299,9 @@ pub(crate) struct Probes {
     pub(crate) degraded: Option<Note>,
     /// Last `ready` probe failure; `None` when it passes or there is no probe.
     pub(crate) ready_error: Option<String>,
+    /// When the `ready` probe last passed; `None` until it does, after a failure, a liveness miss
+    /// and a respawn. The probe runs every tick while this is `None`, then every [`READY_EVERY`].
+    pub(crate) ready_passed_at: Option<std::time::Instant>,
     /// Restarts `on_unhealthy: restart` made since the service last stayed up for
     /// [`super::policy::RESET_AFTER`]; survives respawns (`restart_service` wipes the tracker),
     /// so a service that hangs again after each restart is not restarted forever.
@@ -330,8 +331,18 @@ impl Probes {
             unhealthy: None,
             degraded: None,
             ready_error: None,
+            ready_passed_at: None,
             hang_restarts: 0,
         }
+    }
+
+    /// Whether this tick runs the `ready` probe: every tick until it first passes (and again
+    /// after a failure, a liveness miss or a respawn), then once per [`READY_EVERY`]. Readiness
+    /// answers "can it serve yet?"; once it passed, liveness covers the rest, and a probe on a
+    /// dev server renders a page every time.
+    pub(crate) fn ready_due(&self) -> bool {
+        self.ready_passed_at
+            .is_none_or(|t| t.elapsed() >= READY_EVERY)
     }
 
     /// New spawn: nothing carries over from the previous process.
@@ -341,8 +352,13 @@ impl Probes {
         self.unhealthy = None;
         self.degraded = None;
         self.ready_error = None;
+        self.ready_passed_at = None;
     }
 }
+
+/// How often a `ready` probe that already passed runs again (documented next to `ready` in
+/// docs/configuration.md).
+pub(crate) const READY_EVERY: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Health-watcher poll interval while a service is still coming up.
 pub(crate) const WATCH_STARTUP_INTERVAL: std::time::Duration =
@@ -363,6 +379,8 @@ impl Sched {
         if *state == ServiceState::Running {
             self.tracker.mark_running(now);
             self.running_since.get_or_insert(now);
+            // A service that came up late (after its start timeout) is no longer failed for it.
+            self.fail_reason = None;
         } else {
             self.tracker.mark_not_running();
             self.running_since = None;
@@ -382,7 +400,6 @@ impl Sched {
         self.gave_up = false;
         self.completed_ok = false;
         self.fail_reason = None;
-        self.start_warned = false;
         self.paused_by = None;
     }
 
@@ -407,7 +424,6 @@ impl Sched {
             fail_reason: None,
             port_conflict: None,
             start_timeout: def.start_timeout_secs(),
-            start_warned: false,
             starting_since: None,
             spawned_at: None,
             running_since: None,

@@ -137,10 +137,13 @@ fn quit_on_terminate(
     tokio::spawn(async move {
         let mut sigterm = crate::sig::terminate().expect("sigterm");
         let mut sighup = crate::sig::hangup().expect("sighup");
-        tokio::select! {
-            _ = sigterm.recv() => {}
-            _ = sighup.recv()  => {}
-        }
+        use atlas_core::sys::StopSignal;
+        let cause = tokio::select! {
+            _ = sigterm.recv() => crate::sig::cause(StopSignal::Terminate),
+            _ = sighup.recv()  => crate::sig::cause(StopSignal::Hangup),
+        };
+        // The owner TUI reads it back to say why it quit (`last_exit` in the status file).
+        crate::sig::note_heard(cause);
         let _ = tx.send(crate::runtime::manager::ManagerEvent::Quit);
     });
 }
@@ -283,6 +286,7 @@ pub async fn run(root_dir: &Path, select: &config::SelectionRequest) -> Result<(
     }
 
     let _lock = SingletonLock::acquire(&lock_path)?;
+    crate::runtime::last_exit::install_panic_hook(log_dir.clone());
     // Only after the lock: any existing atlas.sock is stale and gets replaced.
     let control =
         crate::control::ControlServer::bind(root_dir, crate::control::Guard::new(&cfg, root_dir))
@@ -342,6 +346,13 @@ pub async fn run(root_dir: &Path, select: &config::SelectionRequest) -> Result<(
 
     // App::run always calls manager.stop_all() — even when the loop errors.
     let result = app.run(&mut terminal).await;
+    // `run` stopped every service (its last status write): the final states stay, with the cause beside them.
+    let cause = match &result {
+        Err(e) => format!("error: {e:#}"),
+        Ok(()) => crate::sig::take_heard()
+            .unwrap_or_else(|| crate::runtime::last_exit::QUIT_BY_USER.to_string()),
+    };
+    crate::runtime::last_exit::record(&log_dir, &cause);
 
     // Restore explicitly (best-effort, each step independent); the guard is the
     // backstop for early returns/panics before this point.

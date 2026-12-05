@@ -426,6 +426,50 @@ fn runner_survives_its_starting_shell_and_down_is_graceful() {
     p.atlas_ok(&["down"]);
 }
 
+/// `last_exit` of the status file the runner left behind (None while it has not said).
+fn last_exit(p: &Project) -> Option<String> {
+    let text = std::fs::read_to_string(p.root().join(".logs/.tui-status.json")).ok()?;
+    serde_json::from_str::<Value>(&text).ok()?["last_exit"]
+        .as_str()
+        .map(str::to_string)
+}
+
+/// #838 item 6: the TUI ended and nobody could tell a quit from a signal. A real runner that gets SIGTERM
+/// writes who sent it into the status file on its way out, next to the final service states.
+#[test]
+fn a_runner_killed_by_sigterm_leaves_the_signal_and_its_sender_in_the_status_file() {
+    let p = Project::new();
+    p.atlas_ok(&["dev", "--detach"]);
+    let pid = p.runner_pid().unwrap();
+    wait_for("services up", HANG, || {
+        (!p.pids("api").is_empty() && !p.pids("web").is_empty()).then_some(())
+    });
+    assert_eq!(last_exit(&p), None, "a live run has not left yet");
+
+    assert_eq!(unsafe { libc_kill(pid as i32, 15) }, 0);
+    wait_for("runner gone", HANG, || (!alive(pid)).then_some(()));
+    assert_eq!(
+        last_exit(&p),
+        Some(format!("signal SIGTERM from pid {}", std::process::id())),
+        "the cause names the signal and this test process as its sender"
+    );
+    // The snapshot beside it is the final one: both services stopped with the runner.
+    let text = std::fs::read_to_string(p.root().join(".logs/.tui-status.json")).unwrap();
+    let file: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(file["services"]["api"]["state"], "stopped", "{file}");
+}
+
+#[test]
+fn a_runner_stopped_by_down_says_it_was_a_shutdown_request() {
+    let p = Project::new();
+    p.atlas_ok(&["dev", "--detach"]);
+    let pid = p.runner_pid().unwrap();
+    p.atlas_ok(&["down"]);
+    wait_for("runner gone", HANG, || (!alive(pid)).then_some(()));
+    let cause = last_exit(&p).expect("a cause");
+    assert!(cause.contains("shutdown request"), "{cause}");
+}
+
 #[test]
 fn foreground_headless_is_attachable_and_down_stops_it() {
     // `--headless` is the same engine as the runner: same socket, same stream,

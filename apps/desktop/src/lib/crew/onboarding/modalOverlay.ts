@@ -4,9 +4,14 @@
  * title bar sit above any z-index of a descendant, which let "Board ⇧⌘C" and "Workspaces ⇧⌘B" show over the overlay),
  * and every other child of `<body>` becomes `inert` (no hover, no tooltip, no focus, no clicks, hidden from assistive
  * technology) until the layer goes away. What was inert before stays inert afterwards.
+ *
+ * Teardown removes the node itself. Svelte removes a block's DOM by walking siblings from the block's first node, and
+ * only then runs the teardown of the actions inside it, so a node that lives in `<body>` is never on that walk. Putting
+ * it back "where Svelte finds it" is wrong: its old next sibling is gone by then, and `insertBefore` against a removed
+ * node throws `NotFoundError` ("The object can not be found here.", #849), which replaced the whole app with the error
+ * boundary when the crew setup was skipped.
  */
 export function modalOverlay(node: HTMLElement) {
-	const home = { parent: node.parentNode, next: node.nextSibling };
 	document.body.append(node);
 	const made: Element[] = [];
 	for (const el of Array.from(document.body.children)) {
@@ -17,8 +22,7 @@ export function modalOverlay(node: HTMLElement) {
 	return {
 		destroy() {
 			for (const el of made) el.removeAttribute("inert");
-			// Svelte removes the node itself; put it back first so that removal finds it where it left it.
-			if (node.parentNode === document.body && home.parent) home.parent.insertBefore(node, home.next);
+			node.remove();
 		},
 	};
 }

@@ -28,12 +28,28 @@ describe("a modal overlay makes the app behind it inert", () => {
 		action.destroy();
 	});
 
-	test("closing it restores the app, puts the node back, and keeps what was inert before inert", () => {
+	test("closing it restores the app, removes the overlay, and keeps what was inert before inert", () => {
 		const overlay = app();
 		const action = modalOverlay(overlay);
 		action.destroy();
 		expect(document.querySelector("#app").hasAttribute("inert")).toBe(false);
 		expect(document.querySelector("#toasts").hasAttribute("inert")).toBe(true);
-		expect(overlay.parentElement.id).toBe("host");
+		expect(overlay.isConnected).toBe(false);
+	});
+
+	// Regression (#849, "The object can not be found here."): Svelte removes a block's nodes (the overlay's old siblings
+	// included) BEFORE it runs the teardown of an action inside it, so the teardown must not look for where the node
+	// was: `insertBefore` against a sibling that is already gone throws NotFoundError and took the whole app down.
+	test("closing it after its old siblings were removed does not throw and leaves nothing behind", () => {
+		const overlay = app();
+		const host = document.querySelector("#host");
+		const after = document.createElement("span");
+		host.append(after);
+		const action = modalOverlay(overlay);
+		after.remove();
+		expect(() => action.destroy()).not.toThrow();
+		expect(overlay.isConnected).toBe(false);
+		expect(document.body.contains(overlay)).toBe(false);
+		expect(host.children.length).toBe(0);
 	});
 });

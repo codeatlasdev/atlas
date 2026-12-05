@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
 import { errors } from "#lib/errors/errors.svelte.ts";
+import { registerFact } from "#lib/errors/facts.ts";
 import { isHostFailure } from "#lib/hostText.ts";
 import { m } from "#lib/i18n/m.ts";
 import { host, type PtySummary } from "#lib/host.ts";
@@ -546,3 +547,6 @@ class Workspace {
 }
 
 export const ws = new Workspace();
+
+// An error report says which workspace was up: the crew messenger, or the IDE's worktree / agents / dashboard / file view.
+registerFact("Screen", () => (ws.appMode === "crew" ? "crew" : ws.view));

@@ -4,6 +4,7 @@
  * never thrown, and never waited on for long.
  */
 import { parseDiagnostics } from "./diagnostics.ts";
+import { readFacts } from "./facts.ts";
 import type { Breadcrumb, ErrorContext } from "./report.ts";
 
 export interface ContextSources {
@@ -11,6 +12,8 @@ export interface ContextSources {
 	nav: { userAgent: string; language: string };
 	route: string;
 	crumbs: Breadcrumb[];
+	/** What was on screen; the registered readers of `facts.ts` unless a test passes its own. */
+	facts?: () => Record<string, string>;
 	timeoutMs?: number;
 }
 
@@ -34,6 +37,7 @@ export async function gatherContext(s: ContextSources): Promise<ErrorContext> {
 		os: osLabel(s.nav.userAgent),
 		locale: s.nav.language || undefined,
 		route: s.route,
+		facts: (s.facts ?? readFacts)(),
 		hostVersion: typeof host?.version === "string" ? host.version : undefined,
 		hostCaps: Array.isArray(host?.caps) ? host.caps.filter((c) => typeof c === "string") : undefined,
 		breadcrumbs: s.crumbs,

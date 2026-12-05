@@ -115,25 +115,7 @@ while [ "$(ls "$LOG/started" | wc -l | tr -d ' ')" -lt 2 ]; do sleep 0.05; done
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let shared = shared_clone(&dir);
-    for t in [&first, &second] {
-        let leftover = format!("crew/{id}/leftover-{t}");
-        assert!(
-            git(&shared, &["show", &format!("{leftover}:README.md")])
-                .contains(&format!("edit-{t}")),
-            "what the task committed is kept on {leftover}"
-        );
-        assert!(
-            git(
-                &shared,
-                &["branch", "--list", &format!("atlas/{id}/task-{t}/*")]
-            )
-            .trim()
-            .is_empty(),
-            "the task's own branch is gone"
-        );
-    }
-    // The audit line follows the removal by a moment.
+    // The audit line is the last thing the removal does: the branches are settled once it is there.
     let start = std::time::Instant::now();
     loop {
         let audit = client
@@ -154,6 +136,24 @@ while [ "$(ls "$LOG/started" | wc -l | tr -d ' ')" -lt 2 ]; do sleep 0.05; done
             "{saved} leftover_saved: {audit}"
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let shared = shared_clone(&dir);
+    for t in [&first, &second] {
+        let leftover = format!("crew/{id}/leftover-{t}");
+        assert!(
+            git(&shared, &["show", &format!("{leftover}:README.md")])
+                .contains(&format!("edit-{t}")),
+            "what the task committed is kept on {leftover}"
+        );
+        assert!(
+            git(
+                &shared,
+                &["branch", "--list", &format!("atlas/{id}/task-{t}/*")]
+            )
+            .trim()
+            .is_empty(),
+            "the task's own branch is gone"
+        );
     }
     // The crewmate's own tree was never used.
     assert_eq!(

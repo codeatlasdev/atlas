@@ -100,26 +100,66 @@ void main() {
     });
   });
 
-  testWidgets('free text answers with text, and an empty field sends nothing', (
+  testWidgets(
+    'Other… opens a field; blank text sends nothing, typed text answers with text',
+    (t) async {
+      final rec = await _pump(t, _task());
+      expect(find.byType(TextField), findsNothing);
+      await t.tap(find.text('Other…'));
+      await settle(t);
+      expect(
+        rec.answers(),
+        isEmpty,
+        reason: 'opening the field is not an answer',
+      );
+      await t.tap(find.text('Send'));
+      await t.enterText(find.byType(TextField), '   ');
+      await t.pump();
+      await t.tap(find.text('Send'));
+      await settle(t);
+      expect(rec.answers(), isEmpty);
+      await t.enterText(find.byType(TextField), '  canary  ');
+      await t.pump();
+      await t.tap(find.text('Send'));
+      await settle(t);
+      expect(rec.answers().single['args'], {
+        'id': 'crewmate-1',
+        'ask_id': 'ask-fixture-1',
+        'text': 'canary',
+      });
+    },
+  );
+
+  testWidgets(
+    'switching back to an option with the field open answers with the option',
+    (t) async {
+      final rec = await _pump(t, _task());
+      await t.tap(find.text('Other…'));
+      await settle(t);
+      await t.enterText(find.byType(TextField), 'half typed');
+      await t.pump();
+      await t.tap(find.text('Staging'));
+      await settle(t);
+      expect(rec.answers().single['args'], {
+        'id': 'crewmate-1',
+        'ask_id': 'ask-fixture-1',
+        'key': 'stg',
+      });
+    },
+  );
+
+  testWidgets('a question the agent marked allow_text:false still has Other…', (
     t,
   ) async {
-    final rec = await _pump(t, _task());
+    final rec = await _pump(t, _task(allowText: false));
+    expect(find.text('Other…'), findsOneWidget);
+    await t.tap(find.text('Other…'));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'something else');
+    await t.pump();
     await t.tap(find.text('Send'));
     await settle(t);
-    expect(rec.answers(), isEmpty);
-    await t.enterText(find.byType(TextField), '  canary  ');
-    await t.tap(find.text('Send'));
-    await settle(t);
-    expect(rec.answers().single['args'], {
-      'id': 'crewmate-1',
-      'ask_id': 'ask-fixture-1',
-      'text': 'canary',
-    });
-  });
-
-  testWidgets('a question that takes no free text has no field', (t) async {
-    await _pump(t, _task(allowText: false));
-    expect(find.byType(TextField), findsNothing);
+    expect(rec.answers().single['args']['text'], 'something else');
   });
 
   testWidgets('a refused answer stays on screen with the server\'s reason', (

@@ -1224,6 +1224,12 @@ pub(crate) async fn answer(
         | HostCmd::GroupDelete { .. }
         | HostCmd::GroupPause { .. }
         | HostCmd::GroupResume { .. }
+        | HostCmd::GroupInstructions { .. }
+        | HostCmd::GroupInstructionsSet { .. }
+        | HostCmd::GroupSecrets { .. }
+        | HostCmd::GroupSecretSet { .. }
+        | HostCmd::GroupSecretDelete { .. }
+        | HostCmd::GroupDefaultsSet { .. }
         | HostCmd::CrewmateSetGroup { .. }) => {
             let origin = hub.origin_of(conn_id);
             crate::crew::groups::handle(hub, cmd, &origin)
@@ -1633,6 +1639,12 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::GroupDelete { .. }
         | HostCmd::GroupPause { .. }
         | HostCmd::GroupResume { .. }
+        | HostCmd::GroupInstructions { .. }
+        | HostCmd::GroupInstructionsSet { .. }
+        | HostCmd::GroupSecrets { .. }
+        | HostCmd::GroupSecretSet { .. }
+        | HostCmd::GroupSecretDelete { .. }
+        | HostCmd::GroupDefaultsSet { .. }
         | HostCmd::CrewmateSetGroup { .. } => Err("handled by connection".into()),
     }
 }

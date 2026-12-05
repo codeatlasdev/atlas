@@ -151,6 +151,7 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             engine,
             project,
             setup_step,
+            group,
         } => c::create(
             hub,
             name,
@@ -162,6 +163,7 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             engine,
             project,
             setup_step,
+            group,
         ),
         HostCmd::CrewmateUpdate {
             id,

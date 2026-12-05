@@ -131,6 +131,7 @@ atlas crew import ubuntu@newserver.example.com aria.tar.gz [--rename]
 |---|---|
 | `manifest.json` (always first) | `format` (`1`; `2` when it carries a crew group), `atlas_version`, `created_at`, whether it has secrets, the crewmates' ids and names, and `groups` (id and name) |
 | `groups/<id>.json` | a crew group's file (format 2 only): name, repositories and every key a later version added |
+| `groups/<id>/instructions.md`, `defaults.json` | what the group carries for its members; `groups/<id>/secrets.json` only with `--with-secrets` |
 | `crew/<id>/group.json` | the membership of a member of an exported group |
 | `crew.json` | the crew-wide settings; `paused` is never carried |
 | `crew/<id>/crewmate.json` | definition and automations, written in the current shape (a server installed as Atlas Bot exports in the new names) |
@@ -145,9 +146,9 @@ atlas crew import ubuntu@newserver.example.com aria.tar.gz [--rename]
 
 - **Unknown format.** An archive with a `format` this version does not read is refused whole ("update atlas").
 - **Id collisions.** A crewmate id that already exists on the server is refused, and nothing is imported. `--rename` gives colliding crewmates new ids; an after-crewmate automation that followed one of them follows its new id. Imported automations start fresh (`last_fired` cleared).
-- **Groups.** `export --group <id>` (repeat for several) writes the group and its members; a whole-server export writes every group; `--crewmate` alone writes no group, so those crewmates arrive in the default group. An archive with a group is format 2: an older Atlas refuses it ("update atlas") instead of dropping the group. Import recreates the group with its members. A group id or name (compared without case) already on the server refuses the import, and `--rename` gives the group a new id when the id is taken and the name `<name> (2)` when the name is taken (only what clashes changes). A group file carries no secret.
+- **Groups.** `export --group <id>` (repeat for several) writes the group and its members; a whole-server export writes every group; `--crewmate` alone writes no group, so those crewmates arrive in the default group. An archive with a group is format 2: an older Atlas refuses it ("update atlas") instead of dropping the group. Import recreates the group with its members. A group id or name (compared without case) already on the server refuses the import, and `--rename` gives the group a new id when the id is taken and the name `<name> (2)` when the name is taken (only what clashes changes). A group file carries no secret; its secrets travel only with `--with-secrets`.
 - **Settings.** `crew.json` is restored only on a server that has none: a running crew keeps its own settings and its pause state.
-- **Safe paths.** An entry that is not `manifest.json`, `crew.json`, `groups/<id>.json` or `crew/<id>/<one of the files above>` (a `..`, an absolute path, nesting) refuses the whole archive.
+- **Safe paths.** An entry that is not `manifest.json`, `crew.json`, `groups/<id>.json`, `groups/<id>/<instructions.md, defaults.json or secrets.json>` or `crew/<id>/<one of the files above>` (a `..`, an absolute path, nesting) refuses the whole archive.
 
 ## Sign agents in
 
@@ -200,6 +201,13 @@ A crew server can run the crews of several projects. A **group** is one project'
 - **Names.** 1 to 40 characters, unique on the server without regard to case.
 - **Delete** is refused while the group has members (`crew.group.not_empty`): move them out with `crewmate_set_group` first.
 - Every change is audited (`group_created`, `group_updated`, `group_deleted` crew-wide; `config_changed` with `field: "group"` on the crewmate) and pushed as `group_changed`, also when a member crewmate is deleted. A crewmate's own process can neither read nor change groups (`crew.group.forbidden`).
+
+**What a group carries for its members** ([#805](https://github.com/codeatlasdev/atlas/issues/805), the `group_config` capability). Each is a file of its own under `<hostd dir>/groups/<id>/`, so a secret never sits in the file `group_list` reads and a rename never races a secret write.
+
+- **Instructions** (`groups/<id>/instructions.md`, `group_instructions`, `group_instructions_set {id, text}`, at most 10000 characters, blank removes them). When a task's prompt is built, the group's text goes before the member's role, whole: it is not counted against the role's 2000 characters, and the next task of every member reads the new text without a change to any role. Rules that belong to the repository stay in its `AGENTS.md`; the instructions carry what only the crew needs. A crewmate of no group gets none.
+- **Secrets** (`groups/<id>/secrets.json`, 0600, `group_secrets {id}` lists the names, `group_secret_set {id, key, value}`, `group_secret_delete {id, key}`). The names are environment variable names (up to 100 per group, a value up to 16 KiB). Every member's agent gets them in its environment; **a member's own secret of the same name wins**. A value is returned by no command, appears in no audit line (`group_secret_set` and `group_secret_deleted` name the secret and the group, never the value), no event and no export: `atlas crew export` carries `groups/<id>/secrets.json` only with `--with-secrets`, like a crewmate's. A crewmate's audit redacts the group's values as it does its own. A secret still counts as the crewmate's own `GITHUB_TOKEN` for the GitHub App: a member that gets one from its group does not use the App's identity.
+- **Defaults for new members** (`groups/<id>/defaults.json`, `group_defaults_set {id, defaults: {mode?, engine?, authors?}}`): the permission mode, the engine and its model, and the `authors` a `github` automation of the member gets when it names none. `crewmate_create {…, group}` puts the new crewmate in that group (`crew.group.not_found` for an unknown one) and fills in only what the request leaves out; a request that names a mode or an engine keeps it (the same engine without a model takes the group's). The defaults are checked when they are set, by the rules of `crewmate_create` (a mode the engine can ask under, `bypass` only when the crew allows it, known author kinds). **Never retroactive:** an existing member keeps its settings when the defaults change; the automation authors a member took are kept in its own `defaults.json`.
+- Every change is audited (`group_updated` with `field` `instructions` (the character counts, not the text) or `defaults`, `group_secret_set`, `group_secret_deleted`) and pushed as `group_changed`. On the phone, reading is `read` and changing is `act`; a secret is sent after Face ID, like the one a card asks for. Atlas Desktop (the gear in the group's header in the Crew sidebar) and Atlas Mobile (the group's header on the Crew tab) edit all three, only when `info.caps` lists `group_config`. A crewmate's own process cannot use them (`crew.group.forbidden`).
 
 ## Tasks and approvals
 
@@ -957,7 +965,7 @@ For contributors. One concept per file; the module doc comment at the top of eac
 ```text
 <hostd dir>/crew.json                  crew-level settings
 <hostd dir>/groups/<group id>.json      a crew group (0600): id, name, projects, created_at
-<hostd dir>/groups/<group id>/          what a group owns beyond a few keys (instructions, secrets, status: later items)
+<hostd dir>/groups/<group id>/          what a group owns beyond a few keys: instructions.md, secrets.json (0600), defaults.json, status.json
 <hostd dir>/crew-audit.jsonl            crew-wide audit (crewmates created/deleted, groups created/updated/deleted, pause/resume)
 <hostd dir>/capture/                      package.json, package-lock.json, runner.mjs, detectors.mjs, node_modules/playwright, browsers/ (atlas crew browsers install)
 <hostd dir>/crew/<crewmate id>/

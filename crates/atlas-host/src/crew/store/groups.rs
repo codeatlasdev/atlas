@@ -34,7 +34,7 @@ pub const MAX_PROJECTS: usize = 50;
 /// One writer at a time for every group and membership change (handlers build their own stores over
 /// the same files, like `DELETED`): the name check, the member count of a delete and the write are one
 /// step, so two creates never take one name and a delete never races a move into the group.
-static CHANGES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+pub(super) static CHANGES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// A group file. Keys this version does not know are kept and written back (`extra`), so what #805 to
 /// #807 add survives a rewrite by a hostd that reads them as unknown.

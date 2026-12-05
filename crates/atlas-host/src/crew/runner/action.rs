@@ -22,13 +22,27 @@ pub(super) enum AnswerResult {
 
 /// Parse the last `ATLAS_ACTION: {…}` line in `text`.
 /// Unknown kinds fall back to `Input`.
+#[cfg(test)]
 pub(crate) fn parse_atlas_action(text: &str) -> Option<TaskAction> {
+    parse_atlas_action_for(text, None)
+}
+
+/// [`parse_atlas_action`] for a crewmate whose group gave it default automation `authors` (#805): an
+/// `add_trigger` on GitHub that names none gets them.
+pub(crate) fn parse_atlas_action_for(
+    text: &str,
+    default_authors: Option<&[String]>,
+) -> Option<TaskAction> {
     let line = text
         .lines()
         .rev()
         .find(|l| l.trim().starts_with(ATLAS_ACTION_PREFIX))?;
     let json_str = line.trim().strip_prefix(ATLAS_ACTION_PREFIX)?;
-    if let Ok(action) = serde_json::from_str::<TaskAction>(json_str) {
+    let mut raw: serde_json::Value = serde_json::from_str(json_str).ok()?;
+    if let (Some(authors), Some(kind)) = (default_authors, raw.get_mut("trigger")) {
+        triggers::fill_default_authors(kind, authors);
+    }
+    if let Ok(action) = serde_json::from_value::<TaskAction>(raw.clone()) {
         // A refusal, or a missing proof, is Atlas's own verdict (`gate`); an agent cannot raise one, least
         // of all to park itself past the guards or the captures a UI task owes.
         if matches!(
@@ -40,10 +54,12 @@ pub(crate) fn parse_atlas_action(text: &str) -> Option<TaskAction> {
         return Some(action);
     }
     // Unknown kind → fall back to Input
-    let v: serde_json::Value = serde_json::from_str(json_str).ok()?;
-    let label = v["label"].as_str().unwrap_or("Response needed").to_string();
-    let reason = v["reason"].as_str().unwrap_or("").to_string();
-    let placeholder = v["placeholder"].as_str().map(str::to_string);
+    let label = raw["label"]
+        .as_str()
+        .unwrap_or("Response needed")
+        .to_string();
+    let reason = raw["reason"].as_str().unwrap_or("").to_string();
+    let placeholder = raw["placeholder"].as_str().map(str::to_string);
     Some(TaskAction::Input {
         label,
         reason,

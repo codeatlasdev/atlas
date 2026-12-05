@@ -611,6 +611,38 @@ async fn group_fixtures_are_real_payloads() {
     let beta_id = beta["id"].as_str().unwrap().to_string();
     set_group(&client, &a, Some(&alpha_id)).await.unwrap();
     let switched = set_group(&client, &b, Some(&alpha_id)).await.unwrap();
+    // What a group carries for its members (#805): the replies both clients read.
+    let defaults_set = client
+        .call(
+            "group_defaults_set",
+            json!({"id": alpha_id, "defaults": {
+                "mode": "edits", "engine": {"kind": "claude", "model": "opus-9"}, "authors": ["owner"],
+            }}),
+        )
+        .await
+        .unwrap();
+    client
+        .call(
+            "group_instructions_set",
+            json!({"id": alpha_id, "text": "Reports are in Portuguese."}),
+        )
+        .await
+        .unwrap();
+    client
+        .call(
+            "group_secret_set",
+            json!({"id": alpha_id, "key": "GITHUB_TOKEN", "value": "fixture-never-in-a-reply"}),
+        )
+        .await
+        .unwrap();
+    let instructions = client
+        .call("group_instructions", json!({"id": alpha_id}))
+        .await
+        .unwrap();
+    let secrets = client
+        .call("group_secrets", json!({"id": alpha_id}))
+        .await
+        .unwrap();
 
     let list = client.call("group_list", json!({})).await.unwrap();
     let in_group = crewmate(&client, &a).await;
@@ -678,6 +710,11 @@ async fn group_fixtures_are_real_payloads() {
         .as_array_mut()
         .unwrap()
         .sort_by_key(|m| m.as_str().unwrap().to_string());
+    let mut defaults_pinned = pin(&defaults_set);
+    defaults_pinned["members"]
+        .as_array_mut()
+        .unwrap()
+        .sort_by_key(|m| m.as_str().unwrap().to_string());
     let strip = |mut c: Value| {
         c["id"] = if c["id"] == a.as_str() {
             json!("crewmate-fixture-a")
@@ -696,6 +733,9 @@ async fn group_fixtures_are_real_payloads() {
             "group_changed_event": pin(&event),
             "refusal_not_empty": pin(&refusal),
             "group_pause": paused_pinned,
+            "group_defaults_set": defaults_pinned,
+            "group_instructions": pin(&instructions),
+            "group_secrets": pin(&secrets),
         }),
     );
     client.call("shutdown", json!({})).await.ok();

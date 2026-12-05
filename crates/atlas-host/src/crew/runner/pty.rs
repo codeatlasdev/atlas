@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::action::{
-    answer_accepted, continuation_prompt, finish_unanswered, park_task, parse_atlas_action,
+    answer_accepted, continuation_prompt, finish_unanswered, park_task, parse_atlas_action_for,
     resolve_action, visible_reply,
 };
 use super::gate::{Gate, gate_success};
@@ -71,7 +71,10 @@ pub(super) async fn run_one_pty(hub: &Hub, crewmate: &Crewmate, mut task: Task) 
     let rewaiting = recovered_wait(&task).then(|| task.action.clone()).flatten();
     // Check for ATLAS_ACTION in a successful result (or the card the task was waiting on).
     if let Ok(result_text) = &outcome
-        && let Some(action) = rewaiting.or_else(|| parse_atlas_action(result_text))
+        && let Some(action) = rewaiting.or_else(|| {
+            let authors = hub.crew.store.crewmate_authors(&crewmate.id);
+            parse_atlas_action_for(result_text, authors.as_deref())
+        })
         && let Some(hub_arc) = hub.crew.hub_arc()
     {
         // Show what the agent said above the card while it waits (the card replaces the machine line).

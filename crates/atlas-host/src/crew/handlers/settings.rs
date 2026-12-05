@@ -66,9 +66,14 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
         .map_err(|_| format!("crewmate {id} not found"))?;
     let old_triggers = crewmate.triggers.clone();
     let baseline_now = now_s();
+    // The authors a group gave this crewmate (#805): for a GitHub automation that does not name its own.
+    let group_authors = hub.crew.store.crewmate_authors(&id);
     let new_triggers = triggers
         .into_iter()
-        .map(|v| {
+        .map(|mut v| {
+            if let (Some(authors), Some(kind)) = (&group_authors, v.get_mut("kind")) {
+                triggers::fill_default_authors(kind, authors);
+            }
             let mut t: Trigger =
                 serde_json::from_value(v).map_err(|e| format!("invalid trigger: {e}"))?;
             // Validate what is new or changed; a trigger kept as it is stays (see `set_routines`).

@@ -57,7 +57,7 @@ pub struct Routine {
     pub last_run: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EngineConfig {
     pub kind: String, // "claude"|"codex"|"opencode"|"omp"
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1008,9 +1008,20 @@ impl CrewStore {
         paths::write_private(&self.secrets_path(id), &data)
     }
 
-    /// Load secrets as env vars for the engine process (never expose to callers). A corrupt file is set aside
-    /// (logged) and the run goes on without them, so the next `set_secret` starts a clean file.
+    /// The secrets the crewmate's agent gets as env vars (never expose to callers): its group's, then its own on top,
+    /// so a member's secret of the same name wins (#805).
     pub fn secret_env(&self, id: &str) -> std::collections::BTreeMap<String, String> {
+        let mut env = self
+            .membership(id)
+            .map(|group| self.group_secret_env(&group))
+            .unwrap_or_default();
+        env.extend(self.own_secret_env(id));
+        env
+    }
+
+    /// Load the crewmate's own secrets as env vars. A corrupt file is set aside
+    /// (logged) and the run goes on without them, so the next `set_secret` starts a clean file.
+    fn own_secret_env(&self, id: &str) -> std::collections::BTreeMap<String, String> {
         match self.read_secrets(id) {
             Ok(Secrets::Ok(m)) => m,
             Ok(Secrets::Corrupt(_)) => Default::default(),
@@ -1167,6 +1178,7 @@ enum Secrets {
 pub mod archive;
 #[cfg(test)]
 mod archive_tests;
+pub mod group_config;
 #[cfg(test)]
 mod group_tests;
 pub mod groups;

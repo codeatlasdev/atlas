@@ -1,5 +1,6 @@
-/// The header of a crew group on the Crew tab (#804, #685): its name, the server it lives on, "Paused" while the
-/// whole group is held, and the button that pauses or resumes it (only on a crew server that can: `group_status`).
+/// The header of a crew group on the Crew tab (#804, #685, #805): its name, the server it lives on, "Paused" while the
+/// whole group is held, the button that pauses or resumes it (only on a crew server that can: `group_status`) and the
+/// one that opens its instructions, secrets and defaults (`group_config`).
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/crew_groups.dart';
+import 'package:atlas_mobile/features/crew/list/crew_group_config_sheet.dart';
 
 class CrewGroupHeader extends ConsumerWidget {
   const CrewGroupHeader({
@@ -40,6 +42,7 @@ class CrewGroupHeader extends ConsumerWidget {
     final c = AtlasColors.of(context);
     final l = context.l10n;
     final supported = ref.watch(groupStatusSupportedProvider(device));
+    final configurable = ref.watch(groupConfigSupportedProvider(device));
     final text = Theme.of(context).textTheme.bodySmall!;
     final action = group.isPaused
         ? l.mobile_crew_status_group_resume(group.name)
@@ -70,6 +73,14 @@ class CrewGroupHeader extends ConsumerWidget {
             const SizedBox(width: Space.sm),
           ],
           Text(hostName, style: text.copyWith(color: c.muted)),
+          if (configurable)
+            IconButton(
+              tooltip: l.mobile_crew_status_group_config_open(group.name),
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.tune_rounded),
+              onPressed: () =>
+                  showCrewGroupConfig(context, device: device, group: group),
+            ),
           if (supported)
             IconButton(
               tooltip: action,

@@ -8,10 +8,13 @@
 //! manifest.json                 [`Manifest`]: format version, atlas version, crewmates, groups, created_at
 //! crew.json                     crew-wide settings (never `paused`)
 //! groups/<id>.json              a crew group's file (format 2, only when the export names groups, #804)
+//! groups/<id>/instructions.md  defaults.json   what the group carries for its members (#805)
+//! groups/<id>/secrets.json      only with `secrets: true`
 //! crew/<id>/crewmate.json       definition + automations (a pre-rename `bot.json` is written under this name)
 //! crew/<id>/memory.md  tasks.jsonl  usage.jsonl  usage-<date>.jsonl.gz
 //! crew/<id>/group.json          the membership, for a member of an exported group
 //! crew/<id>/secrets.json        only with `secrets: true`
+//! crew/<id>/defaults.json       the automation authors a member took from its group
 //! ```
 //!
 //! An archive without groups is format 1 and imports on every atlas that reads the archive at all; one with
@@ -29,6 +32,7 @@ use std::path::Component;
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
+use super::group_config::{self, GroupDefaults};
 use super::groups::{Group, MEMBERSHIP, normalize_projects, valid_id, valid_name};
 use super::{CrewSettings, CrewStore, Crewmate, TriggerKind, now_s};
 use crate::paths;
@@ -154,6 +158,7 @@ pub fn is_exported(name: &str, with_secrets: bool) -> bool {
         DEFINITION
         | super::LEGACY_FILE
         | MEMBERSHIP
+        | group_config::DEFAULTS
         | "memory.md"
         | "tasks.jsonl"
         | "usage.jsonl" => true,
@@ -329,6 +334,25 @@ pub fn export(
             true,
         )?;
     }
+    for g in &chosen {
+        for file in GROUP_FILES {
+            if !group_file_exported(file, with_secrets) {
+                continue;
+            }
+            // tree-access: the crew store's own groups/<id>/ (the id came from `list_groups`)
+            match std::fs::read(store.groups_dir().join(&g.id).join(file)) {
+                Ok(data) => append(
+                    &mut b,
+                    &format!("groups/{}/{file}", g.id),
+                    &data,
+                    *file == group_config::SECRETS,
+                )?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                // i18n-ignore: context of an error chain (the archive member being read), read in logs
+                Err(e) => return Err(e).with_context(|| format!("reading group {}/{file}", g.id)),
+            }
+        }
+    }
     for mut c in crewmates {
         let id = c.id.clone();
         let dir = store.crewmate_dir(&id);
@@ -387,6 +411,21 @@ pub fn export(
     Ok(manifest)
 }
 
+/// The files of a group's own directory that travel (#805).
+const GROUP_FILES: &[&str] = &[
+    group_config::INSTRUCTIONS,
+    group_config::DEFAULTS,
+    group_config::SECRETS,
+];
+
+/// Whether a file of a group's directory goes into the archive: its secrets only with `with_secrets`.
+fn group_file_exported(name: &str, with_secrets: bool) -> bool {
+    match name {
+        group_config::SECRETS => with_secrets,
+        n => GROUP_FILES.contains(&n),
+    }
+}
+
 /// What an archive holds once read and checked, before anything is written.
 struct Parsed {
     manifest: Manifest,
@@ -395,6 +434,8 @@ struct Parsed {
     files: BTreeMap<(String, String), Vec<u8>>,
     /// `group id → groups/<id>.json`
     groups: BTreeMap<String, Vec<u8>>,
+    /// `(group id, file name) → groups/<id>/<file>`
+    group_files: BTreeMap<(String, String), Vec<u8>>,
 }
 
 /// An entry path must be `manifest.json`, `crew.json`, `groups/<plain id>.json` or
@@ -410,6 +451,9 @@ fn classify(path: &str) -> Result<Entry<'_>, ImportError> {
         [MANIFEST] => Ok(Entry::Manifest),
         [SETTINGS] => Ok(Entry::Settings),
         ["crew", id, file] if valid_id(id) && is_exported(file, true) => Ok(Entry::File(id, file)),
+        ["groups", id, file] if valid_id(id) && group_file_exported(file, true) => {
+            Ok(Entry::GroupFile(id, file))
+        }
         ["groups", file] => match file.strip_suffix(".json") {
             Some(id) if valid_id(id) => Ok(Entry::Group(id)),
             _ => Err(bad()),
@@ -423,6 +467,7 @@ enum Entry<'a> {
     Settings,
     File(&'a str, &'a str),
     Group(&'a str),
+    GroupFile(&'a str, &'a str),
 }
 
 fn parse(r: impl Read) -> Result<Parsed, ImportError> {
@@ -432,6 +477,7 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
     let mut settings = None;
     let mut files = BTreeMap::new();
     let mut groups = BTreeMap::new();
+    let mut group_files = BTreeMap::new();
     for (i, entry) in archive.entries().map_err(unreadable)?.enumerate() {
         let mut entry = entry.map_err(unreadable)?;
         let path = entry
@@ -462,6 +508,9 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
             Entry::Group(id) => {
                 groups.insert(id.to_string(), data);
             }
+            Entry::GroupFile(id, file) => {
+                group_files.insert((id.to_string(), file.to_string()), data);
+            }
         }
     }
     let manifest = manifest.ok_or(ImportError::NoManifest)?;
@@ -491,7 +540,17 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
             "groups/{id}.json is not in the manifest"
         )));
     }
-    if manifest.format < FORMAT_GROUPS && (!manifest.groups.is_empty() || !groups.is_empty()) {
+    if let Some(((id, _), _)) = group_files
+        .iter()
+        .find(|((id, _), _)| !manifest.groups.iter().any(|g| &g.id == id))
+    {
+        return Err(ImportError::BadEntry(format!(
+            "groups/{id}/… is not in the manifest"
+        )));
+    }
+    if manifest.format < FORMAT_GROUPS
+        && (!manifest.groups.is_empty() || !groups.is_empty() || !group_files.is_empty())
+    {
         return Err(ImportError::BadEntry(
             "groups in an archive of format 1".into(),
         ));
@@ -501,6 +560,7 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
         settings,
         files,
         groups,
+        group_files,
     })
 }
 
@@ -567,6 +627,25 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
             }
         }
     }
+    // The files of each group, decoded now like the definitions: a corrupt one refuses the whole import.
+    for ((id, file), data) in &parsed.group_files {
+        let bad = |e: String| ImportError::Unreadable(format!("groups/{id}/{file}: {e}"));
+        match file.as_str() {
+            group_config::INSTRUCTIONS => {
+                let text = std::str::from_utf8(data).map_err(|e| bad(e.to_string()))?;
+                if text.chars().count() > group_config::MAX_INSTRUCTIONS {
+                    return Err(bad("too long".into()));
+                }
+            }
+            group_config::DEFAULTS => {
+                serde_json::from_slice::<GroupDefaults>(data).map_err(|e| bad(e.to_string()))?;
+            }
+            _ => {
+                serde_json::from_slice::<BTreeMap<String, String>>(data)
+                    .map_err(|e| bad(e.to_string()))?;
+            }
+        }
+    }
     let settings: Option<CrewSettings> = parsed
         .settings
         .as_deref()
@@ -574,10 +653,20 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
         .transpose()
         .map_err(|e| ImportError::Unreadable(format!("crew.json: {e}")))?;
 
-    for (_, g) in &planned {
+    for (old, g) in &planned {
         store
             .save_group(g)
             .map_err(|e| ImportError::Io(e.to_string()))?;
+        let own = parsed
+            .group_files
+            .range((old.clone(), String::new())..)
+            .take_while(|((id, _), _)| id == old);
+        for ((_, file), data) in own {
+            // tree-access: the crew store's own groups/<new id>/, a file name `classify` let in
+            let dir = store.groups_dir().join(&g.id);
+            std::fs::create_dir_all(&dir)?;
+            paths::write_private(&dir.join(file), data)?;
+        }
     }
     let mut imported = Vec::new();
     for (old_id, c) in definitions {

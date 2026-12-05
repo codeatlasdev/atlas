@@ -640,7 +640,7 @@ jobs:
       # `!define /ifndef` it uses are in 3.08. Remove the step once the runner's nsis is 3.10 or newer.
       - name: NSIS 3.10 header for tauri-cli 2.12 (Win\RestartManager.nsh)
         env:
-          RM_NSH_URL: https://raw.githubusercontent.com/kichik/nsis/af0cb57945657c76549e21b72bcb68c57448d251/Include/Win/RestartManager.nsh
+          RM_NSH_URL: https://raw.githubusercontent.com/kichik/nsis/dcc3cbce29f380c1883cbae7b2fb78b78132ee3c/Include/Win/RestartManager.nsh
           RM_NSH_SHA256: 67149978412da9b283e2e1abe48a360093df9caf6363373e2cabe463978b7c0e
         run: |
           inc=/usr/share/nsis/Include/Win

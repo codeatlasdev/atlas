@@ -7,7 +7,7 @@ use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
 use super::super::store::Status;
-use super::super::store::groups::{Group, GroupError};
+use super::super::store::groups::{Group, GroupError, GroupLimits};
 use super::super::{events, runner};
 use super::crewmates::crewmate_json;
 use super::status::cancel_running;
@@ -18,6 +18,7 @@ pub const NOT_FOUND: &str = "crew.group.not_found";
 pub const NAME_TAKEN: &str = "crew.group.name_taken";
 pub const NOT_EMPTY: &str = "crew.group.not_empty";
 pub const FORBIDDEN: &str = "crew.group.forbidden";
+pub const SLOTS_OVER_SERVER: &str = "crew.group.slots_over_server";
 pub const PROJECT_OUTSIDE: &str = "crew.group.project_outside";
 
 /// A group command from a crewmate's own connection, to read or to change: a crewmate never moves itself or
@@ -65,6 +66,15 @@ pub(crate) fn not_empty(id: &str, name: &str, members: usize) -> Coded {
     )
 }
 
+/// `crew.group.slots_over_server` (#807): the groups' `max_agents` add up to `sum`, more than the server's `server`.
+pub(crate) fn slots_over_server(sum: usize, server: usize) -> Coded {
+    Coded::new(
+        SLOTS_OVER_SERVER,
+        json!({"sum": sum, "server": server}),
+        format!("the groups' max_agents add up to {sum}, more than the server's {server}"),
+    )
+}
+
 pub(crate) fn failure(e: GroupError) -> Failure {
     match e {
         GroupError::Invalid { field, reason } => {
@@ -72,6 +82,7 @@ pub(crate) fn failure(e: GroupError) -> Failure {
         }
         GroupError::NameTaken(name) => name_taken(&name).into(),
         GroupError::NotFound(id) => not_found(&id).into(),
+        GroupError::SlotsOverServer { sum, server } => slots_over_server(sum, server).into(),
         // `delete` answers this one itself, with the id and the name it knows.
         e @ (GroupError::NotEmpty(_) | GroupError::NoCrewmate(_)) => e.to_string().into(),
         GroupError::Io(e) => format!("groups: {e}").into(),
@@ -109,9 +120,20 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
     match cmd {
         HostCmd::GroupList {} => Ok(list(hub)),
         HostCmd::GroupCreate { name, projects } => create(hub, &name, &projects),
-        HostCmd::GroupUpdate { id, name, projects } => {
-            update(hub, &id, name.as_deref(), projects.as_deref())
-        }
+        HostCmd::GroupUpdate {
+            id,
+            name,
+            projects,
+            max_agents,
+            agent_memory_max,
+        } => update(
+            hub,
+            &id,
+            name.as_deref(),
+            projects.as_deref(),
+            max_agents,
+            agent_memory_max,
+        ),
         HostCmd::GroupDelete { id } => delete(hub, &id),
         HostCmd::GroupPause { id } => change_status(hub, &id, Status::Paused, origin),
         HostCmd::GroupResume { id } => change_status(hub, &id, Status::Active, origin),
@@ -161,11 +183,21 @@ fn update(
     id: &str,
     name: Option<&str>,
     projects: Option<&[String]>,
+    max_agents: Option<usize>,
+    agent_memory_max: Option<u64>,
 ) -> Result<Value, Failure> {
+    // `0` takes a limit off, like `agent_memory_max` of the crew settings.
+    let limits = GroupLimits {
+        max_agents: max_agents.map(|n| (n > 0).then_some(n)),
+        agent_memory_max: agent_memory_max
+            .map(super::super::memory_cap::parse_setting)
+            .transpose()
+            .map_err(|e| invalid_argument("agent_memory_max", "invalid", e))?,
+    };
     let (before, g) = hub
         .crew
         .store
-        .update_group(id, name, projects)
+        .update_group_with(id, name, projects, limits)
         .map_err(failure)?;
     let changed = |field: &str, from: Value, to: Value| {
         if from != to {
@@ -178,6 +210,18 @@ fn update(
     };
     changed("name", json!(before.name), json!(g.name));
     changed("projects", json!(before.projects), json!(g.projects));
+    changed("max_agents", json!(before.max_agents), json!(g.max_agents));
+    changed(
+        "agent_memory_max",
+        json!(before.agent_memory_max),
+        json!(g.agent_memory_max),
+    );
+    // The group's share of the slots, and of the memory its agents may use, change for the tasks that wait and
+    // for the agents that run.
+    hub.crew.agent_slots.wake();
+    if before.agent_memory_max != g.agent_memory_max {
+        super::super::memory_cap::apply(hub);
+    }
     hub.broadcast(events::group_changed(&g.id));
     Ok(group_json(hub, &g, &members_of(hub, &g.id)))
 }

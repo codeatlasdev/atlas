@@ -2,7 +2,13 @@
   "agent_memory_max": null,
   "allow_bypass": true,
   "default_approval": "ask",
+  "group_slots": 0,
   "max_agents": 4,
+  "memory_budget": {
+    "caps_sum": 3221225472,
+    "mem_total": 17179869184,
+    "over": false
+  },
   "memory_cap": {
     "available": false,
     "reason": "crewmates do not run as their own users here (no spawn helper)"

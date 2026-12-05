@@ -319,6 +319,14 @@
         "id"
       ]
     },
+    "crewmate_limits_set": {
+      "optional": [
+        "memory_max"
+      ],
+      "required": [
+        "id"
+      ]
+    },
     "crewmate_list": {
       "optional": [],
       "required": []
@@ -659,6 +667,8 @@
     },
     "group_update": {
       "optional": [
+        "agent_memory_max",
+        "max_agents",
         "name",
         "projects"
       ],

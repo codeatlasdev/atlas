@@ -352,6 +352,7 @@ class CrewSettings {
     this.shortRepliesModel,
     this.defaultMode = PermissionMode.ask,
     this.allowBypass = true,
+    this.memoryBudget,
   });
   final bool shortReplies;
   final String? shortRepliesModel;
@@ -362,11 +363,19 @@ class CrewSettings {
   /// `allow_bypass`: off takes every crewmate that can ask out of Bypass and hides it from every control.
   final bool allowBypass;
 
+  /// `memory_budget`: what the caps of the agents that can run at once add up to, next to the server's memory.
+  /// Null from a hostd that predates it.
+  final MemoryBudget? memoryBudget;
+
   factory CrewSettings.fromJson(Map<String, dynamic> j) => CrewSettings(
     shortReplies: j['short_replies'] as bool? ?? true,
     shortRepliesModel: j['short_replies_model'] as String?,
     defaultMode: PermissionMode.tryParse(j['default_approval']) ?? PermissionMode.ask,
     allowBypass: j['allow_bypass'] as bool? ?? true,
+    memoryBudget: switch (j['memory_budget']) {
+      final Map<String, dynamic> b => MemoryBudget.fromJson(b),
+      _ => null,
+    },
   );
 
   CrewSettings copyWith({
@@ -378,6 +387,7 @@ class CrewSettings {
     shortRepliesModel: shortRepliesModel,
     defaultMode: defaultMode ?? this.defaultMode,
     allowBypass: allowBypass ?? this.allowBypass,
+    memoryBudget: memoryBudget,
   );
 
   /// The `crew_settings_set` args; an empty model clears it (hostd falls back to the default).
@@ -389,6 +399,31 @@ class CrewSettings {
     'default_approval': defaultMode.wire,
     'allow_bypass': allowBypass,
   };
+}
+
+/// `memory_budget` of `crew_settings_get` (#807): the caps of the agents that can run at once, added up, in bytes;
+/// the server's memory (null where hostd cannot read it); whether the sum is over it.
+class MemoryBudget {
+  const MemoryBudget({required this.capsSum, this.memTotal, this.over = false});
+  final int capsSum;
+  final int? memTotal;
+  final bool over;
+
+  factory MemoryBudget.fromJson(Map<String, dynamic> j) => MemoryBudget(
+    capsSum: (j['caps_sum'] as num?)?.toInt() ?? 0,
+    memTotal: (j['mem_total'] as num?)?.toInt(),
+    over: j['over'] as bool? ?? false,
+  );
+
+  /// `1.5 GiB`, `512 MiB`: the unit symbols are the same in every language.
+  static String bytes(int n) {
+    const gib = 1 << 30, mib = 1 << 20;
+    if (n >= gib) {
+      final g = n / gib;
+      return g == g.roundToDouble() ? '${g.round()} GiB' : '${g.toStringAsFixed(1)} GiB';
+    }
+    return '${(n / mib).round()} MiB';
+  }
 }
 
 // ─── engine sign-in ───────────────────────────────────────────────────────────

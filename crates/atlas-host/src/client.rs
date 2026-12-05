@@ -152,6 +152,7 @@ const QUICK: &[&str] = &[
     "crewmate_audit",
     "crewmate_cancel",
     "crewmate_create",
+    "crewmate_limits_set",
     "crewmate_list",
     "crewmate_memory",
     "crewmate_memory_set",

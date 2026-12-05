@@ -109,12 +109,12 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let died = end.process_died();
     if died
         && let Some(oom) = oom
-        && let Ok(Some(cap)) = tokio::task::spawn_blocking(oom).await
+        && let Ok(Some(oom)) = tokio::task::spawn_blocking(oom).await
     {
         drop(guard);
         return Err(format!(
             "omp: {}",
-            crate::crew::spawn::cgroup::oom_reason(cap)
+            crate::crew::spawn::cgroup::oom_reason(oom)
         ));
     }
     let result = match end {

@@ -4,11 +4,15 @@
 //! The helper applies the cap; hostd only computes it and asks. The cap depends on two settings
 //! (`agent_memory_max`, `max_agents`) and the machine, so it is pushed when either setting changes and
 //! again before an agent starts: a helper that restarted forgot it and would run on its own default.
+//!
+//! A crewmate can have a cap of its own (#807): its `memory_max` (`limits.json`), else its group's
+//! `agent_memory_max`, else the server's. The helper keeps those per crewmate and names the setting that set
+//! the cap when it kills an agent for memory.
 
 use serde_json::{Value, json};
 
-use super::spawn::cgroup::{self, Status};
-use super::store::CrewSettings;
+use super::spawn::cgroup::{self, CapSource, Status};
+use super::store::{CrewSettings, CrewStore};
 use crate::server::Hub;
 
 /// Smallest `agent_memory_max` accepted: below this not even a shell starts under the cap.
@@ -33,6 +37,16 @@ pub fn cap_for(settings: &CrewSettings, mem_total: u64) -> u64 {
     cgroup::compute_cap(settings.agent_memory_max, mem_total, settings.max_agents)
 }
 
+/// The cap of `crewmate_id` when it is not the server's: its own `memory_max`, else its group's
+/// `agent_memory_max`, with the setting it came from. `None` is the server's cap.
+pub(crate) fn own_cap(store: &CrewStore, crewmate_id: &str) -> Option<(u64, CapSource)> {
+    if let Some(n) = store.crewmate_limits(crewmate_id).memory_max {
+        return Some((n, CapSource::Crewmate));
+    }
+    let group = store.load_group(&store.group_of(crewmate_id)?).ok()?;
+    group.agent_memory_max.map(|n| (n, CapSource::Group))
+}
+
 /// This machine's memory, in bytes (`/proc/meminfo`); 0 where there is none (the cap is then the floor).
 #[cfg(unix)]
 pub fn mem_total() -> u64 {
@@ -46,37 +60,144 @@ pub fn mem_total() -> u64 {
 /// a server installed before the cap) the answer is `available: false` and nothing is asked. Blocking:
 /// one unix-socket call, so async callers use [`apply_async`].
 pub(crate) fn apply(hub: &Hub) -> Status {
-    let settings = hub.crew.store.load_crew_settings();
-    push(hub.crew.store.isolation(), &settings)
+    plan(hub, None).run()
 }
 
-/// [`apply`] off the async runtime.
-pub(crate) async fn apply_async(hub: &Hub) -> Status {
-    let setup = hub.crew.store.isolation().cloned();
-    let settings = hub.crew.store.load_crew_settings();
-    tokio::task::spawn_blocking(move || push(setup.as_ref(), &settings))
+/// [`apply`] off the async runtime. With `only`, just that crewmate's own cap is pushed next to the common
+/// one (the agent about to start); without it, every crewmate's (a setting changed).
+pub(crate) async fn apply_async(hub: &Hub, only: Option<&str>) -> Status {
+    // The files are read here, the socket calls happen off the runtime.
+    let plan = plan(hub, only);
+    tokio::task::spawn_blocking(move || plan.run())
         .await
         .unwrap_or_else(|e| Status::off(format!("memory cap check failed: {e}")))
 }
 
-fn push(setup: Option<&super::spawn::layout::Setup>, settings: &CrewSettings) -> Status {
-    #[cfg(unix)]
-    {
-        let Some(setup) = setup else {
-            return Status::off("crewmates do not run as their own users here (no spawn helper)");
-        };
-        let client = super::spawn::client::Client::at(&setup.socket);
-        match client.set_memory_cap(cap_for(settings, mem_total())) {
-            Ok(s) => s,
-            // An older helper answers an error for a request it does not know.
-            Err(e) => Status::off(format!("the spawn helper did not accept the cap: {e}")),
+/// What to tell the helper: the common cap and each crewmate's own (`None`: back to the common one, so removing
+/// a limit takes effect on a leaf that already exists).
+struct Plan {
+    setup: Option<super::spawn::layout::Setup>,
+    settings: CrewSettings,
+    users: Vec<(String, Option<(u64, CapSource)>)>,
+}
+
+fn plan(hub: &Hub, only: Option<&str>) -> Plan {
+    let store = &hub.crew.store;
+    let ids: Vec<String> = match only {
+        Some(id) => vec![id.to_string()],
+        None => store
+            .list_crewmate_dirs()
+            .iter()
+            .filter_map(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect(),
+    };
+    let setup = store.isolation().cloned();
+    let users = setup
+        .iter()
+        .flat_map(|s| ids.iter().filter_map(|id| s.of(id).map(|i| (i.user, id))))
+        .map(|(user, id)| (user, own_cap(store, id)))
+        .collect();
+    Plan {
+        setup,
+        settings: store.load_crew_settings(),
+        users,
+    }
+}
+
+impl Plan {
+    fn run(self) -> Status {
+        #[cfg(unix)]
+        {
+            let Some(setup) = &self.setup else {
+                return Status::off(
+                    "crewmates do not run as their own users here (no spawn helper)",
+                );
+            };
+            let client = super::spawn::client::Client::at(&setup.socket);
+            let status = match client.set_memory_cap(cap_for(&self.settings, mem_total())) {
+                Ok(s) => s,
+                // An older helper answers an error for a request it does not know.
+                Err(e) => {
+                    return Status::off(format!("the spawn helper did not accept the cap: {e}"));
+                }
+            };
+            for (user, own) in &self.users {
+                // An older helper does not know this request: the common cap stays, as it always was.
+                let _ = client.set_user_memory_cap(
+                    user,
+                    own.map(|o| o.0),
+                    own.map_or(CapSource::Server, |o| o.1),
+                );
+            }
+            status
+        }
+        #[cfg(not(unix))]
+        {
+            let Self {
+                setup,
+                settings,
+                users,
+            } = self;
+            let _ = (setup, settings, users);
+            Status::off("per-agent memory caps need Linux")
         }
     }
-    #[cfg(not(unix))]
-    {
-        let _ = (setup, settings);
-        Status::off("per-agent memory caps need Linux")
+}
+
+/// What the caps of the agents that can run at once add up to: for each pool (a limited group's, or the shared
+/// rest) the `limit` largest caps among its members, then the `server_max` largest of those. `entries` is
+/// `(pool, pool limit, cap)`, one per crewmate (one per task slot once a crewmate runs several).
+fn caps_sum(entries: &[(String, usize, u64)], server_max: usize) -> u64 {
+    let mut pools: std::collections::BTreeMap<&str, (usize, Vec<u64>)> = Default::default();
+    for (pool, limit, cap) in entries {
+        pools.entry(pool).or_insert((*limit, vec![])).1.push(*cap);
     }
+    let mut counted: Vec<u64> = pools
+        .into_values()
+        .flat_map(|(limit, mut caps)| {
+            caps.sort_unstable_by(|a, b| b.cmp(a));
+            caps.truncate(limit);
+            caps
+        })
+        .collect();
+    counted.sort_unstable_by(|a, b| b.cmp(a));
+    counted.truncate(server_max);
+    counted.iter().sum()
+}
+
+/// The `memory_budget` object of `crew_settings_get` (#807): the sum of the caps of the crewmates that can run
+/// at once, next to this machine's memory (`null` where hostd cannot read it), and whether the sum is over it.
+/// Nothing is enforced by it: the caps are per agent; this says what they promise together.
+pub(crate) fn budget(hub: &Hub) -> Value {
+    let store = &hub.crew.store;
+    let settings = store.load_crew_settings();
+    #[cfg(unix)]
+    let total = mem_total();
+    #[cfg(not(unix))]
+    let total = 0;
+    let server_cap = cgroup::compute_cap(settings.agent_memory_max, total, settings.max_agents);
+    let sum_limited = store.group_slot_sum(None);
+    let rest = settings.max_agents.saturating_sub(sum_limited);
+    let entries: Vec<(String, usize, u64)> = store
+        .list_crewmates()
+        .iter()
+        .filter(|c| store.crewmate_status(&c.id) != super::store::Status::Archived)
+        .map(|c| {
+            let limited = store
+                .group_of(&c.id)
+                .and_then(|g| store.load_group(&g).ok())
+                .and_then(|g| g.max_agents.map(|n| (g.id, n)));
+            let (pool, limit) = limited.unwrap_or_else(|| (String::new(), rest));
+            let cap = own_cap(store, &c.id).map_or(server_cap, |o| o.0);
+            (pool, limit, cap)
+        })
+        .collect();
+    let sum = caps_sum(&entries, settings.max_agents);
+    json!({
+        "caps_sum": sum,
+        "mem_total": (total > 0).then_some(total),
+        "over": total > 0 && sum > total,
+    })
 }
 
 /// The `memory_cap` object of `crew_settings_get`.
@@ -97,6 +218,25 @@ mod tests {
         assert_eq!(parse_setting(MIN_EXPLICIT), Ok(Some(MIN_EXPLICIT)));
         let e = parse_setting(MIN_EXPLICIT - 1).unwrap_err();
         assert!(e.contains("at least 64 MiB"), "{e}");
+    }
+
+    #[test]
+    fn the_caps_that_can_run_at_once_are_the_largest_of_each_pool_up_to_its_limit() {
+        let e = |pool: &str, limit, gib| (pool.to_string(), limit, gib * GIB);
+        // A group of 2 agents with three members counts its two largest; the rest (limit 1) its largest.
+        let entries = [
+            e("g", 2, 8),
+            e("g", 2, 4),
+            e("g", 2, 1),
+            e("", 1, 6),
+            e("", 1, 2),
+        ];
+        assert_eq!(caps_sum(&entries, 3), (8 + 4 + 6) * GIB);
+        // The server's limit is the last word, whatever the pools say.
+        assert_eq!(caps_sum(&entries, 2), (8 + 6) * GIB);
+        // A pool with no slot left counts nothing; nobody counts nothing.
+        assert_eq!(caps_sum(&[e("", 0, 5)], 4), 0);
+        assert_eq!(caps_sum(&[], 4), 0);
     }
 
     #[cfg(unix)]

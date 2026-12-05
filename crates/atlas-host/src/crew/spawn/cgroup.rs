@@ -113,12 +113,32 @@ pub fn human(bytes: u64) -> String {
     }
 }
 
-/// What a task says when the kernel killed its agent for memory.
-pub fn oom_reason(cap: u64) -> String {
-    format!(
-        "ran out of memory (cap {}); raise agent_memory_max",
-        human(cap)
-    )
+/// Which setting set the cap an agent runs under (#807): the crewmate's own `memory_max` (`limits.json`), its
+/// group's `agent_memory_max`, or the server's (`agent_memory_max`, or the computed default).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CapSource {
+    #[default]
+    Server,
+    Group,
+    Crewmate,
+}
+
+/// A memory kill: the cap the agent ran under and the setting that set it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Oom {
+    pub cap: u64,
+    pub source: CapSource,
+}
+
+/// What a task says when the kernel killed its agent for memory: the cap and the setting to raise.
+pub fn oom_reason(oom: Oom) -> String {
+    let raise = match oom.source {
+        CapSource::Server => "agent_memory_max",
+        CapSource::Group => "the group's agent_memory_max",
+        CapSource::Crewmate => "the crewmate's memory_max",
+    };
+    format!("ran out of memory (cap {}); raise {raise}", human(oom.cap))
 }
 
 /// The cgroup the helper's `/proc/self/cgroup` says it is in (cgroup v2: one line, `0::/path`).
@@ -183,6 +203,8 @@ mod linux {
     pub struct Pool {
         root: PathBuf,
         cap: Mutex<u64>,
+        /// A leaf with a cap of its own (a crewmate's or its group's limit, #807), by leaf name.
+        overrides: Mutex<HashMap<String, u64>>,
         leaves: Mutex<HashMap<String, std::sync::Arc<Leaf>>>,
     }
 
@@ -258,6 +280,7 @@ mod linux {
             Ok(Self {
                 root,
                 cap: Mutex::new(cap),
+                overrides: Mutex::new(HashMap::new()),
                 leaves: Mutex::new(HashMap::new()),
             })
         }
@@ -267,13 +290,42 @@ mod linux {
             *self.cap.lock()
         }
 
-        /// Make `bytes` the cap of every leaf, existing ones included (the setting changed).
+        /// Make `bytes` the cap of every leaf, existing ones included (the setting changed), except
+        /// those with a cap of their own ([`Pool::set_user_cap`]).
         pub fn set_cap(&self, bytes: u64) -> io::Result<()> {
             *self.cap.lock() = bytes;
-            for leaf in self.leaves.lock().values() {
-                write_limits(&leaf.dir, bytes)?;
+            let overrides = self.overrides.lock();
+            for (name, leaf) in self.leaves.lock().iter() {
+                write_limits(&leaf.dir, overrides.get(name).copied().unwrap_or(bytes))?;
             }
             Ok(())
+        }
+
+        /// Give `user`'s leaf a cap of its own (`Some`), or take it back to the pool's (`None`); a leaf
+        /// that exists is rewritten at once. A name that is not a crewmate's user is refused.
+        pub fn set_user_cap(&self, user: &str, bytes: Option<u64>) -> io::Result<()> {
+            let name = leaf_name(user).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "not a crewmate user")
+            })?;
+            let cap = {
+                let mut overrides = self.overrides.lock();
+                match bytes {
+                    Some(b) => overrides.insert(name.clone(), b),
+                    None => overrides.remove(&name),
+                };
+                bytes.unwrap_or_else(|| self.cap())
+            };
+            if let Some(leaf) = self.leaves.lock().get(&name) {
+                write_limits(&leaf.dir, cap)?;
+            }
+            Ok(())
+        }
+
+        /// The cap `user`'s leaf runs under now: its own, else the pool's.
+        pub fn cap_of(&self, user: &str) -> u64 {
+            leaf_name(user)
+                .and_then(|n| self.overrides.lock().get(&n).copied())
+                .unwrap_or_else(|| self.cap())
         }
 
         pub fn status(&self) -> Status {
@@ -292,7 +344,14 @@ mod linux {
             }
             let dir = self.root.join(&name);
             std::fs::create_dir_all(&dir)?;
-            write_limits(&dir, self.cap())?;
+            write_limits(
+                &dir,
+                self.overrides
+                    .lock()
+                    .get(&name)
+                    .copied()
+                    .unwrap_or_else(|| self.cap()),
+            )?;
             let procs = OpenOptions::new()
                 .write(true)
                 .open(dir.join("cgroup.procs"))?;
@@ -416,8 +475,22 @@ mod tests {
 
     #[test]
     fn the_oom_reason_names_the_cap_and_the_setting_to_raise() {
-        let r = oom_reason(64 << 20);
-        assert_eq!(r, "ran out of memory (cap 64 MiB); raise agent_memory_max");
+        let oom = |source| Oom {
+            cap: 64 << 20,
+            source,
+        };
+        assert_eq!(
+            oom_reason(oom(CapSource::Server)),
+            "ran out of memory (cap 64 MiB); raise agent_memory_max"
+        );
+        assert_eq!(
+            oom_reason(oom(CapSource::Group)),
+            "ran out of memory (cap 64 MiB); raise the group's agent_memory_max"
+        );
+        assert_eq!(
+            oom_reason(oom(CapSource::Crewmate)),
+            "ran out of memory (cap 64 MiB); raise the crewmate's memory_max"
+        );
     }
 
     #[test]
@@ -585,6 +658,53 @@ mod tests {
             std::fs::create_dir(Path::new(CGROUP_MOUNT).join("atlas-memcap-escape")).is_err(),
             "ProtectControlGroups=yes must keep the rest of the hierarchy read-only"
         );
+    }
+
+    // #807: a crewmate's own cap is the leaf's `memory.max`, a change of the common cap leaves it alone, and taking
+    // it off puts the common cap back, in a real delegated unit.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
+    fn a_leaf_with_its_own_cap_keeps_it_when_the_common_cap_changes() {
+        if let Err(why) = in_delegated_unit("inside_user_caps") {
+            eprintln!("skipped: {why}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a systemd unit by a_leaf_with_its_own_cap_keeps_it_when_the_common_cap_changes"]
+    fn inside_user_caps() {
+        if !inside("inside_user_caps") {
+            return;
+        }
+        let pool = Pool::detect(256 << 20).expect("the unit's settings must give a usable cgroup");
+        let (small, plain) = ("atlas-cm-aaaaaaaaaaaa", "atlas-cm-bbbbbbbbbbbb");
+        let read = |user: &str| {
+            std::fs::read_to_string(pool.leaf(user).unwrap().dir.join("memory.max"))
+                .unwrap()
+                .trim()
+                .to_string()
+        };
+        // A cap set before the leaf exists is the leaf's first one.
+        pool.set_user_cap(small, Some(96 << 20)).unwrap();
+        assert_eq!(read(small), (96u64 << 20).to_string());
+        assert_eq!(read(plain), (256u64 << 20).to_string());
+        assert_eq!(pool.cap_of(small), 96 << 20);
+        assert_eq!(pool.cap_of(plain), 256 << 20);
+        // The common cap changes: the leaf with its own cap is not touched, the other follows.
+        pool.set_cap(128 << 20).unwrap();
+        assert_eq!(read(small), (96u64 << 20).to_string());
+        assert_eq!(read(plain), (128u64 << 20).to_string());
+        // A cap changed while the leaf runs is written at once.
+        pool.set_user_cap(small, Some(192 << 20)).unwrap();
+        assert_eq!(read(small), (192u64 << 20).to_string());
+        // Taking it off puts the common cap back.
+        pool.set_user_cap(small, None).unwrap();
+        assert_eq!(read(small), (128u64 << 20).to_string());
+        assert_eq!(pool.cap_of(small), 128 << 20);
+        // Only a crewmate's user has a leaf.
+        assert!(pool.set_user_cap("../../etc", Some(1 << 30)).is_err());
     }
 
     // Incident (security review of the crew isolation, N3): the agent joined its leaf (memory cap, `pids.max`)

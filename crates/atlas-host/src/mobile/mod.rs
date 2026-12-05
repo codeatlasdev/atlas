@@ -560,7 +560,8 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::GroupInstructionsSet { .. }
         | C::GroupSecretSet { .. }
         | C::GroupSecretDelete { .. }
-        | C::GroupDefaultsSet { .. } => Scope::Act,
+        | C::GroupDefaultsSet { .. }
+        | C::CrewmateLimitsSet { .. } => Scope::Act,
         C::CrewmateCreate { .. }
         | C::CrewmateUpdate { .. }
         | C::CrewmateDelete { .. }

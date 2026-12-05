@@ -23,6 +23,7 @@
 		"crew.group.name_taken",
 		"crew.group.not_empty",
 		"crew.group.forbidden",
+		"crew.group.slots_over_server",
 		"crew.group.project_outside"
 	],
 	"errors": [
@@ -251,6 +252,14 @@
 			"args": {},
 			"code": "crew.group.forbidden",
 			"message": "only the owner can use crew groups"
+		},
+		{
+			"args": {
+				"server": 4,
+				"sum": 5
+			},
+			"code": "crew.group.slots_over_server",
+			"message": "the groups' max_agents add up to 5, more than the server's 4"
 		},
 		{
 			"args": {

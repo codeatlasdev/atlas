@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+mod limits;
 mod mode;
 use crate::paths::{self, Loaded};
 

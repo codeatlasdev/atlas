@@ -160,12 +160,12 @@ impl Config {
 
 enum State {
     Running(Child),
-    /// `oom_cap` is decided once, when the exit is collected: a later session of the same crewmate
+    /// `oom` is decided once, when the exit is collected: a later session of the same crewmate
     /// shares the leaf and its counter, and must not be able to turn this one into an OOM kill.
     Exited {
         code: Option<i32>,
         at: Instant,
-        oom_cap: Option<u64>,
+        oom: Option<cgroup::Oom>,
     },
 }
 
@@ -177,7 +177,7 @@ struct Entry {
     watch: Option<OomWatch>,
     /// The cap a test's [`Memory::Verdict`] reports for this session if it dies by SIGKILL.
     #[cfg(test)]
-    verdict: Option<u64>,
+    verdict: Option<cgroup::Oom>,
 }
 
 /// The leaf a session ran in, with its `oom_kill` count and the cap when it started.
@@ -186,11 +186,14 @@ struct OomWatch {
     leaf: std::sync::Arc<cgroup::Leaf>,
     before: u64,
     cap: u64,
+    source: cgroup::CapSource,
 }
 
 /// The helper: configuration plus the sessions it started.
 pub struct Server {
     cfg: Config,
+    /// The cap of a crewmate's own (`SetUserMemoryCap`), by user, with the setting it came from.
+    user_caps: Mutex<HashMap<String, (u64, cgroup::CapSource)>>,
     sessions: Mutex<HashMap<u64, Entry>>,
     next: AtomicU64,
 }
@@ -199,6 +202,7 @@ impl Server {
     pub fn new(cfg: Config) -> Arc<Self> {
         Arc::new(Self {
             cfg,
+            user_caps: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
         })
@@ -309,6 +313,11 @@ impl Server {
             Request::Cwd { session } => (self.cwd(session), None),
             Request::Reap { user } => (self.reap_user(&user), None),
             Request::SetMemoryCap { bytes } => (self.set_memory_cap(bytes), None),
+            Request::SetUserMemoryCap {
+                user,
+                bytes,
+                source,
+            } => (self.set_user_memory_cap(&user, bytes, source), None),
             Request::MemoryCap => (Response::MemoryCap(self.cfg.memory.status()), None),
             Request::Git(g) => git::run(&self.cfg, &g),
         }
@@ -323,6 +332,9 @@ impl Server {
             engines: &engines,
             cm_root: &self.cfg.cm_root,
         };
+        // The crewmate's own cap (its limit, or its group's), when hostd gave it one.
+        #[cfg(any(target_os = "linux", test))]
+        let own = self.user_caps.lock().get(&s.user).copied();
         #[cfg(target_os = "linux")]
         let leaf = self.cfg.memory.leaf(&s.user)?;
         #[cfg(target_os = "linux")]
@@ -333,9 +345,10 @@ impl Server {
                 leaf: l.clone(),
                 before: l.oom_kills(),
                 cap: match &*self.cfg.memory {
-                    Memory::On(p) => p.cap(),
+                    Memory::On(p) => p.cap_of(&s.user),
                     _ => 0,
                 },
+                source: own.map_or(cgroup::CapSource::Server, |o| o.1),
             });
             let started = exec::spawn_capped(
                 &w,
@@ -359,7 +372,10 @@ impl Server {
                 watch,
                 #[cfg(test)]
                 verdict: match &*self.cfg.memory {
-                    Memory::Verdict(c) => Some(*c),
+                    Memory::Verdict(c) => Some(cgroup::Oom {
+                        cap: own.map_or(*c, |o| o.0),
+                        source: own.map_or(cgroup::CapSource::Server, |o| o.1),
+                    }),
                     _ => None,
                 },
             },
@@ -403,14 +419,16 @@ impl Server {
                 exited: false,
                 code: None,
                 oom_cap: None,
+                oom_source: None,
             },
             Some(Entry {
-                state: State::Exited { code, oom_cap, .. },
+                state: State::Exited { code, oom, .. },
                 ..
             }) => Response::Exit {
                 exited: true,
                 code: *code,
-                oom_cap: *oom_cap,
+                oom_cap: oom.map(|o| o.cap),
+                oom_source: oom.map(|o| o.source),
             },
         }
     }
@@ -432,6 +450,30 @@ impl Server {
             #[cfg(test)]
             Memory::Verdict(_) => Response::MemoryCap(self.cfg.memory.status()),
         }
+    }
+
+    /// A cap of its own for one crewmate's leaf (`None`: the common one again); new sessions of that crewmate
+    /// start under it and an OOM kill of one of them names `source`.
+    fn set_user_memory_cap(
+        &self,
+        user: &str,
+        bytes: Option<u64>,
+        source: cgroup::CapSource,
+    ) -> Response {
+        #[cfg(target_os = "linux")]
+        if let Memory::On(pool) = &*self.cfg.memory
+            && let Err(e) = pool.set_user_cap(user, bytes)
+        {
+            return Response::Error {
+                reason: format!("cannot change memory.max: {e}"),
+            };
+        }
+        let mut caps = self.user_caps.lock();
+        match bytes {
+            Some(b) => caps.insert(user.to_string(), (b, source)),
+            None => caps.remove(user),
+        };
+        Response::MemoryCap(self.cfg.memory.status())
     }
 
     fn cwd(&self, session: u64) -> Response {
@@ -487,16 +529,19 @@ impl Entry {
             self.state = State::Exited {
                 code,
                 at: now,
-                oom_cap: fake.or_else(|| self.oom_cap()),
+                oom: fake.or_else(|| self.oom()),
             };
         }
     }
 
-    fn oom_cap(&self) -> Option<u64> {
+    fn oom(&self) -> Option<cgroup::Oom> {
         #[cfg(target_os = "linux")]
         {
             let w = self.watch.as_ref()?;
-            (w.leaf.oom_kills() > w.before).then_some(w.cap)
+            (w.leaf.oom_kills() > w.before).then_some(cgroup::Oom {
+                cap: w.cap,
+                source: w.source,
+            })
         }
         #[cfg(not(target_os = "linux"))]
         {

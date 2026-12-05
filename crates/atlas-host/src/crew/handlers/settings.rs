@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::super::store::{Mode, Routine, Trigger, TriggerKind};
 use super::super::{events, now_s, schedule, triggers};
-use crate::protocol::Failure;
+use crate::protocol::{Failure, invalid_argument};
 use crate::server::Hub;
 
 /// `CrewmateMemory`
@@ -200,6 +200,10 @@ pub(crate) fn get(hub: &Hub) -> Result<Value, String> {
         "public_url": settings.public_url,
         // What agents run under now, or why there is no cap: asked of the helper, never assumed.
         "memory_cap": super::super::memory_cap::report(hub),
+        // What the caps of the agents that can run at once add up to, next to the machine's memory (#807).
+        "memory_budget": super::super::memory_cap::budget(hub),
+        // What the limited groups take of `max_agents`; the other crewmates share the rest.
+        "group_slots": hub.crew.store.group_slot_sum(None),
     }))
 }
 
@@ -217,7 +221,7 @@ pub(crate) struct SettingsIn {
 }
 
 /// `CrewSettingsSet`
-pub(crate) async fn set(hub: &Hub, input: SettingsIn) -> Result<Value, String> {
+pub(crate) async fn set(hub: &Hub, input: SettingsIn) -> Result<Value, Failure> {
     let SettingsIn {
         short_replies,
         short_replies_model,
@@ -229,6 +233,13 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn) -> Result<Value, String> {
     } = input;
     if max_agents == Some(0) {
         return Err("max_agents must be at least 1: 0 would stop every task".into());
+    }
+    // The limited groups keep their slots: the server's limit never goes under what they add up to.
+    if let Some(n) = max_agents {
+        hub.crew
+            .store
+            .check_group_slots(n)
+            .map_err(super::groups::failure)?;
     }
     let memory_max = agent_memory_max
         .map(super::super::memory_cap::parse_setting)
@@ -310,4 +321,40 @@ pub(crate) fn engine_limits() -> Result<Value, String> {
         "message": "no machine-readable quota or rate-limit information is exposed by any supported engine CLI",
         "limits": {}
     }))
+}
+
+/// `CrewmateLimitsSet`: what one crewmate may use, `crew/<id>/limits.json` (#807). `memory_max` of `0` takes the
+/// limit off (the group's, then the server's cap apply); a value no agent could run under is refused. Replies with
+/// the crewmate as `crewmate_list` shows it.
+pub(crate) async fn set_limits(
+    hub: &Hub,
+    id: &str,
+    memory_max: Option<u64>,
+) -> Result<Value, Failure> {
+    let store = &hub.crew.store;
+    let crewmate = store
+        .load_crewmate(id)
+        .map_err(|_| format!("crewmate {id} not found"))?;
+    let memory = memory_max
+        .map(super::super::memory_cap::parse_setting)
+        .transpose()
+        .map_err(|e| invalid_argument("memory_max", "invalid", e))?;
+    let (before, after) = store
+        .update_crewmate_limits(id, |l| {
+            if let Some(m) = memory {
+                l.memory_max = m;
+            }
+        })
+        .map_err(|e| format!("limits: {e}"))?;
+    if before.memory_max != after.memory_max {
+        hub.crew.audit.record(
+            Some(id),
+            "config_changed",
+            json!({"field": "memory_max", "from": before.memory_max, "to": after.memory_max}),
+        );
+        // A leaf that exists is rewritten at once, so the new cap holds for the task that runs now.
+        super::super::memory_cap::apply_async(hub, Some(id)).await;
+        hub.broadcast(events::crewmate_updated(id));
+    }
+    Ok(super::crewmates::crewmate_json(hub, crewmate))
 }

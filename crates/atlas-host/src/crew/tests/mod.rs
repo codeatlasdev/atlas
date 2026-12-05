@@ -31,6 +31,7 @@
 //! | `group_status` | `group_pause` / `group_resume` (#685): one group held, the others running, `may_start` names the group |
 //! | `isolation`   | crewmates as their own Linux users (#200): create/delete, files, hooks, engines |
 //! | `hygiene`     | chain loops, GitHub dedupe and baseline, a delete with a turn still running |
+//! | `slot_limits` | agent slots and memory caps per group and per crewmate (#807): group busy, the coded refusal, the caps and their OOM message, the files |
 //! | `limits`      | name/role/prompt limits (characters, not bytes)                          |
 //! | `mobile_payloads` | the audit, usage, engine-limits and settings replies the phone's crew screens read |
 //! | `push`        | `push_register`: the token and its relay grant, the phone's wire shape   |
@@ -143,6 +144,8 @@ mod prove_ui;
 mod push;
 #[cfg(unix)]
 mod restart;
+#[cfg(unix)]
+mod slot_limits;
 #[cfg(unix)]
 mod tasks;
 #[cfg(unix)]

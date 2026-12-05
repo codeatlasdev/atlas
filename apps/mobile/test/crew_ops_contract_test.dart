@@ -247,6 +247,24 @@ void main() {
       expect(s.shortRepliesModel, isNull);
     });
 
+    test('the memory budget the settings screen shows', () {
+      final b = CrewSettings.fromJson(_fixture('crew_settings.json')).memoryBudget;
+      expect(b, isNotNull);
+      expect(MemoryBudget.bytes(b!.capsSum), '3 GiB');
+      expect(MemoryBudget.bytes(b.memTotal!), '16 GiB');
+      expect(b.over, isFalse);
+      expect(MemoryBudget.bytes(1536 << 20), '1.5 GiB');
+      expect(MemoryBudget.bytes(512 << 20), '512 MiB');
+    });
+
+    test('a hostd from before the budget has none, and the screen shows no card', () {
+      final s = CrewSettings.fromJson({'short_replies': true});
+      expect(s.memoryBudget, isNull);
+      // memory_total unknown (a Mac): the sum alone, never a made-up total.
+      final b = MemoryBudget.fromJson({'caps_sum': 1 << 30, 'mem_total': null, 'over': false});
+      expect(b.memTotal, isNull);
+    });
+
     test('a saved model and short replies off', () {
       final s = CrewSettings.fromJson(_fixture('crew_settings_custom.json'));
       expect(s.shortReplies, isFalse);

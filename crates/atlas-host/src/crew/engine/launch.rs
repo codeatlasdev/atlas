@@ -250,7 +250,7 @@ pub struct Rpc {
     pub guard: Box<dyn Send>,
     /// Asked once the stream has ended (the process is gone): the memory cap the kernel killed it under
     /// (#296), if it did. Only a process started through the helper has one.
-    pub oom: Option<Box<dyn FnOnce() -> Option<u64> + Send>>,
+    pub oom: Option<Box<dyn FnOnce() -> Option<crate::crew::spawn::cgroup::Oom> + Send>>,
 }
 
 /// Start `cmd` with its stdin and stdout connected to the caller. The process is not expected to exit
@@ -411,13 +411,13 @@ async fn output_isolated(
             // The kernel killed the engine for memory: whatever it printed before is a partial turn, and
             // "exited 137" does not say which setting to raise (#296).
             let c = session.client.clone();
-            if let Ok(Ok((_, _, Some(cap)))) =
+            if let Ok(Ok((_, _, Some(oom)))) =
                 tokio::task::spawn_blocking(move || c.wait_oom(sid)).await
             {
                 session.end();
                 return Err(format!(
                     "{name}: {}",
-                    crate::crew::spawn::cgroup::oom_reason(cap)
+                    crate::crew::spawn::cgroup::oom_reason(oom)
                 ));
             }
             // The CLI is done, but a tool it left behind must not outlive the turn.
@@ -431,11 +431,11 @@ async fn output_isolated(
     }
 }
 
-/// The cap session `sid` was OOM-killed under, once the helper has collected its exit (it does that every
+/// The cap (and its setting) session `sid` was OOM-killed under, once the helper has collected its exit (it does that every
 /// 100 ms, so right after the stream ended it may still be "running"; a process that is really still alive
 /// is never OOM-killed, so waiting about a second is enough to tell). Blocking.
 #[cfg(unix)]
-fn oom_cap_of(client: &Client, sid: u64) -> Option<u64> {
+fn oom_cap_of(client: &Client, sid: u64) -> Option<crate::crew::spawn::cgroup::Oom> {
     for _ in 0..10 {
         match client.wait_oom(sid) {
             Ok((true, _, cap)) => return cap,

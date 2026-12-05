@@ -93,6 +93,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crew_groups");
         // `group_pause` and `group_resume`, and `status` on a listed group (#685).
         v.push("group_status");
+        // Slots and memory caps per group and per crewmate (#807): `max_agents` and `agent_memory_max` on a group,
+        // `group_update` setting them, `crewmate_limits_set`, `limits` on a listed crewmate, `memory_budget` in
+        // `crew_settings_get`, `waiting_for: "group busy"`.
+        v.push("crew_limits");
         // `group_instructions*`, `group_secret*`, `group_defaults_set`, `group` on `crewmate_create` (#805).
         v.push("group_config");
     }
@@ -667,13 +671,22 @@ pub enum HostCmd {
         #[serde(default)]
         projects: Vec<String>,
     },
-    /// Rename a group and/or replace its repositories; what is absent stays. Replies with the group.
+    /// Rename a group and/or replace its repositories and/or set its limits (cap `crew_limits`); what is absent
+    /// stays. Replies with the group.
     GroupUpdate {
         id: String,
         #[serde(default)]
         name: Option<String>,
         #[serde(default)]
         projects: Option<Vec<String>>,
+        /// Agents of the group at once (at least 1; `0` takes the limit off, the group then shares what the limited
+        /// groups leave). The groups' limits may not add up to more than the server's `max_agents`
+        /// (`crew.group.slots_over_server`).
+        #[serde(default)]
+        max_agents: Option<usize>,
+        /// Bytes one agent of the group may use (at least 64 MiB; `0` takes it off, the server's cap applies).
+        #[serde(default)]
+        agent_memory_max: Option<u64>,
     },
     /// Delete a group that has no members (`crew.group.not_empty` otherwise).
     GroupDelete {
@@ -690,6 +703,14 @@ pub enum HostCmd {
     /// archived itself stays so). Replies the group.
     GroupResume {
         id: String,
+    },
+    /// Set what one crewmate may use (cap `crew_limits`, `crew/<id>/limits.json`); what is absent stays. `memory_max`:
+    /// bytes its agent may use (at least 64 MiB; `0` takes it off, its group's and then the server's cap apply).
+    /// Replies with the crewmate as `crewmate_list` shows it.
+    CrewmateLimitsSet {
+        id: String,
+        #[serde(default)]
+        memory_max: Option<u64>,
     },
     /// Put a crewmate in `group`, or back in the default group when `group` is absent or `null`. Replies with the
     /// crewmate as `crewmate_list` shows it.
@@ -1126,6 +1147,7 @@ impl From<Failure> for String {
 /// | `crew.group.not_found` | `id` | no group with this id on this server |
 /// | `crew.group.name_taken` | `name` | another group has this name (compared without case) |
 /// | `crew.group.not_empty` | `id`, `members` (how many) | a group with members is not deleted: move them out first |
+/// | `crew.group.slots_over_server` | `sum` (the groups' `max_agents` added up), `server` (the server's `max_agents`) | the groups' limits add up to more than the server has |
 /// | `crew.group.forbidden` | none | a crewmate's own connection used a group command (to read or to change) |
 /// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
 ///
@@ -1155,6 +1177,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::groups::NAME_TAKEN,
     crate::crew::groups::NOT_EMPTY,
     crate::crew::groups::FORBIDDEN,
+    crate::crew::groups::SLOTS_OVER_SERVER,
     crate::crew::groups::PROJECT_OUTSIDE,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
@@ -1402,6 +1425,7 @@ mod tests {
             crate::crew::groups::name_taken("Alpha"),
             crate::crew::groups::not_empty("g-1a2b", "Alpha", 2),
             crate::crew::groups::forbidden(),
+            crate::crew::groups::slots_over_server(5, 4),
             crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
         ];
         let errors: Vec<Value> = samples

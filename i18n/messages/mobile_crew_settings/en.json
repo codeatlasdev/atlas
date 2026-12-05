@@ -4,5 +4,10 @@
 	"mobile_crew_settings_allow_bypass_unattended": "Crewmates on engines with no approval channel (Codex, OpenCode) always run without asking, so their tasks are refused while Bypass is off.",
 	"mobile_crew_settings_default_mode_detail": "A new crewmate starts in this mode. Crewmates you already have keep theirs.",
 	"mobile_crew_settings_default_mode_title": "Default mode for new crewmates",
+	"mobile_crew_settings_memory_detail": "Caps of the agents that can run at once, added up, next to the server's memory.",
+	"mobile_crew_settings_memory_over": "More than the server has. One runaway agent is still stopped alone, but agents that all grow can push the server into swap or an out-of-memory kill.",
+	"mobile_crew_settings_memory_sum": "{sum} of {total}",
+	"mobile_crew_settings_memory_sum_only": "{sum}",
+	"mobile_crew_settings_memory_title": "Agent memory caps",
 	"mobile_crew_settings_permissions_title": "Permissions"
 }

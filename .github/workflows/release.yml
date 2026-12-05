@@ -632,6 +632,25 @@ jobs:
           name: ${{ needs.sign-binaries.result == 'success' && 'windows-binaries-signed' || 'windows-binaries' }}
           path: target/x86_64-pc-windows-msvc/release/
 
+      # tauri-cli 2.12 (the pin in scripts/setup.sh) includes "Win\RestartManager.nsh" in its NSIS template; that
+      # header ships with NSIS 3.10, and Ubuntu 22.04's nsis is 3.08, so makensis stopped at line 27 of
+      # installer.nsi (1.5.0-alpha.28's first release run). The header is fetched from NSIS's own repository at the
+      # v3.10 tag and pinned by sha256, from this workflow and not the checkout: a re-publish of an existing tag
+      # builds the tag's tree, which has no copy of it. Everything it includes (LogicLib.nsh, Util.nsh) and the
+      # `!define /ifndef` it uses are in 3.08. Remove the step once the runner's nsis is 3.10 or newer.
+      - name: NSIS 3.10 header for tauri-cli 2.12 (Win\RestartManager.nsh)
+        env:
+          RM_NSH_URL: https://raw.githubusercontent.com/kichik/nsis/dcc3cbce29f380c1883cbae7b2fb78b78132ee3c/Include/Win/RestartManager.nsh
+          RM_NSH_SHA256: 67149978412da9b283e2e1abe48a360093df9caf6363373e2cabe463978b7c0e
+        run: |
+          inc=/usr/share/nsis/Include/Win
+          test -d "$inc"
+          if [ ! -f "$inc/RestartManager.nsh" ]; then
+            curl -fsSL --retry 3 "$RM_NSH_URL" -o /tmp/RestartManager.nsh
+            echo "$RM_NSH_SHA256  /tmp/RestartManager.nsh" | sha256sum -c -
+            sudo install -m 0644 /tmp/RestartManager.nsh "$inc/RestartManager.nsh"
+          fi
+
       # tauri.windows.conf.json picks the NSIS bundle (per-user install in %LOCALAPPDATA%\Atlas);
       # --config adds the CLI next to the app only here, so a plain `cargo build` never needs it.
       - name: Bundle installer

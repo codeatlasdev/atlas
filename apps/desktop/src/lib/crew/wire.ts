@@ -14,6 +14,7 @@ const toMs = (secs: number | undefined) => (secs != null ? secs * 1000 : secs);
  */
 const TASK_STATES = new Set(["queued", "running", "done", "failed", "cancelled", "waiting_action"]);
 const CREWMATE_STATES = new Set(["idle", "working", "needs_you"]);
+const CREWMATE_STATUSES = new Set(["active", "paused", "archived"]);
 const ACTION_KINDS = new Set([
 	"connect_github",
 	"provide_secret",
@@ -56,6 +57,8 @@ export function normalizeCrewmate(c: Crewmate): Crewmate {
 	const parked = c.waiting_task != null || c.last?.state === "waiting_action";
 	const state = knownState(CREWMATE_STATES, c.state);
 	const out: Crewmate = { ...c, state: state === "working" && parked ? "needs_you" : state };
+	// Absent stays absent (an older crew server: active, see `statusOf`); a value this build does not know is `unknown`.
+	if (c.status != null) out.status = knownState(CREWMATE_STATUSES, c.status);
 	if (c.waiting_task) out.waiting_task = { ...c.waiting_task, action: knownAction(c.waiting_task.action) };
 	if (c.last) out.last = { ...c.last, state: knownState(TASK_STATES, c.last.state), ts: c.last.ts * 1000 };
 	return out;

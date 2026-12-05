@@ -41,6 +41,7 @@
 	const hostKey = $derived(crew.selected?.hostKey ?? "");
 	const hostOnline = $derived(crew.selected ? crew.serverOk(crew.selected.hostKey) : true);
 	const serverName = $derived(crew.selected?.hostName ?? "");
+	const status = $derived(crewmate ? crew.statusOf(hostKey, crewmate) : "active");
 	/** Show actual hostname for local; server name label for remote. */
 	const displayServerName = $derived(hostKey ? serverName : localHostname || serverName);
 	const queuedCount = $derived(tasks.filter((t) => t.state === "queued").length);
@@ -162,6 +163,7 @@
 			{now}
 			{hostOnline}
 			serverName={displayServerName}
+			{status}
 			onsettings={() => (settingsOpen = true)}
 			onterminal={() => void openTerminal()}
 			onstop={() => void cancelRunningTask()}
@@ -191,9 +193,14 @@
 				</Lazy>
 				<Composer
 					bind:value={chat.prompt}
-					placeholder={hasPendingAsk
-						? m.crew_workspace_crewmate_view_answer_placeholder()
-						: m.crew_workspace_crewmate_view_message_placeholder({ name: crewmate.name })}
+					placeholder={status === "archived"
+						? m.crew_status_archived_placeholder({ name: crewmate.name })
+						: status === "paused"
+							? m.crew_status_paused_placeholder({ name: crewmate.name })
+							: hasPendingAsk
+								? m.crew_workspace_crewmate_view_answer_placeholder()
+								: m.crew_workspace_crewmate_view_message_placeholder({ name: crewmate.name })}
+					disabled={status === "archived"}
 					label={m.crew_workspace_crewmate_view_task_prompt_label()}
 					busy={chat.sending}
 					onfiles={(files) => void chat.attach(files)}

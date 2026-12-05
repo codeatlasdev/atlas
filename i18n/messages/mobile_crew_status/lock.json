@@ -1,0 +1,20 @@
+{
+  "pt-BR": {
+    "mobile_crew_status_archive": "5183923a7574",
+    "mobile_crew_status_archive_body": "1d1e176c9599",
+    "mobile_crew_status_archive_title": "951716ba14c7",
+    "mobile_crew_status_archived": "8541102da5d2",
+    "mobile_crew_status_composer_archived": "21d56a33b137",
+    "mobile_crew_status_composer_paused": "a8fe64a5b630",
+    "mobile_crew_status_error_archived": "f0b261b5e29a",
+    "mobile_crew_status_error_generic": "9311436484c7",
+    "mobile_crew_status_group_error": "cc10c2e0eaca",
+    "mobile_crew_status_group_pause": "6dfbccf139f1",
+    "mobile_crew_status_group_paused": "b0c0000eeb00",
+    "mobile_crew_status_group_resume": "17fcc9e00a0a",
+    "mobile_crew_status_pause": "1550d72740e6",
+    "mobile_crew_status_paused": "b0c0000eeb00",
+    "mobile_crew_status_restore": "9fb92d5ac48a",
+    "mobile_crew_status_resume": "77f38f38bc77"
+  }
+}

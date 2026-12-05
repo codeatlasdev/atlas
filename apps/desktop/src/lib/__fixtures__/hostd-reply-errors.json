@@ -7,6 +7,7 @@
 		"crew.approval.bypass_disabled",
 		"crew.approval.unsupported_engine",
 		"crew.approval.forbidden",
+		"crew.crewmate.archived",
 		"crew.github_app.exists",
 		"crew.github_app.code_expired",
 		"crew.github_app.conversion_failed",
@@ -153,6 +154,13 @@
 			"args": {},
 			"code": "crew.approval.forbidden",
 			"message": "only the owner can change a permission mode"
+		},
+		{
+			"args": {
+				"id": "crewmate-1"
+			},
+			"code": "crew.crewmate.archived",
+			"message": "crewmate crewmate-1 is archived"
 		},
 		{
 			"args": {},

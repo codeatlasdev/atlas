@@ -97,6 +97,31 @@ describe("the sentence of every code of a failed fs_* or exec request", () => {
 	});
 });
 
+// #685: a task sent to an archived crewmate is refused with a code, not the English of the wire.
+describe("a task for an archived crewmate", () => {
+	const wire = sample("crew.crewmate.archived") ?? {
+		code: "crew.crewmate.archived",
+		args: { id: "c1" },
+		message: "crewmate c1 is archived",
+	};
+
+	test("says to restore it, in each language, without the wire's English or the crewmate's id", async () => {
+		const en = render(wire.code, wire.args);
+		const ptBr = await pt(wire);
+		expect(en).toMatch(/archived.*Restore/);
+		expect(ptBr).toMatch(/arquivado.*Restaure/);
+		for (const text of [en, ptBr]) expect(text).not.toBe(wire.message);
+	});
+
+	test("a rejected call carries the sentence and the code", async () => {
+		const err = await ptError(wire);
+		expect(err).toBeInstanceOf(HostError);
+		expect(err.code).toBe("crew.crewmate.archived");
+		expect(err.message).toMatch(/Restaure/);
+		expect(isHostFailure(err)).toBe(false);
+	});
+});
+
 describe("older and newer peers", () => {
 	// An older hostd answers with the text alone: shown as it always was.
 	test("a plain string from a daemon without the codes is still what it said", async () => {

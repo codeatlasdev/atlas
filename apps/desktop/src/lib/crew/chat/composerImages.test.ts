@@ -146,3 +146,25 @@ describe("pending images", () => {
 		expect(target.querySelector(".pending")).toBeNull();
 	});
 });
+
+// #685: an archived crewmate takes no tasks, so its box cannot be typed in or sent from; the placeholder says why.
+describe("a disabled composer", () => {
+	test("cannot be typed in, attached to or sent, and shows the reason as its placeholder", async () => {
+		const { target, calls } = setup({ disabled: true, value: "draft", placeholder: "Nami is archived." });
+		await settle();
+		expect(box(target).disabled).toBe(true);
+		expect(box(target).placeholder).toBe("Nami is archived.");
+		expect(attachBtn(target).disabled).toBe(true);
+		const send = target.querySelector("button[aria-label=Send]") as HTMLButtonElement;
+		expect(send.disabled).toBe(true);
+		send.click();
+		expect(calls.sent).toBe(0);
+	});
+
+	test("an enabled one with text can send", async () => {
+		const { target, calls } = setup({ value: "draft" });
+		await settle();
+		(target.querySelector("button[aria-label=Send]") as HTMLButtonElement).click();
+		expect(calls.sent).toBe(1);
+	});
+});

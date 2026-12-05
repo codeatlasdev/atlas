@@ -28,5 +28,14 @@
 	"crew_permission_rail_protected_path": "Retido até no Bypass: mexe em um arquivo ou pasta protegidos.",
 	"crew_permission_settings_mode": "Modo de permissão",
 	"crew_permission_settings_mode_hint": "O que este crewmate pode fazer sem perguntar a você. Também dá para trocar na caixa de mensagem.",
+	"crew_status_action_archive": "Arquivar",
+	"crew_status_action_pause": "Pausar",
+	"crew_status_action_restore": "Restaurar",
+	"crew_status_action_resume": "Retomar",
+	"crew_status_archive_confirm": "Arquivar {name}? A tarefa em andamento é cancelada e ele não recebe novas tarefas até você restaurá-lo. Todos os arquivos são mantidos.",
+	"crew_status_archived": "Arquivado",
+	"crew_status_archived_placeholder": "{name} está arquivado. Restaure para enviar uma tarefa.",
+	"crew_status_paused": "Pausado",
+	"crew_status_paused_placeholder": "{name} está pausado. As tarefas que você enviar esperam até você retomar.",
 	"crew_unknown_update": "Atualize o Atlas para ver isto"
 }

@@ -337,10 +337,11 @@ fn files_outside_secrets(dir: &Path) -> Vec<(String, String)> {
                 if name != "work" && name != "bin" {
                     stack.push(p);
                 }
-            } else if kind.is_file() && name != "secrets.json" && !name.starts_with("env-") {
-                if let Ok(text) = std::fs::read_to_string(&p) {
-                    out.push((p.display().to_string(), text));
-                }
+            } else if kind.is_file()
+                && name != "secrets.json"
+                && let Ok(text) = std::fs::read_to_string(&p)
+            {
+                out.push((p.display().to_string(), text));
             }
         }
     }

@@ -129,8 +129,7 @@
 				rows="8"
 				maxlength={MAX_GROUP_INSTRUCTIONS}
 				aria-label={m.crew_group_config_instructions()}
-				bind:value={instructions}
-			></textarea>
+				bind:value={instructions}></textarea>
 			<div class="actions">
 				<span class="hint">
 					{m.crew_group_config_instructions_count({

@@ -5,6 +5,7 @@
  */
 import { toast } from "@codeatlasdev/ui";
 import { api, errText } from "#lib/api.ts";
+import { registerFact } from "#lib/errors/facts.ts";
 import { recent } from "#lib/keymap.svelte.ts";
 import { store } from "#lib/stores/projects.svelte.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -24,6 +25,8 @@ class Onboarding {
 	state = $state<OnboardingState>(structuredClone(EMPTY_STATE));
 	loaded = $state(false);
 	tourOpen = $state(false);
+	/** The step the open tour shows (set by the tour itself), for an error report: which step was up. */
+	tourStep = $state<{ id: string; n: number; of: number } | null>(null);
 	helpOpen = $state(false);
 	/** Settings and the project list are in and the list is real: the first-run screens may decide. */
 	ready = $derived(firstRunReady(this.loaded, store.loaded, store.listError));
@@ -75,6 +78,7 @@ class Onboarding {
 
 	async endTour() {
 		this.tourOpen = false;
+		this.tourStep = null;
 		this.state = { ...this.state, done: true, toured: true };
 		await this.save().catch(() => {});
 	}
@@ -121,3 +125,11 @@ class Onboarding {
 }
 
 export const onboarding = new Onboarding();
+
+registerFact("Tour", () =>
+	onboarding.tourOpen
+		? onboarding.tourStep
+			? `step ${onboarding.tourStep.n} of ${onboarding.tourStep.of} (${onboarding.tourStep.id})`
+			: "open, no step shown"
+		: undefined,
+);

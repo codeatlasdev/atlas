@@ -3,6 +3,8 @@
 	import { cubicOut, cubicIn } from "svelte/easing";
 	import type { TransitionConfig } from "svelte/transition";
 	import { ChevronLeft } from "@lucide/svelte";
+	import { onMount } from "svelte";
+	import { registerFact } from "#lib/errors/facts.ts";
 	import CrewArtIntro from "#lib/crew/CrewArtIntro.svelte";
 	import CrewArtHow from "#lib/crew/CrewArtHow.svelte";
 	import { reducedMotion } from "#lib/crew/motion.ts";
@@ -28,6 +30,8 @@
 	// Debug builds expose the stores as `window.__atlas`; the flow goes there too, so a measurement script can put it in a state.
 	const dbg = (window as unknown as { __atlas?: Record<string, unknown> }).__atlas;
 	if (dbg) dbg.crewOb = ob;
+	// An error report says which step of the setup was up.
+	onMount(() => registerFact("Crew setup", () => `step ${ob.step}`));
 
 	// A soft shadow on the footer, only while content is scrolled under it.
 	let scroller = $state<HTMLElement>();

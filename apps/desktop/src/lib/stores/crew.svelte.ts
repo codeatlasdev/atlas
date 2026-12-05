@@ -333,6 +333,17 @@ class CrewStore {
 		if (this.selected?.hostKey === hostKey) await this.loadTasks();
 	}
 
+	/** The repositories of group `id` as the server keeps them, `undefined` for a group it did not list. */
+	groupProjects(hostKey: string, id: string): string[] | undefined {
+		return this.servers.find((s) => s.key === hostKey)?.groups?.find((g) => g.id === id)?.projects;
+	}
+
+	/** Replace a group's repositories (`group_update`); a refusal rejects with hostd's (coded) error. */
+	async setGroupProjects(hostKey: string, id: string, projects: string[]): Promise<void> {
+		await hostCall("group_update", { ...hostArgs(hostKey), id, projects });
+		await this.refreshHost(hostKey);
+	}
+
 	// ─── tasks ────────────────────────────────────────────────────────────────
 
 	async sendTask(prompt: string, images: PendingImage[] = [], ui = false, dictated = false): Promise<void> {

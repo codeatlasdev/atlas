@@ -22,7 +22,7 @@ const PROMPTS: &[PromptDef] = &[
         render: |a| {
             let s = arg(a, "service");
             format!(
-                "Service \"{s}\" of this Atlas project is unhealthy or failing. Use atlas_status, then atlas_logs(service=\"{s}\", level=\"error\") and atlas_logs_search for the first error, find the root cause in the code, fix it, then atlas_restart_service(\"{s}\") and atlas_wait_ready(service=\"{s}\"). Never start or stop the whole stack."
+                "Service \"{s}\" of this Atlas project is unhealthy or failing. Use atlas_status, then atlas_logs(service=\"{s}\", level=\"error\") and atlas_logs_search for the first error, find the root cause in the code, fix it, then atlas_restart_service(\"{s}\") and atlas_wait_ready(service=\"{s}\"). If nothing is running, atlas_up starts it. Never stop the whole stack."
             )
         },
     },

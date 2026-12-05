@@ -14,7 +14,7 @@ afterAll(() => {
 
 const { ask } = await import("#lib/stores/ask.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
-const { handleContextAction } = await import("./actions.svelte.ts");
+const { handleContextAction, handleGroupProjects } = await import("./actions.svelte.ts");
 
 // Regression: 1.5.0-alpha.27 (#671). The delete question was `confirm()`, which the dialog plugin rewires to a
 // command the capability refuses; the refusal made `confirm()` return a truthy Promise, so the crewmate was deleted
@@ -72,4 +72,30 @@ test("a refusal of the crew server is said, not thrown", async () => {
 		throw new Error("crewmate c1 is archived");
 	};
 	await handleContextAction("h1", "c1", "pause");
+});
+
+// #806: the pencil of a group's header asks for the repositories with the current ones filled in, sends what was
+// typed to the group's own server, and leaving the question sends nothing.
+test("editing a group's repositories asks with the current list and sends the typed one", async () => {
+	const sent = [];
+	crew.groupProjects = () => ["https://github.com/acme/alpha"];
+	crew.setGroupProjects = async (host, id, projects) => void sent.push([host, id, projects]);
+	const pending = handleGroupProjects("h1", "g1", "Alpha");
+	await Promise.resolve();
+	expect(ask.current.input).toBe("https://github.com/acme/alpha");
+	ask.current.resolve(null);
+	await pending;
+	expect(sent).toEqual([]);
+
+	const again = handleGroupProjects("h1", "g1", "Alpha");
+	await Promise.resolve();
+	ask.current.resolve("https://github.com/acme/alpha git@github.com:acme/beta.git");
+	await again;
+	expect(sent).toEqual([["h1", "g1", ["https://github.com/acme/alpha", "git@github.com:acme/beta.git"]]]);
+
+	const clear = handleGroupProjects("h1", "g1", "Alpha");
+	await Promise.resolve();
+	ask.current.resolve("-");
+	await clear;
+	expect(sent[1]).toEqual(["h1", "g1", []]);
 });

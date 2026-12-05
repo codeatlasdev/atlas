@@ -23,12 +23,13 @@ agent ──stdio──▶ atlas mcp ──files──▶ .logs/*.log, .logs/.tu
 | status | `.logs/.tui-status.json` (heartbeat refreshed about every second) | no, reports `running: false` |
 | logs, log search | `.logs/<service>.log` (and `<service>.prev.log`) | no, shows the last run |
 | config | `atlas.yaml` + `atlas.local.yaml` | no |
-| restart / stop / start service, run action | control socket `.logs/atlas.sock` | **yes** |
+| `atlas_up` | starts the background runner (`atlas dev --detach`) when nothing runs, else the control socket | no: it is how you start it |
+| reload, restart / stop / start service, run action | control socket `.logs/atlas.sock` | **yes** |
 | wait for ready | polls the status file | needs a live heartbeat |
 
 The control socket is served by the TUI, the background runner (`atlas dev --detach`) and `atlas dev --headless` (not `--ci`); see [Runtime › Runner and attach](runtime.md#runner-and-attach). It is a Unix domain socket with mode `0600` (only your user can use it), created while holding the project's singleton lock and removed on exit. Requests go through the same code paths as the keyboard, so `confirm`, `pause_services` and "already running" guards behave identically.
 
-If `atlas dev` is not running, control tools return an error result: `atlas dev is not running; start it in a terminal`. Ask the user to start it, or run `atlas dev --detach` yourself: it returns immediately and leaves the services running for the user to `atlas dev` attach to later (`atlas down` stops them).
+If `atlas dev` is not running, control tools return an error result: `atlas dev is not running; start it with atlas_up`. [`atlas_up`](#atlas_up) starts the stack in the background and returns once it is up; the developer's later `atlas dev` attaches to that runner (no second instance, no fight over `.logs/.tui.lock`) and `atlas down` stops it. No tool stops the whole stack: that stays with the developer. Agents never run `atlas dev` in a shell (the agent hooks refuse it); `atlas_up` is the sanctioned way.
 
 ## Agent permissions and audit
 
@@ -53,7 +54,11 @@ agents:
   restart_service: { allow: [worker] }   # these services only
   start_service: allow
   run_action: { deny: [Reset local DB] } # everything except these actions (key or label)
+  up: allow                              # atlas_up: start the stack (allow | deny, no list)
+  reload: deny                           # atlas_reload: re-read atlas.yaml (allow | deny, no list)
 ```
+
+`up` and `reload` act on the whole stack, so they take a bare `allow` or `deny`. Both are allowed unless `control: deny` or their own entry says otherwise: an agent that can restart a service can also start and reload the stack. A denied `atlas_up` with nothing running starts nothing; the refusal is still written to the audit trail.
 
 `atlas_status`, `atlas_logs`, `atlas_logs_search`, `atlas_config` and `atlas_wait_ready` only read and are never restricted. The policy applies to agents only: the TUI, Atlas Desktop and the CLI are you, and are never refused. It is read from `atlas.yaml` when `atlas dev` starts and `atlas.local.yaml` cannot loosen it, so a change applies on the next `atlas dev`.
 
@@ -70,7 +75,7 @@ Every control call is recorded in `.logs/atlas-audit.log`, one JSON object per l
 | `caller` | `agent` (came through `atlas mcp`) or `human` (the TUI keyboard, palette and menus, Atlas Desktop, the CLI) |
 | `client` | the MCP client's `name/version` from its `initialize` handshake; absent for `human` |
 | `session` | the agent host's session variables found in the environment (`OMP_SESSION_ID`, `CLAUDE_SESSION_ID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID`, `ATLAS_AGENT_SESSION`); absent when none is set |
-| `tool` / `target` | the control command (`restart_service`, `stop_service`, `start_service`, `run_action`) and its service name or action key/label as written; `args` carries the other arguments (`confirmed`), cut to 200 characters each |
+| `tool` / `target` | the control command (`restart_service`, `stop_service`, `start_service`, `run_action`, `up` with target `stack`, `reload` with target `atlas.yaml`) and its service name or action key/label as written; `args` carries the other arguments (`confirmed`), cut to 200 characters each |
 | `result` | `allowed` (atlas accepted it), `denied` (the `agents:` policy refused it) or `error` (let through, but atlas refused it: unknown service, confirm gate, action already running; `detail` says why) |
 
 Read it with `atlas_logs {"service": "audit"}` (newest `lines`, oldest first) or `atlas_logs_search {"service": "audit", "query": "denied"}`; both only look at the current run unless `include_previous` is set on the search. The file is not a service: it never appears in the all-services tail, in search without `service`, or in the list of services with logs. Each `atlas dev` run starts a fresh file (the last one becomes `atlas-audit.prev.log`) and a file past 5 MB rotates the same way. Requests that never name a valid target (a missing `service` argument) are protocol errors and are not recorded.
@@ -88,7 +93,9 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_logs`](#atlas_logs) | `service?`, `lines?`, `since_minutes?`, `level?` | no |
 | [`atlas_logs_search`](#atlas_logs_search) | `query`, `service?`, `limit?`, `include_previous?` | no |
 | [`atlas_config`](#atlas_config) | none | no |
-| [`atlas_restart_service`](#atlas_restart_service--atlas_stop_service--atlas_start_service) | `service` | yes |
+| [`atlas_up`](#atlas_up) | `wait_ready?`, `timeout_s?` | no: starts it |
+| [`atlas_reload`](#atlas_reload) | none | yes (a runner) |
+| [`atlas_restart_service`](#atlas_restart_service--atlas_stop_service--atlas_start_service) | `service`, `wait?`, `timeout_s?` | yes |
 | [`atlas_stop_service`](#atlas_restart_service--atlas_stop_service--atlas_start_service) | `service` | yes |
 | [`atlas_start_service`](#atlas_restart_service--atlas_stop_service--atlas_start_service) | `service` | yes |
 | [`atlas_run_action`](#atlas_run_action) | `action`, `confirmed?` | yes |
@@ -152,7 +159,7 @@ A hung service looks like this (`note` is `unhealthy for 42s: 3 missed probes`):
 
 `tunnel` is `null` when no [SSH tunnel](configuration.md#tunnel) is running; otherwise its `state` uses the same values as services (`failed` while reconnecting). Tunnel ssh output is readable with `atlas_logs` (`service: "tunnel"`).
 
-`state` is one of `starting`, `running`, `degraded`, `unhealthy`, `failed`, `stopped`, `disabled` (stopped by a user/agent, or left out of the run), `suspended` (paused by an action). `unhealthy` = the process is alive but stopped answering its health probe (hung; nothing exited, so not `failed`). `degraded` = it answers, but its `ready:` probe fails, the same error keeps repeating in its log, or it is over its `memory_warn` budget; `probe_error` says which. `off: true` marks a service left out of this run by `atlas dev SERVICE…` / `--profile` (state `disabled`): start it with `atlas_start_service`, which clears the flag. When nothing is running: `{"running": false, "reason": "no status file", "hint": "atlas dev is not running; start it in a terminal"}`. Other reasons: the pid is dead, or the heartbeat is older than 120 s.
+`state` is one of `starting`, `running`, `degraded`, `unhealthy`, `failed`, `stopped`, `disabled` (stopped by a user/agent, or left out of the run), `suspended` (paused by an action). `unhealthy` = the process is alive but stopped answering its health probe (hung; nothing exited, so not `failed`). `degraded` = it answers, but its `ready:` probe fails, the same error keeps repeating in its log, or it is over its `memory_warn` budget; `probe_error` says which. `off: true` marks a service left out of this run by `atlas dev SERVICE…` / `--profile` (state `disabled`): start it with `atlas_start_service`, which clears the flag. When nothing is running: `{"running": false, "reason": "no status file", "hint": "atlas dev is not running; start it with atlas_up"}`. Other reasons: the pid is dead, or the heartbeat is older than 120 s.
 
 ### `atlas_metrics`
 
@@ -226,6 +233,31 @@ Summary of `atlas.yaml` merged with `atlas.local.yaml`, so the agent learns vali
 }
 ```
 
+### `atlas_up`
+
+Start this project's stack in the background and return its status once the runner is up and has written its first heartbeat. It is `atlas dev --detach` (what Atlas Desktop and hostd run), so the services outlive your session and the developer's `atlas dev` attaches to them.
+
+- **Idempotent.** When a runner (yours, the developer's `--detach`, hostd's) or an `atlas dev` TUI already runs, nothing starts and the current status comes back with `started: false`. Two agents calling at once get one runner.
+- Returns the same JSON as [`atlas_status`](#atlas_status) plus `started` (this call started it) and, while services are still starting, a `hint` pointing at `atlas_wait_ready`. `wait_ready: true` also blocks until every service is running and healthy (`timeout_s`, 1-600, default 60) and adds `ready`; on timeout the error says the stack is up but not ready, with the same reasons as `atlas_wait_ready`.
+- An invalid `atlas.yaml` is the tool error (the text `atlas config check` prints); nothing starts.
+- Gated by the [`agents:` policy](#agent-permissions-and-audit) key `up` and audited as `up` / `stack`.
+- The runner writes its output to `.logs/runner.log`. To stop it the developer runs `atlas down`; there is no MCP tool for that.
+
+### `atlas_reload`
+
+Re-read `atlas.yaml` and `atlas.local.yaml` in the running runner and apply what changed, without a restart of the stack. The file is validated like `atlas config check` first; when it does not pass (unreadable, unknown key, bad dependency) **nothing changes** and the error comes back (`not reloaded, the running config is unchanged: …`). When it passes:
+
+```json
+{ "reloaded": true, "added": ["worker"], "removed": ["old"], "restarted": ["api"], "unchanged": ["web"], "needs_restart": [] }
+```
+
+- **restarted**: services whose block differs (command, port, env, probes, …) are stopped and started from the new definition. A service that was stopped by hand stays stopped, with the new definition.
+- **added** start after their dependencies like at boot; **removed** are stopped and forgotten. **unchanged** keep their process (same pid).
+- Actions, `env_files` and `mobile` follow the new file. `needs_restart` names what only a new `atlas dev` applies: `agents` (the policy is read when the run starts, so an agent that edits the file cannot loosen it), `infra` and `tunnel`.
+- Services added with `atlas -- <cmd>` are not in the file and are left alone.
+- Only a runner reloads (the one `atlas_up` starts). An `atlas dev` that owns a terminal answers with the key to quit and restart; a terminal attached to the runner keeps its old service list until it attaches again.
+- Gated by the policy key `reload`, audited as `reload` / `atlas.yaml`. Follow with [`atlas_wait_ready`](#atlas_wait_ready).
+
 ### `atlas_restart_service` / `atlas_stop_service` / `atlas_start_service`
 
 Argument: `service` (name exactly as in `atlas.yaml`; unknown names return an error listing the known ones).
@@ -237,10 +269,10 @@ Argument: `service` (name exactly as in `atlas.yaml`; unknown names return an er
 All three return as soon as the request is accepted, not when the service is up:
 
 ```json
-{ "service": "api", "queued": true }
+{ "service": "api", "queued": true, "next": "restart is queued: atlas_wait_ready {\"service\": \"api\"} waits for it (or pass wait: true)" }
 ```
 
-Follow with [`atlas_wait_ready`](#atlas_wait_ready). When the project's [`agents:` policy](#agent-permissions-and-audit) denies the call, the result is an error telling the agent to ask the developer.
+`atlas_restart_service` also takes `wait: true` (and `timeout_s`, default 60): it then returns after the service is running and healthy again, with `ready` carrying the `atlas_wait_ready` answer, and fails with its last errors when it does not come back. Without it, follow with [`atlas_wait_ready`](#atlas_wait_ready). When the project's [`agents:` policy](#agent-permissions-and-audit) denies the call, the result is an error telling the agent to ask the developer.
 
 ### `atlas_run_action`
 
@@ -287,7 +319,7 @@ Results:
   ```
 
   With `service` set, only that service is listed.
-- atlas not running: error `atlas dev is not running; start it in a terminal`.
+- atlas not running: error `atlas dev is not running; start it with atlas_up`.
 
 > **Client timeouts.** MCP clients cancel a call that takes too long. OMP's default is 30 s per request, so a `timeout_s` above about 25 will be cut off by the client. Either keep `timeout_s` ≤ 25 and call again, or raise the client timeout (OMP: `"timeout": 120000` in the server entry, up to cover the 600 s maximum if you need it). Atlas itself answers every control request within 30 s.
 
@@ -357,10 +389,11 @@ An unknown action, both `action` and `command`, or an invalid glob in `inputs` i
 
 ### Typical agent workflow
 
+0. Not running? `atlas_up {"wait_ready": true}` starts it in the background. Edited `atlas.yaml`? `atlas_reload`, then `atlas_wait_ready`.
 1. `atlas_status`: is it up, what is failing?
 2. `atlas_logs {"level": "error"}` or `atlas_logs {"service": "api", "lines": 200}`; `atlas_logs_search {"query": "/ECONN|timeout/"}`.
 3. Fix the code.
-4. `atlas_restart_service {"service": "api"}` then `atlas_wait_ready {"service": "api"}`. A `degraded` or `unhealthy` service shows up in step 1 with its reason (`probe_error`, `unhealthy_lines`): read those before the logs.
+4. `atlas_restart_service {"service": "api", "wait": true}` (or then `atlas_wait_ready {"service": "api"}`). A `degraded` or `unhealthy` service shows up in step 1 with its reason (`probe_error`, `unhealthy_lines`): read those before the logs.
 5. Re-check logs.
 
 Deciding what to run after an edit, without starting anything:
@@ -461,7 +494,7 @@ printf '%s\n' \
 | Tools missing in the client | `atlas` not on the client's `PATH` (GUI apps often lack your shell `PATH`: use the absolute path, e.g. `~/.atlas/bin/atlas`). In OMP run `/mcp test atlas`. |
 | `atlas_config` fails | `atlas.yaml` not found from the working directory (set `--dir` or `cwd`) or invalid (`atlas config check`). |
 | `atlas_status` says `running: false` but the TUI is open | The agent is looking at a different project directory than the TUI. Compare the `--dir`/`cwd`. |
-| `atlas dev is not running; start it in a terminal` | Start `atlas dev` (or `atlas dev --detach` / `--headless`) for that project. `--ci` does not serve control. |
+| `atlas dev is not running; start it with atlas_up` | Call `atlas_up` (agents), or start `atlas dev` (or `atlas dev --detach` / `--headless`) for that project. `--ci` does not serve control. |
 | Control call: `timed out waiting for atlas dev` | The run loop did not answer within 30 s (it is stuck or shutting down). |
 | `atlas_wait_ready` times out with `degraded` / `unhealthy` | The service is up but not usable (`degraded`: its `ready:` probe fails or an error keeps repeating) or hung (`unhealthy`). The timeout message names the reason; see [Health and readiness](configuration.md#health-and-readiness). |
 | `atlas_wait_ready` cut off after 30 s | Client timeout shorter than `timeout_s`; see [Client timeouts](#atlas_wait_ready). |

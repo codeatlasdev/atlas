@@ -5,6 +5,7 @@
 //! client that identifies as an agent is covered, not just one MCP front end.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
 
 use serde_json::Value;
 
@@ -12,13 +13,15 @@ use super::audit::{self, AuditEntry, Outcome};
 use super::protocol::{Caller, ControlCmd, ControlResponse, find_in};
 use crate::config::{ActionConfig, AgentsPolicy, ProjectConfig, Verdict};
 
-/// What the server snapshots from the config for the life of a run (like the services
-/// and actions themselves, a policy edit applies on the next `atlas dev`).
+/// What the server snapshots from the config at the start of a run. The policy stays what
+/// the run started with: an edit applies on the next `atlas dev`, even through `atlas_reload`,
+/// so an agent that edits `atlas.yaml` cannot loosen what it may do. The actions follow a
+/// reload, or a policy list naming a new action's label would not match its key.
 #[derive(Debug, Clone)]
 pub struct Guard {
     policy: AgentsPolicy,
     /// Actions, so a policy list naming an action's key or label matches either spelling.
-    actions: Vec<ActionConfig>,
+    actions: Arc<RwLock<Vec<ActionConfig>>>,
     log_dir: PathBuf,
 }
 
@@ -31,12 +34,23 @@ pub(super) struct Call {
     aliases: Vec<String>,
 }
 
+/// Control-socket names of the whole-stack tools (also the policy keys and the audit `tool`).
+pub const UP: &str = "up";
+pub const RELOAD: &str = "reload";
+
 impl Guard {
     pub fn new(cfg: &ProjectConfig, root_dir: &Path) -> Self {
         Self {
             policy: cfg.agents.clone(),
-            actions: cfg.actions.clone(),
+            actions: Arc::new(RwLock::new(cfg.actions.clone())),
             log_dir: crate::runtime::log_dir(root_dir),
+        }
+    }
+
+    /// The run re-read its config: policy lists match the new actions from now on.
+    pub fn set_actions(&self, actions: &[ActionConfig]) {
+        if let Ok(mut a) = self.actions.write() {
+            *a = actions.to_vec();
         }
     }
 
@@ -61,10 +75,17 @@ impl Guard {
                 tool: "run_action",
                 target: target.clone(),
                 // Resolve to the configured action so `allow: [Migrate]` also covers `m`.
-                aliases: find_in(&self.actions, target)
-                    .map(|a| vec![a.key.to_string(), a.label.clone()])
+                aliases: self
+                    .actions
+                    .read()
+                    .ok()
+                    .and_then(|actions| {
+                        find_in(&actions, target).map(|a| vec![a.key.to_string(), a.label.clone()])
+                    })
                     .unwrap_or_default(),
             }),
+            ControlCmd::Up => Some(service(UP, "stack")),
+            ControlCmd::Reload => Some(service(RELOAD, "atlas.yaml")),
             ControlCmd::Info
             | ControlCmd::Shutdown
             | ControlCmd::Subscribe

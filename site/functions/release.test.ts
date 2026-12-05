@@ -115,3 +115,25 @@ describe("GET /changelog.json", () => {
 		expect((await call(changelogJson, "/changelog.json?channel=x")).status).toBe(400);
 	});
 });
+
+// The page handlers call `next()` for the static asset. For a path without its trailing slash Pages answers that with its own
+// redirect to the slash path (308, no body); the changelog handler used to read that empty body as the page shell and send a 200
+// with nothing in it, so /changelog from Brazil (redirected to /pt-br/changelog) was a blank page after 1.5.0-alpha.28.
+const [changelogPage, ptChangelogPage] = await Promise.all([load("./changelog/index.ts"), load("./pt-br/changelog/index.ts")]);
+describe("GET /changelog and /pt-br/changelog without the trailing slash", () => {
+	type PageHandler = (ctx: { request: Request; next: () => Promise<Response> }) => Promise<Response>;
+	const slashRedirect = (to: string) => async () => new Response(null, { status: 308, headers: { location: to } });
+	for (const [name, h, path] of [
+		["/pt-br/changelog", ptChangelogPage, "/pt-br/changelog"],
+		["/changelog (an English visitor)", changelogPage, "/changelog"],
+	] as const) {
+		test(`${name}: the static layer's redirect to the slash path is passed on, never an empty 200`, async () => {
+			const res = await (h as PageHandler)({
+				request: new Request(`https://x.test${path}`, { headers: { cookie: "atlas_lang=en", "accept-language": "en" } }),
+				next: slashRedirect(`${path}/`),
+			});
+			expect(res.status).toBe(308);
+			expect(res.headers.get("location")).toBe(`${path}/`);
+		});
+	}
+});

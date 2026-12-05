@@ -16,8 +16,12 @@ export const onRequestGet: PagesFunction = async ({ request, next }) => {
 	// A visitor who wants Portuguese gets /pt-br/changelog/ (see _lib/locale.ts; a /pt-br/ request is never redirected).
 	const redirect = localeRedirect(request);
 	if (redirect) return redirect;
-	// `next()` serves the static asset for this path: the shell, and the offline fallback body between the markers.
-	const html = await (await next()).text();
+	// `next()` serves the static asset for this path: the shell, and the offline fallback body between the markers. Anything but the
+	// page itself goes out as it came: for a path without its trailing slash that is Pages' redirect to the slash path (308, no
+	// body), which read as a shell was a blank 200 page (/changelog from Brazil after 1.5.0-alpha.28).
+	const asset = await next();
+	if (asset.status !== 200) return asset;
+	const html = await asset.text();
 	try {
 		// An unknown ?channel= is not an error for a page: it shows the default channel's changelog.
 		const { value, stale } = await resolveChannel("changelog", wantedChannel(request.url) ?? DEFAULT_CHANNEL, loadChangelog, wantsFresh(request.url));

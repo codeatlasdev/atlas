@@ -37,7 +37,9 @@ const BATCH_VERSION: &str = "2025-03-26";
 
 const INSTRUCTIONS: &str = "Atlas dev-environment tools for this project. Start with atlas_status. \
 Read tools (status, logs, logs_search, config) work from files even when `atlas dev` is not running. \
-Control tools (restart/stop/start service, run_action, wait_ready) need `atlas dev` running in a terminal. \
+Control tools (restart/stop/start service, reload, run_action, wait_ready) need the stack running: start it with `atlas_up` \
+(idempotent, background; the developer's `atlas dev` attaches to it) and re-read atlas.yaml with `atlas_reload`. \
+Never run `atlas dev` in a shell; there is no tool that stops the whole stack, that is the developer's `atlas down`. \
 Actions with a confirm message need the user's approval before you pass confirmed=true.";
 
 // JSON-RPC error codes.
@@ -603,7 +605,7 @@ mod tests {
         assert_eq!(r["result"]["isError"], true);
         assert_eq!(
             r["result"]["content"][0]["text"],
-            "atlas dev is not running; start it in a terminal"
+            "atlas dev is not running; start it with atlas_up"
         );
     }
 

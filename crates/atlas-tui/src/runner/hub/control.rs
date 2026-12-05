@@ -35,6 +35,13 @@ impl Hub {
                 manager.add_service(&name, &cfg.services[&name]).await;
                 ControlResponse::ok(json!({ "service": name, "port": port }))
             }
+            ControlCmd::Up => ControlResponse::ok(json!({
+                "already_running": true,
+                "mode": self.mode,
+                "pid": std::process::id(),
+                "project": self.project,
+            })),
+            ControlCmd::Reload => self.reload(manager, cfg).await,
             ControlCmd::Subscribe => match stream {
                 Some(stream) => {
                     let snapshot = self.subscribe(manager, stream);
@@ -50,6 +57,41 @@ impl Hub {
         self.subscribers.retain(|s| !s.tx.is_closed());
         manager.set_clients(self.clients());
         false
+    }
+
+    /// `atlas_reload`: read the files again; on any error nothing changes. Otherwise only the
+    /// services whose block differs are touched (see `ServiceManager::apply_config`).
+    async fn reload(
+        &mut self,
+        manager: &mut ServiceManager,
+        cfg: &mut ProjectConfig,
+    ) -> ControlResponse {
+        // A program reads this: English, whatever the display language.
+        let mut new =
+            match crate::config::load_or_detect_in(&manager.root_dir, atlas_core::lang::DEFAULT) {
+                Ok((new, _)) => new,
+                Err(e) => {
+                    return ControlResponse::err(format!(
+                        "not reloaded, the running config is unchanged: {e:#}"
+                    ));
+                }
+            };
+        // Ad-hoc services (`atlas -- <cmd>`) are not in the files: keep them as they are.
+        for name in &manager.adhoc {
+            if let Some(def) = cfg.services.get(name) {
+                new.services.insert(name.clone(), def.clone());
+            }
+        }
+        let report = manager.apply_config(cfg, &new).await;
+        if let Some(guard) = &self.guard {
+            guard.set_actions(&new.actions);
+        }
+        // `agents:` is what the run started with; the next `atlas dev` reads the new one.
+        new.agents = cfg.agents.clone();
+        *cfg = new;
+        let mut data = serde_json::to_value(&report).unwrap_or_default();
+        data["reloaded"] = true.into();
+        ControlResponse::ok(data)
     }
 
     async fn service_command(

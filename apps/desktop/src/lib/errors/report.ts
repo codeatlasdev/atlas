@@ -110,6 +110,8 @@ export interface ErrorContext {
 	locale?: string;
 	/** Route of the window (`/`, `/tray`). */
 	route?: string;
+	/** What was on screen: the workspace, an open tour or setup and its step (`facts.ts`). Keys are labels, values short text. */
+	facts?: Record<string, string>;
 	/** Terminal host (`atlas hostd`) version and capabilities, when it answered. */
 	hostVersion?: string;
 	hostCaps?: string[];
@@ -247,12 +249,18 @@ export function headline(r: Pick<ErrorReport, "kind" | "origin" | "where" | "hea
 	return { title: m.errors_headline_error_title(), hint: m.errors_headline_error_hint() };
 }
 
+/** `Screen: crew`, `Tour: step 3 of 7 (panel-kpis)`: what was on screen, redacted like everything that leaves. */
+const factLines = (r: ErrorReport): string[] =>
+	Object.entries(r.context?.facts ?? {}).map(([k, v]) => redactText(`${k}: ${v}`));
+
 /** The text behind "Copy details". */
 export function detailsText(r: ErrorReport): string {
 	const head = [
 		`Atlas ${r.version ?? "(version unknown)"}`,
 		`Where: ${r.where}${r.kind ? ` (${r.kind})` : ""}`,
 		r.file ? `File: ${r.file}` : "",
+		r.context?.route ? `Route: ${r.context.route}` : "",
+		...factLines(r),
 	].filter(Boolean);
 	const d = r.context?.diagnostics;
 	const tails = d
@@ -388,6 +396,7 @@ const envLines = (r: ErrorReport): string[] => {
 		os ? `- OS: ${os}` : "",
 		c?.locale ? `- Locale: ${c.locale}` : "",
 		c?.route ? `- Route: ${c.route}` : "",
+		...factLines(r).map((l) => `- ${l}`),
 		host || d
 			? `- Terminal host: ${host ?? "not running"}${v?.hostdPid ? ` (pid ${v.hostdPid})` : ""}${caps ? ` [${caps.join(", ")}]` : ""}`
 			: "",

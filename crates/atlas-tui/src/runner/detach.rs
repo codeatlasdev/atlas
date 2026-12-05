@@ -148,6 +148,27 @@ pub async fn detach(
     }
 }
 
+/// `atlas dev --detach --dir <root>` run as a child of this process: the stack as Atlas Desktop,
+/// hostd and the MCP server start it. A child, not [`detach`] itself, because that prints (the
+/// detected-config notice, a banner) and the MCP server's stdout is protocol. `Err` is what the
+/// command printed on stderr. Running already is not an error, as with `--detach`.
+pub async fn detach_cli(root: &Path) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut cmd = tokio::process::Command::new(exe);
+    let out = atlas_core::sys::CommandExt::no_window(&mut cmd)
+        .args(["dev", "--detach", "--dir"])
+        .arg(root)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .map_err(|e| format!("cannot run atlas: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 /// `atlas down`: ask the running atlas to stop everything and wait for it to go.
 #[derive(Debug)]
 pub enum DownOutcome {

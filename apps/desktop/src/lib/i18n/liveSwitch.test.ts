@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import { inLocale } from "../../../test/locale.ts";
 
 // A message called once and stored keeps the language of that moment, so a Settings > Display language switch left it
@@ -8,9 +9,9 @@ import { inLocale } from "../../../test/locale.ts";
 // three kinds: a command registered when a component mounts, a label in a module-level list, a settings row. Each is read
 // AFTER the language changed at run time (the locale store), the way the palette, the crew catalog and Settings read them.
 // Dynamic imports below: they must load after the mocks are installed.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 const { flushSync, mount, unmount } = await import("svelte");
 const { setAppLocale } = await import("#lib/i18n/locale.svelte.ts");
 const { m } = await import("#lib/i18n/m.ts");

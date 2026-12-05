@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import { b64encode } from "#lib/b64.ts";
 import { host } from "#lib/host.ts";
 
@@ -16,7 +17,7 @@ let strays: string[];
 
 const touch = (text: string) => (disk = { text, mtime: ++clock });
 
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
 
 const fake = {

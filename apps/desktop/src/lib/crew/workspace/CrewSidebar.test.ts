@@ -1,18 +1,24 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mockModule } from "../../../../test/mockModule.ts";
+import { tauriMock } from "../../../../test/tauri.ts";
 import { join } from "node:path";
 import fixture from "../../../__fixtures__/crew_groups.json" with { type: "json" };
 
 // #804 acceptance, on the real sidebar: with two crew servers it lists crewmates by group, each group naming its
 // server, and a server with no groups looks as it always did. The crewmates and groups are what hostd's own
 // serializer wrote (`crew_groups.json`); only the Tauri boundary is stubbed.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 // The theme store reads Vite-only `import.meta.glob`, which bun cannot load; the sidebar only needs it to exist.
-mock.module(join(import.meta.dir, "../../stores/theme.svelte.ts"), () => ({
-	themes: { current: { appearance: "light" } },
-}));
+await mockModule(
+	join(import.meta.dir, "../../stores/theme.svelte.ts"),
+	() => ({
+		themes: { current: { appearance: "light" } },
+	}),
+	{ real: false },
+);
 // Dynamic imports on purpose: the module mocks above and the Svelte loader registered by test/setup.ts must exist
 // before these modules load, which a static import cannot guarantee.
 const uiKit = await import("../../../../test/uiKit.ts");

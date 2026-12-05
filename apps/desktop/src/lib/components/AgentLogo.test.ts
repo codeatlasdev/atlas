@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { expect, mock, test } from "bun:test";
+import { expect, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -10,9 +11,13 @@ import { join } from "node:path";
 // Codex blossom. Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
 // The pre-4.2 component read this store for the dark variant; Vite-only `import.meta.glob` in it cannot load under bun. A stub
 // keeps the old component loadable so the assertions below, not an import crash, are what fail against it.
-mock.module(join(import.meta.dir, "../stores/theme.svelte.ts"), () => ({
-	themes: { current: { appearance: "light" } },
-}));
+await mockModule(
+	join(import.meta.dir, "../stores/theme.svelte.ts"),
+	() => ({
+		themes: { current: { appearance: "light" } },
+	}),
+	{ real: false },
+);
 const { flushSync, mount, unmount, createRawSnippet } = await import("svelte");
 const { realKitModule, useRealKit } = await import("../../../test/uiKit.ts");
 // `SchemeAsset` is one of the shared stubs (test/uiKit.ts), so the entry another suite replaced still links; this suite

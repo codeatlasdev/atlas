@@ -2,6 +2,7 @@
 import "../../../test/setup.ts";
 import { createRequire } from "node:module";
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import { m } from "#lib/i18n/m.ts";
 
 // Incident #503 (1.5.0-alpha.26): the right panel showed "No sessions yet." and nothing else. Real component, real kit,
@@ -18,9 +19,9 @@ const invoke = async (cmd: string, args: unknown) => {
 // Every other export stays the real one (by file, which a module mock of the specifier cannot replace): the event and
 // window APIs link against `transformCallback` and friends.
 const realCore = await import(createRequire(import.meta.url).resolve("@tauri-apps/api/core"));
-mock.module("@tauri-apps/api/core", () => ({ ...realCore, invoke }));
+tauriMock("@tauri-apps/api/core", () => ({ ...realCore, invoke }));
 window.__TAURI_INTERNALS__ = { invoke, transformCallback: () => 0 };
-mock.module("@tauri-apps/api/window", () => ({
+tauriMock("@tauri-apps/api/window", () => ({
 	getCurrentWindow: () => ({ onFocusChanged: async () => () => {} }),
 }));
 await (

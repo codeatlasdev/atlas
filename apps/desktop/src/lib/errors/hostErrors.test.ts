@@ -1,14 +1,15 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 
 const calls: [string, unknown][] = [];
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: unknown) => {
 		calls.push([cmd, args]);
 		return null;
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
 
 // `$state` is a compiler rune; plain values are enough for the rules under test.

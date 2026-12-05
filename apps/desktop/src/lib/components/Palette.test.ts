@@ -1,11 +1,13 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
 
 // The project tile reads the theme store (Vite-only `import.meta.glob`); the palette only needs it to exist.
-mock.module(
+await mockModule(
 	"#lib/shell/ProjectIcon.svelte",
 	async () => await import("../../../test/ProjectIconStub.svelte"),
+	{ real: false },
 );
 await (await import("../../../test/uiKit.ts")).installUiKit();
 const { flushSync, mount, tick, unmount } = await import("svelte");

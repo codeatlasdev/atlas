@@ -1,9 +1,10 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 
 const calls: [string, unknown][] = [];
 let replies: Record<string, unknown> = {};
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (name: string, args?: unknown) => {
 		calls.push([name, args]);
 		const r = replies[name];

@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import { createRawSnippet, flushSync, mount, unmount } from "svelte";
 
 // Regression (#70): two-finger swipe over the hover-peeked (collapsed) sidebar paged TABS instead of projects. The
@@ -13,14 +14,14 @@ interface Pushed {
 	zones: { zone: string }[];
 }
 const pushes: Pushed[] = [];
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: Pushed) => {
 		if (cmd === "swipe_native") return true;
 		if (cmd === "swipe_zones") pushes.push(args);
 		return null;
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
 // Dynamic: the Tauri mocks above must be installed before these modules first import `@tauri-apps/api` (static
 // imports are hoisted above `mock.module`).

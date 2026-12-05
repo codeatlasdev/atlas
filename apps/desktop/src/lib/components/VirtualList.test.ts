@@ -1,15 +1,23 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 
 // A transcript that grows for hours, a 20k-line diff and a 5k-line build log used to put every row in the DOM
 // (DiffView/Transcript/ActionOutputLog). The list keeps the node count flat: only the rows near the viewport exist.
+// Globals this file sets go back when it ends: the next file draws on real frames (#857: a leftover `requestAnimationFrame`
+// hung the tour and the agent tests that ran after a fake-timer suite).
+const realFrame = globalThis.requestAnimationFrame;
+const realResize = globalThis.ResizeObserver;
 globalThis.ResizeObserver ??= class {
 	observe() {}
 	unobserve() {}
 	disconnect() {}
 };
 globalThis.requestAnimationFrame = (f) => setTimeout(() => f(0), 0);
+afterAll(() => {
+	globalThis.requestAnimationFrame = realFrame;
+	globalThis.ResizeObserver = realResize;
+});
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: Harness } = await import("../../../test/VirtualListHarness.svelte");

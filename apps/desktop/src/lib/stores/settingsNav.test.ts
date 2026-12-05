@@ -1,13 +1,14 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { beforeEach, expect, mock, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 
 // What `updates.show(...)`, a sidebar click and a search result do to the Settings dialog's state. The registry
 // resolves ids (registry.test.ts); this pins what the store does with the answer: the section, the tab it keeps
 // per section, the row to reveal and the search box.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 
 // Dynamic on purpose: static imports are hoisted above `mock.module`, so the store would load the real Tauri API.
 const { updates: u } = await import("./updates.svelte.ts");

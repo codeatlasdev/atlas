@@ -1,6 +1,9 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { resolve } from "node:path";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 import { prefsMock } from "../../../test/prefsMock.ts";
 
 // Incident (desktop flicker, xterm path, Linux and remote terminals): the terminal opened with the DOM renderer,
@@ -144,15 +147,15 @@ class FakeWebgl {
 	}
 }
 
-mock.module("@xterm/xterm", () => ({ Terminal: FakeTerminal }));
-mock.module("@xterm/addon-fit", () => ({ FitAddon }));
-mock.module("@xterm/addon-search", () => ({ SearchAddon: Plain }));
-mock.module("@xterm/addon-web-links", () => ({ WebLinksAddon: Plain }));
-mock.module("@xterm/addon-unicode11", () => ({ Unicode11Addon: Plain }));
-mock.module("@xterm/addon-webgl", () => ({ WebglAddon: FakeWebgl }));
+await mockModule("@xterm/xterm", () => ({ Terminal: FakeTerminal }));
+await mockModule("@xterm/addon-fit", () => ({ FitAddon }));
+await mockModule("@xterm/addon-search", () => ({ SearchAddon: Plain }));
+await mockModule("@xterm/addon-web-links", () => ({ WebLinksAddon: Plain }));
+await mockModule("@xterm/addon-unicode11", () => ({ Unicode11Addon: Plain }));
+await mockModule("@xterm/addon-webgl", () => ({ WebglAddon: FakeWebgl }));
 /** Every event name the component (and the shared host dispatcher) asked Tauri to listen to, in order. */
 const listened: string[] = [];
-mock.module("@tauri-apps/api/event", () => ({
+tauriMock("@tauri-apps/api/event", () => ({
 	listen: async (name: string) => {
 		listened.push(name);
 		return () => {};
@@ -169,8 +172,8 @@ const hostFake = {
 	ptyList: async () => [],
 	ptyCreate: async () => ({ pty: "p1" }),
 };
-mock.module("#lib/host.ts", () => ({ host: hostFake }));
-mock.module("@tauri-apps/api/core", () => ({
+await mockModule("#lib/host.ts", () => ({ host: hostFake }));
+tauriMock("@tauri-apps/api/core", () => ({
 	Channel: class {
 		constructor(public cb: (b: ArrayBuffer) => void) {
 			channel = this;
@@ -188,27 +191,30 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
 // The theme store pulls the whole kit (colorScheme, bits-ui), which bun cannot load; no other test touches it.
-mock.module("#lib/stores/theme.svelte.ts", () => ({ themes: { xterm: {} } }));
+await mockModule("#lib/stores/theme.svelte.ts", () => ({ themes: { xterm: {} } }), { real: false });
 // Same for prefs (editor/settings.test.ts mocks it too): the real store links `api.ts`, which workspace.test.ts stubs.
-mock.module("#lib/stores/prefs.svelte.ts", () =>
-	prefsMock({
-		terminal: {
-			max_scroll_history_lines: 1000,
-			get font_family() {
-				return userFamily;
+await mockModule(
+	"#lib/stores/prefs.svelte.ts",
+	() =>
+		prefsMock({
+			terminal: {
+				max_scroll_history_lines: 1000,
+				get font_family() {
+					return userFamily;
+				},
+				font_size: 13,
+				font_thicken: false,
+				blinking: false,
+				cursor_shape: "block",
+				padding_x: 0,
+				padding_y: 0,
 			},
-			font_size: 13,
-			font_thicken: false,
-			blinking: false,
-			cursor_shape: "block",
-			padding_x: 0,
-			padding_y: 0,
-		},
-	}),
+		}),
+	{ real: false },
 );
 
 // A fixed-pitch face for every installed family; the rest cannot be drawn by the webview.
-mock.module("./terminal/xtermFont.ts", async () => {
+await mockModule(resolve(import.meta.dir, "./terminal/xtermFont.ts"), async () => {
 	const real = await import("./terminal/xtermFont.ts?real");
 	return {
 		...real,

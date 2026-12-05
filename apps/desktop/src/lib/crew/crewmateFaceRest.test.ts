@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
 
 // #289 (docs/perf/linux-webkit-study.md): every crewmate face ran a requestAnimationFrame loop for as long as the app was
 // open, and it paused only on `document.hidden`, which WebKitGTK on Wayland never reports for a window behind another one.
@@ -9,7 +10,7 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 // clock.test.ts); the face, its springs and its loop are real.
 let resting = false;
 const listeners = new Set<(r: boolean) => void>();
-mock.module("#lib/clock.svelte.ts", () => ({
+await mockModule("#lib/clock.svelte.ts", () => ({
 	clock: {
 		get resting() {
 			return resting;

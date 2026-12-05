@@ -1,6 +1,8 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../test/setup.ts";
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { mockModule } from "../../test/mockModule.ts";
+import { tauriMock } from "../../test/tauri.ts";
 import views from "./__fixtures__/project-views.json";
 import { infiniteAnimations, loadStyles, loops } from "../../test/motion.ts";
 
@@ -8,18 +10,18 @@ import { infiniteAnimations, loadStyles, loops } from "../../test/motion.ts";
 // sidebar dot's ring and the space strip's breathing running for as long as the app was open, which holds WebKitGTK's
 // compositing pipeline at 60 fps (27.8 % of a core on a GPU, 58 % on llvmpipe). Healthy is a settled state: still.
 // Real components, real compiled CSS.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 // The theme store globs bundled themes with Vite, which bun cannot do (Terminal.test.ts mocks it the same way).
-mock.module("#lib/stores/theme.svelte.ts", () => ({ themes: { xterm: {} } }));
+await mockModule("#lib/stores/theme.svelte.ts", () => ({ themes: { xterm: {} } }), { real: false });
 const { projectsMock } = await import("../../test/projectsMock.ts");
-mock.module("#lib/components/sidebar/projects.ts", () => projectsMock());
+await mockModule("#lib/components/sidebar/projects.ts", () => projectsMock(), { real: false });
 const { default: NamedStub } = await import("../../test/NamedStub.svelte");
 const stub = (name: string) => ({ default: (anchor, props) => NamedStub(anchor, { ...props, name }) });
-mock.module("#lib/shell/Crumbs.svelte", () => stub("crumbs"));
-mock.module("#lib/shell/RightToggle.svelte", () => stub("right-toggle"));
-mock.module("#lib/panel/PanelOps.svelte", () => stub("panel-ops"));
+await mockModule("#lib/shell/Crumbs.svelte", () => stub("crumbs"), { real: false });
+await mockModule("#lib/shell/RightToggle.svelte", () => stub("right-toggle"), { real: false });
+await mockModule("#lib/panel/PanelOps.svelte", () => stub("panel-ops"), { real: false });
 await (
 	await import("../../test/uiKit.ts")
 ).useRealKit(

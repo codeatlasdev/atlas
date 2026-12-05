@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import localeStateFixture from "../__fixtures__/locale-state.json";
 
 // The Rust side of the contract is `crates/atlas-desktop/src/cmds/locale.rs`: its test writes the fixture from the REAL
@@ -13,7 +14,7 @@ let listener: ((e: { payload: unknown }) => void) | undefined;
 // `mock.module` is process-wide and live: a module another file imported earlier (a store with a poll, a timer) calls
 // THIS `invoke` for the rest of the run. So it answers only the commands under test, and everything else gets the
 // harmless `null` the other suites' mocks give; a refusal must never outlive its test (`afterEach` resets it).
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args?: Args) => {
 		if (cmd !== "locale_get" && cmd !== "locale_set") return null;
 		calls.push({ cmd, args });
@@ -21,7 +22,7 @@ mock.module("@tauri-apps/api/core", () => ({
 		return reply;
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({
+tauriMock("@tauri-apps/api/event", () => ({
 	listen: async (_name: string, cb: typeof listener) => {
 		listener = cb;
 		return () => {};

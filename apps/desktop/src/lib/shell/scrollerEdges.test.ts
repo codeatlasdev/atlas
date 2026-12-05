@@ -1,20 +1,21 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 
 // Incident (#498): a horizontal scroll over an editor with a long line paged the tab group. The engine decides who owns
 // a gesture when the fingers land, from what the page last measured: which scrollers sit where and which way each one
 // can still go. These tests run the page side of that contract on real elements.
 
 const calls: { cmd: string; args?: { zones: unknown[]; scrollers: Edges[] } }[] = [];
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: unknown) => {
 		if (cmd === "swipe_native") return true;
 		calls.push({ cmd, args });
 		return null;
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 // Dynamic: `mock.module` must be in place before nativeSwipe.ts loads (static imports hoist above it).
 const { initNativeSwipe, scrollerRects } = await import("./nativeSwipe.ts");
 const { edgesOf, scrollsHorizontally } = await import("./scrollable.ts");

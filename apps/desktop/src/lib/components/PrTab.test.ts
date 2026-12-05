@@ -1,6 +1,8 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,7 +50,7 @@ function exec({ cwd, argv }) {
 	return { code: r.code, stdout: b64(r.stdout), stderr: b64(r.stderr), timed_out: false };
 }
 
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd, args) => {
 		if (cmd === "host_call" && args.cmd === "exec") return exec(args.args);
 		if (cmd === "git_run") {
@@ -58,15 +60,15 @@ mock.module("@tauri-apps/api/core", () => ({
 		return null;
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({
 	getCurrentWindow: () => ({ onFocusChanged: async () => () => {} }),
 }));
 // Other suites replace these two for the whole run; this one needs the real modules over the IPC above.
 const realApi = await import("../api.ts?real");
-mock.module("#lib/api.ts", () => realApi);
+await mockModule("#lib/api.ts", () => realApi);
 const realHost = await import("../host.ts?real");
-mock.module("#lib/host.ts", () => realHost);
+await mockModule("#lib/host.ts", () => realHost);
 
 // The status feed over real git: what Source Control and the Explorer share, minus Tauri's event listener.
 const { createGitStatusFeed } = await import("#lib/stores/gitStatusFeed.ts");
@@ -91,10 +93,10 @@ const feed = createGitStatusFeed({
 	setTimeout: (fn, ms) => window.setTimeout(fn, ms),
 	clearTimeout: (id) => window.clearTimeout(id),
 });
-mock.module("#lib/stores/gitStatus.ts", () => ({ gitStatus: feed }));
+await mockModule("#lib/stores/gitStatus.ts", () => ({ gitStatus: feed }));
 // The branch picker pulls the palette in: only that it is asked to open matters here.
 let picker = 0;
-mock.module("#lib/stores/branch.svelte.ts", () => ({
+await mockModule("#lib/stores/branch.svelte.ts", () => ({
 	openBranchPicker: async () => void picker++,
 	branchPicker: {},
 	branchItems: () => [],

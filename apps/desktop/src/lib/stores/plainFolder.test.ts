@@ -1,12 +1,13 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { beforeEach, expect, mock, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import views from "../__fixtures__/project-views.json";
 
 // Visual check of #513: a plain folder opened on the Panel tab ("No services yet… Set up services") under a "main"
 // crumb. The workspace is the real store, fed the REAL serialized views (fixture written by `cmds/projects.rs`): a
 // folder has no Panel (it is the pinned services tab) and no worktree crumb, and "Use as project" brings the Panel back.
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async () => null,
 	SERIALIZE_TO_IPC_FN: Symbol("ipc"),
 	Channel: class {},
@@ -14,7 +15,7 @@ mock.module("@tauri-apps/api/core", () => ({
 	convertFileSrc: (p: string) => p,
 	transformCallback: () => 0,
 }));
-mock.module("@tauri-apps/api/event", () => ({
+tauriMock("@tauri-apps/api/event", () => ({
 	listen: async () => () => {},
 	once: async () => () => {},
 	emit: async () => {},

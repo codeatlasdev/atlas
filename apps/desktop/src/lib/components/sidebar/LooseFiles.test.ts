@@ -1,11 +1,12 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 
 // Visual check of #513: every loose file stayed its own top-level row of the sidebar (12 opened files pushed the
 // projects out of sight). They live in ONE collapsible group, newest first, capped, each closable. The real component
 // runs over the real `loose` store and workspace.
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async () => null,
 	SERIALIZE_TO_IPC_FN: Symbol("ipc"),
 	Channel: class {},
@@ -13,7 +14,7 @@ mock.module("@tauri-apps/api/core", () => ({
 	convertFileSrc: (p: string) => p,
 	transformCallback: () => 0,
 }));
-mock.module("@tauri-apps/api/event", () => ({
+tauriMock("@tauri-apps/api/event", () => ({
 	listen: async () => () => {},
 	once: async () => () => {},
 	emit: async () => {},

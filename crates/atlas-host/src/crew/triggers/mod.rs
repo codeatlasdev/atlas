@@ -24,7 +24,7 @@ pub(crate) mod webhook;
 
 // Only the Unix e2e tests use it (`crew/tests/github_e2e.rs` is `cfg(unix)`).
 #[cfg(all(test, unix))]
-pub(crate) use file_watch::{TEST_FILE_DEBOUNCE, TEST_FILE_RESCAN};
+pub(crate) use file_watch::{TEST_FILE_DEBOUNCE, TEST_FILE_RESCAN, test_watching};
 #[cfg(all(test, unix))]
 pub(crate) use github::TEST_GITHUB_POLL;
 
@@ -589,14 +589,24 @@ pub(crate) fn fire(
         );
         return;
     }
-    if let Some(t) = crewmate.triggers.iter_mut().find(|t| t.id == trigger_id) {
-        t.last_fired = Some(now_s());
-    }
-    if let Err(e) = hub.crew.store.save_crewmate(&crewmate) {
-        // i18n-ignore: log
-        eprintln!(
-            "atlas crew: crewmate {crewmate_id}: cannot save last_fired of trigger {trigger_id}: {e}"
-        );
+    // `crewmate` was loaded before the task was stored: an edit of the triggers (`crewmate_triggers_set`)
+    // saved since then must not be written back over, or an edited prompt or glob reverts and the
+    // file watcher's next rescan restarts the old definition. Reload under the lock the edit takes,
+    // change `last_fired` only, save.
+    {
+        let _update = hub.crew.store.lock_crewmate_update();
+        if let Ok(fresh) = hub.crew.store.load_crewmate(crewmate_id) {
+            crewmate = fresh;
+        }
+        if let Some(t) = crewmate.triggers.iter_mut().find(|t| t.id == trigger_id) {
+            t.last_fired = Some(now_s());
+        }
+        if let Err(e) = hub.crew.store.save_crewmate(&crewmate) {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: crewmate {crewmate_id}: cannot save last_fired of trigger {trigger_id}: {e}"
+            );
+        }
     }
     crate::crew::runner::enqueue(hub, &hub.crew.store, &crewmate, task);
     hub.broadcast(crate::crew::events::task(crewmate_id, None));

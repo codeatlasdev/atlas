@@ -11,7 +11,7 @@
 //! | `crewmates`   | create/update, the look, caps, secrets, the `crewmate_list` contract     |
 //! | `crewmate_state` | `crewmate_list`'s `state`: working, needs_you (any card), idle, and the transitions between them |
 //! | `triggers`    | routines, webhooks, crewmate-chain triggers, trigger validation          |
-//! | `file_watch`  | file triggers: an edited glob or prompt and a disable take effect within one rescan (#678) |
+//! | `file_watch`  | file triggers: an edited glob or prompt and a disable take effect within one rescan (#678); one change starts exactly one task (#859) |
 //! | `automations` | triggers in `crewmate_list`, the `add_trigger` action                    |
 //! | `projects`    | Git/path projects, checkout before the first task                        |
 //! | `clean_tree`  | every task starts from a clean tree at its base; leftovers kept on a branch (#802) |

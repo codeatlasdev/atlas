@@ -619,6 +619,12 @@ const USAGE_KEEP_ROTATED: usize = 400;
 /// stores over the same files. Ids are never reused, so it only grows by one per delete.
 static DELETED: parking_lot::Mutex<Vec<(PathBuf, String)>> = parking_lot::Mutex::new(Vec::new());
 
+/// Held across a load-change-save of one crewmate's file by writers that race (a trigger's firing
+/// stamps `last_fired` while `crewmate_triggers_set` replaces the triggers): the second to load sees
+/// the first one's save instead of writing its older copy back. One lock for every store, like
+/// `DELETED`: handlers build their own stores over the same files.
+static CREWMATE_RMW: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 pub struct CrewStore {
     base: PathBuf,
     /// Where isolation lives, when crewmates run as their own users (`spawn::layout::Setup`).
@@ -726,6 +732,12 @@ impl CrewStore {
     /// `<crewmate_dir>/tasks.jsonl`
     pub fn tasks_path(&self, id: &str) -> PathBuf {
         self.crewmate_dir(id).join("tasks.jsonl")
+    }
+
+    /// The lock of a load-change-save of `crewmate.json` (see `CREWMATE_RMW`): take it before
+    /// `load_crewmate`, drop it after `save_crewmate`. Never call it again while held.
+    pub(crate) fn lock_crewmate_update(&self) -> parking_lot::MutexGuard<'static, ()> {
+        CREWMATE_RMW.lock()
     }
 
     /// Write `crewmate.json` atomically, 0600.

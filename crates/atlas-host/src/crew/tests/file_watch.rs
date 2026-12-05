@@ -2,6 +2,9 @@
 //! effect within one rescan, not at the next hostd restart. Unix only: the shared fixture's fake
 //! agent is a `/bin/sh` script. The delete case is covered by the rescan-decision unit tests in
 //! `triggers/file_watch.rs` (a deleted crewmate's key leaves the desired set, so its watcher stops).
+//! Also (#859): one change starts exactly one task. A test awaits `test_watching` (the watcher is
+//! running) before it writes, so a write is never lost to a watcher that has not started, and a
+//! count of exactly one task means one change fired once.
 
 use std::path::Path;
 use std::time::Duration;
@@ -56,34 +59,74 @@ fn touch(dir: &Path, name: &str) {
     std::fs::write(dir.join(name), format!("change {name}")).unwrap();
 }
 
-/// Touch `name` until the trigger has fired `n` tasks; also returns how many writes it made. A
-/// watcher (re)starts on a rescan and never sees a change made before it was watching, so the touch
-/// repeats; only the hang detector bounds it.
-async fn touch_until_fired(
+/// `(started, alive)` of the watchers of the trigger `f1` of crewmate `id`.
+fn watching(id: &str) -> (u64, u64) {
+    crate::crew::triggers::test_watching(&format!("{id}:f1"))
+}
+
+/// Poll `cond` every 20 ms until it holds; only the hang detector bounds it.
+async fn until(what: &str, mut cond: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    while !cond() {
+        assert!(std::time::Instant::now() < deadline, "never: {what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Set the trigger, then wait until the watcher of its new definition is the only one running
+/// (an edit restarts it: the old one is aborted by the rescan that starts the new one).
+async fn set_and_watch(
+    client: &HostClient,
+    id: &str,
+    path: &str,
+    glob: Option<&str>,
+    prompt: &str,
+) {
+    let before = watching(id).0;
+    set_file(client, id, path, glob, prompt, true).await;
+    until("the new watcher runs alone", || {
+        let (started, alive) = watching(id);
+        started > before && alive == 1
+    })
+    .await;
+}
+
+/// Wait until the trigger has fired `n` tasks.
+async fn wait_tasks(client: &HostClient, id: &str, n: usize) -> Vec<Value> {
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    loop {
+        let ts = fired(client, id).await;
+        if ts.len() >= n {
+            return ts;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "expected {n} tasks of f1, got {}",
+            ts.len()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Change `name` once, while a watcher runs (see `set_and_watch`), and wait for `n` tasks. There is
+/// no retry: a change a running watcher did not turn into a task is a hang, not a second try.
+async fn touch_once_until_fired(
     client: &HostClient,
     id: &str,
     watched: &Path,
     name: &str,
     n: usize,
-) -> (Vec<Value>, usize) {
-    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
-    let mut writes = 0;
-    loop {
-        touch(watched, name);
-        writes += 1;
-        let inner = std::time::Instant::now() + Duration::from_millis(600);
-        while std::time::Instant::now() < inner {
-            let ts = fired(client, id).await;
-            if ts.len() >= n {
-                return (ts, writes);
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "expected {n} tasks of f1 after repeated touches of {name}"
-        );
-    }
+) -> Vec<Value> {
+    touch(watched, name);
+    wait_tasks(client, id, n).await
+}
+
+/// How many tasks name `file`.
+fn naming(tasks: &[Value], file: &str) -> usize {
+    tasks
+        .iter()
+        .filter(|t| t["prompt"].as_str().unwrap().contains(file))
+        .count()
 }
 
 /// A quiet window in which nothing may fire: a slow machine only makes it quieter.
@@ -106,50 +149,40 @@ async fn an_edited_glob_stops_the_old_pattern_and_starts_the_new_one() {
     let id = create_crewmate(&client, "FileMate").await;
     let path = watched.display().to_string();
 
-    set_file(&client, &id, &path, Some("*.md"), "md: {{event}}", true).await;
-    let (ts, _) = touch_until_fired(&client, &id, &watched, "a.md", 1).await;
+    // The sequence of the failed CI run of #858 (macOS: 3 tasks, 2 expected), one write per file.
+    set_and_watch(&client, &id, &path, Some("*.md"), "md: {{event}}").await;
+    touch(&watched, "a.md");
+    wait_tasks(&client, &id, 1).await;
+    quiet(1).await;
+    let ts = fired(&client, &id).await;
+    assert_eq!(ts.len(), 1, "one write of a.md, one task: {ts:?}");
     assert!(
-        ts[0]["prompt"].as_str().unwrap().starts_with("md: "),
-        "{:?}",
-        ts[0]
+        ts[0]["prompt"].as_str().unwrap().starts_with("md: ") && naming(&ts, "a.md") == 1,
+        "{ts:?}"
     );
 
     // Same trigger id, new glob and prompt.
-    set_file(&client, &id, &path, Some("*.txt"), "txt: {{event}}", true).await;
-    let (ts, b_writes) = touch_until_fired(&client, &id, &watched, "b.txt", 2).await;
-    let second = ts
-        .iter()
-        .find(|t| t["prompt"].as_str().unwrap().starts_with("txt: "))
-        .expect("the new glob must fire after the edit");
-    assert!(
-        second["prompt"].as_str().unwrap().contains("b.txt"),
-        "{:?}",
-        second
-    );
+    set_and_watch(&client, &id, &path, Some("*.txt"), "txt: {{event}}").await;
+    touch(&watched, "b.txt");
+    wait_tasks(&client, &id, 2).await;
 
-    // The new watcher fired, so the rescan that aborted the old one already ran: the old pattern
-    // must stay dead across a window of several rescans. `touch_until_fired` writes `b.txt` again
-    // every 600 ms (longer than the 200 ms debounce) until the new watcher fires, so a write the new
-    // watcher reports late is a real change and a legitimate `b.txt` task: the number of `b.txt`
-    // tasks is not this test's subject (it can only be bounded by the writes, which says nothing
-    // about which write fired). Every fire after the edit carries the stored prompt (`txt: `,
-    // re-read when it fires), so a fire of the old watcher shows up as a `txt: ` task naming `c.md`
-    // (or `a.md`): each one must name `b.txt`.
+    // `set_and_watch` returned with the new watcher alone alive, so the old one is gone: the old
+    // pattern must stay dead across a window of several rescans, and b.txt must not fire twice.
     touch(&watched, "c.md");
     quiet(1).await;
-    let after_edit: Vec<String> = fired(&client, &id)
-        .await
+    let ts = fired(&client, &id).await;
+    let md = ts
         .iter()
-        .filter_map(|t| t["prompt"].as_str())
-        .filter(|p| p.starts_with("txt: "))
-        .map(str::to_string)
-        .collect();
-    assert!(
-        !after_edit.is_empty()
-            && after_edit.len() <= b_writes
-            && after_edit.iter().all(|p| p.contains("b.txt")),
-        "after the edit only the new glob may fire, only for b.txt and at most once per write \
-         ({b_writes} writes): {after_edit:?}"
+        .filter(|t| t["prompt"].as_str().unwrap().starts_with("md: "))
+        .count();
+    let txt = ts
+        .iter()
+        .filter(|t| t["prompt"].as_str().unwrap().starts_with("txt: "))
+        .count();
+    assert_eq!(
+        (ts.len(), md, txt, naming(&ts, "a.md"), naming(&ts, "b.txt")),
+        (2, 1, 1, 1, 1),
+        "one md task (a.md) and one txt task (b.txt), none for c.md: {ts:?}"
     );
 
     crate::crew::runner::set_test_agent_bin(None);
@@ -170,11 +203,11 @@ async fn an_edited_prompt_reaches_the_next_task() {
     let id = create_crewmate(&client, "PromptMate").await;
     let path = watched.display().to_string();
 
-    set_file(&client, &id, &path, None, "old: {{event}}", true).await;
-    touch_until_fired(&client, &id, &watched, "a.txt", 1).await;
+    set_and_watch(&client, &id, &path, None, "old: {{event}}").await;
+    touch_once_until_fired(&client, &id, &watched, "a.txt", 1).await;
 
-    set_file(&client, &id, &path, None, "new: {{event}}", true).await;
-    let (ts, _) = touch_until_fired(&client, &id, &watched, "b.txt", 2).await;
+    set_and_watch(&client, &id, &path, None, "new: {{event}}").await;
+    let ts = touch_once_until_fired(&client, &id, &watched, "b.txt", 2).await;
     assert!(
         ts.iter()
             .any(|t| t["prompt"].as_str().unwrap().starts_with("new: ")),
@@ -200,12 +233,12 @@ async fn a_disabled_trigger_creates_no_task() {
     let id = create_crewmate(&client, "DisableMate").await;
     let path = watched.display().to_string();
 
-    set_file(&client, &id, &path, None, "p: {{event}}", true).await;
-    touch_until_fired(&client, &id, &watched, "a.txt", 1).await;
+    set_and_watch(&client, &id, &path, None, "p: {{event}}").await;
+    touch_once_until_fired(&client, &id, &watched, "a.txt", 1).await;
 
     set_file(&client, &id, &path, None, "p: {{event}}", false).await;
-    // Let a rescan land (several periods), then change the file: nothing may fire.
-    quiet(1).await;
+    // The rescan that stops the watcher has run when none is alive; then change the file: nothing may fire.
+    until("the watcher stopped", || watching(&id).1 == 0).await;
     touch(&watched, "b.txt");
     quiet(1).await;
     assert_eq!(
@@ -213,6 +246,167 @@ async fn a_disabled_trigger_creates_no_task() {
         1,
         "a disabled trigger must not fire"
     );
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// #859: one write under a running watcher is exactly one task, however many rescans pass.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_write_starts_exactly_one_task() {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    let tmp = tempfile::tempdir().unwrap();
+    let watched = tmp.path().join("watched");
+    std::fs::create_dir_all(&watched).unwrap();
+    let fake_bin = fake_agent(tmp.path(), "claude", "exit 0");
+    use_agent_bin(&fake_bin);
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "OnceMate").await;
+    let path = watched.display().to_string();
+
+    set_and_watch(&client, &id, &path, None, "once: {{event}}").await;
+    touch(&watched, "only.txt");
+    wait_tasks(&client, &id, 1).await;
+    // Several debounce windows and rescans: nothing more may fire. (The first task creates the
+    // crewmate's work tree, which changes what the watcher must ignore, so one rescan restarts the
+    // watcher: that restart must not fire the same write again, and never leave two alive.)
+    quiet(1).await;
+    let ts = fired(&client, &id).await;
+    assert_eq!(ts.len(), 1, "one write, one task: {ts:?}");
+    assert_eq!(naming(&ts, "only.txt"), 1, "{ts:?}");
+    assert_eq!(watching(&id).1, 1, "exactly one watcher alive");
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// #859: writes inside one debounce window are one task.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_burst_of_writes_in_one_debounce_window_is_one_task() {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    // A window a loaded machine does not outrun while ten small files are written.
+    *crate::crew::triggers::TEST_FILE_DEBOUNCE.lock() = Some(Duration::from_millis(800));
+    let tmp = tempfile::tempdir().unwrap();
+    let watched = tmp.path().join("watched");
+    std::fs::create_dir_all(&watched).unwrap();
+    let fake_bin = fake_agent(tmp.path(), "claude", "exit 0");
+    use_agent_bin(&fake_bin);
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "BurstMate").await;
+    let path = watched.display().to_string();
+
+    set_and_watch(&client, &id, &path, None, "burst: {{event}}").await;
+    for i in 0..10 {
+        touch(&watched, &format!("burst{i}.txt"));
+    }
+    touch(&watched, "burst0.txt");
+    wait_tasks(&client, &id, 1).await;
+    quiet(2).await;
+    let ts = fired(&client, &id).await;
+    assert_eq!(ts.len(), 1, "a burst is one task: {ts:?}");
+    assert_eq!(naming(&ts, "burst"), 1, "it names one of the files: {ts:?}");
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// #859: a write right around the rescan that restarts a watcher (an edited prompt) is at most one
+// task, never one from the old watcher and one from the new. The write sweeps the 200 ms rescan
+// period; after each edit the new watcher must still fire exactly once for a later write.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_around_a_watcher_restart_starts_at_most_one_task() {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    let tmp = tempfile::tempdir().unwrap();
+    let watched = tmp.path().join("watched");
+    std::fs::create_dir_all(&watched).unwrap();
+    let fake_bin = fake_agent(tmp.path(), "claude", "exit 0");
+    use_agent_bin(&fake_bin);
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "RaceMate").await;
+    let path = watched.display().to_string();
+
+    set_and_watch(&client, &id, &path, None, "p-start: {{event}}").await;
+    for (i, offset_ms) in [0u64, 40, 80, 120, 160, 199].into_iter().enumerate() {
+        let before = watching(&id).0;
+        set_file(
+            &client,
+            &id,
+            &path,
+            None,
+            &format!("p{i}: {{{{event}}}}"),
+            true,
+        )
+        .await;
+        tokio::time::sleep(Duration::from_millis(offset_ms)).await;
+        let race = format!("race{i}.txt");
+        touch(&watched, &race);
+        until("the edited trigger's watcher runs alone", || {
+            let (started, alive) = watching(&id);
+            started > before && alive == 1
+        })
+        .await;
+        let probe = format!("probe{i}.txt");
+        touch(&watched, &probe);
+        let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+        while naming(&fired(&client, &id).await, &probe) == 0 {
+            assert!(std::time::Instant::now() < deadline, "{probe} never fired");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        quiet(1).await;
+        let ts = fired(&client, &id).await;
+        assert!(
+            naming(&ts, &race) <= 1,
+            "{race} (written {offset_ms} ms after the edit) fired twice: {ts:?}"
+        );
+        assert_eq!(naming(&ts, &probe), 1, "{probe} must fire once: {ts:?}");
+    }
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// #859: `fire` loaded the crewmate, stored the task, then saved the crewmate it loaded: an edit of
+// the trigger saved in between was written back over (the old prompt returned, and the next
+// rescan restarted the old watcher). The edit lands at offsets across the firing, 40 rounds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_firing_never_undoes_a_concurrent_edit_of_the_trigger() {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    *crate::crew::triggers::TEST_FILE_DEBOUNCE.lock() = Some(Duration::from_millis(50));
+    let tmp = tempfile::tempdir().unwrap();
+    let watched = tmp.path().join("watched");
+    std::fs::create_dir_all(&watched).unwrap();
+    let fake_bin = fake_agent(tmp.path(), "claude", "exit 0");
+    use_agent_bin(&fake_bin);
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "EditRace").await;
+    let path = watched.display().to_string();
+
+    set_and_watch(&client, &id, &path, None, "p-start: {{event}}").await;
+    for round in 0..40u64 {
+        touch(&watched, &format!("r{round}.txt"));
+        // The debounce is 50 ms: the firing happens around here.
+        tokio::time::sleep(Duration::from_millis(40 + round % 25)).await;
+        let prompt = format!("p{round}: {{{{event}}}}");
+        set_file(&client, &id, &path, None, &prompt, true).await;
+        // Several rescans: a reverted edit would be restarted from the old prompt.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let v = client.call("crewmate_list", json!({})).await.unwrap();
+        let stored = v["crewmates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id.as_str())
+            .unwrap()["triggers"][0]["prompt"]
+            .clone();
+        assert_eq!(
+            stored, prompt,
+            "round {round}: the edit was undone by a firing"
+        );
+    }
 
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();

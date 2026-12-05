@@ -61,6 +61,8 @@ pub(crate) fn set_routines(hub: &Hub, id: String, routines: Vec<Value>) -> Resul
 
 /// `CrewmateTriggersSet`
 pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Result<Value, Failure> {
+    // A trigger firing stamps `last_fired` in the same file: not between this load and save.
+    let _update = hub.crew.store.lock_crewmate_update();
     let mut crewmate = hub
         .crew
         .store

@@ -27,6 +27,54 @@ pub(crate) static TEST_FILE_RESCAN: parking_lot::Mutex<Option<Duration>> =
 pub(crate) static TEST_FILE_DEBOUNCE: parking_lot::Mutex<Option<Duration>> =
     parking_lot::Mutex::new(None);
 
+/// Test-only: per `crewmate:trigger` key, how many notify watchers have started watching (`.0`) and
+/// how many are alive now (`.1`). A change made before `.0` reaches a count is not seen by that
+/// watcher, so a test awaits the count instead of writing until something fires.
+#[cfg(all(test, unix))]
+static TEST_WATCHING: parking_lot::Mutex<Option<HashMap<String, (u64, u64)>>> =
+    parking_lot::Mutex::new(None);
+
+/// `(started, alive)` of the watchers of `key` (`crewmate:trigger`).
+#[cfg(all(test, unix))]
+pub(crate) fn test_watching(key: &str) -> (u64, u64) {
+    TEST_WATCHING
+        .lock()
+        .as_ref()
+        .and_then(|m| m.get(key).copied())
+        .unwrap_or((0, 0))
+}
+
+/// Counts a watcher as alive from the moment it watches until its task ends or is aborted.
+#[cfg(all(test, unix))]
+struct WatchingGuard(String);
+
+#[cfg(all(test, unix))]
+impl WatchingGuard {
+    fn start(key: String) -> Self {
+        let mut map = TEST_WATCHING.lock();
+        let e = map
+            .get_or_insert_with(HashMap::new)
+            .entry(key.clone())
+            .or_default();
+        e.0 += 1;
+        e.1 += 1;
+        Self(key)
+    }
+}
+
+#[cfg(all(test, unix))]
+impl Drop for WatchingGuard {
+    fn drop(&mut self) {
+        if let Some(e) = TEST_WATCHING
+            .lock()
+            .as_mut()
+            .and_then(|m| m.get_mut(&self.0))
+        {
+            e.1 -= 1;
+        }
+    }
+}
+
 fn rescan_every() -> Duration {
     #[cfg(test)]
     if let Some(d) = *TEST_FILE_RESCAN.lock() {
@@ -238,6 +286,14 @@ fn own_trees(hub: &Hub, crewmate: &crate::crew::store::Crewmate) -> Vec<PathBuf>
     trees
 }
 
+/// Whether an event is a change of the tree. A read is not: on Linux, `notify` reports the watched
+/// folder being opened and closed, which a watcher's own start (it walks the folder to watch its
+/// subfolders) causes, so a restart of the watcher (an edit, or the work tree the first task creates)
+/// would start a task naming the folder itself, one second after the file's task (#859).
+fn changes(kind: &notify::EventKind) -> bool {
+    !matches!(kind, notify::EventKind::Access(_))
+}
+
 fn spawn_watcher(
     hub_weak: Weak<Hub>,
     crewmate_id: String,
@@ -248,7 +304,9 @@ fn spawn_watcher(
     let watch_path = PathBuf::from(&path);
     let (tx_cb, rx) = mpsc::unbounded_channel::<String>();
     let watcher_result = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if let Ok(ev) = res {
+        if let Ok(ev) = res
+            && changes(&ev.kind)
+        {
             for p in ev.paths {
                 let _ = tx_cb.send(p.to_string_lossy().to_string());
             }
@@ -268,6 +326,8 @@ fn spawn_watcher(
                 }
                 // Keep watcher alive for the duration of the task.
                 let _watcher = watcher;
+                #[cfg(all(test, unix))]
+                let _watching = WatchingGuard::start(format!("{crewmate_id}:{trigger_id}"));
                 notify_loop(hub_weak, crewmate_id, trigger_id, rx, filter).await;
             }
             Err(e) => {
@@ -471,6 +531,30 @@ mod tests {
         assert_eq!(rescan_of(&on, &removed), stopped);
         // The crewmate itself is deleted: it is no longer listed at all.
         assert_eq!(rescan_of(&on, &[]), stopped);
+    }
+
+    // Regression (#859): a Linux watcher saw the open and close of its own watched folder (caused by
+    // its own start) and started a task naming the folder, a second task for one change.
+    #[test]
+    fn a_read_of_the_watched_folder_is_not_a_change() {
+        use notify::EventKind::{Access, Create, Modify, Remove};
+        use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
+        for read in [
+            Access(AccessKind::Open(AccessMode::Any)),
+            Access(AccessKind::Close(AccessMode::Read)),
+            Access(AccessKind::Any),
+        ] {
+            assert!(!changes(&read), "{read:?}");
+        }
+        for change in [
+            Create(CreateKind::File),
+            Modify(ModifyKind::Any),
+            Remove(RemoveKind::File),
+            // A write closed for writing is also reported as a modification by the same backends.
+            notify::EventKind::Any,
+        ] {
+            assert!(changes(&change), "{change:?}");
+        }
     }
 
     fn filter(glob: Option<&str>, own: &[&str]) -> Filter {

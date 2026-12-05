@@ -6,6 +6,10 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+### Fixed
+
+- **The website's changelog no longer shows a blank page when its address has no trailing slash.** `/changelog` (and `/pt-br/changelog`, where a visitor from Brazil is sent) answered 200 with an empty page: the page took the static layer's redirect to `/changelog/` for the page itself. The redirect is now passed on, so both addresses land on the changelog.
+
 ## [1.5.0-alpha.28] - 2026-12-05
 
 Atlas is in **alpha**: expect bugs and breaking changes. Please [report what breaks](https://github.com/codeatlasdev/atlas/issues/new).

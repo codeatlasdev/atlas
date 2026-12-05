@@ -133,7 +133,15 @@ test("a paused group says so in its header and offers Resume; an active one offe
 	// The two paused groups wear the tag (Alpha of each box), the active Beta does not.
 	expect(texts(target, ".group-hd .status-tag")).toEqual(["Paused", "Paused"]);
 	expect(target.querySelectorAll(".group-hd")[0].dataset.status).toBe("paused");
-	const labels = [...target.querySelectorAll(".group-act")].map((b) => b.getAttribute("aria-label"));
-	// box one: Alpha (paused) resumes, Beta (active) pauses; the old box has no button at all.
+	const labels = [...target.querySelectorAll(".group-act:not(.group-edit)")].map((b) =>
+		b.getAttribute("aria-label"),
+	);
+	// box one: Alpha (paused) resumes, Beta (active) pauses; the old box has no pause button at all.
 	expect(labels).toEqual([`Resume group ${paused[0].name}`, `Pause group ${groups[1].name}`]);
+	// #806: every group, on any server, has the pencil for its repositories.
+	expect([...target.querySelectorAll(".group-edit")].map((b) => b.getAttribute("aria-label"))).toEqual([
+		`Edit repositories of group ${paused[0].name}`,
+		`Edit repositories of group ${groups[1].name}`,
+		`Edit repositories of group ${paused[0].name}`,
+	]);
 });

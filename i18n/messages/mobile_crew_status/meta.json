@@ -19,6 +19,9 @@
 		"description": "Badge next to a crew group's name on the Crew tab while the whole group is paused (#685).",
 		"distinct": "a crew group's state, not a crewmate's"
 	},
+	"mobile_crew_status_group_projects": "Tooltip of the button in a crew group header on the Crew tab that edits the group repositories (#806).",
+	"mobile_crew_status_group_projects_hint": "Hint of the dialog that edits a crew group repositories: separator, what the bound does, and the dash that clears the list (#806).",
+	"mobile_crew_status_group_projects_title": "Title of the dialog that edits a crew group repositories on the phone (#806).",
 	"mobile_crew_status_group_resume": {
 		"description": "Tooltip and accessibility label of the button in a paused crew group's header on the Crew tab that resumes the whole group (#685).",
 		"distinct": "a crew group's state, not a crewmate's"

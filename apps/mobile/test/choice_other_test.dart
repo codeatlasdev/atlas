@@ -2,9 +2,14 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
+import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/features/crew/chat/action/choose_action.dart';
+import 'package:atlas_mobile/features/crew/chat/action_card.dart';
+import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 
+import 'support/demo_harness.dart' as demo;
 import 'support/layout_harness.dart';
 
 // #842: every conversational choice card ends with "Other…", added by the app: it opens a field, picking it sends
@@ -148,5 +153,101 @@ void main() {
     await settle(t);
     expect(find.byType(TextField), findsNothing);
     expect(picked, isEmpty);
+  });
+
+  group('cards that are not a conversational choice get no Other…', () {
+    const mac = MacDevice(nodeId: 'demo', name: 'Demo MacBook');
+
+    testWidgets('a permission prompt carries Allow/Deny only', (t) async {
+      await t.pumpWidget(
+        appAround(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: CrewmateApprovalBubble(
+                look: null,
+                approval: const CrewmatePendingApproval(
+                  req: 'r1',
+                  toolName: 'Bash',
+                  toolInput: {'command': 'rm -rf build'},
+                  paneKey: 'crew:crewmate-1:task-1',
+                ),
+                crewmateName: 'Ana',
+                onAnswer: (_) async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await settle(t);
+      expect(find.text('Deny'), findsWidgets);
+      expect(find.textContaining('Other'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+    });
+
+    for (final action in <Map<String, dynamic>>[
+      {
+        'kind': 'refused',
+        'reasons': ['removes 1 assertion'],
+      },
+      {'kind': 'prove_ui', 'reason': 'attached 1 of 2 captures'},
+      {'kind': 'sign_in_engine', 'engine': 'omp'},
+      {'kind': 'connect_github', 'reason': 'needs the repo'},
+    ]) {
+      testWidgets('a ${action['kind']} action card has no Other…', (t) async {
+        final task = CrewmateTask.fromJson({
+          'id': 'task-1',
+          'prompt': 'p',
+          'state': 'waiting_action',
+          'source': 'mobile',
+          'action': action,
+        });
+        await t.pumpWidget(
+          demo.demoWrap(
+            Scaffold(
+              body: SingleChildScrollView(
+                child: TaskActionCard(
+                  task: task,
+                  device: mac,
+                  crewmateId: 'crewmate-1',
+                ),
+              ),
+            ),
+            [mac],
+          ),
+        );
+        await settle(t);
+        expect(find.textContaining('Other'), findsNothing);
+      });
+    }
+
+    testWidgets('a choose action card does have it (the control)', (t) async {
+      final task = CrewmateTask.fromJson({
+        'id': 'task-1',
+        'prompt': 'p',
+        'state': 'waiting_action',
+        'source': 'mobile',
+        'action': {
+          'kind': 'choose',
+          'question': 'Which?',
+          'options': ['A', 'B'],
+        },
+      });
+      await t.pumpWidget(
+        demo.demoWrap(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: TaskActionCard(
+                task: task,
+                device: mac,
+                crewmateId: 'crewmate-1',
+              ),
+            ),
+          ),
+          [mac],
+        ),
+      );
+      await settle(t);
+      expect(find.text('Other…'), findsOneWidget);
+    });
   });
 }

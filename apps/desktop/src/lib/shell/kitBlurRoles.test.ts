@@ -17,9 +17,12 @@ const app = readFileSync(new URL("../../app.css", import.meta.url), "utf8");
 
 /** role -> the token its `[data-ca-blur="role"]` rule reads (`regular` shares a rule with the glass buttons, so it is named). */
 const roles = Object.fromEntries([
-	...[...surface.matchAll(/\[data-ca-blur="([\w-]+)"\]\s*\{\s*--ca-blur-role:\s*var\((--[\w-]+)\)/g)].map(
-		(m) => [m[1], m[2]],
-	),
+	// Kit 5.0 groups a role with its `[data-ca-blur-layer]` twin in one selector list.
+	...[
+		...surface.matchAll(
+			/\[data-ca-blur="([\w-]+)"\](?:,\s*\[data-ca-blur-layer="[\w-]+"\])?\s*\{\s*--ca-blur-role:\s*var\((--[\w-]+)\)/g,
+		),
+	].map((m) => [m[1], m[2]]),
 	["regular", surface.match(/\.ca-icon-btn--glass\s*\{\s*--ca-blur-role:\s*var\((--[\w-]+)\)/)?.[1]],
 ]);
 
@@ -65,6 +68,7 @@ test("the kit's blur roles were found (guards the parse, not the blur)", () => {
 			"overlay",
 			"tooltip",
 			"chrome-layer",
+			"sheet",
 			"regular",
 		]),
 	);
@@ -79,7 +83,7 @@ test("under Atlas's tokens every kit blur role resolves to none (no blur over sw
 });
 
 test("the layer tokens Atlas owns are zeroed in app.css, not left to the style's value", () => {
-	for (const t of ["--ca-scrim-blur", "--ca-overlay-blur", "--ca-tooltip-blur"])
+	for (const t of ["--ca-scrim-blur", "--ca-overlay-blur", "--ca-tooltip-blur", "--ca-sheet-blur"])
 		expect(atlasRoot[t]).toBe("none");
 });
 

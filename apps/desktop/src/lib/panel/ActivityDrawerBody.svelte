@@ -84,7 +84,7 @@
 		{items}
 		value={activity.filter}
 		aria-label={m.panel_activity_drawer_filter_activity()}
-		onchange={(v) => (activity.filter = (v || "all") as Filter)}
+		onchange={(v: string | string[]) => (activity.filter = (Array.isArray(v) ? "all" : v || "all") as Filter)}
 	/>
 	{#if groups.length === 0}
 		<div class="empty">

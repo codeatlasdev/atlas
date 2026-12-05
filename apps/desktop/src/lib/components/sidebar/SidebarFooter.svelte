@@ -52,7 +52,7 @@
 			{#snippet child(props)}
 				<IconButton
 					{...props}
-					variant="text"
+					variant="ghost"
 					size="sm"
 					aria-label={m.sidebar_discover_dialog_find_projects()}
 					onclick={onDiscover}
@@ -65,7 +65,7 @@
 			{#snippet child(props)}
 				<IconButton
 					{...props}
-					variant="text"
+					variant="ghost"
 					size="sm"
 					aria-label={m.sidebar_footer_settings()}
 					onclick={() => updates.show()}

@@ -18,11 +18,26 @@ pub const NOT_FOUND: &str = "crew.group.not_found";
 pub const NAME_TAKEN: &str = "crew.group.name_taken";
 pub const NOT_EMPTY: &str = "crew.group.not_empty";
 pub const FORBIDDEN: &str = "crew.group.forbidden";
+pub const PROJECT_OUTSIDE: &str = "crew.group.project_outside";
 
 /// A group command from a crewmate's own connection, to read or to change: a crewmate never moves itself or
 /// another between groups (a group will carry the rules and secrets its members get).
 pub(crate) fn forbidden() -> Coded {
     Coded::new(FORBIDDEN, json!({}), "only the owner can use crew groups")
+}
+
+/// `crew.group.project_outside`: `project` (a normalized repository URL) is not one of the projects of the group `g`,
+/// which bounds the repositories of its members' checkouts and GitHub automations (#806).
+pub(crate) fn project_outside(g: &Group, project: &str) -> Coded {
+    outside(&g.id, &g.name, project)
+}
+
+pub(crate) fn outside(id: &str, name: &str, project: &str) -> Coded {
+    Coded::new(
+        PROJECT_OUTSIDE,
+        json!({"group": id, "project": project}),
+        format!("{project} is not a repository of group {name}; add it to the group first"),
+    )
 }
 
 pub(crate) fn name_taken(name: &str) -> Coded {
@@ -212,6 +227,16 @@ fn change_status(hub: &Hub, id: &str, to: Status, origin: &str) -> Result<Value,
 /// status allows.
 fn set_group(hub: &Hub, id: &str, group: Option<&str>) -> Result<Value, Failure> {
     let store = &hub.crew.store;
+    // A member's checkout and automations are inside its group's repositories: a move is no way around that.
+    if let Some(g) = group {
+        let g = store.load_group(g).map_err(failure)?;
+        let crewmate = store
+            .load_crewmate(id)
+            .map_err(|_| failure(GroupError::NoCrewmate(id.to_string())))?;
+        if let Some(outside) = g.outside(crewmate.project.as_ref(), &crewmate.triggers) {
+            return Err(project_outside(&g, &outside).into());
+        }
+    }
     let before = store.assign_group(id, group).map_err(failure)?;
     let crewmate = store
         .load_crewmate(id)

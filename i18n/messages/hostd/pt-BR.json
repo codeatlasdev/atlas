@@ -39,6 +39,7 @@
 	"hostd_wire_group_name_taken": "Já existe um grupo chamado {name} neste crew server. Escolha outro nome.",
 	"hostd_wire_group_not_empty": "Este grupo ainda tem crewmates. Mova-os para outro grupo e exclua este em seguida.",
 	"hostd_wire_group_not_found": "Este crew server não tem um grupo com esse id. Recarregue a lista.",
+	"hostd_wire_group_project_outside": "{project} não é um repositório deste grupo. Adicione-o ao grupo primeiro ou escolha um dos repositórios dele.",
 	"hostd_wire_invalid_base64": "O host de terminais não conseguiu ler {field} da requisição: o conteúdo não é base64 válido. Isso é um bug do Atlas, reporte o problema.",
 	"hostd_wire_invalid_empty": "A requisição para executar um comando veio sem comando. Isso é um bug do Atlas, reporte o problema.",
 	"hostd_wire_invalid_no_parent": "Este caminho não tem pasta pai, então não é possível gravar um arquivo nele. Escolha outro local.",

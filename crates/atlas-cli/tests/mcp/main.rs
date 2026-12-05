@@ -19,6 +19,7 @@ mod common;
 use common::{free_port, libc_kill, wait_for};
 
 mod agents;
+mod lifecycle;
 mod not_running;
 mod protocol;
 mod running;

@@ -1100,3 +1100,90 @@ async fn a_push_to_an_open_pr_starts_one_pr_synchronize_task_and_a_push_without_
     settle().await;
     assert_eq!(rig.tasks(&id).await.len(), 1);
 }
+
+// Acceptance (#806), by webhook: two groups on one server with different repositories. Nami's automation names
+// `o/r`, which her group no longer has; Zoro, in the group that has it, watches it too. One signed delivery of `o/r`
+// starts Zoro's task and none for Nami, and leaves one `trigger_skipped` line naming the repository (a redelivery of
+// the same id is a duplicate: nothing more).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delivery_of_a_repository_outside_the_group_starts_no_task_and_is_audited_once() {
+    let (rig, nami) = rig(Some(URL), &["o/r"], json!({})).await;
+    let group = async |name: &str, projects: Value| -> String {
+        rig.client
+            .call("group_create", json!({"name": name, "projects": projects}))
+            .await
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let a = group(
+        "Alpha",
+        json!(["https://github.com/o/r", "https://github.com/o/other"]),
+    )
+    .await;
+    let b = group("Beta", json!(["https://github.com/o/r"])).await;
+    let zoro = create_crewmate(&rig.client, "Zoro").await;
+    for (id, g) in [(&nami, &a), (&zoro, &b)] {
+        rig.client
+            .call("crewmate_set_group", json!({"id": id, "group": g}))
+            .await
+            .unwrap();
+    }
+    rig.client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": zoro, "triggers": [{"id": "gh0", "enabled": true, "prompt": "Handle this: {{event}}",
+                "kind": {"type": "github", "repo": "o/r", "handle": "nami", "events": ["mention"]}}]}),
+        )
+        .await
+        .unwrap();
+    rig.client
+        .call(
+            "group_update",
+            json!({"id": a, "projects": ["https://github.com/o/other"]}),
+        )
+        .await
+        .unwrap();
+
+    let (code, body) = rig
+        .deliver("issue_comment", "guid-g1", "issue_comment_created", |_| {})
+        .await;
+    assert_eq!(code, 202, "{body}");
+    until("Zoro's task", async || {
+        task_for(&rig.tasks(&zoro).await, 100).cloned()
+    })
+    .await;
+    let skipped_of = async || -> Vec<Value> {
+        rig.client
+            .call("crewmate_audit", json!({"id": nami, "limit": 100}))
+            .await
+            .unwrap()["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "trigger_skipped")
+            .cloned()
+            .collect()
+    };
+    let skipped = until("the skip in the audit", async || {
+        Some(skipped_of().await).filter(|a| !a.is_empty())
+    })
+    .await;
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert_eq!(skipped[0]["reason"], "repo_outside_group");
+    assert_eq!(skipped[0]["repo"], "o/r");
+    assert_eq!(skipped[0]["trigger_id"], "gh0");
+    assert_eq!(skipped[0]["group"], a);
+    assert_eq!(skipped[0]["crewmate_id"], nami);
+    assert!(
+        rig.tasks(&nami).await.is_empty(),
+        "an event of a repository outside the group started a task"
+    );
+
+    let (code, body) = rig
+        .deliver("issue_comment", "guid-g1", "issue_comment_created", |_| {})
+        .await;
+    assert_eq!((code, body.as_str()), (200, r#"{"duplicate":true}"#));
+    assert_eq!(skipped_of().await.len(), 1);
+}

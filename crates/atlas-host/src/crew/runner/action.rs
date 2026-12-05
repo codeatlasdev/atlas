@@ -217,6 +217,15 @@ pub(super) async fn resolve_action(
                     "The automation was invalid: {e}. Please fix it and try again."
                 ));
             }
+            // A GitHub automation names a repository of the crewmate's group (#806).
+            if let Some(g) = hub.crew.store.group_of_crewmate(crewmate_id)
+                && let crate::crew::store::TriggerKind::Github { repo, .. } = trigger
+                && !g.allows_github(repo)
+            {
+                return Some(format!(
+                    "The automation was refused: {repo} is not a repository of this crewmate's group. Propose one of the group's repositories."
+                ));
+            }
             match wait_for_action_answer(hub, crewmate_id, task_id).await {
                 AnswerResult::Answer(v) if v == "add" => {
                     Some("The user added the automation.".to_string())

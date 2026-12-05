@@ -40,21 +40,7 @@ impl ServiceManager {
                 );
             }
         }
-        // A service some dependent waits on with `completed_successfully` is a
-        // one-shot by definition, even without an explicit `oneshot: true`.
-        let awaited_to_completion: HashSet<String> = config
-            .services
-            .values()
-            .filter(|d| d.is_enabled())
-            .flat_map(|d| d.deps())
-            .filter(|(_, c)| *c == crate::config::Condition::CompletedSuccessfully)
-            .map(|(n, _)| n)
-            .collect();
-        for (name, svc) in services.iter_mut() {
-            if awaited_to_completion.contains(name) {
-                svc.sched.oneshot = true;
-            }
-        }
+        mark_awaited_oneshots(&mut services, config);
         Self {
             root_dir: root_dir.clone(),
             log_dir,
@@ -122,10 +108,31 @@ impl ServiceManager {
     }
 }
 
+/// A service some dependent waits on with `completed_successfully` is a one-shot by
+/// definition, even without an explicit `oneshot: true`.
+pub(super) fn mark_awaited_oneshots(
+    services: &mut HashMap<String, ManagedService>,
+    config: &ProjectConfig,
+) {
+    let awaited_to_completion: HashSet<String> = config
+        .services
+        .values()
+        .filter(|d| d.is_enabled())
+        .flat_map(|d| d.deps())
+        .filter(|(_, c)| *c == crate::config::Condition::CompletedSuccessfully)
+        .map(|(n, _)| n)
+        .collect();
+    for (name, svc) in services.iter_mut() {
+        if awaited_to_completion.contains(name) {
+            svc.sched.oneshot = true;
+        }
+    }
+}
+
 /// The runtime record of one configured service. `selected`: part of this run's selection
 /// (else it starts `Disabled`); `requested`: named explicitly, so it starts even with
 /// `autostart: false`.
-fn managed_service(
+pub(super) fn managed_service(
     name: &str,
     def: &crate::config::ServiceDef,
     selected: bool,

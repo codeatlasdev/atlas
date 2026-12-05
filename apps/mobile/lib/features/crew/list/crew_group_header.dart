@@ -35,6 +35,24 @@ class CrewGroupHeader extends ConsumerWidget {
     }
   }
 
+  /// Asks for the group's repositories and sends them; a refusal (a bad URL) is a snackbar.
+  Future<void> _editProjects(BuildContext context, WidgetRef ref) async {
+    final l = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    final text = await showDialog<String>(
+      context: context,
+      builder: (_) => _ProjectsDialog(group: group),
+    );
+    if (text == null) return;
+    try {
+      await setGroupProjects(ref, device, group.id, parseGroupProjects(text));
+    } on Object catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l.mobile_crew_status_group_error(errorText(e)))),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = AtlasColors.of(context);
@@ -70,6 +88,12 @@ class CrewGroupHeader extends ConsumerWidget {
             const SizedBox(width: Space.sm),
           ],
           Text(hostName, style: text.copyWith(color: c.muted)),
+          IconButton(
+            tooltip: l.mobile_crew_status_group_projects(group.name),
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => _editProjects(context, ref),
+          ),
           if (supported)
             IconButton(
               tooltip: action,
@@ -83,6 +107,56 @@ class CrewGroupHeader extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The question of the group's repositories: it owns its text controller, so the closing animation never reads a
+/// disposed one.
+class _ProjectsDialog extends StatefulWidget {
+  const _ProjectsDialog({required this.group});
+  final CrewGroup group;
+
+  @override
+  State<_ProjectsDialog> createState() => _ProjectsDialogState();
+}
+
+class _ProjectsDialogState extends State<_ProjectsDialog> {
+  late final _controller = TextEditingController(
+    text: widget.group.projects.join(' '),
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return AlertDialog(
+      title: Text(l.mobile_crew_status_group_projects_title(widget.group.name)),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLines: 4,
+        keyboardType: TextInputType.url,
+        decoration: InputDecoration(
+          helperText: l.mobile_crew_status_group_projects_hint,
+          helperMaxLines: 3,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l.common_action_cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text),
+          child: Text(l.common_action_save),
+        ),
+      ],
     );
   }
 }

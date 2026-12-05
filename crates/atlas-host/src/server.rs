@@ -1214,7 +1214,10 @@ pub(crate) async fn answer(
         cmd @ (HostCmd::CrewmatePause { .. }
         | HostCmd::CrewmateResume { .. }
         | HostCmd::CrewmateArchive { .. }
-        | HostCmd::CrewmateTask { .. }) => {
+        | HostCmd::CrewmateTask { .. }
+        | HostCmd::CrewmateCreate { .. }
+        | HostCmd::CrewmateUpdate { .. }
+        | HostCmd::CrewmateTriggersSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
         // Crew groups fail with codes a client writes its own sentence from (`crew.group.*`).
@@ -1525,8 +1528,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
                 .map_err(String::from)
         }
         crewmate @ (HostCmd::CrewmateList {}
-        | HostCmd::CrewmateCreate { .. }
-        | HostCmd::CrewmateUpdate { .. }
         | HostCmd::CrewmateDelete { .. }
         | HostCmd::CrewmateAttachmentPut { .. }
         | HostCmd::CrewmateAttachment { .. }
@@ -1535,7 +1536,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateMemory { .. }
         | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateRoutineSet { .. }
-        | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateSecretSet { .. }
         | HostCmd::CrewmateAnswer { .. }
         | HostCmd::CrewmateUsage { .. }
@@ -1627,6 +1627,9 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateResume { .. }
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
+        | HostCmd::CrewmateCreate { .. }
+        | HostCmd::CrewmateUpdate { .. }
+        | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }
         | HostCmd::GroupUpdate { .. }

@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::logs::{self, MinLevel};
-use crate::control::{self, Caller, NOT_RUNNING};
+use crate::control::{self, Caller};
 use crate::runtime::service::ServiceState;
 use crate::status;
 
@@ -17,6 +17,11 @@ const WAIT_POLL: Duration = Duration::from_millis(500);
 /// A control command is only reported once the heartbeat shows the service left
 /// its pre-command state, so wait_ready right after restart can't race the old "running".
 const SETTLE_GRACE: Duration = Duration::from_millis(1500);
+
+/// What an agent is told when nothing runs: it can start the stack itself.
+const NOT_RUNNING: &str = "atlas dev is not running; start it with atlas_up";
+/// Longest `atlas_up` waits for the runner's first heartbeat once its socket answers.
+const UP_HEARTBEAT: Duration = Duration::from_secs(30);
 
 /// Outcome of a tool: text for the agent, or an error text (`isError: true`).
 pub type ToolResult = Result<String, String>;
@@ -68,9 +73,21 @@ const TOOLS: &[ToolDef] = &[
         control: None,
     },
     ToolDef {
+        name: "atlas_up",
+        description: "Start this project's stack in the background (the `atlas dev --detach` runner) and return its status once the runner is up and has written its first heartbeat. Idempotent: when atlas dev is already running (yours or the developer's) it starts nothing and returns the current status with `started: false`. Pass `wait_ready: true` to also block until every service is running and healthy (same wait as atlas_wait_ready, `timeout_s` 1-600, default 60); otherwise services are still starting: call atlas_wait_ready. The developer's later `atlas dev` attaches to this runner instead of starting a second one, and `atlas down` stops it; there is NO tool that stops the whole stack. This is the only way for you to start the stack: never run `atlas dev` in a shell. Needs a valid atlas.yaml (or a detectable project); an invalid one is returned as the error. The project's `agents:` policy may deny it (key `up`, allowed by default): then ask the developer to start it.",
+        schema: schema_up,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_reload",
+        description: "Re-read atlas.yaml and atlas.local.yaml in the running `atlas dev` runner (the one atlas_up starts; an `atlas dev` that owns a terminal cannot reload) and apply only what changed: services whose block changed are restarted, new ones are started (after their dependencies), removed ones are stopped, every other service keeps running with the same pid. The file is validated like `atlas config check` first: when it is invalid nothing changes and the error is returned. Returns {reloaded, added, removed, restarted, unchanged, needs_restart}: actions and `env_files` follow the new file; `needs_restart` names what only a new `atlas dev` applies (`agents`, `infra`, `tunnel`). A terminal attached to the runner keeps its old service list until it attaches again. Call atlas_wait_ready afterwards. Errors if atlas dev is not running (use atlas_up). The project's `agents:` policy may deny it (key `reload`, allowed by default): then ask the developer to run it.",
+        schema: schema_no_args,
+        control: Some("reload"),
+    },
+    ToolDef {
         name: "atlas_restart_service",
-        description: "Restart one service in the running `atlas dev` (stop, then start). Returns once the request is accepted; use atlas_wait_ready to wait for it to come back. Errors if atlas dev is not running. The project's `agents:` policy may deny it: then ask the developer to run it.",
-        schema: schema_service,
+        description: "Restart one service in the running `atlas dev` (stop, then start). Returns once the request is accepted, unless `wait: true`: then it also blocks until the service is running and healthy again (same wait as atlas_wait_ready, `timeout_s` 1-600, default 60) and fails with its last errors when it does not come back. Without `wait`, call atlas_wait_ready to wait for it. Errors if atlas dev is not running (atlas_up starts it). The project's `agents:` policy may deny it: then ask the developer to run it.",
+        schema: schema_restart,
         control: Some("restart_service"),
     },
     ToolDef {
@@ -181,6 +198,30 @@ fn schema_service() -> Value {
     })
 }
 
+fn schema_restart() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "service": {"type": "string", "description": "Service name exactly as in atlas.yaml (see atlas_config)."},
+            "wait": {"type": "boolean", "default": false, "description": "Block until the service is running and healthy again."},
+            "timeout_s": {"type": "integer", "minimum": 1, "maximum": MAX_WAIT_SECS, "default": DEFAULT_WAIT_SECS, "description": "With `wait`: give up after this many seconds (default 60, max 600)."}
+        },
+        "required": ["service"],
+        "additionalProperties": false
+    })
+}
+
+fn schema_up() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "wait_ready": {"type": "boolean", "default": false, "description": "Also block until every service is running and healthy (a started stack is otherwise still starting)."},
+            "timeout_s": {"type": "integer", "minimum": 1, "maximum": MAX_WAIT_SECS, "default": DEFAULT_WAIT_SECS, "description": "With `wait_ready`: give up after this many seconds (default 60, max 600)."}
+        },
+        "additionalProperties": false
+    })
+}
+
 fn schema_metrics() -> Value {
     json!({
         "type": "object",
@@ -270,6 +311,7 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
         return control_tool(root, cmd, args, caller).await;
     }
     match name {
+        "atlas_up" => up_tool(root, args, caller).await,
         "atlas_status" => status_tool(root),
         "atlas_metrics" => metrics_tool(root, args),
         "atlas_logs" => logs_tool(root, args),
@@ -335,6 +377,9 @@ fn status_json(root: &Path) -> Value {
         Err(reason) => json!({
             "running": false,
             "reason": reason,
+            // Why the run that wrote this status file ended: `quit by user`, `signal SIGTERM from pid N`,
+            // `panic: ...`. Null when it left no word (SIGKILL, a crash of the OS, never ran).
+            "last_exit": crate::runtime::last_exit::read(root),
             "hint": NOT_RUNNING,
         }),
     };
@@ -571,12 +616,127 @@ pub(crate) fn config_tool(root: &Path) -> ToolResult {
 }
 
 async fn control_tool(root: &Path, cmd: &str, args: &Value, caller: &Caller) -> ToolResult {
-    let resp = control::call_as(root, cmd, args.clone(), caller).await?;
-    if resp.ok {
-        Ok(serde_json::to_string_pretty(&resp.data.unwrap_or(Value::Null)).unwrap_or_default())
-    } else {
-        Err(resp.error.unwrap_or_else(|| "request failed".into()))
+    let resp = control::call_as(root, cmd, args.clone(), caller)
+        .await
+        .map_err(|e| {
+            if e == control::NOT_RUNNING {
+                NOT_RUNNING.into()
+            } else {
+                e
+            }
+        })?;
+    if !resp.ok {
+        return Err(resp.error.unwrap_or_else(|| "request failed".into()));
     }
+    let mut data = resp.data.unwrap_or(Value::Null);
+    if cmd == "restart_service"
+        && let Some(service) = opt_str(args, "service")?
+    {
+        if args.get("wait").and_then(Value::as_bool).unwrap_or(false) {
+            let wait_args = json!({"service": service, "timeout_s": args.get("timeout_s")});
+            match wait_ready(root, &wait_args).await {
+                Ok(ready) => data["ready"] = ready.into(),
+                Err(e) => return Err(format!("restarted, but not ready: {e}")),
+            }
+        } else {
+            data["next"] = format!(
+                "restart is queued: atlas_wait_ready {{\"service\": \"{service}\"}} waits for it (or pass wait: true)"
+            )
+            .into();
+        }
+    }
+    Ok(serde_json::to_string_pretty(&data).unwrap_or_default())
+}
+
+/// `atlas_up`: make sure a runner owns this project and report its status.
+///
+/// A stack that already runs answers on its socket, so its own gate applies the `agents:`
+/// policy and audits the call like any control tool. With nothing running there is no socket
+/// and no gate: the policy is read from the file here, the runner is started as
+/// `atlas dev --detach` (what Atlas Desktop and hostd do) and the call is audited once the new
+/// run owns its audit file (it starts a fresh one).
+async fn up_tool(root: &Path, args: &Value, caller: &Caller) -> ToolResult {
+    let wait = args
+        .get("wait_ready")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    // Reject a bad timeout before starting anything.
+    opt_u64(args, "timeout_s")?;
+    let started = match control::call_as(root, control::UP, json!({}), caller).await {
+        Ok(resp) if resp.ok => false,
+        Ok(resp) => return Err(resp.error.unwrap_or_else(|| "request failed".into())),
+        Err(e) if e == control::NOT_RUNNING => start_stack(root, caller).await?,
+        Err(e) => return Err(e),
+    };
+    let mut v = status_json(root);
+    v["started"] = started.into();
+    if wait {
+        match wait_ready(root, args).await {
+            Ok(ready) => {
+                // The status taken before the wait still shows `starting`.
+                v = status_json(root);
+                v["started"] = started.into();
+                v["ready"] = ready.into();
+            }
+            Err(e) => {
+                let verb = if started {
+                    "started"
+                } else {
+                    "already running"
+                };
+                return Err(format!("atlas dev {verb}, but not ready: {e}"));
+            }
+        }
+    } else if started {
+        v["hint"] = "services are still starting: atlas_wait_ready waits for them".into();
+    }
+    Ok(serde_json::to_string_pretty(&v).unwrap_or_default())
+}
+
+/// Start the runner for a project nothing runs for. `true` when this call started it, `false`
+/// when another starter won the race and its runner is the one answering now.
+async fn start_stack(root: &Path, caller: &Caller) -> Result<bool, String> {
+    use crate::control::audit::{self, AuditEntry, Outcome};
+    let log_dir = crate::runtime::log_dir(root);
+    let record = |result, detail: Option<String>| {
+        audit::record(
+            &log_dir,
+            &AuditEntry::new(caller, control::UP, "stack", &json!({}), result, detail),
+        );
+    };
+    // English: a program reads this.
+    let (cfg, _) = crate::config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
+        .map_err(|e| format!("{e:#}"))?;
+    if caller.is_agent()
+        && let crate::config::Verdict::Denied(msg) = cfg.agents.decide(control::UP, "stack", &[])
+    {
+        record(Outcome::Denied, Some(msg.clone()));
+        return Err(msg);
+    }
+    let started = match crate::runner::detach_cli(root).await {
+        Ok(()) => true,
+        // Lost the race to another starter: its runner is up (or coming up), nothing to start.
+        Err(_) if control::info(root).await.is_some() => false,
+        Err(e) => {
+            record(Outcome::Error, Some(e.clone()));
+            return Err(e);
+        }
+    };
+    // The socket answers before the first heartbeat: wait for the status a caller reads next.
+    let deadline = tokio::time::Instant::now() + UP_HEARTBEAT;
+    while status::live_snapshot(root).is_err() {
+        if tokio::time::Instant::now() >= deadline {
+            let e = format!(
+                "atlas dev started but wrote no heartbeat in {}s: see .logs/runner.log",
+                UP_HEARTBEAT.as_secs()
+            );
+            record(Outcome::Error, Some(e.clone()));
+            return Err(e);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    record(Outcome::Allowed, None);
+    Ok(started)
 }
 
 /// Pure readiness verdict over a status snapshot.
@@ -793,6 +953,8 @@ mod tests {
                 "atlas_logs",
                 "atlas_logs_search",
                 "atlas_config",
+                "atlas_up",
+                "atlas_reload",
                 "atlas_restart_service",
                 "atlas_stop_service",
                 "atlas_start_service",
@@ -871,6 +1033,51 @@ mod tests {
         let v: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(v["running"], false);
         assert!(v["hint"].as_str().unwrap().contains("not running"));
+    }
+
+    /// #838 item 6: after the runner is gone `atlas_status` says why. The status file is produced by the real
+    /// manager and the cause by the real writer, then read through the tool.
+    #[tokio::test]
+    async fn status_of_a_stopped_run_carries_last_exit() {
+        let d = tempfile::TempDir::new().unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut m = crate::runtime::ServiceManager::new(
+            d.path().to_path_buf(),
+            &crate::config::ProjectConfig {
+                name: "t".into(),
+                ..Default::default()
+            },
+            tx,
+        );
+        m.check_health().await; // the heartbeat writes .logs/.tui-status.json
+        let live = call(d.path(), "atlas_status", &json!({})).await.unwrap();
+        let live: Value = serde_json::from_str(&live).unwrap();
+        assert_eq!(live["running"], true, "{live}");
+        assert!(
+            live.get("last_exit").is_none(),
+            "a live run has no last exit: {live}"
+        );
+
+        // The run ends: record the cause and let the process "die" (a pid that is not alive).
+        crate::runtime::last_exit::record(m.log_dir(), "signal SIGTERM from pid 4182");
+        let path = d.path().join(".logs/.tui-status.json");
+        let mut file: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        file["pid"] = json!(999_999);
+        std::fs::write(&path, file.to_string()).unwrap();
+        let out = call(d.path(), "atlas_status", &json!({})).await.unwrap();
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["running"], false);
+        assert_eq!(v["last_exit"], "signal SIGTERM from pid 4182", "{v}");
+        assert!(v["reason"].as_str().unwrap().contains("not alive"), "{v}");
+    }
+
+    #[tokio::test]
+    async fn status_without_any_run_has_a_null_last_exit() {
+        let d = tempfile::TempDir::new().unwrap();
+        let out = call(d.path(), "atlas_status", &json!({})).await.unwrap();
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert!(v["last_exit"].is_null(), "{v}");
     }
 
     #[tokio::test]

@@ -15,6 +15,7 @@ import {
 	hasGroupStatus,
 	layout,
 	parseGroups,
+	parseProjectsInput,
 	visibleGroups,
 } from "./groups.ts";
 import { shortcutOrder } from "./crewmateOrder.ts";
@@ -273,4 +274,14 @@ describe("GroupsReader", () => {
 			),
 		).toHaveLength(parseGroups(fixture.group_list).length);
 	});
+});
+
+// #806: what the owner types in the group's repositories question becomes the list hostd normalizes and checks.
+test("the repositories a person types: spaces or commas separate them, a lone dash is the empty list", () => {
+	expect(
+		parseProjectsInput("https://github.com/a/b  git@github.com:a/c.git,https://github.com/a/d\n"),
+	).toEqual(["https://github.com/a/b", "git@github.com:a/c.git", "https://github.com/a/d"]);
+	expect(parseProjectsInput("-")).toEqual([]);
+	expect(parseProjectsInput("  ")).toEqual([]);
+	expect(parseProjectsInput("https://github.com/a/-")).toEqual(["https://github.com/a/-"]);
 });

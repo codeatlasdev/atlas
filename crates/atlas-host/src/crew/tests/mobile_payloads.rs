@@ -31,6 +31,15 @@ fn fixture(name: &str, live: &Value) {
     );
 }
 
+/// `memory_budget` of the settings reply is the sum of the caps and the memory of the machine the test runs on
+/// (none on a Mac): the shape is the real one, the numbers are fixed so the fixture is the same on every runner.
+fn pin_machine(settings: &mut Value) {
+    let b = &mut settings["memory_budget"];
+    assert!(b["caps_sum"].is_u64(), "{b}");
+    assert!(b["over"].is_boolean(), "{b}");
+    *b = json!({"caps_sum": 3u64 << 30, "mem_total": 16u64 << 30, "over": false});
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn audit_fixtures_are_real_payloads() {
     let _bin_lock = lock_agent_bin().await;
@@ -211,8 +220,9 @@ async fn usage_limits_and_settings_fixtures_are_real_payloads() {
     fixture("engine_limits.json", &limits);
 
     // The default (nothing saved), then an explicit model: both shapes the settings screen reads.
-    let default = client.call("crew_settings_get", json!({})).await.unwrap();
+    let mut default = client.call("crew_settings_get", json!({})).await.unwrap();
     assert_eq!(default["short_replies"], true, "{default}");
+    pin_machine(&mut default);
     fixture("crew_settings.json", &default);
     client
         .call(
@@ -221,8 +231,9 @@ async fn usage_limits_and_settings_fixtures_are_real_payloads() {
         )
         .await
         .unwrap();
-    let custom = client.call("crew_settings_get", json!({})).await.unwrap();
+    let mut custom = client.call("crew_settings_get", json!({})).await.unwrap();
     assert_eq!(custom["short_replies"], false, "{custom}");
+    pin_machine(&mut custom);
     fixture("crew_settings_custom.json", &custom);
 
     client.call("shutdown", json!({})).await.ok();

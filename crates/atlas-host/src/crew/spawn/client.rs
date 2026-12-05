@@ -8,6 +8,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use super::cgroup::Oom;
 use super::protocol::{GitReq, Request, Response, SpawnReq};
 use super::wire;
 
@@ -136,14 +137,22 @@ impl Client {
         self.wait_oom(session).map(|(e, c, _)| (e, c))
     }
 
-    /// [`Client::wait`] plus the cap the session was OOM-killed under, if it was.
-    pub fn wait_oom(&self, session: u64) -> io::Result<(bool, Option<i32>, Option<u64>)> {
+    /// [`Client::wait`] plus the cap the session was OOM-killed under and the setting that set it, if it was.
+    pub fn wait_oom(&self, session: u64) -> io::Result<(bool, Option<i32>, Option<Oom>)> {
         match self.call(&Request::Wait { session })?.0 {
             Response::Exit {
                 exited,
                 code,
                 oom_cap,
-            } => Ok((exited, code, oom_cap)),
+                oom_source,
+            } => Ok((
+                exited,
+                code,
+                oom_cap.map(|cap| Oom {
+                    cap,
+                    source: oom_source.unwrap_or_default(),
+                }),
+            )),
             other => Err(unexpected(other)),
         }
     }
@@ -159,6 +168,27 @@ impl Client {
     /// Set the cap of every agent, in bytes.
     pub fn set_memory_cap(&self, bytes: u64) -> io::Result<super::cgroup::Status> {
         match self.call(&Request::SetMemoryCap { bytes })?.0 {
+            Response::MemoryCap(s) => Ok(s),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Give `user`'s leaf a cap of its own, or with `None` the common one (#807); `source` names the setting.
+    pub fn set_user_memory_cap(
+        &self,
+        user: &str,
+        bytes: Option<u64>,
+        source: super::cgroup::CapSource,
+    ) -> io::Result<super::cgroup::Status> {
+        let user = user.to_string();
+        match self
+            .call(&Request::SetUserMemoryCap {
+                user,
+                bytes,
+                source,
+            })?
+            .0
+        {
             Response::MemoryCap(s) => Ok(s),
             other => Err(unexpected(other)),
         }

@@ -3,9 +3,10 @@
 
 use serde_json::{Value, json};
 
+use super::super::store::limits::MAX_CONCURRENCY;
 use super::super::store::{Mode, Routine, Trigger, TriggerKind};
 use super::super::{events, now_s, schedule, triggers};
-use crate::protocol::Failure;
+use crate::protocol::{Failure, invalid_argument};
 use crate::server::Hub;
 
 /// `CrewmateMemory`
@@ -200,6 +201,10 @@ pub(crate) fn get(hub: &Hub) -> Result<Value, String> {
         "public_url": settings.public_url,
         // What agents run under now, or why there is no cap: asked of the helper, never assumed.
         "memory_cap": super::super::memory_cap::report(hub),
+        // What the caps of the agents that can run at once add up to, next to the machine's memory (#807).
+        "memory_budget": super::super::memory_cap::budget(hub),
+        // What the limited groups take of `max_agents`; the other crewmates share the rest.
+        "group_slots": hub.crew.store.group_slot_sum(None),
     }))
 }
 
@@ -217,7 +222,7 @@ pub(crate) struct SettingsIn {
 }
 
 /// `CrewSettingsSet`
-pub(crate) async fn set(hub: &Hub, input: SettingsIn) -> Result<Value, String> {
+pub(crate) async fn set(hub: &Hub, input: SettingsIn) -> Result<Value, Failure> {
     let SettingsIn {
         short_replies,
         short_replies_model,
@@ -229,6 +234,13 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn) -> Result<Value, String> {
     } = input;
     if max_agents == Some(0) {
         return Err("max_agents must be at least 1: 0 would stop every task".into());
+    }
+    // The limited groups keep their slots: the server's limit never goes under what they add up to.
+    if let Some(n) = max_agents {
+        hub.crew
+            .store
+            .check_group_slots(n)
+            .map_err(super::groups::failure)?;
     }
     let memory_max = agent_memory_max
         .map(super::super::memory_cap::parse_setting)
@@ -310,4 +322,90 @@ pub(crate) fn engine_limits() -> Result<Value, String> {
         "message": "no machine-readable quota or rate-limit information is exposed by any supported engine CLI",
         "limits": {}
     }))
+}
+
+/// `CrewmateLimitsSet`: what one crewmate may use, `crew/<id>/limits.json` (#807). `memory_max` of `0` takes the
+/// limit off (the group's, then the server's cap apply); a value no agent could run under is refused. Replies with
+/// the crewmate as `crewmate_list` shows it.
+pub(crate) async fn set_limits(
+    hub: &Hub,
+    id: &str,
+    memory_max: Option<u64>,
+    concurrency: Option<usize>,
+) -> Result<Value, Failure> {
+    let store = &hub.crew.store;
+    let crewmate = store
+        .load_crewmate(id)
+        .map_err(|_| format!("crewmate {id} not found"))?;
+    let memory = memory_max
+        .map(super::super::memory_cap::parse_setting)
+        .transpose()
+        .map_err(|e| invalid_argument("memory_max", "invalid", e))?;
+    // `0` takes it off (one task at a time).
+    let tasks = match concurrency {
+        None => None,
+        Some(0) => Some(None),
+        Some(n) if n > MAX_CONCURRENCY => {
+            return Err(invalid_argument(
+                "concurrency",
+                "invalid",
+                format!("concurrency must be at most {MAX_CONCURRENCY}"),
+            )
+            .into());
+        }
+        Some(n) => Some((n > 1).then_some(n)),
+    };
+    // Each task works in a worktree of the crewmate's clone: a folder or no project has none to give.
+    if tasks.is_some_and(|t| t.is_some())
+        && !matches!(
+            crewmate.project,
+            Some(super::super::store::ProjectRef::Git { .. })
+        )
+    {
+        return Err(invalid_argument(
+            "concurrency",
+            "invalid",
+            "several tasks at once need a crewmate with a Git project: each works in its own worktree",
+        )
+        .into());
+    }
+    let (before, after) = store
+        .update_crewmate_limits(id, |l| {
+            if let Some(m) = memory {
+                l.memory_max = m;
+            }
+            if let Some(t) = tasks {
+                l.concurrency = t;
+            }
+        })
+        .map_err(|e| format!("limits: {e}"))?;
+    for (field, from, to) in [
+        (
+            "memory_max",
+            json!(before.memory_max),
+            json!(after.memory_max),
+        ),
+        (
+            "concurrency",
+            json!(before.concurrency),
+            json!(after.concurrency),
+        ),
+    ] {
+        if from != to {
+            hub.crew.audit.record(
+                Some(id),
+                "config_changed",
+                json!({"field": field, "from": from, "to": to}),
+            );
+        }
+    }
+    if before != after {
+        // A leaf that exists is rewritten at once (the cap is per task slot, so concurrency moves it too).
+        super::super::memory_cap::apply_async(hub, Some(id)).await;
+        // More tasks may run now.
+        hub.crew.agent_slots.wake();
+        super::super::runner::limits_changed(hub, id);
+        hub.broadcast(events::crewmate_updated(id));
+    }
+    Ok(super::crewmates::crewmate_json(hub, crewmate))
 }

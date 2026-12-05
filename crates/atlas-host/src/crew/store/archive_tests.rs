@@ -1002,13 +1002,22 @@ fn an_imported_group_keeps_keys_it_does_not_know_and_its_files_are_private() {
     let (_t, src, alpha, _beta) = grouped();
     let path = src.groups_dir().join(format!("{}.json", alpha.id));
     let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    v["from_the_future"] = serde_json::json!({"x": 1});
+    // Limits are sized to the server that holds the group: the archive's are not carried over (#807).
     v["max_agents"] = 2.into();
+    v["agent_memory_max"] = (2u64 << 30).into();
     std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
     let bytes = export_groups(&src, &[], &[&alpha.id], false);
     let t2 = tempfile::tempdir().unwrap();
     let dst = CrewStore::new(t2.path());
     archive::import(&dst, &bytes[..], false).unwrap();
-    assert_eq!(dst.load_group(&alpha.id).unwrap().extra["max_agents"], 2);
+    let imported = dst.load_group(&alpha.id).unwrap();
+    assert_eq!(
+        imported.extra["from_the_future"],
+        serde_json::json!({"x": 1})
+    );
+    assert_eq!(imported.max_agents, None);
+    assert_eq!(imported.agent_memory_max, None);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

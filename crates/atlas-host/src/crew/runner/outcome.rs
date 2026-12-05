@@ -115,12 +115,12 @@ pub(super) async fn wait_for_outcome(
                     // Said in words: an OOM kill is a bare "exit 137" otherwise, and the owner
                     // needs to know which setting to raise (#296).
                     let s = session.clone();
-                    let oom = tokio::task::spawn_blocking(move || s.oom_cap())
+                    let oom = tokio::task::spawn_blocking(move || s.oom())
                         .await
                         .ok()
                         .flatten();
-                    if let Some(cap) = oom {
-                        return (Err(crate::crew::spawn::cgroup::oom_reason(cap)), steps);
+                    if let Some(oom) = oom {
+                        return (Err(crate::crew::spawn::cgroup::oom_reason(oom)), steps);
                     }
                     return (Err(format!(
                         "agent exited (code {})",

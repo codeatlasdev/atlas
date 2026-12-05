@@ -204,10 +204,10 @@ impl Session {
 
     /// The memory cap this session's agent was killed under by the kernel, when it was (#296): only
     /// an agent running as its crewmate's user under the spawn helper has one. Blocking (one socket call).
-    pub fn oom_cap(&self) -> Option<u64> {
+    pub fn oom(&self) -> Option<crate::crew::spawn::cgroup::Oom> {
         #[cfg(unix)]
         {
-            self.iso.as_ref()?.oom_cap()
+            self.iso.as_ref()?.oom()
         }
         #[cfg(not(unix))]
         {

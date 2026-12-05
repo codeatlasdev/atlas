@@ -15,7 +15,7 @@ use crate::HostClient;
 use crate::crew::github::TEST_GITHUB_API;
 use crate::crew::triggers::TEST_GITHUB_POLL;
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .args([
             "-c",
@@ -38,7 +38,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 /// A remote served from disk: `main` with a tracked `README.md`, and `feat/parser` one commit ahead of it.
-fn remote(root: &Path) -> String {
+pub(super) fn remote(root: &Path) -> String {
     let src = root.join("src");
     std::fs::create_dir_all(&src).unwrap();
     git(&src, &["init", "-q", "-b", "main"]);
@@ -77,7 +77,7 @@ async fn send(client: &HostClient, crewmate: &str, prompt: &str) -> String {
 }
 
 /// The shared clone hostd made for the crewmate's project.
-fn shared_clone(hostd: &Path) -> PathBuf {
+pub(super) fn shared_clone(hostd: &Path) -> PathBuf {
     std::fs::read_dir(hostd.join("projects"))
         .unwrap()
         .next()

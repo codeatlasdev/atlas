@@ -308,6 +308,7 @@ async fn a_private_repository_reaches_a_crewmate_through_hostds_mirror_and_the_t
         branch: None,
         pr_branch: None,
         resume: false,
+        task_branch: None,
     };
     crate::crew::project::start_task(&work, &cm.git, m.as_ref(), &task)
         .await

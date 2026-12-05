@@ -1220,6 +1220,10 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateTriggersSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
+        // Settings and limits that can be over what the server has (`crew.group.slots_over_server`).
+        cmd @ (HostCmd::CrewSettingsSet { .. } | HostCmd::CrewmateLimitsSet { .. }) => {
+            crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
+        }
         // Crew groups fail with codes a client writes its own sentence from (`crew.group.*`).
         cmd @ (HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }
@@ -1560,24 +1564,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewPause {}
         | HostCmd::CrewResume {}
         | HostCmd::CrewSettingsGet {}
-        | HostCmd::CrewEngineStatus { .. }
-        | HostCmd::CrewSettingsSet { .. }) => {
-            // Where GitHub sends the App's payloads (private repos' issues and comments) is the owner's to choose at
-            // the computer: a phone's scope does not reach it, like the App's own setup.
-            if matches!(
-                crewmate,
-                HostCmd::CrewSettingsSet {
-                    public_url: Some(_),
-                    ..
-                }
-            ) && hub.origin_of(conn_id).starts_with("phone:")
-            {
-                return Err(
-                    "the public webhook URL is set on the computer, not from a phone".into(),
-                );
-            }
-            crate::crew::handle(hub, crewmate).await
-        }
+        | HostCmd::CrewEngineStatus { .. }) => crate::crew::handle(hub, crewmate).await,
         HostCmd::CrewEngineLogin { engine, crewmate } => {
             if !hub.crew_host {
                 return Err("this computer is not a crew server (atlas crew install)".into());
@@ -1633,6 +1620,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateResume { .. }
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
+        | HostCmd::CrewSettingsSet { .. }
+        | HostCmd::CrewmateLimitsSet { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
         | HostCmd::CrewmateTriggersSet { .. }

@@ -22,19 +22,45 @@ pub fn work_dir(base_dir: &Path, crewmate_id: &str) -> PathBuf {
     crewmate_dir_in(base_dir, crewmate_id).join("work")
 }
 
+/// `<base>/crew/<id>/tasks/`, or `/var/lib/atlas-cm/<slug>/tasks` for a crewmate that runs as its own user: where the
+/// worktrees of tasks that run beside others live (#802). Provisioning makes the isolated one (root's slug dir cannot
+/// be written by the crewmate).
+pub fn tasks_dir(base_dir: &Path, crewmate_id: &str, iso: Option<&Isolated>) -> PathBuf {
+    match iso {
+        Some(iso) => iso.tasks(),
+        None => crewmate_dir_in(base_dir, crewmate_id).join("tasks"),
+    }
+}
+
+/// The worktree made for `task_id` alone, when it has one (a crewmate that runs several tasks at once gives each its own).
+fn own_tree(
+    base_dir: &Path,
+    crewmate_id: &str,
+    task_id: Option<&str>,
+    iso: Option<&Isolated>,
+) -> Option<PathBuf> {
+    let task_id = task_id.filter(|t| crate::crew::pane::is_plain_name(t))?;
+    // tree-access: stat of an entry of `tasks/`, under the store or the root-owned slug dir; nothing is opened or followed
+    let dir = tasks_dir(base_dir, crewmate_id, iso).join(task_id);
+    dir.is_dir().then_some(dir)
+}
+
 /// The tree a task of crewmate `crewmate_id` runs in: `/var/lib/atlas-cm/<slug>/work` when the crewmate runs as its own
 /// user (the agent cannot enter the crew home), else [`work_dir`]. `task_id` is the task, or `None` for code that has no
 /// task in hand and wants the crewmate's own tree (its file watcher, its shell, `locate`).
 ///
-/// The one place that decides which tree a task works in. Today a crewmate runs one task at a time in one tree, so every
-/// task gets the same one (each starts clean at its base, [`start_task`]); concurrent tasks (#802, PR 2) give each its own
-/// slot, and only this function changes.
+/// The one place that decides which tree a task works in. A task that has a worktree of its own (a crewmate that runs
+/// several tasks at once, #802: [`add_task_tree`]) works there, for as long as it lives; every other task gets the
+/// crewmate's tree (each starts clean at its base, [`start_task`]).
 pub fn task_tree(
     base_dir: &Path,
     crewmate_id: &str,
-    _task_id: Option<&str>,
+    task_id: Option<&str>,
     iso: Option<&Isolated>,
 ) -> PathBuf {
+    if let Some(own) = own_tree(base_dir, crewmate_id, task_id, iso) {
+        return own;
+    }
     match iso {
         Some(iso) => iso.work(),
         None => work_dir(base_dir, crewmate_id),
@@ -235,6 +261,10 @@ pub struct TaskStart<'a> {
     /// The branch of the pull request the task is about (a failed check, a review comment): the base instead of
     /// the project's, when the remote has it. Already a plain ref name (`triggers::github_events::pr_branch`).
     pub pr_branch: Option<&'a str>,
+    /// A worktree made for this task alone (see [`add_task_tree`]) gets a local branch of its own, `<this>/<base>`: git
+    /// allows a branch in one worktree only, and the crewmate's own tree has the other. A fresh worktree has nothing of a
+    /// previous task to keep.
+    pub task_branch: Option<&'a str>,
     /// The task runs again after a restart (or after a wait for an answer): it continues its own work, so its tree is
     /// left as it is.
     pub resume: bool,
@@ -292,11 +322,28 @@ pub async fn start_task(
             .trim_start_matches("origin/")
             .to_string(),
     };
-    let local = if git.is_crewmate() {
-        base.clone()
-    } else {
-        format!("atlas/{}/{base}", t.crewmate_id)
+    let local = match t.task_branch {
+        Some(own) => format!("{own}/{base}"),
+        None if git.is_crewmate() => base.clone(),
+        None => format!("atlas/{}/{base}", t.crewmate_id),
     };
+
+    // A worktree made for this task has nothing to keep: straight to its base.
+    if t.task_branch.is_some() {
+        g.out(
+            &[
+                "checkout",
+                "-q",
+                "-B",
+                &local,
+                "--track",
+                &format!("origin/{base}"),
+            ],
+            true,
+        )
+        .await?;
+        return Ok(vec![]);
+    }
 
     // What the last task left: edits and new files, and commits no remote has (on HEAD, or on the branch about to be
     // reset). Each goes on a branch of its own first.
@@ -345,6 +392,107 @@ pub async fn start_task(
         true,
     )
     .await?;
+    Ok(kept)
+}
+
+/// The local branch of the worktree made for `task_id` of `crewmate_id` (its base follows, see [`TaskStart::task_branch`]).
+pub fn task_branch(crewmate_id: &str, task_id: &str) -> String {
+    format!("atlas/{crewmate_id}/task-{}", ref_part(task_id))
+}
+
+/// Make the worktree of one task of a crewmate that runs several at once and put it on the task's base: `<tasks dir>/<task>`,
+/// a linked worktree of the crewmate's own tree `main` (so of its clone, or of the shared clone), with nothing checked out
+/// until [`start_task`] (with [`TaskStart::task_branch`]) does. One at a time per repository: two checkouts that set up a
+/// tracking branch at once both write the repository's config and one fails on its lock. `git` runs it (the crewmate itself
+/// for an isolated one). A tree that is already there (a restart) is only fetched.
+pub async fn start_task_tree(
+    main: &Path,
+    tree: &Path,
+    git: &Git,
+    mirror: Option<&Mirror>,
+    t: &TaskStart<'_>,
+) -> Result<Vec<String>, String> {
+    let lock = checkout_lock(main);
+    let _one_at_a_time = lock.lock().await;
+    // tree-access: stat of the task's own entry under `tasks/`
+    if !tree.join(".git").exists() {
+        let tree_str = tree.to_string_lossy().into_owned();
+        git_out(
+            git,
+            Some(main),
+            &["worktree", "add", "--no-checkout", "--detach", &tree_str],
+            false,
+        )
+        .await?;
+    }
+    start_task(tree, git, mirror, t).await
+}
+
+/// End of a task that had a worktree of its own: what is left in it (edits, new files, commits no remote has) goes on a
+/// branch `crew/<crewmate>/leftover-<task>` first, nothing is discarded, then the worktree and the task's local branch
+/// are removed. Returns the leftover branch, if there was anything to keep. A tree that cannot be kept is left where
+/// it is, with the reason (the task is over either way).
+pub async fn remove_task_tree(
+    main: &Path,
+    tree: &Path,
+    crewmate_id: &str,
+    task_id: &str,
+    git: &Git,
+) -> Result<Option<String>, String> {
+    let lock = checkout_lock(main);
+    let _one_at_a_time = lock.lock().await;
+    let g = Tree { git, work: tree };
+    let mut kept = None;
+    let dirty = !g.out(&["status", "--porcelain"], false).await?.is_empty();
+    if dirty || g.has_unpushed("HEAD", None).await {
+        let name = g
+            .free_branch(&format!(
+                "crew/{crewmate_id}/leftover-{}",
+                ref_part(task_id)
+            ))
+            .await?;
+        g.out(&["checkout", "-q", "-b", &name], false).await?;
+        if dirty {
+            g.out(&["add", "-A"], false).await?;
+            g.out(
+                &[
+                    "commit",
+                    "-q",
+                    "--no-verify",
+                    "--no-gpg-sign",
+                    "-m",
+                    // i18n-ignore: git commit message, machine output
+                    "Atlas crew: what the task left in its work tree",
+                ],
+                false,
+            )
+            .await?;
+        }
+        kept = Some(name);
+    }
+    let tree_str = tree.to_string_lossy().into_owned();
+    git_out(
+        git,
+        Some(main),
+        &["worktree", "remove", "--force", &tree_str],
+        false,
+    )
+    .await?;
+    let _ = git_out(git, Some(main), &["worktree", "prune"], false).await;
+    // The task's own branch only held what the leftover branch (or the remote) has by now.
+    let pattern = format!("refs/heads/{}/", task_branch(crewmate_id, task_id));
+    if let Ok(branches) = git_out(
+        git,
+        Some(main),
+        &["for-each-ref", "--format=%(refname:short)", &pattern],
+        false,
+    )
+    .await
+    {
+        for b in branches.lines().filter(|b| !b.is_empty()) {
+            let _ = git_out(git, Some(main), &["branch", "-D", b], false).await;
+        }
+    }
     Ok(kept)
 }
 
@@ -763,6 +911,7 @@ mod tests {
             branch: None,
             pr_branch: None,
             resume: false,
+            task_branch: None,
         };
         start_task(work, git, mirror, &t).await.unwrap();
     }
@@ -986,6 +1135,7 @@ mod tests {
             branch: Some("main"),
             pr_branch: None,
             resume: false,
+            task_branch: None,
         };
         let kept = start_task(&w, &git, None, &start).await.unwrap();
 

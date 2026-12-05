@@ -147,7 +147,9 @@ pub fn check_in(root: &str, req: &Request, body_len: usize) -> Result<(), Refuse
             .contains(sig)
             .then_some(())
             .ok_or(Refused::BadSignal(*sig)),
-        Request::Reap { user } => slug_of(user).map(|_| ()),
+        Request::Reap { user } | Request::SetUserMemoryCap { user, .. } => {
+            slug_of(user).map(|_| ())
+        }
         Request::Git(g) => check_git_in(root, g),
         Request::Wait { .. }
         | Request::Cwd { .. }

@@ -98,6 +98,7 @@ pub struct PlanCfg {
 /// <dir>/              root:root           0711   the crewmate (and hostd) only traverse it; nobody can replace what is in it
 /// <dir>/home          crewmate:crewmate   0700   $HOME: the engines' sign-ins
 /// <dir>/work          crewmate:crew-group 2770   setgid: hostd (group) writes, files keep the group
+/// <dir>/tasks         crewmate:crew-group 2770   a worktree per task when the crewmate runs several at once (#802)
 /// <dir>/crew-runtime  crew:crewmate       0750   hostd writes what the agent reads; the agent cannot change it
 /// <dir>/memory.md     crewmate:crew-group 0660   the agent appends, hostd edits
 /// ```
@@ -121,6 +122,11 @@ pub fn provision_plan(cfg: &PlanCfg, user: &str) -> Result<Vec<Step>, Refused> {
         },
         Step::Dir {
             path: dir.join("work"),
+            mode: 0o2770,
+            owner: Who::Crewmate,
+        },
+        Step::Dir {
+            path: dir.join("tasks"),
             mode: 0o2770,
             owner: Who::Crewmate,
         },
@@ -883,6 +889,7 @@ mod tests {
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d 711 Root",
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/home 700 CrewmatePrivate",
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/work 2770 Crewmate",
+                "dir /var/lib/atlas-cm/3f2a9c1e5b7d/tasks 2770 Crewmate",
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/crew-runtime 750 Crew",
                 "file /var/lib/atlas-cm/3f2a9c1e5b7d/memory.md 660 Crewmate",
                 "egress",
@@ -1135,6 +1142,7 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         for (name, kind, target, mode, before) in [
             ("memory.md", Kind::File, &secret_file, 0o660, 0o600),
             ("work", Kind::Dir, &secret_dir, 0o2770, 0o700),
+            ("tasks", Kind::Dir, &secret_dir, 0o2770, 0o700),
             ("home", Kind::Dir, &secret_dir, 0o700, 0o700),
             ("crew-runtime", Kind::Dir, &secret_dir, 0o750, 0o700),
         ] {

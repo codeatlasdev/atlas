@@ -1,7 +1,7 @@
 ---
 title: "Runtime"
 source: runtime.md
-source_sha: "ad67962e32e666d7028cdc4febb2e696bb2c7742"
+source_sha: "eb2f69c81736f8cce4d98f1052bee7a6a7e20c88"
 translation: machine
 ---
 
@@ -83,7 +83,7 @@ Uma vez por segundo, para todo serviço com filho vivo que está `running`, `deg
 
 ### Timeout de inicialização
 
-Um serviço iniciado que espera por uma porta, uma URL de `health` ou o `ready_log` mostra na barra lateral a nota `waiting for :3001 (12s)` / `waiting for ready_log (12s)`. Depois de `start_timeout` segundos (padrão 60), ele registra uma única nota `still starting after Ns: waiting for …` no log, a nota da barra lateral vira `start timeout: still waiting for …` e um serviço `critical` gera o alerta crítico. Nada é encerrado; o serviço continua tentando e vira `running` assim que o probe passa.
+Um serviço iniciado que espera por uma porta, uma URL de `health` ou o `ready_log` mostra na barra lateral a nota `waiting for :3001 (12s)` / `waiting for ready_log (12s)`. Depois de `start_timeout` segundos (padrão 60), o serviço é marcado como `failed` com uma nota que diz o que ele esperava e o que conferir (`start timeout: nothing accepted connections on :3001 (127.0.0.1 or ::1) within 60s. Check the service listens on that port, or raise start_timeout`), e um serviço `critical` gera o alerta crítico. O processo não é encerrado: se a porta abrir (ou a linha do `ready_log` chegar) com atraso, o serviço vira `running` e a falha é limpa. A sonda de porta aceita qualquer família de loopback, então um servidor de desenvolvimento ligado a `localhost` que escuta só em `::1` conta como no ar.
 
 ### Dados por serviço
 

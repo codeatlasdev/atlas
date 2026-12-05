@@ -224,8 +224,17 @@ async fn a_long_body_is_staged_whole_in_the_work_dir_and_named_in_the_prompt() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert_eq!(std::fs::read_to_string(&staged).unwrap(), body);
-    // Kept out of git, like the task's images.
-    assert!(work.join(".atlas/attachments/.gitignore").exists());
+    // Kept out of git, like the task's images. hostd writes the ignore file right after the body, so wait for it
+    // the same way (on a loaded macOS runner the gap between the two is wide enough to be seen).
+    let ignore = work.join(".atlas/attachments/.gitignore");
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    while !ignore.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{ignore:?} was not written"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     // hostd keeps its own copy under the task id, so a restart stages it again.
     let kept = dir.join(format!("crew/{id}/webhook-bodies/{task_id}"));
     assert_eq!(std::fs::read_to_string(kept).unwrap(), body);

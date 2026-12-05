@@ -6,6 +6,7 @@ pub mod dev_host;
 pub mod docker;
 pub mod envfile;
 pub mod health;
+pub mod last_exit;
 pub mod linebuf;
 pub mod lock;
 pub mod logindex;

@@ -1,5 +1,5 @@
-/// The card for a question the agent is blocked on (`ask_user`): the question, one button per option and,
-/// when the agent allows it, a free-text field. The answer goes out as `crewmate_answer` (Act scope); the
+/// The card for a question the agent is blocked on (`ask_user`): the question, one button per option and
+/// "Other…" for a typed answer (always, whatever `allow_text` says). The answer goes out as `crewmate_answer` (Act scope); the
 /// card closes by itself when the task's push brings the answered ask.
 library;
 
@@ -13,7 +13,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_card_frame.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
-import 'package:atlas_mobile/features/crew/widgets/pill_buttons.dart';
+import 'package:atlas_mobile/features/crew/widgets/other_choice.dart';
 
 class TaskAskCard extends ConsumerStatefulWidget {
   const TaskAskCard({
@@ -32,15 +32,8 @@ class TaskAskCard extends ConsumerStatefulWidget {
 }
 
 class _TaskAskCardState extends ConsumerState<TaskAskCard> {
-  final _controller = TextEditingController();
   bool _sending = false;
   String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
 
   Future<void> _answer({String? key, String? text}) async {
     final ask = widget.task.ask;
@@ -58,7 +51,6 @@ class _TaskAskCardState extends ConsumerState<TaskAskCard> {
       if (resp['ok'] != true) {
         throw resp['error'] as String? ?? 'the server refused';
       }
-      _controller.clear();
       ref.invalidate(crewmateTasksProvider((widget.device, widget.crewmateId)));
     } on Object catch (e) {
       // The card stays, with what the server said: the agent is still waiting.
@@ -66,11 +58,6 @@ class _TaskAskCardState extends ConsumerState<TaskAskCard> {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
-  }
-
-  void _sendText() {
-    final v = _controller.text.trim();
-    if (v.isNotEmpty) _answer(text: v);
   }
 
   @override
@@ -89,16 +76,12 @@ class _TaskAskCardState extends ConsumerState<TaskAskCard> {
           const SizedBox(height: Space.sm),
           _option(c, o),
         ],
-        if (ask.allowText) ...[
-          const SizedBox(height: Space.md),
-          AnswerField(
-            controller: _controller,
-            hint: 'Or type an answer',
-            onSubmitted: (_) => _sendText(),
-          ),
-          const SizedBox(height: Space.sm),
-          WarnPillButton(label: 'Send', onPressed: _sending ? null : _sendText),
-        ],
+        // The app's own last option, whatever `allow_text` says: the agent's list is never the only way out.
+        const SizedBox(height: Space.sm),
+        OtherChoice(
+          busy: _sending,
+          onSubmit: (text) => _answer(text: text),
+        ),
         if (_error != null) ...[
           const SizedBox(height: Space.sm),
           CardError(_error!),

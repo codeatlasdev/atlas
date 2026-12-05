@@ -2,7 +2,7 @@
 
 Reference for the `atlas` skill. Condensed so you can edit safely; the complete, authoritative reference is `docs/configuration.md` in the Atlas repo (field semantics, tunnel, mobile, env_files, full example). Anything not listed here: read that file or run `atlas config schema`.
 
-**Always validate after editing:** `atlas config check` (prints `OK: <path> is valid`, or every error and exit `1`; non-fatal `warning:` lines exit `0`). Unknown keys are errors with a "did you mean". The running `atlas dev` does not reload the file: the user must restart it.
+**Always validate after editing:** `atlas config check` (prints `OK: <path> is valid`, or every error and exit `1`; non-fatal `warning:` lines exit `0`). Unknown keys are errors with a "did you mean". Apply it with `atlas_reload` (a background runner, which `atlas_up` starts, restarts only the services whose block changed; an invalid file changes nothing); an `atlas dev` in the user's terminal does not reload: they restart it.
 
 ## Shape
 
@@ -80,7 +80,7 @@ List form `[database, redis]` means each `healthy`. Map form conditions: `starte
 
 ## profiles and partial runs
 
-`atlas dev [SERVICE...] [--profile NAME]... [--no-deps]` starts only the named services / profile members plus their transitive `depends_on` (a command-less infra service like `database` only when something selected needs it); `--no-deps` skips dependencies. Everything else shows `off` (state `disabled`, `"off": true` in `atlas_status` rows, `"deselected": true` in `.logs/.tui-status.json`) and is started by hand: `atlas_start_service` (or menu/palette). Unknown service/profile names fail fast with a "did you mean"; a profile member that is not a service is a config error. Without arguments everything starts. Do not treat an `off` service as broken. You still never run `atlas dev` yourself; ask the user.
+`atlas dev [SERVICE...] [--profile NAME]... [--no-deps]` starts only the named services / profile members plus their transitive `depends_on` (a command-less infra service like `database` only when something selected needs it); `--no-deps` skips dependencies. Everything else shows `off` (state `disabled`, `"off": true` in `atlas_status` rows, `"deselected": true` in `.logs/.tui-status.json`) and is started by hand: `atlas_start_service` (or menu/palette). Unknown service/profile names fail fast with a "did you mean"; a profile member that is not a service is a config error. Without arguments everything starts. Do not treat an `off` service as broken. Start the stack with `atlas_up`, never `atlas dev` in a shell.
 
 ## Actions
 
@@ -92,7 +92,7 @@ Required: `key` (one char), `label`, `command` (`sh -c` in project root). Option
 
 ## agents (what AI agents may do)
 
-`agents: { control: deny }` makes MCP agents read-only: restart/stop/start/run_action are refused by `atlas dev` with a message telling the agent to ask the developer. Finer: `control: allow|deny` (default for every control tool), then per tool `restart_service`, `stop_service`, `start_service`, `run_action`: `allow`, `deny`, `{ allow: [names] }` or `{ deny: [names] }` (services; actions by key or label). The tool's own entry beats `control`; no `agents:` = everything allowed. `atlas.yaml` only (`atlas.local.yaml` cannot loosen it). Every control call is audited in `.logs/atlas-audit.log`. Details: `docs/configuration.md#agents`.
+`agents: { control: deny }` makes MCP agents read-only: restart/stop/start/run_action/up/reload are refused by `atlas dev` with a message telling the agent to ask the developer. Finer: `control: allow|deny` (default for every control tool), then per tool `restart_service`, `stop_service`, `start_service`, `run_action`: `allow`, `deny`, `{ allow: [names] }` or `{ deny: [names] }` (services; actions by key or label); `up` (`atlas_up`) and `reload` (`atlas_reload`) take only `allow` or `deny`. The tool's own entry beats `control`; no `agents:` = everything allowed. `atlas.yaml` only (`atlas.local.yaml` cannot loosen it). Every control call is audited in `.logs/atlas-audit.log`. Details: `docs/configuration.md#agents`.
 
 ## Ports
 

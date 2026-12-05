@@ -497,10 +497,11 @@ async fn portless_service_runs_after_min_uptime() {
     m.stop_all().await;
 }
 
-/// Item 3: a port that never opens shows `waiting for :PORT (Ns)`, then one
-/// warn note, and a CriticalAlert when the service is `critical`.
+/// Item 3, and #838: a port that never opens shows `waiting for :PORT (Ns)`; when `start_timeout`
+/// ends the wait the service is `failed` (once, with a CriticalAlert when `critical`) and the note
+/// says what to check. The old behavior left it `starting` with a note that kept counting.
 #[tokio::test]
-async fn start_timeout_warns_and_alerts_critical_once() {
+async fn start_timeout_fails_a_port_wait_with_a_hint_and_alerts_critical_once() {
     let dir = tempfile::tempdir().unwrap();
     let (mut m, mut rx) = manager(
         &dir,
@@ -524,45 +525,133 @@ async fn start_timeout_warns_and_alerts_critical_once() {
     let saw_waiting = m
         .service_note("badport")
         .is_some_and(|n| n.starts_with("waiting for :1 ("));
-    let drain = |rx: &mut mpsc::UnboundedReceiver<ManagerEvent>| {
-        let (mut notes, mut alerts) = (0, 0);
-        while let Ok(ev) = rx.try_recv() {
-            match ev {
-                ManagerEvent::ServiceNote { note, .. }
-                    if note.message.starts_with("still starting after") =>
-                {
-                    notes += 1;
-                }
-                ManagerEvent::CriticalAlert { service, .. } if service == "badport" => {
-                    alerts += 1;
-                }
-                _ => {}
-            }
-        }
-        (notes, alerts)
+    let alerts = |rx: &mut mpsc::UnboundedReceiver<ManagerEvent>| {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .filter(|e| matches!(e, ManagerEvent::CriticalAlert { service, .. } if service == "badport"))
+            .count()
     };
-    assert_eq!(drain(&mut rx), (0, 0), "nothing fires inside the window");
+    assert_eq!(alerts(&mut rx), 0, "nothing fires inside the window");
+    assert_eq!(m.get_state("badport"), Some(ServiceState::Starting));
     // The window ends: a 1 s timeout, 2 s into the wait.
     let sched = &mut m.services.get_mut("badport").unwrap().sched;
     sched.start_timeout = 1;
     sched.starting_since = Some(started - Duration::from_secs(2));
     m.check_health().await;
-    let (notes, alerts) = drain(&mut rx);
     assert!(saw_waiting, "sidebar note must show the wait");
-    assert_eq!((notes, alerts), (1, 1));
-    assert_eq!(m.get_state("badport"), Some(ServiceState::Starting));
+    assert_eq!(alerts(&mut rx), 1);
+    assert_eq!(
+        m.get_state("badport"),
+        Some(ServiceState::Failed),
+        "the wait ends in a failure, not an ever-growing note"
+    );
+    let note = m.service_note("badport").unwrap();
     assert!(
-        m.service_note("badport")
-            .is_some_and(|n| n.starts_with("start timeout: still waiting for :1 (")),
-        "{:?}",
-        m.service_note("badport")
+        note.starts_with(
+            "start timeout: nothing accepted connections on :1 (127.0.0.1 or ::1) within 1s"
+        ) && note.contains("raise start_timeout"),
+        "{note}"
+    );
+    assert_eq!(
+        m.fail_reason("badport").as_deref(),
+        Some(note.as_str()),
+        "CI/MCP carry the same reason"
     );
     // No second firing.
     m.check_health().await;
-    let again = std::iter::from_fn(|| rx.try_recv().ok())
-        .filter(|e| matches!(e, ManagerEvent::CriticalAlert { .. }))
-        .count();
-    assert_eq!(again, 0);
+    assert_eq!(alerts(&mut rx), 0);
+    assert_eq!(m.get_state("badport"), Some(ServiceState::Failed));
+    m.stop_all().await;
+}
+
+/// The timeout fails the wait, it does not kill the process: a server that was only slow recovers to
+/// Running when its port opens, and the stale failure reason goes.
+#[tokio::test]
+async fn a_service_failed_by_start_timeout_recovers_when_its_port_opens() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener); // closed for now
+    let dir = tempfile::tempdir().unwrap();
+    let (mut m, mut rx) = manager(
+        &dir,
+        vec![(
+            "slow",
+            ServiceDef {
+                port: Some(port),
+                start_timeout: Some(1),
+                ..svc("sleep 30")
+            },
+        )],
+    );
+    m.start_app_services(&names(&["slow"])).await;
+    m.services.get_mut("slow").unwrap().sched.starting_since =
+        Some(std::time::Instant::now() - Duration::from_secs(5));
+    m.check_health().await;
+    assert_eq!(m.get_state("slow"), Some(ServiceState::Failed));
+    assert!(
+        m.services.get("slow").unwrap().child.is_some(),
+        "still running"
+    );
+
+    let _open = tokio::net::TcpListener::bind(("127.0.0.1", port)).await;
+    drive(&mut m, &mut rx, |m| {
+        m.get_state("slow") == Some(ServiceState::Running)
+    })
+    .await;
+    assert_eq!(m.get_state("slow"), Some(ServiceState::Running));
+    assert_eq!(
+        m.fail_reason("slow"),
+        None,
+        "no stale reason on a Running service"
+    );
+    m.stop_all().await;
+}
+
+/// `ready_log` and health-only waits fail with their own hint, never the port's.
+#[tokio::test]
+async fn start_timeout_names_what_a_log_or_health_wait_was_waiting_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut m, _rx) = manager(
+        &dir,
+        vec![
+            (
+                "logwait",
+                ServiceDef {
+                    ready_log: Some("never printed".into()),
+                    start_timeout: Some(1),
+                    ..svc("sleep 30")
+                },
+            ),
+            (
+                "healthwait",
+                ServiceDef {
+                    health: Some("http://127.0.0.1:1/health".into()),
+                    start_timeout: Some(1),
+                    ..svc("sleep 30")
+                },
+            ),
+        ],
+    );
+    m.start_app_services(&names(&["logwait", "healthwait"]))
+        .await;
+    for n in ["logwait", "healthwait"] {
+        m.services.get_mut(n).unwrap().sched.starting_since =
+            Some(std::time::Instant::now() - Duration::from_secs(5));
+    }
+    m.check_health().await;
+    let log = m.service_note("logwait").unwrap();
+    assert!(
+        log.starts_with("start timeout: no output line matched ready_log within 1s"),
+        "{log}"
+    );
+    let health = m.service_note("healthwait").unwrap();
+    assert!(
+        health.starts_with(
+            "start timeout: http://127.0.0.1:1/health did not answer 2xx/3xx within 1s"
+        ),
+        "{health}"
+    );
+    assert_eq!(m.get_state("logwait"), Some(ServiceState::Failed));
+    assert_eq!(m.get_state("healthwait"), Some(ServiceState::Failed));
     m.stop_all().await;
 }
 

@@ -77,7 +77,6 @@ impl ServiceManager {
             svc.sched.spawned_at = Some(std::time::Instant::now());
             // A restart goes Starting → Starting: the wait clock restarts too.
             svc.sched.starting_since = Some(std::time::Instant::now());
-            svc.sched.start_warned = false;
             svc.sched.completed_ok = false;
             svc.sched.fail_reason = None;
             svc.exit_code = None;

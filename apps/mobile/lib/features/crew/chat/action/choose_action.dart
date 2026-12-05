@@ -4,9 +4,10 @@ import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/crew/chat/action/action_parts.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
+import 'package:atlas_mobile/features/crew/widgets/other_choice.dart';
 import 'package:atlas_mobile/features/crew/widgets/pill_buttons.dart';
 
-/// `choose`: one lettered button per option, then Cancel task.
+/// `choose`: one lettered button per option, "Other…" for an answer of the owner's own, then Cancel task.
 class ChooseAction extends StatelessWidget {
   const ChooseAction({
     super.key,
@@ -79,8 +80,13 @@ class ChooseAction extends StatelessWidget {
               ],
             ),
           ),
-          if (i < action.options.length - 1) const SizedBox(height: Space.xs),
+          const SizedBox(height: Space.xs),
         ],
+        OtherChoice(
+          letter: String.fromCharCode(65 + action.options.length),
+          busy: busy,
+          onSubmit: onPick,
+        ),
         if (voiceAnswer != null && !busy)
           Align(
             alignment: Alignment.centerRight,

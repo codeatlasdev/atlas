@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -53,13 +54,44 @@ pub async fn check_port(host: &str, port: u16, timeout: Duration) -> bool {
         .unwrap_or(false)
 }
 
-/// One probe of a service's declared endpoint: its `health:` URL, else its port.
+/// The loopback addresses a dev server may listen on. A server bound to `localhost` takes whichever
+/// family the host resolves first (`::1` on macOS with Node), so a probe of `127.0.0.1` alone reports a
+/// serving site as down.
+const LOOPBACKS: [IpAddr; 2] = [
+    IpAddr::V4(Ipv4Addr::LOCALHOST),
+    IpAddr::V6(Ipv6Addr::LOCALHOST),
+];
+
+/// The loopback address (`127.0.0.1` first, then `::1`) that accepts a connection on `port`, or `None`
+/// when neither does. Both are tried at once, so a hung family costs one `timeout`, never two.
+pub async fn loopback_listener(port: u16, timeout: Duration) -> Option<IpAddr> {
+    let connect = |ip: IpAddr| async move {
+        tokio::time::timeout(timeout, TcpStream::connect(SocketAddr::new(ip, port)))
+            .await
+            .is_ok_and(|r| r.is_ok())
+    };
+    let (v4, v6) = tokio::join!(connect(LOOPBACKS[0]), connect(LOOPBACKS[1]));
+    if v4 {
+        Some(LOOPBACKS[0])
+    } else if v6 {
+        Some(LOOPBACKS[1])
+    } else {
+        None
+    }
+}
+
+/// [`loopback_listener`] as a yes/no: a service listening on either loopback family is up.
+pub async fn check_loopback_port(port: u16, timeout: Duration) -> bool {
+    loopback_listener(port, timeout).await.is_some()
+}
+
+/// One probe of a service's declared endpoint: its `health:` URL, else its port (on either loopback).
 /// `None` when it declares neither (the caller decides what "alive" means then).
 pub async fn probe(health_url: Option<&str>, port: Option<u16>, timeout: Duration) -> Option<bool> {
     if let Some(url) = health_url {
         Some(check_http(url, timeout).await)
     } else if let Some(port) = port {
-        Some(check_port("127.0.0.1", port, timeout).await)
+        Some(check_loopback_port(port, timeout).await)
     } else {
         None
     }
@@ -201,5 +233,52 @@ mod tests {
         );
         assert!(!check_http("http://127.0.0.1:1/", Duration::from_millis(300)).await);
         assert!(!check_http("not a url", Duration::from_millis(300)).await);
+    }
+
+    /// A port nothing listens on: bind to learn a free one, then drop the listener.
+    async fn closed_port() -> u16 {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        l.local_addr().unwrap().port()
+    }
+
+    // Field report #838: Astro/Vite on macOS listen on `[::1]` only (Node resolves `localhost` to `::1`),
+    // and a probe of `127.0.0.1` alone kept the service `starting` while it answered every request.
+    #[tokio::test]
+    async fn a_service_listening_on_ipv6_loopback_only_is_up() {
+        let Ok(listener) = tokio::net::TcpListener::bind("[::1]:0").await else {
+            eprintln!("skipped: this host has no IPv6 loopback");
+            return;
+        };
+        let port = listener.local_addr().unwrap().port();
+        let t = Duration::from_secs(2);
+        assert!(
+            !check_port("127.0.0.1", port, t).await,
+            "precondition: the IPv4 loopback refuses (single-family listener)"
+        );
+        assert_eq!(
+            loopback_listener(port, t).await,
+            Some(IpAddr::V6(Ipv6Addr::LOCALHOST))
+        );
+        assert_eq!(probe(None, Some(port), t).await, Some(true));
+        drop(listener);
+        assert_eq!(
+            probe(None, Some(port), t).await,
+            Some(false),
+            "closed again"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_service_listening_on_ipv4_loopback_only_is_up_and_a_closed_port_is_not() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let t = Duration::from_secs(2);
+        assert_eq!(
+            loopback_listener(port, t).await,
+            Some(IpAddr::V4(Ipv4Addr::LOCALHOST))
+        );
+        drop(listener);
+        assert_eq!(loopback_listener(closed_port().await, t).await, None);
+        assert_eq!(probe(None, None, t).await, None, "nothing declared");
     }
 }

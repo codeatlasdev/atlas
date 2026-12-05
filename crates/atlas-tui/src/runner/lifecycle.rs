@@ -168,15 +168,17 @@ impl RunnerLoop {
     /// the app services exactly like the TUI effect loop does. The 1s tick runs
     /// check_health (heartbeat for `--status`, reaping of exited children).
     async fn run(mut self) -> Result<()> {
+        use atlas_core::sys::StopSignal;
         let mut tick = tokio::time::interval(Duration::from_secs(1));
-        loop {
+        // Why the loop ends, for `last_exit` in the status file (`atlas_status` reads it afterwards).
+        let cause = loop {
             tokio::select! {
-                _ = signal::ctrl_c(), if self.foreground => break,
-                _ = self.sigterm.recv() => break,
-                _ = self.sighup.recv() => break,
+                _ = signal::ctrl_c(), if self.foreground => break crate::sig::cause(StopSignal::Interrupt),
+                _ = self.sigterm.recv() => break crate::sig::cause(StopSignal::Terminate),
+                _ = self.sighup.recv() => break crate::sig::cause(StopSignal::Hangup),
                 Some(req) = async { self.control_rx.as_mut().unwrap().recv().await }, if self.control_rx.is_some() => {
                     if self.hub.handle(&mut self.manager, &mut self.cfg, req).await {
-                        break;
+                        break crate::runtime::last_exit::SHUTDOWN_REQUEST.to_string();
                     }
                 }
                 _ = tick.tick() => {
@@ -188,7 +190,7 @@ impl RunnerLoop {
                     handle_event(&mut self.manager, event, self.foreground).await;
                 }
             }
-        }
+        };
 
         println!();
         println!("\x1b[33m●\x1b[0m {}", t!("tui_runtime_run_stopping"));
@@ -196,6 +198,8 @@ impl RunnerLoop {
         self.watchdog.abort();
         self.hub.bye();
         self.manager.stop_all().await;
+        // After the last status write of the stop: the final states stay, with the cause beside them.
+        crate::runtime::last_exit::record(self.manager.log_dir(), &cause);
 
         println!("\x1b[32m✓\x1b[0m {}", t!("tui_runtime_run_done"));
         Ok(())
@@ -228,6 +232,7 @@ pub async fn run(
     }
     // Held for the whole run: the singleton lock and the control socket.
     let _lock = lock_or_err(root_dir)?;
+    crate::runtime::last_exit::install_panic_hook(crate::runtime::log_dir(root_dir));
     let (_control, control_rx) = match ControlServer::bind(root_dir, Guard::new(&cfg, root_dir)) {
         Ok((s, rx)) => (Some(s), Some(rx)),
         Err(_) => (None, None),

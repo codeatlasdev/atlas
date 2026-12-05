@@ -687,6 +687,10 @@ fn plan_groups(
         let bad = |e: String| ImportError::BadEntry(format!("groups/{}.json: {e}", m.id));
         g.name = valid_name(&g.name).map_err(|e| bad(e.to_string()))?;
         g.projects = normalize_projects(&g.projects).map_err(bad)?;
+        // What a group may use is sized to the server it runs on (#807): the archive's numbers are not this
+        // server's, and the groups' `max_agents` must never add up to more than it has.
+        g.max_agents = None;
+        g.agent_memory_max = None;
         if taken.contains(&g.name.to_lowercase()) {
             if !rename {
                 clashes.push(g.name.clone());

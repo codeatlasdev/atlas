@@ -71,6 +71,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "the crew store's append-only logs, paths the store built",
     ),
     (
+        "crew/store/limits.rs",
+        "a crewmate's limits.json in the crew store, ids checked by the store's own writable_dir",
+    ),
+    (
         "crew/store/mod.rs",
         "the crew store: <hostd dir>/crew/<id>/…, ids and names hostd made",
     ),

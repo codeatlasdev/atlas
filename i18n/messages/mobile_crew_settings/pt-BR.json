@@ -4,5 +4,10 @@
 	"mobile_crew_settings_allow_bypass_unattended": "Crewmates em engines sem canal de aprovação (Codex, OpenCode) sempre rodam sem perguntar, então as tarefas deles são recusadas enquanto o Bypass estiver desligado.",
 	"mobile_crew_settings_default_mode_detail": "Um novo crewmate começa neste modo. Os crewmates que você já tem mantêm o deles.",
 	"mobile_crew_settings_default_mode_title": "Modo padrão para novos crewmates",
+	"mobile_crew_settings_memory_detail": "Limites dos agentes que podem rodar ao mesmo tempo, somados, ao lado da memória do servidor.",
+	"mobile_crew_settings_memory_over": "Mais do que o servidor tem. Um agente fora de controle ainda é parado sozinho, mas agentes que crescem juntos podem levar o servidor ao swap ou a uma morte por falta de memória.",
+	"mobile_crew_settings_memory_sum": "{sum} de {total}",
+	"mobile_crew_settings_memory_sum_only": "{sum}",
+	"mobile_crew_settings_memory_title": "Limites de memória dos agentes",
 	"mobile_crew_settings_permissions_title": "Permissões"
 }

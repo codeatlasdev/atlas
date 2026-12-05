@@ -101,6 +101,16 @@ pub enum Request {
     SetMemoryCap {
         bytes: u64,
     },
+    /// Give one crewmate's leaf a cap of its own (`bytes`), or back the common one (`None`): the
+    /// crewmate's `memory_max`, else its group's `agent_memory_max` (#807). `source` says which, so an
+    /// OOM kill can name the setting. The leaf that exists is rewritten, a new one starts with it.
+    SetUserMemoryCap {
+        user: String,
+        #[serde(default)]
+        bytes: Option<u64>,
+        #[serde(default)]
+        source: super::cgroup::CapSource,
+    },
     /// Whether agents run under a memory cap, and which.
     MemoryCap,
     /// Run git as a crewmate; the reply carries what it wrote to stdout as an fd.
@@ -123,6 +133,9 @@ pub enum Response {
         /// `oom_kill` grew), with `cap` the limit it ran under. Absent from an older helper.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         oom_cap: Option<u64>,
+        /// Which setting set `oom_cap` (#807). Absent from an older helper: the server's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        oom_source: Option<super::cgroup::CapSource>,
     },
     /// Answer to `MemoryCap` and `SetMemoryCap`.
     MemoryCap(super::cgroup::Status),

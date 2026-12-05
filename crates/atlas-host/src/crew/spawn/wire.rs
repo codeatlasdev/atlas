@@ -107,6 +107,16 @@ mod tests {
                 user: "atlas-cm-3f2a9c1e5b7d".into(),
             },
             Request::SetMemoryCap { bytes: 3 << 30 },
+            Request::SetUserMemoryCap {
+                user: "atlas-cm-3f2a9c1e5b7d".into(),
+                bytes: Some(3 << 29),
+                source: crate::crew::spawn::cgroup::CapSource::Crewmate,
+            },
+            Request::SetUserMemoryCap {
+                user: "atlas-cm-3f2a9c1e5b7d".into(),
+                bytes: None,
+                source: crate::crew::spawn::cgroup::CapSource::Server,
+            },
             Request::MemoryCap,
             Request::Git(crate::crew::spawn::protocol::GitReq {
                 user: "atlas-cm-3f2a9c1e5b7d".into(),
@@ -132,16 +142,19 @@ mod tests {
                 exited: true,
                 code: Some(3),
                 oom_cap: None,
+                oom_source: None,
             },
             Response::Exit {
                 exited: true,
                 code: Some(137),
                 oom_cap: Some(64 << 20),
+                oom_source: Some(crate::crew::spawn::cgroup::CapSource::Group),
             },
             Response::Exit {
                 exited: true,
                 code: None,
                 oom_cap: None,
+                oom_source: None,
             },
             Response::MemoryCap(crate::crew::spawn::cgroup::Status::on(1 << 30)),
             Response::MemoryCap(crate::crew::spawn::cgroup::Status::off("no cgroup v2")),

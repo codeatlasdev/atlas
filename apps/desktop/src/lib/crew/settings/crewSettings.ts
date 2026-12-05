@@ -10,6 +10,20 @@ export interface CrewServerSettings {
 	short_replies_model: string;
 }
 
+/** `memory_budget` of `crew_settings_get` (#807): what the caps of the agents that can run at once add up to, in bytes,
+ * next to the server's memory (`null` where hostd cannot read it), and whether the sum is over it. */
+export interface MemoryBudget {
+	caps_sum: number;
+	mem_total: number | null;
+	over: boolean;
+}
+
+/** The memory budget of a crew server; `null` from a hostd that predates it. */
+export async function loadMemoryBudget(hostKey: string): Promise<MemoryBudget | null> {
+	const r = await hostCall<{ memory_budget?: MemoryBudget }>("crew_settings_get", { host: hostKey });
+	return r.memory_budget ?? null;
+}
+
 /** Read a crew server's crew-level settings; a server that never set a model reports the default one. */
 export async function loadCrewSettings(hostKey: string): Promise<CrewServerSettings> {
 	const r = await hostCall<{ short_replies: boolean; short_replies_model: string | null }>(

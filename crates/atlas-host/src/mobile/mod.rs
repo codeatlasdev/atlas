@@ -554,7 +554,8 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::GroupDelete { .. }
         | C::GroupPause { .. }
         | C::GroupResume { .. }
-        | C::CrewmateSetGroup { .. } => Scope::Act,
+        | C::CrewmateSetGroup { .. }
+        | C::CrewmateLimitsSet { .. } => Scope::Act,
         C::CrewmateCreate { .. }
         | C::CrewmateUpdate { .. }
         | C::CrewmateDelete { .. }

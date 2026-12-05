@@ -243,6 +243,52 @@ class _FormState extends ConsumerState<_Form> {
             ],
           ),
         ),
+        if (widget.initial.memoryBudget case final b?)
+          AtlasCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    l.mobile_crew_settings_memory_title,
+                    style: Theme.of(context).textTheme.bodyLarge!
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const SizedBox(height: Space.xs),
+                Text(
+                  l.mobile_crew_settings_memory_detail,
+                  style: Theme.of(context).textTheme.bodyMedium!
+                      .copyWith(color: c.muted, height: 1.4),
+                ),
+                const SizedBox(height: Space.sm),
+                Text(
+                  key: const Key('crew-memory-budget'),
+                  b.memTotal == null
+                      ? l.mobile_crew_settings_memory_sum_only(
+                          MemoryBudget.bytes(b.capsSum),
+                        )
+                      : l.mobile_crew_settings_memory_sum(
+                          MemoryBudget.bytes(b.capsSum),
+                          MemoryBudget.bytes(b.memTotal!),
+                        ),
+                  style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: b.over ? c.error : null,
+                  ),
+                ),
+                if (b.over) ...[
+                  const SizedBox(height: Space.xs),
+                  Text(
+                    l.mobile_crew_settings_memory_over,
+                    style: Theme.of(context).textTheme.bodyMedium!
+                        .copyWith(color: c.error, height: 1.4),
+                  ),
+                ],
+              ],
+            ),
+          ),
         const SizedBox(height: Space.sm),
         Row(
           children: [

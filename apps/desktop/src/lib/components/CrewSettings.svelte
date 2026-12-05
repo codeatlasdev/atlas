@@ -17,11 +17,14 @@
 	import { IS_MAC, label as keyLabel } from "#lib/keys.ts";
 	import GithubAppCard from "#lib/crew/settings/GithubAppCard.svelte";
 	import { secondsLeft, type PairStart } from "#lib/settings/mobile.ts";
+	import { formatBytes } from "#lib/viewers/kind.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import {
 		loadCrewSettings,
+		loadMemoryBudget,
 		saveCrewSettings,
 		type CrewServerSettings,
+		type MemoryBudget,
 	} from "#lib/crew/settings/crewSettings.ts";
 	import { modeLabel, selectableModes } from "#lib/crew/permissionMode.ts";
 	import type { CrewPolicy } from "#lib/crew/permissionMode.ts";
@@ -37,6 +40,7 @@
 	let pairings = $state<Record<string, { p: PairStart; at: number } | null>>({});
 	let hostDevices = $state<Record<string, Device[]>>({});
 	let crewSettings = $state<Record<string, CrewServerSettings>>({});
+	let memoryBudget = $state<Record<string, MemoryBudget | null>>({});
 	let crewSettingsSaving = $state<Record<string, boolean>>({});
 	let pausing = $state<Record<string, boolean>>({});
 	let now = $state(Date.now());
@@ -47,10 +51,11 @@
 	const remoteServers = $derived(crew.servers.filter((h) => h.key !== ""));
 
 	async function loadHost(key: string) {
-		const [intResult, devResult, crewResult] = await Promise.allSettled([
+		const [intResult, devResult, crewResult, budgetResult] = await Promise.allSettled([
 			crew.getServerIntegrations(key),
 			hostCall<{ devices: Device[] }>("mobile_devices", { host: key }),
 			loadCrewSettings(key),
+			loadMemoryBudget(key),
 		]);
 		if (intResult.status === "fulfilled") {
 			hostIntegrations = { ...hostIntegrations, [key]: intResult.value };
@@ -60,6 +65,9 @@
 		}
 		if (crewResult.status === "fulfilled") {
 			crewSettings = { ...crewSettings, [key]: crewResult.value };
+		}
+		if (budgetResult.status === "fulfilled") {
+			memoryBudget = { ...memoryBudget, [key]: budgetResult.value };
 		}
 	}
 
@@ -259,6 +267,26 @@
 			</Row>
 		{/if}
 
+		{@const budget = memoryBudget[h.key]}
+		{#if budget}
+			<Row
+				id="crew-memory-budget-{h.key}"
+				label={m.settings_agents_crew_memory_label()}
+				description={budget.over
+					? m.settings_agents_crew_memory_over()
+					: m.settings_agents_crew_memory_hint()}
+			>
+				<span class="status" class:over={budget.over}>
+					{budget.mem_total === null
+						? m.settings_agents_crew_memory_sum_only({ sum: formatBytes(budget.caps_sum) })
+						: m.settings_agents_crew_memory_sum({
+								sum: formatBytes(budget.caps_sum),
+								total: formatBytes(budget.mem_total),
+							})}
+				</span>
+			</Row>
+		{/if}
+
 		{#if online}
 			{@const policy = crew.policyOf(h.key)}
 			<Row
@@ -408,6 +436,9 @@
 	}
 	.status.online {
 		color: var(--ca-semantic-success);
+	}
+	.status.over {
+		color: var(--ca-semantic-error);
 	}
 	.integrations {
 		display: flex;

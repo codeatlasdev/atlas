@@ -27,6 +27,7 @@
     "hostd_wire_group_name_taken": "d254b278455d",
     "hostd_wire_group_not_empty": "93a5c70af848",
     "hostd_wire_group_not_found": "0bd02cef301d",
+    "hostd_wire_group_slots_over_server": "e914b6c145ea",
     "hostd_wire_invalid_base64": "ace0cb17565b",
     "hostd_wire_invalid_empty": "c8beceb7a502",
     "hostd_wire_invalid_no_parent": "7df579ed6f4a",

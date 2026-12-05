@@ -201,6 +201,11 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         if let Some(group) = hub.crew.store.group_of(&b.id) {
             v["group"] = json!(group);
         }
+        // What this crewmate may use on its own (`limits.json`, #807); absent while it has no limit of its own.
+        let limits = hub.crew.store.crewmate_limits(&b.id);
+        if limits.memory_max.is_some() {
+            v["limits"] = json!({ "memory_max": limits.memory_max });
+        }
         if let Some(engine) = &b.engine {
             let approval_supported = crate::crew::engine::can_ask(&engine.kind);
             v["engine"] = json!({"kind": engine.kind});

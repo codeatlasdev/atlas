@@ -4,5 +4,10 @@
 	"mobile_crew_settings_allow_bypass_unattended": "Warning under the Allow Bypass switch about codex and opencode crewmates.",
 	"mobile_crew_settings_default_mode_detail": "Detail under the default mode picker.",
 	"mobile_crew_settings_default_mode_title": "Title of the default permission mode picker in Crew settings.",
+	"mobile_crew_settings_memory_detail": "Text under the memory caps heading in Crew settings.",
+	"mobile_crew_settings_memory_over": "Warning in the memory caps card of Crew settings when the added-up caps are over the server's memory.",
+	"mobile_crew_settings_memory_sum": "Value in the memory caps card of Crew settings when the server's memory is known. {sum} and {total} are already formatted with a unit.",
+	"mobile_crew_settings_memory_sum_only": "Value in the memory caps card of Crew settings when the server's memory is unknown. {sum} is already formatted with a unit.",
+	"mobile_crew_settings_memory_title": "Heading of the memory caps card in Crew settings.",
 	"mobile_crew_settings_permissions_title": "Heading of the permissions card in Crew settings."
 }

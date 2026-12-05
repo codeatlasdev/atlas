@@ -103,7 +103,7 @@ pub(crate) async fn handle_coded(
     cmd: HostCmd,
     origin: &str,
 ) -> Result<Value, crate::protocol::Failure> {
-    use handlers::{status as st, tasks as t};
+    use handlers::{settings as s, status as st, tasks as t};
     if !hub.crew_host {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
@@ -128,6 +128,42 @@ pub(crate) async fn handle_coded(
             attachments,
             t::Marks { ui, dictated },
         ),
+        HostCmd::CrewmateLimitsSet { id, memory_max } => {
+            if origin.starts_with("crewmate:") {
+                return Err("only the owner can change a crewmate's limits".into());
+            }
+            s::set_limits(hub, &id, memory_max).await
+        }
+        HostCmd::CrewSettingsSet {
+            short_replies,
+            short_replies_model,
+            max_agents,
+            agent_memory_max,
+            default_approval,
+            allow_bypass,
+            public_url,
+        } => {
+            // Where GitHub sends the App's payloads (private repos' issues and comments) is the owner's to choose at
+            // the computer: a phone's scope does not reach it, like the App's own setup.
+            if public_url.is_some() && origin.starts_with("phone:") {
+                return Err(
+                    "the public webhook URL is set on the computer, not from a phone".into(),
+                );
+            }
+            s::set(
+                hub,
+                s::SettingsIn {
+                    short_replies,
+                    short_replies_model,
+                    max_agents,
+                    agent_memory_max,
+                    default_approval,
+                    allow_bypass,
+                    public_url,
+                },
+            )
+            .await
+        }
         _ => Err("not a crew command".into()),
     }
 }
@@ -237,29 +273,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         HostCmd::CrewTelegramLink {} => s::telegram_link(hub),
         HostCmd::CrewTelegramStatus {} => s::telegram_status(hub),
         HostCmd::CrewSettingsGet {} => s::get(hub),
-        HostCmd::CrewSettingsSet {
-            short_replies,
-            short_replies_model,
-            max_agents,
-            agent_memory_max,
-            default_approval,
-            allow_bypass,
-            public_url,
-        } => {
-            s::set(
-                hub,
-                s::SettingsIn {
-                    short_replies,
-                    short_replies_model,
-                    max_agents,
-                    agent_memory_max,
-                    default_approval,
-                    allow_bypass,
-                    public_url,
-                },
-            )
-            .await
-        }
         HostCmd::CrewPause {} => hub.crew.set_paused(hub, true).map(|()| json!({})),
         HostCmd::CrewResume {} => hub.crew.set_paused(hub, false).map(|()| json!({})),
         HostCmd::EngineLimits {} => s::engine_limits(),

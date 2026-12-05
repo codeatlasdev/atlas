@@ -39,6 +39,7 @@
 	"hostd_wire_group_name_taken": "A group named {name} already exists on this crew server. Pick another name.",
 	"hostd_wire_group_not_empty": "This group still has crewmates. Move them to another group, then delete it.",
 	"hostd_wire_group_not_found": "This crew server has no group with that id. Reload the list.",
+	"hostd_wire_group_slots_over_server": "The groups' agent limits add up to {sum}, more than this crew server's {server}. Lower a group's limit or raise the server's, then try again.",
 	"hostd_wire_invalid_base64": "The terminal host could not read the {field} of the request: it is not valid base64. This is a bug in Atlas, please report it.",
 	"hostd_wire_invalid_empty": "The request to run a command had no command in it. This is a bug in Atlas, please report it.",
 	"hostd_wire_invalid_no_parent": "This path has no parent folder, so a file cannot be written there. Choose another location.",

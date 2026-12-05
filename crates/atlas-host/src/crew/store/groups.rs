@@ -46,8 +46,22 @@ pub struct Group {
     #[serde(default)]
     pub projects: Vec<String>,
     pub created_at: u64,
+    /// Agents of this group at once (#807); absent: the group shares what the server has left with the
+    /// default group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_agents: Option<usize>,
+    /// Bytes one agent of this group may use (#807); absent: the server's cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_memory_max: Option<u64>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, Value>,
+}
+
+/// A change to the limits of a group (#807). `None` leaves a limit as it is; `Some(None)` takes it off.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GroupLimits {
+    pub max_agents: Option<Option<usize>>,
+    pub agent_memory_max: Option<Option<u64>>,
 }
 
 #[derive(Debug)]
@@ -63,6 +77,11 @@ pub enum GroupError {
     NotEmpty(usize),
     /// No crewmate with this id on this server.
     NoCrewmate(String),
+    /// The groups' `max_agents` add up to `sum`, more than the server's `server` (#807).
+    SlotsOverServer {
+        sum: usize,
+        server: usize,
+    },
     Io(io::Error),
 }
 
@@ -74,6 +93,10 @@ impl std::fmt::Display for GroupError {
             Self::NotFound(id) => write!(f, "group {id} not found"),
             Self::NotEmpty(n) => write!(f, "the group still has {n} member(s)"),
             Self::NoCrewmate(id) => write!(f, "crewmate {id} not found"),
+            Self::SlotsOverServer { sum, server } => write!(
+                f,
+                "the groups' max_agents add up to {sum}, more than the server's {server}"
+            ),
             Self::Io(e) => write!(f, "{e}"),
         }
     }
@@ -250,6 +273,8 @@ impl CrewStore {
             name,
             projects,
             created_at: now_s(),
+            max_agents: None,
+            agent_memory_max: None,
             extra: Default::default(),
         };
         self.save_group(&group)?;
@@ -265,8 +290,27 @@ impl CrewStore {
         name: Option<&str>,
         projects: Option<&[String]>,
     ) -> Result<(Group, Group), GroupError> {
+        self.update_group_with(id, name, projects, GroupLimits::default())
+    }
+
+    /// [`CrewStore::update_group`] that also changes the group's limits (#807), all or nothing. `max_agents` is
+    /// at least 1 (a group that may run nothing is a paused group) and, with the other groups', at most the
+    /// server's (`GroupError::SlotsOverServer`); `agent_memory_max` is checked by the caller.
+    pub fn update_group_with(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        projects: Option<&[String]>,
+        limits: GroupLimits,
+    ) -> Result<(Group, Group), GroupError> {
         let name = name.map(valid_name).transpose()?;
         let projects = projects.map(projects_of).transpose()?;
+        if limits.max_agents == Some(Some(0)) {
+            return Err(GroupError::Invalid {
+                field: "max_agents",
+                reason: "at least 1: a group that may run nothing is a paused group".into(),
+            });
+        }
         let _changes = CHANGES.lock();
         let before = self.load_group(id)?;
         let mut group = before.clone();
@@ -277,8 +321,40 @@ impl CrewStore {
         if let Some(projects) = projects {
             group.projects = projects;
         }
+        if let Some(n) = limits.max_agents {
+            group.max_agents = n;
+            let server = self.load_crew_settings().max_agents;
+            let sum = self.group_slot_sum(Some(id)) + n.unwrap_or(0);
+            if sum > server {
+                return Err(GroupError::SlotsOverServer { sum, server });
+            }
+        }
+        if let Some(m) = limits.agent_memory_max {
+            group.agent_memory_max = m;
+        }
         self.save_group(&group)?;
         Ok((before, group))
+    }
+
+    /// What the groups' `max_agents` add up to, `except` one group (the one being changed).
+    pub fn group_slot_sum(&self, except: Option<&str>) -> usize {
+        self.list_groups()
+            .iter()
+            .filter(|g| Some(g.id.as_str()) != except)
+            .filter_map(|g| g.max_agents)
+            .sum()
+    }
+
+    /// `Err` when the groups' `max_agents` add up to more than `max_agents`, the server's (#807).
+    pub fn check_group_slots(&self, max_agents: usize) -> Result<(), GroupError> {
+        let sum = self.group_slot_sum(None);
+        if sum > max_agents {
+            return Err(GroupError::SlotsOverServer {
+                sum,
+                server: max_agents,
+            });
+        }
+        Ok(())
     }
 
     /// Delete a group that has no members, with the directory it owns (`groups/<id>/`).

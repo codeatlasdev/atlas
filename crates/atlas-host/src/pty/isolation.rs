@@ -35,11 +35,11 @@ impl Isolation {
     /// The cap the kernel killed this session's agent under, when it did (the helper compares the
     /// crewmate's `oom_kill` count with the one at the start). `None` when unknown, for a helper that
     /// restarted, or one without a cap.
-    pub(super) fn oom_cap(&self) -> Option<u64> {
+    pub(super) fn oom(&self) -> Option<crate::crew::spawn::cgroup::Oom> {
         self.client
             .wait_oom(self.iso.session)
             .ok()
-            .and_then(|(exited, _, cap)| exited.then_some(cap).flatten())
+            .and_then(|(exited, _, oom)| exited.then_some(oom).flatten())
     }
 
     pub(super) fn cwd(&self) -> std::io::Result<String> {

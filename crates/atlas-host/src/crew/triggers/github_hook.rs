@@ -144,6 +144,10 @@ async fn process(hub: &Arc<Hub>, event: &str, payload: &Value) {
             }
             match decide_delivery(api.clone(), event, payload, &watched, &cfg).await {
                 Ok(Some(fired)) => {
+                    // A delivery of a repository outside the crewmate's group starts nothing (#806).
+                    if super::skipped_outside_group(hub, &crewmate.id, &trigger.id, &watched) {
+                        continue;
+                    }
                     // `ci_passed` fires once per head commit: every check run that ends says "passed" once the last
                     // one has, and a re-run says it again.
                     if let Some(key) = &fired.claim {

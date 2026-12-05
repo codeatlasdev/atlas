@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "7ba38ec74ab976dfcc2fcd7cc20ab273d9fa1310"
+source_sha: "26012fc76c3b882ccff177b4bce270bac83380ef"
 translation: machine
 ---
 
@@ -201,6 +201,7 @@ Um crew server pode rodar os crews de vários projetos. Um **grupo** é o crew d
 - **Arquivos, não campos.** `<hostd dir>/groups/<id>.json` (id, nome, `projects`: URLs https de repositório normalizadas como `public_url`, `created_at`; 0600) e `<hostd dir>/crew/<id do crewmate>/group.json` (`{"group": "<id>"}`). Nenhum dos dois é campo de `crew.json` ou `crewmate.json`, então um hostd revertido para uma versão anterior aos grupos os deixa, e a cada membro, como estão.
 - **Nomes.** De 1 a 40 caracteres, únicos no servidor sem diferenciar maiúsculas.
 - **Excluir** é recusado enquanto o grupo tem membros (`crew.group.not_empty`): mova-os para fora com `crewmate_set_group` primeiro.
+- **Os repositórios delimitam o grupo.** Um grupo com `projects` mantém seus membros dentro deles: `crewmate_update` com um `project` Git, `crewmate_triggers_set` e um card `add_trigger` que o dono aceita são recusados com `crew.group.project_outside` (`args: {group, project}`, a URL normalizada do repositório) quando o repositório não é um deles, e `crewmate_set_group` também é recusado para um crewmate cujo projeto ou automações do GitHub já estão fora. Os repositórios são comparados como URLs normalizadas (`git@github.com:o/r.git`, `.git` e maiúsculas não importam); um projeto de pasta não nomeia repositório e nunca é delimitado. Todo evento do GitHub é conferido com o grupo do crewmate da automação antes de uma tarefa entrar na fila, tanto pelo poll quanto por uma entrega de webhook: um evento de outro repositório (uma automação que estava dentro do grupo quando foi criada e depois os repositórios do grupo mudaram) não inicia nada e deixa uma linha de auditoria `trigger_skipped` no crewmate com `reason: "repo_outside_group"`, `repo`, `trigger_id` e `group`; o poll o marca como visto, então ele não é auditado de novo. Um grupo sem `projects`, e o grupo padrão, não delimitam nada, como antes. O dono edita os repositórios de um grupo no Atlas Desktop (o cabeçalho do grupo na barra lateral do Crew) e no Atlas Mobile (o cabeçalho do grupo na aba Crew), ou com `group_update`.
 - Toda mudança é auditada (`group_created`, `group_updated`, `group_deleted` no crew; `config_changed` com `field: "group"` no crewmate) e enviada como `group_changed`, também quando um crewmate membro é excluído. O processo de um crewmate não pode ler nem alterar grupos (`crew.group.forbidden`).
 
 ## Tarefas e aprovações
@@ -1056,7 +1057,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crewmate_update` | `{id, name?, role?, agent?, approval?, look?, spoken_replies?, …}` | o crewmate; `spoken_replies` pede ao agente dele uma linha `spoken:` ([Respostas faladas](#respostas-faladas)) |
 | `crewmate_set_approval` | `{id, mode}` (`ask`, `edits`, `bypass`) | o crewmate; só clientes do dono (escopo `approve` no Mobile); recusas codificadas `crew.approval.bypass_disabled`, `crew.approval.unsupported_engine`, `crew.approval.forbidden`; veja [Modos de permissão](#modos-de-permissão) |
 | `group_list` | `{}` | `{groups:[{id, name, projects, created_at, members:[id do crewmate], status}]}`, do mais antigo; `status` é `active` ou `paused` (capacidade `group_status`); capacidade `crew_groups`; escopo `read` no Mobile |
-| `group_create`, `group_update`, `group_delete` | `{name, projects?}`, `{id, name?, projects?}`, `{id}` | o grupo, o grupo, `{}`; codificados `crew.group.name_taken`, `crew.group.not_found`, `crew.group.not_empty`, `crew.group.forbidden`; escopo `act` no Mobile; push `{"ev":"group_changed","group_id"}` (escopo `read`) |
+| `group_create`, `group_update`, `group_delete` | `{name, projects?}`, `{id, name?, projects?}`, `{id}` | o grupo, o grupo, `{}`; codificados `crew.group.name_taken`, `crew.group.not_found`, `crew.group.not_empty`, `crew.group.forbidden`; `crewmate_update`, `crewmate_triggers_set` e `crewmate_set_group` acrescentam `crew.group.project_outside`; escopo `act` no Mobile; push `{"ev":"group_changed","group_id"}` (escopo `read`) |
 | `group_pause`, `group_resume` | `{id}` | o grupo, com o `status`; veja [Pausar e retomar](#pausar-e-retomar). Recusas com código `crew.group.not_found`, `crew.group.forbidden`; push `group_changed`; capacidade `group_status`, escopo `act` do Mobile |
 | `crewmate_set_group` | `{id, group?}` | o crewmate; `group` ausente ou `null` é o grupo padrão; escopo `act` no Mobile |
 | `agent_approve` | `{pane, req, allow, scope?, comment?}` | `{}`; `scope` é `once` (padrão) ou `task`; `comment` chega ao agente |

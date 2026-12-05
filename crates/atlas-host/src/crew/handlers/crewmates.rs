@@ -7,6 +7,7 @@ use super::super::spawn::provision::ProvClient;
 use super::super::store::{CrewmateLook, EngineConfig, Mode, ProjectRef, TaskState, TriggerKind};
 use super::super::{Crewmate, events, now_s, pane, project, runner, schedule, triggers};
 use crate::paths;
+use crate::protocol::Failure;
 use crate::server::Hub;
 
 // ── what both create and update check ────────────────────────────────────────
@@ -337,7 +338,7 @@ pub(crate) fn update(
     setup_step: Option<Option<String>>,
     short_replies: Option<Option<bool>>,
     spoken_replies: Option<bool>,
-) -> Result<Value, String> {
+) -> Result<Value, Failure> {
     let mut crewmate = hub
         .crew
         .store
@@ -376,6 +377,12 @@ pub(crate) fn update(
         if let ProjectRef::Path { path } = &p {
             project::prepare_path(path).map_err(|e| format!("project folder {path}: {e}"))?;
         }
+        // A member's checkout is one of its group's repositories (#806). A folder names no repository.
+        if let Some(g) = hub.crew.store.group_of_crewmate(&crewmate.id)
+            && let Some(outside) = g.outside(Some(&p), &[])
+        {
+            return Err(super::groups::project_outside(&g, &outside).into());
+        }
         crewmate.project = Some(p);
     }
     // Outer Some = caller wants to change setup_step; inner None = clear it.
@@ -399,7 +406,7 @@ pub(crate) fn update(
     // Notify connected clients that the crewmate changed.
     hub.broadcast(events::crewmate_updated(&crewmate.id));
     warm_checkout(hub, &crewmate);
-    crewmate_value(&crewmate)
+    Ok(crewmate_value(&crewmate)?)
 }
 
 /// How long delete waits for a cancelled turn to end before it removes the files anyway (the

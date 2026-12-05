@@ -92,6 +92,34 @@ Future<void> setGroupPaused(
   ref.invalidate(crewProvider(device));
 }
 
+/// The repositories a person typed for a group (#806): URLs separated by spaces or commas; `-` alone is the empty
+/// list, "any repository". hostd normalizes them and refuses what is not a repository URL.
+List<String> parseGroupProjects(String text) {
+  final parts = text
+      .split(RegExp(r'[\s,]+'))
+      .where((p) => p.isNotEmpty)
+      .toList();
+  return parts.length == 1 && parts[0] == '-' ? const [] : parts;
+}
+
+/// Replaces a group's repositories (`group_update`, `Act` scope): its members' checkouts and GitHub automations
+/// can only be inside them. The groups are read again at once and on every other client by `group_changed`. Throws
+/// [DeviceUnavailable] when the computer cannot be reached and a [HostRefusal] when the server refuses (a bad URL).
+Future<void> setGroupProjects(
+  WidgetRef ref,
+  MacDevice device,
+  String groupId,
+  List<String> projects,
+) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call('group_update', {
+    'id': groupId,
+    'projects': projects,
+  });
+  if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
+  ref.invalidate(crewGroupsProvider(device));
+}
+
 /// The groups of one crew server. An older crew server (no `group_list`), a computer that is no crew server and a
 /// failed read are all "no groups": the crew list is what says whether the server is reachable. Read again when the
 /// crew list is (it watches it) and on `group_changed`.

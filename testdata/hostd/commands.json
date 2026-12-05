@@ -321,6 +321,7 @@
     },
     "crewmate_limits_set": {
       "optional": [
+        "concurrency",
         "memory_max"
       ],
       "required": [

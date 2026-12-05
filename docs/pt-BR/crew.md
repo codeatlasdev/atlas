@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "dd9dc7b11489359a4ffb2f82b7bc7ec5d8e07397"
+source_sha: "f322f8873df56cd80882fe4a3fdeb9dbc9afaf2c"
 translation: machine
 ---
 
@@ -221,6 +221,15 @@ O `max_agents` do servidor é repartido por grupo, e o limite de memória por cr
 - **Memória.** Um grupo pode ter `agent_memory_max` (`group_update`, em bytes, no mínimo 64 MiB, `0` tira o limite) e um crewmate o próprio `memory_max` (`crewmate_limits_set {id, memory_max}`, mesmas regras; listado como `limits` no `crewmate_list`, guardado em `crew/<id>/limits.json`, nunca um campo do `crewmate.json`). O limite do agente é o do crewmate, senão o do grupo dele, senão o do servidor (`agent_memory_max`, ou o padrão calculado), escrito como o `memory.max` do leaf na hora (o de um agente que está rodando também). A morte pelo kernel diz qual configuração definiu o limite: **"ran out of memory (cap 1.5 GiB); raise the crewmate's memory_max"**, `raise the group's agent_memory_max` ou `raise agent_memory_max`.
 - **A soma.** O `crew_settings_get` traz `memory_budget: {caps_sum, mem_total, over}`: os limites dos agentes que podem rodar ao mesmo tempo, somados (de cada grupo, os `max_agents` maiores limites dos membros, nunca mais que o `max_agents` do servidor; crewmates arquivados não contam), ao lado da memória da máquina (`null` onde o hostd não consegue ler) e `over` quando a soma é maior. As configurações no desktop e no celular mostram isso e avisam. Os limites são por agente: nada impede dois agentes que chegam ambos ao deles.
 - Um grupo exportado para outro servidor não leva nenhum dos limites (eles são dimensionados para o servidor que o guarda).
+
+### Várias tarefas de um crewmate ao mesmo tempo
+
+Um crewmate roda uma tarefa por vez, a menos que tenha `concurrency` (`crewmate_limits_set {id, concurrency}`, de 1 a 8, padrão 1; `0` tira o limite; guardado em `crew/<id>/limits.json`, listado em `limits`; só para um crewmate com projeto Git, senão `hostd.invalid_argument`). Com `concurrency: N`, até N tarefas dele rodam ao mesmo tempo, e cada uma trabalha em **um worktree próprio**, `<pasta do crewmate>/tasks/<id da tarefa>` (`/var/lib/atlas-cm/<slug>/tasks/<id da tarefa>` para um crewmate que roda como o próprio usuário, criado pelo git do crewmate no clone dele; o provisionamento cria `tasks/`), um worktree ligado ao clone do crewmate na base da tarefa, em uma branch `atlas/<id do crewmate>/task-<id da tarefa>/<base>`. Nenhuma tarefa vê a branch nem as mudanças não commitadas de outra. Quando a tarefa termina (done, failed ou cancelled) o worktree dela é removido e o que ela deixou (edições, arquivos novos, commits que nenhum remote tem) fica em `crew/<id do crewmate>/leftover-<id da tarefa>` e é auditado (`leftover_saved`), nunca descartado. Uma tarefa que um restart interrompeu retoma no worktree dela. Compartilhados pelas tarefas: o arquivo de memória e os segredos do crewmate. Um crewmate com `concurrency: 1` continua na sua única árvore, e cada tarefa começa limpa na base dela ([acima](#uma-árvore-limpa-para-cada-tarefa)).
+
+- **Vagas.** Cada tarefa concorrente ocupa uma vaga do servidor e uma do grupo, como qualquer agente: com `max_agents` atingido a próxima espera (`waiting_for: "server busy"`, ou `"group busy"`).
+- **Memória.** O leaf do crewmate guarda todos os agentes dele, então o `memory.max` é o limite (o dele, o do grupo ou o do servidor) vezes `concurrency`; o `memory_budget` conta assim. Uma morte por falta de memória encerra todos os agentes do leaf e informa esse total.
+- **Sem serviços.** Dois `atlas dev` do mesmo repositório em um servidor são uma questão em aberto ([#695](https://github.com/codeatlasdev/atlas/issues/695)): até ser respondida, uma tarefa que roda ao lado de outras é instruída a não iniciar serviços.
+- O `crewmate_list` traz `running_tasks` (todas as tarefas em execução, a mais antiga primeiro) enquanto mais de uma roda; `running_task` continua sendo a mais antiga. Pausar um crewmate ou o grupo dele cancela todas.
 
 ## Tarefas e aprovações
 

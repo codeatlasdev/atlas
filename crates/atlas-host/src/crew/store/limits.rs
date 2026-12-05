@@ -16,14 +16,27 @@ use crate::paths;
 
 const FILE: &str = "limits.json";
 
+/// Most tasks one crewmate may run at once (#802).
+pub const MAX_CONCURRENCY: usize = 8;
+
 /// One crewmate's limits.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Limits {
     /// Bytes the crewmate's agent may use before the kernel kills it alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_max: Option<u64>,
+    /// Tasks of this crewmate that run at once, each in a worktree of its own (#802); absent is 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concurrency: Option<usize>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, Value>,
+}
+
+impl Limits {
+    /// How many tasks run at once: the limit, 1 without one, never above [`MAX_CONCURRENCY`] (a hand-edited file).
+    pub fn tasks_at_once(&self) -> usize {
+        self.concurrency.unwrap_or(1).clamp(1, MAX_CONCURRENCY)
+    }
 }
 
 impl CrewStore {

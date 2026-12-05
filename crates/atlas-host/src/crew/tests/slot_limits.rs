@@ -20,12 +20,12 @@ use crate::crew::store::{CrewSettings, CrewStore};
 const GIB: u64 = 1 << 30;
 
 /// Holds the agent-binary lock of one test and clears the override when it ends.
-struct Guard {
+pub(super) struct Guard {
     _lock: tokio::sync::MutexGuard<'static, ()>,
 }
 
 impl Guard {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         Self {
             _lock: lock_agent_bin().await,
         }
@@ -48,7 +48,7 @@ fn code_of(e: &anyhow::Error) -> Coded {
 
 /// An agent that holds until `<dir>/release` exists and, as it starts, writes the panes that are alive to
 /// `<dir>/seen` (one line per start): the test reads what ran at once from it, not from a poll that can miss.
-fn holding_agent(dir: &Path) -> PathBuf {
+pub(super) fn holding_agent(dir: &Path) -> PathBuf {
     let live = dir.join("live");
     std::fs::create_dir_all(&live).unwrap();
     fake_agent(
@@ -65,7 +65,7 @@ fn holding_agent(dir: &Path) -> PathBuf {
 }
 
 /// The most agents of `members` that were alive at the same time, from `seen`.
-fn peak_of(dir: &Path, members: &[&str]) -> usize {
+pub(super) fn peak_of(dir: &Path, members: &[&str]) -> usize {
     std::fs::read_to_string(dir.join("seen"))
         .unwrap_or_default()
         .lines()
@@ -82,7 +82,7 @@ fn peak_of(dir: &Path, members: &[&str]) -> usize {
         .unwrap_or(0)
 }
 
-async fn send(client: &HostClient, crewmate: &str) -> String {
+pub(super) async fn send(client: &HostClient, crewmate: &str) -> String {
     let v = client
         .call(
             "crewmate_task",
@@ -93,7 +93,21 @@ async fn send(client: &HostClient, crewmate: &str) -> String {
     v["task"]["id"].as_str().unwrap().to_string()
 }
 
-async fn task_of(client: &HostClient, crewmate: &str, task: &str) -> Value {
+/// A task for each of `crewmates`, in that order, the first `holding` of them waited for until their agent runs: the
+/// tasks are picked up by separate workers, so without it the one that finds the slots taken is not always the last.
+async fn send_in_order(client: &HostClient, crewmates: &[String], holding: usize) -> Vec<String> {
+    let mut tasks = vec![];
+    for (i, id) in crewmates.iter().enumerate() {
+        let t = send(client, id).await;
+        if i < holding {
+            running(client, id, &t).await;
+        }
+        tasks.push(t);
+    }
+    tasks
+}
+
+pub(super) async fn task_of(client: &HostClient, crewmate: &str, task: &str) -> Value {
     let v = client
         .call("crewmate_tasks", json!({"id": crewmate, "limit": 50}))
         .await
@@ -108,7 +122,7 @@ async fn task_of(client: &HostClient, crewmate: &str, task: &str) -> Value {
 }
 
 /// Wait until the task is `queued` with `waiting_for` = `word`.
-async fn waits_for(client: &HostClient, crewmate: &str, task: &str, word: &str) {
+pub(super) async fn waits_for(client: &HostClient, crewmate: &str, task: &str, word: &str) {
     let start = Instant::now();
     loop {
         let t = task_of(client, crewmate, task).await;
@@ -123,7 +137,7 @@ async fn waits_for(client: &HostClient, crewmate: &str, task: &str, word: &str) 
     }
 }
 
-async fn running(client: &HostClient, crewmate: &str, task: &str) {
+pub(super) async fn running(client: &HostClient, crewmate: &str, task: &str) {
     let start = Instant::now();
     loop {
         let t = task_of(client, crewmate, task).await;
@@ -138,7 +152,7 @@ async fn running(client: &HostClient, crewmate: &str, task: &str) {
     }
 }
 
-async fn group(client: &HostClient, name: &str, members: &[&str]) -> String {
+pub(super) async fn group(client: &HostClient, name: &str, members: &[&str]) -> String {
     let g = client
         .call("group_create", json!({"name": name}))
         .await
@@ -153,7 +167,7 @@ async fn group(client: &HostClient, name: &str, members: &[&str]) -> String {
     id
 }
 
-async fn set_servers_agents(client: &HostClient, n: usize) {
+pub(super) async fn set_servers_agents(client: &HostClient, n: usize) {
     client
         .call("crew_settings_set", json!({"max_agents": n}))
         .await
@@ -180,15 +194,7 @@ async fn a_group_limited_to_two_agents_never_runs_a_third_while_the_others_keep_
         .await
         .unwrap();
 
-    let ta: Vec<String> = {
-        let mut v = vec![];
-        for id in &a {
-            v.push(send(&client, id).await);
-        }
-        v
-    };
-    running(&client, &a[0], &ta[0]).await;
-    running(&client, &a[1], &ta[1]).await;
+    let ta = send_in_order(&client, &a, 2).await;
     // The third is held by its group, not by the server: 2 of 6 agents run.
     waits_for(&client, &a[2], &ta[2], "group busy").await;
     // The other group (here the default one, which shares what Alpha leaves) runs at once.
@@ -239,10 +245,7 @@ async fn a_group_slot_freed_by_a_finished_task_goes_to_the_waiting_one_and_the_p
         .call("group_update", json!({"id": alpha, "max_agents": 2}))
         .await
         .unwrap();
-    let mut ts = vec![];
-    for id in &a {
-        ts.push(send(&client, id).await);
-    }
+    let ts = send_in_order(&client, &a, 2).await;
     waits_for(&client, &a[2], &ts[2], "group busy").await;
     std::fs::write(tmp.path().join("release"), "").unwrap();
     for (id, t) in a.iter().zip(&ts) {
@@ -270,10 +273,7 @@ async fn a_task_the_server_holds_back_still_says_server_busy() {
         .call("group_update", json!({"id": alpha, "max_agents": 2}))
         .await
         .unwrap();
-    let mut ts = vec![];
-    for id in &a {
-        ts.push(send(&client, id).await);
-    }
+    let ts = send_in_order(&client, &a, 2).await;
     waits_for(&client, &a[2], &ts[2], "server busy").await;
     std::fs::write(tmp.path().join("release"), "").unwrap();
     for (id, t) in a.iter().zip(&ts) {

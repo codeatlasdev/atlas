@@ -80,14 +80,13 @@ pub(crate) fn change(hub: &Hub, id: &str, change: Change, origin: &str) -> Resul
     Ok(json!({"id": id, "status": to.as_str()}))
 }
 
-/// End the task this crewmate is running (`cancelled`, error `paused`): a claude, codex, opencode or omp turn
+/// End the tasks this crewmate is running (`cancelled`, error `paused`): a claude, codex, opencode or omp turn
 /// and its child processes, or the pty an agent runs in. Its queue stays.
 pub(crate) fn cancel_running(hub: &Hub, id: &str) {
-    let Some(task_id) = hub.crew.runners.running_task(id) else {
-        return;
-    };
-    if let Err(e) = runner::cancel_with(hub, &hub.crew.store, id, &task_id, Some("paused")) {
-        // i18n-ignore: log
-        eprintln!("atlas crew: pause: cannot cancel task {task_id} of {id}: {e}");
+    for task_id in hub.crew.runners.running_tasks(id) {
+        if let Err(e) = runner::cancel_with(hub, &hub.crew.store, id, &task_id, Some("paused")) {
+            // i18n-ignore: log
+            eprintln!("atlas crew: pause: cannot cancel task {task_id} of {id}: {e}");
+        }
     }
 }

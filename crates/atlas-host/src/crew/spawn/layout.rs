@@ -66,6 +66,12 @@ impl Isolated {
         self.dir().join("work")
     }
 
+    /// Where the worktrees of tasks that run beside others live (#802), one folder per task, made by the crewmate's own
+    /// git in its clone. Provisioning makes this folder: the slug dir is root's.
+    pub fn tasks(&self) -> PathBuf {
+        self.dir().join("tasks")
+    }
+
     /// What the agent may read and not change: MCP config, the omp approval extension and overlay,
     /// the hook endpoint.
     pub fn runtime(&self) -> PathBuf {

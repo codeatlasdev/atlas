@@ -73,12 +73,15 @@ pub(crate) async fn apply_async(hub: &Hub, only: Option<&str>) -> Status {
         .unwrap_or_else(|e| Status::off(format!("memory cap check failed: {e}")))
 }
 
+/// One crewmate's user, its own cap (with the setting it came from) and how many tasks it runs at once.
+type UserCap = (String, Option<(u64, CapSource)>, usize);
+
 /// What to tell the helper: the common cap and each crewmate's own (`None`: back to the common one, so removing
 /// a limit takes effect on a leaf that already exists).
 struct Plan {
     setup: Option<super::spawn::layout::Setup>,
     settings: CrewSettings,
-    users: Vec<(String, Option<(u64, CapSource)>)>,
+    users: Vec<UserCap>,
 }
 
 fn plan(hub: &Hub, only: Option<&str>) -> Plan {
@@ -95,7 +98,13 @@ fn plan(hub: &Hub, only: Option<&str>) -> Plan {
     let users = setup
         .iter()
         .flat_map(|s| ids.iter().filter_map(|id| s.of(id).map(|i| (i.user, id))))
-        .map(|(user, id)| (user, own_cap(store, id)))
+        .map(|(user, id)| {
+            (
+                user,
+                own_cap(store, id),
+                crate::crew::runner::tasks_at_once_of(store, id),
+            )
+        })
         .collect();
     Plan {
         setup,
@@ -121,12 +130,14 @@ impl Plan {
                     return Status::off(format!("the spawn helper did not accept the cap: {e}"));
                 }
             };
-            for (user, own) in &self.users {
+            let server_cap = cap_for(&self.settings, mem_total());
+            for (user, own, at_once) in &self.users {
+                let cap = leaf_cap(*own, server_cap, *at_once);
                 // An older helper does not know this request: the common cap stays, as it always was.
                 let _ = client.set_user_memory_cap(
                     user,
-                    own.map(|o| o.0),
-                    own.map_or(CapSource::Server, |o| o.1),
+                    cap.map(|o| o.0),
+                    cap.map_or(CapSource::Server, |o| o.1),
                 );
             }
             status
@@ -142,6 +153,21 @@ impl Plan {
             Status::off("per-agent memory caps need Linux")
         }
     }
+}
+
+/// The cap of a crewmate's leaf: its own (or its group's) cap, else the server's, times the tasks it runs at once, since the
+/// leaf holds all their agents and each keeps the cap it would have alone (#802). `None` is the common cap, as before.
+#[cfg(unix)]
+fn leaf_cap(
+    own: Option<(u64, CapSource)>,
+    server_cap: u64,
+    tasks_at_once: usize,
+) -> Option<(u64, CapSource)> {
+    if tasks_at_once <= 1 {
+        return own;
+    }
+    let (base, source) = own.unwrap_or((server_cap, CapSource::Server));
+    Some((base.saturating_mul(tasks_at_once as u64), source))
 }
 
 /// What the caps of the agents that can run at once add up to: for each pool (a limited group's, or the shared
@@ -189,8 +215,14 @@ pub(crate) fn budget(hub: &Hub) -> Value {
                 .and_then(|g| g.max_agents.map(|n| (g.id, n)));
             let (pool, limit) = limited.unwrap_or_else(|| (String::new(), rest));
             let cap = own_cap(store, &c.id).map_or(server_cap, |o| o.0);
-            (pool, limit, cap)
+            (
+                pool,
+                limit,
+                cap,
+                super::runner::tasks_at_once_of(store, &c.id),
+            )
         })
+        .flat_map(|(pool, limit, cap, at_once)| std::iter::repeat_n((pool, limit, cap), at_once))
         .collect();
     let sum = caps_sum(&entries, settings.max_agents);
     json!({
@@ -237,6 +269,24 @@ mod tests {
         // A pool with no slot left counts nothing; nobody counts nothing.
         assert_eq!(caps_sum(&[e("", 0, 5)], 4), 0);
         assert_eq!(caps_sum(&[], 4), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_leaf_holds_the_cap_of_each_task_it_runs_at_once() {
+        let own = Some((2 * GIB, CapSource::Crewmate));
+        // One task: nothing changes, the common cap or the crewmate's own.
+        assert_eq!(leaf_cap(None, 3 * GIB, 1), None);
+        assert_eq!(leaf_cap(own, 3 * GIB, 1), own);
+        // Several: each keeps the cap it would have alone, named after the setting that set it.
+        assert_eq!(
+            leaf_cap(own, 3 * GIB, 3),
+            Some((6 * GIB, CapSource::Crewmate))
+        );
+        assert_eq!(
+            leaf_cap(None, 3 * GIB, 2),
+            Some((6 * GIB, CapSource::Server))
+        );
     }
 
     #[cfg(unix)]

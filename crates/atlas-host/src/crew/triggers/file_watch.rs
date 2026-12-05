@@ -27,6 +27,54 @@ pub(crate) static TEST_FILE_RESCAN: parking_lot::Mutex<Option<Duration>> =
 pub(crate) static TEST_FILE_DEBOUNCE: parking_lot::Mutex<Option<Duration>> =
     parking_lot::Mutex::new(None);
 
+/// Test-only: per `crewmate:trigger` key, how many notify watchers have started watching (`.0`) and
+/// how many are alive now (`.1`). A change made before `.0` reaches a count is not seen by that
+/// watcher, so a test awaits the count instead of writing until something fires.
+#[cfg(all(test, unix))]
+static TEST_WATCHING: parking_lot::Mutex<Option<HashMap<String, (u64, u64)>>> =
+    parking_lot::Mutex::new(None);
+
+/// `(started, alive)` of the watchers of `key` (`crewmate:trigger`).
+#[cfg(all(test, unix))]
+pub(crate) fn test_watching(key: &str) -> (u64, u64) {
+    TEST_WATCHING
+        .lock()
+        .as_ref()
+        .and_then(|m| m.get(key).copied())
+        .unwrap_or((0, 0))
+}
+
+/// Counts a watcher as alive from the moment it watches until its task ends or is aborted.
+#[cfg(all(test, unix))]
+struct WatchingGuard(String);
+
+#[cfg(all(test, unix))]
+impl WatchingGuard {
+    fn start(key: String) -> Self {
+        let mut map = TEST_WATCHING.lock();
+        let e = map
+            .get_or_insert_with(HashMap::new)
+            .entry(key.clone())
+            .or_default();
+        e.0 += 1;
+        e.1 += 1;
+        Self(key)
+    }
+}
+
+#[cfg(all(test, unix))]
+impl Drop for WatchingGuard {
+    fn drop(&mut self) {
+        if let Some(e) = TEST_WATCHING
+            .lock()
+            .as_mut()
+            .and_then(|m| m.get_mut(&self.0))
+        {
+            e.1 -= 1;
+        }
+    }
+}
+
 fn rescan_every() -> Duration {
     #[cfg(test)]
     if let Some(d) = *TEST_FILE_RESCAN.lock() {
@@ -268,6 +316,8 @@ fn spawn_watcher(
                 }
                 // Keep watcher alive for the duration of the task.
                 let _watcher = watcher;
+                #[cfg(all(test, unix))]
+                let _watching = WatchingGuard::start(format!("{crewmate_id}:{trigger_id}"));
                 notify_loop(hub_weak, crewmate_id, trigger_id, rx, filter).await;
             }
             Err(e) => {

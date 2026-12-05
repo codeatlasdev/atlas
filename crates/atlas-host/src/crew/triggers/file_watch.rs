@@ -286,6 +286,14 @@ fn own_trees(hub: &Hub, crewmate: &crate::crew::store::Crewmate) -> Vec<PathBuf>
     trees
 }
 
+/// Whether an event is a change of the tree. A read is not: on Linux, `notify` reports the watched
+/// folder being opened and closed, which a watcher's own start (it walks the folder to watch its
+/// subfolders) causes, so a restart of the watcher (an edit, or the work tree the first task creates)
+/// would start a task naming the folder itself, one second after the file's task (#859).
+fn changes(kind: &notify::EventKind) -> bool {
+    !matches!(kind, notify::EventKind::Access(_))
+}
+
 fn spawn_watcher(
     hub_weak: Weak<Hub>,
     crewmate_id: String,
@@ -296,7 +304,9 @@ fn spawn_watcher(
     let watch_path = PathBuf::from(&path);
     let (tx_cb, rx) = mpsc::unbounded_channel::<String>();
     let watcher_result = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if let Ok(ev) = res {
+        if let Ok(ev) = res
+            && changes(&ev.kind)
+        {
             for p in ev.paths {
                 let _ = tx_cb.send(p.to_string_lossy().to_string());
             }
@@ -521,6 +531,30 @@ mod tests {
         assert_eq!(rescan_of(&on, &removed), stopped);
         // The crewmate itself is deleted: it is no longer listed at all.
         assert_eq!(rescan_of(&on, &[]), stopped);
+    }
+
+    // Regression (#859): a Linux watcher saw the open and close of its own watched folder (caused by
+    // its own start) and started a task naming the folder, a second task for one change.
+    #[test]
+    fn a_read_of_the_watched_folder_is_not_a_change() {
+        use notify::EventKind::{Access, Create, Modify, Remove};
+        use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
+        for read in [
+            Access(AccessKind::Open(AccessMode::Any)),
+            Access(AccessKind::Close(AccessMode::Read)),
+            Access(AccessKind::Any),
+        ] {
+            assert!(!changes(&read), "{read:?}");
+        }
+        for change in [
+            Create(CreateKind::File),
+            Modify(ModifyKind::Any),
+            Remove(RemoveKind::File),
+            // A write closed for writing is also reported as a modification by the same backends.
+            notify::EventKind::Any,
+        ] {
+            assert!(changes(&change), "{change:?}");
+        }
     }
 
     fn filter(glob: Option<&str>, own: &[&str]) -> Filter {

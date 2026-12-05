@@ -149,35 +149,40 @@ async fn an_edited_glob_stops_the_old_pattern_and_starts_the_new_one() {
     let id = create_crewmate(&client, "FileMate").await;
     let path = watched.display().to_string();
 
+    // The sequence of the failed CI run of #858 (macOS: 3 tasks, 2 expected), one write per file.
     set_and_watch(&client, &id, &path, Some("*.md"), "md: {{event}}").await;
-    let ts = touch_once_until_fired(&client, &id, &watched, "a.md", 1).await;
+    touch(&watched, "a.md");
+    wait_tasks(&client, &id, 1).await;
+    quiet(1).await;
+    let ts = fired(&client, &id).await;
+    assert_eq!(ts.len(), 1, "one write of a.md, one task: {ts:?}");
     assert!(
-        ts[0]["prompt"].as_str().unwrap().starts_with("md: "),
-        "{:?}",
-        ts[0]
+        ts[0]["prompt"].as_str().unwrap().starts_with("md: ") && naming(&ts, "a.md") == 1,
+        "{ts:?}"
     );
 
     // Same trigger id, new glob and prompt.
     set_and_watch(&client, &id, &path, Some("*.txt"), "txt: {{event}}").await;
-    let ts = touch_once_until_fired(&client, &id, &watched, "b.txt", 2).await;
-    let second = ts
-        .iter()
-        .find(|t| t["prompt"].as_str().unwrap().starts_with("txt: "))
-        .expect("the new glob must fire after the edit");
-    assert!(
-        second["prompt"].as_str().unwrap().contains("b.txt"),
-        "{:?}",
-        second
-    );
+    touch(&watched, "b.txt");
+    wait_tasks(&client, &id, 2).await;
 
     // `set_and_watch` returned with the new watcher alone alive, so the old one is gone: the old
-    // pattern must stay dead across a window of several rescans.
+    // pattern must stay dead across a window of several rescans, and b.txt must not fire twice.
     touch(&watched, "c.md");
     quiet(1).await;
+    let ts = fired(&client, &id).await;
+    let md = ts
+        .iter()
+        .filter(|t| t["prompt"].as_str().unwrap().starts_with("md: "))
+        .count();
+    let txt = ts
+        .iter()
+        .filter(|t| t["prompt"].as_str().unwrap().starts_with("txt: "))
+        .count();
     assert_eq!(
-        fired(&client, &id).await.len(),
-        2,
-        "the old glob must not fire after the edit"
+        (ts.len(), md, txt, naming(&ts, "a.md"), naming(&ts, "b.txt")),
+        (2, 1, 1, 1, 1),
+        "one md task (a.md) and one txt task (b.txt), none for c.md: {ts:?}"
     );
 
     crate::crew::runner::set_test_agent_bin(None);
@@ -357,6 +362,50 @@ async fn a_write_around_a_watcher_restart_starts_at_most_one_task() {
             "{race} (written {offset_ms} ms after the edit) fired twice: {ts:?}"
         );
         assert_eq!(naming(&ts, &probe), 1, "{probe} must fire once: {ts:?}");
+    }
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// #859: `fire` loaded the crewmate, stored the task, then saved the crewmate it loaded: an edit of
+// the trigger saved in between was written back over (the old prompt returned, and the next
+// rescan restarted the old watcher). The edit lands at offsets across the firing, 40 rounds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_firing_never_undoes_a_concurrent_edit_of_the_trigger() {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    *crate::crew::triggers::TEST_FILE_DEBOUNCE.lock() = Some(Duration::from_millis(50));
+    let tmp = tempfile::tempdir().unwrap();
+    let watched = tmp.path().join("watched");
+    std::fs::create_dir_all(&watched).unwrap();
+    let fake_bin = fake_agent(tmp.path(), "claude", "exit 0");
+    use_agent_bin(&fake_bin);
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "EditRace").await;
+    let path = watched.display().to_string();
+
+    set_and_watch(&client, &id, &path, None, "p-start: {{event}}").await;
+    for round in 0..40u64 {
+        touch(&watched, &format!("r{round}.txt"));
+        // The debounce is 50 ms: the firing happens around here.
+        tokio::time::sleep(Duration::from_millis(40 + round % 25)).await;
+        let prompt = format!("p{round}: {{{{event}}}}");
+        set_file(&client, &id, &path, None, &prompt, true).await;
+        // Several rescans: a reverted edit would be restarted from the old prompt.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let v = client.call("crewmate_list", json!({})).await.unwrap();
+        let stored = v["crewmates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id.as_str())
+            .unwrap()["triggers"][0]["prompt"]
+            .clone();
+        assert_eq!(
+            stored, prompt,
+            "round {round}: the edit was undone by a firing"
+        );
     }
 
     crate::crew::runner::set_test_agent_bin(None);

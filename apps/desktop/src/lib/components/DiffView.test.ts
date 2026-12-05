@@ -1,6 +1,8 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +20,7 @@ window.__TAURI_INTERNALS__ = { invoke: async () => null, transformCallback: () =
 // `agents.svelte.ts` (imported by the view) loads the real `@tauri-apps/api/window`, whose `dpi.js` links
 // `SERIALIZE_TO_IPC_FN` from `api/core`: any other test's `core` mock (`{ invoke }` only, module mocks are process-wide)
 // makes that link fail, in either file order. This view never touches the window, so the window module is replaced.
-mock.module("@tauri-apps/api/window", () => ({
+tauriMock("@tauri-apps/api/window", () => ({
 	getCurrentWindow: () => ({ onFocusChanged: async () => () => {} }),
 }));
 
@@ -30,7 +32,7 @@ let diffError: string | null;
 // A complete stand-in instead of the real module: workspace.test.ts replaces `#lib/api.ts` with `{ errText }` for the whole
 // process, so whether `import("#lib/api.ts")` yields the real one depends on file order. These are the three names the
 // view and the stores it pulls in import; `api` is only called from `init()`s this test never runs.
-mock.module("#lib/api.ts", () => ({
+await mockModule("#lib/api.ts", () => ({
 	api: {},
 	errText: String,
 	git: {
@@ -48,9 +50,11 @@ mock.module("#lib/api.ts", () => ({
 }));
 // Every prefs mock is complete (`test/prefsMock.ts`): module mocks are process-wide, so a partial one breaks the
 // `savePref` -> `setPref` link of whichever file runs after it.
-mock.module("#lib/stores/prefs.svelte.ts", () => prefsMock({ diff: { view: "unified" } }));
-mock.module("#lib/settings/savePref.ts", () => ({ savePref: () => {} }));
-mock.module("#lib/components/diff/highlight.ts", () => ({ highlightFile: async () => {} }));
+await mockModule("#lib/stores/prefs.svelte.ts", () => prefsMock({ diff: { view: "unified" } }), {
+	real: false,
+});
+await mockModule("#lib/settings/savePref.ts", () => ({ savePref: () => {} }));
+await mockModule("#lib/components/diff/highlight.ts", () => ({ highlightFile: async () => {} }));
 
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
 await (await import("../../../test/uiKit.ts")).useRealKit("Button", "EmptyState", "Spinner");

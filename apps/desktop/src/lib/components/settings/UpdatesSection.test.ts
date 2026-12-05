@@ -1,16 +1,17 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import fixtureViews from "../../__fixtures__/channel-views.json";
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 
 // Incident (first-user pass, shot 25): Settings > Updates showed "Atlas is up to date" and "Checking…" at once.
 // Real section, real store: what is asserted is the card a reader sees while the store is in each state.
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	// The real serialization of `update_channels` (written by the Rust tests), so the channel cards render for real.
 	invoke: async (cmd) => (cmd === "update_channels" ? fixtureViews.views : null),
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 await (
 	await import("../../../../test/uiKit.ts")
 ).useRealKit(

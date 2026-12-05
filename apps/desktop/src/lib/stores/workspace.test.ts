@@ -1,22 +1,26 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { afterAll, expect, mock, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 
 // `workspace_load` answers `{ doc, recovered }` (crates/atlas-desktop/src/workspace.rs `WorkspaceLoad`), never null.
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd) => (cmd === "workspace_load" ? { doc: null, recovered: null } : null),
 }));
 const listeners = {};
-mock.module("@tauri-apps/api/event", () => ({
+tauriMock("@tauri-apps/api/event", () => ({
 	listen: async (ev, h) => ((listeners[ev] = h), () => delete listeners[ev]),
 }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
-// Process-wide, and every store module that loads after it stays linked to it: carry the names the other stores import
-// (`api`, `git`) so a later file (DiffView.test.ts) that pulls them in links instead of failing on a missing export.
-mock.module("#lib/api.ts", () => ({ errText: String, api: {}, git: {} }));
+// Every store module that first loads while this mock is up keeps ITS `git` object after the file ends (#857:
+// files.svelte.ts linked to a stub `{}` and files.test.ts's `git.files` never reached it): the stub carries the real
+// `api` and `git` and replaces only `errText`.
+const realApi = await import("#lib/api.ts");
+await mockModule("#lib/api.ts", () => ({ ...realApi, errText: String }));
 let ptyList: () => Promise<unknown[]> = async () => [];
 const created = [];
 let nextPty = "p1";
-mock.module("#lib/host.ts", () => ({
+await mockModule("#lib/host.ts", () => ({
 	host: {
 		ptyKill: async () => {},
 		ptyList: () => ptyList(),

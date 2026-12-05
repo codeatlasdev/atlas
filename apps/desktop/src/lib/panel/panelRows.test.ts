@@ -1,22 +1,25 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, expect, mock, setSystemTime, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { resolve } from "node:path";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 import views from "../__fixtures__/project-views.json";
 
 // Incident (#289, docs/perf/linux-webkit-study.md): the runner re-sends every service row every few seconds, and the
 // dashboard answered each time with a new array of service names, which rebuilt the charts' series (a canvas redraw per
 // chart) and the timeline's lanes although nothing had changed: ~6 ms of the web process per event, on a stack that was
 // otherwise still. The real `Panel` and `StateTimeline`; the charts (the kit's canvas) are a probe that records `names`.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
-mock.module("#lib/stores/theme.svelte.ts", () => ({ themes: { xterm: {} } }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+await mockModule("#lib/stores/theme.svelte.ts", () => ({ themes: { xterm: {} } }), { real: false });
 const { default: NamedStub } = await import("../../../test/NamedStub.svelte");
 const { default: ChartsProbe } = await import("../../../test/ChartsProbe.svelte");
 const stub = (name: string) => ({ default: (anchor, props) => NamedStub(anchor, { ...props, name }) });
-mock.module("./Charts.svelte", () => ({ default: ChartsProbe }));
+await mockModule(resolve(import.meta.dir, "./Charts.svelte"), () => ({ default: ChartsProbe }));
 for (const f of ["PanelHeader", "PanelKpis", "QuickLinks", "ServiceGrid", "StartInvite"])
-	mock.module(`./${f}.svelte`, () => stub(f));
+	await mockModule(resolve(import.meta.dir, `./${f}.svelte`), () => stub(f));
 await (await import("../../../test/uiKit.ts")).useRealKit("Button", "Spinner", "EmptyState");
 const { flushSync, mount, unmount } = await import("svelte");
 const { store } = await import("#lib/stores/projects.svelte.ts");

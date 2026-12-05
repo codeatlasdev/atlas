@@ -1,5 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 
 // The Pointer talks to the native terminal only through `invoke`. This fake records every call and
 // answers the way the Rust commands do (`term_link_at` → {kind, target}, `term_mouse_captured`, …), so
@@ -12,7 +13,7 @@ interface LinkAnswer {
 let calls: Call[] = [];
 let links: Record<string, LinkAnswer> = {};
 let captured = false;
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: Record<string, unknown>) => {
 		calls.push([cmd, args]);
 		if (cmd === "term_stats") return { t1: { cell_w: 10, cell_h: 20 } };

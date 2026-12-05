@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { beforeAll, describe, expect, mock, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import fixture from "../../__fixtures__/crew_groups.json" with { type: "json" };
 
 // Pausing and resuming a whole group (#685) against the real crew store and `hostCall`. Only the Tauri boundary is a
@@ -11,7 +12,7 @@ const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let status = "active";
 const group = () => ({ ...fixture.group_list.groups[0], status });
 
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, a: { cmd: string; args: Record<string, unknown> }) => {
 		if (cmd === "crew_servers_list")
 			return [
@@ -39,7 +40,7 @@ mock.module("@tauri-apps/api/core", () => ({
 		}
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
 
 const { crew } = await import("./crew.svelte.ts");

@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import { m } from "#lib/i18n/m.ts";
 import { inLocale } from "../../../test/locale.ts";
 
@@ -8,9 +9,9 @@ import { inLocale } from "../../../test/locale.ts";
 // corner card now: a toast folds it to its header (title + progress), it opens again when the corner is free, and
 // the header is a real button. Real Checklist, real column, real coordinator.
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 await (await import("../../../test/uiKit.ts")).useRealKit("Kbd");
 const { flushSync, mount, tick, unmount } = await import("svelte");
 const { default: Harness } = await import("../../../test/ChecklistCornerHarness.svelte");

@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../test/setup.ts";
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../test/tauri.ts";
 import plans from "./__fixtures__/open-plans.json";
 
 // Issue #499: opening one `.md` registered its folder as a project and showed the whole project UI. `openPath` is the
@@ -9,9 +10,9 @@ import plans from "./__fixtures__/open-plans.json";
 // decision comes from the backend's REAL `path_locate` reply (fixture written by `cmds/projects.rs` tests), and the
 // fake `api` records what the page asks the registry to do.
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts and the mocks must exist before these load.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 await (await import("../../test/uiKit.ts")).installUiKit();
 const { openPath, openLooseInFolder } = await import("./ctl.ts");
 const { loose } = await import("#lib/stores/loose.svelte.ts");

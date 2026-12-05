@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import fixture from "../__fixtures__/crew-github-app.json" with { type: "json" };
 
 // The creation flow of a crew server's GitHub App against the real `CrewGithubApp` and the real `hostCall` (so a coded
@@ -13,7 +14,7 @@ let codeArrives: (o: unknown) => void;
 let waitFor: Promise<unknown>;
 const FORM_URL = "http://127.0.0.1:5555/start/tok";
 
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: Record<string, unknown>) => {
 		if (cmd === "host_call") {
 			calls.push({ cmd: args.cmd, args: args.args });
@@ -26,7 +27,7 @@ mock.module("@tauri-apps/api/core", () => ({
 		return null;
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../test/uiKit.ts");
 await uiKit.installUiKit();
 const { CrewGithubApp } = await import("./githubApp.svelte.ts");

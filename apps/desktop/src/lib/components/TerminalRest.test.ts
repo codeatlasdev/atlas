@@ -1,6 +1,8 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 import { prefsMock } from "../../../test/prefsMock.ts";
 
 // Incident (2026-11-23, Linux release build, `terminal-output`): a terminal that prints for minutes in a window nobody
@@ -11,8 +13,8 @@ import { prefsMock } from "../../../test/prefsMock.ts";
 // follows the browser's rule that matters here: a target with `display: none` in its chain is not intersecting.
 
 let channel: { cb: (b: ArrayBuffer) => void };
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("#lib/host.ts", () => ({
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+await mockModule("#lib/host.ts", () => ({
 	host: {
 		ptyResize: async () => {},
 		ptyDetach: async () => {},
@@ -22,7 +24,7 @@ mock.module("#lib/host.ts", () => ({
 		ptyCreate: async () => ({ pty: "p1" }),
 	},
 }));
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	Channel: class {
 		constructor(public cb: (b: ArrayBuffer) => void) {
 			channel = this;
@@ -32,23 +34,26 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 // Dynamic imports below: the module mocks above must exist before these modules load (as in Terminal.test.ts).
 await (await import("../../../test/uiKit.ts")).installUiKit();
-mock.module("#lib/stores/theme.svelte.ts", () => ({ themes: { xterm: {} } }));
-mock.module("#lib/stores/prefs.svelte.ts", () =>
-	prefsMock({
-		terminal: {
-			max_scroll_history_lines: 1000,
-			font_family: "monospace",
-			font_size: 13,
-			font_thicken: false,
-			blinking: false,
-			cursor_shape: "block",
-			padding_x: 0,
-			padding_y: 0,
-		},
-	}),
+await mockModule("#lib/stores/theme.svelte.ts", () => ({ themes: { xterm: {} } }), { real: false });
+await mockModule(
+	"#lib/stores/prefs.svelte.ts",
+	() =>
+		prefsMock({
+			terminal: {
+				max_scroll_history_lines: 1000,
+				font_family: "monospace",
+				font_size: 13,
+				font_thicken: false,
+				blinking: false,
+				cursor_shape: "block",
+				padding_x: 0,
+				padding_y: 0,
+			},
+		}),
+	{ real: false },
 );
 // No WebGL in happy-dom: the component's own fallback (the DOM renderer) is what runs.
-mock.module("@xterm/addon-webgl", () => ({
+await mockModule("@xterm/addon-webgl", () => ({
 	WebglAddon: class {
 		constructor() {
 			throw new Error("no webgl");

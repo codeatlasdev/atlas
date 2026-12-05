@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 import voiceFixture from "../../__fixtures__/crew-voice.json" with { type: "json" };
 
 // "Read replies aloud" in the chat (#648): the toggle is per device and off by default, turning it on asks the
@@ -10,7 +11,7 @@ const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 const raw: string[] = [];
 const said: { text: string; lang: string }[] = [];
 let refuse: string | null = null;
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, a: { cmd: string; args: Record<string, unknown> }) => {
 		if (cmd !== "host_call") {
 			raw.push(cmd);
@@ -26,7 +27,7 @@ mock.module("@tauri-apps/api/core", () => ({
 		return {};
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../../test/uiKit.ts")).installUiKit();
 
 const { ChatState } = await import("./chat.svelte.ts");

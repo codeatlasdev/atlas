@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 import keyFixture from "../../__fixtures__/crew-key-lookup.json";
 import errorFixture from "../../__fixtures__/crew-connect-errors.json";
 
@@ -9,7 +10,7 @@ import errorFixture from "../../__fixtures__/crew-connect-errors.json";
 // boundary is stubbed, and every payload Rust sends (the key lookup, the connect errors) is the REAL serialization
 // from `__fixtures__` (`UPDATE_FIXTURES=1 cargo test -p atlas-desktop crew_ssh`).
 window.__TAURI_INTERNALS__ = { invoke: async () => null, transformCallback: () => 0 };
-mock.module("@tauri-apps/api/window", () => ({
+tauriMock("@tauri-apps/api/window", () => ({
 	getCurrentWindow: () => ({ onFocusChanged: async () => () => {} }),
 }));
 let picked: string | null = null;
@@ -17,7 +18,7 @@ let picked: string | null = null;
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 /** What each command answers; a function may throw to reject like a failing Rust command. */
 let answers: Record<string, (args: Record<string, unknown>) => unknown> = {};
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: Record<string, unknown>) => {
 		calls.push({ cmd, args });
 		if (answers[cmd]) return answers[cmd](args);
@@ -27,7 +28,7 @@ mock.module("@tauri-apps/api/core", () => ({
 		return {};
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
 await uiKit.useRealKit("Checkbox", "CopyButton", "Button", "TextField", "ToggleGroup/SegmentedControl");

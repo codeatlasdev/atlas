@@ -1,6 +1,8 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { expect, mock, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 import { resolve } from "node:path";
 import { projectsMock } from "../../../test/projectsMock.ts";
 import { revealLabel } from "../keys.ts";
@@ -11,18 +13,20 @@ import { revealLabel } from "../keys.ts";
 // (static imports are hoisted above them).
 await (await import("../../../test/uiKit.ts")).installUiKit();
 const removed: string[] = [];
-mock.module(resolve(import.meta.dir, "../components/sidebar/projects.ts"), () =>
-	projectsMock({ removeProject: async (id: string) => void removed.push(id) }),
+await mockModule(
+	resolve(import.meta.dir, "../components/sidebar/projects.ts"),
+	() => projectsMock({ removeProject: async (id: string) => void removed.push(id) }),
+	{ real: false },
 );
 // Module mocks are process-wide in bun, so a partial mock of the api, the store or identities leaks into every later
 // test file (the checklist corner then mounts against a store with no `projects`). The store and identities stay real;
 // the api is the real module (a private instance, as SourceControl.test.ts does) with only the two commands stubbed.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 const calls: [string, ...unknown[]][] = [];
 const realApi = await import("../api.ts?real");
-mock.module(resolve(import.meta.dir, "../api.ts"), () => ({
+await mockModule(resolve(import.meta.dir, "../api.ts"), () => ({
 	...realApi,
 	api: {
 		...realApi.api,

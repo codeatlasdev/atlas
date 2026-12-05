@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 import fixture from "../../../__fixtures__/crewmate_task_prove_ui.json" with { type: "json" };
 import attachmentsFixture from "../../../__fixtures__/crewmate_task_attachments.json" with { type: "json" };
 
@@ -9,14 +10,14 @@ import attachmentsFixture from "../../../__fixtures__/crewmate_task_attachments.
 // with what the Rust serializer wrote and records every other call, so the answer the card sends is the wire
 // shape hostd parses. The task is `crewmate_task_prove_ui.json`, the real serialization of a parked ui task.
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (_cmd: string, a: { cmd: string; args: Record<string, unknown> }) => {
 		calls.push({ cmd: a.cmd, args: a.args });
 		if (a.cmd === "crewmate_attachment") return attachmentsFixture.attachment;
 		return {};
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
 await uiKit.useRealKit("Button");

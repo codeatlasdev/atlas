@@ -1,17 +1,18 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../test/tauri.ts";
 
 const HOST_DOWN = "Terminal host not reachable. Terminals cannot start or reconnect until it is back.";
 let fail: unknown = null;
 let hook: ((args: any) => Promise<unknown>) | null = null;
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, a: any) => {
 		if (hook && cmd === "host_call") return hook(a);
 		if (fail) throw fail;
 		return cmd === "system_info" ? null : { ok: true };
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../test/uiKit.ts")).installUiKit();
 const saved = Object.getOwnPropertyDescriptor(globalThis, "$state");
 Object.defineProperty(globalThis, "$state", { value: (v) => v, configurable: true, writable: true });

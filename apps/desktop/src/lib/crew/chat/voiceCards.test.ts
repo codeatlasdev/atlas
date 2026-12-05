@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 import voiceFixture from "../../__fixtures__/crew-voice.json" with { type: "json" };
 import fx from "../../__fixtures__/crew-voice-answers.json" with { type: "json" };
 
@@ -10,7 +11,7 @@ import fx from "../../__fixtures__/crew-voice-answers.json" with { type: "json" 
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let verdict: unknown = { verdict: "unclear" };
 let live = false;
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, a: { cmd?: string; args?: Record<string, unknown> }) => {
 		if (cmd === "voice_start") live = true;
 		if (cmd === "voice_stop") {
@@ -27,7 +28,7 @@ mock.module("@tauri-apps/api/core", () => ({
 		return {};
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
 await uiKit.useRealKit("Button");

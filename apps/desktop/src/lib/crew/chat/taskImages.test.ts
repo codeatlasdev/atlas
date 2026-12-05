@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 import fixture from "../../../__fixtures__/crewmate_task_attachments.json" with { type: "json" };
 
 // The images of a task in the thread, against the real `TaskImages`, the real `hostCall` and the real piece-by-piece
@@ -8,14 +9,14 @@ import fixture from "../../../__fixtures__/crewmate_task_attachments.json" with 
 // serializer wrote (`crewmate_task_attachments.json`), so a rename of a key on either side fails here.
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let failing = false;
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (_cmd: string, a: { cmd: string; args: Record<string, unknown> }) => {
 		calls.push({ cmd: a.cmd, args: a.args });
 		if (failing) throw new Error("offline");
 		return fixture.attachment;
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../../test/uiKit.ts")).installUiKit();
 
 // Dynamic imports on purpose: the Svelte loader registered by test/setup.ts must exist before these modules load.

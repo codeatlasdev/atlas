@@ -1,6 +1,9 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 import views from "../__fixtures__/project-views.json";
 
 // Incident (#289, docs/perf/linux-webkit-round2.md): a running stack costs 2.5-3 % of a core in the web process on an
@@ -10,23 +13,23 @@ import views from "../__fixtures__/project-views.json";
 // Maintainer decision: the charts redraw only while the panel is visible and the window focused, and keep the 3 s
 // cadence while it is. The real `Panel`, `ServiceGrid`, `ServiceCard`, `CardSpark`, `Charts` and metrics store; only the
 // kit's canvas charts are a probe that records every draw they are asked for (the kit draws when its data prop changes).
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
-mock.module("#lib/stores/theme.svelte.ts", () => ({ themes: { xterm: {} } }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+await mockModule("#lib/stores/theme.svelte.ts", () => ({ themes: { xterm: {} } }), { real: false });
 const { default: NamedStub } = await import("../../../test/NamedStub.svelte");
 const { default: ChartProbe } = await import("../../../test/ChartProbe.svelte");
 const stub = (name: string) => ({ default: (anchor, props) => NamedStub(anchor, { ...props, name }) });
 // A Proxy, not a spread: the parent's props are getters over its state, and a copy would freeze them at the first draw.
 const probe = (kind: string) => (anchor, props) =>
 	ChartProbe(anchor, new Proxy(props, { get: (p, k) => (k === "kind" ? kind : p[k]) }));
-mock.module("@codeatlasdev/ui/charts", () => ({
+await mockModule("@codeatlasdev/ui/charts", () => ({
 	LineChart: probe("line"),
 	BarChart: probe("bar"),
 	Sparkline: probe("spark"),
 }));
 for (const f of ["PanelHeader", "PanelKpis", "QuickLinks", "StartInvite"])
-	mock.module(`./${f}.svelte`, () => stub(f));
+	await mockModule(resolve(import.meta.dir, `./${f}.svelte`), () => stub(f));
 await (await import("../../../test/uiKit.ts")).useRealKit("Button", "Spinner", "EmptyState");
 const { flushSync, mount, unmount } = await import("svelte");
 const { store } = await import("#lib/stores/projects.svelte.ts");

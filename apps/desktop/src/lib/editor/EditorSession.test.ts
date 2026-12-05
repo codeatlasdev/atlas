@@ -1,5 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import { Text } from "@codemirror/state";
 import { toast } from "@codeatlasdev/ui";
 import { b64encode } from "#lib/b64.ts";
@@ -32,7 +33,7 @@ const touch = (text: string) => {
 };
 const size = () => new TextEncoder().encode(disk.text).length;
 
-mock.module("@tauri-apps/api/event", () => ({
+tauriMock("@tauri-apps/api/event", () => ({
 	listen: async (_name: string, handler: (e: { payload: unknown }) => void) => {
 		listeners.push(handler);
 		return () => {};

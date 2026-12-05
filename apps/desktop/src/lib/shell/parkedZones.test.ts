@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 
 // Regression (#121): a parked pager layer used to be `inert`, and `rectOf` dropped every swipe zone inside `[inert]`. Without
 // `inert` (it restyled the whole layer per role flip) a parked layer that `warm` brings into view for one snapshot frame, or a
@@ -8,14 +9,14 @@ import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
 // (`data-role="near"`) is what keeps them out now.
 
 const pushes: { zones: { zone: string; id?: string }[]; scrollers: unknown[] }[] = [];
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: (typeof pushes)[number]) => {
 		if (cmd === "swipe_native") return true;
 		if (cmd === "swipe_zones") pushes.push(args);
 		return null;
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const { initNativeSwipe, registerZone } = await import("./nativeSwipe.ts");
 
 const inView = (el: HTMLElement) => {

@@ -1,11 +1,12 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 
 // The row of a crewmate in the sidebar (#685) against the real component: a paused or archived crewmate carries a tag,
 // an archived one is dimmed but stays, and the "…" menu offers the actions its status allows and reports the one chosen.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
 // The row's enter and crossfade transitions run `Element.animate`; happy-dom rejects an animation cancelled by unmount
 // as an unhandled error, which says nothing about the row. The animation itself is not what these tests are about.

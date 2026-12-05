@@ -1,7 +1,9 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { stubLayout } from "../../../test/viewport.ts";
-import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -54,7 +56,7 @@ function status() {
 	return { branch, upstream: null, ab: null, base: "HEAD", vs_base: null, entries, operation: null };
 }
 
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd, args) => {
 		switch (cmd) {
 			case "git_run":
@@ -70,14 +72,14 @@ mock.module("@tauri-apps/api/core", () => ({
 		}
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 // Other suites replace "#lib/api.ts" (and the status feed built on it) for the whole run: this one needs the real
 // `git` calls over the mocked IPC above, so it puts the real module back, as a private instance.
 const realApi = await import("../api.ts?real");
-mock.module("#lib/api.ts", () => realApi);
+await mockModule("#lib/api.ts", () => realApi);
 const { createGitStatusFeed } = await import("#lib/stores/gitStatusFeed.ts");
-mock.module("#lib/stores/gitStatus.ts", () => ({
+await mockModule("#lib/stores/gitStatus.ts", () => ({
 	gitStatus: createGitStatusFeed({
 		fetch: realApi.git.status,
 		listen: async () => () => {},

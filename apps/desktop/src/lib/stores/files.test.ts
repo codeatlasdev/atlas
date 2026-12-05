@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 
 // Issue #499: Quick Open lists a worktree's files from a cache. For a plain folder the source is a bounded walk
 // (up to two seconds), so the cache has to survive between ⌘P presses yet drop the moment the watcher reports a change
@@ -8,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
 // host-event stream, which the test drives the way hostd's `fs_event` batches arrive.
 let handler: ((e: { payload: unknown }) => void) | undefined;
 let listens = 0;
-mock.module("@tauri-apps/api/event", () => ({
+tauriMock("@tauri-apps/api/event", () => ({
 	listen: async (_name: string, fn: typeof handler) => {
 		listens++;
 		handler = fn;

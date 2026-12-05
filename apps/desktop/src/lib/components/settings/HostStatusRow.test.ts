@@ -1,13 +1,14 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 import { inLocale } from "../../../../test/locale.ts";
 
 // Settings > General > Terminal host tile: the real tile over the real store. It was the second i18n proof slice, so
 // every string it shows (name, status line with its plural, badges, buttons) comes from the catalog.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
 await (await import("../../../../test/uiKit.ts")).useRealKit("Button", "Spinner");
 const { flushSync, mount, unmount } = await import("svelte");
 const { EMPTY_HOST } = await import("#lib/hostStatus.ts");

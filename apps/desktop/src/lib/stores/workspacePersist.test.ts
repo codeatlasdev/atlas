@@ -2,12 +2,14 @@
 // A workspace.json that cannot be used must never keep the app from opening. Incident: `workspace_load` rejected on a
 // file that was not valid JSON (a crash mid-write on an old build, a full disk, a hand edit), `ws.loaded` was never set,
 // the ready gate never opened and the window sat on its loading state for good.
-import { beforeEach, expect, mock, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 import { inLocale } from "../../../test/locale.ts";
 
 const calls: [string, unknown][] = [];
 let handlers: Record<string, (args: unknown) => unknown> = {};
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: unknown) => {
 		calls.push([cmd, args]);
 		const h = handlers[cmd];
@@ -16,15 +18,18 @@ mock.module("@tauri-apps/api/core", () => ({
 	},
 }));
 const listeners: Record<string, (e: { payload: unknown }) => unknown> = {};
-mock.module("@tauri-apps/api/event", () => ({
+tauriMock("@tauri-apps/api/event", () => ({
 	listen: async (ev: string, h: (e: { payload: unknown }) => unknown) => ((listeners[ev] = h), () => {}),
 }));
 const toasts: string[] = [];
-mock.module("@codeatlasdev/ui", () => ({
+await mockModule("@codeatlasdev/ui", () => ({
 	toast: { error: (t: string) => toasts.push(t), info() {}, success() {} },
 }));
-mock.module("#lib/api.ts", () => ({ errText: String }));
-mock.module("#lib/errors/errors.svelte.ts", () => ({ errors: { captureHost() {}, hostReachable() {} } }));
+const realApi = await import("#lib/api.ts");
+await mockModule("#lib/api.ts", () => ({ ...realApi, errText: String }));
+await mockModule("#lib/errors/errors.svelte.ts", () => ({
+	errors: { captureHost() {}, hostReachable() {} },
+}));
 const { WorkspacePersist } = await import("./workspacePersist.svelte.ts");
 const { docShapeError, emptyDoc } = await import("./workspaceTypes.ts");
 

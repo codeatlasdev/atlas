@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { tauriMock } from "../../../../test/tauri.ts";
 import keyFixture from "../../__fixtures__/crew-key-lookup.json";
 
 // The crew-server install offers the capture browsers as an opt-in (off by default). Against the real `Onboarding`
@@ -11,12 +12,12 @@ window.__TAURI_INTERNALS__ = { invoke: async () => null, transformCallback: () =
 // `agents.svelte.ts` loads the real `@tauri-apps/api/window`, whose `dpi.js` links `SERIALIZE_TO_IPC_FN` from
 // `api/core`: this file's `core` mock (`{ invoke }` only, module mocks are process-wide) would make that link fail.
 // The onboarding never touches the window, so the window module is replaced.
-mock.module("@tauri-apps/api/window", () => ({
+tauriMock("@tauri-apps/api/window", () => ({
 	getCurrentWindow: () => ({ onFocusChanged: async () => () => {} }),
 }));
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 let lineHandler: ((e: { payload: { line: string; is_err: boolean } }) => void) | undefined;
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: Record<string, unknown>) => {
 		calls.push({ cmd, args });
 		if (cmd === "crew_servers_list") return [];
@@ -25,7 +26,7 @@ mock.module("@tauri-apps/api/core", () => ({
 		return {};
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({
+tauriMock("@tauri-apps/api/event", () => ({
 	listen: async (name: string, cb: typeof lineHandler) => {
 		if (name === "crew://install-line") lineHandler = cb;
 		return () => {};

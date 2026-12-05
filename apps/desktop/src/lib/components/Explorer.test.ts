@@ -1,6 +1,8 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "bun:test";
+import { mockModule } from "../../../test/mockModule.ts";
+import { tauriMock } from "../../../test/tauri.ts";
 import { prefsMock } from "../../../test/prefsMock.ts";
 import { stubLayout } from "../../../test/viewport.ts";
 
@@ -11,29 +13,39 @@ let folders: Record<string, { name: string; kind: string; size: number; mtime: n
 const file = (name) => ({ name, kind: "file", size: 1, mtime: 0 });
 const dir = (name) => ({ name, kind: "dir", size: 0, mtime: 0 });
 
-// `mock.module` is process-wide and the first mock of `@tauri-apps/api/core` any suite installs is the one `host` links
-// to, so the folder listing is served by swapping `host`'s own methods (a plain object) for the length of this file.
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
-mock.module(
+// The folder listing is served by swapping `host`'s own methods (a plain object) for the length of this file.
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({}) }));
+await mockModule(
 	"#lib/shell/ProjectIcon.svelte",
 	async () => await import("../../../test/ProjectIconStub.svelte"),
+	{ real: false },
 );
 // The tree reads the panel preferences (indent, icons); the real store loads themes through Vite-only globs.
-mock.module("#lib/stores/prefs.svelte.ts", () =>
-	prefsMock({ project_panel: { indent_size: 12, folder_icons: true, file_icons: true } }),
+await mockModule(
+	"#lib/stores/prefs.svelte.ts",
+	() => prefsMock({ project_panel: { indent_size: 12, folder_icons: true, file_icons: true } }),
+	{ real: false },
 );
 // happy-dom does no layout (and another suite leaves a global `offsetHeight` behind): a 440px panel of 22px rows.
 let restoreLayout;
 beforeEach(() => (restoreLayout = stubLayout(440, 22)));
 afterEach(() => restoreLayout());
+// Globals this file sets go back when it ends: the next file draws on real frames (#857: a leftover `requestAnimationFrame`
+// hung the tour and the agent tests that ran after a fake-timer suite).
+const realFrame = globalThis.requestAnimationFrame;
+const realResize = globalThis.ResizeObserver;
 globalThis.ResizeObserver ??= class {
 	observe() {}
 	unobserve() {}
 	disconnect() {}
 };
 globalThis.requestAnimationFrame = (f) => setTimeout(() => f(0), 0);
+afterAll(() => {
+	globalThis.requestAnimationFrame = realFrame;
+	globalThis.ResizeObserver = realResize;
+});
 
 const { host } = await import("#lib/host.ts");
 const fake = {

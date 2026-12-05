@@ -1,6 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../test/setup.ts";
-import { beforeAll, describe, expect, mock, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 
 // Pause, resume, restore and archive of ONE crewmate (#685) against the real crew store and `hostCall`. Only the Tauri
 // boundary is a fake crew server: it keeps each crewmate's status, answers `crewmate_list` from it and changes it on
@@ -21,7 +22,7 @@ const entry = (id: string, withStatus: boolean) => ({
 });
 const NEXT = { crewmate_pause: "paused", crewmate_resume: "active", crewmate_archive: "archived" };
 
-mock.module("@tauri-apps/api/core", () => ({
+tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, a: { cmd: string; args: Record<string, unknown> }) => {
 		if (cmd === "crew_servers_list")
 			return [
@@ -48,7 +49,7 @@ mock.module("@tauri-apps/api/core", () => ({
 		}
 	},
 }));
-mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 await (await import("../../../test/uiKit.ts")).installUiKit();
 
 const { crew } = await import("./crew.svelte.ts");

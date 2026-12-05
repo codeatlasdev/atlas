@@ -1,6 +1,9 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
-import { beforeEach, expect, mock, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import { mockModule } from "../../../../test/mockModule.ts";
+import { tauriMock } from "../../../../test/tauri.ts";
 
 // Incident (2026-10-26, GIF of the analisa-ai space showing the `ac` project's terminal): a space switch unmounted a layer
 // while its terminal's `term_open` was in flight. `term_close` ran outside the open/bounds chain, found no view and
@@ -14,17 +17,26 @@ const call = async (cmd: string) => {
 };
 const toasts: string[] = [];
 const handlers: Record<string, (e: { payload: unknown }) => void> = {};
-mock.module("@codeatlasdev/ui", () => ({
-	toast: { error: (t: string) => toasts.push(`error: ${t}`), info: (t: string) => toasts.push(`info: ${t}`) },
+await mockModule("@codeatlasdev/ui", () => ({
+	toast: {
+		error: (t: string) => toasts.push(`error: ${t}`),
+		info: (t: string) => toasts.push(`info: ${t}`),
+	},
 }));
-mock.module("@tauri-apps/api/event", () => ({
+tauriMock("@tauri-apps/api/event", () => ({
 	listen: async (name: string, h: (e: { payload: unknown }) => void) => {
 		handlers[name] = h;
 		return () => {};
 	},
 }));
 // the theme store globs the bundled theme files (a Vite feature): this test needs none of it
-mock.module("../../stores/theme.svelte.ts", () => ({ themes: { terminal: null, current: null } }));
+await mockModule(
+	resolve(import.meta.dir, "../../stores/theme.svelte.ts"),
+	() => ({
+		themes: { terminal: null, current: null },
+	}),
+	{ real: false },
+);
 // the colour payload normalizes CSS colours through a 2D canvas, which the test DOM lacks
 HTMLCanvasElement.prototype.getContext = () => ({
 	fillStyle: "#000000",

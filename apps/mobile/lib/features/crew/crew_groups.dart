@@ -7,7 +7,9 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 
@@ -18,6 +20,7 @@ class CrewGroup {
     required this.name,
     this.projects = const [],
     this.members = const [],
+    this.status = 'active',
   });
   final String id;
   final String name;
@@ -27,6 +30,11 @@ class CrewGroup {
 
   /// Ids of its crewmates.
   final List<String> members;
+
+  /// `active` or `paused` (#685). A status this build does not know reads as paused: the safe reading of a
+  /// newer server's hold. A server before group statuses sends none: active.
+  final String status;
+  bool get isPaused => status != 'active';
 
   static List<String> _strings(Object? v) => [
     for (final s in (v as List<dynamic>?) ?? const [])
@@ -44,6 +52,7 @@ class CrewGroup {
       name: name,
       projects: _strings(json['projects']),
       members: _strings(json['members']),
+      status: json['status'] is String ? json['status'] as String : 'active',
     );
   }
 }
@@ -55,6 +64,32 @@ List<CrewGroup> parseCrewGroups(Object? data) {
     if (list is List)
       for (final g in list) ?CrewGroup.tryParse(g),
   ];
+}
+
+/// Whether [device] is a crew server that can pause a group: the header offers the button only then.
+final groupStatusSupportedProvider = Provider.autoDispose
+    .family<bool, MacDevice>(
+      (ref, device) =>
+          ref.watch(hostInfoProvider(device)).value?.hasGroupStatus ?? false,
+    );
+
+/// Pauses or resumes one group (`group_pause` / `group_resume`, `Act` scope): its members' running tasks are
+/// cancelled and their queues and automations held, whatever the members' own status is. The groups are read
+/// again at once and on every other client by `group_changed`. Throws [DeviceUnavailable] when the computer
+/// cannot be reached and a [HostRefusal] when the server refuses.
+Future<void> setGroupPaused(
+  WidgetRef ref,
+  MacDevice device,
+  String groupId, {
+  required bool paused,
+}) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call(paused ? 'group_pause' : 'group_resume', {
+    'id': groupId,
+  });
+  if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
+  ref.invalidate(crewGroupsProvider(device));
+  ref.invalidate(crewProvider(device));
 }
 
 /// The groups of one crew server. An older crew server (no `group_list`), a computer that is no crew server and a

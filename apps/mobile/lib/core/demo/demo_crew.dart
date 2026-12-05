@@ -43,6 +43,9 @@ class DemoCrewmate {
       builtinAgents.any((a) => a.id == agent && a.canAsk);
   bool get approvalSupported => supportsApproval(agent);
   String state = 'idle'; // idle | working | needs_you
+
+  /// `active` | `paused` | `archived`, as `crewmate_list.status` shows it.
+  String status = 'active';
   final List<Map<String, dynamic>> tasks = [];
   int queued = 0;
   Map<String, dynamic>? pendingApproval;
@@ -64,6 +67,7 @@ class DemoCrewmate {
     'mode': mode,
     'approval_supported': approvalSupported,
     'state': state,
+    'status': status,
     'running_task': null,
     'queued': queued,
     'last': lastEntry,

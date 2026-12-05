@@ -297,6 +297,24 @@ async fn crewmate_list_json_contract() {
         .await
         .expect("crewmate_routine_set B");
 
+    // One crewmate paused (the opencode one) and one archived: the `status` of each as hostd serializes it.
+    client
+        .call("crewmate_pause", json!({"id": crewmate_c_id}))
+        .await
+        .expect("crewmate_pause C");
+    let crewmate_d = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Retired", "role": "Left the crew", "agent": "claude", "approval": "auto"}),
+        )
+        .await
+        .expect("crewmate_create D");
+    let crewmate_d_id = crewmate_d["id"].as_str().unwrap().to_string();
+    client
+        .call("crewmate_archive", json!({"id": crewmate_d_id}))
+        .await
+        .expect("crewmate_archive D");
+
     // ── Phase 3: capture real crewmate_list ────────────────────────────────────
     let list = client
         .call("crewmate_list", json!({}))
@@ -358,6 +376,16 @@ async fn crewmate_list_json_contract() {
         "crewmate C must have engine.kind=opencode: {c}"
     );
 
+    // `status` of each crewmate: `active` unless paused or archived (never the crew-wide `paused`).
+    assert_eq!(a["status"], "active", "{a}");
+    assert_eq!(b["status"], "active", "{b}");
+    assert_eq!(c["status"], "paused", "{c}");
+    let d = crewmates
+        .iter()
+        .find(|b| b["id"] == crewmate_d_id)
+        .expect("crewmate D in list");
+    assert_eq!(d["status"], "archived", "{d}");
+
     // The top-level `paused` of the real reply (the kill switch; off by default).
     assert_eq!(
         list["paused"],
@@ -400,7 +428,11 @@ async fn crewmate_list_json_contract() {
     c_fix["id"] = json!("crewmate-opencode");
     c_fix["queued"] = json!(0);
 
-    let fixture = json!({ "crewmates": [a_fix, b_fix, c_fix], "paused": list["paused"] });
+    let mut d_fix = d.clone();
+    d_fix["id"] = json!("crewmate-archived");
+    d_fix["queued"] = json!(0);
+
+    let fixture = json!({ "crewmates": [a_fix, b_fix, c_fix, d_fix], "paused": list["paused"] });
 
     let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../apps/mobile/test/fixtures/crewmate_list.json");

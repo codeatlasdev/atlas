@@ -8,6 +8,7 @@ import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
+import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/protocol/voice_verdict.dart';
@@ -35,7 +36,7 @@ CrewListResult parseCrewList(Map<String, dynamic> data, String deviceName) => (
   paused: data['paused'] == true,
 );
 
-/// Whether hostd push [e] changes what `crewmate_list` answers (a task, a profile, a status
+/// Whether hostd push [e] changes what `crewmate_list` answers (a task, a profile, a crewmate's status
 /// or the pause state): the Crew tab re-reads the list on these.
 bool isCrewListPush(Map<String, dynamic> e) {
   final ev = e['ev'] as String? ?? '';
@@ -57,6 +58,31 @@ Future<void> setCrewPaused(WidgetRef ref, MacDevice device, bool paused) async {
   }
   ref.invalidate(crewProvider(device));
 }
+
+/// Pauses, resumes (restores, when archived) or archives one crewmate (`crewmate_pause` / `crewmate_resume` /
+/// `crewmate_archive`, `Act` scope) and returns its new status as the server says it. The list follows at once
+/// and on every other client by `crewmate_updated`. Throws [DeviceUnavailable] when the computer cannot be
+/// reached and a [HostRefusal] with the server's own text when it refuses.
+Future<String> setCrewmateStatus(
+  WidgetRef ref,
+  MacDevice device,
+  String crewmateId,
+  CrewmateStatusAction action,
+) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call(action.command, {'id': crewmateId});
+  if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
+  ref.invalidate(crewProvider(device));
+  return (resp['data'] as Map?)?['status'] as String? ?? '';
+}
+
+/// Whether [device] is a crew server that has crewmate statuses (`info.caps` lists `crewmate_status`): the
+/// menu offers the actions only then; an older server has neither the commands nor the status.
+final crewmateStatusSupportedProvider = Provider.autoDispose
+    .family<bool, MacDevice>(
+      (ref, device) =>
+          ref.watch(hostInfoProvider(device)).value?.hasCrewmateStatus ?? false,
+    );
 
 /// One crewmate with where it lives: what the Crew tab lists.
 typedef CrewEntry = ({

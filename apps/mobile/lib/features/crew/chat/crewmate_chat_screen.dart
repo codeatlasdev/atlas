@@ -14,6 +14,7 @@ import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -31,6 +32,7 @@ import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/chat/composer.dart';
+import 'package:atlas_mobile/features/crew/crew_status.dart';
 import 'package:atlas_mobile/features/crew/chat/glass.dart';
 import 'package:atlas_mobile/features/crew/chat/read_aloud_toggle.dart';
 import 'package:atlas_mobile/features/crew/chat/task_thread.dart';
@@ -162,6 +164,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
   Future<bool> _send(List<PendingImage> images, bool dictated) async {
     final text = _msg.text.trim();
     if (text.isEmpty) return false;
+    final l = context.l10n;
     setState(() => _sending = true);
     String? failure;
     try {
@@ -180,7 +183,11 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
         if (attachments.isNotEmpty) 'attachments': attachments,
       });
       if (resp['ok'] != true) {
-        failure = resp['error'] as String? ?? 'the server refused the task';
+        // An archived crewmate refuses with a code the app words itself; anything else is the server's text.
+        final refusal = HostRefusal.fromReply(resp);
+        failure = refusal.code == crewmateArchived
+            ? crewmateRefusalText(l, refusal)
+            : resp['error'] as String? ?? 'the server refused the task';
       }
     } on StateError catch (e) {
       failure = e.message;
@@ -694,6 +701,14 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                       online: online,
                       queued: queued,
                       voice: voiceOn,
+                      enabled: !(crewmate?.isArchived ?? false),
+                      hint: switch (crewmate?.status) {
+                        'archived' =>
+                          context.l10n.mobile_crew_status_composer_archived,
+                        'paused' =>
+                          context.l10n.mobile_crew_status_composer_paused,
+                        _ => null,
+                      },
                       onSend: _send,
                     ),
                   ],

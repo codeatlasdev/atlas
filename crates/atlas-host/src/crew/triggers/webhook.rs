@@ -161,8 +161,8 @@ pub(crate) fn stage_body(
 ///
 /// The first 200 characters of the body are the `{{event}}` summary, handed over as untrusted text (quoted, behind a
 /// fixed preamble); a longer body is also written whole to a file in the agent's work dir that the prompt names. The task runs as `ask` unless the
-/// trigger has `allow_auto`. Order: unknown crewmate `404`, wrong token `403`, bad delivery id `400`, paused crew
-/// `503` (before the id is claimed, so the retry is not taken for a replay), id unwritable `500`, replay
+/// trigger has `allow_auto`. Order: unknown crewmate `404`, wrong token `403`, bad delivery id `400`, held (crew,
+/// group or crewmate paused, crewmate archived) `503` (before the id is claimed, so the retry is not taken for a replay), id unwritable `500`, replay
 /// `200 {"duplicate":true}` (audited, crew-wide, as `webhook_duplicate`), otherwise `204`.
 pub(crate) fn handle(
     hub: &Arc<Hub>,
@@ -180,7 +180,9 @@ pub(crate) fn handle(
     if delivery.is_some_and(|d| !valid_delivery_id(d)) {
         return ("400 Bad Request", String::new());
     }
-    if hub.crew.is_paused() {
+    // Held (the server, a paused or an archived crewmate): the caller is told nothing started, before the id is
+    // claimed, so the sender's retry is not taken for a replay.
+    if hub.crew.may_start(crewmate_id).is_err() {
         return ("503 Service Unavailable", String::new());
     }
     if let Some(id) = delivery {

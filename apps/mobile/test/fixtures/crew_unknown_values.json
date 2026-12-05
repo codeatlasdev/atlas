@@ -12,6 +12,7 @@
         "routines": [],
         "spoken_replies": false,
         "state": "idle",
+        "status": "active",
         "triggers": [
           {
             "enabled": true,
@@ -64,6 +65,7 @@
         "routines": [],
         "spoken_replies": false,
         "state": "from_the_future",
+        "status": "active",
         "triggers": []
       }
     ],

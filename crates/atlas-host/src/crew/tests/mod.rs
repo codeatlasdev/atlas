@@ -26,11 +26,13 @@
 //! | `payloads`    | payloads that are pure values: summarized task, the push event (Windows too) |
 //! | `guards`      | the guards against the agent: refusal parks the task, override and retry |
 //! | `groups`      | crew groups (#804): the commands and their codes, restart and rollback, push, audit, scopes, the fixtures |
+//! | `group_status` | `group_pause` / `group_resume` (#685): one group held, the others running, `may_start` names the group |
 //! | `isolation`   | crewmates as their own Linux users (#200): create/delete, files, hooks, engines |
 //! | `hygiene`     | chain loops, GitHub dedupe and baseline, a delete with a turn still running |
 //! | `limits`      | name/role/prompt limits (characters, not bytes)                          |
 //! | `mobile_payloads` | the audit, usage, engine-limits and settings replies the phone's crew screens read |
 //! | `push`        | `push_register`: the token and its relay grant, the phone's wire shape   |
+//! | `crewmate_status` | `crewmate_pause` / `crewmate_resume` / `crewmate_archive`: one crewmate held, `may_start` on every start path |
 //! | `pause`       | `crew_pause` / `crew_resume`: the kill switch, its persistence, its event |
 //! | `restart`     | tasks in flight when hostd restarts: resumed, capped, answered, held while paused |
 //! | `untrusted`   | text from GitHub/webhooks: author filter, quoting, no bypass flags       |
@@ -82,6 +84,8 @@ mod clean_tree;
 #[cfg(unix)]
 mod crewmate_state;
 #[cfg(unix)]
+mod crewmate_status;
+#[cfg(unix)]
 mod crewmates;
 #[cfg(unix)]
 mod engine_login;
@@ -99,6 +103,8 @@ mod github_app;
 mod github_e2e;
 #[cfg(unix)]
 mod github_webhook;
+#[cfg(unix)]
+mod group_status;
 #[cfg(unix)]
 mod groups;
 #[cfg(unix)]

@@ -107,6 +107,7 @@ mod github_e2e;
 mod github_webhook;
 #[cfg(unix)]
 mod group_config;
+#[cfg(unix)]
 mod group_repos;
 #[cfg(unix)]
 mod group_status;

@@ -157,6 +157,7 @@ impl Plan {
 
 /// The cap of a crewmate's leaf: its own (or its group's) cap, else the server's, times the tasks it runs at once, since the
 /// leaf holds all their agents and each keeps the cap it would have alone (#802). `None` is the common cap, as before.
+#[cfg(unix)]
 fn leaf_cap(
     own: Option<(u64, CapSource)>,
     server_cap: u64,
@@ -270,6 +271,7 @@ mod tests {
         assert_eq!(caps_sum(&[], 4), 0);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_leaf_holds_the_cap_of_each_task_it_runs_at_once() {
         let own = Some((2 * GIB, CapSource::Crewmate));

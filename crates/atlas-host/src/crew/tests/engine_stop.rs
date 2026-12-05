@@ -152,6 +152,15 @@ impl Drop for Engine {
 }
 
 async fn pause_stops_the_engine_turn(kind: &str) {
+    stop_the_engine_turn(kind, false).await;
+}
+
+/// `crewmate_pause` (#685) ends the turn of that crewmate and its child like the crew-wide pause does.
+async fn pausing_one_crewmate_stops_the_engine_turn(kind: &str) {
+    stop_the_engine_turn(kind, true).await;
+}
+
+async fn stop_the_engine_turn(kind: &str, one_crewmate: bool) {
     let tmp = tempfile::tempdir().unwrap();
     let pidfile = tmp.path().join("child.pid");
     let bin = hanging_cli(tmp.path(), kind, &pidfile);
@@ -164,7 +173,14 @@ async fn pause_stops_the_engine_turn(kind: &str) {
     let child = recorded_pid(&pidfile).await;
     assert!(!gone(child), "the engine's child should be running");
 
-    client.call("crew_pause", json!({})).await.unwrap();
+    if one_crewmate {
+        client
+            .call("crewmate_pause", json!({"id": id}))
+            .await
+            .unwrap();
+    } else {
+        client.call("crew_pause", json!({})).await.unwrap();
+    }
     let cancelled =
         wait_task_state(&client, &id, &task, "cancelled", atlas_core::scaling::HANG).await;
     assert_eq!(cancelled["error"], "paused", "{cancelled}");
@@ -196,6 +212,26 @@ async fn pause_ends_an_opencode_turn_and_its_child() {
 #[tokio::test(flavor = "multi_thread")]
 async fn pause_ends_an_omp_turn_and_its_child() {
     pause_stops_the_engine_turn("omp").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pausing_one_crewmate_ends_a_claude_turn_and_its_child() {
+    pausing_one_crewmate_stops_the_engine_turn("claude").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pausing_one_crewmate_ends_a_codex_turn_and_its_child() {
+    pausing_one_crewmate_stops_the_engine_turn("codex").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pausing_one_crewmate_ends_an_opencode_turn_and_its_child() {
+    pausing_one_crewmate_stops_the_engine_turn("opencode").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pausing_one_crewmate_ends_an_omp_turn_and_its_child() {
+    pausing_one_crewmate_stops_the_engine_turn("omp").await;
 }
 
 // A per-task cancel (not only the crew-wide pause) ends the turn's tree too.

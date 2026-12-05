@@ -119,6 +119,23 @@ class CrewmateRunningTask {
       );
 }
 
+/// What the phone can do to a crewmate's status (`crewmate_pause`, `crewmate_resume`, `crewmate_archive`, `Act`
+/// scope). Resume is "Restore" in the words of an archived crewmate.
+enum CrewmateStatusAction {
+  pause('crewmate_pause'),
+  resume('crewmate_resume'),
+  archive('crewmate_archive');
+
+  const CrewmateStatusAction(this.command);
+  final String command;
+}
+
+/// The `info.caps` entry of a crew server that knows crewmate statuses and their commands.
+const crewmateStatusCap = 'crewmate_status';
+
+/// The `info.caps` entry of a crew server that can pause a group (`group_pause`, `group_resume`).
+const groupStatusCap = 'group_status';
+
 class CrewmateEntry {
   const CrewmateEntry({
     required this.id,
@@ -127,6 +144,7 @@ class CrewmateEntry {
     required this.agent,
     required this.mode,
     required this.state,
+    this.status = 'active',
     this.approvalSupported = true,
     this.runningTask,
     this.queued = 0,
@@ -160,6 +178,31 @@ class CrewmateEntry {
   /// False for a state this build does not know ("Update Atlas to see this"); it is shown as idle otherwise.
   bool get stateKnown => const {'idle', 'working', 'needs_you'}.contains(state);
 
+  /// `active` | `paused` | `archived`, or a status a newer crew server added. Separate from [state] (what it is
+  /// doing now) and from the crew-wide kill switch (`crewmate_list.paused`). An older server sends none: active.
+  final String status;
+
+  /// False for a status this build does not know: no badge, no actions ("Update Atlas to see this" where there is room).
+  bool get statusKnown =>
+      const {'active', 'paused', 'archived'}.contains(status);
+  bool get isPaused => status == 'paused';
+  bool get isArchived => status == 'archived';
+
+  /// What the crewmate's menu offers now: pause or archive an active one, resume or archive a paused one, restore
+  /// (resume) an archived one, nothing for a status this build does not know.
+  List<CrewmateStatusAction> get statusActions => switch (status) {
+    'active' => const [
+      CrewmateStatusAction.pause,
+      CrewmateStatusAction.archive,
+    ],
+    'paused' => const [
+      CrewmateStatusAction.resume,
+      CrewmateStatusAction.archive,
+    ],
+    'archived' => const [CrewmateStatusAction.resume],
+    _ => const [],
+  };
+
   /// False for an engine with no approval channel (codex, opencode): it always runs unattended, `mode` is Bypass and
   /// cannot change.
   final bool approvalSupported;
@@ -185,6 +228,7 @@ class CrewmateEntry {
     agent: j['agent'] as String? ?? '',
     mode: PermissionMode.ofEntry(j),
     state: j['state'] as String? ?? 'idle',
+    status: j['status'] as String? ?? 'active',
     approvalSupported: j['approval_supported'] as bool? ?? true,
     runningTask: j['running_task'] == null
         ? null

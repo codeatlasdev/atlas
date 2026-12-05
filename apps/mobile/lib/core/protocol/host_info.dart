@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/protocol/crew_models.dart'
+    show crewmateStatusCap, groupStatusCap;
 import 'package:atlas_mobile/core/protocol/models.dart';
 
 /// What a computer says about its Atlas: the installed version, what it can do, and whether a newer one is
@@ -23,6 +25,12 @@ class HostInfo {
 
   /// This Atlas can update itself when the phone asks (`atlas_update`).
   bool get canUpdateRemotely => caps.contains('update');
+
+  /// This crew server has crewmate statuses (pause, resume, archive).
+  bool get hasCrewmateStatus => caps.contains(crewmateStatusCap);
+
+  /// This crew server can pause a whole group (`group_pause`, `group_resume`).
+  bool get hasGroupStatus => caps.contains(groupStatusCap);
 
   /// A newer version is offered than the one installed.
   bool get updateAvailable => offered != null && offered != version;

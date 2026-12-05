@@ -1,10 +1,12 @@
 <script lang="ts">
 	/**
 	 * AskCard — the card a crewmate answers a task with when it needs a choice: the question with a dismiss
-	 * button, lettered options, and an optional "type your own answer" box. Picking or typing calls `onanswer`.
+	 * button, lettered options and, always, "Other…" for a typed answer (whatever `allow_text` says). Picking or
+	 * typing calls `onanswer`.
 	 */
 	import type { AskPayload } from "./parseAsk.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import ChoiceOther from "./ChoiceOther.svelte";
 
 	interface Props {
 		ask: AskPayload;
@@ -29,16 +31,7 @@
 			</div>
 		</button>
 	{/each}
-	{#if ask.allow_text !== false}
-		<input
-			class="ask-text"
-			placeholder={m.crew_chat_ask_card_type_your_own_answer()}
-			onkeydown={(e) => {
-				const v = (e.currentTarget as HTMLInputElement).value.trim();
-				if (e.key === "Enter" && v) onanswer(v);
-			}}
-		/>
-	{/if}
+	<ChoiceOther letter={String.fromCharCode(65 + ask.options.length)} onsubmit={onanswer} />
 </div>
 
 <style>
@@ -63,25 +56,6 @@
 		flex: none;
 	}
 	.ask-dismiss:hover {
-		color: var(--ca-text-primary);
-	}
-	.ask-text {
-		display: block;
-		width: 100%;
-		padding: 12px 18px;
-		background: none;
-		border: none;
-		border-top: 0.5px solid var(--ca-outline-subtle);
-		font-size: 14px;
-		color: var(--ca-text-secondary);
-		outline: none;
-		box-sizing: border-box;
-	}
-	.ask-text::placeholder {
-		color: var(--ca-text-secondary);
-		opacity: 0.6;
-	}
-	.ask-text:focus {
 		color: var(--ca-text-primary);
 	}
 </style>

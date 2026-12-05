@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::super::store::{Mode, Routine, Trigger, TriggerKind};
 use super::super::{events, now_s, schedule, triggers};
+use crate::protocol::Failure;
 use crate::server::Hub;
 
 /// `CrewmateMemory`
@@ -58,7 +59,7 @@ pub(crate) fn set_routines(hub: &Hub, id: String, routines: Vec<Value>) -> Resul
 }
 
 /// `CrewmateTriggersSet`
-pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Result<Value, String> {
+pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Result<Value, Failure> {
     let mut crewmate = hub
         .crew
         .store
@@ -68,6 +69,7 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
     let baseline_now = now_s();
     // The authors a group gave this crewmate (#805): for a GitHub automation that does not name its own.
     let group_authors = hub.crew.store.crewmate_authors(&id);
+    let group = hub.crew.store.group_of_crewmate(&id);
     let new_triggers = triggers
         .into_iter()
         .map(|mut v| {
@@ -88,6 +90,12 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
                     schedule::validate_tz(tz_str)?;
                 }
                 triggers::validate_trigger(&t)?;
+                // A GitHub automation names a repository of the group (#806).
+                if let Some(g) = &group
+                    && let Some(outside) = g.outside(None, std::slice::from_ref(&t))
+                {
+                    return Err(super::groups::project_outside(g, &outside).into());
+                }
             }
             // Preserve last_fired of an existing trigger with the same id;
             // baseline new schedule/interval triggers so first fire is on-schedule.
@@ -103,7 +111,7 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
             }
             Ok(t)
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, Failure>>()?;
     crewmate.triggers = new_triggers;
     hub.crew
         .store

@@ -227,14 +227,16 @@ impl ServiceManager {
         }
     }
 
-    /// Fire the one-time start-timeout warning for services stuck in Starting.
+    /// Fail the services stuck in Starting past their `start_timeout`, with the hint that names what
+    /// they were waiting for. The process is left running: if the port opens or the `ready_log` line
+    /// arrives late, the service recovers to Running (`mark_log_ready`, the health tick).
     fn check_start_timeouts(&mut self, now: Instant) {
         let mut due: Vec<(String, Note, bool)> = Vec::new();
         for name in &self.order {
             let Some(s) = self.services.get(name) else {
                 continue;
             };
-            if s.sched.start_warned || s.sched.start_timeout == 0 {
+            if s.sched.start_timeout == 0 {
                 continue;
             }
             let Some((port, secs)) = self.start_wait(name) else {
@@ -245,28 +247,29 @@ impl ServiceManager {
                 .starting_since
                 .map_or(secs, |t| now.saturating_duration_since(t).as_secs());
             if waited >= s.sched.start_timeout {
-                let note = match port {
-                    Some(p) => Note::new(
-                        "sched.still_starting_port",
-                        json!({"waited": waited, "port": p}),
+                let secs = s.sched.start_timeout;
+                let note = match (port, s.status.health_url.as_deref()) {
+                    (Some(p), _) => {
+                        Note::new("sched.start_timeout_port", json!({"port": p, "secs": secs}))
+                    }
+                    (None, Some(url)) if s.sched.ready_log.is_none() => Note::new(
+                        "sched.start_timeout_health",
+                        json!({"url": url, "secs": secs}),
                     ),
-                    None => Note::new("sched.still_starting_log", json!({"waited": waited})),
+                    (None, _) => Note::new("sched.start_timeout_log", json!({"secs": secs})),
                 };
                 due.push((name.clone(), note, s.critical));
             }
         }
         for (name, note, critical) in due {
-            if let Some(s) = self.services.get_mut(&name) {
-                s.sched.start_warned = true;
-            }
-            self.note(&name, note.clone());
+            self.record_failure(std::slice::from_ref(&name), &note);
+            self.set_state_if_changed(&name, ServiceState::Failed);
             if critical {
                 let _ = self.event_tx.send(ManagerEvent::CriticalAlert {
-                    service: name.clone(),
+                    service: name,
                     note,
                 });
             }
-            let _ = self.event_tx.send(ManagerEvent::StatusChanged);
         }
     }
 

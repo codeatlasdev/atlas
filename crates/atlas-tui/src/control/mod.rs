@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub use client::{RunInfo, Subscription, call, call_as, info, subscribe};
-pub use guard::Guard;
+pub use guard::{Guard, RELOAD, UP};
 pub use protocol::{
     Caller, ControlCmd, ControlRequest, ControlResponse, Resolved, find_action, resolve,
 };

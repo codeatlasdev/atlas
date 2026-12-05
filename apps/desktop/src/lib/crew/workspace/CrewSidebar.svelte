@@ -4,7 +4,7 @@
 	 * server and project, crew-server failure rows and the footer. It also publishes the on-screen order for ⌘1…⌘9.
 	 */
 	import { flip } from "svelte/animate";
-	import { Pause, Play, Settings2 } from "@lucide/svelte";
+	import { Pause, Pencil, Play, Settings2 } from "@lucide/svelte";
 	import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { shortcutOrder } from "#lib/crew/crewmateOrder.ts";
@@ -17,7 +17,11 @@
 	} from "#lib/crew/sidebar.ts";
 	import { layout, visibleGroups, type CrewGroup } from "#lib/crew/groups.ts";
 	import { upperFirst } from "#lib/i18n/fmt.ts";
-	import { handleContextAction, handleGroupAction } from "#lib/crew/workspace/actions.svelte.ts";
+	import {
+		handleContextAction,
+		handleGroupAction,
+		handleGroupProjects,
+	} from "#lib/crew/workspace/actions.svelte.ts";
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
@@ -119,6 +123,14 @@
 					<span class="status-tag">{m.crew_status_paused()}</span>
 				{/if}
 				<span class="group-server">{g.hostName}</span>
+				<button
+					class="group-act group-edit"
+					title={m.crew_workspace_sidebar_group_projects({ name: g.name })}
+					aria-label={m.crew_workspace_sidebar_group_projects({ name: g.name })}
+					onclick={() => void handleGroupProjects(g.hostKey, g.id, g.name)}
+				>
+					<Pencil size={12} />
+				</button>
 				{#if crew.groupConfigOf(g.hostKey)}
 					<button
 						class="group-act"

@@ -62,6 +62,15 @@ export type GroupAction = keyof typeof GROUP_STATUS_COMMAND;
 export const groupActions = (status: GroupStatus, supported: boolean): GroupAction[] =>
 	!supported ? [] : status === "paused" ? ["resume"] : ["pause"];
 
+/**
+ * The repositories a person typed for a group (#806): URLs separated by spaces or commas; `-` alone is the empty list,
+ * "any repository". hostd normalizes and refuses what is not a repository URL.
+ */
+export function parseProjectsInput(text: string): string[] {
+	const parts = text.split(/[\s,]+/).filter(Boolean);
+	return parts.length === 1 && parts[0] === "-" ? [] : parts;
+}
+
 /** The capability a crew server reports in `info.caps` when it has groups. */
 export const GROUPS_CAP = "crew_groups";
 

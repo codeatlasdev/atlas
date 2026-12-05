@@ -30,6 +30,7 @@ mod mirror;
 mod mobile;
 pub mod policy;
 mod port;
+mod reload;
 mod scheduler;
 #[cfg(test)]
 mod scheduler_tests;
@@ -46,6 +47,7 @@ pub(crate) use disk_log::{append_mark, log_file_stem, open_stream_log, rotate_st
 pub(crate) use devices::{parse_devicectl_json, parse_simctl_json};
 pub use mem_watch::MemoryFacts;
 pub use mirror::{MirrorFacts, UnhealthyReport};
+pub use reload::ReloadReport;
 use types::{ManagedService, ManagedSession};
 pub use types::{ManagerEvent, MobileBuildPhase};
 

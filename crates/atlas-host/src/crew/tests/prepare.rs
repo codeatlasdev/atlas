@@ -410,6 +410,12 @@ async fn a_limit_of_two_runs_at_most_two_agents_and_the_rest_show_server_busy() 
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    // "Server busy" only says two slots are taken: the second agent may not have registered in `live/` yet, and a
+    // release before that would let the peak end at 1.
+    until("two agents to be live", atlas_core::scaling::HANG, || {
+        std::fs::read_dir(tmp.path().join("live")).is_ok_and(|d| d.count() == 2)
+    })
+    .await;
     std::fs::write(tmp.path().join("release"), "").unwrap();
     for (id, t) in &tasks {
         wait_task_state(&client, id, t, "done", atlas_core::scaling::HANG).await;

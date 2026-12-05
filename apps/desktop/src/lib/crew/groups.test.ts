@@ -18,6 +18,7 @@ import {
 	parseDefaults,
 	layout,
 	parseGroups,
+	parseProjectsInput,
 	visibleGroups,
 } from "./groups.ts";
 import { isSecretName, parseSecretNames } from "./groupConfig.ts";
@@ -321,4 +322,14 @@ describe("group instructions, secrets and defaults (#805)", () => {
 		reader.reset();
 		expect(reader.configCap).toBe(false);
 	});
+});
+
+// #806: what the owner types in the group's repositories question becomes the list hostd normalizes and checks.
+test("the repositories a person types: spaces or commas separate them, a lone dash is the empty list", () => {
+	expect(
+		parseProjectsInput("https://github.com/a/b  git@github.com:a/c.git,https://github.com/a/d\n"),
+	).toEqual(["https://github.com/a/b", "git@github.com:a/c.git", "https://github.com/a/d"]);
+	expect(parseProjectsInput("-")).toEqual([]);
+	expect(parseProjectsInput("  ")).toEqual([]);
+	expect(parseProjectsInput("https://github.com/a/-")).toEqual(["https://github.com/a/-"]);
 });

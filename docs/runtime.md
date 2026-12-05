@@ -81,7 +81,7 @@ Once per second, for every service with a live child that is `running`, `degrade
 
 ### Start timeout
 
-A spawned service that waits on a port, `health` URL or `ready_log` shows the sidebar note `waiting for :3001 (12s)` / `waiting for ready_log (12s)`. After `start_timeout` seconds (default 60) it logs one `still starting after Ns: waiting for …` note, the note becomes `start timeout: still waiting for …`, and a `critical` service raises the critical alert. Nothing is killed; the service keeps trying and turns `running` as soon as the probe passes.
+A spawned service that waits on a port, `health` URL or `ready_log` shows the sidebar note `waiting for :3001 (12s)` / `waiting for ready_log (12s)`. After `start_timeout` seconds (default 60) the service is marked `failed` with a note that says what it waited for and what to check (`start timeout: nothing accepted connections on :3001 (127.0.0.1 or ::1) within 60s. Check the service listens on that port, or raise start_timeout`), and a `critical` service raises the critical alert. The process is not killed: if the port opens (or the `ready_log` line arrives) late, the service turns `running` and the failure is cleared. A port probe accepts either loopback family, so a dev server bound to `localhost` that listens on `::1` only counts as up.
 
 ### Per-service facts
 

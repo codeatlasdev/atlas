@@ -1127,6 +1127,7 @@ impl From<Failure> for String {
 /// | `crew.group.name_taken` | `name` | another group has this name (compared without case) |
 /// | `crew.group.not_empty` | `id`, `members` (how many) | a group with members is not deleted: move them out first |
 /// | `crew.group.forbidden` | none | a crewmate's own connection used a group command (to read or to change) |
+/// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
@@ -1154,6 +1155,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::groups::NAME_TAKEN,
     crate::crew::groups::NOT_EMPTY,
     crate::crew::groups::FORBIDDEN,
+    crate::crew::groups::PROJECT_OUTSIDE,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -1400,6 +1402,7 @@ mod tests {
             crate::crew::groups::name_taken("Alpha"),
             crate::crew::groups::not_empty("g-1a2b", "Alpha", 2),
             crate::crew::groups::forbidden(),
+            crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
         ];
         let errors: Vec<Value> = samples
             .iter()

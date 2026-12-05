@@ -34,7 +34,7 @@ mod lifecycle;
 mod tests;
 mod wire;
 
-pub use detach::{Detached, DownOutcome, detach, down, wait_gone};
+pub use detach::{Detached, DownOutcome, detach, detach_cli, down, wait_gone};
 pub use hub::Hub;
 pub use lifecycle::run;
 pub(crate) use lifecycle::{lock_or_err, term_signals};

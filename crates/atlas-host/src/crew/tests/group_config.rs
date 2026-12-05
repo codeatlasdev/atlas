@@ -824,3 +824,68 @@ fn group_config_scopes_are_read_for_reading_and_act_for_changing() {
         assert_eq!(required_scope(&relayed), Ok(Scope::Act), "{cmd} relayed");
     }
 }
+
+// #806 reaches `crewmate_create`: a crewmate made in a group has its project inside the group's repositories, or is not
+// made at all (no crewmate, no directory left behind); an allowed project and a folder are accepted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_created_in_a_group_cannot_start_outside_its_repositories() {
+    let _bin = lock_agent_bin().await;
+    // An allowed project starts a background checkout: the real git is replaced by one that fails at once.
+    *crate::crew::project::TEST_GIT_PROGRAM.lock() = Some("false".into());
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let g = client
+        .call(
+            "group_create",
+            json!({"name": "Bounded", "projects": ["https://github.com/acme/alpha"]}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let create = |name: &str, project: Value| {
+        client.call(
+            "crewmate_create",
+            json!({"name": name, "role": "r", "agent": "claude", "approval": "auto",
+                   "group": g, "project": project}),
+        )
+    };
+
+    let e = create(
+        "Outside",
+        json!({"kind": "git", "url": "https://github.com/acme/beta.git"}),
+    )
+    .await
+    .unwrap_err();
+    let coded = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<atlas_core::progress::Coded>())
+        .unwrap_or_else(|| panic!("not coded: {e:#}"));
+    assert_eq!(coded.code, "crew.group.project_outside");
+    assert_eq!(coded.args["group"], g.as_str());
+    assert_eq!(coded.args["project"], "https://github.com/acme/beta");
+    let listed = client.call("crewmate_list", json!({})).await.unwrap();
+    assert!(
+        listed["crewmates"].as_array().unwrap().is_empty(),
+        "a refused create leaves no crewmate: {listed}"
+    );
+    let crew_dirs = std::fs::read_dir(dir.join("crew"))
+        .map(|d| d.count())
+        .unwrap_or(0);
+    assert_eq!(crew_dirs, 0, "and no directory");
+
+    for (name, project) in [
+        (
+            "Inside",
+            json!({"kind": "git", "url": "https://github.com/acme/alpha"}),
+        ),
+        ("Folder", json!({"kind": "path", "path": "/tmp"})),
+    ] {
+        let made = create(name, project).await.unwrap();
+        assert_eq!(made["group"], g.as_str(), "{name}");
+    }
+    *crate::crew::project::TEST_GIT_PROGRAM.lock() = None;
+    client.call("shutdown", json!({})).await.ok();
+}

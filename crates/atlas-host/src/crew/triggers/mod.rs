@@ -478,6 +478,35 @@ pub(crate) enum Event<'a> {
     },
 }
 
+/// Whether a GitHub event of `repo` (`owner/name`) for `trigger_id` of `crewmate_id` is outside the repositories of
+/// that crewmate's group (#806), and so must not start a task. When it is, the skip is audited once, naming the
+/// repository: `trigger_skipped {trigger_id, reason: "repo_outside_group", repo, group}`. A crewmate in the default
+/// group, or in a group with no projects, is never outside.
+pub(crate) fn skipped_outside_group(
+    hub: &Hub,
+    crewmate_id: &str,
+    trigger_id: &str,
+    repo: &str,
+) -> bool {
+    let Some(group) = hub.crew.store.group_of_crewmate(crewmate_id) else {
+        return false;
+    };
+    if group.allows_github(repo) {
+        return false;
+    }
+    hub.crew.audit.record(
+        Some(crewmate_id),
+        "trigger_skipped",
+        serde_json::json!({
+            "trigger_id": trigger_id,
+            "reason": "repo_outside_group",
+            "repo": repo,
+            "group": group.id,
+        }),
+    );
+    true
+}
+
 /// Enqueue a trigger-fired task and update `last_fired` on the trigger.
 ///
 /// Loads a fresh copy of the crewmate, so callers do not need to hold a mutable

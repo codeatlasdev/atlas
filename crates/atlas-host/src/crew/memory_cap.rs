@@ -133,7 +133,12 @@ impl Plan {
         }
         #[cfg(not(unix))]
         {
-            let _ = self;
+            let Self {
+                setup,
+                settings,
+                users,
+            } = self;
+            let _ = (setup, settings, users);
             Status::off("per-agent memory caps need Linux")
         }
     }

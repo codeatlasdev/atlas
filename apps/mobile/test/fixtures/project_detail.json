@@ -60,7 +60,7 @@
   "name": "shop",
   "root": "/Users/me/shop",
   "status": {
-    "hint": "atlas dev is not running; start it in a terminal",
+    "hint": "atlas dev is not running; start it with atlas_up",
     "reason": "no status file",
     "running": false,
     "setup": null

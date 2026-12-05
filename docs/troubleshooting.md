@@ -46,7 +46,7 @@ Start with `atlas dev --status` (what is running and in what state) and `atlas v
 | Symptom | Cause and fix |
 |---|---|
 | The atlas tools are missing in the agent | `atlas` is not on the agent's `PATH` (GUI apps often lack your shell `PATH`). Re-run `atlas setup <agent> --apply` from a shell where `which atlas` works so the absolute path is written. In omp: `/mcp test atlas`. |
-| `atlas dev is not running; start it in a terminal` | Control tools need a runner: `atlas dev`, `atlas dev --detach` or `--headless`. `--ci` does not serve control. |
+| `atlas dev is not running; start it with atlas_up` | Control tools need a runner: `atlas_up` (agents), `atlas dev`, `atlas dev --detach` or `--headless`. `--ci` does not serve control. |
 | `atlas_status` says `running: false` but the TUI is open | The agent is looking at a different project directory. Compare `--dir` or `cwd`. |
 | `atlas_wait_ready` is cut off after 30 s | The client timeout is shorter than `timeout_s`. Keep `timeout_s` ≤ 25 or raise the client timeout. |
 | The agent still runs `atlas dev` | The omp hook loads at session start: restart omp and check `omp plugin list`. `/reload-plugins` refreshes skills and MCP only. |

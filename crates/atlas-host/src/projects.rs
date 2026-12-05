@@ -326,20 +326,8 @@ async fn down(root: &Path) -> Result<Value, String> {
 
 /// Start the whole stack the way the desktop does (`atlas dev --detach --dir <root>`).
 async fn up(root: &Path) -> Result<Value, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut cmd = tokio::process::Command::new(exe);
-    let out = atlas_core::sys::CommandExt::no_window(&mut cmd)
-        .args(["dev", "--detach", "--dir"])
-        .arg(root)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .await
-        .map_err(|e| format!("cannot run atlas: {e}"))?;
-    if out.status.success() {
-        Ok(json!({}))
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-    }
+    atlas_tui::runner::detach_cli(root).await?;
+    Ok(json!({}))
 }
 
 pub async fn action(dir: &Path, id: &str, key: &str, confirmed: bool) -> Result<Value, String> {

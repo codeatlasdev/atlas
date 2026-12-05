@@ -86,6 +86,7 @@ impl RunnerLoop {
         adhoc_names: Vec<String>,
         foreground: bool,
         control_rx: Option<mpsc::Receiver<ControlRequest>>,
+        guard: Option<Guard>,
     ) -> Result<Self> {
         println!(
             "\x1b[1;34m●\x1b[0m {}",
@@ -124,7 +125,10 @@ impl RunnerLoop {
             ServiceManager::with_selection(root_dir.to_path_buf(), &cfg, event_tx, selection);
         manager.set_mode("runner");
         manager.mark_adhoc(adhoc_names);
-        let hub = Hub::new(&cfg.name);
+        let mut hub = Hub::new(&cfg.name);
+        if let Some(guard) = guard {
+            hub.set_guard(guard);
+        }
         let (sigterm, sighup) = term_signals()?;
 
         run_deps(root_dir, &cfg).await;
@@ -228,7 +232,8 @@ pub async fn run(
     }
     // Held for the whole run: the singleton lock and the control socket.
     let _lock = lock_or_err(root_dir)?;
-    let (_control, control_rx) = match ControlServer::bind(root_dir, Guard::new(&cfg, root_dir)) {
+    let guard = Guard::new(&cfg, root_dir);
+    let (_control, control_rx) = match ControlServer::bind(root_dir, guard.clone()) {
         Ok((s, rx)) => (Some(s), Some(rx)),
         Err(_) => (None, None),
     };
@@ -239,6 +244,7 @@ pub async fn run(
         adhoc_names,
         kind == RunKind::Foreground,
         control_rx,
+        Some(guard),
     )
     .await?
     .run()

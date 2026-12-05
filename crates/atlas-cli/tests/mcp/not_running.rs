@@ -107,7 +107,7 @@ fn not_running_read_tools_work_and_control_tools_error() {
     ] {
         let (err, text) = c.call(tool, args);
         assert!(err, "{tool}");
-        assert_eq!(text, "atlas dev is not running; start it in a terminal");
+        assert_eq!(text, "atlas dev is not running; start it with atlas_up");
     }
     let (err, text) = c.call("atlas_wait_ready", json!({"timeout_s": 1}));
     assert!(err && text.contains("not running"), "{text}");

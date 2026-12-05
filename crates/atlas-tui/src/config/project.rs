@@ -392,7 +392,7 @@ fn default_reconnect_cooldown() -> u16 {
     30
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Default)]
+#[derive(Debug, Clone, Deserialize, JsonSchema, Default, PartialEq, Eq)]
 #[schemars(deny_unknown_fields)]
 pub struct ServiceDef {
     pub command: Option<String>,

@@ -1,7 +1,7 @@
 ---
 title: "Solução de problemas"
 source: troubleshooting.md
-source_sha: "2061f6bfe9673a6ac58a964fed8b162d627bc49e"
+source_sha: "b4dcb113f5b81e5d6208cca896cf57cdc9183df1"
 translation: machine
 ---
 
@@ -48,7 +48,7 @@ Comece com `atlas dev --status` (o que está rodando e em que estado) e `atlas v
 | Sintoma | Causa e correção |
 |---|---|
 | As ferramentas do atlas não aparecem no agente | O `atlas` não está no `PATH` do agente (apps gráficos muitas vezes não têm o `PATH` do seu shell). Rode `atlas setup <agent> --apply` de novo em um shell onde `which atlas` funcione, para o caminho absoluto ser gravado. No omp: `/mcp test atlas`. |
-| `atlas dev is not running; start it in a terminal` | As ferramentas de controle precisam de um executor: `atlas dev`, `atlas dev --detach` ou `--headless`. O `--ci` não oferece controle. |
+| `atlas dev is not running; start it with atlas_up` | As ferramentas de controle precisam de um executor: `atlas_up` (agentes), `atlas dev`, `atlas dev --detach` ou `--headless`. O `--ci` não oferece controle. |
 | `atlas_status` diz `running: false` mas a TUI está aberta | O agente está olhando outro diretório de projeto. Compare `--dir` ou `cwd`. |
 | `atlas_wait_ready` é cortado depois de 30 s | O timeout do cliente é menor que `timeout_s`. Mantenha `timeout_s` ≤ 25 ou aumente o timeout do cliente. |
 | O agente ainda roda `atlas dev` | O hook do omp carrega no início da sessão: reinicie o omp e confira `omp plugin list`. O `/reload-plugins` atualiza só skills e MCP. |

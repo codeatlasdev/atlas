@@ -34,7 +34,7 @@ pub(super) fn session_context(cwd: &Path) -> Option<String> {
             )
         }
         Err(_) => format!(
-            "atlas dev is NOT running for {}. If you need the stack, ask the user to start it (`atlas dev`). Never run `atlas dev` yourself; the atlas MCP tools and `atlas dev --status` are safe.",
+            "atlas dev is NOT running for {}. If you need the stack, start it with the atlas MCP tool `atlas_up`. Never run `atlas dev` yourself; the atlas MCP tools and `atlas dev --status` are safe.",
             root.display()
         ),
     })
@@ -54,8 +54,8 @@ pub(super) fn pre_tool_use_denial(input: &Value, cwd: &Path) -> Option<String> {
     block_reason(command, &run_dir)
 }
 
-const REASON_ATLAS_DEV: &str = "atlas dev is an interactive TUI and must be started by the user. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart, …) or `atlas dev --status`. If it is not running, ask the user to start it.";
-const REASON_PKG_DEV: &str = "This project's dev script runs `atlas dev` (interactive TUI) — the user starts it, not you. Use the atlas MCP tools or `atlas dev --status` to inspect it, and ask the user to start it if it is down.";
+const REASON_ATLAS_DEV: &str = "atlas dev is an interactive TUI: never start it from a shell. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart, …) or `atlas dev --status`. If it is not running, start it with the MCP tool `atlas_up`.";
+const REASON_PKG_DEV: &str = "This project's dev script runs `atlas dev` (interactive TUI) — never start it from a shell. Use the atlas MCP tools or `atlas dev --status` to inspect it, and start it with the MCP tool `atlas_up` if it is down.";
 
 /// Block reason when `command` (run from `cwd`) would start the interactive stack.
 /// Only commands inside an Atlas project (atlas.yaml in `cwd` or a parent) are judged.

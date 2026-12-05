@@ -2,21 +2,21 @@
 name: atlas
 description: Work inside a project that has an atlas.yaml. Check service status, read and search logs, restart services, run actions, choose service ports, and edit atlas.yaml through the atlas MCP tools or the .logs/ files. Use when debugging a dev environment, when a service is failing, not ready or hits EADDRINUSE, when adding a service or port, when the user mentions atlas, atlas dev, atlas.yaml, .logs, or service ports, or before touching anything that starts dev servers.
 metadata:
-  version: "3.3.0"
+  version: "3.4.0"
 ---
 
 # Atlas: working in an Atlas project
 
-Atlas boots a project's dev stack from `atlas.yaml` (services in dependency order, docker infra, health checks, restarts) and writes logs and state to `.logs/`. The developer owns the running `atlas dev` TUI. You observe and steer it; you never replace it.
+Atlas boots a project's dev stack from `atlas.yaml` (services in dependency order, docker infra, health checks, restarts) and writes logs and state to `.logs/`. The developer owns the stack. You observe and steer it, and when nothing runs you start it with `atlas_up`; you never replace it.
 
 ## Rules
 
-- **NEVER start or stop the stack yourself**: no `atlas dev` (with or without `--detach`), no `bun run dev` or any dev server, no `atlas down`. The TUI needs a terminal and exits `2` without one; a second instance fights the first over `.logs/.tui.lock`; `atlas down` kills the developer's running stack. Ask the user instead. (`atlas dev --status` and `atlas config check` are read-only and always fine.)
+- **Start the stack with `atlas_up`, never from a shell.** No `atlas dev` (with or without `--detach`), no `bun run dev` or any dev server, no `atlas down`. `atlas_up` is the same background runner (`atlas dev --detach`) and is idempotent: running already means it starts nothing and returns the status. The developer's later `atlas dev` attaches to it, so there is no second instance fighting over `.logs/.tui.lock`. **No tool stops the whole stack**: `atlas down` ends the developer's services, so ask them. (`atlas dev --status` and `atlas config check` are read-only and always fine.)
 - Prefer MCP tools (`atlas_*`). If they are not available, use the fallbacks below.
 - A service shown `off` (`disabled`, `"off": true`) was deliberately left out of a partial run (`atlas dev web`, `--profile backend`): not a failure. Start it with `atlas_start_service` if the task needs it.
 - Read a failing service's log before restarting it; a restart rotates `<service>.log` to `.prev.log`.
 - Never run an action that has a `confirm:` message without the user's explicit yes.
-- A control tool can answer `this project's atlas.yaml denies agents <tool> on <target>: ask the developer…`: the project's `agents:` policy forbids it. Do not retry, do not look for another way (no `kill`, no `atlas down`, no shell restart): tell the user which call you need and why, and let them run it or allow it under `agents:` in `atlas.yaml`. Every control call you make is recorded in `.logs/atlas-audit.log` (read it with `atlas_logs {"service": "audit"}`).
+- A control tool (`atlas_up` and `atlas_reload` included: policy keys `up`, `reload`) can answer `this project's atlas.yaml denies agents <tool> on <target>: ask the developer…`: the project's `agents:` policy forbids it. Do not retry, do not look for another way (no `kill`, no `atlas down`, no shell restart): tell the user which call you need and why, and let them run it or allow it under `agents:` in `atlas.yaml`. Every control call you make is recorded in `.logs/atlas-audit.log` (read it with `atlas_logs {"service": "audit"}`).
 - **Run heavy commands (cargo build/test, `bun run check`, e2e suites, benches) as `atlas run --heavy [--label X] -- <cmd…>`, never directly.** Several agents and worktrees share one machine: Atlas keeps at most N heavy jobs running at once (default `min(cores / 2, GB of memory / 8)`, at least 1) and the rest wait their turn, first come first served, and a job waits while load or memory pressure is high (`ATLAS_HEAVY_MAXLOAD`, `ATLAS_HEAVY_MINMEM`). The command's output and exit code pass through. `atlas_heavy_status` (or `atlas heavy status`) shows who holds the slots and the ETA. Heavy actions in `atlas.yaml` (`heavy: true`) are already queued.
 - **Cache deterministic work: `atlas run --cache [--input GLOB] [--output PATH] [--env NAME] [--tool PROG] -- <cmd…>`.** The key is the argv plus the bytes of the input files as they are on disk now (your uncommitted edits too), so another worktree or agent with the same bytes gets the result in milliseconds and different edits never share one; only exit 0 is stored. **Before running anything, ask what the change affects and what it costs:** `atlas_affected` (tasks, tests, routes, builds the change touches, from the project's `affected:` graph or the actions' `cache.inputs`; defaults to this worktree's diff) then `atlas_estimate` per task (`would_hit` = the cache already has it, median/p90 duration, heavy-queue wait), then run only what is needed with the `run_with` line it returns. Ask `atlas_last_result` what a task last did before rerunning it. `atlas cache status|gc|clear` manages the store. Actions with a `cache:` block in `atlas.yaml` are already cached.
 - New service or port? Follow **Ports** in [yaml.md](yaml.md#ports): never default ports (3000, 5173, 5432, 6379, 8080…), always a random per-project block.
@@ -32,7 +32,10 @@ Atlas boots a project's dev stack from `atlas.yaml` (services in dependency orde
 | `atlas_config` | none | no |
 | `atlas_logs` | `service?` (a service, `action:<label>`, or `audit` for the audit trail of control calls), `lines?` (1-2000, default 100), `since_minutes?`, `level?` (`error` or `warn`) | no |
 | `atlas_logs_search` | `query` (substring or `/regex/`), `service?`, `limit?` (1-500, default 50), `include_previous?` | no |
-| `atlas_restart_service` / `atlas_stop_service` / `atlas_start_service` | `service` | yes |
+| `atlas_up` | `wait_ready?`, `timeout_s?` | no: starts it. Returns the `atlas_status` JSON plus `started` (false = it was running already); `wait_ready: true` blocks until every service is ready |
+| `atlas_reload` | none | yes (a runner, which `atlas_up` makes): re-reads `atlas.yaml` + `atlas.local.yaml`, restarts only services whose block changed, starts new ones, stops removed ones; an invalid file changes nothing and is returned as the error. Answer `{reloaded, added, removed, restarted, unchanged, needs_restart}` |
+| `atlas_restart_service` | `service`, `wait?`, `timeout_s?` | yes; `wait: true` returns after the service is ready again |
+| `atlas_stop_service` / `atlas_start_service` | `service` | yes |
 | `atlas_run_action` | `action` (key or label), `confirmed?` | yes |
 | `atlas_hygiene` | none | no (look-only: orphaned processes, disk per project, registered dirs; to free them the user runs `atlas doctor --hygiene --fix`) |
 | `atlas_wait_ready` | `service?`, `timeout_s?` (1-600, default 60) | yes (live heartbeat) |
@@ -41,17 +44,18 @@ Atlas boots a project's dev stack from `atlas.yaml` (services in dependency orde
 | `atlas_estimate` | `action` or `command`, `label?`, `inputs?`, `outputs?`, `env?`, `tools?` | no: `{runs, median_ms, p90_ms, would_hit, saved_ms, key, run_with, note, queue}`, expected duration from recorded runs, whether an identical run is cached right now, and the heavy-queue load; runs nothing |
 | `atlas_last_result` | `name`, `project?` | no (machine-wide): `{name, command, project, key, hit, exit, duration_ms, at, log_tail, saved_ms?}`, the last outcome of a cached task, action or command |
 
-Control tools reply `atlas dev is not running; start it in a terminal` when nothing is up. Use `atlas_config` first to learn valid service names and action keys/labels. `atlas_wait_ready` failures include the service's last error lines; on timeout it also names why each blocking service is not ready (the failing `ready:` probe's message for `degraded`, since-when plus last output for `unhealthy`).
+Control tools reply `atlas dev is not running; start it with atlas_up` when nothing is up. Use `atlas_config` first to learn valid service names and action keys/labels. `atlas_wait_ready` failures include the service's last error lines; on timeout it also names why each blocking service is not ready (the failing `ready:` probe's message for `degraded`, since-when plus last output for `unhealthy`).
 
 Slash prompts (omp): `/atlas:status`, `/atlas:diagnose <service>`, `/atlas:add-service <name> <command> [port]`. Resources: `atlas://status`, `atlas://config`, `atlas://logs/{service}`.
 
 ## Debugging recipe
 
+0. `atlas_status` says `running: false`? `atlas_up {"wait_ready": true}` first.
 1. `atlas_status`: what is `failed`, `unhealthy`, `degraded` or stuck `starting`? Read `exit_code`, `restarts`, `note` (e.g. `waiting for :24310 (12s)`, `dependency db failed`), for `degraded`/`unhealthy` the `probe_error` / `unhealthy_lines`, and `port_conflict` (`{pid, cmd, cwd}`: a process Atlas did not start holds the service's port; tell the user, who can stop it themselves or change the service port. Never kill that PID yourself, and there is no tool for it). `degraded` with `budget_state: "warn"` means it is over its `memory_warn`; `memory_trend: "rising"` or a `memory_leak` text means memory keeps growing.
 2. `atlas_logs {"level": "error"}`, then `atlas_logs {"service": "<svc>", "lines": 200}` for the failing service.
 3. `atlas_logs_search {"query": "/ECONNREFUSED|EADDRINUSE/", "include_previous": true}` if the log was just rotated by a restart.
 4. Fix the code or config. If upstream failed first (`dependency X failed`), fix that service first.
-5. `atlas_restart_service {"service": "<svc>"}` then `atlas_wait_ready {"service": "<svc>"}`.
+5. `atlas_restart_service {"service": "<svc>", "wait": true}` (or then `atlas_wait_ready {"service": "<svc>"}`). After editing `atlas.yaml`: `atlas config check`, then `atlas_reload`, then `atlas_wait_ready`.
 6. Re-read errors. Stop after two failed cycles with the same error and report what you saw.
 
 Keep `timeout_s` at 25 or less unless the MCP client timeout was raised (OMP default is 30 s); call again if it times out.
@@ -70,7 +74,7 @@ Keep `timeout_s` at 25 or less unless the MCP client timeout was raised (OMP def
 | Action output | `.logs/action-<slug>.log` |
 | Validate config | `atlas config check` |
 
-You cannot restart services without MCP; tell the user what to press (table below). File formats and failure patterns: [logs.md](logs.md).
+Without MCP you can neither start nor restart anything; tell the user what to press or run (table below). File formats and failure patterns: [logs.md](logs.md).
 
 ## Talking to the developer
 
@@ -88,16 +92,16 @@ The developer is looking at the TUI while you work. When you need them to act, g
 | Jump to newest / resume follow | `G` (or `f`) |
 | Copy logs for you | `P` (logs as AI prompt) or `E` (errors only) |
 | Run a project action | its key from `atlas.yaml` `actions`, or `:` and type the label |
-| Pick up config changes | quit (`q` → `y`) and run `atlas dev` again; there is no hot reload |
+| Pick up config changes | quit (`q` → `y`) and run `atlas dev` again (an agent does it with `atlas_reload` when the stack runs as a background runner) |
 | Leave it running in background | `D` (only in an attached TUI); `atlas down` stops it |
 
-Prefer doing it yourself through MCP (`atlas_restart_service`, `atlas_logs`, …) over asking them to press keys.
+Prefer doing it yourself through MCP (`atlas_up`, `atlas_reload`, `atlas_restart_service`, `atlas_logs`, …) over asking them to press keys.
 
 ## Editing atlas.yaml
 
 1. Read the current file, change only what the task needs.
 2. Run `atlas config check` (prints `OK: ... is valid` or every error, exit `1`). Unknown keys are errors with a "did you mean".
-3. The running TUI does not hot-reload: tell the user to quit (`q` → `y`) and run `atlas dev` again.
+3. Apply it with `atlas_reload` (only the services whose block changed restart; an invalid file changes nothing and is returned as the error). A stack the developer runs in their own terminal cannot reload: tell them to quit (`q` → `y`) and run `atlas dev` again. `needs_restart` in the answer (`agents`, `infra`, `tunnel`) also needs that.
 4. Machine-specific values go in gitignored `atlas.local.yaml`, not `atlas.yaml`.
 
 Field reference, action keys, reserved keys and common mistakes: [yaml.md](yaml.md). Authoritative: `docs/configuration.md` in the Atlas repo; `atlas config schema` prints the JSON Schema.

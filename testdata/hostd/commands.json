@@ -300,6 +300,7 @@
       "optional": [
         "approval",
         "engine",
+        "group",
         "look",
         "mode",
         "project",
@@ -601,10 +602,30 @@
         "name"
       ]
     },
+    "group_defaults_set": {
+      "optional": [],
+      "required": [
+        "defaults",
+        "id"
+      ]
+    },
     "group_delete": {
       "optional": [],
       "required": [
         "id"
+      ]
+    },
+    "group_instructions": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "group_instructions_set": {
+      "optional": [],
+      "required": [
+        "id",
+        "text"
       ]
     },
     "group_list": {
@@ -618,6 +639,27 @@
       ]
     },
     "group_resume": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "group_secret_delete": {
+      "optional": [],
+      "required": [
+        "id",
+        "key"
+      ]
+    },
+    "group_secret_set": {
+      "optional": [],
+      "required": [
+        "id",
+        "key",
+        "value"
+      ]
+    },
+    "group_secrets": {
       "optional": [],
       "required": [
         "id"

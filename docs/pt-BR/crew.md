@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "a990ac6d0d8babec2613e10e95c9ad56c3503cc7"
+source_sha: "dd9dc7b11489359a4ffb2f82b7bc7ec5d8e07397"
 translation: machine
 ---
 
@@ -133,6 +133,7 @@ atlas crew import ubuntu@newserver.example.com aria.tar.gz [--rename]
 |---|---|
 | `manifest.json` (sempre o primeiro) | `format` (`1`; `2` quando leva um grupo do crew), `atlas_version`, `created_at`, se tem segredos, os ids e nomes dos crewmates e `groups` (id e nome) |
 | `groups/<id>.json` | o arquivo de um grupo do crew (só no formato 2): nome, repositórios e toda chave que uma versão posterior acrescentou |
+| `groups/<id>/instructions.md`, `defaults.json` | o que o grupo dá aos seus membros; `groups/<id>/secrets.json` só com `--with-secrets` |
 | `crew/<id>/group.json` | a participação de um membro de um grupo exportado |
 | `crew.json` | as configurações gerais do crew; `paused` nunca é levado |
 | `crew/<id>/crewmate.json` | definição e automações, escritas no formato atual (um servidor instalado como Atlas Bot exporta com os nomes novos) |
@@ -147,9 +148,9 @@ atlas crew import ubuntu@newserver.example.com aria.tar.gz [--rename]
 
 - **Formato desconhecido.** Um arquivo compactado com um `format` que esta versão não lê é recusado por inteiro ("update atlas").
 - **Colisões de id.** Um id de crewmate que já existe no servidor é recusado, e nada é importado. `--rename` dá novos ids aos crewmates em colisão; uma automação que dispara depois de um crewmate e seguia um deles passa a seguir o novo id. As automações importadas começam do zero (`last_fired` apagado).
-- **Grupos.** `export --group <id>` (repita para vários) grava o grupo e seus membros; uma exportação do servidor inteiro grava todos os grupos; `--crewmate` sozinho não grava grupo, então esses crewmates chegam no grupo padrão. Um arquivo com grupo é do formato 2: um Atlas mais antigo o recusa ("atualize o atlas") em vez de descartar o grupo. A importação recria o grupo com seus membros. Um id ou nome de grupo (sem diferenciar maiúsculas) que já existe no servidor recusa a importação, e `--rename` dá ao grupo um novo id quando o id está em uso e o nome `<nome> (2)` quando o nome está em uso (só muda o que colide). O arquivo de um grupo não leva segredo.
+- **Grupos.** `export --group <id>` (repita para vários) grava o grupo e seus membros; uma exportação do servidor inteiro grava todos os grupos; `--crewmate` sozinho não grava grupo, então esses crewmates chegam no grupo padrão. Um arquivo com grupo é do formato 2: um Atlas mais antigo o recusa ("atualize o atlas") em vez de descartar o grupo. A importação recria o grupo com seus membros. Um id ou nome de grupo (sem diferenciar maiúsculas) que já existe no servidor recusa a importação, e `--rename` dá ao grupo um novo id quando o id está em uso e o nome `<nome> (2)` quando o nome está em uso (só muda o que colide). O arquivo de um grupo não leva segredo; os segredos dele viajam só com `--with-secrets`.
 - **Configurações.** O `crew.json` só é restaurado em um servidor que não tem nenhum: um crew em funcionamento mantém as próprias configurações e o próprio estado de pausa.
-- **Caminhos seguros.** Uma entrada que não é `manifest.json`, `crew.json`, `groups/<id>.json` nem `crew/<id>/<one of the files above>` (um `..`, um caminho absoluto, aninhamento) faz o arquivo compactado inteiro ser recusado.
+- **Caminhos seguros.** Uma entrada que não é `manifest.json`, `crew.json`, `groups/<id>.json`, `groups/<id>/<instructions.md, defaults.json ou secrets.json>` nem `crew/<id>/<one of the files above>` (um `..`, um caminho absoluto, aninhamento) faz o arquivo compactado inteiro ser recusado.
 
 ## Autenticar os agentes
 
@@ -201,7 +202,15 @@ Um crew server pode rodar os crews de vários projetos. Um **grupo** é o crew d
 - **Arquivos, não campos.** `<hostd dir>/groups/<id>.json` (id, nome, `projects`: URLs https de repositório normalizadas como `public_url`, `created_at`; 0600) e `<hostd dir>/crew/<id do crewmate>/group.json` (`{"group": "<id>"}`). Nenhum dos dois é campo de `crew.json` ou `crewmate.json`, então um hostd revertido para uma versão anterior aos grupos os deixa, e a cada membro, como estão.
 - **Nomes.** De 1 a 40 caracteres, únicos no servidor sem diferenciar maiúsculas.
 - **Excluir** é recusado enquanto o grupo tem membros (`crew.group.not_empty`): mova-os para fora com `crewmate_set_group` primeiro.
+- **Os repositórios delimitam o grupo.** Um grupo com `projects` mantém seus membros dentro deles: `crewmate_update` com um `project` Git, `crewmate_triggers_set` e um card `add_trigger` que o dono aceita são recusados com `crew.group.project_outside` (`args: {group, project}`, a URL normalizada do repositório) quando o repositório não é um deles, e `crewmate_set_group` também é recusado para um crewmate cujo projeto ou automações do GitHub já estão fora. Os repositórios são comparados como URLs normalizadas (`git@github.com:o/r.git`, `.git` e maiúsculas não importam); um projeto de pasta não nomeia repositório e nunca é delimitado. Todo evento do GitHub é conferido com o grupo do crewmate da automação antes de uma tarefa entrar na fila, tanto pelo poll quanto por uma entrega de webhook: um evento de outro repositório (uma automação que estava dentro do grupo quando foi criada e depois os repositórios do grupo mudaram) não inicia nada e deixa uma linha de auditoria `trigger_skipped` no crewmate com `reason: "repo_outside_group"`, `repo`, `trigger_id` e `group`; o poll o marca como visto, então ele não é auditado de novo. Um grupo sem `projects`, e o grupo padrão, não delimitam nada, como antes. O dono edita os repositórios de um grupo no Atlas Desktop (o cabeçalho do grupo na barra lateral do Crew) e no Atlas Mobile (o cabeçalho do grupo na aba Crew), ou com `group_update`.
 - Toda mudança é auditada (`group_created`, `group_updated`, `group_deleted` no crew; `config_changed` com `field: "group"` no crewmate) e enviada como `group_changed`, também quando um crewmate membro é excluído. O processo de um crewmate não pode ler nem alterar grupos (`crew.group.forbidden`).
+
+**O que um grupo dá aos seus membros** ([#805](https://github.com/codeatlasdev/atlas/issues/805), a capacidade `group_config`). Cada item é um arquivo próprio em `<hostd dir>/groups/<id>/`, então um segredo nunca fica no arquivo que `group_list` lê e um renome nunca disputa com a escrita de um segredo.
+
+- **Instruções** (`groups/<id>/instructions.md`, `group_instructions`, `group_instructions_set {id, text}`, até 10000 caracteres, texto em branco as remove). Quando o prompt de uma tarefa é montado, o texto do grupo vai antes da função do membro, inteiro: não conta nos 2000 caracteres da função, e a próxima tarefa de cada membro lê o texto novo sem mudar nenhuma função. As regras que pertencem ao repositório ficam no `AGENTS.md` dele; as instruções levam só o que a crew precisa. Um crewmate sem grupo não recebe nada.
+- **Segredos** (`groups/<id>/secrets.json`, 0600, `group_secrets {id}` lista os nomes, `group_secret_set {id, key, value}`, `group_secret_delete {id, key}`). Os nomes são nomes de variável de ambiente (até 100 por grupo, valor de até 16 KiB). O agente de cada membro os recebe no ambiente; **um segredo do próprio membro com o mesmo nome vence**. Nenhum comando devolve um valor, e ele não aparece em nenhuma linha da auditoria (`group_secret_set` e `group_secret_deleted` citam o segredo e o grupo, nunca o valor), em nenhum evento nem em nenhuma exportação: `atlas crew export` leva `groups/<id>/secrets.json` só com `--with-secrets`, como o de um crewmate. A auditoria de um crewmate oculta os valores do grupo como oculta os seus. Para o GitHub App, um segredo do grupo conta como `GITHUB_TOKEN` do próprio crewmate: um membro que recebe um do grupo não usa a identidade do App.
+- **Padrões para novos membros** (`groups/<id>/defaults.json`, `group_defaults_set {id, defaults: {mode?, engine?, authors?}}`): o modo de permissão, a engine e seu modelo, e os `authors` que uma automação `github` do membro recebe quando não cita nenhum. `crewmate_create {…, group}` põe o novo crewmate nesse grupo (`crew.group.not_found` para um grupo que não existe) e preenche só o que o pedido deixou de fora; um pedido que cita um modo ou uma engine a mantém (a mesma engine sem modelo recebe o do grupo). Os padrões são conferidos quando definidos, pelas regras do `crewmate_create` (um modo sob o qual a engine consegue perguntar, `bypass` só quando a crew permite, tipos de autor conhecidos). **Nunca retroativo:** um membro existente mantém suas configurações quando os padrões mudam; os autores de automação que um membro recebeu ficam no `defaults.json` dele.
+- Toda mudança é auditada (`group_updated` com `field` `instructions` (as contagens de caracteres, não o texto) ou `defaults`, `group_secret_set`, `group_secret_deleted`) e enviada como `group_changed`. No celular, ler é `read` e alterar é `act`; um segredo é enviado depois do Face ID, como o que um card pede. O Atlas Desktop (a engrenagem no cabeçalho do grupo na barra lateral da Crew) e o Atlas Mobile (o cabeçalho do grupo na aba Crew) editam os três, só quando `info.caps` lista `group_config`. O processo de um crewmate não pode usá-los (`crew.group.forbidden`).
 
 ### Vagas de agente e limites de memória por grupo e por crewmate
 
@@ -968,7 +977,7 @@ Para quem contribui. Um conceito por arquivo; o comentário de documentação do
 ```text
 <hostd dir>/crew.json                  crew-level settings
 <hostd dir>/groups/<group id>.json      a crew group (0600): id, name, projects, created_at
-<hostd dir>/groups/<group id>/          what a group owns beyond a few keys (instructions, secrets, status: later items)
+<hostd dir>/groups/<group id>/          what a group owns beyond a few keys: instructions.md, secrets.json (0600), defaults.json, status.json
 <hostd dir>/crew-audit.jsonl            crew-wide audit (crewmates created/deleted, groups created/updated/deleted, pause/resume)
 <hostd dir>/capture/                      package.json, package-lock.json, runner.mjs, detectors.mjs, node_modules/playwright, browsers/ (atlas crew browsers install)
 <hostd dir>/crew/<crewmate id>/
@@ -1066,7 +1075,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crewmate_update` | `{id, name?, role?, agent?, approval?, look?, spoken_replies?, …}` | o crewmate; `spoken_replies` pede ao agente dele uma linha `spoken:` ([Respostas faladas](#respostas-faladas)) |
 | `crewmate_set_approval` | `{id, mode}` (`ask`, `edits`, `bypass`) | o crewmate; só clientes do dono (escopo `approve` no Mobile); recusas codificadas `crew.approval.bypass_disabled`, `crew.approval.unsupported_engine`, `crew.approval.forbidden`; veja [Modos de permissão](#modos-de-permissão) |
 | `group_list` | `{}` | `{groups:[{id, name, projects, created_at, members:[id do crewmate], status}]}`, do mais antigo; `status` é `active` ou `paused` (capacidade `group_status`); capacidade `crew_groups`; escopo `read` no Mobile |
-| `group_create`, `group_update`, `group_delete` | `{name, projects?}`, `{id, name?, projects?}`, `{id}` | o grupo, o grupo, `{}`; codificados `crew.group.name_taken`, `crew.group.not_found`, `crew.group.not_empty`, `crew.group.forbidden`; escopo `act` no Mobile; push `{"ev":"group_changed","group_id"}` (escopo `read`) |
+| `group_create`, `group_update`, `group_delete` | `{name, projects?}`, `{id, name?, projects?}`, `{id}` | o grupo, o grupo, `{}`; codificados `crew.group.name_taken`, `crew.group.not_found`, `crew.group.not_empty`, `crew.group.forbidden`; `crewmate_update`, `crewmate_triggers_set` e `crewmate_set_group` acrescentam `crew.group.project_outside`; escopo `act` no Mobile; push `{"ev":"group_changed","group_id"}` (escopo `read`) |
 | `group_pause`, `group_resume` | `{id}` | o grupo, com o `status`; veja [Pausar e retomar](#pausar-e-retomar). Recusas com código `crew.group.not_found`, `crew.group.forbidden`; push `group_changed`; capacidade `group_status`, escopo `act` do Mobile |
 | `crewmate_set_group` | `{id, group?}` | o crewmate; `group` ausente ou `null` é o grupo padrão; escopo `act` no Mobile |
 | `agent_approve` | `{pane, req, allow, scope?, comment?}` | `{}`; `scope` é `once` (padrão) ou `task`; `comment` chega ao agente |

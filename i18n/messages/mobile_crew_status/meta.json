@@ -7,6 +7,31 @@
 	"mobile_crew_status_composer_paused": "Hint of the message field in the chat of a paused crewmate: a task is accepted and held until it resumes",
 	"mobile_crew_status_error_archived": "Shown when a task is refused because the crewmate is archived (code crew.crewmate.archived)",
 	"mobile_crew_status_error_generic": "Shown when pause, resume, archive or restore fails; {reason} is the server's own text",
+	"mobile_crew_status_group_config_authors": "Hint of the default authors field in the group sheet; it takes words such as owner, member, collaborator.",
+	"mobile_crew_status_group_config_default_none": "Option meaning the group sets no default permission mode: the server's own rule applies.",
+	"mobile_crew_status_group_config_defaults": "Heading of the defaults section in the group sheet.",
+	"mobile_crew_status_group_config_defaults_hint": "Hint under the defaults heading in the group sheet.",
+	"mobile_crew_status_group_config_error": "Snackbar when a change to a group's instructions, secrets or defaults is refused or fails; {reason} is the server's reason.",
+	"mobile_crew_status_group_config_instructions": "Heading of the group instructions field in the group sheet.",
+	"mobile_crew_status_group_config_instructions_hint": "Hint under the instructions heading in the group sheet.",
+	"mobile_crew_status_group_config_model": {
+		"description": "Hint of the default model field in the group sheet.",
+		"distinct": "hint of a field in the group sheet"
+	},
+	"mobile_crew_status_group_config_open": "Tooltip of the gear button in a group's header on the Crew tab; {name} is the group's name.",
+	"mobile_crew_status_group_config_secret_confirm": "Reason shown by Face ID before a group secret is sent to the server; {name} is the secret's name.",
+	"mobile_crew_status_group_config_secret_name": "Hint of the secret name field in the group sheet; an environment variable name.",
+	"mobile_crew_status_group_config_secret_not_sent": "Snackbar when the phone cannot ask for Face ID before sending a group secret; {reason} is why.",
+	"mobile_crew_status_group_config_secret_remove": "Tooltip of the remove button of one group secret; {name} is the secret's name.",
+	"mobile_crew_status_group_config_secret_set": "Button that stores the typed secret in the group.",
+	"mobile_crew_status_group_config_secret_value": {
+		"description": "Hint of the secret value field in the group sheet; hidden while typed.",
+		"distinct": "hint of a field, not a column heading"
+	},
+	"mobile_crew_status_group_config_secrets": "Heading of the group secrets list in the group sheet.",
+	"mobile_crew_status_group_config_secrets_hint": "Hint under the secrets heading in the group sheet.",
+	"mobile_crew_status_group_config_secrets_none": "Shown in the group sheet when the group holds no secret.",
+	"mobile_crew_status_group_config_title": "Title of the bottom sheet that edits what a crew group gives its members; {name} is the group's name.",
 	"mobile_crew_status_group_error": {
 		"description": "Snackbar when pausing or resuming a crew group fails; reason is the server's own text (#685).",
 		"distinct": "a crew group's state, not a crewmate's"
@@ -19,6 +44,9 @@
 		"description": "Badge next to a crew group's name on the Crew tab while the whole group is paused (#685).",
 		"distinct": "a crew group's state, not a crewmate's"
 	},
+	"mobile_crew_status_group_projects": "Tooltip of the button in a crew group header on the Crew tab that edits the group repositories (#806).",
+	"mobile_crew_status_group_projects_hint": "Hint of the dialog that edits a crew group repositories: separator, what the bound does, and the dash that clears the list (#806).",
+	"mobile_crew_status_group_projects_title": "Title of the dialog that edits a crew group repositories on the phone (#806).",
 	"mobile_crew_status_group_resume": {
 		"description": "Tooltip and accessibility label of the button in a paused crew group's header on the Crew tab that resumes the whole group (#685).",
 		"distinct": "a crew group's state, not a crewmate's"

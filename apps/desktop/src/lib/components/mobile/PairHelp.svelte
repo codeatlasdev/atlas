@@ -1,7 +1,7 @@
 <script lang="ts">
 	/** "Pairing doesn't work?": the three causes that account for nearly every failed pairing (docs/mobile.md). */
 	import type { Snippet } from "svelte";
-	import FlatDisclosure from "#lib/components/FlatDisclosure.svelte";
+	import { Collapsible } from "@codeatlasdev/ui";
 	import { VPN_DOCS, type PairStart } from "#lib/settings/mobile.ts";
 	import ExtLink from "./ExtLink.svelte";
 	import { m } from "#lib/i18n/m.ts";
@@ -13,7 +13,7 @@
 {#snippet bold(content: Snippet)}<strong>{@render content()}</strong>{/snippet}
 
 <div class="help">
-	<FlatDisclosure title={m.mobile_pair_help_title()}>
+	<Collapsible variant="flush" title={m.mobile_pair_help_title()}>
 		<ul>
 			<li><Rich parts={m.mobile_pair_help_wifi.parts()} tags={{ b: bold }} /></li>
 			<li><Rich parts={m.mobile_pair_help_awake.parts()} tags={{ b: bold }} /></li>
@@ -28,7 +28,7 @@
 				{#each pairing.addrs as a (a)}<code class="ca-selectable">{a}</code>{/each}
 			</p>
 		{/if}
-	</FlatDisclosure>
+	</Collapsible>
 </div>
 
 <style>

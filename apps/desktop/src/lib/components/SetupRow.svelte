@@ -8,7 +8,6 @@
 	import { css, parseAnsi } from "#lib/ansi.ts";
 	import { relativeTime } from "#lib/i18n/fmt.ts";
 	import VirtualList from "./VirtualList.svelte";
-	import { guarded } from "./tooltipGuard.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	let { id, setup }: { id: string; setup: SetupConfig } = $props();
@@ -105,11 +104,7 @@
 			<code class="cmd mono" title={setup.command}>{setup.command}</code>
 			<Tooltip content="{schedule} {origin}" side="bottom" delay={200}>
 				{#snippet triggerChild(props)}
-					<button
-						{...guarded(props)}
-						class="info"
-						aria-label={m.onboarding_setup_row_schedule_label({ schedule })}
-					>
+					<button {...props} class="info" aria-label={m.onboarding_setup_row_schedule_label({ schedule })}>
 						<Info size={12} />
 					</button>
 				{/snippet}

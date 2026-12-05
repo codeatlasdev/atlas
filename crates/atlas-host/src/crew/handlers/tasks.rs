@@ -284,6 +284,12 @@ pub(crate) fn action_answer(
                     next_fire: None,
                 };
                 triggers::validate_trigger(&new_trigger)?;
+                // A GitHub automation names a repository of the crewmate's group (#806).
+                if let Some(g) = hub.crew.store.group_of_crewmate(&id)
+                    && let Some(outside) = g.outside(None, std::slice::from_ref(&new_trigger))
+                {
+                    return Err(super::groups::project_outside(&g, &outside).message);
+                }
                 fresh.triggers.push(new_trigger);
                 hub.crew
                     .store

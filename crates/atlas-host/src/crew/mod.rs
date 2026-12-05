@@ -96,14 +96,15 @@ pub(crate) use hub::CrewHub;
 pub(crate) use push::PushToken;
 pub(crate) use store::{Crewmate, Task, now_s};
 
-/// The crew commands whose failure can carry a code (`crew.crewmate.archived`), or that need to know who asked:
-/// `crewmate_task` and one crewmate's status. Called from `server::answer`.
+/// The crew commands whose failure can carry a code (`crew.crewmate.archived`, `crew.group.project_outside`), or that
+/// need to know who asked: `crewmate_task`, one crewmate's status, and the definition commands a group's repositories
+/// bound (`crewmate_create`, `crewmate_update`, `crewmate_triggers_set`). Called from `server::answer`.
 pub(crate) async fn handle_coded(
     hub: &Hub,
     cmd: HostCmd,
     origin: &str,
 ) -> Result<Value, crate::protocol::Failure> {
-    use handlers::{settings as s, status as st, tasks as t};
+    use handlers::{crewmates as c, settings as s, status as st, tasks as t};
     if !hub.crew_host {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
@@ -164,18 +165,6 @@ pub(crate) async fn handle_coded(
             )
             .await
         }
-        _ => Err("not a crew command".into()),
-    }
-}
-
-/// Route a crew `HostCmd`. Called from `server.rs handle()`.
-pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
-    use handlers::{audit as a, crewmates as c, settings as s, tasks as t};
-    if !hub.crew_host {
-        return Err("this computer is not a crew server (atlas crew install)".into());
-    }
-    match cmd {
-        HostCmd::CrewmateList {} => c::list(hub),
         HostCmd::CrewmateCreate {
             name,
             role,
@@ -187,6 +176,7 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             engine,
             project,
             setup_step,
+            group,
         } => c::create(
             hub,
             name,
@@ -198,6 +188,7 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             engine,
             project,
             setup_step,
+            group,
         ),
         HostCmd::CrewmateUpdate {
             id,
@@ -225,6 +216,19 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             short_replies,
             spoken_replies,
         ),
+        HostCmd::CrewmateTriggersSet { id, triggers } => s::set_triggers(hub, id, triggers),
+        _ => Err("not a crew command".into()),
+    }
+}
+
+/// Route a crew `HostCmd`. Called from `server.rs handle()`.
+pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
+    use handlers::{audit as a, crewmates as c, settings as s, tasks as t};
+    if !hub.crew_host {
+        return Err("this computer is not a crew server (atlas crew install)".into());
+    }
+    match cmd {
+        HostCmd::CrewmateList {} => c::list(hub),
         HostCmd::CrewmateDelete { id } => c::delete(hub, id).await,
 
         HostCmd::CrewmateAttachmentPut {
@@ -267,7 +271,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         HostCmd::CrewmateMemory { id } => s::memory(hub, id),
         HostCmd::CrewmateMemorySet { id, text } => s::set_memory(hub, id, text),
         HostCmd::CrewmateRoutineSet { id, routines } => s::set_routines(hub, id, routines),
-        HostCmd::CrewmateTriggersSet { id, triggers } => s::set_triggers(hub, id, triggers),
         HostCmd::CrewmateSecretSet { id, key, value } => s::set_secret(hub, id, key, value),
         HostCmd::CrewTelegramSet { token } => s::telegram_set(hub, token),
         HostCmd::CrewTelegramLink {} => s::telegram_link(hub),

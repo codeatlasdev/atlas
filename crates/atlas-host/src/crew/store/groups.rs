@@ -19,7 +19,10 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{CrewStore, FILE, LEGACY_FILE, Status, normalize_https_url, now_s};
+use super::{
+    CrewStore, FILE, LEGACY_FILE, ProjectRef, Status, Trigger, TriggerKind, normalize_https_url,
+    now_s,
+};
 use crate::paths;
 
 /// Directory of the group files under the crew dir.
@@ -34,7 +37,7 @@ pub const MAX_PROJECTS: usize = 50;
 /// One writer at a time for every group and membership change (handlers build their own stores over
 /// the same files, like `DELETED`): the name check, the member count of a delete and the write are one
 /// step, so two creates never take one name and a delete never races a move into the group.
-static CHANGES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+pub(super) static CHANGES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// A group file. Keys this version does not know are kept and written back (`extra`), so what #805 to
 /// #807 add survives a rewrite by a hostd that reads them as unknown.
@@ -62,6 +65,50 @@ pub struct Group {
 pub struct GroupLimits {
     pub max_agents: Option<Option<usize>>,
     pub agent_memory_max: Option<Option<u64>>,
+}
+
+impl Group {
+    /// Whether the repository at `url` (any form [`normalize_repo_url`] reads, or a `git@github.com:` one) is one of
+    /// this group's projects. A group with no projects bounds nothing. A URL that is not a repository URL is outside
+    /// a bounded group. Compared as normalized strings, GitHub's case-insensitive names included.
+    pub fn allows(&self, url: &str) -> bool {
+        if self.projects.is_empty() {
+            return true;
+        }
+        let url = crate::crew::project::ssh_to_https(url.trim());
+        normalize_repo_url(&url)
+            .is_ok_and(|n| self.projects.iter().any(|p| p.eq_ignore_ascii_case(&n)))
+    }
+
+    /// [`Group::allows`] for a GitHub `owner/name`, which is what a GitHub automation and a GitHub event call a
+    /// repository.
+    pub fn allows_github(&self, repo: &str) -> bool {
+        self.allows(&github_repo_url(repo))
+    }
+
+    /// The first repository of `project` (a Git checkout; a folder names no URL and is not bounded) or of a GitHub
+    /// automation in `triggers` that this group does not allow: what a member of it must not point at.
+    pub fn outside(&self, project: Option<&ProjectRef>, triggers: &[Trigger]) -> Option<String> {
+        if let Some(ProjectRef::Git { url, .. }) = project
+            && !self.allows(url)
+        {
+            return Some(
+                normalize_repo_url(&crate::crew::project::ssh_to_https(url.trim()))
+                    .unwrap_or_else(|_| url.clone()),
+            );
+        }
+        triggers.iter().find_map(|t| match &t.kind {
+            TriggerKind::Github { repo, .. } if !self.allows_github(repo) => {
+                Some(github_repo_url(repo))
+            }
+            _ => None,
+        })
+    }
+}
+
+/// `https://github.com/<owner>/<name>`: a GitHub `owner/name` as a group's `projects` name it.
+pub fn github_repo_url(repo: &str) -> String {
+    format!("https://github.com/{}", repo.trim())
 }
 
 #[derive(Debug)]
@@ -378,6 +425,11 @@ impl CrewStore {
     pub fn group_of(&self, crewmate_id: &str) -> Option<String> {
         let id = self.membership(crewmate_id)?;
         self.load_group(&id).is_ok().then_some(id)
+    }
+
+    /// The group a crewmate is in, `None` for the default group.
+    pub fn group_of_crewmate(&self, crewmate_id: &str) -> Option<Group> {
+        self.load_group(&self.group_of(crewmate_id)?).ok()
     }
 
     /// The group id a crewmate's membership file names, whether or not that group still reads.

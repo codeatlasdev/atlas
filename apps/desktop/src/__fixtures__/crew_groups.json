@@ -32,10 +32,47 @@
     "ev": "group_changed",
     "group_id": "group-fixture-a"
   },
+  "group_defaults_set": {
+    "created_at": 1700000000,
+    "defaults": {
+      "authors": [
+        "owner"
+      ],
+      "engine": {
+        "kind": "claude",
+        "model": "opus-9"
+      },
+      "mode": "edits"
+    },
+    "id": "group-fixture-a",
+    "members": [
+      "crewmate-fixture-a",
+      "crewmate-fixture-b"
+    ],
+    "name": "Alpha",
+    "projects": [
+      "https://github.com/acme/alpha"
+    ],
+    "status": "active"
+  },
+  "group_instructions": {
+    "id": "group-fixture-a",
+    "text": "Reports are in Portuguese."
+  },
   "group_list": {
     "groups": [
       {
         "created_at": 1700000000,
+        "defaults": {
+          "authors": [
+            "owner"
+          ],
+          "engine": {
+            "kind": "claude",
+            "model": "opus-9"
+          },
+          "mode": "edits"
+        },
         "id": "group-fixture-a",
         "members": [
           "crewmate-fixture-a",
@@ -49,6 +86,7 @@
       },
       {
         "created_at": 1700000000,
+        "defaults": {},
         "id": "group-fixture-b",
         "members": [],
         "name": "Beta",
@@ -59,6 +97,16 @@
   },
   "group_pause": {
     "created_at": 1700000000,
+    "defaults": {
+      "authors": [
+        "owner"
+      ],
+      "engine": {
+        "kind": "claude",
+        "model": "opus-9"
+      },
+      "mode": "edits"
+    },
     "id": "group-fixture-a",
     "members": [
       "crewmate-fixture-a",
@@ -69,6 +117,11 @@
       "https://github.com/acme/alpha"
     ],
     "status": "paused"
+  },
+  "group_secrets": {
+    "names": [
+      "GITHUB_TOKEN"
+    ]
   },
   "refusal_not_empty": {
     "args": {

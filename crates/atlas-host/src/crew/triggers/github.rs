@@ -204,6 +204,9 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
         }
         seen.insert(id.to_string());
         if let Some(mut fired) = fired {
+            if super::skipped_outside_group(hub, &crewmate.id, &trigger.id, repo) {
+                continue;
+            }
             if let Some(origin) = &mut fired.origin {
                 origin.requester = actor_of(ev);
             }
@@ -276,7 +279,7 @@ async fn poll_ci(
                 return;
             }
         }
-        if baseline {
+        if baseline || super::skipped_outside_group(hub, &crewmate.id, &trigger.id, repo) {
             continue;
         }
         super::fire(

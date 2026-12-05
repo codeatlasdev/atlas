@@ -732,3 +732,104 @@ async fn a_paused_crewmate_is_not_polled_and_gets_the_mention_after_the_resume()
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// Acceptance (#806), by poll: two groups on one server with different repositories. Both crewmates watch `o/r` (Nami
+// was in a group that named it, then the group's repositories changed to another); the mention of `o/r` starts a task
+// for the member of the group that has `o/r` only, and leaves one `trigger_skipped` audit line naming the repository
+// for the other. The skipped event is seen: it is not asked again on the next polls.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_polled_event_of_a_repository_outside_the_group_starts_no_task_and_is_audited_once() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let api = seeded();
+    *TEST_GITHUB_API.lock() = Some(api.clone());
+    *TEST_GITHUB_POLL.lock() = Some(Duration::from_millis(100));
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().done("ok").script(),
+    ));
+    let client = daemon(&dir).await;
+    let group = async |name: &str, projects: Value| -> String {
+        client
+            .call("group_create", json!({"name": name, "projects": projects}))
+            .await
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let (a, b) = (
+        group(
+            "Alpha",
+            json!(["https://github.com/o/r", "https://github.com/o/other"]),
+        )
+        .await,
+        group("Beta", json!(["https://github.com/o/r"])).await,
+    );
+    let (nami, zoro) = (
+        create_crewmate(&client, "Nami").await,
+        create_crewmate(&client, "Zoro").await,
+    );
+    for (id, g) in [(&nami, &a), (&zoro, &b)] {
+        client
+            .call("crewmate_set_group", json!({"id": id, "group": g}))
+            .await
+            .unwrap();
+        watch_repo(&client, &dir, &api, id, json!({})).await;
+    }
+    // Alpha's repositories change to another one: its member still has an automation on `o/r`.
+    client
+        .call(
+            "group_update",
+            json!({"id": a, "projects": ["https://github.com/o/other"]}),
+        )
+        .await
+        .unwrap();
+
+    api.events.lock().push(mention_event("ev-1", 100));
+    until(
+        "the member of the group with o/r to get its task",
+        async || (!tasks_of(&client, &zoro).await.is_empty()).then_some(()),
+    )
+    .await;
+    let skipped = until("the skip in the audit", async || {
+        let entries = client
+            .call("crewmate_audit", json!({"id": nami, "limit": 100}))
+            .await
+            .unwrap()["entries"]
+            .as_array()
+            .unwrap()
+            .clone();
+        let skipped: Vec<Value> = entries
+            .into_iter()
+            .filter(|e| e["kind"] == "trigger_skipped")
+            .collect();
+        (!skipped.is_empty()).then_some(skipped)
+    })
+    .await;
+    // Several polls go by: still one line, still no task for the other group's member.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(tasks_of(&client, &nami).await.is_empty());
+    let all = client
+        .call("crewmate_audit", json!({"id": nami, "limit": 100}))
+        .await
+        .unwrap()["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "trigger_skipped")
+        .count();
+    assert_eq!((skipped.len(), all), (1, 1), "{skipped:?}");
+    assert_eq!(skipped[0]["reason"], "repo_outside_group");
+    assert_eq!(skipped[0]["repo"], "o/r");
+    assert_eq!(skipped[0]["trigger_id"], "gh");
+    assert_eq!(skipped[0]["group"], a);
+    assert_eq!(tasks_of(&client, &zoro).await.len(), 1);
+
+    *TEST_GITHUB_API.lock() = None;
+    *TEST_GITHUB_POLL.lock() = None;
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}

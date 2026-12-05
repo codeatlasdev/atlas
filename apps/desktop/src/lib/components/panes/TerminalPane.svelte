@@ -46,7 +46,7 @@
 		<span>{m.workbench_term_pane_host_unreachable()}</span>
 		<IconButton
 			size="sm"
-			variant="text"
+			variant="ghost"
 			aria-label={m.workbench_term_pane_restart_host()}
 			onclick={() => errors.restartHost()}
 		>
@@ -63,7 +63,7 @@
 		</span>
 		<IconButton
 			size="sm"
-			variant="text"
+			variant="ghost"
 			aria-label={m.settings_host_action_restart()}
 			onclick={() => ws.restart(t.id)}
 		>

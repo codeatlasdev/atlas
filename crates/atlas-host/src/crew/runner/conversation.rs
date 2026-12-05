@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use super::action::{
-    answer_accepted, finish_unanswered, park_task, parse_atlas_action, resolve_action,
+    answer_accepted, finish_unanswered, park_task, parse_atlas_action_for, resolve_action,
     running_again,
 };
 use super::gate::{Gate, gate_success};
@@ -145,7 +145,8 @@ pub(super) async fn run_one_conversational(
     match turn.run(&first).await {
         Ok((reply, usage, env)) => {
             // Check for ATLAS_ACTION in the reply.
-            let action = parse_atlas_action(&reply);
+            let authors = hub.crew.store.crewmate_authors(&crewmate.id);
+            let action = parse_atlas_action_for(&reply, authors.as_deref());
             match (action, hub.crew.hub_arc()) {
                 (Some(action), Some(_)) => {
                     // Parked on a person: the slot goes back so another crewmate's agent can run meanwhile.

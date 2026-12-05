@@ -548,13 +548,19 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // allow the next ones): it needs the same grant. The phone's own connection names it in the audit.
         C::CrewmateSetApproval { .. } => Scope::Approve,
         // Groups carry the rules their members work under (#805 to #807): changing them is `act`, reading them `read`.
-        C::GroupList {} => Scope::Read,
+        C::GroupList {} | C::GroupInstructions { .. } | C::GroupSecrets { .. } => Scope::Read,
         C::GroupCreate { .. }
         | C::GroupUpdate { .. }
         | C::GroupDelete { .. }
         | C::GroupPause { .. }
         | C::GroupResume { .. }
         | C::CrewmateSetGroup { .. }
+        // A group secret is typed on the phone after Face ID like the secret a card asks for; its value never
+        // leaves the request (the phone's audit keeps its length, hostd's keeps the name).
+        | C::GroupInstructionsSet { .. }
+        | C::GroupSecretSet { .. }
+        | C::GroupSecretDelete { .. }
+        | C::GroupDefaultsSet { .. }
         | C::CrewmateLimitsSet { .. } => Scope::Act,
         C::CrewmateCreate { .. }
         | C::CrewmateUpdate { .. }

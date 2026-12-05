@@ -195,6 +195,10 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 				? undefined
 				: m.hostd_wire_group_slots_over_server({ sum, server });
 		}
+		case "crew.group.project_outside": {
+			const project = s("project");
+			return project === undefined ? undefined : m.hostd_wire_group_project_outside({ project });
+		}
 		default:
 			return undefined;
 	}

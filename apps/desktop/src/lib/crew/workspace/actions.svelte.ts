@@ -7,11 +7,11 @@ import { errText } from "#lib/api.ts";
 import { randomLook } from "#lib/crew/look.ts";
 import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 import { isCrewServerKey } from "#lib/crew/sshTarget.ts";
-import type { GroupAction } from "#lib/crew/groups.ts";
+import { parseProjectsInput, type GroupAction } from "#lib/crew/groups.ts";
 import type { StatusAction } from "#lib/crew/status.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
-import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+import { confirmDialog, promptDialog } from "#lib/stores/ask.svelte.ts";
 
 class Recruit {
 	creating = $state(false);
@@ -88,4 +88,21 @@ export async function handleContextAction(hostKey: string, crewmateId: string, a
 /** The pause / resume button of a group's header in the sidebar: straight to the crew server, a refusal is a toast. */
 export async function handleGroupAction(hostKey: string, groupId: string, action: GroupAction) {
 	await crew.setGroupStatus(hostKey, groupId, action).catch((e) => toast.error(errText(e)));
+}
+
+/**
+ * The pencil of a group's header (#806): asks for the group's repositories, one line of URLs, and sends them. Leaving
+ * the question (or an empty line) changes nothing; `-` allows any repository. A refusal (a bad URL) is a toast.
+ */
+export async function handleGroupProjects(hostKey: string, groupId: string, name: string) {
+	const current = crew.groupProjects(hostKey, groupId) ?? [];
+	const text = await promptDialog(m.crew_workspace_sidebar_group_projects_title({ name }), {
+		value: current.join(" "),
+		description: m.crew_workspace_sidebar_group_projects_hint(),
+		confirmLabel: m.common_action_save(),
+	});
+	if (text === null) return;
+	await crew
+		.setGroupProjects(hostKey, groupId, parseProjectsInput(text))
+		.catch((e) => toast.error(errText(e)));
 }

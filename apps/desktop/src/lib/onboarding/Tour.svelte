@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button, Kbd } from "@codeatlasdev/ui";
 	import { onMount, tick } from "svelte";
+	import { crumbs } from "#lib/errors/breadcrumbs.ts";
 	import { kbd } from "#lib/keys.ts";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import { onboarding } from "./state.svelte.ts";
@@ -42,6 +43,9 @@
 		const current = step?.id;
 		const next = visibleSteps(TOUR_STEPS, usable);
 		steps = next;
+		// Nothing left to spotlight (no project selected, the screen changed under the tour): an invisible tour would still
+		// swallow Enter and the arrows and pin the app on the worktree view, so it ends.
+		if (!next.length) return void (onboarding.tourOpen && skip());
 		index = reanchor(next, current, index);
 		const r = next[index] && anchor(next[index].anchor)?.getBoundingClientRect();
 		box = r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
@@ -56,9 +60,11 @@
 		measure();
 	}
 
-	const next = () => go(nextIndex(index, steps.length));
-	const back = () => go(prevIndex(index));
-	const skip = () => void onboarding.endTour();
+	// What the tour did last, for an error report ("tour: skip at breadcrumb").
+	const did = (what: string) => crumbs.add(`tour: ${what}${step ? ` at ${step.id}` : ""}`);
+	const next = () => (did("next"), go(nextIndex(index, steps.length)));
+	const back = () => (did("back"), go(prevIndex(index)));
+	const skip = () => (did("skip"), void onboarding.endTour());
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -98,8 +104,6 @@
 
 	onMount(() => {
 		measure();
-		// No anchor on screen at all (e.g. no project selected): nothing to show.
-		if (!steps.length) skip();
 		ro = new ResizeObserver(schedule);
 		ro.observe(document.documentElement);
 		if (anchorEl) ro.observe(anchorEl);
@@ -112,6 +116,12 @@
 			document.removeEventListener("transitionend", schedule, true);
 			document.removeEventListener("animationend", schedule, true);
 		};
+	});
+
+	// The step on screen, for an error report; cleared when the tour goes.
+	$effect(() => {
+		onboarding.tourStep = step ? { id: step.id, n: index + 1, of: steps.length } : null;
+		return () => (onboarding.tourStep = null);
 	});
 
 	$effect(() => {

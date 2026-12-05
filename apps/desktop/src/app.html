@@ -34,6 +34,22 @@
 					// translates content under floating chips, so a backdrop blur re-renders every frame of a swipe:
 					// "solid" zeroes every tier (kitBlurRoles.test.ts).
 					h.setAttribute("data-style", "solid");
+					// Input modality for the kit's focus rule (base.css): after a pointer press a focus moved by script draws
+					// no ring (WebKit reports :focus-visible for every scripted focus); a key without a modifier brings it back.
+					window.addEventListener(
+						"pointerdown",
+						function () {
+							h.setAttribute("data-ca-focus", "pointer");
+						},
+						true,
+					);
+					window.addEventListener(
+						"keydown",
+						function (e) {
+							if (!(e.metaKey || e.ctrlKey || e.altKey)) h.setAttribute("data-ca-focus", "keyboard");
+						},
+						true,
+					);
 					requestAnimationFrame(function () {
 						requestAnimationFrame(function () {
 							h.classList.remove("ca-init");

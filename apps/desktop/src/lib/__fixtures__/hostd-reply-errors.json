@@ -23,7 +23,8 @@
 		"crew.group.name_taken",
 		"crew.group.not_empty",
 		"crew.group.forbidden",
-		"crew.group.slots_over_server"
+		"crew.group.slots_over_server",
+		"crew.group.project_outside"
 	],
 	"errors": [
 		{
@@ -259,6 +260,14 @@
 			},
 			"code": "crew.group.slots_over_server",
 			"message": "the groups' max_agents add up to 5, more than the server's 4"
+		},
+		{
+			"args": {
+				"group": "g-1a2b",
+				"project": "https://github.com/acme/beta"
+			},
+			"code": "crew.group.project_outside",
+			"message": "https://github.com/acme/beta is not a repository of group Alpha; add it to the group first"
 		}
 	]
 }

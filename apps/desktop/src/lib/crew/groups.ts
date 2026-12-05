@@ -21,6 +21,32 @@ export interface CrewGroup {
 	members: string[];
 	/** `paused`: its members' tasks were cancelled and nothing of theirs starts (`group_pause`, #685). */
 	status: GroupStatus;
+	/** What a crewmate created in the group starts from (`group_defaults_set`, #805); empty: the crew's own rules. */
+	defaults: GroupDefaults;
+}
+
+/** What `crewmate_create` takes from a group for what the request leaves out; a missing key is no default. */
+export interface GroupDefaults {
+	mode?: "ask" | "edits" | "bypass";
+	engine?: { kind: string; model?: string };
+	/** Who may fire a GitHub automation of the member that does not say (`owner`, `member`, ...). */
+	authors?: string[];
+}
+
+/** The capability a crew server reports in `info.caps` when groups carry instructions, secrets and defaults (#805). */
+export const GROUP_CONFIG_CAP = "group_config";
+
+/** The defaults of a group as hostd wrote them: a key of an unexpected type is dropped, never trusted. */
+export function parseDefaults(v: unknown): GroupDefaults {
+	const o = (v ?? {}) as Record<string, unknown>;
+	const out: GroupDefaults = {};
+	if (o.mode === "ask" || o.mode === "edits" || o.mode === "bypass") out.mode = o.mode;
+	const e = (o.engine ?? null) as Record<string, unknown> | null;
+	if (e && typeof e.kind === "string") {
+		out.engine = { kind: e.kind, ...(typeof e.model === "string" ? { model: e.model } : {}) };
+	}
+	if (Array.isArray(o.authors)) out.authors = o.authors.filter((x): x is string => typeof x === "string");
+	return out;
 }
 
 export type GroupStatus = "active" | "paused";
@@ -35,6 +61,15 @@ export type GroupAction = keyof typeof GROUP_STATUS_COMMAND;
 /** What the header of a group offers: nothing on a server without the capability. */
 export const groupActions = (status: GroupStatus, supported: boolean): GroupAction[] =>
 	!supported ? [] : status === "paused" ? ["resume"] : ["pause"];
+
+/**
+ * The repositories a person typed for a group (#806): URLs separated by spaces or commas; `-` alone is the empty list,
+ * "any repository". hostd normalizes and refuses what is not a repository URL.
+ */
+export function parseProjectsInput(text: string): string[] {
+	const parts = text.split(/[\s,]+/).filter(Boolean);
+	return parts.length === 1 && parts[0] === "-" ? [] : parts;
+}
 
 /** The capability a crew server reports in `info.caps` when it has groups. */
 export const GROUPS_CAP = "crew_groups";
@@ -54,7 +89,14 @@ export function parseGroups(reply: unknown): CrewGroup[] {
 			Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 		// A status this build does not know holds like a pause (a newer hostd): the safe reading.
 		const status: GroupStatus = o.status === undefined || o.status === "active" ? "active" : "paused";
-		out.push({ id: o.id, name: o.name, projects: names(o.projects), members: names(o.members), status });
+		out.push({
+			id: o.id,
+			name: o.name,
+			projects: names(o.projects),
+			members: names(o.members),
+			status,
+			defaults: parseDefaults(o.defaults),
+		});
 	}
 	return out;
 }
@@ -63,6 +105,12 @@ export function parseGroups(reply: unknown): CrewGroup[] {
 export function hasGroups(info: unknown): boolean {
 	const caps = (info as { caps?: unknown } | null)?.caps;
 	return Array.isArray(caps) && caps.includes(GROUPS_CAP);
+}
+
+/** Whether a crew server's `info` reply says a group carries instructions, secrets and defaults. */
+export function hasGroupConfig(info: unknown): boolean {
+	const caps = (info as { caps?: unknown } | null)?.caps;
+	return Array.isArray(caps) && caps.includes(GROUP_CONFIG_CAP);
 }
 
 /** Whether a crew server's `info` reply says a group can be paused. */
@@ -78,6 +126,7 @@ export function hasGroupStatus(info: unknown): boolean {
 export class GroupsReader {
 	#cap: boolean | undefined;
 	#statusCap = false;
+	#configCap = false;
 	#latest = 0;
 
 	/** Whether the server the last read answered can pause a group (`group_status`); false until one has answered. */
@@ -85,10 +134,16 @@ export class GroupsReader {
 		return this.#statusCap;
 	}
 
+	/** Whether the server the last read answered has group instructions, secrets and defaults (`group_config`). */
+	get configCap(): boolean {
+		return this.#configCap;
+	}
+
 	/** Forget what the server reported: the next read asks `info` again. */
 	reset(): void {
 		this.#cap = undefined;
 		this.#statusCap = false;
+		this.#configCap = false;
 	}
 
 	/** The groups, `[]` on a server without them, or `null` when a newer read started meanwhile. Throws what a call throws. */
@@ -96,14 +151,17 @@ export class GroupsReader {
 		const mine = ++this.#latest;
 		let cap = this.#cap;
 		let statusCap = this.#statusCap;
+		let configCap = this.#configCap;
 		if (cap === undefined) {
 			const reply = await info();
 			cap = hasGroups(reply);
 			statusCap = hasGroupStatus(reply);
+			configCap = hasGroupConfig(reply);
 		}
 		if (mine !== this.#latest) return null;
 		this.#cap = cap;
 		this.#statusCap = statusCap;
+		this.#configCap = configCap;
 		const groups = cap ? parseGroups(await list()) : [];
 		return mine === this.#latest ? groups : null;
 	}

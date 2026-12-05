@@ -213,17 +213,23 @@ async fn a_long_body_is_staged_whole_in_the_work_dir_and_named_in_the_prompt() {
         "the agent cannot enter the crew home: {named}"
     );
 
-    // The copy is made when the task starts: the agent finds the whole body where it works.
+    // The copy is made when the task starts, before the agent is: the agent finds the whole body where it works. The
+    // test watches from outside while hostd writes it (created, then filled), so it waits for the copy to be complete
+    // rather than for the name to appear; a copy that never holds the whole body fails at the deadline with what it held.
     let staged = work.join(named);
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
-    while !staged.exists() {
+    loop {
+        let held = std::fs::read_to_string(&staged).unwrap_or_default();
+        if held == body {
+            break;
+        }
         assert!(
             std::time::Instant::now() < deadline,
-            "{staged:?} was not staged"
+            "{staged:?} never held the whole body; last read {} bytes",
+            held.len()
         );
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(std::fs::read_to_string(&staged).unwrap(), body);
     // Kept out of git, like the task's images. hostd writes the ignore file right after the body, so wait for it
     // the same way (on a loaded macOS runner the gap between the two is wide enough to be seen).
     let ignore = work.join(".atlas/attachments/.gitignore");

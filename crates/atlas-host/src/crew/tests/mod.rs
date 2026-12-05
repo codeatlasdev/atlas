@@ -26,6 +26,8 @@
 //! | `payloads`    | payloads that are pure values: summarized task, the push event (Windows too) |
 //! | `guards`      | the guards against the agent: refusal parks the task, override and retry |
 //! | `groups`      | crew groups (#804): the commands and their codes, restart and rollback, push, audit, scopes, the fixtures |
+//! | `group_config` | group instructions, secrets and defaults for new members (#805): the prompt, the env, never a secret value in a reply, audit, event or export |
+//! | `group_repos` | a group's repositories (#806): updates, moves and automations outside them are refused, coded |
 //! | `group_status` | `group_pause` / `group_resume` (#685): one group held, the others running, `may_start` names the group |
 //! | `isolation`   | crewmates as their own Linux users (#200): create/delete, files, hooks, engines |
 //! | `hygiene`     | chain loops, GitHub dedupe and baseline, a delete with a turn still running |
@@ -107,6 +109,10 @@ mod github_app;
 mod github_e2e;
 #[cfg(unix)]
 mod github_webhook;
+#[cfg(unix)]
+mod group_config;
+#[cfg(unix)]
+mod group_repos;
 #[cfg(unix)]
 mod group_status;
 #[cfg(unix)]

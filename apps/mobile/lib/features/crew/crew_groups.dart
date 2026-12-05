@@ -21,6 +21,7 @@ class CrewGroup {
     this.projects = const [],
     this.members = const [],
     this.status = 'active',
+    this.defaults = const GroupDefaults(),
   });
   final String id;
   final String name;
@@ -35,6 +36,9 @@ class CrewGroup {
   /// newer server's hold. A server before group statuses sends none: active.
   final String status;
   bool get isPaused => status != 'active';
+
+  /// What a crewmate created in the group starts from (#805); empty on a server before group config.
+  final GroupDefaults defaults;
 
   static List<String> _strings(Object? v) => [
     for (final s in (v as List<dynamic>?) ?? const [])
@@ -53,8 +57,58 @@ class CrewGroup {
       projects: _strings(json['projects']),
       members: _strings(json['members']),
       status: json['status'] is String ? json['status'] as String : 'active',
+      defaults: GroupDefaults.tryParse(json['defaults']),
     );
   }
+}
+
+/// What `crewmate_create` takes from a group for what the request leaves out (#805). A missing key is no default.
+class GroupDefaults {
+  const GroupDefaults({
+    this.mode,
+    this.engineKind,
+    this.engineModel,
+    this.authors = const [],
+  });
+
+  /// `ask`, `edits` or `bypass`.
+  final String? mode;
+  final String? engineKind;
+  final String? engineModel;
+
+  /// Who may fire a GitHub automation of the member that does not say (`owner`, `member`, ...).
+  final List<String> authors;
+
+  /// The defaults hostd wrote; a key of an unexpected type is dropped.
+  factory GroupDefaults.tryParse(Object? json) {
+    if (json is! Map) return const GroupDefaults();
+    final engine = json['engine'];
+    final mode = json['mode'];
+    return GroupDefaults(
+      mode: mode is String && const {'ask', 'edits', 'bypass'}.contains(mode)
+          ? mode
+          : null,
+      engineKind: engine is Map && engine['kind'] is String
+          ? engine['kind'] as String
+          : null,
+      engineModel: engine is Map && engine['model'] is String
+          ? engine['model'] as String
+          : null,
+      authors: CrewGroup._strings(json['authors']),
+    );
+  }
+
+  /// The `defaults` argument of `group_defaults_set`.
+  Map<String, Object?> toJson() => {
+    'mode': ?mode,
+    if (engineKind != null)
+      'engine': {
+        'kind': engineKind,
+        if (engineModel != null && engineModel!.isNotEmpty)
+          'model': engineModel,
+      },
+    if (authors.isNotEmpty) 'authors': authors,
+  };
 }
 
 /// The groups of a `group_list` reply's `data`; anything that is not a reply is no groups.
@@ -73,6 +127,29 @@ final groupStatusSupportedProvider = Provider.autoDispose
           ref.watch(hostInfoProvider(device)).value?.hasGroupStatus ?? false,
     );
 
+/// Whether [device] is a crew server whose groups carry instructions, secrets and defaults: the header offers the
+/// settings button only then.
+final groupConfigSupportedProvider = Provider.autoDispose
+    .family<bool, MacDevice>(
+      (ref, device) =>
+          ref.watch(hostInfoProvider(device)).value?.hasGroupConfig ?? false,
+    );
+
+/// One `group_*` command of the group-config set on [device]. Throws [DeviceUnavailable] when the computer cannot
+/// be reached and a [HostRefusal] when the server refuses; returns the reply's `data`.
+Future<Map<String, dynamic>> callGroup(
+  WidgetRef ref,
+  MacDevice device,
+  String cmd,
+  Map<String, Object?> args,
+) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call(cmd, args);
+  if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
+  final data = resp['data'];
+  return data is Map ? data.cast<String, dynamic>() : const {};
+}
+
 /// Pauses or resumes one group (`group_pause` / `group_resume`, `Act` scope): its members' running tasks are
 /// cancelled and their queues and automations held, whatever the members' own status is. The groups are read
 /// again at once and on every other client by `group_changed`. Throws [DeviceUnavailable] when the computer
@@ -90,6 +167,34 @@ Future<void> setGroupPaused(
   if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
   ref.invalidate(crewGroupsProvider(device));
   ref.invalidate(crewProvider(device));
+}
+
+/// The repositories a person typed for a group (#806): URLs separated by spaces or commas; `-` alone is the empty
+/// list, "any repository". hostd normalizes them and refuses what is not a repository URL.
+List<String> parseGroupProjects(String text) {
+  final parts = text
+      .split(RegExp(r'[\s,]+'))
+      .where((p) => p.isNotEmpty)
+      .toList();
+  return parts.length == 1 && parts[0] == '-' ? const [] : parts;
+}
+
+/// Replaces a group's repositories (`group_update`, `Act` scope): its members' checkouts and GitHub automations
+/// can only be inside them. The groups are read again at once and on every other client by `group_changed`. Throws
+/// [DeviceUnavailable] when the computer cannot be reached and a [HostRefusal] when the server refuses (a bad URL).
+Future<void> setGroupProjects(
+  WidgetRef ref,
+  MacDevice device,
+  String groupId,
+  List<String> projects,
+) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call('group_update', {
+    'id': groupId,
+    'projects': projects,
+  });
+  if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
+  ref.invalidate(crewGroupsProvider(device));
 }
 
 /// The groups of one crew server. An older crew server (no `group_list`), a computer that is no crew server and a

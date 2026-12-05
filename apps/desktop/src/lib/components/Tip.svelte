@@ -2,7 +2,6 @@
 	import { Tooltip } from "@codeatlasdev/ui";
 	import type { Snippet } from "svelte";
 	import { shortcutFor } from "#lib/keymap.svelte.ts";
-	import { guarded } from "./tooltipGuard.ts";
 
 	/**
 	 * Tooltip for an interactive control; appends the command's current key binding
@@ -27,6 +26,6 @@
 
 <Tooltip content={keys ? `${label}  ${keys}` : label} {side} delay={400}>
 	{#snippet triggerChild(props)}
-		{@render child(guarded(props))}
+		{@render child(props)}
 	{/snippet}
 </Tooltip>

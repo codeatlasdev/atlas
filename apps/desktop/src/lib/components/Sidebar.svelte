@@ -163,7 +163,7 @@
 				<IconButton
 					{...props}
 					class="hide-btn"
-					variant="text"
+					variant="ghost"
 					size="sm"
 					aria-label={m.sidebar_hide_sidebar()}
 					onclick={toggleSidebar}
@@ -177,7 +177,7 @@
 				<IconButton
 					{...props}
 					class="refresh-btn"
-					variant="text"
+					variant="ghost"
 					size="sm"
 					aria-label={m.sidebar_refresh_projects()}
 					disabled={refreshing}

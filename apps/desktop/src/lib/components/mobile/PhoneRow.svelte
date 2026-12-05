@@ -3,8 +3,7 @@
 	 * One paired phone: who it is, whether it is here, what it may do. The phone-level actions (rename, activity,
 	 * unpair) sit in the row header; the permissions fold away under a one-line summary.
 	 */
-	import { Button, Dialog, TextField } from "@codeatlasdev/ui";
-	import FlatDisclosure from "#lib/components/FlatDisclosure.svelte";
+	import { Button, Collapsible, Dialog, TextField } from "@codeatlasdev/ui";
 	import { Smartphone } from "@lucide/svelte";
 	import { errText } from "#lib/api.ts";
 	import { hostCall } from "#lib/host.ts";
@@ -103,9 +102,9 @@
 			<span class="level" data-kind={level.kind}>{level.label}</span>
 			<span class="detail">{level.detail}</span>
 		</div>
-		<FlatDisclosure title={m.mobile_phone_row_edit_permissions()}>
+		<Collapsible variant="flush" title={m.mobile_phone_row_edit_permissions()}>
 			<PhonePermissions scopes={device.scopes} onchange={setScopes} />
-		</FlatDisclosure>
+		</Collapsible>
 		{#if showActivity}
 			<PhoneActivity nodeId={device.node_id} {now} />
 		{/if}
@@ -139,12 +138,12 @@
 	{/snippet}
 </Dialog>
 
-<!-- A body, not only a description: a kit Dialog with no children puts its text against the footer rule
-     (codeatlasdev/ui#1329). -->
-<Dialog bind:open={unpairing} title={m.mobile_phone_row_unpair_title({ title })} size="sm">
-	<p class="consequence">
-		{m.mobile_phone_row_unpair_body()}
-	</p>
+<Dialog
+	bind:open={unpairing}
+	title={m.mobile_phone_row_unpair_title({ title })}
+	description={m.mobile_phone_row_unpair_body()}
+	size="sm"
+>
 	{#snippet actions()}
 		<Button variant="ghost" onclick={() => (unpairing = false)}>{m.common_action_cancel()}</Button>
 		<Button variant="destructive" disabled={busy} onclick={unpair}>{m.mobile_phone_row_unpair()}</Button>
@@ -175,12 +174,6 @@
 		border-radius: 50%;
 		background: var(--ca-success-main, #30d158);
 		box-shadow: 0 0 0 2px var(--ca-surface-raised);
-	}
-	.consequence {
-		margin: 0;
-		font-size: 13px;
-		line-height: 1.5;
-		color: var(--ca-text-secondary);
 	}
 	.access {
 		display: flex;

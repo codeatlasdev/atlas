@@ -97,6 +97,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `group_update` setting them, `crewmate_limits_set`, `limits` on a listed crewmate, `memory_budget` in
         // `crew_settings_get`, `waiting_for: "group busy"`.
         v.push("crew_limits");
+        // `group_instructions*`, `group_secret*`, `group_defaults_set`, `group` on `crewmate_create` (#805).
+        v.push("group_config");
     }
     v
 }
@@ -600,6 +602,10 @@ pub enum HostCmd {
         /// Initial setup step; None = no setup needed.
         #[serde(default)]
         setup_step: Option<String>,
+        /// Create it in this group (`crew.group.not_found` when there is none): what the request leaves out
+        /// (permission mode, engine and model, automation authors) comes from the group's defaults (#805).
+        #[serde(default)]
+        group: Option<String>,
     },
     CrewmateUpdate {
         id: String,
@@ -716,6 +722,41 @@ pub enum HostCmd {
         id: String,
         #[serde(default)]
         group: Option<String>,
+    },
+    /// A group's instructions (cap `group_config`, #805): `{id, text}`, `""` when it has none. The text every
+    /// member's prompt starts with, before its role.
+    GroupInstructions {
+        id: String,
+    },
+    /// Replace a group's instructions (at most 10000 characters; blank removes them). They reach each member's
+    /// next task, no role is touched. Replies with the group.
+    GroupInstructionsSet {
+        id: String,
+        text: String,
+    },
+    /// The names of a group's secrets, sorted: `{names: [...]}`. Never a value.
+    GroupSecrets {
+        id: String,
+    },
+    /// Add or replace one secret of a group (`key` is an environment variable name). Every member's agent gets
+    /// it in its environment unless the member has a secret of the same name. Never returned in any reply.
+    GroupSecretSet {
+        id: String,
+        key: String,
+        value: String,
+    },
+    /// Remove one secret of a group (a name it does not hold is not an error).
+    GroupSecretDelete {
+        id: String,
+        key: String,
+    },
+    /// Replace what a crewmate created in the group starts from: `defaults` is `{mode?, engine?, authors?}`
+    /// (`mode` is `ask`, `edits` or `bypass`; `engine` is `{kind, model?, ...}`; `authors` as a `github` automation's).
+    /// A key left out is no default. Applied by `crewmate_create` with `group`, never to an existing member.
+    /// Replies with the group.
+    GroupDefaultsSet {
+        id: String,
+        defaults: crate::crew::store::group_config::GroupDefaults,
     },
     CrewmateTask {
         id: String,
@@ -1112,6 +1153,7 @@ impl From<Failure> for String {
 /// | `crew.group.not_empty` | `id`, `members` (how many) | a group with members is not deleted: move them out first |
 /// | `crew.group.slots_over_server` | `sum` (the groups' `max_agents` added up), `server` (the server's `max_agents`) | the groups' limits add up to more than the server has |
 /// | `crew.group.forbidden` | none | a crewmate's own connection used a group command (to read or to change) |
+/// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
 /// here, to the desktop's catalog (`apps/desktop/src/lib/hostMessages.ts`) and to its fixture test in one change.
@@ -1140,6 +1182,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::groups::NOT_EMPTY,
     crate::crew::groups::FORBIDDEN,
     crate::crew::groups::SLOTS_OVER_SERVER,
+    crate::crew::groups::PROJECT_OUTSIDE,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -1387,6 +1430,7 @@ mod tests {
             crate::crew::groups::not_empty("g-1a2b", "Alpha", 2),
             crate::crew::groups::forbidden(),
             crate::crew::groups::slots_over_server(5, 4),
+            crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
         ];
         let errors: Vec<Value> = samples
             .iter()

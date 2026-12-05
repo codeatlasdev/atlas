@@ -373,6 +373,109 @@ pub fn interrupted() -> bool {
     INTERRUPTED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// A signal that asks a long-running atlas to stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopSignal {
+    /// `SIGTERM` (`atlas down`'s fallback, service managers); Windows shutdown or logoff.
+    Terminate,
+    /// `SIGHUP`: the terminal window closed; Windows: the console window closed.
+    Hangup,
+    /// `SIGINT`: Ctrl+C.
+    Interrupt,
+}
+
+impl StopSignal {
+    /// The POSIX name (`SIGTERM`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Terminate => "SIGTERM",
+            Self::Hangup => "SIGHUP",
+            Self::Interrupt => "SIGINT",
+        }
+    }
+}
+
+#[cfg(unix)]
+static STOP_SENDERS: [std::sync::atomic::AtomicU32; 3] = [
+    std::sync::atomic::AtomicU32::new(0),
+    std::sync::atomic::AtomicU32::new(0),
+    std::sync::atomic::AtomicU32::new(0),
+];
+
+#[cfg(unix)]
+fn stop_slot(sig: StopSignal) -> &'static std::sync::atomic::AtomicU32 {
+    &STOP_SENDERS[sig as usize]
+}
+
+/// Unix: remember the pid that sent each [`StopSignal`] (the `si_pid` of its `siginfo`), for [`stop_sender`]. The
+/// handler only records and **chains nothing**, so call this immediately before the code that registers the real
+/// handler (tokio's `signal`, which chains a previous `SA_SIGINFO` handler): a signal that arrives in between
+/// would be swallowed. Idempotent. A no-op elsewhere.
+pub fn track_stop_senders() {
+    #[cfg(unix)]
+    {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        extern "C" fn on_stop(
+            sig: libc::c_int,
+            info: *mut libc::siginfo_t,
+            _ctx: *mut libc::c_void,
+        ) {
+            let which = match sig {
+                libc::SIGTERM => StopSignal::Terminate,
+                libc::SIGHUP => StopSignal::Hangup,
+                _ => StopSignal::Interrupt,
+            };
+            let pid = if info.is_null() {
+                0
+            } else {
+                // SAFETY: the kernel hands an `SA_SIGINFO` handler a valid `siginfo_t`.
+                unsafe { sender_pid(info) }
+            };
+            stop_slot(which).store(pid, std::sync::atomic::Ordering::Relaxed);
+        }
+        ONCE.call_once(|| {
+            for sig in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
+                // SAFETY: a zeroed `sigaction` is a valid starting value; the handler only stores to an atomic
+                // (async-signal-safe).
+                unsafe {
+                    let mut act: libc::sigaction = std::mem::zeroed();
+                    act.sa_sigaction = on_stop as *const () as libc::sighandler_t;
+                    act.sa_flags = libc::SA_SIGINFO | libc::SA_RESTART;
+                    libc::sigemptyset(&mut act.sa_mask);
+                    libc::sigaction(sig, &act, std::ptr::null_mut());
+                }
+            }
+        });
+    }
+}
+
+#[cfg(all(unix, any(target_os = "linux", target_os = "android")))]
+unsafe fn sender_pid(info: *const libc::siginfo_t) -> u32 {
+    // SAFETY: the caller passes a valid `siginfo_t`.
+    unsafe { (*info).si_pid() }.max(0) as u32
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
+unsafe fn sender_pid(info: *const libc::siginfo_t) -> u32 {
+    // SAFETY: the caller passes a valid `siginfo_t`.
+    unsafe { (*info).si_pid }.max(0) as u32
+}
+
+/// The pid that last sent `sig` to this process, when [`track_stop_senders`] ran first and the sender is known
+/// (a signal from the kernel, such as Ctrl+C at a terminal, has none). Always `None` on Windows.
+pub fn stop_sender(sig: StopSignal) -> Option<u32> {
+    #[cfg(unix)]
+    {
+        let pid = stop_slot(sig).load(std::sync::atomic::Ordering::Relaxed);
+        (pid != 0).then_some(pid)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = sig;
+        None
+    }
+}
+
 /// A command that runs `script` through the platform shell: `sh -c` on Unix, `cmd.exe /d /s /c`
 /// on Windows (what npm uses for scripts).
 pub fn shell(script: &str) -> std::process::Command {
@@ -1738,6 +1841,29 @@ mod tests {
         // A new file at the old name is a different file.
         std::fs::write(&a, "3").unwrap();
         assert_ne!(Some(id), file_identity(&File::open(&a).unwrap()));
+    }
+
+    /// The sender's pid comes from the signal's own `siginfo`, per signal: a SIGHUP from this process is
+    /// recorded for SIGHUP and says nothing about SIGTERM. (The handler records and chains nothing, so the
+    /// signal does not end the test process.)
+    #[cfg(unix)]
+    #[test]
+    fn the_sender_of_a_stop_signal_is_recorded_per_signal() {
+        track_stop_senders();
+        assert_eq!(stop_sender(StopSignal::Hangup), None, "nothing sent yet");
+        // SAFETY: raising a signal at ourselves; the handler installed above only stores an atomic.
+        assert_eq!(
+            unsafe { libc::kill(std::process::id() as libc::pid_t, libc::SIGHUP) },
+            0
+        );
+        let me = std::process::id();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while stop_sender(StopSignal::Hangup).is_none() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(stop_sender(StopSignal::Hangup), Some(me));
+        assert_eq!(stop_sender(StopSignal::Terminate), None);
+        assert_eq!(StopSignal::Hangup.name(), "SIGHUP");
     }
 
     #[test]

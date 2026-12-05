@@ -270,10 +270,15 @@ pub async fn check_ready(
     let Some(target) = probe.http.as_deref() else {
         return Err("ready: needs `http` or `command`".into());
     };
-    let url = match ready_url(target, port) {
-        Ok(u) => u,
-        Err(e) => return Err(e),
+    // A bare path goes to whichever loopback family the service listens on (a dev server bound to
+    // `localhost` may be on `::1` only); with nothing listening yet, `127.0.0.1` gives the usual refusal.
+    let host = match port {
+        Some(p) => crate::runtime::health::loopback_listener(p, timeout)
+            .await
+            .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
+        None => std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
     };
+    let url = ready_url(target, port, host)?;
     crate::runtime::health::http_status(&url, timeout)
         .await
         .and_then(|code| match probe.status {
@@ -283,8 +288,12 @@ pub async fn check_ready(
         })
 }
 
-/// `/path` → `http://127.0.0.1:<port>/path`; a full URL is used as is.
-pub fn ready_url(target: &str, port: Option<u16>) -> Result<String, ProbeError> {
+/// `/path` → `http://<host>:<port>/path` (`[::1]` bracketed); a full URL is used as is.
+pub fn ready_url(
+    target: &str,
+    port: Option<u16>,
+    host: std::net::IpAddr,
+) -> Result<String, ProbeError> {
     if target.starts_with("http://") || target.starts_with("https://") {
         return Ok(target.to_string());
     }
@@ -292,7 +301,10 @@ pub fn ready_url(target: &str, port: Option<u16>) -> Result<String, ProbeError> 
         return Err(format!("ready http '{target}' needs the service `port`"));
     };
     let path = target.trim_start_matches('/');
-    Ok(format!("http://127.0.0.1:{port}/{path}"))
+    Ok(format!(
+        "http://{}/{path}",
+        std::net::SocketAddr::new(host, port)
+    ))
 }
 
 async fn run_command(
@@ -653,18 +665,25 @@ mod tests {
 
     #[test]
     fn ready_url_resolves_paths_against_the_port_and_keeps_full_urls() {
+        use std::net::{IpAddr, Ipv6Addr};
+        let v4 = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
         assert_eq!(
-            ready_url("/ready", Some(3000)).unwrap(),
+            ready_url("/ready", Some(3000), v4).unwrap(),
             "http://127.0.0.1:3000/ready"
         );
         assert_eq!(
-            ready_url("ready", Some(3000)).unwrap(),
+            ready_url("ready", Some(3000), v4).unwrap(),
             "http://127.0.0.1:3000/ready"
         );
         assert_eq!(
-            ready_url("https://x.test/r", None).unwrap(),
+            ready_url("/ready", Some(3000), IpAddr::V6(Ipv6Addr::LOCALHOST)).unwrap(),
+            "http://[::1]:3000/ready",
+            "an IPv6 host is bracketed"
+        );
+        assert_eq!(
+            ready_url("https://x.test/r", None, v4).unwrap(),
             "https://x.test/r"
         );
-        assert!(ready_url("/ready", None).unwrap_err().contains("port"));
+        assert!(ready_url("/ready", None, v4).unwrap_err().contains("port"));
     }
 }

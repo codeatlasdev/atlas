@@ -377,6 +377,9 @@ fn status_json(root: &Path) -> Value {
         Err(reason) => json!({
             "running": false,
             "reason": reason,
+            // Why the run that wrote this status file ended: `quit by user`, `signal SIGTERM from pid N`,
+            // `panic: ...`. Null when it left no word (SIGKILL, a crash of the OS, never ran).
+            "last_exit": crate::runtime::last_exit::read(root),
             "hint": NOT_RUNNING,
         }),
     };
@@ -1030,6 +1033,51 @@ mod tests {
         let v: Value = serde_json::from_str(&out).unwrap();
         assert_eq!(v["running"], false);
         assert!(v["hint"].as_str().unwrap().contains("not running"));
+    }
+
+    /// #838 item 6: after the runner is gone `atlas_status` says why. The status file is produced by the real
+    /// manager and the cause by the real writer, then read through the tool.
+    #[tokio::test]
+    async fn status_of_a_stopped_run_carries_last_exit() {
+        let d = tempfile::TempDir::new().unwrap();
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut m = crate::runtime::ServiceManager::new(
+            d.path().to_path_buf(),
+            &crate::config::ProjectConfig {
+                name: "t".into(),
+                ..Default::default()
+            },
+            tx,
+        );
+        m.check_health().await; // the heartbeat writes .logs/.tui-status.json
+        let live = call(d.path(), "atlas_status", &json!({})).await.unwrap();
+        let live: Value = serde_json::from_str(&live).unwrap();
+        assert_eq!(live["running"], true, "{live}");
+        assert!(
+            live.get("last_exit").is_none(),
+            "a live run has no last exit: {live}"
+        );
+
+        // The run ends: record the cause and let the process "die" (a pid that is not alive).
+        crate::runtime::last_exit::record(m.log_dir(), "signal SIGTERM from pid 4182");
+        let path = d.path().join(".logs/.tui-status.json");
+        let mut file: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        file["pid"] = json!(999_999);
+        std::fs::write(&path, file.to_string()).unwrap();
+        let out = call(d.path(), "atlas_status", &json!({})).await.unwrap();
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["running"], false);
+        assert_eq!(v["last_exit"], "signal SIGTERM from pid 4182", "{v}");
+        assert!(v["reason"].as_str().unwrap().contains("not alive"), "{v}");
+    }
+
+    #[tokio::test]
+    async fn status_without_any_run_has_a_null_last_exit() {
+        let d = tempfile::TempDir::new().unwrap();
+        let out = call(d.path(), "atlas_status", &json!({})).await.unwrap();
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert!(v["last_exit"].is_null(), "{v}");
     }
 
     #[tokio::test]

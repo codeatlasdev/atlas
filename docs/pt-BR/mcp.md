@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "3b0e3574f48ba5b5ddb06b8a77f7b727a292276b"
+source_sha: "418945ae152c83d8fa39ad3bef165d65d68e018c"
 translation: machine
 ---
 
@@ -110,7 +110,7 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 
 ### `atlas_status`
 
-O `atlas dev` está rodando neste projeto, e qual é o estado de cada serviço? Chame esta ferramenta primeiro.
+O `atlas dev` está rodando neste projeto, e qual é o estado de cada serviço? Chame esta ferramenta primeiro. Quando **não** está rodando, a resposta traz `last_exit`: por que a última execução terminou, escrito pelo runner na saída (`quit by user`, `stopped by a shutdown request (atlas down)`, `signal SIGTERM from pid 4182`, `signal SIGHUP`, `panic: <mensagem> at <arquivo:linha>`, `error: <mensagem>`), ou `null` quando não deixou nada (SIGKILL, queda de energia, nunca rodou).
 
 ```json
 {

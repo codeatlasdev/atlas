@@ -1,7 +1,7 @@
 ---
 title: "Solução de problemas"
 source: troubleshooting.md
-source_sha: "b4dcb113f5b81e5d6208cca896cf57cdc9183df1"
+source_sha: "3f1d75d793b6f2d0cdc2cb37e15651e6abb295b0"
 translation: machine
 ---
 
@@ -26,7 +26,7 @@ Comece com `atlas dev --status` (o que está rodando e em que estado) e `atlas v
 | `atlas dev needs an interactive terminal` (saída 2) | O stdin ou o stdout não é um TTY. Em scripts e agentes, use `atlas dev --status`, `--ci`, `--headless` ou `--detach`. |
 | ``O `atlas dev` já está rodando (pid N)`` | Uma instância por diretório de projeto. Conecte-se com `atlas dev`, confira com `atlas dev --status` e pare com `atlas down`. |
 | `atlas.yaml: services.web.helth: unknown field` | Um erro de digitação. Chaves desconhecidas são erros em qualquer profundidade; a mensagem sugere o nome certo. Rode `atlas config check`. |
-| Um serviço fica em `starting` para sempre | Ele espera pela `port`, pela URL de `health` ou pelo `ready_log`. A nota na barra lateral diz qual (`waiting for :3001 (12s)`). Depois de `start_timeout` (padrão 60 s), um aviso é registrado; o serviço continua tentando. Corrija a verificação ou a porta. |
+| Um serviço fica em `starting` e depois vira `failed` com `start timeout: …` | Ele espera pela `port`, pela URL de `health` ou pelo `ready_log`. A nota na barra lateral diz qual (`waiting for :3001 (12s)`). Depois de `start_timeout` (padrão 60 s) ele é marcado como `failed` com o que esperava; o processo continua rodando e vira `running` se a verificação passar com atraso. Uma porta conta como aberta em `127.0.0.1` ou `::1`. Corrija a verificação ou a porta, ou aumente `start_timeout`. |
 | Um serviço está `failed` com `dependency X failed` | Uma dependência falhou, saiu com código diferente de zero ou desistiu de reiniciar. Corrija o `X` primeiro; os serviços que dependem dele iniciam sozinhos quando as condições valem, ou reinicie-os. |
 | `gave up after N restarts` | O limite de reinícios (`max_restarts`, padrão 5) acabou. Leia o log do serviço, corrija a causa e reinicie pelo menu (`m`) ou com `atlas_restart_service`. |
 | Um serviço está verde mas não responde | Um serviço sem `port`, `health` ou `ready_log` conta como em execução depois de 2 s vivo. Adicione uma verificação. |

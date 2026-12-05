@@ -27,7 +27,7 @@ Atlas boots a project's dev stack from `atlas.yaml` (services in dependency orde
 
 | Tool | Args | Needs `atlas dev` running |
 |---|---|---|
-| `atlas_status` | none | no (reports `running: false`); `setup` = last `pre_command` run `{state, command, started_at, finished_at?, reason?}` or null |
+| `atlas_status` | none | no (reports `running: false` and `last_exit`, why the last run ended: `quit by user`, `signal SIGTERM from pid N`, `panic: ...`, or null); `setup` = last `pre_command` run `{state, command, started_at, finished_at?, reason?}` or null |
 | `atlas_metrics` | `service`, `last?` | no: the memory series of one service (`samples` = `[unix_s, rss_bytes]`, `rss_bytes`/`min_bytes`/`max_bytes`, `trend`, `budget_state`, `leak`), to measure before/after a change instead of sampling with `ps`; `running: false` = the series of the last run |
 | `atlas_config` | none | no |
 | `atlas_logs` | `service?` (a service, `action:<label>`, or `audit` for the audit trail of control calls), `lines?` (1-2000, default 100), `since_minutes?`, `level?` (`error` or `warn`) | no |

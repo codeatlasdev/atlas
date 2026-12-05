@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "b7e88a9274e18dd739adabefd667ad23f45263cd"
+source_sha: "59db2f29f5749971d2cabd137af0c105635070d9"
 translation: machine
 ---
 
@@ -89,14 +89,14 @@ services:
 |---|---|---|---|
 | `command` | string | nenhum | Comando de shell, executado como `sh -c "<command>"` na raiz do projeto (ou em `dir`), então `cd`, `&&`, pipes e redirecionamentos funcionam. **Omitido = gerenciado por fora** (docker, um serviço do sistema): o Atlas nunca o inicia e só observa a `port` dele. |
 | `dir` | string | raiz do projeto | Diretório de trabalho, relativo à raiz do projeto. |
-| `port` | integer (u16) | nenhum | Porta TCP. Usada para sondar prontidão e saúde, mostrada na barra lateral, injetada no processo filho como `PORT` e alvo padrão de `open_key`. |
+| `port` | integer (u16) | nenhum | Porta TCP. Usada para sondar prontidão e saúde (um serviço que escuta em `127.0.0.1` **ou** em `::1` conta como no ar: um servidor ligado a `localhost` usa a família que o host resolve primeiro), mostrada na barra lateral, injetada no processo filho como `PORT` e alvo padrão de `open_key`. |
 | `health` | string | nenhum | URL HTTP(S) usada como sonda de saúde no lugar da checagem simples da porta. O Atlas envia um `GET` de verdade (timeout de 2 s, redirecionamentos não seguidos): **2xx e 3xx são saudáveis**; 4xx/5xx, timeouts e erros de conexão não são. `https://` funciona. |
 | `ready_log` | regex | nenhum | Uma linha de stdout/stderr (sem ANSI) que case com esta regex do Rust marca o serviço como pronto. Ela substitui a sonda de porta/health (liveness) desse serviço e satisfaz os dependentes `log_ready`; uma sonda `ready:` continua rodando, com o caminho `http:` relativo resolvido pela `port` do serviço. Precisa ser uma regex válida. |
 | `depends_on` | lista ou map | nenhum | Condição de partida, veja [depends_on](#depends_on). |
 | `restart` | `no` \| `on_failure` \| `always` | `no` | Veja [política de reinício](#política-de-reinício). |
 | `max_restarts` | integer | `5` | Reinícios consecutivos antes de desistir (`Failed`). `0` = ilimitado. |
 | `oneshot` | bool | `false` | O comando é uma tarefa que termina (migration, seed). Sair com `0` é sucesso (`stopped`, exibido como `done`), não uma falha. Implícito quando algum dependente usa `completed_successfully`. |
-| `start_timeout` | segundos | `60` | Quanto tempo o serviço pode ficar em `starting` (porta, `health` ou `ready_log` não satisfeitos). Depois disso, o Atlas adiciona uma nota de aviso única (`still starting after 60s: waiting for :3001`) e, com `critical: true`, dispara o alerta crítico. O serviço **não** é encerrado. Até lá, a barra lateral mostra `waiting for :3001 (12s)` / `waiting for ready_log (12s)`. `0` desativa o timeout. |
+| `start_timeout` | segundos | `60` | Quanto tempo o serviço pode ficar em `starting` (porta, `health` ou `ready_log` não satisfeitos). Quando o prazo acaba, o serviço é marcado como `failed` com uma dica que diz o que ele esperava (`start timeout: nothing accepted connections on :3001 (127.0.0.1 or ::1) within 60s. Check the service listens on that port, or raise start_timeout`) e, com `critical: true`, dispara o alerta crítico. O processo **não** é encerrado: se a porta abrir ou a linha do `ready_log` chegar com atraso, o serviço vira `running` e a falha é limpa. Até lá, a barra lateral mostra `waiting for :3001 (12s)` / `waiting for ready_log (12s)`. `0` desativa o timeout. |
 | `autostart` | bool | `true` | `false` = não inicia no boot; o serviço fica `stopped` até você iniciá-lo pelo menu do serviço (`m`), pela paleta de comandos ou pelo MCP (`atlas_start_service`), ou nomeá-lo na linha de comando (`atlas dev lab`, ou por `--profile`; um serviço lazy puxado só como dependência ainda espera). O início não espera o `depends_on`. `atlas config check` avisa quando um serviço com autostart depende de um que não tem. |
 | `critical` | bool | `false` | Quando o serviço está `Failed`, a barra lateral mostra uma entrada **PROBLEMAS** bloqueante com a última linha de log do serviço. |
 | `critical_help` | string | nenhum | Dica mostrada sob esse alerta (só faz sentido com `critical: true`). |
@@ -128,7 +128,7 @@ Observações:
 Duas perguntas separadas, duas configurações separadas:
 
 - **Liveness** (está respondendo?) é a sonda da URL `health` ou de `port`. Cada sonda espera `health_timeout` segundos (padrão `2`). Depois que o serviço respondeu pelo menos uma vez, `failure_threshold` falhas seguidas (padrão `3`) com o processo ainda vivo o tornam `unhealthy`. Uma única resposta zera a contagem, e as falhas antes da primeira resposta nunca contam (a partida é assunto do [`start_timeout`](#services)). Um serviço com `ready_log` não é sondado pela porta.
-- **Readiness** (está pronto para uso?) é a sonda opcional `ready:`, executada a cada tick de saúde **só enquanto a liveness passa** (os endpoints de um serviço travado também dariam timeout, e `unhealthy` já diz isso). Um serviço sem `ready:` se comporta como antes.
+- **Readiness** (está pronto para uso?) é a sonda opcional `ready:`, executada **só enquanto a liveness passa** (os endpoints de um serviço travado também dariam timeout, e `unhealthy` já diz isso). Ela roda a cada tick de saúde (1 s) até passar pela primeira vez, e a cada tick de novo depois de um reinício, de uma falha de liveness ou de uma falha dela mesma; depois que passou, roda a cada **20 segundos**, para que um servidor de desenvolvimento não renderize uma página por segundo durante toda a vida do serviço (a liveness cobre o resto). Um serviço sem `ready:` se comporta como antes.
 
 ```yaml
 services:
@@ -151,7 +151,7 @@ services:
 
 | Campo de `ready` | Tipo | Padrão | Descrição |
 |---|---|---|---|
-| `http` | string | nenhum | Um caminho (`/ready`), resolvido contra a `port` do serviço em `127.0.0.1`, ou uma URL `http://` / `https://` completa. Um caminho puro sem `port` no serviço reporta `ready http '/ready' needs the service port`. |
+| `http` | string | nenhum | Um caminho (`/ready`), resolvido contra a `port` do serviço no endereço de loopback em que ele escuta (`127.0.0.1`, senão `::1`), ou uma URL `http://` / `https://` completa. Um caminho puro sem `port` no serviço reporta `ready http '/ready' needs the service port`. |
 | `status` | integer | qualquer `2xx` | Código de status exato esperado de `http`. Qualquer outro código é uma falha (`GET /ready → 503 (expected 200)`). |
 | `command` | string | nenhum | Comando de shell executado com `sh -c` no `dir` do serviço (raiz do projeto quando não definido), stdin `/dev/null`; sair com `0` = pronto. Uma falha reporta o código de saída e a última linha não vazia do stderr. |
 | `timeout` | segundos | `5` | Quanto tempo uma sonda de readiness pode levar (`` `cmd` timed out after 5s `` para um comando). |
@@ -494,6 +494,25 @@ Uma ação sem `cache:` é inserida como o próprio comando simples (ainda atrá
 ### Package store (`package_store`)
 
 Enquanto o `setup` roda, um projeto bun ou pnpm instala a partir de um store único da máquina em `~/.atlas/pkgstore` (`ATLAS_PKGSTORE_DIR` o move): `BUN_INSTALL_CACHE_DIR` para o bun, `npm_config_store_dir` (o `store-dir` do pnpm) para o pnpm. Um pacote é baixado e descompactado uma vez; o `node_modules` de cada worktree é clonado ou ligado por hardlink a partir dele pelo gerenciador de pacotes. O gerenciador é detectado por `bun.lock`/`bun.lockb` ou `pnpm-lock.yaml`; npm e yarn ficam de fora, e uma variável de store que já esteja no seu ambiente vence. `package_store: false` desliga. Só checkouts locais.
+
+**Vite e "outside of Vite serving allow list".** O `package_store` não causa isso. Com o layout padrão do bun e com o pnpm, todo `node_modules/<dep>` fica dentro do checkout (clonado ou com hardlink a partir do store). Os symlinks que saem do projeto vêm do `install.globalStore = true` do bun (no `~/.bunfig.toml` ou no `bunfig.toml` do projeto): `node_modules/.bun/<dep>` aponta então para `<cache>/links/`, que normalmente é `~/.bun/install/cache` e vira `~/.atlas/pkgstore/links` enquanto o `package_store` define `BUN_INSTALL_CACHE_DIR`. O Vite resolve esses links para o caminho real e recusa arquivos fora da raiz do workspace. Libere o store na configuração do Vite do projeto (o Astro aceita o mesmo bloco `vite`):
+
+```ts
+// vite.config.ts (astro.config.mjs: vite: { server: { fs: { allow: [...] } } })
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+export default {
+  server: {
+    fs: {
+      // o próprio projeto, mais o store de pacotes para o qual `node_modules` aponta
+      allow: [".", join(homedir(), ".atlas", "pkgstore"), join(homedir(), ".bun", "install", "cache")],
+    },
+  },
+};
+```
+
+Ou desligue o `globalStore` no projeto (`[install]` `globalStore = false` no `bunfig.toml` dele), ou use `package_store: false`, para que o `node_modules` fique autocontido.
 
 ### Qual a velocidade de uma worktree nova
 

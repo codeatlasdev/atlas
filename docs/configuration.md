@@ -87,14 +87,14 @@ services:
 |---|---|---|---|
 | `command` | string | none | Shell command, run as `sh -c "<command>"` in the project root (or `dir`), so `cd`, `&&`, pipes and redirects work. **Omitted = externally managed** (docker, a system service): Atlas never spawns it and only watches its `port`. |
 | `dir` | string | project root | Working directory, relative to the project root. |
-| `port` | integer (u16) | none | TCP port. Used for readiness/health probing, shown in the sidebar, injected into the child as `PORT`, and default target of `open_key`. |
+| `port` | integer (u16) | none | TCP port. Used for readiness/health probing (a service that listens on `127.0.0.1` **or** on `::1` counts as up: a dev server bound to `localhost` takes whichever family the host resolves first), shown in the sidebar, injected into the child as `PORT`, and default target of `open_key`. |
 | `health` | string | none | HTTP(S) URL used as the health probe instead of the plain port check. Atlas sends a real `GET` (2 s timeout, redirects not followed): **2xx and 3xx are healthy**, 4xx/5xx, timeouts and connection errors are not. `https://` works. |
 | `ready_log` | regex | none | A stdout/stderr line (ANSI stripped) matching this Rust regex marks the service ready. It replaces the port/health liveness probe for that service and satisfies `log_ready` dependents; a `ready:` probe still runs, its bare `http:` path resolved against the service `port`. Must be a valid regex. |
 | `depends_on` | list or map | none | Start gate, see [depends_on](#depends_on). |
 | `restart` | `no` \| `on_failure` \| `always` | `no` | See [restart policy](#restart-policy). |
 | `max_restarts` | integer | `5` | Consecutive restarts before giving up (`Failed`). `0` = unlimited. |
 | `oneshot` | bool | `false` | The command is a task that exits (migration, seed). Exit `0` is success (`stopped`, shown as `done`), not a failure. Implied when any dependent uses `completed_successfully`. |
-| `start_timeout` | seconds | `60` | How long the service may stay `starting` (port, `health` or `ready_log` not satisfied). After that Atlas adds a one-time warning note (`still starting after 60s: waiting for :3001`) and, when `critical: true`, fires the critical alert. The service is **not** killed. Until then the sidebar shows `waiting for :3001 (12s)` / `waiting for ready_log (12s)`. `0` disables the timeout. |
+| `start_timeout` | seconds | `60` | How long the service may stay `starting` (port, `health` or `ready_log` not satisfied). When it runs out the service is marked `failed` with a hint that names what it waited for (`start timeout: nothing accepted connections on :3001 (127.0.0.1 or ::1) within 60s. Check the service listens on that port, or raise start_timeout`), and `critical: true` fires the critical alert. The process is **not** killed: if the port opens or the `ready_log` line arrives late, the service goes `running` and the failure is cleared. Until then the sidebar shows `waiting for :3001 (12s)` / `waiting for ready_log (12s)`. `0` disables the timeout. |
 | `autostart` | bool | `true` | `false` = not started at boot; the service sits `stopped` until you start it from the service menu (`m`), the command palette or MCP (`atlas_start_service`), or name it on the command line (`atlas dev lab`, or through `--profile`; a lazy service pulled in only as a dependency still waits). Start does not wait for `depends_on`. `atlas config check` warns when an autostarting service depends on one that is not. |
 | `critical` | bool | `false` | When the service is `Failed`, the sidebar shows a blocking **ISSUES** entry with the service's last log line. |
 | `critical_help` | string | none | Hint shown under that alert (only meaningful with `critical: true`). |
@@ -126,7 +126,7 @@ Notes:
 Two separate questions, two separate settings:
 
 - **Liveness** (is it answering?) is the `health` URL or `port` probe. Each probe waits `health_timeout` seconds (default `2`). Once the service has answered at least once, `failure_threshold` misses in a row (default `3`) while the process is still alive turn it `unhealthy`. A single answer resets the count, and the misses before the first answer never count (startup is [`start_timeout`](#services)'s business). A service with a `ready_log` is not port-probed.
-- **Readiness** (is it usable?) is the optional `ready:` probe, run on every health tick **only while liveness passes** (a hung service's endpoints would time out too, and `unhealthy` already says so). A service without `ready:` behaves as before.
+- **Readiness** (is it usable?) is the optional `ready:` probe, run only **while liveness passes** (a hung service's endpoints would time out too, and `unhealthy` already says so). It runs on every health tick (1 s) until it first passes, and again on every tick after a restart, a liveness miss or a failure; once it has passed it runs every **20 seconds**, so a dev server does not render a page every second for the life of the service (liveness covers the rest). A service without `ready:` behaves as before.
 
 ```yaml
 services:
@@ -149,7 +149,7 @@ services:
 
 | `ready` field | Type | Default | Description |
 |---|---|---|---|
-| `http` | string | none | A path (`/ready`), resolved against the service `port` on `127.0.0.1`, or a full `http://` / `https://` URL. A bare path without a `port` on the service reports `ready http '/ready' needs the service port`. |
+| `http` | string | none | A path (`/ready`), resolved against the service `port` on whichever loopback address the service listens on (`127.0.0.1`, else `::1`), or a full `http://` / `https://` URL. A bare path without a `port` on the service reports `ready http '/ready' needs the service port`. |
 | `status` | integer | any `2xx` | Exact status code expected from `http`. Any other code is a failure (`GET /ready → 503 (expected 200)`). |
 | `command` | string | none | Shell command run as `sh -c` in the service's `dir` (project root when unset), stdin `/dev/null`; exit `0` = ready. A failure reports the exit code and the last non-empty stderr line. |
 | `timeout` | seconds | `5` | How long one readiness probe may take (`` `cmd` timed out after 5s `` for a command). |
@@ -492,6 +492,25 @@ An action without `cache:` is spliced as its plain command (still behind the hea
 ### Package store (`package_store`)
 
 While `setup` runs, a bun or pnpm project installs from one machine-wide store under `~/.atlas/pkgstore` (`ATLAS_PKGSTORE_DIR` moves it): `BUN_INSTALL_CACHE_DIR` for bun, `npm_config_store_dir` (pnpm's `store-dir`) for pnpm. A package is downloaded and unpacked once; every worktree's `node_modules` is cloned or hardlinked out of it by the package manager. The manager is detected from `bun.lock`/`bun.lockb` or `pnpm-lock.yaml`; npm and yarn are left alone, and a store variable already in your environment wins. `package_store: false` turns it off. Local checkouts only.
+
+**Vite and "outside of Vite serving allow list".** `package_store` does not cause it. With bun's default layout and with pnpm, every `node_modules/<dep>` ends up inside the checkout (cloned or hardlinked out of the store). The symlinks that leave the project come from bun's `install.globalStore = true` (a `~/.bunfig.toml` or project `bunfig.toml` setting): `node_modules/.bun/<dep>` then links into `<cache>/links/`, which is `~/.bun/install/cache` normally and `~/.atlas/pkgstore/links` while `package_store` sets `BUN_INSTALL_CACHE_DIR`. Vite resolves those links to real paths and refuses files outside its workspace root. Allow the store in the project's Vite config (Astro takes the same `vite` block):
+
+```ts
+// vite.config.ts (astro.config.mjs: vite: { server: { fs: { allow: [...] } } })
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+export default {
+  server: {
+    fs: {
+      // the project itself, plus the package store `node_modules` links into
+      allow: [".", join(homedir(), ".atlas", "pkgstore"), join(homedir(), ".bun", "install", "cache")],
+    },
+  },
+};
+```
+
+Or turn `globalStore` off for the project (`[install]` `globalStore = false` in its `bunfig.toml`), or set `package_store: false`, so `node_modules` stays self-contained.
 
 ### How fast is a new worktree
 

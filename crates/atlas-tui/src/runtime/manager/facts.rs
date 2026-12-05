@@ -42,15 +42,9 @@ impl ServiceManager {
             return Some(w.clone());
         }
         if let Some((port, secs)) = self.start_wait(name) {
-            let wait = match (port, s.sched.start_warned) {
-                (Some(p), true) => {
-                    Note::new("sched.start_timeout_port", json!({"port": p, "secs": secs}))
-                }
-                (Some(p), false) => {
-                    Note::new("sched.waiting_port", json!({"port": p, "secs": secs}))
-                }
-                (None, true) => Note::new("sched.start_timeout_log", json!({"secs": secs})),
-                (None, false) => Note::new("sched.waiting_log", json!({"secs": secs})),
+            let wait = match port {
+                Some(p) => Note::new("sched.waiting_port", json!({"port": p, "secs": secs})),
+                None => Note::new("sched.waiting_log", json!({"secs": secs})),
             };
             let held = s
                 .sched

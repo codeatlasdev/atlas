@@ -45,6 +45,7 @@
 	<div class="find">
 		<SearchField
 			clearable
+			autofocus
 			placeholder={m.settings_general_nav_search_settings()}
 			aria-label={m.settings_general_nav_search_settings()}
 			bind:value={u.query}

@@ -29,6 +29,17 @@ impl App {
                 "this atlas dev owns a terminal and cannot take new services live; \
                  run `atlas down`, then `atlas -- <cmd>` (it starts the stack in the background)",
             ),
+            ControlCmd::Up => ControlResponse::ok(json!({
+                "already_running": true,
+                "mode": "tui",
+                "pid": std::process::id(),
+                "project": self.config.name,
+            })),
+            ControlCmd::Reload => ControlResponse::err(
+                "this atlas dev owns a terminal and cannot reload its config live; \
+                 quit it and run `atlas dev` again, or run `atlas dev --detach` so agents \
+                 can reload with atlas_reload",
+            ),
             cmd => self.service_control(cmd),
         };
         let _ = req.reply.send(resp);

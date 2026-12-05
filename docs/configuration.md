@@ -544,7 +544,7 @@ Unknown keys are config errors; so are a rule without `match`, a glob that does 
 
 ## agents
 
-What an AI agent may do through the [MCP control tools](mcp.md#agent-permissions-and-audit) (`atlas_restart_service`, `atlas_stop_service`, `atlas_start_service`, `atlas_run_action`). Without an `agents:` block nothing is restricted. The one-line read-only switch:
+What an AI agent may do through the [MCP control tools](mcp.md#agent-permissions-and-audit) (`atlas_restart_service`, `atlas_stop_service`, `atlas_start_service`, `atlas_run_action`, `atlas_up`, `atlas_reload`). Without an `agents:` block nothing is restricted. The one-line read-only switch:
 
 ```yaml
 agents:
@@ -556,6 +556,7 @@ agents:
 | `control` | `allow` \| `deny` | Default for every control tool that has no entry of its own. |
 | `restart_service`, `stop_service`, `start_service` | `allow`, `deny`, `{ allow: [services] }` or `{ deny: [services] }` | Per tool. A list names services: `allow` admits only those, `deny` refuses only those. |
 | `run_action` | same | Lists name actions by key or label (case-insensitive), whichever the agent used. |
+| `up`, `reload` | `allow` \| `deny` | `atlas_up` (start the stack in the background) and `atlas_reload` (re-read `atlas.yaml`). Whole-stack tools: no lists. Allowed unless `control: deny` or this entry says otherwise. |
 
 Precedence: the tool's own entry, then `control`, then allow. An empty `allow: []` refuses everything for that tool; an empty `deny: []` refuses nothing.
 
@@ -568,7 +569,7 @@ agents:
 
 Read-only tools (status, logs, config, wait for ready) are never restricted, and neither are you: the TUI, Atlas Desktop and the CLI ignore the policy. Atlas dev enforces it on the control socket, so every MCP client is covered; a refused call returns `this project's atlas.yaml denies agents restart_service on api: ask the developer to run it, …`. Every call, allowed or not, is recorded in `.logs/atlas-audit.log`.
 
-`agents:` is only valid in `atlas.yaml`; `atlas.local.yaml` cannot set or loosen it (it is reported as an unknown field). The policy is read when `atlas dev` starts. A misspelled key (`restart_servce`) is a config error, never a silently open project; `atlas config check` reports it.
+`agents:` is only valid in `atlas.yaml`; `atlas.local.yaml` cannot set or loosen it (it is reported as an unknown field). The policy is read when `atlas dev` starts; `atlas_reload` applies the rest of the file but never a changed `agents:` block (it reports `needs_restart: ["agents"]`). A misspelled key (`restart_servce`) is a config error, never a silently open project; `atlas config check` reports it.
 
 ## Local overrides (`atlas.local.yaml`)
 

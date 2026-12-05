@@ -145,6 +145,11 @@ pub enum ControlCmd {
     AddService {
         command: String,
     },
+    /// `atlas_up` against a stack that is already running: answers who owns it. Starting a
+    /// stack that is not running never reaches a socket (there is none), see `mcp::tools`.
+    Up,
+    /// Re-read atlas.yaml / atlas.local.yaml and apply what changed (runner only).
+    Reload,
 }
 
 impl ControlCmd {
@@ -176,6 +181,8 @@ impl ControlCmd {
             "add_service" => Ok(Self::AddService {
                 command: str_arg("command").ok_or("missing required arg: command")?,
             }),
+            "up" => Ok(Self::Up),
+            "reload" => Ok(Self::Reload),
             other => Err(format!("unknown cmd: {other}")),
         }
     }
@@ -212,6 +219,8 @@ pub fn resolve(cmd: ControlCmd, cfg: &ProjectConfig) -> Result<Resolved, String>
         ControlCmd::Info
         | ControlCmd::Shutdown
         | ControlCmd::Subscribe
+        | ControlCmd::Up
+        | ControlCmd::Reload
         | ControlCmd::AddService { .. } => Err("not a service command".to_string()),
         ControlCmd::StartService(n) => known(&n).map(|()| Resolved::StartService(n)),
         ControlCmd::StopService(n) => known(&n).map(|()| Resolved::StopService(n)),

@@ -6,6 +6,8 @@
 //!   restart_service:              # per tool: allow | deny | { allow: [...] } | { deny: [...] }
 //!     allow: [worker]             # only these services
 //!   run_action: { deny: [Wipe DB] }
+//!   up: deny                      # `atlas_up` (start the stack); also allow | deny only
+//!   reload: allow                 # `atlas_reload` (re-read atlas.yaml); allow | deny only
 //! ```
 //!
 //! Absent `agents:` = everything allowed (how atlas behaved before the policy existed).
@@ -17,11 +19,13 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 /// The control tools a policy can restrict (the control-socket command names).
-pub const POLICY_TOOLS: [&str; 4] = [
+pub const POLICY_TOOLS: [&str; 6] = [
     "restart_service",
     "stop_service",
     "start_service",
     "run_action",
+    "up",
+    "reload",
 ];
 
 /// Allow or deny, for a whole tool.
@@ -68,6 +72,11 @@ pub struct AgentsPolicy {
     pub stop_service: Option<Rule>,
     pub start_service: Option<Rule>,
     pub run_action: Option<Rule>,
+    /// `atlas_up`: start this project's stack in the background. `allow` (default) or `deny`.
+    pub up: Option<Mode>,
+    /// `atlas_reload`: re-read `atlas.yaml` and restart the services whose block changed.
+    /// `allow` (default) or `deny`.
+    pub reload: Option<Mode>,
 }
 
 /// Outcome of [`AgentsPolicy::decide`].
@@ -93,6 +102,25 @@ impl AgentsPolicy {
     /// `aliases` are other names of the same thing (an action's key and label), so a list
     /// naming either one matches whichever the agent used.
     pub fn decide(&self, tool: &str, target: &str, aliases: &[&str]) -> Verdict {
+        // Whole-stack tools: a mode, no targets.
+        if let Some(mode) = match tool {
+            "up" => Some(self.up),
+            "reload" => Some(self.reload),
+            _ => None,
+        } {
+            let allowed = match mode {
+                Some(m) => m == Mode::Allow,
+                None => self.control != Some(Mode::Deny),
+            };
+            return if allowed {
+                Verdict::Allowed
+            } else {
+                Verdict::Denied(format!(
+                    "this project's atlas.yaml denies agents {tool}: ask the developer to run it, \
+                     or to allow it under `agents:` in atlas.yaml"
+                ))
+            };
+        }
         let names = || std::iter::once(target).chain(aliases.iter().copied());
         let listed = |list: &[String]| {
             names().any(|n| list.iter().any(|l| l == n || l.eq_ignore_ascii_case(n)))
@@ -209,6 +237,23 @@ mod tests {
             p.decide("run_action", "m", &["m", "Migrate"]),
             Verdict::Allowed
         );
+    }
+
+    #[test]
+    fn up_and_reload_are_modes_that_fall_back_to_control() {
+        let p = policy("up: deny");
+        assert!(!allowed(&p, "up", "stack"));
+        assert!(allowed(&p, "reload", "atlas.yaml"), "own entry per tool");
+        let p = policy("control: deny\nreload: allow");
+        assert!(!allowed(&p, "up", "stack"));
+        assert!(allowed(&p, "reload", "atlas.yaml"));
+        let Verdict::Denied(msg) = policy("control: deny").decide("up", "stack", &[]) else {
+            panic!("expected a denial");
+        };
+        assert!(msg.contains("atlas.yaml denies agents up:"), "{msg}");
+        assert!(msg.contains("ask the developer"), "{msg}");
+        // A list makes no sense for a whole-stack tool: refuse it instead of guessing.
+        assert!(serde_norway::from_str::<AgentsPolicy>("up: { allow: [api] }").is_err());
     }
 
     #[test]

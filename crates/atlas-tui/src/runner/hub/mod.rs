@@ -42,6 +42,8 @@ pub struct Hub {
     /// Recent action runs, oldest first, for clients that attach later.
     action_runs: VecDeque<ActionRun>,
     mode: &'static str,
+    /// The control server's gate, told about a reload (its action names follow the file).
+    guard: Option<crate::control::Guard>,
 }
 
 impl Hub {
@@ -56,7 +58,13 @@ impl Hub {
             operation: None,
             action_runs: VecDeque::with_capacity(ACTION_RUNS),
             mode: "runner",
+            guard: None,
         }
+    }
+
+    /// The gate of the control server this hub answers for.
+    pub fn set_guard(&mut self, guard: crate::control::Guard) {
+        self.guard = Some(guard);
     }
 
     pub fn clients(&self) -> usize {

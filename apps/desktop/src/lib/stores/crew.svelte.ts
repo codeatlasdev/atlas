@@ -81,6 +81,8 @@ interface ServerEntry {
 	groups?: CrewGroup[];
 	/** Whether the server reports the `group_status` capability (`group_pause`, `group_resume`); read with the groups. */
 	groupStatusCap?: boolean;
+	/** Whether the server reports `group_config` (group instructions, secrets and defaults, #805). */
+	groupConfigCap?: boolean;
 	/** Whether the last `crewmate_list` call succeeded. */
 	ok: boolean;
 	/** Why the last `crewmate_list` failed (shown in the sidebar with Retry). */
@@ -331,6 +333,13 @@ class CrewStore {
 		await hostCall(GROUP_STATUS_COMMAND[action], { ...hostArgs(hostKey), id });
 		await this.refreshHost(hostKey);
 		if (this.selected?.hostKey === hostKey) await this.loadTasks();
+	}
+
+	// ─── group instructions, secrets and defaults (#805) ───────────────────────
+
+	/** Whether the server of `hostKey` can edit what a group carries for its members. */
+	groupConfigOf(hostKey: string): boolean {
+		return this.servers.find((s) => s.key === hostKey)?.groupConfigCap === true;
 	}
 
 	/** The repositories of group `id` as the server keeps them, `undefined` for a group it did not list. */
@@ -654,7 +663,13 @@ class CrewStore {
 				() => hostCall<unknown>("info", hostArgs(key)),
 				() => hostCall<unknown>("group_list", hostArgs(key)),
 			);
-			if (groups) this.#patchServer(key, { groups, groupStatusCap: reader.statusCap });
+			if (groups) {
+				this.#patchServer(key, {
+					groups,
+					groupStatusCap: reader.statusCap,
+					groupConfigCap: reader.configCap,
+				});
+			}
 		} catch {
 			/* the crewmate list says whether the server is reachable */
 		}

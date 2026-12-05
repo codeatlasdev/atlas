@@ -1,4 +1,35 @@
 {
+	"crew_group_config_authors": "Label of the default authors field in the group dialog; it takes words such as owner, member, collaborator.",
+	"crew_group_config_default_none": "Option of a select in the group dialog meaning the group sets no default for this field: the crew server's own rule applies.",
+	"crew_group_config_defaults": "Heading of the defaults section in the group dialog.",
+	"crew_group_config_defaults_hint": "Hint under the defaults heading in the group dialog.",
+	"crew_group_config_engine": {
+		"description": "Label of the default engine select in the group dialog.",
+		"distinct": "label of one select in the group dialog"
+	},
+	"crew_group_config_instructions": "Heading of the group instructions field in the group dialog.",
+	"crew_group_config_instructions_count": "Counter under the group instructions field.",
+	"crew_group_config_instructions_hint": "Hint under the group instructions heading in the group dialog.",
+	"crew_group_config_model": {
+		"description": "Label of the default model field in the group dialog.",
+		"distinct": "label of one field in the group dialog"
+	},
+	"crew_group_config_open": "Tooltip and accessible name of the gear button in a group's header in the Crew sidebar; {name} is the group's name.",
+	"crew_group_config_secret_name": {
+		"description": "Placeholder of the secret name field in the group dialog; an environment variable name such as GITHUB_TOKEN.",
+		"distinct": "placeholder of a field, not a column heading"
+	},
+	"crew_group_config_secret_remove": "Accessible name and tooltip of the trash button of one group secret; {name} is the secret's name.",
+	"crew_group_config_secret_remove_confirm": "Confirmation before a group secret is deleted; {name} is the secret's name.",
+	"crew_group_config_secret_set": "Button that stores the typed secret in the group.",
+	"crew_group_config_secret_value": {
+		"description": "Placeholder of the secret value field in the group dialog; the value is hidden while typed.",
+		"distinct": "placeholder of a field, not a column heading"
+	},
+	"crew_group_config_secrets": "Heading of the group secrets list in the group dialog.",
+	"crew_group_config_secrets_hint": "Hint under the group secrets heading in the group dialog.",
+	"crew_group_config_secrets_none": "Shown in the group dialog when the group holds no secret.",
+	"crew_group_config_title": "Title of the dialog that edits what a crew group gives its members; {name} is the group's name.",
 	"crew_permission_allow_bypass_hint": "Hint of the Allow Bypass crew setting: what turning it off does",
 	"crew_permission_allow_bypass_label": "Label of the crew setting that allows or forbids the Bypass mode",
 	"crew_permission_allow_once": "Primary button of the approval prompt: allows this one call",

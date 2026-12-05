@@ -93,6 +93,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crew_groups");
         // `group_pause` and `group_resume`, and `status` on a listed group (#685).
         v.push("group_status");
+        // `group_instructions*`, `group_secret*`, `group_defaults_set`, `group` on `crewmate_create` (#805).
+        v.push("group_config");
     }
     v
 }
@@ -596,6 +598,10 @@ pub enum HostCmd {
         /// Initial setup step; None = no setup needed.
         #[serde(default)]
         setup_step: Option<String>,
+        /// Create it in this group (`crew.group.not_found` when there is none): what the request leaves out
+        /// (permission mode, engine and model, automation authors) comes from the group's defaults (#805).
+        #[serde(default)]
+        group: Option<String>,
     },
     CrewmateUpdate {
         id: String,
@@ -691,6 +697,41 @@ pub enum HostCmd {
         id: String,
         #[serde(default)]
         group: Option<String>,
+    },
+    /// A group's instructions (cap `group_config`, #805): `{id, text}`, `""` when it has none. The text every
+    /// member's prompt starts with, before its role.
+    GroupInstructions {
+        id: String,
+    },
+    /// Replace a group's instructions (at most 10000 characters; blank removes them). They reach each member's
+    /// next task, no role is touched. Replies with the group.
+    GroupInstructionsSet {
+        id: String,
+        text: String,
+    },
+    /// The names of a group's secrets, sorted: `{names: [...]}`. Never a value.
+    GroupSecrets {
+        id: String,
+    },
+    /// Add or replace one secret of a group (`key` is an environment variable name). Every member's agent gets
+    /// it in its environment unless the member has a secret of the same name. Never returned in any reply.
+    GroupSecretSet {
+        id: String,
+        key: String,
+        value: String,
+    },
+    /// Remove one secret of a group (a name it does not hold is not an error).
+    GroupSecretDelete {
+        id: String,
+        key: String,
+    },
+    /// Replace what a crewmate created in the group starts from: `defaults` is `{mode?, engine?, authors?}`
+    /// (`mode` is `ask`, `edits` or `bypass`; `engine` is `{kind, model?, ...}`; `authors` as a `github` automation's).
+    /// A key left out is no default. Applied by `crewmate_create` with `group`, never to an existing member.
+    /// Replies with the group.
+    GroupDefaultsSet {
+        id: String,
+        defaults: crate::crew::store::group_config::GroupDefaults,
     },
     CrewmateTask {
         id: String,

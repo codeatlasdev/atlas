@@ -153,6 +153,12 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::GroupDelete { .. }
         | C::GroupPause { .. }
         | C::GroupResume { .. }
+        | C::GroupInstructions { .. }
+        | C::GroupInstructionsSet { .. }
+        | C::GroupSecrets { .. }
+        | C::GroupSecretSet { .. }
+        | C::GroupSecretDelete { .. }
+        | C::GroupDefaultsSet { .. }
         | C::CrewmateTask { .. }
         | C::CrewmateAttachmentPut { .. }
         | C::CrewmateAttachment { .. }

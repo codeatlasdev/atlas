@@ -65,7 +65,7 @@ pub(crate) fn not_empty(id: &str, name: &str, members: usize) -> Coded {
     )
 }
 
-fn failure(e: GroupError) -> Failure {
+pub(crate) fn failure(e: GroupError) -> Failure {
     match e {
         GroupError::Invalid { field, reason } => {
             invalid_argument(field, "invalid", format!("{field}: {reason}")).into()
@@ -80,14 +80,17 @@ fn failure(e: GroupError) -> Failure {
 
 /// A group as clients read it: the group file's keys (what later items add to the file show up here without a
 /// change), `members`, the ids of its crewmates, and `status` (`active` or `paused`, `groups/<id>/status.json`).
-fn group_json(hub: &Hub, g: &Group, members: &[String]) -> Value {
+pub(crate) fn group_json(hub: &Hub, g: &Group, members: &[String]) -> Value {
     let mut v = serde_json::to_value(g).unwrap_or_default();
     v["members"] = json!(members);
     v["status"] = json!(hub.crew.store.group_status(&g.id).as_str());
+    // What the group carries for its members (#805): the defaults. The instructions are `group_instructions`; a
+    // secret is never here, its names are `group_secrets`.
+    v["defaults"] = serde_json::to_value(hub.crew.store.group_defaults(&g.id)).unwrap_or_default();
     v
 }
 
-fn members_of(hub: &Hub, id: &str) -> Vec<String> {
+pub(crate) fn members_of(hub: &Hub, id: &str) -> Vec<String> {
     hub.crew
         .store
         .group_members()
@@ -113,6 +116,12 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
         HostCmd::GroupPause { id } => change_status(hub, &id, Status::Paused, origin),
         HostCmd::GroupResume { id } => change_status(hub, &id, Status::Active, origin),
         HostCmd::CrewmateSetGroup { id, group } => set_group(hub, &id, group.as_deref()),
+        cmd @ (HostCmd::GroupInstructions { .. }
+        | HostCmd::GroupInstructionsSet { .. }
+        | HostCmd::GroupSecrets { .. }
+        | HostCmd::GroupSecretSet { .. }
+        | HostCmd::GroupSecretDelete { .. }
+        | HostCmd::GroupDefaultsSet { .. }) => super::group_config::handle(hub, cmd),
         _ => Err("not a group command".into()),
     }
 }

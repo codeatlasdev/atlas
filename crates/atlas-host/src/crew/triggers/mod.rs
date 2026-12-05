@@ -75,17 +75,7 @@ pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
                     return Err(format!("unknown github event: {e}"));
                 }
             }
-            if authors.is_empty() {
-                return Err("github authors must not be empty (nobody could trigger it)".into());
-            }
-            for a in authors {
-                if !AUTHORS.contains(&a.as_str()) {
-                    return Err(format!(
-                        "unknown github author kind: {a} (use {})",
-                        AUTHORS.join(", ")
-                    ));
-                }
-            }
+            check_authors(authors)?;
             if events.iter().any(|e| e == "issue_assigned")
                 && assignee
                     .as_deref()
@@ -135,6 +125,34 @@ pub(crate) fn render_prompt(template: &str, event_summary: &str) -> String {
 
 /// The kinds of GitHub author a `Github` trigger can accept (`authors`).
 const AUTHORS: &[&str] = &["owner", "member", "collaborator", "contributor", "anyone"];
+
+/// `authors` of a `github` automation, or a group's default for them: not empty, only known kinds.
+pub(crate) fn check_authors(authors: &[String]) -> Result<(), String> {
+    if authors.is_empty() {
+        return Err("github authors must not be empty (nobody could trigger it)".into());
+    }
+    for a in authors {
+        if !AUTHORS.contains(&a.as_str()) {
+            return Err(format!(
+                "unknown github author kind: {a} (use {})",
+                AUTHORS.join(", ")
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A `github` automation proposed without `authors` (raw JSON of the trigger's `kind`) gets `authors`: its
+/// crewmate's default from its group (#805), instead of the built-in `owner, member, collaborator`. One that
+/// names its own is left alone.
+pub(crate) fn fill_default_authors(kind: &mut serde_json::Value, authors: &[String]) {
+    if kind["type"] == "github"
+        && let Some(o) = kind.as_object_mut()
+        && !o.contains_key("authors")
+    {
+        o.insert("authors".into(), serde_json::json!(authors));
+    }
+}
 
 /// First words of the preamble in front of every stranger's text; tests and prompts key on it.
 pub(crate) const UNTRUSTED_PREAMBLE_MARK: &str = "UNTRUSTED CONTENT";

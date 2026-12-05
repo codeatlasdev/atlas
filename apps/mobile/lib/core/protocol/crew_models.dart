@@ -136,6 +136,9 @@ const crewmateStatusCap = 'crewmate_status';
 /// The `info.caps` entry of a crew server that can pause a group (`group_pause`, `group_resume`).
 const groupStatusCap = 'group_status';
 
+/// The `info.caps` entry of a crew server whose groups carry instructions, secrets and defaults (#805).
+const groupConfigCap = 'group_config';
+
 class CrewmateEntry {
   const CrewmateEntry({
     required this.id,

@@ -1,0 +1,327 @@
+<script lang="ts">
+	/**
+	 * What a crew group carries for its members (#805): the instructions every member reads before its role, the
+	 * secrets every member's agent gets (names only: hostd never sends a value back), and the defaults a crewmate
+	 * created in the group starts from. Instructions and defaults are saved with the button, a secret on its own
+	 * row. Existing members keep their own settings: the defaults only apply to a crewmate created later.
+	 */
+	import { Button, Dialog, TextField, toast } from "@codeatlasdev/ui";
+	import { Trash2 } from "@lucide/svelte";
+	import { errText } from "#lib/api.ts";
+	import { BUILTIN_AGENTS } from "#lib/agentRegistry.ts";
+	import type { CrewGroup, GroupDefaults } from "#lib/crew/groups.ts";
+	import {
+		GROUP_AUTHORS,
+		MAX_GROUP_INSTRUCTIONS,
+		deleteGroupSecret,
+		groupInstructions,
+		groupSecretNames,
+		isSecretName,
+		setGroupDefaults,
+		setGroupInstructions,
+		setGroupSecret,
+	} from "#lib/crew/groupConfig.ts";
+	import { m } from "#lib/i18n/m.ts";
+	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+
+	let {
+		open = $bindable(false),
+		hostKey,
+		group,
+	}: { open?: boolean; hostKey: string; group: CrewGroup } = $props();
+
+	let instructions = $state("");
+	let savedInstructions = $state("");
+	let names = $state<string[]>([]);
+	let newName = $state("");
+	let newValue = $state("");
+	let mode = $state<string>("");
+	let engineKind = $state<string>("");
+	let model = $state("");
+	let authors = $state("");
+	let busy = $state(false);
+
+	const authorKinds = GROUP_AUTHORS.join(", ");
+	const authorList = $derived(
+		authors
+			.split(/[\s,]+/)
+			.map((a) => a.trim())
+			.filter(Boolean),
+	);
+	const authorsOk = $derived(authorList.every((a) => (GROUP_AUTHORS as readonly string[]).includes(a)));
+	const nameOk = $derived(isSecretName(newName.trim()));
+
+	function fromDefaults(d: GroupDefaults) {
+		mode = d.mode ?? "";
+		engineKind = d.engine?.kind ?? "";
+		model = d.engine?.model ?? "";
+		authors = (d.authors ?? []).join(", ");
+	}
+
+	async function load() {
+		try {
+			savedInstructions = instructions = await groupInstructions(hostKey, group.id);
+			names = await groupSecretNames(hostKey, group.id);
+		} catch (e) {
+			toast.error(errText(e));
+		}
+	}
+
+	// Every open starts from what hostd has now.
+	let wasOpen = false;
+	$effect(() => {
+		if (open && !wasOpen) {
+			fromDefaults(group.defaults);
+			void load();
+		}
+		wasOpen = open;
+	});
+
+	async function run(work: () => Promise<void>) {
+		busy = true;
+		try {
+			await work();
+		} catch (e) {
+			toast.error(errText(e));
+		} finally {
+			busy = false;
+		}
+	}
+
+	const saveInstructions = () =>
+		run(async () => {
+			await setGroupInstructions(hostKey, group.id, instructions);
+			savedInstructions = instructions;
+		});
+
+	const addSecret = () =>
+		run(async () => {
+			await setGroupSecret(hostKey, group.id, newName.trim(), newValue);
+			newName = "";
+			newValue = "";
+			names = await groupSecretNames(hostKey, group.id);
+		});
+
+	const removeSecret = (name: string) =>
+		run(async () => {
+			const ok = await confirmDialog(m.crew_group_config_secret_remove_confirm({ name }), {
+				confirmLabel: m.common_action_remove(),
+				destructive: true,
+			});
+			if (!ok) return;
+			await deleteGroupSecret(hostKey, group.id, name);
+			names = await groupSecretNames(hostKey, group.id);
+		});
+
+	const saveDefaults = () =>
+		run(async () => {
+			const d: GroupDefaults = {};
+			if (mode === "ask" || mode === "edits" || mode === "bypass") d.mode = mode;
+			if (engineKind) d.engine = { kind: engineKind, ...(model.trim() ? { model: model.trim() } : {}) };
+			if (authorList.length) d.authors = authorList;
+			await setGroupDefaults(hostKey, group.id, d);
+		});
+</script>
+
+<Dialog bind:open title={m.crew_group_config_title({ name: group.name })} class="group-config">
+	<div class="body">
+		<section>
+			<h4>{m.crew_group_config_instructions()}</h4>
+			<p class="hint">{m.crew_group_config_instructions_hint()}</p>
+			<textarea
+				class="field"
+				rows="8"
+				maxlength={MAX_GROUP_INSTRUCTIONS}
+				aria-label={m.crew_group_config_instructions()}
+				bind:value={instructions}></textarea>
+			<div class="actions">
+				<span class="hint">
+					{m.crew_group_config_instructions_count({
+						count: instructions.length,
+						max: MAX_GROUP_INSTRUCTIONS,
+					})}
+				</span>
+				<Button size="sm" onclick={saveInstructions} disabled={busy || instructions === savedInstructions}>
+					{m.common_action_save()}
+				</Button>
+			</div>
+		</section>
+
+		<section>
+			<h4>{m.crew_group_config_secrets()}</h4>
+			<p class="hint">{m.crew_group_config_secrets_hint()}</p>
+			{#each names as name (name)}
+				<div class="secret">
+					<code>{name}</code>
+					<button
+						class="icon"
+						aria-label={m.crew_group_config_secret_remove({ name })}
+						title={m.crew_group_config_secret_remove({ name })}
+						onclick={() => void removeSecret(name)}
+					>
+						<Trash2 size={13} />
+					</button>
+				</div>
+			{:else}
+				<p class="hint">{m.crew_group_config_secrets_none()}</p>
+			{/each}
+			<div class="add">
+				<TextField
+					placeholder={m.crew_group_config_secret_name()}
+					autocomplete="off"
+					bind:value={newName}
+					aria-label={m.crew_group_config_secret_name()}
+				/>
+				<TextField
+					type="password"
+					autocomplete="off"
+					placeholder={m.crew_group_config_secret_value()}
+					bind:value={newValue}
+					aria-label={m.crew_group_config_secret_value()}
+				/>
+				<Button size="sm" onclick={addSecret} disabled={busy || !nameOk || !newValue}>
+					{m.crew_group_config_secret_set()}
+				</Button>
+			</div>
+		</section>
+
+		<section>
+			<h4>{m.crew_group_config_defaults()}</h4>
+			<p class="hint">{m.crew_group_config_defaults_hint()}</p>
+			<label class="row">
+				<span>{m.crew_permission_settings_mode()}</span>
+				<select class="field compact" bind:value={mode}>
+					<option value="">{m.crew_group_config_default_none()}</option>
+					<option value="ask">{m.crew_permission_mode_ask()}</option>
+					<option value="edits">{m.crew_permission_mode_edits()}</option>
+					<option value="bypass">{m.crew_permission_mode_bypass()}</option>
+				</select>
+			</label>
+			<label class="row">
+				<span>{m.crew_group_config_engine()}</span>
+				<select class="field compact" bind:value={engineKind}>
+					<option value="">{m.crew_group_config_default_none()}</option>
+					{#each BUILTIN_AGENTS as a (a.id)}
+						<option value={a.id}>{a.label}</option>
+					{/each}
+				</select>
+			</label>
+			<label class="row">
+				<span>{m.crew_group_config_model()}</span>
+				<input class="field compact" bind:value={model} disabled={!engineKind} autocomplete="off" />
+			</label>
+			<label class="row">
+				<span>{m.crew_group_config_authors()}</span>
+				<input
+					class="field compact"
+					bind:value={authors}
+					placeholder={authorKinds}
+					aria-invalid={!authorsOk}
+					autocomplete="off"
+				/>
+			</label>
+			<div class="actions">
+				<span class="hint"></span>
+				<Button size="sm" onclick={saveDefaults} disabled={busy || !authorsOk}>
+					{m.common_action_save()}
+				</Button>
+			</div>
+		</section>
+	</div>
+</Dialog>
+
+<style>
+	.body {
+		display: flex;
+		flex-direction: column;
+		gap: 22px;
+		width: min(560px, 86vw);
+		max-height: 70vh;
+		overflow-y: auto;
+		padding: 2px 4px;
+	}
+	section {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+	h4 {
+		margin: 0;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--ca-text-primary);
+	}
+	.hint {
+		margin: 0;
+		font-size: 12px;
+		line-height: 1.4;
+		color: var(--ca-text-secondary);
+	}
+	.field {
+		width: 100%;
+		box-sizing: border-box;
+		font: inherit;
+		font-size: 13px;
+		padding: 8px 10px;
+		border-radius: 8px;
+		border: 0.5px solid var(--ca-outline-subtle);
+		background: var(--ca-surface-sunken);
+		color: var(--ca-text-primary);
+	}
+	textarea.field {
+		resize: vertical;
+		line-height: 1.4;
+	}
+	.field:focus {
+		outline: none;
+		border-color: var(--ca-action-focus, var(--ca-brand-main));
+	}
+	.field.compact {
+		width: 220px;
+		flex: none;
+	}
+	.field[aria-invalid="true"] {
+		border-color: var(--ca-semantic-danger, var(--ca-semantic-warning));
+	}
+	.row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 16px;
+		font-size: 13px;
+	}
+	.actions {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
+	.secret {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		font-size: 12.5px;
+	}
+	.add {
+		display: grid;
+		grid-template-columns: 1fr 1fr auto;
+		gap: 8px;
+		align-items: center;
+	}
+	.icon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 22px;
+		height: 22px;
+		border: none;
+		border-radius: 6px;
+		background: none;
+		color: var(--ca-text-secondary);
+		cursor: default;
+	}
+	.icon:hover {
+		background: var(--ca-vibrancy-fill);
+		color: var(--ca-text-primary);
+	}
+</style>

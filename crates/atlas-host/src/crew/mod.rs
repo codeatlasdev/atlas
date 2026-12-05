@@ -140,6 +140,7 @@ pub(crate) async fn handle_coded(
             engine,
             project,
             setup_step,
+            group,
         } => c::create(
             hub,
             name,
@@ -151,8 +152,8 @@ pub(crate) async fn handle_coded(
             engine,
             project,
             setup_step,
-        )
-        .map_err(Into::into),
+            group,
+        ),
         HostCmd::CrewmateUpdate {
             id,
             name,

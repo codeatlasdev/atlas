@@ -4,7 +4,7 @@
 	 * server and project, crew-server failure rows and the footer. It also publishes the on-screen order for ⌘1…⌘9.
 	 */
 	import { flip } from "svelte/animate";
-	import { Pause, Pencil, Play } from "@lucide/svelte";
+	import { Pause, Pencil, Play, Settings2 } from "@lucide/svelte";
 	import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { shortcutOrder } from "#lib/crew/crewmateOrder.ts";
@@ -15,7 +15,7 @@
 		visibleSections,
 		withFavorite,
 	} from "#lib/crew/sidebar.ts";
-	import { layout, visibleGroups } from "#lib/crew/groups.ts";
+	import { layout, visibleGroups, type CrewGroup } from "#lib/crew/groups.ts";
 	import { upperFirst } from "#lib/i18n/fmt.ts";
 	import {
 		handleContextAction,
@@ -23,6 +23,7 @@
 		handleGroupProjects,
 	} from "#lib/crew/workspace/actions.svelte.ts";
 	import CrewmateListRow from "#lib/crew/CrewmateListRow.svelte";
+	import Lazy from "#lib/components/Lazy.svelte";
 	import HeroFavorite from "#lib/crew/workspace/HeroFavorite.svelte";
 	import SidebarHeader from "#lib/crew/workspace/SidebarHeader.svelte";
 	import SidebarFooter from "#lib/crew/workspace/SidebarFooter.svelte";
@@ -63,6 +64,16 @@
 	$effect(() => {
 		crew.sidebarOrder = shortcutOrder(favoriteEntry, sections, laidOut.groups);
 	});
+
+	// The group whose instructions, secrets and defaults are being edited (#805).
+	let configOpen = $state(false);
+	let configFor = $state<{ hostKey: string; group: CrewGroup } | null>(null);
+	function editGroup(hostKey: string, id: string) {
+		const group = crew.servers.find((h) => h.key === hostKey)?.groups?.find((g) => g.id === id);
+		if (!group) return;
+		configFor = { hostKey, group };
+		configOpen = true;
+	}
 
 	function setFavorite(hostKey: string, crewmateId: string) {
 		favMap = withFavorite(favMap, hostKey, crewmateId);
@@ -120,6 +131,16 @@
 				>
 					<Pencil size={12} />
 				</button>
+				{#if crew.groupConfigOf(g.hostKey)}
+					<button
+						class="group-act"
+						title={m.crew_group_config_open({ name: g.name })}
+						aria-label={m.crew_group_config_open({ name: g.name })}
+						onclick={() => editGroup(g.hostKey, g.id)}
+					>
+						<Settings2 size={12} />
+					</button>
+				{/if}
 				{#each crew.groupActionsOf(g.hostKey, g.id) as act (act)}
 					<button
 						class="group-act"
@@ -181,6 +202,27 @@
 
 	<SidebarFooter {onintegrations} {onsettings} {onhelp} />
 </div>
+
+{#if configFor}
+	<!-- Its code loads the first time a group's settings open: the startup bundle does not carry it. -->
+	<Lazy
+		load={() => import("#lib/crew/workspace/GroupConfigDialog.svelte")}
+		props={{
+			get open() {
+				return configOpen;
+			},
+			set open(v: boolean) {
+				configOpen = v;
+			},
+			get hostKey() {
+				return configFor?.hostKey ?? "";
+			},
+			get group() {
+				return configFor?.group as CrewGroup;
+			},
+		}}
+	/>
+{/if}
 
 <style>
 	.col-left[hidden] {

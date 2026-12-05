@@ -42,7 +42,11 @@ fn check_agent(agent: &str) -> Result<(), String> {
 /// that cannot happen (#206). Without an engine the agent runs in a terminal and asks through its hooks.
 /// `bypass` is refused when the crew does not allow it (`allow_bypass`): that includes the engines that always
 /// run unattended, whose tasks the crew would then have to refuse.
-fn parse_mode(hub: &Hub, mode: Option<&str>, engine_kind: Option<&str>) -> Result<Mode, String> {
+pub(super) fn parse_mode(
+    hub: &Hub,
+    mode: Option<&str>,
+    engine_kind: Option<&str>,
+) -> Result<Mode, String> {
     let cannot_ask = engine_kind.is_some_and(|k| !crate::crew::engine::can_ask(k));
     let mode = match mode {
         Some(m) => Mode::parse(m).map_err(|_| format!("invalid approval: {m}"))?,
@@ -268,14 +272,52 @@ pub(crate) fn create(
     engine: Option<EngineConfig>,
     project: Option<ProjectRef>,
     setup_step: Option<String>,
-) -> Result<Value, String> {
+    group: Option<String>,
+) -> Result<Value, Failure> {
     let name = valid_name(&name)?;
     check_role(&role)?;
+    // What a group's defaults give a new member (#805): only what the request leaves out, and only now.
+    let group = group.filter(|g| !g.is_empty());
+    let defaults = match &group {
+        Some(g) => {
+            let file = hub
+                .crew
+                .store
+                .load_group(g)
+                .map_err(super::groups::failure)?;
+            // A member's checkout is one of its group's repositories (#806): a new one is no way around that.
+            if let Some(outside) = file.outside(project.as_ref(), &[]) {
+                return Err(super::groups::project_outside(&file, &outside).into());
+            }
+            hub.crew.store.group_defaults(g)
+        }
+        None => Default::default(),
+    };
+    let engine = match (engine, &defaults.engine) {
+        (Some(mut e), Some(d)) => {
+            // The same engine without a model takes the group's.
+            if e.kind == d.kind && e.model.is_none() {
+                e.model = d.model.clone();
+            }
+            Some(e)
+        }
+        (None, Some(d)) => Some(d.clone()),
+        (e, None) => e,
+    };
+    let from_default = approval.is_none() && defaults.mode.is_some();
+    let approval = approval.or_else(|| defaults.mode.map(|m| m.as_str().to_string()));
     let mode = parse_mode(
         hub,
         approval.as_deref(),
         engine.as_ref().map(|e| e.kind.as_str()),
-    )?;
+    )
+    .map_err(|e| {
+        if from_default {
+            format!("the group's default mode: {e}")
+        } else {
+            e
+        }
+    })?;
     check_agent(&agent)?;
     if let Some(l) = &look {
         l.validate()?;
@@ -308,19 +350,45 @@ pub(crate) fn create(
     if let Err(e) = hub.crew.store.save_crewmate(&crewmate) {
         // Do not leave an account behind for a crewmate that was never saved.
         let _ = deprovision(hub, &id, true);
-        return Err(format!("save_crewmate: {e}"));
+        return Err(format!("save_crewmate: {e}").into());
     }
     let _ = hub.crew.store.write_memory(&id, "");
-    hub.crew.audit.record(
-        None,
-        "crewmate_created",
-        json!({
-            "id": id, "name": crewmate.name, "agent": crewmate.agent, "mode": crewmate.mode,
-            "engine": crewmate.engine, "project": crewmate.project,
-        }),
-    );
+    if let Some(g) = &group {
+        let placed = hub
+            .crew
+            .store
+            .assign_group(&id, Some(g))
+            .map_err(|e| format!("crewmate {id} was created but not put in group {g}: {e}"));
+        let authors = defaults
+            .authors
+            .as_deref()
+            .map(|a| hub.crew.store.set_crewmate_authors(&id, a))
+            .transpose()
+            .map_err(|e| format!("crewmate {id} was created but its defaults were not kept: {e}"));
+        placed?;
+        authors?;
+    }
+    let mut created = json!({
+        "id": id, "name": crewmate.name, "agent": crewmate.agent, "mode": crewmate.mode,
+        "engine": crewmate.engine, "project": crewmate.project,
+    });
+    // Only for a crewmate made in a group: what it was given by the group's defaults.
+    if let Some(g) = &group {
+        created["group"] = json!(g);
+        if let Some(a) = &defaults.authors {
+            created["authors"] = json!(a);
+        }
+    }
+    hub.crew.audit.record(None, "crewmate_created", created);
+    if let Some(g) = &group {
+        hub.broadcast(events::group_changed(g));
+    }
     warm_checkout(hub, &crewmate);
-    crewmate_value(&crewmate)
+    let mut v = crewmate_value(&crewmate)?;
+    if let Some(g) = group {
+        v["group"] = json!(g);
+    }
+    Ok(v)
 }
 
 /// `CrewmateUpdate`

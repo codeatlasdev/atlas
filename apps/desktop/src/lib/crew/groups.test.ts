@@ -7,17 +7,21 @@
 import { describe, expect, test } from "bun:test";
 import fixture from "../../__fixtures__/crew_groups.json" with { type: "json" };
 import {
+	GROUP_CONFIG_CAP,
 	GROUP_STATUS_CAP,
 	GROUPS_CAP,
 	groupActions,
 	GroupsReader,
+	hasGroupConfig,
 	hasGroups,
 	hasGroupStatus,
+	parseDefaults,
 	layout,
 	parseGroups,
 	parseProjectsInput,
 	visibleGroups,
 } from "./groups.ts";
+import { isSecretName, parseSecretNames } from "./groupConfig.ts";
 import { shortcutOrder } from "./crewmateOrder.ts";
 import { groupSections } from "./sidebar.ts";
 import { normalizeCrewmate } from "./wire.ts";
@@ -56,8 +60,9 @@ describe("the real group_list reply", () => {
 				projects: ["https://github.com/acme/alpha"],
 				members: [A, B],
 				status: "active",
+				defaults: { mode: "edits", engine: { kind: "claude", model: "opus-9" }, authors: ["owner"] },
 			},
-			{ id: "group-fixture-b", name: "Beta", projects: [], members: [], status: "active" },
+			{ id: "group-fixture-b", name: "Beta", projects: [], members: [], status: "active", defaults: {} },
 		]);
 	});
 
@@ -273,6 +278,49 @@ describe("GroupsReader", () => {
 				async () => fixture.group_list,
 			),
 		).toHaveLength(parseGroups(fixture.group_list).length);
+	});
+});
+
+// #805: what a group carries for its members, from the replies hostd's own serializer wrote.
+describe("group instructions, secrets and defaults (#805)", () => {
+	test("group_instructions is the text and nothing else; group_secrets lists names and never a value", () => {
+		expect(fixture.group_instructions).toEqual({ id: "group-fixture-a", text: "Reports are in Portuguese." });
+		expect(parseSecretNames(fixture.group_secrets)).toEqual(["GITHUB_TOKEN"]);
+		expect(JSON.stringify(fixture)).not.toContain("fixture-never-in-a-reply");
+	});
+
+	test("the defaults a set command answers are the ones the list shows", () => {
+		expect(parseGroups({ groups: [fixture.group_defaults_set] })[0].defaults).toEqual(groups[0].defaults);
+	});
+
+	test("a server before group config sends no defaults: none, not a crash", () => {
+		const old = { groups: [{ id: "g", name: "G" }] };
+		expect(parseGroups(old)[0].defaults).toEqual({});
+		expect(hasGroupConfig({ caps: ["crew", GROUPS_CAP] })).toBe(false);
+		expect(hasGroupConfig({ caps: ["crew", GROUP_CONFIG_CAP] })).toBe(true);
+	});
+
+	test("a default of an unexpected type is dropped, never trusted", () => {
+		expect(parseDefaults({ mode: "yolo", engine: { kind: 3 }, authors: ["owner", 7] })).toEqual({
+			authors: ["owner"],
+		});
+		for (const bad of [undefined, null, 7, "x"]) expect(parseDefaults(bad)).toEqual({});
+		expect(parseSecretNames({ names: ["A", 1, null] })).toEqual(["A"]);
+		expect(parseSecretNames(null)).toEqual([]);
+	});
+
+	test("a secret name is an environment variable name, as hostd checks it", () => {
+		for (const ok of ["GITHUB_TOKEN", "_x", "a1"]) expect(isSecretName(ok)).toBe(true);
+		for (const bad of ["", "1A", "has space", "A-B", "x".repeat(129)]) expect(isSecretName(bad)).toBe(false);
+	});
+
+	test("the reader learns the capability from info and forgets it on reset", async () => {
+		const reader = new GroupsReader();
+		const info = async () => ({ caps: [GROUPS_CAP, GROUP_STATUS_CAP, GROUP_CONFIG_CAP] });
+		await reader.read(info, async () => fixture.group_list);
+		expect(reader.configCap).toBe(true);
+		reader.reset();
+		expect(reader.configCap).toBe(false);
 	});
 });
 

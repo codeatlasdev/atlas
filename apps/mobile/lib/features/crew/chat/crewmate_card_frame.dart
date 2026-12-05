@@ -56,12 +56,14 @@ class AnswerField extends StatelessWidget {
     required this.controller,
     this.hint,
     this.obscure = false,
+    this.autofocus = false,
     this.onSubmitted,
   });
 
   final TextEditingController controller;
   final String? hint;
   final bool obscure;
+  final bool autofocus;
   final ValueChanged<String>? onSubmitted;
 
   @override
@@ -74,6 +76,7 @@ class AnswerField extends StatelessWidget {
     return TextField(
       controller: controller,
       obscureText: obscure,
+      autofocus: autofocus,
       style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: c.text),
       decoration: InputDecoration(
         hintText: hint,

@@ -10,6 +10,7 @@
 		"distinct": "the × of a question card; the crash card's Dismiss is another area"
 	},
 	"crew_chat_ask_card_type_your_own_answer": "Placeholder of the free-text answer box of a crewmate's question card.",
+	"crew_chat_choice_other": "Last option of every choice card (the agent's suggestions come first): opens a field to type your own answer.",
 	"crew_chat_composer_attach": "Accessible name of the + button of the message box: opens the image picker.",
 	"crew_chat_composer_attach_images": "Accessible name of the hidden file input of the message box.",
 	"crew_chat_composer_attached_images": "Accessible name of the list of images attached to a task, pending or sent.",

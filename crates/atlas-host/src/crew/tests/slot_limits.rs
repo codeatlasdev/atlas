@@ -93,6 +93,20 @@ pub(super) async fn send(client: &HostClient, crewmate: &str) -> String {
     v["task"]["id"].as_str().unwrap().to_string()
 }
 
+/// A task for each of `crewmates`, in that order, the first `holding` of them waited for until their agent runs: the
+/// tasks are picked up by separate workers, so without it the one that finds the slots taken is not always the last.
+async fn send_in_order(client: &HostClient, crewmates: &[String], holding: usize) -> Vec<String> {
+    let mut tasks = vec![];
+    for (i, id) in crewmates.iter().enumerate() {
+        let t = send(client, id).await;
+        if i < holding {
+            running(client, id, &t).await;
+        }
+        tasks.push(t);
+    }
+    tasks
+}
+
 pub(super) async fn task_of(client: &HostClient, crewmate: &str, task: &str) -> Value {
     let v = client
         .call("crewmate_tasks", json!({"id": crewmate, "limit": 50}))
@@ -180,15 +194,7 @@ async fn a_group_limited_to_two_agents_never_runs_a_third_while_the_others_keep_
         .await
         .unwrap();
 
-    let ta: Vec<String> = {
-        let mut v = vec![];
-        for id in &a {
-            v.push(send(&client, id).await);
-        }
-        v
-    };
-    running(&client, &a[0], &ta[0]).await;
-    running(&client, &a[1], &ta[1]).await;
+    let ta = send_in_order(&client, &a, 2).await;
     // The third is held by its group, not by the server: 2 of 6 agents run.
     waits_for(&client, &a[2], &ta[2], "group busy").await;
     // The other group (here the default one, which shares what Alpha leaves) runs at once.
@@ -239,10 +245,7 @@ async fn a_group_slot_freed_by_a_finished_task_goes_to_the_waiting_one_and_the_p
         .call("group_update", json!({"id": alpha, "max_agents": 2}))
         .await
         .unwrap();
-    let mut ts = vec![];
-    for id in &a {
-        ts.push(send(&client, id).await);
-    }
+    let ts = send_in_order(&client, &a, 2).await;
     waits_for(&client, &a[2], &ts[2], "group busy").await;
     std::fs::write(tmp.path().join("release"), "").unwrap();
     for (id, t) in a.iter().zip(&ts) {
@@ -270,10 +273,7 @@ async fn a_task_the_server_holds_back_still_says_server_busy() {
         .call("group_update", json!({"id": alpha, "max_agents": 2}))
         .await
         .unwrap();
-    let mut ts = vec![];
-    for id in &a {
-        ts.push(send(&client, id).await);
-    }
+    let ts = send_in_order(&client, &a, 2).await;
     waits_for(&client, &a[2], &ts[2], "server busy").await;
     std::fs::write(tmp.path().join("release"), "").unwrap();
     for (id, t) in a.iter().zip(&ts) {

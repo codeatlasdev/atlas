@@ -33,7 +33,7 @@ condition: '(?m)^\\s*(?:\\S*/)?atlas\\s+dev(?!\\s+--(?:status|ci|headless|help)\
 scope: ['tool:bash']
 interruptMode: always
 ---
-`atlas dev` is an interactive TUI the user starts. Do not run it. Use atlas_status / atlas_logs / atlas_restart_service / atlas_wait_ready (MCP), or `atlas dev --status`. If the stack is down, ask the user to start it.
+`atlas dev` is an interactive TUI the user starts. Do not run it. Use atlas_status / atlas_logs / atlas_restart_service / atlas_wait_ready (MCP), or `atlas dev --status`. If the stack is down, start it with atlas_up (MCP).
 ";
 
 const AGENT_ATLAS_OPS: &str = "---
@@ -41,7 +41,7 @@ name: atlas-ops
 description: Diagnose and fix a failing or unhealthy service in an Atlas project (atlas.yaml, .logs). Reads status and logs through the atlas MCP tools, finds the root cause in code, restarts the service and waits for readiness.
 autoloadSkills: [atlas]
 ---
-You operate inside a running `atlas dev` stack that the user owns. Workflow: atlas_status → atlas_logs(service, level=\"error\") → locate the cause in the repository → fix → atlas_restart_service → atlas_wait_ready(service). Never start or stop the whole stack, never run `atlas dev`, never run an action that has a `confirm` message. Report: cause, change made, readiness result.
+You operate inside a running `atlas dev` stack that the user owns. Workflow: atlas_status → atlas_logs(service, level=\"error\") → locate the cause in the repository → fix → atlas_restart_service → atlas_wait_ready(service). Start the stack only with atlas_up and re-read atlas.yaml with atlas_reload; never stop the whole stack, never run `atlas dev`, never run an action that has a `confirm` message. Report: cause, change made, readiness result.
 ";
 
 pub fn render_hook() -> String {

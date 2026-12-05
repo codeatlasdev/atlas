@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "01bbdb5a0caa1c0f17a5d2096d6e24cc5060b26f"
+source_sha: "59db2f29f5749971d2cabd137af0c105635070d9"
 translation: machine
 ---
 
@@ -546,7 +546,7 @@ Chaves desconhecidas são erros de config; também são uma regra sem `match`, u
 
 ## agents
 
-O que um agente de IA pode fazer pelas [ferramentas de controle do MCP](mcp.md#permissões-do-agente-e-auditoria) (`atlas_restart_service`, `atlas_stop_service`, `atlas_start_service`, `atlas_run_action`). Sem um bloco `agents:`, nada é restrito. A chave de uma linha para deixar só com leitura:
+O que um agente de IA pode fazer pelas [ferramentas de controle do MCP](mcp.md#permissões-do-agente-e-auditoria) (`atlas_restart_service`, `atlas_stop_service`, `atlas_start_service`, `atlas_run_action`, `atlas_up`, `atlas_reload`). Sem um bloco `agents:`, nada é restrito. A chave de uma linha para deixar só com leitura:
 
 ```yaml
 agents:
@@ -558,6 +558,7 @@ agents:
 | `control` | `allow` \| `deny` | Padrão para toda ferramenta de controle sem entrada própria. |
 | `restart_service`, `stop_service`, `start_service` | `allow`, `deny`, `{ allow: [services] }` ou `{ deny: [services] }` | Por ferramenta. Uma lista nomeia serviços: `allow` admite só esses, `deny` recusa só esses. |
 | `run_action` | igual | As listas nomeiam ações por key ou label (sem diferenciar maiúsculas), o que o agente usou. |
+| `up`, `reload` | `allow` \| `deny` | `atlas_up` (inicia a stack em segundo plano) e `atlas_reload` (relê o `atlas.yaml`). Ferramentas da stack inteira: sem listas. Permitidas, a menos que `control: deny` ou esta entrada diga o contrário. |
 
 Precedência: a entrada própria da ferramenta, depois `control`, depois allow. Um `allow: []` vazio recusa tudo naquela ferramenta; um `deny: []` vazio não recusa nada.
 
@@ -570,7 +571,7 @@ agents:
 
 As ferramentas de leitura (status, logs, config, esperar ficar pronto) nunca são restritas, e você também não: a TUI, o Atlas Desktop e a CLI ignoram a política. O atlas dev a aplica no socket de controle, então todo cliente MCP é coberto; uma chamada recusada devolve `this project's atlas.yaml denies agents restart_service on api: ask the developer to run it, …`. Toda chamada, permitida ou não, é registrada em `.logs/atlas-audit.log`.
 
-`agents:` só vale no `atlas.yaml`; o `atlas.local.yaml` não pode defini-lo nem afrouxá-lo (ele é reportado como campo desconhecido). A política é lida quando o `atlas dev` inicia. Uma chave com erro de grafia (`restart_servce`) é um erro de config, nunca um projeto aberto em silêncio; o `atlas config check` a reporta.
+`agents:` só vale no `atlas.yaml`; o `atlas.local.yaml` não pode defini-lo nem afrouxá-lo (ele é reportado como campo desconhecido). A política é lida quando o `atlas dev` inicia; o `atlas_reload` aplica o resto do arquivo, mas nunca um bloco `agents:` alterado (ele informa `needs_restart: ["agents"]`). Uma chave com erro de grafia (`restart_servce`) é um erro de config, nunca um projeto aberto em silêncio; o `atlas config check` a reporta.
 
 ## Overrides locais (`atlas.local.yaml`)
 

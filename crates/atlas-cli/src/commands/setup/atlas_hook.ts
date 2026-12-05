@@ -61,10 +61,10 @@ function blockReason(command: string, cwd: string): string | undefined {
 		const segment = raw.trim().replace(/^(?:\w+=\S*\s+)+/, "");
 		const atlasDev = segment.match(ATLAS_DEV);
 		if (atlasDev && !SAFE_FLAGS.test(atlasDev[1] ?? "")) {
-			return "atlas dev is an interactive TUI and must be started by the user. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart_service, atlas_run_action, atlas_wait_ready, …) or `atlas dev --status`, or run the `/atlas:diagnose <service>` prompt. If it is not running, ask the user to start it.";
+			return "atlas dev is an interactive TUI: never start it from a shell. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart_service, atlas_run_action, atlas_wait_ready, …) or `atlas dev --status`, or run the `/atlas:diagnose <service>` prompt. If it is not running, start it with the MCP tool atlas_up.";
 		}
 		if (PKG_DEV.test(segment) && devScriptIsAtlasDev(root)) {
-			return "This project's dev script runs `atlas dev` (interactive TUI) — the user starts it, not you. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart_service, atlas_run_action, atlas_wait_ready, …) or `atlas dev --status` to inspect it, run the `/atlas:diagnose <service>` prompt, and ask the user to start it if it is down.";
+			return "This project's dev script runs `atlas dev` (interactive TUI) — never start it from a shell. Use the atlas MCP tools (atlas_status, atlas_logs, atlas_restart_service, atlas_run_action, atlas_wait_ready, …) or `atlas dev --status` to inspect it, run the `/atlas:diagnose <service>` prompt, and start it with the MCP tool atlas_up if it is down.";
 		}
 	}
 	return undefined;
@@ -93,10 +93,10 @@ export default function atlasHook(pi: HookApi): void {
 							: lines;
 					body = `atlas dev is RUNNING for ${root}:\n${shown.join("\n")}\nUse the atlas MCP tools (atlas_status, atlas_logs, atlas_restart_service, atlas_run_action, atlas_wait_ready, …) to inspect or control it. Never run \`atlas dev\` yourself.`;
 				} else {
-					body = `atlas dev is NOT running for ${root}. If you need the stack, ask the user to start it (\`atlas dev\`). Never run \`atlas dev\` yourself; the atlas MCP tools and \`atlas dev --status\` are safe.`;
+					body = `atlas dev is NOT running for ${root}. If you need the stack, start it with the atlas MCP tool atlas_up. Never run \`atlas dev\` yourself; the atlas MCP tools and \`atlas dev --status\` are safe.`;
 				}
 			} catch {
-				body = `Atlas project at ${root} (atlas.yaml found). Could not read \`atlas dev --status\`. Never run \`atlas dev\` yourself; ask the user to start it and use the atlas MCP tools.`;
+				body = `Atlas project at ${root} (atlas.yaml found). Could not read \`atlas dev --status\`. Never run \`atlas dev\` yourself; start it with the atlas MCP tool atlas_up and use the atlas MCP tools.`;
 			}
 			return { message: { customType: "atlas-context", content: body, display: true, attribution: "agent" } };
 		} catch {

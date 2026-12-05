@@ -56,23 +56,26 @@ fn touch(dir: &Path, name: &str) {
     std::fs::write(dir.join(name), format!("change {name}")).unwrap();
 }
 
-/// Touch `name` until the trigger has fired `n` tasks. A watcher (re)starts on a rescan and never
-/// sees a change made before it was watching, so the touch repeats; only the hang detector bounds it.
+/// Touch `name` until the trigger has fired `n` tasks; also returns how many writes it made. A
+/// watcher (re)starts on a rescan and never sees a change made before it was watching, so the touch
+/// repeats; only the hang detector bounds it.
 async fn touch_until_fired(
     client: &HostClient,
     id: &str,
     watched: &Path,
     name: &str,
     n: usize,
-) -> Vec<Value> {
+) -> (Vec<Value>, usize) {
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    let mut writes = 0;
     loop {
         touch(watched, name);
+        writes += 1;
         let inner = std::time::Instant::now() + Duration::from_millis(600);
         while std::time::Instant::now() < inner {
             let ts = fired(client, id).await;
             if ts.len() >= n {
-                return ts;
+                return (ts, writes);
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -104,7 +107,7 @@ async fn an_edited_glob_stops_the_old_pattern_and_starts_the_new_one() {
     let path = watched.display().to_string();
 
     set_file(&client, &id, &path, Some("*.md"), "md: {{event}}", true).await;
-    let ts = touch_until_fired(&client, &id, &watched, "a.md", 1).await;
+    let (ts, _) = touch_until_fired(&client, &id, &watched, "a.md", 1).await;
     assert!(
         ts[0]["prompt"].as_str().unwrap().starts_with("md: "),
         "{:?}",
@@ -113,7 +116,7 @@ async fn an_edited_glob_stops_the_old_pattern_and_starts_the_new_one() {
 
     // Same trigger id, new glob and prompt.
     set_file(&client, &id, &path, Some("*.txt"), "txt: {{event}}", true).await;
-    let ts = touch_until_fired(&client, &id, &watched, "b.txt", 2).await;
+    let (ts, b_writes) = touch_until_fired(&client, &id, &watched, "b.txt", 2).await;
     let second = ts
         .iter()
         .find(|t| t["prompt"].as_str().unwrap().starts_with("txt: "))
@@ -125,13 +128,27 @@ async fn an_edited_glob_stops_the_old_pattern_and_starts_the_new_one() {
     );
 
     // The new watcher fired, so the rescan that aborted the old one already ran: the old pattern
-    // must stay dead across a window of several rescans.
+    // must stay dead across a window of several rescans. `touch_until_fired` writes `b.txt` again
+    // every 600 ms (longer than the 200 ms debounce) until the new watcher fires, so a write the new
+    // watcher reports late is a real change and a legitimate `b.txt` task. Every fire after the edit
+    // carries the stored prompt (`txt: `, re-read when it fires): each must name `b.txt`, and there
+    // can be no more of them than writes of `b.txt` (one write fired twice, or two live watchers,
+    // would exceed it); a fire of the old watcher would name `c.md` (or `a.md`).
     touch(&watched, "c.md");
     quiet(1).await;
-    assert_eq!(
-        fired(&client, &id).await.len(),
-        2,
-        "the old glob must not fire after the edit"
+    let after_edit: Vec<String> = fired(&client, &id)
+        .await
+        .iter()
+        .filter_map(|t| t["prompt"].as_str())
+        .filter(|p| p.starts_with("txt: "))
+        .map(str::to_string)
+        .collect();
+    assert!(
+        !after_edit.is_empty()
+            && after_edit.len() <= b_writes
+            && after_edit.iter().all(|p| p.contains("b.txt")),
+        "after the edit only the new glob may fire, only for b.txt and at most once per write \
+         ({b_writes} writes): {after_edit:?}"
     );
 
     crate::crew::runner::set_test_agent_bin(None);
@@ -156,7 +173,7 @@ async fn an_edited_prompt_reaches_the_next_task() {
     touch_until_fired(&client, &id, &watched, "a.txt", 1).await;
 
     set_file(&client, &id, &path, None, "new: {{event}}", true).await;
-    let ts = touch_until_fired(&client, &id, &watched, "b.txt", 2).await;
+    let (ts, _) = touch_until_fired(&client, &id, &watched, "b.txt", 2).await;
     assert!(
         ts.iter()
             .any(|t| t["prompt"].as_str().unwrap().starts_with("new: ")),

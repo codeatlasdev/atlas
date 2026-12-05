@@ -50,12 +50,11 @@ pub const CODES: &[&str] = &[
     "sched.exited_cleanly",
     "sched.exited",
     "sched.exited_error",
-    "sched.still_starting_port",
-    "sched.still_starting_log",
     "sched.waiting_port",
     "sched.waiting_log",
     "sched.start_timeout_port",
     "sched.start_timeout_log",
+    "sched.start_timeout_health",
     "sched.done",
     "sched.restarted",
     "note.pair",
@@ -287,17 +286,6 @@ fn text(tag: &str, code: &str, args: &Map<String, Value>) -> Option<String> {
         "sched.exited_cleanly" => t_in!(tag, "tui_engine_sched_exited_cleanly"),
         "sched.exited" => t_in!(tag, "tui_engine_sched_exited"),
         "sched.exited_error" => t_in!(tag, "tui_engine_sched_exited_error"),
-        "sched.still_starting_port" => t_in!(
-            tag,
-            "tui_engine_sched_still_starting_port",
-            waited = a.n("waited")?,
-            port = a.n("port")?
-        ),
-        "sched.still_starting_log" => t_in!(
-            tag,
-            "tui_engine_sched_still_starting_log",
-            waited = a.n("waited")?
-        ),
         "sched.waiting_port" => t_in!(
             tag,
             "tui_engine_sched_waiting_port",
@@ -314,6 +302,12 @@ fn text(tag: &str, code: &str, args: &Map<String, Value>) -> Option<String> {
         "sched.start_timeout_log" => t_in!(
             tag,
             "tui_engine_sched_start_timeout_log",
+            secs = a.n("secs")?
+        ),
+        "sched.start_timeout_health" => t_in!(
+            tag,
+            "tui_engine_sched_start_timeout_health",
+            url = a.s("url")?,
             secs = a.n("secs")?
         ),
         "sched.done" => t_in!(tag, "tui_engine_sched_done"),

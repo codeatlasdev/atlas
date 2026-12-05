@@ -467,6 +467,58 @@ async fn fetch_moves_an_older_clone_to_the_mirror() {
     assert_eq!(git(&work, &["config", "remote.origin.pushurl"]), url);
 }
 
+// The other direction (#836): a clone made without a token reads the mirror; once the crewmate has a token of its own
+// nothing refreshes the mirror, so the next fetch must move `origin` back to the project (and drop the push URL),
+// or the crewmate would never see a new commit. A checkout whose origin the operator set is not touched.
+#[tokio::test]
+async fn a_token_set_after_the_clone_moves_origin_off_the_frozen_mirror() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = source(tmp.path());
+    let url = format!("file://{}", src.display());
+    let cm = crewmate();
+    let project = ProjectRef::Git {
+        url: url.clone(),
+        branch: None,
+    };
+    let work = prepare(
+        &project,
+        ID,
+        &tmp.path().join("hostd"),
+        Some(cm.iso.clone()),
+        &cm.git,
+    )
+    .await
+    .unwrap();
+    let m = mirror_for(&project, Some(&cm.iso), &cm.git).unwrap();
+    assert_eq!(git(&work, &["config", "remote.origin.url"]), m.local_url());
+
+    commit(&src, "two");
+    let two = git(&src, &["rev-parse", "HEAD"]);
+    let own = cm
+        .git
+        .clone()
+        .with_token(Some("ghp_own_token_set_later".into()));
+    assert!(mirror_for(&project, Some(&cm.iso), &own).is_none());
+    fetch(&work, &own, None).await.unwrap();
+
+    assert_eq!(git(&work, &["config", "remote.origin.url"]), url);
+    let pushurl = std::process::Command::new("git")
+        .args(["config", "--get", "remote.origin.pushurl"])
+        .current_dir(&work)
+        .output()
+        .unwrap();
+    assert!(!pushurl.status.success(), "the push URL is unset");
+    assert_eq!(git(&work, &["rev-parse", "origin/main"]), two);
+
+    // The operator's own origin (not hostd's mirror) stays, whatever the push URL says.
+    let other = format!("file://{}/elsewhere.git", tmp.path().display());
+    git(&work, &["remote", "set-url", "origin", &other]);
+    git(&work, &["remote", "set-url", "--push", "origin", &url]);
+    fetch(&work, &own, None).await.unwrap();
+    assert_eq!(git(&work, &["config", "remote.origin.url"]), other);
+    assert_eq!(git(&work, &["config", "remote.origin.pushurl"]), url);
+}
+
 // A clone that fails halfway is not left where a crewmate would clone it as the mirror.
 #[tokio::test]
 async fn a_failed_mirror_clone_leaves_nothing_behind() {

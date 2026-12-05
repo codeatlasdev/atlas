@@ -163,6 +163,8 @@ pub(crate) async fn fetch(
                 false,
             )
             .await;
+        } else {
+            leave_the_mirror(work_dir, git).await;
         }
         let _ = git_out(
             git,
@@ -190,6 +192,40 @@ pub(crate) async fn fetch(
         }
     }
     Ok(())
+}
+
+/// The other direction of the move above: a crewmate that now has a GitHub token of its own reads the project again.
+/// Its `origin` still names hostd's mirror (which nothing refreshes any more), with the project as push URL; both go
+/// back to the project. A checkout whose `origin` is anything else (the operator's own setting) is left alone.
+async fn leave_the_mirror(work_dir: &Path, git: &Git) {
+    // `remote get-url`, not `config`: the helper runs `remote`, not `config`.
+    let get = |args: &'static [&'static str]| async move {
+        git_out(git, Some(work_dir), args, false).await.ok()
+    };
+    let (Some(origin), Some(project)) = (
+        get(&["remote", "get-url", "origin"]).await,
+        get(&["remote", "get-url", "--push", "origin"]).await,
+    ) else {
+        return;
+    };
+    if !super::mirror::is_mirror_of(&origin, &project) {
+        return;
+    }
+    let _ = git_out(
+        git,
+        Some(work_dir),
+        &["remote", "set-url", "origin", &project],
+        false,
+    )
+    .await;
+    // Every push URL goes: `origin` is the project now, which is where a push goes.
+    let _ = git_out(
+        git,
+        Some(work_dir),
+        &["remote", "set-url", "--delete", "--push", "origin", "."],
+        false,
+    )
+    .await;
 }
 
 /// `<sub> --quiet [--upload-pack=<cmd>]`: the crewmate's reads of hostd's mirror name the command that may serve it.

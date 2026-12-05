@@ -58,16 +58,6 @@ fn samples() -> Vec<(&'static str, Value, String)> {
         s("sched.exited", json!({}), "exited"),
         s("sched.exited_error", json!({}), "exited with error"),
         s(
-            "sched.still_starting_port",
-            json!({"waited": 30, "port": 3000}),
-            "still starting after 30s: waiting for :3000",
-        ),
-        s(
-            "sched.still_starting_log",
-            json!({"waited": 30}),
-            "still starting after 30s: waiting for ready_log",
-        ),
-        s(
             "sched.waiting_port",
             json!({"port": 3000, "secs": 12}),
             "waiting for :3000 (12s)",
@@ -76,12 +66,17 @@ fn samples() -> Vec<(&'static str, Value, String)> {
         s(
             "sched.start_timeout_port",
             json!({"port": 3000, "secs": 45}),
-            "start timeout: still waiting for :3000 (45s)",
+            "start timeout: nothing accepted connections on :3000 (127.0.0.1 or ::1) within 45s. Check the service listens on that port, or raise start_timeout",
         ),
         s(
             "sched.start_timeout_log",
             json!({"secs": 45}),
-            "start timeout: still waiting for ready_log (45s)",
+            "start timeout: no output line matched ready_log within 45s. Check the regex against the service output, or raise start_timeout",
+        ),
+        s(
+            "sched.start_timeout_health",
+            json!({"url": "http://127.0.0.1:3000/health", "secs": 45}),
+            "start timeout: http://127.0.0.1:3000/health did not answer 2xx/3xx within 45s. Check the URL, or raise start_timeout",
         ),
         s("sched.done", json!({}), "done"),
         s("sched.restarted", json!({"attempts": 2}), "restarted ×2"),

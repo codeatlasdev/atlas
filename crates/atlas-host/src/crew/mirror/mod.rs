@@ -201,6 +201,20 @@ fn url_hash(url: &str) -> String {
         .collect()
 }
 
+/// Whether `origin` is hostd's mirror of `project_url`: `file://<crew-runtime>/<hash of the url>.git`, the place
+/// [`Mirror::of`] puts it.
+pub fn is_mirror_of(origin: &str, project_url: &str) -> bool {
+    let Some(dir) = origin.strip_prefix("file://").map(Path::new) else {
+        return false;
+    };
+    dir.file_name()
+        .is_some_and(|n| *n == *format!("{}.git", url_hash(project_url)))
+        && dir
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|n| n == "crew-runtime")
+}
+
 /// `Some(mirror)` when `crewmate`'s project is a Git repository, the crewmate runs as its own user and has no
 /// GitHub token of its own: the case where hostd, not the crewmate, talks to GitHub.
 pub fn mirror_for(

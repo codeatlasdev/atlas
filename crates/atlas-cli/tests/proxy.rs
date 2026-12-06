@@ -114,3 +114,37 @@ fn start_serves_a_published_name_status_lists_it_and_stop_ends_the_daemon() {
         false
     );
 }
+
+// `atlas url` is for scripts: the URL alone on stdout, exit 3 for a name that is no service, exit 1 with
+// `--running` when nothing runs it.
+#[test]
+fn atlas_url_prints_the_url_and_its_exit_code_says_unknown_or_not_running() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("atlas.yaml"),
+        "name: shop\nservices:\n  web: { command: w, port: 24620 }\n",
+    )
+    .unwrap();
+    let url = |args: &[&str]| {
+        let mut a = vec!["url"];
+        a.extend_from_slice(args);
+        a.extend_from_slice(&["--dir", project.path().to_str().unwrap()]);
+        atlas(home.path(), &a)
+    };
+    let out = url(&["web"]);
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).trim()
+        ),
+        (Some(0), "http://localhost:24620")
+    );
+    let json = json_of(&url(&["web", "--json"]));
+    assert_eq!(
+        (json["hostname"].as_str(), json["state"].is_null()),
+        (Some("shop.localhost"), true)
+    );
+    assert_eq!(url(&["nope"]).status.code(), Some(3));
+    assert_eq!(url(&["web", "--running"]).status.code(), Some(1));
+}

@@ -45,6 +45,7 @@ pub(crate) mod update_channel;
 pub mod update_core;
 pub(crate) mod update_pkg;
 pub mod update_prompt;
+pub mod url;
 pub mod version;
 pub mod wt;
 

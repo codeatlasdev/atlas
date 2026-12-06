@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "3fd6f8ee2cb8b874ca7c5178301166591f8b43d9"
+source_sha: "2ac7c9bc7cc1df8f753d17de590023788ae8db9c"
 translation: machine
 ---
 
@@ -252,6 +252,14 @@ atlas init [-d, --dir <DIR>]      # padrão .
 ```
 
 Grava um `atlas.yaml` mínimo (`name:` a partir do diretório mais os serviços detectados, ou um exemplo comentado) e imprime o que detectou. Falha se o `atlas.yaml` já existe. É também assim que você **salva** o que o `atlas dev` [detectou](configuration.md#sem-atlasyaml-config-detectada) em uma pasta sem um: o arquivo é exatamente a configuração que aquela execução usou.
+
+## `atlas url`
+
+```text
+atlas url <service> [--json] [--running] [-d, --dir <DIR>]
+```
+
+Mostra onde um serviço responde, e nada mais, para scripts usarem: `open $(atlas url web)`, `curl "$(atlas url api)/health"`. Enquanto o `atlas dev` serve o projeto pelo [proxy local](#atlas-proxy), é o nome do serviço (`http://api.shop.localhost:7980`), senão `http://localhost:<port>`. `--json` mostra `{service, hostname, url, port, state}` (o que a ferramenta MCP [`atlas_url`](mcp.md#atlas_url) retorna). Códigos de saída: `0` mostrou, `1` o serviço não tem porta ou (`--running`) não está rodando, `3` nenhum serviço tem esse nome (o erro lista os nomes reais).
 
 ## `atlas proxy`
 

@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "418945ae152c83d8fa39ad3bef165d65d68e018c"
+source_sha: "549d15826ea88c6485daa18c4c7b7530bc1f1f6b"
 translation: machine
 ---
 
@@ -95,6 +95,7 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_logs`](#atlas_logs) | `service?`, `lines?`, `since_minutes?`, `level?` | não |
 | [`atlas_logs_search`](#atlas_logs_search) | `query`, `service?`, `limit?`, `include_previous?` | não |
 | [`atlas_config`](#atlas_config) | nenhum | não |
+| [`atlas_url`](#atlas_url) | `service` | não |
 | [`atlas_up`](#atlas_up) | `wait_ready?`, `timeout_s?` | não: inicia |
 | [`atlas_reload`](#atlas_reload) | nenhum | sim (um runner) |
 | [`atlas_restart_service`](#atlas_restart_service--atlas_stop_service--atlas_start_service) | `service`, `wait?`, `timeout_s?` | sim |
@@ -118,7 +119,8 @@ O `atlas dev` está rodando neste projeto, e qual é o estado de cada serviço? 
   "pid": 4242,
   "heartbeat_age_s": 1,
   "services": [
-    { "name": "api", "state": "running", "port": 3001, "health": "http://localhost:3001/health",
+    { "name": "api", "state": "running", "port": 3001, "hostname": "api.shop.localhost", "url": "http://api.shop.localhost:7980",
+      "health": "http://localhost:3001/health",
       "exit_code": null, "restarts": 0, "uptime_s": 412, "started_at": 1760000000, "note": null, "off": false,
       "port_conflict": null, "ready": true, "probe_error": null, "unhealthy_since": null, "unhealthy_misses": null, "unhealthy_lines": [] },
     { "name": "worker", "state": "failed", "port": 3003, "health": null,
@@ -162,6 +164,10 @@ Um serviço travado fica assim (`note` é `unhealthy for 42s: 3 missed probes`):
 `tunnel` é `null` quando nenhum [túnel SSH](configuration.md#tunnel) está rodando; caso contrário, o `state` dele usa os mesmos valores dos serviços (`failed` durante a reconexão). A saída do ssh do túnel pode ser lida com `atlas_logs` (`service: "tunnel"`).
 
 `state` é um entre `starting`, `running`, `degraded`, `unhealthy`, `failed`, `stopped`, `disabled` (parado por um usuário ou agente, ou deixado de fora da execução) e `suspended` (pausado por uma ação). `unhealthy` = o processo está vivo, mas parou de responder à sonda de saúde (travou; nada saiu, então não é `failed`). `degraded` = ele responde, mas a sonda `ready:` falha, o mesmo erro se repete no log ou ele passou do orçamento `memory_warn`; `probe_error` diz qual deles. `off: true` marca um serviço deixado de fora desta execução por `atlas dev SERVICE…` / `--profile` (estado `disabled`): inicie-o com `atlas_start_service`, que limpa a marca. Quando nada está rodando: `{"running": false, "reason": "no status file", "hint": "atlas dev is not running; start it with atlas_up"}`. Outros motivos: o pid está morto, ou o heartbeat tem mais de 120 s.
+
+### `atlas_url`
+
+Onde um serviço responde: `{service, hostname, url, port, state}`. `url` é o [nome](configuration.md#hostnames) do serviço pelo [proxy local](cli.md#atlas-proxy) enquanto o `atlas dev` o serve (`http://api.shop.localhost:7980`), senão `http://localhost:<port>`, e `null` para um serviço sem porta. `state` é o estado do serviço na execução ao vivo, `null` quando o `atlas dev` não está rodando (a URL é então a que a configuração serviria). Um nome desconhecido é um erro que lista os nomes reais. Use-o em vez de adivinhar `localhost:<port>`; as linhas de `atlas_status` e os serviços de `atlas_config` trazem os mesmos `hostname` e `url`.
 
 ### `atlas_metrics`
 

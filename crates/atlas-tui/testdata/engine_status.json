@@ -73,6 +73,7 @@
           "budget_state": "ok",
           "exit_code": null,
           "health": null,
+          "hostname": "leak.t.localhost",
           "memory_leak": "leak suspected: +200 MB over 5 reloads",
           "name": "leak",
           "note": "leak suspected: +200 MB over 5 reloads",
@@ -85,12 +86,14 @@
           "state": "running",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         {
           "budget_state": "over",
           "exit_code": null,
           "health": null,
+          "hostname": "notify.t.localhost",
           "memory_leak": null,
           "name": "notify",
           "note": "using 2.0 GB, over max_memory 1.0 GB",
@@ -103,12 +106,14 @@
           "state": "degraded",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         {
           "budget_state": "ok",
           "exit_code": null,
           "health": null,
+          "hostname": "restart.t.localhost",
           "memory_leak": null,
           "name": "restart",
           "note": null,
@@ -121,12 +126,14 @@
           "state": "failed",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         {
           "budget_state": "ok",
           "exit_code": null,
           "health": null,
+          "hostname": "warn.t.localhost",
           "memory_leak": null,
           "name": "warn",
           "note": null,
@@ -139,7 +146,8 @@
           "state": "running",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         }
       ],
       "setup": null,
@@ -185,6 +193,7 @@
           "deselected": false,
           "exit_code": null,
           "health": null,
+          "hostname": "leak.t.localhost",
           "memory_leak": "leak suspected: +200 MB over 5 reloads",
           "note": "leak suspected: +200 MB over 5 reloads",
           "port": null,
@@ -195,7 +204,8 @@
           "state": "running",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         "notify": {
           "autostart": true,
@@ -203,6 +213,7 @@
           "deselected": false,
           "exit_code": null,
           "health": null,
+          "hostname": "notify.t.localhost",
           "memory_leak": null,
           "note": "using 2.0 GB, over max_memory 1.0 GB",
           "port": null,
@@ -213,7 +224,8 @@
           "state": "degraded",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         "restart": {
           "autostart": true,
@@ -221,6 +233,7 @@
           "deselected": false,
           "exit_code": null,
           "health": null,
+          "hostname": "restart.t.localhost",
           "memory_leak": null,
           "note": null,
           "port": null,
@@ -231,7 +244,8 @@
           "state": "failed",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         "warn": {
           "autostart": true,
@@ -239,6 +253,7 @@
           "deselected": false,
           "exit_code": null,
           "health": null,
+          "hostname": "warn.t.localhost",
           "memory_leak": null,
           "note": null,
           "port": null,
@@ -249,7 +264,8 @@
           "state": "running",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         }
       },
       "tunnel": null
@@ -361,6 +377,7 @@
           "budget_state": "ok",
           "exit_code": 3,
           "health": null,
+          "hostname": "bad.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -376,12 +393,14 @@
           "state": "failed",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         {
           "budget_state": "ok",
           "exit_code": 0,
           "health": null,
+          "hostname": "clean.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -397,12 +416,14 @@
           "state": "stopped",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         {
           "budget_state": "ok",
           "exit_code": null,
           "health": null,
+          "hostname": "empty.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -418,12 +439,14 @@
           "state": "failed",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         {
           "budget_state": "ok",
           "exit_code": null,
           "health": null,
+          "hostname": "leaf.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -439,12 +462,14 @@
           "state": "failed",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         {
           "budget_state": "ok",
           "exit_code": 1,
           "health": null,
+          "hostname": "loop.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -460,12 +485,14 @@
           "state": "failed",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         {
           "budget_state": "ok",
           "exit_code": null,
           "health": null,
+          "hostname": "mid.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -481,12 +508,14 @@
           "state": "failed",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         {
           "budget_state": "ok",
           "exit_code": 0,
           "health": null,
+          "hostname": "once.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -502,12 +531,14 @@
           "state": "stopped",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         {
           "budget_state": "ok",
           "exit_code": 0,
           "health": null,
+          "hostname": "slow.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -523,12 +554,14 @@
           "state": "stopped",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         {
           "budget_state": "ok",
           "exit_code": null,
           "health": null,
+          "hostname": "waiter.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -544,7 +577,8 @@
           "state": "running",
           "unhealthy_lines": [],
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         }
       ],
       "setup": null,
@@ -560,6 +594,7 @@
           "deselected": false,
           "exit_code": 3,
           "health": null,
+          "hostname": "bad.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -573,7 +608,8 @@
           "state": "failed",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         "clean": {
           "autostart": true,
@@ -581,6 +617,7 @@
           "deselected": false,
           "exit_code": 0,
           "health": null,
+          "hostname": "clean.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -594,7 +631,8 @@
           "state": "stopped",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         "empty": {
           "autostart": true,
@@ -602,6 +640,7 @@
           "deselected": false,
           "exit_code": null,
           "health": null,
+          "hostname": "empty.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -615,7 +654,8 @@
           "state": "failed",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         "leaf": {
           "autostart": true,
@@ -623,6 +663,7 @@
           "deselected": false,
           "exit_code": null,
           "health": null,
+          "hostname": "leaf.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -636,7 +677,8 @@
           "state": "failed",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         "loop": {
           "autostart": true,
@@ -644,6 +686,7 @@
           "deselected": false,
           "exit_code": 1,
           "health": null,
+          "hostname": "loop.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -657,7 +700,8 @@
           "state": "failed",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         "mid": {
           "autostart": true,
@@ -665,6 +709,7 @@
           "deselected": false,
           "exit_code": null,
           "health": null,
+          "hostname": "mid.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -678,7 +723,8 @@
           "state": "failed",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         "once": {
           "autostart": true,
@@ -686,6 +732,7 @@
           "deselected": false,
           "exit_code": 0,
           "health": null,
+          "hostname": "once.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -699,7 +746,8 @@
           "state": "stopped",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         "slow": {
           "autostart": true,
@@ -707,6 +755,7 @@
           "deselected": false,
           "exit_code": 0,
           "health": null,
+          "hostname": "slow.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -720,7 +769,8 @@
           "state": "stopped",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         },
         "waiter": {
           "autostart": true,
@@ -728,6 +778,7 @@
           "deselected": false,
           "exit_code": null,
           "health": null,
+          "hostname": "waiter.t.localhost",
           "memory_leak": null,
           "memory_rss": null,
           "memory_trend": null,
@@ -741,7 +792,8 @@
           "state": "running",
           "unhealthy_lines": null,
           "unhealthy_misses": null,
-          "unhealthy_since": null
+          "unhealthy_since": null,
+          "url": null
         }
       },
       "tunnel": null

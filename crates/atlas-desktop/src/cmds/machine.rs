@@ -407,6 +407,8 @@ mod tests {
             name: name.into(),
             state: state.into(),
             port: None,
+            hostname: None,
+            url: None,
             health: None,
             exit_code: None,
             restarts: 0,

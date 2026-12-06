@@ -13,6 +13,10 @@ pub struct ServiceRow {
     pub name: String,
     pub state: String,
     pub port: Option<u64>,
+    /// `api.shop.localhost` (`ProjectConfig::address`).
+    pub hostname: Option<String>,
+    /// What to open or curl: the name through the proxy when one serves it, else `http://localhost:<port>`.
+    pub url: Option<String>,
     pub health: Option<String>,
     /// Exit code of the last exited child (None while running / never exited).
     pub exit_code: Option<i64>,
@@ -101,6 +105,8 @@ pub fn live_snapshot(root_dir: &Path) -> Result<Snapshot, String> {
                     name: name.clone(),
                     state: s["state"].as_str().unwrap_or("?").to_string(),
                     port: s["port"].as_u64(),
+                    hostname: s["hostname"].as_str().map(str::to_string),
+                    url: s["url"].as_str().map(str::to_string),
                     health: s["health"].as_str().map(str::to_string),
                     exit_code: s["exit_code"].as_i64(),
                     restarts: s["restarts"].as_u64().unwrap_or(0),
@@ -217,6 +223,58 @@ pub fn memory_line(m: &crate::runtime::manager::MemoryFacts) -> Option<String> {
 /// Render the status table when a live atlas run owns `root_dir`. English on purpose, whatever the display language:
 /// the agent hooks inject this text into the agent's context (`atlas hook`), so it is machine-facing like `--json`.
 /// Returns Err(reason) when nothing is running (missing, dead pid, or stale file).
+/// Where one service answers, for `atlas url` and the MCP tool `atlas_url`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct UrlInfo {
+    pub service: String,
+    pub hostname: Option<String>,
+    /// The name through the proxy when one serves it, else `http://localhost:<port>`; `None` without a port.
+    pub url: Option<String>,
+    pub port: Option<u64>,
+    /// The service's state in the live run; `None` when no `atlas dev` runs for this project.
+    pub state: Option<String>,
+}
+
+/// Why [`service_url`] has no answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UrlError {
+    /// No service of that name; `known` lists the real ones.
+    Unknown { known: Vec<String> },
+    /// The config does not load (the loader's own words).
+    Config(String),
+}
+
+/// `service`'s URL as the live run serves it, else as the config would serve it (through the proxy when that proxy
+/// already serves this checkout's names).
+pub fn service_url(root_dir: &Path, service: &str) -> Result<UrlInfo, UrlError> {
+    if let Ok(snap) = live_snapshot(root_dir)
+        && let Some(r) = snap.services.into_iter().find(|r| r.name == service)
+    {
+        return Ok(UrlInfo {
+            service: r.name,
+            hostname: r.hostname,
+            url: r.url,
+            port: r.port,
+            state: Some(if r.off { "off".into() } else { r.state }),
+        });
+    }
+    let (mut cfg, _) = crate::config::load_or_detect_in(root_dir, atlas_core::lang::DEFAULT)
+        .map_err(|e| UrlError::Config(format!("{e:#}")))?;
+    crate::runtime::proxy::adopt(&mut cfg, root_dir);
+    let Some(addr) = cfg.address(service) else {
+        let mut known: Vec<String> = cfg.services.keys().cloned().collect();
+        known.sort();
+        return Err(UrlError::Unknown { known });
+    };
+    Ok(UrlInfo {
+        service: service.to_string(),
+        hostname: Some(addr.hostname),
+        url: addr.url,
+        port: addr.port.map(u64::from),
+        state: None,
+    })
+}
+
 pub fn live_status(root_dir: &Path) -> Result<String, String> {
     let snap = live_snapshot(root_dir)?;
     let mut out = format!(
@@ -260,6 +318,14 @@ pub fn live_status(root_dir: &Path) -> Result<String, String> {
                 "{:<20} {:<9} {:<6} {}\n",
                 s.name, state, port, health
             ));
+        }
+        // Only a URL the proxy serves: without one, `--status` keeps its bytes (the port column says it all).
+        if let Some(url) = s
+            .url
+            .as_deref()
+            .filter(|u| !u.starts_with("http://localhost:"))
+        {
+            out.push_str(&format!("  ↳ {url}\n"));
         }
         if let Some(e) = &s.probe_error {
             out.push_str(&format!("  ↳ {e}\n"));

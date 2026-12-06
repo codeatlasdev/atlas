@@ -159,3 +159,72 @@ async fn port_env_reaches_the_process_next_to_port() {
     mgr.stop_service("svc").await;
     assert_eq!(line, "PORTS=24555/24555");
 }
+
+// #876: an agent reads where a service answers from the status file, `atlas_status`, `atlas_url` and `--status`, all
+// from the run's own addresses: the name through the proxy when this run serves it, else `localhost:<port>`.
+#[tokio::test]
+async fn every_agent_surface_carries_the_url_the_run_serves() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut cfg = one_service_cfg("sleep 30", Some(24611));
+    cfg.name = "shop".into();
+    cfg.proxy_state = Some(atlas_core::proxy::State {
+        pid: std::process::id(),
+        port: 7980,
+    });
+    let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
+    mgr.start_service("svc").await;
+    mgr.check_health().await;
+
+    let file: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.path().join(".logs/.tui-status.json")).unwrap(),
+    )
+    .unwrap();
+    let want = "http://shop.localhost:7980";
+    assert_eq!(file["services"]["svc"]["url"], want);
+    assert_eq!(file["services"]["svc"]["hostname"], "shop.localhost");
+
+    let call = |tool: &'static str, args: serde_json::Value| {
+        let root = dir.path().to_path_buf();
+        async move {
+            let out = crate::mcp::tools::call(&root, tool, &args).await.unwrap();
+            serde_json::from_str::<serde_json::Value>(&out).unwrap()
+        }
+    };
+    assert_eq!(
+        call("atlas_status", serde_json::json!({})).await["services"][0]["url"],
+        want
+    );
+    let one = call("atlas_url", serde_json::json!({"service": "svc"})).await;
+    assert_eq!(
+        (one["url"].as_str(), one["port"].as_u64()),
+        (Some(want), Some(24611))
+    );
+    assert!(
+        crate::status::live_status(dir.path())
+            .unwrap()
+            .contains(&format!("  ↳ {want}\n"))
+    );
+    mgr.stop_service("svc").await;
+
+    // No proxy: the URL is the port, and `--status` adds no line (its bytes stay as before).
+    let plain_dir = tempfile::TempDir::new().unwrap();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut plain = ServiceManager::new(
+        plain_dir.path().to_path_buf(),
+        &one_service_cfg("sleep 30", Some(24612)),
+        tx,
+    );
+    plain.start_service("svc").await;
+    plain.check_health().await;
+    let row = &crate::status::live_snapshot(plain_dir.path())
+        .unwrap()
+        .services[0];
+    assert_eq!(row.url.as_deref(), Some("http://localhost:24612"));
+    assert!(
+        !crate::status::live_status(plain_dir.path())
+            .unwrap()
+            .contains("↳ http")
+    );
+    plain.stop_service("svc").await;
+}

@@ -31,6 +31,24 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
     let sorted = sorted_services(config);
 
     for (name, def) in &sorted {
+        // #877: the proxy starts an on-request service by its name, and only a service with a port has one; idle_stop
+        // stops it for the next request to wake, which only on-request does.
+        if def.starts_on_request() && def.port.is_none() {
+            errors.push(err(
+                format!("services.{name}.autostart"),
+                code::ON_REQUEST_NO_PORT,
+                json!({ "service": name }),
+                "on_request needs a `port`: the first request to the service's name starts it, and only a service with a port has one".into(),
+            ));
+        }
+        if def.idle_stop.is_some() && !def.starts_on_request() {
+            errors.push(err(
+                format!("services.{name}.idle_stop"),
+                code::IDLE_STOP_NEEDS_ON_REQUEST,
+                json!({ "service": name }),
+                "needs `autostart: on_request`: otherwise nothing starts the service again after it stops".into(),
+            ));
+        }
         if let Some(r) = &def.remote {
             let path = format!("services.{name}.remote");
             if def.command.is_some() {

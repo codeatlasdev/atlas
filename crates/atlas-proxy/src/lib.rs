@@ -367,13 +367,20 @@ async fn forward(
         && let Some(client_upgrade) = client_upgrade
     {
         let backend_upgrade = hyper::upgrade::on(&mut resp);
+        let (root, service) = (route.root.clone(), route.service.clone());
         tokio::spawn(async move {
             if let (Ok(client), Ok(backend)) = tokio::join!(client_upgrade, backend_upgrade) {
-                let _ = tokio::io::copy_bidirectional(
-                    &mut TokioIo::new(client),
-                    &mut TokioIo::new(backend),
-                )
-                .await;
+                let (mut client, mut backend) = (TokioIo::new(client), TokioIo::new(backend));
+                let copy = tokio::io::copy_bidirectional(&mut client, &mut backend);
+                tokio::pin!(copy);
+                // An open socket (HMR) is a page in use: keep the request log's time fresh for `idle_stop`.
+                let mut alive = tokio::time::interval(access::KEEPALIVE);
+                loop {
+                    tokio::select! {
+                        _ = &mut copy => break,
+                        _ = alive.tick() => access::touch(&root, &service),
+                    }
+                }
             }
         });
         let (parts, _) = resp.into_parts();

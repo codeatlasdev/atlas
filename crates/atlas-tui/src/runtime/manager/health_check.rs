@@ -7,6 +7,59 @@ use crate::runtime::note::Note;
 use crate::runtime::service::ServiceState;
 
 impl ServiceManager {
+    /// `idle_stop` (#877): an `autostart: on_request` service that got no request through the local proxy for that
+    /// long goes back to `stopped`, so the next request starts it again. The last request is the mtime of its proxy log
+    /// (`atlas_core::proxy::access_log`); a service up for less than the limit is never idle. Never while another
+    /// service that runs depends on it: calls between services do not go through the proxy.
+    pub(crate) async fn stop_idle(&mut self) {
+        let now = std::time::SystemTime::now();
+        let alive = |s: &super::ManagedService| {
+            matches!(
+                s.status.state,
+                ServiceState::Running
+                    | ServiceState::Starting
+                    | ServiceState::Degraded
+                    | ServiceState::Unhealthy
+            )
+        };
+        let idle: Vec<(String, Duration)> = self
+            .order
+            .iter()
+            .filter_map(|name| {
+                let svc = self.services.get(name.as_str())?;
+                let limit = svc.sched.idle_stop?;
+                if !matches!(
+                    svc.status.state,
+                    ServiceState::Running | ServiceState::Degraded
+                ) {
+                    return None;
+                }
+                let up = svc.sched.spawned_at?.elapsed();
+                let since_request =
+                    std::fs::metadata(atlas_core::proxy::access_log(&self.root_dir, name))
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| now.duration_since(t).ok());
+                let quiet = since_request.map_or(up, |r| r.min(up));
+                let needed = self.services.iter().any(|(other, s)| {
+                    other != name && alive(s) && s.sched.deps.iter().any(|(d, _)| d == name)
+                });
+                (quiet >= limit && !needed).then(|| (name.clone(), limit))
+            })
+            .collect();
+        for (name, limit) in idle {
+            super::append_mark(
+                &self.log_dir,
+                &name,
+                &format!(
+                    "stopped after {}s without a request (idle_stop); the next request starts it",
+                    limit.as_secs()
+                ),
+            );
+            self.stop_services(std::slice::from_ref(&name)).await;
+        }
+    }
+
     pub async fn check_health(&mut self) {
         self.reap_sessions().await;
         if self
@@ -21,6 +74,7 @@ impl ServiceManager {
         // Restarts due, dependency gates opened, stable counters reset. Runs
         // before the probes so a service spawned now is probed on the next tick.
         self.schedule().await;
+        self.stop_idle().await;
 
         // --- 1. Snapshot check params (immutable borrow ends before mutation) ---
         struct CheckParams {

@@ -11,7 +11,7 @@ mod validate;
 mod worktree_setup;
 
 pub use affected::{AffectedConfig, AffectedRule};
-pub use agents::{AgentsPolicy, Mode as AgentMode, POLICY_TOOLS, Verdict};
+pub use agents::{AgentsPolicy, Mode as AgentMode, POLICY_TOOLS, SHARE as SHARE_POLICY, Verdict};
 pub use loader::{
     ConfigSource, PORT_OFFSET_ENV, affected_of, apply_port_offset, detected_notice,
     detected_notice_in, find_root, load, load_checked, load_or_detect, load_or_detect_in,

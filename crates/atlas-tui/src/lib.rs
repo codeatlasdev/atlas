@@ -5,6 +5,7 @@ pub mod headless;
 pub mod mcp;
 pub mod runner;
 pub mod runtime;
+pub mod share;
 pub(crate) mod sig;
 pub mod status;
 pub mod theme;

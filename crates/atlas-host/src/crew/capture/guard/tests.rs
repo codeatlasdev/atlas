@@ -354,14 +354,35 @@ async fn guard(table: String) -> Guard {
         .unwrap()
 }
 
+// The tunnel is proven by a request through it and the origin's answer: the proxy answers `200` to CONNECT once its
+// own connect succeeds, before the origin's accept loop has counted it, so a count read right after the `200` raced
+// under a loaded gate (left 1, right 2).
 #[tokio::test]
 async fn the_proxy_carries_a_request_to_the_askers_own_server_and_tunnels_to_it() {
     let (port, seen) = origin(ok_reply("A's own page")).await;
     let g = guard(tcp(&[("127.0.0.1", port, ME)])).await;
     let (status, _, body) = get_via(&g, &format!("http://127.0.0.1:{port}/index.html?x=1")).await;
     assert_eq!((status, body.as_str()), (200, "A's own page"));
-    let head = connect_via(&g, &format!("127.0.0.1:{port}")).await;
+    let mut c = TcpStream::connect(("127.0.0.1", g.port)).await.unwrap();
+    c.write_all(
+        format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes(),
+    )
+    .await
+    .unwrap();
+    let mut head = [0u8; 4096];
+    let n = c.read(&mut head).await.unwrap();
+    let head = String::from_utf8_lossy(&head[..n]).into_owned();
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    c.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        .await
+        .unwrap();
+    let mut through = Vec::new();
+    c.read_to_end(&mut through).await.unwrap();
+    assert!(
+        String::from_utf8_lossy(&through).ends_with("A's own page"),
+        "{}",
+        String::from_utf8_lossy(&through)
+    );
     assert_eq!(seen.load(Ordering::SeqCst), 2);
 }
 

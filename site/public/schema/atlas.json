@@ -257,6 +257,17 @@
             }
           ]
         },
+        "share": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Rule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`atlas_share`: open a public URL to a service (#882). **Denied unless allowed here** (`allow`, or\n`{ allow: [web] }`): a share puts the service on the internet, so `control:` does not open it."
+        },
         "start_service": {
           "anyOf": [
             {

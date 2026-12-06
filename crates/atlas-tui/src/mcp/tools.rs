@@ -79,6 +79,12 @@ const TOOLS: &[ToolDef] = &[
         control: None,
     },
     ToolDef {
+        name: "atlas_share",
+        description: "Open a PUBLIC https URL to one running service through a cloudflared quick tunnel (no account), for a webhook, a phone off the network or a reviewer: returns {service, url, provider, pid}. Idempotent: a service already shared returns its open share. The tunnel goes through the local proxy with the service's name as Host, so nothing restarts; it closes when the run stops serving the service, or with `stop: true`. Open shares are listed under `shares` in atlas_status. Denied to agents unless atlas.yaml allows it (`agents: { share: allow }` or `{ share: { allow: [web] } }`): the URL puts the service on the internet, so never open one the developer did not ask for. Needs `cloudflared` installed.",
+        schema: schema_share,
+        control: None,
+    },
+    ToolDef {
         name: "atlas_config_explain",
         description: "The config a run would use, before starting anything: per service {hostname, url, port, command {written, runs, source}, dir, depends_on, health, ready_log, enabled, autostart, env}, each value with its `source` (`atlas.yaml`, `atlas.local.yaml`, `auto` for a leased port, `env_files`, `atlas` for what atlas injects, `default`). `command.runs` is the command after `${service.field}` references and framework port flags. Env values that look secret are `[redacted]`. Pass `service` for one service.",
         schema: schema_explain,
@@ -218,6 +224,18 @@ fn schema_service() -> Value {
     })
 }
 
+fn schema_share() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "service": {"type": "string", "description": "Service name exactly as in atlas.yaml (see atlas_config)."},
+            "stop": {"type": "boolean", "description": "Close the service's open share instead of opening one."}
+        },
+        "required": ["service"],
+        "additionalProperties": false
+    })
+}
+
 fn schema_restart() -> Value {
     json!({
         "type": "object",
@@ -338,6 +356,7 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
         "atlas_logs_search" => search_tool(root, args),
         "atlas_config" => config_tool(root),
         "atlas_url" => url_tool(root, args),
+        "atlas_share" => share_tool(root, args, caller).await,
         "atlas_config_explain" => explain_tool(root, args),
         "atlas_hygiene" => hygiene_tool().await,
         "atlas_heavy_status" => heavy_status_tool(),
@@ -407,6 +426,7 @@ fn status_json(root: &Path) -> Value {
         }),
     };
     v["routes"] = routes_json(root);
+    v["shares"] = json!(crate::share::live(root));
     let setup = std::fs::read_to_string(
         crate::runtime::log_dir(root).join(crate::runtime::deps::SETUP_STATUS),
     )
@@ -637,6 +657,67 @@ pub(crate) fn url_tool(root: &Path, args: &Value) -> ToolResult {
         )),
         Err(status::UrlError::Config(e)) => Err(e),
     }
+}
+
+/// `atlas_share` (#882): `atlas share <service> --detach --json` (or `--stop`), after the `agents:` policy, which denies
+/// opening a share unless the project allows it. Closing one is always allowed: it only takes the service off the internet.
+async fn share_tool(root: &Path, args: &Value, caller: &Caller) -> ToolResult {
+    use crate::control::audit::{self, AuditEntry, Outcome};
+    let service = opt_str(args, "service")?.ok_or("missing required arg: service")?;
+    let stop = args.get("stop").and_then(Value::as_bool).unwrap_or(false);
+    let record = |result, detail: Option<String>| {
+        if caller.is_agent() {
+            audit::record(
+                &crate::runtime::log_dir(root),
+                &AuditEntry::new(
+                    caller,
+                    crate::config::SHARE_POLICY,
+                    service,
+                    args,
+                    result,
+                    detail,
+                ),
+            );
+        }
+    };
+    if caller.is_agent() && !stop {
+        // English: a program reads this.
+        let (cfg, _) = crate::config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
+            .map_err(|e| format!("{e:#}"))?;
+        if let crate::config::Verdict::Denied(msg) =
+            cfg.agents.decide(crate::config::SHARE_POLICY, service, &[])
+        {
+            record(Outcome::Denied, Some(msg.clone()));
+            return Err(msg);
+        }
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut cmd = tokio::process::Command::new(exe);
+    atlas_core::sys::CommandExt::no_window(&mut cmd)
+        .args([
+            "share",
+            service,
+            if stop { "--stop" } else { "--detach" },
+            "--json",
+            "--dir",
+        ])
+        .arg(root)
+        .env(atlas_core::lang::ENV, atlas_core::lang::DEFAULT)
+        .stdin(std::process::Stdio::null());
+    let out = cmd
+        .output()
+        .await
+        .map_err(|e| format!("cannot run atlas: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        record(Outcome::Error, Some(err.clone()));
+        return Err(err);
+    }
+    record(Outcome::Allowed, None);
+    if stop {
+        return Ok(json!({"service": service, "stopped": true}).to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 pub(crate) fn config_tool(root: &Path) -> ToolResult {
@@ -1030,6 +1111,7 @@ mod tests {
                 "atlas_logs_search",
                 "atlas_config",
                 "atlas_url",
+                "atlas_share",
                 "atlas_config_explain",
                 "atlas_up",
                 "atlas_reload",
@@ -1083,6 +1165,32 @@ mod tests {
         assert!(
             agent.contains("denies agents restart_service on api"),
             "{agent}"
+        );
+    }
+
+    // #882: a public share is opt-in. A project with no `agents:` block lets an agent restart services, but
+    // `atlas_share` is refused before any tunnel starts, and the refusal is in the audit trail.
+    #[tokio::test]
+    async fn an_agent_may_not_share_a_service_unless_the_project_allows_it() {
+        let d = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            d.path().join("atlas.yaml"),
+            "name: p\nservices:\n  web: { command: x, port: 4100 }\n",
+        )
+        .unwrap();
+        let err = call_with(
+            d.path(),
+            "atlas_share",
+            &json!({"service": "web"}),
+            &Caller::agent(Some("omp".into()), None),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("denies agents share on web"), "{err}");
+        let audit = std::fs::read_to_string(d.path().join(".logs/atlas-audit.log")).unwrap();
+        assert!(
+            audit.contains("\"tool\":\"share\"") && audit.contains("\"result\":\"denied\""),
+            "{audit}"
         );
     }
 

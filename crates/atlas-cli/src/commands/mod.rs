@@ -38,6 +38,7 @@ pub mod release;
 pub(crate) mod run_cache;
 pub mod self_update;
 pub mod setup;
+pub mod share;
 pub(crate) mod shellrc;
 pub mod skills;
 pub mod uninstall;

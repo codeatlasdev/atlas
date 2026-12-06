@@ -611,7 +611,7 @@ Unknown keys are config errors; so are a rule without `match`, a glob that does 
 
 ## agents
 
-What an AI agent may do through the [MCP control tools](mcp.md#agent-permissions-and-audit) (`atlas_restart_service`, `atlas_stop_service`, `atlas_start_service`, `atlas_run_action`, `atlas_up`, `atlas_reload`). Without an `agents:` block nothing is restricted. The one-line read-only switch:
+What an AI agent may do through the [MCP control tools](mcp.md#agent-permissions-and-audit) (`atlas_restart_service`, `atlas_stop_service`, `atlas_start_service`, `atlas_run_action`, `atlas_up`, `atlas_reload`, `atlas_share`). Without an `agents:` block nothing is restricted, except `atlas_share`. The one-line read-only switch:
 
 ```yaml
 agents:
@@ -624,6 +624,7 @@ agents:
 | `restart_service`, `stop_service`, `start_service` | `allow`, `deny`, `{ allow: [services] }` or `{ deny: [services] }` | Per tool. A list names services: `allow` admits only those, `deny` refuses only those. |
 | `run_action` | same | Lists name actions by key or label (case-insensitive), whichever the agent used. |
 | `up`, `reload` | `allow` \| `deny` | `atlas_up` (start the stack in the background) and `atlas_reload` (re-read `atlas.yaml`). Whole-stack tools: no lists. Allowed unless `control: deny` or this entry says otherwise. |
+| `share` | `allow`, `deny`, `{ allow: [services] }` or `{ deny: [services] }` | `atlas_share`: a public URL to a service. **Denied unless this entry allows it**, whatever `control:` says, because the URL puts the service on the internet. Closing a share is always allowed. |
 
 Precedence: the tool's own entry, then `control`, then allow. An empty `allow: []` refuses everything for that tool; an empty `deny: []` refuses nothing.
 

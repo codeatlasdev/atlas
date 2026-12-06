@@ -8,5 +8,8 @@
 	"cli_config_lang_arg_json": "Help line of the `json` argument of `atlas config lang`.",
 	"cli_config_lang_arg_tag": "Help line of the `tag` argument of `atlas config lang`.",
 	"cli_config_lang_arg_unset": "Help line of the `unset` argument of `atlas config lang`.",
+	"cli_config_migrate_about": "Short description of `atlas config migrate` in `--help`.",
+	"cli_config_migrate_arg_dry_run": "Help line of the `dry_run` argument of `atlas config migrate`.",
+	"cli_config_migrate_arg_json": "Help line of the `json` argument of `atlas config migrate`.",
 	"cli_config_schema_about": "Short description of `atlas config schema` in `--help`."
 }

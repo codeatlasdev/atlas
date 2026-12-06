@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- `atlas config migrate` rewrites values that repeat a service's port (`http://localhost:3001`) into references (`http://localhost:${api.port}`), in place with comments kept, so they follow `port: auto` and worktree offsets; `atlas config check` warns about each one. [#878](https://github.com/codeatlasdev/atlas/issues/878)
 - The JSON Schema of `atlas.yaml` is published at `https://atlas.codeatlas.com.br/schema/atlas.json`, and `atlas init` writes the `# yaml-language-server: $schema=` line that points at it, so editors and agents get autocomplete and validation with nothing to run. [#878](https://github.com/codeatlasdev/atlas/issues/878)
 - `atlas config explain [service]` and the MCP tool `atlas_config_explain` show the config a run would use: every value with the file it came from (`atlas.yaml`, `atlas.local.yaml`, an automatic port, an env file, Atlas itself, a default) and the command as it will run, before anything starts. Secret-looking env values are redacted. [#878](https://github.com/codeatlasdev/atlas/issues/878)
 - **`atlas.local.yaml` overrides any field of a service.** `env:`, `dir:`, `open_url:`, `ready:` and the rest work per machine, with the same checks as `atlas.yaml`; `env:` merges per variable, so a local file adds one without restating the shared ones ([#878](https://github.com/codeatlasdev/atlas/issues/878)).

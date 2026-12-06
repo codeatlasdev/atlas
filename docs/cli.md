@@ -318,11 +318,13 @@ Run a command through the **machine-wide task cache** so identical work never ru
 atlas config check [-d, --dir <DIR>]   # default .
 atlas config schema
 atlas config explain [SERVICE] [--json] [-d, --dir <DIR>]
+atlas config migrate [--dry-run] [--json] [-d, --dir <DIR>]
 ```
 
 - `check` validates `atlas.yaml` plus `atlas.local.yaml`. Prints `OK: <path> is valid` and exits `0`, or prints every error and exits `1`. A missing or unparsable file is an `error:` and exits `1`. Details: [Validation](configuration.md#validation).
 - `schema` prints the JSON Schema (draft-07) for `atlas.yaml` to stdout.
 - `explain` shows the config a run would use, before anything starts: for each service (or only `SERVICE`) its URL, port, directory, dependencies, probes and environment, each value with the place it came from (`atlas.yaml`, `atlas.local.yaml`, `auto` for a leased port, `env_files`, `atlas` for what Atlas injects, `default`), plus the command as written and as it will run (after `${api.url}` references and framework port flags). Env values that look secret show `[redacted]`. `--json` prints what the MCP tool [`atlas_config_explain`](mcp.md#atlas_config_explain) returns. Exit `3` when no service has that name (the error lists the real ones).
+- `migrate` rewrites each value in `env:` or `command:` that repeats a service's fixed port (`http://localhost:3001`) into a reference to it (`http://localhost:${api.port}`), in place: comments and layout stay, and an edit is kept only when the file reads back equal once the reference is filled in ([References between services](configuration.md#references-between-services)). `--dry-run` writes nothing; `--json` prints `{file, written, edits: [{line, path, from, to}], skipped: [...]}`. A second run finds nothing to do.
 
 ## `atlas crew`
 

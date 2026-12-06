@@ -1657,3 +1657,60 @@ fn a_reference_typo_fails_with_a_suggestion_and_self_only_means_something_in_a_s
     );
     assert_eq!(errors[0].path, "actions[0].command");
 }
+
+// #878: `atlas.local.yaml` overrides any field of a service; `env:` merges per variable, so a machine adds one without
+// restating the shared ones.
+#[test]
+fn atlas_local_yaml_overrides_any_service_field_and_merges_env_per_variable() {
+    let dir = TempDir::new().unwrap();
+    write_config(
+        &dir,
+        "atlas.yaml",
+        "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n    dir: apps/api\n    env: { SHARED: one, KEEP: yes }\n",
+    );
+    write_config(
+        &dir,
+        "atlas.local.yaml",
+        "services:\n  api:\n    dir: apps/api-local\n    open_url: http://localhost:3001/docs\n    env: { SHARED: two, DEBUG: \"1\" }\n  ghost:\n    command: x\n",
+    );
+    let (cfg, errors) = load_checked(dir.path()).unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    let api = &cfg.services["api"];
+    assert_eq!(api.dir.as_deref(), Some("apps/api-local"));
+    assert_eq!(api.open_url.as_deref(), Some("http://localhost:3001/docs"));
+    assert_eq!(
+        (
+            api.env["SHARED"].as_str(),
+            api.env["KEEP"].as_str(),
+            api.env["DEBUG"].as_str()
+        ),
+        ("two", "yes", "1")
+    );
+    assert_eq!(
+        api.command.as_deref(),
+        Some("a"),
+        "fields the local file does not name stay"
+    );
+    assert!(
+        !cfg.services.contains_key("ghost"),
+        "a local file cannot add a service"
+    );
+}
+
+#[test]
+fn a_wrong_type_in_atlas_local_yaml_names_that_file() {
+    let dir = TempDir::new().unwrap();
+    write_config(
+        &dir,
+        "atlas.yaml",
+        "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n",
+    );
+    write_config(
+        &dir,
+        "atlas.local.yaml",
+        "services:\n  api:\n    port: lots\n",
+    );
+    let err = format!("{:#}", load_checked(dir.path()).unwrap_err());
+    assert!(err.starts_with("atlas.local.yaml:"), "{err}");
+    assert!(err.contains("a port number (1-65535) or `auto`"), "{err}");
+}

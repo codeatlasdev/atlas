@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- `atlas config explain [service]` and the MCP tool `atlas_config_explain` show the config a run would use: every value with the file it came from (`atlas.yaml`, `atlas.local.yaml`, an automatic port, an env file, Atlas itself, a default) and the command as it will run, before anything starts. Secret-looking env values are redacted. [#878](https://github.com/codeatlasdev/atlas/issues/878)
 - **`atlas.local.yaml` overrides any field of a service.** `env:`, `dir:`, `open_url:`, `ready:` and the rest work per machine, with the same checks as `atlas.yaml`; `env:` merges per variable, so a local file adds one without restating the shared ones ([#878](https://github.com/codeatlasdev/atlas/issues/878)).
 - **The proxy waits for a restarting service and explains a failure.** A request to a service that is starting waits for it (up to 30 s) instead of failing, and a `502` carries the service's state, exit code, last 20 log lines and the next step ([#877](https://github.com/codeatlasdev/atlas/issues/877)).
 - **`port: auto` works for servers that ignore `PORT`.** Vite, VitePress, React Router, Astro, Rsbuild, Angular, Expo, React Native and Wrangler get the leased port (and the loopback host) as flags when their command is a plain call, including `npm|pnpm|yarn|bun run <script>` whose script is one of them. Compound commands, commands that already pass a port and fixed ports are left as written ([#872](https://github.com/codeatlasdev/atlas/issues/872)).

@@ -132,7 +132,7 @@ pub(super) fn mark_awaited_oneshots(
 }
 
 /// Every service's address, by name.
-pub(super) fn addresses_of(
+pub(crate) fn addresses_of(
     config: &ProjectConfig,
 ) -> HashMap<String, atlas_core::address::ServiceAddress> {
     let scope = config.address_scope();

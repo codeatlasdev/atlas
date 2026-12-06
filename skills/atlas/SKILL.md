@@ -31,6 +31,7 @@ Atlas boots a project's dev stack from `atlas.yaml` (services in dependency orde
 | `atlas_metrics` | `service`, `last?` | no: the memory series of one service (`samples` = `[unix_s, rss_bytes]`, `rss_bytes`/`min_bytes`/`max_bytes`, `trend`, `budget_state`, `leak`), to measure before/after a change instead of sampling with `ps`; `running: false` = the series of the last run |
 | `atlas_config` | none | no |
 | `atlas_url` | `service` | no |
+| `atlas_config_explain` | `service?` | no: the resolved config, each value with its source file, and the command as it will run; use it before guessing why a value is what it is |
 | `atlas_logs` | `service?` (a service, `action:<label>`, or `audit` for the audit trail of control calls), `lines?` (1-2000, default 100), `since_minutes?`, `level?` (`error` or `warn`) | no |
 | `atlas_logs_search` | `query` (substring or `/regex/`), `service?`, `limit?` (1-500, default 50), `include_previous?` | no |
 | `atlas_up` | `wait_ready?`, `timeout_s?` | no: starts it. Returns the `atlas_status` JSON plus `started` (false = it was running already); `wait_ready: true` blocks until every service is ready |
@@ -74,6 +75,7 @@ Keep `timeout_s` at 25 or less unless the MCP client timeout was raised (OMP def
 | Service log | `.logs/<service>.log`, previous run `.logs/<service>.prev.log` |
 | Action output | `.logs/action-<slug>.log` |
 | Validate config | `atlas config check` |
+| Where a value came from, the command that will run | `atlas config explain [service] [--json]` |
 
 Without MCP you can neither start nor restart anything; tell the user what to press or run (table below). File formats and failure patterns: [logs.md](logs.md).
 

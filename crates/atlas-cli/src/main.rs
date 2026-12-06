@@ -60,7 +60,7 @@ enum Commands {
     /// Initialize atlas.yaml for the current project
     Init(commands::init::InitArgs),
 
-    /// Validate atlas.yaml, print its JSON Schema or set the display language
+    /// Validate atlas.yaml, explain the resolved config, print its JSON Schema or set the display language
     Config {
         #[command(subcommand)]
         command: commands::config::ConfigCommands,

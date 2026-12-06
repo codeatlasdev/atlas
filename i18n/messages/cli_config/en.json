@@ -1,6 +1,9 @@
 {
-	"cli_config_about": "Validate atlas.yaml, print its JSON Schema or set the display language",
+	"cli_config_about": "Validate atlas.yaml, explain the resolved config, print its JSON Schema or set the display language",
 	"cli_config_check_about": "Validate atlas.yaml (+ atlas.local.yaml); prints OK or every error, exit 1 on errors",
+	"cli_config_explain_about": "Show the config a run would use: every value with the file that set it, and the command that will run",
+	"cli_config_explain_arg_json": "Print it as JSON (what the MCP tool atlas_config_explain returns)",
+	"cli_config_explain_arg_service": "Only this service",
 	"cli_config_lang_about": "Show or set the display language (en, pt-BR); `ATLAS_LANG` overrides it per command",
 	"cli_config_lang_arg_json": "Print JSON (language, source, preference, supported); machine output is never translated",
 	"cli_config_lang_arg_tag": "Language to save in ~/.atlas/language (en, pt-BR); omit to show the current one",

@@ -690,22 +690,22 @@ Built-in keys (never usable as `open_key` or action `key`): `0-9 j k g G f v E M
 
 ## JSON Schema (editor autocomplete)
 
-```bash
-atlas config schema > .atlas.schema.json
-```
-
-Add this as the first line of `atlas.yaml` (works with the YAML language server and the VS Code YAML extension):
+`atlas init` writes this as the first line of `atlas.yaml`; add it to an existing file (works with the YAML language server, the VS Code YAML extension and any agent that reads it):
 
 ```yaml
-# yaml-language-server: $schema=.atlas.schema.json
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
 ```
 
-Regenerate after `atlas update` to pick up new fields. Commit or gitignore the schema file as you prefer.
+The site serves the schema of the latest release. To pin the schema of the `atlas` you have installed (a newer or older build), write it to a file and point the line at that instead:
+
+```bash
+atlas config schema > .atlas.schema.json   # then: # yaml-language-server: $schema=.atlas.schema.json
+```
 
 ## Full example
 
 ```yaml
-# yaml-language-server: $schema=.atlas.schema.json
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
 name: shop
 pre_command: bun install
 env_files: [.env]

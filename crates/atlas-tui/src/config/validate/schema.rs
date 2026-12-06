@@ -21,9 +21,13 @@ fn generator() -> schemars::SchemaGenerator {
     schemars::generate::SchemaSettings::draft07().into_generator()
 }
 
-/// JSON Schema (draft-07) for atlas.yaml, pretty-printed.
+/// JSON Schema (draft-07) for atlas.yaml, pretty-printed, keys sorted: serde_json keeps insertion order when another
+/// crate of the build turns on its `preserve_order` feature, and the published copy must not depend on the build.
 pub fn json_schema() -> String {
-    let schema = generator().into_root_schema_for::<ProjectConfig>();
+    let mut schema = generator()
+        .into_root_schema_for::<ProjectConfig>()
+        .to_value();
+    schema.sort_all_objects();
     serde_json::to_string_pretty(&schema).unwrap_or_default()
 }
 

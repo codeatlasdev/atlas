@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
 # Atlas, developed with Atlas. `atlas dev` starts the runner; `lab` and `site` start on demand: `atlas dev lab`,
 # `l`/`w` in the TUI, or atlas_start_service lab. Agents use the same services and
 # actions through MCP (atlas_status, atlas_run_action, atlas_logs_search) instead of remembering scripts.

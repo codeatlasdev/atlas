@@ -17,6 +17,13 @@
 /fonts/*
   Cache-Control: public, max-age=31536000, immutable
 
+# The JSON Schema of atlas.yaml, named by the `# yaml-language-server: $schema=` line `atlas init` writes. Editors fetch
+# it from any origin.
+/schema/*
+  Content-Type: application/json; charset=utf-8
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=300
+
 # Markdown for agents (docs pages as /docs/<slug>.md) and the llms files: plain UTF-8 text, never rendered as HTML, indexable.
 # `Vary: Accept` is on the HTML docs pages (functions/docs/[[path]].ts), which can answer with the markdown instead.
 /docs/*.md

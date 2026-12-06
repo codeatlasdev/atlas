@@ -183,7 +183,10 @@ mod tests {
             .into_owned();
         let detected = read_config_text(root.path()).unwrap();
         assert!(
-            detected.starts_with(&format!("name: {folder}\n")),
+            detected.starts_with(&format!(
+                "{}name: {folder}\n",
+                atlas_core::domain::project::SCHEMA_HEADER
+            )),
             "{detected}"
         );
         assert!(

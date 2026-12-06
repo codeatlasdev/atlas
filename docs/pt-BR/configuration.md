@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "48f2d94ab820c2b44e4fbd30b0e67d9d9b7dbeb5"
+source_sha: "aacbf559389485f83ddcb0c33b5c65e84ebb66b6"
 translation: machine
 ---
 
@@ -613,7 +613,7 @@ Chaves desconhecidas são erros de config; também são uma regra sem `match`, u
 
 ## agents
 
-O que um agente de IA pode fazer pelas [ferramentas de controle do MCP](mcp.md#permissões-do-agente-e-auditoria) (`atlas_restart_service`, `atlas_stop_service`, `atlas_start_service`, `atlas_run_action`, `atlas_up`, `atlas_reload`). Sem um bloco `agents:`, nada é restrito. A chave de uma linha para deixar só com leitura:
+O que um agente de IA pode fazer pelas [ferramentas de controle do MCP](mcp.md#permissões-do-agente-e-auditoria) (`atlas_restart_service`, `atlas_stop_service`, `atlas_start_service`, `atlas_run_action`, `atlas_up`, `atlas_reload`, `atlas_share`). Sem um bloco `agents:`, nada é restrito, exceto o `atlas_share`. A chave de uma linha para deixar só com leitura:
 
 ```yaml
 agents:
@@ -626,6 +626,7 @@ agents:
 | `restart_service`, `stop_service`, `start_service` | `allow`, `deny`, `{ allow: [services] }` ou `{ deny: [services] }` | Por ferramenta. Uma lista nomeia serviços: `allow` admite só esses, `deny` recusa só esses. |
 | `run_action` | igual | As listas nomeiam ações por key ou label (sem diferenciar maiúsculas), o que o agente usou. |
 | `up`, `reload` | `allow` \| `deny` | `atlas_up` (inicia a stack em segundo plano) e `atlas_reload` (relê o `atlas.yaml`). Ferramentas da stack inteira: sem listas. Permitidas, a menos que `control: deny` ou esta entrada diga o contrário. |
+| `share` | `allow`, `deny`, `{ allow: [services] }` ou `{ deny: [services] }` | `atlas_share`: uma URL pública para um serviço. **Negado a menos que esta entrada permita**, diga o `control:` o que disser, porque a URL coloca o serviço na internet. Fechar um compartilhamento é sempre permitido. |
 
 Precedência: a entrada própria da ferramenta, depois `control`, depois allow. Um `allow: []` vazio recusa tudo naquela ferramenta; um `deny: []` vazio não recusa nada.
 

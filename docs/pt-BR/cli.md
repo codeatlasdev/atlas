@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "a10b19a3569ec639ddb26f9e64a0fd57b27ed813"
+source_sha: "ef79c99832f77e0bf514949c8900ab482b185845"
 translation: machine
 ---
 
@@ -260,6 +260,14 @@ atlas url <service> [--json] [--running] [-d, --dir <DIR>]
 ```
 
 Mostra onde um serviço responde, e nada mais, para scripts usarem: `open $(atlas url web)`, `curl "$(atlas url api)/health"`. Enquanto o `atlas dev` serve o projeto pelo [proxy local](#atlas-proxy), é o nome do serviço (`http://api.shop.localhost:7980`), senão `http://localhost:<port>`. `--json` mostra `{service, hostname, url, port, state}` (o que a ferramenta MCP [`atlas_url`](mcp.md#atlas_url) retorna). Códigos de saída: `0` mostrou, `1` o serviço não tem porta ou (`--running`) não está rodando, `3` nenhum serviço tem esse nome (o erro lista os nomes reais).
+
+## `atlas share`
+
+```text
+atlas share <service> [--json] [--detach] [--stop] [-d, --dir <DIR>]
+```
+
+Uma URL pública `https://….trycloudflare.com` para um serviço em execução, para um webhook, um celular fora da rede ou alguém revisar ([#882](https://github.com/codeatlasdev/atlas/issues/882)). Roda um quick tunnel do [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) (sem conta) até o [proxy local](#atlas-proxy), com o nome do serviço como `Host`, então o servidor de dev vê o nome que já aceita e nada reinicia. Mostra a URL (`--json`: `{service, url, provider, pid}`) e fica aberto até Ctrl-C, `atlas share <service> --stop`, ou até o `atlas dev` deixar de servir o serviço. `--detach` deixa em segundo plano (saída em `.logs/share-<service>.log`) e retorna quando a URL é conhecida. Um serviço já compartilhado mostra o compartilhamento aberto. Os compartilhamentos abertos ficam em `.logs/.shares.json` e em `shares` no [`atlas_status`](mcp.md#atlas_status). Falha quando o `atlas dev` não serve o serviço pelo proxy, ou quando o `cloudflared` não está instalado; o erro diz o que rodar. Agentes usam [`atlas_share`](mcp.md#atlas_share), negado a menos que [`agents: { share: allow }`](configuration.md#agents).
 
 ## `atlas proxy`
 

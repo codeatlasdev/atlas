@@ -28,6 +28,9 @@ pub const POLICY_TOOLS: [&str; 6] = [
     "reload",
 ];
 
+/// The policy entry of `atlas_share`, the one tool that is denied to agents unless allowed.
+pub const SHARE: &str = "share";
+
 /// Allow or deny, for a whole tool.
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -77,6 +80,9 @@ pub struct AgentsPolicy {
     /// `atlas_reload`: re-read `atlas.yaml` and restart the services whose block changed.
     /// `allow` (default) or `deny`.
     pub reload: Option<Mode>,
+    /// `atlas_share`: open a public URL to a service (#882). **Denied unless allowed here** (`allow`, or
+    /// `{ allow: [web] }`): a share puts the service on the internet, so `control:` does not open it.
+    pub share: Option<Rule>,
 }
 
 /// Outcome of [`AgentsPolicy::decide`].
@@ -94,6 +100,7 @@ impl AgentsPolicy {
             "stop_service" => self.stop_service.as_ref(),
             "start_service" => self.start_service.as_ref(),
             "run_action" => self.run_action.as_ref(),
+            "share" => self.share.as_ref(),
             _ => None,
         }
     }
@@ -129,6 +136,8 @@ impl AgentsPolicy {
             Some(Rule::Mode(m)) => *m == Mode::Allow,
             Some(Rule::Allow(a)) => listed(&a.allow),
             Some(Rule::Deny(d)) => !listed(&d.deny),
+            // A public share is opt-in: no entry is a no, whatever `control:` says.
+            None if tool == SHARE => false,
             None => self.control != Some(Mode::Deny),
         };
         if allowed {
@@ -287,5 +296,17 @@ mod tests {
         let cfg: crate::config::ProjectConfig =
             serde_norway::from_str("name: p\nservices: { api: { command: x } }").unwrap();
         assert!(cfg.agents.is_open());
+    }
+
+    // #882: a share puts a service on the internet, so an agent needs it allowed by name or by tool; `control: allow`
+    // or no policy at all is not enough.
+    #[test]
+    fn share_is_denied_to_agents_unless_the_project_allows_it() {
+        assert!(!allowed(&AgentsPolicy::default(), SHARE, "web"));
+        assert!(!allowed(&policy("control: allow"), SHARE, "web"));
+        assert!(allowed(&policy("share: allow"), SHARE, "web"));
+        let only_web = policy("share: { allow: [web] }");
+        assert!(allowed(&only_web, SHARE, "web"));
+        assert!(!allowed(&only_web, SHARE, "admin"));
     }
 }

@@ -38,11 +38,14 @@
 			}
 		}
 	],
+	"tui_config_problems_host_invalid": "'{host}' has no ASCII letter or digit to make a hostname from",
+	"tui_config_problems_hostname_duplicate": "hostname {hostname} is also used by '{other}': change `host:`",
 	"tui_config_problems_key_builtin": "key '{key}' is a built-in dashboard key",
 	"tui_config_problems_memory_warn_above_max": "must be below max_memory ({max_memory})",
 	"tui_config_problems_not_saved": "not saved: {count} problem(s), first: {path} {message}",
 	"tui_config_problems_open_tunnel_without_tunnel": "action '{action}' sets open_tunnel: true but there is no `tunnel:` block",
 	"tui_config_problems_port_duplicate": "port {port} is also used by '{other}'",
+	"tui_config_problems_primary_no_port": "'{service}' has no `port`, so it has nothing to serve at the project's hostname",
 	"tui_config_problems_ready_exclusive": "set exactly one of `http` (path or URL) or `command`",
 	"tui_config_problems_ready_log_regex": "invalid regex: {detail}",
 	"tui_config_problems_remote_command": "a remote service runs no local command: remove `command`",

@@ -166,6 +166,7 @@ fn parse_checked(
     }
 
     apply_defaults(&mut config);
+    config.worktree_label = atlas_core::address::worktree_label(root_dir);
     errors.extend(validate::semantic(&config));
     if let Some(n) = std::env::var(PORT_OFFSET_ENV)
         .ok()

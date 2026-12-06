@@ -29,6 +29,7 @@ Every run on a detected config prints one line, e.g. `no atlas.yaml: using detec
 |---|---|---|---|
 | `name` | string | **required** | Project name (shown in the TUI, used in copied logs, returned by MCP). |
 | `services` | map | **required** | Service name → [service definition](#services). Order in the file does not matter; Atlas sorts by `depends_on`. |
+| `primary` | service name | the only service with a `port` | The service that gets the project's bare hostname. See [Hostnames](#hostnames). |
 | `pre_command` | string | auto-detect | Shell command run in the background before the dashboard needs dependencies. See [pre_command](#pre_command). |
 | `pre_command_when` | `always` \| `lockfile` | `always` with a `pre_command`; `lockfile` when auto-detecting | When `pre_command` runs. See [pre_command](#pre_command). |
 | `profiles` | map | `{}` | Named service groups for `atlas dev --profile NAME`. See [profiles](#profiles). |
@@ -102,6 +103,7 @@ services:
 | `env` | map string→string | `{}` | Extra environment variables for this service only. |
 | `open_key` | single character | none | Dashboard key that opens the service in the browser. |
 | `open_url` | string | `http://localhost:<port>` | URL opened by `open_key` instead of the default. |
+| `host` | string | the service name | Replaces the service name in its [hostname](#hostnames): `host: www` gives `www.shop.localhost`. |
 | `hide_logs` | bool | `false` | No dedicated tab for this service, and its lines are left out of the **All** tab. Use for quiet infra like databases. Logs are still written to `.logs/<name>.log`. |
 | `lock_file` | string | none | Path (relative to project root) to a JSON file holding `{"pid": N}`, e.g. `apps/ai/.mastra/dev.lock`. Atlas cleans stale locks before the service starts, see [lock files](runtime.md#lock-files-lock_file). |
 | `max_memory` | size (`512M`, `4G`) | none | Hard memory ceiling for the service's whole process tree. Atlas samples memory and CPU every 5 s (on macOS the physical footprint, compressed pages included, as in Activity Monitor); over the ceiling for two samples in a row, `on_memory_max` decides: `restart` (default) restarts it with an alert and, after 3 restarts in a run, stops it and marks it failed; `notify` only alerts. A guard for leaking dev servers. See [Memory](#memory). Usage is shown per service in Atlas Desktop and in `atlas_status` (`mem_mb`, `cpu`). |
@@ -255,6 +257,21 @@ services:
 - The counter resets after the service stays `running` for 60 s.
 - While waiting, the sidebar shows `↳ restarting in 4s (2/5)`; afterwards `↳ restarted ×N`. When the budget is spent the service is `failed` with `gave up after N restarts`.
 - Avoid `restart: always` on a one-shot task: it is relaunched after every success.
+
+### Hostnames
+
+Every service has a stable hostname built from the project `name`, the service and the checkout: `<service>.<project>.localhost`. The `primary` service gets the bare `<project>.localhost`. In a linked git worktree the worktree's directory name joins the project label, so two checkouts never share a name: `api.shop--coral.localhost`. Names are lowercased and anything but ASCII letters and digits becomes `-` (`API_v1` gives `api-v1`); a label over 63 characters is shortened with a stable hash, and so is a name whose label another service already has (`dev:2` next to `dev-2`), so two services never share a hostname. `ATLAS_URL_PREFIX` replaces the worktree label, and set to empty it removes it.
+
+```yaml
+name: shop
+primary: web          # web → shop.localhost
+services:
+  web: { command: bun run dev, port: 3000 }
+  api: { command: bun run api, port: 3001 }                 # api.shop.localhost
+  docs: { command: bun run docs, port: 3002, host: guide }  # guide.shop.localhost
+```
+
+`atlas config check` fails when a `host:` takes another service's hostname or `primary` names a service without a `port`. Today the hostname is the service's identity; URLs still use `http://localhost:<port>` until the local proxy serves these names ([#874](https://github.com/codeatlasdev/atlas/issues/874)).
 
 ### Remote services
 

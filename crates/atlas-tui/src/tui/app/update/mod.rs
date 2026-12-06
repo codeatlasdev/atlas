@@ -168,18 +168,21 @@ impl App {
         self.update_announced = Some(version);
     }
 
-    /// URL for an `open_key` service: `open_url` from atlas.yaml wins,
-    /// otherwise `http://localhost:<port>`.
+    /// URL for an `open_key` service: `open_url` from atlas.yaml wins, otherwise the service's address
+    /// (`ProjectConfig::address`), with the runtime's `port` (an `ATLAS_PORT_OFFSET` or a live port beats the file).
     pub(in crate::tui::app) fn service_open_url(&self, name: &str, port: Option<u16>) -> String {
-        self.config
-            .services
-            .get(name)
+        let def = self.config.services.get(name);
+        if let Some(u) = def
             .and_then(|d| d.open_url.clone())
             .filter(|u| !u.is_empty())
-            .unwrap_or_else(|| {
-                port.map(|p| format!("http://localhost:{p}"))
-                    .unwrap_or_else(|| "http://localhost".to_string())
-            })
+        {
+            return u;
+        }
+        self.config
+            .address_scope()
+            .address(name, port)
+            .url
+            .unwrap_or_else(|| "http://localhost".to_string())
     }
 }
 

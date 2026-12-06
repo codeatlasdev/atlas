@@ -1442,6 +1442,92 @@ fn test_schema_lists_worktree_package_store() {
     );
 }
 
+// #870: every surface gets a service's hostname from `ProjectConfig::address`; these pin what the loader feeds it.
+#[test]
+fn the_only_service_with_a_port_is_primary_unless_primary_says_otherwise() {
+    let dir = TempDir::new().unwrap();
+    let yaml = "name: Shop\nservices:\n  web:\n    command: w\n    port: 3000\n  worker:\n    command: k\n";
+    write_config(&dir, "atlas.yaml", yaml);
+    let cfg = load(dir.path()).unwrap();
+    assert_eq!(cfg.address("web").unwrap().hostname, "shop.localhost");
+    assert_eq!(cfg.address("worker").unwrap().url, None);
+
+    let two = format!("{yaml}  api:\n    command: a\n    port: 3001\n");
+    write_config(&dir, "atlas.yaml", &two);
+    let cfg = load(dir.path()).unwrap();
+    assert_eq!(cfg.address("web").unwrap().hostname, "web.shop.localhost");
+
+    write_config(&dir, "atlas.yaml", &format!("primary: api\n{two}"));
+    let cfg = load(dir.path()).unwrap();
+    assert_eq!(cfg.address("api").unwrap().hostname, "shop.localhost");
+    assert_eq!(cfg.address("web").unwrap().hostname, "web.shop.localhost");
+}
+
+#[test]
+fn a_linked_worktree_checkout_gets_its_own_hostnames() {
+    let tmp = TempDir::new().unwrap();
+    let wt = tmp.path().join("coral");
+    fs::create_dir_all(&wt).unwrap();
+    fs::write(wt.join(".git"), "gitdir: /elsewhere/.git/worktrees/coral\n").unwrap();
+    fs::write(
+        wt.join("atlas.yaml"),
+        "name: shop\nservices:\n  api:\n    command: a\n    port: 3001\n  web:\n    command: w\n    port: 3000\n",
+    )
+    .unwrap();
+    let cfg = load(&wt).unwrap();
+    assert_eq!(
+        cfg.address("api").unwrap().hostname,
+        "api.shop--coral.localhost"
+    );
+}
+
+#[test]
+fn a_primary_typo_is_named_with_a_suggestion_and_host_resolves_a_hostname_clash() {
+    let dir = TempDir::new().unwrap();
+    write_config(
+        &dir,
+        "atlas.yaml",
+        "name: p\nprimary: wev\nservices:\n  web:\n    command: w\n    port: 3000\n",
+    );
+    let (_, errors) = load_checked(dir.path()).unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].path, "primary");
+    assert_eq!(errors[0].code, "config.unknown_service_suggest");
+    assert_eq!(errors[0].args["suggestion"], "web");
+
+    // Derived names never clash (`api_v1` and `api-v1` load, each with its own hostname); a `host:` that takes
+    // another service's hostname is an error, and changing it fixes it.
+    let derived = "name: p\nservices:\n  api_v1:\n    command: a\n    port: 3001\n  api-v1:\n    command: b\n    port: 3002\n";
+    write_config(&dir, "atlas.yaml", derived);
+    let (cfg, errors) = load_checked(dir.path()).unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        cfg.address("api-v1").unwrap().hostname,
+        "api-v1.p.localhost"
+    );
+    assert_ne!(
+        cfg.address("api_v1").unwrap().hostname,
+        "api-v1.p.localhost"
+    );
+
+    let clash = "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n  web:\n    command: b\n    port: 3002\n    host: api\n";
+    write_config(&dir, "atlas.yaml", clash);
+    let (_, errors) = load_checked(dir.path()).unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].code, "config.hostname_duplicate");
+    assert_eq!(errors[0].args["hostname"], "api.p.localhost");
+    write_config(&dir, "atlas.yaml", &clash.replace("host: api", "host: www"));
+    let (cfg, errors) = load_checked(dir.path()).unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(cfg.address("web").unwrap().hostname, "www.p.localhost");
+    // A `host:` never pushes a derived name aside: `api_v1` keeps `api-v1`, so `host: api-v1` elsewhere is a clash.
+    let onto_derived = "name: p\nservices:\n  api_v1:\n    command: a\n    port: 3001\n  web:\n    command: b\n    port: 3002\n    host: api-v1\n";
+    write_config(&dir, "atlas.yaml", onto_derived);
+    let (_, errors) = load_checked(dir.path()).unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].args["hostname"], "api-v1.p.localhost");
+}
+
 // Incident: the repo's own atlas.yaml gave an action the built-in key `S` (#471) and stayed unloadable for weeks:
 // `atlas dev`, `atlas_config` and every MCP control tool refused this project while the gate stayed green (#868).
 // The copy in a temp dir keeps a developer's own atlas.local.yaml out of the check.

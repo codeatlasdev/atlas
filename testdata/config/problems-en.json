@@ -261,5 +261,23 @@
       "services.web.depends_on.worker: 'healthy' on 'worker' only waits for it to stay alive for 2s: 'worker' has no port, health or ready_log"
     ],
     "errors": "0 config errors:"
+  },
+  "43 config.primary_no_port": {
+    "display": [
+      "primary: 'worker' has no `port`, so it has nothing to serve at the project's hostname"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: primary: 'worker' has no `port`, so it has nothing to serve at the project's hostname"
+  },
+  "44 config.host_invalid": {
+    "display": [
+      "services.web.host: '__' has no ASCII letter or digit to make a hostname from"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: services.web.host: '__' has no ASCII letter or digit to make a hostname from"
+  },
+  "45 config.hostname_duplicate": {
+    "display": [
+      "services.web: hostname api.p.localhost is also used by 'api': change `host:`"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: services.web: hostname api.p.localhost is also used by 'api': change `host:`"
   }
 }

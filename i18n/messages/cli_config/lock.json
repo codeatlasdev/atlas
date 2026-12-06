@@ -1,7 +1,10 @@
 {
   "pt-BR": {
-    "cli_config_about": "b86181d64278",
+    "cli_config_about": "da86a82e9b5a",
     "cli_config_check_about": "93c19ff062cc",
+    "cli_config_explain_about": "464b2270a408",
+    "cli_config_explain_arg_json": "8a90856a9773",
+    "cli_config_explain_arg_service": "1e88045beba4",
     "cli_config_lang_about": "fbeec65962ae",
     "cli_config_lang_arg_json": "a61c3fe92d70",
     "cli_config_lang_arg_tag": "fe362f3eaf08",

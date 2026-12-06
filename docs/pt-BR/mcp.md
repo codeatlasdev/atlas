@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "549d15826ea88c6485daa18c4c7b7530bc1f1f6b"
+source_sha: "08219ecefb16057848c0d46dddfb8db7affbdb33"
 translation: machine
 ---
 
@@ -96,6 +96,7 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_logs_search`](#atlas_logs_search) | `query`, `service?`, `limit?`, `include_previous?` | não |
 | [`atlas_config`](#atlas_config) | nenhum | não |
 | [`atlas_url`](#atlas_url) | `service` | não |
+| [`atlas_config_explain`](#atlas_config_explain) | `service?` | não |
 | [`atlas_up`](#atlas_up) | `wait_ready?`, `timeout_s?` | não: inicia |
 | [`atlas_reload`](#atlas_reload) | nenhum | sim (um runner) |
 | [`atlas_restart_service`](#atlas_restart_service--atlas_stop_service--atlas_start_service) | `service`, `wait?`, `timeout_s?` | sim |
@@ -168,6 +169,10 @@ Um serviço travado fica assim (`note` é `unhealthy for 42s: 3 missed probes`):
 ### `atlas_url`
 
 Onde um serviço responde: `{service, hostname, url, port, state}`. `url` é o [nome](configuration.md#hostnames) do serviço pelo [proxy local](cli.md#atlas-proxy) enquanto o `atlas dev` o serve (`http://api.shop.localhost:7980`), senão `http://localhost:<port>`, e `null` para um serviço sem porta. `state` é o estado do serviço na execução ao vivo, `null` quando o `atlas dev` não está rodando (a URL é então a que a configuração serviria). Um nome desconhecido é um erro que lista os nomes reais. Use-o em vez de adivinhar `localhost:<port>`; as linhas de `atlas_status` e os serviços de `atlas_config` trazem os mesmos `hostname` e `url`.
+
+### `atlas_config_explain`
+
+A configuração que uma execução usaria, antes de iniciar qualquer coisa ([#878](https://github.com/codeatlasdev/atlas/issues/878)): por serviço `{hostname, url, port, command, dir, depends_on, health, ready_log, enabled, autostart, env}`, cada valor como `{value, source}`. `source` é `atlas.yaml`, `atlas.local.yaml`, `auto` (uma [`port: auto`](configuration.md#portas-automáticas) alugada), `env_files`, `atlas` (o que o Atlas injeta: `PORT`, `ATLAS_URL_<SERVICE>`) ou `default`. `command` é `{written, runs, source}`: `runs` é o comando depois das referências `${service.field}` e das flags de porta dos frameworks, o que o processo vai ser. Valores de env que parecem segredo aparecem como `[redacted]`. `service` limita a um serviço; um nome desconhecido é um erro que lista os nomes reais. O mesmo JSON de `atlas config explain --json`.
 
 ### `atlas_metrics`
 

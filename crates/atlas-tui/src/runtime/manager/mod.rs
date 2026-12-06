@@ -45,6 +45,7 @@ mod tests;
 pub(crate) use disk_log::{append_mark, log_file_stem, open_stream_log, rotate_stream_log};
 
 pub(crate) use devices::{parse_devicectl_json, parse_simctl_json};
+pub(crate) use graph::addresses_of;
 pub use mem_watch::MemoryFacts;
 pub use mirror::{MirrorFacts, UnhealthyReport};
 pub use reload::ReloadReport;

@@ -1,6 +1,7 @@
 pub mod adhoc;
 mod affected;
 mod agents;
+pub mod explain;
 mod loader;
 mod project;
 pub mod refs;

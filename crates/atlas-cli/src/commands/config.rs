@@ -14,6 +14,16 @@ pub enum ConfigCommands {
     },
     /// Print the JSON Schema for atlas.yaml to stdout
     Schema,
+    /// Show the config a run would use: every value with the file that set it, and the command that will run
+    Explain {
+        /// Only this service
+        service: Option<String>,
+        /// Print it as JSON (what the MCP tool atlas_config_explain returns)
+        #[arg(long)]
+        json: bool,
+        #[arg(short, long, default_value = ".")]
+        dir: String,
+    },
     /// Show or set the display language (en, pt-BR); `ATLAS_LANG` overrides it per command
     Lang {
         /// Language to save in ~/.atlas/language (en, pt-BR); omit to show the current one
@@ -26,6 +36,49 @@ pub enum ConfigCommands {
         #[arg(long, conflicts_with_all = ["tag", "unset"])]
         json: bool,
     },
+}
+
+/// `atlas config explain` for a person: one line per value, `key  value  [source]`. Keys and sources are config
+/// identifiers (`atlas.yaml`, `auto`), the same words `--json` uses.
+fn print_explain(v: &serde_json::Value) {
+    let show = |x: &serde_json::Value| match x {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Null => "-".into(),
+        other => other.to_string(),
+    };
+    for (name, svc) in v["services"].as_object().into_iter().flatten() {
+        println!("{name}  {}", show(&svc["url"]));
+        for key in [
+            "port",
+            "dir",
+            "health",
+            "ready_log",
+            "enabled",
+            "autostart",
+            "depends_on",
+        ] {
+            let f = &svc[key];
+            println!(
+                "  {key:<11} {}  [{}]",
+                show(&f["value"]),
+                show(&f["source"])
+            );
+        }
+        let cmd = &svc["command"];
+        println!(
+            "  {:<11} {}  [{}]",
+            "command",
+            show(&cmd["written"]),
+            show(&cmd["source"])
+        );
+        if cmd["runs"] != cmd["written"] {
+            println!("  {:<11} {}", "  runs", show(&cmd["runs"]));
+        }
+        for (k, e) in svc["env"].as_object().into_iter().flatten() {
+            // i18n-ignore: `env` is the config key and the bracket a source identifier, the words `--json` uses
+            println!("  env {k}={}  [{}]", show(&e["value"]), show(&e["source"]));
+        }
+    }
 }
 
 /// `atlas config lang`: show, set or unset the display language.
@@ -98,6 +151,27 @@ impl ConfigCommands {
             Self::Lang { tag, unset, json } => lang(tag, unset, json),
             Self::Schema => {
                 println!("{}", atlas_tui::config::json_schema());
+                Ok(())
+            }
+            Self::Explain { service, json, dir } => {
+                let root = PathBuf::from(expand_tilde(&dir));
+                let root = atlas_tui::config::find_root(&root).unwrap_or(root);
+                match atlas_tui::config::explain::explain(&root, service.as_deref()) {
+                    Ok(v) if json => println!("{}", serde_json::to_string_pretty(&v)?),
+                    Ok(v) => print_explain(&v),
+                    Err(atlas_tui::config::explain::ExplainError::Unknown { known }) => {
+                        eprintln!(
+                            "{}",
+                            t!(
+                                "cmd_misc_url_unknown",
+                                service = service.unwrap_or_default(),
+                                known = known.join(", ")
+                            )
+                        );
+                        std::process::exit(3);
+                    }
+                    Err(atlas_tui::config::explain::ExplainError::Config(e)) => anyhow::bail!(e),
+                }
                 Ok(())
             }
             Self::Check { dir } => {

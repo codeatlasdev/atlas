@@ -94,6 +94,7 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_logs_search`](#atlas_logs_search) | `query`, `service?`, `limit?`, `include_previous?` | no |
 | [`atlas_config`](#atlas_config) | none | no |
 | [`atlas_url`](#atlas_url) | `service` | no |
+| [`atlas_config_explain`](#atlas_config_explain) | `service?` | no |
 | [`atlas_up`](#atlas_up) | `wait_ready?`, `timeout_s?` | no: starts it |
 | [`atlas_reload`](#atlas_reload) | none | yes (a runner) |
 | [`atlas_restart_service`](#atlas_restart_service--atlas_stop_service--atlas_start_service) | `service`, `wait?`, `timeout_s?` | yes |
@@ -166,6 +167,10 @@ A hung service looks like this (`note` is `unhealthy for 42s: 3 missed probes`):
 ### `atlas_url`
 
 Where one service answers: `{service, hostname, url, port, state}`. `url` is the service's [name](configuration.md#hostnames) through the [local proxy](cli.md#atlas-proxy) while `atlas dev` serves it (`http://api.shop.localhost:7980`), else `http://localhost:<port>`, and `null` for a service without a port. `state` is the service's state in the live run, `null` when `atlas dev` is not running (the URL is then what the config would serve). An unknown name is an error that lists the real ones. Use it instead of guessing `localhost:<port>`; `atlas_status` rows and `atlas_config` services carry the same `hostname` and `url`.
+
+### `atlas_config_explain`
+
+The config a run would use, before starting anything ([#878](https://github.com/codeatlasdev/atlas/issues/878)): per service `{hostname, url, port, command, dir, depends_on, health, ready_log, enabled, autostart, env}`, each value as `{value, source}`. `source` is `atlas.yaml`, `atlas.local.yaml`, `auto` (a leased [`port: auto`](configuration.md#automatic-ports)), `env_files`, `atlas` (what Atlas injects: `PORT`, `ATLAS_URL_<SERVICE>`) or `default`. `command` is `{written, runs, source}`: `runs` is the command after `${service.field}` references and the framework port flags, what the process will be. Env values that look secret are `[redacted]`. `service` limits it to one service; an unknown name is an error that lists the real ones. Same JSON as `atlas config explain --json`.
 
 ### `atlas_metrics`
 

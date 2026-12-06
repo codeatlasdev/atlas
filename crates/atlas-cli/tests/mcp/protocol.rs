@@ -243,6 +243,7 @@ fn tools_list_schemas_are_valid_and_described() {
         "atlas_logs_search",
         "atlas_config",
         "atlas_url",
+        "atlas_config_explain",
         "atlas_restart_service",
         "atlas_stop_service",
         "atlas_start_service",

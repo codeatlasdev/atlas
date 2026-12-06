@@ -119,5 +119,8 @@
 	"cmd_misc_run_cache_not_stored_too_big": "Line on stderr of `atlas run --cache`: the entry alone is larger than the whole cache cap.",
 	"cmd_misc_run_cache_store_failed": "Line on stderr of `atlas run --cache`: the cache could not write; the command's own result is returned anyway.",
 	"cmd_misc_run_cache_stored": "Line on stderr of `atlas run --cache` after a miss whose result was stored.",
-	"cmd_misc_run_cache_unusable": "Line on stderr of `atlas run --cache` when a stored entry is damaged: the command runs for real and overwrites it."
+	"cmd_misc_run_cache_unusable": "Line on stderr of `atlas run --cache` when a stored entry is damaged: the command runs for real and overwrites it.",
+	"cmd_misc_url_no_port": "atlas url <service>: the service exists but declares no port (a worker, a migration).",
+	"cmd_misc_url_not_running": "atlas url <service> --running: printed after the URL when no live atlas dev runs the service; the command exits 1.",
+	"cmd_misc_url_unknown": "atlas url <service>: the name given is not in atlas.yaml. {service} is what was typed, {known} the comma-separated real names."
 }

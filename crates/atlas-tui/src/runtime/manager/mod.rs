@@ -117,6 +117,8 @@ pub struct ServiceManager {
     pub(crate) hygiene: atlas_core::hygiene::Registry,
     /// Gap between two resource samples ([`types::USAGE_EVERY`]); a field so tests can sample at will.
     pub(crate) usage_every: std::time::Duration,
+    /// Each service's hostname and URL (`ProjectConfig::address`), written into the status file; rebuilt on reload.
+    pub(crate) addresses: HashMap<String, atlas_core::address::ServiceAddress>,
 }
 
 impl ServiceManager {

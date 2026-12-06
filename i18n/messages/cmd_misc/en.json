@@ -222,5 +222,8 @@
 	"cmd_misc_run_cache_not_stored_too_big": "atlas cache: not stored (the result is larger than the cache cap)",
 	"cmd_misc_run_cache_store_failed": "atlas cache: could not store the result: {error}",
 	"cmd_misc_run_cache_stored": "atlas cache: stored {key}",
-	"cmd_misc_run_cache_unusable": "atlas cache: entry {key} unusable ({error}), running"
+	"cmd_misc_run_cache_unusable": "atlas cache: entry {key} unusable ({error}), running",
+	"cmd_misc_url_no_port": "{service} has no port, so it has no URL",
+	"cmd_misc_url_not_running": "{service} is not running (atlas url --running)",
+	"cmd_misc_url_unknown": "{service} is not a service of this project. Services: {known}"
 }

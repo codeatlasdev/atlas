@@ -30,6 +30,7 @@ Atlas boots a project's dev stack from `atlas.yaml` (services in dependency orde
 | `atlas_status` | none | no (reports `running: false` and `last_exit`, why the last run ended: `quit by user`, `signal SIGTERM from pid N`, `panic: ...`, or null); `setup` = last `pre_command` run `{state, command, started_at, finished_at?, reason?}` or null |
 | `atlas_metrics` | `service`, `last?` | no: the memory series of one service (`samples` = `[unix_s, rss_bytes]`, `rss_bytes`/`min_bytes`/`max_bytes`, `trend`, `budget_state`, `leak`), to measure before/after a change instead of sampling with `ps`; `running: false` = the series of the last run |
 | `atlas_config` | none | no |
+| `atlas_url` | `service` | no |
 | `atlas_logs` | `service?` (a service, `action:<label>`, or `audit` for the audit trail of control calls), `lines?` (1-2000, default 100), `since_minutes?`, `level?` (`error` or `warn`) | no |
 | `atlas_logs_search` | `query` (substring or `/regex/`), `service?`, `limit?` (1-500, default 50), `include_previous?` | no |
 | `atlas_up` | `wait_ready?`, `timeout_s?` | no: starts it. Returns the `atlas_status` JSON plus `started` (false = it was running already); `wait_ready: true` blocks until every service is ready |

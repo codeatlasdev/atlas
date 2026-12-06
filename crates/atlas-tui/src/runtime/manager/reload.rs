@@ -127,6 +127,7 @@ impl ServiceManager {
             }
         }
 
+        self.addresses = super::graph::addresses_of(new);
         self.sync_pid_file();
         self.write_status_file();
         let _ = self.event_tx.send(super::ManagerEvent::StatusChanged);

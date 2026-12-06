@@ -74,6 +74,7 @@ impl ServiceManager {
             tracked_at: None,
             hygiene: run_registry(),
             usage_every: super::types::USAGE_EVERY,
+            addresses: addresses_of(config),
         }
     }
 
@@ -127,6 +128,18 @@ pub(super) fn mark_awaited_oneshots(
             svc.sched.oneshot = true;
         }
     }
+}
+
+/// Every service's address, by name.
+pub(super) fn addresses_of(
+    config: &ProjectConfig,
+) -> HashMap<String, atlas_core::address::ServiceAddress> {
+    let scope = config.address_scope();
+    config
+        .services
+        .iter()
+        .map(|(name, def)| (name.clone(), scope.address(name, def.port)))
+        .collect()
 }
 
 /// The service's `env:`, plus its port under `port_env` when it names one (the spawner still sets `PORT` too).

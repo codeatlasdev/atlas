@@ -96,6 +96,9 @@
     "cmd_misc_run_cache_not_stored_too_big": "d8e1daaa3414",
     "cmd_misc_run_cache_store_failed": "2118905db178",
     "cmd_misc_run_cache_stored": "47e3c9abf89f",
-    "cmd_misc_run_cache_unusable": "77d442548f5f"
+    "cmd_misc_run_cache_unusable": "77d442548f5f",
+    "cmd_misc_url_no_port": "6c9df1a4b90e",
+    "cmd_misc_url_not_running": "3140ab77f965",
+    "cmd_misc_url_unknown": "04e3251b2da9"
   }
 }

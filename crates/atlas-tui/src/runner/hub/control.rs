@@ -82,6 +82,9 @@ impl Hub {
                 new.services.insert(name.clone(), def.clone());
             }
         }
+        // Before `apply_config`, so the addresses it rebuilds carry the proxy that serves the new names.
+        let root = manager.root_dir.clone();
+        crate::runtime::proxy::republish(&mut new, &root);
         let report = manager.apply_config(cfg, &new).await;
         if let Some(guard) = &self.guard {
             guard.set_actions(&new.actions);
@@ -89,8 +92,6 @@ impl Hub {
         // `agents:` is what the run started with; the next `atlas dev` reads the new one.
         new.agents = cfg.agents.clone();
         *cfg = new;
-        let root = manager.root_dir.clone();
-        crate::runtime::proxy::republish(cfg, &root);
         let mut data = serde_json::to_value(&report).unwrap_or_default();
         data["reloaded"] = true.into();
         ControlResponse::ok(data)

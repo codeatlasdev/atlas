@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "29060bbf4361c502bbc0a12ec2ff1b6b31ba7e37"
+source_sha: "64191550076cc08ee5c4f55abc4fbdd6e9bffd86"
 translation: machine
 ---
 
@@ -272,10 +272,11 @@ atlas proxy stop
 Um proxy reverso por máquina serve cada serviço em execução no seu [hostname](configuration.md#hostnames): `http://api.shop.localhost` em vez de `http://localhost:20001`. O `atlas dev` o inicia sozinho quando o projeto tem um serviço com `port`, publica os nomes do projeto e os retira quando para; um runner que morre perde os nomes junto com o processo. Sem nenhuma execução usando o proxy por um minuto, ele sai sozinho (`ATLAS_PROXY_IDLE_SECS` muda a espera), e a próxima execução o inicia de novo. Os navegadores resolvem todo nome `*.localhost` para esta máquina, então nada é escrito em `/etc/hosts`.
 
 - Ele escuta só em loopback (`127.0.0.1` e `::1`): na porta 80 quando o sistema deixa um usuário comum usá-la em loopback (Linux com `net.ipv4.ip_unprivileged_port_start` reduzido; o macOS só permite em todas as interfaces, o que o proxy nunca faz), senão na 7980, e as URLs levam essa porta (`http://api.shop.localhost:7980`). `ATLAS_PROXY_PORT` escolhe a porta. Ele nunca pede `sudo`.
-- `status` lista todo nome que ele serve; `http://atlas.localhost` mostra a mesma lista no navegador (`Accept: application/json` recebe JSON).
+- `status` lista todo nome que ele serve (`--json`: `routes: [{hostname, url, service, root, port, on_request}]`, `on_request` para um serviço que a primeira requisição inicia); `http://atlas.localhost` mostra a mesma lista no navegador (`Accept: application/json` recebe JSON).
 - Toda resposta que o próprio proxy escreve é JSON com `x-atlas-proxy: 1`, um `error` estável (`not_found`, `bad_gateway`, `loop_detected`, `misdirected_request`), o host e o próximo passo, então um agente distingue "o proxy não alcançou a api" de uma resposta da própria api. Upgrades de WebSocket (HMR) passam.
 - `proxy: false` no `atlas.yaml`, ou `ATLAS_PROXY=0` em uma execução, mantém o projeto nas portas puras.
 - O proxy usa o que a execução sabe. Uma requisição feita enquanto o serviço está `starting` (um restart, um hot reload) espera por ele, até 30 s, em vez de falhar, então uma página recarregada no meio de um restart simplesmente carrega. Quando um serviço não responde, o `502` traz o `state`, o `exit_code`, as últimas 20 linhas do log (`last_lines`) e o passo que resolve (`next`: ler os logs e reiniciar um serviço que caiu, iniciar um parado, esperar um que está iniciando).
+- Um serviço com [`autostart: on_request`](configuration.md#services) é iniciado pela primeira requisição ao nome dele: o proxy pede à execução uma vez (um start é um restart, então as outras requisições do carregamento da página esperam pelo mesmo start) e a requisição recebe a resposta quando o serviço escuta. Só um serviço que a execução não iniciou (`stopped`) é iniciado assim; um que alguém parou (`disabled`) ou que caiu (`failed`) responde o `502` acima. Quando não dá para pedir à execução, o `502` diz o porquê na hora.
 - Um servidor de dev que faz proxy para outro serviço pelo nome define `changeOrigin: true` (Vite, webpack-dev-server); senão a requisição volta para ele mesmo e recebe `508 loop_detected`.
 
 ## `atlas run --heavy`

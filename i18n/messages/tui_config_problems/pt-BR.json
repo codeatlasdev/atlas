@@ -60,6 +60,7 @@
 	"tui_config_problems_unknown_service": "serviço '{name}' desconhecido",
 	"tui_config_problems_unknown_service_suggest": "serviço '{name}' desconhecido (você quis dizer '{suggestion}'?)",
 	"tui_config_problems_warn_autostart_false": "'{dependency}' tem autostart: false, então '{service}' espera até que '{dependency}' seja iniciado manualmente",
+	"tui_config_problems_warn_autostart_on_request": "'{dependency}' inicia na primeira requisição (autostart: on_request), então '{service}' espera até algo requisitar '{dependency}'",
 	"tui_config_problems_warn_healthy_no_probe": "'healthy' em '{dependency}' só espera que ele continue vivo por 2 s: '{dependency}' não tem port, health nem ready_log",
 	"tui_config_problems_warn_literal_port": "repete a porta de '{service}' ({port}): escreva {reference} para que acompanhe o serviço (o `atlas config migrate` reescreve)",
 	"tui_config_problems_warn_peer_env_collision": "'{service}' e '{other}' seriam ambos {variable}, então nenhum o recebe: referencie cada um pelo nome",

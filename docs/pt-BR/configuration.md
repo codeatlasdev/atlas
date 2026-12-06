@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "da41c9f7585b26a8cab068125274074035e254da"
+source_sha: "bcb657f11726ecd74c5b3061a253a34508de8771"
 translation: machine
 ---
 
@@ -99,7 +99,7 @@ services:
 | `max_restarts` | integer | `5` | Reinícios consecutivos antes de desistir (`Failed`). `0` = ilimitado. |
 | `oneshot` | bool | `false` | O comando é uma tarefa que termina (migration, seed). Sair com `0` é sucesso (`stopped`, exibido como `done`), não uma falha. Implícito quando algum dependente usa `completed_successfully`. |
 | `start_timeout` | segundos | `60` | Quanto tempo o serviço pode ficar em `starting` (porta, `health` ou `ready_log` não satisfeitos). Quando o prazo acaba, o serviço é marcado como `failed` com uma dica que diz o que ele esperava (`start timeout: nothing accepted connections on :3001 (127.0.0.1 or ::1) within 60s. Check the service listens on that port, or raise start_timeout`) e, com `critical: true`, dispara o alerta crítico. O processo **não** é encerrado: se a porta abrir ou a linha do `ready_log` chegar com atraso, o serviço vira `running` e a falha é limpa. Até lá, a barra lateral mostra `waiting for :3001 (12s)` / `waiting for ready_log (12s)`. `0` desativa o timeout. |
-| `autostart` | bool | `true` | `false` = não inicia no boot; o serviço fica `stopped` até você iniciá-lo pelo menu do serviço (`m`), pela paleta de comandos ou pelo MCP (`atlas_start_service`), ou nomeá-lo na linha de comando (`atlas dev lab`, ou por `--profile`; um serviço lazy puxado só como dependência ainda espera). O início não espera o `depends_on`. `atlas config check` avisa quando um serviço com autostart depende de um que não tem. |
+| `autostart` | bool ou `on_request` | `true` | `on_request` = também não inicia no boot; a primeira requisição ao nome dele pelo [proxy local](cli.md#atlas-proxy) o inicia, e essa requisição (e as outras do mesmo carregamento de página) espera por ele. Um serviço que alguém parou continua parado; um que caiu não é reiniciado por uma requisição. `false` = não inicia no boot; o serviço fica `stopped` até você iniciá-lo pelo menu do serviço (`m`), pela paleta de comandos ou pelo MCP (`atlas_start_service`), ou nomeá-lo na linha de comando (`atlas dev lab`, ou por `--profile`; um serviço lazy puxado só como dependência ainda espera). O início não espera o `depends_on`. `atlas config check` avisa quando um serviço com autostart depende de um que não tem (ele espera até aquele ser iniciado, ou requisitado no caso de `on_request`). |
 | `critical` | bool | `false` | Quando o serviço está `Failed`, a barra lateral mostra uma entrada **PROBLEMAS** bloqueante com a última linha de log do serviço. |
 | `critical_help` | string | nenhum | Dica mostrada sob esse alerta (só faz sentido com `critical: true`). |
 | `enabled` | bool | `true` | `false` ignora o serviço por completo. Usado sobretudo a partir do `atlas.local.yaml`. |

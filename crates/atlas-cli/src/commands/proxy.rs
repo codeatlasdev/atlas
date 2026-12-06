@@ -100,7 +100,7 @@ fn status_json(s: Option<&State>) -> Result<serde_json::Value> {
         .map(|r| {
             serde_json::json!({
                 "hostname": r.hostname, "url": s.url(&r.hostname), "service": r.service,
-                "root": r.root, "port": r.port,
+                "root": r.root, "port": r.port, "on_request": r.on_request,
             })
         })
         .collect();
@@ -146,6 +146,9 @@ async fn run_foreground(dir: &std::path::Path) -> Result<()> {
         port,
         atlas_proxy::Settings {
             idle: Some(std::time::Duration::from_secs(idle)),
+            start: Some(std::sync::Arc::new(|root, service| {
+                Box::pin(start_on_request(root, service))
+            })),
             ..atlas_proxy::Settings::default()
         },
     );
@@ -156,4 +159,20 @@ async fn run_foreground(dir: &std::path::Path) -> Result<()> {
     let _ = std::fs::remove_file(dir.join("state.json"));
     drop(lock);
     Ok(())
+}
+
+/// `autostart: on_request` (#877): the proxy asks the checkout's run to start the service, as the developer would from
+/// the TUI. The request that asked waits for it.
+async fn start_on_request(root: std::path::PathBuf, service: String) -> Result<(), String> {
+    let reply = atlas_tui::control::call(
+        &root,
+        "start_service",
+        serde_json::json!({ "service": service }),
+    )
+    .await?;
+    if reply.ok {
+        Ok(())
+    } else {
+        Err(reply.error.unwrap_or_default())
+    }
 }

@@ -69,6 +69,63 @@ pub(crate) enum AutoWord {
     Auto,
 }
 
+/// `autostart:` of a service: `true` (the default), `false`, or `on_request`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Autostart {
+    /// Started with the run.
+    Yes,
+    /// Only by hand: the service menu, the command palette, `atlas_start_service`.
+    No,
+    /// Not started with the run: the first request to its name through the local proxy starts it, and the request
+    /// waits for it (#877).
+    OnRequest,
+}
+
+impl<'de> Deserialize<'de> for Autostart {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = Autostart;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("true, false or `on_request`")
+            }
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                Ok(if v { Autostart::Yes } else { Autostart::No })
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                if v == "on_request" {
+                    Ok(Autostart::OnRequest)
+                } else {
+                    Err(E::invalid_value(serde::de::Unexpected::Str(v), &self))
+                }
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+/// The schema of `autostart:` (a boolean or `on_request`), for `atlas config schema`.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(
+    dead_code,
+    reason = "only read by schemars through `with`; never built"
+)]
+pub(crate) enum AutostartSchema {
+    Bool(bool),
+    Word(OnRequestWord),
+}
+
+#[derive(JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[allow(
+    dead_code,
+    reason = "only read by schemars through `with`; never built"
+)]
+pub(crate) enum OnRequestWord {
+    OnRequest,
+}
+
 /// Platform hint for session actions — drives the device picker in the TUI.
 #[derive(Debug, Clone, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -600,8 +657,10 @@ pub struct ServiceDef {
     /// fires too. Default 60. The service is not killed.
     pub start_timeout: Option<u64>,
     /// `false` = not started at boot; start it from the service menu, command
-    /// palette or MCP (`atlas_start_service`). Default `true`.
-    pub autostart: Option<bool>,
+    /// palette or MCP (`atlas_start_service`). `on_request` = not started at boot either, and the first request
+    /// to its name through the local proxy starts it (the request waits for it). Default `true`.
+    #[schemars(with = "Option<AutostartSchema>")]
+    pub autostart: Option<Autostart>,
     /// Seconds one liveness probe (`health` URL or `port`) may take before it
     /// counts as a miss. Default 2.
     pub health_timeout: Option<u64>,
@@ -734,7 +793,12 @@ impl ServiceDef {
 
     /// Started at boot (default); `autostart: false` waits for a manual start.
     pub fn is_autostart(&self) -> bool {
-        self.autostart.unwrap_or(true)
+        matches!(self.autostart, None | Some(Autostart::Yes))
+    }
+
+    /// `autostart: on_request`: the local proxy starts it on the first request to its name.
+    pub fn starts_on_request(&self) -> bool {
+        self.autostart == Some(Autostart::OnRequest)
     }
 
     /// Seconds a service may stay `starting` before the start-timeout warning.

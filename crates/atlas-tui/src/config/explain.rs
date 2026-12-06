@@ -177,7 +177,13 @@ fn one(
         "health": field("health", json!(def.health)),
         "ready_log": field("ready_log", json!(def.ready_log)),
         "enabled": field("enabled", json!(def.is_enabled())),
-        "autostart": field("autostart", json!(def.is_autostart())),
+        "autostart": field(
+            "autostart",
+            match def.autostart {
+                Some(super::Autostart::OnRequest) => json!("on_request"),
+                _ => json!(def.is_autostart()),
+            },
+        ),
         "env": env,
     })
 }

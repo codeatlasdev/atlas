@@ -325,6 +325,17 @@
       ],
       "type": "string"
     },
+    "AutostartSchema": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/definitions/OnRequestWord"
+        }
+      ],
+      "description": "The schema of `autostart:` (a boolean or `on_request`), for `atlas config schema`."
+    },
     "Condition": {
       "description": "What a dependent waits for before it is spawned.",
       "oneOf": [
@@ -717,6 +728,12 @@
         }
       ]
     },
+    "OnRequestWord": {
+      "enum": [
+        "on_request"
+      ],
+      "type": "string"
+    },
     "OnUnhealthy": {
       "description": "What happens when a running service stops answering its liveness probe.",
       "oneOf": [
@@ -877,11 +894,15 @@
       "additionalProperties": false,
       "properties": {
         "autostart": {
-          "description": "`false` = not started at boot; start it from the service menu, command\npalette or MCP (`atlas_start_service`). Default `true`.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AutostartSchema"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`false` = not started at boot; start it from the service menu, command\npalette or MCP (`atlas_start_service`). `on_request` = not started at boot either, and the first request\nto its name through the local proxy starts it (the request waits for it). Default `true`."
         },
         "command": {
           "type": [

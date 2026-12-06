@@ -79,6 +79,12 @@ const TOOLS: &[ToolDef] = &[
         control: None,
     },
     ToolDef {
+        name: "atlas_config_explain",
+        description: "The config a run would use, before starting anything: per service {hostname, url, port, command {written, runs, source}, dir, depends_on, health, ready_log, enabled, autostart, env}, each value with its `source` (`atlas.yaml`, `atlas.local.yaml`, `auto` for a leased port, `env_files`, `atlas` for what atlas injects, `default`). `command.runs` is the command after `${service.field}` references and framework port flags. Env values that look secret are `[redacted]`. Pass `service` for one service.",
+        schema: schema_explain,
+        control: None,
+    },
+    ToolDef {
         name: "atlas_up",
         description: "Start this project's stack in the background (the `atlas dev --detach` runner) and return its status once the runner is up and has written its first heartbeat. Idempotent: when atlas dev is already running (yours or the developer's) it starts nothing and returns the current status with `started: false`. Pass `wait_ready: true` to also block until every service is running and healthy (same wait as atlas_wait_ready, `timeout_s` 1-600, default 60); otherwise services are still starting: call atlas_wait_ready. The developer's later `atlas dev` attaches to this runner instead of starting a second one, and `atlas down` stops it; there is NO tool that stops the whole stack. This is the only way for you to start the stack: never run `atlas dev` in a shell. Needs a valid atlas.yaml (or a detectable project); an invalid one is returned as the error. The project's `agents:` policy may deny it (key `up`, allowed by default): then ask the developer to start it.",
         schema: schema_up,
@@ -191,6 +197,14 @@ fn schema_estimate() -> Value {
             "env": {"type": "array", "items": {"type": "string"}, "description": "With `command`: the `--env` variable names."},
             "tools": {"type": "array", "items": {"type": "string"}, "description": "With `command`: the `--tool` programs."}
         },
+        "additionalProperties": false
+    })
+}
+
+fn schema_explain() -> Value {
+    json!({
+        "type": "object",
+        "properties": {"service": {"type": "string", "description": "Only this service (see atlas_config); omit for every service."}},
         "additionalProperties": false
     })
 }
@@ -324,6 +338,7 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
         "atlas_logs_search" => search_tool(root, args),
         "atlas_config" => config_tool(root),
         "atlas_url" => url_tool(root, args),
+        "atlas_config_explain" => explain_tool(root, args),
         "atlas_hygiene" => hygiene_tool().await,
         "atlas_heavy_status" => heavy_status_tool(),
         "atlas_last_result" => last_result_in(&atlas_core::taskcache::Cache::default_cache(), args),
@@ -575,6 +590,20 @@ fn last_result_in(cache: &atlas_core::taskcache::Cache, args: &Value) -> ToolRes
         .last_result(name, project)
         .ok_or_else(|| format!("no cached or recorded run named '{name}' (run it with `atlas run --cache --label {name} -- <cmd>`)"))?;
     serde_json::to_string_pretty(&found).map_err(|e| e.to_string())
+}
+
+/// `atlas_config_explain`: the resolved config with the source of every value.
+pub(crate) fn explain_tool(root: &Path, args: &Value) -> ToolResult {
+    let service = opt_str(args, "service")?;
+    match crate::config::explain::explain(root, service) {
+        Ok(v) => Ok(serde_json::to_string_pretty(&v).unwrap_or_default()),
+        Err(crate::config::explain::ExplainError::Unknown { known }) => Err(format!(
+            "unknown service '{}'. Known services: {}",
+            service.unwrap_or_default(),
+            known.join(", ")
+        )),
+        Err(crate::config::explain::ExplainError::Config(e)) => Err(e),
+    }
 }
 
 /// `atlas_url`: one service's URL, live or configured.
@@ -981,6 +1010,7 @@ mod tests {
                 "atlas_logs_search",
                 "atlas_config",
                 "atlas_url",
+                "atlas_config_explain",
                 "atlas_up",
                 "atlas_reload",
                 "atlas_restart_service",

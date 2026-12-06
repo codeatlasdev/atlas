@@ -1714,3 +1714,27 @@ fn a_wrong_type_in_atlas_local_yaml_names_that_file() {
     assert!(err.starts_with("atlas.local.yaml:"), "{err}");
     assert!(err.contains("a port number (1-65535) or `auto`"), "{err}");
 }
+
+// #878: the schema the site serves (`SCHEMA_URL`, the header `atlas init` writes) is the one this build validates with.
+// A field added without regenerating it would autocomplete nothing in editors and agents. `UPDATE_FIXTURES=1`
+// rewrites the file.
+#[test]
+fn the_published_schema_is_the_schema_of_this_build() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../site/public/schema/atlas.json");
+    let fresh = json_schema() + "\n";
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &fresh).unwrap();
+    }
+    let committed =
+        std::fs::read_to_string(&path).expect("missing: run with UPDATE_FIXTURES=1 to create it");
+    assert!(
+        committed == fresh,
+        "site/public/schema/atlas.json is stale: re-run with UPDATE_FIXTURES=1 cargo test -p atlas-tui published_schema"
+    );
+    assert!(
+        atlas_core::domain::project::SCHEMA_URL.ends_with("/schema/atlas.json"),
+        "the URL must name the file the site serves from site/public"
+    );
+}

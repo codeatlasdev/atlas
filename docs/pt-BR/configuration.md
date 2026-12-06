@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "dc4c65902f2a7f909ca07d6db48ce949444b4dfa"
+source_sha: "97198f2a258de6556fd60bcd20e8b8eeedd04d20"
 translation: machine
 ---
 
@@ -692,22 +692,22 @@ Teclas embutidas (nunca usáveis como `open_key` nem como `key` de ação): `0-9
 
 ## JSON Schema (autocompletar no editor)
 
-```bash
-atlas config schema > .atlas.schema.json
-```
-
-Adicione isto como a primeira linha do `atlas.yaml` (funciona com o YAML language server e a extensão YAML do VS Code):
+O `atlas init` escreve isto como a primeira linha do `atlas.yaml`; adicione-a a um arquivo existente (funciona com o YAML language server, a extensão YAML do VS Code e qualquer agente que a leia):
 
 ```yaml
-# yaml-language-server: $schema=.atlas.schema.json
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
 ```
 
-Gere de novo depois de um `atlas update` para pegar os campos novos. Faça commit do arquivo de schema ou coloque-o no gitignore, como preferir.
+O site serve o schema da última versão. Para fixar o schema do `atlas` que você tem instalado (uma versão mais nova ou mais antiga), grave-o em um arquivo e aponte a linha para ele:
+
+```bash
+atlas config schema > .atlas.schema.json   # depois: # yaml-language-server: $schema=.atlas.schema.json
+```
 
 ## Exemplo completo
 
 ```yaml
-# yaml-language-server: $schema=.atlas.schema.json
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
 name: shop
 pre_command: bun install
 env_files: [.env]

@@ -2,6 +2,15 @@
 /// Use 4010–4099 for all services defined in atlas.yaml to avoid
 /// collisions with common defaults (3000, 8080, etc.).
 pub const PORT_BLOCK_START: u16 = 4010;
+
+/// Where the site serves the JSON Schema of `atlas.yaml` (`site/public/schema/atlas.json`, kept equal to
+/// `atlas_tui::config::json_schema()` by a test). Every file `atlas init` writes starts with it, so editors and agents get
+/// autocomplete and validation without running anything.
+pub const SCHEMA_URL: &str = "https://atlas.codeatlas.com.br/schema/atlas.json";
+
+/// The first line of a generated `atlas.yaml`: the YAML language server (and the VS Code YAML extension) reads it.
+pub const SCHEMA_HEADER: &str =
+    "# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json\n";
 pub const PORT_BLOCK_END: u16 = 4099;
 
 use std::collections::HashMap;
@@ -507,7 +516,7 @@ pub fn initial_config(root: &Path) -> (String, ProjectDetection) {
             |n| n.to_string_lossy().into_owned(),
         );
 
-    let mut yaml = format!("name: {}\n\nservices:\n", yaml_scalar(&name));
+    let mut yaml = format!("{SCHEMA_HEADER}name: {}\n\nservices:\n", yaml_scalar(&name));
     if detection.services.is_empty() {
         yaml.push_str("  # app:\n");
         yaml.push_str("  #   command: npm run dev\n");
@@ -536,11 +545,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (yaml, d) = initial_config(&dir);
         assert_eq!(d.language, "unknown");
-        assert!(yaml.starts_with("name: my-api\n\nservices:\n"), "{yaml}");
+        assert!(
+            yaml.starts_with(&format!("{SCHEMA_HEADER}name: my-api\n\nservices:\n")),
+            "{yaml}"
+        );
         // No service line is active: every line after `services:` is a comment.
         let active: Vec<&str> = yaml
             .lines()
-            .skip(3)
+            .skip(4)
             .filter(|l| !l.trim_start().starts_with('#') && !l.trim().is_empty())
             .collect();
         assert!(active.is_empty(), "{active:?}");

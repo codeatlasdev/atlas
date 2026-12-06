@@ -44,7 +44,7 @@ struct ToolDef {
 const TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "atlas_status",
-        description: "Is `atlas dev` running for this project, and what is the state of each service? Returns running flag, atlas pid, heartbeat age in seconds and per-service {name,state,port,health,exit_code,restarts,uptime_s,mem_mb,cpu,started_at,note,port_conflict,ready,probe_error,unhealthy_since,unhealthy_misses,unhealthy_lines,memory_rss,memory_trend,memory_trend_mb_min,budget_state,memory_leak} (exit_code = last exit of the process, null while running; uptime_s only while running; note = scheduler text such as `waiting for :3000 (12s)`; port_conflict = {pid,cmd,cwd} of the FOREIGN process that held the service's port at its last start, null otherwise: a dev server started outside atlas, not yours to kill: tell the user, whose options are to stop it themselves or change the service port; ready = result of the service's optional `ready:` probe, true|false, null when it has none; probe_error = why a `degraded` service is degraded (the failing ready probe's message, or the log line repeating); unhealthy_since/unhealthy_misses/unhealthy_lines = when a hung service stopped answering its liveness probe, how many probes it missed, and its last output at that moment; memory_rss = bytes of the service's whole process tree, null while it is not running; memory_trend = rising|flat|falling over the last ~5 min with memory_trend_mb_min as MB/min (null until ~30 s of data); budget_state = ok|warn|over against the service's `memory_warn` / `max_memory` (a `warn` service is `degraded` with probe_error `using 2.1 GB, over memory_warn 1.5 GB`); memory_leak = `leak suspected: +600 MB over 12 reloads` when RSS only grew from one reload/restart to the next, else null; call atlas_metrics for the series), `tunnel` ({state,local_port,ssh_host}, or null when no tunnel is running), and `setup` = last pre_command run {state: running|ok|failed, command, started_at, finished_at?, reason?} or null. State is one of starting|running|degraded|unhealthy|failed|stopped|disabled|suspended: `unhealthy` = process alive but not answering its health probe (hung); `degraded` = liveness passes but the ready probe fails or the same error keeps repeating in the log. Works even when atlas is not running (then running=false). Call this first when debugging a dev environment.",
+        description: "Is `atlas dev` running for this project, and what is the state of each service? Returns running flag, atlas pid, heartbeat age in seconds and per-service {name,state,port,hostname,url,health,exit_code,restarts,uptime_s,mem_mb,cpu,started_at,note,port_conflict,ready,probe_error,unhealthy_since,unhealthy_misses,unhealthy_lines,memory_rss,memory_trend,memory_trend_mb_min,budget_state,memory_leak} (url = what to open or curl: the name through the local proxy while it serves it, else http://localhost:<port>; exit_code = last exit of the process, null while running; uptime_s only while running; note = scheduler text such as `waiting for :3000 (12s)`; port_conflict = {pid,cmd,cwd} of the FOREIGN process that held the service's port at its last start, null otherwise: a dev server started outside atlas, not yours to kill: tell the user, whose options are to stop it themselves or change the service port; ready = result of the service's optional `ready:` probe, true|false, null when it has none; probe_error = why a `degraded` service is degraded (the failing ready probe's message, or the log line repeating); unhealthy_since/unhealthy_misses/unhealthy_lines = when a hung service stopped answering its liveness probe, how many probes it missed, and its last output at that moment; memory_rss = bytes of the service's whole process tree, null while it is not running; memory_trend = rising|flat|falling over the last ~5 min with memory_trend_mb_min as MB/min (null until ~30 s of data); budget_state = ok|warn|over against the service's `memory_warn` / `max_memory` (a `warn` service is `degraded` with probe_error `using 2.1 GB, over memory_warn 1.5 GB`); memory_leak = `leak suspected: +600 MB over 12 reloads` when RSS only grew from one reload/restart to the next, else null; call atlas_metrics for the series), `tunnel` ({state,local_port,ssh_host}, or null when no tunnel is running), and `setup` = last pre_command run {state: running|ok|failed, command, started_at, finished_at?, reason?} or null. State is one of starting|running|degraded|unhealthy|failed|stopped|disabled|suspended: `unhealthy` = process alive but not answering its health probe (hung); `degraded` = liveness passes but the ready probe fails or the same error keeps repeating in the log. Works even when atlas is not running (then running=false). Call this first when debugging a dev environment.",
         schema: schema_no_args,
         control: None,
     },
@@ -68,8 +68,14 @@ const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "atlas_config",
-        description: "Summary of the project config (atlas.yaml merged with atlas.local.yaml, or the stack detected from the project when there is no atlas.yaml): project name, source (\"file\" | \"detected\"), services {name, port, depends_on, command, enabled} and actions {key, label, confirm?}. Use it to learn valid service names and action keys/labels before calling control tools.",
+        description: "Summary of the project config (atlas.yaml merged with atlas.local.yaml, or the stack detected from the project when there is no atlas.yaml): project name, source (\"file\" | \"detected\"), services {name, port, hostname, url, depends_on, command, enabled} and actions {key, label, confirm?}. Use it to learn valid service names and action keys/labels before calling control tools.",
         schema: schema_no_args,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_url",
+        description: "Where to open, curl or point a browser for one service: {service, hostname, url, port, state}. `url` is the service's name through the local proxy (`http://api.shop.localhost:7980`) while `atlas dev` serves it, else `http://localhost:<port>`; null for a service without a port. `state` is the service's state in the live run, null when atlas dev is not running (then the URL is what the config would serve). Use it instead of guessing `localhost:<port>`.",
+        schema: schema_service,
         control: None,
     },
     ToolDef {
@@ -317,6 +323,7 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
         "atlas_logs" => logs_tool(root, args),
         "atlas_logs_search" => search_tool(root, args),
         "atlas_config" => config_tool(root),
+        "atlas_url" => url_tool(root, args),
         "atlas_hygiene" => hygiene_tool().await,
         "atlas_heavy_status" => heavy_status_tool(),
         "atlas_last_result" => last_result_in(&atlas_core::taskcache::Cache::default_cache(), args),
@@ -357,7 +364,8 @@ fn status_json(root: &Path) -> Value {
             "pid": s.pid,
             "heartbeat_age_s": s.age_secs,
             "services": s.services.iter().map(|r| json!({
-                "name": r.name, "state": r.state, "port": r.port, "health": r.health,
+                "name": r.name, "state": r.state, "port": r.port, "hostname": r.hostname, "url": r.url,
+                "health": r.health,
                 "exit_code": r.exit_code, "restarts": r.restarts, "uptime_s": r.uptime_s, "mem_mb": r.mem_mb, "cpu": r.cpu,
                 "started_at": r.started_at, "note": r.note, "off": r.off,
                 "port_conflict": r.port_conflict,
@@ -569,10 +577,25 @@ fn last_result_in(cache: &atlas_core::taskcache::Cache, args: &Value) -> ToolRes
     serde_json::to_string_pretty(&found).map_err(|e| e.to_string())
 }
 
+/// `atlas_url`: one service's URL, live or configured.
+pub(crate) fn url_tool(root: &Path, args: &Value) -> ToolResult {
+    let service = opt_str(args, "service")?.ok_or("missing required arg: service")?;
+    match status::service_url(root, service) {
+        Ok(info) => Ok(serde_json::to_string_pretty(&info).unwrap_or_default()),
+        Err(status::UrlError::Unknown { known }) => Err(format!(
+            "unknown service '{service}'. Known services: {}",
+            known.join(", ")
+        )),
+        Err(status::UrlError::Config(e)) => Err(e),
+    }
+}
+
 pub(crate) fn config_tool(root: &Path) -> ToolResult {
     // MCP is read by a program: a config error is English, whatever the display language.
-    let (cfg, source) = crate::config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
+    let (mut cfg, source) = crate::config::load_or_detect_in(root, atlas_core::lang::DEFAULT)
         .map_err(|e| format!("{e:#}"))?;
+    crate::runtime::proxy::adopt(&mut cfg, root);
+    let scope = cfg.address_scope();
     let mut names: Vec<&String> = cfg.services.keys().collect();
     names.sort();
     let services: Vec<Value> = names
@@ -582,6 +605,8 @@ pub(crate) fn config_tool(root: &Path) -> ToolResult {
             json!({
                 "name": n,
                 "port": s.port,
+                "hostname": scope.hostname(n),
+                "url": scope.address(n, s.port).url,
                 "depends_on": s
                     .deps()
                     .into_iter()
@@ -884,6 +909,8 @@ mod tests {
             name: name.into(),
             state: state.into(),
             port: None,
+            hostname: None,
+            url: None,
             health: None,
             exit_code: None,
             restarts: 0,
@@ -953,6 +980,7 @@ mod tests {
                 "atlas_logs",
                 "atlas_logs_search",
                 "atlas_config",
+                "atlas_url",
                 "atlas_up",
                 "atlas_reload",
                 "atlas_restart_service",

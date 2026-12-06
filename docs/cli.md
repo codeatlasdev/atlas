@@ -251,6 +251,14 @@ atlas init [-d, --dir <DIR>]      # default .
 
 Writes a minimal `atlas.yaml` (`name:` from the directory plus detected services, or a commented example) and prints what it detected. Fails if `atlas.yaml` already exists. This is also how you **save** what `atlas dev` [detected](configuration.md#no-atlasyaml-detected-config) in a folder without one: the file is exactly the config that run used.
 
+## `atlas url`
+
+```text
+atlas url <service> [--json] [--running] [-d, --dir <DIR>]
+```
+
+Prints where a service answers, and nothing else, so scripts can use it: `open $(atlas url web)`, `curl "$(atlas url api)/health"`. While `atlas dev` serves the project through the [local proxy](#atlas-proxy) that is the service's name (`http://api.shop.localhost:7980`), else `http://localhost:<port>`. `--json` prints `{service, hostname, url, port, state}` (what the MCP tool [`atlas_url`](mcp.md#atlas_url) returns). Exit codes: `0` printed, `1` the service has no port or (`--running`) is not running, `3` no service has that name (the error lists the real ones).
+
 ## `atlas proxy`
 
 ```text

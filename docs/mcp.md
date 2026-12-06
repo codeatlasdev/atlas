@@ -93,6 +93,7 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_logs`](#atlas_logs) | `service?`, `lines?`, `since_minutes?`, `level?` | no |
 | [`atlas_logs_search`](#atlas_logs_search) | `query`, `service?`, `limit?`, `include_previous?` | no |
 | [`atlas_config`](#atlas_config) | none | no |
+| [`atlas_url`](#atlas_url) | `service` | no |
 | [`atlas_up`](#atlas_up) | `wait_ready?`, `timeout_s?` | no: starts it |
 | [`atlas_reload`](#atlas_reload) | none | yes (a runner) |
 | [`atlas_restart_service`](#atlas_restart_service--atlas_stop_service--atlas_start_service) | `service`, `wait?`, `timeout_s?` | yes |
@@ -116,7 +117,8 @@ Is `atlas dev` running for this project, and what is each service's state? Call 
   "pid": 4242,
   "heartbeat_age_s": 1,
   "services": [
-    { "name": "api", "state": "running", "port": 3001, "health": "http://localhost:3001/health",
+    { "name": "api", "state": "running", "port": 3001, "hostname": "api.shop.localhost", "url": "http://api.shop.localhost:7980",
+      "health": "http://localhost:3001/health",
       "exit_code": null, "restarts": 0, "uptime_s": 412, "started_at": 1760000000, "note": null, "off": false,
       "port_conflict": null, "ready": true, "probe_error": null, "unhealthy_since": null, "unhealthy_misses": null, "unhealthy_lines": [] },
     { "name": "worker", "state": "failed", "port": 3003, "health": null,
@@ -160,6 +162,10 @@ A hung service looks like this (`note` is `unhealthy for 42s: 3 missed probes`):
 `tunnel` is `null` when no [SSH tunnel](configuration.md#tunnel) is running; otherwise its `state` uses the same values as services (`failed` while reconnecting). Tunnel ssh output is readable with `atlas_logs` (`service: "tunnel"`).
 
 `state` is one of `starting`, `running`, `degraded`, `unhealthy`, `failed`, `stopped`, `disabled` (stopped by a user/agent, or left out of the run), `suspended` (paused by an action). `unhealthy` = the process is alive but stopped answering its health probe (hung; nothing exited, so not `failed`). `degraded` = it answers, but its `ready:` probe fails, the same error keeps repeating in its log, or it is over its `memory_warn` budget; `probe_error` says which. `off: true` marks a service left out of this run by `atlas dev SERVICE…` / `--profile` (state `disabled`): start it with `atlas_start_service`, which clears the flag. When nothing is running: `{"running": false, "reason": "no status file", "hint": "atlas dev is not running; start it with atlas_up"}`. Other reasons: the pid is dead, or the heartbeat is older than 120 s.
+
+### `atlas_url`
+
+Where one service answers: `{service, hostname, url, port, state}`. `url` is the service's [name](configuration.md#hostnames) through the [local proxy](cli.md#atlas-proxy) while `atlas dev` serves it (`http://api.shop.localhost:7980`), else `http://localhost:<port>`, and `null` for a service without a port. `state` is the service's state in the live run, `null` when `atlas dev` is not running (the URL is then what the config would serve). An unknown name is an error that lists the real ones. Use it instead of guessing `localhost:<port>`; `atlas_status` rows and `atlas_config` services carry the same `hostname` and `url`.
 
 ### `atlas_metrics`
 

@@ -581,6 +581,8 @@ impl ServiceManager {
                 let mut obj = serde_json::json!({
                     "state": service.status.state,
                     "port": service.status.port,
+                    "hostname": self.addresses.get(name).map(|a| a.hostname.as_str()),
+                    "url": self.addresses.get(name).and_then(|a| a.url.as_deref()),
                     "health": service.status.health_url,
                     "exit_code": self.exit_code(name),
                     "restarts": service.sched.tracker.attempts,

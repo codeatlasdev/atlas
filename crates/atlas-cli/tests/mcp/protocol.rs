@@ -242,6 +242,7 @@ fn tools_list_schemas_are_valid_and_described() {
         "atlas_logs",
         "atlas_logs_search",
         "atlas_config",
+        "atlas_url",
         "atlas_restart_service",
         "atlas_stop_service",
         "atlas_start_service",
@@ -265,6 +266,7 @@ fn tools_list_schemas_are_valid_and_described() {
         ("atlas_stop_service", &["service"]),
         ("atlas_start_service", &["service"]),
         ("atlas_metrics", &["service"]),
+        ("atlas_url", &["service"]),
         ("atlas_run_action", &["action"]),
         ("atlas_last_result", &["name"]),
     ];

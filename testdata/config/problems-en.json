@@ -279,5 +279,23 @@
       "services.web: hostname api.p.localhost is also used by 'api': change `host:`"
     ],
     "errors": "1 config error:\n  atlas.yaml: services.web: hostname api.p.localhost is also used by 'api': change `host:`"
+  },
+  "46 config.reference_field": {
+    "display": [
+      "services.web.env.API: ${api.uri} asks for 'uri': a reference gives url, port, host, internal_url"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: services.web.env.API: ${api.uri} asks for 'uri': a reference gives url, port, host, internal_url"
+  },
+  "47 config.reference_no_port": {
+    "display": [
+      "services.web.env.W: ${worker.url}: 'worker' has no `port`, so it has no url"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: services.web.env.W: ${worker.url}: 'worker' has no `port`, so it has no url"
+  },
+  "48 config.warn_peer_env_collision": {
+    "display": [
+      "services.api_v1: 'api_v1' and 'api-v1' would both be ATLAS_URL_API_V1, so neither gets it: reference each one by its name"
+    ],
+    "errors": "0 config errors:"
   }
 }

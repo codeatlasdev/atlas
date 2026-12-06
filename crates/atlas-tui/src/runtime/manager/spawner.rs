@@ -106,6 +106,17 @@ impl ServiceManager {
             self.detect_port_conflict(name, p).await;
         }
 
+        // `${api.url}` and friends (#873), from this run's addresses: a worktree, a reload or the proxy changes them.
+        let command = crate::config::refs::expand(&command, Some(name), &self.addresses);
+        let extra_env: std::collections::HashMap<String, String> = extra_env
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    crate::config::refs::expand(v, Some(name), &self.addresses),
+                )
+            })
+            .collect();
         let mut cmd = crate::runtime::process::task_command(&command);
         let work_dir = dir
             .as_ref()
@@ -116,9 +127,10 @@ impl ServiceManager {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
-        // Env precedence (low→high): login shell < env_files < service `env:` <
-        // atlas-injected (PORT, FORCE_COLOR, BROWSER below).
+        // Env precedence (low→high): login shell < peer URLs (`ATLAS_URL_<SERVICE>`) < env_files < service `env:`
+        // < atlas-injected (PORT, FORCE_COLOR, BROWSER below). A peer URL the user sets by hand wins.
         cmd.envs(atlas_core::login_env::vars());
+        cmd.envs(crate::config::refs::peer_env(name, &self.addresses));
         cmd.envs(crate::runtime::envfile::layered_env(
             &self.file_env,
             &extra_env,

@@ -48,6 +48,8 @@
 	"tui_config_problems_primary_no_port": "'{service}' não tem `port`, então não tem nada para servir no hostname do projeto",
 	"tui_config_problems_ready_exclusive": "defina exatamente um entre `http` (caminho ou URL) e `command`",
 	"tui_config_problems_ready_log_regex": "não foi possível interpretar a regex: {detail}",
+	"tui_config_problems_reference_field": "{reference} pede '{field}': uma referência fornece {fields}",
+	"tui_config_problems_reference_no_port": "{reference}: '{service}' não tem `port`, então não tem {field}",
 	"tui_config_problems_remote_command": "um serviço remoto não executa comando local: remova `command`",
 	"tui_config_problems_remote_host_invalid": "'{host}' não é um nome de host",
 	"tui_config_problems_remote_port_missing": "precisa da `port` local do serviço (onde o Atlas encaminha a conexão)",
@@ -59,5 +61,6 @@
 	"tui_config_problems_unknown_service_suggest": "serviço '{name}' desconhecido (você quis dizer '{suggestion}'?)",
 	"tui_config_problems_warn_autostart_false": "'{dependency}' tem autostart: false, então '{service}' espera até que '{dependency}' seja iniciado manualmente",
 	"tui_config_problems_warn_healthy_no_probe": "'healthy' em '{dependency}' só espera que ele continue vivo por 2 s: '{dependency}' não tem port, health nem ready_log",
+	"tui_config_problems_warn_peer_env_collision": "'{service}' e '{other}' seriam ambos {variable}, então nenhum o recebe: referencie cada um pelo nome",
 	"tui_config_problems_worktree_setup_unknown_action": "menciona a ação '{action}', que não é um rótulo nem uma tecla de ação em `actions`"
 }

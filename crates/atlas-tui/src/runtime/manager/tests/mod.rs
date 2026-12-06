@@ -228,3 +228,36 @@ async fn every_agent_surface_carries_the_url_the_run_serves() {
     );
     plain.stop_service("svc").await;
 }
+
+// #873: a service finds its peers through references and injected variables, from the run's own addresses.
+#[tokio::test]
+async fn references_and_peer_urls_reach_the_process() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let yaml = format!(
+        "name: shop\nservices:\n  api:\n    command: 'sleep 30'\n    port: 24701\n  web:\n    command: '{}'\n    port: 24702\n    env:\n      API: '${{api.internal_url}}'\n",
+        crate::runtime::process::test_sh(
+            "echo REFS=${api.url}/$API/${self.port}/$ATLAS_URL_API/$ATLAS_URL; sleep 30"
+        )
+    );
+    let cfg: ProjectConfig = serde_norway::from_str(&yaml).unwrap();
+    let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
+    mgr.start_service("web").await;
+    let line = tokio::time::timeout(atlas_core::scaling::HANG, async {
+        while let Some(ev) = rx.recv().await {
+            if let ManagerEvent::LogLine { line, .. } = ev
+                && line.starts_with("REFS=")
+            {
+                return line;
+            }
+        }
+        String::new()
+    })
+    .await
+    .unwrap_or_default();
+    mgr.stop_service("web").await;
+    assert_eq!(
+        line,
+        "REFS=http://localhost:24701/http://127.0.0.1:24701/24702/http://localhost:24701/http://localhost:24702"
+    );
+}

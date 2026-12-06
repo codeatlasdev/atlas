@@ -75,6 +75,9 @@ pub mod code {
     pub const PRIMARY_NO_PORT: &str = "config.primary_no_port";
     pub const HOST_INVALID: &str = "config.host_invalid";
     pub const HOSTNAME_DUPLICATE: &str = "config.hostname_duplicate";
+    pub const REFERENCE_FIELD: &str = "config.reference_field";
+    pub const REFERENCE_NO_PORT: &str = "config.reference_no_port";
+    pub const WARN_PEER_ENV_COLLISION: &str = "config.warn_peer_env_collision";
 
     /// Every code above (a test checks that the validators' sources name no other).
     #[cfg(test)]
@@ -121,6 +124,9 @@ pub mod code {
         PRIMARY_NO_PORT,
         HOST_INVALID,
         HOSTNAME_DUPLICATE,
+        REFERENCE_FIELD,
+        REFERENCE_NO_PORT,
+        WARN_PEER_ENV_COLLISION,
     ];
 }
 

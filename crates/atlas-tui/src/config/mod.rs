@@ -3,6 +3,7 @@ mod affected;
 mod agents;
 mod loader;
 mod project;
+pub mod refs;
 mod selection;
 mod validate;
 mod worktree_setup;

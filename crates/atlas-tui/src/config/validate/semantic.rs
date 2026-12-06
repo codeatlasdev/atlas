@@ -238,6 +238,62 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
         }
     }
 
+    // References (#873): `${service.field}` in a service's env and command and an action's command must name a real
+    // service (or `self`, inside a service), a known field, and a service with a port for anything but `host`.
+    let mut texts: Vec<(String, Option<&str>, &str)> = Vec::new();
+    for (name, def) in &sorted {
+        if let Some(c) = &def.command {
+            texts.push((format!("services.{name}.command"), Some(*name), c));
+        }
+        let mut keys: Vec<&String> = def.env.keys().collect();
+        keys.sort();
+        for k in keys {
+            texts.push((format!("services.{name}.env.{k}"), Some(*name), &def.env[k]));
+        }
+    }
+    for (i, a) in config.actions.iter().enumerate() {
+        texts.push((format!("actions[{i}].command"), None, &a.command));
+    }
+    for (path, own, text) in &texts {
+        for r in crate::config::refs::references(text) {
+            let target = match (r.service.as_str(), own) {
+                (crate::config::refs::SELF, Some(o)) => *o,
+                (s, _) => s,
+            };
+            let Some(def) = config.services.get(target) else {
+                errors.push(unknown_service(
+                    path.clone(),
+                    &r.service,
+                    json!({ "reference": r.text }),
+                    &names,
+                ));
+                continue;
+            };
+            if !crate::config::refs::FIELDS.contains(&r.field.as_str()) {
+                errors.push(err(
+                    path.clone(),
+                    code::REFERENCE_FIELD,
+                    json!({ "reference": r.text, "field": r.field, "fields": crate::config::refs::FIELDS.join(", ") }),
+                    format!(
+                        "{} asks for '{}': a reference gives {}",
+                        r.text,
+                        r.field,
+                        crate::config::refs::FIELDS.join(", ")
+                    ),
+                ));
+            } else if r.field != "host" && def.port.is_none() {
+                errors.push(err(
+                    path.clone(),
+                    code::REFERENCE_NO_PORT,
+                    json!({ "reference": r.text, "service": target, "field": r.field }),
+                    format!(
+                        "{}: '{target}' has no `port`, so it has no {}",
+                        r.text, r.field
+                    ),
+                ));
+            }
+        }
+    }
     // Profiles: every member must be a known service.
     for (profile, members) in &config.profiles {
         for (i, member) in members.iter().enumerate() {
@@ -561,6 +617,27 @@ pub fn warnings(config: &ProjectConfig) -> Vec<ConfigError> {
     let warn = |path: String, code: &'static str, args: Value, message: String| {
         ConfigError::new(path, code, args, message)
     };
+    // Two services whose names differ only in punctuation would share `ATLAS_URL_<NAME>`: neither gets it (the
+    // config still loads; `${name.url}` reaches each one).
+    let mut by_env: BTreeMap<String, &str> = BTreeMap::new();
+    for (name, def) in &sorted {
+        if def.port.is_none() {
+            continue;
+        }
+        let var = format!("ATLAS_URL_{}", crate::config::refs::env_suffix(name));
+        if let Some(other) = by_env.get(&var) {
+            out.push(warn(
+                format!("services.{name}"),
+                code::WARN_PEER_ENV_COLLISION,
+                json!({ "service": name, "other": other, "variable": var }),
+                format!(
+                    "'{name}' and '{other}' would both be {var}, so neither gets it: reference each one by its name"
+                ),
+            ));
+        } else {
+            by_env.insert(var, name);
+        }
+    }
     for (name, def) in &sorted {
         if !def.is_enabled() {
             continue;

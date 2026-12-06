@@ -31,6 +31,8 @@
 	"tui_config_problems_primary_no_port": "Problem in atlas.yaml: the top-level primary names a service without a port. {service} is that service.",
 	"tui_config_problems_ready_exclusive": "Problem in atlas.yaml: a ready probe sets both or neither of `http` and `command`.",
 	"tui_config_problems_ready_log_regex": "Problem in atlas.yaml: ready_log is not a valid regular expression. {detail} is the regex engine's own message (English, a fragment of its error). Same English as the validator's message, which a program reads.",
+	"tui_config_problems_reference_field": "Problem in atlas.yaml: a ${service.field} reference names a field that does not exist. {reference} is the whole reference, {field} the bad field, {fields} the comma-separated valid ones (url, port, host, internal_url).",
+	"tui_config_problems_reference_no_port": "Problem in atlas.yaml: a ${service.url|port|internal_url} reference names a service without a port. {reference} is the whole reference, {service} the service, {field} what was asked.",
 	"tui_config_problems_remote_command": "Problem in atlas.yaml: a service with `remote:` also sets `command`.",
 	"tui_config_problems_remote_host_invalid": "Problem in atlas.yaml: `remote.host` is not a plain host name. {host} is the text written there.",
 	"tui_config_problems_remote_port_missing": "Problem in atlas.yaml: a service with `remote:` has no local `port` to forward to.",
@@ -38,9 +40,10 @@
 	"tui_config_problems_size_invalid": "Problem in atlas.yaml: max_memory or memory_warn is not a size. {value} is the text written there.",
 	"tui_config_problems_unknown_key": "Problem in atlas.yaml: a key the schema does not have, with no close match. The key path comes before the sentence.",
 	"tui_config_problems_unknown_key_suggest": "Problem in atlas.yaml: a key the schema does not have, with the closest known key as {suggestion}.",
-	"tui_config_problems_unknown_service": "Problem in atlas.yaml: a depends_on entry, a profile member or primary names a service that does not exist, with no close match. {name} is the name written there.",
+	"tui_config_problems_unknown_service": "Problem in atlas.yaml: a depends_on entry, a profile member, primary or a ${service.field} reference names a service that does not exist, with no close match. {name} is the name written there.",
 	"tui_config_problems_unknown_service_suggest": "Problem in atlas.yaml: like tui_config_problems_unknown_service, with the closest service as {suggestion}.",
 	"tui_config_problems_warn_autostart_false": "Warning of atlas config check: a service depends on one that does not start by itself. {service} is the dependent and {dependency} the one started by hand. i18n-allow glossary:service",
 	"tui_config_problems_warn_healthy_no_probe": "Warning of atlas config check: a healthy condition on a service that has nothing to probe. {dependency} is that service; healthy, port, health and ready_log are config words and stay as is.",
+	"tui_config_problems_warn_peer_env_collision": "Warning in atlas.yaml: two services whose names differ only in punctuation or case would get the same injected ATLAS_URL_<NAME> variable, so neither gets it. {variable} is that variable; reference each one by its own name (a ${name.url} reference) instead.",
 	"tui_config_problems_worktree_setup_unknown_action": "Problem in atlas.yaml: worktree.setup has an {{action: ...}} reference to an action that does not exist. {action} is the text written there."
 }

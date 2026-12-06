@@ -67,6 +67,7 @@
       ]
     },
     "mcp": {
+      "routes": [],
       "running": true,
       "services": [
         {
@@ -371,6 +372,7 @@
       ]
     },
     "mcp": {
+      "routes": [],
       "running": true,
       "services": [
         {

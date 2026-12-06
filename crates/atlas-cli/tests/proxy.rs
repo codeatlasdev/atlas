@@ -259,3 +259,58 @@ fn the_first_request_to_an_on_request_service_starts_it_and_gets_its_answer() {
         "{logged:?}"
     );
 }
+
+// #881 `atlas proxy alias`: a tool started by hand gets a name on this machine, outside any project; `status` marks it,
+// `--remove` takes it back, and a name that cannot be a hostname is refused.
+#[test]
+fn an_alias_serves_a_hand_started_backend_by_name_until_it_is_removed() {
+    let home = tempfile::tempdir().unwrap();
+    let backend_port = backend("hello from mailpit");
+    let added = json_of(&atlas(
+        home.path(),
+        &[
+            "proxy",
+            "alias",
+            "mailpit",
+            &backend_port.to_string(),
+            "--json",
+        ],
+    ));
+    let proxy_port = json_of(&atlas(home.path(), &["proxy", "status", "--json"]))["port"]
+        .as_u64()
+        .unwrap() as u16;
+    assert_eq!(
+        added["url"],
+        format!("http://mailpit.localhost:{proxy_port}"),
+        "{added}"
+    );
+    let resp = get_via(proxy_port, "mailpit.localhost");
+    let status = json_of(&atlas(home.path(), &["proxy", "status", "--json"]));
+    let bad = atlas(home.path(), &["proxy", "alias", "Mail Pit", "1"]);
+    let removed = atlas(home.path(), &["proxy", "alias", "mailpit", "--remove"]);
+    let after = json_of(&atlas(home.path(), &["proxy", "status", "--json"]));
+    let again = atlas(home.path(), &["proxy", "alias", "mailpit", "--remove"]);
+    let _ = atlas(home.path(), &["proxy", "stop"]);
+
+    assert!(
+        resp.starts_with("HTTP/1.1 200") && resp.ends_with("hello from mailpit"),
+        "{resp}"
+    );
+    assert_eq!(
+        (
+            status["routes"][0]["hostname"].as_str(),
+            status["routes"][0]["alias"].as_bool()
+        ),
+        (Some("mailpit.localhost"), Some(true)),
+        "{status}"
+    );
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("cannot be a hostname"));
+    assert!(removed.status.success());
+    assert_eq!(after["routes"], serde_json::json!([]), "{after}");
+    assert_eq!(
+        again.status.code(),
+        Some(1),
+        "removing it twice says there is none"
+    );
+}

@@ -67,6 +67,7 @@
     "hint": "atlas dev is not running; start it with atlas_up",
     "last_exit": null,
     "reason": "no status file",
+    "routes": [],
     "running": false,
     "setup": null
   }

@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "2f24c4a250683e392a7ab29f0e74b0a2e8ee3eab"
+source_sha: "89ad38dcf0dc3b3c219ac4fa55945141b380ee9e"
 translation: machine
 ---
 
@@ -267,6 +267,8 @@ Mostra onde um serviço responde, e nada mais, para scripts usarem: `open $(atla
 atlas proxy start [--json]
 atlas proxy status [--json]
 atlas proxy stop
+atlas proxy alias <NAME> <PORT> [--json]
+atlas proxy alias <NAME> --remove
 ```
 
 Um proxy reverso por máquina serve cada serviço em execução no seu [hostname](configuration.md#hostnames): `http://api.shop.localhost` em vez de `http://localhost:20001`. O `atlas dev` o inicia sozinho quando o projeto tem um serviço com `port`, publica os nomes do projeto e os retira quando para; um runner que morre perde os nomes junto com o processo. Sem nenhuma execução usando o proxy por um minuto, ele sai sozinho (`ATLAS_PROXY_IDLE_SECS` muda a espera), e a próxima execução o inicia de novo. Os navegadores resolvem todo nome `*.localhost` para esta máquina, então nada é escrito em `/etc/hosts`.
@@ -278,6 +280,7 @@ Um proxy reverso por máquina serve cada serviço em execução no seu [hostname
 - O proxy usa o que a execução sabe. Uma requisição feita enquanto o serviço está `starting` (um restart, um hot reload) espera por ele, até 30 s, em vez de falhar, então uma página recarregada no meio de um restart simplesmente carrega. Quando um serviço não responde, o `502` traz o `state`, o `exit_code`, as últimas 20 linhas do log (`last_lines`) e o passo que resolve (`next`: ler os logs e reiniciar um serviço que caiu, iniciar um parado, esperar um que está iniciando).
 - Um serviço com [`autostart: on_request`](configuration.md#services) é iniciado pela primeira requisição ao nome dele: o proxy pede à execução uma vez (um start é um restart, então as outras requisições do carregamento da página esperam pelo mesmo start) e a requisição recebe a resposta quando o serviço escuta. Só um serviço que a execução não iniciou (`stopped`) é iniciado assim; um que alguém parou (`disabled`) ou que caiu (`failed`) responde o `502` acima. Quando não dá para pedir à execução, o `502` diz o porquê na hora.
 - Toda requisição que ele encaminha vira uma linha em `.logs/proxy-<service>.log` da checkout (`HH:MM:SS [proxy] GET /orders 500 12ms`; o caminho sem a query string, que costuma levar um token; uma geração anterior depois de 2 MB). Leia com `atlas_logs service=proxy:<service>`, ou junto com a saída do serviço.
+- `alias` dá um nome nesta máquina a um backend fora de qualquer projeto: `atlas proxy alias storybook 6006` serve `http://storybook.localhost` e imprime essa URL (iniciando o proxy se preciso); `--json` imprime `{name, hostname, url, port}`. Rodar de novo com outra porta o move; `--remove` o retira. Um alias fica até ser removido (nenhuma execução é dona dele, então o proxy continua rodando enquanto existir um), o `status` o marca como `(alias)` (`alias: true` no `--json`), e um nome que um projeto rodando serve é recusado. Para um backend que pertence a um projeto, use [`routes:`](configuration.md#routes).
 - Um servidor de dev que faz proxy para outro serviço pelo nome define `changeOrigin: true` (Vite, webpack-dev-server); senão a requisição volta para ele mesmo e recebe `508 loop_detected`.
 
 ## `atlas run --heavy`

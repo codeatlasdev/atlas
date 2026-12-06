@@ -29,6 +29,20 @@ pub enum ProxyCommands {
     },
     /// Stop the proxy
     Stop,
+    /// Serve NAME.localhost from PORT on this machine, outside any project (a tool started by hand); prints its URL
+    Alias {
+        /// A hostname label: lowercase letters, digits and dashes
+        name: String,
+        /// The port the backend listens on
+        #[arg(required_unless_present = "remove")]
+        port: Option<u16>,
+        /// Remove the alias instead
+        #[arg(long, conflicts_with = "port")]
+        remove: bool,
+        /// Print JSON (name, hostname, url, port)
+        #[arg(long)]
+        json: bool,
+    },
     /// Run the proxy in the foreground (what `start` launches)
     #[command(hide = true)]
     Run,
@@ -76,17 +90,68 @@ impl AtlasCommand for ProxyCommands {
                     )
                 );
                 for r in Routes::machine().live()? {
-                    println!("  {}  {}", s.url(&r.hostname), r.root.display());
+                    if r.owner == proxy::ALIAS_OWNER {
+                        // i18n-ignore: `alias` is the command that added it (`atlas proxy alias`)
+                        println!("  {}  (alias)", s.url(&r.hostname));
+                    } else {
+                        println!("  {}  {}", s.url(&r.hostname), r.root.display());
+                    }
                 }
             }
             Self::Stop => match proxy::stop(&dir)? {
                 Some(s) => println!("{}", t!("cmd_misc_proxy_stopped", pid = s.pid)),
                 None => println!("{}", t!("cmd_misc_proxy_not_running")),
             },
+            Self::Alias {
+                name,
+                port,
+                remove,
+                json,
+            } => alias(&dir, &name, port, remove, json)?,
             Self::Run => run_foreground(&dir).await?,
         }
         Ok(())
     }
+}
+
+/// `atlas proxy alias` (#881): add, move or remove `<name>.localhost` → `port`, and start the proxy so the URL works now.
+fn alias(
+    dir: &std::path::Path,
+    name: &str,
+    port: Option<u16>,
+    remove: bool,
+    json: bool,
+) -> Result<()> {
+    let routes = Routes::machine();
+    if remove {
+        if !routes.unalias(name)? {
+            anyhow::bail!(t!("cmd_misc_proxy_alias_unknown", name = name));
+        }
+        return Ok(());
+    }
+    let Some(port) = port else {
+        unreachable!("clap requires PORT unless --remove");
+    };
+    let route = match routes.alias(name, port)? {
+        Ok(r) => r,
+        Err(proxy::AliasError::Name) => {
+            anyhow::bail!(t!("cmd_misc_proxy_alias_bad_name", name = name))
+        }
+        Err(proxy::AliasError::Held(held)) => anyhow::bail!(t!(
+            "cmd_misc_proxy_alias_held",
+            hostname = held.hostname,
+            root = held.root.display().to_string()
+        )),
+    };
+    let state = proxy::ensure_running(&std::env::current_exe()?, dir)?;
+    let url = state.url(&route.hostname);
+    if json {
+        let out = serde_json::json!({ "name": name, "hostname": route.hostname, "url": url, "port": port });
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        println!("{url}");
+    }
+    Ok(())
 }
 
 /// The `--json` of `start` and `status`: stable English keys for programs.
@@ -101,6 +166,7 @@ fn status_json(s: Option<&State>) -> Result<serde_json::Value> {
             serde_json::json!({
                 "hostname": r.hostname, "url": s.url(&r.hostname), "service": r.service,
                 "root": r.root, "port": r.port, "on_request": r.on_request,
+                "alias": r.owner == proxy::ALIAS_OWNER,
             })
         })
         .collect();

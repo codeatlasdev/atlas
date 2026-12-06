@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "f97771b4b5990639734cc302f87cacb14fd05159"
+source_sha: "b29504cd86c1d1c3c396bc133b41025893a7d3c0"
 translation: machine
 ---
 
@@ -178,7 +178,7 @@ Uma URL pública `https://….trycloudflare.com` para um serviço em execução 
 
 ### `atlas_config_explain`
 
-A configuração que uma execução usaria, antes de iniciar qualquer coisa ([#878](https://github.com/codeatlasdev/atlas/issues/878)): por serviço `{hostname, url, port, command, dir, depends_on, health, ready_log, enabled, autostart, env}`, cada valor como `{value, source}`. `source` é `atlas.yaml`, `atlas.local.yaml`, `auto` (uma [`port: auto`](configuration.md#portas-automáticas) alugada), `env_files`, `atlas` (o que o Atlas injeta: `PORT`, `ATLAS_URL_<SERVICE>`) ou `default`. `command` é `{written, runs, source}`: `runs` é o comando depois das referências `${service.field}` e das flags de porta dos frameworks, o que o processo vai ser. Valores de env que parecem segredo aparecem como `[redacted]`. `service` limita a um serviço; um nome desconhecido é um erro que lista os nomes reais. O mesmo JSON de `atlas config explain --json`.
+A configuração que uma execução usaria, antes de iniciar qualquer coisa ([#878](https://github.com/codeatlasdev/atlas/issues/878)): por serviço `{hostname, url, port, command, dir, depends_on, health, ready_log, enabled, autostart, env}`, cada valor como `{value, source, line}` (`line`: linha, a partir de 1, no `atlas.yaml` ou no `atlas.local.yaml`, null caso contrário). `source` é `atlas.yaml`, `atlas.local.yaml`, `auto` (uma [`port: auto`](configuration.md#portas-automáticas) alugada), `env_files`, `atlas` (o que o Atlas injeta: `PORT`, `ATLAS_URL_<SERVICE>`) ou `default`. `command` é `{written, runs, source}`: `runs` é o comando depois das referências `${service.field}` e das flags de porta dos frameworks, o que o processo vai ser. Valores de env que parecem segredo aparecem como `[redacted]`. `service` limita a um serviço; um nome desconhecido é um erro que lista os nomes reais. O mesmo JSON de `atlas config explain --json`.
 
 ### `atlas_metrics`
 

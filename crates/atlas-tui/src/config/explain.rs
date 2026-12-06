@@ -29,8 +29,12 @@ pub fn explain(root: &Path, service: Option<&str>) -> Result<Value, ExplainError
     let (mut cfg, source) = super::load_or_detect_in(root, atlas_core::lang::DEFAULT)
         .map_err(|e| ExplainError::Config(format!("{e:#}")))?;
     crate::runtime::proxy::adopt(&mut cfg, root);
-    let base = raw(&root.join("atlas.yaml"));
-    let local = raw(&root.join("atlas.local.yaml"));
+    let texts = Texts {
+        base: std::fs::read_to_string(root.join("atlas.yaml")).unwrap_or_default(),
+        local: std::fs::read_to_string(root.join("atlas.local.yaml")).unwrap_or_default(),
+    };
+    let base = parse(&texts.base);
+    let local = parse(&texts.local);
     let file_env = crate::runtime::envfile::load_env_files(root, &cfg.env_files);
     let mut names: Vec<&String> = cfg.services.keys().collect();
     names.sort();
@@ -44,7 +48,12 @@ pub fn explain(root: &Path, service: Option<&str>) -> Result<Value, ExplainError
     let services: serde_json::Map<String, Value> = names
         .into_iter()
         .filter(|n| service.is_none_or(|s| s == n.as_str()))
-        .map(|n| (n.clone(), one(&cfg, root, n, &base, &local, &file_env)))
+        .map(|n| {
+            (
+                n.clone(),
+                one(&cfg, root, n, &base, &local, &texts, &file_env),
+            )
+        })
         .collect();
     let source = match source {
         super::ConfigSource::File(_) => "file",
@@ -55,12 +64,119 @@ pub fn explain(root: &Path, service: Option<&str>) -> Result<Value, ExplainError
     )
 }
 
-/// A YAML file as a value; `Null` when it is missing or unreadable (the loader already reported that).
-fn raw(path: &Path) -> serde_norway::Value {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_norway::from_str(&t).ok())
-        .unwrap_or(serde_norway::Value::Null)
+/// A YAML file's text as a value; `Null` when it is missing or unreadable (the loader already reported that).
+fn parse(text: &str) -> serde_norway::Value {
+    serde_norway::from_str(text).unwrap_or(serde_norway::Value::Null)
+}
+
+/// The two files' texts, to name the line a value is on.
+struct Texts {
+    base: String,
+    local: String,
+}
+
+impl Texts {
+    /// The 1-based line of `path` in the file `source` names; `None` for a source that is no file.
+    fn line(&self, source: &str, path: &[&str]) -> Option<usize> {
+        match source {
+            FROM_YAML => line_of(&self.base, path),
+            FROM_LOCAL => line_of(&self.local, path),
+            _ => None,
+        }
+    }
+}
+
+/// The 1-based line where the key at `path` (`["services", "api", "port"]`) is written, walking block mappings by
+/// indent and looking inside a one-line flow mapping (`db: { port: 5432 }`). `None` when it is not there or when it
+/// sits where this walk cannot be sure (a flow mapping over several lines): no line is better than a wrong one.
+fn line_of(text: &str, path: &[&str]) -> Option<usize> {
+    let mut open: Vec<(usize, String)> = Vec::new();
+    let mut braces = 0i32;
+    for (i, raw) in text.lines().enumerate() {
+        if braces > 0 {
+            braces += brace_balance(raw);
+            continue;
+        }
+        let body = raw.trim_start();
+        if body.is_empty() || body.starts_with('#') {
+            continue;
+        }
+        let indent = raw.len() - body.len();
+        let Some((key, rest)) = split_key(body) else {
+            continue;
+        };
+        while open.last().is_some_and(|(d, _)| *d >= indent) {
+            open.pop();
+        }
+        open.push((indent, key));
+        let keys: Vec<&str> = open.iter().map(|(_, k)| k.as_str()).collect();
+        if keys == path {
+            return Some(i + 1);
+        }
+        let rest = rest.trim();
+        let balance = brace_balance(rest);
+        if balance > 0 {
+            braces = balance;
+            continue;
+        }
+        if rest.starts_with('{') && path.len() > keys.len() && path[..keys.len()] == keys[..] {
+            return in_flow(rest, &path[keys.len()..]).then_some(i + 1);
+        }
+    }
+    None
+}
+
+/// `key: rest` of a mapping line (plain or quoted key); `None` for anything else (a list item, a scalar line).
+fn split_key(body: &str) -> Option<(String, &str)> {
+    let (key, after) = match body.chars().next()? {
+        q @ ('"' | '\'') => {
+            let end = body[1..].find(q)? + 1;
+            (&body[1..end], &body[end + 1..])
+        }
+        _ => {
+            let end = body.find(':')?;
+            (&body[..end], &body[end..])
+        }
+    };
+    let rest = after.strip_prefix(':')?;
+    (rest.is_empty() || rest.starts_with(' ')).then(|| (key.trim().to_string(), rest))
+}
+
+/// `{` minus `}` outside quotes: how many flow mappings this text leaves open.
+fn brace_balance(text: &str) -> i32 {
+    let mut quote = None;
+    let mut n = 0;
+    for c in text.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '{') => n += 1,
+            (None, '}') => n -= 1,
+            (None, '#') => break,
+            _ => {}
+        }
+    }
+    n
+}
+
+/// Whether the one-line flow mapping `flow` has the keys of `path`, in order (`env: { PG: x }` for `["env", "PG"]`).
+fn in_flow(flow: &str, path: &[&str]) -> bool {
+    let mut from = 0;
+    path.iter().all(|k| {
+        let found = [format!("{k}:"), format!("\"{k}\":"), format!("'{k}':")]
+            .iter()
+            .filter_map(|pat| {
+                flow[from..]
+                    .match_indices(pat.as_str())
+                    .find_map(|(at, _)| {
+                        let before = flow[..from + at].chars().next_back();
+                        matches!(before, Some('{' | ',' | ' ')).then_some(from + at + pat.len())
+                    })
+            })
+            .min();
+        found.map(|end| from = end).is_some()
+    })
 }
 
 /// Whether `file` sets `services.<service>.<key>`.
@@ -92,11 +208,15 @@ fn one(
     name: &str,
     base: &serde_norway::Value,
     local: &serde_norway::Value,
+    texts: &Texts,
     file_env: &std::collections::HashMap<String, String>,
 ) -> Value {
     let def = &cfg.services[name];
     let addresses = crate::runtime::manager::addresses_of(cfg);
-    let field = |key: &str, value: Value| json!({ "value": value, "source": source_of(base, local, name, key) });
+    let field = |key: &str, value: Value| {
+        let source = source_of(base, local, name, key);
+        json!({ "value": value, "source": source, "line": texts.line(source, &["services", name, key]) })
+    };
 
     let port_source = if cfg.auto_ports.contains(name) {
         FROM_AUTO
@@ -158,9 +278,10 @@ fn one(
     let env: serde_json::Map<String, Value> = env
         .into_iter()
         .map(|(k, (v, from))| {
+            let line = texts.line(from, &["services", name, "env", &k]);
             (
                 k.clone(),
-                json!({ "value": redacted(&k, &v), "source": from }),
+                json!({ "value": redacted(&k, &v), "source": from, "line": line }),
             )
         })
         .collect();
@@ -169,11 +290,16 @@ fn one(
     json!({
         "hostname": address.map(|a| a.hostname.clone()),
         "url": address.and_then(|a| a.url.clone()),
-        "port": { "value": def.port, "source": port_source },
+        "port": {
+            "value": def.port,
+            "source": port_source,
+            "line": texts.line(port_source, &["services", name, "port"]),
+        },
         "command": {
             "written": def.command,
             "runs": runs,
             "source": source_of(base, local, name, "command"),
+            "line": texts.line(source_of(base, local, name, "command"), &["services", name, "command"]),
         },
         "dir": field("dir", json!(def.dir)),
         "depends_on": field(
@@ -233,29 +359,35 @@ mod tests {
         let api = &v["services"]["api"];
         assert_eq!(
             api["env"]["FROM_FILE"],
-            json!({ "value": "x", "source": "env_files" })
+            json!({ "value": "x", "source": "env_files", "line": null })
         );
         assert_eq!(
             api["port"],
-            json!({ "value": 3001, "source": "atlas.yaml" })
+            json!({ "value": 3001, "source": "atlas.yaml", "line": 6 })
         );
         assert_eq!(
             api["dir"],
-            json!({ "value": "apps/api", "source": "atlas.local.yaml" })
+            json!({ "value": "apps/api", "source": "atlas.local.yaml", "line": 4 })
         );
         assert_eq!(api["health"]["source"], "default");
         assert_eq!(
             api["env"]["SHARED"],
-            json!({ "value": "two", "source": "atlas.local.yaml" })
+            json!({ "value": "two", "source": "atlas.local.yaml", "line": 3 })
         );
         assert_eq!(
             api["env"]["KEEP"],
-            json!({ "value": "yes", "source": "atlas.yaml" })
+            json!({ "value": "yes", "source": "atlas.yaml", "line": 7 })
         );
         assert_eq!(api["env"]["PORT"]["source"], "atlas");
         assert_eq!(
             api["env"]["ATLAS_URL_WEB"]["value"],
             "http://localhost:3002"
+        );
+        assert_eq!(api["health"]["line"], json!(null));
+        assert_eq!(
+            (&api["command"]["source"], &api["command"]["line"]),
+            (&json!("atlas.yaml"), &json!(5)),
+            "an agent jumps to atlas.yaml:5"
         );
         assert_eq!(api["command"]["written"], "node api.js --base ${self.url}");
         assert_eq!(
@@ -303,6 +435,25 @@ mod tests {
             Err(ExplainError::Unknown {
                 known: vec!["api".into()]
             })
+        );
+    }
+
+    // #878: `explain` names the line (`atlas.yaml:12`), found by walking the text, so it must not be fooled by a
+    // comment, the same key in another service or a quoted key, and must say "not sure" rather than guess.
+    #[test]
+    fn a_value_is_located_by_its_path_and_an_unsure_place_is_none() {
+        let text = "name: shop\n# port: 1 in a comment\nservices:\n  web:\n    port: 3000\n  api:\n    # port: 2\n    command: a\n    port: 3001\n    env:\n      \"LOG\": debug\n  db: { port: 5432, env: { PG: x } }\n  cache: {\n    port: 6379 }\n";
+        let at = |path: &[&str]| line_of(text, path);
+        assert_eq!(at(&["services", "api", "port"]), Some(9));
+        assert_eq!(at(&["services", "web", "port"]), Some(5));
+        assert_eq!(at(&["services", "api", "env", "LOG"]), Some(11));
+        assert_eq!(at(&["services", "db", "port"]), Some(12));
+        assert_eq!(at(&["services", "db", "env", "PG"]), Some(12));
+        assert_eq!(at(&["services", "api", "dir"]), None);
+        assert_eq!(
+            at(&["services", "cache", "port"]),
+            None,
+            "a multi-line flow mapping is not guessed"
         );
     }
 }

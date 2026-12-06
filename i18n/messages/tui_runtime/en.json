@@ -24,6 +24,8 @@
 	"tui_runtime_lock_other": "Another `atlas dev` is running.",
 	"tui_runtime_lock_running": "`atlas dev` is already running. Check it with `atlas dev --status`.",
 	"tui_runtime_lock_running_pid": "`atlas dev` is already running (pid {pid}). Check it with `atlas dev --status`.",
+	"tui_runtime_proxy_conflict": "{hostname} is already served by the atlas dev in {root} (pid {pid}); this run does not take it",
+	"tui_runtime_proxy_unavailable": "The local proxy is not available ({error}); services stay on their ports",
 	"tui_runtime_run_action_done": "action {label}: done",
 	"tui_runtime_run_action_failed": "action {label}: failed",
 	"tui_runtime_run_action_line": "[action {label}] {line}",

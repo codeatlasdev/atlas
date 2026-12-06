@@ -48,6 +48,12 @@ enum Commands {
         command: commands::heavy::HeavyCommands,
     },
 
+    /// The local proxy that serves every running service at its name (http://api.shop.localhost)
+    Proxy {
+        #[command(subcommand)]
+        command: commands::proxy::ProxyCommands,
+    },
+
     /// Initialize atlas.yaml for the current project
     Init(commands::init::InitArgs),
 
@@ -275,6 +281,7 @@ async fn run() -> Result<()> {
             | Commands::Run(_)
             | Commands::Cache { .. }
             | Commands::Heavy { .. }
+            | Commands::Proxy { .. }
     );
 
     if !is_update && !is_mcp {
@@ -289,6 +296,7 @@ async fn run() -> Result<()> {
         Commands::Run(args) => args.run().await?,
         Commands::Cache { command } => command.run().await?,
         Commands::Heavy { command } => command.run().await?,
+        Commands::Proxy { command } => command.run().await?,
         Commands::Config { command } => command.run()?,
         Commands::Deploy(args) => args.run().await?,
         Commands::Update(args) => args.run().await?,

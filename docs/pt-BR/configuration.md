@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "9cdad961375dd6c85da3d51ad10a9b083788678e"
+source_sha: "203e88cde98ac9ba45213fa0676e0edb8d86be12"
 translation: machine
 ---
 
@@ -31,6 +31,7 @@ Toda execução com config detectada imprime uma linha, por exemplo `sem atlas.y
 |---|---|---|---|
 | `name` | string | **obrigatório** | Nome do projeto (aparece na TUI, é usado nos logs copiados, é devolvido pelo MCP). |
 | `services` | map | **obrigatório** | Nome do serviço → [definição do serviço](#services). A ordem no arquivo não importa; o Atlas ordena por `depends_on`. |
+| `proxy` | bool | `true` | `false` mantém o projeto fora do [proxy local](cli.md#atlas-proxy): as URLs continuam `http://localhost:<port>`. |
 | `primary` | nome de serviço | o único serviço com `port` | O serviço que recebe o hostname puro do projeto. Veja [Hostnames](#hostnames). |
 | `pre_command` | string | detecção automática | Comando de shell executado em segundo plano antes de o dashboard precisar das dependências. Veja [pre_command](#pre_command). |
 | `pre_command_when` | `always` \| `lockfile` | `always` com um `pre_command`; `lockfile` na detecção automática | Quando o `pre_command` roda. Veja [pre_command](#pre_command). |
@@ -274,7 +275,7 @@ services:
   docs: { command: bun run docs, port: 3002, host: guide }  # guide.shop.localhost
 ```
 
-`atlas config check` falha quando um `host:` pega o hostname de outro serviço ou quando `primary` aponta para um serviço sem `port`. Hoje o hostname é a identidade do serviço; as URLs continuam em `http://localhost:<port>` até o proxy local servir esses nomes ([#874](https://github.com/codeatlasdev/atlas/issues/874)).
+`atlas config check` falha quando um `host:` pega o hostname de outro serviço ou quando `primary` aponta para um serviço sem `port`. Enquanto o [proxy local](cli.md#atlas-proxy) roda (o `atlas dev` o inicia), esses nomes são as URLs: `http://api.shop.localhost` na tecla de abrir da TUI, no `atlas_status` e no desktop. `proxy: false` mantém o projeto em `http://localhost:<port>`.
 
 ### Portas automáticas
 

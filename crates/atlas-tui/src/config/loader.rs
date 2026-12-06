@@ -165,6 +165,9 @@ fn parse_checked(
         merge_local(&mut config, local);
     }
     lease_auto_ports(&mut config, root_dir, tag)?;
+    if config.proxy_enabled() {
+        config.proxy_state = atlas_core::proxy::running(&atlas_core::proxy::dir());
+    }
 
     apply_defaults(&mut config);
     config.worktree_label = atlas_core::address::worktree_label(root_dir);

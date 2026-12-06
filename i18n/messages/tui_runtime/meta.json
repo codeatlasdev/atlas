@@ -24,6 +24,8 @@
 	"tui_runtime_lock_other": "Error when the project's lock file is held by another atlas that this one cannot attach to.",
 	"tui_runtime_lock_running": "Error of `atlas dev` when another atlas owns the project and its pid is unknown.",
 	"tui_runtime_lock_running_pid": "Error of `atlas dev` when another atlas owns the project; the lock file names its pid.",
+	"tui_runtime_proxy_conflict": "Runner line: another running atlas dev already publishes this hostname on the local proxy. {hostname} is the name, {root} that project's folder, {pid} its runner.",
+	"tui_runtime_proxy_unavailable": "Runner line: Atlas could not start the machine-wide proxy or write its routes. {error} is the cause. The run goes on with localhost:<port> URLs.",
 	"tui_runtime_run_action_done": "Console line of the runner when an action finished well; a green check comes before it.",
 	"tui_runtime_run_action_failed": "Console line of the runner when an action failed; a red cross comes before it.",
 	"tui_runtime_run_action_line": "Prefix of each output line of an atlas.yaml action run by the runner. {label} is the action's label, {line} one line of its output.",

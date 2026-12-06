@@ -25,6 +25,8 @@
     "tui_runtime_lock_other": "c76f6e0fce03",
     "tui_runtime_lock_running": "ffe6471fcb19",
     "tui_runtime_lock_running_pid": "26cccef79699",
+    "tui_runtime_proxy_conflict": "aa9bab59f3fc",
+    "tui_runtime_proxy_unavailable": "dbdb7cc023d2",
     "tui_runtime_run_action_done": "b5b3470b0fae",
     "tui_runtime_run_action_failed": "ff9eacd83ea6",
     "tui_runtime_run_action_line": "6aed51ff44d4",

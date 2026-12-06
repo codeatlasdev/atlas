@@ -248,6 +248,9 @@ pub struct ProjectConfig {
     /// `<service>.shop.localhost`. Absent: the only service with a `port`, when there is exactly one.
     #[serde(default)]
     pub primary: Option<String>,
+    /// `false` keeps this project off the local proxy: no names are published and URLs stay
+    /// `http://localhost:<port>`. Default: on (`ATLAS_PROXY=0` turns it off for one run).
+    pub proxy: Option<bool>,
     pub infra: Option<InfraConfig>,
     #[serde(default)]
     pub pre_command: Option<String>,
@@ -301,6 +304,11 @@ pub struct ProjectConfig {
     #[serde(skip)]
     #[schemars(skip)]
     pub auto_ports: std::collections::BTreeSet<String>,
+    /// The proxy running when the config was loaded (`atlas_core::proxy::running`), unless the project opted out;
+    /// URLs go through it.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub proxy_state: Option<atlas_core::proxy::State>,
 }
 
 impl ProjectConfig {
@@ -326,6 +334,12 @@ impl ProjectConfig {
                 .iter()
                 .map(|(name, def)| (name.as_str(), def.host.as_deref())),
         )
+        .via_proxy(self.proxy_state.clone())
+    }
+
+    /// Whether this project uses the local proxy: not `proxy: false` and not `ATLAS_PROXY=0`.
+    pub fn proxy_enabled(&self) -> bool {
+        self.proxy != Some(false) && std::env::var("ATLAS_PROXY").map_or(true, |v| v.trim() != "0")
     }
 
     /// `service`'s hostname, port and URL; the one place every surface gets them. `None` for an unknown service.

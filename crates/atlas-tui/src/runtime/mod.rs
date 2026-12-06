@@ -21,6 +21,7 @@ pub mod opener;
 pub mod port_conflict;
 pub mod probe;
 pub mod process;
+pub mod proxy;
 pub mod service;
 pub mod text;
 pub mod timerange;

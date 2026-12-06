@@ -194,6 +194,57 @@ fn replaced_meanwhile(e: &io::Error) -> bool {
     cfg!(windows) && e.raw_os_error() == Some(5)
 }
 
+/// How long [`with_locked_json`] waits for another process holding the lock.
+const JSON_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Read `<dir>/<name>.json` (missing: `T::default()`), let `f` change it, and write it back when `f` says it
+/// changed, all under the advisory lock `<dir>/<name>.lock`, so concurrent processes never lose an update. A file that
+/// is not valid JSON is an error naming it, never a silent reset. For the small machine-wide tables under `~/.atlas`
+/// (port leases, proxy routes).
+pub fn with_locked_json<T, R>(
+    dir: &Path,
+    name: &str,
+    f: impl FnOnce(&mut T) -> io::Result<(R, bool)>,
+) -> io::Result<R>
+where
+    T: Default + serde::Serialize + serde::de::DeserializeOwned,
+{
+    fs::create_dir_all(dir)?;
+    let lock_path = dir.join(format!("{name}.lock"));
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock_path)?;
+    let deadline = std::time::Instant::now() + JSON_LOCK_WAIT;
+    while !crate::sys::try_lock(&lock)? {
+        if std::time::Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("{} is held by another atlas", lock_path.display()),
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let file = dir.join(format!("{name}.json"));
+    let mut value: T = match read_replaced(&file) {
+        Ok(b) => serde_json::from_slice(&b).map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: {e}", file.display()),
+            )
+        })?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => T::default(),
+        Err(e) => return Err(e),
+    };
+    let (out, changed) = f(&mut value)?;
+    if changed {
+        let data = serde_json::to_vec_pretty(&value).map_err(io::Error::other)?;
+        write_atomic(&file, &data, Mode::Default)?;
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

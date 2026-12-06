@@ -466,13 +466,8 @@ pub async fn ssh_forward(
     port: u16,
 ) -> Result<u16, String> {
     valid_alias(&alias)?;
-    if let Some(f) = state
-        .forwards
-        .lock()
-        .iter()
-        .find(|f| f.0 == alias && f.1 == port)
-    {
-        return Ok(f.2);
+    if let Some(local) = live_forward(&mut state.forwards.lock(), &alias, port) {
+        return Ok(local);
     }
     let local = std::net::TcpListener::bind("127.0.0.1:0")
         .and_then(|l| l.local_addr())
@@ -508,6 +503,20 @@ pub async fn ssh_forward(
         port = port.to_string(),
         alias = &alias
     ))
+}
+
+/// The local port of a forward of `alias:port` whose ssh still runs. Forwards whose ssh ended (network change, host
+/// reboot) are dropped first, so the next open makes a new one instead of reusing a dead local port.
+fn live_forward(
+    forwards: &mut Vec<(String, u16, u16, Child)>,
+    alias: &str,
+    port: u16,
+) -> Option<u16> {
+    forwards.retain_mut(|f| matches!(f.3.try_wait(), Ok(None)));
+    forwards
+        .iter()
+        .find(|f| f.0 == alias && f.1 == port)
+        .map(|f| f.2)
 }
 
 #[tauri::command]
@@ -696,5 +705,32 @@ mod reason_tests {
             serde_json::Value::Object(wires),
             "stale fixture: re-run with UPDATE_FIXTURES=1"
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod forward_tests {
+    use super::live_forward;
+
+    // #880: a forward whose ssh died kept its cached local port, so every later open of the remote service loaded a
+    // blank page. A dead one is dropped (and a new forward made); a live one is reused.
+    #[tokio::test]
+    async fn a_forward_whose_ssh_ended_is_dropped_and_a_live_one_is_reused() {
+        let spawn = |prog: &str, arg: &str| {
+            tokio::process::Command::new(prog)
+                .arg(arg)
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap()
+        };
+        let mut dead = spawn("sleep", "0");
+        dead.wait().await.unwrap();
+        let mut forwards = vec![
+            ("devbox".to_string(), 3000, 41999, dead),
+            ("devbox".to_string(), 4000, 42000, spawn("sleep", "60")),
+        ];
+        assert_eq!(live_forward(&mut forwards, "devbox", 3000), None);
+        assert_eq!(forwards.len(), 1, "the dead forward is dropped");
+        assert_eq!(live_forward(&mut forwards, "devbox", 4000), Some(42000));
     }
 }

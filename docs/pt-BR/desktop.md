@@ -1,7 +1,7 @@
 ---
 title: "App desktop"
 source: desktop.md
-source_sha: "336b7c9f1ff0334a38781ff582ad6c0e9d815062"
+source_sha: "5caf6053faa29b0e6126b1432b698f8b28e9c652"
 translation: machine
 ---
 
@@ -176,7 +176,7 @@ Cada projeto agrupa as suas **worktrees do git** na barra lateral. **Nova worktr
 
 Excluir uma worktree para a stack dela, roda `worktree.archive`, remove o checkout e exclui a branch, a menos que ela não tenha sofrido merge (nesse caso é mantida, e um toast avisa). Configurações → Workspaces define a pasta das worktrees e o prefixo do nome das branches, e **Limpar** lista as worktrees com tamanho, último commit e estado do git. Worktrees criadas fora do Atlas são importadas.
 
-Barra lateral: glifo = estado do agente (spinner trabalhando, `?` precisa de você, ✓ concluído, • ocioso), **negrito** = não lido, chips para PR e deslocamento de portas. ⌘-clique seleciona várias; ⌘⇧⌫ exclui a seleção ou a linha sob o ponteiro. **Agentes** é um feed de eventos de agentes, e **Dashboard** um quadro de agentes por estado.
+Barra lateral: glifo = estado do agente (spinner trabalhando, `?` precisa de você, ✓ concluído, • ocioso), **negrito** = não lido, chips para PR e deslocamento de portas (o chip de deslocamento some quando os serviços têm URLs com nome). Cada card de serviço mostra a sua [URL com nome](cli.md#atlas-proxy) (`http://web.shop--coral.localhost`) com botões para abrir no navegador do app ou no do sistema e para copiar; um worktree em outra máquina mantém o botão de porta, aberto por um forward ssh, porque um nome `.localhost` resolve para esta máquina. ⌘-clique seleciona várias; ⌘⇧⌫ exclui a seleção ou a linha sob o ponteiro. **Agentes** é um feed de eventos de agentes, e **Dashboard** um quadro de agentes por estado.
 
 ### Pastas simples
 

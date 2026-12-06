@@ -11,6 +11,7 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import RowMenu from "./RowMenu.svelte";
+	import { hasNamedUrls } from "#lib/panel/overview.ts";
 	import { prChip, strongest } from "./model.ts";
 	import { sidebar } from "./state.svelte.ts";
 	import type { ProjectView } from "#lib/api.ts";
@@ -20,6 +21,9 @@
 
 	const w = $derived(ws.worktree(p.id));
 	const live = $derived(store.live[p.id]);
+	const shifted = $derived(
+		p.port_offset && !(!p.host && hasNamedUrls(live?.services, store.configs[p.id]?.services)),
+	);
 	const up = $derived(live?.services.filter((s) => s.state === "running").length ?? 0);
 	/** Strongest agent state among the worktree's terminal tabs. */
 	const glyph = $derived(
@@ -73,7 +77,7 @@
 			</span>
 		{/if}
 		{#if p.missing}<span class="chip warn">{m.sidebar_not_found()}</span>{/if}
-		{#if p.port_offset}<span class="chip">+{p.port_offset}</span>{/if}
+		{#if shifted}<span class="chip">+{p.port_offset}</span>{/if}
 		{#if p.parent && p.pinned}<Pin size={11} class="pin" />{/if}
 		<span class="meta">
 			{#if p.running}<span class="count">{up}/{live?.services.length || p.services_total}</span>{/if}

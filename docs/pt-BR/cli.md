@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "31234ec35bb0b35c3af83fc09818ba77af9e26f7"
+source_sha: "f3be990d1535d9851c4376f34218b90f8914d32b"
 translation: machine
 ---
 
@@ -284,7 +284,7 @@ Um proxy reverso por máquina serve cada serviço em execução no seu [hostname
 
 - Ele escuta só em loopback (`127.0.0.1` e `::1`), a menos que iniciado com `--lan` (abaixo): na porta 80 quando o sistema deixa um usuário comum usá-la em loopback (Linux com `net.ipv4.ip_unprivileged_port_start` reduzido; o macOS só permite em todas as interfaces, o que o proxy só faz com `--lan`), senão na 7980, e as URLs levam essa porta (`http://api.shop.localhost:7980`). `ATLAS_PROXY_PORT` escolhe a porta. Ele nunca pede `sudo`.
 - `status` lista todo nome que ele serve (`--json`: `routes: [{hostname, url, service, root, port, on_request}]`, `on_request` para um serviço que a primeira requisição inicia); `http://atlas.localhost` mostra a mesma lista no navegador (`Accept: application/json` recebe JSON).
-- Toda resposta que o próprio proxy escreve é JSON com `x-atlas-proxy: 1`, um `error` estável (`not_found`, `bad_gateway`, `loop_detected`, `misdirected_request`, `ambiguous_name`), o host e o próximo passo, então um agente distingue "o proxy não alcançou a api" de uma resposta da própria api. Upgrades de WebSocket (HMR) passam.
+- Toda resposta que o próprio proxy escreve é JSON com `x-atlas-proxy: 1`, um `error` estável (`not_found`, `bad_gateway`, `loop_detected`, `misdirected_request`, `ambiguous_name`), o host e o próximo passo, então um agente distingue "o proxy não alcançou a api" de uma resposta da própria api. Um carregamento de página do navegador (`text/html` no `Accept`) recebe o mesmo JSON como uma página legível, com os nomes servidos como links num `404`; programas continuam recebendo o JSON. Upgrades de WebSocket (HMR) passam.
 - `proxy: false` no `atlas.yaml`, ou `ATLAS_PROXY=0` em uma execução, mantém o projeto nas portas puras.
 - O proxy usa o que a execução sabe. Uma requisição feita enquanto o serviço está `starting` (um restart, um hot reload) espera por ele, até 30 s, em vez de falhar, então uma página recarregada no meio de um restart simplesmente carrega. Quando um serviço não responde, o `502` traz o `state`, o `exit_code`, as últimas 20 linhas do log (`last_lines`) e o passo que resolve (`next`: ler os logs e reiniciar um serviço que caiu, iniciar um parado, esperar um que está iniciando).
 - Um serviço com [`autostart: on_request`](configuration.md#services) é iniciado pela primeira requisição ao nome dele: o proxy pede à execução uma vez (um start é um restart, então as outras requisições do carregamento da página esperam pelo mesmo start) e a requisição recebe a resposta quando o serviço escuta. Só um serviço que a execução não iniciou (`stopped`) é iniciado assim; um que alguém parou (`disabled`) ou que caiu (`failed`) responde o `502` acima. Quando não dá para pedir à execução, o `502` diz o porquê na hora.

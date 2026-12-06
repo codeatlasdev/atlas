@@ -84,6 +84,8 @@
 	"panel_service_grid_restart_description": "O Atlas encerra o serviço e o inicia de novo. As conexões em andamento são interrompidas.",
 	"panel_service_grid_restart_title": "Reiniciar {name}?",
 	"panel_service_grid_terminal": "Terminal",
+	"panel_service_url_open_atlas": "Abrir {url} no Atlas",
+	"panel_service_url_open_system": "Abrir {url} no navegador do sistema",
 	"panel_set_up_services": "Configurar serviços",
 	"panel_start_invite_start": "Iniciar",
 	"panel_start_invite_start_the_stack": "Iniciar a stack",

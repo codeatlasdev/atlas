@@ -101,11 +101,18 @@ class ServiceInfo {
   final int? port;
   final String? health;
 
+  /// The service's named address on the machine that runs it (`web.shop.localhost`), and its URL; null when the
+  /// service has no port or an older hostd sends neither.
+  final String? hostname;
+  final String? url;
+
   const ServiceInfo({
     required this.name,
     required this.state,
     this.port,
     this.health,
+    this.hostname,
+    this.url,
   });
 
   factory ServiceInfo.fromJson(Map<String, dynamic> j) => ServiceInfo(
@@ -113,6 +120,8 @@ class ServiceInfo {
     state: j['state'] as String? ?? 'stopped',
     port: j['port'] as int?,
     health: j['health'] as String?,
+    hostname: j['hostname'] as String?,
+    url: j['url'] as String?,
   );
 }
 

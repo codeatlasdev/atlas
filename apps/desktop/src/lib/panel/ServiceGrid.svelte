@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
 	import { tick } from "svelte";
+	import { toast } from "@codeatlasdev/ui";
 	import { api, type ServiceDef } from "#lib/api.ts";
 	import { openService } from "#lib/actions.svelte.ts";
+	import { openPort, openServiceAddress } from "#lib/openPort.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -50,6 +52,25 @@
 	}
 
 	const space = useSpace();
+	/** A `.localhost` name resolves to this machine: on an SSH worktree the card keeps its port button and the forward. */
+	let remote = $derived(!!space.worktree?.hostId);
+
+	/** The card's port button: on an SSH worktree a browser target goes through the ssh forward, not this machine's port. */
+	function open(s: ServiceRow) {
+		const w = space.worktree;
+		if (w?.hostId && s.def?.target?.how === "browser" && s.def.port) void openPort(w, s.def.port);
+		else if (s.def) void openService(s.def);
+	}
+
+	function openUrl(s: ServiceRow, external: boolean) {
+		const w = space.worktree;
+		if (w) void openServiceAddress(w, s, external);
+	}
+
+	async function copyUrl(url: string) {
+		await navigator.clipboard.writeText(url);
+		toast.success(m.shell_toasts_copied_url({ url }));
+	}
 
 	function terminal(def: ServiceDef | undefined) {
 		const w = space.worktree;
@@ -121,7 +142,7 @@
 		<div class="cell" data-cell={s.name}>
 			<ServiceCard
 				{projectId}
-				service={s}
+				service={remote ? { ...s, url: null } : s}
 				def={s.def}
 				{running}
 				busy={!!store.busy[`svc:${projectId}:${s.name}`]}
@@ -132,7 +153,9 @@
 				onlogs={() => onlogs(s.name)}
 				onterminal={() => terminal(s.def)}
 				onaction={(cmd) => act(cmd, s.name, cmd === "restart_service" && isGreen(s))}
-				onopen={() => s.def && openService(s.def)}
+				onopen={() => open(s)}
+				onopenurl={(external) => openUrl(s, external)}
+				oncopyurl={() => s.url && copyUrl(s.url)}
 				onkeynav={(e) => keynav(e, i)}
 			/>
 		</div>

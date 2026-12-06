@@ -284,7 +284,80 @@ async fn accept_tls_loop(
     }
 }
 
+/// One request. A browser's page load (`text/html` in `Accept`) gets the proxy's own error answers as a page.
 async fn handle(
+    req: Request<Incoming>,
+    peer: SocketAddr,
+    ctx: &Ctx,
+    secure: bool,
+) -> Response<Body> {
+    let html = wants_html(req.headers());
+    let resp = answer(req, peer, ctx, secure).await;
+    if html {
+        as_page(resp, ctx.port).await
+    } else {
+        resp
+    }
+}
+
+/// The proxy's own JSON error (`x-atlas-proxy`) as a page: the same JSON, readable, with the names it lists as links (a
+/// `404` lists what is served). Data only, like the dashboard: nothing to translate. Any other answer passes as it is.
+async fn as_page(resp: Response<Body>, port: u16) -> Response<Body> {
+    let own_json = resp.headers().contains_key("x-atlas-proxy")
+        && resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .is_some_and(|v| v.as_bytes().starts_with(b"application/json"));
+    if !own_json || resp.status().is_success() {
+        return resp;
+    }
+    let status = resp.status();
+    // The proxy's own bodies are in-memory `Full` bodies: collecting them cannot fail.
+    let bytes = resp
+        .into_body()
+        .collect()
+        .await
+        .map(|c| c.to_bytes())
+        .unwrap_or_default();
+    let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let base = atlas_core::proxy::State {
+        port,
+        ..Default::default()
+    };
+    let links: String = v["served"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .map(|h| {
+            let url = esc(&base.url(h));
+            format!("<li><a href=\"{url}\">{url}</a></li>")
+        })
+        .collect();
+    let code = esc(v["error"].as_str().unwrap_or_default());
+    let pretty = esc(&serde_json::to_string_pretty(&v).unwrap_or_default());
+    let page = format!(
+        "<!doctype html><meta charset=utf-8><title>{} {code}</title>\
+         <style>body{{font:14px system-ui;margin:2rem}}pre{{white-space:pre-wrap}}</style>\
+         <h1>{} {code}</h1><ul>{links}</ul><pre>{pretty}</pre>",
+        status.as_u16(),
+        status.as_u16()
+    );
+    proxy_response(
+        status,
+        "text/html; charset=utf-8",
+        Full::new(Bytes::from(page)).map_err(|n| match n {}).boxed(),
+    )
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+async fn answer(
     mut req: Request<Incoming>,
     peer: SocketAddr,
     ctx: &Ctx,
@@ -743,12 +816,6 @@ fn dashboard(routes: &[Route], port: u16, html: bool) -> Response<Body> {
             json_body(serde_json::json!({ "proxy": { "port": port }, "routes": rows })),
         );
     }
-    let esc = |s: &str| {
-        s.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-            .replace('"', "&quot;")
-    };
     let rows: String = routes
         .iter()
         .map(|r| {

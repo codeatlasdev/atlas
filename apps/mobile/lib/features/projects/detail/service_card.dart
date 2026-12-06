@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
+import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/projects/charts.dart';
 import 'package:atlas_mobile/features/projects/project_metrics.dart';
 
@@ -66,7 +67,9 @@ class ServiceCard extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             svc.note ??
-                (svc.port != null && svc.up
+                (svc.url != null && svc.up
+                    ? '${svc.state} · ${svc.url!.replaceFirst(RegExp('^https?://'), '')}'
+                    : svc.port != null && svc.up
                     ? '${svc.state} · :${svc.port}'
                     : svc.state),
             maxLines: 1,
@@ -150,7 +153,7 @@ class ServiceSheet extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                if (svc.port != null)
+                if (svc.port != null && svc.url == null)
                   AtlasChip(
                     ':${svc.port}',
                     tone: c.accent,
@@ -166,6 +169,40 @@ class ServiceSheet extends StatelessWidget {
                   ),
               ],
             ),
+            if (svc.url != null) ...[
+              const SizedBox(height: Space.xs),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      svc.url!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+                        fontFamily: monoFamily,
+                        fontFamilyFallback: monoFallback,
+                        color: c.accent,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('service-url-copy'),
+                    tooltip: context.l10n.mobile_projects_service_url_copy,
+                    icon: const Icon(Icons.content_copy_rounded, size: 18),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: svc.url!));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            context.l10n.mobile_projects_service_url_copied,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ],
             if (svc.up) ...[
               const SizedBox(height: Space.md),
               SizedBox(

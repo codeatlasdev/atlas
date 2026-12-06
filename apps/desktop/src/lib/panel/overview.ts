@@ -21,7 +21,34 @@ export function serviceRows(defs: ServiceDef[], live: Service[] | undefined, run
 					restarts: 0,
 					note: null,
 				}));
-	return byAttention(rows).map((s) => ({ ...s, def: byName[s.name] }));
+	return byAttention(rows).map((s) => {
+		const d = byName[s.name];
+		// A runner that predates named URLs sends none: the declared service says what it would serve.
+		return {
+			...s,
+			port: s.port ?? d?.port,
+			hostname: s.hostname ?? d?.hostname,
+			url: s.url ?? d?.url,
+			def: d,
+		};
+	});
+}
+
+/** An address that is a name (`web.shop.localhost`), not `localhost:<port>`. */
+function isNamed(url: string | null | undefined): boolean {
+	try {
+		return !!url && new URL(url).hostname !== "localhost";
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The services of the project are reached by name. The `+100` port shift only explained why a worktree's ports moved, so
+ * it is hidden then; it stays while any service still answers on `localhost:<port>`.
+ */
+export function hasNamedUrls(...lists: (readonly { url?: string | null }[] | undefined)[]): boolean {
+	return lists.some((l) => l?.some((s) => isNamed(s.url)));
 }
 
 /** `:3000 :3001 … +2`: the first five enabled service ports. */

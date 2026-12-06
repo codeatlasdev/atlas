@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "f3be990d1535d9851c4376f34218b90f8914d32b"
+source_sha: "e55e90c5875c4ee481efc8e02c0a9dcce7d97564"
 translation: machine
 ---
 
@@ -342,7 +342,7 @@ atlas config migrate [--dry-run] [--json] [-d, --dir <DIR>]
 
 - `check` valida o `atlas.yaml` mais o `atlas.local.yaml`. Imprime `OK: <path> é válido` e sai com `0`, ou imprime todos os erros e sai com `1`. Um arquivo ausente ou que não pode ser lido é um `erro:` e sai com `1`. Detalhes: [Validação](configuration.md#validação).
 - `schema` imprime o JSON Schema (draft-07) do `atlas.yaml` no stdout.
-- `explain` mostra a configuração que uma execução usaria, antes de qualquer coisa iniciar: para cada serviço (ou só `SERVICE`) a URL, a porta, o diretório, as dependências, as sondas e o ambiente, cada valor com o lugar de onde veio (`atlas.yaml`, `atlas.local.yaml`, `auto` para uma porta alugada, `env_files`, `atlas` para o que o Atlas injeta, `default`), mais o comando como foi escrito e como vai rodar (depois das referências `${api.url}` e das flags de porta dos frameworks). Valores de env que parecem segredo aparecem como `[redacted]`. `--json` imprime o que a ferramenta MCP [`atlas_config_explain`](mcp.md#atlas_config_explain) retorna. Sai com `3` quando nenhum serviço tem esse nome (o erro lista os nomes reais).
+- `explain` mostra a configuração que uma execução usaria, antes de qualquer coisa iniciar: para cada serviço (ou só `SERVICE`) a URL, a porta, o diretório, as dependências, as sondas e o ambiente, cada valor com o lugar de onde veio (`atlas.yaml`, `atlas.local.yaml`, `auto` para uma porta alugada, `env_files`, `atlas` para o que o Atlas injeta, `default`) e, nos dois arquivos, a linha (`[atlas.yaml:12]`; `--json`: `line`, null quando o valor não está em arquivo nenhum ou fica num mapeamento em fluxo de várias linhas), mais o comando como foi escrito e como vai rodar (depois das referências `${api.url}` e das flags de porta dos frameworks). Valores de env que parecem segredo aparecem como `[redacted]`. `--json` imprime o que a ferramenta MCP [`atlas_config_explain`](mcp.md#atlas_config_explain) retorna. Sai com `3` quando nenhum serviço tem esse nome (o erro lista os nomes reais).
 - `migrate` reescreve cada valor em `env:` ou `command:` que repete a porta fixa de um serviço (`http://localhost:3001`) como uma referência a ela (`http://localhost:${api.port}`), no lugar: comentários e layout ficam, e uma edição só é mantida quando o arquivo é relido igual depois de preencher a referência ([Referências entre serviços](configuration.md#referências-entre-serviços)). `--dry-run` não grava nada; `--json` imprime `{file, written, edits: [{line, path, from, to}], skipped: [...]}`. Uma segunda execução não encontra nada a fazer.
 
 ## `atlas crew`

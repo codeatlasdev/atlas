@@ -32,7 +32,7 @@ Atlas boots a project's dev stack from `atlas.yaml` (services in dependency orde
 | `atlas_config` | none | no |
 | `atlas_url` | `service` | no |
 | `atlas_share` | `service`, `stop?` | yes: a PUBLIC `https://….trycloudflare.com` URL to the service (webhooks, phones, reviewers), `{service, url, provider, pid}`; denied unless atlas.yaml has `agents: { share: allow }`. Only when the developer asks for one; `stop: true` closes it |
-| `atlas_config_explain` | `service?` | no: the resolved config, each value with its source file, and the command as it will run; use it before guessing why a value is what it is |
+| `atlas_config_explain` | `service?` | no: the resolved config, each value with its source file and line (`atlas.yaml:12`), and the command as it will run; use it before guessing why a value is what it is |
 | `atlas_logs` | `service?` (a service, `action:<label>`, `proxy:<service>` for the requests the local proxy sent it, or `audit` for the audit trail of control calls), `lines?` (1-2000, default 100), `since_minutes?`, `level?` (`error` or `warn`) | no |
 | `atlas_logs_search` | `query` (substring or `/regex/`), `service?`, `limit?` (1-500, default 50), `include_previous?` | no |
 | `atlas_up` | `wait_ready?`, `timeout_s?` | no: starts it. Returns the `atlas_status` JSON plus `started` (false = it was running already); `wait_ready: true` blocks until every service is ready |

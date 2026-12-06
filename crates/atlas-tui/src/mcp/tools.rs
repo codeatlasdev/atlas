@@ -86,7 +86,7 @@ const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "atlas_config_explain",
-        description: "The config a run would use, before starting anything: per service {hostname, url, port, command {written, runs, source}, dir, depends_on, health, ready_log, enabled, autostart, env}, each value with its `source` (`atlas.yaml`, `atlas.local.yaml`, `auto` for a leased port, `env_files`, `atlas` for what atlas injects, `default`). `command.runs` is the command after `${service.field}` references and framework port flags. Env values that look secret are `[redacted]`. Pass `service` for one service.",
+        description: "The config a run would use, before starting anything: per service {hostname, url, port, command {written, runs, source}, dir, depends_on, health, ready_log, enabled, autostart, env}, each value with its `source` and `line` (the 1-based line in atlas.yaml / atlas.local.yaml, null for other sources) (`atlas.yaml`, `atlas.local.yaml`, `auto` for a leased port, `env_files`, `atlas` for what atlas injects, `default`). `command.runs` is the command after `${service.field}` references and framework port flags. Env values that look secret are `[redacted]`. Pass `service` for one service.",
         schema: schema_explain,
         control: None,
     },

@@ -204,6 +204,16 @@ pub fn stop(dir: &Path) -> io::Result<Option<State>> {
     Ok(Some(s))
 }
 
+/// The log name of a service's requests through the proxy (#877): `atlas_logs service=proxy:api`.
+pub const ACCESS_LOG_PREFIX: &str = "proxy:";
+
+/// Where the proxy writes the requests to `service` of the checkout at `root`, one line each
+/// (`HH:MM:SS [proxy] GET /path 200 12ms`): next to the service's own log, so a merged `atlas_logs` shows traffic and
+/// output together. Written by the proxy, read by `atlas_logs` as `proxy:<service>`.
+pub fn access_log(root: &Path, service: &str) -> PathBuf {
+    root.join(".logs").join(format!("proxy-{service}.log"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

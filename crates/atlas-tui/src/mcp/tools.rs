@@ -258,7 +258,7 @@ fn schema_logs() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "service": {"type": "string", "description": "Only this service, `action:<label>` for an action's output, or `audit` for the audit trail of control calls. Omit for all merged."},
+            "service": {"type": "string", "description": "Only this service, `action:<label>` for an action's output, `proxy:<service>` for the requests the local proxy forwarded to it, or `audit` for the audit trail of control calls. Omit for all merged."},
             "lines": {"type": "integer", "minimum": 1, "maximum": logs::MAX_TAIL, "default": logs::DEFAULT_TAIL, "description": "How many trailing lines to return."},
             "since_minutes": {"type": "integer", "minimum": 0, "description": "Only lines from the last N minutes (by the HH:MM:SS prefix, local time, max 1440)."},
             "level": {"type": "string", "enum": ["error", "warn"], "description": "error = errors only; warn = warnings and errors."}

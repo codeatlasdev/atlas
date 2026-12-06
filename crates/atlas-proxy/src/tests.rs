@@ -697,3 +697,82 @@ async fn a_start_that_fails_is_a_502_with_the_cause_and_is_asked_again_next_time
     let _ = get(&p, "api.shop.localhost", "/", "").await;
     assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
+
+fn access_lines(root: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(root.join(".logs/proxy-api.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// `HH:MM:SS [proxy] <rest>` with a real clock and a whole number of milliseconds at the end: `<rest>` without them.
+fn shape(line: &str) -> String {
+    let (clock, rest) = line.split_at(8);
+    assert!(
+        clock.len() == 8 && clock.as_bytes()[2] == b':' && clock.as_bytes()[5] == b':',
+        "{line}"
+    );
+    let rest = rest
+        .strip_prefix(" [proxy] ")
+        .unwrap_or_else(|| panic!("{line}"));
+    let (rest, ms) = rest.rsplit_once(' ').unwrap();
+    assert!(
+        ms.strip_suffix("ms")
+            .is_some_and(|n| n.parse::<u64>().is_ok()),
+        "{line}"
+    );
+    rest.to_string()
+}
+
+// #877: every request through the proxy is one line in the checkout's `.logs/proxy-<service>.log`, the 502s too, and
+// the query string (often a token) is never written.
+#[tokio::test]
+async fn each_forwarded_request_is_one_line_in_the_services_proxy_log_without_its_query() {
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "running", None);
+    let p = proxy_into(root.path(), backend("api").await, Duration::from_secs(5)).await;
+    let (s, _, _) = get(&p, "api.shop.localhost", "/orders?token=s3cret", "").await;
+    assert_eq!(s, 200);
+    let down = tempfile::tempdir().unwrap();
+    write_state(down.path(), "failed", Some(1));
+    let q = proxy_into(down.path(), free_port(), Duration::from_millis(200)).await;
+    let (s, _, _) = get(&q, "api.shop.localhost", "/health", "").await;
+    assert_eq!(s, 502);
+
+    let lines = access_lines(root.path());
+    assert_eq!(
+        lines.iter().map(|l| shape(l)).collect::<Vec<_>>(),
+        ["GET /orders 200"]
+    );
+    assert!(!lines[0].contains("s3cret"), "{lines:?}");
+    assert_eq!(
+        access_lines(down.path())
+            .iter()
+            .map(|l| shape(l))
+            .collect::<Vec<_>>(),
+        ["GET /health 502"]
+    );
+}
+
+// A long-running proxy keeps one previous generation: past the size cap the log moves to `.prev.log`. A checkout
+// without `.logs/` (no run wrote one) gets nothing created.
+#[tokio::test]
+async fn the_proxy_log_rotates_past_its_cap_and_is_never_created_without_a_logs_folder() {
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "running", None);
+    let big = "x".repeat(access::ROTATE_BYTES as usize);
+    std::fs::write(root.path().join(".logs/proxy-api.log"), &big).unwrap();
+    let p = proxy_into(root.path(), backend("api").await, Duration::from_secs(5)).await;
+    let _ = get(&p, "api.shop.localhost", "/", "").await;
+    assert_eq!(
+        std::fs::read_to_string(root.path().join(".logs/proxy-api.prev.log")).unwrap(),
+        big
+    );
+    assert_eq!(access_lines(root.path()).len(), 1);
+
+    let bare = tempfile::tempdir().unwrap();
+    let q = proxy_into(bare.path(), backend("api").await, Duration::from_secs(5)).await;
+    let _ = get(&q, "api.shop.localhost", "/", "").await;
+    assert!(!bare.path().join(".logs").exists());
+}

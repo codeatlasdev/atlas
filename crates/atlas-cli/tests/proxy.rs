@@ -242,4 +242,20 @@ fn the_first_request_to_an_on_request_service_starts_it_and_gets_its_answer() {
         "{resp}"
     );
     assert!(resp.ends_with("woke"), "{resp}");
+    // The request is in the service's proxy log, read the way `atlas_logs service=proxy:api` reads it.
+    let logged = atlas_tui::mcp::logs::tail(
+        &root.join(".logs"),
+        &atlas_tui::mcp::logs::TailOpts {
+            service: Some("proxy:api"),
+            lines: 10,
+            since_minutes: None,
+            level: None,
+            now_secs: 0,
+        },
+    )
+    .unwrap();
+    assert!(
+        logged.iter().any(|l| l.text.contains("[proxy] GET / 200 ")),
+        "{logged:?}"
+    );
 }

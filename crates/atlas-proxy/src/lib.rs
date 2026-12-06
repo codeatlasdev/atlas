@@ -25,6 +25,7 @@ use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use tokio::net::{TcpListener, TcpStream};
 
+mod access;
 mod facts;
 
 type Body = BoxBody<Bytes, hyper::Error>;
@@ -287,7 +288,18 @@ async fn handle(req: Request<Incoming>, peer: SocketAddr, ctx: &Ctx) -> Response
             })),
         );
     };
-    forward(req, peer, &host_header, &route, hops, ctx).await
+    let (method, path) = (req.method().to_string(), req.uri().path().to_string());
+    let began = Instant::now();
+    let resp = forward(req, peer, &host_header, &route, hops, ctx).await;
+    access::record(
+        &route.root,
+        &route.service,
+        &method,
+        &path,
+        resp.status().as_u16(),
+        began.elapsed(),
+    );
+    resp
 }
 
 async fn forward(

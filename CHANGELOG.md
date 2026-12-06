@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- The local proxy logs every request it forwards to `.logs/proxy-<service>.log` (`GET /orders 500 12ms`, without the query string), so `atlas_logs` shows traffic next to the service's output; `service: "proxy:api"` reads it alone. [#877](https://github.com/codeatlasdev/atlas/issues/877)
 - `autostart: on_request`: a service that is off at boot and starts on the first request to its name through the local proxy, which waits for it instead of failing. One start per page load, never for a service someone stopped or that crashed. [#877](https://github.com/codeatlasdev/atlas/issues/877)
 - `atlas config migrate` rewrites values that repeat a service's port (`http://localhost:3001`) into references (`http://localhost:${api.port}`), in place with comments kept, so they follow `port: auto` and worktree offsets; `atlas config check` warns about each one. [#878](https://github.com/codeatlasdev/atlas/issues/878)
 - The JSON Schema of `atlas.yaml` is published at `https://atlas.codeatlas.com.br/schema/atlas.json`, and `atlas init` writes the `# yaml-language-server: $schema=` line that points at it, so editors and agents get autocomplete and validation with nothing to run. [#878](https://github.com/codeatlasdev/atlas/issues/878)

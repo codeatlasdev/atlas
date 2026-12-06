@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "f21866c142e61c4ce78b50e1cce3bdf07ef5b075"
+source_sha: "6ca681eb04c314dcb5d49212014925a48ffffcb0"
 translation: machine
 ---
 
@@ -281,7 +281,7 @@ services:
 
 `port: auto` tira o número da porta das suas mãos. Na primeira vez que um checkout carrega, o Atlas reserva para ele uma porta entre 20000 e 29999 para aquele serviço, partindo de um hash do caminho do checkout e do nome do serviço e pulando portas que outro checkout já tem ou em que algo está escutando. A reserva fica em `~/.atlas/ports/leases.json`, compartilhado por todos os projetos da máquina, e nunca muda enquanto o checkout existir: um restart, um reload ou o dia seguinte dão a mesma porta, então abas abertas e sockets de HMR continuam funcionando. Duas worktrees do mesmo repositório recebem portas diferentes, por isso o `ATLAS_PORT_OFFSET` não mexe em portas `auto`. Apagar o checkout libera as portas dele na próxima reserva. O Atlas nunca mata um processo para liberar uma porta. Qualquer leitura da configuração faz a reserva, inclusive `atlas config check`, então o número que o check mostra é o que o `atlas dev` vai usar.
 
-A porta chega ao serviço como `PORT` (e em `port_env`, quando definido). Um servidor que ignora `PORT` precisa recebê-la na linha de comando até os flags por framework chegarem ([#872](https://github.com/codeatlasdev/atlas/issues/872)). O `atlas.local.yaml` pode trocar um serviço para `port: auto` ou de volta para um número.
+A porta chega ao serviço como `PORT` (e em `port_env`, quando definido). Servidores que ignoram `PORT` a recebem como flags quando o comando é uma chamada simples (`vite`, `npx astro dev`, `npm run dev` cujo script é `vite`): Vite, VitePress e React Router recebem `--port N --strictPort --host 127.0.0.1`, Astro, Rsbuild e Angular `--port N --host 127.0.0.1`, Expo e React Native `--port N`, Wrangler `--port N --ip 127.0.0.1`. Um comando composto (`cd web && vite`), ou um que já passa `--port` ou `--host`, fica como está: adicione `--port ${self.port}` você mesmo. Portas fixas nunca são reescritas. O `atlas.local.yaml` pode trocar um serviço para `port: auto` ou de volta para um número.
 
 ### Referências entre serviços
 

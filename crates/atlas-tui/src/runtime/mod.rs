@@ -5,6 +5,7 @@ pub mod deps;
 pub mod dev_host;
 pub mod docker;
 pub mod envfile;
+pub mod frameworks;
 pub mod health;
 pub mod last_exit;
 pub mod linebuf;

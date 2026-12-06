@@ -261,3 +261,47 @@ async fn references_and_peer_urls_reach_the_process() {
         "REFS=http://localhost:24701/http://127.0.0.1:24701/24702/http://localhost:24701/http://localhost:24702"
     );
 }
+
+// #872: a `port: auto` service whose server ignores PORT is started with the port as flags; a fixed port is not.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_port_auto_vite_gets_the_port_as_flags_and_a_fixed_port_one_does_not() {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = tempfile::TempDir::new().unwrap();
+    let vite = bin.path().join("vite");
+    std::fs::write(&vite, "#!/bin/sh\necho ARGS=\"$*\"\nsleep 30\n").unwrap();
+    std::fs::set_permissions(&vite, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let first_args = |auto: bool| {
+        let vite = vite.display().to_string();
+        async move {
+            let dir = tempfile::TempDir::new().unwrap();
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let mut cfg = one_service_cfg("", Some(24801));
+            cfg.services.get_mut("svc").unwrap().command = Some(vite);
+            if auto {
+                cfg.auto_ports.insert("svc".into());
+            }
+            let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
+            mgr.start_service("svc").await;
+            let line = tokio::time::timeout(atlas_core::scaling::HANG, async {
+                while let Some(ev) = rx.recv().await {
+                    if let ManagerEvent::LogLine { line, .. } = ev
+                        && line.starts_with("ARGS=")
+                    {
+                        return line;
+                    }
+                }
+                String::new()
+            })
+            .await
+            .unwrap_or_default();
+            mgr.stop_service("svc").await;
+            line
+        }
+    };
+    assert_eq!(
+        first_args(true).await,
+        "ARGS=--port 24801 --strictPort --host 127.0.0.1"
+    );
+    assert_eq!(first_args(false).await, "ARGS=");
+}

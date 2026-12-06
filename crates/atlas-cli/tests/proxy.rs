@@ -314,3 +314,80 @@ fn an_alias_serves_a_hand_started_backend_by_name_until_it_is_removed() {
         "removing it twice says there is none"
     );
 }
+
+// #875 `atlas proxy trust`: an agent (no terminal) changes nothing and is told the command a person must run; with the
+// trust step done (here a stand-in for the system's), the proxy's URLs turn https.
+#[test]
+fn trust_tells_an_agent_what_to_run_and_once_done_urls_are_https() {
+    let home = tempfile::tempdir().unwrap();
+    let with = |extra: &[(&str, &str)], args: &[&str]| {
+        let mut c = Command::new(BIN);
+        c.args(args)
+            .env("HOME", home.path())
+            .env("ATLAS_LANG", "en")
+            .env("ATLAS_PROXY_PORT", "0")
+            .env("ATLAS_PROXY_TLS_PORT", "0")
+            .env_remove("ATLAS_PROXY_TRUST_BIN")
+            .stdin(std::process::Stdio::null());
+        for (k, v) in extra {
+            c.env(k, v);
+        }
+        c.output().unwrap()
+    };
+    let agent = with(&[], &["proxy", "trust"]);
+    assert_eq!(
+        agent.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&agent.stderr)
+    );
+    let v: Value = serde_json::from_slice(&agent.stdout).unwrap();
+    assert_eq!(
+        (v["needs"].as_str(), v["command"].as_str()),
+        (Some("trust"), Some("atlas proxy trust"))
+    );
+    assert!(!home.path().join(".atlas/proxy/ca.trusted").exists());
+    let printed = with(&[], &["proxy", "trust", "--print"]);
+    assert!(printed.status.success());
+    assert!(String::from_utf8_lossy(&printed.stdout).contains("ca.pem"));
+
+    let started = json_of(&with(&[], &["proxy", "start", "--json"]));
+    let routes = Routes::at(home.path().join(".atlas/proxy"), atlas_core::sys::pid_alive);
+    let route = |owner: u32| Route {
+        hostname: "api.shop.localhost".into(),
+        port: 1,
+        root: "/shop".into(),
+        service: "api".into(),
+        owner,
+        on_request: false,
+    };
+    routes.publish(std::process::id(), vec![route(0)]).unwrap();
+    let url = |s: &Value| {
+        s["routes"][0]["url"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let before = json_of(&with(&[], &["proxy", "status", "--json"]));
+    let done = with(
+        &[("ATLAS_PROXY_TRUST_BIN", "true")],
+        &["proxy", "trust", "--json"],
+    );
+    let after = json_of(&with(&[], &["proxy", "status", "--json"]));
+    let _ = with(&[], &["proxy", "stop"]);
+
+    assert!(started["running"] == true, "{started}");
+    assert!(
+        url(&before).starts_with("http://api.shop.localhost:"),
+        "{before}"
+    );
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert!(
+        url(&after).starts_with("https://api.shop.localhost:"),
+        "{after}"
+    );
+}

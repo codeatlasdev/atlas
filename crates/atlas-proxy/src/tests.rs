@@ -107,7 +107,13 @@ async fn proxy(routes: &[(&str, u16, u32)]) -> Proxy {
     }
     let (listeners, port) = bind(&[0]).unwrap();
     let serve_routes = Routes::at(dir.path().to_path_buf(), alive);
-    tokio::spawn(serve(listeners, serve_routes, port, Settings::default()));
+    tokio::spawn(serve(
+        listeners,
+        Vec::new(),
+        serve_routes,
+        port,
+        Settings::default(),
+    ));
     Proxy {
         port,
         routes: Routes::at(dir.path().to_path_buf(), alive),
@@ -358,6 +364,7 @@ async fn the_proxy_ends_itself_after_the_idle_time_without_live_routes_and_stays
         Duration::from_secs(10),
         serve(
             listeners,
+            Vec::new(),
             unused,
             port,
             Settings {
@@ -390,6 +397,7 @@ async fn the_proxy_ends_itself_after_the_idle_time_without_live_routes_and_stays
         Duration::from_millis(1500),
         serve(
             listeners,
+            Vec::new(),
             served,
             port,
             Settings {
@@ -414,6 +422,7 @@ async fn proxy_into(root: &std::path::Path, port: u16, hold: Duration) -> Proxy 
             idle: None,
             hold,
             start: None,
+            tls: None,
         },
         false,
     )
@@ -444,7 +453,7 @@ async fn proxy_with(
         .unwrap();
     let (listeners, proxy_port) = bind(&[0]).unwrap();
     let served = Routes::at(dir.path().to_path_buf(), alive);
-    tokio::spawn(serve(listeners, served, proxy_port, settings));
+    tokio::spawn(serve(listeners, Vec::new(), served, proxy_port, settings));
     Proxy {
         port: proxy_port,
         routes: Routes::at(dir.path().to_path_buf(), alive),
@@ -619,6 +628,7 @@ async fn requests_to_a_stopped_on_request_service_start_it_once_and_all_get_its_
             idle: None,
             hold: Duration::from_secs(20),
             start: Some(start),
+            tls: None,
         },
         true,
     )
@@ -658,6 +668,7 @@ async fn a_disabled_on_request_service_or_a_plain_stopped_one_is_not_started() {
                 idle: None,
                 hold: Duration::from_secs(20),
                 start: Some(start),
+                tls: None,
             },
             on_request,
         )
@@ -682,6 +693,7 @@ async fn a_start_that_fails_is_a_502_with_the_cause_and_is_asked_again_next_time
             idle: None,
             hold: Duration::from_secs(20),
             start: Some(start),
+            tls: None,
         },
         true,
     )
@@ -808,4 +820,247 @@ async fn an_open_websocket_keeps_the_proxy_log_fresh_without_new_lines() {
     );
     assert_eq!(access_lines(root.path()).len(), 1, "no line per keep-alive");
     drop(s);
+}
+
+// ── HTTPS (#875) ─────────────────────────────────────────────────────────────
+
+/// A backend that answers with the scheme and host the proxy forwarded: `proto=<x-forwarded-proto> host=<Host>`.
+async fn proto_backend() -> u16 {
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = l.accept().await.unwrap();
+            tokio::spawn(async move {
+                let head = read_head(&mut s).await;
+                let field = |name: &str| {
+                    head.lines()
+                        .find_map(|l| {
+                            l.split_once(':')
+                                .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+                        })
+                        .map_or(String::new(), |(_, v)| v.trim().to_string())
+                };
+                let body = format!(
+                    "proto={} host={}",
+                    field("x-forwarded-proto"),
+                    field("host")
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    port
+}
+
+struct Https {
+    tls_port: u16,
+    http_port: u16,
+    ca_der: rustls::pki_types::CertificateDer<'static>,
+    dir: tempfile::TempDir,
+    _routes: tempfile::TempDir,
+}
+
+/// The proxy with https on a free port, its CA in its own dir, `api.shop.localhost` routed to `backend_port`.
+async fn https_proxy(backend_port: u16) -> Https {
+    use rustls::pki_types::pem::PemObject;
+    let dir = tempfile::tempdir().unwrap();
+    let ca = tls::Ca::load_or_create(dir.path()).unwrap();
+    let config = tls::server_config(Arc::new(tls::Resolver::new(ca)));
+    let routes_dir = tempfile::tempdir().unwrap();
+    Routes::at(routes_dir.path().to_path_buf(), alive)
+        .publish(
+            OWNER,
+            vec![Route {
+                hostname: "api.shop.localhost".into(),
+                port: backend_port,
+                root: PathBuf::from("/shop"),
+                service: "api".into(),
+                owner: OWNER,
+                on_request: false,
+            }],
+        )
+        .unwrap();
+    let (plain, http_port) = bind(&[0]).unwrap();
+    let (secure, tls_port) = bind(&[0]).unwrap();
+    let settings = Settings {
+        tls: Some(Tls {
+            config,
+            port: tls_port,
+            dir: dir.path().to_path_buf(),
+        }),
+        ..Settings::default()
+    };
+    tokio::spawn(serve(
+        plain,
+        secure,
+        Routes::at(routes_dir.path().to_path_buf(), alive),
+        http_port,
+        settings,
+    ));
+    let pem = std::fs::read(atlas_core::proxy::ca_cert_path(dir.path())).unwrap();
+    Https {
+        tls_port,
+        http_port,
+        ca_der: rustls::pki_types::CertificateDer::from_pem_slice(&pem).unwrap(),
+        dir,
+        _routes: routes_dir,
+    }
+}
+
+/// A TLS connection to the proxy as a client that trusts only the Atlas CA, asking for `name` (SNI) and offering
+/// HTTP/2 then HTTP/1.1.
+async fn tls_connect(
+    h: &Https,
+    name: &str,
+) -> std::io::Result<tokio_rustls::client::TlsStream<TcpStream>> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(h.ca_der.clone()).unwrap();
+    let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    let tcp = TcpStream::connect((Ipv4Addr::LOCALHOST, h.tls_port)).await?;
+    let name = rustls::pki_types::ServerName::try_from(name.to_string()).unwrap();
+    tokio_rustls::TlsConnector::from(Arc::new(cfg))
+        .connect(name, tcp)
+        .await
+}
+
+// A browser that trusts the CA reaches a route over https: the certificate for the name it asked (SNI) chains to the
+// CA, HTTP/2 is negotiated, and the backend (HTTP/1.1) sees `x-forwarded-proto: https` and the host from `:authority`.
+#[tokio::test]
+async fn https_serves_a_route_by_its_name_over_http2_to_an_http1_backend() {
+    let h = https_proxy(proto_backend().await).await;
+    let stream = tls_connect(&h, "api.shop.localhost").await.unwrap();
+    assert_eq!(stream.get_ref().1.alpn_protocol(), Some(&b"h2"[..]));
+    let (mut sender, conn) = hyper::client::conn::http2::handshake(
+        hyper_util::rt::TokioExecutor::new(),
+        TokioIo::new(stream),
+    )
+    .await
+    .unwrap();
+    tokio::spawn(conn);
+    let req = Request::get("https://api.shop.localhost/orders")
+        .body(http_body_util::Empty::<Bytes>::new())
+        .unwrap();
+    let resp = sender.send_request(req).await.unwrap();
+    assert_eq!(resp.status(), 200);
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&body[..], b"proto=https host=api.shop.localhost");
+}
+
+// The CA is name-constrained to `localhost` and the resolver issues nothing else: a name outside it gets no handshake.
+#[tokio::test]
+async fn a_name_outside_localhost_gets_no_certificate() {
+    let h = https_proxy(proto_backend().await).await;
+    assert!(tls_connect(&h, "example.com").await.is_err());
+}
+
+// Fifty tabs opening a new name at once: one certificate is issued for it, and all get the same one.
+#[test]
+fn fifty_first_requests_for_a_name_issue_one_certificate() {
+    let dir = tempfile::tempdir().unwrap();
+    let resolver = Arc::new(tls::Resolver::new(
+        tls::Ca::load_or_create(dir.path()).unwrap(),
+    ));
+    let keys: Vec<_> = (0..50)
+        .map(|_| {
+            let r = resolver.clone();
+            std::thread::spawn(move || r.for_host("web.shop.localhost").unwrap())
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|t| t.join().unwrap())
+        .collect();
+    assert_eq!(resolver.issued_count(), 1);
+    assert!(keys.iter().all(|k| Arc::ptr_eq(k, &keys[0])));
+}
+
+// The CA survives a restart of the proxy (a browser that trusts it keeps trusting it), and its key is the owner's only.
+#[test]
+fn the_ca_is_made_once_and_its_key_is_private() {
+    let dir = tempfile::tempdir().unwrap();
+    tls::Ca::load_or_create(dir.path()).unwrap();
+    let first = std::fs::read(atlas_core::proxy::ca_cert_path(dir.path())).unwrap();
+    tls::Ca::load_or_create(dir.path()).unwrap();
+    assert_eq!(
+        std::fs::read(atlas_core::proxy::ca_cert_path(dir.path())).unwrap(),
+        first
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(dir.path().join("ca-key.pem"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+// Once the CA is trusted, a browser's page load over http goes to https; a program (no `Upgrade-Insecure-Requests`)
+// keeps its http answer, and before the CA is trusted nothing is redirected.
+#[tokio::test]
+async fn a_browser_page_load_is_sent_to_https_only_once_the_ca_is_trusted() {
+    let h = https_proxy(proto_backend().await).await;
+    let p = Proxy {
+        port: h.http_port,
+        _dir: tempfile::tempdir().unwrap(),
+        routes: Routes::at(PathBuf::new(), alive),
+    };
+    let browser = "Upgrade-Insecure-Requests: 1\r\n";
+    let (before, _, _) = get(&p, "api.shop.localhost", "/a?b=1", browser).await;
+    assert_eq!(before, 200, "not trusted yet");
+    atlas_core::proxy::mark_trusted(h.dir.path()).unwrap();
+    let (s, headers, _) = get(&p, "api.shop.localhost", "/a?b=1", browser).await;
+    assert_eq!(s, 308);
+    assert!(
+        headers.to_ascii_lowercase().contains(&format!(
+            "location: https://api.shop.localhost:{}/a?b=1",
+            h.tls_port
+        )),
+        "{headers}"
+    );
+    let (program, _, body) = get(&p, "api.shop.localhost", "/a", "").await;
+    assert_eq!(
+        (program, body.as_str()),
+        (200, "proto=http host=api.shop.localhost")
+    );
+}
+
+// A Node service calls an https Atlas URL with only `NODE_EXTRA_CA_CERTS` (what the runner injects), never
+// `NODE_TLS_REJECT_UNAUTHORIZED=0`.
+#[tokio::test]
+async fn node_trusts_the_proxy_with_node_extra_ca_certs() {
+    let h = https_proxy(proto_backend().await).await;
+    let script = format!(
+        "require('https').get({{host:'127.0.0.1',port:{},servername:'api.shop.localhost',headers:{{host:'api.shop.localhost'}}}},r=>{{let b='';r.on('data',d=>b+=d);r.on('end',()=>console.log(r.statusCode+' '+b))}}).on('error',e=>{{console.log('ERR '+e.code);process.exit(1)}})",
+        h.tls_port
+    );
+    let out = tokio::process::Command::new("node")
+        .args(["-e", &script])
+        .env(
+            "NODE_EXTRA_CA_CERTS",
+            atlas_core::proxy::ca_cert_path(h.dir.path()),
+        )
+        .env_remove("NODE_TLS_REJECT_UNAUTHORIZED")
+        .output()
+        .await
+        .expect("node is installed where the tests run");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        text.trim(),
+        "200 proto=https host=api.shop.localhost",
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }

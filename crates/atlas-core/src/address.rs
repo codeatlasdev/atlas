@@ -330,15 +330,21 @@ mod tests {
 
     #[test]
     fn with_a_running_proxy_the_url_is_the_name_and_a_portless_service_still_has_none() {
-        let s = Scope::new("shop", None, None, SHOP)
-            .via_proxy(Some(crate::proxy::State { pid: 1, port: 80 }));
+        let s = Scope::new("shop", None, None, SHOP).via_proxy(Some(crate::proxy::State {
+            pid: 1,
+            port: 80,
+            ..Default::default()
+        }));
         assert_eq!(
             s.address("api", Some(20001)).url.as_deref(),
             Some("http://api.shop.localhost")
         );
         assert_eq!(s.address("worker", None).url, None);
-        let high = Scope::new("shop", None, None, SHOP)
-            .via_proxy(Some(crate::proxy::State { pid: 1, port: 7980 }));
+        let high = Scope::new("shop", None, None, SHOP).via_proxy(Some(crate::proxy::State {
+            pid: 1,
+            port: 7980,
+            ..Default::default()
+        }));
         assert_eq!(
             high.address("api", Some(20001)).url.as_deref(),
             Some("http://api.shop.localhost:7980")

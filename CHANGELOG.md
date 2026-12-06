@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- The local proxy answers HTTPS (HTTP/2 offered) with a local CA it makes on first use, limited to `localhost`. `atlas proxy trust` adds the CA to the system trust store (the one step that asks for your password); after it, Atlas URLs are `https://` and browsers are redirected from http. Services get `NODE_EXTRA_CA_CERTS` so Node and Bun trust it. [#875](https://github.com/codeatlasdev/atlas/issues/875)
 - `routes:` in `atlas.yaml` names backends Atlas does not run (`mailpit: 8025` → `mailpit.shop.localhost`, `${mailpit.url}`, `ATLAS_URL_MAILPIT`, `atlas url mailpit`, `atlas_status` `routes`), and `atlas proxy alias <name> <port>` names one outside any project. [#881](https://github.com/codeatlasdev/atlas/issues/881)
 - `atlas init` (and a run without `atlas.yaml`) understands monorepos: one service per workspace package (npm, yarn, pnpm and bun workspaces, turbo on top) and per `go.work` module, each from its folder with `port: auto`, the frontend app as `primary`, and `.env.example` peers wired as `${api.url}`. Ports come from `port: auto` instead of the 4010 block. `atlas init --dry-run --json` shows the file and why each service was picked. [#879](https://github.com/codeatlasdev/atlas/issues/879)
 - `idle_stop: <seconds>` on an `autostart: on_request` service stops it again after that long without a request through the proxy; the next request starts it. Never while a running service depends on it. [#877](https://github.com/codeatlasdev/atlas/issues/877)

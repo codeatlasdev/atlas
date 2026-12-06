@@ -14,6 +14,15 @@ const PORT_ENV: &str = "ATLAS_PROXY_PORT";
 /// run uses never lingers; the next `atlas` run starts it again.
 const IDLE_SECS: u64 = 60;
 const IDLE_ENV: &str = "ATLAS_PROXY_IDLE_SECS";
+/// `ATLAS_PROXY_TLS_PORT`: answer https on this port only, instead of 443 and then [`TLS_FALLBACK_PORT`].
+const TLS_PORT_ENV: &str = "ATLAS_PROXY_TLS_PORT";
+/// `ATLAS_PROXY_TLS=0`: no https at all.
+const TLS_ENV: &str = "ATLAS_PROXY_TLS";
+/// The https port when 443 is taken or needs privileges (next to the http fallback 7980).
+const TLS_FALLBACK_PORT: u16 = 7943;
+/// `ATLAS_PROXY_TRUST_BIN`: run this program with the CA's path instead of the platform's trust steps (tests; a
+/// machine with its own trust tooling).
+const TRUST_BIN_ENV: &str = "ATLAS_PROXY_TRUST_BIN";
 
 #[derive(Debug, Subcommand)]
 pub enum ProxyCommands {
@@ -29,6 +38,15 @@ pub enum ProxyCommands {
     },
     /// Stop the proxy
     Stop,
+    /// Make this system trust the proxy's local CA, so its URLs become https (asks for your password)
+    Trust {
+        /// Print the commands it would run and change nothing
+        #[arg(long)]
+        print: bool,
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Serve NAME.localhost from PORT on this machine, outside any project (a tool started by hand); prints its URL
     Alias {
         /// A hostname label: lowercase letters, digits and dashes
@@ -108,6 +126,7 @@ impl AtlasCommand for ProxyCommands {
                 remove,
                 json,
             } => alias(&dir, &name, port, remove, json)?,
+            Self::Trust { print, json } => trust(&dir, print, json)?,
             Self::Run => run_foreground(&dir).await?,
         }
         Ok(())
@@ -196,18 +215,34 @@ async fn run_foreground(dir: &std::path::Path) -> Result<()> {
     let tried: Vec<String> = ports.iter().map(u16::to_string).collect();
     let (listeners, port) = atlas_proxy::bind(&ports)
         .with_context(|| t!("cmd_misc_proxy_bind_failed", ports = tried.join(", ")))?;
+    // HTTPS (#875): a missing CA or no free port leaves the proxy on http, said in its log, never a failed start.
+    let (tls_listeners, tls) = match https(dir) {
+        Ok(Some((listeners, tls))) => (listeners, Some(tls)),
+        Ok(None) => (Vec::new(), None),
+        Err(e) => {
+            eprintln!("atlas proxy: no https: {e}"); // i18n-ignore: log line in proxy.log
+            (Vec::new(), None)
+        }
+    };
     let state = State {
         pid: std::process::id(),
         port,
+        tls_port: tls.as_ref().map(|t| t.port),
+        ..State::default()
     };
     proxy::write_state(dir, &state)?;
-    eprintln!("atlas proxy: pid {} listening on port {port}", state.pid); // i18n-ignore: log line in proxy.log
+    // i18n-ignore: log line in proxy.log
+    eprintln!(
+        "atlas proxy: pid {} listening on port {port} (https: {:?})",
+        state.pid, state.tls_port
+    );
     let idle = std::env::var(IDLE_ENV)
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok())
         .unwrap_or(IDLE_SECS);
     let served = atlas_proxy::serve(
         listeners,
+        tls_listeners,
         Routes::machine(),
         port,
         atlas_proxy::Settings {
@@ -215,6 +250,7 @@ async fn run_foreground(dir: &std::path::Path) -> Result<()> {
             start: Some(std::sync::Arc::new(|root, service| {
                 Box::pin(start_on_request(root, service))
             })),
+            tls,
             ..atlas_proxy::Settings::default()
         },
     );
@@ -224,6 +260,155 @@ async fn run_foreground(dir: &std::path::Path) -> Result<()> {
     }
     let _ = std::fs::remove_file(dir.join("state.json"));
     drop(lock);
+    Ok(())
+}
+
+/// The CA (made on first use) and the https listeners: 443 when the system lets a normal user bind it on loopback,
+/// else 7943, or `ATLAS_PROXY_TLS_PORT`. `None` with `ATLAS_PROXY_TLS=0`.
+fn https(dir: &std::path::Path) -> Result<Option<(Vec<std::net::TcpListener>, atlas_proxy::Tls)>> {
+    if std::env::var(TLS_ENV).is_ok_and(|v| v.trim() == "0") {
+        return Ok(None);
+    }
+    let ports = match std::env::var(TLS_PORT_ENV) {
+        Ok(v) => vec![
+            v.trim()
+                .parse::<u16>()
+                .with_context(|| format!("{TLS_PORT_ENV}={v}"))?,
+        ],
+        Err(_) => vec![443, TLS_FALLBACK_PORT],
+    };
+    let ca = atlas_proxy::tls::Ca::load_or_create(dir)?;
+    let (listeners, port) = atlas_proxy::bind(&ports)?;
+    let config =
+        atlas_proxy::tls::server_config(std::sync::Arc::new(atlas_proxy::tls::Resolver::new(ca)));
+    Ok(Some((
+        listeners,
+        atlas_proxy::Tls {
+            config,
+            port,
+            dir: dir.to_path_buf(),
+        },
+    )))
+}
+
+/// The commands that make this system trust the CA at `ca`, in order. Each needs a person: `sudo` asks for a password,
+/// Windows shows a confirmation.
+fn trust_steps(ca: &std::path::Path) -> Vec<Vec<String>> {
+    let ca = ca.display().to_string();
+    let s = |v: &[&str]| v.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
+    if let Ok(bin) = std::env::var(TRUST_BIN_ENV) {
+        return vec![vec![bin, ca]];
+    }
+    if cfg!(target_os = "macos") {
+        return vec![s(&[
+            "sudo",
+            "security",
+            "add-trusted-cert",
+            "-d",
+            "-r",
+            "trustRoot",
+            "-k",
+            "/Library/Keychains/System.keychain",
+            &ca,
+        ])];
+    }
+    if cfg!(windows) {
+        // The user's root store: no administrator needed, Windows asks to confirm.
+        return vec![s(&["certutil", "-user", "-addstore", "Root", &ca])];
+    }
+    let mut steps = Vec::new();
+    if std::path::Path::new("/usr/sbin/update-ca-certificates").exists() {
+        steps.push(s(&[
+            "sudo",
+            "install",
+            "-m",
+            "0644",
+            &ca,
+            "/usr/local/share/ca-certificates/atlas-proxy.crt",
+        ]));
+        steps.push(s(&["sudo", "update-ca-certificates"]));
+    } else if std::path::Path::new("/usr/bin/update-ca-trust").exists() {
+        steps.push(s(&[
+            "sudo",
+            "install",
+            "-m",
+            "0644",
+            &ca,
+            "/etc/pki/ca-trust/source/anchors/atlas-proxy.pem",
+        ]));
+        steps.push(s(&["sudo", "update-ca-trust"]));
+    }
+    // Chrome and Firefox on Linux read the user's NSS database, not the system bundle.
+    if let Some(home) = dirs::home_dir().filter(|h| h.join(".pki/nssdb").is_dir()) {
+        let db = format!("sql:{}", home.join(".pki/nssdb").display());
+        steps.push(s(&[
+            "certutil",
+            "-d",
+            &db,
+            "-A",
+            "-t",
+            "C,,",
+            "-n",
+            "Atlas local CA",
+            "-i",
+            &ca,
+        ]));
+    }
+    steps
+}
+
+/// `atlas proxy trust` (#875): install the CA in the system's trust store, the one step that needs a person (a
+/// password, a confirmation), then record it so URLs become https. Without a terminal (an agent) it changes nothing and
+/// says what the person must run.
+fn trust(dir: &std::path::Path, print: bool, json: bool) -> Result<()> {
+    let ca = proxy::ca_cert_path(dir);
+    if !ca.is_file() {
+        atlas_proxy::tls::Ca::load_or_create(dir)?;
+    }
+    let steps = trust_steps(&ca);
+    if print {
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({ "ca": ca, "steps": steps }))?
+            );
+        } else {
+            for step in &steps {
+                println!("{}", step.join(" "));
+            }
+        }
+        return Ok(());
+    }
+    if std::env::var_os(TRUST_BIN_ENV).is_none()
+        && !std::io::IsTerminal::is_terminal(&std::io::stdin())
+    {
+        let out = serde_json::json!({ "needs": "trust", "command": "atlas proxy trust", "ca": ca, "steps": steps });
+        println!("{}", serde_json::to_string_pretty(&out)?);
+        std::process::exit(2);
+    }
+    if steps.is_empty() {
+        anyhow::bail!(t!(
+            "cmd_misc_proxy_trust_unsupported",
+            ca = ca.display().to_string()
+        ));
+    }
+    for step in &steps {
+        let status = std::process::Command::new(&step[0])
+            .args(&step[1..])
+            .status();
+        if !status.as_ref().is_ok_and(std::process::ExitStatus::success) {
+            anyhow::bail!(t!("cmd_misc_proxy_trust_failed", command = step.join(" ")));
+        }
+    }
+    proxy::mark_trusted(dir)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({ "trusted": true, "ca": ca }))?
+        );
+    } else {
+        println!("{}", t!("cmd_misc_proxy_trusted"));
+    }
     Ok(())
 }
 

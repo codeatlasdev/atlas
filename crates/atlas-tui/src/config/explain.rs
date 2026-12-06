@@ -119,6 +119,12 @@ fn one(
 
     // The environment the process gets, lowest layer first, each variable with the layer that set it last.
     let mut env: BTreeMap<String, (String, &str)> = BTreeMap::new();
+    if let Some(ca) = crate::runtime::proxy::node_ca() {
+        env.insert(
+            crate::runtime::proxy::NODE_CA_ENV.into(),
+            (ca.display().to_string(), FROM_ATLAS),
+        );
+    }
     for (k, v) in super::refs::peer_env(name, &addresses) {
         env.insert(k, (v, FROM_ATLAS));
     }

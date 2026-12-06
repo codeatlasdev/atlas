@@ -144,7 +144,10 @@ async fn run_foreground(dir: &std::path::Path) -> Result<()> {
         listeners,
         Routes::machine(),
         port,
-        Some(std::time::Duration::from_secs(idle)),
+        atlas_proxy::Settings {
+            idle: Some(std::time::Duration::from_secs(idle)),
+            ..atlas_proxy::Settings::default()
+        },
     );
     tokio::select! {
         r = served => r?,

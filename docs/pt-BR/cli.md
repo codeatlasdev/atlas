@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "2ac7c9bc7cc1df8f753d17de590023788ae8db9c"
+source_sha: "5c48e4659f950cb5d51c0d33fc11ca39deef042e"
 translation: machine
 ---
 
@@ -275,6 +275,7 @@ Um proxy reverso por máquina serve cada serviço em execução no seu [hostname
 - `status` lista todo nome que ele serve; `http://atlas.localhost` mostra a mesma lista no navegador (`Accept: application/json` recebe JSON).
 - Toda resposta que o próprio proxy escreve é JSON com `x-atlas-proxy: 1`, um `error` estável (`not_found`, `bad_gateway`, `loop_detected`, `misdirected_request`), o host e o próximo passo, então um agente distingue "o proxy não alcançou a api" de uma resposta da própria api. Upgrades de WebSocket (HMR) passam.
 - `proxy: false` no `atlas.yaml`, ou `ATLAS_PROXY=0` em uma execução, mantém o projeto nas portas puras.
+- O proxy usa o que a execução sabe. Uma requisição feita enquanto o serviço está `starting` (um restart, um hot reload) espera por ele, até 30 s, em vez de falhar, então uma página recarregada no meio de um restart simplesmente carrega. Quando um serviço não responde, o `502` traz o `state`, o `exit_code`, as últimas 20 linhas do log (`last_lines`) e o passo que resolve (`next`: ler os logs e reiniciar um serviço que caiu, iniciar um parado, esperar um que está iniciando).
 - Um servidor de dev que faz proxy para outro serviço pelo nome define `changeOrigin: true` (Vite, webpack-dev-server); senão a requisição volta para ele mesmo e recebe `508 loop_detected`.
 
 ## `atlas run --heavy`

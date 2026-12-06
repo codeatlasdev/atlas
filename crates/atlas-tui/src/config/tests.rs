@@ -1657,3 +1657,18 @@ fn a_reference_typo_fails_with_a_suggestion_and_self_only_means_something_in_a_s
     );
     assert_eq!(errors[0].path, "actions[0].command");
 }
+
+// Incident: the repo's own atlas.yaml gave an action the built-in key `S` (#471) and stayed unloadable for weeks:
+// `atlas dev`, `atlas_config` and every MCP control tool refused this project while the gate stayed green (#868).
+// The copy in a temp dir keeps a developer's own atlas.local.yaml out of the check.
+#[test]
+fn the_repos_own_atlas_yaml_passes_validation() {
+    let dir = TempDir::new().unwrap();
+    write_config(&dir, "atlas.yaml", include_str!("../../../../atlas.yaml"));
+    let (_, errors) = load_checked(dir.path()).unwrap();
+    assert!(
+        errors.is_empty(),
+        "{}",
+        render_errors_in("en", &errors, "atlas.yaml")
+    );
+}

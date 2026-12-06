@@ -5,10 +5,15 @@
 //! Every response the proxy writes itself is JSON with a stable `error` code, `x-atlas-proxy: 1` and the next step,
 //! so an agent can tell "the proxy could not reach api" from an answer of api itself.
 
+use std::collections::HashMap;
 use std::convert::Infallible;
+use std::future::Future;
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use atlas_core::proxy::{Route, Routes};
 use bytes::Bytes;
@@ -63,14 +68,25 @@ pub fn bind(ports: &[u16]) -> io::Result<(Vec<std::net::TcpListener>, u16)> {
     Err(last)
 }
 
+/// Starts a service of a route marked `on_request` that the run has not started: `(checkout root, service)`. `Err` is
+/// why it could not ask (the run is gone), shown in the 502.
+pub type Starter = Arc<
+    dyn Fn(PathBuf, String) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>>
+        + Send
+        + Sync,
+>;
+
 /// How the proxy behaves over time.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone)]
 pub struct Settings {
     /// Return once no live route has existed for this long (counted from the start, so the runner that launched
     /// the proxy has time to publish): a proxy nobody uses never lingers. `None`: serve until the process ends.
     pub idle: Option<std::time::Duration>,
     /// How long a request waits for a service that is `starting` (a restart, a hot reload) before it gets a 502.
     pub hold: std::time::Duration,
+    /// Starts `autostart: on_request` services (`atlas proxy` asks the run's control socket). `None`: such a request
+    /// is answered like any service that is not running.
+    pub start: Option<Starter>,
 }
 
 impl Default for Settings {
@@ -78,6 +94,7 @@ impl Default for Settings {
         Settings {
             idle: None,
             hold: HOLD,
+            start: None,
         }
     }
 }
@@ -101,6 +118,8 @@ pub async fn serve(
         routes,
         port,
         hold: settings.hold,
+        start: settings.start,
+        asked: Mutex::new(HashMap::new()),
     });
     let mut tasks = tokio::task::JoinSet::new();
     for l in listeners {
@@ -137,6 +156,42 @@ struct Ctx {
     routes: Routes,
     port: u16,
     hold: std::time::Duration,
+    start: Option<Starter>,
+    /// When each on-request service was last asked to start. A start is a restart for the run, so the requests of
+    /// one page load must ask once, not once each; the others wait for the same start.
+    asked: Mutex<HashMap<(PathBuf, String), Instant>>,
+}
+
+impl Ctx {
+    /// Ask the run to start `route`'s service unless this proxy asked within the hold. `Ok(true)`: a start is under
+    /// way (asked now or a moment ago), so the request waits for it like for a `starting` service.
+    async fn start_on_request(&self, route: &Route) -> Result<bool, String> {
+        let Some(start) = &self.start else {
+            return Ok(false);
+        };
+        let key = (route.root.clone(), route.service.clone());
+        {
+            let mut asked = self
+                .asked
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if asked.get(&key).is_some_and(|t| t.elapsed() < self.hold) {
+                return Ok(true);
+            }
+            asked.insert(key.clone(), Instant::now());
+        }
+        match start(key.0, key.1).await {
+            Ok(()) => Ok(true),
+            Err(e) => {
+                // A failed ask is not a start under way: the next request asks again.
+                self.asked
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&(route.root.clone(), route.service.clone()));
+                Err(e)
+            }
+        }
+    }
 }
 
 async fn accept_loop(listener: TcpListener, ctx: Arc<Ctx>) -> io::Result<()> {
@@ -246,7 +301,7 @@ async fn forward(
     let proxy_port = ctx.port;
     let upgrade = is_upgrade(req.headers());
     let client_upgrade = upgrade.then(|| hyper::upgrade::on(&mut req));
-    let stream = match connect_held(route, ctx.hold).await {
+    let stream = match connect_held(route, ctx).await {
         Ok(s) => s,
         Err(e) => return unreachable(route, &e.to_string()),
     };
@@ -322,16 +377,25 @@ async fn forward(
 }
 
 /// Connect, waiting while the service is `starting` (up to `hold`) or for a short grace in any other state, so a
-/// request made during a restart reaches the new process instead of failing.
-async fn connect_held(route: &Route, hold: std::time::Duration) -> io::Result<TcpStream> {
-    let started = std::time::Instant::now();
+/// request made during a restart reaches the new process instead of failing. A route marked `on_request` whose
+/// service the run has not started (`stopped`) is started first, and the request waits for it.
+async fn connect_held(route: &Route, ctx: &Ctx) -> io::Result<TcpStream> {
+    let started = Instant::now();
+    let mut waking = false;
     loop {
         match connect(route.port).await {
             Ok(s) => return Ok(s),
             Err(e) => {
-                let starting =
-                    facts::state(&route.root, &route.service).is_some_and(|(s, _)| s == "starting");
-                if started.elapsed() >= if starting { hold } else { GRACE } {
+                let state = facts::state(&route.root, &route.service).map(|(s, _)| s);
+                // Only `stopped`: a service someone stopped (`disabled`) or that crashed (`failed`) stays down.
+                if route.on_request && !waking && state.as_deref() == Some("stopped") {
+                    waking = ctx
+                        .start_on_request(route)
+                        .await
+                        .map_err(io::Error::other)?;
+                }
+                let starting = waking || state.as_deref() == Some("starting");
+                if started.elapsed() >= if starting { ctx.hold } else { GRACE } {
                     return Err(e);
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;

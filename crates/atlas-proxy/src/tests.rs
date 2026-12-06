@@ -100,6 +100,7 @@ async fn proxy(routes: &[(&str, u16, u32)]) -> Proxy {
                 root: PathBuf::from("/shop"),
                 service: h.split('.').next().unwrap().to_string(),
                 owner,
+                on_request: false,
             })
             .collect();
         table.publish(owner, set).unwrap();
@@ -305,6 +306,7 @@ async fn the_dashboard_lists_every_live_route_as_json_or_links() {
                 root: "/shop".into(),
                 service: "late".into(),
                 owner: OWNER,
+                on_request: false,
             }],
         )
         .unwrap();
@@ -378,6 +380,7 @@ async fn the_proxy_ends_itself_after_the_idle_time_without_live_routes_and_stays
                 root: "/shop".into(),
                 service: "web".into(),
                 owner: OWNER,
+                on_request: false,
             }],
         )
         .unwrap();
@@ -404,6 +407,26 @@ async fn the_proxy_ends_itself_after_the_idle_time_without_live_routes_and_stays
 
 /// A proxy with one route into a checkout at `root` (whose `.logs` the test writes), and the given hold.
 async fn proxy_into(root: &std::path::Path, port: u16, hold: Duration) -> Proxy {
+    proxy_with(
+        root,
+        port,
+        Settings {
+            idle: None,
+            hold,
+            start: None,
+        },
+        false,
+    )
+    .await
+}
+
+/// [`proxy_into`] with its own settings, the route marked `on_request` or not.
+async fn proxy_with(
+    root: &std::path::Path,
+    port: u16,
+    settings: Settings,
+    on_request: bool,
+) -> Proxy {
     let dir = tempfile::tempdir().unwrap();
     let table = Routes::at(dir.path().to_path_buf(), alive);
     table
@@ -415,17 +438,13 @@ async fn proxy_into(root: &std::path::Path, port: u16, hold: Duration) -> Proxy 
                 root: root.to_path_buf(),
                 service: "api".into(),
                 owner: OWNER,
+                on_request,
             }],
         )
         .unwrap();
     let (listeners, proxy_port) = bind(&[0]).unwrap();
     let served = Routes::at(dir.path().to_path_buf(), alive);
-    tokio::spawn(serve(
-        listeners,
-        served,
-        proxy_port,
-        Settings { idle: None, hold },
-    ));
+    tokio::spawn(serve(listeners, served, proxy_port, settings));
     Proxy {
         port: proxy_port,
         routes: Routes::at(dir.path().to_path_buf(), alive),
@@ -536,4 +555,145 @@ async fn a_service_that_never_finishes_starting_gets_a_502_naming_the_wait() {
             .contains("atlas_wait_ready service=api"),
         "{body}"
     );
+}
+
+/// A starter that plays the run: counts the asks, and after `delay` listens on `port`, marks the service `running`
+/// and answers `woke`. `fail`: the run is gone.
+fn starter(
+    root: std::path::PathBuf,
+    port: u16,
+    delay: Duration,
+    fail: bool,
+) -> (Starter, Arc<std::sync::atomic::AtomicUsize>) {
+    let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = asks.clone();
+    let start: Starter = Arc::new(move |r, service| {
+        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let root = root.clone();
+        Box::pin(async move {
+            assert_eq!((r.as_path(), service.as_str()), (root.as_path(), "api"));
+            if fail {
+                return Err("atlas dev is not running".to_string());
+            }
+            // The run's status file lags: it still says `stopped` until the process listens, so only the proxy's own
+            // record of the ask keeps the request waiting.
+            tokio::spawn(async move {
+                tokio::time::sleep(delay).await;
+                let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+                    .await
+                    .unwrap();
+                write_state(&root, "running", None);
+                loop {
+                    let (mut s, _) = l.accept().await.unwrap();
+                    tokio::spawn(async move {
+                        let _ = read_head(&mut s).await;
+                        let _ = s
+                            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nwoke")
+                            .await;
+                    });
+                }
+            });
+            Ok(())
+        })
+    });
+    (start, asks)
+}
+
+// #877 `autostart: on_request`: the first requests to a service the run has not started start it, once, and each of
+// them gets its answer, even though the service comes up later than the 1 s grace a stopped service gets.
+#[tokio::test]
+async fn requests_to_a_stopped_on_request_service_start_it_once_and_all_get_its_answer() {
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "stopped", None);
+    let port = free_port();
+    let (start, asks) = starter(
+        root.path().to_path_buf(),
+        port,
+        Duration::from_millis(1500),
+        false,
+    );
+    let p = proxy_with(
+        root.path(),
+        port,
+        Settings {
+            idle: None,
+            hold: Duration::from_secs(20),
+            start: Some(start),
+        },
+        true,
+    )
+    .await;
+    let page = (
+        get(&p, "api.shop.localhost", "/", ""),
+        get(&p, "api.shop.localhost", "/app.js", ""),
+        get(&p, "api.shop.localhost", "/app.css", ""),
+    );
+    let ((a, _, ab), (b, _, bb), (c, _, cb)) =
+        tokio::time::timeout(Duration::from_secs(20), async {
+            tokio::join!(page.0, page.1, page.2)
+        })
+        .await
+        .unwrap();
+    assert_eq!((a, b, c), (200, 200, 200), "{ab} {bb} {cb}");
+    assert_eq!(ab, "woke");
+    assert_eq!(
+        asks.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "a start is a restart: ask once"
+    );
+}
+
+// What someone stopped stays stopped, and a route without `on_request` never starts anything.
+#[tokio::test]
+async fn a_disabled_on_request_service_or_a_plain_stopped_one_is_not_started() {
+    for (state, on_request) in [("disabled", true), ("stopped", false)] {
+        let root = tempfile::tempdir().unwrap();
+        write_state(root.path(), state, None);
+        let port = free_port();
+        let (start, asks) = starter(root.path().to_path_buf(), port, Duration::ZERO, false);
+        let p = proxy_with(
+            root.path(),
+            port,
+            Settings {
+                idle: None,
+                hold: Duration::from_secs(20),
+                start: Some(start),
+            },
+            on_request,
+        )
+        .await;
+        let (s, _, body) = get(&p, "api.shop.localhost", "/", "").await;
+        assert_eq!(s, 502, "{state}: {body}");
+        assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 0, "{state}");
+    }
+}
+
+// A start that cannot be asked for (the run is gone) answers at once with why, and the next request asks again.
+#[tokio::test]
+async fn a_start_that_fails_is_a_502_with_the_cause_and_is_asked_again_next_time() {
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "stopped", None);
+    let port = free_port();
+    let (start, asks) = starter(root.path().to_path_buf(), port, Duration::ZERO, true);
+    let p = proxy_with(
+        root.path(),
+        port,
+        Settings {
+            idle: None,
+            hold: Duration::from_secs(20),
+            start: Some(start),
+        },
+        true,
+    )
+    .await;
+    let begun = Instant::now();
+    let (s, _, body) = get(&p, "api.shop.localhost", "/", "").await;
+    assert_eq!(s, 502);
+    assert!(body.contains("atlas dev is not running"), "{body}");
+    assert!(
+        begun.elapsed() < Duration::from_secs(5),
+        "no hold for a start that never began"
+    );
+    let _ = get(&p, "api.shop.localhost", "/", "").await;
+    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 2);
 }

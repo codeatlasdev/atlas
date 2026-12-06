@@ -17,9 +17,9 @@ pub use loader::{
     detected_notice_in, find_root, load, load_checked, load_or_detect, load_or_detect_in,
 };
 pub use project::{
-    ActionConfig, AndroidConfig, Condition, DEFAULT_START_TIMEOUT_SECS, DependsOn, DeployConfig,
-    DeployHooks, DeployKind, DeployService, DeployTarget, HostMode, InfraConfig, IosConfig,
-    MobileConfig, OnMemoryMax, OnUnhealthy, PreCommandWhen, ProjectConfig, ReadyProbe,
+    ActionConfig, AndroidConfig, Autostart, Condition, DEFAULT_START_TIMEOUT_SECS, DependsOn,
+    DeployConfig, DeployHooks, DeployKind, DeployService, DeployTarget, HostMode, InfraConfig,
+    IosConfig, MobileConfig, OnMemoryMax, OnUnhealthy, PreCommandWhen, ProjectConfig, ReadyProbe,
     RestartPolicy, ServiceDef, SessionPlatform, TunnelConfig, grouped_actions,
 };
 pub use selection::{Selection, SelectionRequest, resolve as resolve_selection};

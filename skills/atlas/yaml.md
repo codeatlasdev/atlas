@@ -104,6 +104,8 @@ Never write another service's port or URL by hand: `${api.url}` (what to open), 
 
 ## Ports
 
+`autostart: on_request` keeps a service off at boot and starts it on the first request to its name through the proxy (the request waits): good for a heavy or rarely used service (docs site, admin, storybook). An agent can just open its URL; `atlas_start_service` is not needed. A service someone stopped stays stopped.
+
 **Prefer `port: auto`** for a service you start: Atlas leases each checkout a stable port of its own (20000-29999, `~/.atlas/ports/leases.json`), so worktrees and other projects never collide and nothing is picked by hand. The service reads `PORT` (or the variable in `port_env:`); a server that ignores `PORT` (Vite, Astro, Angular, Expo, React Native, Wrangler) gets `--port` (and the loopback host) added when its command is a plain call; a compound command needs `--port ${self.port}` written in. `atlas_status` and `atlas config check` show the number. Use a fixed number only when something outside Atlas must know it (a compose file, an OAuth redirect); then follow the rule below.
 
 Every dev runs several projects at once. Default ports (3000, 3001, 4000, 5000, 5173, 5432, 6379, 8000, 8080, 9000, 27017) collide across projects and with tools: never use them.

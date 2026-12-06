@@ -1618,6 +1618,34 @@ fn a_port_that_is_neither_a_number_nor_auto_names_both_choices() {
     }
 }
 
+// #877: `autostart: on_request` is its own mode, not a truthy string; anything else names the three choices.
+#[test]
+fn autostart_on_request_is_off_at_boot_and_a_wrong_word_names_the_choices() {
+    let def = |v: &str| -> Result<ServiceDef, String> {
+        serde_norway::from_str(&format!("command: x\nautostart: {v}\n")).map_err(|e| e.to_string())
+    };
+    let on_request = def("on_request").unwrap();
+    assert!(!on_request.is_autostart() && on_request.starts_on_request());
+    for (v, autostart) in [("true", true), ("false", false)] {
+        let d = def(v).unwrap();
+        assert_eq!(
+            (d.is_autostart(), d.starts_on_request()),
+            (autostart, false),
+            "{v}"
+        );
+    }
+    let err = def("lazy").unwrap_err();
+    assert!(err.contains("true, false or `on_request`"), "{err}");
+    let schema: serde_json::Value = serde_json::from_str(&json_schema()).unwrap();
+    assert!(
+        schema["definitions"]["ServiceDef"]["properties"]["autostart"]
+            .to_string()
+            .contains("on_request"),
+        "{}",
+        schema["definitions"]["ServiceDef"]["properties"]["autostart"]
+    );
+}
+
 #[test]
 fn the_schema_offers_auto_for_port() {
     let schema = json_schema();

@@ -245,5 +245,10 @@ pub fn samples() -> Vec<(&'static str, String)> {
             "config.warn_literal_port",
             "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n  web:\n    command: w\n    env:\n      API: http://localhost:3001/v1\n".into(),
         ),
+        // `autostart: on_request` (#877)
+        (
+            "config.warn_autostart_on_request",
+            "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n    autostart: on_request\n  web:\n    command: w\n    depends_on: [api]\n".into(),
+        ),
     ]
 }

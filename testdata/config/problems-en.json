@@ -303,5 +303,11 @@
       "services.web.env.API: repeats the port of 'api' (3001): write ${api.port} so it follows the service (`atlas config migrate` rewrites it)"
     ],
     "errors": "0 config errors:"
+  },
+  "50 config.warn_autostart_on_request": {
+    "display": [
+      "services.web.depends_on.api: 'api' starts on its first request (autostart: on_request), so 'web' waits until something requests 'api'"
+    ],
+    "errors": "0 config errors:"
   }
 }

@@ -62,6 +62,30 @@ fn action_output_is_readable_by_label_or_stem() {
     );
 }
 
+// #877: the proxy's request log of a service reads as `proxy:<service>` and joins the merged tail by time.
+#[test]
+fn the_proxy_log_of_a_service_is_readable_as_proxy_service_and_merged_by_time() {
+    let d = fixture();
+    std::fs::write(
+        d.path().join("proxy-api.log"),
+        "10:00:06 [proxy] GET /orders 500 12ms\n",
+    )
+    .unwrap();
+    let v = tail(d.path(), &opts(Some("proxy:api"), 10)).unwrap();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].service, "proxy-api");
+    let merged: Vec<_> = tail(d.path(), &opts(None, 100))
+        .unwrap()
+        .into_iter()
+        .map(|l| l.text)
+        .collect();
+    assert_eq!(
+        merged[3], "10:00:06 [proxy] GET /orders 500 12ms",
+        "{merged:?}"
+    );
+    assert!(resolve_service("proxy:../../x").is_none());
+}
+
 #[test]
 fn services_exclude_prev_files() {
     assert_eq!(log_services(fixture().path()), vec!["api", "web"]);

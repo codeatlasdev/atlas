@@ -32,7 +32,7 @@ Atlas boots a project's dev stack from `atlas.yaml` (services in dependency orde
 | `atlas_config` | none | no |
 | `atlas_url` | `service` | no |
 | `atlas_config_explain` | `service?` | no: the resolved config, each value with its source file, and the command as it will run; use it before guessing why a value is what it is |
-| `atlas_logs` | `service?` (a service, `action:<label>`, or `audit` for the audit trail of control calls), `lines?` (1-2000, default 100), `since_minutes?`, `level?` (`error` or `warn`) | no |
+| `atlas_logs` | `service?` (a service, `action:<label>`, `proxy:<service>` for the requests the local proxy sent it, or `audit` for the audit trail of control calls), `lines?` (1-2000, default 100), `since_minutes?`, `level?` (`error` or `warn`) | no |
 | `atlas_logs_search` | `query` (substring or `/regex/`), `service?`, `limit?` (1-500, default 50), `include_previous?` | no |
 | `atlas_up` | `wait_ready?`, `timeout_s?` | no: starts it. Returns the `atlas_status` JSON plus `started` (false = it was running already); `wait_ready: true` blocks until every service is ready |
 | `atlas_reload` | none | yes (a runner, which `atlas_up` makes): re-reads `atlas.yaml` + `atlas.local.yaml`, restarts only services whose block changed, starts new ones, stops removed ones; an invalid file changes nothing and is returned as the error. Answer `{reloaded, added, removed, restarted, unchanged, needs_restart}` |

@@ -305,6 +305,11 @@ pub struct ProjectConfig {
     /// `<service>.shop.localhost`. Absent: the only service with a `port`, when there is exactly one.
     #[serde(default)]
     pub primary: Option<String>,
+    /// HTTP backends Atlas does not run but should name (#881): `mailpit: 8025` makes `mailpit.shop.localhost`, a
+    /// `${mailpit.url}` reference and `ATLAS_URL_MAILPIT`, like a service with that port. A compose container, a
+    /// tool someone starts by hand, a Docker Desktop app.
+    #[serde(default)]
+    pub routes: BTreeMap<String, u16>,
     /// `false` keeps this project off the local proxy: no names are published and URLs stay
     /// `http://localhost:<port>`. Default: on (`ATLAS_PROXY=0` turns it off for one run).
     pub proxy: Option<bool>,
@@ -390,7 +395,8 @@ impl ProjectConfig {
             self.primary_service(),
             self.services
                 .iter()
-                .map(|(name, def)| (name.as_str(), def.host.as_deref())),
+                .map(|(name, def)| (name.as_str(), def.host.as_deref()))
+                .chain(self.routes.keys().map(|name| (name.as_str(), None))),
         )
         .via_proxy(self.proxy_state.clone())
     }
@@ -400,10 +406,26 @@ impl ProjectConfig {
         self.proxy != Some(false) && std::env::var("ATLAS_PROXY").map_or(true, |v| v.trim() != "0")
     }
 
-    /// `service`'s hostname, port and URL; the one place every surface gets them. `None` for an unknown service.
+    /// `service`'s hostname, port and URL; the one place every surface gets them. A `routes:` entry answers too.
+    /// `None` for an unknown name.
     pub fn address(&self, service: &str) -> Option<atlas_core::address::ServiceAddress> {
-        let port = self.services.get(service)?.port;
+        let port = match self.services.get(service) {
+            Some(def) => def.port,
+            None => Some(*self.routes.get(service)?),
+        };
         Some(self.address_scope().address(service, port))
+    }
+
+    /// Every name with an address, services and `routes:` together, sorted: what `atlas url` accepts.
+    pub fn addressable(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .services
+            .keys()
+            .chain(self.routes.keys())
+            .cloned()
+            .collect();
+        names.sort();
+        names
     }
 }
 

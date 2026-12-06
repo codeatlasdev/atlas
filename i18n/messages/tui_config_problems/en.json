@@ -56,6 +56,8 @@
 	"tui_config_problems_remote_host_invalid": "'{host}' is not a host name",
 	"tui_config_problems_remote_port_missing": "needs the service's local `port` (where atlas forwards it)",
 	"tui_config_problems_remote_ssh_invalid": "'{ssh}' is not an SSH destination (a host alias or user@host)",
+	"tui_config_problems_route_name_taken": "'{route}' is already a service: give the route another name",
+	"tui_config_problems_route_port_zero": "needs the port the backend listens on (1-65535)",
 	"tui_config_problems_size_invalid": "'{value}' is not a size (use e.g. 512M or 4G)",
 	"tui_config_problems_unknown_key": "unknown field",
 	"tui_config_problems_unknown_key_suggest": "unknown field (did you mean '{suggestion}'?)",

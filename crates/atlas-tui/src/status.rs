@@ -262,9 +262,9 @@ pub fn service_url(root_dir: &Path, service: &str) -> Result<UrlInfo, UrlError> 
         .map_err(|e| UrlError::Config(format!("{e:#}")))?;
     crate::runtime::proxy::adopt(&mut cfg, root_dir);
     let Some(addr) = cfg.address(service) else {
-        let mut known: Vec<String> = cfg.services.keys().cloned().collect();
-        known.sort();
-        return Err(UrlError::Unknown { known });
+        return Err(UrlError::Unknown {
+            known: cfg.addressable(),
+        });
     };
     Ok(UrlInfo {
         service: service.to_string(),

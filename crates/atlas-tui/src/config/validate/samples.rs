@@ -258,5 +258,14 @@ pub fn samples() -> Vec<(&'static str, String)> {
             "config.idle_stop_needs_on_request",
             "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n    idle_stop: 600\n".into(),
         ),
+        // `routes:` (#881)
+        (
+            "config.route_name_taken",
+            "name: p\nservices:\n  api:\n    command: a\n    port: 3001\nroutes:\n  api: 8025\n".into(),
+        ),
+        (
+            "config.route_port_zero",
+            "name: p\nservices:\n  api:\n    command: a\nroutes:\n  mailpit: 0\n".into(),
+        ),
     ]
 }

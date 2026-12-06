@@ -30,6 +30,25 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
     let names: BTreeSet<&str> = config.services.keys().map(String::as_str).collect();
     let sorted = sorted_services(config);
 
+    // #881: a route is a name like a service's; two of one name would share a hostname and `${name.url}`.
+    for (name, port) in &config.routes {
+        if config.services.contains_key(name) {
+            errors.push(err(
+                format!("routes.{name}"),
+                code::ROUTE_NAME_TAKEN,
+                json!({ "route": name }),
+                format!("'{name}' is already a service: give the route another name"),
+            ));
+        }
+        if *port == 0 {
+            errors.push(err(
+                format!("routes.{name}"),
+                code::ROUTE_PORT_ZERO,
+                json!({ "route": name }),
+                "needs the port the backend listens on (1-65535)".into(),
+            ));
+        }
+    }
     for (name, def) in &sorted {
         // #877: the proxy starts an on-request service by its name, and only a service with a port has one; idle_stop
         // stops it for the next request to wake, which only on-request does.
@@ -278,14 +297,19 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
                 (crate::config::refs::SELF, Some(o)) => *o,
                 (s, _) => s,
             };
-            let Some(def) = config.services.get(target) else {
-                errors.push(unknown_service(
-                    path.clone(),
-                    &r.service,
-                    json!({ "reference": r.text }),
-                    &names,
-                ));
-                continue;
+            // A `routes:` entry is addressable like a service with that port (#881).
+            let port = match (config.services.get(target), config.routes.get(target)) {
+                (Some(def), _) => def.port,
+                (None, Some(p)) => Some(*p),
+                (None, None) => {
+                    errors.push(unknown_service(
+                        path.clone(),
+                        &r.service,
+                        json!({ "reference": r.text }),
+                        &names,
+                    ));
+                    continue;
+                }
             };
             if !crate::config::refs::FIELDS.contains(&r.field.as_str()) {
                 errors.push(err(
@@ -299,7 +323,7 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
                         crate::config::refs::FIELDS.join(", ")
                     ),
                 ));
-            } else if r.field != "host" && def.port.is_none() {
+            } else if r.field != "host" && port.is_none() {
                 errors.push(err(
                     path.clone(),
                     code::REFERENCE_NO_PORT,

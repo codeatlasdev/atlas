@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "0755dee3190b27646a033ee7fbd1e99effc4e773"
+source_sha: "48f2d94ab820c2b44e4fbd30b0e67d9d9b7dbeb5"
 translation: machine
 ---
 
@@ -36,6 +36,7 @@ Toda execução com config detectada imprime uma linha, por exemplo `sem atlas.y
 | `services` | map | **obrigatório** | Nome do serviço → [definição do serviço](#services). A ordem no arquivo não importa; o Atlas ordena por `depends_on`. |
 | `proxy` | bool | `true` | `false` mantém o projeto fora do [proxy local](cli.md#atlas-proxy): as URLs continuam `http://localhost:<port>`. |
 | `primary` | nome de serviço | o único serviço com `port` | O serviço que recebe o hostname puro do projeto. Veja [Hostnames](#hostnames). |
+| `routes` | mapa | `{}` | Backends HTTP que o Atlas não roda mas deve nomear: `mailpit: 8025`. Veja [routes](#routes). |
 | `pre_command` | string | detecção automática | Comando de shell executado em segundo plano antes de o dashboard precisar das dependências. Veja [pre_command](#pre_command). |
 | `pre_command_when` | `always` \| `lockfile` | `always` com um `pre_command`; `lockfile` na detecção automática | Quando o `pre_command` roda. Veja [pre_command](#pre_command). |
 | `profiles` | map | `{}` | Grupos nomeados de serviços para `atlas dev --profile NAME`. Veja [profiles](#profiles). |
@@ -332,6 +333,18 @@ services:
 - Uma conexão que cai é a forma normal de um encaminhamento terminar, então, sem um `restart:` explícito, ele reinicia com `always` (backoff e `max_restarts` como de costume).
 - A sonda de porta só prova que o encaminhamento está de pé; adicione uma URL `health` (ou uma sonda `ready`) para saber se o serviço remoto em si responde.
 - `ssh` e `host` precisam ser palavras simples (sem espaços, nunca começando com `-`): elas vão para uma linha de comando do ssh.
+
+## routes
+
+Um backend que o Atlas não inicia ainda ganha um nome: um contêiner do compose (Mailpit, Grafana, o console do MinIO), uma ferramenta que alguém roda à mão (Storybook), um app de desktop com uma porta local.
+
+```yaml
+routes:
+  mailpit: 8025
+  grafana: 3000
+```
+
+Cada entrada é endereçável como um serviço com essa porta: `mailpit.shop.localhost` pelo [proxy local](cli.md#atlas-proxy), `${mailpit.url}` no `env:` ou `command:` de um serviço, `ATLAS_URL_MAILPIT` em todo serviço, `atlas url mailpit` e a lista `routes` do `atlas_status`. Uma rota não tem estado (o Atlas não a roda): quando nada escuta, o `502` do proxy diz isso. Uma rota não pode ter o nome de um serviço. Um serviço já ganha o nome pela `port`, inclusive os do compose e os `remote:`; `routes:` é para o que não tem bloco de serviço. Para um nome fora de qualquer projeto, use [`atlas proxy alias`](cli.md#atlas-proxy).
 
 ## profiles
 

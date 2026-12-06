@@ -1363,6 +1363,17 @@
         "null"
       ]
     },
+    "routes": {
+      "additionalProperties": {
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "default": {},
+      "description": "HTTP backends Atlas does not run but should name (#881): `mailpit: 8025` makes `mailpit.shop.localhost`, a\n`${mailpit.url}` reference and `ATLAS_URL_MAILPIT`, like a service with that port. A compose container, a\ntool someone starts by hand, a Docker Desktop app.",
+      "type": "object"
+    },
     "services": {
       "additionalProperties": {
         "$ref": "#/definitions/ServiceDef"

@@ -20,6 +20,11 @@ const TLS_PORT_ENV: &str = "ATLAS_PROXY_TLS_PORT";
 const TLS_ENV: &str = "ATLAS_PROXY_TLS";
 /// The https port when 443 is taken or needs privileges (next to the http fallback 7980).
 const TLS_FALLBACK_PORT: u16 = 7943;
+/// `ATLAS_PROXY_LAN_ADDRESS`: the address `--lan` announces, instead of the default route's interface (a machine on
+/// several networks).
+const LAN_ADDRESS_ENV: &str = "ATLAS_PROXY_LAN_ADDRESS";
+/// `ATLAS_MDNS_BIN`: the mDNS publisher to run instead of `dns-sd` (macOS) or `avahi-publish` (Linux), same arguments.
+const MDNS_BIN_ENV: &str = "ATLAS_MDNS_BIN";
 /// `ATLAS_PROXY_TRUST_BIN`: run this program with the CA's path instead of the platform's trust steps (tests; a
 /// machine with its own trust tooling).
 const TRUST_BIN_ENV: &str = "ATLAS_PROXY_TRUST_BIN";
@@ -30,6 +35,9 @@ pub enum ProxyCommands {
     Start {
         #[arg(long)]
         json: bool,
+        /// Also serve devices on this network: listen on every interface and announce each name as NAME.local (mDNS)
+        #[arg(long)]
+        lan: bool,
     },
     /// Whether the proxy runs, on which port, and every name it serves
     Status {
@@ -63,16 +71,24 @@ pub enum ProxyCommands {
     },
     /// Run the proxy in the foreground (what `start` launches)
     #[command(hide = true)]
-    Run,
+    Run {
+        #[arg(long)]
+        lan: bool,
+    },
 }
 
 impl AtlasCommand for ProxyCommands {
     async fn run(self) -> Result<()> {
         let dir = proxy::dir();
         match self {
-            Self::Start { json } => {
+            Self::Start { json, lan } => {
                 let exe = std::env::current_exe()?;
-                let s = proxy::ensure_running(&exe, &dir)?;
+                if lan && proxy::running(&dir).is_some_and(|s| s.lan.is_none()) {
+                    // The running proxy listens on loopback only: serving the network takes a new one.
+                    eprintln!("{}", t!("cmd_misc_proxy_lan_restart"));
+                    proxy::stop(&dir)?;
+                }
+                let s = proxy::ensure_running_with(&exe, &dir, lan)?;
                 if json {
                     println!("{}", serde_json::to_string_pretty(&status_json(Some(&s))?)?);
                 } else {
@@ -84,6 +100,12 @@ impl AtlasCommand for ProxyCommands {
                             pid = s.pid
                         )
                     );
+                    if let Some(address) = &s.lan {
+                        println!(
+                            "{}",
+                            t!("cmd_misc_proxy_lan_on", address = address.as_str())
+                        );
+                    }
                 }
             }
             Self::Status { json } => {
@@ -114,6 +136,9 @@ impl AtlasCommand for ProxyCommands {
                     } else {
                         println!("  {}  {}", s.url(&r.hostname), r.root.display());
                     }
+                    if let Some(u) = s.lan_url(&r.hostname) {
+                        println!("    {u}");
+                    }
                 }
             }
             Self::Stop => match proxy::stop(&dir)? {
@@ -127,7 +152,7 @@ impl AtlasCommand for ProxyCommands {
                 json,
             } => alias(&dir, &name, port, remove, json)?,
             Self::Trust { print, json } => trust(&dir, print, json)?,
-            Self::Run => run_foreground(&dir).await?,
+            Self::Run { lan } => run_foreground(&dir, lan).await?,
         }
         Ok(())
     }
@@ -183,18 +208,22 @@ fn status_json(s: Option<&State>) -> Result<serde_json::Value> {
         .into_iter()
         .map(|r| {
             serde_json::json!({
-                "hostname": r.hostname, "url": s.url(&r.hostname), "service": r.service,
+                "hostname": r.hostname, "url": s.url(&r.hostname), "lan_url": s.lan_url(&r.hostname),
+                "service": r.service,
                 "root": r.root, "port": r.port, "on_request": r.on_request,
                 "alias": r.owner == proxy::ALIAS_OWNER,
             })
         })
         .collect();
-    Ok(serde_json::json!({ "running": true, "pid": s.pid, "port": s.port, "routes": routes }))
+    Ok(
+        serde_json::json!({ "running": true, "pid": s.pid, "port": s.port, "lan": s.lan, "routes": routes }),
+    )
 }
 
 /// Hold the proxy lock for life, bind (80, then the fallback, or `ATLAS_PROXY_PORT`), publish the state, serve.
-/// A second `run` while one holds the lock exits at once: the running one already serves.
-async fn run_foreground(dir: &std::path::Path) -> Result<()> {
+/// A second `run` while one holds the lock exits at once: the running one already serves. `lan`: every interface, and
+/// an mDNS publisher per name while it is served.
+async fn run_foreground(dir: &std::path::Path, lan: bool) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
@@ -212,9 +241,15 @@ async fn run_foreground(dir: &std::path::Path) -> Result<()> {
         ],
         Err(_) => vec![80, atlas_proxy::FALLBACK_PORT],
     };
+    let lan_address = if lan { Some(lan_address()?) } else { None };
     let tried: Vec<String> = ports.iter().map(u16::to_string).collect();
-    let (listeners, port) = atlas_proxy::bind(&ports)
-        .with_context(|| t!("cmd_misc_proxy_bind_failed", ports = tried.join(", ")))?;
+    let bound = if lan {
+        atlas_proxy::bind_lan(&ports)
+    } else {
+        atlas_proxy::bind(&ports)
+    };
+    let (listeners, port) =
+        bound.with_context(|| t!("cmd_misc_proxy_bind_failed", ports = tried.join(", ")))?;
     // HTTPS (#875): a missing CA or no free port leaves the proxy on http, said in its log, never a failed start.
     let (tls_listeners, tls) = match https(dir) {
         Ok(Some((listeners, tls))) => (listeners, Some(tls)),
@@ -228,6 +263,7 @@ async fn run_foreground(dir: &std::path::Path) -> Result<()> {
         pid: std::process::id(),
         port,
         tls_port: tls.as_ref().map(|t| t.port),
+        lan: lan_address.clone(),
         ..State::default()
     };
     proxy::write_state(dir, &state)?;
@@ -251,16 +287,126 @@ async fn run_foreground(dir: &std::path::Path) -> Result<()> {
                 Box::pin(start_on_request(root, service))
             })),
             tls,
+            lan,
             ..atlas_proxy::Settings::default()
         },
     );
-    tokio::select! {
-        r = served => r?,
-        _ = tokio::signal::ctrl_c() => {}
+    let publisher = lan_address.map(|a| tokio::spawn(publish_lan_names(a, port)));
+    let result = tokio::select! {
+        r = served => r.map_err(anyhow::Error::from),
+        _ = tokio::signal::ctrl_c() => Ok(()),
+        () = super::terminated() => Ok(()),
+    };
+    // Dropping the publisher task drops its children, which kills them (`kill_on_drop`): no name outlives the proxy.
+    if let Some(p) = publisher {
+        p.abort();
+        let _ = p.await;
     }
     let _ = std::fs::remove_file(dir.join("state.json"));
     drop(lock);
-    Ok(())
+    result
+}
+
+/// The IPv4 address `--lan` announces: `ATLAS_PROXY_LAN_ADDRESS`, else the default route's interface.
+fn lan_address() -> Result<String> {
+    if let Ok(a) = std::env::var(LAN_ADDRESS_ENV) {
+        let a = a.trim();
+        return match a.parse::<std::net::Ipv4Addr>() {
+            Ok(_) => Ok(a.to_string()),
+            Err(_) => anyhow::bail!(t!(
+                "cmd_misc_proxy_bad_lan_address",
+                env = LAN_ADDRESS_ENV,
+                value = a
+            )),
+        };
+    }
+    atlas_tui::runtime::dev_host::lan_ipv4_blocking()
+        .ok_or_else(|| anyhow::anyhow!(t!("cmd_misc_proxy_no_lan_address", env = LAN_ADDRESS_ENV)))
+}
+
+/// One mDNS publisher per `.local` name of a live route, for as long as the route lives: a name a run stops serving
+/// is withdrawn within a second, and a publisher that died is started again.
+async fn publish_lan_names(address: String, port: u16) {
+    let mut running: std::collections::HashMap<String, tokio::process::Child> =
+        std::collections::HashMap::new();
+    let mut reported = false;
+    loop {
+        // A name two routes flatten to is not announced: the proxy refuses it (409 `ambiguous_name`).
+        let mut counts: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        for r in Routes::machine().live().unwrap_or_default() {
+            if let Some(n) = proxy::lan_name(&r.hostname) {
+                *counts.entry(n).or_default() += 1;
+            }
+        }
+        let want: std::collections::BTreeSet<String> = counts
+            .into_iter()
+            .filter_map(|(n, c)| (c == 1).then_some(n))
+            .collect();
+        // Dropping a child kills it.
+        running.retain(|name, child| want.contains(name) && matches!(child.try_wait(), Ok(None)));
+        for name in want {
+            if running.contains_key(&name) {
+                continue;
+            }
+            let Some((bin, args)) = mdns_command(&name, &address, port) else {
+                if !reported {
+                    // i18n-ignore: log line in proxy.log
+                    eprintln!(
+                        "atlas proxy: no mDNS publisher on this system: devices reach http://{address}:{port} by address only"
+                    );
+                    reported = true;
+                }
+                break;
+            };
+            let mut cmd = tokio::process::Command::new(&bin);
+            atlas_core::sys::CommandExt::no_window(&mut cmd)
+                .args(&args)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .kill_on_drop(true);
+            match cmd.spawn() {
+                Ok(child) => {
+                    eprintln!("atlas proxy: announcing {name} at {address}"); // i18n-ignore: log line in proxy.log
+                    running.insert(name, child);
+                }
+                Err(e) if !reported => {
+                    // i18n-ignore: log line in proxy.log
+                    eprintln!(
+                        "atlas proxy: cannot run {bin} ({e}): .local names are not announced"
+                    );
+                    reported = true;
+                }
+                Err(_) => {}
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+}
+
+/// The publisher of one name: `dns-sd -P` on macOS (an `_http._tcp` service plus the address record), `avahi-publish
+/// -a -R` on Linux (the address record), with `ATLAS_MDNS_BIN` replacing the program. `None` elsewhere.
+fn mdns_command(name: &str, address: &str, port: u16) -> Option<(String, Vec<String>)> {
+    let mac = cfg!(target_os = "macos");
+    let bin = std::env::var(MDNS_BIN_ENV).ok().or_else(|| {
+        if mac {
+            Some("dns-sd".into())
+        } else if cfg!(target_os = "linux") {
+            Some("avahi-publish".into())
+        } else {
+            None
+        }
+    })?;
+    let args: Vec<String> = if mac {
+        let instance = name.trim_end_matches(".local");
+        let port = port.to_string();
+        ["-P", instance, "_http._tcp", "local", &port, name, address]
+            .map(str::to_string)
+            .to_vec()
+    } else {
+        ["-a", "-R", name, address].map(str::to_string).to_vec()
+    };
+    Some((bin, args))
 }
 
 /// The CA (made on first use) and the https listeners: 443 when the system lets a normal user bind it on loopback,

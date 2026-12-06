@@ -87,6 +87,10 @@ struct Proxy {
 }
 
 async fn proxy(routes: &[(&str, u16, u32)]) -> Proxy {
+    proxy_settings(routes, Settings::default()).await
+}
+
+async fn proxy_settings(routes: &[(&str, u16, u32)], settings: Settings) -> Proxy {
     let dir = tempfile::tempdir().unwrap();
     let table = Routes::at(dir.path().to_path_buf(), alive);
     for (owner, group) in
@@ -107,13 +111,7 @@ async fn proxy(routes: &[(&str, u16, u32)]) -> Proxy {
     }
     let (listeners, port) = bind(&[0]).unwrap();
     let serve_routes = Routes::at(dir.path().to_path_buf(), alive);
-    tokio::spawn(serve(
-        listeners,
-        Vec::new(),
-        serve_routes,
-        port,
-        Settings::default(),
-    ));
+    tokio::spawn(serve(listeners, Vec::new(), serve_routes, port, settings));
     Proxy {
         port,
         routes: Routes::at(dir.path().to_path_buf(), alive),
@@ -423,6 +421,7 @@ async fn proxy_into(root: &std::path::Path, port: u16, hold: Duration) -> Proxy 
             hold,
             start: None,
             tls: None,
+            lan: false,
         },
         false,
     )
@@ -629,6 +628,7 @@ async fn requests_to_a_stopped_on_request_service_start_it_once_and_all_get_its_
             hold: Duration::from_secs(20),
             start: Some(start),
             tls: None,
+            lan: false,
         },
         true,
     )
@@ -669,6 +669,7 @@ async fn a_disabled_on_request_service_or_a_plain_stopped_one_is_not_started() {
                 hold: Duration::from_secs(20),
                 start: Some(start),
                 tls: None,
+                lan: false,
             },
             on_request,
         )
@@ -694,6 +695,7 @@ async fn a_start_that_fails_is_a_502_with_the_cause_and_is_asked_again_next_time
             hold: Duration::from_secs(20),
             start: Some(start),
             tls: None,
+            lan: false,
         },
         true,
     )
@@ -1063,4 +1065,80 @@ async fn node_trusts_the_proxy_with_node_extra_ca_certs() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+// #882: a phone on the network asks for `web-shop.local`. Only a proxy started with `--lan` answers that name, and the
+// dev server gets the `.localhost` name it already accepts, not the one the phone typed.
+#[tokio::test]
+async fn a_lan_proxy_serves_the_local_name_with_the_services_own_host_and_a_loopback_proxy_refuses_it()
+ {
+    let port = backend("web").await;
+    let routes = [("web.shop.localhost", port, OWNER)];
+    let lan = proxy_settings(
+        &routes,
+        Settings {
+            lan: true,
+            ..Settings::default()
+        },
+    )
+    .await;
+    let (s, _, body) = get(&lan, "web-shop.local", "/", "").await;
+    assert_eq!(s, 200, "{body}");
+    assert!(
+        body.contains("host=web.shop.localhost ") && body.contains("xfh=web-shop.local "),
+        "{body}"
+    );
+    let (s, _, body) = get(&lan, "web.shop.localhost", "/", "").await;
+    assert_eq!(
+        s, 200,
+        "the .localhost name still works on a LAN proxy: {body}"
+    );
+    let (s, _, _) = get(&lan, "other-shop.local", "/", "").await;
+    assert_eq!(s, 404, "a .local name no route has");
+
+    let local = proxy(&routes).await;
+    let (s, _, _) = get(&local, "web-shop.local", "/", "").await;
+    assert_eq!(s, 421, "a proxy without --lan serves no .local name");
+}
+
+#[test]
+fn only_a_lan_bind_listens_beyond_loopback() {
+    let (ls, _) = bind(&[0]).unwrap();
+    assert!(
+        ls.iter()
+            .all(|l| l.local_addr().unwrap().ip().is_loopback())
+    );
+    let (ls, _) = bind_lan(&[0]).unwrap();
+    assert!(
+        ls.iter()
+            .any(|l| l.local_addr().unwrap().ip().is_unspecified())
+    );
+}
+
+// #882: flattening to one `.local` label can give two hostnames the same name (`web-shop.x` and `web.shop-x` are both
+// `web-shop-x.local`). Neither is picked silently: the device gets a 409 that names both.
+#[tokio::test]
+async fn a_local_name_two_routes_flatten_to_is_refused_and_names_both() {
+    let port = backend("web").await;
+    let lan = proxy_settings(
+        &[
+            ("web-shop.x.localhost", port, OWNER),
+            ("web.shop-x.localhost", port, OWNER),
+        ],
+        Settings {
+            lan: true,
+            ..Settings::default()
+        },
+    )
+    .await;
+    let (s, _, body) = get(&lan, "web-shop-x.local", "/", "").await;
+    assert_eq!(s, 409, "{body}");
+    assert!(
+        body.contains("ambiguous_name")
+            && body.contains("web-shop.x.localhost")
+            && body.contains("web.shop-x.localhost"),
+        "{body}"
+    );
+    let (s, _, _) = get(&lan, "web.shop-x.localhost", "/", "").await;
+    assert_eq!(s, 200, "each .localhost name still works");
 }

@@ -40,11 +40,21 @@ const MAX_HOPS: u32 = 5;
 const HOPS: &str = "x-atlas-hops";
 
 /// Bind the first of `ports` that loopback lets us have: `127.0.0.1`, plus `::1` when the machine has IPv6.
-/// Returns the listeners and the port. Never binds a non-loopback address.
+/// Returns the listeners and the port. Never binds a non-loopback address: only [`bind_lan`] does, for `--lan`.
 pub fn bind(ports: &[u16]) -> io::Result<(Vec<std::net::TcpListener>, u16)> {
+    bind_on(Ipv4Addr::LOCALHOST, ports)
+}
+
+/// [`bind`] for `atlas proxy start --lan` (#882): IPv4 on every interface, so devices on the network reach the proxy,
+/// plus `::1`. Only the http port: https stays on loopback, since a phone does not trust the local CA.
+pub fn bind_lan(ports: &[u16]) -> io::Result<(Vec<std::net::TcpListener>, u16)> {
+    bind_on(Ipv4Addr::UNSPECIFIED, ports)
+}
+
+fn bind_on(v4_addr: Ipv4Addr, ports: &[u16]) -> io::Result<(Vec<std::net::TcpListener>, u16)> {
     let mut last = io::Error::new(io::ErrorKind::InvalidInput, "no port to try");
     for &port in ports {
-        let v4 = match std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+        let v4 = match std::net::TcpListener::bind((v4_addr, port)) {
             Ok(l) => l,
             Err(e) => {
                 last = e;
@@ -92,6 +102,9 @@ pub struct Settings {
     /// HTTPS (#875): how the TLS listeners passed to [`serve`] answer, and where plain requests are redirected once the
     /// CA is trusted.
     pub tls: Option<Tls>,
+    /// `--lan` (#882): also answer each route's `.local` name ([`atlas_core::proxy::lan_name`]) for devices on the
+    /// network. `false`: a `.local` name is refused like any other name that is not `.localhost`.
+    pub lan: bool,
 }
 
 /// The HTTPS side of the proxy.
@@ -111,6 +124,7 @@ impl Default for Settings {
             hold: HOLD,
             start: None,
             tls: None,
+            lan: false,
         }
     }
 }
@@ -142,6 +156,7 @@ pub async fn serve(
         start: settings.start,
         asked: Mutex::new(HashMap::new()),
         tls: settings.tls,
+        lan: settings.lan,
     });
     let mut tasks = tokio::task::JoinSet::new();
     for l in listeners {
@@ -190,6 +205,7 @@ struct Ctx {
     /// one page load must ask once, not once each; the others wait for the same start.
     asked: Mutex<HashMap<(PathBuf, String), Instant>>,
     tls: Option<Tls>,
+    lan: bool,
 }
 
 impl Ctx {
@@ -269,7 +285,7 @@ async fn accept_tls_loop(
 }
 
 async fn handle(
-    req: Request<Incoming>,
+    mut req: Request<Incoming>,
     peer: SocketAddr,
     ctx: &Ctx,
     secure: bool,
@@ -296,12 +312,14 @@ async fn handle(
         .map_or(host_header.as_str(), |(h, _)| h)
         .trim_end_matches('.')
         .to_ascii_lowercase();
-    if host != "localhost" && !host.ends_with(".localhost") {
+    // A device on the network asks for `<name>.local`, served only with `--lan`.
+    let from_lan = ctx.lan && host.ends_with(".local");
+    if host != "localhost" && !host.ends_with(".localhost") && !from_lan {
         return error(
             StatusCode::MISDIRECTED_REQUEST,
             "misdirected_request",
             &host,
-            "the Atlas proxy only serves *.localhost names",
+            "the Atlas proxy only serves *.localhost names (and *.local ones when started with --lan)",
             None,
         );
     }
@@ -333,7 +351,27 @@ async fn handle(
             );
         }
     };
-    let Some(route) = routes.iter().find(|r| r.hostname == host).cloned() else {
+    let matching: Vec<&Route> = routes
+        .iter()
+        .filter(|r| {
+            r.hostname == host
+                || (from_lan && atlas_core::proxy::lan_name(&r.hostname).as_deref() == Some(&host))
+        })
+        .collect();
+    // Hostnames are unique; two only share a `.local` name, and then neither is the one the device meant for sure.
+    if matching.len() > 1 {
+        let names: Vec<&str> = matching.iter().map(|r| r.hostname.as_str()).collect();
+        return error(
+            StatusCode::CONFLICT,
+            "ambiguous_name",
+            &host,
+            &format!("{host} is the .local name of {}", names.join(" and ")),
+            Some(
+                "rename one of the services (`host:` in atlas.yaml) so their names differ by more than punctuation",
+            ),
+        );
+    }
+    let Some(route) = matching.first().map(|r| (*r).clone()) else {
         if host == DASHBOARD_HOST {
             return dashboard(&routes, ctx.port, wants_html(req.headers()));
         }
@@ -350,11 +388,20 @@ async fn handle(
             })),
         );
     };
-    if !secure && let Some(to) = https_redirect(&req, &host, ctx) {
+    // Never to https from the network: a phone does not trust the local CA, and https listens on loopback only.
+    if !secure
+        && !from_lan
+        && let Some(to) = https_redirect(&req, &host, ctx)
+    {
         return to;
     }
     let (method, path) = (req.method().to_string(), req.uri().path().to_string());
     let began = Instant::now();
+    // The dev server gets its `.localhost` name, which a host allowlist already admits (Vite's default does); the
+    // `.local` one the device typed stays in `x-forwarded-host`.
+    if from_lan {
+        set(req.headers_mut(), "host", &route.hostname);
+    }
     let resp = forward(req, peer, &host_header, &route, hops, ctx, secure).await;
     access::record(
         &route.root,

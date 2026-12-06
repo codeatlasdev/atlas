@@ -57,3 +57,17 @@ pub mod wt;
 pub trait AtlasCommand {
     async fn run(self) -> Result<()>;
 }
+
+/// SIGTERM, the signal `atlas share --stop` and `atlas proxy stop` send, for a long-running command that must clean up
+/// (its children, its state file) before it exits. Never on Windows, which ends the process without a signal.
+pub(crate) async fn terminated() {
+    #[cfg(unix)]
+    {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            s.recv().await;
+            return;
+        }
+    }
+    std::future::pending::<()>().await;
+}

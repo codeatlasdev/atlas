@@ -106,7 +106,7 @@ async fn proxy(routes: &[(&str, u16, u32)]) -> Proxy {
     }
     let (listeners, port) = bind(&[0]).unwrap();
     let serve_routes = Routes::at(dir.path().to_path_buf(), alive);
-    tokio::spawn(serve(listeners, serve_routes, port, None));
+    tokio::spawn(serve(listeners, serve_routes, port, Settings::default()));
     Proxy {
         port,
         routes: Routes::at(dir.path().to_path_buf(), alive),
@@ -354,7 +354,15 @@ async fn the_proxy_ends_itself_after_the_idle_time_without_live_routes_and_stays
     let unused = Routes::at(dir.path().to_path_buf(), alive);
     let ended = tokio::time::timeout(
         Duration::from_secs(10),
-        serve(listeners, unused, port, Some(idle)),
+        serve(
+            listeners,
+            unused,
+            port,
+            Settings {
+                idle: Some(idle),
+                ..Settings::default()
+            },
+        ),
     )
     .await;
     assert!(matches!(ended, Ok(Ok(()))), "{ended:?}");
@@ -377,11 +385,155 @@ async fn the_proxy_ends_itself_after_the_idle_time_without_live_routes_and_stays
     let served = Routes::at(used.path().to_path_buf(), alive);
     let still = tokio::time::timeout(
         Duration::from_millis(1500),
-        serve(listeners, served, port, Some(idle)),
+        serve(
+            listeners,
+            served,
+            port,
+            Settings {
+                idle: Some(idle),
+                ..Settings::default()
+            },
+        ),
     )
     .await;
     assert!(
         still.is_err(),
         "a proxy with a live route must keep serving past the idle time"
+    );
+}
+
+/// A proxy with one route into a checkout at `root` (whose `.logs` the test writes), and the given hold.
+async fn proxy_into(root: &std::path::Path, port: u16, hold: Duration) -> Proxy {
+    let dir = tempfile::tempdir().unwrap();
+    let table = Routes::at(dir.path().to_path_buf(), alive);
+    table
+        .publish(
+            OWNER,
+            vec![Route {
+                hostname: "api.shop.localhost".into(),
+                port,
+                root: root.to_path_buf(),
+                service: "api".into(),
+                owner: OWNER,
+            }],
+        )
+        .unwrap();
+    let (listeners, proxy_port) = bind(&[0]).unwrap();
+    let served = Routes::at(dir.path().to_path_buf(), alive);
+    tokio::spawn(serve(
+        listeners,
+        served,
+        proxy_port,
+        Settings { idle: None, hold },
+    ));
+    Proxy {
+        port: proxy_port,
+        routes: Routes::at(dir.path().to_path_buf(), alive),
+        _dir: dir,
+    }
+}
+
+fn write_state(root: &std::path::Path, state: &str, exit: Option<i64>) {
+    std::fs::create_dir_all(root.join(".logs")).unwrap();
+    let v = serde_json::json!({ "services": { "api": { "state": state, "exit_code": exit } } });
+    std::fs::write(root.join(".logs/.tui-status.json"), v.to_string()).unwrap();
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+// #877: a crashed service's 502 says what the run knows, so an agent fixes it without a second lookup.
+#[tokio::test]
+async fn a_crashed_services_502_carries_its_state_exit_code_last_lines_and_the_fix() {
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "failed", Some(1));
+    let log: String = (1..=30)
+        .map(|i| format!("12:00:{i:02} [stderr] line {i}\n"))
+        .collect();
+    std::fs::write(root.path().join(".logs/api.log"), log).unwrap();
+    let p = proxy_into(root.path(), free_port(), Duration::from_secs(5)).await;
+    let (s, _, body) = get(&p, "api.shop.localhost", "/", "").await;
+    assert_eq!(s, 502);
+    let v = json(&body);
+    assert_eq!(
+        (v["state"].as_str(), v["exit_code"].as_i64()),
+        (Some("failed"), Some(1))
+    );
+    let lines = v["last_lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 20, "the last 20 lines");
+    assert_eq!(lines.last().unwrap(), "12:00:30 [stderr] line 30");
+    assert!(
+        v["next"]
+            .as_str()
+            .unwrap()
+            .contains("atlas_restart_service api"),
+        "{v}"
+    );
+}
+
+// #877: a request made while the service restarts waits for it instead of failing.
+#[tokio::test]
+async fn a_request_during_a_restart_waits_for_the_service_and_gets_its_answer() {
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "starting", None);
+    let port = free_port();
+    let p = proxy_into(root.path(), port, Duration::from_secs(20)).await;
+    let request = tokio::spawn({
+        let p_port = p.port;
+        async move {
+            let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, p_port))
+                .await
+                .unwrap();
+            s.write_all(b"GET / HTTP/1.1\r\nHost: api.shop.localhost\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+            let mut out = String::new();
+            s.read_to_string(&mut out).await.unwrap();
+            out
+        }
+    });
+    // The service comes up after the request arrived, later than the 1 s grace any state gets: only the hold for a
+    // `starting` service keeps the request waiting that long.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        let (mut s, _) = l.accept().await.unwrap();
+        let _ = read_head(&mut s).await;
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nready")
+            .await;
+    });
+    write_state(root.path(), "running", None);
+    let out = tokio::time::timeout(Duration::from_secs(20), request)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        out.starts_with("HTTP/1.1 200") && out.ends_with("ready"),
+        "{out}"
+    );
+}
+
+// A service that is starting but never comes up still gets an answer when the hold runs out, naming the wait.
+#[tokio::test]
+async fn a_service_that_never_finishes_starting_gets_a_502_naming_the_wait() {
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "starting", None);
+    let p = proxy_into(root.path(), free_port(), Duration::from_millis(300)).await;
+    let (s, _, body) = get(&p, "api.shop.localhost", "/", "").await;
+    assert_eq!(s, 502);
+    assert!(
+        json(&body)["next"]
+            .as_str()
+            .unwrap()
+            .contains("atlas_wait_ready service=api"),
+        "{body}"
     );
 }

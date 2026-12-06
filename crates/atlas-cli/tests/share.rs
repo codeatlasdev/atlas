@@ -135,8 +135,9 @@ fn a_share_tunnels_to_the_proxy_with_the_services_name_and_closes_when_the_run_s
     let env = Env::new();
     let hostname = env.serve_web(7988);
 
-    let share = json_of(&env.atlas(&["share", "web", "--detach", "--json"]));
+    let share = json_of(&env.atlas(&["share", "web", "--cloudflare", "--detach", "--json"]));
     assert_eq!(share["url"], URL);
+    assert_eq!(share["provider"], "cloudflare");
     assert_eq!(share["service"], "web");
     assert!(alive(&share["pid"]), "the share runs in the background");
     let args = std::fs::read_to_string(&env.args_file).unwrap();

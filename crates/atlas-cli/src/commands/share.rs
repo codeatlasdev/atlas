@@ -23,6 +23,9 @@ const ROUTE_CHECK: Duration = Duration::from_secs(2);
 pub struct ShareArgs {
     /// The service, as named in atlas.yaml
     pub service: String,
+    /// Share through a Cloudflare quick tunnel (the default provider)
+    #[arg(long)]
+    pub cloudflare: bool,
     /// Print JSON (service, url, provider, pid)
     #[arg(long)]
     pub json: bool,
@@ -138,7 +141,10 @@ async fn foreground(
     json: bool,
 ) -> Result<()> {
     let (bin, args) = share::cloudflared(proxy_port, hostname);
-    let mut child = match std::process::Command::new(&bin)
+    let mut cmd = std::process::Command::new(&bin);
+    // hostd and Atlas Desktop run this through `atlas_share` without a console: cloudflared must not open one.
+    atlas_core::sys::CommandExt::no_window(&mut cmd);
+    let mut child = match cmd
         .args(&args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())

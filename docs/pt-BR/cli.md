@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "ef79c99832f77e0bf514949c8900ab482b185845"
+source_sha: "27791eb390a41669a4076bafcde0b8aa192345e7"
 translation: machine
 ---
 
@@ -264,10 +264,10 @@ Mostra onde um serviço responde, e nada mais, para scripts usarem: `open $(atla
 ## `atlas share`
 
 ```text
-atlas share <service> [--json] [--detach] [--stop] [-d, --dir <DIR>]
+atlas share <service> [--cloudflare] [--json] [--detach] [--stop] [-d, --dir <DIR>]
 ```
 
-Uma URL pública `https://….trycloudflare.com` para um serviço em execução, para um webhook, um celular fora da rede ou alguém revisar ([#882](https://github.com/codeatlasdev/atlas/issues/882)). Roda um quick tunnel do [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) (sem conta) até o [proxy local](#atlas-proxy), com o nome do serviço como `Host`, então o servidor de dev vê o nome que já aceita e nada reinicia. Mostra a URL (`--json`: `{service, url, provider, pid}`) e fica aberto até Ctrl-C, `atlas share <service> --stop`, ou até o `atlas dev` deixar de servir o serviço. `--detach` deixa em segundo plano (saída em `.logs/share-<service>.log`) e retorna quando a URL é conhecida. Um serviço já compartilhado mostra o compartilhamento aberto. Os compartilhamentos abertos ficam em `.logs/.shares.json` e em `shares` no [`atlas_status`](mcp.md#atlas_status). Falha quando o `atlas dev` não serve o serviço pelo proxy, ou quando o `cloudflared` não está instalado; o erro diz o que rodar. Agentes usam [`atlas_share`](mcp.md#atlas_share), negado a menos que [`agents: { share: allow }`](configuration.md#agents).
+Uma URL pública `https://….trycloudflare.com` para um serviço em execução, para um webhook, um celular fora da rede ou alguém revisar ([#882](https://github.com/codeatlasdev/atlas/issues/882)). Roda um quick tunnel do [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) (sem conta) até o [proxy local](#atlas-proxy), com o nome do serviço como `Host`, então o servidor de dev vê o nome que já aceita e nada reinicia. Mostra a URL (`--json`: `{service, url, provider, pid}`) e fica aberto até Ctrl-C, `atlas share <service> --stop`, ou até o `atlas dev` deixar de servir o serviço. `--cloudflare` nomeia o provedor (o padrão e único hoje). `--detach` deixa em segundo plano (saída em `.logs/share-<service>.log`) e retorna quando a URL é conhecida. Um serviço já compartilhado mostra o compartilhamento aberto. Os compartilhamentos abertos ficam em `.logs/.shares.json` e em `shares` no [`atlas_status`](mcp.md#atlas_status). Falha quando o `atlas dev` não serve o serviço pelo proxy, ou quando o `cloudflared` não está instalado; o erro diz o que rodar. Agentes usam [`atlas_share`](mcp.md#atlas_share), negado a menos que [`agents: { share: allow }`](configuration.md#agents).
 
 ## `atlas proxy`
 

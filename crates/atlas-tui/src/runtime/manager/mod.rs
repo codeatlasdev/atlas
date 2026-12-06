@@ -119,6 +119,8 @@ pub struct ServiceManager {
     pub(crate) usage_every: std::time::Duration,
     /// Each service's hostname and URL (`ProjectConfig::address`), written into the status file; rebuilt on reload.
     pub(crate) addresses: HashMap<String, atlas_core::address::ServiceAddress>,
+    /// Services written `port: auto`: their framework gets the leased port as flags (`runtime::frameworks`).
+    pub(crate) auto_ports: std::collections::BTreeSet<String>,
 }
 
 impl ServiceManager {

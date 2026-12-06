@@ -117,11 +117,19 @@ impl ServiceManager {
                 )
             })
             .collect();
-        let mut cmd = crate::runtime::process::task_command(&command);
         let work_dir = dir
             .as_ref()
             .map(|d| self.root_dir.join(d))
             .unwrap_or_else(|| self.root_dir.clone());
+        // A `port: auto` service whose server ignores `PORT` (Vite, Astro, Expo…) gets the port as flags (#872).
+        // Fixed ports are left as written: their command already knows the number.
+        let command = match port {
+            Some(p) if self.auto_ports.contains(name) => {
+                crate::runtime::frameworks::adapt(&command, p, &work_dir)
+            }
+            _ => command,
+        };
+        let mut cmd = crate::runtime::process::task_command(&command);
         cmd.current_dir(&work_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

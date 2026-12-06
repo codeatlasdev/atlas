@@ -10,6 +10,10 @@ use super::AtlasCommand;
 
 /// `ATLAS_PROXY_PORT`: listen on this port only, instead of 80 and then the fallback.
 const PORT_ENV: &str = "ATLAS_PROXY_PORT";
+/// Seconds without any live route before the proxy exits on its own (`ATLAS_PROXY_IDLE_SECS` overrides): a proxy no
+/// run uses never lingers; the next `atlas` run starts it again.
+const IDLE_SECS: u64 = 60;
+const IDLE_ENV: &str = "ATLAS_PROXY_IDLE_SECS";
 
 #[derive(Debug, Subcommand)]
 pub enum ProxyCommands {
@@ -132,7 +136,16 @@ async fn run_foreground(dir: &std::path::Path) -> Result<()> {
     };
     proxy::write_state(dir, &state)?;
     eprintln!("atlas proxy: pid {} listening on port {port}", state.pid); // i18n-ignore: log line in proxy.log
-    let served = atlas_proxy::serve(listeners, Routes::machine(), port);
+    let idle = std::env::var(IDLE_ENV)
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(IDLE_SECS);
+    let served = atlas_proxy::serve(
+        listeners,
+        Routes::machine(),
+        port,
+        Some(std::time::Duration::from_secs(idle)),
+    );
     tokio::select! {
         r = served => r?,
         _ = tokio::signal::ctrl_c() => {}

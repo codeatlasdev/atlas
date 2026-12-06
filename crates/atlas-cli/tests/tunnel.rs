@@ -125,6 +125,8 @@ actions:
         let err_path = self.root().join("headless-stderr.txt");
         let child = Command::new(BIN)
             .env("ATLAS_LANG", "en")
+            // These runners must not start a proxy in the developer's real ~/.atlas.
+            .env("ATLAS_PROXY", "0")
             .args(["dev", "--headless", "--dir", self.root().to_str().unwrap()])
             .env("ATLAS_SSH_BIN", &self.fake)
             .env("FAKE_SSH_LOG", &self.ssh_log)
@@ -653,6 +655,7 @@ fn a_remote_service_is_forwarded_like_a_local_one_and_comes_back_after_a_drop() 
     let out = dir.path().join("out.txt");
     let child = Command::new(BIN)
         .env("ATLAS_LANG", "en")
+        .env("ATLAS_PROXY", "0")
         .args(["dev", "--headless", "--dir", dir.path().to_str().unwrap()])
         .env("ATLAS_SSH_BIN", &fake)
         .env("FAKE_SSH_LOG", &log)

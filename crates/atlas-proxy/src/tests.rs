@@ -106,7 +106,7 @@ async fn proxy(routes: &[(&str, u16, u32)]) -> Proxy {
     }
     let (listeners, port) = bind(&[0]).unwrap();
     let serve_routes = Routes::at(dir.path().to_path_buf(), alive);
-    tokio::spawn(serve(listeners, serve_routes, port));
+    tokio::spawn(serve(listeners, serve_routes, port, None));
     Proxy {
         port,
         routes: Routes::at(dir.path().to_path_buf(), alive),
@@ -342,4 +342,46 @@ async fn a_service_listening_only_on_ipv6_loopback_is_reached() {
     let p = proxy(&[("web.shop.localhost", port, OWNER)]).await;
     let (s, _, body) = get(&p, "web.shop.localhost", "/", "").await;
     assert_eq!((s, body.as_str()), (200, "v6"));
+}
+
+// A proxy started by a run that then died (or by a test) must not linger: with no live route for the idle time it
+// ends, and while a runner publishes names it stays.
+#[tokio::test]
+async fn the_proxy_ends_itself_after_the_idle_time_without_live_routes_and_stays_while_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let (listeners, port) = bind(&[0]).unwrap();
+    let idle = Duration::from_millis(300);
+    let unused = Routes::at(dir.path().to_path_buf(), alive);
+    let ended = tokio::time::timeout(
+        Duration::from_secs(10),
+        serve(listeners, unused, port, Some(idle)),
+    )
+    .await;
+    assert!(matches!(ended, Ok(Ok(()))), "{ended:?}");
+
+    let used = tempfile::tempdir().unwrap();
+    let table = Routes::at(used.path().to_path_buf(), alive);
+    table
+        .publish(
+            OWNER,
+            vec![Route {
+                hostname: "web.shop.localhost".into(),
+                port: 1,
+                root: "/shop".into(),
+                service: "web".into(),
+                owner: OWNER,
+            }],
+        )
+        .unwrap();
+    let (listeners, port) = bind(&[0]).unwrap();
+    let served = Routes::at(used.path().to_path_buf(), alive);
+    let still = tokio::time::timeout(
+        Duration::from_millis(1500),
+        serve(listeners, served, port, Some(idle)),
+    )
+    .await;
+    assert!(
+        still.is_err(),
+        "a proxy with a live route must keep serving past the idle time"
+    );
 }

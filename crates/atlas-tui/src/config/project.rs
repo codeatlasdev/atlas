@@ -304,8 +304,9 @@ pub struct ProjectConfig {
     #[serde(skip)]
     #[schemars(skip)]
     pub auto_ports: std::collections::BTreeSet<String>,
-    /// The proxy running when the config was loaded (`atlas_core::proxy::running`), unless the project opted out;
-    /// URLs go through it.
+    /// The proxy that serves this checkout's names, set by the run that published them (`runtime::proxy`), or by a
+    /// reader that found them live (`runtime::proxy::adopt`). `None`: URLs point at the ports. Never set by the
+    /// loader: a proxy that runs for another project serves none of this one's names.
     #[serde(skip)]
     #[schemars(skip)]
     pub proxy_state: Option<atlas_core::proxy::State>,

@@ -259,7 +259,7 @@ atlas proxy status [--json]
 atlas proxy stop
 ```
 
-One reverse proxy per machine serves every running service at its [hostname](configuration.md#hostnames): `http://api.shop.localhost` instead of `http://localhost:20001`. `atlas dev` starts it on its own when the project has a service with a `port`, publishes the project's names, and takes them back when it stops; a runner that dies loses its names with its process. Browsers resolve every `*.localhost` name to this machine, so nothing is written to `/etc/hosts`.
+One reverse proxy per machine serves every running service at its [hostname](configuration.md#hostnames): `http://api.shop.localhost` instead of `http://localhost:20001`. `atlas dev` starts it on its own when the project has a service with a `port`, publishes the project's names, and takes them back when it stops; a runner that dies loses its names with its process. With no run using it for a minute the proxy exits on its own (`ATLAS_PROXY_IDLE_SECS` changes the wait), and the next run starts it again. Browsers resolve every `*.localhost` name to this machine, so nothing is written to `/etc/hosts`.
 
 - It listens on loopback only (`127.0.0.1` and `::1`): port 80 when the system lets a normal user bind it on loopback (Linux with `net.ipv4.ip_unprivileged_port_start` lowered; macOS allows it only on every interface, which the proxy never does), else 7980, and the URLs carry that port (`http://api.shop.localhost:7980`). `ATLAS_PROXY_PORT` picks the port. It never asks for `sudo`.
 - `status` lists every name it serves; `http://atlas.localhost` shows the same list in a browser (`Accept: application/json` gets JSON).

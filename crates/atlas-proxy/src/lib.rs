@@ -61,11 +61,14 @@ pub fn bind(ports: &[u16]) -> io::Result<(Vec<std::net::TcpListener>, u16)> {
     Err(last)
 }
 
-/// Serve `listeners` until the process ends, routing through `routes`.
+/// Serve `listeners`, routing through `routes`. With `idle`, return once no live route has existed for that long
+/// (counted from the start, so the runner that launched the proxy has time to publish): a proxy nobody uses never
+/// lingers, whoever started it. `None`: serve until the process ends.
 pub async fn serve(
     listeners: Vec<std::net::TcpListener>,
     routes: Routes,
     port: u16,
+    idle: Option<std::time::Duration>,
 ) -> io::Result<()> {
     let ctx = Arc::new(Ctx { routes, port });
     let mut tasks = tokio::task::JoinSet::new();
@@ -74,10 +77,29 @@ pub async fn serve(
         let ctx = ctx.clone();
         tasks.spawn(async move { accept_loop(l, ctx).await });
     }
-    while let Some(r) = tasks.join_next().await {
-        r.map_err(io::Error::other)??;
+    if let Some(idle) = idle {
+        let ctx = ctx.clone();
+        tasks.spawn(async move {
+            let tick = (idle / 4).clamp(
+                std::time::Duration::from_millis(50),
+                std::time::Duration::from_secs(5),
+            );
+            let mut used_at = std::time::Instant::now();
+            loop {
+                tokio::time::sleep(tick).await;
+                if ctx.routes.live().is_ok_and(|r| !r.is_empty()) {
+                    used_at = std::time::Instant::now();
+                } else if used_at.elapsed() >= idle {
+                    return Ok(());
+                }
+            }
+        });
     }
-    Ok(())
+    // The first task to end ends the proxy: the idle watcher, or a listener that failed.
+    match tasks.join_next().await {
+        Some(r) => r.map_err(io::Error::other)?,
+        None => Ok(()),
+    }
 }
 
 struct Ctx {

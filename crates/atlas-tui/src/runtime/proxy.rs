@@ -49,10 +49,30 @@ impl Published {
     }
 }
 
-/// Make `cfg`'s names this runner's whole set again (`atlas_reload`). No-op unless [`Published::start`] published.
-pub fn republish(cfg: &ProjectConfig, root: &Path) {
+/// Make `cfg`'s names this runner's whole set again (`atlas_reload`), and point its URLs at the proxy that runs now.
+/// No-op unless [`Published::start`] published.
+pub fn republish(cfg: &mut ProjectConfig, root: &Path) {
     if PUBLISHING.load(Ordering::SeqCst) && cfg.proxy_enabled() {
+        cfg.proxy_state = atlas_core::proxy::running(&atlas_core::proxy::dir());
         publish(cfg, root);
+    }
+}
+
+/// For a reader of a run it does not own (the attached TUI, MCP): URLs go through the proxy when it runs and serves
+/// this checkout's names right now.
+pub fn adopt(cfg: &mut ProjectConfig, root: &Path) {
+    if !cfg.proxy_enabled() {
+        return;
+    }
+    let Some(state) = atlas_core::proxy::running(&atlas_core::proxy::dir()) else {
+        return;
+    };
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    if Routes::machine()
+        .live()
+        .is_ok_and(|routes| routes.iter().any(|r| r.root == root))
+    {
+        cfg.proxy_state = Some(state);
     }
 }
 
@@ -143,5 +163,59 @@ mod tests {
             serde_norway::from_str("name: shop\nservices:\n  web: { command: w, port: 3000 }\n")
                 .unwrap();
         assert!(Published::start(&mut on, Path::new("/shop")).is_none());
+    }
+
+    // A proxy that runs for another project serves none of this one's names: URLs must stay on the ports until this
+    // checkout's names are live (the TUI owner path once showed proxied URLs that answered 404).
+    #[test]
+    fn a_reader_adopts_the_proxy_only_for_a_checkout_whose_names_are_live() {
+        let home = tempfile::TempDir::new().unwrap();
+        unsafe { std::env::set_var("HOME", home.path()) };
+        let (shop, other) = (home.path().join("shop"), home.path().join("other"));
+        std::fs::create_dir_all(&shop).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(
+            shop.join("atlas.yaml"),
+            "name: shop\nservices:\n  web: { command: w, port: 3000 }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            other.join("atlas.yaml"),
+            "name: other\nservices:\n  web: { command: w, port: 3001 }\n",
+        )
+        .unwrap();
+        let dir = atlas_core::proxy::dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = atlas_core::proxy::State {
+            pid: std::process::id(),
+            port: 7980,
+        };
+        atlas_core::proxy::write_state(&dir, &state).unwrap();
+        Routes::machine()
+            .publish(
+                std::process::id(),
+                routes(&crate::config::load(&shop).unwrap(), &shop, 0),
+            )
+            .unwrap();
+
+        let mut cfg = crate::config::load(&other).unwrap();
+        assert_eq!(
+            cfg.proxy_state, None,
+            "the loader never points URLs at a proxy"
+        );
+        adopt(&mut cfg, &other);
+        assert_eq!(cfg.proxy_state, None, "other's names are not on the proxy");
+        assert_eq!(
+            cfg.address("web").unwrap().url.as_deref(),
+            Some("http://localhost:3001")
+        );
+
+        let mut cfg = crate::config::load(&shop).unwrap();
+        adopt(&mut cfg, &shop);
+        assert_eq!(cfg.proxy_state, Some(state));
+        assert_eq!(
+            cfg.address("web").unwrap().url.as_deref(),
+            Some("http://shop.localhost:7980")
+        );
     }
 }

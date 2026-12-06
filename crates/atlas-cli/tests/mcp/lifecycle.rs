@@ -94,6 +94,7 @@ impl Stack {
     fn atlas(&self, args: &[&str]) -> std::process::Output {
         Command::new(BIN)
             .env("ATLAS_LANG", "en")
+            .env("ATLAS_PROXY", "0")
             .args(args)
             .args(["--dir", self.p.root().to_str().unwrap()])
             .stdin(Stdio::null())

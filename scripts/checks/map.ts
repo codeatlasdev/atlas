@@ -28,6 +28,7 @@ export const AREAS: Record<string, string[]> = {
 		"scripts/term-agent-gen.ts",
 		"scripts/term-agent-judge.ts",
 		"docs/perf/terminal-linux-baseline.json",
+		"atlas.yaml", // crates/atlas-tui/src/config/tests.rs validates the repo's own config (include_str!)
 	],
 	// The built-in agent list (crates/atlas-core/data/agents.json) is imported by the desktop frontend and generated into
 	// Atlas Mobile's Dart; the scripts area runs the staleness test of that copy.
@@ -109,6 +110,7 @@ export const CI_RUNS_ALL: string[] = [".github/workflows/**", ".github/actions/*
 export const EMBEDS: [string, string][] = [
 	["apps/desktop/**", "atlas-desktop"],
 	["skills/**", "atlas-skills"],
+	["atlas.yaml", "atlas-tui"],
 ];
 
 export interface Check {

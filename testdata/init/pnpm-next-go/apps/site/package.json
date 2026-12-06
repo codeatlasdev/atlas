@@ -1,0 +1,1 @@
+{ "name": "@acme/site", "scripts": { "dev": "next dev --port 3000" }, "dependencies": { "next": "15.0.0", "react": "19.0.0" } }

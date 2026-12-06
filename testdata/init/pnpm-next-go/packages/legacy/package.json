@@ -1,0 +1,1 @@
+{ "name": "@acme/legacy", "scripts": { "dev": "node old.js" } }

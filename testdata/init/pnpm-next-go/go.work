@@ -1,0 +1,6 @@
+go 1.23
+
+use (
+	./services/api // the HTTP API
+	./tools/gen
+)

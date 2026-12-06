@@ -1,0 +1,1 @@
+{ "name": "studio", "private": true, "workspaces": { "packages": ["apps/*"] }, "scripts": { "dev": "turbo dev" } }

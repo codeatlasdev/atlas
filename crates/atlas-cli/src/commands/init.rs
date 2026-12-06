@@ -11,12 +11,54 @@ use super::AtlasCommand;
 pub struct InitArgs {
     #[arg(short, long, default_value = ".")]
     pub dir: String,
+    /// Print the atlas.yaml it would write and write nothing (works when one exists, to compare)
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Print JSON (file, written, yaml, and what was detected with the reason for each service)
+    #[arg(long)]
+    pub json: bool,
 }
 
 impl AtlasCommand for InitArgs {
     async fn run(self) -> Result<()> {
+        if self.dry_run || self.json {
+            return preview(&self.dir, self.dry_run, self.json);
+        }
         handle(&self.dir).await
     }
+}
+
+/// `--dry-run` and/or `--json`: the file `atlas init` writes, for a person (`--dry-run`) or a program (`--json`, the
+/// detection with the reason behind every service). `--json` alone still writes the file.
+fn preview(dir: &str, dry_run: bool, json: bool) -> Result<()> {
+    let root = Path::new(dir);
+    let config_path = root.join("atlas.yaml");
+    if !dry_run && config_path.exists() {
+        anyhow::bail!(t!(
+            "cmd_misc_init_exists",
+            dir = root
+                .canonicalize()
+                .unwrap_or(root.to_path_buf())
+                .display()
+                .to_string()
+        ));
+    }
+    let (yaml, detection) = initial_config(root);
+    if !dry_run {
+        std::fs::write(&config_path, &yaml)?;
+    }
+    if json {
+        let out = serde_json::json!({
+            "file": config_path.display().to_string(),
+            "written": !dry_run,
+            "yaml": yaml,
+            "detection": detection,
+        });
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        print!("{yaml}");
+    }
+    Ok(())
 }
 
 pub async fn handle(dir: &str) -> Result<()> {

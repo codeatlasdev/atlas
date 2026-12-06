@@ -100,7 +100,7 @@ Each service has a stable hostname: `<service>.<project>.localhost`, the `primar
 
 ## References
 
-Never write another service's port or URL by hand: `${api.url}` (what to open), `${api.internal_url}` (`http://127.0.0.1:<port>`, server to server), `${api.port}`, `${api.host}` and `${self.port}` work in a service's `env:` and `command:` and an action's `command:`, filled in at start. Every service also gets `ATLAS_URL_<SERVICE>` for each peer. A typo fails `atlas config check` with a suggestion.
+Never write another service's port or URL by hand: `${api.url}` (what to open), `${api.internal_url}` (`http://127.0.0.1:<port>`, server to server), `${api.port}`, `${api.host}` and `${self.port}` work in a service's `env:` and `command:` and an action's `command:`, filled in at start. Every service also gets `ATLAS_URL_<SERVICE>` for each peer. A typo fails `atlas config check` with a suggestion. A port written by hand where a reference fits is a `config.warn_literal_port` warning: `atlas config migrate --dry-run --json` shows the rewrites, `atlas config migrate` applies them (comments kept).
 
 ## Ports
 

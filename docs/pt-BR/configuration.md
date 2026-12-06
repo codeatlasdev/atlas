@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "97198f2a258de6556fd60bcd20e8b8eeedd04d20"
+source_sha: "da41c9f7585b26a8cab068125274074035e254da"
 translation: machine
 ---
 
@@ -305,6 +305,8 @@ services:
     env:
       VITE_API_URL: ${api.url}
 ```
+
+Um arquivo existente que escreve a porta de outro serviço à mão (`API_URL: http://localhost:3001` enquanto `api` tem `port: 3001`) recebe um aviso do `config check` para cada valor assim: o valor não acompanha `api` quando a porta dele muda (`port: auto`, o offset de uma worktree, que só desloca um valor que é exatamente uma porta). O `atlas config migrate` reescreve cada um como `localhost:${api.port}`: o mesmo texto hoje, e acompanha daí em diante. Ele edita o arquivo no lugar, então comentários e layout ficam, e só mantém uma edição quando o arquivo é relido com aquele único valor mudado e igual depois de preencher a referência; um valor dentro de um mapeamento inline `{ … }` é reportado para você colocar entre aspas. Escolher `${api.url}` (pelo proxy) ou `${api.internal_url}` no lugar é com você: só você sabe se quem lê o valor é um navegador ou um servidor.
 
 ### Serviços remotos
 

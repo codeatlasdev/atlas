@@ -14,6 +14,17 @@ pub enum ConfigCommands {
     },
     /// Print the JSON Schema for atlas.yaml to stdout
     Schema,
+    /// Rewrite values that repeat a service's port into references to that port; comments and layout stay
+    Migrate {
+        /// Show what would change and write nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Print JSON (file, written, edits, skipped)
+        #[arg(long)]
+        json: bool,
+        #[arg(short, long, default_value = ".")]
+        dir: String,
+    },
     /// Show the config a run would use: every value with the file that set it, and the command that will run
     Explain {
         /// Only this service
@@ -151,6 +162,59 @@ impl ConfigCommands {
             Self::Lang { tag, unset, json } => lang(tag, unset, json),
             Self::Schema => {
                 println!("{}", atlas_tui::config::json_schema());
+                Ok(())
+            }
+            Self::Migrate { dry_run, json, dir } => {
+                let root = PathBuf::from(expand_tilde(&dir));
+                let root = atlas_tui::config::find_root(&root).unwrap_or(root);
+                let plan = atlas_tui::config::migrate::plan(&root).map_err(anyhow::Error::msg)?;
+                let written = !dry_run && atlas_tui::config::migrate::apply(&plan)?;
+                let file = plan.file.display().to_string();
+                if json {
+                    let out = serde_json::json!({
+                        "file": file,
+                        "written": written,
+                        "edits": plan.edits,
+                        "skipped": plan.skipped,
+                    });
+                    println!("{}", serde_json::to_string_pretty(&out)?);
+                    return Ok(());
+                }
+                for e in &plan.edits {
+                    // i18n-ignore: line, config path and the two texts, the fields `--json` prints
+                    println!("  {}  {}  {} -> {}", e.line, e.path, e.from, e.to);
+                }
+                for s in &plan.skipped {
+                    eprintln!(
+                        "{} {}",
+                        crate::chrome::warning(),
+                        t!(
+                            "cmd_misc_config_migrate_skipped",
+                            line = s.line.to_string(),
+                            path = s.path.clone(),
+                            to = s.to.clone()
+                        )
+                    );
+                }
+                let count = plan.edits.len().to_string();
+                println!(
+                    "{}",
+                    if plan.edits.is_empty() {
+                        t!("cmd_misc_config_migrate_none", file = file)
+                    } else if written {
+                        t!(
+                            "cmd_misc_config_migrate_written",
+                            file = file,
+                            count = count
+                        )
+                    } else {
+                        t!(
+                            "cmd_misc_config_migrate_dry_run",
+                            file = file,
+                            count = count
+                        )
+                    }
+                );
                 Ok(())
             }
             Self::Explain { service, json, dir } => {

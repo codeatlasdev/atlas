@@ -11,7 +11,7 @@ use super::project::{
 };
 use super::validate;
 
-const CONFIG_FILE: &str = "atlas.yaml";
+pub(crate) const CONFIG_FILE: &str = "atlas.yaml";
 const LOCAL_CONFIG_FILE: &str = "atlas.local.yaml";
 
 pub fn load(root_dir: &Path) -> anyhow::Result<ProjectConfig> {

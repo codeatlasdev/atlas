@@ -3,6 +3,7 @@ mod affected;
 mod agents;
 pub mod explain;
 mod loader;
+pub mod migrate;
 mod project;
 pub mod refs;
 mod selection;

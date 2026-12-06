@@ -76,6 +76,7 @@ Keep `timeout_s` at 25 or less unless the MCP client timeout was raised (OMP def
 | Action output | `.logs/action-<slug>.log` |
 | Validate config | `atlas config check` |
 | Where a value came from, the command that will run | `atlas config explain [service] [--json]` |
+| Replace hand-written ports with references | `atlas config migrate [--dry-run] [--json]` |
 
 Without MCP you can neither start nor restart anything; tell the user what to press or run (table below). File formats and failure patterns: [logs.md](logs.md).
 

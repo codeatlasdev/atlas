@@ -638,6 +638,7 @@ pub fn warnings(config: &ProjectConfig) -> Vec<ConfigError> {
             by_env.insert(var, name);
         }
     }
+    literal_ports(config, &sorted, &mut out);
     for (name, def) in &sorted {
         if !def.is_enabled() {
             continue;
@@ -674,6 +675,54 @@ pub fn warnings(config: &ProjectConfig) -> Vec<ConfigError> {
         }
     }
     out
+}
+
+/// A service's fixed port written by hand into a value where references are filled in (#878): the value does not
+/// follow the service when its port changes (`port: auto`, a worktree's offset). One warning per value, for the first
+/// such port in it; `atlas config migrate` rewrites them all.
+fn literal_ports(
+    config: &ProjectConfig,
+    sorted: &BTreeMap<&str, &crate::config::project::ServiceDef>,
+    out: &mut Vec<ConfigError>,
+) {
+    let mut owners: BTreeMap<u16, Vec<&str>> = BTreeMap::new();
+    for (name, def) in sorted {
+        if let Some(port) = def.port.filter(|_| !config.auto_ports.contains(*name)) {
+            owners.entry(port).or_default().push(name);
+        }
+    }
+    let mut check = |path: String, text: &str| {
+        let owner = crate::config::migrate::host_ports(text)
+            .into_iter()
+            .find_map(|(.., port)| match owners.get(&port).map(Vec::as_slice) {
+                Some([service]) => Some((*service, port)),
+                _ => None,
+            });
+        if let Some((service, port)) = owner {
+            let reference = format!("${{{service}.port}}");
+            out.push(ConfigError::new(
+                path,
+                code::WARN_LITERAL_PORT,
+                json!({ "service": service, "port": port, "reference": reference }),
+                format!(
+                    "repeats the port of '{service}' ({port}): write {reference} so it follows the service (`atlas config migrate` rewrites it)"
+                ),
+            ));
+        }
+    };
+    for (name, def) in sorted {
+        if let Some(command) = &def.command {
+            check(format!("services.{name}.command"), command);
+        }
+        let mut keys: Vec<&String> = def.env.keys().collect();
+        keys.sort();
+        for key in keys {
+            check(format!("services.{name}.env.{key}"), &def.env[key]);
+        }
+    }
+    for (i, action) in config.actions.iter().enumerate() {
+        check(format!("actions[{i}].command"), &action.command);
+    }
 }
 
 /// First dependency cycle (as a closed path `a -> b -> a`), if any. Edges to

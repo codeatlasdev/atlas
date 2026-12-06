@@ -297,5 +297,11 @@
       "services.api_v1: 'api_v1' and 'api-v1' would both be ATLAS_URL_API_V1, so neither gets it: reference each one by its name"
     ],
     "errors": "0 config errors:"
+  },
+  "49 config.warn_literal_port": {
+    "display": [
+      "services.web.env.API: repeats the port of 'api' (3001): write ${api.port} so it follows the service (`atlas config migrate` rewrites it)"
+    ],
+    "errors": "0 config errors:"
   }
 }

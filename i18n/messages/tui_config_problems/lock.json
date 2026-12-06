@@ -45,6 +45,7 @@
     "tui_config_problems_unknown_service_suggest": "744fcc8bdb9e",
     "tui_config_problems_warn_autostart_false": "7d82d44c11ce",
     "tui_config_problems_warn_healthy_no_probe": "025d51b0bc0d",
+    "tui_config_problems_warn_literal_port": "493aaf1207e5",
     "tui_config_problems_warn_peer_env_collision": "0518e9ed81fc",
     "tui_config_problems_worktree_setup_unknown_action": "0e584fb85cf4"
   }

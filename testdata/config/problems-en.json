@@ -309,5 +309,17 @@
       "services.web.depends_on.api: 'api' starts on its first request (autostart: on_request), so 'web' waits until something requests 'api'"
     ],
     "errors": "0 config errors:"
+  },
+  "51 config.on_request_no_port": {
+    "display": [
+      "services.worker.autostart: on_request needs a `port`: the first request to the service's name starts it, and only a service with a port has one"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: services.worker.autostart: on_request needs a `port`: the first request to the service's name starts it, and only a service with a port has one"
+  },
+  "52 config.idle_stop_needs_on_request": {
+    "display": [
+      "services.api.idle_stop: needs `autostart: on_request`: otherwise nothing starts the service again after it stops"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: services.api.idle_stop: needs `autostart: on_request`: otherwise nothing starts the service again after it stops"
   }
 }

@@ -250,5 +250,13 @@ pub fn samples() -> Vec<(&'static str, String)> {
             "config.warn_autostart_on_request",
             "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n    autostart: on_request\n  web:\n    command: w\n    depends_on: [api]\n".into(),
         ),
+        (
+            "config.on_request_no_port",
+            "name: p\nservices:\n  worker:\n    command: w\n    autostart: on_request\n".into(),
+        ),
+        (
+            "config.idle_stop_needs_on_request",
+            "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n    idle_stop: 600\n".into(),
+        ),
     ]
 }

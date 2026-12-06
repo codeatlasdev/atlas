@@ -514,3 +514,68 @@ async fn test_each_spawn_gets_fresh_stopped_flag() {
     assert!(!second.load(std::sync::atomic::Ordering::Acquire));
     mgr.stop_service("svc").await;
 }
+
+// #877 `idle_stop`: an on-request service with no request through the proxy for that long goes back to `stopped` (not
+// `disabled`, so the next request wakes it). A recent request in its proxy log keeps it, and so does a running service
+// that depends on it (calls between services skip the proxy).
+#[tokio::test]
+async fn an_idle_on_request_service_stops_unless_a_request_or_a_running_dependent_needs_it() {
+    let dir = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        dir.path().join("atlas.yaml"),
+        "name: t\nservices:\n  api:\n    command: sleep 30\n    port: 24713\n    autostart: on_request\n    idle_stop: 1\n  web:\n    command: sleep 30\n    autostart: false\n    depends_on: [api]\n",
+    )
+    .unwrap();
+    let cfg = crate::config::load(dir.path()).unwrap();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
+    mgr.start_service("api").await;
+    mgr.set_state_if_changed("api", ServiceState::Running);
+    let up_since = std::time::Instant::now() - Duration::from_secs(5);
+    mgr.services.get_mut("api").unwrap().sched.spawned_at = Some(up_since);
+    let state = |m: &ServiceManager| m.services["api"].status.state.clone();
+
+    let access = atlas_core::proxy::access_log(dir.path(), "api");
+    std::fs::write(&access, "10:00:00 [proxy] GET / 200 3ms\n").unwrap();
+    mgr.stop_idle().await;
+    assert_eq!(state(&mgr), ServiceState::Running, "a request just now");
+
+    std::fs::remove_file(&access).unwrap();
+    mgr.set_state_if_changed("web", ServiceState::Running);
+    mgr.stop_idle().await;
+    assert_eq!(
+        state(&mgr),
+        ServiceState::Running,
+        "web runs and depends on it"
+    );
+
+    // The runner's own health tick does it.
+    mgr.set_state_if_changed("web", ServiceState::Stopped);
+    mgr.check_health().await;
+    assert_eq!(state(&mgr), ServiceState::Stopped);
+    assert!(mgr.services["api"].child.is_none());
+    let log = std::fs::read_to_string(dir.path().join(".logs/api.log")).unwrap();
+    assert!(
+        log.contains("stopped after 1s without a request (idle_stop)"),
+        "{log}"
+    );
+}
+
+#[test]
+fn idle_stop_and_on_request_without_what_they_need_are_config_errors() {
+    let errors = |yaml: &str| {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::write(dir.path().join("atlas.yaml"), yaml).unwrap();
+        let (_, errors) = crate::config::load_checked(dir.path()).unwrap();
+        errors.into_iter().map(|e| e.code).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        errors("name: t\nservices:\n  api: { command: a, port: 3001, idle_stop: 60 }\n"),
+        ["config.idle_stop_needs_on_request"]
+    );
+    assert_eq!(
+        errors("name: t\nservices:\n  worker: { command: w, autostart: on_request }\n"),
+        ["config.on_request_no_port"]
+    );
+    assert!(errors("name: t\nservices:\n  api: { command: a, port: 3001, autostart: on_request, idle_stop: 60 }\n").is_empty());
+}

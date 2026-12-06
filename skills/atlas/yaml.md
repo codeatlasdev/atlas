@@ -175,4 +175,4 @@ Unknown fields; `depends_on` targets exist (no self, no cycles); `log_ready` nee
 | Killing whatever holds a port (`kill $(lsof -t -i:…)`) | Never; find the owner with `lsof -nP -iTCP:<port> -sTCP:LISTEN` and tell the user |
 | `tunnel:` with an ssh key that needs a passphrase | Atlas uses `BatchMode=yes`; load the key in ssh-agent and accept the host key first |
 
-Editor autocomplete: `atlas config schema > .atlas.schema.json`, then put `# yaml-language-server: $schema=.atlas.schema.json` on the first line of `atlas.yaml`.
+Editor autocomplete: line 1 of `atlas.yaml` is `# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json` (`atlas init` writes it; add it when missing). For the schema of the installed build instead: `atlas config schema > .atlas.schema.json` and point the line at that file.

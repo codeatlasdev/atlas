@@ -1,0 +1,1370 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "ActionCache": {
+      "additionalProperties": false,
+      "description": "The `cache:` block of an action: what its result depends on and what it produces.",
+      "properties": {
+        "env": {
+          "default": [],
+          "description": "Names of environment variables the command reads; their values are part of the key.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "inputs": {
+          "default": [],
+          "description": "Globs of the files the command reads, relative to the project root (`.gitignore` respected;\nuncommitted edits count). Omit: every file git would not ignore.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "outputs": {
+          "default": [],
+          "description": "Files or folders inside the project the command produces: stored on a miss, restored on a hit.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tools": {
+          "default": [],
+          "description": "Programs whose `--version` is part of the key (a toolchain upgrade misses).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ActionConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "cache": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ActionCache"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Cache the action's result machine-wide (`atlas run --cache`): an identical run (same command,\nsame bytes in `inputs`, same `env` values and `tools` versions) restores `outputs`, replays\nthe log and runs nothing. Only a successful run is stored."
+        },
+        "command": {
+          "type": "string"
+        },
+        "confirm": {
+          "description": "When set, triggering this action first shows a confirmation modal with\nthis text (title = action label). Enter/`y` runs it, Esc/`n` cancels.\nExample: `confirm: \"This wipes the local database. Continue?\"`",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "device_id": {
+          "description": "Pin to a specific simulator name or ADB device serial.\nWhen set, skips the interactive device picker.\nExample: `device_id: \"iPhone 16 Pro\"` or `device_id: \"emulator-5554\"`",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "group": {
+          "description": "Groups actions: help (`?`) and the command palette list ungrouped\nactions first, then each group in order of first appearance.\nExample: `group: \"iOS\"` or `group: \"Android\"`",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "heavy": {
+          "default": false,
+          "description": "Route the command through the machine-wide heavy-job queue (`atlas run --heavy`): at most N\nheavy jobs run at once on this machine (default `min(cores / 2, GB of memory / 8)`), first come first served.\nUse it for actions that build, run test suites or benches.",
+          "type": "boolean"
+        },
+        "host_mode": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/HostMode"
+            }
+          ],
+          "description": "Host the dev server advertises to the device, exported to the session as\n`TAURI_DEV_HOST` and `ATLAS_DEV_HOST` (never overriding a user-set value).\n`auto` (default): physical device → LAN IPv4, simulator/emulator → `127.0.0.1`.\n`lan`: always the LAN IPv4. `simulator`: always `127.0.0.1`."
+        },
+        "input_map": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Key→stdin string mapping for interactive sessions.",
+          "type": "object"
+        },
+        "key": {
+          "maxLength": 1,
+          "minLength": 1,
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "open_tunnel": {
+          "default": false,
+          "type": "boolean"
+        },
+        "pause_services": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "platform": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SessionPlatform"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Platform hint — when set, atlas shows a device picker before spawning and\ninjects mobile config (team ID, bundle ID) from atlas.local.yaml automatically."
+        },
+        "session": {
+          "default": false,
+          "description": "When true, opens a dedicated log tab with stdout/stderr streamed in real time.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "command"
+      ],
+      "type": "object"
+    },
+    "AffectedConfig": {
+      "additionalProperties": false,
+      "description": "The `affected:` block.",
+      "properties": {
+        "command": {
+          "default": null,
+          "description": "Shell command run in the project root. It receives the changed files on stdin (one per\nline, relative to the project root) and prints JSON `{tasks, tests, routes, builds}` (every\nkey optional, each a list of strings). Wins over `rules`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rules": {
+          "description": "Declared graph: when a changed file matches `match`, the rule's tasks, tests, routes and\nbuilds are affected. Used when there is no `command`.",
+          "items": {
+            "$ref": "#/definitions/AffectedRule"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "AffectedRule": {
+      "additionalProperties": false,
+      "description": "One line of the declared graph.",
+      "properties": {
+        "builds": {
+          "default": [],
+          "description": "Builds (packages, sites, artifacts) to rebuild.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "match": {
+          "default": [],
+          "description": "Globs relative to the project root (`**` crosses folders). Any changed file matching one\nselects the rule.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "routes": {
+          "default": [],
+          "description": "Routes (pages, endpoints) whose output can change.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tasks": {
+          "default": [],
+          "description": "Action labels to run (see `actions:`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tests": {
+          "default": [],
+          "description": "Test commands or names.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "AgentsPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "control": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Mode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Default for every control tool without its own entry: `allow` (default) or `deny`."
+        },
+        "reload": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Mode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`atlas_reload`: re-read `atlas.yaml` and restart the services whose block changed.\n`allow` (default) or `deny`."
+        },
+        "restart_service": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Rule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_action": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Rule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start_service": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Rule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stop_service": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Rule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "up": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Mode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`atlas_up`: start this project's stack in the background. `allow` (default) or `deny`."
+        }
+      },
+      "type": "object"
+    },
+    "AllowList": {
+      "additionalProperties": false,
+      "properties": {
+        "allow": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "allow"
+      ],
+      "type": "object"
+    },
+    "AndroidConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "keystore": {
+          "description": "Path to keystore file for signing. Defaults to ~/.android/debug.keystore.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "AutoWord": {
+      "enum": [
+        "auto"
+      ],
+      "type": "string"
+    },
+    "Condition": {
+      "description": "What a dependent waits for before it is spawned.",
+      "oneOf": [
+        {
+          "const": "started",
+          "description": "Dependency process has been spawned.",
+          "type": "string"
+        },
+        {
+          "const": "healthy",
+          "description": "Dependency is Running (port/health probe, or `ready_log`). Default for list form.",
+          "type": "string"
+        },
+        {
+          "const": "completed_successfully",
+          "description": "Dependency exited with status 0.",
+          "type": "string"
+        },
+        {
+          "const": "log_ready",
+          "description": "A line matching the dependency's `ready_log` appeared.",
+          "type": "string"
+        }
+      ]
+    },
+    "DenyList": {
+      "additionalProperties": false,
+      "properties": {
+        "deny": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "deny"
+      ],
+      "type": "object"
+    },
+    "DependsOn": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/definitions/Condition"
+          },
+          "type": "object"
+        }
+      ],
+      "description": "`depends_on:` — list form or `{ service: condition }` map form."
+    },
+    "DeployConfig": {
+      "additionalProperties": false,
+      "description": "`deploy:` — build locally, ship an artifact, swap atomically on the host.",
+      "properties": {
+        "app": {
+          "description": "App name ([a-z0-9-]+). Defaults to the project `name`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "artifact": {
+          "description": "Root-relative paths to ship. Omitted: `git archive HEAD`.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "build": {
+          "description": "Local build command (`sh -c`, cwd = project root).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "build_heavy": {
+          "default": false,
+          "description": "Run `build` through the machine-wide heavy-job queue (`atlas run --heavy`).",
+          "type": "boolean"
+        },
+        "targets": {
+          "additionalProperties": {
+            "$ref": "#/definitions/DeployTarget"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "targets"
+      ],
+      "type": "object"
+    },
+    "DeployHooks": {
+      "additionalProperties": false,
+      "properties": {
+        "on_failure": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "post_deploy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "post_swap": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pre_swap": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "DeployKind": {
+      "enum": [
+        "systemd",
+        "compose",
+        "command"
+      ],
+      "type": "string"
+    },
+    "DeployService": {
+      "additionalProperties": false,
+      "properties": {
+        "compose_file": {
+          "description": "Compose only; release-relative. Default `compose.yml`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "health": {
+          "description": "http(s) URL probed with curl on the host.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/definitions/DeployKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "restart": {
+          "description": "Command only (required).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "DeployTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "description": "Absolute deploy dir. Default `/opt/<app>`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "health_passes": {
+          "description": "Consecutive passing probes required. Default 3.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "health_timeout": {
+          "description": "Seconds per service to become healthy. Default 60.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "hooks": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/DeployHooks"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host": {
+          "description": "ssh host/alias, or `local`.",
+          "type": "string"
+        },
+        "install": {
+          "description": "Run in the new release before the swap.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keep": {
+          "description": "Releases kept on the host (>= 2). Default 5.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "link": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Release-relative path -> absolute shared path (symlinked into each release).",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "migrate": {
+          "description": "Run in the new release before the swap (expand-only migrations).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "min_free_mb": {
+          "description": "Minimum free disk on the host, MB. Default 1024.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pause_marker": {
+          "description": "Absolute path touched every 30s while the deploy runs, removed at the end.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "services": {
+          "description": "Restarted strictly in order.",
+          "items": {
+            "$ref": "#/definitions/DeployService"
+          },
+          "type": "array"
+        },
+        "soak": {
+          "description": "Seconds a service must stay up without restarting. Default 15.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "host",
+        "services"
+      ],
+      "type": "object"
+    },
+    "HostMode": {
+      "description": "How the mobile dev server exposes itself to the device.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "LAN address for a physical device, loopback for a simulator/emulator.",
+          "type": "string"
+        },
+        {
+          "const": "lan",
+          "description": "Always advertise the machine's LAN IPv4.",
+          "type": "string"
+        },
+        {
+          "const": "simulator",
+          "description": "Always advertise `127.0.0.1`.",
+          "type": "string"
+        }
+      ]
+    },
+    "InfraConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "compose_file": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "compose_file"
+      ],
+      "type": "object"
+    },
+    "IosConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "bundle_id": {
+          "description": "Override bundle identifier. Defaults to the one in tauri.conf.json.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "team_id": {
+          "description": "Apple Developer Team ID (e.g. A6FCTW4KP6). Set in atlas.local.yaml — never commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "MobileConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "android": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AndroidConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ios": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IosConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Mode": {
+      "description": "Allow or deny, for a whole tool.",
+      "enum": [
+        "allow",
+        "deny"
+      ],
+      "type": "string"
+    },
+    "OnMemoryMax": {
+      "description": "What happens when a service's process tree stays over `max_memory`.",
+      "oneOf": [
+        {
+          "const": "restart",
+          "description": "Restart the service with an alert; after 3 restarts in a run, stop it and mark it failed\n(the behavior `max_memory` always had).",
+          "type": "string"
+        },
+        {
+          "const": "notify",
+          "description": "Mark the service `degraded` and raise an alert; the process keeps running.",
+          "type": "string"
+        }
+      ]
+    },
+    "OnUnhealthy": {
+      "description": "What happens when a running service stops answering its liveness probe.",
+      "oneOf": [
+        {
+          "const": "notify",
+          "description": "Show `unhealthy` with the captured context and raise an alert (default).",
+          "type": "string"
+        },
+        {
+          "const": "restart",
+          "description": "Also restart the service (same budget and delays as `max_restarts`).",
+          "type": "string"
+        }
+      ]
+    },
+    "PortSchema": {
+      "anyOf": [
+        {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "$ref": "#/definitions/AutoWord"
+        }
+      ],
+      "description": "The schema of `port:` (a number or `auto`), for `atlas config schema`."
+    },
+    "PreCommandWhen": {
+      "description": "When the `pre_command` (dependency install) runs.",
+      "oneOf": [
+        {
+          "const": "always",
+          "description": "Every start (default when `pre_command` is set).",
+          "type": "string"
+        },
+        {
+          "const": "lockfile",
+          "description": "Only when `node_modules` is missing or a lockfile is newer than it.",
+          "type": "string"
+        }
+      ]
+    },
+    "ReadyProbe": {
+      "additionalProperties": false,
+      "description": "`ready:` — HTTP (`http` path or URL, expected `status`) or a `command`\n(exit 0 = ready). Exactly one of `http` / `command`.",
+      "properties": {
+        "command": {
+          "description": "Shell command run in the service `dir`; exit 0 = ready.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "http": {
+          "description": "Path (`/ready`, resolved against the service `port` on 127.0.0.1) or a full\n`http(s)://` URL. Ready on `status` (default: any 2xx).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "Exact status code expected from `http`. Default: any 2xx.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "timeout": {
+          "description": "Seconds one readiness probe may take. Default 5.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RemoteService": {
+      "additionalProperties": false,
+      "description": "`remote:` of a service: where the real service listens.",
+      "properties": {
+        "host": {
+          "description": "Host the service listens on, as seen from the SSH host. Default `localhost`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "port": {
+          "description": "Port the service listens on, as seen from the SSH host.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ssh": {
+          "description": "SSH destination (a `~/.ssh/config` host or `user@host`). Key auth only: atlas never\nprompts (`BatchMode`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ssh",
+        "port"
+      ],
+      "type": "object"
+    },
+    "RestartPolicy": {
+      "oneOf": [
+        {
+          "const": "no",
+          "description": "Never restart (default).",
+          "type": "string"
+        },
+        {
+          "const": "on_failure",
+          "description": "Restart when the process exits non-zero or is killed.",
+          "type": "string"
+        },
+        {
+          "const": "always",
+          "description": "Restart on any exit.",
+          "type": "string"
+        }
+      ]
+    },
+    "Rule": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Mode"
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/AllowList"
+            }
+          ],
+          "description": "`{ allow: [a, b] }`: only these targets are allowed, every other one is denied."
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DenyList"
+            }
+          ],
+          "description": "`{ deny: [a, b] }`: these targets are denied, every other one is allowed."
+        }
+      ],
+      "description": "One tool's rule: a bare `allow`/`deny`, or the same with a list of targets\n(services for the service tools, action keys or labels for `run_action`)."
+    },
+    "ServiceDef": {
+      "additionalProperties": false,
+      "properties": {
+        "autostart": {
+          "description": "`false` = not started at boot; start it from the service menu, command\npalette or MCP (`atlas_start_service`). Default `true`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "critical": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "critical_help": {
+          "description": "Hint shown under this service's critical-failure alert in the sidebar.\nOnly relevant with `critical: true`.\nExample: `critical_help: \"Run `bun run db:up` and retry\"`",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "depends_on": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/DependsOn"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Services this one waits for. List form (`[db, redis]`) = wait until each\nis up (port/health Running, or simply spawned when it has no probe).\nMap form picks a condition per dependency:\n`{ db: healthy, migrate: completed_successfully, api: log_ready }`."
+        },
+        "dir": {
+          "description": "Working directory for this service, relative to project root.\nDefaults to project root when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Extra environment variables injected only for this service.\nUse instead of hardcoding variable names in the TUI.\nExample: `env: { PDF_SERVICE_PORT: \"3873\" }`",
+          "type": "object"
+        },
+        "failure_threshold": {
+          "description": "Liveness misses in a row (child still alive) before a service that was\nhealthy turns `unhealthy`. Default 3.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "health": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "health_timeout": {
+          "description": "Seconds one liveness probe (`health` URL or `port`) may take before it\ncounts as a miss. Default 2.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "hide_logs": {
+          "default": false,
+          "description": "When true, no dedicated log tab is created for this service.\nLogs still appear in the All tab. Use for infra/docker services\nthat should start silently as dependencies.",
+          "type": "boolean"
+        },
+        "host": {
+          "description": "Replaces the service name in its hostname: `host: www` makes `www.shop.localhost`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lock_file": {
+          "description": "JSON lock file (path relative to project root) holding `{\"pid\": N}`.\nBefore the service starts, a live process from a previous run that\nstill owns the lock (and lives inside the project root) is terminated\nand the file removed. Example: `lock_file: apps/ai/.mastra/dev.lock`",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_memory": {
+          "description": "Hard memory ceiling for the whole process tree (`512M`, `3G`). Over it for two samples in\na row (~10s), Atlas acts per `on_memory_max`: `restart` (default: restart with an alert, 3\ntimes per run, then stop and mark failed) or `notify` (state `degraded` and an alert, the\nprocess is left running). A guard against dev servers that leak. Example: `max_memory: 4G`",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_restarts": {
+          "description": "Max consecutive restarts before giving up (Failed). Default 5; `0` = unlimited.\nThe counter resets after the service stays Running for 60s.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memory_warn": {
+          "description": "Soft memory budget (`1.5GB`, `512M`). Over it for two samples in a row the service is\n`degraded` with the reason (`using 2.1 GB, over memory_warn 1.5 GB`); nothing is killed.\nMust be below `max_memory`. Example: `memory_warn: 1.5GB`",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on_memory_max": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/OnMemoryMax"
+            }
+          ],
+          "description": "What Atlas does when the tree stays over `max_memory`: `restart` (default) or `notify`."
+        },
+        "on_unhealthy": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/OnUnhealthy"
+            }
+          ],
+          "description": "What atlas does when the service turns `unhealthy`: `notify` (default:\nstate, alert and captured log context) or `restart`."
+        },
+        "oneshot": {
+          "default": false,
+          "description": "One-shot task (migration, seed): exiting 0 is success, not a failure.\nDependents can wait with `completed_successfully`. Implied when a\ndependent uses that condition.",
+          "type": "boolean"
+        },
+        "open_key": {
+          "description": "Single key to open this service's URL in the browser (e.g. `open_key: w`).",
+          "maxLength": 1,
+          "minLength": 1,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "open_url": {
+          "description": "URL opened by `open_key` instead of `http://localhost:<port>`.\nExample: `open_url: http://localhost:3001/api-reference`",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "port": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PortSchema"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The port the service listens on, injected as `PORT`. `auto`: Atlas leases this checkout a stable port of\nits own (20000-29999) the first time and keeps it, so worktrees never collide and nothing is picked by hand."
+        },
+        "port_env": {
+          "description": "Another variable that also carries the port, for servers that do not read `PORT` (`SERVER_PORT` for Laravel).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ready": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReadyProbe"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Readiness probe, separate from liveness: while `health`/`port` answer but\nthis fails, the service is `degraded` with the probe's error. Services\nwithout it behave as before."
+        },
+        "ready_log": {
+          "description": "Regex matched against each stdout/stderr line. First match marks the\nservice ready (for `log_ready` dependents, and as its own readiness\nsignal instead of the port/health probe).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remote": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RemoteService"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The service runs on another machine: atlas runs no local copy and forwards the\nservice's local `port` there over SSH, so it shows up (state, port probe, logs, restarts)\nlike a local one. Needs `port`, excludes `command`. Example:\n`remote: { ssh: dev-box, port: 5432 }`."
+        },
+        "restart": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RestartPolicy"
+            }
+          ],
+          "description": "Restart policy when atlas-spawned child exits on its own:\n`no` (default), `on_failure` (non-zero exit / crash), `always`."
+        },
+        "start_timeout": {
+          "description": "Seconds a service may stay `starting` (port/health/`ready_log` not yet\nsatisfied) before atlas warns; with `critical: true` the critical alert\nfires too. Default 60. The service is not killed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SessionPlatform": {
+      "description": "Platform hint for session actions — drives the device picker in the TUI.",
+      "enum": [
+        "ios",
+        "android"
+      ],
+      "type": "string"
+    },
+    "TunnelConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "keepalive_interval": {
+          "default": 15,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "keepalive_max": {
+          "default": 3,
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "local_port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reconnect_cooldown": {
+          "default": 30,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "remote_host": {
+          "type": "string"
+        },
+        "remote_port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ssh_host": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "local_port",
+        "remote_host",
+        "remote_port",
+        "ssh_host"
+      ],
+      "type": "object"
+    },
+    "WorktreeConfig": {
+      "additionalProperties": false,
+      "description": "`worktree:` — used by Atlas Desktop when it creates/deletes a git worktree.",
+      "properties": {
+        "archive": {
+          "description": "Run before the worktree is deleted.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "package_store": {
+          "default": true,
+          "description": "Point bun (`BUN_INSTALL_CACHE_DIR`) or pnpm (`store-dir`) at one machine-wide store under\n`~/.atlas/pkgstore` while `setup` runs, so every worktree installs by clone/hardlink from\nit instead of downloading again. Detected from `bun.lock`/`bun.lockb`/`pnpm-lock.yaml`;\nnpm and yarn are left alone, and a store variable you already set wins. Default `true`;\n`false` turns it off.",
+          "type": "boolean"
+        },
+        "seed": {
+          "default": null,
+          "description": "Heavy gitignored directories (relative) cloned copy-on-write from the main checkout\nbefore `setup` runs, so `bun install` / `cargo build` only do the difference. Omitted:\ndetected (`node_modules` with a `package.json`, `target` with a `Cargo.toml`); `[]`\nturns it off. A Python virtualenv is refused (not relocatable: it keeps running the main\ncheckout's interpreter), so recreate it in `setup`. A file system that cannot clone is\nskipped, never copied in full.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "setup": {
+          "description": "Run (`sh -c`, cwd = new worktree) after creation. Env: ATLAS_ROOT_PATH,\nATLAS_WORKTREE_PATH, ATLAS_WORKSPACE_NAME, ATLAS_PORT_OFFSET. A `{{action: <label or\nkey>}}` step is replaced by that action's command, through the task cache when the action\nhas a `cache:` block: a worktree with the same input bytes restores the outputs instead\nof rebuilding. Quote the value in YAML (`: ` starts a mapping in a plain scalar).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "setup_timeout": {
+          "default": 600,
+          "description": "Seconds before `setup` is considered hung (default 600).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shared": {
+          "default": [],
+          "description": "Gitignored paths (relative) taken from the main checkout: directories are\nsymlinked, files copied (e.g. `.env`, `node_modules`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "properties": {
+    "actions": {
+      "items": {
+        "$ref": "#/definitions/ActionConfig"
+      },
+      "type": "array"
+    },
+    "affected": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/AffectedConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What a change affects, for the MCP tool `atlas_affected`: a plugin `command` or declared\n`rules`. Absent: the actions whose `cache.inputs` match the changed files."
+    },
+    "agents": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/AgentsPolicy"
+        }
+      ],
+      "description": "What AI agents may do through MCP control tools (restart/stop/start service, run\naction). Absent = everything allowed. `agents: { control: deny }` makes them read-only.\nProject-level only: `atlas.local.yaml` cannot loosen it."
+    },
+    "deploy": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/DeployConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Release engine for `atlas deploy` (not overridable from atlas.local.yaml)."
+    },
+    "env_files": {
+      "default": [],
+      "description": "Dotenv-style files (paths relative to the project root) loaded in order\n(later wins) and injected into every spawned service/action. Missing\nfiles are skipped silently. Precedence for child env, lowest→highest:\ninherited env < env_files < per-service `env:` < atlas-injected vars.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "infra": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/InfraConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "mobile": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/MobileConfig"
+        }
+      ],
+      "description": "Mobile-specific config — lives in atlas.local.yaml, never committed."
+    },
+    "name": {
+      "type": "string"
+    },
+    "pre_command": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "pre_command_when": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/PreCommandWhen"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`always` (default with an explicit `pre_command`) re-runs it on every\nstart; `lockfile` only when `node_modules` is missing/stale. The\nauto-detected installer (no `pre_command`) always uses `lockfile`."
+    },
+    "primary": {
+      "default": null,
+      "description": "The service that gets the project's bare hostname (`shop.localhost`); every other service is\n`<service>.shop.localhost`. Absent: the only service with a `port`, when there is exactly one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "profiles": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "default": {},
+      "description": "Named service groups for `atlas dev --profile NAME` (repeatable, union):\n`profiles: { backend: [server, worker], front: [web] }`. Selecting\nservices pulls in their transitive `depends_on` too.",
+      "type": "object"
+    },
+    "proxy": {
+      "description": "`false` keeps this project off the local proxy: no names are published and URLs stay\n`http://localhost:<port>`. Default: on (`ATLAS_PROXY=0` turns it off for one run).",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "services": {
+      "additionalProperties": {
+        "$ref": "#/definitions/ServiceDef"
+      },
+      "type": "object"
+    },
+    "tunnel": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/TunnelConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "worktree": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/WorktreeConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Atlas Desktop worktrees: setup/teardown hooks and files shared with the main checkout."
+    }
+  },
+  "required": [
+    "name",
+    "services"
+  ],
+  "title": "ProjectConfig",
+  "type": "object"
+}

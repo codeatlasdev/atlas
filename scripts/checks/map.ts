@@ -9,6 +9,8 @@ export const AREAS: Record<string, string[]> = {
 	// The desktop shell embeds the frontend build and the CLI embeds the skills, so those rebuild crates too.
 	rust: [
 		"crates/**",
+		// The published atlas.yaml schema: a Rust test keeps it equal to the build's.
+		"site/public/schema/**",
 		"Cargo.toml",
 		"Cargo.lock",
 		"rust-toolchain.toml",

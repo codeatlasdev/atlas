@@ -202,7 +202,7 @@ async fn foreground(
     loop {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => break,
-            _ = terminated() => break,
+            () = super::terminated() => break,
             () = tokio::time::sleep(ROUTE_CHECK) => {
                 if !matches!(child.try_wait(), Ok(None)) || !still_served() {
                     break;
@@ -214,17 +214,4 @@ async fn foreground(
     let _ = child.wait();
     share::forget(root, service, open.pid)?;
     Ok(())
-}
-
-/// SIGTERM (what `--stop` sends). Windows ends the process without a signal, so only Ctrl-C and the checks apply.
-async fn terminated() {
-    #[cfg(unix)]
-    {
-        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        {
-            s.recv().await;
-            return;
-        }
-    }
-    std::future::pending::<()>().await;
 }

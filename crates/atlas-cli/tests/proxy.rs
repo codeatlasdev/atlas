@@ -391,3 +391,97 @@ fn trust_tells_an_agent_what_to_run_and_once_done_urls_are_https() {
         "{after}"
     );
 }
+
+// #882: `start --lan` announces each served name over mDNS while its route lives, withdraws it with the route, and
+// leaves no publisher behind when the proxy stops. A shell script stands in for dns-sd / avahi-publish: it records its
+// arguments under its own pid and waits.
+#[test]
+fn a_lan_proxy_announces_each_served_name_and_withdraws_it_with_the_route() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let calls = home.path().join("mdns");
+    std::fs::create_dir_all(&calls).unwrap();
+    let fake = home.path().join("publisher");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\necho \"$@\" > '{}'/$$\nexec sleep 600\n",
+            calls.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let lan = |args: &[&str]| {
+        Command::new(BIN)
+            .args(args)
+            .env("HOME", home.path())
+            .env("ATLAS_LANG", "en")
+            .env("ATLAS_PROXY_PORT", "0")
+            .env("ATLAS_PROXY_TLS", "0")
+            .env("ATLAS_PROXY_LAN_ADDRESS", "192.0.2.7")
+            .env("ATLAS_MDNS_BIN", &fake)
+            .output()
+            .unwrap()
+    };
+    let started = json_of(&lan(&["proxy", "start", "--lan", "--json"]));
+    assert_eq!(started["lan"], "192.0.2.7", "{started}");
+    let port = started["port"].as_u64().unwrap();
+
+    let table = Routes::at(home.path().join(".atlas/proxy"), atlas_core::sys::pid_alive);
+    let web = Route {
+        hostname: "web.shop.localhost".into(),
+        port: 4100,
+        root: "/shop".into(),
+        service: "web".into(),
+        owner: 0,
+        on_request: false,
+    };
+    table
+        .publish(std::process::id(), vec![web.clone()])
+        .unwrap();
+    let publisher = wait_for_publisher(&calls, "web-shop.local 192.0.2.7");
+    let status = json_of(&lan(&["proxy", "status", "--json"]));
+    assert_eq!(
+        status["routes"][0]["lan_url"],
+        format!("http://web-shop.local:{port}"),
+        "{status}"
+    );
+
+    table.publish(std::process::id(), vec![]).unwrap();
+    wait_dead(publisher, "the name to be withdrawn with its route");
+
+    table.publish(std::process::id(), vec![web]).unwrap();
+    std::fs::remove_file(calls.join(publisher.to_string())).unwrap();
+    let again = wait_for_publisher(&calls, "web-shop.local");
+    assert!(lan(&["proxy", "stop"]).status.success());
+    wait_dead(again, "the publisher to end with the proxy");
+}
+
+/// The pid of the fake publisher whose arguments contain `needle`.
+fn wait_for_publisher(calls: &Path, needle: &str) -> u32 {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        for e in std::fs::read_dir(calls).unwrap().flatten() {
+            let args = std::fs::read_to_string(e.path()).unwrap_or_default();
+            if args.contains(needle) {
+                return e.file_name().to_string_lossy().parse().unwrap();
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no publisher with {needle:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+fn wait_dead(pid: u32, what: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while atlas_core::sys::pid_alive(pid) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for {what}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}

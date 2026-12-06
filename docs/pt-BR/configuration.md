@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "203e88cde98ac9ba45213fa0676e0edb8d86be12"
+source_sha: "f21866c142e61c4ce78b50e1cce3bdf07ef5b075"
 translation: machine
 ---
 
@@ -282,6 +282,29 @@ services:
 `port: auto` tira o número da porta das suas mãos. Na primeira vez que um checkout carrega, o Atlas reserva para ele uma porta entre 20000 e 29999 para aquele serviço, partindo de um hash do caminho do checkout e do nome do serviço e pulando portas que outro checkout já tem ou em que algo está escutando. A reserva fica em `~/.atlas/ports/leases.json`, compartilhado por todos os projetos da máquina, e nunca muda enquanto o checkout existir: um restart, um reload ou o dia seguinte dão a mesma porta, então abas abertas e sockets de HMR continuam funcionando. Duas worktrees do mesmo repositório recebem portas diferentes, por isso o `ATLAS_PORT_OFFSET` não mexe em portas `auto`. Apagar o checkout libera as portas dele na próxima reserva. O Atlas nunca mata um processo para liberar uma porta. Qualquer leitura da configuração faz a reserva, inclusive `atlas config check`, então o número que o check mostra é o que o `atlas dev` vai usar.
 
 A porta chega ao serviço como `PORT` (e em `port_env`, quando definido). Um servidor que ignora `PORT` precisa recebê-la na linha de comando até os flags por framework chegarem ([#872](https://github.com/codeatlasdev/atlas/issues/872)). O `atlas.local.yaml` pode trocar um serviço para `port: auto` ou de volta para um número.
+
+### Referências entre serviços
+
+Um serviço encontra outro sem nenhum número de porta escrito. No `env:` e no `command:` de um serviço, e no `command:` de uma ação, `${api.url}` vira o endereço da `api` nesta execução:
+
+| Referência | Valor |
+|---|---|
+| `${api.url}` | o que abrir: o nome pelo [proxy local](cli.md#atlas-proxy) enquanto ele serve o projeto, senão `http://localhost:<port>` |
+| `${api.internal_url}` | `http://127.0.0.1:<port>`, para um servidor chamar outro diretamente |
+| `${api.port}` | a porta (também uma [automática](#portas-automáticas)) |
+| `${api.host}` | o hostname, `api.shop.localhost` |
+
+`${self.port}` se refere ao serviço dono do texto. Os valores são preenchidos quando o processo inicia, então uma worktree, um reload ou o proxy os mudam sem edição; `${HOME}` e outras variáveis do shell ficam para o shell (uma referência sempre tem ponto). Todo serviço também recebe `ATLAS_URL_<SERVICE>` e `ATLAS_INTERNAL_URL_<SERVICE>` para cada serviço com porta (`api-gateway` gera `ATLAS_URL_API_GATEWAY`), e o próprio como `ATLAS_URL`; um valor definido em `env_files` ou `env:` prevalece. `atlas config check` falha numa referência a um serviço desconhecido (com sugestão), a um campo desconhecido ou a um serviço sem porta. Dois serviços cujos nomes diferem só na pontuação (`api_v1`, `api-v1`) dividiriam a mesma variável, então nenhum a recebe e o check avisa; `${api_v1.url}` ainda alcança cada um.
+
+```yaml
+services:
+  api: { command: bun run api, port: auto }
+  web:
+    command: bun run dev --port ${self.port}
+    port: auto
+    env:
+      VITE_API_URL: ${api.url}
+```
 
 ### Serviços remotos
 

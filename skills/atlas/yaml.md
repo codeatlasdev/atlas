@@ -98,6 +98,10 @@ Required: `key` (one char), `label`, `command` (`sh -c` in project root). Option
 
 Each service has a stable hostname: `<service>.<project>.localhost`, the `primary` service (default: the only one with a `port`) gets `<project>.localhost`, and a linked worktree joins its directory name to the project label (`api.shop--coral.localhost`). `host: www` replaces the service name. Names that sanitize alike (`dev:2`, `dev-2`) get a stable hash suffix, so hostnames never clash on their own; a `host:` that takes another service's hostname fails `atlas config check`. While `atlas dev` runs, a machine-wide proxy serves each name: open, curl or Playwright `http://api.shop.localhost` (usually `:7980`; `atlas proxy status` shows the port), never a guessed `localhost:<port>`: `atlas url <service>` (or the MCP tool `atlas_url`) prints it, and `atlas_status` rows carry `url`. A proxy-written response is JSON with `x-atlas-proxy: 1` and `error` (`bad_gateway` = the service is not answering: read its logs). `proxy: false` opts a project out.
 
+## References
+
+Never write another service's port or URL by hand: `${api.url}` (what to open), `${api.internal_url}` (`http://127.0.0.1:<port>`, server to server), `${api.port}`, `${api.host}` and `${self.port}` work in a service's `env:` and `command:` and an action's `command:`, filled in at start. Every service also gets `ATLAS_URL_<SERVICE>` for each peer. A typo fails `atlas config check` with a suggestion.
+
 ## Ports
 
 **Prefer `port: auto`** for a service you start: Atlas leases each checkout a stable port of its own (20000-29999, `~/.atlas/ports/leases.json`), so worktrees and other projects never collide and nothing is picked by hand. The service reads `PORT` (or the variable in `port_env:`); a server that ignores `PORT` (Vite, Astro, Expo, Wrangler) needs `--port $PORT` in its command for now (#872). `atlas_status` and `atlas config check` show the number. Use a fixed number only when something outside Atlas must know it (a compose file, an OAuth redirect); then follow the rule below.

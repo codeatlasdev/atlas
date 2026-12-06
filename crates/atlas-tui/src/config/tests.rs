@@ -1628,3 +1628,32 @@ fn the_schema_offers_auto_for_port() {
         v["definitions"]["ServiceDef"]["properties"]["port"]
     );
 }
+
+// #873: a reference names a real service and field before anything starts.
+#[test]
+fn a_reference_typo_fails_with_a_suggestion_and_self_only_means_something_in_a_service() {
+    let dir = TempDir::new().unwrap();
+    let base = "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n  web:\n    command: 'curl ${apu.url}'\n    port: 3002\n";
+    write_config(&dir, "atlas.yaml", base);
+    let (_, errors) = load_checked(dir.path()).unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(
+        (errors[0].path.as_str(), errors[0].code),
+        ("services.web.command", "config.unknown_service_suggest")
+    );
+    assert_eq!(errors[0].args["suggestion"], "api");
+
+    let ok = base.replace("${apu.url}", "${api.url} ${self.host} ${HOME}");
+    write_config(
+        &dir,
+        "atlas.yaml",
+        &format!("{ok}actions:\n  - {{ key: x, label: X, command: 'echo ${{self.port}}' }}\n"),
+    );
+    let (_, errors) = load_checked(dir.path()).unwrap();
+    assert_eq!(
+        errors.len(),
+        1,
+        "only the action's `self` is wrong: {errors:?}"
+    );
+    assert_eq!(errors[0].path, "actions[0].command");
+}

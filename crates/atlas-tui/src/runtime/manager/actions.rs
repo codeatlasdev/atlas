@@ -41,11 +41,15 @@ impl ServiceManager {
             .await;
 
         // Run command in background; notify TUI when done
-        let command = action.spawn_command().into_owned();
+        let command = crate::config::refs::expand(&action.spawn_command(), None, &self.addresses);
         let root_dir = self.root_dir.clone();
         let tx = self.event_tx.clone();
         let label = action.label.clone();
-        let file_env = self.file_env.clone();
+        // Peer URLs under the env files (a value set there wins); an action is no service, so no `ATLAS_URL`.
+        let mut file_env = self.file_env.clone();
+        for (k, v) in crate::config::refs::peer_env("", &self.addresses) {
+            file_env.entry(k).or_insert(v);
+        }
         let log_dir = self.log_dir.clone();
         let in_flight = Arc::clone(&self.actions_in_flight);
         // The action's tree (a test run's browsers, a build's daemons) carries its own tag, so it

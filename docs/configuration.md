@@ -281,6 +281,29 @@ services:
 
 The port reaches the service as `PORT` (and under `port_env` when set). A server that ignores `PORT` needs it passed on its command line until framework flags land ([#872](https://github.com/codeatlasdev/atlas/issues/872)). `atlas.local.yaml` can switch one service to `port: auto` or back to a number.
 
+### References between services
+
+A service finds another without a port number written anywhere. In a service's `env:` and `command:`, and in an action's `command:`, `${api.url}` becomes `api`'s address in this run:
+
+| Reference | Value |
+|---|---|
+| `${api.url}` | what to open: the name through the [local proxy](cli.md#atlas-proxy) while it serves the project, else `http://localhost:<port>` |
+| `${api.internal_url}` | `http://127.0.0.1:<port>`, for a server calling another server directly |
+| `${api.port}` | the port (an [automatic](#automatic-ports) one too) |
+| `${api.host}` | the hostname, `api.shop.localhost` |
+
+`${self.port}` names the service the text belongs to. Values are filled in when the process starts, so a worktree, a reload or the proxy changes them with no edit; `${HOME}` and other shell variables are left to the shell (a reference always has a dot). Every service also gets `ATLAS_URL_<SERVICE>` and `ATLAS_INTERNAL_URL_<SERVICE>` for each service with a port (`api-gateway` gives `ATLAS_URL_API_GATEWAY`), and its own as `ATLAS_URL`; a value you set in `env_files` or `env:` wins. `atlas config check` fails on a reference to an unknown service (with a suggestion), an unknown field, or a service without a port. Two services whose names differ only in punctuation (`api_v1`, `api-v1`) would share one variable, so neither gets it and the check warns; `${api_v1.url}` still reaches each.
+
+```yaml
+services:
+  api: { command: bun run api, port: auto }
+  web:
+    command: bun run dev --port ${self.port}
+    port: auto
+    env:
+      VITE_API_URL: ${api.url}
+```
+
 ### Remote services
 
 A heavy service (a database, an AI runtime, a video studio) can run on a beefier machine while the rest of the stack runs locally:

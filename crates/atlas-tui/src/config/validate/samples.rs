@@ -227,5 +227,18 @@ pub fn samples() -> Vec<(&'static str, String)> {
             "config.hostname_duplicate",
             "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n  web:\n    command: b\n    port: 3002\n    host: api\n".into(),
         ),
+        // references (#873)
+        (
+            "config.reference_field",
+            "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n  web:\n    command: w\n    env:\n      API: \"${api.uri}\"\n".into(),
+        ),
+        (
+            "config.reference_no_port",
+            "name: p\nservices:\n  worker:\n    command: k\n  web:\n    command: w\n    env:\n      W: \"${worker.url}\"\n".into(),
+        ),
+        (
+            "config.warn_peer_env_collision",
+            "name: p\nservices:\n  api_v1:\n    command: a\n    port: 3001\n  api-v1:\n    command: b\n    port: 3002\n".into(),
+        ),
     ]
 }

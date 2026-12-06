@@ -72,7 +72,7 @@ List form `[database, redis]` means each `healthy`. Map form conditions: `starte
 
 ## Health and readiness
 
-`health`/`port` is **liveness**: after it answered once, `failure_threshold` misses in a row (each up to `health_timeout`) on a live process turn the service `unhealthy` (hung; not `failed`, nothing exited). `ready:` is **readiness**, run only while liveness passes: failing it makes the service `degraded` with the probe's error; the same error line 3 times in 60 s (numbers and timestamps ignored) does too. Both clear by themselves. A `healthy` dependent waits for `running`, so `degraded`/`unhealthy` do not satisfy it. Not overridable from `atlas.local.yaml`. Rules: `docs/runtime.md#unhealthy-and-degraded`.
+`health`/`port` is **liveness**: after it answered once, `failure_threshold` misses in a row (each up to `health_timeout`) on a live process turn the service `unhealthy` (hung; not `failed`, nothing exited). `ready:` is **readiness**, run only while liveness passes: failing it makes the service `degraded` with the probe's error; the same error line 3 times in 60 s (numbers and timestamps ignored) does too. Both clear by themselves. A `healthy` dependent waits for `running`, so `degraded`/`unhealthy` do not satisfy it. A machine can override them in `atlas.local.yaml` like any service field (`env:` merges per variable). Rules: `docs/runtime.md#unhealthy-and-degraded`.
 
 ## Memory budgets
 

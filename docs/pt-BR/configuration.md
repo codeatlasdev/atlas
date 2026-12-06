@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "6ca681eb04c314dcb5d49212014925a48ffffcb0"
+source_sha: "dc4c65902f2a7f909ca07d6db48ce949444b4dfa"
 translation: machine
 ---
 
@@ -655,7 +655,7 @@ O que pode ser sobrescrito:
 | `name` | substitui |
 | `pre_command` | não vazio substitui; `""` desativa; omitido mantém o base |
 | `pre_command_when` | substitui |
-| `services.<name>` | campo a campo para `command`, `port`, `health`, `critical`, `depends_on`, `enabled`, `restart`, `max_restarts`, `ready_log`, `oneshot`, `start_timeout`, `autostart`. Entradas de serviços que não estão no `atlas.yaml` são ignoradas. Os outros campos de serviço (`dir`, `env`, `open_key`, `open_url`, `hide_logs`, `lock_file`, `critical_help`, `health_timeout`, `failure_threshold`, `ready`, `on_unhealthy`) não podem ser sobrescritos e são rejeitados como chaves desconhecidas. |
+| `services.<name>` | qualquer campo do serviço, com os mesmos tipos e checagens do `atlas.yaml` (um erro de digitação continua sendo chave desconhecida): cada chave substitui a do projeto, exceto `env:`, que é mesclado por variável, então uma máquina adiciona `DEBUG: "1"` sem repetir as compartilhadas. Entradas de serviços que não estão no `atlas.yaml` são ignoradas. |
 | `tunnel` | campo a campo; ignorado se o `atlas.yaml` não tem `tunnel` |
 | `infra` | substitui o bloco inteiro |
 | `profiles` | mesclado por nome: o mesmo nome substitui a lista daquele profile, um nome novo é adicionado. Os membros são validados contra os `services` mesclados |

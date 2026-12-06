@@ -653,7 +653,7 @@ What can be overridden:
 | `name` | replaces |
 | `pre_command` | non-empty replaces; `""` disables; omitted keeps the base |
 | `pre_command_when` | replaces |
-| `services.<name>` | field-by-field for `command`, `port`, `health`, `critical`, `depends_on`, `enabled`, `restart`, `max_restarts`, `ready_log`, `oneshot`, `start_timeout`, `autostart`. Entries for services not in `atlas.yaml` are ignored. Other service fields (`dir`, `env`, `open_key`, `open_url`, `hide_logs`, `lock_file`, `critical_help`, `health_timeout`, `failure_threshold`, `ready`, `on_unhealthy`) cannot be overridden and are rejected as unknown keys. |
+| `services.<name>` | any field of the service, with the same types and checks as `atlas.yaml` (a typo is still an unknown key): each key replaces the project's, except `env:`, which merges per variable, so a machine adds `DEBUG: "1"` without restating the shared ones. Entries for services not in `atlas.yaml` are ignored. |
 | `tunnel` | field-by-field; ignored if `atlas.yaml` has no `tunnel` |
 | `infra` | replaces the whole block |
 | `profiles` | merged by name: same name replaces that profile's list, a new name is added. Members are validated against the merged `services` |

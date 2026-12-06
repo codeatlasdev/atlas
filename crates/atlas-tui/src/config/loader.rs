@@ -6,8 +6,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use super::project::{
-    ActionConfig, AndroidConfig, DependsOn, InfraConfig, IosConfig, PreCommandWhen, ProjectConfig,
-    RestartPolicy, ServiceDef, TunnelConfig,
+    ActionConfig, AndroidConfig, InfraConfig, IosConfig, PreCommandWhen, ProjectConfig, ServiceDef,
+    TunnelConfig,
 };
 use super::validate;
 
@@ -135,10 +135,11 @@ fn parse_checked(
         validate::Target::Project,
         base_name,
     ));
-    let mut config: ProjectConfig =
-        serde_norway::from_value(base_value).map_err(|e| anyhow::anyhow!("{base_name}: {e}"))?;
-
+    // `atlas.local.yaml` first: its service blocks merge into the project YAML before it is read, so a machine can
+    // override any field of a service (`env:` per variable), with the same types and checks as `atlas.yaml`.
+    let mut base_value = base_value;
     let local_path = root_dir.join(LOCAL_CONFIG_FILE);
+    let mut local = None;
     if local_path.exists() {
         let local_content = std::fs::read_to_string(&local_path).with_context(|| {
             t_in!(
@@ -160,8 +161,14 @@ fn parse_checked(
             validate::Target::Local,
             LOCAL_CONFIG_FILE,
         ));
-        let local: LocalOverride = serde_norway::from_value(local_value)
+        merge_local_services(&mut base_value, &local_value);
+        let parsed: LocalOverride = serde_norway::from_value(local_value)
             .map_err(|e| anyhow::anyhow!("{LOCAL_CONFIG_FILE}: {e}"))?;
+        local = Some(parsed);
+    }
+    let mut config: ProjectConfig =
+        serde_norway::from_value(base_value).map_err(|e| anyhow::anyhow!("{base_name}: {e}"))?;
+    if let Some(local) = local {
         merge_local(&mut config, local);
     }
     lease_auto_ports(&mut config, root_dir, tag)?;
@@ -281,7 +288,13 @@ pub fn find_root(start: &Path) -> Option<PathBuf> {
 pub(super) struct LocalOverride {
     name: Option<String>,
     tunnel: Option<LocalTunnelOverride>,
-    services: Option<std::collections::HashMap<String, LocalServiceOverride>>,
+    /// Any field of a service already in atlas.yaml (merged as YAML before it is read: [`merge_local_services`]);
+    /// typed here so a wrong type or an unknown field is reported against atlas.local.yaml.
+    #[allow(
+        dead_code,
+        reason = "parsed only to type-check atlas.local.yaml's service blocks; the merge reads the YAML"
+    )]
+    services: Option<std::collections::HashMap<String, ServiceDef>>,
     infra: Option<InfraConfig>,
     pre_command: Option<String>,
     pre_command_when: Option<PreCommandWhen>,
@@ -310,25 +323,6 @@ struct LocalTunnelOverride {
     reconnect_cooldown: Option<u16>,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-#[schemars(deny_unknown_fields)]
-struct LocalServiceOverride {
-    command: Option<String>,
-    #[serde(default, deserialize_with = "super::project::port_or_auto")]
-    #[schemars(with = "Option<super::project::PortSchema>")]
-    port: Option<u16>,
-    health: Option<String>,
-    critical: Option<bool>,
-    depends_on: Option<DependsOn>,
-    enabled: Option<bool>,
-    restart: Option<RestartPolicy>,
-    max_restarts: Option<u32>,
-    ready_log: Option<String>,
-    oneshot: Option<bool>,
-    start_timeout: Option<u64>,
-    autostart: Option<bool>,
-}
-
 fn merge_local(config: &mut ProjectConfig, local: LocalOverride) {
     if let Some(name) = local.name {
         config.name = name;
@@ -338,14 +332,6 @@ fn merge_local(config: &mut ProjectConfig, local: LocalOverride) {
         && let Some(tunnel) = &mut config.tunnel
     {
         merge_tunnel(tunnel, tunnel_override);
-    }
-
-    if let Some(service_overrides) = local.services {
-        for (name, override_def) in service_overrides {
-            if let Some(service) = config.services.get_mut(&name) {
-                merge_service(service, override_def);
-            }
-        }
     }
 
     if let Some(infra) = local.infra {
@@ -416,42 +402,33 @@ fn merge_tunnel(tunnel: &mut TunnelConfig, o: LocalTunnelOverride) {
     }
 }
 
-fn merge_service(service: &mut ServiceDef, o: LocalServiceOverride) {
-    if let Some(v) = o.command {
-        service.command = Some(v);
-    }
-    if let Some(v) = o.port {
-        service.port = Some(v);
-    }
-    if let Some(v) = o.health {
-        service.health = Some(v);
-    }
-    if let Some(v) = o.critical {
-        service.critical = Some(v);
-    }
-    if let Some(v) = o.depends_on {
-        service.depends_on = Some(v);
-    }
-    if let Some(v) = o.enabled {
-        service.enabled = Some(v);
-    }
-    if let Some(v) = o.restart {
-        service.restart = v;
-    }
-    if let Some(v) = o.max_restarts {
-        service.max_restarts = Some(v);
-    }
-    if let Some(v) = o.ready_log {
-        service.ready_log = Some(v);
-    }
-    if let Some(v) = o.oneshot {
-        service.oneshot = v;
-    }
-    if let Some(v) = o.start_timeout {
-        service.start_timeout = Some(v);
-    }
-    if let Some(v) = o.autostart {
-        service.autostart = Some(v);
+/// Merge `atlas.local.yaml`'s `services:` into the project YAML: for a service atlas.yaml has, each key replaces the
+/// project's, except `env:`, which merges per variable. A service atlas.yaml does not have is ignored (a local file
+/// cannot add services; ad-hoc ones are `atlas -- <cmd>`).
+fn merge_local_services(base: &mut serde_norway::Value, local: &serde_norway::Value) {
+    use serde_norway::Value;
+    let (Some(Value::Mapping(local_services)), Some(Value::Mapping(base_services))) =
+        (local.get("services"), base.get_mut("services"))
+    else {
+        return;
+    };
+    for (name, over) in local_services {
+        let (Some(Value::Mapping(svc)), Value::Mapping(over)) = (base_services.get_mut(name), over)
+        else {
+            continue;
+        };
+        for (key, value) in over {
+            match (key.as_str(), svc.get_mut(key), value) {
+                (Some("env"), Some(Value::Mapping(env)), Value::Mapping(more)) => {
+                    for (k, v) in more {
+                        env.insert(k.clone(), v.clone());
+                    }
+                }
+                _ => {
+                    svc.insert(key.clone(), value.clone());
+                }
+            }
+        }
     }
 }
 

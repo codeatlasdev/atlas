@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
+name: turbo-npm
+primary: dashboard
+
+services:
+  dashboard:
+    dir: apps/dashboard
+    command: npm run dev
+    port: auto
+  docs:
+    dir: apps/docs
+    command: npm run dev
+    port: auto
+    env:
+      PUBLIC_SEARCH_ENDPOINT: "${server.url}"
+  server:
+    dir: apps/server
+    command: npm run start
+    port: 4000

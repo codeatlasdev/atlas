@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "9b839e5bb25714d667f8c138cba9f6a3238df9b0"
+source_sha: "0755dee3190b27646a033ee7fbd1e99effc4e773"
 translation: machine
 ---
 
@@ -19,7 +19,10 @@ Chaves desconhecidas são erros em qualquer profundidade (com uma dica "did you 
 
 | Encontrado | Serviços |
 |---|---|
-| `package.json` | todo script chamado `dev`, `dev:*`, `start`, `start:*` ou que contenha `serve` (comando = o corpo do script, porta de `--port N` / `PORT=N` quando presente, senão do bloco `4010–4099`) |
+| `package.json` | todo script chamado `dev`, `dev:*`, `start`, `start:*` ou que contenha `serve` (comando = o corpo do script, porta de `--port N` / `PORT=N` quando presente, senão [`port: auto`](#portas-automáticas)) |
+| um workspace (`workspaces` do `package.json`, `pnpm-workspace.yaml`; turbo, nx e afins rodam por cima destes) | um serviço por pacote com script `dev` (senão `start`), com o nome do pacote sem o escopo (`@shop/web` → `web`), rodando na pasta dele (`dir: apps/web`, `<gerenciador de pacotes> run dev`) com `port: auto`, a menos que o script diga uma porta; o `dev` da raiz (`turbo dev`) não vira serviço. O app de frontend (Next, Astro, Vite + React/Vue/Svelte…; `web`, `app`, `site` primeiro) é o [`primary`](#hostnames). Uma chave do `.env.example` de um pacote que aponta para outro serviço, pela porta (`http://localhost:4000`) ou pelo nome (`API_URL`, `VITE_API_URL`, `NEXT_PUBLIC_API_URL`), vira `${api.url}` no `env:` dele |
+| `go.work` | um serviço `go run .` por módulo usado que tenha um `package main`, rodando na pasta dele |
+| um arquivo compose na raiz | oferecido como `infra.compose_file`, comentado: subir contêineres é decisão sua |
 | `pyproject.toml` / `requirements.txt`, `Cargo.toml`, `go.mod` | o comando de execução usual da linguagem, quando um é detectado |
 | nada | nenhum serviço: a stack começa vazia, e `atlas -- <cmd>` adiciona [serviços ad hoc](cli.md#atlas----cmd) a ela |
 

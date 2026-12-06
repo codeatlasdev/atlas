@@ -246,10 +246,10 @@ Tokens are redacted and your home directory is written as `~`. On macOS the OS l
 ## `atlas init`
 
 ```text
-atlas init [-d, --dir <DIR>]      # default .
+atlas init [--dry-run] [--json] [-d, --dir <DIR>]      # default .
 ```
 
-Writes a minimal `atlas.yaml` (`name:` from the directory plus detected services, or a commented example) and prints what it detected. Fails if `atlas.yaml` already exists. This is also how you **save** what `atlas dev` [detected](configuration.md#no-atlasyaml-detected-config) in a folder without one: the file is exactly the config that run used.
+Writes a minimal `atlas.yaml` (`name:` from the directory plus detected services, or a commented example) and prints what it detected. Fails if `atlas.yaml` already exists. This is also how you **save** what `atlas dev` [detected](configuration.md#no-atlasyaml-detected-config) in a folder without one: the file is exactly the config that run used. The file starts with the [schema line](configuration.md#json-schema-editor-autocomplete). `--dry-run` prints the file instead of writing it (also when one exists, to compare); `--json` prints `{file, written, yaml, detection}`, where each detected service carries its `dir`, `port` (`null` = `port: auto`), wired `env` and the `reason` it was picked (`apps/web/package.json script dev (vite)`).
 
 ## `atlas url`
 

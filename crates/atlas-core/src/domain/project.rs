@@ -1,8 +1,3 @@
-/// Reserved port block for atlas-managed local services.
-/// Use 4010–4099 for all services defined in atlas.yaml to avoid
-/// collisions with common defaults (3000, 8080, etc.).
-pub const PORT_BLOCK_START: u16 = 4010;
-
 /// Where the site serves the JSON Schema of `atlas.yaml` (`site/public/schema/atlas.json`, kept equal to
 /// `atlas_tui::config::json_schema()` by a test). Every file `atlas init` writes starts with it, so editors and agents get
 /// autocomplete and validation without running anything.
@@ -11,9 +6,8 @@ pub const SCHEMA_URL: &str = "https://atlas.codeatlas.com.br/schema/atlas.json";
 /// The first line of a generated `atlas.yaml`: the YAML language server (and the VS Code YAML extension) reads it.
 pub const SCHEMA_HEADER: &str =
     "# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json\n";
-pub const PORT_BLOCK_END: u16 = 4099;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -27,6 +21,12 @@ pub struct ProjectDetection {
     pub services: Vec<DetectedService>,
     pub deploy_strategy: Option<String>,
     pub monorepo: bool,
+    /// The service whose hostname is the project's own (`shop.localhost`): the frontend app of a monorepo (#879).
+    #[serde(default)]
+    pub primary: Option<String>,
+    /// A compose file at the root, offered (commented out) as `infra.compose_file`.
+    #[serde(default)]
+    pub compose_file: Option<String>,
 }
 
 impl Default for ProjectDetection {
@@ -39,6 +39,8 @@ impl Default for ProjectDetection {
             services: Vec::new(),
             deploy_strategy: None,
             monorepo: false,
+            primary: None,
+            compose_file: None,
         }
     }
 }
@@ -47,11 +49,23 @@ impl Default for ProjectDetection {
 pub struct DetectedService {
     pub name: String,
     pub command: String,
+    /// A port the command names (`vite --port 5173`); `None` is written `port: auto`.
     pub port: Option<u16>,
+    /// The folder it runs in, relative to the root (`apps/web`); `None` for the root.
+    #[serde(default)]
+    pub dir: Option<String>,
+    /// Peer wiring found in its `.env.example` (`VITE_API_URL: ${api.url}`).
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// Why it was picked, for `atlas init --json` (`apps/web/package.json script dev (vite)`).
+    #[serde(default)]
+    pub reason: String,
 }
 
 pub fn detect_project(path: &Path) -> ProjectDetection {
     let mut detection = ProjectDetection::default();
+    // Services of workspace packages that serve pages (#879), for the primary.
+    let mut frontends: Vec<String> = Vec::new();
 
     // Rust project
     if path.join("Cargo.toml").exists() {
@@ -86,37 +100,7 @@ pub fn detect_project(path: &Path) -> ProjectDetection {
         if let Ok(content) = std::fs::read_to_string(path.join("package.json"))
             && let Ok(pkg) = serde_json::from_str::<serde_json::Value>(&content)
         {
-            let deps = pkg.get("dependencies").and_then(|d| d.as_object());
-            let dev_deps = pkg.get("devDependencies").and_then(|d| d.as_object());
-
-            let has_dep = |name: &str| -> bool {
-                deps.is_some_and(|d| d.contains_key(name))
-                    || dev_deps.is_some_and(|d| d.contains_key(name))
-            };
-
-            detection.framework = if has_dep("next") {
-                Some("nextjs".into())
-            } else if has_dep("astro") {
-                Some("astro".into())
-            } else if has_dep("elysia") {
-                Some("elysia".into())
-            } else if has_dep("@tanstack/start") {
-                Some("tanstack-start".into())
-            } else if has_dep("nuxt") {
-                Some("nuxt".into())
-            } else if has_dep("svelte") || has_dep("@sveltejs/kit") {
-                Some("sveltekit".into())
-            } else if has_dep("vue") {
-                Some("vue".into())
-            } else if has_dep("react") {
-                Some("react".into())
-            } else if has_dep("hono") {
-                Some("hono".into())
-            } else if has_dep("express") {
-                Some("express".into())
-            } else {
-                None
-            };
+            detection.framework = js_framework(&pkg).map(str::to_string);
 
             if let Some(scripts) = pkg.get("scripts").and_then(|s| s.as_object()) {
                 for (name, cmd) in scripts {
@@ -136,23 +120,47 @@ pub fn detect_project(path: &Path) -> ProjectDetection {
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         scripts.sort();
-        for (name, cmd) in &scripts {
-            if name == "dev"
-                || name.starts_with("dev:")
-                || name == "start"
-                || name.starts_with("start:")
-                || name.contains("serve")
-            {
-                detection.services.push(DetectedService {
-                    name: name.clone(),
-                    command: cmd.clone(),
-                    port: extract_port(cmd),
-                });
+        let packages = super::workspaces::packages(path);
+        if packages.is_empty() {
+            for (name, cmd) in &scripts {
+                if name == "dev"
+                    || name.starts_with("dev:")
+                    || name == "start"
+                    || name.starts_with("start:")
+                    || name.contains("serve")
+                {
+                    detection.services.push(DetectedService {
+                        name: name.clone(),
+                        command: cmd.clone(),
+                        port: extract_port(cmd),
+                        dir: None,
+                        env: BTreeMap::new(),
+                        reason: format!("package.json script {name}"),
+                    });
+                }
             }
+        } else {
+            // A workspace: one service per package that runs, from its own folder. The root's own `dev` (usually
+            // `turbo dev`, everything at once) would start them all again under one name.
+            detection.monorepo = true;
+            let pm = detection
+                .package_manager
+                .clone()
+                .unwrap_or_else(|| "npm".into());
+            frontends = workspace_services(&pm, &packages, &mut detection);
         }
     }
 
     detect_cargo_service(path, &mut detection);
+    detection.compose_file = [
+        "compose.yaml",
+        "compose.yml",
+        "docker-compose.yml",
+        "docker-compose.yaml",
+    ]
+    .into_iter()
+    .find(|f| path.join(f).is_file())
+    .map(str::to_string);
 
     // Python project
     if path.join("pyproject.toml").exists() || path.join("requirements.txt").exists() {
@@ -201,6 +209,10 @@ pub fn detect_project(path: &Path) -> ProjectDetection {
         }
         detect_go_service(path, &mut detection);
     }
+    go_work_services(path, &mut detection);
+    if detection.services.iter().any(|s| s.dir.is_some()) {
+        wire_workspace(path, &frontends, &mut detection);
+    }
 
     // Monorepo detection
     if path.join("turbo.json").exists()
@@ -228,6 +240,161 @@ pub fn detect_project(path: &Path) -> ProjectDetection {
         };
 
     detection
+}
+
+/// The web framework a `package.json` depends on, most specific first.
+pub(crate) fn js_framework(pkg: &serde_json::Value) -> Option<&'static str> {
+    let has = |name: &str| {
+        ["dependencies", "devDependencies"]
+            .iter()
+            .any(|k| pkg[k].as_object().is_some_and(|d| d.contains_key(name)))
+    };
+    [
+        ("next", "nextjs"),
+        ("astro", "astro"),
+        ("elysia", "elysia"),
+        ("@tanstack/start", "tanstack-start"),
+        ("nuxt", "nuxt"),
+        ("svelte", "sveltekit"),
+        ("@sveltejs/kit", "sveltekit"),
+        ("vue", "vue"),
+        ("react", "react"),
+        ("hono", "hono"),
+        ("express", "express"),
+    ]
+    .into_iter()
+    .find_map(|(dep, fw)| has(dep).then_some(fw))
+}
+
+/// Frameworks that serve pages: the app among them becomes the project's primary (its own hostname).
+const FRONTENDS: &[&str] = &[
+    "nextjs",
+    "astro",
+    "tanstack-start",
+    "nuxt",
+    "sveltekit",
+    "vue",
+    "react",
+];
+/// Folder or package names a frontend app usually has, in the order they win.
+const APP_NAMES: &[&str] = &["web", "app", "site", "frontend", "www", "client"];
+/// Prefixes frameworks put on variables they expose to the browser (`VITE_API_URL` is `API_URL`).
+const PUBLIC_PREFIXES: &[&str] = &[
+    "VITE_",
+    "NEXT_PUBLIC_",
+    "NUXT_PUBLIC_",
+    "PUBLIC_",
+    "EXPO_PUBLIC_",
+    "REACT_APP_",
+];
+
+/// One service per workspace package (`port: auto` unless its script names one). Returns the ones that serve pages,
+/// for [`wire_workspace`].
+fn workspace_services(
+    pm: &str,
+    packages: &[super::workspaces::Package],
+    detection: &mut ProjectDetection,
+) -> Vec<String> {
+    let mut taken: Vec<String> = Vec::new();
+    let mut frontends = Vec::new();
+    for p in packages {
+        // Two packages with one name (`@a/web`, `@b/web`) get their folder's path as the name instead.
+        let mut name = service_key(&p.name, &p.dir.replace('/', "-"));
+        if taken.contains(&name) {
+            name = service_key(&p.dir.replace('/', "-"), "app");
+        }
+        taken.push(name.clone());
+        if p.framework
+            .as_deref()
+            .is_some_and(|f| FRONTENDS.contains(&f))
+        {
+            frontends.push(name.clone());
+        }
+        let fw = p
+            .framework
+            .as_deref()
+            .map_or(String::new(), |f| format!(" ({f})"));
+        detection.services.push(DetectedService {
+            name,
+            command: format!("{pm} run {}", p.script),
+            port: extract_port(&p.command),
+            dir: Some(p.dir.clone()),
+            env: BTreeMap::new(),
+            reason: format!("{}/package.json script {}{fw}", p.dir, p.script),
+        });
+    }
+    frontends
+}
+
+/// For a monorepo, once every service is known (JS packages and `go.work` modules): the frontend app as primary, and
+/// the peers each service's `.env.example` points at as `${service.url}`.
+fn wire_workspace(root: &Path, frontends: &[String], detection: &mut ProjectDetection) {
+    let primary = APP_NAMES
+        .iter()
+        .find(|n| frontends.iter().any(|f| f == *n))
+        .map(|n| (*n).to_string())
+        .or_else(|| frontends.first().cloned());
+    if detection.services.len() > 1 {
+        detection.primary = primary;
+    }
+    let peers: Vec<(String, Option<u16>)> = detection
+        .services
+        .iter()
+        .map(|s| (s.name.clone(), s.port))
+        .collect();
+    for svc in &mut detection.services {
+        let Some(dir) = &svc.dir else { continue };
+        let text = [".env.example", ".env.sample"]
+            .iter()
+            .find_map(|f| std::fs::read_to_string(root.join(dir).join(f)).ok())
+            .unwrap_or_default();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let (key, value) = (
+                key.trim().trim_start_matches("export ").trim(),
+                value.trim(),
+            );
+            if key.is_empty() || key.starts_with('#') {
+                continue;
+            }
+            if let Some(peer) = wired_peer(key, value, &svc.name, &peers) {
+                svc.env.insert(key.to_string(), format!("${{{peer}.url}}"));
+            }
+        }
+    }
+}
+
+/// The peer a `.env.example` line points at: a value on a peer's fixed port (`http://localhost:3001`), or a key named
+/// after it (`API_URL`, `VITE_API_ORIGIN` for a service `api`).
+fn wired_peer(
+    key: &str,
+    value: &str,
+    own: &str,
+    peers: &[(String, Option<u16>)],
+) -> Option<String> {
+    let by_port = peers.iter().find(|(name, port)| {
+        name != own
+            && port.is_some_and(|p| {
+                value.contains(&format!("localhost:{p}"))
+                    || value.contains(&format!("127.0.0.1:{p}"))
+            })
+    });
+    if let Some((name, _)) = by_port {
+        return Some(name.clone());
+    }
+    let bare = PUBLIC_PREFIXES
+        .iter()
+        .find_map(|p| key.strip_prefix(p))
+        .unwrap_or(key);
+    peers
+        .iter()
+        .find(|(name, _)| {
+            let upper = name.to_ascii_uppercase().replace('-', "_");
+            name != own && (bare == format!("{upper}_URL") || bare == format!("{upper}_ORIGIN"))
+        })
+        .map(|(name, _)| name.clone())
 }
 
 /// `name = "value"` on one line (TOML basic string); `None` for anything fancier.
@@ -307,6 +474,9 @@ fn detect_cargo_service(path: &Path, detection: &mut ProjectDetection) {
             name: service_key(name, "app"),
             command: "cargo run".into(),
             port: None,
+            dir: None,
+            env: BTreeMap::new(),
+            reason: "Cargo.toml: one binary".into(),
         });
     }
 }
@@ -314,10 +484,21 @@ fn detect_cargo_service(path: &Path, detection: &mut ProjectDetection) {
 /// `go run .` when the module root holds a `package main` (a non-test `.go` file declaring it). A `cmd/*` layout or a
 /// library root gets no service: which program to run is the user's call.
 fn detect_go_service(path: &Path, detection: &mut ProjectDetection) {
-    let Ok(dir) = std::fs::read_dir(path) else {
-        return;
-    };
-    let has_main = dir.flatten().any(|e| {
+    if let Some(module) = go_main(path) {
+        detection.services.push(DetectedService {
+            name: service_key(&module, "app"),
+            command: "go run .".into(),
+            port: None,
+            dir: None,
+            env: BTreeMap::new(),
+            reason: "go.mod: package main at the root".into(),
+        });
+    }
+}
+
+/// The last segment of the module's path when `path` holds a `package main`; `None` for a library.
+fn go_main(path: &Path) -> Option<String> {
+    let has_main = std::fs::read_dir(path).ok()?.flatten().any(|e| {
         let p = e.path();
         p.is_file()
             && p.extension().is_some_and(|x| x == "go")
@@ -328,24 +509,74 @@ fn detect_go_service(path: &Path, detection: &mut ProjectDetection) {
                 .is_ok_and(|s| s.lines().any(|l| l.trim() == "package main"))
     });
     if !has_main {
-        return;
+        return None;
     }
-    let module = std::fs::read_to_string(path.join("go.mod"))
-        .ok()
-        .and_then(|s| {
-            s.lines().find_map(|l| {
-                l.trim()
-                    .strip_prefix("module ")
-                    .map(|m| m.trim().to_owned())
+    Some(
+        std::fs::read_to_string(path.join("go.mod"))
+            .ok()
+            .and_then(|s| {
+                s.lines().find_map(|l| {
+                    l.trim()
+                        .strip_prefix("module ")
+                        .map(|m| m.trim().to_owned())
+                })
             })
+            .and_then(|m| m.rsplit('/').next().map(str::to_owned))
+            .unwrap_or_default(),
+    )
+}
+
+/// The module folders a `go.work` uses: `use ./apps/api` and `use ( ./a ./b )`, relative, with `/`.
+fn go_work_uses(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut block = false;
+    for line in text.lines() {
+        let t = line.split("//").next().unwrap_or_default().trim();
+        if block {
+            if t == ")" {
+                block = false;
+            } else if !t.is_empty() {
+                out.push(t.to_string());
+            }
+        } else if let Some(rest) = t.strip_prefix("use") {
+            let rest = rest.trim();
+            if rest == "(" {
+                block = true;
+            } else if !rest.is_empty() {
+                out.push(rest.to_string());
+            }
+        }
+    }
+    out.into_iter()
+        .map(|d| {
+            d.trim_matches('"')
+                .trim_start_matches("./")
+                .trim_end_matches('/')
+                .replace('\\', "/")
         })
-        .and_then(|m| m.rsplit('/').next().map(str::to_owned))
-        .unwrap_or_default();
-    detection.services.push(DetectedService {
-        name: service_key(&module, "app"),
-        command: "go run .".into(),
-        port: None,
-    });
+        .filter(|d| !d.is_empty() && d != "." && !d.starts_with(".."))
+        .collect()
+}
+
+/// One `go run .` service per `go.work` module with a `package main`, run from its folder (#879).
+fn go_work_services(root: &Path, detection: &mut ProjectDetection) {
+    let Ok(text) = std::fs::read_to_string(root.join("go.work")) else {
+        return;
+    };
+    for dir in go_work_uses(&text) {
+        if let Some(module) = go_main(&root.join(&dir)) {
+            let fallback = dir.replace('/', "-");
+            detection.services.push(DetectedService {
+                name: service_key(&module, &fallback),
+                command: "go run .".into(),
+                port: None,
+                dir: Some(dir.clone()),
+                env: BTreeMap::new(),
+                reason: format!("go.work use {dir}: package main"),
+            });
+            detection.monorepo = true;
+        }
+    }
 }
 
 /// The interpreter command: Windows installs `python` (and the `py` launcher), while macOS and Debian/Ubuntu often
@@ -364,6 +595,9 @@ fn detect_python_service(path: &Path, detection: &mut ProjectDetection) {
             name: "web".into(),
             command: format!("{PYTHON} manage.py runserver {PYTHON_PORT}"),
             port: Some(PYTHON_PORT),
+            dir: None,
+            env: BTreeMap::new(),
+            reason: "manage.py: Django".into(),
         });
         return;
     }
@@ -402,6 +636,9 @@ fn detect_python_service(path: &Path, detection: &mut ProjectDetection) {
             name: service_key(&name, "api"),
             command: format!("{PYTHON} -m uvicorn {module}:app --reload --port {PYTHON_PORT}"),
             port: Some(PYTHON_PORT),
+            dir: None,
+            env: BTreeMap::new(),
+            reason: format!("pyproject.toml: FastAPI + uvicorn, app in {module}.py"),
         });
     }
 }
@@ -516,17 +753,41 @@ pub fn initial_config(root: &Path) -> (String, ProjectDetection) {
             |n| n.to_string_lossy().into_owned(),
         );
 
-    let mut yaml = format!("{SCHEMA_HEADER}name: {}\n\nservices:\n", yaml_scalar(&name));
+    let mut yaml = format!("{SCHEMA_HEADER}name: {}\n", yaml_scalar(&name));
+    if let Some(primary) = &detection.primary {
+        yaml.push_str(&format!("primary: {}\n", yaml_scalar(primary)));
+    }
+    if let Some(compose) = &detection.compose_file {
+        // Commented out: a compose file is often for deployment, and starting containers is the user's call.
+        yaml.push_str(&format!(
+            "\n# Uncomment to have atlas dev start these containers first:\n# infra:\n#   compose_file: {}\n",
+            yaml_scalar(compose)
+        ));
+    }
+    yaml.push_str("\nservices:\n");
     if detection.services.is_empty() {
         yaml.push_str("  # app:\n");
         yaml.push_str("  #   command: npm run dev\n");
-        yaml.push_str(&format!("  #   port: {PORT_BLOCK_START}\n"));
+        yaml.push_str("  #   port: auto\n");
     } else {
-        for (i, svc) in detection.services.iter().enumerate() {
-            let port = svc.port.unwrap_or(PORT_BLOCK_START + i as u16);
+        for svc in &detection.services {
             yaml.push_str(&format!("  {}:\n", yaml_scalar(&svc.name)));
+            if let Some(dir) = &svc.dir {
+                yaml.push_str(&format!("    dir: {}\n", yaml_scalar(dir)));
+            }
             yaml.push_str(&format!("    command: {}\n", yaml_scalar(&svc.command)));
-            yaml.push_str(&format!("    port: {port}\n"));
+            // A port the command names is the one it listens on; otherwise Atlas leases one (`port: auto`) and hands
+            // it over as `PORT` or as flags.
+            match svc.port {
+                Some(p) => yaml.push_str(&format!("    port: {p}\n")),
+                None => yaml.push_str("    port: auto\n"),
+            }
+            if !svc.env.is_empty() {
+                yaml.push_str("    env:\n");
+                for (k, v) in &svc.env {
+                    yaml.push_str(&format!("      {}: {}\n", yaml_scalar(k), yaml_scalar(v)));
+                }
+            }
         }
     }
     (yaml, detection)
@@ -535,6 +796,33 @@ pub fn initial_config(root: &Path) -> (String, ProjectDetection) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // #879: what `atlas init` writes for real monorepo layouts, byte for byte (`testdata/init/<case>/`, golden
+    // `testdata/init/<case>.yaml`; `UPDATE_FIXTURES=1` rewrites them). One service per runnable package from its own
+    // folder, `port: auto` unless a script names one, the frontend app as primary, peers from `.env.example` as
+    // `${service.url}`, `go.work` modules with a `package main`, a compose file offered commented out.
+    #[test]
+    fn monorepo_fixtures_give_their_golden_atlas_yaml() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/init");
+        let mut cases: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        cases.sort();
+        assert_eq!(cases.len(), 3, "{cases:?}");
+        for case in cases {
+            let (yaml, _) = initial_config(&case);
+            let golden = case.with_extension("yaml");
+            if std::env::var_os("UPDATE_FIXTURES").is_some() {
+                std::fs::write(&golden, &yaml).unwrap();
+            }
+            let want = std::fs::read_to_string(&golden)
+                .unwrap_or_else(|_| panic!("{}: run with UPDATE_FIXTURES=1", golden.display()));
+            assert_eq!(yaml, want, "{}", case.display());
+        }
+    }
 
     // Incident (#65): the desktop could only add a folder that already had an atlas.yaml. Its "set up this folder"
     // flow previews exactly what `atlas init` will write, so both must come from this one function.

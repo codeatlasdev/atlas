@@ -376,10 +376,11 @@ fn load_or_detect_survives_scripts_whose_name_or_command_is_special_in_yaml() {
     }
 }
 
-// Detected services used to come out in HashMap order: the same folder got different port numbers (`4010 + index`)
-// and a different service order from one launch to the next.
+// Detected services used to come out in HashMap order: the same folder got different port numbers and a different
+// service order from one launch to the next. Their ports are now `port: auto` leases (#879): stable per checkout.
 #[test]
 fn detected_services_come_out_in_a_stable_order_with_stable_ports() {
+    let _home = isolated_home();
     let root = TempDir::new().unwrap();
     fs::write(
         root.path().join("package.json"),
@@ -397,12 +398,21 @@ fn detected_services_come_out_in_a_stable_order_with_stable_ports() {
         assert_eq!(again, first, "same folder, same file, every time");
     }
     let (cfg, _) = load_or_detect(root.path()).unwrap();
+    let (again, _) = load_or_detect(root.path()).unwrap();
+    let ports: Vec<Option<u16>> = names.iter().map(|n| cfg.services[*n].port).collect();
+    assert!(ports.iter().all(Option::is_some), "{ports:?}");
     assert_eq!(
-        cfg.services["dev"].port,
-        Some(4010),
-        "ports follow the sorted order"
+        ports,
+        names
+            .iter()
+            .map(|n| again.services[*n].port)
+            .collect::<Vec<_>>(),
+        "the same port on every load"
     );
-    assert_eq!(cfg.services["dev:api"].port, Some(4011));
+    let mut distinct = ports.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), ports.len(), "{ports:?}");
 }
 
 #[test]
@@ -1765,4 +1775,20 @@ fn the_published_schema_is_the_schema_of_this_build() {
         atlas_core::domain::project::SCHEMA_URL.ends_with("/schema/atlas.json"),
         "the URL must name the file the site serves from site/public"
     );
+}
+
+// #879: every file `atlas init` writes for the monorepo fixtures loads clean: `dir:`, `port: auto`, `primary:` and the
+// `${service.url}` references it wired all resolve.
+#[test]
+fn the_atlas_yaml_init_writes_for_each_monorepo_fixture_loads_without_errors() {
+    let _home = isolated_home();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/init");
+    for case in ["bun-vite-hono", "pnpm-next-go", "turbo-npm"] {
+        let (yaml, _) = atlas_core::domain::project::initial_config(&root.join(case));
+        let dir = TempDir::new().unwrap();
+        write_config(&dir, "atlas.yaml", &yaml);
+        let (cfg, errors) = load_checked(dir.path()).unwrap();
+        assert!(errors.is_empty(), "{case}: {errors:?}\n{yaml}");
+        assert!(cfg.services.len() >= 2, "{case}");
+    }
 }

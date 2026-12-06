@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
+name: pnpm-next-go
+primary: site
+
+# Uncomment to have atlas dev start these containers first:
+# infra:
+#   compose_file: docker-compose.yml
+
+services:
+  site:
+    dir: apps/site
+    command: pnpm run dev
+    port: 3000
+    env:
+      NEXT_PUBLIC_API_URL: "${api.url}"
+  api:
+    dir: services/api
+    command: go run .
+    port: auto

@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
+name: bun-vite-hono
+primary: web
+
+services:
+  admin:
+    dir: apps/admin
+    command: bun run dev
+    port: 5174
+  api:
+    dir: apps/api
+    command: bun run dev
+    port: auto
+  web:
+    dir: apps/web
+    command: bun run dev
+    port: auto
+    env:
+      VITE_API_URL: "${api.url}"

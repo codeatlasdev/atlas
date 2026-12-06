@@ -1,0 +1,1 @@
+{ "name": "@shop/admin", "scripts": { "dev": "vite --port 5174" }, "dependencies": { "react": "19.0.0" }, "devDependencies": { "vite": "7.0.0" } }

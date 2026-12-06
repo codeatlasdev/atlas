@@ -104,6 +104,8 @@ Never write another service's port or URL by hand: `${api.url}` (what to open), 
 
 ## Ports
 
+HTTPS: the proxy answers https too; URLs turn `https://` once the developer runs `atlas proxy trust` (it needs their password, so an agent never runs it: it answers `{"needs": "trust", ...}` and you tell them). Services get `NODE_EXTRA_CA_CERTS`, so a Node/Bun server can call an https Atlas URL.
+
 A backend Atlas does not run (a compose Mailpit, a Storybook started by hand) gets a name with top-level `routes: { mailpit: 8025 }`: `mailpit.<project>.localhost`, `${mailpit.url}`, `ATLAS_URL_MAILPIT`, `atlas url mailpit`. Outside any project: `atlas proxy alias <name> <port>`.
 
 `autostart: on_request` keeps a service off at boot and starts it on the first request to its name through the proxy (the request waits): good for a heavy or rarely used service (docs site, admin, storybook). An agent can just open its URL; `atlas_start_service` is not needed. A service someone stopped stays stopped. `idle_stop: 900` stops it again after 15 minutes without a request (never while a running service depends on it).

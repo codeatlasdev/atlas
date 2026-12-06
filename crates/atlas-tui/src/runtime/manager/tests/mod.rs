@@ -160,6 +160,50 @@ async fn port_env_reaches_the_process_next_to_port() {
     assert_eq!(line, "PORTS=24555/24555");
 }
 
+// #875: once the proxy has a CA, every service gets it as `NODE_EXTRA_CA_CERTS`, so a Node server's `fetch` of an https
+// Atlas URL trusts it; a value the service's own `env:` sets wins.
+#[tokio::test]
+async fn services_get_the_proxys_ca_as_node_extra_ca_certs_unless_they_set_one() {
+    let home = tempfile::TempDir::new().unwrap();
+    unsafe { std::env::set_var("HOME", home.path()) };
+    let ca = atlas_core::proxy::ca_cert_path(&atlas_core::proxy::dir());
+    std::fs::create_dir_all(ca.parent().unwrap()).unwrap();
+    std::fs::write(&ca, "ca").unwrap();
+    let seen = |own: Option<&str>| {
+        let own = own.map(str::to_string);
+        async move {
+            let dir = tempfile::TempDir::new().unwrap();
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let mut cfg = one_service_cfg("echo CA=$NODE_EXTRA_CA_CERTS; sleep 30", None);
+            if let Some(v) = own {
+                cfg.services
+                    .get_mut("svc")
+                    .unwrap()
+                    .env
+                    .insert("NODE_EXTRA_CA_CERTS".into(), v);
+            }
+            let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
+            mgr.start_service("svc").await;
+            let line = tokio::time::timeout(atlas_core::scaling::HANG, async {
+                while let Some(ev) = rx.recv().await {
+                    if let ManagerEvent::LogLine { line, .. } = ev
+                        && line.starts_with("CA=")
+                    {
+                        return line;
+                    }
+                }
+                String::new()
+            })
+            .await
+            .unwrap_or_default();
+            mgr.stop_service("svc").await;
+            line
+        }
+    };
+    assert_eq!(seen(None).await, format!("CA={}", ca.display()));
+    assert_eq!(seen(Some("/mine.pem")).await, "CA=/mine.pem");
+}
+
 // #876: an agent reads where a service answers from the status file, `atlas_status`, `atlas_url` and `--status`, all
 // from the run's own addresses: the name through the proxy when this run serves it, else `localhost:<port>`.
 #[tokio::test]
@@ -171,6 +215,7 @@ async fn every_agent_surface_carries_the_url_the_run_serves() {
     cfg.proxy_state = Some(atlas_core::proxy::State {
         pid: std::process::id(),
         port: 7980,
+        ..Default::default()
     });
     let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
     mgr.start_service("svc").await;

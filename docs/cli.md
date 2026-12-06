@@ -273,6 +273,7 @@ One reverse proxy per machine serves every running service at its [hostname](con
 - `status` lists every name it serves; `http://atlas.localhost` shows the same list in a browser (`Accept: application/json` gets JSON).
 - Every response the proxy writes itself is JSON with `x-atlas-proxy: 1`, a stable `error` (`not_found`, `bad_gateway`, `loop_detected`, `misdirected_request`), the host and the next step, so an agent tells "the proxy could not reach api" apart from an answer of api. WebSocket upgrades (HMR) go through.
 - `proxy: false` in `atlas.yaml`, or `ATLAS_PROXY=0` for one run, keeps a project on plain ports.
+- The proxy uses what the run knows. A request made while the service is `starting` (a restart, a hot reload) waits for it, up to 30 s, instead of failing, so a page refreshed mid-restart just loads. When a service does not answer, the `502` carries its `state`, `exit_code`, the last 20 lines of its log (`last_lines`) and the step that fixes it (`next`: read the logs and restart a crashed service, start a stopped one, wait for a starting one).
 - A dev server that proxies to another service by name sets `changeOrigin: true` (Vite, webpack-dev-server); otherwise the request comes back to itself and gets `508 loop_detected`.
 
 ## `atlas run --heavy`

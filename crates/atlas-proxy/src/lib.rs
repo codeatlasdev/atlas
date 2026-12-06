@@ -20,6 +20,8 @@ use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use tokio::net::{TcpListener, TcpStream};
 
+mod facts;
+
 type Body = BoxBody<Bytes, hyper::Error>;
 
 /// The port tried when 80 is taken or needs privileges. Outside the `port: auto` range (20000-29999).
@@ -61,16 +63,45 @@ pub fn bind(ports: &[u16]) -> io::Result<(Vec<std::net::TcpListener>, u16)> {
     Err(last)
 }
 
-/// Serve `listeners`, routing through `routes`. With `idle`, return once no live route has existed for that long
-/// (counted from the start, so the runner that launched the proxy has time to publish): a proxy nobody uses never
-/// lingers, whoever started it. `None`: serve until the process ends.
+/// How the proxy behaves over time.
+#[derive(Debug, Clone, Copy)]
+pub struct Settings {
+    /// Return once no live route has existed for this long (counted from the start, so the runner that launched
+    /// the proxy has time to publish): a proxy nobody uses never lingers. `None`: serve until the process ends.
+    pub idle: Option<std::time::Duration>,
+    /// How long a request waits for a service that is `starting` (a restart, a hot reload) before it gets a 502.
+    pub hold: std::time::Duration,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            idle: None,
+            hold: HOLD,
+        }
+    }
+}
+
+/// How long a request waits for a starting service by default.
+pub const HOLD: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a request retries a service in any other state: a restart passes through `stopped` for an instant.
+const GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+/// Log lines a failure explains itself with.
+const LAST_LINES: usize = 20;
+
+/// Serve `listeners`, routing through `routes`.
 pub async fn serve(
     listeners: Vec<std::net::TcpListener>,
     routes: Routes,
     port: u16,
-    idle: Option<std::time::Duration>,
+    settings: Settings,
 ) -> io::Result<()> {
-    let ctx = Arc::new(Ctx { routes, port });
+    let idle = settings.idle;
+    let ctx = Arc::new(Ctx {
+        routes,
+        port,
+        hold: settings.hold,
+    });
     let mut tasks = tokio::task::JoinSet::new();
     for l in listeners {
         let l = TcpListener::from_std(l)?;
@@ -105,6 +136,7 @@ pub async fn serve(
 struct Ctx {
     routes: Routes,
     port: u16,
+    hold: std::time::Duration,
 }
 
 async fn accept_loop(listener: TcpListener, ctx: Arc<Ctx>) -> io::Result<()> {
@@ -200,7 +232,7 @@ async fn handle(req: Request<Incoming>, peer: SocketAddr, ctx: &Ctx) -> Response
             })),
         );
     };
-    forward(req, peer, &host_header, &route, hops, ctx.port).await
+    forward(req, peer, &host_header, &route, hops, ctx).await
 }
 
 async fn forward(
@@ -209,11 +241,12 @@ async fn forward(
     host_header: &str,
     route: &Route,
     hops: u32,
-    proxy_port: u16,
+    ctx: &Ctx,
 ) -> Response<Body> {
+    let proxy_port = ctx.port;
     let upgrade = is_upgrade(req.headers());
     let client_upgrade = upgrade.then(|| hyper::upgrade::on(&mut req));
-    let stream = match connect(route.port).await {
+    let stream = match connect_held(route, ctx.hold).await {
         Ok(s) => s,
         Err(e) => return unreachable(route, &e.to_string()),
     };
@@ -288,6 +321,25 @@ async fn forward(
     Response::from_parts(parts, body.boxed())
 }
 
+/// Connect, waiting while the service is `starting` (up to `hold`) or for a short grace in any other state, so a
+/// request made during a restart reaches the new process instead of failing.
+async fn connect_held(route: &Route, hold: std::time::Duration) -> io::Result<TcpStream> {
+    let started = std::time::Instant::now();
+    loop {
+        match connect(route.port).await {
+            Ok(s) => return Ok(s),
+            Err(e) => {
+                let starting =
+                    facts::state(&route.root, &route.service).is_some_and(|(s, _)| s == "starting");
+                if started.elapsed() >= if starting { hold } else { GRACE } {
+                    return Err(e);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+        }
+    }
+}
+
 /// A service that listens only on `::1` (a dev server bound to `localhost` on macOS) is reached too.
 async fn connect(port: u16) -> io::Result<TcpStream> {
     match TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await {
@@ -298,7 +350,13 @@ async fn connect(port: u16) -> io::Result<TcpStream> {
     }
 }
 
+/// The 502 for a service that did not answer, with what the run knows: its state, last exit, last log lines and
+/// the step that fixes it.
 fn unreachable(route: &Route, cause: &str) -> Response<Body> {
+    let (state, exit_code) = match facts::state(&route.root, &route.service) {
+        Some((s, e)) => (Some(s), e),
+        None => (None, None),
+    };
     proxy_response(
         StatusCode::BAD_GATEWAY,
         "application/json",
@@ -307,8 +365,11 @@ fn unreachable(route: &Route, cause: &str) -> Response<Body> {
             "host": route.hostname,
             "service": route.service,
             "port": route.port,
+            "state": state,
+            "exit_code": exit_code,
             "message": format!("{} is not answering on port {}: {cause}", route.service, route.port),
-            "next": format!("atlas_logs service={} level=error, or atlas dev --status", route.service),
+            "last_lines": facts::last_lines(&route.root, &route.service, LAST_LINES),
+            "next": facts::next_step(&route.service, state.as_deref()),
         })),
     )
 }

@@ -304,6 +304,8 @@ services:
       VITE_API_URL: ${api.url}
 ```
 
+An existing file that writes another service's port by hand (`API_URL: http://localhost:3001` while `api` has `port: 3001`) gets a `config check` warning for each such value: the value does not follow `api` when its port changes (`port: auto`, a worktree's offset, which shifts only a value that is exactly a port). `atlas config migrate` rewrites each one to `localhost:${api.port}`: the same text today, and it follows from then on. It edits the file in place, so comments and layout stay, and keeps an edit only when the file reads back with that one value changed and equal once the reference is filled in; a value inside an inline `{ … }` mapping is reported for you to quote. Choosing `${api.url}` (through the proxy) or `${api.internal_url}` instead is yours: only you know whether a browser or a server reads the value.
+
 ### Remote services
 
 A heavy service (a database, an AI runtime, a video studio) can run on a beefier machine while the rest of the stack runs locally:

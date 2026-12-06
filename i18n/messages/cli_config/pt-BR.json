@@ -1,5 +1,5 @@
 {
-	"cli_config_about": "Valida o atlas.yaml, explica a configuração resolvida, imprime seu JSON Schema ou define o idioma de exibição",
+	"cli_config_about": "Valida o atlas.yaml, explica ou migra a configuração, imprime seu JSON Schema ou define o idioma de exibição",
 	"cli_config_check_about": "Valida o atlas.yaml (+ atlas.local.yaml); imprime OK ou cada erro, com código de saída 1 em caso de erro",
 	"cli_config_explain_about": "Mostra a configuração que uma execução usaria: cada valor com o arquivo que o definiu, e o comando que vai rodar",
 	"cli_config_explain_arg_json": "Imprime em JSON (o que a ferramenta MCP atlas_config_explain retorna)",
@@ -8,5 +8,8 @@
 	"cli_config_lang_arg_json": "Imprime JSON (language, source, preference, supported); a saída para programas nunca é traduzida",
 	"cli_config_lang_arg_tag": "Idioma a salvar em ~/.atlas/language (en, pt-BR); omita para ver o idioma atual",
 	"cli_config_lang_arg_unset": "Remove o idioma salvo: segue o idioma do sistema",
+	"cli_config_migrate_about": "Reescreve valores que repetem a porta de um serviço em referências a essa porta; comentários e layout ficam",
+	"cli_config_migrate_arg_dry_run": "Mostra o que mudaria e não grava nada",
+	"cli_config_migrate_arg_json": "Imprime JSON (file, written, edits, skipped)",
 	"cli_config_schema_about": "Imprime o JSON Schema do atlas.yaml na saída padrão"
 }

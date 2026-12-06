@@ -240,5 +240,10 @@ pub fn samples() -> Vec<(&'static str, String)> {
             "config.warn_peer_env_collision",
             "name: p\nservices:\n  api_v1:\n    command: a\n    port: 3001\n  api-v1:\n    command: b\n    port: 3002\n".into(),
         ),
+        // `atlas config migrate` (#878)
+        (
+            "config.warn_literal_port",
+            "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n  web:\n    command: w\n    env:\n      API: http://localhost:3001/v1\n".into(),
+        ),
     ]
 }

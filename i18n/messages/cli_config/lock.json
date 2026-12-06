@@ -1,6 +1,6 @@
 {
   "pt-BR": {
-    "cli_config_about": "da86a82e9b5a",
+    "cli_config_about": "dd450b274b6d",
     "cli_config_check_about": "93c19ff062cc",
     "cli_config_explain_about": "464b2270a408",
     "cli_config_explain_arg_json": "8a90856a9773",
@@ -9,6 +9,9 @@
     "cli_config_lang_arg_json": "a61c3fe92d70",
     "cli_config_lang_arg_tag": "fe362f3eaf08",
     "cli_config_lang_arg_unset": "da5acf4c6b45",
+    "cli_config_migrate_about": "5ce36df85f55",
+    "cli_config_migrate_arg_dry_run": "92c302d61848",
+    "cli_config_migrate_arg_json": "f105e73d6416",
     "cli_config_schema_about": "32312bb213b6"
   }
 }

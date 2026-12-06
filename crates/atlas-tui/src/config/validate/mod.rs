@@ -72,6 +72,9 @@ pub mod code {
     pub const DEPLOY_COMPOSE_FILE_ONLY_COMPOSE: &str = "config.deploy_compose_file_only_compose";
     pub const WARN_AUTOSTART_FALSE: &str = "config.warn_autostart_false";
     pub const WARN_HEALTHY_NO_PROBE: &str = "config.warn_healthy_no_probe";
+    pub const PRIMARY_NO_PORT: &str = "config.primary_no_port";
+    pub const HOST_INVALID: &str = "config.host_invalid";
+    pub const HOSTNAME_DUPLICATE: &str = "config.hostname_duplicate";
 
     /// Every code above (a test checks that the validators' sources name no other).
     #[cfg(test)]
@@ -115,6 +118,9 @@ pub mod code {
         DEPLOY_COMPOSE_FILE_ONLY_COMPOSE,
         WARN_AUTOSTART_FALSE,
         WARN_HEALTHY_NO_PROBE,
+        PRIMARY_NO_PORT,
+        HOST_INVALID,
+        HOSTNAME_DUPLICATE,
     ];
 }
 

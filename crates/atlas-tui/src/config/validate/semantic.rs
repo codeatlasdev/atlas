@@ -192,6 +192,52 @@ pub fn semantic(config: &ProjectConfig) -> Vec<ConfigError> {
         ));
     }
 
+    // Hostnames (#870): `primary` names a service that serves something. Labels Atlas derives never collide
+    // (`atlas_core::address::Scope`), so a shared hostname always comes from a `host:` someone wrote.
+    if let Some(p) = &config.primary {
+        match config.services.get(p) {
+            None => errors.push(unknown_service("primary".into(), p, json!({}), &names)),
+            Some(def) if def.port.is_none() => errors.push(err(
+                "primary".into(),
+                code::PRIMARY_NO_PORT,
+                json!({ "service": p }),
+                format!(
+                    "'{p}' has no `port`, so it has nothing to serve at the project's hostname"
+                ),
+            )),
+            Some(_) => {}
+        }
+    }
+    let scope = config.address_scope();
+    let mut by_host: BTreeMap<String, &str> = BTreeMap::new();
+    for (name, def) in &sorted {
+        if let Some(h) = &def.host
+            && atlas_core::address::label(h).is_none()
+        {
+            errors.push(err(
+                format!("services.{name}.host"),
+                code::HOST_INVALID,
+                json!({ "service": name, "host": h }),
+                format!("'{h}' has no ASCII letter or digit to make a hostname from"),
+            ));
+            continue;
+        }
+        if def.port.is_none() {
+            continue;
+        }
+        let hostname = scope.hostname(name);
+        if let Some(other) = by_host.get(&hostname) {
+            errors.push(err(
+                format!("services.{name}"),
+                code::HOSTNAME_DUPLICATE,
+                json!({ "service": name, "other": other, "hostname": hostname }),
+                format!("hostname {hostname} is also used by '{other}': change `host:`"),
+            ));
+        } else {
+            by_host.insert(hostname, name);
+        }
+    }
+
     // Profiles: every member must be a known service.
     for (profile, members) in &config.profiles {
         for (i, member) in members.iter().enumerate() {

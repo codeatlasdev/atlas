@@ -94,6 +94,10 @@ Required: `key` (one char), `label`, `command` (`sh -c` in project root). Option
 
 `agents: { control: deny }` makes MCP agents read-only: restart/stop/start/run_action/up/reload are refused by `atlas dev` with a message telling the agent to ask the developer. Finer: `control: allow|deny` (default for every control tool), then per tool `restart_service`, `stop_service`, `start_service`, `run_action`: `allow`, `deny`, `{ allow: [names] }` or `{ deny: [names] }` (services; actions by key or label); `up` (`atlas_up`) and `reload` (`atlas_reload`) take only `allow` or `deny`. The tool's own entry beats `control`; no `agents:` = everything allowed. `atlas.yaml` only (`atlas.local.yaml` cannot loosen it). Every control call is audited in `.logs/atlas-audit.log`. Details: `docs/configuration.md#agents`.
 
+## Hostnames
+
+Each service has a stable hostname: `<service>.<project>.localhost`, the `primary` service (default: the only one with a `port`) gets `<project>.localhost`, and a linked worktree joins its directory name to the project label (`api.shop--coral.localhost`). `host: www` replaces the service name. Names that sanitize alike (`dev:2`, `dev-2`) get a stable hash suffix, so hostnames never clash on their own; a `host:` that takes another service's hostname fails `atlas config check`. URLs stay `http://localhost:<port>` until the local proxy lands (#874), so keep the port rule below.
+
 ## Ports
 
 Every dev runs several projects at once. Default ports (3000, 3001, 4000, 5000, 5173, 5432, 6379, 8000, 8080, 9000, 27017) collide across projects and with tools: never use them.

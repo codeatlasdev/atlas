@@ -178,6 +178,10 @@ pub struct ProjectConfig {
     pub name: String,
     pub tunnel: Option<TunnelConfig>,
     pub services: HashMap<String, ServiceDef>,
+    /// The service that gets the project's bare hostname (`shop.localhost`); every other service is
+    /// `<service>.shop.localhost`. Absent: the only service with a `port`, when there is exactly one.
+    #[serde(default)]
+    pub primary: Option<String>,
     pub infra: Option<InfraConfig>,
     #[serde(default)]
     pub pre_command: Option<String>,
@@ -221,6 +225,43 @@ pub struct ProjectConfig {
     #[serde(skip)]
     #[schemars(skip)]
     pub port_offset: u16,
+    /// The checkout's worktree label (`atlas_core::address::worktree_label`), set by the loader; it goes into
+    /// every hostname (`api.shop--coral.localhost`). `None` in a main checkout.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub worktree_label: Option<String>,
+}
+
+impl ProjectConfig {
+    /// `primary`, or the only service with a port when there is exactly one.
+    pub fn primary_service(&self) -> Option<&str> {
+        if let Some(p) = &self.primary {
+            return Some(p);
+        }
+        let mut with_port = self.services.iter().filter(|(_, s)| s.port.is_some());
+        match (with_port.next(), with_port.next()) {
+            (Some((name, _)), None) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// How this checkout names its services (#870).
+    pub fn address_scope(&self) -> atlas_core::address::Scope {
+        atlas_core::address::Scope::new(
+            &self.name,
+            self.worktree_label.as_deref(),
+            self.primary_service(),
+            self.services
+                .iter()
+                .map(|(name, def)| (name.as_str(), def.host.as_deref())),
+        )
+    }
+
+    /// `service`'s hostname, port and URL; the one place every surface gets them. `None` for an unknown service.
+    pub fn address(&self, service: &str) -> Option<atlas_core::address::ServiceAddress> {
+        let port = self.services.get(service)?.port;
+        Some(self.address_scope().address(service, port))
+    }
 }
 
 /// `worktree:` — used by Atlas Desktop when it creates/deletes a git worktree.
@@ -428,6 +469,8 @@ pub struct ServiceDef {
     /// URL opened by `open_key` instead of `http://localhost:<port>`.
     /// Example: `open_url: http://localhost:3001/api-reference`
     pub open_url: Option<String>,
+    /// Replaces the service name in its hostname: `host: www` makes `www.shop.localhost`.
+    pub host: Option<String>,
     /// Hard memory ceiling for the whole process tree (`512M`, `3G`). Over it for two samples in
     /// a row (~10s), Atlas acts per `on_memory_max`: `restart` (default: restart with an alert, 3
     /// times per run, then stop and mark failed) or `notify` (state `degraded` and an alert, the

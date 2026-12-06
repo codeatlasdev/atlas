@@ -214,5 +214,18 @@ pub fn samples() -> Vec<(&'static str, String)> {
             "config.warn_healthy_no_probe",
             "name: p\nservices:\n  worker:\n    command: run-worker\n  web:\n    command: run-web\n    depends_on: [worker]\n".into(),
         ),
+        // hostnames (#870): new codes, so their golden bytes are the first ones they ever had
+        (
+            "config.primary_no_port",
+            "name: p\nprimary: worker\nservices:\n  worker:\n    command: run-worker\n".into(),
+        ),
+        (
+            "config.host_invalid",
+            "name: p\nservices:\n  web:\n    command: run-web\n    port: 3000\n    host: \"__\"\n".into(),
+        ),
+        (
+            "config.hostname_duplicate",
+            "name: p\nservices:\n  api:\n    command: a\n    port: 3001\n  web:\n    command: b\n    port: 3002\n    host: api\n".into(),
+        ),
     ]
 }

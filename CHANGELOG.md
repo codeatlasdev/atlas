@@ -6,6 +6,10 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ## [Unreleased]
 
+### Added
+
+- **Every service has a stable hostname.** `api.shop.localhost` for service `api` of project `shop`, `shop.localhost` for the `primary` service (new top-level field; default: the only service with a port), and `api.shop--coral.localhost` in a linked worktree named `coral`. `host:` on a service renames it; names that sanitize alike get a stable hash, so two services never share a hostname, and `atlas config check` fails when a `host:` takes another service's. URLs still point at `localhost:<port>`: the names are the identity the coming local proxy routes ([#870](https://github.com/codeatlasdev/atlas/issues/870)).
+
 ### Fixed
 
 - **The website's changelog no longer shows a blank page when its address has no trailing slash.** `/changelog` (and `/pt-br/changelog`, where a visitor from Brazil is sent) answered 200 with an empty page: the page took the static layer's redirect to `/changelog/` for the page itself. The redirect is now passed on, so both addresses land on the changelog.

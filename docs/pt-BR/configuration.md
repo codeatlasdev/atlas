@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "59db2f29f5749971d2cabd137af0c105635070d9"
+source_sha: "4410aff08d9fc1b996cf4d392fc80c9f9325a178"
 translation: machine
 ---
 
@@ -31,6 +31,7 @@ Toda execução com config detectada imprime uma linha, por exemplo `sem atlas.y
 |---|---|---|---|
 | `name` | string | **obrigatório** | Nome do projeto (aparece na TUI, é usado nos logs copiados, é devolvido pelo MCP). |
 | `services` | map | **obrigatório** | Nome do serviço → [definição do serviço](#services). A ordem no arquivo não importa; o Atlas ordena por `depends_on`. |
+| `primary` | nome de serviço | o único serviço com `port` | O serviço que recebe o hostname puro do projeto. Veja [Hostnames](#hostnames). |
 | `pre_command` | string | detecção automática | Comando de shell executado em segundo plano antes de o dashboard precisar das dependências. Veja [pre_command](#pre_command). |
 | `pre_command_when` | `always` \| `lockfile` | `always` com um `pre_command`; `lockfile` na detecção automática | Quando o `pre_command` roda. Veja [pre_command](#pre_command). |
 | `profiles` | map | `{}` | Grupos nomeados de serviços para `atlas dev --profile NAME`. Veja [profiles](#profiles). |
@@ -104,6 +105,7 @@ services:
 | `env` | map string→string | `{}` | Variáveis de ambiente extras só para este serviço. |
 | `open_key` | um caractere | nenhum | Tecla do dashboard que abre o serviço no navegador. |
 | `open_url` | string | `http://localhost:<port>` | URL aberta por `open_key` no lugar da padrão. |
+| `host` | string | o nome do serviço | Substitui o nome do serviço no seu [hostname](#hostnames): `host: www` gera `www.shop.localhost`. |
 | `hide_logs` | bool | `false` | Sem aba própria para este serviço, e as linhas dele ficam fora da aba **Tudo**. Use para infra silenciosa, como bancos de dados. Os logs continuam gravados em `.logs/<name>.log`. |
 | `lock_file` | string | nenhum | Caminho (relativo à raiz do projeto) de um arquivo JSON com `{"pid": N}`, por exemplo `apps/ai/.mastra/dev.lock`. O Atlas limpa locks obsoletos antes de o serviço iniciar, veja [lock files](runtime.md#arquivos-de-lock-lock_file). |
 | `max_memory` | tamanho (`512M`, `4G`) | nenhum | Teto rígido de memória para toda a árvore de processos do serviço. O Atlas mede memória e CPU a cada 5 s (no macOS, o physical footprint, com páginas comprimidas incluídas, como no Activity Monitor); acima do teto por duas medições seguidas, `on_memory_max` decide: `restart` (padrão) reinicia com um alerta e, depois de 3 reinícios numa execução, para o serviço e o marca como failed; `notify` só alerta. Uma proteção contra dev servers com vazamento. Veja [Memória](#memória). O uso aparece por serviço no Atlas Desktop e em `atlas_status` (`mem_mb`, `cpu`). |
@@ -257,6 +259,21 @@ services:
 - O contador zera depois que o serviço fica `running` por 60 s.
 - Durante a espera, a barra lateral mostra `↳ restarting in 4s (2/5)`; depois, `↳ restarted ×N`. Quando o orçamento acaba, o serviço fica `failed` com `gave up after N restarts`.
 - Evite `restart: always` numa tarefa de execução única: ela é relançada depois de cada sucesso.
+
+### Hostnames
+
+Todo serviço tem um hostname estável formado pelo `name` do projeto, pelo serviço e pelo checkout: `<service>.<project>.localhost`. O serviço `primary` recebe o `<project>.localhost` puro. Em uma worktree git vinculada, o nome do diretório da worktree se junta ao rótulo do projeto, então dois checkouts nunca dividem um nome: `api.shop--coral.localhost`. Os nomes ficam em minúsculas e tudo que não for letra ou dígito ASCII vira `-` (`API_v1` gera `api-v1`); um rótulo com mais de 63 caracteres é encurtado com um hash estável, assim como um nome cujo rótulo outro serviço já tem (`dev:2` ao lado de `dev-2`), então dois serviços nunca dividem um hostname. `ATLAS_URL_PREFIX` substitui o rótulo da worktree e, vazio, o remove.
+
+```yaml
+name: shop
+primary: web          # web → shop.localhost
+services:
+  web: { command: bun run dev, port: 3000 }
+  api: { command: bun run api, port: 3001 }                 # api.shop.localhost
+  docs: { command: bun run docs, port: 3002, host: guide }  # guide.shop.localhost
+```
+
+`atlas config check` falha quando um `host:` pega o hostname de outro serviço ou quando `primary` aponta para um serviço sem `port`. Hoje o hostname é a identidade do serviço; as URLs continuam em `http://localhost:<port>` até o proxy local servir esses nomes ([#874](https://github.com/codeatlasdev/atlas/issues/874)).
 
 ### Serviços remotos
 

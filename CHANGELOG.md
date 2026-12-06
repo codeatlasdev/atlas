@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- **`port: auto`: Atlas picks a service's port.** Each checkout gets a port of its own between 20000 and 29999, kept in one table for the whole machine (`~/.atlas/ports/leases.json`) and never moved while the checkout exists, so worktrees and other projects never collide and a restart keeps the same port. `ATLAS_PORT_OFFSET` leaves these ports alone, `atlas.local.yaml` can switch a service to `auto`, and `port_env:` passes the port under another name (`SERVER_PORT`) for servers that do not read `PORT` ([#871](https://github.com/codeatlasdev/atlas/issues/871)).
 - **Every service has a stable hostname.** `api.shop.localhost` for service `api` of project `shop`, `shop.localhost` for the `primary` service (new top-level field; default: the only service with a port), and `api.shop--coral.localhost` in a linked worktree named `coral`. `host:` on a service renames it; names that sanitize alike get a stable hash, so two services never share a hostname, and `atlas config check` fails when a `host:` takes another service's. URLs still point at `localhost:<port>`: the names are the identity the coming local proxy routes ([#870](https://github.com/codeatlasdev/atlas/issues/870)).
 
 ### Fixed

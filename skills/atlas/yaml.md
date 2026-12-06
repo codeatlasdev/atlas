@@ -96,9 +96,11 @@ Required: `key` (one char), `label`, `command` (`sh -c` in project root). Option
 
 ## Hostnames
 
-Each service has a stable hostname: `<service>.<project>.localhost`, the `primary` service (default: the only one with a `port`) gets `<project>.localhost`, and a linked worktree joins its directory name to the project label (`api.shop--coral.localhost`). `host: www` replaces the service name. Names that sanitize alike (`dev:2`, `dev-2`) get a stable hash suffix, so hostnames never clash on their own; a `host:` that takes another service's hostname fails `atlas config check`. URLs stay `http://localhost:<port>` until the local proxy lands (#874), so keep the port rule below.
+Each service has a stable hostname: `<service>.<project>.localhost`, the `primary` service (default: the only one with a `port`) gets `<project>.localhost`, and a linked worktree joins its directory name to the project label (`api.shop--coral.localhost`). `host: www` replaces the service name. Names that sanitize alike (`dev:2`, `dev-2`) get a stable hash suffix, so hostnames never clash on their own; a `host:` that takes another service's hostname fails `atlas config check`. URLs stay `http://localhost:<port>` until the local proxy lands (#874).
 
 ## Ports
+
+**Prefer `port: auto`** for a service you start: Atlas leases each checkout a stable port of its own (20000-29999, `~/.atlas/ports/leases.json`), so worktrees and other projects never collide and nothing is picked by hand. The service reads `PORT` (or the variable in `port_env:`); a server that ignores `PORT` (Vite, Astro, Expo, Wrangler) needs `--port $PORT` in its command for now (#872). `atlas_status` and `atlas config check` show the number. Use a fixed number only when something outside Atlas must know it (a compose file, an OAuth redirect); then follow the rule below.
 
 Every dev runs several projects at once. Default ports (3000, 3001, 4000, 5000, 5173, 5432, 6379, 8000, 8080, 9000, 27017) collide across projects and with tools: never use them.
 

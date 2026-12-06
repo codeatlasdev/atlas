@@ -7,6 +7,7 @@
 	"tui_runtime_config_detected_none": "Same line as tui_runtime_config_detected when nothing was detected.",
 	"tui_runtime_config_missing": "Error when a command that needs a real atlas.yaml runs in a folder without one.",
 	"tui_runtime_config_parse_failed": "Cause line of a config error: atlas.yaml or atlas.local.yaml is not valid YAML. {file} is the file name; the parser's message follows.",
+	"tui_runtime_config_port_lease_failed": "Cause line of a config error: Atlas could not lease a port for a service written port: auto (the machine-wide table under ~/.atlas/ports is locked, unreadable or full; the next line says which). {service} is the service name.",
 	"tui_runtime_config_read_failed": "Cause line of a config error: reading atlas.yaml or atlas.local.yaml failed. {file} is the file name.",
 	"tui_runtime_deps_failed": "Console line of `atlas dev --headless` and the runner when the `pre_command` of atlas.yaml failed; a red cross comes before it. {reason} is the failure.",
 	"tui_runtime_deps_installed": "Console line of `atlas dev --headless` and the runner after the `pre_command` installed the project's dependencies; a green check comes before it.",

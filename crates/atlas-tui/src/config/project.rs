@@ -1,7 +1,73 @@
 use std::collections::{BTreeMap, HashMap};
 
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+
+/// `port: auto` parses as this (the OS's own "pick a port for me"); the loader replaces it with the port leased to
+/// the checkout (`atlas_core::ports`), so nothing after the loader sees it.
+pub const AUTO_PORT: u16 = 0;
+
+/// `port:` is a number or `auto`.
+pub(crate) fn port_or_auto<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u16>, D::Error> {
+    struct V;
+    impl<'de> serde::de::Visitor<'de> for V {
+        type Value = Option<u16>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a port number (1-65535) or `auto`")
+        }
+        fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+            match u16::try_from(v) {
+                Ok(p) if p != AUTO_PORT => Ok(Some(p)),
+                _ => Err(E::invalid_value(serde::de::Unexpected::Unsigned(v), &self)),
+            }
+        }
+        fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+            match u64::try_from(v) {
+                Ok(u) => self.visit_u64(u),
+                Err(_) => Err(E::invalid_value(serde::de::Unexpected::Signed(v), &self)),
+            }
+        }
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+            if v == "auto" {
+                Ok(Some(AUTO_PORT))
+            } else {
+                Err(E::invalid_value(serde::de::Unexpected::Str(v), &self))
+            }
+        }
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_some<D2: Deserializer<'de>>(self, d: D2) -> Result<Self::Value, D2::Error> {
+            d.deserialize_any(V)
+        }
+    }
+    d.deserialize_option(V)
+}
+
+/// The schema of `port:` (a number or `auto`), for `atlas config schema`.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(
+    dead_code,
+    reason = "only read by schemars through `with`; never built"
+)]
+pub(crate) enum PortSchema {
+    Number(#[schemars(range(min = 1, max = 65535))] u16),
+    Auto(AutoWord),
+}
+
+#[derive(JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[allow(
+    dead_code,
+    reason = "only read by schemars through `with`; never built"
+)]
+pub(crate) enum AutoWord {
+    Auto,
+}
 
 /// Platform hint for session actions — drives the device picker in the TUI.
 #[derive(Debug, Clone, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -230,6 +296,11 @@ pub struct ProjectConfig {
     #[serde(skip)]
     #[schemars(skip)]
     pub worktree_label: Option<String>,
+    /// Services written `port: auto`: their port came from the machine-wide lease, so `ATLAS_PORT_OFFSET` leaves it
+    /// alone (another worktree already gets another lease).
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub auto_ports: std::collections::BTreeSet<String>,
 }
 
 impl ProjectConfig {
@@ -440,7 +511,13 @@ pub struct ServiceDef {
     /// Working directory for this service, relative to project root.
     /// Defaults to project root when absent.
     pub dir: Option<String>,
+    /// The port the service listens on, injected as `PORT`. `auto`: Atlas leases this checkout a stable port of
+    /// its own (20000-29999) the first time and keeps it, so worktrees never collide and nothing is picked by hand.
+    #[serde(default, deserialize_with = "port_or_auto")]
+    #[schemars(with = "Option<PortSchema>")]
     pub port: Option<u16>,
+    /// Another variable that also carries the port, for servers that do not read `PORT` (`SERVER_PORT` for Laravel).
+    pub port_env: Option<String>,
     pub health: Option<String>,
     pub critical: Option<bool>,
     /// Services this one waits for. List form (`[db, redis]`) = wait until each

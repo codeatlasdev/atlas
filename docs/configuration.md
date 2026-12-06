@@ -88,7 +88,7 @@ services:
 |---|---|---|---|
 | `command` | string | none | Shell command, run as `sh -c "<command>"` in the project root (or `dir`), so `cd`, `&&`, pipes and redirects work. **Omitted = externally managed** (docker, a system service): Atlas never spawns it and only watches its `port`. |
 | `dir` | string | project root | Working directory, relative to the project root. |
-| `port` | integer (u16) | none | TCP port. Used for readiness/health probing (a service that listens on `127.0.0.1` **or** on `::1` counts as up: a dev server bound to `localhost` takes whichever family the host resolves first), shown in the sidebar, injected into the child as `PORT`, and default target of `open_key`. |
+| `port` | integer (u16) or `auto` | none | TCP port. `auto`: Atlas gives this checkout a port of its own, see [Automatic ports](#automatic-ports). Used for readiness/health probing (a service that listens on `127.0.0.1` **or** on `::1` counts as up: a dev server bound to `localhost` takes whichever family the host resolves first), shown in the sidebar, injected into the child as `PORT`, and default target of `open_key`. |
 | `health` | string | none | HTTP(S) URL used as the health probe instead of the plain port check. Atlas sends a real `GET` (2 s timeout, redirects not followed): **2xx and 3xx are healthy**, 4xx/5xx, timeouts and connection errors are not. `https://` works. |
 | `ready_log` | regex | none | A stdout/stderr line (ANSI stripped) matching this Rust regex marks the service ready. It replaces the port/health liveness probe for that service and satisfies `log_ready` dependents; a `ready:` probe still runs, its bare `http:` path resolved against the service `port`. Must be a valid regex. |
 | `depends_on` | list or map | none | Start gate, see [depends_on](#depends_on). |
@@ -102,6 +102,7 @@ services:
 | `enabled` | bool | `true` | `false` skips the service entirely. Mostly used from `atlas.local.yaml`. |
 | `env` | map string→string | `{}` | Extra environment variables for this service only. |
 | `open_key` | single character | none | Dashboard key that opens the service in the browser. |
+| `port_env` | string | none | Another variable that also gets the port, for servers that do not read `PORT` (`port_env: SERVER_PORT` for Laravel). `PORT` is still set. |
 | `open_url` | string | `http://localhost:<port>` | URL opened by `open_key` instead of the default. |
 | `host` | string | the service name | Replaces the service name in its [hostname](#hostnames): `host: www` gives `www.shop.localhost`. |
 | `hide_logs` | bool | `false` | No dedicated tab for this service, and its lines are left out of the **All** tab. Use for quiet infra like databases. Logs are still written to `.logs/<name>.log`. |
@@ -272,6 +273,12 @@ services:
 ```
 
 `atlas config check` fails when a `host:` takes another service's hostname or `primary` names a service without a `port`. Today the hostname is the service's identity; URLs still use `http://localhost:<port>` until the local proxy serves these names ([#874](https://github.com/codeatlasdev/atlas/issues/874)).
+
+### Automatic ports
+
+`port: auto` takes the port number out of your hands. The first time a checkout loads, Atlas leases it a port between 20000 and 29999 for that service, starting from a hash of the checkout's path and the service name and skipping ports another checkout holds or something is listening on. The lease lives in `~/.atlas/ports/leases.json`, shared by every project on the machine, and never moves while the checkout exists: a restart, a reload or the next day gives the same port, so open tabs and HMR sockets keep working. Two worktrees of one repository get different ports, so `ATLAS_PORT_OFFSET` does not touch `auto` ports. Deleting the checkout frees its ports on the next lease. Atlas never kills a process to free a port. Any load of the config takes the lease, `atlas config check` included, so the number a check prints is the one `atlas dev` will use.
+
+The port reaches the service as `PORT` (and under `port_env` when set). A server that ignores `PORT` needs it passed on its command line until framework flags land ([#872](https://github.com/codeatlasdev/atlas/issues/872)). `atlas.local.yaml` can switch one service to `port: auto` or back to a number.
 
 ### Remote services
 
@@ -535,7 +542,7 @@ Or turn `globalStore` off for the project (`[install]` `globalStore = false` in 
 
 ### Port offset
 
-Each worktree gets a port offset (100, 200, …). When `ATLAS_PORT_OFFSET=N` is set, atlas adds `N` to every service `port`, to `tunnel.local_port`, to every service `env` value equal to some service's port, and to `:<port>` in `open_url`/`health`. Try it: `ATLAS_PORT_OFFSET=100 atlas config check`. The TUI title shows `ports +N`.
+Each worktree gets a port offset (100, 200, …). When `ATLAS_PORT_OFFSET=N` is set, atlas adds `N` to every service `port`, to `tunnel.local_port`, to every service `env` value equal to some service's port, and to `:<port>` in `open_url`/`health`. `port: auto` services keep their own lease and are not shifted. Try it: `ATLAS_PORT_OFFSET=100 atlas config check`. The TUI title shows `ports +N`.
 
 ## affected
 

@@ -164,6 +164,7 @@ fn parse_checked(
             .map_err(|e| anyhow::anyhow!("{LOCAL_CONFIG_FILE}: {e}"))?;
         merge_local(&mut config, local);
     }
+    lease_auto_ports(&mut config, root_dir, tag)?;
 
     apply_defaults(&mut config);
     config.worktree_label = atlas_core::address::worktree_label(root_dir);
@@ -197,10 +198,18 @@ pub const PORT_OFFSET_ENV: &str = "ATLAS_PORT_OFFSET";
 /// Shift every port by `n`: service ports, tunnel local port, `env` values equal
 /// to some service's original port, and `:<port>` in `open_url`/`health`.
 pub fn apply_port_offset(config: &mut ProjectConfig, n: u16) {
-    let ports: Vec<u16> = config.services.values().filter_map(|s| s.port).collect();
+    let auto_ports = config.auto_ports.clone();
+    let ports: Vec<u16> = config
+        .services
+        .iter()
+        .filter(|(name, _)| !auto_ports.contains(*name))
+        .filter_map(|(_, s)| s.port)
+        .collect();
     let shift = |p: u16| p.saturating_add(n);
-    for svc in config.services.values_mut() {
-        svc.port = svc.port.map(shift);
+    for (name, svc) in config.services.iter_mut() {
+        if !auto_ports.contains(name) {
+            svc.port = svc.port.map(shift);
+        }
         for v in svc.env.values_mut() {
             if let Ok(p) = v.trim().parse::<u16>()
                 && ports.contains(&p)
@@ -228,6 +237,31 @@ pub fn apply_port_offset(config: &mut ProjectConfig, n: u16) {
         t.local_port = shift(t.local_port);
     }
     config.port_offset = n;
+}
+
+/// Replace every `port: auto` with the port this checkout holds for that service in the machine-wide table
+/// (`atlas_core::ports`), leasing one the first time. Done at load, so the runner, the TUI, MCP and `atlas config
+/// check` all see the same number.
+fn lease_auto_ports(config: &mut ProjectConfig, root_dir: &Path, tag: &str) -> anyhow::Result<()> {
+    let mut leases = None;
+    for (name, svc) in config.services.iter_mut() {
+        if svc.port != Some(super::project::AUTO_PORT) {
+            continue;
+        }
+        let leases = leases.get_or_insert_with(atlas_core::ports::Leases::machine);
+        let port = leases
+            .port(root_dir, name, atlas_core::ports::listening)
+            .with_context(|| {
+                t_in!(
+                    tag,
+                    "tui_runtime_config_port_lease_failed",
+                    service = name.as_str()
+                )
+            })?;
+        svc.port = Some(port);
+        config.auto_ports.insert(name.clone());
+    }
+    Ok(())
 }
 
 pub fn find_root(start: &Path) -> Option<PathBuf> {
@@ -280,6 +314,8 @@ struct LocalTunnelOverride {
 #[schemars(deny_unknown_fields)]
 struct LocalServiceOverride {
     command: Option<String>,
+    #[serde(default, deserialize_with = "super::project::port_or_auto")]
+    #[schemars(with = "Option<super::project::PortSchema>")]
     port: Option<u16>,
     health: Option<String>,
     critical: Option<bool>,

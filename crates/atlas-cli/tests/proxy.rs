@@ -79,6 +79,7 @@ fn start_serves_a_published_name_status_lists_it_and_stop_ends_the_daemon() {
                 root: "/shop".into(),
                 service: "api".into(),
                 owner: 0,
+                on_request: false,
             }],
         )
         .unwrap();
@@ -147,4 +148,98 @@ fn atlas_url_prints_the_url_and_its_exit_code_says_unknown_or_not_running() {
     );
     assert_eq!(url(&["nope"]).status.code(), Some(3));
     assert_eq!(url(&["web", "--running"]).status.code(), Some(1));
+}
+
+/// GET `/` for `host` through the proxy on `port`: the whole response.
+fn get_via(port: u16, host: &str) -> String {
+    let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(60)))
+        .unwrap();
+    write!(
+        s,
+        "GET / HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut resp = String::new();
+    s.read_to_string(&mut resp).unwrap();
+    resp
+}
+
+fn api_state(root: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(root.join(".logs/.tui-status.json")).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    v["services"]["api"]["state"].as_str().map(str::to_string)
+}
+
+// #877 acceptance, end to end: a real run and the proxy it launches. `api` has `autostart: on_request`, so it stays
+// stopped until the first request to its name, which starts it and gets its answer.
+#[test]
+fn the_first_request_to_an_on_request_service_starts_it_and_gets_its_answer() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join("wake");
+    std::fs::create_dir_all(root.join("www")).unwrap();
+    std::fs::write(root.join("www/index.html"), "woke").unwrap();
+    let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    std::fs::write(
+        root.join("atlas.yaml"),
+        format!(
+            "name: wake\nservices:\n  api:\n    command: python3 -m http.server {port} --bind 127.0.0.1 --directory www\n    port: {port}\n    autostart: on_request\n"
+        ),
+    )
+    .unwrap();
+    let dir = root.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let out = atlas(home.path(), &[args, &["--dir", dir]].concat());
+        assert!(
+            out.status.success(),
+            "atlas {args:?}: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    run(&["dev", "--detach"]);
+    let stop_all = || {
+        let _ = atlas(home.path(), &["down", "--dir", dir]);
+        let _ = atlas(home.path(), &["proxy", "stop"]);
+    };
+    // Off at boot.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while api_state(&root).as_deref() != Some("stopped") && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let before = api_state(&root);
+    let proxy = json_of(&atlas(home.path(), &["proxy", "status", "--json"]));
+    let host = json_of(&atlas(home.path(), &["url", "api", "--json", "--dir", dir]))["hostname"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let resp = proxy["port"].as_u64().map(|p| get_via(p as u16, &host));
+    stop_all();
+    assert_eq!(before.as_deref(), Some("stopped"), "not started at boot");
+    // The run published the stopped service's route, under the name `atlas url` gives (the only service with a port
+    // is the primary: `wake.localhost`), so the request below reached `api` through it.
+    let routed: Vec<(&str, &str, bool)> = proxy["routes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            Some((
+                r["hostname"].as_str()?,
+                r["service"].as_str()?,
+                r["on_request"].as_bool()?,
+            ))
+        })
+        .collect();
+    assert_eq!(routed, [(host.as_str(), "api", true)], "{proxy}");
+    assert_eq!(host, "wake.localhost");
+    let resp = resp.unwrap_or_else(|| panic!("no proxy: {proxy}"));
+    assert!(
+        resp.starts_with("HTTP/1.0 200") || resp.starts_with("HTTP/1.1 200"),
+        "{resp}"
+    );
+    assert!(resp.ends_with("woke"), "{resp}");
 }

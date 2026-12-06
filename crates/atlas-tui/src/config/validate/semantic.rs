@@ -648,8 +648,18 @@ pub fn warnings(config: &ProjectConfig) -> Vec<ConfigError> {
                 continue;
             };
             let path = format!("services.{name}.depends_on.{dep}");
+            // A dependent of an on-request service waits until something requests it (#877).
+            if target.starts_on_request() && def.is_autostart() {
+                out.push(warn(
+                    path.clone(),
+                    code::WARN_AUTOSTART_ON_REQUEST,
+                    json!({ "service": name, "dependency": dep }),
+                    format!(
+                        "'{dep}' starts on its first request (autostart: on_request), so '{name}' waits until something requests '{dep}'"
+                    ),
+                ));
             // A dependent of a hand-started service waits until someone starts it.
-            if !target.is_autostart() && def.is_autostart() {
+            } else if !target.is_autostart() && def.is_autostart() {
                 out.push(warn(
                     path.clone(),
                     code::WARN_AUTOSTART_FALSE,

@@ -19,6 +19,9 @@ pub struct Route {
     pub service: String,
     /// The `atlas dev` that published it; its routes are dropped once it is gone.
     pub owner: u32,
+    /// `autostart: on_request`: a request to a service the run has not started starts it (#877).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_request: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -219,6 +222,7 @@ mod tests {
             root: "/shop".into(),
             service: "api".into(),
             owner: 0,
+            on_request: false,
         }
     }
 

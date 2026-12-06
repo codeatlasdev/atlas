@@ -666,7 +666,7 @@ async fn autostart_false_is_not_booted_but_starts_on_demand() {
             (
                 "lazy",
                 ServiceDef {
-                    autostart: Some(false),
+                    autostart: Some(crate::config::Autostart::No),
                     ..svc("sleep 30")
                 },
             ),
@@ -844,7 +844,7 @@ async fn status_file_carries_exit_code_restarts_and_uptime() {
 async fn a_service_named_on_the_command_line_boots_despite_autostart_false() {
     let dir = tempfile::tempdir().unwrap();
     let lazy = |cmd: &str| ServiceDef {
-        autostart: Some(false),
+        autostart: Some(crate::config::Autostart::No),
         ..svc(cmd)
     };
     let (mut m, mut rx) = manager_selected(

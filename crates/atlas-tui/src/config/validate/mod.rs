@@ -79,6 +79,7 @@ pub mod code {
     pub const REFERENCE_NO_PORT: &str = "config.reference_no_port";
     pub const WARN_PEER_ENV_COLLISION: &str = "config.warn_peer_env_collision";
     pub const WARN_LITERAL_PORT: &str = "config.warn_literal_port";
+    pub const WARN_AUTOSTART_ON_REQUEST: &str = "config.warn_autostart_on_request";
 
     /// Every code above (a test checks that the validators' sources name no other).
     #[cfg(test)]
@@ -129,6 +130,7 @@ pub mod code {
         REFERENCE_NO_PORT,
         WARN_PEER_ENV_COLLISION,
         WARN_LITERAL_PORT,
+        WARN_AUTOSTART_ON_REQUEST,
     ];
 }
 

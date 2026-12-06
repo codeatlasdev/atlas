@@ -120,6 +120,7 @@ pub fn routes(cfg: &ProjectConfig, root: &Path, owner: u32) -> Vec<Route> {
                 root: root.clone(),
                 service: name.clone(),
                 owner,
+                on_request: s.starts_on_request(),
             })
         })
         .collect();
@@ -134,18 +135,23 @@ mod tests {
     #[test]
     fn every_enabled_service_with_a_port_is_routed_at_its_hostname() {
         let cfg: ProjectConfig = serde_norway::from_str(
-            "name: shop\nprimary: web\nservices:\n  web: { command: w, port: 3000 }\n  api: { command: a, port: 3001 }\n  worker: { command: k }\n  old: { command: o, port: 3002, enabled: false }\n",
+            "name: shop\nprimary: web\nservices:\n  web: { command: w, port: 3000 }\n  api: { command: a, port: 3001, autostart: on_request }\n  worker: { command: k }\n  old: { command: o, port: 3002, enabled: false }\n",
         )
         .unwrap();
-        let got: Vec<(String, u16, String)> = routes(&cfg, Path::new("/shop"), 7)
+        let got: Vec<(String, u16, String, bool)> = routes(&cfg, Path::new("/shop"), 7)
             .into_iter()
-            .map(|r| (r.hostname, r.port, r.service))
+            .map(|r| (r.hostname, r.port, r.service, r.on_request))
             .collect();
         assert_eq!(
             got,
             [
-                ("api.shop.localhost".to_string(), 3001, "api".to_string()),
-                ("shop.localhost".to_string(), 3000, "web".to_string()),
+                (
+                    "api.shop.localhost".to_string(),
+                    3001,
+                    "api".to_string(),
+                    true
+                ),
+                ("shop.localhost".to_string(), 3000, "web".to_string(), false),
             ]
         );
     }

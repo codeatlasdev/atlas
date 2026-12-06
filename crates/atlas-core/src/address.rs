@@ -75,7 +75,8 @@ pub struct ServiceAddress {
     pub hostname: String,
     /// The port the process listens on, when it has one.
     pub port: Option<u16>,
-    /// What a browser or an agent opens: `http://localhost:<port>` until the proxy serves `hostname` (#874).
+    /// What a browser or an agent opens: `http://<hostname>[:<proxy port>]` while the proxy runs, else
+    /// `http://localhost:<port>`.
     pub url: Option<String>,
 }
 
@@ -84,6 +85,8 @@ pub struct ServiceAddress {
 pub struct Scope {
     site: String,
     primary: Option<String>,
+    /// The running proxy (`atlas_core::proxy::running`); `None`: URLs point at the port itself.
+    proxy: Option<crate::proxy::State>,
     /// Service → (label, set by `host:`).
     labels: BTreeMap<String, (String, bool)>,
 }
@@ -131,8 +134,15 @@ impl Scope {
         Scope {
             site: site(&project, worktree),
             primary: primary.map(str::to_string),
+            proxy: None,
             labels,
         }
+    }
+
+    /// URLs go through `proxy` when there is one: the name instead of the port.
+    pub fn via_proxy(mut self, proxy: Option<crate::proxy::State>) -> Self {
+        self.proxy = proxy;
+        self
     }
 
     /// The hostname of `service`. The primary is the bare `<site>.<tld>` unless it has a `host:`.
@@ -149,12 +159,17 @@ impl Scope {
         format!("{l}.{}.{DEFAULT_TLD}", self.site)
     }
 
-    /// `service`'s address. The URL is `http://localhost:<port>` until the proxy serves the hostname (#874).
+    /// `service`'s address.
     pub fn address(&self, service: &str, port: Option<u16>) -> ServiceAddress {
+        let hostname = self.hostname(service);
+        let url = port.map(|p| match &self.proxy {
+            Some(proxy) => proxy.url(&hostname),
+            None => format!("http://localhost:{p}"),
+        });
         ServiceAddress {
-            hostname: self.hostname(service),
+            hostname,
             port,
-            url: port.map(|p| format!("http://localhost:{p}")),
+            url,
         }
     }
 }
@@ -311,6 +326,23 @@ mod tests {
         assert_eq!(a.url.as_deref(), Some("http://localhost:3001"));
         assert_eq!(a.hostname, "api.shop.localhost");
         assert_eq!(s.address("worker", None).url, None);
+    }
+
+    #[test]
+    fn with_a_running_proxy_the_url_is_the_name_and_a_portless_service_still_has_none() {
+        let s = Scope::new("shop", None, None, SHOP)
+            .via_proxy(Some(crate::proxy::State { pid: 1, port: 80 }));
+        assert_eq!(
+            s.address("api", Some(20001)).url.as_deref(),
+            Some("http://api.shop.localhost")
+        );
+        assert_eq!(s.address("worker", None).url, None);
+        let high = Scope::new("shop", None, None, SHOP)
+            .via_proxy(Some(crate::proxy::State { pid: 1, port: 7980 }));
+        assert_eq!(
+            high.address("api", Some(20001)).url.as_deref(),
+            Some("http://api.shop.localhost:7980")
+        );
     }
 
     #[test]

@@ -1,0 +1,387 @@
+//! The proxy over real sockets: a backend that answers raw HTTP, the real `serve` on a random loopback port, and a
+//! client that writes raw requests, so nothing here trusts a library to frame what the proxy sends.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use super::*;
+
+const OWNER: u32 = 4242;
+const DEAD_OWNER: u32 = 4343;
+fn alive(pid: u32) -> bool {
+    pid != DEAD_OWNER
+}
+
+/// A backend on a random port. A plain request gets `200` and a body naming `tag` and the headers the proxy set;
+/// `/redirect` gets a `302` to its own `localhost` address; a WebSocket upgrade gets `101` and then an echo.
+async fn backend(tag: &'static str) -> u16 {
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = l.accept().await.unwrap();
+            tokio::spawn(async move {
+                let head = read_head(&mut s).await;
+                let lower = head.to_ascii_lowercase();
+                if lower.contains("upgrade: websocket") {
+                    s.write_all(b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+                        .await
+                        .unwrap();
+                    let mut buf = [0u8; 64];
+                    while let Ok(n) = s.read(&mut buf).await {
+                        if n == 0 || s.write_all(&buf[..n]).await.is_err() {
+                            break;
+                        }
+                    }
+                    return;
+                }
+                let field = |name: &str| {
+                    head.lines()
+                        .find_map(|l| {
+                            l.split_once(':')
+                                .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+                        })
+                        .map_or(String::new(), |(_, v)| v.trim().to_string())
+                };
+                let resp = if head.starts_with("GET /redirect ") {
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://localhost:{port}/login?x=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                } else {
+                    let body = format!(
+                        "{tag} host={} xfh={} hops={}",
+                        field("host"),
+                        field("x-forwarded-host"),
+                        field("x-atlas-hops")
+                    );
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                };
+                let _ = s.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    port
+}
+
+async fn read_head(s: &mut TcpStream) -> String {
+    let mut head = Vec::new();
+    let mut b = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        if s.read(&mut b).await.unwrap() == 0 {
+            break;
+        }
+        head.push(b[0]);
+    }
+    String::from_utf8_lossy(&head).into_owned()
+}
+
+struct Proxy {
+    port: u16,
+    _dir: tempfile::TempDir,
+    routes: Routes,
+}
+
+async fn proxy(routes: &[(&str, u16, u32)]) -> Proxy {
+    let dir = tempfile::tempdir().unwrap();
+    let table = Routes::at(dir.path().to_path_buf(), alive);
+    for (owner, group) in
+        [OWNER, DEAD_OWNER].map(|o| (o, routes.iter().filter(|r| r.2 == o).collect::<Vec<_>>()))
+    {
+        let set = group
+            .iter()
+            .map(|(h, p, _)| Route {
+                hostname: h.to_string(),
+                port: *p,
+                root: PathBuf::from("/shop"),
+                service: h.split('.').next().unwrap().to_string(),
+                owner,
+            })
+            .collect();
+        table.publish(owner, set).unwrap();
+    }
+    let (listeners, port) = bind(&[0]).unwrap();
+    let serve_routes = Routes::at(dir.path().to_path_buf(), alive);
+    tokio::spawn(serve(listeners, serve_routes, port, None));
+    Proxy {
+        port,
+        routes: Routes::at(dir.path().to_path_buf(), alive),
+        _dir: dir,
+    }
+}
+
+/// Send `extra` headers to the proxy for `host`, return (status, headers, body).
+async fn get(p: &Proxy, host: &str, path: &str, extra: &str) -> (u16, String, String) {
+    let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, p.port))
+        .await
+        .unwrap();
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{extra}\r\n");
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut out = String::new();
+    tokio::time::timeout(Duration::from_secs(10), s.read_to_string(&mut out))
+        .await
+        .unwrap()
+        .unwrap();
+    let (head, body) = out.split_once("\r\n\r\n").unwrap_or((&out, ""));
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, head.to_string(), body.to_string())
+}
+
+fn json(body: &str) -> serde_json::Value {
+    serde_json::from_str(body).unwrap_or_else(|e| panic!("not JSON ({e}): {body}"))
+}
+
+#[tokio::test]
+async fn two_worktrees_of_one_project_are_served_from_one_proxy_by_name() {
+    let (main, wt) = (backend("main").await, backend("coral").await);
+    let p = proxy(&[
+        ("web.shop.localhost", main, OWNER),
+        ("web.shop--coral.localhost", wt, OWNER),
+    ])
+    .await;
+    let (s, _, body) = get(&p, "web.shop.localhost", "/", "").await;
+    assert_eq!(s, 200);
+    assert!(body.starts_with("main "), "{body}");
+    let (_, _, body) = get(
+        &p,
+        &format!("web.shop--coral.localhost:{}", p.port),
+        "/",
+        "",
+    )
+    .await;
+    assert!(body.starts_with("coral "), "{body}");
+    // The service sees its own name, where the request came from, and one hop.
+    assert!(
+        body.contains(&format!("host=web.shop--coral.localhost:{}", p.port)),
+        "{body}"
+    );
+    assert!(
+        body.contains(&format!("xfh=web.shop--coral.localhost:{}", p.port)),
+        "{body}"
+    );
+    assert!(body.contains("hops=1"), "{body}");
+}
+
+#[tokio::test]
+async fn a_websocket_upgrade_is_switched_and_bytes_flow_both_ways() {
+    let port = backend("ws").await;
+    let p = proxy(&[("web.shop.localhost", port, OWNER)]).await;
+    let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, p.port))
+        .await
+        .unwrap();
+    s.write_all(b"GET /hmr HTTP/1.1\r\nHost: web.shop.localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+        .await
+        .unwrap();
+    let head = tokio::time::timeout(Duration::from_secs(10), read_head(&mut s))
+        .await
+        .unwrap();
+    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+    s.write_all(b"ping-hmr").await.unwrap();
+    let mut buf = [0u8; 8];
+    tokio::time::timeout(Duration::from_secs(10), s.read_exact(&mut buf))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&buf, b"ping-hmr");
+}
+
+#[tokio::test]
+async fn a_dead_runners_name_answers_404_json_listing_what_is_served() {
+    let port = backend("x").await;
+    let p = proxy(&[
+        ("api.shop.localhost", port, DEAD_OWNER),
+        ("web.shop.localhost", port, OWNER),
+    ])
+    .await;
+    let (s, head, body) = get(&p, "api.shop.localhost", "/", "").await;
+    assert_eq!(s, 404);
+    assert!(
+        head.to_ascii_lowercase().contains("x-atlas-proxy: 1"),
+        "{head}"
+    );
+    let v = json(&body);
+    assert_eq!(v["error"], "not_found");
+    assert_eq!(v["served"], serde_json::json!(["web.shop.localhost"]));
+}
+
+#[tokio::test]
+async fn a_service_that_is_not_listening_is_a_502_naming_it_and_the_next_step() {
+    let closed = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let p = proxy(&[("api.shop.localhost", closed, OWNER)]).await;
+    let (s, _, body) = get(&p, "api.shop.localhost", "/", "").await;
+    assert_eq!(s, 502);
+    let v = json(&body);
+    assert_eq!(
+        (v["error"].as_str(), v["service"].as_str()),
+        (Some("bad_gateway"), Some("api"))
+    );
+    assert!(
+        v["next"]
+            .as_str()
+            .unwrap()
+            .contains("atlas_logs service=api"),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn names_outside_localhost_loops_and_unknown_names_get_their_own_codes() {
+    let port = backend("x").await;
+    let p = proxy(&[("web.shop.localhost", port, OWNER)]).await;
+    let (s, _, body) = get(&p, "example.com", "/", "").await;
+    assert_eq!(
+        (s, json(&body)["error"].clone()),
+        (421, "misdirected_request".into())
+    );
+    let (s, _, body) = get(&p, "web.shop.localhost", "/", "x-atlas-hops: 5\r\n").await;
+    assert_eq!(
+        (s, json(&body)["error"].clone()),
+        (508, "loop_detected".into())
+    );
+    assert!(
+        json(&body)["next"]
+            .as_str()
+            .unwrap()
+            .contains("changeOrigin")
+    );
+    let (s, _, _) = get(&p, "nope.shop.localhost", "/", "").await;
+    assert_eq!(s, 404);
+}
+
+#[tokio::test]
+async fn a_redirect_to_the_services_own_port_points_back_at_its_name() {
+    let port = backend("x").await;
+    let p = proxy(&[("web.shop.localhost", port, OWNER)]).await;
+    let (s, head, _) = get(&p, "web.shop.localhost", "/redirect", "").await;
+    assert_eq!(s, 302);
+    assert!(
+        head.contains("Location: http://web.shop.localhost/login?x=1")
+            || head.contains("location: http://web.shop.localhost/login?x=1"),
+        "{head}"
+    );
+}
+
+#[tokio::test]
+async fn the_dashboard_lists_every_live_route_as_json_or_links() {
+    let port = backend("x").await;
+    let p = proxy(&[
+        ("web.shop.localhost", port, OWNER),
+        ("api.shop.localhost", port, DEAD_OWNER),
+    ])
+    .await;
+    let (s, _, body) = get(&p, DASHBOARD_HOST, "/", "Accept: application/json\r\n").await;
+    assert_eq!(s, 200);
+    let v = json(&body);
+    assert_eq!(v["routes"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(
+        v["routes"][0]["url"],
+        format!("http://web.shop.localhost:{}", p.port)
+    );
+    let (_, _, html) = get(&p, DASHBOARD_HOST, "/", "Accept: text/html\r\n").await;
+    assert!(
+        html.contains(&format!(
+            "<a href=\"http://web.shop.localhost:{}\">",
+            p.port
+        )),
+        "{html}"
+    );
+    // A route published after the proxy started is served at once: the table is read per request.
+    let late = backend("late").await;
+    p.routes
+        .publish(
+            OWNER,
+            vec![Route {
+                hostname: "late.shop.localhost".into(),
+                port: late,
+                root: "/shop".into(),
+                service: "late".into(),
+                owner: OWNER,
+            }],
+        )
+        .unwrap();
+    let (_, _, body) = get(&p, "late.shop.localhost", "/", "").await;
+    assert!(body.starts_with("late "), "{body}");
+}
+
+#[test]
+fn the_proxy_only_ever_listens_on_loopback() {
+    let (listeners, port) = bind(&[0]).unwrap();
+    assert_ne!(port, 0);
+    for l in &listeners {
+        assert!(
+            l.local_addr().unwrap().ip().is_loopback(),
+            "{:?}",
+            l.local_addr()
+        );
+    }
+}
+
+// A dev server bound to `localhost` on macOS listens on `::1` only (Vite does): the proxy must still reach it.
+#[tokio::test]
+async fn a_service_listening_only_on_ipv6_loopback_is_reached() {
+    let Ok(l) = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).await else {
+        return; // no IPv6 loopback on this machine
+    };
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut s, _) = l.accept().await.unwrap();
+        let _ = read_head(&mut s).await;
+        let _ = s
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nv6")
+            .await;
+    });
+    let p = proxy(&[("web.shop.localhost", port, OWNER)]).await;
+    let (s, _, body) = get(&p, "web.shop.localhost", "/", "").await;
+    assert_eq!((s, body.as_str()), (200, "v6"));
+}
+
+// A proxy started by a run that then died (or by a test) must not linger: with no live route for the idle time it
+// ends, and while a runner publishes names it stays.
+#[tokio::test]
+async fn the_proxy_ends_itself_after_the_idle_time_without_live_routes_and_stays_while_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let (listeners, port) = bind(&[0]).unwrap();
+    let idle = Duration::from_millis(300);
+    let unused = Routes::at(dir.path().to_path_buf(), alive);
+    let ended = tokio::time::timeout(
+        Duration::from_secs(10),
+        serve(listeners, unused, port, Some(idle)),
+    )
+    .await;
+    assert!(matches!(ended, Ok(Ok(()))), "{ended:?}");
+
+    let used = tempfile::tempdir().unwrap();
+    let table = Routes::at(used.path().to_path_buf(), alive);
+    table
+        .publish(
+            OWNER,
+            vec![Route {
+                hostname: "web.shop.localhost".into(),
+                port: 1,
+                root: "/shop".into(),
+                service: "web".into(),
+                owner: OWNER,
+            }],
+        )
+        .unwrap();
+    let (listeners, port) = bind(&[0]).unwrap();
+    let served = Routes::at(used.path().to_path_buf(), alive);
+    let still = tokio::time::timeout(
+        Duration::from_millis(1500),
+        serve(listeners, served, port, Some(idle)),
+    )
+    .await;
+    assert!(
+        still.is_err(),
+        "a proxy with a live route must keep serving past the idle time"
+    );
+}

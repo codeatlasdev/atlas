@@ -29,6 +29,7 @@ Every run on a detected config prints one line, e.g. `no atlas.yaml: using detec
 |---|---|---|---|
 | `name` | string | **required** | Project name (shown in the TUI, used in copied logs, returned by MCP). |
 | `services` | map | **required** | Service name → [service definition](#services). Order in the file does not matter; Atlas sorts by `depends_on`. |
+| `proxy` | bool | `true` | `false` keeps the project off the [local proxy](cli.md#atlas-proxy): URLs stay `http://localhost:<port>`. |
 | `primary` | service name | the only service with a `port` | The service that gets the project's bare hostname. See [Hostnames](#hostnames). |
 | `pre_command` | string | auto-detect | Shell command run in the background before the dashboard needs dependencies. See [pre_command](#pre_command). |
 | `pre_command_when` | `always` \| `lockfile` | `always` with a `pre_command`; `lockfile` when auto-detecting | When `pre_command` runs. See [pre_command](#pre_command). |
@@ -272,7 +273,7 @@ services:
   docs: { command: bun run docs, port: 3002, host: guide }  # guide.shop.localhost
 ```
 
-`atlas config check` fails when a `host:` takes another service's hostname or `primary` names a service without a `port`. Today the hostname is the service's identity; URLs still use `http://localhost:<port>` until the local proxy serves these names ([#874](https://github.com/codeatlasdev/atlas/issues/874)).
+`atlas config check` fails when a `host:` takes another service's hostname or `primary` names a service without a `port`. While the [local proxy](cli.md#atlas-proxy) runs (`atlas dev` starts it), these names are the URLs: `http://api.shop.localhost` in the TUI's open key, `atlas_status` and the desktop. `proxy: false` keeps a project on `http://localhost:<port>`.
 
 ### Automatic ports
 

@@ -406,6 +406,7 @@ dependencies = [
  "atlas-core",
  "atlas-host",
  "atlas-i18n",
+ "atlas-proxy",
  "atlas-skills",
  "atlas-tui",
  "base64 0.23.1",
@@ -577,6 +578,20 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "tar",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "atlas-proxy"
+version = "1.5.0-alpha.28"
+dependencies = [
+ "atlas-core",
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde_json",
  "tempfile",
  "tokio",
 ]

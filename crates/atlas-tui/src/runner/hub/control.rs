@@ -89,6 +89,8 @@ impl Hub {
         // `agents:` is what the run started with; the next `atlas dev` reads the new one.
         new.agents = cfg.agents.clone();
         *cfg = new;
+        let root = manager.root_dir.clone();
+        crate::runtime::proxy::republish(cfg, &root);
         let mut data = serde_json::to_value(&report).unwrap_or_default();
         data["reloaded"] = true.into();
         ControlResponse::ok(data)

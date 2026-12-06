@@ -1,0 +1,475 @@
+//! `atlas proxy` (#874): one listener per machine that maps a request's `Host` to the port of the right service in
+//! the right checkout. The routes come from the runners (`atlas_core::proxy::Routes`), read on every request, so a
+//! service that starts, moves or stops is served (or not) at once. HTTP/1.1 with WebSocket upgrades; loopback only.
+//!
+//! Every response the proxy writes itself is JSON with a stable `error` code, `x-atlas-proxy: 1` and the next step,
+//! so an agent can tell "the proxy could not reach api" from an answer of api itself.
+
+use std::convert::Infallible;
+use std::io;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::Arc;
+
+use atlas_core::proxy::{Route, Routes};
+use bytes::Bytes;
+use http_body_util::combinators::BoxBody;
+use http_body_util::{BodyExt, Full};
+use hyper::body::Incoming;
+use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
+use hyper::{Request, Response, StatusCode};
+use hyper_util::rt::TokioIo;
+use tokio::net::{TcpListener, TcpStream};
+
+type Body = BoxBody<Bytes, hyper::Error>;
+
+/// The port tried when 80 is taken or needs privileges. Outside the `port: auto` range (20000-29999).
+pub const FALLBACK_PORT: u16 = 7980;
+/// The dashboard of every live route.
+pub const DASHBOARD_HOST: &str = "atlas.localhost";
+/// Requests that went through this many Atlas proxies are a loop (a dev server proxying back to its own name).
+const MAX_HOPS: u32 = 5;
+const HOPS: &str = "x-atlas-hops";
+
+/// Bind the first of `ports` that loopback lets us have: `127.0.0.1`, plus `::1` when the machine has IPv6.
+/// Returns the listeners and the port. Never binds a non-loopback address.
+pub fn bind(ports: &[u16]) -> io::Result<(Vec<std::net::TcpListener>, u16)> {
+    let mut last = io::Error::new(io::ErrorKind::InvalidInput, "no port to try");
+    for &port in ports {
+        let v4 = match std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+            Ok(l) => l,
+            Err(e) => {
+                last = e;
+                continue;
+            }
+        };
+        let port = v4.local_addr()?.port();
+        let mut out = vec![v4];
+        match std::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port)) {
+            Ok(v6) => out.push(v6),
+            Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
+                last = e;
+                continue;
+            }
+            // No IPv6 on this machine: IPv4 loopback is enough.
+            Err(_) => {}
+        }
+        for l in &out {
+            l.set_nonblocking(true)?;
+        }
+        return Ok((out, port));
+    }
+    Err(last)
+}
+
+/// Serve `listeners`, routing through `routes`. With `idle`, return once no live route has existed for that long
+/// (counted from the start, so the runner that launched the proxy has time to publish): a proxy nobody uses never
+/// lingers, whoever started it. `None`: serve until the process ends.
+pub async fn serve(
+    listeners: Vec<std::net::TcpListener>,
+    routes: Routes,
+    port: u16,
+    idle: Option<std::time::Duration>,
+) -> io::Result<()> {
+    let ctx = Arc::new(Ctx { routes, port });
+    let mut tasks = tokio::task::JoinSet::new();
+    for l in listeners {
+        let l = TcpListener::from_std(l)?;
+        let ctx = ctx.clone();
+        tasks.spawn(async move { accept_loop(l, ctx).await });
+    }
+    if let Some(idle) = idle {
+        let ctx = ctx.clone();
+        tasks.spawn(async move {
+            let tick = (idle / 4).clamp(
+                std::time::Duration::from_millis(50),
+                std::time::Duration::from_secs(5),
+            );
+            let mut used_at = std::time::Instant::now();
+            loop {
+                tokio::time::sleep(tick).await;
+                if ctx.routes.live().is_ok_and(|r| !r.is_empty()) {
+                    used_at = std::time::Instant::now();
+                } else if used_at.elapsed() >= idle {
+                    return Ok(());
+                }
+            }
+        });
+    }
+    // The first task to end ends the proxy: the idle watcher, or a listener that failed.
+    match tasks.join_next().await {
+        Some(r) => r.map_err(io::Error::other)?,
+        None => Ok(()),
+    }
+}
+
+struct Ctx {
+    routes: Routes,
+    port: u16,
+}
+
+async fn accept_loop(listener: TcpListener, ctx: Arc<Ctx>) -> io::Result<()> {
+    loop {
+        let (stream, peer) = listener.accept().await?;
+        let ctx = ctx.clone();
+        tokio::spawn(async move {
+            let svc = hyper::service::service_fn(move |req| {
+                let ctx = ctx.clone();
+                async move { Ok::<_, Infallible>(handle(req, peer, &ctx).await) }
+            });
+            let _ = hyper::server::conn::http1::Builder::new()
+                .preserve_header_case(true)
+                .serve_connection(TokioIo::new(stream), svc)
+                .with_upgrades()
+                .await;
+        });
+    }
+}
+
+async fn handle(req: Request<Incoming>, peer: SocketAddr, ctx: &Ctx) -> Response<Body> {
+    let Some(host_header) = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .map(str::to_string)
+    else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "missing_host",
+            "",
+            "the request has no Host header",
+            None,
+        );
+    };
+    let host = host_header
+        .rsplit_once(':')
+        .filter(|(_, p)| p.chars().all(|c| c.is_ascii_digit()))
+        .map_or(host_header.as_str(), |(h, _)| h)
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if host != "localhost" && !host.ends_with(".localhost") {
+        return error(
+            StatusCode::MISDIRECTED_REQUEST,
+            "misdirected_request",
+            &host,
+            "the Atlas proxy only serves *.localhost names",
+            None,
+        );
+    }
+    let hops: u32 = req
+        .headers()
+        .get(HOPS)
+        .and_then(|v| v.to_str().ok()?.parse().ok())
+        .unwrap_or(0);
+    if hops >= MAX_HOPS {
+        return error(
+            StatusCode::LOOP_DETECTED,
+            "loop_detected",
+            &host,
+            "this request came back through the Atlas proxy again and again: a dev server proxies to its own name",
+            Some(
+                "set changeOrigin: true (Vite, webpack-dev-server) on the dev server's proxy so it rewrites Host",
+            ),
+        );
+    }
+    let routes = match ctx.routes.live() {
+        Ok(r) => r,
+        Err(e) => {
+            return error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "routes_unreadable",
+                &host,
+                &e.to_string(),
+                None,
+            );
+        }
+    };
+    let Some(route) = routes.iter().find(|r| r.hostname == host).cloned() else {
+        if host == DASHBOARD_HOST {
+            return dashboard(&routes, ctx.port, wants_html(req.headers()));
+        }
+        let served: Vec<&str> = routes.iter().map(|r| r.hostname.as_str()).collect();
+        return proxy_response(
+            StatusCode::NOT_FOUND,
+            "application/json",
+            json_body(serde_json::json!({
+                "error": "not_found",
+                "host": host,
+                "message": "no running atlas dev serves this name",
+                "next": "start the project with atlas dev, or open atlas.localhost for every name served now",
+                "served": served,
+            })),
+        );
+    };
+    forward(req, peer, &host_header, &route, hops, ctx.port).await
+}
+
+async fn forward(
+    mut req: Request<Incoming>,
+    peer: SocketAddr,
+    host_header: &str,
+    route: &Route,
+    hops: u32,
+    proxy_port: u16,
+) -> Response<Body> {
+    let upgrade = is_upgrade(req.headers());
+    let client_upgrade = upgrade.then(|| hyper::upgrade::on(&mut req));
+    let stream = match connect(route.port).await {
+        Ok(s) => s,
+        Err(e) => return unreachable(route, &e.to_string()),
+    };
+    let (mut sender, conn) = match hyper::client::conn::http1::Builder::new()
+        .preserve_header_case(true)
+        .handshake(TokioIo::new(stream))
+        .await
+    {
+        Ok(x) => x,
+        Err(e) => return unreachable(route, &e.to_string()),
+    };
+    tokio::spawn(conn.with_upgrades());
+
+    let path = req
+        .uri()
+        .path_and_query()
+        .map_or("/".to_string(), |p| p.as_str().to_string());
+    let (mut parts, body) = req.into_parts();
+    parts.uri = match path.parse() {
+        Ok(u) => u,
+        Err(_) => {
+            return error(
+                StatusCode::BAD_REQUEST,
+                "bad_uri",
+                &route.hostname,
+                "unparsable request path",
+                None,
+            );
+        }
+    };
+    strip_hop_by_hop(&mut parts.headers, upgrade);
+    set(
+        &mut parts.headers,
+        "x-forwarded-for",
+        &peer.ip().to_string(),
+    );
+    set(&mut parts.headers, "x-forwarded-host", host_header);
+    set(&mut parts.headers, "x-forwarded-proto", "http");
+    set(
+        &mut parts.headers,
+        "x-forwarded-port",
+        &proxy_port.to_string(),
+    );
+    set(&mut parts.headers, HOPS, &(hops + 1).to_string());
+
+    let mut resp = match sender.send_request(Request::from_parts(parts, body)).await {
+        Ok(r) => r,
+        Err(e) => return unreachable(route, &e.to_string()),
+    };
+    if resp.status() == StatusCode::SWITCHING_PROTOCOLS
+        && let Some(client_upgrade) = client_upgrade
+    {
+        let backend_upgrade = hyper::upgrade::on(&mut resp);
+        tokio::spawn(async move {
+            if let (Ok(client), Ok(backend)) = tokio::join!(client_upgrade, backend_upgrade) {
+                let _ = tokio::io::copy_bidirectional(
+                    &mut TokioIo::new(client),
+                    &mut TokioIo::new(backend),
+                )
+                .await;
+            }
+        });
+        let (parts, _) = resp.into_parts();
+        return Response::from_parts(
+            parts,
+            Full::new(Bytes::new()).map_err(|n| match n {}).boxed(),
+        );
+    }
+    let (mut parts, body) = resp.into_parts();
+    strip_hop_by_hop(&mut parts.headers, false);
+    rewrite_location(&mut parts.headers, route.port, host_header);
+    Response::from_parts(parts, body.boxed())
+}
+
+/// A service that listens only on `::1` (a dev server bound to `localhost` on macOS) is reached too.
+async fn connect(port: u16) -> io::Result<TcpStream> {
+    match TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await {
+        Ok(s) => Ok(s),
+        Err(e4) => TcpStream::connect((Ipv6Addr::LOCALHOST, port))
+            .await
+            .map_err(|_| e4),
+    }
+}
+
+fn unreachable(route: &Route, cause: &str) -> Response<Body> {
+    proxy_response(
+        StatusCode::BAD_GATEWAY,
+        "application/json",
+        json_body(serde_json::json!({
+            "error": "bad_gateway",
+            "host": route.hostname,
+            "service": route.service,
+            "port": route.port,
+            "message": format!("{} is not answering on port {}: {cause}", route.service, route.port),
+            "next": format!("atlas_logs service={} level=error, or atlas dev --status", route.service),
+        })),
+    )
+}
+
+fn is_upgrade(h: &HeaderMap) -> bool {
+    h.contains_key(header::UPGRADE)
+        && h.get_all(header::CONNECTION)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .any(|v| {
+                v.split(',')
+                    .any(|t| t.trim().eq_ignore_ascii_case("upgrade"))
+            })
+}
+
+/// Headers meaningful for one hop only (RFC 9110 7.6.1), plus the ones `Connection` names. An upgrade keeps
+/// `Connection: upgrade` and `Upgrade`, which the backend needs to switch protocols.
+fn strip_hop_by_hop(h: &mut HeaderMap, keep_upgrade: bool) {
+    let named: Vec<HeaderName> = h
+        .get_all(header::CONNECTION)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(',').map(|t| t.trim().to_ascii_lowercase()))
+        .filter(|t| t != "upgrade")
+        .filter_map(|t| HeaderName::from_bytes(t.as_bytes()).ok())
+        .collect();
+    for n in named {
+        h.remove(n);
+    }
+    for n in [
+        "keep-alive",
+        "proxy-connection",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailer",
+        "transfer-encoding",
+    ] {
+        h.remove(n);
+    }
+    if !keep_upgrade {
+        h.remove(header::CONNECTION);
+        h.remove(header::UPGRADE);
+    }
+}
+
+/// A redirect the service builds from its own address (`http://localhost:20001/login`) points back at the name.
+fn rewrite_location(h: &mut HeaderMap, port: u16, host_header: &str) {
+    let Some(loc) = h.get(header::LOCATION).and_then(|v| v.to_str().ok()) else {
+        return;
+    };
+    for origin in [
+        format!("http://localhost:{port}"),
+        format!("http://127.0.0.1:{port}"),
+        format!("http://[::1]:{port}"),
+    ] {
+        if let Some(rest) = loc.strip_prefix(&origin)
+            && (rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))
+        {
+            let new = format!("http://{host_header}{rest}");
+            if let Ok(v) = HeaderValue::from_str(&new) {
+                h.insert(header::LOCATION, v);
+            }
+            return;
+        }
+    }
+}
+
+fn set(h: &mut HeaderMap, name: &'static str, value: &str) {
+    if let Ok(v) = HeaderValue::from_str(value) {
+        h.insert(name, v);
+    }
+}
+
+fn wants_html(h: &HeaderMap) -> bool {
+    h.get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|a| a.contains("text/html"))
+}
+
+fn json_body(v: serde_json::Value) -> Body {
+    Full::new(Bytes::from(v.to_string()))
+        .map_err(|n| match n {})
+        .boxed()
+}
+
+/// A response the proxy writes itself: JSON with a stable `error` code, the host, the cause and the next step.
+fn error(
+    status: StatusCode,
+    code: &str,
+    host: &str,
+    message: &str,
+    next: Option<&str>,
+) -> Response<Body> {
+    let mut v = serde_json::json!({ "error": code, "host": host, "message": message });
+    if let Some(n) = next {
+        v["next"] = n.into();
+    }
+    proxy_response(status, "application/json", json_body(v))
+}
+
+fn proxy_response(status: StatusCode, content_type: &'static str, body: Body) -> Response<Body> {
+    let mut resp = Response::new(body);
+    *resp.status_mut() = status;
+    resp.headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    resp.headers_mut()
+        .insert("x-atlas-proxy", HeaderValue::from_static("1"));
+    resp.headers_mut()
+        .insert(header::VARY, HeaderValue::from_static("Accept"));
+    resp
+}
+
+/// Every live route: JSON for programs, a table of links for a browser (data only, nothing to translate).
+fn dashboard(routes: &[Route], port: u16, html: bool) -> Response<Body> {
+    let base = atlas_core::proxy::State { pid: 0, port };
+    if !html {
+        let rows: Vec<_> = routes
+            .iter()
+            .map(|r| {
+                serde_json::json!({
+                    "hostname": r.hostname, "url": base.url(&r.hostname), "service": r.service,
+                    "root": r.root, "port": r.port,
+                })
+            })
+            .collect();
+        return proxy_response(
+            StatusCode::OK,
+            "application/json",
+            json_body(serde_json::json!({ "proxy": { "port": port }, "routes": rows })),
+        );
+    }
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let rows: String = routes
+        .iter()
+        .map(|r| {
+            let url = esc(&base.url(&r.hostname));
+            format!(
+                "<tr><td><a href=\"{url}\">{url}</a></td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                esc(&r.service),
+                r.port,
+                esc(&r.root.to_string_lossy())
+            )
+        })
+        .collect();
+    let page = format!(
+        "<!doctype html><meta charset=utf-8><title>atlas</title>\
+         <style>body{{font:14px system-ui;margin:2rem}}td{{padding:.2rem 1rem .2rem 0}}</style>\
+         <table>{rows}</table>"
+    );
+    proxy_response(
+        StatusCode::OK,
+        "text/html; charset=utf-8",
+        Full::new(Bytes::from(page)).map_err(|n| match n {}).boxed(),
+    )
+}
+
+#[cfg(test)]
+mod tests;

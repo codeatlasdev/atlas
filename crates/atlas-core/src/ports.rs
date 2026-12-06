@@ -11,14 +11,12 @@ use std::collections::BTreeSet;
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 /// Where automatic ports come from: under the ephemeral ranges of macOS (49152+) and Linux (32768+), above the
 /// defaults dev servers fight over (3000, 5173, 8080), and free of the ports browsers refuse.
 pub const RANGE: (u16, u16) = (20000, 29999);
-const LOCK_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct Lease {
@@ -58,15 +56,21 @@ impl Leases {
         in_use: impl Fn(u16) -> bool,
     ) -> io::Result<u16> {
         let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-        self.locked(|table| {
-            if let Some(l) = table.leases.iter().find(|l| l.root == root && l.service == service) {
+        crate::fs::with_locked_json(&self.dir, "leases", |table: &mut Table| {
+            if let Some(l) = table
+                .leases
+                .iter()
+                .find(|l| l.root == root && l.service == service)
+            {
                 return Ok((l.port, false));
             }
             table.leases.retain(|l| l.root.exists());
             let taken: BTreeSet<u16> = table.leases.iter().map(|l| l.port).collect();
             let (lo, hi) = self.range;
             let span = u32::from(hi - lo) + 1;
-            let start = fnv1a(&[root.to_string_lossy().as_bytes(), b"\0", service.as_bytes()].concat()) % span;
+            let start =
+                fnv1a(&[root.to_string_lossy().as_bytes(), b"\0", service.as_bytes()].concat())
+                    % span;
             let port = (0..span)
                 .map(|i| lo + ((start + i) % span) as u16)
                 .find(|p| !taken.contains(p) && !in_use(*p))
@@ -75,49 +79,13 @@ impl Leases {
                         "no free port left in {lo}-{hi} for {service} (every one is leased or in use)"
                     ))
                 })?;
-            table.leases.push(Lease { port, root: root.clone(), service: service.to_string() });
+            table.leases.push(Lease {
+                port,
+                root: root.clone(),
+                service: service.to_string(),
+            });
             Ok((port, true))
         })
-    }
-
-    /// Run `f` on the table under the directory's lock; the table is saved only when `f` says it changed.
-    fn locked<T>(&self, f: impl FnOnce(&mut Table) -> io::Result<(T, bool)>) -> io::Result<T> {
-        std::fs::create_dir_all(&self.dir)?;
-        let lock = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(self.dir.join("leases.lock"))?;
-        let deadline = Instant::now() + LOCK_WAIT;
-        while !crate::sys::try_lock(&lock)? {
-            if Instant::now() >= deadline {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    format!(
-                        "{} is locked by another atlas",
-                        self.dir.join("leases.lock").display()
-                    ),
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let file = self.dir.join("leases.json");
-        let mut table: Table = match crate::fs::read_replaced(&file) {
-            Ok(b) => serde_json::from_slice(&b).map_err(|e| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("{}: {e}", file.display()),
-                )
-            })?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Table::default(),
-            Err(e) => return Err(e),
-        };
-        let (out, changed) = f(&mut table)?;
-        if changed {
-            let data = serde_json::to_vec_pretty(&table).map_err(io::Error::other)?;
-            crate::fs::write_atomic(&file, &data, crate::fs::Mode::Default)?;
-        }
-        Ok(out)
     }
 }
 

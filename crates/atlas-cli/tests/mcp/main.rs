@@ -52,6 +52,8 @@ impl McpClient {
         let mut cmd = Command::new(BIN);
         // The text of these tests is English whatever language the machine is set to.
         cmd.env("ATLAS_LANG", "en");
+        // A runner `atlas_up` starts inherits this: it must not start a proxy in the developer's real ~/.atlas.
+        cmd.env("ATLAS_PROXY", "0");
         cmd.args(args)
             .envs(envs.iter().copied())
             .stdin(Stdio::piped())
@@ -214,6 +216,7 @@ impl Headless {
         let out = std::fs::File::create(&out_path).unwrap();
         let child = Command::new(BIN)
             .env("ATLAS_LANG", "en")
+            .env("ATLAS_PROXY", "0")
             .args(["dev", "--headless", "--dir", root.to_str().unwrap()])
             .stdin(Stdio::null())
             .stdout(out.try_clone().unwrap())

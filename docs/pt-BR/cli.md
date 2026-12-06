@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "96e08b09898a765cf87e27a8eb432f399a210560"
+source_sha: "3fd6f8ee2cb8b874ca7c5178301166591f8b43d9"
 translation: machine
 ---
 
@@ -252,6 +252,22 @@ atlas init [-d, --dir <DIR>]      # padrão .
 ```
 
 Grava um `atlas.yaml` mínimo (`name:` a partir do diretório mais os serviços detectados, ou um exemplo comentado) e imprime o que detectou. Falha se o `atlas.yaml` já existe. É também assim que você **salva** o que o `atlas dev` [detectou](configuration.md#sem-atlasyaml-config-detectada) em uma pasta sem um: o arquivo é exatamente a configuração que aquela execução usou.
+
+## `atlas proxy`
+
+```text
+atlas proxy start [--json]
+atlas proxy status [--json]
+atlas proxy stop
+```
+
+Um proxy reverso por máquina serve cada serviço em execução no seu [hostname](configuration.md#hostnames): `http://api.shop.localhost` em vez de `http://localhost:20001`. O `atlas dev` o inicia sozinho quando o projeto tem um serviço com `port`, publica os nomes do projeto e os retira quando para; um runner que morre perde os nomes junto com o processo. Sem nenhuma execução usando o proxy por um minuto, ele sai sozinho (`ATLAS_PROXY_IDLE_SECS` muda a espera), e a próxima execução o inicia de novo. Os navegadores resolvem todo nome `*.localhost` para esta máquina, então nada é escrito em `/etc/hosts`.
+
+- Ele escuta só em loopback (`127.0.0.1` e `::1`): na porta 80 quando o sistema deixa um usuário comum usá-la em loopback (Linux com `net.ipv4.ip_unprivileged_port_start` reduzido; o macOS só permite em todas as interfaces, o que o proxy nunca faz), senão na 7980, e as URLs levam essa porta (`http://api.shop.localhost:7980`). `ATLAS_PROXY_PORT` escolhe a porta. Ele nunca pede `sudo`.
+- `status` lista todo nome que ele serve; `http://atlas.localhost` mostra a mesma lista no navegador (`Accept: application/json` recebe JSON).
+- Toda resposta que o próprio proxy escreve é JSON com `x-atlas-proxy: 1`, um `error` estável (`not_found`, `bad_gateway`, `loop_detected`, `misdirected_request`), o host e o próximo passo, então um agente distingue "o proxy não alcançou a api" de uma resposta da própria api. Upgrades de WebSocket (HMR) passam.
+- `proxy: false` no `atlas.yaml`, ou `ATLAS_PROXY=0` em uma execução, mantém o projeto nas portas puras.
+- Um servidor de dev que faz proxy para outro serviço pelo nome define `changeOrigin: true` (Vite, webpack-dev-server); senão a requisição volta para ele mesmo e recebe `508 loop_detected`.
 
 ## `atlas run --heavy`
 

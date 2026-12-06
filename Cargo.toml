@@ -8,6 +8,7 @@ members = [
     "crates/atlas-desktop",
     "crates/atlas-host",
     "crates/atlas-lsp",
+    "crates/atlas-proxy",
     "crates/atlas-term",
     "crates/atlas-setup",
     "crates/atlas-i18n",
@@ -22,6 +23,7 @@ default-members = [
     "crates/atlas-skills",
     "crates/atlas-host",
     "crates/atlas-lsp",
+    "crates/atlas-proxy",
     "crates/atlas-i18n",
 ]
 

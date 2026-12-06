@@ -236,6 +236,9 @@ pub async fn run(
     }
     // Held for the whole run: the singleton lock and the control socket.
     let _lock = lock_or_err(root_dir)?;
+    // After the singleton lock: one runner per checkout owns its names. Before `RunnerLoop` takes `cfg`, so the
+    // status file and MCP see the proxied URLs from the first write.
+    let _published = crate::runtime::proxy::Published::start(&mut cfg, root_dir);
     crate::runtime::last_exit::install_panic_hook(crate::runtime::log_dir(root_dir));
     let guard = Guard::new(&cfg, root_dir);
     let (_control, control_rx) = match ControlServer::bind(root_dir, guard.clone()) {

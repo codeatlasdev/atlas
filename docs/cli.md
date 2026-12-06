@@ -251,6 +251,22 @@ atlas init [-d, --dir <DIR>]      # default .
 
 Writes a minimal `atlas.yaml` (`name:` from the directory plus detected services, or a commented example) and prints what it detected. Fails if `atlas.yaml` already exists. This is also how you **save** what `atlas dev` [detected](configuration.md#no-atlasyaml-detected-config) in a folder without one: the file is exactly the config that run used.
 
+## `atlas proxy`
+
+```text
+atlas proxy start [--json]
+atlas proxy status [--json]
+atlas proxy stop
+```
+
+One reverse proxy per machine serves every running service at its [hostname](configuration.md#hostnames): `http://api.shop.localhost` instead of `http://localhost:20001`. `atlas dev` starts it on its own when the project has a service with a `port`, publishes the project's names, and takes them back when it stops; a runner that dies loses its names with its process. With no run using it for a minute the proxy exits on its own (`ATLAS_PROXY_IDLE_SECS` changes the wait), and the next run starts it again. Browsers resolve every `*.localhost` name to this machine, so nothing is written to `/etc/hosts`.
+
+- It listens on loopback only (`127.0.0.1` and `::1`): port 80 when the system lets a normal user bind it on loopback (Linux with `net.ipv4.ip_unprivileged_port_start` lowered; macOS allows it only on every interface, which the proxy never does), else 7980, and the URLs carry that port (`http://api.shop.localhost:7980`). `ATLAS_PROXY_PORT` picks the port. It never asks for `sudo`.
+- `status` lists every name it serves; `http://atlas.localhost` shows the same list in a browser (`Accept: application/json` gets JSON).
+- Every response the proxy writes itself is JSON with `x-atlas-proxy: 1`, a stable `error` (`not_found`, `bad_gateway`, `loop_detected`, `misdirected_request`), the host and the next step, so an agent tells "the proxy could not reach api" apart from an answer of api. WebSocket upgrades (HMR) go through.
+- `proxy: false` in `atlas.yaml`, or `ATLAS_PROXY=0` for one run, keeps a project on plain ports.
+- A dev server that proxies to another service by name sets `changeOrigin: true` (Vite, webpack-dev-server); otherwise the request comes back to itself and gets `508 loop_detected`.
+
 ## `atlas run --heavy`
 
 ```text

@@ -33,6 +33,7 @@ pub mod install;
 pub mod link;
 pub mod mcp;
 pub mod open;
+pub mod proxy;
 pub mod release;
 pub(crate) mod run_cache;
 pub mod self_update;

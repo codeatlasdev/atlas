@@ -150,6 +150,7 @@ fn quit_on_terminate(
 
 async fn attach(root_dir: &Path, select: &config::SelectionRequest, runner_pid: i64) -> Result<()> {
     let (mut cfg, _) = config::load_or_detect(root_dir)?;
+    crate::runtime::proxy::adopt(&mut cfg, root_dir);
     let mut sub = crate::control::subscribe(root_dir)
         .await
         .map_err(|e| anyhow::anyhow!(e))?;
@@ -236,7 +237,7 @@ fn is_yes(answer: &str) -> bool {
 }
 
 pub async fn run(root_dir: &Path, select: &config::SelectionRequest) -> Result<()> {
-    let (cfg, source) = config::load_or_detect(root_dir)?;
+    let (mut cfg, source) = config::load_or_detect(root_dir)?;
     if source == config::ConfigSource::Detected {
         // Printed before raw mode takes the screen; the splash would wipe it otherwise.
         eprintln!("{}", config::detected_notice(&cfg));
@@ -286,6 +287,8 @@ pub async fn run(root_dir: &Path, select: &config::SelectionRequest) -> Result<(
     }
 
     let _lock = SingletonLock::acquire(&lock_path)?;
+    // The TUI owns this run like a detached runner does: it serves the project's names while it lives.
+    let _published = crate::runtime::proxy::Published::start(&mut cfg, root_dir);
     crate::runtime::last_exit::install_panic_hook(log_dir.clone());
     // Only after the lock: any existing atlas.sock is stale and gets replaced.
     let control =

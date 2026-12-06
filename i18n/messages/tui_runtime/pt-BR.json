@@ -24,6 +24,8 @@
 	"tui_runtime_lock_other": "Outro `atlas dev` está rodando.",
 	"tui_runtime_lock_running": "O `atlas dev` já está rodando. Veja o estado com `atlas dev --status`.",
 	"tui_runtime_lock_running_pid": "O `atlas dev` já está rodando (pid {pid}). Veja o estado com `atlas dev --status`.",
+	"tui_runtime_proxy_conflict": "{hostname} já é servido pelo atlas dev em {root} (pid {pid}); esta execução não o assume",
+	"tui_runtime_proxy_unavailable": "O proxy local não está disponível ({error}); os serviços continuam nas suas portas",
 	"tui_runtime_run_action_done": "ação {label}: concluída",
 	"tui_runtime_run_action_failed": "ação {label}: falhou",
 	"tui_runtime_run_action_line": "[ação {label}] {line}",

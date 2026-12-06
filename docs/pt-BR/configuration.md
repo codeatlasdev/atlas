@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "4410aff08d9fc1b996cf4d392fc80c9f9325a178"
+source_sha: "9cdad961375dd6c85da3d51ad10a9b083788678e"
 translation: machine
 ---
 
@@ -90,7 +90,7 @@ services:
 |---|---|---|---|
 | `command` | string | nenhum | Comando de shell, executado como `sh -c "<command>"` na raiz do projeto (ou em `dir`), então `cd`, `&&`, pipes e redirecionamentos funcionam. **Omitido = gerenciado por fora** (docker, um serviço do sistema): o Atlas nunca o inicia e só observa a `port` dele. |
 | `dir` | string | raiz do projeto | Diretório de trabalho, relativo à raiz do projeto. |
-| `port` | integer (u16) | nenhum | Porta TCP. Usada para sondar prontidão e saúde (um serviço que escuta em `127.0.0.1` **ou** em `::1` conta como no ar: um servidor ligado a `localhost` usa a família que o host resolve primeiro), mostrada na barra lateral, injetada no processo filho como `PORT` e alvo padrão de `open_key`. |
+| `port` | integer (u16) ou `auto` | nenhum | Porta TCP. `auto`: o Atlas dá a este checkout uma porta só dele, veja [Portas automáticas](#portas-automáticas). Usada para sondar prontidão e saúde (um serviço que escuta em `127.0.0.1` **ou** em `::1` conta como no ar: um servidor ligado a `localhost` usa a família que o host resolve primeiro), mostrada na barra lateral, injetada no processo filho como `PORT` e alvo padrão de `open_key`. |
 | `health` | string | nenhum | URL HTTP(S) usada como sonda de saúde no lugar da checagem simples da porta. O Atlas envia um `GET` de verdade (timeout de 2 s, redirecionamentos não seguidos): **2xx e 3xx são saudáveis**; 4xx/5xx, timeouts e erros de conexão não são. `https://` funciona. |
 | `ready_log` | regex | nenhum | Uma linha de stdout/stderr (sem ANSI) que case com esta regex do Rust marca o serviço como pronto. Ela substitui a sonda de porta/health (liveness) desse serviço e satisfaz os dependentes `log_ready`; uma sonda `ready:` continua rodando, com o caminho `http:` relativo resolvido pela `port` do serviço. Precisa ser uma regex válida. |
 | `depends_on` | lista ou map | nenhum | Condição de partida, veja [depends_on](#depends_on). |
@@ -104,6 +104,7 @@ services:
 | `enabled` | bool | `true` | `false` ignora o serviço por completo. Usado sobretudo a partir do `atlas.local.yaml`. |
 | `env` | map string→string | `{}` | Variáveis de ambiente extras só para este serviço. |
 | `open_key` | um caractere | nenhum | Tecla do dashboard que abre o serviço no navegador. |
+| `port_env` | string | nenhum | Outra variável que também recebe a porta, para servidores que não leem `PORT` (`port_env: SERVER_PORT` no Laravel). `PORT` continua definida. |
 | `open_url` | string | `http://localhost:<port>` | URL aberta por `open_key` no lugar da padrão. |
 | `host` | string | o nome do serviço | Substitui o nome do serviço no seu [hostname](#hostnames): `host: www` gera `www.shop.localhost`. |
 | `hide_logs` | bool | `false` | Sem aba própria para este serviço, e as linhas dele ficam fora da aba **Tudo**. Use para infra silenciosa, como bancos de dados. Os logs continuam gravados em `.logs/<name>.log`. |
@@ -274,6 +275,12 @@ services:
 ```
 
 `atlas config check` falha quando um `host:` pega o hostname de outro serviço ou quando `primary` aponta para um serviço sem `port`. Hoje o hostname é a identidade do serviço; as URLs continuam em `http://localhost:<port>` até o proxy local servir esses nomes ([#874](https://github.com/codeatlasdev/atlas/issues/874)).
+
+### Portas automáticas
+
+`port: auto` tira o número da porta das suas mãos. Na primeira vez que um checkout carrega, o Atlas reserva para ele uma porta entre 20000 e 29999 para aquele serviço, partindo de um hash do caminho do checkout e do nome do serviço e pulando portas que outro checkout já tem ou em que algo está escutando. A reserva fica em `~/.atlas/ports/leases.json`, compartilhado por todos os projetos da máquina, e nunca muda enquanto o checkout existir: um restart, um reload ou o dia seguinte dão a mesma porta, então abas abertas e sockets de HMR continuam funcionando. Duas worktrees do mesmo repositório recebem portas diferentes, por isso o `ATLAS_PORT_OFFSET` não mexe em portas `auto`. Apagar o checkout libera as portas dele na próxima reserva. O Atlas nunca mata um processo para liberar uma porta. Qualquer leitura da configuração faz a reserva, inclusive `atlas config check`, então o número que o check mostra é o que o `atlas dev` vai usar.
+
+A porta chega ao serviço como `PORT` (e em `port_env`, quando definido). Um servidor que ignora `PORT` precisa recebê-la na linha de comando até os flags por framework chegarem ([#872](https://github.com/codeatlasdev/atlas/issues/872)). O `atlas.local.yaml` pode trocar um serviço para `port: auto` ou de volta para um número.
 
 ### Serviços remotos
 
@@ -537,7 +544,7 @@ Ou desligue o `globalStore` no projeto (`[install]` `globalStore = false` no `bu
 
 ### Offset de porta
 
-Cada worktree recebe um offset de porta (100, 200, …). Quando `ATLAS_PORT_OFFSET=N` está definido, o atlas soma `N` à `port` de todo serviço, a `tunnel.local_port`, a todo valor de `env` de serviço igual à porta de algum serviço e ao `:<port>` em `open_url`/`health`. Experimente: `ATLAS_PORT_OFFSET=100 atlas config check`. O título da TUI mostra `ports +N`.
+Cada worktree recebe um offset de porta (100, 200, …). Quando `ATLAS_PORT_OFFSET=N` está definido, o atlas soma `N` à `port` de todo serviço, a `tunnel.local_port`, a todo valor de `env` de serviço igual à porta de algum serviço e ao `:<port>` em `open_url`/`health`. Serviços com `port: auto` mantêm a própria reserva e não são deslocados. Experimente: `ATLAS_PORT_OFFSET=100 atlas config check`. O título da TUI mostra `ports +N`.
 
 ## affected
 

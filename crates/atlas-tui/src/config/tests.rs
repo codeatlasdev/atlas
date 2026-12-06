@@ -1528,6 +1528,107 @@ fn a_primary_typo_is_named_with_a_suggestion_and_host_resolves_a_hostname_clash(
     assert_eq!(errors[0].args["hostname"], "api-v1.p.localhost");
 }
 
+// #871 `port: auto`. Each test points HOME at a temp dir so the machine-wide lease table is its own (nextest runs a
+// test per process, so the variable does not leak into another test).
+fn isolated_home() -> TempDir {
+    let home = TempDir::new().unwrap();
+    unsafe { std::env::set_var("HOME", home.path()) };
+    home
+}
+
+#[test]
+fn port_auto_gets_a_stable_port_of_its_own_that_the_offset_leaves_alone() {
+    let _home = isolated_home();
+    let dir = TempDir::new().unwrap();
+    let yaml = "name: p\nservices:\n  api:\n    command: a\n    port: auto\n    env: { API_PORT: \"3000\" }\n  web:\n    command: w\n    port: 3000\n";
+    write_config(&dir, "atlas.yaml", yaml);
+    let (mut cfg, errors) = load_checked(dir.path()).unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    let api = cfg.services["api"].port.unwrap();
+    assert!((20000..=29999).contains(&api), "{api}");
+    assert_eq!(
+        load(dir.path()).unwrap().services["api"].port,
+        Some(api),
+        "same port on every load"
+    );
+
+    crate::config::apply_port_offset(&mut cfg, 100);
+    assert_eq!(
+        cfg.services["api"].port,
+        Some(api),
+        "an auto port is not shifted"
+    );
+    assert_eq!(
+        cfg.services["web"].port,
+        Some(3100),
+        "a fixed port still is"
+    );
+    assert_eq!(
+        cfg.services["api"].env["API_PORT"], "3100",
+        "env equal to a fixed port follows it"
+    );
+}
+
+#[test]
+fn two_checkouts_of_one_project_get_different_auto_ports() {
+    let _home = isolated_home();
+    let yaml = "name: p\nservices:\n  api:\n    command: a\n    port: auto\n";
+    let (a, b) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    write_config(&a, "atlas.yaml", yaml);
+    write_config(&b, "atlas.yaml", yaml);
+    let pa = load(a.path()).unwrap().services["api"].port;
+    let pb = load(b.path()).unwrap().services["api"].port;
+    assert!(pa.is_some() && pb.is_some());
+    assert_ne!(pa, pb);
+}
+
+#[test]
+fn atlas_local_yaml_can_switch_a_service_to_port_auto() {
+    let _home = isolated_home();
+    let dir = TempDir::new().unwrap();
+    write_config(
+        &dir,
+        "atlas.yaml",
+        "name: p\nservices:\n  api:\n    command: a\n    port: 3000\n",
+    );
+    write_config(
+        &dir,
+        "atlas.local.yaml",
+        "services:\n  api:\n    port: auto\n",
+    );
+    let cfg = load(dir.path()).unwrap();
+    assert_ne!(cfg.services["api"].port, Some(3000));
+    assert!(cfg.auto_ports.contains("api"));
+}
+
+#[test]
+fn a_port_that_is_neither_a_number_nor_auto_names_both_choices() {
+    for bad in ["port: automatic", "port: 0", "port: 70000", "port: -1"] {
+        let dir = TempDir::new().unwrap();
+        write_config(
+            &dir,
+            "atlas.yaml",
+            &format!("name: p\nservices:\n  api:\n    command: a\n    {bad}\n"),
+        );
+        let err = format!("{:#}", load(dir.path()).unwrap_err());
+        assert!(
+            err.contains("a port number (1-65535) or `auto`"),
+            "{bad}: {err}"
+        );
+    }
+}
+
+#[test]
+fn the_schema_offers_auto_for_port() {
+    let schema = json_schema();
+    let v: serde_json::Value = serde_json::from_str(&schema).unwrap();
+    assert!(
+        schema.contains("\"auto\""),
+        "{}",
+        v["definitions"]["ServiceDef"]["properties"]["port"]
+    );
+}
+
 // Incident: the repo's own atlas.yaml gave an action the built-in key `S` (#471) and stayed unloadable for weeks:
 // `atlas dev`, `atlas_config` and every MCP control tool refused this project while the gate stayed green (#868).
 // The copy in a temp dir keeps a developer's own atlas.local.yaml out of the check.

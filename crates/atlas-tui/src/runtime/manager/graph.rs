@@ -129,6 +129,15 @@ pub(super) fn mark_awaited_oneshots(
     }
 }
 
+/// The service's `env:`, plus its port under `port_env` when it names one (the spawner still sets `PORT` too).
+fn service_env(def: &crate::config::ServiceDef) -> std::collections::HashMap<String, String> {
+    let mut env = def.env.clone();
+    if let (Some(var), Some(port)) = (&def.port_env, def.port) {
+        env.insert(var.clone(), port.to_string());
+    }
+    env
+}
+
 /// The runtime record of one configured service. `selected`: part of this run's selection
 /// (else it starts `Disabled`); `requested`: named explicitly, so it starts even with
 /// `autostart: false`.
@@ -143,7 +152,7 @@ pub(super) fn managed_service(
         // We track their port for health display but never spawn a child.
         command: def.run_command(),
         dir: def.dir.clone(),
-        env: def.env.clone(),
+        env: service_env(def),
         lock_file: def.lock_file.clone(),
         status: ServiceStatus {
             name: name.to_string(),

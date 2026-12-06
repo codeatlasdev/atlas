@@ -7,6 +7,7 @@
 	"tui_runtime_config_detected_none": "no atlas.yaml: using detected config (no services detected; add one with `atlas -- <command>`); save it with `atlas init`",
 	"tui_runtime_config_missing": "No atlas.yaml found in {dir}. Run `atlas init` to create one.",
 	"tui_runtime_config_parse_failed": "Couldn't parse {file}",
+	"tui_runtime_config_port_lease_failed": "Couldn't give {service} a port for `port: auto`",
 	"tui_runtime_config_read_failed": "Couldn't read {file}",
 	"tui_runtime_deps_failed": "`pre_command` failed: {reason}. Atlas starts the services anyway.",
 	"tui_runtime_deps_installed": "dependencies installed",

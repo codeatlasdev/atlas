@@ -134,3 +134,28 @@ pub(super) async fn until_child_exited(m: &mut ServiceManager, name: &str) {
     }
     panic!("{name}: child still running after the hang ceiling");
 }
+
+// #871: `port_env` hands the port to a server that does not read `PORT` (Laravel's `SERVER_PORT`), and `PORT` stays.
+#[tokio::test]
+async fn port_env_reaches_the_process_next_to_port() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut cfg = one_service_cfg("echo PORTS=$PORT/$SERVER_PORT; sleep 30", Some(24555));
+    cfg.services.get_mut("svc").unwrap().port_env = Some("SERVER_PORT".into());
+    let mut mgr = ServiceManager::new(dir.path().to_path_buf(), &cfg, tx);
+    mgr.start_service("svc").await;
+    let line = tokio::time::timeout(atlas_core::scaling::HANG, async {
+        while let Some(ev) = rx.recv().await {
+            if let ManagerEvent::LogLine { line, .. } = ev
+                && line.starts_with("PORTS=")
+            {
+                return line;
+            }
+        }
+        String::new()
+    })
+    .await
+    .unwrap_or_default();
+    mgr.stop_service("svc").await;
+    assert_eq!(line, "PORTS=24555/24555");
+}

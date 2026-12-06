@@ -29,6 +29,7 @@ pub mod paths;
 pub mod pkgowner;
 pub mod pkgstore;
 pub mod port_owner;
+pub mod ports;
 pub mod probe;
 pub mod procs;
 pub mod progress;

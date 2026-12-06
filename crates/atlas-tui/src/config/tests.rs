@@ -1527,3 +1527,18 @@ fn a_primary_typo_is_named_with_a_suggestion_and_host_resolves_a_hostname_clash(
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].args["hostname"], "api-v1.p.localhost");
 }
+
+// Incident: the repo's own atlas.yaml gave an action the built-in key `S` (#471) and stayed unloadable for weeks:
+// `atlas dev`, `atlas_config` and every MCP control tool refused this project while the gate stayed green (#868).
+// The copy in a temp dir keeps a developer's own atlas.local.yaml out of the check.
+#[test]
+fn the_repos_own_atlas_yaml_passes_validation() {
+    let dir = TempDir::new().unwrap();
+    write_config(&dir, "atlas.yaml", include_str!("../../../../atlas.yaml"));
+    let (_, errors) = load_checked(dir.path()).unwrap();
+    assert!(
+        errors.is_empty(),
+        "{}",
+        render_errors_in("en", &errors, "atlas.yaml")
+    );
+}

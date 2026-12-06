@@ -81,6 +81,8 @@
 	"panel_service_grid_restart_description": "The service stops and starts again. Connections in flight are dropped.",
 	"panel_service_grid_restart_title": "Restart {name}?",
 	"panel_service_grid_terminal": "Terminal",
+	"panel_service_url_open_atlas": "Open {url} in Atlas",
+	"panel_service_url_open_system": "Open {url} in the system browser",
 	"panel_set_up_services": "Set up services",
 	"panel_start_invite_start": "Start",
 	"panel_start_invite_start_the_stack": "Start the stack",

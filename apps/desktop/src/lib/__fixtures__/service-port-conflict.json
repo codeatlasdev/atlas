@@ -5,6 +5,7 @@
 	"cpu": null,
 	"deselected": false,
 	"exit_code": null,
+	"hostname": "t.localhost",
 	"mem_mb": null,
 	"memory_leak": null,
 	"memory_leak_args": null,
@@ -36,5 +37,6 @@
 	"state": "failed",
 	"unhealthy_lines": null,
 	"unhealthy_misses": null,
-	"unhealthy_since": null
+	"unhealthy_since": null,
+	"url": "http://localhost:4321"
 }

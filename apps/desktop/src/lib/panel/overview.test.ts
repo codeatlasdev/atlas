@@ -1,6 +1,14 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import { emptyPanel, lastLines, namesLabel, portsLabel, serviceRows, stackKind } from "./overview.ts";
+import {
+	emptyPanel,
+	hasNamedUrls,
+	lastLines,
+	namesLabel,
+	portsLabel,
+	serviceRows,
+	stackKind,
+} from "./overview.ts";
 
 const def = (name, extra = {}) => ({ name, enabled: true, port: null, depends_on: [], ...extra });
 
@@ -94,5 +102,27 @@ describe("emptyPanel: what the panel says when there are no service rows", () =>
 	test("the headline names the stack without its manifest detail", () => {
 		expect(stackKind("Rust project (Cargo.toml, axum)")).toBe("Rust project");
 		expect(stackKind("Go project")).toBe("Go project");
+	});
+});
+
+describe("named URLs (#880)", () => {
+	const NAMED = "http://web.shop--coral.localhost:7980";
+	test("a live row keeps its own URL; a declared or older-runner row takes the config's", () => {
+		const defs = [
+			def("web", { port: 3000, hostname: "web.shop.localhost", url: "http://web.shop.localhost:7980" }),
+		];
+		const [declared] = serviceRows(defs, undefined, false);
+		expect(declared.url).toBe("http://web.shop.localhost:7980");
+		expect(declared.port).toBe(3000);
+		const [old] = serviceRows(defs, [{ name: "web", state: "running" }], true);
+		expect(old.url).toBe("http://web.shop.localhost:7980");
+		const [own] = serviceRows(defs, [{ name: "web", state: "running", url: NAMED }], true);
+		expect(own.url).toBe(NAMED);
+	});
+	test("the port-shift chip goes away only when a service is reached by name", () => {
+		expect(hasNamedUrls([{ url: NAMED }])).toBe(true);
+		expect(hasNamedUrls([{ url: "http://localhost:3100" }, { url: null }])).toBe(false); // proxy off: ports still matter
+		expect(hasNamedUrls(undefined, [{ url: "http://localhost:3100" }], [{ url: NAMED }])).toBe(true);
+		expect(hasNamedUrls([], undefined)).toBe(false);
 	});
 });

@@ -174,7 +174,7 @@ Each project groups its **git worktrees** in the sidebar. **New worktree** (⌘N
 
 Deleting a worktree stops its stack, runs `worktree.archive`, removes the checkout and deletes the branch unless it is unmerged (then it is kept, and a toast says so). Settings → Workspaces sets the worktree folder and branch name prefix, and **Clean up** lists worktrees with size, last commit and git state. Worktrees created outside Atlas are imported.
 
-Sidebar: glyph = agent state (spinner working, `?` needs you, ✓ done, • idle), **bold** = unread, chips for PR and port offset. ⌘-click selects several; ⌘⇧⌫ deletes the selection or the row under the pointer. **Agents** is a feed of agent events, **Dashboard** a board of agents by state.
+Sidebar: glyph = agent state (spinner working, `?` needs you, ✓ done, • idle), **bold** = unread, chips for PR and port offset (the offset chip is hidden once services have named URLs). Each service card shows its [named URL](cli.md#atlas-proxy) (`http://web.shop--coral.localhost`) with buttons to open it in the app's browser or the system browser and to copy it; a worktree on another machine keeps the port button, opened through an ssh forward, since a `.localhost` name resolves to this machine. ⌘-click selects several; ⌘⇧⌫ deletes the selection or the row under the pointer. **Agents** is a feed of agent events, **Dashboard** a board of agents by state.
 
 ### Plain folders
 

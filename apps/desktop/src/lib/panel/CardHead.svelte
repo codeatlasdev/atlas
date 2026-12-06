@@ -60,7 +60,7 @@
 			{#if service.deselected}<span class="dim">{m.panel_card_head_not_selected()}</span>{/if}
 		</div>
 	</div>
-	{#if def?.target}
+	{#if def?.target && !(service.url && def.target.how === "browser")}
 		{@const t = def.target}
 		<button
 			class="port mono"

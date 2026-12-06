@@ -1142,3 +1142,72 @@ async fn a_local_name_two_routes_flatten_to_is_refused_and_names_both() {
     let (s, _, _) = get(&lan, "web.shop-x.localhost", "/", "").await;
     assert_eq!(s, 200, "each .localhost name still works");
 }
+
+// #880: a browser (the desktop's embedded one, or any) that opens a name nothing serves got raw JSON. It gets the same
+// JSON as a page, with the served names as links; a program (no `text/html` in Accept) keeps the JSON byte for byte.
+#[tokio::test]
+async fn a_browser_gets_the_proxys_own_error_as_a_page_with_links_and_a_program_keeps_the_json() {
+    let port = backend("web").await;
+    let p = proxy(&[("web.shop.localhost", port, OWNER)]).await;
+    let (s, head, body) = get(&p, "api.shop.localhost", "/", "Accept: text/html,*/*\r\n").await;
+    assert_eq!(s, 404);
+    assert!(
+        head.to_ascii_lowercase()
+            .contains("content-type: text/html"),
+        "{head}"
+    );
+    assert!(body.contains("not_found"), "{body}");
+    assert!(
+        body.contains(&format!("href=\"http://web.shop.localhost:{}\"", p.port)),
+        "the served name is a link: {body}"
+    );
+    let (s, head, body) = get(&p, "api.shop.localhost", "/", "").await;
+    assert_eq!(s, 404);
+    assert!(
+        head.to_ascii_lowercase()
+            .contains("content-type: application/json"),
+        "{head}"
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&body).unwrap()["error"],
+        "not_found"
+    );
+    // A page the service itself answers is never rewritten, whatever the browser accepts.
+    let (s, _, body) = get(&p, "web.shop.localhost", "/", "Accept: text/html\r\n").await;
+    assert_eq!(s, 200);
+    assert!(body.starts_with("web host="), "{body}");
+}
+
+// The page reflects the request's Host (client-controlled): every value is escaped, so a name with markup is text.
+// A `502` page carries the same facts as its JSON (state, next step).
+#[tokio::test]
+async fn the_error_page_escapes_what_the_client_sent_and_a_502_page_keeps_its_facts() {
+    let p = proxy(&[]).await;
+    let (s, _, body) = get(
+        &p,
+        "<script>alert(1)</script>.localhost",
+        "/",
+        "Accept: text/html\r\n",
+    )
+    .await;
+    assert_eq!(s, 404);
+    assert!(!body.contains("<script>"), "{body}");
+    assert!(body.contains("&lt;script&gt;"), "{body}");
+
+    let closed = {
+        let l = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let p = proxy(&[("api.shop.localhost", closed, OWNER)]).await;
+    let (s, head, body) = get(&p, "api.shop.localhost", "/", "Accept: text/html\r\n").await;
+    assert_eq!(s, 502);
+    assert!(
+        head.to_ascii_lowercase()
+            .contains("content-type: text/html"),
+        "{head}"
+    );
+    assert!(
+        body.contains("bad_gateway") && body.contains("&quot;next&quot;"),
+        "{body}"
+    );
+}

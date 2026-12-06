@@ -6,6 +6,7 @@
 		"cpu": null,
 		"deselected": false,
 		"exit_code": null,
+		"hostname": "api.t.localhost",
 		"mem_mb": null,
 		"memory_leak": null,
 		"memory_leak_args": null,
@@ -31,7 +32,8 @@
 		"state": "degraded",
 		"unhealthy_lines": null,
 		"unhealthy_misses": null,
-		"unhealthy_since": null
+		"unhealthy_since": null,
+		"url": "http://localhost:3000"
 	},
 	{
 		"adhoc": null,
@@ -40,6 +42,7 @@
 		"cpu": null,
 		"deselected": false,
 		"exit_code": null,
+		"hostname": "web.t.localhost",
 		"mem_mb": null,
 		"memory_leak": null,
 		"memory_leak_args": null,
@@ -62,9 +65,13 @@
 		"ready": null,
 		"restarts": 0,
 		"state": "unhealthy",
-		"unhealthy_lines": ["booting", "stuck in render"],
+		"unhealthy_lines": [
+			"booting",
+			"stuck in render"
+		],
 		"unhealthy_misses": 3,
-		"unhealthy_since": 1700000000
+		"unhealthy_since": 1700000000,
+		"url": "http://localhost:3000"
 	},
 	{
 		"adhoc": null,
@@ -73,6 +80,7 @@
 		"cpu": null,
 		"deselected": false,
 		"exit_code": null,
+		"hostname": "db.t.localhost",
 		"mem_mb": null,
 		"memory_leak": null,
 		"memory_leak_args": null,
@@ -94,6 +102,7 @@
 		"state": "running",
 		"unhealthy_lines": null,
 		"unhealthy_misses": null,
-		"unhealthy_since": null
+		"unhealthy_since": null,
+		"url": "http://localhost:3000"
 	}
 ]

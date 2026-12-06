@@ -60,6 +60,9 @@ pub(super) fn service_json(manager: &ServiceManager, name: &str, state: &Service
         // Whole MB / whole percent: finer values would re-send `rows` every sample.
         "mem_mb": manager.usage(name).map(|u| u.mem >> 20),
         "cpu": manager.usage(name).map(|u| u.cpu.round() as u32),
+        // Where it answers (#880): the same `hostname` / `url` as the status file and `atlas_status`.
+        "hostname": manager.addresses.get(name).map(|a| a.hostname.as_str()),
+        "url": manager.addresses.get(name).and_then(|a| a.url.as_deref()),
     });
     // `ready`, `probe_error`, `unhealthy_*`: the same keys as the status file, plus the codes behind `probe_error` and
     // `memory_leak` (`*_code`, `*_args`).

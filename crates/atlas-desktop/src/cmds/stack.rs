@@ -163,6 +163,7 @@ pub async fn action_run(id: String, target: String, confirmed: bool) -> Result<V
 #[tauri::command]
 pub fn project_config(id: String) -> Result<Value, String> {
     let (root, cfg) = load_for(&id)?;
+    let scope = cfg.address_scope();
     let mut services: Vec<Value> = cfg
         .services
         .iter()
@@ -170,6 +171,8 @@ pub fn project_config(id: String) -> Result<Value, String> {
             let kind = service_kind(n, s);
             json!({
                 "name": n, "port": s.port, "enabled": s.is_enabled(),
+                // Where it answers (#880), as `atlas_config` says: the proxy URL while served, else localhost:<port>.
+                "hostname": scope.hostname(n), "url": scope.address(n, s.port).url,
                 "kind": kind, "open_key": s.open_key.map(|k| k.to_string()),
                 "target": open_target(kind, s),
                 "command": s.command, "dir": s.dir,

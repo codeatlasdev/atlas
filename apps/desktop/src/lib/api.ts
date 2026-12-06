@@ -114,6 +114,9 @@ export type ServiceKind = "web" | "api" | "database" | "cache" | "worker" | "tas
 export interface ServiceDef {
 	name: string;
 	port: number | null;
+	/** Named address (`web.shop.localhost`) and the URL to open it; same values as `atlas_config`. */
+	hostname?: string | null;
+	url?: string | null;
 	enabled: boolean;
 	kind: ServiceKind;
 	/** `open_key` from atlas.yaml: a bare key that opens the service (same as the TUI). */

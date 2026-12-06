@@ -218,6 +218,7 @@ fn poll_event(s: &status::Snapshot) -> Value {
                 "restarts": r.restarts, "note": r.note, "deselected": r.off,
                 "port_conflict": r.port_conflict,
                 "mem_mb": r.mem_mb, "cpu": r.cpu,
+                "hostname": r.hostname, "url": r.url,
                 // Same keys as the runner's `state`/`rows` events (`probe_facts_json`).
                 "ready": r.ready, "probe_error": r.probe_error,
                 "unhealthy_since": r.unhealthy_since, "unhealthy_misses": r.unhealthy_misses,
@@ -420,6 +421,7 @@ mod tests {
             "pid": std::process::id(), "updated_at": now,
             "services": {
                 "web": { "state": "unhealthy", "port": 3000, "unhealthy_since": now - 5,
+                         "hostname": "web.shop--coral.localhost", "url": "http://web.shop--coral.localhost:7980",
                          "unhealthy_misses": 3, "unhealthy_lines": ["boot", "stuck in render"] },
                 "api": { "state": "degraded", "port": 3001, "ready": false,
                          "probe_error": "ready probe failed: GET /ready → 500" },
@@ -442,6 +444,9 @@ mod tests {
         assert_eq!(web["unhealthy_misses"], 3);
         assert_eq!(web["unhealthy_since"], now - 5);
         assert_eq!(web["unhealthy_lines"][1], "stuck in render");
+        // #880: the panel shows and opens where the service answers, for an owner TUI too.
+        assert_eq!(web["hostname"], "web.shop--coral.localhost");
+        assert_eq!(web["url"], "http://web.shop--coral.localhost:7980");
         let api = by("api");
         assert_eq!(api["ready"], false);
         assert!(

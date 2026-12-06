@@ -4,6 +4,8 @@
 	"mobile_projects_search_clear": "Limpar busca",
 	"mobile_projects_search_empty": "Nada corresponde a \"{query}\"",
 	"mobile_projects_search_hint": "Buscar projetos, branches e pastas",
+	"mobile_projects_service_url_copied": "URL copiada",
+	"mobile_projects_service_url_copy": "Copiar URL",
 	"mobile_projects_stack_stop": "Parar",
 	"mobile_projects_stack_stopping": "Parando…",
 	"mobile_projects_worktrees_hide": "Ocultar worktrees",

@@ -156,30 +156,60 @@ export function messagesWatcher(pseudo: boolean) {
 
 const newest = (dir: string) => Math.max(0, ...readdirSync(dir).map((f) => statSync(join(dir, f)).mtimeMs));
 
+/** The newest mtime of any file under `dir` (0 when it does not exist). */
+function newestDeep(dir: string): number {
+	let max = 0;
+	let entries;
+	try {
+		entries = readdirSync(dir, { withFileTypes: true });
+	} catch {
+		return 0;
+	}
+	for (const e of entries) {
+		const p = join(dir, e.name);
+		max = Math.max(max, e.isDirectory() ? newestDeep(p) : statSync(p).mtimeMs);
+	}
+	return max;
+}
+
 /**
- * Whether `src/lib/paraglide` is missing, older than the generated inputs and the project settings, or compiled for the
- * other build kind (a release compile must not keep en-XA from a dev run, nor the reverse).
+ * Whether `src/lib/paraglide` is missing, older than its sources (the catalogs under `i18n/messages`, the surface list,
+ * the generated inputs and the project settings), or compiled for the other build kind (a release compile must not keep
+ * en-XA from a dev run, nor the reverse). `dirs` are the app and repository roots; tests pass their own.
  */
-export function isStale(pseudo = pseudoEnabled()): boolean {
+export function isStale(pseudo = pseudoEnabled(), dirs = { app: root, repo }): boolean {
 	const outdir = paraglideOptions(pseudo).outdir ?? "";
 	let built: number;
 	try {
-		built = statSync(join(root, outdir, "messages.js")).mtimeMs;
-		const runtime = readFileSync(join(root, outdir, "runtime.js"), "utf8");
+		built = statSync(join(dirs.app, outdir, "messages.js")).mtimeMs;
+		const runtime = readFileSync(join(dirs.app, outdir, "runtime.js"), "utf8");
 		if (runtime.includes(`"${PSEUDO_LOCALE}"`) !== pseudo) return true;
 	} catch {
 		return true;
 	}
-	return Math.max(newest(join(root, ".i18n")), newest(join(root, "project.inlang"))) > built;
+	let surfaces = 0;
+	try {
+		surfaces = statSync(join(dirs.repo, "i18n/surfaces.json")).mtimeMs;
+	} catch {}
+	return (
+		Math.max(
+			newestDeep(join(dirs.repo, "i18n/messages")),
+			surfaces,
+			newest(join(dirs.app, ".i18n")),
+			newest(join(dirs.app, "project.inlang")),
+		) > built
+	);
 }
 
 /**
  * Compile the catalogs to `src/lib/paraglide`; with `onlyIfStale`, only when they changed since. Several processes can ask
- * at once (every file of `bun test --parallel` runs the preload): one compiles, the rest wait for it (`compile-lock.ts`).
+ * at once (every file of `bun test --parallel` runs the preload): one generates `.i18n` and compiles, the rest wait for
+ * it (`compile-lock.ts`). Generating outside the lock let four workers write and remove `.i18n/project.inlang` at once
+ * (EPERM in a full gate, #906).
  */
 export async function compileMessages(onlyIfStale = false, pseudo = pseudoEnabled()): Promise<void> {
-	generateMessages(pseudo);
 	const build = async () => {
+		generateMessages(pseudo);
 		const cwd = process.cwd();
 		process.chdir(root);
 		try {

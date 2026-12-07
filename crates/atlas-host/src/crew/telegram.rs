@@ -1081,13 +1081,15 @@ impl TelegramBridge {
             .await;
             return;
         }
-        crate::crew::runner::enqueue(&hub, &hub.crew.store, crewmate, task);
-        hub.broadcast(super::events::task(&crewmate.id, None));
+        // "Queued" goes out before the task can run: a task that fails at once (no engine binary) reports its failure
+        // to the same chat, and the owner read "failed" before "queued" (seen on CI, #900).
         self.reply(
             chat_id,
             &t_in!(self.lang(), "crew_telegram_task_queued", id = task_id),
         )
         .await;
+        crate::crew::runner::enqueue(&hub, &hub.crew.store, crewmate, task);
+        hub.broadcast(super::events::task(&crewmate.id, None));
     }
 
     async fn reply(&self, chat_id: i64, text: &str) {

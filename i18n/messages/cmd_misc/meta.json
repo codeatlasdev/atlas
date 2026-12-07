@@ -28,10 +28,14 @@
 		"distinct": "state word of a check row"
 	},
 	"cmd_misc_dc_host_silent": "Detail of the terminal-host check when hostd does not answer; {why} is the cause.",
+	"cmd_misc_dc_https_off": "atlas doctor: https disabled by env",
+	"cmd_misc_dc_https_ok": "atlas doctor: local CA trusted",
+	"cmd_misc_dc_https_untrusted": "atlas doctor: local CA not trusted",
 	"cmd_misc_dc_name_desktop_app": {
 		"description": "Label of the third check of `atlas doctor`: Atlas Desktop installed and on the CLI's version.",
 		"distinct": "check label, lowercase"
 	},
+	"cmd_misc_dc_name_local_https": "atlas doctor: label of the local HTTPS check",
 	"cmd_misc_dc_name_new_terminal": {
 		"description": "Label of the first check of `atlas doctor`: does a new terminal find `atlas`.",
 		"distinct": "check label, lowercase"

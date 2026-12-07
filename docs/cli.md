@@ -208,6 +208,7 @@ Plain `atlas doctor` checks the install, each with the one command that fixes it
 - **this terminal**: whether `~/.atlas/bin` is on this shell's `PATH` (prints the `export` line).
 - **desktop app**: installed, and on the CLI's version (`atlas update`); missing with a graphical session suggests `atlas desktop`.
 - **terminal host**: whether hostd answers (it starts on demand, so only a warning).
+- **local https**: whether this system trusts the [local proxy](#atlas-proxy)'s CA; until it does, service URLs are http and the fix is `atlas proxy trust` (a warning; `ATLAS_PROXY_TLS=0` reports https as off).
 
 `--hygiene` looks instead at what Atlas and the agents it runs left behind, and the disk it owns. **Look-only by default** (`--dry-run`); `--fix` changes things.
 

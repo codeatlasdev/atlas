@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "bb836847d88bd4afa5f6032bf2118b285211dce3"
+source_sha: "2f24c4a250683e392a7ab29f0e74b0a2e8ee3eab"
 translation: machine
 ---
 
@@ -248,10 +248,10 @@ Tokens são ocultados e o seu diretório home aparece como `~`. No macOS a linha
 ## `atlas init`
 
 ```text
-atlas init [-d, --dir <DIR>]      # padrão .
+atlas init [--dry-run] [--json] [-d, --dir <DIR>]      # padrão .
 ```
 
-Grava um `atlas.yaml` mínimo (`name:` a partir do diretório mais os serviços detectados, ou um exemplo comentado) e imprime o que detectou. Falha se o `atlas.yaml` já existe. É também assim que você **salva** o que o `atlas dev` [detectou](configuration.md#sem-atlasyaml-config-detectada) em uma pasta sem um: o arquivo é exatamente a configuração que aquela execução usou.
+Grava um `atlas.yaml` mínimo (`name:` a partir do diretório mais os serviços detectados, ou um exemplo comentado) e imprime o que detectou. Falha se o `atlas.yaml` já existe. É também assim que você **salva** o que o `atlas dev` [detectou](configuration.md#sem-atlasyaml-config-detectada) em uma pasta sem um: o arquivo é exatamente a configuração que aquela execução usou. O arquivo começa com a [linha do schema](configuration.md#json-schema-autocompletar-no-editor). `--dry-run` imprime o arquivo em vez de gravá-lo (também quando já existe um, para comparar); `--json` imprime `{file, written, yaml, detection}`, em que cada serviço detectado traz seu `dir`, `port` (`null` = `port: auto`), o `env` ligado e o `reason` pelo qual foi escolhido (`apps/web/package.json script dev (vite)`).
 
 ## `atlas url`
 

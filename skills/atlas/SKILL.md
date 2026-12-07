@@ -103,6 +103,8 @@ Prefer doing it yourself through MCP (`atlas_up`, `atlas_reload`, `atlas_restart
 
 ## Editing atlas.yaml
 
+No `atlas.yaml` yet: `atlas init --dry-run --json` shows the file Atlas would write and why it picked each service (monorepo packages, `go.work` modules, `.env.example` peers as `${api.url}`); `atlas init` writes it. Start from that instead of writing services by hand.
+
 1. Read the current file, change only what the task needs.
 2. Run `atlas config check` (prints `OK: ... is valid` or every error, exit `1`). Unknown keys are errors with a "did you mean".
 3. Apply it with `atlas_reload` (only the services whose block changed restart; an invalid file changes nothing and is returned as the error). A stack the developer runs in their own terminal cannot reload: tell them to quit (`q` → `y`) and run `atlas dev` again. `needs_restart` in the answer (`agents`, `infra`, `tunnel`) also needs that.

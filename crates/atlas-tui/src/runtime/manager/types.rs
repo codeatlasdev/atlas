@@ -276,6 +276,8 @@ pub(crate) struct Sched {
     pub(crate) no_probe: bool,
     /// Label of the action that suspended this service.
     pub(crate) paused_by: Option<String>,
+    /// `idle_stop` of an `autostart: on_request` service: stopped after this long without a request (#877).
+    pub(crate) idle_stop: Option<std::time::Duration>,
 }
 
 /// A service with nothing to probe must stay alive this long before it counts
@@ -429,6 +431,10 @@ impl Sched {
             running_since: None,
             no_probe: def.run_command().is_some() && def.has_no_probe(),
             paused_by: None,
+            idle_stop: def
+                .idle_stop
+                .filter(|_| def.starts_on_request())
+                .map(std::time::Duration::from_secs),
         }
     }
 }

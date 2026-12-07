@@ -776,3 +776,36 @@ async fn the_proxy_log_rotates_past_its_cap_and_is_never_created_without_a_logs_
     let _ = get(&q, "api.shop.localhost", "/", "").await;
     assert!(!bare.path().join(".logs").exists());
 }
+
+// `idle_stop` reads the proxy log's mtime as the last request; an HMR socket is one request that stays open, so while
+// an upgraded connection lives the proxy keeps that time fresh (without adding lines), and a page in use never looks
+// idle.
+#[tokio::test]
+async fn an_open_websocket_keeps_the_proxy_log_fresh_without_new_lines() {
+    let root = tempfile::tempdir().unwrap();
+    write_state(root.path(), "running", None);
+    let p = proxy_into(root.path(), backend("api").await, Duration::from_secs(5)).await;
+    let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, p.port))
+        .await
+        .unwrap();
+    s.write_all(b"GET /hmr HTTP/1.1\r\nHost: api.shop.localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+        .await
+        .unwrap();
+    assert!(read_head(&mut s).await.starts_with("HTTP/1.1 101"));
+    let log = root.path().join(".logs/proxy-api.log");
+    let mtime = || std::fs::metadata(&log).unwrap().modified().unwrap();
+    // The 101 line is written once the switch is answered.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !log.exists() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let first = mtime();
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let later = mtime();
+    assert!(
+        later.duration_since(first).unwrap_or_default() >= Duration::from_secs(1),
+        "an open socket must count as activity: {first:?} -> {later:?}"
+    );
+    assert_eq!(access_lines(root.path()).len(), 1, "no line per keep-alive");
+    drop(s);
+}

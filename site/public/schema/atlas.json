@@ -991,6 +991,15 @@
             "null"
           ]
         },
+        "idle_stop": {
+          "description": "With `autostart: on_request`: seconds without a request through the local proxy after which the service is\nstopped again; the next request starts it. Never while a running service depends on it.",
+          "format": "uint64",
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "lock_file": {
           "description": "JSON lock file (path relative to project root) holding `{\"pid\": N}`.\nBefore the service starts, a live process from a previous run that\nstill owns the lock (and lives inside the project root) is terminated\nand the file removed. Example: `lock_file: apps/ai/.mastra/dev.lock`",
           "type": [

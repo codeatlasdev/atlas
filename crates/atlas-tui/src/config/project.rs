@@ -661,6 +661,10 @@ pub struct ServiceDef {
     /// to its name through the local proxy starts it (the request waits for it). Default `true`.
     #[schemars(with = "Option<AutostartSchema>")]
     pub autostart: Option<Autostart>,
+    /// With `autostart: on_request`: seconds without a request through the local proxy after which the service is
+    /// stopped again; the next request starts it. Never while a running service depends on it.
+    #[schemars(range(min = 1))]
+    pub idle_stop: Option<u64>,
     /// Seconds one liveness probe (`health` URL or `port`) may take before it
     /// counts as a miss. Default 2.
     pub health_timeout: Option<u64>,

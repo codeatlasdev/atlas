@@ -137,7 +137,18 @@ impl ServiceManager {
 
         // Env precedence (low→high): login shell < peer URLs (`ATLAS_URL_<SERVICE>`) < env_files < service `env:`
         // < atlas-injected (PORT, FORCE_COLOR, BROWSER below). A peer URL the user sets by hand wins.
-        cmd.envs(atlas_core::login_env::vars());
+        let login = atlas_core::login_env::vars();
+        // HTTPS (#875): Node and Bun add the proxy's local CA to the roots they trust, so a server-side `fetch` of an
+        // https Atlas URL works. Additive (unlike `SSL_CERT_FILE`, which would replace the system bundle); a value the
+        // shell, an env file or `env:` sets wins.
+        if let Some(ca) = crate::runtime::proxy::node_ca()
+            && !login
+                .iter()
+                .any(|(k, _)| k == crate::runtime::proxy::NODE_CA_ENV)
+        {
+            cmd.env(crate::runtime::proxy::NODE_CA_ENV, ca);
+        }
+        cmd.envs(login);
         cmd.envs(crate::config::refs::peer_env(name, &self.addresses));
         cmd.envs(crate::runtime::envfile::layered_env(
             &self.file_env,

@@ -105,6 +105,14 @@ impl Drop for Published {
     }
 }
 
+/// The variable Node and Bun read extra trusted roots from.
+pub const NODE_CA_ENV: &str = "NODE_EXTRA_CA_CERTS";
+
+/// The local CA's certificate when the proxy made one (#875): what services get as `NODE_EXTRA_CA_CERTS`.
+pub fn node_ca() -> Option<std::path::PathBuf> {
+    Some(atlas_core::proxy::ca_cert_path(&atlas_core::proxy::dir())).filter(|p| p.is_file())
+}
+
 /// One route per enabled service with a port, and one per `routes:` entry.
 pub fn routes(cfg: &ProjectConfig, root: &Path, owner: u32) -> Vec<Route> {
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
@@ -209,6 +217,7 @@ mod tests {
         let state = atlas_core::proxy::State {
             pid: std::process::id(),
             port: 7980,
+            ..Default::default()
         };
         atlas_core::proxy::write_state(&dir, &state).unwrap();
         Routes::machine()

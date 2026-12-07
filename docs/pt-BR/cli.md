@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "89ad38dcf0dc3b3c219ac4fa55945141b380ee9e"
+source_sha: "a10b19a3569ec639ddb26f9e64a0fd57b27ed813"
 translation: machine
 ---
 
@@ -269,6 +269,7 @@ atlas proxy status [--json]
 atlas proxy stop
 atlas proxy alias <NAME> <PORT> [--json]
 atlas proxy alias <NAME> --remove
+atlas proxy trust [--print] [--json]
 ```
 
 Um proxy reverso por máquina serve cada serviço em execução no seu [hostname](configuration.md#hostnames): `http://api.shop.localhost` em vez de `http://localhost:20001`. O `atlas dev` o inicia sozinho quando o projeto tem um serviço com `port`, publica os nomes do projeto e os retira quando para; um runner que morre perde os nomes junto com o processo. Sem nenhuma execução usando o proxy por um minuto, ele sai sozinho (`ATLAS_PROXY_IDLE_SECS` muda a espera), e a próxima execução o inicia de novo. Os navegadores resolvem todo nome `*.localhost` para esta máquina, então nada é escrito em `/etc/hosts`.
@@ -281,6 +282,8 @@ Um proxy reverso por máquina serve cada serviço em execução no seu [hostname
 - Um serviço com [`autostart: on_request`](configuration.md#services) é iniciado pela primeira requisição ao nome dele: o proxy pede à execução uma vez (um start é um restart, então as outras requisições do carregamento da página esperam pelo mesmo start) e a requisição recebe a resposta quando o serviço escuta. Só um serviço que a execução não iniciou (`stopped`) é iniciado assim; um que alguém parou (`disabled`) ou que caiu (`failed`) responde o `502` acima. Quando não dá para pedir à execução, o `502` diz o porquê na hora.
 - Toda requisição que ele encaminha vira uma linha em `.logs/proxy-<service>.log` da checkout (`HH:MM:SS [proxy] GET /orders 500 12ms`; o caminho sem a query string, que costuma levar um token; uma geração anterior depois de 2 MB). Leia com `atlas_logs service=proxy:<service>`, ou junto com a saída do serviço.
 - `alias` dá um nome nesta máquina a um backend fora de qualquer projeto: `atlas proxy alias storybook 6006` serve `http://storybook.localhost` e imprime essa URL (iniciando o proxy se preciso); `--json` imprime `{name, hostname, url, port}`. Rodar de novo com outra porta o move; `--remove` o retira. Um alias fica até ser removido (nenhuma execução é dona dele, então o proxy continua rodando enquanto existir um), o `status` o marca como `(alias)` (`alias: true` no `--json`), e um nome que um projeto rodando serve é recusado. Para um backend que pertence a um projeto, use [`routes:`](configuration.md#routes).
+- **HTTPS.** O proxy também responde https, na 443 quando o sistema deixa um usuário comum usá-la no loopback, senão na 7943 (`ATLAS_PROXY_TLS_PORT` escolhe, `ATLAS_PROXY_TLS=0` desliga o https). Os certificados vêm de uma CA local que ele cria no primeiro uso (`~/.atlas/proxy/ca.pem`, chave `ca-key.pem` legível só por você), restrita a `localhost` para não poder assinar mais nada, com um certificado por nome emitido na primeira requisição. HTTP/2 é oferecido; WebSockets (HMR) vão por HTTP/1.1.
+- `trust` faz este sistema confiar nessa CA, o único passo que precisa de você: no macOS ela entra no keychain System (`sudo security add-trusted-cert`), no Linux no bundle do sistema (`update-ca-certificates` ou `update-ca-trust`) e no banco NSS dos navegadores quando existe um, no Windows no repositório raiz do seu usuário (ele pede confirmação). Até lá as URLs continuam `http://`; depois `atlas url`, `atlas_status` e `${api.url}` dão `https://…`, e o carregamento de página de um navegador por http é redirecionado para https (programas sem `Upgrade-Insecure-Requests` continuam recebendo a resposta http). `--print` mostra os comandos e não roda nada. Sem terminal (um agente), não muda nada, imprime `{"needs": "trust", "command": "atlas proxy trust", …}` e sai com `2`. Os serviços recebem `NODE_EXTRA_CA_CERTS` apontando para a CA, então um servidor Node ou Bun consegue chamar uma URL https do Atlas (um valor que você define vence); outros runtimes precisam da CA na confiança deles.
 - Um servidor de dev que faz proxy para outro serviço pelo nome define `changeOrigin: true` (Vite, webpack-dev-server); senão a requisição volta para ele mesmo e recebe `508 loop_detected`.
 
 ## `atlas run --heavy`

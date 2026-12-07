@@ -164,33 +164,82 @@ impl Routes {
     }
 }
 
+/// The local CA's certificate (#875): what `atlas proxy trust` installs and services get as `NODE_EXTRA_CA_CERTS`.
+pub fn ca_cert_path(dir: &Path) -> PathBuf {
+    dir.join("ca.pem")
+}
+
+/// Written by `atlas proxy trust` once the system trusts the CA: the SHA-256 of the `ca.pem` it installed.
+fn trust_marker(dir: &Path) -> PathBuf {
+    dir.join("ca.trusted")
+}
+
+/// Whether `atlas proxy trust` installed the CA that is in `dir` now. A new CA (the files deleted and made again) is
+/// not trusted until it is installed too.
+pub fn ca_trusted(dir: &Path) -> bool {
+    let (Ok(cert), Ok(marker)) = (
+        std::fs::read(ca_cert_path(dir)),
+        std::fs::read_to_string(trust_marker(dir)),
+    ) else {
+        return false;
+    };
+    marker.trim() == sha256_hex(&cert)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(bytes))
+}
+
+/// Record that the CA in `dir` is trusted by the system (after `atlas proxy trust` installed it).
+pub fn mark_trusted(dir: &Path) -> io::Result<()> {
+    let cert = std::fs::read(ca_cert_path(dir))?;
+    crate::fs::write_atomic(
+        &trust_marker(dir),
+        sha256_hex(&cert).as_bytes(),
+        crate::fs::Mode::Default,
+    )
+}
+
 /// `~/.atlas/proxy`: routes, the proxy's state, its lock and log.
 pub fn dir() -> PathBuf {
     crate::paths::atlas_home().join("proxy")
 }
 
 /// What a running proxy publishes about itself.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct State {
     pub pid: u32,
     /// The port it listens on (80 when the OS allowed it).
     pub port: u16,
+    /// The port it answers https on (443 when the OS allowed it), when it serves https (#875).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_port: Option<u16>,
+    /// URLs are `https://`: the proxy serves https and the system trusts its CA (`atlas proxy trust`). Read from the
+    /// files by [`running`], never stored.
+    #[serde(skip)]
+    pub https: bool,
 }
 
 impl State {
-    /// The base of every proxied URL: `http://<host>` on port 80, else `http://<host>:<port>`.
+    /// The base of every proxied URL: `https://<host>[:<tls port>]` once the CA is trusted, else `http://<host>` on
+    /// port 80, else `http://<host>:<port>`.
     pub fn url(&self, hostname: &str) -> String {
-        match self.port {
-            80 => format!("http://{hostname}"),
-            p => format!("http://{hostname}:{p}"),
+        match (self.https, self.tls_port, self.port) {
+            (true, Some(443), _) => format!("https://{hostname}"),
+            (true, Some(p), _) => format!("https://{hostname}:{p}"),
+            (_, _, 80) => format!("http://{hostname}"),
+            (_, _, p) => format!("http://{hostname}:{p}"),
         }
     }
 }
 
-/// The proxy that runs now, if any: its state file names a pid that is still alive.
+/// The proxy that runs now, if any: its state file names a pid that is still alive. `https` says whether its URLs are
+/// https now.
 pub fn running(dir: &Path) -> Option<State> {
     let b = std::fs::read(dir.join("state.json")).ok()?;
-    let s: State = serde_json::from_slice(&b).ok()?;
+    let mut s: State = serde_json::from_slice(&b).ok()?;
+    s.https = s.tls_port.is_some() && ca_trusted(dir);
     crate::sys::pid_alive(s.pid).then_some(s)
 }
 
@@ -363,11 +412,21 @@ mod tests {
     #[test]
     fn a_proxy_on_port_80_leaves_the_port_out_of_its_urls() {
         assert_eq!(
-            State { pid: 1, port: 80 }.url("shop.localhost"),
+            State {
+                pid: 1,
+                port: 80,
+                ..State::default()
+            }
+            .url("shop.localhost"),
             "http://shop.localhost"
         );
         assert_eq!(
-            State { pid: 1, port: 7980 }.url("shop.localhost"),
+            State {
+                pid: 1,
+                port: 7980,
+                ..State::default()
+            }
+            .url("shop.localhost"),
             "http://shop.localhost:7980"
         );
     }
@@ -379,6 +438,7 @@ mod tests {
         let me = State {
             pid: std::process::id(),
             port: 7980,
+            ..State::default()
         };
         write_state(tmp.path(), &me).unwrap();
         assert_eq!(running(tmp.path()), Some(me));
@@ -387,6 +447,7 @@ mod tests {
             &State {
                 pid: u32::MAX - 1,
                 port: 7980,
+                ..State::default()
             },
         )
         .unwrap();
@@ -437,5 +498,47 @@ mod tests {
         assert!(live.unalias("mailpit").unwrap());
         assert!(!live.unalias("mailpit").unwrap());
         assert!(live.live().unwrap().iter().all(|r| r.owner != ALIAS_OWNER));
+    }
+
+    // #875: URLs turn https only when the proxy serves https AND the system trusts the CA that is on disk now; a CA made
+    // again after `atlas proxy trust` is not trusted until it is installed too.
+    #[test]
+    fn urls_turn_https_only_once_the_ca_on_disk_is_trusted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let me = State {
+            pid: std::process::id(),
+            port: 7980,
+            tls_port: Some(7943),
+            ..State::default()
+        };
+        write_state(tmp.path(), &me).unwrap();
+        std::fs::write(ca_cert_path(tmp.path()), "first CA").unwrap();
+        let url = |dir: &Path| running(dir).unwrap().url("shop.localhost");
+        assert_eq!(url(tmp.path()), "http://shop.localhost:7980");
+        mark_trusted(tmp.path()).unwrap();
+        assert_eq!(url(tmp.path()), "https://shop.localhost:7943");
+        std::fs::write(ca_cert_path(tmp.path()), "another CA").unwrap();
+        assert_eq!(
+            url(tmp.path()),
+            "http://shop.localhost:7980",
+            "a new CA is not trusted yet"
+        );
+        // No https listener: http, trusted or not.
+        let plain = State {
+            tls_port: None,
+            ..me
+        };
+        write_state(tmp.path(), &plain).unwrap();
+        mark_trusted(tmp.path()).unwrap();
+        assert_eq!(url(tmp.path()), "http://shop.localhost:7980");
+        assert_eq!(
+            State {
+                https: true,
+                tls_port: Some(443),
+                ..State::default()
+            }
+            .url("shop.localhost"),
+            "https://shop.localhost"
+        );
     }
 }

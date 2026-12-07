@@ -27,6 +27,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 mod access;
 mod facts;
+pub mod tls;
 
 type Body = BoxBody<Bytes, hyper::Error>;
 
@@ -88,6 +89,19 @@ pub struct Settings {
     /// Starts `autostart: on_request` services (`atlas proxy` asks the run's control socket). `None`: such a request
     /// is answered like any service that is not running.
     pub start: Option<Starter>,
+    /// HTTPS (#875): how the TLS listeners passed to [`serve`] answer, and where plain requests are redirected once the
+    /// CA is trusted.
+    pub tls: Option<Tls>,
+}
+
+/// The HTTPS side of the proxy.
+#[derive(Clone)]
+pub struct Tls {
+    pub config: Arc<rustls::ServerConfig>,
+    /// The port the TLS listeners are on (443 when the OS allowed it).
+    pub port: u16,
+    /// `~/.atlas/proxy`: a browser's plain request is redirected to https only while the CA there is trusted.
+    pub dir: PathBuf,
 }
 
 impl Default for Settings {
@@ -96,6 +110,7 @@ impl Default for Settings {
             idle: None,
             hold: HOLD,
             start: None,
+            tls: None,
         }
     }
 }
@@ -107,26 +122,39 @@ const GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 /// Log lines a failure explains itself with.
 const LAST_LINES: usize = 20;
 
-/// Serve `listeners`, routing through `routes`.
+/// Serve `listeners` (plain http) and `tls_listeners` (https, with `settings.tls`), routing through `routes`.
 pub async fn serve(
     listeners: Vec<std::net::TcpListener>,
+    tls_listeners: Vec<std::net::TcpListener>,
     routes: Routes,
     port: u16,
     settings: Settings,
 ) -> io::Result<()> {
     let idle = settings.idle;
+    let acceptor = settings
+        .tls
+        .as_ref()
+        .map(|t| tokio_rustls::TlsAcceptor::from(t.config.clone()));
     let ctx = Arc::new(Ctx {
         routes,
         port,
         hold: settings.hold,
         start: settings.start,
         asked: Mutex::new(HashMap::new()),
+        tls: settings.tls,
     });
     let mut tasks = tokio::task::JoinSet::new();
     for l in listeners {
         let l = TcpListener::from_std(l)?;
         let ctx = ctx.clone();
         tasks.spawn(async move { accept_loop(l, ctx).await });
+    }
+    if let Some(acceptor) = acceptor {
+        for l in tls_listeners {
+            let l = TcpListener::from_std(l)?;
+            let (ctx, acceptor) = (ctx.clone(), acceptor.clone());
+            tasks.spawn(async move { accept_tls_loop(l, acceptor, ctx).await });
+        }
     }
     if let Some(idle) = idle {
         let ctx = ctx.clone();
@@ -161,6 +189,7 @@ struct Ctx {
     /// When each on-request service was last asked to start. A start is a restart for the run, so the requests of
     /// one page load must ask once, not once each; the others wait for the same start.
     asked: Mutex<HashMap<(PathBuf, String), Instant>>,
+    tls: Option<Tls>,
 }
 
 impl Ctx {
@@ -202,7 +231,7 @@ async fn accept_loop(listener: TcpListener, ctx: Arc<Ctx>) -> io::Result<()> {
         tokio::spawn(async move {
             let svc = hyper::service::service_fn(move |req| {
                 let ctx = ctx.clone();
-                async move { Ok::<_, Infallible>(handle(req, peer, &ctx).await) }
+                async move { Ok::<_, Infallible>(handle(req, peer, &ctx, false).await) }
             });
             let _ = hyper::server::conn::http1::Builder::new()
                 .preserve_header_case(true)
@@ -213,12 +242,45 @@ async fn accept_loop(listener: TcpListener, ctx: Arc<Ctx>) -> io::Result<()> {
     }
 }
 
-async fn handle(req: Request<Incoming>, peer: SocketAddr, ctx: &Ctx) -> Response<Body> {
+/// HTTPS: the TLS handshake (certificate by SNI), then HTTP/2 or HTTP/1.1 as the client chose (ALPN). WebSockets go
+/// over HTTP/1.1: the proxy never offers them over HTTP/2, so browsers open a HTTP/1.1 connection for them.
+async fn accept_tls_loop(
+    listener: TcpListener,
+    acceptor: tokio_rustls::TlsAcceptor,
+    ctx: Arc<Ctx>,
+) -> io::Result<()> {
+    loop {
+        let (stream, peer) = listener.accept().await?;
+        let (ctx, acceptor) = (ctx.clone(), acceptor.clone());
+        tokio::spawn(async move {
+            let Ok(stream) = acceptor.accept(stream).await else {
+                return;
+            };
+            let svc = hyper::service::service_fn(move |req| {
+                let ctx = ctx.clone();
+                async move { Ok::<_, Infallible>(handle(req, peer, &ctx, true).await) }
+            });
+            let _ =
+                hyper_util::server::conn::auto::Builder::new(hyper_util::rt::TokioExecutor::new())
+                    .serve_connection_with_upgrades(TokioIo::new(stream), svc)
+                    .await;
+        });
+    }
+}
+
+async fn handle(
+    req: Request<Incoming>,
+    peer: SocketAddr,
+    ctx: &Ctx,
+    secure: bool,
+) -> Response<Body> {
+    // HTTP/2 names the host in `:authority`, not in a `Host` header.
     let Some(host_header) = req
         .headers()
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .map(str::to_string)
+        .or_else(|| req.uri().authority().map(|a| a.as_str().to_string()))
     else {
         return error(
             StatusCode::BAD_REQUEST,
@@ -288,9 +350,12 @@ async fn handle(req: Request<Incoming>, peer: SocketAddr, ctx: &Ctx) -> Response
             })),
         );
     };
+    if !secure && let Some(to) = https_redirect(&req, &host, ctx) {
+        return to;
+    }
     let (method, path) = (req.method().to_string(), req.uri().path().to_string());
     let began = Instant::now();
-    let resp = forward(req, peer, &host_header, &route, hops, ctx).await;
+    let resp = forward(req, peer, &host_header, &route, hops, ctx, secure).await;
     access::record(
         &route.root,
         &route.service,
@@ -302,6 +367,35 @@ async fn handle(req: Request<Incoming>, peer: SocketAddr, ctx: &Ctx) -> Response
     resp
 }
 
+/// A browser's page load over http (`Upgrade-Insecure-Requests: 1` on a GET) goes to https once the CA is trusted.
+/// Programs (curl, agents, `fetch`) send no such header and keep their http answer.
+fn https_redirect(req: &Request<Incoming>, host: &str, ctx: &Ctx) -> Option<Response<Body>> {
+    let tls = ctx.tls.as_ref()?;
+    let wants = req.method() == hyper::Method::GET
+        && req
+            .headers()
+            .get("upgrade-insecure-requests")
+            .is_some_and(|v| v.as_bytes() == b"1");
+    if !wants || !atlas_core::proxy::ca_trusted(&tls.dir) {
+        return None;
+    }
+    let path = req.uri().path_and_query().map_or("/", |p| p.as_str());
+    let to = match tls.port {
+        443 => format!("https://{host}{path}"),
+        p => format!("https://{host}:{p}{path}"),
+    };
+    let mut resp = proxy_response(
+        StatusCode::PERMANENT_REDIRECT,
+        "text/plain; charset=utf-8",
+        Full::new(Bytes::from(to.clone()))
+            .map_err(|n| match n {})
+            .boxed(),
+    );
+    resp.headers_mut()
+        .insert(header::LOCATION, HeaderValue::from_str(&to).ok()?);
+    Some(resp)
+}
+
 async fn forward(
     mut req: Request<Incoming>,
     peer: SocketAddr,
@@ -309,8 +403,12 @@ async fn forward(
     route: &Route,
     hops: u32,
     ctx: &Ctx,
+    secure: bool,
 ) -> Response<Body> {
-    let proxy_port = ctx.port;
+    let proxy_port = match (&ctx.tls, secure) {
+        (Some(t), true) => t.port,
+        _ => ctx.port,
+    };
     let upgrade = is_upgrade(req.headers());
     let client_upgrade = upgrade.then(|| hyper::upgrade::on(&mut req));
     let stream = match connect_held(route, ctx).await {
@@ -345,13 +443,21 @@ async fn forward(
         }
     };
     strip_hop_by_hop(&mut parts.headers, upgrade);
+    // An HTTP/2 request names its host in `:authority`; the HTTP/1.1 backend needs a `Host`.
+    if !parts.headers.contains_key(header::HOST) {
+        set(&mut parts.headers, "host", host_header);
+    }
     set(
         &mut parts.headers,
         "x-forwarded-for",
         &peer.ip().to_string(),
     );
     set(&mut parts.headers, "x-forwarded-host", host_header);
-    set(&mut parts.headers, "x-forwarded-proto", "http");
+    set(
+        &mut parts.headers,
+        "x-forwarded-proto",
+        if secure { "https" } else { "http" },
+    );
     set(
         &mut parts.headers,
         "x-forwarded-port",
@@ -391,7 +497,7 @@ async fn forward(
     }
     let (mut parts, body) = resp.into_parts();
     strip_hop_by_hop(&mut parts.headers, false);
-    rewrite_location(&mut parts.headers, route.port, host_header);
+    rewrite_location(&mut parts.headers, route.port, host_header, secure);
     Response::from_parts(parts, body.boxed())
 }
 
@@ -500,7 +606,7 @@ fn strip_hop_by_hop(h: &mut HeaderMap, keep_upgrade: bool) {
 }
 
 /// A redirect the service builds from its own address (`http://localhost:20001/login`) points back at the name.
-fn rewrite_location(h: &mut HeaderMap, port: u16, host_header: &str) {
+fn rewrite_location(h: &mut HeaderMap, port: u16, host_header: &str, secure: bool) {
     let Some(loc) = h.get(header::LOCATION).and_then(|v| v.to_str().ok()) else {
         return;
     };
@@ -512,7 +618,8 @@ fn rewrite_location(h: &mut HeaderMap, port: u16, host_header: &str) {
         if let Some(rest) = loc.strip_prefix(&origin)
             && (rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))
         {
-            let new = format!("http://{host_header}{rest}");
+            let scheme = if secure { "https" } else { "http" };
+            let new = format!("{scheme}://{host_header}{rest}");
             if let Ok(v) = HeaderValue::from_str(&new) {
                 h.insert(header::LOCATION, v);
             }
@@ -568,7 +675,11 @@ fn proxy_response(status: StatusCode, content_type: &'static str, body: Body) ->
 
 /// Every live route: JSON for programs, a table of links for a browser (data only, nothing to translate).
 fn dashboard(routes: &[Route], port: u16, html: bool) -> Response<Body> {
-    let base = atlas_core::proxy::State { pid: 0, port };
+    let base = atlas_core::proxy::State {
+        pid: 0,
+        port,
+        ..Default::default()
+    };
     if !html {
         let rows: Vec<_> = routes
             .iter()

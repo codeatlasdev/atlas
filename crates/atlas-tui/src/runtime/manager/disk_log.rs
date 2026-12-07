@@ -54,8 +54,13 @@ pub(crate) fn action_service_name(label: &str) -> String {
 
 /// `.logs/` file stem for a service name. Plain services map to themselves;
 /// `action:<label>` maps to `action-<slug>` (label lowercased, every run of
-/// non-alphanumerics collapsed to one `-`), so no label can escape `.logs/`.
+/// non-alphanumerics collapsed to one `-`), so no label can escape `.logs/`;
+/// `proxy:<service>` maps to `proxy-<service>`.
 pub(crate) fn log_file_stem(service: &str) -> String {
+    // `proxy:<service>`: the requests the local proxy forwarded to it (`atlas_core::proxy::access_log`).
+    if let Some(svc) = service.strip_prefix(atlas_core::proxy::ACCESS_LOG_PREFIX) {
+        return format!("proxy-{svc}");
+    }
     let Some(label) = service.strip_prefix(ACTION_PREFIX) else {
         return service.to_string();
     };

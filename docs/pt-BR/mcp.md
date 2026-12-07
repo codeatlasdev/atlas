@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "08219ecefb16057848c0d46dddfb8db7affbdb33"
+source_sha: "9fd71f9b958367ef309b6d065ef3130e7e0a7050"
 translation: machine
 ---
 
@@ -201,7 +201,7 @@ Mostra o fim dos logs de `.logs/`. O ANSI já foi removido. Cada linha retornada
 
 | Argumento | Tipo | Padrão | Notas |
 |---|---|---|---|
-| `service` | string | todos, combinados por horário | Precisa ter um arquivo de log; caso contrário, o erro lista os serviços que têm. Saída de [ação](runtime.md#ações) do projeto: `action:<label>` (por exemplo `action:Run checks`) ou o nome do arquivo `action-run-checks`. `audit`: a [trilha de auditoria](#permissões-do-agente-e-auditoria) das chamadas de controle (`HH:MM:SS agent omp/14.1 restart_service api -> denied: …`); ela nunca é combinada no tail de todos os serviços, e `level` / `since_minutes` não se aplicam a ela. |
+| `service` | string | todos, combinados por horário | Precisa ter um arquivo de log; caso contrário, o erro lista os serviços que têm. As requisições que o [proxy local](cli.md#atlas-proxy) encaminhou a um serviço: `proxy:<service>` (uma linha cada, `HH:MM:SS [proxy] GET /orders 500 12ms`, caminho sem a query string); uma leitura combinada as mostra entre as linhas do próprio serviço. Saída de [ação](runtime.md#ações) do projeto: `action:<label>` (por exemplo `action:Run checks`) ou o nome do arquivo `action-run-checks`. `audit`: a [trilha de auditoria](#permissões-do-agente-e-auditoria) das chamadas de controle (`HH:MM:SS agent omp/14.1 restart_service api -> denied: …`); ela nunca é combinada no tail de todos os serviços, e `level` / `since_minutes` não se aplicam a ela. |
 | `lines` | inteiro 1-2000 | 100 | Quantidade de linhas finais a retornar. |
 | `since_minutes` | inteiro ≥ 0 | nenhum | Só as linhas dos últimos N minutos (pelo prefixo `HH:MM:SS`, horário local, limitado a 24 h). Linhas sem timestamp (continuações de stack trace) são mantidas. |
 | `level` | `error` \| `warn` | nenhum | `error` = só erros; `warn` = avisos e erros. Detectado pelo texto (`error`, `fatal`, `panic`, `warn`, códigos de cor). |

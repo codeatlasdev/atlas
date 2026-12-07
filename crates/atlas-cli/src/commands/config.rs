@@ -49,13 +49,17 @@ pub enum ConfigCommands {
     },
 }
 
-/// `atlas config explain` for a person: one line per value, `key  value  [source]`. Keys and sources are config
-/// identifiers (`atlas.yaml`, `auto`), the same words `--json` uses.
+/// `atlas config explain` for a person: one line per value, `key  value  [source]`, the source as `atlas.yaml:12`
+/// when the line is known. Keys and sources are config identifiers (`atlas.yaml`, `auto`), the same words `--json` uses.
 fn print_explain(v: &serde_json::Value) {
     let show = |x: &serde_json::Value| match x {
         serde_json::Value::String(s) => s.clone(),
         serde_json::Value::Null => "-".into(),
         other => other.to_string(),
+    };
+    let from = |f: &serde_json::Value| match f["line"].as_u64() {
+        Some(line) => format!("{}:{line}", show(&f["source"])),
+        None => show(&f["source"]),
     };
     for (name, svc) in v["services"].as_object().into_iter().flatten() {
         println!("{name}  {}", show(&svc["url"]));
@@ -69,25 +73,21 @@ fn print_explain(v: &serde_json::Value) {
             "depends_on",
         ] {
             let f = &svc[key];
-            println!(
-                "  {key:<11} {}  [{}]",
-                show(&f["value"]),
-                show(&f["source"])
-            );
+            println!("  {key:<11} {}  [{}]", show(&f["value"]), from(f));
         }
         let cmd = &svc["command"];
         println!(
             "  {:<11} {}  [{}]",
             "command",
             show(&cmd["written"]),
-            show(&cmd["source"])
+            from(cmd)
         );
         if cmd["runs"] != cmd["written"] {
             println!("  {:<11} {}", "  runs", show(&cmd["runs"]));
         }
         for (k, e) in svc["env"].as_object().into_iter().flatten() {
             // i18n-ignore: `env` is the config key and the bracket a source identifier, the words `--json` uses
-            println!("  env {k}={}  [{}]", show(&e["value"]), show(&e["source"]));
+            println!("  env {k}={}  [{}]", show(&e["value"]), from(e));
         }
     }
 }

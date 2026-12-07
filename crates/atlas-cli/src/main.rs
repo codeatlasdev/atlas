@@ -57,6 +57,9 @@ enum Commands {
     /// Where a service answers: its URL through the local proxy, or localhost:<port>
     Url(commands::url::UrlArgs),
 
+    /// A public https URL to one running service, through a cloudflared tunnel (webhooks, phones, reviewers)
+    Share(commands::share::ShareArgs),
+
     /// Initialize atlas.yaml for the current project
     Init(commands::init::InitArgs),
 
@@ -286,6 +289,7 @@ async fn run() -> Result<()> {
             | Commands::Heavy { .. }
             | Commands::Proxy { .. }
             | Commands::Url(_)
+            | Commands::Share(_)
     );
 
     if !is_update && !is_mcp {
@@ -302,6 +306,7 @@ async fn run() -> Result<()> {
         Commands::Heavy { command } => command.run().await?,
         Commands::Proxy { command } => command.run().await?,
         Commands::Url(args) => args.run().await?,
+        Commands::Share(args) => args.run().await?,
         Commands::Config { command } => command.run()?,
         Commands::Deploy(args) => args.run().await?,
         Commands::Update(args) => args.run().await?,

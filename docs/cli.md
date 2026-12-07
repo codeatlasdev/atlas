@@ -259,6 +259,14 @@ atlas url <service> [--json] [--running] [-d, --dir <DIR>]
 
 Prints where a service answers, and nothing else, so scripts can use it: `open $(atlas url web)`, `curl "$(atlas url api)/health"`. While `atlas dev` serves the project through the [local proxy](#atlas-proxy) that is the service's name (`http://api.shop.localhost:7980`), else `http://localhost:<port>`. `--json` prints `{service, hostname, url, port, state}` (what the MCP tool [`atlas_url`](mcp.md#atlas_url) returns). Exit codes: `0` printed, `1` the service has no port or (`--running`) is not running, `3` no service has that name (the error lists the real ones).
 
+## `atlas share`
+
+```text
+atlas share <service> [--cloudflare] [--json] [--detach] [--stop] [-d, --dir <DIR>]
+```
+
+A public `https://….trycloudflare.com` URL to one running service, for a webhook, a phone off the network or a reviewer ([#882](https://github.com/codeatlasdev/atlas/issues/882)). It runs a [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) quick tunnel (no account) to the [local proxy](#atlas-proxy) with the service's name as `Host`, so the dev server sees the name it already accepts and nothing restarts. Prints the URL (`--json`: `{service, url, provider, pid}`) and stays open until Ctrl-C, `atlas share <service> --stop`, or `atlas dev` no longer serving the service. `--cloudflare` names the provider (the default and only one today). `--detach` keeps it in the background (output in `.logs/share-<service>.log`) and returns once the URL is known. A service already shared prints its open share. Open shares are in `.logs/.shares.json` and under `shares` in [`atlas_status`](mcp.md#atlas_status). Fails when `atlas dev` does not serve the service through the proxy, or `cloudflared` is not installed; the error says what to run. Agents use [`atlas_share`](mcp.md#atlas_share), denied unless [`agents: { share: allow }`](configuration.md#agents).
+
 ## `atlas proxy`
 
 ```text

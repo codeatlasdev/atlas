@@ -242,6 +242,11 @@
 	"cmd_misc_run_cache_store_failed": "atlas cache: não foi possível salvar o resultado: {error}",
 	"cmd_misc_run_cache_stored": "atlas cache: resultado salvo em {key}",
 	"cmd_misc_run_cache_unusable": "atlas cache: a entrada {key} não pôde ser usada ({error}); executando o comando",
+	"cmd_misc_share_cloudflared_silent": "O cloudflared iniciou mas não mostrou uma URL pública em 45 segundos: verifique a rede, ou rode `cloudflared tunnel --url http://localhost:80` para ver o erro.",
+	"cmd_misc_share_no_cloudflared": "O atlas share precisa do cloudflared: instale (https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) e rode o comando de novo.",
+	"cmd_misc_share_no_url": "O compartilhamento de {service} não informou uma URL pública a tempo; a saída está em {log}.",
+	"cmd_misc_share_none": "{service} não tem compartilhamento aberto.",
+	"cmd_misc_share_not_served": "Nenhum atlas dev em execução serve {service} pelo proxy local, então não há o que compartilhar: inicie com `atlas dev` e rode `atlas share {service}` de novo.",
 	"cmd_misc_url_no_port": "{service} não tem porta, então não tem URL",
 	"cmd_misc_url_not_running": "{service} não está rodando (atlas url --running)",
 	"cmd_misc_url_unknown": "{service} não é um serviço deste projeto. Serviços: {known}"

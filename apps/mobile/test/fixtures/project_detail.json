@@ -69,6 +69,7 @@
     "reason": "no status file",
     "routes": [],
     "running": false,
-    "setup": null
+    "setup": null,
+    "shares": []
   }
 }

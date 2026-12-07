@@ -56,6 +56,7 @@ agents:
   run_action: { deny: [Reset local DB] } # everything except these actions (key or label)
   up: allow                              # atlas_up: start the stack (allow | deny, no list)
   reload: deny                           # atlas_reload: re-read atlas.yaml (allow | deny, no list)
+  share: { allow: [web] }                # atlas_share: a public URL (denied unless allowed here)
 ```
 
 `up` and `reload` act on the whole stack, so they take a bare `allow` or `deny`. Both are allowed unless `control: deny` or their own entry says otherwise: an agent that can restart a service can also start and reload the stack. A denied `atlas_up` with nothing running starts nothing; the refusal is still written to the audit trail.
@@ -94,6 +95,7 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_logs_search`](#atlas_logs_search) | `query`, `service?`, `limit?`, `include_previous?` | no |
 | [`atlas_config`](#atlas_config) | none | no |
 | [`atlas_url`](#atlas_url) | `service` | no |
+| [`atlas_share`](#atlas_share) | `service`, `stop?` | yes (serving the service) |
 | [`atlas_config_explain`](#atlas_config_explain) | `service?` | no |
 | [`atlas_up`](#atlas_up) | `wait_ready?`, `timeout_s?` | no: starts it |
 | [`atlas_reload`](#atlas_reload) | none | yes (a runner) |
@@ -160,13 +162,17 @@ A hung service looks like this (`note` is `unhealthy for 42s: 3 missed probes`):
   "unhealthy_lines": ["12:01:04 [stderr] Error: ETIMEDOUT db.internal:5432", "…"] }
 ```
 
-`tunnel` is `null` when no [SSH tunnel](configuration.md#tunnel) is running; otherwise its `state` uses the same values as services (`failed` while reconnecting). Tunnel ssh output is readable with `atlas_logs` (`service: "tunnel"`).
+`shares` lists the open [public shares](#atlas_share) as `{service, url, provider, pid}` (empty when none). `tunnel` is `null` when no [SSH tunnel](configuration.md#tunnel) is running; otherwise its `state` uses the same values as services (`failed` while reconnecting). Tunnel ssh output is readable with `atlas_logs` (`service: "tunnel"`).
 
 `state` is one of `starting`, `running`, `degraded`, `unhealthy`, `failed`, `stopped`, `disabled` (stopped by a user/agent, or left out of the run), `suspended` (paused by an action). `unhealthy` = the process is alive but stopped answering its health probe (hung; nothing exited, so not `failed`). `degraded` = it answers, but its `ready:` probe fails, the same error keeps repeating in its log, or it is over its `memory_warn` budget; `probe_error` says which. `off: true` marks a service left out of this run by `atlas dev SERVICE…` / `--profile` (state `disabled`): start it with `atlas_start_service`, which clears the flag. When nothing is running: `{"running": false, "reason": "no status file", "hint": "atlas dev is not running; start it with atlas_up"}`. Other reasons: the pid is dead, or the heartbeat is older than 120 s.
 
 ### `atlas_url`
 
 Where one service answers: `{service, hostname, url, port, state}`. `url` is the service's [name](configuration.md#hostnames) through the [local proxy](cli.md#atlas-proxy) while `atlas dev` serves it (`http://api.shop.localhost:7980`), else `http://localhost:<port>`, and `null` for a service without a port. `state` is the service's state in the live run, `null` when `atlas dev` is not running (the URL is then what the config would serve). An unknown name is an error that lists the real ones. Use it instead of guessing `localhost:<port>`; `atlas_status` rows and `atlas_config` services carry the same `hostname` and `url`.
+
+### `atlas_share`
+
+A public `https://….trycloudflare.com` URL to one running service ([#882](https://github.com/codeatlasdev/atlas/issues/882)), for a webhook, a phone off the network or a reviewer: what [`atlas share <service> --detach --json`](cli.md#atlas-share) prints, `{service, url, provider, pid}`. A service already shared returns its open share. `stop: true` closes it (`{service, stopped: true}`). **Denied to agents unless `atlas.yaml` allows it** with `agents: { share: allow }` or `{ share: { allow: [web] } }`, whatever `control:` says: the URL puts the service on the internet. Closing a share is always allowed. Both are recorded in the [audit trail](#audit-trail). Needs `cloudflared` installed and `atlas dev` serving the service through the local proxy.
 
 ### `atlas_config_explain`
 

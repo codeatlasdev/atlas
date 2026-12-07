@@ -46,6 +46,17 @@ pub struct Facts {
     pub gui: bool,
     /// hostd answered the handshake; `Err` carries why not.
     pub hostd: Result<(), Why>,
+    /// Whether the local proxy's URLs are https (#875).
+    pub https: Https,
+}
+
+/// The local proxy's https: on once `atlas proxy trust` installed its CA.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Https {
+    Trusted,
+    Untrusted,
+    /// `ATLAS_PROXY_TLS=0`.
+    Off,
 }
 
 /// Why a probe of the machine failed. The causes this binary words are messages; what the system said (an I/O
@@ -248,6 +259,27 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
             fix: Some("atlas hostd".into()),
         },
     });
+
+    v.push(match f.https {
+        Https::Trusted => Check {
+            name: "local https",
+            status: Status::Ok,
+            detail: t_in!(tag, "cmd_misc_dc_https_ok"),
+            fix: None,
+        },
+        Https::Off => Check {
+            name: "local https",
+            status: Status::Ok,
+            detail: t_in!(tag, "cmd_misc_dc_https_off"),
+            fix: None,
+        },
+        Https::Untrusted => Check {
+            name: "local https",
+            status: Status::Warn,
+            detail: t_in!(tag, "cmd_misc_dc_https_untrusted"),
+            fix: Some("atlas proxy trust".into()),
+        },
+    });
     v
 }
 
@@ -258,6 +290,7 @@ fn label(tag: &str, name: &str) -> String {
         "this terminal" => t_in!(tag, "cmd_misc_dc_name_this_terminal"),
         "desktop app" => t_in!(tag, "cmd_misc_dc_name_desktop_app"),
         "terminal host" => t_in!(tag, "cmd_misc_dc_name_terminal_host"),
+        "local https" => t_in!(tag, "cmd_misc_dc_name_local_https"),
         other => other.to_string(),
     }
 }
@@ -326,6 +359,13 @@ impl Facts {
             app,
             gui,
             hostd,
+            https: if std::env::var("ATLAS_PROXY_TLS").is_ok_and(|v| v.trim() == "0") {
+                Https::Off
+            } else if atlas_core::proxy::ca_trusted(&atlas_core::proxy::dir()) {
+                Https::Trusted
+            } else {
+                Https::Untrusted
+            },
         }
     }
 }
@@ -428,6 +468,7 @@ mod tests {
             gui: true,
             hostd: Ok(()),
             login_error: None,
+            https: Https::Trusted,
         }
     }
 
@@ -584,5 +625,23 @@ mod tests {
             en[0].detail,
             "a new terminal does not find `atlas` (/home/u/.atlas/bin is not on its PATH)"
         );
+    }
+
+    // #875: before `atlas proxy trust` the proxy's URLs stay http, and doctor names the one command that changes it;
+    // a trusted CA and https turned off are both fine.
+    #[test]
+    fn local_https_names_atlas_proxy_trust_until_the_ca_is_trusted() {
+        let mut f = healthy();
+        f.https = Https::Untrusted;
+        let c = evaluate(&f);
+        let h = get(&c, "local https");
+        assert_eq!(h.status, Status::Warn);
+        assert_eq!(h.fix.as_deref(), Some("atlas proxy trust"));
+        for ok in [Https::Trusted, Https::Off] {
+            f.https = ok;
+            let c = evaluate(&f);
+            let h = get(&c, "local https");
+            assert_eq!((h.status, h.fix.as_deref()), (Status::Ok, None), "{ok:?}");
+        }
     }
 }

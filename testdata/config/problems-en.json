@@ -321,5 +321,17 @@
       "services.api.idle_stop: needs `autostart: on_request`: otherwise nothing starts the service again after it stops"
     ],
     "errors": "1 config error:\n  atlas.yaml: services.api.idle_stop: needs `autostart: on_request`: otherwise nothing starts the service again after it stops"
+  },
+  "53 config.route_name_taken": {
+    "display": [
+      "routes.api: 'api' is already a service: give the route another name"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: routes.api: 'api' is already a service: give the route another name"
+  },
+  "54 config.route_port_zero": {
+    "display": [
+      "routes.mailpit: needs the port the backend listens on (1-65535)"
+    ],
+    "errors": "1 config error:\n  atlas.yaml: routes.mailpit: needs the port the backend listens on (1-65535)"
   }
 }

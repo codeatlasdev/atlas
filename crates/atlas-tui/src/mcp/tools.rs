@@ -406,6 +406,7 @@ fn status_json(root: &Path) -> Value {
             "hint": NOT_RUNNING,
         }),
     };
+    v["routes"] = routes_json(root);
     let setup = std::fs::read_to_string(
         crate::runtime::log_dir(root).join(crate::runtime::deps::SETUP_STATUS),
     )
@@ -414,6 +415,25 @@ fn status_json(root: &Path) -> Value {
     .unwrap_or(Value::Null);
     v["setup"] = setup;
     v
+}
+
+/// The project's `routes:` (#881) as `{name, hostname, url, port}`: backends Atlas names but does not run, so they have
+/// no state. Empty when the config cannot be read (the services part of the status says why).
+fn routes_json(root: &Path) -> Value {
+    let Ok((mut cfg, _)) = crate::config::load_or_detect_in(root, atlas_core::lang::DEFAULT) else {
+        return json!([]);
+    };
+    crate::runtime::proxy::adopt(&mut cfg, root);
+    let scope = cfg.address_scope();
+    Value::Array(
+        cfg.routes
+            .iter()
+            .map(|(name, port)| {
+                let a = scope.address(name, Some(*port));
+                json!({ "name": name, "hostname": a.hostname, "url": a.url, "port": port })
+            })
+            .collect(),
+    )
 }
 
 pub(crate) fn status_tool(root: &Path) -> ToolResult {
@@ -1136,6 +1156,22 @@ mod tests {
         let out = call(d.path(), "atlas_status", &json!({})).await.unwrap();
         let v: Value = serde_json::from_str(&out).unwrap();
         assert!(v["last_exit"].is_null(), "{v}");
+    }
+
+    #[test]
+    fn status_lists_the_projects_routes_run_or_no_run() {
+        // #881: `atlas_status` lists the project's `routes:` with their names and URLs, run or no run.
+        let routed = tempfile::TempDir::new().unwrap();
+        std::fs::write(
+            routed.path().join("atlas.yaml"),
+            "name: shop\nservices:\n  api: { command: a, port: 3001 }\nroutes:\n  mailpit: 8025\n",
+        )
+        .unwrap();
+        let status: Value = serde_json::from_str(&status_tool(routed.path()).unwrap()).unwrap();
+        assert_eq!(
+            status["routes"],
+            json!([{ "name": "mailpit", "hostname": "mailpit.shop.localhost", "url": "http://localhost:8025", "port": 8025 }])
+        );
     }
 
     #[tokio::test]

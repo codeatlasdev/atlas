@@ -110,7 +110,7 @@ All tools return text. Failures set `isError: true` with a message the agent can
 
 ### `atlas_status`
 
-Is `atlas dev` running for this project, and what is each service's state? Call this first. When it is **not** running, the answer carries `last_exit`: why the last run ended, written by the runner on its way out (`quit by user`, `stopped by a shutdown request (atlas down)`, `signal SIGTERM from pid 4182`, `signal SIGHUP`, `panic: <message> at <file:line>`, `error: <message>`), or `null` when it left no word (SIGKILL, a power cut, never ran).
+Is `atlas dev` running for this project, and what is each service's state? Call this first. It also lists the project's [`routes:`](configuration.md#routes) as `routes: [{name, hostname, url, port}]` (backends Atlas names but does not run, so they have no state), running or not. When it is **not** running, the answer carries `last_exit`: why the last run ended, written by the runner on its way out (`quit by user`, `stopped by a shutdown request (atlas down)`, `signal SIGTERM from pid 4182`, `signal SIGHUP`, `panic: <message> at <file:line>`, `error: <message>`), or `null` when it left no word (SIGKILL, a power cut, never ran).
 
 ```json
 {

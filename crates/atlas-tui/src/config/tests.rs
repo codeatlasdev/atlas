@@ -1793,6 +1793,46 @@ fn the_atlas_yaml_init_writes_for_each_monorepo_fixture_loads_without_errors() {
     }
 }
 
+// #881: a `routes:` entry is addressable like a service with that port: `${mailpit.url}`, `ATLAS_URL_MAILPIT` and
+// `atlas url mailpit` reach it, and a typo in its name is still an unknown reference.
+#[test]
+fn a_route_is_addressable_by_reference_by_peer_env_and_by_atlas_url() {
+    let dir = TempDir::new().unwrap();
+    write_config(
+        &dir,
+        "atlas.yaml",
+        "name: shop\nservices:\n  api:\n    command: 'mail --smtp ${mailpit.url}'\n    port: 3001\nroutes:\n  mailpit: 8025\n",
+    );
+    let (cfg, errors) = load_checked(dir.path()).unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    let addresses = crate::runtime::manager::addresses_of(&cfg);
+    assert_eq!(
+        crate::config::refs::expand(
+            cfg.services["api"].command.as_deref().unwrap(),
+            Some("api"),
+            &addresses
+        ),
+        "mail --smtp http://localhost:8025"
+    );
+    let env: std::collections::HashMap<_, _> = crate::config::refs::peer_env("api", &addresses)
+        .into_iter()
+        .collect();
+    assert_eq!(env["ATLAS_URL_MAILPIT"], "http://localhost:8025");
+    let url = crate::status::service_url(dir.path(), "mailpit").unwrap();
+    assert_eq!(
+        (url.hostname.as_deref(), url.port),
+        (Some("mailpit.shop.localhost"), Some(8025))
+    );
+
+    write_config(
+        &dir,
+        "atlas.yaml",
+        "name: shop\nservices:\n  api:\n    command: 'mail ${mailpi.url}'\nroutes:\n  mailpit: 8025\n",
+    );
+    let (_, errors) = load_checked(dir.path()).unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+}
+
 // Incident: the repo's own atlas.yaml gave an action the built-in key `S` (#471) and stayed unloadable for weeks:
 // `atlas dev`, `atlas_config` and every MCP control tool refused this project while the gate stayed green (#868).
 // The copy in a temp dir keeps a developer's own atlas.local.yaml out of the check.

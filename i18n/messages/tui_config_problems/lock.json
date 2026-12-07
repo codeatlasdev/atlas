@@ -40,6 +40,8 @@
     "tui_config_problems_remote_host_invalid": "e66212ce20cf",
     "tui_config_problems_remote_port_missing": "7c094d959296",
     "tui_config_problems_remote_ssh_invalid": "846aa2b6202b",
+    "tui_config_problems_route_name_taken": "fe5d24d91fca",
+    "tui_config_problems_route_port_zero": "84ca54160f73",
     "tui_config_problems_size_invalid": "c1020826e255",
     "tui_config_problems_unknown_key": "e86f8d1f2354",
     "tui_config_problems_unknown_key_suggest": "28cf27277104",

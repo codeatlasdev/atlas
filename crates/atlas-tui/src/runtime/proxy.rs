@@ -105,7 +105,7 @@ impl Drop for Published {
     }
 }
 
-/// One route per enabled service with a port.
+/// One route per enabled service with a port, and one per `routes:` entry.
 pub fn routes(cfg: &ProjectConfig, root: &Path, owner: u32) -> Vec<Route> {
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let scope = cfg.address_scope();
@@ -124,6 +124,14 @@ pub fn routes(cfg: &ProjectConfig, root: &Path, owner: u32) -> Vec<Route> {
             })
         })
         .collect();
+    out.extend(cfg.routes.iter().map(|(name, port)| Route {
+        hostname: scope.hostname(name),
+        port: *port,
+        root: root.clone(),
+        service: name.clone(),
+        owner,
+        on_request: false,
+    }));
     out.sort_by(|a, b| a.hostname.cmp(&b.hostname));
     out
 }
@@ -135,7 +143,7 @@ mod tests {
     #[test]
     fn every_enabled_service_with_a_port_is_routed_at_its_hostname() {
         let cfg: ProjectConfig = serde_norway::from_str(
-            "name: shop\nprimary: web\nservices:\n  web: { command: w, port: 3000 }\n  api: { command: a, port: 3001, autostart: on_request }\n  worker: { command: k }\n  old: { command: o, port: 3002, enabled: false }\n",
+            "name: shop\nprimary: web\nservices:\n  web: { command: w, port: 3000 }\n  api: { command: a, port: 3001, autostart: on_request }\n  worker: { command: k }\n  old: { command: o, port: 3002, enabled: false }\nroutes:\n  mailpit: 8025\n",
         )
         .unwrap();
         let got: Vec<(String, u16, String, bool)> = routes(&cfg, Path::new("/shop"), 7)
@@ -150,6 +158,12 @@ mod tests {
                     3001,
                     "api".to_string(),
                     true
+                ),
+                (
+                    "mailpit.shop.localhost".to_string(),
+                    8025,
+                    "mailpit".to_string(),
+                    false
                 ),
                 ("shop.localhost".to_string(), 3000, "web".to_string(), false),
             ]

@@ -36,6 +36,19 @@ pub struct Conflict {
     pub held_by: Route,
 }
 
+/// The owner of a route `atlas proxy alias` added (#881): machine-level, outside any run, so no pid makes it stale. It
+/// stays until `atlas proxy alias <name> --remove`.
+pub const ALIAS_OWNER: u32 = 0;
+
+/// Why [`Routes::alias`] refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AliasError {
+    /// The name cannot be a hostname label.
+    Name,
+    /// A running project serves that hostname.
+    Held(Route),
+}
+
 /// The route table in one directory: [`Routes::machine`] for the real one, [`Routes::at`] for tests.
 pub struct Routes {
     dir: PathBuf,
@@ -59,7 +72,8 @@ impl Routes {
     pub fn publish(&self, owner: u32, routes: Vec<Route>) -> io::Result<Vec<Conflict>> {
         let alive = self.alive;
         crate::fs::with_locked_json(&self.dir, "routes", |t: &mut Table| {
-            t.routes.retain(|r| r.owner != owner && alive(r.owner));
+            t.routes
+                .retain(|r| r.owner != owner && (r.owner == ALIAS_OWNER || alive(r.owner)));
             let mut conflicts = Vec::new();
             for mut r in routes {
                 r.owner = owner;
@@ -85,6 +99,48 @@ impl Routes {
         })
     }
 
+    /// `<name>.localhost` → `port` on this machine, outside any project (`atlas proxy alias`): added, or moved to the
+    /// new port. Refused when a running project serves that name.
+    pub fn alias(&self, name: &str, port: u16) -> io::Result<Result<Route, AliasError>> {
+        let Some(label) = crate::address::label(name).filter(|l| l == name) else {
+            return Ok(Err(AliasError::Name));
+        };
+        let alive = self.alive;
+        let route = Route {
+            hostname: format!("{label}.localhost"),
+            port,
+            root: PathBuf::new(),
+            service: label,
+            owner: ALIAS_OWNER,
+            on_request: false,
+        };
+        crate::fs::with_locked_json(&self.dir, "routes", |t: &mut Table| {
+            if let Some(held) = t
+                .routes
+                .iter()
+                .find(|r| r.hostname == route.hostname && r.owner != ALIAS_OWNER && alive(r.owner))
+            {
+                return Ok((Err(AliasError::Held(held.clone())), false));
+            }
+            t.routes
+                .retain(|r| !(r.hostname == route.hostname && r.owner == ALIAS_OWNER));
+            t.routes.push(route.clone());
+            Ok((Ok(route), true))
+        })
+    }
+
+    /// Remove the alias `name`; `false` when there was none.
+    pub fn unalias(&self, name: &str) -> io::Result<bool> {
+        let hostname = format!("{name}.localhost");
+        crate::fs::with_locked_json(&self.dir, "routes", |t: &mut Table| {
+            let before = t.routes.len();
+            t.routes
+                .retain(|r| !(r.hostname == hostname && r.owner == ALIAS_OWNER));
+            let removed = t.routes.len() != before;
+            Ok((removed, removed))
+        })
+    }
+
     /// The routes whose owner still runs, sorted by hostname. Read-only: stale routes are dropped by the next write.
     pub fn live(&self) -> io::Result<Vec<Route>> {
         let file = self.dir.join("routes.json");
@@ -101,7 +157,7 @@ impl Routes {
         let mut routes: Vec<Route> = table
             .routes
             .into_iter()
-            .filter(|r| (self.alive)(r.owner))
+            .filter(|r| r.owner == ALIAS_OWNER || (self.alive)(r.owner))
             .collect();
         routes.sort_by(|a, b| a.hostname.cmp(&b.hostname));
         Ok(routes)
@@ -335,5 +391,51 @@ mod tests {
         )
         .unwrap();
         assert_eq!(running(tmp.path()), None);
+    }
+
+    // #881: an alias lives outside any run, so no dead pid takes it away; a running project's name is never taken,
+    // and a project that starts later finds the alias holding it.
+    #[test]
+    fn an_alias_survives_without_an_owner_and_never_takes_a_running_projects_name() {
+        let dir = tempfile::tempdir().unwrap();
+        fn none_alive(_: u32) -> bool {
+            false
+        }
+        fn only_7(pid: u32) -> bool {
+            pid == 7
+        }
+        let table = Routes::at(dir.path().to_path_buf(), none_alive);
+        let r = table.alias("mailpit", 8025).unwrap().unwrap();
+        assert_eq!(
+            (r.hostname.as_str(), r.port, r.owner),
+            ("mailpit.localhost", 8025, ALIAS_OWNER)
+        );
+        assert_eq!(
+            table.live().unwrap(),
+            std::slice::from_ref(&r),
+            "no pid is alive and the alias stays"
+        );
+        // Moving it replaces it.
+        assert_eq!(table.alias("mailpit", 8026).unwrap().unwrap().port, 8026);
+        assert_eq!(table.live().unwrap().len(), 1);
+        assert_eq!(table.alias("Mail Pit", 1).unwrap(), Err(AliasError::Name));
+
+        let live = Routes::at(dir.path().to_path_buf(), only_7);
+        let mut shop = route("shop.localhost", 3000);
+        shop.owner = 7;
+        live.publish(7, vec![shop.clone()]).unwrap();
+        assert!(
+            matches!(live.alias("shop", 9), Ok(Err(AliasError::Held(h))) if h.hostname == "shop.localhost")
+        );
+        // A project publishing the alias's name finds it held.
+        let conflicts = live
+            .publish(7, vec![shop, route("mailpit.localhost", 3001)])
+            .unwrap();
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].held_by.owner, ALIAS_OWNER);
+
+        assert!(live.unalias("mailpit").unwrap());
+        assert!(!live.unalias("mailpit").unwrap());
+        assert!(live.live().unwrap().iter().all(|r| r.owner != ALIAS_OWNER));
     }
 }

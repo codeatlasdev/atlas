@@ -131,7 +131,7 @@ pub(super) fn mark_awaited_oneshots(
     }
 }
 
-/// Every service's address, by name.
+/// Every service's address, by name, and every `routes:` entry's (#881): references and `ATLAS_URL_<NAME>` reach both.
 pub(crate) fn addresses_of(
     config: &ProjectConfig,
 ) -> HashMap<String, atlas_core::address::ServiceAddress> {
@@ -140,6 +140,12 @@ pub(crate) fn addresses_of(
         .services
         .iter()
         .map(|(name, def)| (name.clone(), scope.address(name, def.port)))
+        .chain(
+            config
+                .routes
+                .iter()
+                .map(|(name, port)| (name.clone(), scope.address(name, Some(*port)))),
+        )
         .collect()
 }
 

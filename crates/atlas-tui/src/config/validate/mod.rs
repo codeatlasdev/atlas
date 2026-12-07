@@ -82,6 +82,8 @@ pub mod code {
     pub const WARN_AUTOSTART_ON_REQUEST: &str = "config.warn_autostart_on_request";
     pub const ON_REQUEST_NO_PORT: &str = "config.on_request_no_port";
     pub const IDLE_STOP_NEEDS_ON_REQUEST: &str = "config.idle_stop_needs_on_request";
+    pub const ROUTE_NAME_TAKEN: &str = "config.route_name_taken";
+    pub const ROUTE_PORT_ZERO: &str = "config.route_port_zero";
 
     /// Every code above (a test checks that the validators' sources name no other).
     #[cfg(test)]
@@ -135,6 +137,8 @@ pub mod code {
         WARN_AUTOSTART_ON_REQUEST,
         ON_REQUEST_NO_PORT,
         IDLE_STOP_NEEDS_ON_REQUEST,
+        ROUTE_NAME_TAKEN,
+        ROUTE_PORT_ZERO,
     ];
 }
 

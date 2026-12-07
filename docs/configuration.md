@@ -34,6 +34,7 @@ Every run on a detected config prints one line, e.g. `no atlas.yaml: using detec
 | `services` | map | **required** | Service name → [service definition](#services). Order in the file does not matter; Atlas sorts by `depends_on`. |
 | `proxy` | bool | `true` | `false` keeps the project off the [local proxy](cli.md#atlas-proxy): URLs stay `http://localhost:<port>`. |
 | `primary` | service name | the only service with a `port` | The service that gets the project's bare hostname. See [Hostnames](#hostnames). |
+| `routes` | map | `{}` | HTTP backends Atlas does not run but should name: `mailpit: 8025`. See [routes](#routes). |
 | `pre_command` | string | auto-detect | Shell command run in the background before the dashboard needs dependencies. See [pre_command](#pre_command). |
 | `pre_command_when` | `always` \| `lockfile` | `always` with a `pre_command`; `lockfile` when auto-detecting | When `pre_command` runs. See [pre_command](#pre_command). |
 | `profiles` | map | `{}` | Named service groups for `atlas dev --profile NAME`. See [profiles](#profiles). |
@@ -330,6 +331,18 @@ services:
 - A dropped connection is the normal way a forward ends, so without an explicit `restart:` it restarts `always` (backoff and `max_restarts` as usual).
 - The port probe only proves the forward is up; add a `health` URL (or a `ready` probe) to know the remote service itself answers.
 - `ssh` and `host` must be plain words (no spaces, never starting with `-`): they go on an ssh command line.
+
+## routes
+
+A backend Atlas does not start still gets a name: a compose container (Mailpit, Grafana, MinIO's console), a tool someone runs by hand (Storybook), a desktop app with a local port.
+
+```yaml
+routes:
+  mailpit: 8025
+  grafana: 3000
+```
+
+Each entry is addressable like a service with that port: `mailpit.shop.localhost` through the [local proxy](cli.md#atlas-proxy), `${mailpit.url}` in a service's `env:` or `command:`, `ATLAS_URL_MAILPIT` in every service, `atlas url mailpit`, and the `routes` list of `atlas_status`. A route has no state (Atlas does not run it): when nothing listens, the proxy's `502` says so. A route may not share a service's name. A service already gets its name from its `port`, compose-backed and `remote:` ones included; `routes:` is for what has no service block. For a name outside any project, use [`atlas proxy alias`](cli.md#atlas-proxy).
 
 ## profiles
 

@@ -65,7 +65,13 @@ pub fn worktree_label(root: &Path) -> Option<String> {
     if !root.join(".git").is_file() {
         return None;
     }
-    root.file_name().and_then(|n| label(&n.to_string_lossy()))
+    // `.` and `..` (the runner of `atlas dev --detach` gets `--dir .`) have no name of their own: the directory's
+    // real path does. A path with a name keeps it as written (a symlinked checkout is named by its link).
+    let name = root
+        .file_name()
+        .map(ToOwned::to_owned)
+        .or_else(|| root.canonicalize().ok()?.file_name().map(ToOwned::to_owned))?;
+    label(&name.to_string_lossy())
 }
 
 /// The address of one service of one checkout.
@@ -369,5 +375,24 @@ mod tests {
         assert_eq!(worktree_label(&main), None);
         assert_eq!(worktree_label(&linked).as_deref(), Some("coral-reef"));
         assert_eq!(worktree_label(&plain), None);
+    }
+
+    // `atlas dev --detach` starts the runner with `--dir .`, and a path ending in `.` or `..` has no `file_name()`: a
+    // linked worktree's runner called itself by the main checkout's name (`shop.localhost`), took the main checkout's
+    // route and showed its URL as its own. A root like that names the same directory as its absolute path.
+    #[test]
+    fn a_root_ending_in_dot_dot_keeps_the_label_of_the_worktree_it_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let linked = tmp.path().join("coral");
+        std::fs::create_dir_all(linked.join("sub")).unwrap();
+        std::fs::write(
+            linked.join(".git"),
+            "gitdir: ../shop/.git/worktrees/coral\n",
+        )
+        .unwrap();
+        assert_eq!(
+            worktree_label(&linked.join("sub/..")).as_deref(),
+            Some("coral")
+        );
     }
 }

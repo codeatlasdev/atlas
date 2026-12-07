@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- `atlas doctor` checks local https: until this system trusts the local proxy's CA it warns that service URLs are http and names `atlas proxy trust` (`--json`: check `local https`) ([#875](https://github.com/codeatlasdev/atlas/issues/875)).
 - `atlas config explain` (and `atlas_config_explain`) names the line each value is on: `[atlas.yaml:12]`, `line` in `--json` (null when the value is in no file) ([#878](https://github.com/codeatlasdev/atlas/issues/878)).
 - Named URLs in Atlas Desktop and Atlas Mobile: each service card shows where the service answers (`http://web.shop--coral.localhost`), so two worktrees of one project show different URLs; the desktop opens it in its browser or the system browser and copies it, the phone copies it. A worktree on another machine keeps its port button. The proxy's own errors are a readable page in a browser, with the served names as links on a `404` ([#880](https://github.com/codeatlasdev/atlas/issues/880)).
 - `atlas proxy start --lan`: devices on the same network open each served name as one mDNS `.local` label (`web.shop.localhost` → `http://web-shop.local`), announced with `dns-sd` (macOS) or `avahi-publish` (Linux) while a run serves it and withdrawn when it stops. The dev server still gets its `.localhost` `Host`; https and the default proxy stay loopback-only, and the LAN mode ends with the proxy. `atlas proxy status` lists each `lan_url` ([#882](https://github.com/codeatlasdev/atlas/issues/882)).
@@ -33,6 +34,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 ### Fixed
 
 - macOS: Atlas Desktop's browser opens a service's named URL (`http://web.shop.localhost:7980`) instead of "This page can't be reached": App Transport Security now allows plain http to `*.localhost` names, and to no other host.
+- A linked worktree started with `atlas dev --detach` (and so `atlas_up`) kept its own name (`shop--coral.localhost`); it took the main checkout's name instead, so its route clashed with the main checkout's and its status showed the other checkout's URL.
 - Crew on Telegram: the "queued" reply to `/task` always comes before the task's own result; a task that failed at once could report "failed" first ([#911](https://github.com/codeatlasdev/atlas/pull/911)).
 - **The website's changelog no longer shows a blank page when its address has no trailing slash.** `/changelog` (and `/pt-br/changelog`, where a visitor from Brazil is sent) answered 200 with an empty page: the page took the static layer's redirect to `/changelog/` for the page itself. The redirect is now passed on, so both addresses land on the changelog.
 

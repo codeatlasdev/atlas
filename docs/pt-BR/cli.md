@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "e55e90c5875c4ee481efc8e02c0a9dcce7d97564"
+source_sha: "ff65bbb05c1ded0f2ca9d4c9041a4bdc84465631"
 translation: machine
 ---
 
@@ -210,6 +210,7 @@ O `atlas doctor` simples verifica a instalação, cada item com o único comando
 - **este terminal**: se `~/.atlas/bin` está no `PATH` deste shell (imprime a linha `export`).
 - **app desktop**: instalado e na versão da CLI (`atlas update`); ausente em uma sessão gráfica, sugere `atlas desktop`.
 - **host de terminais**: se o hostd responde (ele inicia sob demanda, então é só um aviso).
+- **https local**: se este sistema confia na CA do [proxy local](#atlas-proxy); até confiar, as URLs dos serviços são http e a correção é `atlas proxy trust` (um aviso; com `ATLAS_PROXY_TLS=0` o https aparece como desligado).
 
 O `--hygiene` olha em vez disso o que o Atlas e os agentes que ele roda deixaram para trás, e o disco que ele ocupa. **Só observa por padrão** (`--dry-run`); o `--fix` altera as coisas.
 

@@ -27,7 +27,7 @@
 	import { resumeCommand } from "#lib/agentRegistry.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
-	import { openPreview } from "#lib/stores/browser.svelte.ts";
+	import { openPort } from "#lib/openPort.ts";
 	import { host } from "#lib/host.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -126,25 +126,7 @@
 		void agents.launch(target, s.agent, { resume: s.resume, chat });
 	}
 
-	let forwards = $state<Record<number, number>>({});
-
-	/** In the app's browser, or in the system browser (`external`); remote ports go through an ssh -L forward first. */
-	async function openPort(port: number, external = false) {
-		if (!w) return;
-		let local = port;
-		if (w.hostId) {
-			try {
-				local = forwards[port] ??= await invoke<number>("ssh_forward", {
-					alias: w.hostId.replace(/^ssh:/, ""),
-					port,
-				});
-			} catch (e) {
-				toast.error(errText(e));
-				return;
-			}
-		}
-		void openPreview(w.id, `http://localhost:${local}`, external);
-	}
+	const openAt = (port: number, external = false) => w && openPort(w, port, external);
 
 	// Reading `clk.now` re-renders the labels on each tick; the age itself comes from the real clock (the stamp is only
 	// refreshed on a tick, so it can be older than the render).
@@ -289,7 +271,7 @@
 		<div class="list">
 			{#each rows as r (r.port)}
 				<div class="port" data-port={r.port}>
-					<button class="row" onclick={() => openPort(r.port)}>
+					<button class="row" onclick={() => openAt(r.port)}>
 						<Globe size={12} /><span class="title">:{r.port}</span>
 						{#if r.service}<span class="agent">{r.service}</span>{/if}
 						{#if r.process}<span class="dim">{r.process}</span>{/if}
@@ -298,7 +280,7 @@
 						class="ext"
 						aria-label={m.sidebar_right_open_port_external({ port: r.port })}
 						title={m.sidebar_right_open_external()}
-						onclick={() => openPort(r.port, true)}
+						onclick={() => openAt(r.port, true)}
 					>
 						<ExternalLink size={12} />
 					</button>

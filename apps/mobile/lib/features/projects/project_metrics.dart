@@ -10,6 +10,9 @@ class ServiceRow {
   final String state;
   final int? port;
   final String? health;
+
+  /// The named URL of the service on the machine that runs it; null without a port.
+  final String? url;
   final int restarts;
   final double memMb;
   final double cpu;
@@ -23,6 +26,7 @@ class ServiceRow {
     required this.state,
     this.port,
     this.health,
+    this.url,
     this.restarts = 0,
     this.memMb = 0,
     this.cpu = 0,
@@ -105,6 +109,7 @@ class ProjectSnapshot {
             state: l['state'] as String? ?? 'stopped',
             port: n(l['port'] ?? cfg['port'])?.toInt(),
             health: l['health'] as String?,
+            url: (l['url'] ?? cfg['url']) as String?,
             restarts: n(l['restarts'])?.toInt() ?? 0,
             memMb: n(l['mem_mb'])?.toDouble() ?? 0,
             cpu: n(l['cpu'])?.toDouble() ?? 0,

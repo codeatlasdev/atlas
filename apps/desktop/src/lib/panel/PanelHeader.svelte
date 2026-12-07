@@ -9,7 +9,7 @@
 	import SetupRow from "#lib/components/SetupRow.svelte";
 	import { store, type Live } from "#lib/stores/projects.svelte.ts";
 	import { upLabel } from "./metrics.ts";
-	import { portsLabel } from "./overview.ts";
+	import { hasNamedUrls, portsLabel } from "./overview.ts";
 	import { stateLabel } from "./stateLabel.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -28,6 +28,10 @@
 	} = $props();
 
 	let ports = $derived(portsLabel(cfg?.services ?? []));
+	/** Named URLs make the port shift invisible to the user: the chip only explains ports. */
+	let shifted = $derived(
+		project.port_offset && !(!project.host && hasNamedUrls(live?.services, cfg?.services)),
+	);
 	let modeLabel = $derived(live?.mode ?? project.mode ?? "running");
 	const space = useSpace();
 </script>
@@ -45,9 +49,7 @@
 				{modeLabel}{live.version ? ` · v${live.version}` : ""}
 			</span>{/if}
 		{#if project.branch}<span class="mono">
-				{project.branch}{project.port_offset
-					? ` · ${m.panel_header_ports_offset({ offset: project.port_offset })}`
-					: ""}
+				{project.branch}{shifted ? ` · ${m.panel_header_ports_offset({ offset: project.port_offset })}` : ""}
 			</span>{/if}
 		{#if ports}
 			<span class="mono" title={m.panel_header_ports_of_the_services()}>{ports}</span>

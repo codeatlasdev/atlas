@@ -50,6 +50,8 @@
 	"panel_service_grid_restart_description": "Body of the confirm dialog before restarting a service with the R key.",
 	"panel_service_grid_restart_title": "Title of the confirm dialog before restarting a service. {name} is the service.",
 	"panel_service_grid_terminal": "Name of the terminal button of a service card, and the tab label when the service has no name.",
+	"panel_service_url_open_atlas": "Accessible name and tooltip of the button on a service card that opens its URL in Atlas's own browser tab; {url} is the service's address.",
+	"panel_service_url_open_system": "Accessible name and tooltip of the button on a service card that opens its URL in the system browser; {url} is the service's address.",
 	"panel_set_up_services": "Button label in the <Button> component, in Panel (apps/desktop/src/lib/panel/Panel.svelte). Extracted by i18n:extract: refine this description on review.",
 	"panel_start_invite_start": "Button label in the <Button> component, in StartInvite (apps/desktop/src/lib/panel/StartInvite.svelte). Extracted by i18n:extract: refine this description on review.",
 	"panel_start_invite_start_the_stack": "Text in a <b> element, in StartInvite (apps/desktop/src/lib/panel/StartInvite.svelte). Extracted by i18n:extract: refine this description on review.",

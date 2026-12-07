@@ -6,6 +6,7 @@
 		"cpu": null,
 		"deselected": false,
 		"exit_code": null,
+		"hostname": "api.t.localhost",
 		"mem_mb": null,
 		"memory_leak": "leak suspected: +660 MB over 11 reloads",
 		"memory_leak_args": {
@@ -50,7 +51,8 @@
 		"state": "degraded",
 		"unhealthy_lines": null,
 		"unhealthy_misses": null,
-		"unhealthy_since": null
+		"unhealthy_since": null,
+		"url": null
 	},
 	{
 		"adhoc": null,
@@ -59,6 +61,7 @@
 		"cpu": null,
 		"deselected": false,
 		"exit_code": null,
+		"hostname": "web.t.localhost",
 		"mem_mb": null,
 		"memory_leak": null,
 		"memory_leak_args": null,
@@ -80,6 +83,7 @@
 		"state": "running",
 		"unhealthy_lines": null,
 		"unhealthy_misses": null,
-		"unhealthy_since": null
+		"unhealthy_since": null,
+		"url": null
 	}
 ]

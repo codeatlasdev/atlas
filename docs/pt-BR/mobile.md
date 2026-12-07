@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "a0315da50e9179767729402b98cb3bdbf7686995"
+source_sha: "2e03e873023c1d67ff793da44ad32b75560528d6"
 translation: machine
 ---
 
@@ -72,6 +72,8 @@ Um caminho para a conexão e outro para os estados, para que uma tela nova não 
 | `branch` | o branch do HEAD do checkout; `null` com HEAD solto ou fora do git |
 | `worktree` | `true` para uma worktree vinculada (o `.git` dela é um arquivo apontando para `<principal>/.git/worktrees/<nome>`), para o celular agrupá-la sob `repo` |
 | `pinned` | o fixado da entrada do registro (`false` quando ausente) |
+
+Cada entrada de `services` é uma linha do `atlas_status`, então traz o `hostname` e a `url` do serviço ([URL com nome](cli.md#atlas-proxy), `null` sem porta). O celular mostra a URL abaixo do serviço e copia; não abre, porque um nome `.localhost` resolve no computador, não no celular.
 
 Entradas cuja pasta não existe mais no disco são omitidas. As stacks das entradas são consultadas em paralelo.
 

@@ -3,6 +3,7 @@
 	import type { ServiceDef } from "#lib/api.ts";
 	import type { Service } from "#lib/stores/projects.svelte.ts";
 	import CardHead from "./CardHead.svelte";
+	import CardUrl from "./CardUrl.svelte";
 	import CardActions from "./CardActions.svelte";
 	import CardSpark from "./CardSpark.svelte";
 	import { isAlive, problemText } from "./serviceState.ts";
@@ -23,6 +24,8 @@
 		onterminal,
 		onaction,
 		onopen,
+		onopenurl,
+		oncopyurl,
 		onkeynav,
 	}: {
 		projectId: string;
@@ -41,6 +44,9 @@
 		onterminal: () => void;
 		onaction: (cmd: "start_service" | "stop_service" | "restart_service") => void;
 		onopen: () => void;
+		/** Open the service's named URL in Atlas's browser, or in the system browser (`external`). */
+		onopenurl: (external: boolean) => void;
+		oncopyurl: () => void;
 		/** Arrow/Home/End navigation, handled by the grid. */
 		onkeynav: (e: KeyboardEvent) => void;
 	} = $props();
@@ -78,6 +84,10 @@
 	{onfocus}
 >
 	<CardHead {service} {def} {busy} {onopen} />
+
+	{#if service.url}
+		<CardUrl url={service.url} onopen={onopenurl} oncopy={oncopyurl} />
+	{/if}
 
 	{#if reason}
 		<div class="reason" title={reason}>

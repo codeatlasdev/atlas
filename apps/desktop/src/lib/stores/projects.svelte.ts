@@ -23,6 +23,10 @@ export interface Service extends MemoryRow {
 	exit_code: number | null;
 	restarts: number;
 	note: string | null;
+	/** Where the service answers: `hostname` (`web.shop.localhost`), `url` (its proxy URL, else `http://localhost:<port>`; null without a port). */
+	hostname?: string | null;
+	url?: string | null;
+	port?: number | null;
 	paused_by?: string | null;
 	deselected?: boolean;
 	completed_ok?: boolean;
@@ -48,6 +52,8 @@ function rowChanged(a: Service, b: Service): boolean {
 		a.exit_code !== b.exit_code ||
 		a.restarts !== b.restarts ||
 		a.note !== b.note ||
+		a.url !== b.url ||
+		a.hostname !== b.hostname ||
 		a.paused_by !== b.paused_by ||
 		a.deselected !== b.deselected ||
 		a.completed_ok !== b.completed_ok ||

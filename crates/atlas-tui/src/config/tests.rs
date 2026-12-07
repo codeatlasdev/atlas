@@ -1792,3 +1792,18 @@ fn the_atlas_yaml_init_writes_for_each_monorepo_fixture_loads_without_errors() {
         assert!(cfg.services.len() >= 2, "{case}");
     }
 }
+
+// Incident: the repo's own atlas.yaml gave an action the built-in key `S` (#471) and stayed unloadable for weeks:
+// `atlas dev`, `atlas_config` and every MCP control tool refused this project while the gate stayed green (#868).
+// The copy in a temp dir keeps a developer's own atlas.local.yaml out of the check.
+#[test]
+fn the_repos_own_atlas_yaml_passes_validation() {
+    let dir = TempDir::new().unwrap();
+    write_config(&dir, "atlas.yaml", include_str!("../../../../atlas.yaml"));
+    let (_, errors) = load_checked(dir.path()).unwrap();
+    assert!(
+        errors.is_empty(),
+        "{}",
+        render_errors_in("en", &errors, "atlas.yaml")
+    );
+}

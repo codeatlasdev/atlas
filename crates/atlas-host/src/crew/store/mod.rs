@@ -15,6 +15,7 @@ use crate::paths::{self, Loaded};
 
 pub(crate) mod jsonl;
 mod origin;
+pub(crate) mod receipts;
 mod status;
 mod tasklog;
 pub(crate) use status::Status;

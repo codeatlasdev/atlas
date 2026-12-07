@@ -10,6 +10,22 @@
 		<string>en</string>
 		<string>pt-BR</string>
 	</array>
+	<!-- The embedded browser opens services at their named URLs (http://web.shop.localhost:7980). App Transport
+	     Security lets plain http through to `localhost` only, not its subdomains: allow exactly `*.localhost`,
+	     nothing wider (scripts/desktop-ats.test.ts). -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>localhost</key>
+			<dict>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Atlas records your microphone only when you turn on Microphone in Settings › Capture and start a screen recording.</string>
 </dict>

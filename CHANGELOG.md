@@ -33,6 +33,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Fixed
 
+- A linked worktree started with `atlas dev --detach` (and so `atlas_up`) kept its own name (`shop--coral.localhost`); it took the main checkout's name instead, so its route clashed with the main checkout's and its status showed the other checkout's URL.
 - Crew on Telegram: the "queued" reply to `/task` always comes before the task's own result; a task that failed at once could report "failed" first ([#911](https://github.com/codeatlasdev/atlas/pull/911)).
 - **The website's changelog no longer shows a blank page when its address has no trailing slash.** `/changelog` (and `/pt-br/changelog`, where a visitor from Brazil is sent) answered 200 with an empty page: the page took the static layer's redirect to `/changelog/` for the page itself. The redirect is now passed on, so both addresses land on the changelog.
 

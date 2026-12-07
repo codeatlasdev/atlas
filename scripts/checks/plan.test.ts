@@ -89,12 +89,18 @@ describe("areas (what CI's plan job outputs)", () => {
 	});
 
 	test("unknown paths and an unknown diff run everything", () => {
-		for (const f of ["package.json", "atlas.yaml", "bun.lock", "demo/x.mp4", "new-top-level-dir/x.rs"]) {
+		for (const f of ["package.json", "bun.lock", "demo/x.mp4", "new-top-level-dir/x.rs"]) {
 			expect(on([f]), f).toEqual(ALL);
 			expect(classify([f]).everything).toContain(f);
 		}
 		expect(on(undefined)).toEqual(ALL);
 		expect(on(["README.md", "package.json"])).toEqual(ALL);
+	});
+
+	// Only atlas-tui's config test reads the repo's own atlas.yaml (#868); an edit to it validates it, nothing more.
+	test("the repo's atlas.yaml runs the rust checks of atlas-tui", () => {
+		expect(on(["atlas.yaml"])).toEqual(["rust"]);
+		expect(classify(["atlas.yaml"]).everything).toBeNull();
 	});
 
 	test("an empty list of changed files is a clean tree, not an unknown diff", () => {

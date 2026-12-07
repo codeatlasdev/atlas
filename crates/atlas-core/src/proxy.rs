@@ -219,6 +219,10 @@ pub struct State {
     /// files by [`running`], never stored.
     #[serde(skip)]
     pub https: bool,
+    /// Started with `--lan` (#882): the IPv4 address devices on the network reach it at, where it also answers each
+    /// route's [`lan_name`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lan: Option<String>,
 }
 
 impl State {
@@ -232,6 +236,27 @@ impl State {
             (_, _, p) => format!("http://{hostname}:{p}"),
         }
     }
+}
+
+impl State {
+    /// `http://web-shop.local[:port]` for a device on the network, when this proxy serves the LAN; always http, since
+    /// a phone does not trust the local CA.
+    pub fn lan_url(&self, hostname: &str) -> Option<String> {
+        self.lan.as_ref()?;
+        let name = lan_name(hostname)?;
+        Some(match self.port {
+            80 => format!("http://{name}"),
+            p => format!("http://{name}:{p}"),
+        })
+    }
+}
+
+/// The mDNS name a device on the network uses for `hostname` (#882): its labels before `.localhost`, joined with `-`,
+/// under `.local` (`web.shop.localhost` → `web-shop.local`). One label, because Android and some routers do not
+/// resolve multi-label `.local` names. `None` for bare `localhost`.
+pub fn lan_name(hostname: &str) -> Option<String> {
+    let base = hostname.strip_suffix(".localhost")?;
+    (!base.is_empty()).then(|| format!("{}.local", base.replace('.', "-")))
 }
 
 /// The proxy that runs now, if any: its state file names a pid that is still alive. `https` says whether its URLs are
@@ -256,6 +281,11 @@ const START_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// `<dir>/proxy.log`. `exe` must be the `atlas` binary. Several callers at once are fine: the proxy holds a lock and a
 /// second one exits, and every caller then reads the same state.
 pub fn ensure_running(exe: &Path, dir: &Path) -> io::Result<State> {
+    ensure_running_with(exe, dir, false)
+}
+
+/// [`ensure_running`], starting a missing proxy with `--lan` when `lan`. A proxy that runs already is returned as it is.
+pub fn ensure_running_with(exe: &Path, dir: &Path, lan: bool) -> io::Result<State> {
     if let Some(s) = running(dir) {
         return Ok(s);
     }
@@ -265,8 +295,11 @@ pub fn ensure_running(exe: &Path, dir: &Path) -> io::Result<State> {
         .append(true)
         .open(dir.join("proxy.log"))?;
     let mut cmd = std::process::Command::new(exe);
-    cmd.args(["proxy", "run"])
-        .stdin(std::process::Stdio::null())
+    cmd.args(["proxy", "run"]);
+    if lan {
+        cmd.arg("--lan");
+    }
+    cmd.stdin(std::process::Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
     crate::sys::CommandExt::no_window(&mut cmd);
@@ -540,5 +573,30 @@ mod tests {
             .url("shop.localhost"),
             "https://shop.localhost"
         );
+    }
+
+    // #882: a phone resolves one-label `.local` names; a worktree's `--` survives, and bare `localhost` has none.
+    #[test]
+    fn the_lan_name_is_one_label_under_local() {
+        assert_eq!(
+            lan_name("web.shop.localhost").as_deref(),
+            Some("web-shop.local")
+        );
+        assert_eq!(lan_name("shop.localhost").as_deref(), Some("shop.local"));
+        assert_eq!(
+            lan_name("api.shop--coral.localhost").as_deref(),
+            Some("api-shop--coral.local")
+        );
+        assert_eq!(lan_name("localhost"), None);
+        let s = State {
+            port: 7980,
+            lan: Some("192.168.1.20".into()),
+            ..State::default()
+        };
+        assert_eq!(
+            s.lan_url("web.shop.localhost").as_deref(),
+            Some("http://web-shop.local:7980")
+        );
+        assert_eq!(State { lan: None, ..s }.lan_url("web.shop.localhost"), None);
     }
 }

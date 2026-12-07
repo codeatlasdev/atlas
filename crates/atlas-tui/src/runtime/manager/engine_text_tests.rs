@@ -173,6 +173,14 @@ async fn run_scenario() -> Value {
 
     let mut events: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let deadline = tokio::time::Instant::now() + atlas_core::scaling::HANG;
+    // `loop` is `failed` twice: right after its crash, while its one restart waits out the backoff, and for good once
+    // it gave up. Only the second is settled; a slow runner (Windows CI) read the first and missed two events.
+    let gave_up = |events: &BTreeMap<String, Vec<Value>>| {
+        events.get("loop").is_some_and(|e| {
+            e.iter()
+                .any(|v| v[1].as_str().is_some_and(|t| t.starts_with("gave up")))
+        })
+    };
     let settled = |m: &ServiceManager| {
         m.get_state("leaf") == Some(ServiceState::Failed)
             && m.get_state("loop") == Some(ServiceState::Failed)
@@ -192,12 +200,15 @@ async fn run_scenario() -> Value {
             }
         }
         m.check_health().await;
-        if settled(&m) {
+        if settled(&m) && gave_up(&events) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert!(settled(&m), "the scenario did not settle");
+    assert!(
+        settled(&m) && gave_up(&events),
+        "the scenario did not settle"
+    );
     // What `--ci` prints as `reason` for a failed service, and the sidebar's note for each.
     let mut ci: BTreeMap<String, Value> = BTreeMap::new();
     for n in &all {

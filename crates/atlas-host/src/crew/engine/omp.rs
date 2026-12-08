@@ -514,8 +514,8 @@ mod kill_tests {
             .get_or_init(|| tokio::sync::Mutex::new(()))
             .lock()
             .await;
-        *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-            Some(("omp".into(), bin.to_string_lossy().into_owned()));
+        crate::crew::engine::TEST_ENGINE_PROGRAM
+            .set(Some(("omp".into(), bin.to_string_lossy().into_owned())));
         let cancel = TurnCancel::new();
         let turn = {
             let (dir, cancel) = (tmp.path().to_path_buf(), cancel.clone());
@@ -566,7 +566,7 @@ mod kill_tests {
             .unwrap()
             .err()
             .expect("a cancelled turn is an error");
-        *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+        crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
         assert!(err.contains("cancel"), "{err}");
         let start = Instant::now();
         while !gone(tool) && start.elapsed() < atlas_core::scaling::HANG {

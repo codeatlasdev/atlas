@@ -56,6 +56,8 @@ pub mod spawn;
 pub(crate) mod store;
 pub(crate) mod telegram;
 #[cfg(test)]
+pub(crate) mod test_scope;
+#[cfg(test)]
 mod tests;
 pub(crate) mod triggers;
 pub mod uigate;

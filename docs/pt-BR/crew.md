@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "dcb7e180baa5d0081ad9e7c4d54d32f74b4b6988"
+source_sha: "2168b012879c63aebe4969789ebb29c9e8e24bc1"
 translation: machine
 ---
 
@@ -242,6 +242,20 @@ Uma tarefa também pode parar e esperar por **você** (`waiting_action`): conect
 Um celular em rede móvel, o Telegram e uma resposta por voz tentam de novo. `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` e `agent_approve` aceitam um `command_id` opcional (de 1 a 128 caracteres imprimíveis; o cliente cria um por ação do usuário e manda o mesmo ao repetir essa ação). A primeira chamada age e responde como sempre. Uma repetição com o mesmo id, de qualquer conexão e também depois de o servidor reiniciar, não age de novo: `crewmate_task` responde com a tarefa que a primeira chamada criou (mesmo id, ainda uma só tarefa na fila) e os demais respondem `{}` em vez de "já respondido" ou "não encontrado". Uma chamada que falhou não deixa nada, então a nova tentativa é uma tentativa nova; um id usado por outro comando é recusado. Duas cópias que chegam juntas executam uma vez.
 
 O hostd guarda um recibo por crewmate em `receipts.jsonl` (arquivo próprio ao lado de `tasks.jsonl`, não um campo de `crewmate.json`): o id do comando, o nome do comando e o id do resultado (a tarefa, a pergunta ou o pedido). **Nunca o prompt, a resposta ou qualquer outro texto.** Recibos com mais de 7 dias são descartados e no máximo 2000 ficam. Um `agent_approve` de um prompt de terminal (não de um crewmate) não tem log de recibos e age como antes. O Atlas Desktop e o Atlas Mobile mandam um id novo por ação e o mantêm até a ação dar certo, então uma nova tentativa após uma resposta perdida o reutiliza; uma mensagem do Telegram vira uma tarefa com o id `telegram:<chat>:<mensagem>`, então uma atualização que o Telegram entrega de novo após um reinício é uma só tarefa. `info.caps` lista `command_ids`; um servidor mais antigo ignora o argumento.
+
+### O que o registro de uma tarefa guarda
+
+Além do prompt, do estado e dos passos, uma tarefa leva um objeto `run` que diz de onde ela vem e pelo que espera. Ele não aparece no log nem em `crewmate_tasks` enquanto não tem nada a dizer (uma tarefa enviada por uma pessoa, em execução), então um log escrito antes dele existir é lido e regravado byte a byte. Clientes que não o conhecem o ignoram; ele não muda `state` (nenhum valor novo).
+
+| Campo | Significado |
+|---|---|
+| `parent` | `{crewmate, task}`: a tarefa da qual esta foi derivada. Hoje é definido na tarefa que um gatilho de cadeia de crewmates inicia (que também lista os crewmates em `chain`) |
+| `depth` | quantas derivações há entre esta tarefa e a que uma pessoa ou um evento iniciou; ausente quando é 0 |
+| `taint` | `{source, reason}`: definido quando a tarefa descende de um texto que estranhos podem escrever. `source` é `github` ou `webhook`, `reason` é `no_auto` (o gatilho não ativou `allow_auto`). Toda tarefa derivada de uma tarefa contaminada leva a mesma contaminação |
+| `waiting_on` | `{kind, ref}` enquanto a tarefa está bloqueada: `approval` com o id do pedido de uma chamada de ferramenta retida para uma pessoa (limpo pelo allow, pelo deny, pelo tempo esgotado, por um cancelamento ou pelo fim da tarefa), `input` com o id de uma pergunta `ask_user` (limpo por `crewmate_answer`). `child` e `budget` são reservados para delegação e orçamentos |
+| `budget` | `{tokens?, wall_minutes?}`: reservado; nada o aplica ainda |
+
+`run` é gravado com a tarefa, então sobrevive a um reinício; `waiting_on` não (o prompt ou a pergunta pertencia ao agente que se foi, veja [O que sobrevive a um reinício](#o-que-sobrevive-a-um-reinício)); a linhagem e a contaminação sobrevivem. Um hostd mais antigo (após `atlas crew update --rollback`) que compacte `tasks.jsonl` perde `run`: as tarefas ficam, o registro não.
 
 ### Uma árvore limpa para cada tarefa
 
@@ -1235,3 +1249,4 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 - `attachments` (ausente sem imagens): as imagens enviadas com o prompt, `[{name, mime, bytes_len, sha256, path, source?}]`. `name` é um nome de arquivo seguro e único dentro da tarefa, `mime` vem dos bytes do próprio arquivo, `path` é onde o agente a encontra na pasta de trabalho dele (`.atlas/attachments/<task id>/<name>`). Os bytes nunca fazem parte de uma tarefa: busque-os com `crewmate_attachment`. Veja [Imagens nas tarefas](#imagens-nas-tarefas). `source` é `"agent"` para uma captura que o crewmate fez e fica ausente para o que você enviou.
 - `spoken` (string, sempre presente, `""` até a tarefa terminar ou quando não há nada a ler): o que um cliente lê em voz alta ([Respostas faladas](#respostas-faladas)).
 - `ui` (ausente, a menos que seja true): a tarefa é uma [tarefa de UI](#tarefas-de-ui-e-prova).
+- `run` (ausente enquanto vazio): o registro da execução, veja [O que o registro de uma tarefa guarda](#o-que-o-registro-de-uma-tarefa-guarda).

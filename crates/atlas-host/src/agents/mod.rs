@@ -425,6 +425,7 @@ impl AgentHub {
         self.wait(prompt, wait).await.map(|a| a.allow)
     }
 
+    #[allow(clippy::too_many_arguments)]
     /// Hold a permission prompt for an answer: announce it (`agent_approval`) and list it. `None` at once
     /// unless someone can answer (`someone_can_answer`: a connected phone with `approve`; crewmate panes can
     /// also be answered by telegram or push). `rail` names the rail that forced the question (it is asked even

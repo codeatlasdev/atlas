@@ -1223,6 +1223,7 @@ pub const REPLY_CODES: &[&str] = &[
     APPROVAL_UNSUPPORTED_ENGINE,
     APPROVAL_FORBIDDEN,
     APPROVAL_STALE,
+    APPROVAL_STALE,
     crate::crew::CREWMATE_ARCHIVED,
     crate::crew::github::app::EXISTS,
     crate::crew::github::app::CODE_EXPIRED,

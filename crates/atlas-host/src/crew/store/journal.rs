@@ -49,10 +49,12 @@ impl CrewStore {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a task id"));
         };
         self.writable_dir(crewmate_id)?;
+        // tree-access: hostd's own store (`crew/<crewmate>/runs/`), not the crewmate's work tree
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let _one = APPEND.lock();
+        // tree-access: hostd's own store (`crew/<crewmate>/runs/<task>.jsonl`)
         if !essential && std::fs::metadata(&path).is_ok_and(|m| m.len() >= SOFT_MAX_BYTES) {
             return Ok(());
         }

@@ -358,6 +358,7 @@ impl Journal {
 
     /// A call that is already over when it is first heard of (a stream that reports start and end together, or whose
     /// start was not seen): its start and end, together.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn finished(
         &self,
         store: &CrewStore,

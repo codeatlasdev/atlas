@@ -167,9 +167,22 @@ pub(super) fn failure(out: &Output) -> String {
     }
     let stdout = String::from_utf8_lossy(&out.stdout);
     match stdout.trim() {
-        "" => format!("git error: git ended with {}", out.status),
-        said => format!("git error: {said} (git ended with {})", out.status),
+        "" => format!("git error: git ended with {}", ended(&out.status)),
+        said => format!("git error: {said} (git ended with {})", ended(&out.status)),
     }
+}
+
+/// How a process ended, the same on every OS (`ExitStatus`'s `Display` says "exit status: 1" on Unix and "exit code: 1"
+/// on Windows): `exit code 1`, or on Unix the signal that killed it.
+fn ended(status: &std::process::ExitStatus) -> String {
+    if let Some(code) = status.code() {
+        return format!("exit code {code}");
+    }
+    #[cfg(unix)]
+    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(status) {
+        return format!("signal {signal}");
+    }
+    "no exit code".to_string()
 }
 
 #[cfg(unix)]

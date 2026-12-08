@@ -971,7 +971,10 @@ mod tests {
         .unwrap_err();
         assert!(err.starts_with("git error: "), "{err}");
         assert!(err.contains("nothing to commit"), "what git said: {err}");
-        assert!(err.contains("exit status: 1"), "how it ended: {err}");
+        assert!(
+            err.contains("git ended with exit code 1"),
+            "how it ended: {err}"
+        );
         // With a stderr, that alone (the shape every caller and test already reads).
         let err = super::git_out(
             &Git::local(),
@@ -982,7 +985,7 @@ mod tests {
         .await
         .unwrap_err();
         assert!(
-            err.starts_with("git error: ") && !err.contains("exit status"),
+            err.starts_with("git error: ") && !err.contains("git ended with"),
             "{err}"
         );
     }

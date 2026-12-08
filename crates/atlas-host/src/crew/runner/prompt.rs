@@ -65,6 +65,8 @@ pub(super) async fn prepare_task(
             return None;
         }
     };
+    // The repository's profile (`.atlas/crew.yaml`): its toolchain checked, its rules in force, its prompt section.
+    let profile = super::profile::start(hub, crewmate, task, &work_dir).await?;
     let memory = hub.crew.store.memory_path(&crewmate.id);
     // The images sent with the task, copied where the agent works. Rewritten at every start, so a task
     // resumed after a restart or run on a fresh checkout still has them.
@@ -103,7 +105,7 @@ pub(super) async fn prepare_task(
         &work_dir,
         &memory,
         &format!(
-            "{beside}{}{commits}{}{}{}",
+            "{beside}{profile}{}{commits}{}{}{}",
             attachments::prompt_block(&staged),
             crate::crew::voice::prompt_note(task),
             super::spoken::instruction(crewmate),

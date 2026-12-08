@@ -27,6 +27,7 @@ fn verdict_for(work: &std::path::Path, origin: Origin, line: &str) -> Option<(St
         engine: "claude",
         crewmate: "c1",
         project: None,
+        task: None,
     };
     store.verdict(&who, &call).map(|h| (h.id, h.effect))
 }

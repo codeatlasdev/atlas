@@ -27,6 +27,7 @@ use crate::crew::gitrun::Git;
 use crate::crew::profile::toolchain::{Missing, agent_path};
 use crate::crew::profile::{self, Profile};
 use crate::crew::store::{Crewmate, Task, TaskAction, TaskState};
+use crate::crew::telegram::{CardBody, CardButtons};
 use crate::crew::triggers;
 use crate::server::Hub;
 
@@ -211,9 +212,13 @@ async fn ask(hub: &Hub, crewmate: &Crewmate, task: &mut Task, blocked: &Blocked)
             reasons: reasons.clone(),
         },
     );
-    hub.crew
-        .telegram
-        .send_card(&crewmate.name, &crewmate.id, &task.id, &reasons);
+    hub.crew.telegram.send_card(
+        &crewmate.name,
+        &crewmate.id,
+        &task.id,
+        CardBody::Reasons(&reasons),
+        CardButtons::OverrideRetry,
+    );
     let ended = |hub: &Hub, task: &mut Task| {
         triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         Answer::Ended

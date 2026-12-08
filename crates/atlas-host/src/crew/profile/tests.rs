@@ -77,7 +77,7 @@ fn verdict(template: &str, line: &str) -> Option<(String, Effect)> {
     let store = PolicyStore::new(tmp.path());
     let file = rule::File::parse(t.policy.as_bytes()).unwrap();
     store
-        .save(&Scope::Project(t.key.to_string()), file.rules)
+        .save(&Scope::Project(t.key.to_string()), &file)
         .unwrap();
     let input = json!({ "command": line });
     let call = Call {
@@ -190,7 +190,7 @@ fn ac_holds_an_edit_of_bun_lock_and_lets_other_edits_through() {
     let store = PolicyStore::new(tmp.path());
     let file = rule::File::parse(t.policy.as_bytes()).unwrap();
     store
-        .save(&Scope::Project(t.key.to_string()), file.rules)
+        .save(&Scope::Project(t.key.to_string()), &file)
         .unwrap();
     let who = Who {
         origin: Origin::Owner,
@@ -502,7 +502,7 @@ fn a_repository_rule_never_loosens_what_the_owners_policy_holds() {
         br#"{"version": 1, "rules": [{"id": "owner.hold", "match": {"argv_prefix": ["bun", "install"]}, "effect": "hold"}]}"#,
     )
     .unwrap();
-    store.save(&Scope::Crew, owner.rules).unwrap();
+    store.save(&Scope::Crew, &owner).unwrap();
     // Whatever the repository writes, only its deny and hold rules ever reach the store.
     let p = parse("allow:\n  - { id: a, match: { argv_prefix: [bun, install] } }\n").unwrap();
     assert!(p.rules.is_empty());

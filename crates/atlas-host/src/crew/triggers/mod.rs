@@ -292,13 +292,10 @@ pub(crate) fn on_task_finished(
         .unwrap_or_else(|| finished_crewmate_id.to_string());
     let event = format!("Crewmate {finished_name} {on_str}");
     // Who ran before this task, and this crewmate itself.
-    let mut lineage = hub
-        .crew
-        .store
-        .read_tasks(finished_crewmate_id, usize::MAX)
-        .into_iter()
-        .find(|t| t.id == task_id)
-        .map(|t| t.chain)
+    let finished = hub.crew.store.task(finished_crewmate_id, task_id);
+    let mut lineage = finished
+        .as_ref()
+        .map(|t| t.chain.clone())
         .unwrap_or_default();
     lineage.push(finished_crewmate_id.to_string());
 
@@ -355,6 +352,9 @@ pub(crate) fn on_task_finished(
             }
             let prompt = render_prompt(&crewmate.triggers[i].prompt, &event);
             let mut task = Task::new("trigger", &prompt);
+            if let Some(parent) = &finished {
+                task.run = crate::crew::store::Run::derived_from(finished_crewmate_id, parent);
+            }
             task.trigger_id = Some(crewmate.triggers[i].id.clone());
             task.chain = lineage.clone();
             // The prompt carries what another crewmate answered.
@@ -532,6 +532,11 @@ pub(crate) fn fire(
     let Ok(mut crewmate) = hub.crew.store.load_crewmate(crewmate_id) else {
         return;
     };
+    let taint_source = if matches!(event, Event::Github { .. }) {
+        "github"
+    } else {
+        "webhook"
+    };
     // The task first: its id names the file that holds a webhook's whole body.
     let mut task = Task::new("trigger", "");
     let mut kept_body = false;
@@ -586,6 +591,9 @@ pub(crate) fn fire(
                 )
         });
         task.no_auto = !allow_auto;
+        if task.no_auto {
+            task.run.taint = Some(crate::crew::store::Taint::no_auto(taint_source));
+        }
     }
     if let Err(e) = hub.crew.store.append_task(crewmate_id, &task) {
         if kept_body {

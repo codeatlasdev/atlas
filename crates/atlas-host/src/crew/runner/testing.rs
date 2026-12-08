@@ -11,14 +11,15 @@ pub(crate) static TEST_BIN_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> =
     std::sync::OnceLock::new();
 
 /// Absolute path to a fake agent binary, overrides the agent def's bin.
-pub(super) static TEST_AGENT_BIN: parking_lot::Mutex<Option<String>> =
-    parking_lot::Mutex::new(None);
+/// Belongs to the hostd of the test that set it (`test_scope`), not to the process.
+pub(super) static TEST_AGENT_BIN: crate::crew::test_scope::PerRuntime<String> =
+    crate::crew::test_scope::PerRuntime::new();
 
 /// Set (or clear) the per-test agent binary override.  Always acquire
 /// `TEST_BIN_LOCK` first to prevent concurrent tests from racing.
 #[cfg(unix)]
 pub(crate) fn set_test_agent_bin(bin: Option<&str>) {
-    *TEST_AGENT_BIN.lock() = bin.map(str::to_string);
+    TEST_AGENT_BIN.set(bin.map(str::to_string));
 }
 
 /// A pause right after the agent is spawned, so a test can make the agent finish

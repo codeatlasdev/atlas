@@ -50,11 +50,14 @@ pub(crate) mod profile;
 pub(crate) mod project;
 pub(crate) mod push;
 pub mod relay;
+pub(crate) mod run;
 pub(crate) mod runner;
 pub(crate) mod schedule;
 pub mod spawn;
 pub(crate) mod store;
 pub(crate) mod telegram;
+#[cfg(test)]
+pub(crate) mod test_scope;
 #[cfg(test)]
 mod tests;
 pub(crate) mod triggers;

@@ -68,6 +68,7 @@ fn installed(program: &str, path: &OsStr) -> bool {
 
 #[cfg(unix)]
 fn runnable(dir: &Path, program: &str) -> bool {
+    // tree-access: the mode bits of a stat, below; nothing is opened
     use std::os::unix::fs::PermissionsExt;
     // tree-access: a stat of a program in a system directory of PATH; nothing is opened
     std::fs::metadata(dir.join(program))

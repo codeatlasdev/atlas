@@ -19,7 +19,11 @@ fn every_starting_profile_parses_and_its_rules_compile() {
         let policy = rule::File::parse(t.policy.as_bytes())
             .unwrap_or_else(|e| panic!("{}.policy.json: {e}", t.name));
         assert!(!policy.rules.is_empty(), "{}", t.name);
-        let profile = parse(t.profile).unwrap_or_else(|e| panic!("{}.yaml: {e}", t.name));
+        let yaml = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/crew/profiles")
+            .join(format!("{}.yaml", t.name));
+        let profile = parse(&std::fs::read_to_string(&yaml).unwrap())
+            .unwrap_or_else(|e| panic!("{}.yaml: {e}", t.name));
         assert!(
             profile.gate.is_some() && !profile.done.is_empty(),
             "{}",

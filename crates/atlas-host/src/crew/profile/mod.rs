@@ -243,6 +243,7 @@ fn rules(
             rules.push(rule);
         }
     }
+    // tree-access: builds the in-memory policy file value to check its rules; nothing is opened
     rule::File::new(rules.clone()).check(false)?;
     Ok(rules)
 }

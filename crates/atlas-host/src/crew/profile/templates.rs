@@ -75,6 +75,7 @@ pub(crate) fn assign(hub: &Hub, crewmate_id: &str, project: &ProjectRef) {
     if !matches!(hub.crew.policy.load(&scope), Loaded::Missing) {
         return;
     }
+    // tree-access: parses the template compiled into hostd; nothing is opened
     let file = match rule::File::parse(template.policy.as_bytes()) {
         Ok(f) => f,
         Err(e) => {

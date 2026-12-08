@@ -33,6 +33,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Fixed
 
+- Atlas Mobile: a crew pause made on the desktop, Telegram or the CLI shows on the phone's Crew tab at once, and an engine's lost sign-in reaches it too; `crew_paused` and `crew_engine_auth` pushes were dropped for every phone, so the list only changed after a refetch. `docs/crew.md` now names scope `read` for both and describes the phone's audit screens ([#674](https://github.com/codeatlasdev/atlas/issues/674), [#675](https://github.com/codeatlasdev/atlas/issues/675)).
 - macOS: Atlas Desktop's browser opens a service's named URL (`http://web.shop.localhost:7980`) instead of "This page can't be reached": App Transport Security now allows plain http to `*.localhost` names, and to no other host.
 - A linked worktree started with `atlas dev --detach` (and so `atlas_up`) kept its own name (`shop--coral.localhost`); it took the main checkout's name instead, so its route clashed with the main checkout's and its status showed the other checkout's URL.
 - Crew on Telegram: the "queued" reply to `/task` always comes before the task's own result; a task that failed at once could report "failed" first ([#911](https://github.com/codeatlasdev/atlas/pull/911)).

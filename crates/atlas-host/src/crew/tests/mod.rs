@@ -62,6 +62,7 @@
 //! | `voice_answers` | spoken replies and voice answers (#648): what needs a tap, exact phrases, choice cards, `spoken`, the fixtures |
 //! | `unknown_values` | the fixture of values an old client has never seen (a new state, card, trigger, origin, event): both apps must tolerate it |
 //! | `prove_ui`    | a `ui` task needs two agent captures to be done: the card, override/retry, Telegram |
+//! | `start_gate`  | the one gate in front of every automatic start (#690): cooldown, hourly cap, a key claimed once per trigger, missed runs, the queue cap, quiet ends, routines migrated |
 //! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
 
 pub(crate) mod github_fake;
@@ -163,6 +164,8 @@ mod restart;
 mod run_record;
 #[cfg(unix)]
 mod slot_limits;
+#[cfg(unix)]
+mod start_gate;
 #[cfg(unix)]
 mod tasks;
 #[cfg(unix)]

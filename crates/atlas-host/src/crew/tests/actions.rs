@@ -114,6 +114,11 @@ fn task_action_fixture_is_real_payload() {
             reason: "Could not prove it: this is a UI task and the agent attached 1 of 2 captures."
                 .to_string(),
         },
+        TaskAction::Dropped {
+            trigger_id: "t-interval".to_string(),
+            cap: 20,
+            dropped: 3,
+        },
     ];
     let json = serde_json::to_string_pretty(&actions).expect("serialize actions");
     // The file the phone's contract test reads; a cwd-relative path made cargo (cwd = this crate) write and

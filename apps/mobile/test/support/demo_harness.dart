@@ -54,7 +54,8 @@ Widget demoWrap(
       transportFactoryProvider.overrideWithValue(
         (_, _) async => (transport ?? demoTransport)(),
       ),
-      if (!overrideSet.contains(_overrideKey(readAloudOverride))) readAloudOverride,
+      if (!overrideSet.contains(_overrideKey(readAloudOverride)))
+        readAloudOverride,
       if (!overrideSet.contains(_overrideKey(speechOverride))) speechOverride,
       ...overrides,
     ],

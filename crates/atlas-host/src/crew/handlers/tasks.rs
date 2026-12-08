@@ -290,6 +290,25 @@ fn answer_action_card(
             "no waiting-action task {task_id} for crewmate {id}"
         ));
     };
+    // The card of a start the gate dropped has no runner behind it: the answer ends the task it lives on.
+    if let Some(TaskAction::Dropped { .. }) = &task.action {
+        attachments::discard_uploads(&hub.crew.store, id, images);
+        if value != DROPPED_DISMISS {
+            return Err(format!("this card is answered with \"{DROPPED_DISMISS}\""));
+        }
+        let (ended, ()) = hub
+            .crew
+            .store
+            .update_task(id, task_id, |t| {
+                t.state = TaskState::Cancelled;
+                t.finished_at = Some(now_s());
+                t.answer = Some(value.clone());
+                Ok(())
+            })?
+            .ok_or_else(|| NOT_WAITING.to_string())?;
+        hub.broadcast(events::task(id, Some(&ended)));
+        return Ok(());
+    }
     // Images only mean something on a card that can be retried.
     if !images.is_empty()
         && !matches!(
@@ -373,6 +392,7 @@ fn answer_action_card(
                     last_fired: Some(now_s()), // baseline: next fire at real schedule time
                     tz: task.tz.clone(),       // stamp tz from task
                     next_fire: None,
+                    gate: Default::default(),
                 };
                 triggers::validate_trigger(&new_trigger)?;
                 // A GitHub automation names a repository of the crewmate's group (#806).
@@ -394,6 +414,9 @@ fn answer_action_card(
     }
     Ok(())
 }
+
+/// The one answer of the card of a dropped start (`TaskAction::Dropped`).
+const DROPPED_DISMISS: &str = "dismiss";
 
 /// What a client is told when it answers a card that no runner waits on any more.
 const NOT_WAITING: &str =

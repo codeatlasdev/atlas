@@ -1,0 +1,12 @@
+{
+	"mobile_crew_limits_cooldown": "Intervalo entre execuções (minutos)",
+	"mobile_crew_limits_missed": "Após inatividade",
+	"mobile_crew_limits_missed_catch_up": "Executar cada perdida",
+	"mobile_crew_limits_missed_run_once": "Executar uma vez",
+	"mobile_crew_limits_missed_skip": "Pular perdidas",
+	"mobile_crew_limits_none": "Sem limite",
+	"mobile_crew_limits_per_hour": "Execuções por hora",
+	"mobile_crew_limits_quiet": "Pode terminar em silêncio",
+	"mobile_crew_limits_quiet_hint": "Quando uma execução não tem nada a relatar, ninguém é notificado.",
+	"mobile_crew_limits_title": "Limites"
+}

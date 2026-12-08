@@ -139,6 +139,10 @@ const groupStatusCap = 'group_status';
 /// The `info.caps` entry of a crew server whose groups carry instructions, secrets and defaults (#805).
 const groupConfigCap = 'group_config';
 
+/// The capability a crew server reports when an automation can carry limits (`cooldown_s`, ...) and routines are
+/// schedule automations (#690).
+const startGateCap = 'start_gate';
+
 class CrewmateEntry {
   const CrewmateEntry({
     required this.id,

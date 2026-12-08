@@ -29,6 +29,11 @@ pub(crate) fn crewmate_dir_in(base: &Path, id: &str) -> PathBuf {
 
 /// The store directory under the hostd dir.
 const DIR: &str = "crew";
+
+/// Folders of the store directory that are not a crewmate's: hostd's policy files (`policy::DIR`).
+fn is_not_a_crewmate(name: &str) -> bool {
+    name == super::policy::DIR
+}
 /// Its name before Atlas Crew was called that.
 const LEGACY_DIR: &str = "bots";
 /// A crewmate's definition file, and its name before the rename.
@@ -419,6 +424,11 @@ pub struct Task {
     /// `allow_auto`: the agent never runs with its bypass flags for it (`triggers::yolo_for`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_auto: bool,
+    /// Who stands behind this task's prompt, when it was not the owner (`policy::Origin`): set where the task is made
+    /// (a trigger, a schedule, a crewmate's `crewmate_task`), never from anything the task says. Absent: the owner.
+    /// Read through [`Task::origin`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<super::policy::Origin>,
     /// The GitHub issue, PR or comment this task answers (set by a GitHub automation): the runner
     /// posts and edits its progress comment there. Structured, never parsed from `prompt`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -455,6 +465,17 @@ fn is_zero(n: &u32) -> bool {
 }
 
 impl Task {
+    /// How this task was started (`policy::Origin`): what is stored, `stranger` for a task marked `no_auto`, else the
+    /// owner (what every task written before the field existed is).
+    pub fn origin(&self) -> super::policy::Origin {
+        use super::policy::Origin;
+        match self.started_by {
+            Some(o) => o,
+            None if self.no_auto => Origin::Stranger,
+            None => Origin::Owner,
+        }
+    }
+
     pub fn new(source: impl Into<String>, prompt: impl Into<String>) -> Self {
         Self {
             id: paths::new_id(),
@@ -482,6 +503,7 @@ impl Task {
             action: None,
             tz: None,
             no_auto: false,
+            started_by: None,
             origin: None,
             restarts: 0,
             resumed: false,
@@ -770,6 +792,9 @@ impl CrewStore {
         };
         rd.filter_map(|e| {
             let id = e.ok()?.file_name().to_string_lossy().to_string();
+            if is_not_a_crewmate(&id) {
+                return None;
+            }
             self.load_crewmate(&id)
                 .inspect_err(|err| {
                     // i18n-ignore: log
@@ -788,6 +813,7 @@ impl CrewStore {
         };
         rd.filter_map(Result::ok)
             .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .filter(|e| !is_not_a_crewmate(&e.file_name().to_string_lossy()))
             .map(|e| e.path())
             .collect()
     }
@@ -1088,7 +1114,12 @@ impl CrewStore {
             let Ok(rd) = std::fs::read_dir(self.base.join(DIR)) else {
                 return out;
             };
-            rd.filter_map(|e| e.ok().map(|e| e.path())).collect()
+            rd.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| {
+                    !p.file_name()
+                        .is_some_and(|n| is_not_a_crewmate(&n.to_string_lossy()))
+                })
+                .collect()
         };
         for d in dirs {
             let id_from_dir = d.file_name().map(|n| n.to_string_lossy().to_string());

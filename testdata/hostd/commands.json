@@ -172,6 +172,22 @@
       "optional": [],
       "required": []
     },
+    "crew_policy_get": {
+      "optional": [
+        "id",
+        "scope"
+      ],
+      "required": []
+    },
+    "crew_policy_set": {
+      "optional": [
+        "id"
+      ],
+      "required": [
+        "rules",
+        "scope"
+      ]
+    },
     "crew_resume": {
       "optional": [],
       "required": []

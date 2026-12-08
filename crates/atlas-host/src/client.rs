@@ -134,6 +134,8 @@ const QUICK: &[&str] = &[
     "crew_github_app_manifest",
     "crew_github_connect_resume",
     "crew_pause",
+    "crew_policy_get",
+    "crew_policy_set",
     "crew_resume",
     "crew_servers",
     "crew_settings_get",

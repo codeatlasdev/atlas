@@ -30,6 +30,7 @@ pub(crate) use github::TEST_GITHUB_POLL;
 
 use std::sync::{Arc, Weak};
 
+use crate::crew::policy::Origin;
 use crate::crew::store::{Task, TaskState, Trigger, TriggerKind};
 use crate::crew::{now_s, schedule};
 use crate::server::Hub;
@@ -231,7 +232,8 @@ pub(crate) fn tick_schedule(hub: &Arc<Hub>, now_s: u64) {
         }
         for i in indices {
             let prompt = render_prompt(&crewmate.triggers[i].prompt, "");
-            let task = Task::new("trigger", &prompt);
+            let mut task = Task::new("trigger", &prompt);
+            task.started_by = Some(Origin::Automatic);
             let trigger_id = crewmate.triggers[i].id.clone();
             let crewmate_id = crewmate.id.clone();
             let stored = hub.crew.store.append_task(&crewmate_id, &task);
@@ -355,6 +357,8 @@ pub(crate) fn on_task_finished(
             let mut task = Task::new("trigger", &prompt);
             task.trigger_id = Some(crewmate.triggers[i].id.clone());
             task.chain = lineage.clone();
+            // The prompt carries what another crewmate answered.
+            task.started_by = Some(Origin::Delegated);
             let stored = hub.crew.store.append_task(&crewmate.id, &task);
             if let Err(e) = &stored {
                 // i18n-ignore: log
@@ -562,6 +566,11 @@ pub(crate) fn fire(
     task.prompt = render_prompt(prompt_template, &text);
     task.trigger_id = Some(trigger_id.to_string());
     task.origin = origin;
+    task.started_by = Some(if stranger {
+        Origin::Stranger
+    } else {
+        Origin::Automatic
+    });
     if stranger {
         let allow_auto = crewmate.triggers.iter().any(|t| {
             t.id == trigger_id

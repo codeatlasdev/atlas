@@ -106,7 +106,8 @@ pub(crate) fn tick(hub: &std::sync::Arc<Hub>, now_s: u64) {
             let should_fire = is_due(&cron, routine.last_run, None, now_s);
 
             if should_fire {
-                let task = crate::crew::store::Task::new("routine", &routine.prompt);
+                let mut task = crate::crew::store::Task::new("routine", &routine.prompt);
+                task.started_by = Some(crate::crew::policy::Origin::Automatic);
                 match hub.crew.store.append_task(&crewmate.id, &task) {
                     Ok(()) => fired.push((i, task)),
                     // i18n-ignore: log

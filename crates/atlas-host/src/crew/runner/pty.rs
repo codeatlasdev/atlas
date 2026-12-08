@@ -171,9 +171,15 @@ async fn run_pty_inner(
     // The agent is told its permission mode first (`crew::approval::fragment`); a terminal agent has no other
     // channel than its prompt, so a mode changed later reaches it with the next task.
     // A terminal agent starts from the prompt each run and remembers nothing: what the journal says about the external
-    // calls of earlier runs goes after it (`runner::uncertain`).
+    // calls of earlier runs goes after it (`runner::uncertain`), but only on the first run of a resumed task.
+    // A continuation after a card (a second `run_pty_inner`) has no open calls to report and must not mark
+    // calls `checked` on every ATLAS_ACTION card turn.
     hub.crew.journal.forget(&task.id);
-    let note = super::uncertain::note_for(hub, crewmate, task, true, &Default::default());
+    let note = if task.resumed {
+        super::uncertain::note_for(hub, crewmate, task, true, &Default::default())
+    } else {
+        String::new()
+    };
     let prompt = format!(
         "{}{full_prompt}{note}",
         crate::crew::approval::prelude(hub, &crewmate.id, pane_key)

@@ -25,7 +25,7 @@
 
 use super::Class;
 use crate::crew::approval::{self, Call};
-use crate::crew::policy::command::{Cmd, RUNNERS, Reading, read_call};
+use crate::crew::policy::command::{Cmd, Reading, read_call};
 use crate::crew::policy::matching::GhApi;
 
 /// What the call is, and for an external call which action of the list.
@@ -200,10 +200,28 @@ fn gh(c: &Cmd) -> Option<&'static str> {
         ("pr", "comment" | "review") | ("issue", "comment") => Some("gh_pr_comment"),
         ("issue", "create") => Some("gh_issue_create"),
         ("release", "create") => Some("gh_release_create"),
+        // `gh workflow run` and `gh run rerun` dispatch a workflow; repeating fires it twice (item 7).
+        ("workflow", "run") | ("run", "rerun") => Some(if word(1) == "workflow" {
+            "gh_workflow_dispatch"
+        } else {
+            "gh_run_rerun"
+        }),
         ("api", _) => {
             let args: Vec<&str> = c.argv[2..].iter().map(String::as_str).collect();
             let api = GhApi::read(&args);
             if !api.sends() {
+                return None;
+            }
+            // A read-only inline GraphQL query (no mutation, not from @file/stdin): classify as a write,
+            // not external. The matcher cannot read a query from a file, which stays external (item 3).
+            if api.graphql
+                && !api.input
+                && api.query().is_some_and(|q| {
+                    !q.starts_with('@')
+                        && !q.starts_with('-')
+                        && !q.to_ascii_lowercase().contains("mutation")
+                })
+            {
                 return None;
             }
             // PUT and DELETE say the same thing twice.
@@ -230,6 +248,7 @@ fn curl_method(c: &Cmd) -> Option<String> {
     let mut method = None;
     let mut body = false;
     let mut args = c.argv.iter().skip(1).map(String::as_str);
+    let mut get_flag = false;
     while let Some(a) = args.next() {
         if a == "-X" || a == "--request" {
             method = args.next().map(str::to_ascii_uppercase);
@@ -240,6 +259,9 @@ fn curl_method(c: &Cmd) -> Option<String> {
             .filter(|m| !m.is_empty() && !a.starts_with("--"))
         {
             method = Some(m.to_ascii_uppercase());
+        } else if a == "-G" || a == "--get" {
+            // -G / --get moves POST body params into the URL: the request is a GET.
+            get_flag = true;
         } else if matches!(
             a,
             "-d" | "--data"
@@ -269,6 +291,9 @@ fn curl_method(c: &Cmd) -> Option<String> {
         } else if matches!(a, "-I" | "--head") {
             method.get_or_insert_with(|| "HEAD".to_string());
         }
+    }
+    if get_flag {
+        return Some("GET".to_string());
     }
     method.or_else(|| body.then(|| "POST".to_string()))
 }
@@ -323,6 +348,10 @@ fn httpie_method(c: &Cmd) -> Option<String> {
     method.or_else(|| data.then(|| "POST".to_string()))
 }
 
+/// The package runner programs whose scripts can run a deploy. Extends A1's RUNNERS with the execution wrappers
+/// that the policy::command list does not cover (`npx`, `bunx`, `pnpm dlx`, `yarn dlx`).
+const EXEC_RUNNERS: [&str; 6] = ["bun", "npm", "pnpm", "yarn", "npx", "bunx"];
+
 /// A deploy: a program named `deploy...`, `make deploy`, or a package script named `deploy`, `deploy:x`, `deploy-x`.
 fn deploy(c: &Cmd, program: &str) -> Option<&'static str> {
     let deployish = |w: &str| {
@@ -337,8 +366,18 @@ fn deploy(c: &Cmd, program: &str) -> Option<&'static str> {
         return Some("deploy");
     }
     let word = |i: usize| c.argv.get(i).map(String::as_str).unwrap_or_default();
-    let target = if RUNNERS.contains(&program) {
-        if word(1) == "run" { word(2) } else { word(1) }
+    let target = if EXEC_RUNNERS.contains(&program) {
+        // npx / bunx take the package directly; pnpm dlx and yarn dlx insert "dlx" before the script name.
+        // Also check word(2) as a subcommand deploy: `npx wrangler deploy` has deploy at position 2.
+        let w1 = if word(1) == "run" {
+            word(2)
+        } else if word(1) == "dlx" {
+            // `pnpm dlx <pkg> [subcommand]`: the script is word(3) or word(2) is the pkg
+            if deployish(word(3)) { word(3) } else { word(2) }
+        } else {
+            word(1)
+        };
+        if deployish(w1) { w1 } else { word(2) }
     } else if program == "make" || program == "just" {
         word(1)
     } else {

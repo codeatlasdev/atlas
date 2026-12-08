@@ -257,10 +257,10 @@ pub(crate) struct GhApi {
     /// `-f`, `-F`, `--field`, `--raw-field` (separate, attached, or `=`): `key=value`.
     params: Vec<String>,
     /// `--input`: the body is a file or stdin.
-    input: bool,
+    pub(crate) input: bool,
     /// The endpoint words, query string and fragment cut, with no scheme or host.
     paths: Vec<String>,
-    graphql: bool,
+    pub(crate) graphql: bool,
 }
 
 impl GhApi {
@@ -310,7 +310,7 @@ impl GhApi {
     }
 
     /// The query of a GraphQL call, when it is given inline.
-    fn query(&self) -> Option<&str> {
+    pub(crate) fn query(&self) -> Option<&str> {
         self.params.iter().find_map(|p| p.strip_prefix("query="))
     }
 }

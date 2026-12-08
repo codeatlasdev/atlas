@@ -452,6 +452,84 @@ async fn the_card_survives_a_second_restart_and_is_not_asked_again_once_answered
     client.call("shutdown", json!({})).await.ok();
 }
 
+// item 4: a second restart while the UncertainCall card is open must NOT go through answer_action_turn.
+// Before this fix, conversation.rs took `waiting = recovered_wait(&task)` without excluding UncertainCall,
+// so the second restart ran answer_action_turn with no task prompt at all and skipped before_run.
+// The fix: `waiting = recovered_wait && !matches!(action, UncertainCall{..})` so before_run runs and
+// the agent is told about the uncertain calls on the second restart too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_restart_while_the_uncertain_card_is_open_still_asks_about_the_call() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    fake_gh(tmp.path());
+
+    // First run: starts a gh api POST (external, parks), then hangs
+    use_agent_bin(&dying_agent(tmp.path(), POST));
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "PersistentGhost").await;
+    let task = send(&client, &id).await;
+    wait_for_file(&tmp.path().join("started")).await;
+    stop(client).await;
+    strand(&dir, &id, &task);
+
+    // Second run: restart → parks on UncertainCall card (the POST has no known check)
+    // A quick "do nothing" agent so the second run never answers the card; we stop it right away
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "sleep 600"));
+    let client = daemon(&dir).await;
+    let parked = wait_task_state(
+        &client,
+        &id,
+        &task,
+        "waiting_action",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    assert_eq!(
+        parked["action"]["kind"], "uncertain_call",
+        "first card after restart: {parked}"
+    );
+    stop(client).await;
+    // Leave the task as running (waiting_action → running so it is recovered, not re-parked by the old bug)
+    strand(&dir, &id, &task);
+
+    // Third run: the fix means before_run runs again → the card is re-presented, the POST is still uncertain
+    use_agent_bin(&resumed_agent(
+        tmp.path(),
+        // The resumed agent says "done" but only if it got the prompt; if it ran answer_action_turn
+        // it would have received "The owner confirmed…" with no task prompt.
+        "echo done",
+    ));
+    let client = daemon(&dir).await;
+    // Should park again on the card (before_run sees the open journal entry)
+    let parked2 = wait_task_state(
+        &client,
+        &id,
+        &task,
+        "waiting_action",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    assert_eq!(
+        parked2["action"]["kind"], "uncertain_call",
+        "second restart must re-park on uncertain_call, not finish without asking: {parked2}"
+    );
+    // Answer the card
+    client
+        .call(
+            "crewmate_action_answer",
+            json!({
+                "id": id, "task": task, "value": "happened"
+            }),
+        )
+        .await
+        .unwrap();
+    let done = wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert_eq!(done["state"], "done", "{done}");
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // A headless engine feeds the same journal: the `tool_use` of its stream is the start, and the task it resumes is
 // told the same thing. The engine is a fake `claude` printing what the real one printed.
 #[tokio::test(flavor = "multi_thread")]

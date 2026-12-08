@@ -1,5 +1,6 @@
 {
 	"mobile_crew_uncertain_body": "O Atlas não sabe se estas chamadas surtiram efeito e o agente não consegue conferir. Diga o que aconteceu, para ele não repeti-las nem pulá-las.",
+	"mobile_crew_uncertain_cancel_task": "Cancelar tarefa",
 	"mobile_crew_uncertain_happened": "Aconteceu",
 	"mobile_crew_uncertain_not_happened": "Não aconteceu",
 	"mobile_crew_uncertain_title": "Esta tarefa foi interrompida no meio de chamadas que atuam fora da árvore de trabalho"

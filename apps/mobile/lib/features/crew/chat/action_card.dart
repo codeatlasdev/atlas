@@ -221,7 +221,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         buttons: _buttons(
           'Connect',
           busy ? null : _startGithubLogin,
-          cancel: 'Cancel task',
+          cancel: context.l10n.mobile_crew_uncertain_cancel_task,
         ),
       ),
       'provide_secret' => _text(
@@ -323,7 +323,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
                 onPressed: busy ? null : () => _submit('not_happened'),
               ),
               OutlinePillButton(
-                label: 'Cancel task',
+                label: context.l10n.mobile_crew_uncertain_cancel_task,
                 onPressed: busy ? null : _cancel,
               ),
             ],

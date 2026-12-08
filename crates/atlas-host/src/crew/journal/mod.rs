@@ -151,8 +151,16 @@ pub(crate) fn fold(lines: &[String]) -> Vec<Call> {
                 action,
                 summary,
             } => {
-                if at.contains_key(&call_id) {
-                    continue;
+                if let Some(&i) = at.get(&call_id) {
+                    // A duplicate id is kept as one call only while it is still open (a post arriving
+                    // after a restart via `finished`). If it already ended or settled, it is a new turn's
+                    // call that happens to reuse the same id (codex's per-process `item_0`, `item_1`…):
+                    // start a fresh call rather than silently treating it as done.
+                    if calls[i].ended_at.is_none() && calls[i].settled.is_none() {
+                        continue;
+                    }
+                    // Remove the stale mapping so the new call gets its own slot.
+                    at.remove(&call_id);
                 }
                 at.insert(call_id.clone(), calls.len());
                 calls.push(Call {
@@ -352,8 +360,13 @@ impl Journal {
     /// The call an end is for: the one with this id, else the newest call of `tool` that has not ended (a stream
     /// that does not name calls ends them in the order they run, one at a time).
     fn find(list: &[Pending], id: Option<&str>, tool: &str) -> Option<usize> {
-        id.and_then(|i| list.iter().position(|p| p.call_id == i))
-            .or_else(|| list.iter().rposition(|p| p.tool.eq_ignore_ascii_case(tool)))
+        match id {
+            // Named: use only the matching id; never fall back to the tool name when an id was given
+            // but did not match (an unmatched named end must not close a different call of the same tool).
+            Some(i) => list.iter().position(|p| p.call_id == i),
+            // Unnamed: the newest call of that tool that has not ended (a stream that names calls in order).
+            None => list.iter().rposition(|p| p.tool.eq_ignore_ascii_case(tool)),
+        }
     }
 
     /// A call that is already over when it is first heard of (a stream that reports start and end together, or whose

@@ -65,9 +65,13 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         &ctx.mcp_server(),
     ));
 
+    // Prefix every item id with a turn-unique token so ids like `item_0`, `item_1` do not collide
+    // across turns. Codex starts a new process per turn, so the ids reset each time.
+    let turn_id = paths::new_id();
+    let turn_id = &turn_id[..8]; // 8 hex chars is plenty to distinguish turns
     let mut on_line = |line: &str| {
         if let Some(sink) = ctx.tools {
-            tool_call(line, sink);
+            tool_call(line, sink, turn_id);
         }
     };
     let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "codex", Some(&mut on_line)).await?;
@@ -147,12 +151,21 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
 /// (`command_execution`, reported as `Bash`, the name its hooks give it), a patch (`file_change`, as
 /// `apply_patch`), an MCP call (`mcp__<server>__<tool>`) and a web search; messages, reasoning and the plan
 /// are not tool calls.
-fn tool_call(line: &str, sink: &ToolSink<'_>) {
+fn tool_call(line: &str, sink: &ToolSink<'_>, turn_id: &str) {
     let Ok(ev) = serde_json::from_str::<Value>(line) else {
         return;
     };
     let item = &ev["item"];
-    let id = item["id"].as_str().unwrap_or_default();
+    // Prefix with the turn-unique token so codex's per-process `item_0`, `item_1` ids do not
+    // collide across turns in the journal's fold (item 1b of review #936).
+    let raw_id = item["id"].as_str().unwrap_or_default();
+    let prefixed_id: String;
+    let id = if raw_id.is_empty() {
+        raw_id
+    } else {
+        prefixed_id = format!("{turn_id}:{raw_id}");
+        &prefixed_id
+    };
     if ev["type"] == "item.started" {
         // The call is about to run: only the two kinds that run something the agent cannot take back.
         match item["type"].as_str() {

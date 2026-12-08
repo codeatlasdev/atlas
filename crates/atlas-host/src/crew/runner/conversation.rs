@@ -78,8 +78,15 @@ pub(super) async fn run_one_conversational(
         return;
     }
 
-    // A task parked on an action when hostd stopped keeps waiting (it is not running again).
-    let waiting = recovered_wait(&task);
+    // A task parked on an action when hostd stopped keeps waiting (it is not running again),
+    // EXCEPT for an `UncertainCall` card: a second restart while that card is open must still
+    // go through `before_run` so the agent gets the note and any newly-open calls are handled
+    // (conversation.rs without this would run `answer_action_turn` with no task prompt at all).
+    let waiting = recovered_wait(&task)
+        && !matches!(
+            task.action,
+            Some(crate::crew::store::TaskAction::UncertainCall { .. })
+        );
     // A restart left external calls open that nothing can check: the owner says whether they happened (`uncertain`).
     let decided = if waiting {
         Default::default()

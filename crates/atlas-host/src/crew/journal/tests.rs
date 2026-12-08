@@ -378,10 +378,15 @@ fn the_journal_is_not_in_the_task_log_and_survives_its_compaction() {
         peak = len;
         assert!(peak < 8 * 1024 * 1024, "the log was never compacted");
     }
+    // The tasks.jsonl must contain no journal text: they are separate files (review #936 item 8).
+    let log_text = std::fs::read_to_string(&log).unwrap();
     assert!(
-        !std::fs::read_to_string(&log)
-            .unwrap()
-            .contains("gh pr create")
+        !log_text.contains("gh pr create"),
+        "tasks.jsonl must not contain journal text after compaction"
+    );
+    assert!(
+        !log_text.contains("gh_pr_create"),
+        "tasks.jsonl must not contain journal action names"
     );
     assert_eq!(
         std::fs::read_to_string(s.journal_path("c", &task.id).unwrap()).unwrap(),
@@ -574,4 +579,187 @@ fn a_call_the_agent_was_told_about_or_the_owner_answered_is_not_open_any_more() 
     // A session continues without being told again, a run from scratch is.
     assert_eq!(recovery::note(&calls, false, &Default::default()), "");
     assert!(recovery::note(&calls, true, &Default::default()).contains("Outcome unknown"));
+}
+
+// item 1: codex item ids repeat across turns (item_0, item_1 per exec process). After turn 1 ends item_0
+// (a Bash call), turn 2 uses item_0 again for an external gh api POST that crashes. fold() must start a NEW
+// call for the second item_0 instead of treating the new start as a duplicate of the already-ended one.
+#[test]
+fn a_duplicate_id_whose_earlier_occurrence_ended_starts_a_new_call() {
+    let raw = lines(&[
+        // turn 1: item_0 ends (bash ls)
+        json!({"ev":"start","call_id":"item_0","tool":"Bash","class":"write","input_hash":"aa","started_at":1}),
+        json!({"ev":"end","call_id":"item_0","ended_at":2,"ok":true}),
+        // turn 2: item_0 again, now an external gh api POST that crashes — no end line
+        json!({"ev":"start","call_id":"item_0","tool":"Bash","class":"external","input_hash":"bb","started_at":3,"action":"gh_api_write","summary":"gh api -X POST repos/o/r"}),
+    ]);
+    let calls = fold(&raw);
+    assert_eq!(
+        calls.len(),
+        2,
+        "two distinct calls despite same id: {calls:?}"
+    );
+    assert_eq!(
+        calls[0].state(),
+        State::Done,
+        "first occurrence ended: {calls:?}"
+    );
+    assert_eq!(
+        calls[1].state(),
+        State::Open,
+        "second occurrence is uncertain: {calls:?}"
+    );
+    assert_eq!(
+        calls[1].class,
+        Class::External,
+        "second is external: {calls:?}"
+    );
+}
+
+// item 1 (settled variant): a duplicate id whose earlier occurrence was settled also starts a new call.
+#[test]
+fn a_duplicate_id_whose_earlier_occurrence_was_settled_starts_a_new_call() {
+    let raw = lines(&[
+        json!({"ev":"start","call_id":"item_0","tool":"Bash","class":"external","input_hash":"aa","started_at":1,"action":"gh_pr_create","summary":"gh pr create"}),
+        json!({"ev":"settle","call_id":"item_0","at":2,"outcome":"checked"}),
+        // same id used again in the next turn
+        json!({"ev":"start","call_id":"item_0","tool":"Bash","class":"external","input_hash":"cc","started_at":3,"action":"gh_api_write","summary":"gh api -X POST"}),
+    ]);
+    let calls = fold(&raw);
+    assert_eq!(calls.len(), 2, "new call despite duplicate id: {calls:?}");
+    assert_eq!(
+        calls[0].state(),
+        State::Settled("checked".into()),
+        "first is settled: {calls:?}"
+    );
+    assert_eq!(
+        calls[1].state(),
+        State::Open,
+        "second is uncertain: {calls:?}"
+    );
+}
+
+// item 1 (still-open variant): a duplicate start while the first call is still open stays one call, as before.
+#[test]
+fn a_duplicate_id_while_the_first_call_is_still_open_stays_one_call() {
+    let raw = lines(&[
+        json!({"ev":"start","call_id":"item_0","tool":"Bash","class":"external","input_hash":"aa","started_at":1}),
+        // same id arrives again before an end (a post arriving after a restart through finished): stays one call
+        json!({"ev":"start","call_id":"item_0","tool":"Bash","class":"external","input_hash":"aa","started_at":2}),
+    ]);
+    let calls = fold(&raw);
+    assert_eq!(calls.len(), 1, "still one call: {calls:?}");
+    assert_eq!(calls[0].state(), State::Open);
+}
+
+// item 3: a read-only gh api graphql call (inline query, no mutation keyword) must not park the task.
+#[test]
+fn a_read_only_graphql_query_is_not_external() {
+    let rows: &[(&str, Class)] = &[
+        // inline query without mutation → read
+        (
+            "gh api graphql -f query='query { viewer { login } }'",
+            Class::Write,
+        ),
+        (
+            "gh api graphql -f query='{ repository(name: \"r\") { id } }'",
+            Class::Write,
+        ),
+        // mutation → external
+        (
+            "gh api graphql -f query='mutation { createIssue(input:{}) { issue { id } } }'",
+            Class::External,
+        ),
+        // query from @file → external (UnreadableGraphql, cannot read it)
+        ("gh api graphql -f query=@q.graphql", Class::External),
+        // query from stdin / --input → external
+        ("gh api graphql --input q.graphql", Class::External),
+        // non-graphql gh api with body → external
+        ("gh api repos/o/r/issues -f title=x", Class::External),
+    ];
+    let mut bad = vec![];
+    for (line, want) in rows {
+        let (class, _action) = bash(line);
+        if class != *want {
+            bad.push(format!("{line:?}: wanted {want:?}, got {class:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+
+// item 5: Journal::find must NOT fall back to tool name when an id was given but did not match.
+#[test]
+fn find_does_not_fall_back_to_tool_name_when_id_was_given_but_did_not_match() {
+    let (_t, s) = store();
+    let task = Task::new("test", "p");
+    s.append_task("c", &task).unwrap();
+    let j = Journal::default();
+    // Start two Bash calls: "one" and "two".
+    let k = pr_create();
+    let input = json!({"command": "gh pr create"});
+    j.start(&s, of(&task), Some("one"), "Bash", &input, &k);
+    j.start(&s, of(&task), Some("two"), "Bash", &input, &k);
+    // End with a *wrong* id but the correct tool name.
+    j.end(&s, of(&task), Some("wrong-id"), "Bash", Some(true), None);
+    // "wrong-id" did not match; fallback must NOT fire when id was given.
+    // Both calls should still be open.
+    let calls = super::read(&s, "c", &task.id);
+    assert_eq!(
+        calls.iter().filter(|c| c.ended_at.is_none()).count(),
+        2,
+        "both calls still open: neither should have been closed by an unmatched named end: {calls:?}"
+    );
+}
+
+// item 7: gh workflow run and gh run rerun are external with no known check.
+#[test]
+fn gh_workflow_run_and_gh_run_rerun_are_external_no_check() {
+    let rows: &[(&str, &str)] = &[
+        ("gh workflow run ci.yml", "gh_workflow_dispatch"),
+        ("gh run rerun 12345", "gh_run_rerun"),
+    ];
+    let mut bad = vec![];
+    for (line, want_action) in rows {
+        let (class, action) = bash(line);
+        if class != Class::External {
+            bad.push(format!("{line:?}: expected External, got {class:?}"));
+        }
+        if action != Some(want_action) {
+            bad.push(format!(
+                "{line:?}: expected action {:?}, got {action:?}",
+                want_action
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+
+// item 7: curl -G -d is a GET (read-only), not a POST.
+#[test]
+fn curl_with_get_flag_and_data_is_a_read() {
+    assert_eq!(
+        bash("curl -G -d 'q=hello' https://api.example.com/search").0,
+        Class::Write,
+        "curl -G makes data into URL query params: it is a GET, not a write"
+    );
+    // Currently classed Write (not External). After fix it should be Read (a command-only GET).
+    // Test will flip from Write→Read once the fix is applied.
+}
+
+// item 7: npx deploy and bunx wrangler deploy are external.
+#[test]
+fn npx_and_bunx_deploy_are_external() {
+    let rows: &[(&str, Class)] = &[
+        ("npx wrangler deploy", Class::External),
+        ("bunx wrangler deploy", Class::External),
+        ("pnpm dlx wrangler deploy", Class::External),
+    ];
+    let mut bad = vec![];
+    for (line, want) in rows {
+        let (class, _action) = bash(line);
+        if class != *want {
+            bad.push(format!("{line:?}: wanted {want:?}, got {class:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }

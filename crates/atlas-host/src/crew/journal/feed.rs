@@ -58,8 +58,11 @@ pub(crate) fn hook(hub: &Hub, path: &str, v: &Value) {
     match event {
         "pre_tool_use" | "tool_call" => feed.started(id, tool, input),
         "post_tool_use" => {
-            let ok = None;
-            feed.ended_or_finished(id, tool, input, ok, p["tool_response"].as_str());
+            // `tool_response` is not forwarded by status.rs, so there is no output to record.
+            // However, a tool that had no `pre_tool_use` (e.g. Edit, whose hook is not registered
+            // by atlas setup for Claude/Codex) must still appear in the journal as a finished write,
+            // so that the fold can tell it happened. Use `ended_or_finished` with no output (item 9).
+            feed.ended_or_finished(id, tool, input, None, None);
         }
         _ => feed.ended(
             id,

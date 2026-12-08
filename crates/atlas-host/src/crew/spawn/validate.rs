@@ -21,9 +21,11 @@ pub fn is_engine_binary(bin: &str) -> bool {
 }
 /// The only git subcommands hostd may run as a crewmate: what the guards, the checkout and the GitHub
 /// reply read from the tree (`diff`, `ls-files`, `log`, `status`, `rev-parse`, `symbolic-ref`,
-/// `merge-base`, `remote`, `worktree`, `rev-list`, `for-each-ref`), the three that talk to the network (`clone`, `fetch`, `pull`), and
-/// the ones that start a task on a clean tree (`checkout`, `add`, `commit`: what the last task left is committed on a
-/// leftover branch first, as [`COMMIT_IDENTITY`]), and `branch`, which removes a leftover branch that is no longer kept.
+/// `merge-base`, `remote`, `worktree`, `rev-list`, `for-each-ref`), the three that talk to the network (`clone`, `fetch`,
+/// `pull`), the ones that start a task on a clean tree (`checkout`, `add`, `commit`: what the last task left is committed
+/// on a leftover branch first, as [`COMMIT_IDENTITY`]), and `branch`, only in the one shape `branch -D
+/// crew/<crewmate id>/leftover-<task id>` that removes a leftover branch of the crewmate the request runs as (checked by
+/// `check_branch`; no other form of `branch` is accepted).
 pub const GIT_SUBCOMMANDS: [&str; 18] = [
     "clone",
     "fetch",
@@ -196,6 +198,9 @@ pub fn check_git_in(root: &str, g: &GitReq) -> Result<(), Refused> {
             return Err(Refused::BadArg("NUL byte"));
         }
     }
+    if sub == "branch" {
+        check_branch(&g.user, &g.args)?;
+    }
     check_cwd(&g.cwd, &dir)?;
     if let Some(t) = &g.token
         && (t.is_empty()
@@ -208,6 +213,32 @@ pub fn check_git_in(root: &str, g: &GitReq) -> Result<(), Refused> {
         return Err(Refused::BadArg("timeout"));
     }
     Ok(())
+}
+
+/// The one `git branch` hostd needs: `branch -D crew/<id>/leftover-<task>`, removing a leftover branch of the crewmate
+/// the request runs as (`id` is the one whose [`user_for`] is `user`; `task` is plain: letters, digits, `-` and `_`, no
+/// leading `-`). Every other form (`-m`, `-c`, `--set-upstream-to`, a listing, extra arguments, another name or
+/// another crewmate's branch) is refused: `branch` would otherwise rename, copy or delete whatever the crewmate has.
+fn check_branch(user: &str, args: &[String]) -> Result<(), Refused> {
+    let [_, flag, name] = args else {
+        return Err(Refused::BadGit("branch: only `branch -D <name>`".into()));
+    };
+    if flag != "-D" {
+        return Err(Refused::BadGit("branch: only `branch -D <name>`".into()));
+    }
+    let mine = name
+        .strip_prefix("crew/")
+        .and_then(|rest| rest.split_once("/leftover-"))
+        .filter(|(id, task)| {
+            user_for(id).as_deref() == Some(user)
+                && !task.is_empty()
+                && !task.starts_with('-')
+                && task
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        });
+    mine.map(|_| ())
+        .ok_or_else(|| Refused::BadGit("branch: not a leftover branch of this crewmate".into()))
 }
 
 fn check_argv(argv: &[String]) -> Result<(), Refused> {
@@ -321,12 +352,84 @@ mod tests {
         check(&Request::Git(g), 100).unwrap_err()
     }
 
+    // `branch` is the one subcommand that changes what the crewmate has, so the helper takes only the shape hostd
+    // needs: `-D` of a leftover branch of the crewmate the request runs as. Never a general `git branch`.
+    #[test]
+    fn a_branch_request_is_only_the_removal_of_this_crewmates_leftover_branch() {
+        const ID: &str = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let ask = |args: &[&str]| check(&Request::Git(git(args)), 100);
+        for ok in [
+            format!("crew/{ID}/leftover-0a1b2c3d"),
+            format!("crew/{ID}/leftover-task_1-2"),
+        ] {
+            assert_eq!(ask(&["branch", "-D", &ok]), Ok(()), "{ok}");
+        }
+        let mine = format!("crew/{ID}/leftover-x");
+        let other = "crew/9f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b/leftover-x";
+        let d = |name: &str| ["branch".to_string(), "-D".into(), name.to_string()];
+        let refused: Vec<Vec<String>> = vec![
+            vec!["branch".into()],
+            vec!["branch".into(), "--list".into()],
+            vec!["branch".into(), "-m".into(), mine.clone(), "stolen".into()],
+            vec!["branch".into(), "-M".into(), mine.clone(), "stolen".into()],
+            vec!["branch".into(), "-c".into(), mine.clone(), "copy".into()],
+            vec![
+                "branch".into(),
+                "--set-upstream-to=origin/main".into(),
+                mine.clone(),
+            ],
+            vec!["branch".into(), "-d".into(), mine.clone()],
+            vec!["branch".into(), "-D".into()],
+            vec!["branch".into(), "-D".into(), mine.clone(), mine.clone()],
+            vec!["branch".into(), "-D".into(), "-f".into(), mine.clone()],
+            vec!["branch".into(), mine.clone(), "-D".into()],
+            d("main").to_vec(),
+            d("atlas/x/task-1").to_vec(),
+            d(other).to_vec(),
+            d("crew/leftover-x").to_vec(),
+            d("crew/not-an-id/leftover-x").to_vec(),
+            d(&format!("crew/{ID}/leftover-")).to_vec(),
+            d(&format!("crew/{ID}/leftover-../x")).to_vec(),
+            d(&format!("crew/{ID}/leftover-a/b")).to_vec(),
+            d(&format!("crew/{ID}/leftover--x")).to_vec(),
+            d(&format!("crew/{ID}/leftover-a..b")).to_vec(),
+            d(&format!("crew/{ID}/leftover-a b")).to_vec(),
+            d(&format!("crew/{ID}/leftover-x/../../main")).to_vec(),
+            d(&format!("crew/{ID}/other-x")).to_vec(),
+            d(&format!("refs/heads/crew/{ID}/leftover-x")).to_vec(),
+        ];
+        for args in refused {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            assert!(
+                matches!(ask(&args), Err(Refused::BadGit(_) | Refused::BadArg(_))),
+                "{args:?} was accepted"
+            );
+        }
+    }
+
+    // A crewmate's helper never removes another crewmate's branch, even in a repository both can reach.
+    #[test]
+    fn a_branch_removal_of_another_crewmates_leftover_is_refused() {
+        let req = Request::Git(git(&[
+            "branch",
+            "-D",
+            "crew/9f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b/leftover-x",
+        ]));
+        assert_eq!(
+            check(&req, 100),
+            Err(Refused::BadGit(
+                "branch: not a leftover branch of this crewmate".into()
+            ))
+        );
+    }
+
     // The helper runs git as a crewmate for hostd, so what it accepts is the whole attack surface: a listed
     // subcommand first (never an option such as `-c` or `--exec-path`), data-only arguments, the crewmate's
     // own directory, a plain token, a bounded time.
     #[test]
     fn a_git_request_needs_an_allowed_subcommand_first_the_crewmates_directory_and_sane_limits() {
-        for sub in GIT_SUBCOMMANDS {
+        // `branch` is checked by its exact shape (`a_branch_request_is_only_the_removal_of_this_crewmates_leftover_branch`).
+        for sub in GIT_SUBCOMMANDS.into_iter().filter(|s| *s != "branch") {
             assert_eq!(
                 check(&Request::Git(git(&[sub, "--quiet"])), 100),
                 Ok(()),

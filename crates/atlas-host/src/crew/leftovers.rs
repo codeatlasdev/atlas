@@ -150,11 +150,15 @@ pub(crate) async fn prune(
     }
 
     let pattern = format!("refs/heads/crew/{crewmate_id}/leftover-*");
-    let listed = out(git, repo, &[
-        "for-each-ref",
-        "--format=%(refname)%09%(objectname)%09%(upstream)",
-        &pattern,
-    ])
+    let listed = out(
+        git,
+        repo,
+        &[
+            "for-each-ref",
+            "--format=%(refname)%09%(objectname)%09%(upstream)",
+            &pattern,
+        ],
+    )
     .await?;
     // branch → (commit it is on, has an upstream)
     let mut present: BTreeMap<&str, (&str, bool)> = BTreeMap::new();
@@ -173,12 +177,16 @@ pub(crate) async fn prune(
         .map(str::to_string)
         .collect();
     // The names remote-tracking branches have on their remote: a branch that was pushed is on one of them.
-    let on_a_remote: HashSet<String> = out(git, repo, &["for-each-ref", "--format=%(refname)", "refs/remotes"])
-        .await?
-        .lines()
-        .filter_map(|l| l.strip_prefix("refs/remotes/")?.split_once('/'))
-        .map(|(_, name)| name.to_string())
-        .collect();
+    let on_a_remote: HashSet<String> = out(
+        git,
+        repo,
+        &["for-each-ref", "--format=%(refname)", "refs/remotes"],
+    )
+    .await?
+    .lines()
+    .filter_map(|l| l.strip_prefix("refs/remotes/")?.split_once('/'))
+    .map(|(_, name)| name.to_string())
+    .collect();
 
     // Newest first: the first KEEP_MAX are within the cap.
     let mut kept: Vec<(&String, &Saved)> = book
@@ -435,7 +443,10 @@ mod tests {
             vec![untouched.as_str()]
         );
         assert!(r.has(&touched));
-        assert_eq!(sh(&r.repo, &["show", &format!("{touched}:mine.txt")]), "mine");
+        assert_eq!(
+            sh(&r.repo, &["show", &format!("{touched}:mine.txt")]),
+            "mine"
+        );
     }
 
     // Only what Atlas wrote down for this crewmate: a branch of its name nobody saved, another crewmate's, and the

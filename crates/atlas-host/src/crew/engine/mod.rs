@@ -127,9 +127,10 @@ impl TurnProc {
         mut self,
         cancel: &TurnCancel,
         label: &str,
+        on_line: Option<&mut LineSink<'_>>,
     ) -> Result<std::process::Output, String> {
         let outcome = tokio::select! {
-            r = wait_with_output(&mut self.child) => Ok(r),
+            r = wait_with_output(&mut self.child, on_line) => Ok(r),
             () = cancel.fired() => Err(format!("{label}: cancelled")),
             () = tokio::time::sleep(turn_timeout()) => Err(format!("{label}: timed out after 2 h")),
         };
@@ -153,37 +154,91 @@ impl Drop for TurnProc {
     }
 }
 
+/// Told of each complete line the process prints to stdout, while it runs (`launch::output_lines`).
+pub(crate) type LineSink<'a> = dyn FnMut(&str) + Send + 'a;
+
+/// Read `r` to its end into `all`, telling `on_line` of every complete line as it arrives (the last one
+/// without its newline too, when the stream ends). Like `read_to_end`, what was read stays in `all` when
+/// the read fails.
+pub(crate) async fn read_lines(
+    mut r: impl tokio::io::AsyncRead + Unpin,
+    all: &mut Vec<u8>,
+    mut on_line: Option<&mut LineSink<'_>>,
+) -> std::io::Result<()> {
+    use tokio::io::AsyncReadExt;
+    // Read straight into `all`: a buffer of its own would live in this future, which sits inside the crew
+    // command handlers' futures (a stack of 16 KiB per `wait_with_output` overflowed a worker's stack).
+    let mut done = 0;
+    let end = loop {
+        match r.read_buf(all).await {
+            Ok(0) => break Ok(()),
+            Ok(_) => {}
+            Err(e) => break Err(e),
+        }
+        if let Some(f) = on_line.as_deref_mut() {
+            while let Some(i) = all[done..].iter().position(|b| *b == b'\n') {
+                f(&String::from_utf8_lossy(&all[done..done + i]));
+                done += i + 1;
+            }
+        }
+    };
+    if let Some(f) = on_line
+        && done < all.len()
+    {
+        f(&String::from_utf8_lossy(&all[done..]));
+    }
+    end
+}
+
 /// `Child::wait_with_output` without consuming the child, so a cancelled wait can still kill it (and, on
 /// Windows, the child's handle keeps its pid from being reused until the caller lets go of it): stdout and
-/// stderr are read to the end while the process is waited for.
+/// stderr are read to the end while the process is waited for, stdout line by line to `on_line`.
 pub(crate) async fn wait_with_output(
     child: &mut tokio::process::Child,
+    on_line: Option<&mut LineSink<'_>>,
 ) -> std::io::Result<std::process::Output> {
-    use tokio::io::AsyncReadExt;
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
-    let (out, err) = tokio::join!(
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (o, e) = tokio::join!(
         async {
-            let mut b = Vec::new();
-            if let Some(p) = stdout.as_mut() {
-                p.read_to_end(&mut b).await?;
+            match stdout.as_mut() {
+                Some(p) => read_lines(p, &mut out, on_line).await,
+                None => Ok(()),
             }
-            std::io::Result::Ok(b)
         },
         async {
-            let mut b = Vec::new();
-            if let Some(p) = stderr.as_mut() {
-                p.read_to_end(&mut b).await?;
+            match stderr.as_mut() {
+                Some(p) => read_lines(p, &mut err, None).await,
+                None => Ok(()),
             }
-            std::io::Result::Ok(b)
         }
     );
     let status = child.wait().await?;
+    o?;
+    e?;
     Ok(std::process::Output {
         status,
-        stdout: out?,
-        stderr: err?,
+        stdout: out,
+        stderr: err,
     })
+}
+
+/// The text of a tool result: a string, or the text blocks of `[{type: "text", text}]` or of
+/// `{content: [..]}` (omp's `tool_execution_end`, claude's `tool_result`, codex's MCP results).
+pub(crate) fn tool_result_text(result: &serde_json::Value) -> String {
+    use serde_json::Value;
+    match result {
+        Value::String(s) => s.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter(|b| b["type"] == "text")
+            .filter_map(|b| b["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Object(o) => o.get("content").map(tool_result_text).unwrap_or_default(),
+        _ => String::new(),
+    }
 }
 
 /// Result of one conversational turn.
@@ -280,4 +335,42 @@ pub(crate) async fn run_fake(bin: &str, ctx: TurnCtx<'_>) -> Result<TurnResult, 
         session: new_session,
         usage: None,
     })
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::*;
+
+    // Regression: #928 first read through an 8 KiB array held across the await, twice per
+    // `wait_with_output`, inside the future of every crew command that runs a process: worker threads overflowed.
+    #[test]
+    fn reading_lines_keeps_no_buffer_in_its_future() {
+        let mut all = Vec::new();
+        let fut = read_lines(tokio::io::empty(), &mut all, None);
+        assert!(
+            std::mem::size_of_val(&fut) < 512,
+            "{}",
+            std::mem::size_of_val(&fut)
+        );
+    }
+
+    #[tokio::test]
+    async fn every_line_is_told_once_as_it_arrives_and_the_last_without_a_newline() {
+        let (mut w, r) = tokio::io::duplex(64);
+        let big = "x".repeat(20_000);
+        let sent = format!("a\n\n{big}\nlast");
+        let writer = tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            w.write_all(sent.as_bytes()).await.unwrap();
+        });
+        let (mut all, mut seen) = (Vec::new(), Vec::<String>::new());
+        let mut on_line = |l: &str| seen.push(l.to_string());
+        read_lines(r, &mut all, Some(&mut on_line)).await.unwrap();
+        writer.await.unwrap();
+        assert_eq!(
+            seen,
+            ["a".to_string(), String::new(), big, "last".to_string()]
+        );
+        assert_eq!(all.len(), 2 + 1 + 20_000 + 1 + 4);
+    }
 }

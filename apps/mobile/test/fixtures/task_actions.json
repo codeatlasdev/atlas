@@ -37,5 +37,11 @@
   {
     "kind": "prove_ui",
     "reason": "Could not prove it: this is a UI task and the agent attached 1 of 2 captures."
+  },
+  {
+    "kind": "dropped",
+    "trigger_id": "t-interval",
+    "cap": 20,
+    "dropped": 3
   }
 ]

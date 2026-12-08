@@ -26,5 +26,5 @@ disk-sync = { max-threads = 2 }
 
 [[profile.ci.overrides]]
 platform = 'cfg(windows)'
-filter = '(package(atlas-host) & test(/^crew::(store::log_tests|triggers::github::seen_tests)/)) | (package(atlas-core) & test(/^(fs|taskcache)::tests::/))'
+filter = '(package(atlas-host) & test(/^crew::(store::log_tests|claims::tests)/)) | (package(atlas-core) & test(/^(fs|taskcache)::tests::/))'
 test-group = 'disk-sync'

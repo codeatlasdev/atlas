@@ -46,7 +46,7 @@ async fn invalid_cron_rejected() {
     }
 }
 
-// ── Test 6: routine "* * * * *" enqueues within 90 s ─────────────────────
+// ── Test 6: routine "* * * * *" enqueues within 90 s (a routine is a schedule trigger since #690) ──
 
 #[tokio::test(flavor = "multi_thread")]
 async fn routine_every_minute_fires_within_90s() {
@@ -82,7 +82,7 @@ async fn routine_every_minute_fires_within_90s() {
         .await
         .expect("crewmate_routine_set failed");
 
-    // Wait up to 90 s for a task to appear with source="routine".
+    // Wait up to 90 s for the routine's task to appear.
     let deadline = std::time::Instant::now() + Duration::from_secs(90);
     loop {
         let v = client
@@ -90,7 +90,7 @@ async fn routine_every_minute_fires_within_90s() {
             .await
             .unwrap();
         let tasks = v["tasks"].as_array().unwrap();
-        if tasks.iter().any(|t| t["source"] == "routine") {
+        if tasks.iter().any(|t| t["prompt"] == "routine task") {
             return; // success
         }
         if std::time::Instant::now() > deadline {
@@ -117,6 +117,7 @@ fn trigger_validation() {
             last_fired: None,
             tz: None,
             next_fire: None,
+            gate: Default::default(),
         }
     }
 

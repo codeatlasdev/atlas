@@ -253,20 +253,15 @@ fn rescan(hub: &Arc<Hub>, hub_weak: &Weak<Hub>, watchers: &mut HashMap<String, R
     }
 }
 
-/// The crewmate and the prompt of the trigger as stored now, or `None` when it is gone, disabled or no longer a
-/// file trigger: a watcher must not fire a trigger that changed since the last rescan.
-fn live(
-    hub: &Hub,
-    crewmate_id: &str,
-    trigger_id: &str,
-) -> Option<(crate::crew::store::Crewmate, String)> {
+/// The crewmate as stored now when the trigger is still an enabled file trigger, else `None`: a watcher must not fire a
+/// trigger that was removed, disabled or changed to another kind since the last rescan. (The gate reads the prompt.)
+fn live(hub: &Hub, crewmate_id: &str, trigger_id: &str) -> Option<crate::crew::store::Crewmate> {
     let crewmate = hub.crew.store.load_crewmate(crewmate_id).ok()?;
-    let prompt = crewmate
+    crewmate
         .triggers
         .iter()
-        .find(|t| t.id == trigger_id && t.enabled && matches!(t.kind, TriggerKind::File { .. }))
-        .map(|t| t.prompt.clone())?;
-    Some((crewmate, prompt))
+        .any(|t| t.id == trigger_id && t.enabled && matches!(t.kind, TriggerKind::File { .. }))
+        .then_some(crewmate)
 }
 
 /// Which changes under a watched path start a task: the ones that match the trigger's `glob` (against
@@ -443,19 +438,19 @@ async fn notify_loop(
         let Some(hub) = hub_weak.upgrade() else {
             return;
         };
-        let Some((crewmate, prompt)) = live(&hub, &crewmate_id, &trigger_id) else {
+        let Some(crewmate) = live(&hub, &crewmate_id, &trigger_id) else {
             continue;
         };
         filter.set_own(own_trees(&hub, &crewmate));
         let Some(last) = filter.last_that_counts(&seen) else {
             continue;
         };
-        super::fire(
+        super::gate::gate(
             &hub,
             &crewmate_id,
             &trigger_id,
-            &prompt,
-            super::Event::Local(&last),
+            crate::crew::now_s(),
+            super::gate::Event::own(super::gate::Kind::File, &last),
         );
     }
 }
@@ -486,19 +481,19 @@ async fn poll_fallback(
         if mtime.is_some() && mtime != last_mtime {
             last_mtime = mtime;
             // The poll only sees the watched path itself, so it is the path the filter judges.
-            let Some((crewmate, prompt)) = live(&hub, &crewmate_id, &trigger_id) else {
+            let Some(crewmate) = live(&hub, &crewmate_id, &trigger_id) else {
                 continue;
             };
             filter.set_own(own_trees(&hub, &crewmate));
             if !filter.accepts(Path::new(&path)) {
                 continue;
             }
-            super::fire(
+            super::gate::gate(
                 &hub,
                 &crewmate_id,
                 &trigger_id,
-                &prompt,
-                super::Event::Local(&path),
+                crate::crew::now_s(),
+                super::gate::Event::own(super::gate::Kind::File, &path),
             );
         }
     }

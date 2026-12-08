@@ -11,18 +11,17 @@
 //! A trigger with no seen file yet is new: the feed as it stands is marked seen and fires nothing, so
 //! enabling one never answers the ~30 old events the feed still lists.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use super::github_events::{Cfg, ci_passed_open_prs, decide};
+use crate::crew::claims::Claims;
 use crate::crew::github::GithubApi;
 use crate::crew::store::{Crewmate, Trigger, TriggerKind};
 use crate::server::Hub;
 
 const POLL_EVERY: Duration = Duration::from_secs(120);
-/// The seen file is cut back to its newest ids once it passes this (the events API lists recent events only).
-pub(super) const SEEN_MAX_BYTES: u64 = 256 * 1024;
 
 /// How long a trigger whose seen file cannot be written is left alone.
 const BACKOFF: Duration = Duration::from_secs(15 * 60);
@@ -89,7 +88,7 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
         return;
     }
     let dir = hub.crew.store.crewmate_dir(&crewmate.id);
-    let seen_path = dir.join(format!("{}_seen.jsonl", trigger.id));
+    let seen = Claims::of_trigger(&hub.crew.store, &crewmate.id, &trigger.id);
     // Marks a trigger whose repo the webhook covers: the poll is off for it, and when it comes back it must not
     // answer what the webhook already did (see `hook_cutoff`).
     let hooked = dir.join(format!("{}_seen.hooked", trigger.id));
@@ -108,8 +107,7 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
         return;
     }
     let resuming = hooked.exists();
-    let is_new = !seen_path.exists() && !resuming;
-    let mut seen = load_seen(&seen_path);
+    let is_new = !seen.exists() && !resuming;
 
     let feed = match api.events(repo).await {
         Ok(f) => f,
@@ -139,7 +137,7 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
             .iter()
             .filter_map(|ev| ev["id"].as_str().filter(|s| !s.is_empty()))
             .collect();
-        if let Err(e) = append_seen(&seen_path, &ids) {
+        if let Err(e) = seen.take_all(&ids) {
             // i18n-ignore: log
             eprintln!(
                 "triggers/github: {repo}: cannot baseline trigger {} of crewmate {}: {e}; not polled for {} min",
@@ -151,7 +149,7 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
         }
         // What is already green is history too: claimed now, so only the commits whose checks pass from here on fire.
         if wants_ci_passed(&cfg) {
-            poll_ci(hub, api, crewmate, trigger, &cfg, &seen_path, true).await;
+            poll_ci(hub, api, crewmate, trigger, &cfg, &seen, true).await;
         }
         return;
     }
@@ -164,12 +162,13 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
         0
     };
     let mut undecided = false;
+    let seen_keys = seen.keys();
     // Oldest first, so tasks start in the order things happened.
     for ev in feed.iter().rev() {
         let Some(id) = ev["id"].as_str().filter(|s| !s.is_empty()) else {
             continue;
         };
-        if seen.contains(id) {
+        if seen_keys.contains(id) {
             continue;
         }
         let fired = if created_at(ev).is_some_and(|t| t <= cutoff) {
@@ -191,8 +190,27 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
             }
         };
         // Seen first, whether it matched or not: a task is only made for an event that cannot come
-        // back. If the record cannot be written nothing fires, and the trigger rests for a while.
-        if let Err(e) = append_seen(&seen_path, &[id]) {
+        // back. A match is claimed by the gate (the event id is its key); an event nothing wanted is recorded here. If
+        // the record cannot be written nothing fires, and the trigger rests for a while.
+        let recorded = match fired {
+            None => seen.take_all(&[id]).map_err(|e| e.to_string()),
+            Some(mut fired) => {
+                if let Some(origin) = &mut fired.origin {
+                    origin.requester = actor_of(ev);
+                }
+                match super::gate::gate(
+                    hub,
+                    &crewmate.id,
+                    &trigger.id,
+                    crate::crew::now_s(),
+                    super::gate::Event::github(&fired.event, repo, fired.origin).keyed(id),
+                ) {
+                    super::gate::Verdict::Failed(e) => Err(e),
+                    _ => Ok(()),
+                }
+            }
+        };
+        if let Err(e) = recorded {
             // i18n-ignore: log
             eprintln!(
                 "triggers/github: {repo}: cannot record event {id} for crewmate {}: {e}; not fired, not polled for {} min",
@@ -202,29 +220,10 @@ async fn poll_trigger(hub: &Arc<Hub>, api: &dyn GithubApi, crewmate: &Crewmate, 
             hold(key);
             return;
         }
-        seen.insert(id.to_string());
-        if let Some(mut fired) = fired {
-            if super::skipped_outside_group(hub, &crewmate.id, &trigger.id, repo) {
-                continue;
-            }
-            if let Some(origin) = &mut fired.origin {
-                origin.requester = actor_of(ev);
-            }
-            super::fire(
-                hub,
-                &crewmate.id,
-                &trigger.id,
-                &trigger.prompt,
-                super::Event::Github {
-                    text: &fired.event,
-                    origin: fired.origin,
-                },
-            );
-        }
     }
     // `ci_passed` is not in the feed: the open PRs' head commits are asked about, a bounded number per poll.
     if wants_ci_passed(&cfg) {
-        poll_ci(hub, api, crewmate, trigger, &cfg, &seen_path, false).await;
+        poll_ci(hub, api, crewmate, trigger, &cfg, &seen, false).await;
     }
     // Back to normal polling once the whole feed was dealt with.
     if resuming && !undecided {
@@ -246,13 +245,13 @@ async fn poll_ci(
     crewmate: &Crewmate,
     trigger: &Trigger,
     cfg: &Cfg,
-    seen_path: &std::path::Path,
+    seen: &Claims,
     baseline: bool,
 ) {
     let TriggerKind::Github { repo, .. } = &trigger.kind else {
         return;
     };
-    let claimed = load_seen(seen_path);
+    let claimed = seen.keys();
     let fired = match ci_passed_open_prs(api, repo, cfg, &|k| claimed.contains(k)).await {
         Ok(f) => f,
         Err(e) => {
@@ -265,63 +264,42 @@ async fn poll_ci(
         let Some(claim_key) = f.claim.as_deref() else {
             continue;
         };
-        match claim(seen_path, claim_key) {
-            Ok(true) => {}
-            Ok(false) => continue,
-            Err(e) => {
-                // i18n-ignore: log
-                eprintln!(
-                    "triggers/github: {repo}: cannot record {claim_key} for crewmate {}: {e}; not fired, not polled for {} min",
-                    crewmate.id,
-                    BACKOFF.as_secs() / 60
-                );
-                hold(format!("{}:{}", crewmate.id, trigger.id));
-                return;
+        // A baseline claims what is green already and fires nothing; otherwise the gate claims the key.
+        let recorded = if baseline {
+            seen.claim(claim_key).map(|_| ()).map_err(|e| e.to_string())
+        } else {
+            match super::gate::gate(
+                hub,
+                &crewmate.id,
+                &trigger.id,
+                crate::crew::now_s(),
+                super::gate::Event::github(&f.event, repo, f.origin).keyed(claim_key),
+            ) {
+                super::gate::Verdict::Failed(e) => Err(e),
+                _ => Ok(()),
             }
+        };
+        if let Err(e) = recorded {
+            // i18n-ignore: log
+            eprintln!(
+                "triggers/github: {repo}: cannot record {claim_key} for crewmate {}: {e}; not fired, not polled for {} min",
+                crewmate.id,
+                BACKOFF.as_secs() / 60
+            );
+            hold(format!("{}:{}", crewmate.id, trigger.id));
+            return;
         }
-        if baseline || super::skipped_outside_group(hub, &crewmate.id, &trigger.id, repo) {
-            continue;
-        }
-        super::fire(
-            hub,
-            &crewmate.id,
-            &trigger.id,
-            &trigger.prompt,
-            super::Event::Github {
-                text: &f.event,
-                origin: f.origin,
-            },
-        );
     }
 }
 
-/// Held while a claim is read and written: a webhook of the same trigger may claim the same commit at once (three
-/// `check_run` deliveries end within a second), and exactly one of them must win.
-static CLAIMS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
-
-/// Claim `key` in the seen file at `path`: `true` when it was not there (it is now, flushed to disk), `false` when it
-/// was. Durable before it fires, like an event id: a crash can lose a fire, never repeat one.
-pub(super) fn claim(path: &std::path::Path, key: &str) -> std::io::Result<bool> {
-    let _held = CLAIMS.lock();
-    if load_seen(path).contains(key) {
-        return Ok(false);
-    }
-    append_seen(path, &[key])?;
-    Ok(true)
-}
-
-/// [`claim`] for a webhook delivery. The trigger's webhook is then what covers its repo, so the poll must not take the
-/// seen file for a new trigger's baseline (it would answer the feed's old events): the covered marker is written too.
-pub(super) fn claim_from_hook(
-    dir: &std::path::Path,
-    trigger_id: &str,
-    key: &str,
-) -> std::io::Result<bool> {
+/// Mark a trigger whose repo a webhook delivery covers: the poll must not take its seen file for a new trigger's
+/// baseline (it would answer the feed's old events).
+pub(super) fn mark_hooked(dir: &std::path::Path, trigger_id: &str) -> std::io::Result<()> {
     let hooked = dir.join(format!("{trigger_id}_seen.hooked"));
     if !hooked.exists() {
         std::fs::write(&hooked, b"")?;
     }
-    claim(&dir.join(format!("{trigger_id}_seen.jsonl")), key)
+    Ok(())
 }
 
 /// When a feed event happened, in unix seconds.
@@ -344,88 +322,4 @@ pub(super) fn actor_of(ev: &serde_json::Value) -> Option<crate::crew::store::Git
             .to_string(),
         id: ev["actor"]["id"].as_u64()?,
     })
-}
-
-fn load_seen(path: &std::path::Path) -> HashSet<String> {
-    crate::crew::store::jsonl::read_lines(path)
-        .into_iter()
-        .map(|l| l.trim().to_string())
-        .filter(|l| !l.is_empty())
-        .collect()
-}
-
-/// Append `ids` to the seen file and flush them to disk. The error is the caller's to act on:
-/// a record that is not durable means the event is not yet safe to fire. A torn final line is ended
-/// first (#293), and the file is cut back to its newest ids once it passes [`SEEN_MAX_BYTES`]: the
-/// events API only lists recent events, so an older id can never come back.
-fn append_seen(path: &std::path::Path, ids: &[&str]) -> std::io::Result<()> {
-    // Created even for no ids: an empty feed's baseline is the file existing (see `is_new`).
-    crate::crew::store::jsonl::append_lines(path, ids, true)?;
-    let _ = crate::crew::store::jsonl::trim_to_tail(path, SEEN_MAX_BYTES, SEEN_MAX_BYTES / 2);
-    Ok(())
-}
-
-#[cfg(test)]
-mod seen_tests {
-    use super::*;
-    use std::io::Write;
-
-    // #293: a bad byte stopped `load_seen` there, so every later id was "new" again and its event fired
-    // a second time; a torn last id (no newline) glued the next id onto it.
-    #[test]
-    fn the_seen_file_survives_invalid_utf8_and_a_torn_tail() {
-        let t = tempfile::tempdir().unwrap();
-        let p = t.path().join("trig_seen.jsonl");
-        append_seen(&p, &["100"]).unwrap();
-        std::fs::OpenOptions::new()
-            .append(true)
-            .open(&p)
-            .unwrap()
-            .write_all(b"\xff\xfe\n20")
-            .unwrap(); // a bad line, then a torn id
-        append_seen(&p, &["300"]).unwrap();
-        append_seen(&p, &["400"]).unwrap();
-
-        let seen = load_seen(&p);
-        for id in ["100", "300", "400"] {
-            assert!(seen.contains(id), "{id} lost: {seen:?}");
-        }
-    }
-
-    // The baseline of a trigger whose feed is empty is the file existing: an empty batch must create it.
-    #[test]
-    fn an_empty_batch_still_creates_the_seen_file() {
-        let t = tempfile::tempdir().unwrap();
-        let p = t.path().join("trig_seen.jsonl");
-        append_seen(&p, &[]).unwrap();
-        assert!(p.exists());
-        assert!(load_seen(&p).is_empty());
-    }
-
-    // #295: the file is capped, newest ids kept (the events API only lists recent ones).
-    #[test]
-    fn the_seen_file_is_capped_and_keeps_the_newest_ids() {
-        let t = tempfile::tempdir().unwrap();
-        let p = t.path().join("trig_seen.jsonl");
-        let total = 60_000u64;
-        // In batches, as the poll records them: each call fsyncs (record before firing, #294), and 60 000
-        // single-id calls took past nextest's 180 s on Windows, where an fsync costs milliseconds. 60
-        // batches still cross the cap many times over.
-        let ids: Vec<String> = (0..total)
-            .map(|n| format!("{:012}", 10_000_000_000 + n))
-            .collect();
-        for batch in ids.chunks(1000) {
-            let batch: Vec<&str> = batch.iter().map(String::as_str).collect();
-            append_seen(&p, &batch).unwrap();
-        }
-        let len = std::fs::metadata(&p).unwrap().len();
-        assert!(
-            len <= super::SEEN_MAX_BYTES + 32,
-            "seen file grew to {len} bytes"
-        );
-        let seen = load_seen(&p);
-        assert!(seen.contains(&format!("{:012}", 10_000_000_000 + total - 1)));
-        assert!(seen.contains(&format!("{:012}", 10_000_000_000 + total - 1000)));
-        assert!(!seen.contains(&format!("{:012}", 10_000_000_000u64)));
-    }
 }

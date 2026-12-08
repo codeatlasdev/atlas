@@ -2,7 +2,7 @@
 //!
 //! - **Signature** ([`check_signature`]): `X-Hub-Signature-256` is `sha256=` + the hex HMAC-SHA256 of the RAW body
 //!   under the webhook secret; `ring` compares it in constant time. Nothing is parsed before it passes.
-//! - **Replays** ([`DeliveryLog`]): `X-GitHub-Delivery` ids already accepted, kept in `github-deliveries.jsonl` (bounded,
+//! - **Replays** ([`Claims`](crate::crew::claims::Claims)): `X-GitHub-Delivery` ids already accepted, kept in `github-deliveries.jsonl` (bounded,
 //!   durable before the work starts) so a restart does not forget them.
 //! - **Hook state** ([`HookState`], `github-webhook.json`): the URL GitHub was told, which installations delivered a
 //!   correctly signed event (only those are "covered": polling stops for their repos), and whether deliveries are
@@ -13,7 +13,7 @@
 //! The webhook secret lives in `github-app.json` next to the private key (0600) and nowhere else: never in a reply, a
 //! log line or an audit entry. Nothing in this file prints it.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use parking_lot::Mutex;
@@ -26,14 +26,8 @@ use super::jwt;
 use super::service::AppService;
 
 const STATE_FILE: &str = "github-webhook.json";
-const DELIVERIES_FILE: &str = "github-deliveries.jsonl";
-/// A crewmate's webhook-trigger delivery ids (`POST /crew/<id>/hook/<token>`), in its own folder.
-pub(crate) const WEBHOOK_DELIVERIES_FILE: &str = "webhook-deliveries.jsonl";
-/// Delivery ids remembered. GitHub's own redelivery window is three days; this holds far more than a busy repo
-/// sends in that time.
-const KEEP_IDS: usize = 1000;
-/// The ids file is cut back to its newest half past this (about 3500 ids of 37 bytes).
-const IDS_MAX_BYTES: u64 = 128 * 1024;
+/// The delivery ids accepted so far (`crew::claims`: bounded, durable before the work starts).
+pub(super) const DELIVERIES_FILE: &str = "github-deliveries.jsonl";
 
 /// A refusal of an unauthenticated delivery is audited at most once per reason per this many seconds, with how many
 /// were refused since: the URL is public, and whoever finds it must not be able to fill the audit log.
@@ -108,78 +102,6 @@ impl Refusal {
             Self::Unsigned | Self::BadSignature => "401 Unauthorized",
             Self::Unreadable => "500 Internal Server Error",
         }
-    }
-}
-
-// ─── replays ────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-/// The delivery ids accepted so far.
-pub(crate) struct DeliveryLog {
-    path: PathBuf,
-    ids: Mutex<Seen>,
-    /// Ids kept, and the size past which the file is cut back to its newest half ([`KEEP_IDS`], [`IDS_MAX_BYTES`];
-    /// smaller in tests, where every claim is an fsync).
-    keep: usize,
-    max_bytes: u64,
-}
-
-#[derive(Default)]
-struct Seen {
-    set: HashSet<String>,
-    order: VecDeque<String>,
-}
-
-impl DeliveryLog {
-    pub(crate) fn open(dir: &Path) -> Self {
-        Self::open_capped(dir, KEEP_IDS, IDS_MAX_BYTES)
-    }
-
-    pub(crate) fn open_capped(dir: &Path, keep: usize, max_bytes: u64) -> Self {
-        Self::open_file(dir.join(DELIVERIES_FILE), keep, max_bytes)
-    }
-
-    /// The log kept in `path` (any file name: a crewmate's webhook deliveries live in its own folder).
-    pub(crate) fn open_file(path: PathBuf, keep: usize, max_bytes: u64) -> Self {
-        let mut seen = Seen::default();
-        for line in crate::crew::store::jsonl::read_lines(&path) {
-            let id = line.trim();
-            if valid_delivery_id(id) && seen.set.insert(id.to_string()) {
-                seen.order.push_back(id.to_string());
-            }
-        }
-        while seen.order.len() > keep {
-            if let Some(old) = seen.order.pop_front() {
-                seen.set.remove(&old);
-            }
-        }
-        Self {
-            path,
-            ids: Mutex::new(seen),
-            keep,
-            max_bytes,
-        }
-    }
-
-    /// Take `id`: `Ok(true)` the first time, `Ok(false)` for a replay. The id is on disk before this returns `true`
-    /// (a crash after it can lose a delivery's work, never repeat it). An unwritable file is an error, and the
-    /// delivery is not taken: GitHub sees the failure and redelivers.
-    pub(crate) fn claim(&self, id: &str) -> Result<bool, String> {
-        let mut seen = self.ids.lock();
-        if seen.set.contains(id) {
-            return Ok(false);
-        }
-        crate::crew::store::jsonl::append_line(&self.path, id, true)
-            .map_err(|e| format!("{}: {e}", self.path.display()))?;
-        seen.set.insert(id.to_string());
-        seen.order.push_back(id.to_string());
-        if seen.order.len() > self.keep
-            && let Some(old) = seen.order.pop_front()
-        {
-            seen.set.remove(&old);
-        }
-        let _ =
-            crate::crew::store::jsonl::trim_to_tail(&self.path, self.max_bytes, self.max_bytes / 2);
-        Ok(true)
     }
 }
 
@@ -324,9 +246,11 @@ impl AppService {
         Err(refusal)
     }
 
-    /// Take a delivery id (see [`DeliveryLog::claim`]).
+    /// Take a delivery id (see [`Claims::claim`](crate::crew::claims::Claims::claim)).
     pub(crate) fn claim_delivery(&self, id: &str) -> Result<bool, String> {
-        self.deliveries.claim(id)
+        self.deliveries
+            .claim(id)
+            .map_err(|e| format!("{DELIVERIES_FILE}: {e}"))
     }
 
     /// A signed delivery whose id was taken already: nothing is done, and the audit says so.
@@ -706,47 +630,6 @@ mod tests {
         for bad in ["", "a b", "a\nb", "../x", &"a".repeat(65)] {
             assert!(!valid_delivery_id(bad), "{bad:?}");
         }
-    }
-
-    #[test]
-    fn a_delivery_id_is_taken_once_and_remembered_across_a_restart() {
-        let t = tempfile::tempdir().unwrap();
-        let log = DeliveryLog::open(t.path());
-        assert_eq!(log.claim("d-1"), Ok(true));
-        assert_eq!(log.claim("d-1"), Ok(false), "a replay");
-        assert_eq!(log.claim("d-2"), Ok(true));
-        // A new process reads the file.
-        let again = DeliveryLog::open(t.path());
-        assert_eq!(again.claim("d-1"), Ok(false));
-        assert_eq!(again.claim("d-2"), Ok(false));
-        assert_eq!(again.claim("d-3"), Ok(true));
-    }
-
-    // The store is bounded: past the cap the oldest id is forgotten (memory and file), the newest are kept. Each
-    // claim fsyncs, which costs milliseconds on a Windows runner (1 200 of them took 31 s), so the caps are small:
-    // the same eviction and the same trim, crossed a few times over.
-    #[test]
-    fn the_delivery_log_is_bounded_and_keeps_the_newest() {
-        let t = tempfile::tempdir().unwrap();
-        let (keep, max_bytes) = (20usize, 400u64);
-        let log = DeliveryLog::open_capped(t.path(), keep, max_bytes);
-        let total = keep + 50;
-        for n in 0..total {
-            assert_eq!(log.claim(&format!("id-{n:06}")), Ok(true));
-        }
-        assert_eq!(log.claim("id-000000"), Ok(true), "the oldest is forgotten");
-        assert_eq!(
-            log.claim(&format!("id-{:06}", total - 1)),
-            Ok(false),
-            "the newest is kept"
-        );
-        let again = DeliveryLog::open_capped(t.path(), keep, max_bytes);
-        assert_eq!(again.claim(&format!("id-{:06}", total - 1)), Ok(false));
-        let len = std::fs::metadata(t.path().join(DELIVERIES_FILE))
-            .unwrap()
-            .len();
-        // 10 bytes an id: the 71 written would be 710 without the trim.
-        assert!(len <= max_bytes + 10, "the file grew to {len}");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "ced0374115e228232c017c8b6d1a02b6211b22be"
+source_sha: "61b6db9e869e4fa7a223d08636ad4b0d647506ac"
 translation: machine
 ---
 
@@ -189,7 +189,7 @@ Você gerencia crewmates pelo Atlas Desktop, pelo Atlas Mobile, pelo Telegram ou
 - **project**: uma URL Git (clonada uma vez por servidor e baixada com checkout como uma worktree por crewmate) ou um caminho no servidor. Pasta de trabalho padrão: `<crewmate dir>/work`.
 - **memory**: um arquivo markdown (até 64 KiB) que o agente lê e edita entre tarefas.
 - **look**: veja [Aparência do crewmate](#aparência-do-crewmate).
-- **automations**: veja [Automações](#automações). As rotinas agendadas antigas (cron de 5 campos) continuam rodando.
+- **automations**: veja [Automações](#automações). As rotinas agendadas antigas (cron de 5 campos) viraram automações de agendamento (veja [Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)).
 
 Configurações do crew (`crew_settings_get` / `crew_settings_set`): `short_replies` (ativado por padrão) resume respostas longas, opcionalmente com `short_replies_model`; `max_agents` (padrão 4, no mínimo 1) é quantos agentes o servidor roda ao mesmo tempo; `agent_memory_max` (em bytes, no mínimo 64 MiB, `0` volta ao padrão) é a memória que um agente pode usar ([abaixo](#um-usuário-linux-por-crewmate)); `default_approval` e `allow_bypass` ([Modos de permissão](#modos-de-permissão)). `crew_settings_get` também retorna `memory_cap`: `{available: true, bytes}` ou `{available: false, reason}`. Ficam salvas em `<hostd dir>/crew.json`.
 
@@ -417,7 +417,7 @@ As automações (`triggers` no protocolo) iniciam uma tarefa sozinhas. Crie uma 
 | Intervalo | `interval` | `every_secs` ≥ 60 |
 | Webhook | `webhook` | `token`, chamado como `POST /crew/<crewmate id>/hook/<token>` no hook server (webhooks configurados antes da renomeação continuam funcionando em `/bots/<crewmate id>/hook/<token>`) |
 
-**Chamadas de webhook.** O token é comparado em tempo constante com o de toda automação de webhook ativa do crewmate. O corpo (até 1 MiB) é o `{{event}}`: os primeiros 200 caracteres ficam no bloco de conteúdo não confiável do prompt, e quando é mais longo o corpo inteiro é guardado para a tarefa (`<pasta do crewmate>/webhook-bodies/<id da tarefa>`, os 50 mais novos) e copiado para o diretório de trabalho do agente quando a tarefa começa, como `.atlas/attachments/<id da tarefa>/webhook-body.txt` (fora do git; um agente isolado não entra na pasta do crew, então lê essa cópia, e uma tarefa retomada após um reinício a recebe de novo). O prompt nomeia esse caminho, fora do texto citado (o arquivo é tão pouco confiável quanto o texto). Envie `X-Atlas-Delivery: <id>` (ou `Idempotency-Key: <id>`) para que uma nova tentativa não inicie uma segunda tarefa: o id é registrado em `<pasta do crewmate>/webhook-deliveries.jsonl` (os últimos 1000, em disco antes de a tarefa começar, então um reinício não os esquece), e uma repetição recebe `200 {"duplicate":true}`, não inicia nada e é auditada como `webhook_duplicate {crewmate, trigger, delivery}`. Um id tem de 1 a 64 letras, dígitos ou `-`; qualquer outra coisa é `400`. Um crew, grupo ou crewmate pausado (ou um crewmate arquivado) responde `503` sem registrar o id, então a nova tentativa ainda vale; um id que não pode ser gravado responde `500`. Sem o cabeçalho, cada chamada inicia uma tarefa (`204`).
+**Chamadas de webhook.** O token é comparado em tempo constante com o de toda automação de webhook ativa do crewmate. O corpo (até 1 MiB) é o `{{event}}`: os primeiros 200 caracteres ficam no bloco de conteúdo não confiável do prompt, e quando é mais longo o corpo inteiro é guardado para a tarefa (`<pasta do crewmate>/webhook-bodies/<id da tarefa>`, os 50 mais novos) e copiado para o diretório de trabalho do agente quando a tarefa começa, como `.atlas/attachments/<id da tarefa>/webhook-body.txt` (fora do git; um agente isolado não entra na pasta do crew, então lê essa cópia, e uma tarefa retomada após um reinício a recebe de novo). O prompt nomeia esse caminho, fora do texto citado (o arquivo é tão pouco confiável quanto o texto). Envie `X-Atlas-Delivery: <id>` (ou `Idempotency-Key: <id>`) para que uma nova tentativa não inicie uma segunda tarefa: o id é a chave do evento, registrada para aquela automação em `<pasta do crewmate>/<id da automação>_seen.jsonl` (em disco antes de a tarefa começar, então um reinício não a esquece), e uma repetição recebe `200 {"duplicate":true}`, não inicia nada e é auditada como `trigger_skipped {trigger_id, reason: "duplicate"}`. O mesmo id enviado a outra automação do crewmate é outro evento. Os ids aceitos antes da mudança do portão único, guardados no antigo `webhook-deliveries.jsonl`, são incorporados aos registros de cada automação de webhook na primeira vez que uma é conferida, e esse arquivo é removido. Um id tem de 1 a 64 letras, dígitos ou `-`; qualquer outra coisa é `400`. Um crew, grupo ou crewmate pausado (ou um crewmate arquivado) responde `503` sem registrar o id, então a nova tentativa ainda vale; um id que não pode ser gravado responde `500`. Uma automação acima de um limite (abaixo) responde `200 {"skipped":"rate"}` (ou `cooldown`, `cap`): respondido, não falhou, então quem envia não tenta de novo contra o mesmo limite. Sem o cabeçalho, cada chamada inicia uma tarefa (`204`).
 | GitHub | `github` | `repo` (`owner/repo`), `events`: `mention`, `issue_assigned`, `pr_review_comment`, `ci_failed`, `ci_passed`, `pr_synchronize`, `pr_opened`, `pr_review_requested`, `issue_opened`, `release`, `authors`: quem pode iniciar uma tarefa, `handle` (para `mention`) e `assignee` (para `issue_assigned`), veja [GitHub: entrada e saída](#github-entrada-e-saída). Consultado a cada 2 minutos com o `gh` |
 | Arquivo | `file` | `path` (observado recursivamente), `glob` opcional (`*.md` corresponde a arquivos Markdown em qualquer profundidade, `docs/*.md` é relativo a `path`; um glob que não é interpretado não corresponde a nada). Uma mudança dentro da própria worktree do crewmate nunca a dispara. Uma edição (path, glob, prompt), um desligamento ou uma exclusão vale em até 2 minutos, sem reiniciar o hostd: o observador antigo para e, numa edição, um novo começa |
 | Após o crewmate | `crewmate` | `from_crewmate` (id), `on`: `done` ou `failed`. Uma tarefa iniciada assim lembra os crewmates que levaram a ela (`chain`); um crewmate que já está nessa cadeia não é iniciado de novo, então dois crewmates que se disparam mutuamente rodam uma rodada e param (auditoria `chain_refused`) |
@@ -434,6 +434,37 @@ Regras que o servidor aplica:
 - Um crew pausado ignora as automações ([Pausar e retomar](#pausar-e-retomar)).
 - `crewmate_task` recebe o `tz` de quem chama; ele é salvo na tarefa e carimbado em qualquer automação proposta nela.
 - Um agente propõe uma automação com `ATLAS_ACTION: {"kind":"add_trigger","trigger":{...},"prompt":"...","reason":"..."}`. Uma automação inválida encerra a tarefa com `The automation was invalid: <error>` para o agente tentar de novo. Caso contrário, um card mostra **Adicionar** / **Agora não** (no Atlas Mobile, **Add** / **Not now**), respondido com `crewmate_action_answer {id, task, value: "add"|"skip"}`. Os webhooks não são oferecidos aos agentes.
+
+### Um portão na frente de cada início
+
+Toda forma de uma tarefa começar sozinha (um agendamento, um intervalo, um webhook, um evento do GitHub, um arquivo observado, um serviço, outro crewmate que terminou) passa por um portão antes de a tarefa ser gravada. Nada mais coloca na fila a tarefa de uma automação, então um limite definido em uma automação vale para qualquer origem que a dispare. O portão confere, nesta ordem, e vale a primeira resposta:
+
+1. **Retido.** O crew, o grupo do crewmate ou o próprio crewmate está pausado ou arquivado ([Pausar e retomar](#pausar-e-retomar)). Nada começa e nada é auditado: um disparo ignorado não é compensado depois.
+2. **Duplicado.** Um evento que tem chave (o id de entrega de um webhook, o id de um evento do GitHub, um commit cujas verificações passaram) é registrado uma vez por automação, em disco, antes de qualquer coisa começar. A mesma chave duas vezes é uma tarefa. A chave é registrada mesmo quando um passo seguinte ignora o evento: um evento é decidido uma vez. Os registros são uma só implementação (`<pasta do crewmate>/<id da automação>_seen.jsonl`, a mesma que as entregas do GitHub usam), limitada e mantida após um reinício.
+3. **Repositório.** Um evento do GitHub de um repositório fora do grupo do crewmate ([Grupos](#grupos)).
+4. **Cooldown** e **taxa.** `cooldown_s` é o menor tempo entre duas tarefas que a automação inicia; `max_per_hour`, o máximo que ela inicia em qualquer hora. Os dois são lidos do log de tarefas do crewmate, então um reinício não os zera.
+5. **Limite da fila.** O crewmate já tem o limite de tarefas esperando (sem contar as que rodam). O limite é 20, ou `max_queued` de `crewmate_limits_set {id, max_queued}` (de 1 a 1000, `0` volta a 20; guardado em `crew/<id>/limits.json`, listado em `limits`).
+
+Cada descarte é uma linha de auditoria, `trigger_skipped {trigger_id, reason}` com `reason` entre `duplicate`, `cooldown`, `rate`, `missed`, `cap` ou `repo_outside_group`, mais o que decidiu (`cooldown_s`, `max_per_hour`, `cap`, `queued`). Um agendamento ou intervalo cuja ocorrência foi descartada conta essa ocorrência como tratada: a seguinte é pedida no horário dela, e um intervalo de 60 segundos acima do limite por hora não audita duas vezes por minuto.
+
+**Campos opcionais de uma automação** (novos, todos ausentes até serem definidos, enviados e devolvidos como campos da automação; o hostd os guarda em `crew/<id>/trigger-gates.json`, não em `crewmate.json`):
+
+`crewmate_triggers_set` deixa em paz os limites guardados de uma automação quando a automação enviada não menciona nenhum dos quatro campos (um cliente anterior a eles descarta o que não conhece); um cliente que quer limpar um envia `null` (`quiet_ok: false` limpa esse).
+
+| Campo | Significado |
+|---|---|
+| `cooldown_s` | Segundos entre duas execuções. Ausente: nenhum. |
+| `max_per_hour` | No máximo este número de execuções em qualquer hora (pelo menos 1). Ausente: nenhum. |
+| `missed` | Só `schedule` e `interval` (outro tipo o recusa). O que acontece com execuções que venceram enquanto o hostd estava desligado ou o crewmate retido: `run_once` (o padrão, o que todo agendamento fazia antes) executa uma vez agora, não importa quantas foram perdidas; `skip` não executa nada para uma execução com mais de 2 minutos de atraso e a deixa passar (`trigger_skipped {reason: "missed", missed: <quantas>}`), enquanto uma execução no horário continua rodando; `catch_up` executa cada ocorrência perdida, no máximo as 10 mais novas (cooldown, taxa e limite da fila ainda contam cada execução). |
+| `quiet_ok` | O agente pode terminar uma execução sem nada a relatar e não notificar ninguém (abaixo). |
+
+**Fila cheia.** Quando o limite é atingido, o início é descartado: `task_dropped {trigger_id, cap, queued}` é auditado ao lado da linha `trigger_skipped {reason: "cap"}`, e o dono recebe um card, `{"kind": "dropped", trigger_id, cap, dropped}`, em uma tarefa própria que espera pelo dono (o crewmate fica `needs_you`). Um novo descarte da mesma automação soma em `dropped` em vez de empilhar um card. Responda com `crewmate_action_answer {value: "dismiss"}`; a tarefa em que ele vive termina `cancelled`. Nada fica na fila para depois.
+
+Os campos, o limite `max_queued`, o card `dropped` e o `outcome` de uma tarefa dependem da cap `start_gate` (`info.caps`); um servidor sem ela ignora os campos.
+
+**Terminar em silêncio.** Um agente sem nada a relatar termina a resposta com `ATLAS_ACTION: {"kind":"quiet"}`. Quando a tarefa foi iniciada por uma automação com `quiet_ok: true`, a tarefa fica `done` com `outcome: "quiet"` e ninguém é notificado: nenhuma mensagem no Telegram e nenhum push (o quadro, o log de tarefas e a linha de auditoria `task_finished {outcome: "quiet"}` continuam mostrando; uma tarefa do GitHub ainda edita o próprio comentário de resposta, que foi postado quando ela começou). Em qualquer outro caso (uma automação sem `quiet_ok`, uma tarefa enviada por uma pessoa) a linha não é card nem resultado: a tarefa é um `done` comum, anunciado como sempre. Uma tarefa silenciosa nunca para em um card.
+
+**Rotinas.** Um crewmate salvo com `routines` (a lista de cron dos servidores anteriores) tem as rotinas movidas uma vez para automações de agendamento, quando o hostd inicia: o mesmo id, cron, prompt e `enabled`, com `last_run` como `last_fired`, então cada uma vence nos mesmos instantes de antes. Uma linha `config_changed {field: "routines", migrated: [ids]}` registra isso, e o crewmate fica sem rotinas; há um só agendador. `crewmate_list` ainda tem a chave `routines`, sempre `[]`. O comando `crewmate_routine_set` ainda funciona para um cliente que o envia, mas só adiciona uma automação de agendamento por rotina (ou atualiza a que tem aquele id); remova uma automação com `crewmate_triggers_set`. Uma tarefa de uma rotina migrada tem `source: "trigger"` (`"routine"` só em tarefas antigas).
 
 O Crew board (abaixo) mostra todas as tarefas na fila, em andamento, em espera e concluídas de todos os crewmates.
 
@@ -482,7 +513,7 @@ Por padrão, uma automação do GitHub consulta o repositório a cada 2 minutos.
 
 **O que uma entrega atravessa**, cada passo antes do próximo:
 1. A assinatura: `X-Hub-Signature-256` precisa ser `sha256=` + o HMAC-SHA256 em hex do corpo **cru** com o segredo do webhook, comparado em tempo constante. Nada é lido, registrado ou consultado antes de ela passar. Uma entrega sem assinatura ou com assinatura errada recebe `401` e uma linha de auditoria `github_webhook_refused {reason, count}` (no máximo uma por motivo a cada minuto, com a contagem desde a anterior). Sem app ou sem segredo, a rota responde `404`.
-2. O id da entrega (`X-GitHub-Delivery`) é registrado em `<crew dir>/github-deliveries.jsonl` (os últimos 1000, no disco antes de qualquer trabalho, para um restart não esquecê-los). Uma repetição recebe `200` e não faz nada (`github_webhook_duplicate`).
+2. O id da entrega (`X-GitHub-Delivery`) é registrado em `<crew dir>/github-deliveries.jsonl` (no disco antes de qualquer trabalho, para um restart não esquecê-los; o arquivo é cortado para a metade mais nova quando passa de 256 KiB). Uma repetição recebe `200` e não faz nada (`github_webhook_duplicate`).
 3. O hostd responde `202` na hora e faz o trabalho numa tarefa própria: o GitHub conta como falha uma resposta que demora mais de 10 s e não a reenvia. Com o crew pausado ele responde `503` e não registra nada, para o GitHub mostrar a falha.
 
 **Mesmo evento, mesma tarefa.** Uma entrega passa por `decide`, a mesma função da consulta, então ela inicia exatamente a tarefa que a consulta iniciaria. O `author_association` do payload responde à checagem de autor (sem consulta REST); autores sem permissão de escrita são ignorados, a menos que a automação permita, como na consulta.
@@ -935,9 +966,11 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `approval_asked` | uma chamada fica retida para uma pessoa | `task_id`, `req`, `tool_name`, `tool_input`, `rail` (o que forçou a pergunta, se foi uma barreira) |
 | `approval_decision` | **toda** decisão sobre uma chamada de um crewmate que consegue perguntar, quem quer que a tome | `task_id`, `req` (chamadas retidas), `tool`, `tool_input`, `decision` (`allow`/`deny`), `source` (`mode`, `grant`, `person`, `rail`, `timeout`), `device`, `wait_ms`, `rail`, `comment` |
 | `approval_mode_changed` | o modo de um crewmate foi trocado (ou o Bypass foi retirado do crew) | `from`, `to`, `device` |
-| `task_queued`, `task_started`, `task_finished` | ciclo de vida da tarefa | `task_id`, `source`, `prompt`; `state` e `error` no fim |
+| `task_queued`, `task_started`, `task_finished` | ciclo de vida da tarefa | `task_id`, `source`, `prompt`; `state`, `error` e, em um fim silencioso, `outcome` no fim |
 | `config_changed` | modo, engine, projeto, agente, nome, tamanho do role, respostas curtas, triggers, rotinas | `field`, `from`, `to` (os tokens de webhook ficam de fora) |
 | `task_refused` | as proteções recusaram uma tarefa concluída | `task_id`, `reasons` |
+| `trigger_skipped` | o portão não iniciou uma tarefa para um evento ([Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)) | `trigger_id`, `reason` (`duplicate`, `cooldown`, `rate`, `missed`, `cap`, `repo_outside_group`) e o que decidiu |
+| `task_dropped` | um início automático foi descartado porque a fila do crewmate estava cheia | `trigger_id`, `source` (`schedule`, `interval`, `webhook`, `github`, `file`, `service`, `chain`), `cap`, `queued` |
 | `chain_refused` | uma automação "Após o crewmate" não foi disparada porque o crewmate dela já estava na cadeia | `trigger_id`, `from_crewmate`, `from_task`, `chain` |
 | `refusal_overridden` | o dono do crew server aceitou o trabalho recusado | `task_id` |
 | `leftover_saved` | uma tarefa começou e achou mudanças ou commits que a anterior deixou na árvore: foram commitados num branch | `task_id` (a nova tarefa), `branch` (`crew/<id do crewmate>/leftover-<id da tarefa>`), `left_by` (a tarefa que os deixou) |
@@ -1166,7 +1199,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crewmate_answer` | `{id, ask_id, key?, text?}` | responde a uma pergunta de `ask_user` |
 | `crewmate_action_answer` | `{id, task, value, attachments?}` | responde a uma ação em espera: um segredo, um texto, uma escolha, `add`/`skip`, `override`/`retry` para uma recusa; `attachments` (até 4 imagens, como as de uma tarefa) só com `retry` em um card `refused` ou `prove_ui` |
 | `crewmate_memory`, `crewmate_memory_set` | `{id}`, `{id, text}` | `{text}`, `{}` (64 KiB no máximo) |
-| `crewmate_routine_set` | `{id, routines}` | `{}`; substitui a lista, um cron inválido é rejeitado |
+| `crewmate_routine_set` | `{id, routines}` | `{}`; legado: cada rotina é adicionada como automação de agendamento, ou atualiza a que tem o id dela; um cron inválido é rejeitado |
 | `crewmate_triggers_set` | `{id, triggers[]}` | `{}`; veja [Automações](#automações) |
 | `crewmate_secret_set` | `{id, key, value}` | `{}` |
 | `crewmate_usage` | `{id?, since?}` | registros de uso |
@@ -1236,7 +1269,8 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 }
 ```
 
-- `source`: `mobile`, `desktop`, `telegram`, `routine` ou `trigger`.
+- `source`: `mobile`, `desktop`, `telegram` ou `trigger` (`routine` em tarefas gravadas antes de as rotinas virarem automações).
+- `outcome` (ausente se não definido): `quiet`, uma tarefa `done` de uma automação com `quiet_ok` cujo agente não tinha nada a relatar; ninguém foi notificado ([Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)).
 - `state`: `queued`, `running`, `waiting_action`, `done`, `failed` ou `cancelled`.
 - `steps` pode estar vazio; `started_at` e `finished_at` ficam ausentes até serem atingidos. Outros campos opcionais: `reply`, `reply_full`, `summarized`, `title`, `preparing`, `ask`, `action`, `answer`, `usage`, `trigger_id`, `tz`, `resumed` (um reinício a interrompeu e ela começou de novo) e `restarts` (quantos).
 - `attachments` (ausente sem imagens): as imagens enviadas com o prompt, `[{name, mime, bytes_len, sha256, path, source?}]`. `name` é um nome de arquivo seguro e único dentro da tarefa, `mime` vem dos bytes do próprio arquivo, `path` é onde o agente a encontra na pasta de trabalho dele (`.atlas/attachments/<task id>/<name>`). Os bytes nunca fazem parte de uma tarefa: busque-os com `crewmate_attachment`. Veja [Imagens nas tarefas](#imagens-nas-tarefas). `source` é `"agent"` para uma captura que o crewmate fez e fica ausente para o que você enviou.

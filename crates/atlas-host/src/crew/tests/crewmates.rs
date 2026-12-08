@@ -279,7 +279,7 @@ async fn crewmate_list_json_contract() {
         )
         .await
         .expect("crewmate_triggers_set B");
-    // A routine the phone's editor reads back (gap #5): `crewmate_list` carries each crewmate's `routines`.
+    // A routine from a client that still sends `crewmate_routine_set`: it is added as a schedule trigger (#690).
     client
         .call(
             "crewmate_routine_set",
@@ -415,7 +415,10 @@ async fn crewmate_list_json_contract() {
                 obj.remove("last_fired");
             }
             if t["kind"]["type"] == "schedule" {
-                t["id"] = json!("t-sched");
+                // The routine a client sent keeps its own id: two schedules must not share one in the fixture.
+                if t["id"] != "r-nightly" {
+                    t["id"] = json!("t-sched");
+                }
                 t["next_fire"] = json!(1700100000u64);
             } else if t["kind"]["type"] == "interval" {
                 t["id"] = json!("t-interval");
@@ -505,22 +508,17 @@ async fn crewmate_list_json_contract() {
         "schedule trigger must have next_fire"
     );
 
-    // Structural invariant: the phone's routines editor reads them from the list; a crewmate with none has `[]`.
-    let sroutines = sd["routines"]
-        .as_array()
-        .expect("crewmate-done must have a routines array");
-    assert_eq!(sroutines.len(), 1, "{sd}");
-    assert_eq!(sroutines[0]["id"].as_str(), Some("r-nightly"));
-    assert_eq!(sroutines[0]["cron"].as_str(), Some("30 2 * * *"));
-    assert_eq!(sroutines[0]["enabled"].as_bool(), Some(true));
-    assert_eq!(
-        sb.iter()
-            .find(|b| b["id"] == "crewmate-working")
-            .and_then(|b| b["routines"].as_array())
-            .map(Vec::len),
-        Some(0),
-        "a crewmate without routines lists an empty array"
+    // Structural invariant: routines are schedule triggers since #690: the routine `crewmate_routine_set` sent for this
+    // crewmate is a schedule trigger, and every crewmate lists `routines: []`.
+    assert!(
+        striggers.iter().any(|t| t["kind"]["type"] == "schedule"
+            && t["kind"]["cron"].as_str() == Some("30 2 * * *")
+            && t["enabled"].as_bool() == Some(true)),
+        "the migrated routine is a schedule trigger: {sd}"
     );
+    for c in sb.iter() {
+        assert_eq!(c["routines"], json!([]), "{c}");
+    }
 
     assert_eq!(
         stored, fixture,

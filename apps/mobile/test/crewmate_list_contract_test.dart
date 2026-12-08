@@ -107,9 +107,8 @@ void main() {
 
         expect(
           entry.triggers,
-          hasLength(2),
-          reason:
-              'crewmate-done must have 2 triggers from crewmate_triggers_set',
+          hasLength(3),
+          reason: 'crewmate-done has 2 triggers from crewmate_triggers_set and the routine a client sent (a schedule trigger)',
         );
 
         final sched = entry.triggers.firstWhere(

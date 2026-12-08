@@ -22,19 +22,28 @@ Future<Trigger?> showAutomationEditor(
   BuildContext context, {
   Trigger? existing,
   required String crewmateName,
+  bool limits = false,
 }) {
   return showModalBottomSheet<Trigger>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) =>
-        _AutomationEditorSheet(existing: existing, crewmateName: crewmateName),
+    builder: (_) => _AutomationEditorSheet(
+      existing: existing,
+      crewmateName: crewmateName,
+      limits: limits,
+    ),
   );
 }
 
 class _AutomationEditorSheet extends StatefulWidget {
-  const _AutomationEditorSheet({this.existing, required this.crewmateName});
+  const _AutomationEditorSheet({
+    this.existing,
+    required this.crewmateName,
+    required this.limits,
+  });
   final Trigger? existing;
+  final bool limits;
   final String crewmateName;
 
   @override
@@ -147,9 +156,11 @@ class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
 
             const SizedBox(height: Space.lg),
 
-            // Limits
-            LimitsFields(draft: _draft, onChanged: _refresh),
-            const SizedBox(height: Space.lg),
+            // Limits, on a crew server that has them
+            if (widget.limits) ...[
+              LimitsFields(draft: _draft, onChanged: _refresh),
+              const SizedBox(height: Space.lg),
+            ],
 
             // Prompt
             const FieldLabel('Prompt'),

@@ -367,10 +367,16 @@ async fn a_webhook_task_is_marked_no_auto_unless_the_trigger_allows_auto() {
         let t = v["tasks"].as_array().unwrap().clone();
         // Both tasks must be done: `no_auto` is stored the moment the task is queued, so we do not need to
         // stop the agent; we just wait until both have finished so they are in the log.
-        if t.len() == 2 && t.iter().all(|t| matches!(t["state"].as_str(), Some("done" | "failed" | "cancelled"))) {
+        if t.len() == 2
+            && t.iter()
+                .all(|t| matches!(t["state"].as_str(), Some("done" | "failed" | "cancelled")))
+        {
             break t;
         }
-        assert!(std::time::Instant::now() < deadline, "webhooks never finished");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "webhooks never finished"
+        );
         tokio::time::sleep(Duration::from_millis(200)).await;
     };
     let find = |needle: &str| {

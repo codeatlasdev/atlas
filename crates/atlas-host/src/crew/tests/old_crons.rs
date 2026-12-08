@@ -114,10 +114,25 @@ async fn automations_an_older_parser_accepted_load_list_and_run_without_hurting_
         t.last_fired = Some(crate::crew::now_s());
     }
     store.save_crewmate(&crewmate).unwrap();
+    // What is on disk before hostd starts: the triggers, then the routines it will move among them.
+    let before: Vec<(String, String)> = crewmate
+        .triggers
+        .iter()
+        .map(|t| match &t.kind {
+            TriggerKind::Schedule { cron } => (t.id.clone(), cron.clone()),
+            _ => unreachable!(),
+        })
+        .chain(
+            crewmate
+                .routines
+                .iter()
+                .map(|r| (r.id.clone(), r.cron.clone())),
+        )
+        .collect();
 
     // hostd starts, migrates the routines, lists all six, and marks only the refused ones, with the parser's words.
     let client = daemon(&dir).await;
-    let before = stored_crons(&dir, &id);
+    assert_eq!(stored_crons(&dir, &id), before, "migrated as saved");
     assert_eq!(
         before.iter().map(|(i, _)| i.as_str()).collect::<Vec<_>>(),
         [

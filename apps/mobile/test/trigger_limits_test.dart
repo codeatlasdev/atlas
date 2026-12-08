@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:atlas_mobile/core/protocol/crew_models.dart' show startGateCap;
 import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
+import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.dart';
 
 // hostd's real serializer wrote this file (crates/atlas-host/src/crew/tests/start_gate.rs, UPDATE_FIXTURES=1):
@@ -20,18 +22,33 @@ void main() {
   test('every limit survives parse and save', () {
     for (final j in _fixture()) {
       final out = Trigger.fromJson(j).toJson();
-      for (final key in ['cooldown_s', 'max_per_hour', 'missed', 'quiet_ok']) {
+      for (final key in ['cooldown_s', 'max_per_hour', 'missed']) {
         expect(out[key], j[key], reason: '${j['id']} $key');
       }
+      expect(out['quiet_ok'], j['quiet_ok'] ?? false, reason: '${j['id']}');
     }
   });
 
-  test('an automation with no limits sends none', () {
+  test('an automation with no limits says so, with nulls', () {
+    // hostd keeps the stored limits of an automation that mentions none of the four fields (a phone from before them
+    // drops what it does not know), so a limit that is not set is sent as null: that is how one is cleared.
     final plain = Trigger.fromJson(
       _fixture().firstWhere((j) => j['id'] == 'plain'),
     );
-    expect(plain.limits.toJson(), isEmpty);
-    expect(plain.toJson().keys, isNot(contains('missed')));
+    final out = plain.toJson();
+    for (final key in ['cooldown_s', 'max_per_hour', 'missed']) {
+      expect(out.containsKey(key), isTrue, reason: key);
+      expect(out[key], isNull, reason: key);
+    }
+    expect(out['quiet_ok'], false);
+  });
+
+  test('the server without start_gate is told by its cap', () {
+    expect(
+      HostInfo(version: 'v', caps: ['crew', startGateCap]).hasStartGate,
+      isTrue,
+    );
+    expect(HostInfo(version: 'v', caps: ['crew']).hasStartGate, isFalse);
   });
 
   test('the editor hands every limit back untouched', () {
@@ -40,7 +57,11 @@ void main() {
       final draft = AutomationDraft(t);
       addTearDown(draft.dispose);
       expect(draft.valid, isTrue);
-      expect(draft.toTrigger().limits.toJson(), t.limits.toJson(), reason: '${j['id']}');
+      expect(
+        draft.toTrigger().limits.toJson(),
+        t.limits.toJson(),
+        reason: '${j['id']}',
+      );
     }
   });
 

@@ -8,7 +8,12 @@
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { form, trigger, tz }: { form: AutomationForm; trigger: Trigger | null; tz?: string } = $props();
+	let {
+		form,
+		trigger,
+		tz,
+		limits = false,
+	}: { form: AutomationForm; trigger: Trigger | null; tz?: string; limits?: boolean } = $props();
 
 	const sentence = $derived(form.liveSentence(tz));
 
@@ -263,60 +268,62 @@
 		{/if}
 	{/if}
 
-	<!-- Limits (every kind) -->
-	<div class="limits">
-		<span class="limits-title">{m.crew_automation_limits_title()}</span>
-		<div class="field-row">
-			<label class="field-label wide" for="limit-cooldown">{m.crew_automation_limits_cooldown()}</label>
-			<div class="inline-row">
+	<!-- Limits (every kind), on a server that has them -->
+	{#if limits}
+		<div class="limits">
+			<span class="limits-title">{m.crew_automation_limits_title()}</span>
+			<div class="field-row">
+				<label class="field-label wide" for="limit-cooldown">{m.crew_automation_limits_cooldown()}</label>
+				<div class="inline-row">
+					<input
+						id="limit-cooldown"
+						class="num-input"
+						type="number"
+						min="1"
+						placeholder={m.crew_automation_limits_none()}
+						bind:value={form.cooldownValue}
+						aria-label={m.crew_automation_limits_cooldown_amount()}
+					/>
+					<select
+						class="unit-select"
+						bind:value={form.cooldownUnit}
+						aria-label={m.crew_automation_limits_cooldown_unit()}
+					>
+						<option value="minutes">{m.crew_automation_fields_unit_minutes()}</option>
+						<option value="hours">{m.crew_automation_fields_unit_hours()}</option>
+						<option value="days">{m.crew_automation_fields_unit_days()}</option>
+					</select>
+				</div>
+			</div>
+			<div class="field-row">
+				<label class="field-label wide" for="limit-per-hour">{m.crew_automation_limits_per_hour()}</label>
 				<input
-					id="limit-cooldown"
+					id="limit-per-hour"
 					class="num-input"
 					type="number"
 					min="1"
 					placeholder={m.crew_automation_limits_none()}
-					bind:value={form.cooldownValue}
-					aria-label={m.crew_automation_limits_cooldown_amount()}
+					bind:value={form.maxPerHour}
+					aria-label={m.crew_automation_limits_per_hour_amount()}
 				/>
-				<select
-					class="unit-select"
-					bind:value={form.cooldownUnit}
-					aria-label={m.crew_automation_limits_cooldown_unit()}
-				>
-					<option value="minutes">{m.crew_automation_fields_unit_minutes()}</option>
-					<option value="hours">{m.crew_automation_fields_unit_hours()}</option>
-					<option value="days">{m.crew_automation_fields_unit_days()}</option>
-				</select>
 			</div>
+			{#if form.hasMissedPolicy}
+				<div class="field-row">
+					<label class="field-label wide" for="limit-missed">{m.crew_automation_limits_missed()}</label>
+					<select id="limit-missed" class="unit-select wide-select" bind:value={form.missed}>
+						<option value="run_once">{m.crew_automation_limits_missed_run_once()}</option>
+						<option value="skip">{m.crew_automation_limits_missed_skip()}</option>
+						<option value="catch_up">{m.crew_automation_limits_missed_catch_up()}</option>
+					</select>
+				</div>
+			{/if}
+			<label class="check-item">
+				<input type="checkbox" bind:checked={form.quietOk} />
+				{m.crew_automation_limits_quiet()}
+			</label>
+			<p class="hint">{m.crew_automation_limits_quiet_hint()}</p>
 		</div>
-		<div class="field-row">
-			<label class="field-label wide" for="limit-per-hour">{m.crew_automation_limits_per_hour()}</label>
-			<input
-				id="limit-per-hour"
-				class="num-input"
-				type="number"
-				min="1"
-				placeholder={m.crew_automation_limits_none()}
-				bind:value={form.maxPerHour}
-				aria-label={m.crew_automation_limits_per_hour_amount()}
-			/>
-		</div>
-		{#if form.hasMissedPolicy}
-			<div class="field-row">
-				<label class="field-label wide" for="limit-missed">{m.crew_automation_limits_missed()}</label>
-				<select id="limit-missed" class="unit-select wide-select" bind:value={form.missed}>
-					<option value="run_once">{m.crew_automation_limits_missed_run_once()}</option>
-					<option value="skip">{m.crew_automation_limits_missed_skip()}</option>
-					<option value="catch_up">{m.crew_automation_limits_missed_catch_up()}</option>
-				</select>
-			</div>
-		{/if}
-		<label class="check-item">
-			<input type="checkbox" bind:checked={form.quietOk} />
-			{m.crew_automation_limits_quiet()}
-		</label>
-		<p class="hint">{m.crew_automation_limits_quiet_hint()}</p>
-	</div>
+	{/if}
 </div>
 
 <style>

@@ -18,11 +18,21 @@
 		crewmateName: string;
 		/** IANA tz, e.g. "America/Sao_Paulo". Stored on the trigger and shown in the live sentence. */
 		tz?: string;
+		/** The server has the limits of an automation (`start_gate`): the fields show and are sent. */
+		limits?: boolean;
 		onsave?: (trigger: Trigger) => void;
 		ondelete?: (id: string) => void;
 	}
 
-	let { open = $bindable(false), trigger = null, crewmateName, tz, onsave, ondelete }: Props = $props();
+	let {
+		open = $bindable(false),
+		trigger = null,
+		crewmateName,
+		tz,
+		limits = false,
+		onsave,
+		ondelete,
+	}: Props = $props();
 
 	const isEdit = $derived(trigger != null);
 	const form = new AutomationForm();
@@ -44,7 +54,7 @@
 			prompt: form.prompt.trim(),
 			enabled: trigger?.enabled ?? true,
 			...(tz ? { tz } : {}),
-			...form.toLimits(),
+			...(limits ? form.toLimits() : {}),
 		};
 		saving = true;
 		try {
@@ -101,7 +111,7 @@
 			{/each}
 		</div>
 
-		<AutomationFields {form} {trigger} {tz} />
+		<AutomationFields {form} {trigger} {tz} {limits} />
 
 		<!-- Prompt (all kinds) -->
 		<div class="prompt-section">

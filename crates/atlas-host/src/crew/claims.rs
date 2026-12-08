@@ -99,6 +99,42 @@ impl Claims {
     }
 }
 
+/// The file a webhook trigger's delivery ids were kept in before they were claims per trigger: one per crewmate.
+const LEGACY_WEBHOOK_LOG: &str = "webhook-deliveries.jsonl";
+
+/// Fold the old per-crewmate webhook delivery ids into the claims of each of its webhook triggers, once, and remove the
+/// old file: a delivery accepted before the upgrade is still a replay after it. A file that cannot be folded in stays.
+pub(crate) fn absorb_legacy_webhook_log(
+    store: &super::store::CrewStore,
+    crewmate: &super::store::Crewmate,
+) {
+    let path = store.crewmate_dir(&crewmate.id).join(LEGACY_WEBHOOK_LOG);
+    // tree-access: hostd's own file in the crewmate's folder of the crew store, never its working tree
+    if !path.exists() {
+        return;
+    }
+    let ids: Vec<String> = jsonl::read_lines(&path)
+        .into_iter()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    let keys: Vec<&str> = ids.iter().map(String::as_str).collect();
+    for t in crewmate
+        .triggers
+        .iter()
+        .filter(|t| matches!(t.kind, super::store::TriggerKind::Webhook { .. }))
+    {
+        if Claims::of_trigger(store, &crewmate.id, &t.id)
+            .take_all(&keys)
+            .is_err()
+        {
+            return;
+        }
+    }
+    // tree-access: hostd's own file in the crewmate's folder of the crew store, never its working tree
+    let _ = std::fs::remove_file(&path);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

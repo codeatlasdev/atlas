@@ -17,21 +17,19 @@ describe("editing an automation that has limits", () => {
 		for (const trigger of fixture.triggers) {
 			const form = new AutomationForm();
 			form.load(trigger);
-			const { cooldown_s, max_per_hour, missed, quiet_ok } = trigger;
-			expect(form.toLimits()).toEqual(
-				Object.fromEntries(
-					Object.entries({ cooldown_s, max_per_hour, missed, quiet_ok }).filter(([, v]) => v !== undefined),
-				),
-			);
+			const { cooldown_s = null, max_per_hour = null, missed = null, quiet_ok = false } = trigger;
+			expect(form.toLimits()).toEqual({ cooldown_s, max_per_hour, missed, quiet_ok });
 		}
 	});
 
-	test("a new automation has none, and sends none", () => {
+	test("a new automation has none, and says so", () => {
 		const form = new AutomationForm();
 		form.load(null);
 		form.prompt = "p";
 		expect(form.valid).toBe(true);
-		expect(form.toLimits()).toEqual({});
+		// Explicit nulls: hostd keeps the stored limits of an automation that mentions none of them, so a
+		// cleared limit has to be said.
+		expect(form.toLimits()).toEqual({ cooldown_s: null, max_per_hour: null, missed: null, quiet_ok: false });
 	});
 
 	test("what the user types is sent in seconds, and what they empty is taken off", () => {
@@ -41,7 +39,18 @@ describe("editing an automation that has limits", () => {
 		form.cooldownUnit = "hours";
 		form.maxPerHour = null;
 		expect(form.toLimits().cooldown_s).toBe(7200);
-		expect(form.toLimits().max_per_hour).toBeUndefined();
+		expect(form.toLimits().max_per_hour).toBeNull();
+	});
+
+	test("a cooldown the fields cannot show exactly goes back as it was unless edited", () => {
+		const form = new AutomationForm();
+		form.load({ ...fixture.triggers[3], cooldown_s: 90 });
+		expect(form.toLimits().cooldown_s).toBe(90);
+		form.load({ ...fixture.triggers[3], cooldown_s: 20 });
+		expect(form.valid).toBe(true);
+		expect(form.toLimits().cooldown_s).toBe(20);
+		form.cooldownValue = 3;
+		expect(form.toLimits().cooldown_s).toBe(180);
 	});
 
 	test("the missed-run policy goes only with a schedule or an interval, and run_once is what absent means", () => {
@@ -51,10 +60,10 @@ describe("editing an automation that has limits", () => {
 		form.kind = "schedule";
 		expect(form.toLimits().missed).toBe("skip");
 		form.kind = "github";
-		expect(form.toLimits().missed).toBeUndefined();
+		expect(form.toLimits().missed).toBeNull();
 		form.kind = "interval";
 		form.missed = "run_once";
-		expect(form.toLimits().missed).toBeUndefined();
+		expect(form.toLimits().missed).toBeNull();
 	});
 
 	test("a limit that is not a whole number of at least 1 cannot be saved", () => {

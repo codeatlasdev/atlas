@@ -64,7 +64,7 @@
         },
         {
           "enabled": true,
-          "id": "t-sched",
+          "id": "r-nightly",
           "kind": {
             "cron": "30 2 * * *",
             "type": "schedule"

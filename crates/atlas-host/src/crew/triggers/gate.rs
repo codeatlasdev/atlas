@@ -279,6 +279,9 @@ fn decide(
     };
 
     if let Some(key) = event.key {
+        if event.kind == Kind::Webhook {
+            crate::crew::claims::absorb_legacy_webhook_log(store, crewmate);
+        }
         match Claims::of_trigger(store, crewmate_id, trigger_id).claim(key) {
             Ok(true) => {}
             Ok(false) => return skip(Reason::Duplicate, json!({})),

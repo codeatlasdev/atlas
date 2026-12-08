@@ -68,9 +68,8 @@ class LimitsFields extends StatelessWidget {
                 ChoiceChip(
                   label: Text(
                     e.value,
-                    style: Theme.of(context).textTheme.bodySmall!.copyWith(
-                      color: c.text,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall!
+                        .copyWith(color: c.text),
                   ),
                   selected: draft.missed == e.key,
                   onSelected: (_) {

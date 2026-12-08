@@ -219,11 +219,18 @@ const ON_TIME_S: u64 = 120;
 /// default) runs once now, `skip` runs only an occurrence that is on time and lets the rest go (audited), `catch_up`
 /// runs each one, the newest [`schedule::MAX_DUE`] at most. Every run goes through [`gate::gate`].
 pub(crate) fn tick_schedule(hub: &Arc<Hub>, now_s: u64) {
-    for crewmate in hub.crew.store.list_crewmates() {
+    for mut crewmate in hub.crew.store.list_crewmates() {
         // Held (the server, or this crewmate): nothing fires, and nothing is queued for later (a skipped fire
         // is not made up).
         if hub.crew.may_start(&crewmate.id).is_err() {
             continue;
+        }
+        // Routines that arrived after startup (an import, a migration whose save failed) are migrated first.
+        if !crewmate.routines.is_empty() {
+            match migrate_crewmate(&hub.crew.store, &hub.crew.audit, &crewmate.id) {
+                Some(c) if c.routines.is_empty() => crewmate = c,
+                _ => continue,
+            }
         }
         for t in crewmate.triggers.iter().filter(|t| t.enabled) {
             let (kind, due) = match &t.kind {
@@ -266,45 +273,59 @@ pub(crate) fn tick_schedule(hub: &Arc<Hub>, now_s: u64) {
 /// Move the routines of every crewmate to schedule triggers, once. A routine becomes a schedule trigger with its id,
 /// cron, prompt and `enabled`, and its `last_run` as `last_fired`, so it is due at the same instants it was. The
 /// routines are then removed from the crewmate and one `config_changed {field: "routines", migrated: [ids]}` line says
-/// so. A routine whose id a trigger already has gets `routine-<id>`. Runs at hostd's start, before any ticker.
+/// so. A routine whose id is taken gets the next free `routine-<id>`, `routine-<id>-2`, .... Runs at hostd's start,
+/// before any ticker, and again for a crewmate that gets routines later (`tick_schedule`).
 pub(crate) fn migrate_routines(
     store: &crate::crew::store::CrewStore,
     audit: &crate::crew::audit::Audit,
 ) {
     for crewmate in store.list_crewmates() {
-        if crewmate.routines.is_empty() {
-            continue;
-        }
-        let _update = store.lock_crewmate_update();
-        let Ok(mut crewmate) = store.load_crewmate(&crewmate.id) else {
-            continue;
-        };
-        let migrated = absorb_routines(&mut crewmate);
-        if migrated.is_empty() {
-            continue;
-        }
-        match store.save_crewmate(&crewmate) {
-            Ok(()) => audit.record(
-                Some(&crewmate.id),
-                "config_changed",
-                serde_json::json!({"field": "routines", "migrated": migrated}),
-            ),
-            // i18n-ignore: log
-            Err(e) => eprintln!(
-                "atlas crew: crewmate {}: cannot migrate its routines to triggers: {e}",
-                crewmate.id
-            ),
+        if !crewmate.routines.is_empty() {
+            migrate_crewmate(store, audit, &crewmate.id);
         }
     }
 }
 
+/// [`migrate_routines`] for one crewmate, under the lock an edit of its triggers takes. The crewmate as saved.
+fn migrate_crewmate(
+    store: &crate::crew::store::CrewStore,
+    audit: &crate::crew::audit::Audit,
+    id: &str,
+) -> Option<crate::crew::store::Crewmate> {
+    let _update = store.lock_crewmate_update();
+    let mut crewmate = store.load_crewmate(id).ok()?;
+    let migrated = absorb_routines(&mut crewmate);
+    if migrated.is_empty() {
+        return Some(crewmate);
+    }
+    match store.save_crewmate(&crewmate) {
+        Ok(()) => audit.record(
+            Some(id),
+            "config_changed",
+            serde_json::json!({"field": "routines", "migrated": migrated}),
+        ),
+        Err(e) => {
+            // i18n-ignore: log
+            eprintln!("atlas crew: crewmate {id}: cannot migrate its routines to triggers: {e}");
+            return None;
+        }
+    }
+    Some(crewmate)
+}
+
 /// The routines of `crewmate` as schedule triggers appended to its triggers; the ids they got, in order. The routines
-/// are emptied.
+/// are emptied. An id already used by a trigger (or by an earlier routine of the list) becomes the first free
+/// `routine-<id>`, `routine-<id>-2`, ...
 pub(crate) fn absorb_routines(crewmate: &mut crate::crew::store::Crewmate) -> Vec<String> {
     let mut ids = vec![];
     for r in std::mem::take(&mut crewmate.routines) {
-        let id = if crewmate.triggers.iter().any(|t| t.id == r.id) {
-            format!("routine-{}", r.id)
+        let taken = |id: &str| crewmate.triggers.iter().any(|t| t.id == id);
+        let id = if taken(&r.id) {
+            let base = format!("routine-{}", r.id);
+            std::iter::once(base.clone())
+                .chain((2..).map(|n| format!("{base}-{n}")))
+                .find(|c| !taken(c))
+                .expect("an unbounded range has a free id")
         } else {
             r.id
         };
@@ -458,18 +479,6 @@ pub(crate) fn start(hub_weak: Weak<Hub>) {
 
 // ─── Shared helpers ──────────────────────────────────────────────────────────
 
-#[cfg(test)]
-/// Evaluate a cron expression in an optional IANA timezone; returns true when the
-/// next occurrence since `last_fired` (or epoch) has passed `now_s`.
-pub(crate) fn should_fire_cron(
-    cron_expr: &str,
-    last_fired: Option<u64>,
-    tz: Option<&str>,
-    now_s: u64,
-) -> bool {
-    schedule::parse_cron(cron_expr).is_ok_and(|cron| schedule::is_due(&cron, last_fired, tz, now_s))
-}
-
 /// Compute the unix-seconds timestamp of the next fire for a `Schedule` or `Interval`
 /// trigger, or `None` for event-driven kinds. Used by `crewmate_list` to populate `next_fire`.
 pub(crate) fn compute_next_fire(
@@ -526,6 +535,12 @@ pub(crate) fn skipped_outside_group(
 mod tests {
     use super::*;
     use crate::crew::store::{Trigger, TriggerKind};
+
+    /// Whether a schedule is due at `now_s` after `last_fired`: what a tick reads (`schedule::due_cron`).
+    fn should_fire_cron(cron: &str, last_fired: Option<u64>, tz: Option<&str>, now_s: u64) -> bool {
+        schedule::parse_cron(cron)
+            .is_ok_and(|c| !schedule::due_cron(&c, last_fired, tz, now_s).is_empty())
+    }
 
     fn trigger(kind: TriggerKind) -> Trigger {
         Trigger {
@@ -708,5 +723,34 @@ mod tests {
             ),
             "cron '0 9 * * *' in America/Sao_Paulo must NOT fire at 09:00 UTC"
         );
+    }
+
+    // A routine's id is the trigger's id; one that is taken (by a trigger, or by another routine of the same list) gets
+    // the next free `routine-<id>` and never an id that is already in the list.
+    #[test]
+    fn routines_with_taken_ids_get_unique_trigger_ids() {
+        let routine = |id: &str| crate::crew::store::Routine {
+            id: id.into(),
+            cron: "0 * * * *".into(),
+            prompt: format!("run {id}"),
+            enabled: true,
+            last_run: None,
+        };
+        let mut c: crate::crew::store::Crewmate = serde_json::from_value(serde_json::json!({
+            "id": "c", "name": "n", "role": "", "agent": "claude", "approval": "ask", "created_at": 1,
+            "triggers": [
+                {"id": "r", "kind": {"type": "interval", "every_secs": 60}, "enabled": true, "prompt": "p"},
+                {"id": "routine-r", "kind": {"type": "interval", "every_secs": 60}, "enabled": true, "prompt": "p"},
+            ],
+        }))
+        .unwrap();
+        c.routines = vec![routine("r"), routine("r"), routine("x"), routine("x")];
+        let ids = absorb_routines(&mut c);
+        assert_eq!(ids, ["routine-r-2", "routine-r-3", "x", "routine-x"]);
+        let mut all: Vec<&str> = c.triggers.iter().map(|t| t.id.as_str()).collect();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), c.triggers.len(), "every id is unique");
+        assert!(c.routines.is_empty());
     }
 }

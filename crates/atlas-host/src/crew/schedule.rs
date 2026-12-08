@@ -59,12 +59,6 @@ pub(crate) fn next_fire_after(cron: &Cron, since_s: u64, tz: Option<&str>) -> Op
     u64::try_from(next.timestamp().as_second()).ok()
 }
 
-#[cfg(test)]
-/// Whether `cron` is due at `now_s`: its next fire after `last_s` (or the epoch) is not in the future.
-pub(crate) fn is_due(cron: &Cron, last_s: Option<u64>, tz: Option<&str>, now_s: u64) -> bool {
-    next_fire_after(cron, last_s.unwrap_or(0), tz).is_some_and(|next| next <= now_s)
-}
-
 /// How many due occurrences [`due_cron`] and [`due_interval`] list at most: `missed: catch_up` runs no more than
 /// this many, however long hostd was off.
 pub(crate) const MAX_DUE: usize = 10;
@@ -118,6 +112,10 @@ pub(crate) fn due_interval(every_secs: u64, last_s: Option<u64>, now_s: u64) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn is_due(cron: &Cron, last_s: Option<u64>, tz: Option<&str>, now_s: u64) -> bool {
+        !due_cron(cron, last_s, tz, now_s).is_empty()
+    }
 
     #[test]
     fn cron_fires_when_next_occurrence_le_now() {

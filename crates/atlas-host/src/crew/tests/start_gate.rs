@@ -595,17 +595,6 @@ async fn a_quiet_reply_sends_no_telegram_message_and_no_push() {
     let hub = hub_of(&dir).await;
     let calm = create_crewmate(&client, "Calm").await;
     let loud = create_crewmate(&client, "Loud").await;
-    for (id, gate) in [(&calm, json!({"quiet_ok": true})), (&loud, json!({}))] {
-        client
-            .call(
-                "crewmate_triggers_set",
-                json!({"id": id, "triggers": [interval("iv", 60, gate)]}),
-            )
-            .await
-            .unwrap();
-    }
-    tick_schedule(&hub, now() + 60);
-
     let task_of = |id: String| {
         let client = &client;
         async move {
@@ -616,7 +605,20 @@ async fn a_quiet_reply_sends_no_telegram_message_and_no_push() {
             v["tasks"][0].clone()
         }
     };
-    for id in [&calm, &loud] {
+    // One after the other, the quiet one first: when the loud one has been announced on both channels the quiet one
+    // finished long before, so anything it sent would already be here. No sleep stands in for "it never came".
+    for (n, (id, gate)) in [(&calm, json!({"quiet_ok": true})), (&loud, json!({}))]
+        .into_iter()
+        .enumerate()
+    {
+        client
+            .call(
+                "crewmate_triggers_set",
+                json!({"id": id, "triggers": [interval("iv", 60, gate)]}),
+            )
+            .await
+            .unwrap();
+        tick_schedule(&hub, now() + 60 + n as u64);
         let t = task_of(id.clone()).await;
         wait_task_state(
             &client,
@@ -627,7 +629,6 @@ async fn a_quiet_reply_sends_no_telegram_message_and_no_push() {
         )
         .await;
     }
-    // The loud one is announced on both channels: that is how we know the others would have been seen.
     wait_for("the loud task's Telegram message", || {
         sent.lock().iter().any(|m| m.contains("Loud")).then_some(())
     })
@@ -636,7 +637,6 @@ async fn a_quiet_reply_sends_no_telegram_message_and_no_push() {
         (!pushes.lock().is_empty()).then_some(())
     })
     .await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
 
     assert!(
         !sent.lock().iter().any(|m| m.contains("Calm")),
@@ -759,7 +759,7 @@ fn limit_triggers() -> Value {
 }
 
 // The limits are fields of the automation, come back from `crewmate_list` as they were sent, and an automation
-// that sets none carries none. The reply is the fixture of both apps' parsers
+// that sets none carries none; an explicit null clears one. The reply is the fixture of both apps' parsers
 // (`apps/mobile/test/fixtures/trigger_limits.json`, read by the desktop's test too).
 // Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host the_limits_of_an_automation_round_trip
 #[tokio::test(flavor = "multi_thread")]
@@ -819,7 +819,7 @@ async fn the_limits_of_an_automation_round_trip_through_crewmate_list() {
         "the fixture of the apps is stale: regenerate it"
     );
 
-    // Echoed back whole (what an editor does for an edit it has nothing to say about), nothing changes; left out, a
+    // Echoed back whole (what an editor does for an edit it has nothing to say about), nothing changes; null, a
     // limit is taken off.
     r.set_triggers(&id, triggers.clone()).await;
     let after = CrewStore::new(&r.dir).load_crewmate(&id).unwrap();
@@ -827,10 +827,9 @@ async fn the_limits_of_an_automation_round_trip_through_crewmate_list() {
     assert_eq!(after.triggers[1].gate.max_per_hour, Some(6));
     assert!(after.triggers[1].gate.quiet_ok);
     let mut bare = triggers.clone();
-    bare[1]
-        .as_object_mut()
-        .unwrap()
-        .retain(|k, _| !matches!(k.as_str(), "max_per_hour" | "quiet_ok" | "missed"));
+    for k in ["max_per_hour", "quiet_ok", "missed"] {
+        bare[1][k] = Value::Null;
+    }
     r.set_triggers(&id, bare).await;
     let after = CrewStore::new(&r.dir).load_crewmate(&id).unwrap();
     assert!(
@@ -932,4 +931,198 @@ async fn a_dropped_card_is_left_for_the_owner_across_a_restart() {
     assert_eq!(kept["state"], "waiting_action", "{kept}");
     assert!(kept["started_at"].is_null(), "the card was run: {kept}");
     client.call("shutdown", json!({})).await.ok();
+}
+
+// ── review of #937 ───────────────────────────────────────────────────────────
+
+fn with_routines(id: &str, routines: Value) -> crate::crew::store::Crewmate {
+    serde_json::from_value(json!({
+        "id": id, "name": "Late", "role": "r", "agent": "claude", "approval": "auto",
+        "created_at": 7, "routines": routines,
+    }))
+    .unwrap()
+}
+
+// Routines that arrive after hostd started (an import, `crew transfer`, a migration whose save failed) must not
+// be stranded: they are schedule triggers, listed and run, as the ones at startup are.
+#[tokio::test(flavor = "multi_thread")]
+async fn routines_that_arrive_after_startup_are_run_and_listed() {
+    let r = Rig::new().await;
+    let routines =
+        json!([{"id": "r-late", "cron": "0 * * * *", "prompt": "run r-late", "enabled": true}]);
+
+    // An import: the archive of another server, whose crewmate still has routines.
+    let src_dir = tempfile::tempdir().unwrap();
+    let src = CrewStore::new(src_dir.path());
+    src.save_crewmate(&with_routines("imported", routines.clone()))
+        .unwrap();
+    let mut bytes = Vec::new();
+    crate::crew::store::archive::export(&src, &[], &[], false, &mut bytes).unwrap();
+    crate::crew::store::archive::import(&r.hub.crew.store, &bytes[..], false).unwrap();
+    // A crewmate saved with routines by anything else after startup: the migration at startup missed it.
+    r.hub
+        .crew
+        .store
+        .save_crewmate(&with_routines("straggler", routines))
+        .unwrap();
+
+    tick_schedule(&r.hub, now() + 7200);
+    for id in ["imported", "straggler"] {
+        assert_eq!(
+            r.fired(id, "r-late").await.len(),
+            1,
+            "{id} runs its routine"
+        );
+        let listed = r.client.call("crewmate_list", json!({})).await.unwrap();
+        let me = listed["crewmates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap();
+        assert_eq!(me["routines"], json!([]), "{id}");
+        assert!(
+            me["triggers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["id"] == "r-late"),
+            "{id}: {me}"
+        );
+    }
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// A client from before the card cancels it like any task: it must end, or the crewmate is needs_you for good.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_clients_cancel_clears_the_dropped_card() {
+    let r = Rig::new().await;
+    let id = r.crewmate("OldClient").await;
+    r.client
+        .call("crewmate_limits_set", json!({"id": id, "max_queued": 1}))
+        .await
+        .unwrap();
+    r.set_triggers(&id, json!([interval("iv", 60, json!({}))]))
+        .await;
+    r.busy(&id).await;
+    let t0 = now();
+    for k in 1..=2 {
+        tick_schedule(&r.hub, t0 + 60 * k);
+    }
+    let card = r
+        .client
+        .call("crewmate_tasks", json!({"id": id, "limit": 50}))
+        .await
+        .unwrap()["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["action"]["kind"] == "dropped")
+        .expect("a card")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    r.client
+        .call("crewmate_cancel", json!({"id": id, "task": card}))
+        .await
+        .expect("cancel takes the card");
+    wait_task_state(
+        &r.client,
+        &id,
+        &card,
+        "cancelled",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// Deliveries accepted before the upgrade are in the old per-crewmate file: after it, the same delivery is a replay.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_webhook_delivery_taken_before_the_upgrade_is_not_taken_again() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Upgraded").await;
+    client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": id, "triggers": [webhook("wa", TOKEN_A, json!({}))]}),
+        )
+        .await
+        .unwrap();
+    client.call("shutdown", json!({})).await.ok();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    std::fs::write(
+        dir.join("crew").join(&id).join("webhook-deliveries.jsonl"),
+        "d-old\n",
+    )
+    .unwrap();
+
+    let client = daemon(&dir).await;
+    let again = post(&dir, &id, TOKEN_A, "one", "X-Atlas-Delivery: d-old\r\n").await;
+    assert!(again.contains(r#"{"duplicate":true}"#), "{again}");
+    let fresh = post(&dir, &id, TOKEN_A, "two", "X-Atlas-Delivery: d-new\r\n").await;
+    assert!(fresh.contains("204"), "{fresh}");
+    let n = client
+        .call("crewmate_tasks", json!({"id": id, "limit": 10}))
+        .await
+        .unwrap()["tasks"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(n, 1, "one task: the replay started nothing");
+    assert!(
+        !dir.join("crew")
+            .join(&id)
+            .join("webhook-deliveries.jsonl")
+            .exists(),
+        "the old file is folded in and removed"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A phone from before the limits drops the fields it does not know: an edit that does not mention them leaves them
+// alone, and a client that means to clear one says so with an explicit null.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_that_does_not_mention_the_limits_keeps_them_and_null_clears_them() {
+    let r = Rig::new().await;
+    let id = r.crewmate("Phone").await;
+    r.set_triggers(
+        &id,
+        json!([interval(
+            "iv",
+            300,
+            json!({"cooldown_s": 600, "max_per_hour": 4, "quiet_ok": true, "missed": "skip"})
+        )]),
+    )
+    .await;
+    let old_shape = json!([{"id": "iv", "kind": {"type": "interval", "every_secs": 600}, "enabled": true, "prompt": "edited"}]);
+    r.set_triggers(&id, old_shape).await;
+    let t = &CrewStore::new(&r.dir).load_crewmate(&id).unwrap().triggers[0];
+    assert_eq!(
+        (t.prompt.as_str(), t.gate.cooldown_s, t.gate.max_per_hour),
+        ("edited", Some(600), Some(4))
+    );
+    assert!(t.gate.quiet_ok && t.gate.missed.is_some());
+
+    let cleared = json!([{"id": "iv", "kind": {"type": "interval", "every_secs": 600}, "enabled": true, "prompt": "edited",
+        "cooldown_s": null, "max_per_hour": null, "missed": null, "quiet_ok": false}]);
+    r.set_triggers(&id, cleared).await;
+    assert!(
+        CrewStore::new(&r.dir).load_crewmate(&id).unwrap().triggers[0]
+            .gate
+            .is_empty()
+    );
+
+    // A new trigger has nothing to keep.
+    r.set_triggers(&id, json!([{"id": "other", "kind": {"type": "interval", "every_secs": 600}, "enabled": true, "prompt": "p"}])).await;
+    assert!(
+        CrewStore::new(&r.dir).load_crewmate(&id).unwrap().triggers[0]
+            .gate
+            .is_empty()
+    );
+    r.client.call("shutdown", json!({})).await.ok();
 }

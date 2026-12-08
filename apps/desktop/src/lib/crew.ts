@@ -103,11 +103,11 @@ export interface Trigger {
 	/** IANA timezone for evaluating cron (e.g. "America/Sao_Paulo"). None = UTC. */
 	tz?: string;
 	/** The shortest time between two runs this automation starts, in seconds. Absent: no cooldown. */
-	cooldown_s?: number;
+	cooldown_s?: number | null;
 	/** The most runs it starts in any hour. Absent: no cap. */
-	max_per_hour?: number;
+	max_per_hour?: number | null;
 	/** What a schedule or interval does about runs that came due while the server was off. Absent: `run_once`. */
-	missed?: MissedPolicy;
+	missed?: MissedPolicy | null;
 	/** The agent may end a run with nothing to report and notify nobody. */
 	quiet_ok?: boolean;
 }

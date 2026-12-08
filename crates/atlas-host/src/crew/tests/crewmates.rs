@@ -279,7 +279,7 @@ async fn crewmate_list_json_contract() {
         )
         .await
         .expect("crewmate_triggers_set B");
-    // A routine the phone's editor reads back (gap #5): `crewmate_list` carries each crewmate's `routines`.
+    // A routine from a client that still sends `crewmate_routine_set`: it is added as a schedule trigger (#690).
     client
         .call(
             "crewmate_routine_set",
@@ -415,7 +415,10 @@ async fn crewmate_list_json_contract() {
                 obj.remove("last_fired");
             }
             if t["kind"]["type"] == "schedule" {
-                t["id"] = json!("t-sched");
+                // The routine a client sent keeps its own id: two schedules must not share one in the fixture.
+                if t["id"] != "r-nightly" {
+                    t["id"] = json!("t-sched");
+                }
                 t["next_fire"] = json!(1700100000u64);
             } else if t["kind"]["type"] == "interval" {
                 t["id"] = json!("t-interval");
@@ -505,8 +508,8 @@ async fn crewmate_list_json_contract() {
         "schedule trigger must have next_fire"
     );
 
-    // Structural invariant: routines are schedule triggers since #690 (migrated when hostd starts): the routine this
-    // crewmate was saved with is a schedule trigger, and every crewmate lists `routines: []`.
+    // Structural invariant: routines are schedule triggers since #690: the routine `crewmate_routine_set` sent for this
+    // crewmate is a schedule trigger, and every crewmate lists `routines: []`.
     assert!(
         striggers.iter().any(|t| t["kind"]["type"] == "schedule"
             && t["kind"]["cron"].as_str() == Some("30 2 * * *")

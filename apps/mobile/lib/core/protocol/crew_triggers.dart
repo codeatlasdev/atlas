@@ -192,7 +192,8 @@ class Trigger {
     'prompt': prompt,
     if (lastFired != null) 'last_fired': lastFired,
     if (tz != null) 'tz': tz,
-    ...limits.toJson(),
+    // An automation of a kind this build does not know goes back as the server wrote it: only the limits it had.
+    ...(kind is UnknownTrigger ? limits.toSetJson() : limits.toJson()),
   };
 
   Trigger copyWith({
@@ -269,8 +270,17 @@ class Limits {
     quietOk: j['quiet_ok'] as bool? ?? false,
   );
 
-  /// Only what is set: a limit left out is a limit taken off.
+  /// Always all four: hostd keeps the stored limits of an automation that mentions none of them (a phone from before
+  /// them drops what it does not know), so a limit that is not set is sent as `null`, which is how one is cleared.
   Map<String, dynamic> toJson() => {
+    'cooldown_s': cooldownS,
+    'max_per_hour': maxPerHour,
+    'missed': missed == MissedPolicy.runOnce ? null : missed.wire,
+    'quiet_ok': quietOk,
+  };
+
+  /// Only what is set (an automation this build cannot edit goes back byte for byte).
+  Map<String, dynamic> toSetJson() => {
     if (cooldownS != null) 'cooldown_s': cooldownS,
     if (maxPerHour != null) 'max_per_hour': maxPerHour,
     if (missed != MissedPolicy.runOnce) 'missed': missed.wire,

@@ -1050,12 +1050,15 @@ pub enum HostCmd {
     ///
     /// `allow_unattended_engines` (cap `unattended_engines`, crew scope only: `hostd.invalid_argument` for another
     /// scope) says whether tasks that are not the owner's may run on an engine that cannot ask; left out, it stays as
-    /// it is. `crew_policy_get` replies with it as `allow_unattended_engines` (`false` for the other scopes).
+    /// it is. `crew_policy_get` replies with it as `allow_unattended_engines` (`false` for the other scopes). With only
+    /// that argument (no `rules`) the file keeps its rules.
     CrewPolicySet {
         scope: String,
         #[serde(default)]
         id: Option<String>,
-        rules: Vec<serde_json::Value>,
+        /// Left out (with `allow_unattended_engines` given), the file keeps the rules it has.
+        #[serde(default)]
+        rules: Option<Vec<serde_json::Value>>,
         #[serde(default)]
         allow_unattended_engines: Option<bool>,
     },

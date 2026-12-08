@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use super::attachments::{daemon_with_telegram, fake_telegram, wait_for};
 use super::fixture::{daemon, fake_agent, hub_of, lock_agent_bin, wait_task_state};
 use crate::HostClient;
 use crate::crew::policy::Origin;
@@ -26,6 +27,11 @@ struct Rig {
 
 impl Rig {
     async fn new() -> Self {
+        Self::boot(None).await
+    }
+
+    /// [`new`](Self::new) with a Telegram bridge talking to the fake Bot API at `telegram`.
+    async fn boot(telegram: Option<&str>) -> Self {
         let bin = lock_agent_bin().await;
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("hostd");
@@ -36,7 +42,10 @@ impl Rig {
         );
         let fake = fake_agent(tmp.path(), "engine", &script);
         crate::crew::engine::set_test_engine_bin(Some(&fake.to_string_lossy()));
-        let client = daemon(&dir).await;
+        let client = match telegram {
+            Some(base) => daemon_with_telegram(&dir, base).await,
+            None => daemon(&dir).await,
+        };
         let hub = hub_of(&dir).await;
         Self {
             _bin: bin,
@@ -235,6 +244,28 @@ async fn a_schedule_on_codex_parks_on_a_card_that_names_the_engine_and_runs_afte
     r.finish().await;
 }
 
+// An owner who lives in Telegram learns why the scheduled task stopped, and the message has Retry only.
+#[tokio::test(flavor = "multi_thread")]
+async fn telegram_is_told_why_a_scheduled_task_stopped() {
+    let (base, _paths, sent) = fake_telegram(json!([]), vec![], 0).await;
+    let r = Rig::boot(Some(&base)).await;
+    let id = r.crewmate("codex").await;
+    let task = r.schedule(&id).await;
+    r.parked(&id, &task).await;
+    let text = wait_for("the card on Telegram", || {
+        sent.lock()
+            .iter()
+            .find(|t| t.contains("allow_unattended_engines"))
+            .cloned()
+    })
+    .await;
+    assert!(
+        text.contains("codex") && text.contains("crew_policy_set"),
+        "{text}"
+    );
+    r.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn with_the_opt_in_already_set_a_schedule_runs_at_once_and_is_audited() {
     let r = Rig::new().await;
@@ -388,6 +419,23 @@ async fn the_flag_belongs_to_the_crew_file_and_editing_rules_does_not_switch_it_
             .any(|e| e["field"] == "policy" && e["allow_unattended_engines"] == true),
         "{audit}"
     );
+
+    // Only the flag: the file keeps its rules.
+    let only = r
+        .client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crew", "allow_unattended_engines": false}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(only["rules"][0]["id"], "no-deploy", "{only}");
+    assert_eq!(only["allow_unattended_engines"], false);
+    let neither = r
+        .client
+        .call("crew_policy_set", json!({"scope": "crew"}))
+        .await;
+    assert!(neither.is_err(), "{neither:?}");
 
     let off = r.allow(false).await.unwrap();
     assert_eq!(off["allow_unattended_engines"], false);

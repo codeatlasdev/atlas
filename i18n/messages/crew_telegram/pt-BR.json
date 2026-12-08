@@ -7,6 +7,7 @@
 	"crew_telegram_button_override": "Aceitar mesmo assim",
 	"crew_telegram_button_retry": "Tentar novamente com os motivos",
 	"crew_telegram_card_needs_you": "{name}: este trabalho precisa de você\n\n{reasons}",
+	"crew_telegram_card_unattended": "{name}: uma tarefa não começou\n\nO {engine} não consegue pedir aprovação, então nada na política do crew pode conter o que ele faz, e esta tarefa não é sua (um agendamento, outro crewmate ou um evento externo a iniciou). Para permitir essas tarefas, ative allow_unattended_engines na política do crew: {command}. Depois, toque em Tentar novamente.",
 	"crew_telegram_crewmate_not_found": "Crewmate \"{name}\" não encontrado.",
 	"crew_telegram_error_unknown": "desconhecido",
 	"crew_telegram_link_code_invalid": "Código não aceito: está errado ou expirou.",
@@ -25,6 +26,7 @@
 	"crew_telegram_task_queued": "Tarefa {id} na fila.",
 	"crew_telegram_task_usage": "Uso: /task <nome-do-crewmate> <prompt>",
 	"crew_telegram_ui_usage": "Uso: /ui <mensagem> ou /ui /task <nome-do-crewmate> <mensagem>",
+	"crew_telegram_unattended_retrying": "Tentando de novo: a tarefa roda se a política do crew já permitir engines sem aprovação.",
 	"crew_telegram_which_crewmate": "Qual crewmate? Use /task <nome> <texto>",
 	"crew_telegram_which_crewmate_photo": "Qual crewmate? Envie a foto com a legenda /task <nome> <texto>"
 }

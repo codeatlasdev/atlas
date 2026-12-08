@@ -106,7 +106,7 @@ pub(crate) fn set(
     hub: &Hub,
     scope: String,
     id: Option<String>,
-    rules: Vec<Value>,
+    rules: Option<Vec<Value>>,
     allow_unattended_engines: Option<bool>,
     origin: &str,
 ) -> Result<Value, Failure> {
@@ -121,13 +121,37 @@ pub(crate) fn set(
         .into());
     }
     let invalid = |text: String| Failure::from(invalid_argument("rules", "invalid_rule", text));
-    let new = rules
-        .into_iter()
-        .enumerate()
-        .map(|(i, v)| {
-            serde_json::from_value::<Rule>(v).map_err(|e| invalid(format!("rule {}: {e}", i + 1)))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let new = match rules {
+        Some(rules) => rules
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| {
+                serde_json::from_value::<Rule>(v)
+                    .map_err(|e| invalid(format!("rule {}: {e}", i + 1)))
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        // Only the flag changes: the rules stay as they are.
+        None if allow_unattended_engines.is_some() => match hub.crew.policy.load(&scope) {
+            policy::Loaded::Ok(f) => f.rules,
+            policy::Loaded::Missing => vec![],
+            policy::Loaded::Unreadable(e) => {
+                return Err(invalid_argument(
+                    "rules",
+                    "unreadable",
+                    format!("the file cannot be read ({e}): send its rules to replace it"),
+                )
+                .into());
+            }
+        },
+        None => {
+            return Err(invalid_argument(
+                "rules",
+                "missing",
+                "send rules, allow_unattended_engines, or both".to_string(),
+            )
+            .into());
+        }
+    };
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
     let mut file = rule::File::new(new);
     file.check(false).map_err(invalid)?;

@@ -1163,6 +1163,58 @@ mod tests {
         assert!(again.is_empty(), "{again:?}");
     }
 
+    // #835: the task's own branch (`atlas/<id>/task-<task>/<base>`) is deleted when its worktree is released, also for a
+    // crewmate that runs as its own user, where `git branch -D` goes through the root helper (which used to refuse every
+    // `branch`, so those branches piled up in the crewmate's clone). A base with a dot is one of them.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_isolated_crewmates_task_branch_is_gone_after_its_worktree_is_released() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        sh(&tmp.path().join("src"), &["branch", "release/1.5"]);
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        for (task, base) in [("t1", "feat/x"), ("t2", "release/1.5")] {
+            let tree = iso.tasks().join(task);
+            let own = task_branch(id, task);
+            let start = TaskStart {
+                crewmate_id: id,
+                task_id: task,
+                previous: None,
+                branch: Some(base),
+                pr_branch: None,
+                resume: false,
+                task_branch: Some(&own),
+            };
+            start_task_tree(&w, &tree, &git, None, &start)
+                .await
+                .unwrap();
+            let listed = git_out(&w, &["branch", "--list", &format!("{own}/*")]);
+            assert!(
+                listed.contains(base),
+                "the task branch was made: {listed:?}"
+            );
+
+            remove_task_tree(&w, &tree, id, task, &git).await.unwrap();
+            assert_eq!(
+                git_out(&w, &["branch", "--list", &format!("{own}/*")]).trim(),
+                "",
+                "the task branch of {task} is still in the crewmate's clone"
+            );
+        }
+    }
+
     // Security review of the crew isolation, N4: `fetch` ran `git worktree list` in the crewmate's checkout and
     // fetched in the first directory it named. The crewmate controls that output (a directory it made, swapped for a
     // link to another crewmate's tree while hostd ran `gh auth token`), so the next `git fetch` ran, as the crewmate,

@@ -23,9 +23,8 @@ pub fn is_engine_binary(bin: &str) -> bool {
 /// reply read from the tree (`diff`, `ls-files`, `log`, `status`, `rev-parse`, `symbolic-ref`,
 /// `merge-base`, `remote`, `worktree`, `rev-list`, `for-each-ref`), the three that talk to the network (`clone`, `fetch`,
 /// `pull`), the ones that start a task on a clean tree (`checkout`, `add`, `commit`: what the last task left is committed
-/// on a leftover branch first, as [`COMMIT_IDENTITY`]), and `branch`, only in the one shape `branch -D
-/// crew/<crewmate id>/leftover-<task id>` that removes a leftover branch of the crewmate the request runs as (checked by
-/// `check_branch`; no other form of `branch` is accepted).
+/// on a leftover branch first, as [`COMMIT_IDENTITY`]), and `branch`, only as `branch -D` of the leftover or task branch
+/// of the crewmate the request runs as (`check_branch`; no other form of `branch` is accepted).
 pub const GIT_SUBCOMMANDS: [&str; 18] = [
     "clone",
     "fetch",
@@ -215,30 +214,53 @@ pub fn check_git_in(root: &str, g: &GitReq) -> Result<(), Refused> {
     Ok(())
 }
 
-/// The one `git branch` hostd needs: `branch -D crew/<id>/leftover-<task>`, removing a leftover branch of the crewmate
-/// the request runs as (`id` is the one whose [`user_for`] is `user`; `task` is plain: letters, digits, `-` and `_`, no
-/// leading `-`). Every other form (`-m`, `-c`, `--set-upstream-to`, a listing, extra arguments, another name or
-/// another crewmate's branch) is refused: `branch` would otherwise rename, copy or delete whatever the crewmate has.
+/// The only `git branch` hostd needs: `branch -D` of one of the branches it made in the crewmate's clone, the
+/// crewmate's own and nobody else's. Two shapes, where `id` is the crewmate the request runs as (its [`user_for`] is
+/// `user`) and a plain name is letters, digits, `-` and `_` with no leading `-`:
+///
+/// - `crew/<id>/leftover-<task>`: what a task left in the tree (`leftovers::prune`);
+/// - `atlas/<id>/task-<task>/<base>`: the branch of a task that had a worktree of its own (`project::remove_task_tree`),
+///   `base` being the branch it started on: one or more segments, each plain but for `.` also allowed inside (a
+///   release branch is `release/1.5`), never leading, and never `..`, an empty segment, or one ending in `.lock`.
+///
+/// Every other form (`-m`, `-c`, `--set-upstream-to`, a listing, extra arguments, another name or another crewmate's
+/// branch) is refused: `branch` would otherwise rename, copy or delete whatever the crewmate has.
 fn check_branch(user: &str, args: &[String]) -> Result<(), Refused> {
+    let refuse = |why: &str| Err(Refused::BadGit(format!("branch: {why}")));
     let [_, flag, name] = args else {
-        return Err(Refused::BadGit("branch: only `branch -D <name>`".into()));
+        return refuse("only `branch -D <name>`");
     };
     if flag != "-D" {
-        return Err(Refused::BadGit("branch: only `branch -D <name>`".into()));
+        return refuse("only `branch -D <name>`");
     }
-    let mine = name
-        .strip_prefix("crew/")
-        .and_then(|rest| rest.split_once("/leftover-"))
-        .filter(|(id, task)| {
-            user_for(id).as_deref() == Some(user)
-                && !task.is_empty()
-                && !task.starts_with('-')
-                && task
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        });
-    mine.map(|_| ())
-        .ok_or_else(|| Refused::BadGit("branch: not a leftover branch of this crewmate".into()))
+    let plain = |s: &str, dots: bool| {
+        !s.is_empty()
+            && !s.starts_with(['-', '.'])
+            && !s.contains("..")
+            && !s.ends_with(".lock")
+            && s.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_') || (dots && b == b'.')
+            })
+    };
+    let mine = |id: &str| user_for(id).as_deref() == Some(user);
+    let ok = if let Some(rest) = name.strip_prefix("crew/") {
+        rest.split_once("/leftover-")
+            .is_some_and(|(id, task)| mine(id) && plain(task, false))
+    } else if let Some(rest) = name.strip_prefix("atlas/") {
+        rest.split_once('/')
+            .and_then(|(id, rest)| Some((id, rest.strip_prefix("task-")?)))
+            .and_then(|(id, rest)| Some((id, rest.split_once('/')?)))
+            .is_some_and(|(id, (task, base))| {
+                mine(id) && plain(task, false) && base.split('/').all(|seg| plain(seg, true))
+            })
+    } else {
+        false
+    };
+    if ok {
+        Ok(())
+    } else {
+        refuse("not a leftover or task branch of this crewmate")
+    }
 }
 
 fn check_argv(argv: &[String]) -> Result<(), Refused> {
@@ -407,6 +429,64 @@ mod tests {
         }
     }
 
+    // The task's own branches (`atlas/<id>/task-<task>/<base>`, made for a worktree of its own) are the second thing
+    // `branch -D` may remove, again only the crewmate's own: the id is the one the request runs as, the task part and
+    // every segment of the base are plain.
+    #[test]
+    fn a_branch_request_may_also_remove_this_crewmates_task_branch_and_nothing_near_it() {
+        const ID: &str = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let ask = |name: &str| check(&Request::Git(git(&["branch", "-D", name])), 100);
+        for ok in ["main", "feat/parser", "release/1.5", "feat_x-2/sub/leaf"] {
+            let name = format!("atlas/{ID}/task-0a1b_2-c/{ok}");
+            assert_eq!(ask(&name), Ok(()), "{name}");
+        }
+        let other = "9f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let refused = [
+            format!("atlas/{other}/task-t1/main"),
+            format!("atlas/{ID}/task-t1"),
+            format!("atlas/{ID}/task-t1/"),
+            format!("atlas/{ID}/task-/main"),
+            format!("atlas/{ID}/task--t1/main"),
+            format!("atlas/{ID}/task-t1/../main"),
+            format!("atlas/{ID}/task-t1/a/../b"),
+            format!("atlas/{ID}/task-t1/a..b"),
+            format!("atlas/{ID}/task-t1//main"),
+            format!("atlas/{ID}/task-t1/-main"),
+            format!("atlas/{ID}/task-t1/a/-b"),
+            format!("atlas/{ID}/task-t1/.hidden"),
+            format!("atlas/{ID}/task-t1/main.lock"),
+            format!("atlas/{ID}/task-t1/a b"),
+            format!("atlas/{ID}/task-t.1/main"),
+            format!("atlas/{ID}/task-a/b/c/../../../../main"),
+            format!("atlas/{ID}/main"),
+            format!("atlas/{ID}/other-t1/main"),
+            "atlas/not-an-id/task-t1/main".to_string(),
+            format!("refs/heads/atlas/{ID}/task-t1/main"),
+        ];
+        for name in &refused {
+            assert!(
+                matches!(ask(name), Err(Refused::BadGit(_))),
+                "{name} was accepted"
+            );
+        }
+        let mine = format!("atlas/{ID}/task-t1/main");
+        for args in [
+            vec!["branch", "-D", &mine, &mine],
+            vec!["branch", "-D", "-f", &mine],
+            vec!["branch", "-m", &mine, "x"],
+            vec!["branch", "-d", &mine],
+            vec!["branch", &mine],
+        ] {
+            assert!(
+                matches!(
+                    check(&Request::Git(git(&args)), 100),
+                    Err(Refused::BadGit(_))
+                ),
+                "{args:?} was accepted"
+            );
+        }
+    }
+
     // A crewmate's helper never removes another crewmate's branch, even in a repository both can reach.
     #[test]
     fn a_branch_removal_of_another_crewmates_leftover_is_refused() {
@@ -418,7 +498,7 @@ mod tests {
         assert_eq!(
             check(&req, 100),
             Err(Refused::BadGit(
-                "branch: not a leftover branch of this crewmate".into()
+                "branch: not a leftover or task branch of this crewmate".into()
             ))
         );
     }

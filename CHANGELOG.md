@@ -34,6 +34,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Fixed
 
+- Atlas Crew deletes the branch of a task that ran in a worktree of its own (`atlas/<crewmate id>/task-<task id>/<base>`) when the task ends, also for a crewmate that runs as its own user: the spawn helper refused every `git branch`, so those branches piled up in the crewmate's clone. It now accepts only `branch -D` of that crewmate's own task and leftover branches ([#835](https://github.com/codeatlasdev/atlas/issues/835)).
 - macOS: Atlas Desktop's browser opens a service's named URL (`http://web.shop.localhost:7980`) instead of "This page can't be reached": App Transport Security now allows plain http to `*.localhost` names, and to no other host.
 - A linked worktree started with `atlas dev --detach` (and so `atlas_up`) kept its own name (`shop--coral.localhost`); it took the main checkout's name instead, so its route clashed with the main checkout's and its status showed the other checkout's URL.
 - Crew on Telegram: the "queued" reply to `/task` always comes before the task's own result; a task that failed at once could report "failed" first ([#911](https://github.com/codeatlasdev/atlas/pull/911)).

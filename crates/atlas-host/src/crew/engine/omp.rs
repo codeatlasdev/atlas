@@ -19,7 +19,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
-use super::{TurnCtx, TurnResult, launch, program, turn_timeout};
+use super::{TurnCtx, TurnResult, launch, program, tool_result_text, turn_timeout};
 
 /// How long the approval extension waits for hostd's answer, and the limit omp puts on the extension's handler: each
 /// one outlives the one inside it (hostd's own wait, then this, then omp's), so a prompt nobody answers ends where
@@ -260,24 +260,6 @@ async fn drive_rpc(
 
     Ok((reply, session_file, usage))
 }
-/// The text of a tool result: a string, or the text blocks of `{content: [{type: "text", text}]}`.
-fn tool_result_text(result: &Value) -> String {
-    match result {
-        Value::String(s) => s.clone(),
-        v => v["content"]
-            .as_array()
-            .map(|blocks| {
-                blocks
-                    .iter()
-                    .filter(|b| b["type"] == "text")
-                    .filter_map(|b| b["text"].as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-            .unwrap_or_default(),
-    }
-}
-
 /// Public wrapper for use from runner.rs.
 pub(crate) fn write_approval_extension_pub(
     path: &std::path::Path,

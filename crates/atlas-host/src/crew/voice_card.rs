@@ -170,6 +170,7 @@ pub(crate) fn answer_action(
         task_id.to_string(),
         choice.clone(),
         vec![],
+        None,
     )?;
     hub.crew.audit.record(
         Some(id),

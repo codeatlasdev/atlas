@@ -121,6 +121,7 @@ pub(crate) async fn handle_coded(
             attachments,
             ui,
             dictated,
+            command_id,
         } => t::send_task(
             hub,
             id,
@@ -128,7 +129,11 @@ pub(crate) async fn handle_coded(
             source,
             tz,
             attachments,
-            t::Marks { ui, dictated },
+            t::Marks {
+                ui,
+                dictated,
+                command_id: command_id.as_deref(),
+            },
         ),
         HostCmd::CrewmateLimitsSet {
             id,
@@ -251,19 +256,25 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             limit,
         } => t::attachment(hub, id, task, name, offset, limit),
         HostCmd::CrewmateTasks { id, limit } => t::tasks(hub, id, limit),
-        HostCmd::CrewmateCancel { id, task } => t::cancel(hub, id, task),
+        HostCmd::CrewmateCancel {
+            id,
+            task,
+            command_id,
+        } => t::cancel(hub, id, task, command_id.as_deref()),
         HostCmd::CrewmateAnswer {
             id,
             ask_id,
             key,
             text,
-        } => t::answer(hub, id, ask_id, key, text),
+            command_id,
+        } => t::answer(hub, id, ask_id, key, text, command_id.as_deref()),
         HostCmd::CrewmateActionAnswer {
             id,
             task,
             value,
             attachments,
-        } => t::action_answer(hub, id, task, value, attachments),
+            command_id,
+        } => t::action_answer(hub, id, task, value, attachments, command_id.as_deref()),
         HostCmd::CrewmateUsage { id, since } => t::usage(hub, id, since),
         HostCmd::CrewmateAudit {
             id,

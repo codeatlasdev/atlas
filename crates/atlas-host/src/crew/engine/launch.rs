@@ -15,8 +15,10 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 #[cfg(unix)]
+use super::read_lines;
+#[cfg(unix)]
 use super::turn_timeout;
-use super::{ToolSink, TurnCancel, TurnProc};
+use super::{LineSink, ToolSink, TurnCancel, TurnProc};
 use crate::crew::store::{CrewmateSession, EngineConfig};
 
 #[cfg(unix)]
@@ -144,7 +146,7 @@ pub struct TurnCtx<'a> {
     /// Crewmate-scoped secrets, forwarded as env vars (hostd's `ATLAS_*` always win over them).
     pub extra_env: &'a BTreeMap<String, String>,
     pub work_dir: &'a str,
-    /// Told of every finished tool call, for engines whose stream carries them (omp RPC).
+    /// Told of every finished tool call as the engine's own output reports it (each engine's stream carries them).
     pub tools: Option<&'a ToolSink<'a>>,
     /// Fires when the task is cancelled or the crew paused: the turn's process tree ends.
     pub cancel: &'a TurnCancel,
@@ -213,9 +215,21 @@ pub async fn output(
     cancel: &TurnCancel,
     name: &str,
 ) -> Result<Output, String> {
+    output_lines(exec, cmd, cancel, name, None).await
+}
+
+/// [`output`] that also tells `on_line` of each complete line of stdout as it is printed, while the
+/// process runs (an engine's event stream: its tool calls reach the board and the audit as they happen).
+pub async fn output_lines(
+    exec: &Exec,
+    cmd: Cmd,
+    cancel: &TurnCancel,
+    name: &str,
+    on_line: Option<&mut LineSink<'_>>,
+) -> Result<Output, String> {
     #[cfg(unix)]
     if let Some((client, user)) = &exec.iso {
-        return output_isolated(client, user, &cmd, cancel, name).await;
+        return output_isolated(client, user, &cmd, cancel, name, on_line).await;
     }
     let _ = exec;
     let mut c = tokio_cmd(&cmd);
@@ -223,7 +237,7 @@ pub async fn output(
     c.stderr(std::process::Stdio::piped());
     let out = TurnProc::spawn(&mut c)
         .map_err(|e| format!("{name}: spawn failed: {e}"))?
-        .output(cancel, name)
+        .output(cancel, name, on_line)
         .await?;
     Ok(Output {
         code: out.status.code(),
@@ -383,14 +397,14 @@ async fn output_isolated(
     cmd: &Cmd,
     cancel: &TurnCancel,
     name: &str,
+    on_line: Option<&mut LineSink<'_>>,
 ) -> Result<Output, String> {
-    use tokio::io::AsyncReadExt;
     let (mut session, mut s) = spawn_isolated(client, user, cmd, name).await?;
     let mut buf = Vec::new();
     // The child's stdin is the same socket: nothing to send, and it must not wait for EOF on it
     // (headless engines do not read stdin), so only the read side matters.
     let read = tokio::select! {
-        r = s.read_to_end(&mut buf) => Ok(r),
+        r = read_lines(&mut s, &mut buf, on_line) => Ok(r),
         () = cancel.fired() => Err(format!("{name}: cancelled")),
         () = tokio::time::sleep(turn_timeout()) => Err(format!("{name}: timed out after {}", timeout_text())),
     };

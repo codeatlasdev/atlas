@@ -6,6 +6,7 @@
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
 import { hostCall } from "#lib/host.ts";
+import { withCommandId } from "#lib/crew/commandId.ts";
 import { hostTextLoaded } from "#lib/hostText.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { expandKey, splitUi, withKey } from "./taskView.ts";
@@ -244,7 +245,11 @@ export class ChatState {
 				() => crypto.randomUUID(),
 				route,
 			);
-			await hostCall("crewmate_action_answer", { ...route, task: taskId, value, attachments });
+			// A card takes one answer, so its task names the action (never the value: it can be a secret). A retry after
+			// a lost reply carries the same id and hostd resumes the task once.
+			await withCommandId(`action:${route.host ?? ""}:${crewmateId}:${taskId}`, (command_id) =>
+				hostCall("crewmate_action_answer", { ...route, task: taskId, value, attachments, command_id }),
+			);
 			this.settleAction(taskId, value);
 		} catch (e) {
 			// A refused answer (the task already got one, or ended) is said, not swallowed: the card stays as it was.
@@ -297,9 +302,9 @@ export class ChatState {
 	}
 
 	async cancelAction(taskId: string, crewmateId: string): Promise<void> {
-		await hostCall("crewmate_cancel", { ...hostArgs(), id: crewmateId, task: taskId }).catch((e) =>
-			toast.error(errText(e)),
-		);
+		await withCommandId(`cancel:${crewmateId}:${taskId}`, (command_id) =>
+			hostCall("crewmate_cancel", { ...hostArgs(), id: crewmateId, task: taskId, command_id }),
+		).catch((e) => toast.error(errText(e)));
 	}
 
 	/** The task is no longer parked: the local note that its card was answered has done its job. */

@@ -15,8 +15,9 @@ use super::jwt;
 use super::manifest;
 use super::record::{AppRecord, AppStore, Identity};
 use super::tokens::{Clock, SystemClock, Token, TokenCache};
-use super::webhook::{DeliveryLog, HookStore, Refusals};
+use super::webhook::{DELIVERIES_FILE, HookStore, Refusals};
 use crate::crew::audit::Audit;
+use crate::crew::claims::Claims;
 use crate::protocol::invalid_argument;
 
 pub(crate) const EXISTS: &str = "crew.github_app.exists";
@@ -107,7 +108,7 @@ pub(crate) struct AppService {
     /// `owner/name` (lower case) -> (installation id, when it was looked up).
     installs: Mutex<HashMap<String, (Option<u64>, i64)>>,
     /// The webhook (`webhook`): accepted delivery ids, which installations delivered, refusals, redeliveries.
-    pub(super) deliveries: DeliveryLog,
+    pub(super) deliveries: Claims,
     pub(super) hook: HookStore,
     pub(super) refusals: Refusals,
     /// Delivery GUID -> (redeliveries made, when the last one was).
@@ -132,7 +133,7 @@ impl AppService {
             audit,
             tokens: TokenCache::default(),
             installs: Mutex::new(HashMap::new()),
-            deliveries: DeliveryLog::open(dir),
+            deliveries: Claims::at(dir.join(DELIVERIES_FILE)),
             hook: HookStore::new(dir),
             refusals: Refusals::default(),
             redeliveries: Mutex::new(HashMap::new()),

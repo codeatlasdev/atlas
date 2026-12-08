@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "2e03e873023c1d67ff793da44ad32b75560528d6"
+source_sha: "576576ce1e40dd66440dc9897f0fe6d9d9d9c4cf"
 translation: machine
 ---
 
@@ -185,7 +185,7 @@ O que o desktop guarda nas configurações de um crewmate também está no celul
 | Perfil do crewmate → **Audit** | tudo o que o crewmate rodou ou pediu para rodar, do mais novo ao mais antigo, filtrado por Tool calls / Approvals / Tasks / Settings; toque numa entrada para ver o registro inteiro e **Copy** | `crewmate_audit` | read |
 | Aba Crew → opções → **Crew audit** | crewmates criados ou removidos, crew pausada ou retomada | `crew_audit` | read |
 | Perfil do crewmate → **Usage** | tokens de hoje / 7 dias / 30 dias, um gráfico de 30 dias, o custo que um engine informou e o que as CLIs dos engines expõem sobre os limites deles (hoje não expõem nenhum, e o hostd diz isso) | `crewmate_usage`, `engine_limits` | read |
-| Perfil do crewmate → **Routines** | adicionar, editar, desligar ou remover uma rotina cron (um prompt que ele roda num horário); a lista inteira é salva de uma vez e o parser de cron do hostd tem a palavra final, a mensagem dele aparece quando ele recusa | `crewmate_routine_set` (lista: `crewmate_list`) | act |
+| Perfil do crewmate → **Routines** | adicionar, editar ou desligar uma rotina cron (um prompt que ele roda num horário); o parser de cron do hostd tem a palavra final, a mensagem dele aparece quando ele recusa. Um crew server com a mudança do portão único (cap `start_gate`) mantém as rotinas como automações de agendamento: a lista aqui fica vazia, e elas se editam em **Automações**, que também define os limites de cada uma (intervalo entre execuções, execuções por hora, o que fazer com execuções perdidas enquanto o servidor estava desligado, pode terminar em silêncio) | `crewmate_routine_set` (adiciona ou atualiza uma automação de agendamento), `crewmate_triggers_set` | act |
 | Aba Crew → opções → **Crew settings** | se as respostas longas são resumidas e por qual modelo, o modo de permissão padrão dos novos crewmates e se o Bypass é permitido no crew; um celular só com `read` as vê, e precisa de `act` para alterá-las | `crew_settings_get` / `crew_settings_set` | read / act |
 | Crew settings → **Engine sign-in**; o botão *Sign in here* de um card "Sign in to …" | se claude, codex, omp e opencode estão autenticados no crew server (conferido sempre que a tela abre), e **Sign in**: um terminal no servidor que roda só o comando de login daquele engine, aberto na tela de terminal (digitar continua atrás do Face ID) | `crew_engine_status`, `crew_engine_login` | read / act |
 

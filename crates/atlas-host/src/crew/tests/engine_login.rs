@@ -201,8 +201,8 @@ async fn a_task_failing_with_the_engines_auth_error_flips_it_to_needs_signin() {
 echo '{"type":"result","is_error":true,"result":"Please run /login · API Error: 401 OAuth token has expired","session_id":"s"}'"#;
     let bin = fake_agent(tmp.path(), "claude", script);
     engine_login::set_test_path(Some(tmp.path().join("bin")));
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-        Some(("claude".into(), bin.to_string_lossy().into_owned()));
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("claude".into(), bin.to_string_lossy().into_owned())));
     let client = daemon(&tmp.path().join("hostd")).await;
     let v = client
         .call(
@@ -265,7 +265,7 @@ echo '{"type":"result","is_error":true,"result":"Please run /login · API Error:
         "signed_in",
         "stays fixed without a refresh: {s}"
     );
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
 }
 
 /// Compare `live` with `apps/mobile/test/fixtures/<name>`; `UPDATE_FIXTURES=1` rewrites the file first.

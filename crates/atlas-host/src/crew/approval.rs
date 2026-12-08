@@ -744,6 +744,7 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
                 .map_or(c.agent.as_str(), |e| e.kind.as_str()),
             crewmate: &c.id,
             project: project.as_deref(),
+            task: task.as_ref().map(|t| t.id.as_str()),
         };
         hub.crew.policy.verdict(&who, &call)
     };

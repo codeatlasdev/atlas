@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::TASK_TIMEOUT;
 use super::action::visible_reply;
 use super::reporting;
-use crate::crew::store::{CrewStore, Crewmate, Step, Task, TaskState};
+use crate::crew::store::{CrewStore, Crewmate, Outcome, Step, Task, TaskState};
 use crate::crew::{events, now_s};
 use crate::pty::Session;
 use crate::server::Hub;
@@ -170,6 +170,9 @@ pub(super) fn audit_task(hub: &Hub, crewmate_id: &str, kind: &str, task: &Task) 
         "task_finished" => {
             f["state"] = serde_json::json!(task.state);
             f["error"] = serde_json::json!(task.error);
+            if let Some(outcome) = task.outcome {
+                f["outcome"] = serde_json::json!(outcome);
+            }
         }
         _ => f["prompt"] = serde_json::json!(task.prompt),
     }
@@ -239,6 +242,13 @@ pub(super) fn finish_task(
             }
         }
     }
+    // The agent's quiet ending counts only for a task that is `done` and an automation that said it may be quiet
+    // (`quiet_ok`): from any other it is just the end of a task, announced like the others.
+    if task.outcome == Some(Outcome::Quiet)
+        && !(task.state == TaskState::Done && quiet_allowed(hub, &crewmate.id, task))
+    {
+        task.outcome = None;
+    }
     audit_task(hub, &crewmate.id, "task_finished", task);
     // The result is announced even when it cannot be stored: the clients and Telegram still hear it,
     // and `persist` logged why the log lacks it.
@@ -246,6 +256,11 @@ pub(super) fn finish_task(
     broadcast_task(hub, &crewmate.id, task);
     // A task that came from GitHub tells its issue how it ended (done, failed or cancelled).
     reporting::finish(hub, task);
+
+    // A quiet end tells nobody: no Telegram message, no push (the task, its outcome and the audit line are the trace).
+    if task.outcome == Some(Outcome::Quiet) {
+        return;
+    }
 
     // Telegram outbound — done and failed both get a message (the others are not announced).
     hub.crew.telegram.send_outcome(&crewmate.name, task);
@@ -272,6 +287,18 @@ pub(super) fn finish_task(
             }
         });
     }
+}
+
+/// Whether the automation that started `task` may end quietly (`quiet_ok`, as stored now).
+fn quiet_allowed(hub: &Hub, crewmate_id: &str, task: &Task) -> bool {
+    let Some(trigger_id) = task.trigger_id.as_deref() else {
+        return false;
+    };
+    hub.crew.store.load_crewmate(crewmate_id).is_ok_and(|c| {
+        c.triggers
+            .iter()
+            .any(|t| t.id == trigger_id && t.gate.quiet_ok)
+    })
 }
 
 /// Append `task`'s current state to the crewmate's task log, keeping what hook routes recorded on the

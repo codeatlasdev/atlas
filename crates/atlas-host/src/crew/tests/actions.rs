@@ -114,6 +114,11 @@ fn task_action_fixture_is_real_payload() {
             reason: "Could not prove it: this is a UI task and the agent attached 1 of 2 captures."
                 .to_string(),
         },
+        TaskAction::Dropped {
+            trigger_id: "t-interval".to_string(),
+            cap: 20,
+            dropped: 3,
+        },
     ];
     let json = serde_json::to_string_pretty(&actions).expect("serialize actions");
     // The file the phone's contract test reads; a cwd-relative path made cargo (cwd = this crate) write and
@@ -144,8 +149,8 @@ fn task_action_fixture_is_real_payload() {
 #[tokio::test(flavor = "multi_thread")]
 async fn github_project_not_logged_in_yields_waiting_action() {
     let _bin_lock = lock_agent_bin().await;
-    *crate::crew::runner::TEST_FORCE_GITHUB_AUTH.lock() = Some("to clone test/repo".to_string());
-    *crate::crew::runner::TEST_GITHUB_LOGGED_IN.lock() = Some(false);
+    crate::crew::runner::TEST_FORCE_GITHUB_AUTH.set(Some("to clone test/repo".to_string()));
+    crate::crew::runner::TEST_GITHUB_LOGGED_IN.set(Some(false));
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("hostd-gh-auth");
     let fake_bin = fake_agent(tmp.path(), "claude", "exit 0");
@@ -178,7 +183,7 @@ async fn github_project_not_logged_in_yields_waiting_action() {
     assert_eq!(task["action"]["kind"], "connect_github");
     assert_eq!(task["action"]["reason"], "to clone test/repo");
     // Now connect: set logged in and call resume.
-    *crate::crew::runner::TEST_GITHUB_LOGGED_IN.lock() = Some(true);
+    crate::crew::runner::TEST_GITHUB_LOGGED_IN.set(Some(true));
     client
         .call("crew_github_connect_resume", json!({}))
         .await
@@ -205,8 +210,8 @@ async fn github_project_not_logged_in_yields_waiting_action() {
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    *crate::crew::runner::TEST_FORCE_GITHUB_AUTH.lock() = None;
-    *crate::crew::runner::TEST_GITHUB_LOGGED_IN.lock() = None;
+    crate::crew::runner::TEST_FORCE_GITHUB_AUTH.set(None);
+    crate::crew::runner::TEST_GITHUB_LOGGED_IN.set(None);
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }

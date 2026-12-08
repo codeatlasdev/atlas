@@ -84,15 +84,15 @@ pub(super) struct Engine {
 impl Engine {
     pub(super) async fn omp(bin: &Path) -> Self {
         let lock = lock_agent_bin().await;
-        *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-            Some(("omp".into(), bin.to_string_lossy().into_owned()));
+        crate::crew::engine::TEST_ENGINE_PROGRAM
+            .set(Some(("omp".into(), bin.to_string_lossy().into_owned())));
         Self { _lock: lock }
     }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+        crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
     }
 }
 

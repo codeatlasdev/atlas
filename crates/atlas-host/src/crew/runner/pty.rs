@@ -122,6 +122,13 @@ async fn finish_summarized(
         }
         (outcome, _) => outcome,
     };
+    // Said before the reply is summarized (the summary has no machine line); `finish_task` decides whether it counts.
+    if outcome
+        .as_ref()
+        .is_ok_and(|reply| super::action::is_quiet(reply))
+    {
+        task.outcome = Some(crate::crew::store::Outcome::Quiet);
+    }
     task.spoken = match &outcome {
         Ok(reply) => super::spoken::agent_line(reply).unwrap_or_default(),
         Err(_) => String::new(),
@@ -169,11 +176,7 @@ async fn run_pty_inner(
     );
     // In tests a fake binary can be injected; production always uses the agent def.
     #[cfg(test)]
-    let argv = match TEST_AGENT_BIN
-        .lock()
-        .clone()
-        .filter(|_| ctx.isolated().is_none())
-    {
+    let argv = match TEST_AGENT_BIN.get().filter(|_| ctx.isolated().is_none()) {
         // An isolated agent is an engine by name, found by the helper in its own directories.
         Some(bin) => vec![bin],
         None => launch_argv(agent_def, crewmate.mode, task, &prompt),

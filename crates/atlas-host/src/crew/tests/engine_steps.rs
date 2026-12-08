@@ -98,8 +98,8 @@ async fn engine_task_records_its_tool_calls(kind: &str, stream: &str, steps: &[&
     let _bin_lock = lock_agent_bin().await;
     let tmp = tempfile::tempdir().unwrap();
     let bin = engine_bin(tmp.path(), kind, stream);
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-        Some((kind.into(), bin.to_string_lossy().into_owned()));
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some((kind.into(), bin.to_string_lossy().into_owned())));
     let client = daemon(&tmp.path().join("hostd")).await;
     let id = new_crewmate(&client, kind).await;
     let mut events = client.events();
@@ -188,7 +188,7 @@ async fn engine_task_records_its_tool_calls(kind: &str, stream: &str, steps: &[&
         .collect();
     assert_eq!(calls_between.len(), steps.len() + 1, "{kind}: {kinds:?}");
 
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
     client.call("shutdown", json!({})).await.ok();
     task
 }

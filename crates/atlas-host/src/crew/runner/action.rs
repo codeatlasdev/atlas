@@ -13,6 +13,18 @@ use crate::crew::triggers;
 use crate::server::Hub;
 
 const ATLAS_ACTION_PREFIX: &str = "ATLAS_ACTION: ";
+/// The `kind` of the action that says there is nothing to report.
+const QUIET: &str = "quiet";
+
+/// Whether the last `ATLAS_ACTION` line of `text` is `{"kind":"quiet"}`: the agent has nothing to report. Whether that
+/// ends the task quietly is for the automation that started it to say (`quiet_ok`, `outcome::finish_task`).
+pub(crate) fn is_quiet(text: &str) -> bool {
+    text.lines()
+        .rev()
+        .find_map(|l| l.trim().strip_prefix(ATLAS_ACTION_PREFIX))
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+        .is_some_and(|v| v["kind"] == QUIET)
+}
 
 pub(super) enum AnswerResult {
     Answer(String),
@@ -39,6 +51,10 @@ pub(crate) fn parse_atlas_action_for(
         .find(|l| l.trim().starts_with(ATLAS_ACTION_PREFIX))?;
     let json_str = line.trim().strip_prefix(ATLAS_ACTION_PREFIX)?;
     let mut raw: serde_json::Value = serde_json::from_str(json_str).ok()?;
+    // `quiet` is no card: it ends the task (`is_quiet`), and an agent that says it where it may not is simply done.
+    if raw["kind"] == QUIET {
+        return None;
+    }
     if let (Some(authors), Some(kind)) = (default_authors, raw.get_mut("trigger")) {
         triggers::fill_default_authors(kind, authors);
     }
@@ -47,7 +63,7 @@ pub(crate) fn parse_atlas_action_for(
         // of all to park itself past the guards or the captures a UI task owes.
         if matches!(
             action,
-            TaskAction::Refused { .. } | TaskAction::ProveUi { .. }
+            TaskAction::Refused { .. } | TaskAction::ProveUi { .. } | TaskAction::Dropped { .. }
         ) {
             return None;
         }
@@ -216,7 +232,9 @@ pub(super) async fn resolve_action(
             }
         }
         // Decided by `gate` (a recovered one by `resume_refusal`), never by a continuation prompt.
-        TaskAction::Refused { .. } | TaskAction::ProveUi { .. } => None,
+        TaskAction::Refused { .. } | TaskAction::ProveUi { .. } | TaskAction::Dropped { .. } => {
+            None
+        }
         TaskAction::AddTrigger { trigger, .. } => {
             // Validate the trigger before waiting; if invalid, resolve immediately so
             // the agent can correct and retry (no user card is shown for a bad proposal).
@@ -228,6 +246,7 @@ pub(super) async fn resolve_action(
                 last_fired: None,
                 tz: None,
                 next_fire: None,
+                gate: Default::default(),
             }) {
                 return Some(format!(
                     "The automation was invalid: {e}. Please fix it and try again."

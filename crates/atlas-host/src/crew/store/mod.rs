@@ -17,7 +17,9 @@ pub(crate) mod jsonl;
 mod origin;
 pub(crate) mod receipts;
 pub(crate) mod run;
+mod trigger_gate;
 pub use run::{Run, Taint, WaitKind, WaitingOn};
+pub use trigger_gate::{Gate, Missed};
 mod status;
 mod tasklog;
 pub(crate) use status::Status;
@@ -153,6 +155,10 @@ pub struct Trigger {
     /// Unix seconds of the next scheduled fire; computed on list, never persisted.
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub next_fire: Option<u64>,
+    /// The optional limits (`cooldown_s`, `max_per_hour`, `missed`, `quiet_ok`): fields of the trigger on the wire,
+    /// kept in a file of their own on disk (`trigger_gate`).
+    #[serde(flatten)]
+    pub gate: Gate,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -340,6 +346,15 @@ pub enum TaskAction {
     Refused {
         reasons: Vec<String>,
     },
+    /// The gate dropped an automatic start because the crewmate's queue was full (`triggers::gate`): a card for the
+    /// owner, answered `dismiss`. One card per automation counts what was dropped since it was shown.
+    Dropped {
+        trigger_id: String,
+        /// The queue cap that was reached.
+        cap: usize,
+        /// Starts dropped since the card was shown.
+        dropped: u32,
+    },
     /// A `ui` task finished without two images of its own (`runner::gate`): "could not prove it". The owner
     /// answers `override` or `retry`, as for `Refused`, and may attach new images to a retry.
     ProveUi {
@@ -463,6 +478,18 @@ pub struct Task {
     /// Lineage, taint, what the task waits on and its budget (`store::run`); absent while empty.
     #[serde(default, skip_serializing_if = "Run::is_empty")]
     pub run: Run,
+    /// How a `done` task ended, when that is more than "done": `quiet`, a run of an automation that may be quiet
+    /// (`quiet_ok`) whose agent had nothing to report. Nobody is notified of it. Absent for every other task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<Outcome>,
+}
+
+/// How a task that is `done` ended (`Task::outcome`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// The agent ended with `ATLAS_ACTION {"kind":"quiet"}`: nothing to report.
+    Quiet,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -517,6 +544,7 @@ impl Task {
             dictated: false,
             chain: vec![],
             run: Run::default(),
+            outcome: None,
         }
     }
 }
@@ -772,9 +800,11 @@ impl CrewStore {
     /// Write `crewmate.json` atomically, 0600.
     pub fn save_crewmate(&self, crewmate: &Crewmate) -> io::Result<()> {
         let dir = self.writable_dir(&crewmate.id)?;
-        let data = serde_json::to_vec_pretty(crewmate)
+        let (bare, gates) = trigger_gate::split(crewmate);
+        let data = serde_json::to_vec_pretty(&bare)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         paths::write_private(&dir.join(FILE), &data)?;
+        trigger_gate::write(&dir, &gates)?;
         // The pre-Crew name must not shadow what was just written.
         let _ = std::fs::remove_file(dir.join(LEGACY_FILE));
         Ok(())
@@ -786,7 +816,10 @@ impl CrewStore {
             Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::read(dir.join(LEGACY_FILE))?,
             other => other?,
         };
-        serde_json::from_slice(&data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        let mut crewmate: Crewmate = serde_json::from_slice(&data)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        trigger_gate::merge(&dir, &mut crewmate);
+        Ok(crewmate)
     }
 
     /// Every crewmate on disk. One that cannot be read is skipped so the rest still list, and named
@@ -977,6 +1010,20 @@ impl CrewStore {
     pub fn task(&self, crewmate_id: &str, task_id: &str) -> Option<Task> {
         self.with_log(crewmate_id, false, |_, log| log.get(task_id).cloned())
             .flatten()
+    }
+
+    /// What `trigger_id` of `crewmate_id` started: how many tasks since `since` (unix seconds) and when the latest
+    /// one was made. The gate's cooldown and hourly cap read it, so they hold across a restart.
+    pub(crate) fn trigger_fires(
+        &self,
+        crewmate_id: &str,
+        trigger_id: &str,
+        since: u64,
+    ) -> (usize, Option<u64>) {
+        self.with_log(crewmate_id, false, |_, log| {
+            log.trigger_fires(trigger_id, since)
+        })
+        .unwrap_or((0, None))
     }
 
     /// The tasks of a crewmate: last state per id, newest first (by creation), up to `limit`.

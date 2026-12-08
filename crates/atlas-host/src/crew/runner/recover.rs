@@ -91,7 +91,15 @@ pub(crate) fn recover(hub: &Hub) {
             match t.state {
                 TaskState::Queued => enqueue(hub, store, crewmate, t),
                 TaskState::Running => resumed.push(interrupted_and_stored(hub, crewmate, t)),
-                TaskState::WaitingAction => enqueue_front(hub, crewmate, t),
+                // The card of a dropped start has no run behind it: it stays a card until the owner dismisses it.
+                TaskState::WaitingAction
+                    if !matches!(
+                        t.action,
+                        Some(crate::crew::store::TaskAction::Dropped { .. })
+                    ) =>
+                {
+                    enqueue_front(hub, crewmate, t)
+                }
                 _ => {}
             }
         }

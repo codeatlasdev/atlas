@@ -1,0 +1,80 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { AutomationForm } from "./automationForm.svelte.ts";
+
+// hostd's real serializer wrote this file (crates/atlas-host/src/crew/tests/start_gate.rs, UPDATE_FIXTURES=1):
+// the triggers of a crewmate as `crewmate_list` sends them, each with the limits it can carry.
+const fixture = JSON.parse(
+	readFileSync(join(import.meta.dir, "../../../../../mobile/test/fixtures/trigger_limits.json"), "utf8"),
+);
+
+// Incident guarded: `crewmate_triggers_set` replaces the whole automation, so an editor that rebuilds the trigger
+// from the fields it has a control for takes every limit off when it saves an unrelated edit.
+describe("editing an automation that has limits", () => {
+	test("hands back every limit it was loaded with", () => {
+		for (const trigger of fixture.triggers) {
+			const form = new AutomationForm();
+			form.load(trigger);
+			const { cooldown_s = null, max_per_hour = null, missed = null, quiet_ok = false } = trigger;
+			expect(form.toLimits()).toEqual({ cooldown_s, max_per_hour, missed, quiet_ok });
+		}
+	});
+
+	test("a new automation has none, and says so", () => {
+		const form = new AutomationForm();
+		form.load(null);
+		form.prompt = "p";
+		expect(form.valid).toBe(true);
+		// Explicit nulls: hostd keeps the stored limits of an automation that mentions none of them, so a
+		// cleared limit has to be said.
+		expect(form.toLimits()).toEqual({ cooldown_s: null, max_per_hour: null, missed: null, quiet_ok: false });
+	});
+
+	test("what the user types is sent in seconds, and what they empty is taken off", () => {
+		const form = new AutomationForm();
+		form.load(fixture.triggers[0]);
+		form.cooldownValue = 2;
+		form.cooldownUnit = "hours";
+		form.maxPerHour = null;
+		expect(form.toLimits().cooldown_s).toBe(7200);
+		expect(form.toLimits().max_per_hour).toBeNull();
+	});
+
+	test("a cooldown the fields cannot show exactly goes back as it was unless edited", () => {
+		const form = new AutomationForm();
+		form.load({ ...fixture.triggers[3], cooldown_s: 90 });
+		expect(form.toLimits().cooldown_s).toBe(90);
+		form.load({ ...fixture.triggers[3], cooldown_s: 20 });
+		expect(form.valid).toBe(true);
+		expect(form.toLimits().cooldown_s).toBe(20);
+		form.cooldownValue = 3;
+		expect(form.toLimits().cooldown_s).toBe(180);
+	});
+
+	test("the missed-run policy goes only with a schedule or an interval, and run_once is what absent means", () => {
+		const form = new AutomationForm();
+		form.load(null);
+		form.missed = "skip";
+		form.kind = "schedule";
+		expect(form.toLimits().missed).toBe("skip");
+		form.kind = "github";
+		expect(form.toLimits().missed).toBeNull();
+		form.kind = "interval";
+		form.missed = "run_once";
+		expect(form.toLimits().missed).toBeNull();
+	});
+
+	test("a limit that is not a whole number of at least 1 cannot be saved", () => {
+		const form = new AutomationForm();
+		form.load(null);
+		form.prompt = "p";
+		for (const bad of [0, -1, 1.5]) {
+			form.maxPerHour = bad;
+			expect(form.valid).toBe(false);
+		}
+		form.maxPerHour = 3;
+		expect(form.valid).toBe(true);
+	});
+});

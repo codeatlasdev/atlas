@@ -78,6 +78,16 @@ class AutomationDraft {
       service.text = name;
       serviceOn = on;
     }
+
+    final limits = ex?.limits ?? Limits.none;
+    _initialCooldownS = limits.cooldownS;
+    cooldownMinutes.text = limits.cooldownS == null
+        ? ''
+        : '${(limits.cooldownS! / 60).ceil()}';
+    _initialCooldownText = cooldownMinutes.text;
+    maxPerHour.text = limits.maxPerHour == null ? '' : '${limits.maxPerHour}';
+    missed = limits.missed;
+    quietOk = limits.quietOk;
   }
 
   final Trigger? existing;
@@ -113,6 +123,14 @@ class AutomationDraft {
   // Prompt (shared)
   final prompt = TextEditingController();
 
+  // Limits (shared): what is typed is minutes and runs; empty is no limit.
+  final cooldownMinutes = TextEditingController();
+  final maxPerHour = TextEditingController();
+  MissedPolicy missed = MissedPolicy.runOnce;
+  bool quietOk = false;
+  int? _initialCooldownS;
+  String _initialCooldownText = '';
+
   void dispose() {
     customCron.dispose();
     intervalMinutes.dispose();
@@ -122,6 +140,38 @@ class AutomationDraft {
     fromCrewmate.dispose();
     service.dispose();
     prompt.dispose();
+    cooldownMinutes.dispose();
+    maxPerHour.dispose();
+  }
+
+  /// A limit that is typed is a whole number of at least 1 (empty: none).
+  static bool _wholeOrEmpty(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return true;
+    final n = int.tryParse(t);
+    return n != null && n >= 1;
+  }
+
+  bool get limitsValid =>
+      _wholeOrEmpty(cooldownMinutes.text) && _wholeOrEmpty(maxPerHour.text);
+
+  /// Only a schedule or an interval has a missed-run policy.
+  bool get hasMissedPolicy =>
+      kind == AutomationKind.schedule || kind == AutomationKind.interval;
+
+  /// The limits as typed. A cooldown that is not a whole number of minutes (set elsewhere) and was not touched
+  /// goes back as it was, not rounded.
+  Limits buildLimits() {
+    final minutes = int.tryParse(cooldownMinutes.text.trim());
+    final cooldown = cooldownMinutes.text.trim() == _initialCooldownText
+        ? _initialCooldownS
+        : (minutes == null ? null : minutes * 60);
+    return Limits(
+      cooldownS: cooldown,
+      maxPerHour: int.tryParse(maxPerHour.text.trim()),
+      missed: hasMissedPolicy ? missed : MissedPolicy.runOnce,
+      quietOk: quietOk,
+    );
   }
 
   /// The trigger kind the current fields describe.
@@ -166,7 +216,7 @@ class AutomationDraft {
 
   /// A prompt and the fields of the picked kind are filled in.
   bool get valid {
-    if (prompt.text.trim().isEmpty) return false;
+    if (prompt.text.trim().isEmpty || !limitsValid) return false;
     return switch (kind) {
       AutomationKind.schedule =>
         useCustomCron ? customCron.text.trim().isNotEmpty : days.isNotEmpty,
@@ -188,6 +238,7 @@ class AutomationDraft {
       enabled: existing?.enabled ?? true,
       prompt: prompt.text.trim(),
       tz: tz.isNotEmpty ? tz : null,
+      limits: buildLimits(),
     );
   }
 }

@@ -1,0 +1,1553 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "ac.no-push-main",
+      "label": "No push to main or release branches, no force push",
+      "match": {
+        "builtin": [
+          "protected_push"
+        ]
+      },
+      "effect": "deny",
+      "reason": "main and the release branches change only by pull request and a person's merge: push your branch and open a pull request"
+    },
+    {
+      "id": "ac.pr-merge",
+      "label": "Merging a pull request is the owner's",
+      "match": {
+        "builtin": [
+          "pr_merge"
+        ]
+      },
+      "effect": "hold",
+      "reason": "merging a pull request is the owner's decision, not the crewmate's"
+    },
+    {
+      "id": "ac.no-deploy-deploy:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy-activate:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:activate"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:activate` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy-activate:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:activate"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:activate` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy-activate:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:activate"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:activate` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy-activate:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:activate"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:activate` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy-ship:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:ship"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:ship` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy-ship:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:ship"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:ship` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy-ship:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:ship"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:ship` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy-ship:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:ship"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:ship` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy-rollback:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:rollback"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:rollback` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy-rollback:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:rollback"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:rollback` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy-rollback:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:rollback"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:rollback` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-deploy-rollback:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:rollback"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:rollback` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-operator-deploy:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "operator:deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run operator:deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-operator-deploy:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "operator:deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run operator:deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-operator-deploy:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "operator:deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run operator:deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-operator-deploy:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "operator:deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run operator:deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-printer-deploy:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "printer:deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run printer:deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-printer-deploy:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "printer:deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run printer:deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-printer-deploy:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "printer:deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run printer:deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-printer-deploy:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "printer:deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run printer:deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-videowall-deploy:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "videowall:deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run videowall:deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-videowall-deploy:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "videowall:deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run videowall:deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-videowall-deploy:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "videowall:deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run videowall:deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-videowall-deploy:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "videowall:deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run videowall:deploy` deploys: every deploy of ac is a person's act (a push to main deploys too)"
+    },
+    {
+      "id": "ac.no-deploy-tool-activate",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "tool",
+          "deploy",
+          "activate"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run tool deploy activate` changes production: a person runs it"
+    },
+    {
+      "id": "ac.no-deploy-tool-ship",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "tool",
+          "deploy",
+          "ship"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run tool deploy ship` changes production: a person runs it"
+    },
+    {
+      "id": "ac.no-deploy-tool-rollback",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "tool",
+          "deploy",
+          "rollback"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run tool deploy rollback` changes production: a person runs it"
+    },
+    {
+      "id": "ac.no-deploy-tool-videowall",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "tool",
+          "videowall-deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "videowall deploys change production: a person runs them"
+    },
+    {
+      "id": "ac.no-deploy-script",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "deploy.sh"
+        ]
+      },
+      "effect": "deny",
+      "reason": "the deploy.sh of an app ships it: a person runs it"
+    },
+    {
+      "id": "ac.no-refresh-local:bun",
+      "label": "No db:refresh-local",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "db:refresh-local"
+        ]
+      },
+      "effect": "deny",
+      "reason": "db:refresh-local replaces the local database with a snapshot of production data: a developer asks for it"
+    },
+    {
+      "id": "ac.no-refresh-local:npm",
+      "label": "No db:refresh-local",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "db:refresh-local"
+        ]
+      },
+      "effect": "deny",
+      "reason": "db:refresh-local replaces the local database with a snapshot of production data: a developer asks for it"
+    },
+    {
+      "id": "ac.no-refresh-local:pnpm",
+      "label": "No db:refresh-local",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "db:refresh-local"
+        ]
+      },
+      "effect": "deny",
+      "reason": "db:refresh-local replaces the local database with a snapshot of production data: a developer asks for it"
+    },
+    {
+      "id": "ac.no-refresh-local:yarn",
+      "label": "No db:refresh-local",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "db:refresh-local"
+        ]
+      },
+      "effect": "deny",
+      "reason": "db:refresh-local replaces the local database with a snapshot of production data: a developer asks for it"
+    },
+    {
+      "id": "ac.no-dev-stack-dev:bun",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "dev"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev:npm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "dev"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev:pnpm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "dev"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev:yarn",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "dev"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-ai:bun",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "dev:ai"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-ai:npm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "dev:ai"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-ai:pnpm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "dev:ai"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-ai:yarn",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "dev:ai"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-seller:bun",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "dev:seller"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-seller:npm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "dev:seller"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-seller:pnpm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "dev:seller"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-seller:yarn",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "dev:seller"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-server:bun",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "dev:server"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-server:npm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "dev:server"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-server:pnpm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "dev:server"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-server:yarn",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "dev:server"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-store:bun",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "dev:store"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-store:npm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "dev:store"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-store:pnpm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "dev:store"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-store:yarn",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "dev:store"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-store-api:bun",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "dev:store-api"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-store-api:npm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "dev:store-api"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-store-api:pnpm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "dev:store-api"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-store-api:yarn",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "dev:store-api"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-studio:bun",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "dev:studio"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-studio:npm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "dev:studio"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-studio:pnpm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "dev:studio"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-studio:yarn",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "dev:studio"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-turbo:bun",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "dev:turbo"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-turbo:npm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "dev:turbo"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-turbo:pnpm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "dev:turbo"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-turbo:yarn",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "dev:turbo"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-web:bun",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "dev:web"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-web:npm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "dev:web"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-web:pnpm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "dev:web"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-web:yarn",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "dev:web"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-worker:bun",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "dev:worker"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-worker:npm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "dev:worker"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-worker:pnpm",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "dev:worker"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-dev-worker:yarn",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "dev:worker"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack: a developer does (read its state with the atlas_status tool, or `bun run dev:status`)"
+    },
+    {
+      "id": "ac.no-dev-stack-atlas",
+      "label": "No dev stack",
+      "match": {
+        "argv_prefix": [
+          "atlas",
+          "dev"
+        ]
+      },
+      "effect": "deny",
+      "reason": "agents never start the dev stack (`atlas dev`): a developer does. Read its state with the atlas_status tool (this rule cannot tell `atlas dev --status` from a start)"
+    },
+    {
+      "id": "ac.prod-host",
+      "label": "Anything that reaches prod-3-codeatlas waits for a person",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ]
+      },
+      "effect": "hold",
+      "reason": "prod-3-codeatlas is production and SSH there is read-only for agents: a person decides each command"
+    },
+    {
+      "id": "ac.no-prod-write:systemctl-restart",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "systemctl",
+          "restart"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:systemctl-stop",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "systemctl",
+          "stop"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:systemctl-start",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "systemctl",
+          "start"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:systemctl-reload",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "systemctl",
+          "reload"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:systemctl-enable",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "systemctl",
+          "enable"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:systemctl-disable",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "systemctl",
+          "disable"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:systemctl-kill",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "systemctl",
+          "kill"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:systemctl-daemon-reload",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "systemctl",
+          "daemon-reload"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:docker-restart",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "docker",
+          "restart"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:docker-stop",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "docker",
+          "stop"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:docker-start",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "docker",
+          "start"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:docker-rm",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "docker",
+          "rm"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:docker-kill",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "docker",
+          "kill"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:docker-exec",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "docker",
+          "exec"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:docker-compose",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "docker",
+          "compose"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:pg_restore",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "pg_restore"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:schema-sync",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "schema-sync"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:rm",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "rm"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:mv",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "mv"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:tee",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "tee"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:kill",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "kill"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:pkill",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "pkill"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:reboot",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "reboot"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:shutdown",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "shutdown"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:dd",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "dd"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.no-prod-write:truncate",
+      "label": "No writes on prod-3-codeatlas",
+      "match": {
+        "hosts": [
+          "prod-3-codeatlas",
+          "prod-3-codeatlas.*"
+        ],
+        "command_words": [
+          "truncate"
+        ]
+      },
+      "effect": "deny",
+      "reason": "SSH to prod-3-codeatlas is read-only for agents: this command changes the host"
+    },
+    {
+      "id": "ac.lockfile-bun-install",
+      "label": "bun.lock changes need a request",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "install"
+        ]
+      },
+      "effect": "hold",
+      "reason": "`bun install` can change bun.lock, and dependencies change only on request: a person decides (policy cannot tell a `--frozen-lockfile` install, which never changes it)"
+    },
+    {
+      "id": "ac.lockfile-bun-i",
+      "label": "bun.lock changes need a request",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "i"
+        ]
+      },
+      "effect": "hold",
+      "reason": "`bun i` can change bun.lock, and dependencies change only on request: a person decides (policy cannot tell a `--frozen-lockfile` install, which never changes it)"
+    },
+    {
+      "id": "ac.lockfile-bun-add",
+      "label": "bun.lock changes need a request",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "add"
+        ]
+      },
+      "effect": "hold",
+      "reason": "`bun add` can change bun.lock, and dependencies change only on request: a person decides (policy cannot tell a `--frozen-lockfile` install, which never changes it)"
+    },
+    {
+      "id": "ac.lockfile-bun-remove",
+      "label": "bun.lock changes need a request",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "remove"
+        ]
+      },
+      "effect": "hold",
+      "reason": "`bun remove` can change bun.lock, and dependencies change only on request: a person decides (policy cannot tell a `--frozen-lockfile` install, which never changes it)"
+    },
+    {
+      "id": "ac.lockfile-bun-rm",
+      "label": "bun.lock changes need a request",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "rm"
+        ]
+      },
+      "effect": "hold",
+      "reason": "`bun rm` can change bun.lock, and dependencies change only on request: a person decides (policy cannot tell a `--frozen-lockfile` install, which never changes it)"
+    },
+    {
+      "id": "ac.lockfile-bun-update",
+      "label": "bun.lock changes need a request",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "update"
+        ]
+      },
+      "effect": "hold",
+      "reason": "`bun update` can change bun.lock, and dependencies change only on request: a person decides (policy cannot tell a `--frozen-lockfile` install, which never changes it)"
+    },
+    {
+      "id": "ac.lockfile-edit",
+      "label": "bun.lock changes need a request",
+      "match": {
+        "tool": [
+          "edit",
+          "write",
+          "multiedit",
+          "notebookedit",
+          "apply_patch"
+        ],
+        "paths": [
+          "bun.lock",
+          "bun.lockb"
+        ]
+      },
+      "effect": "hold",
+      "reason": "bun.lock changes only with the dependency change that was asked for"
+    }
+  ]
+}

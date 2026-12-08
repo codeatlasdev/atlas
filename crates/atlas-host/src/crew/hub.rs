@@ -13,7 +13,7 @@ use super::github::app::{AppService, Routed};
 use super::github::{GithubApi, GithubLoginHandle};
 use super::store::{self, CrewStore};
 use super::telegram::TelegramBridge;
-use super::{PushToken, pane, push, runner, schedule, triggers};
+use super::{PushToken, pane, push, runner, triggers};
 use crate::server::Hub;
 
 /// What holds a crewmate (`CrewHub::may_start`): the server's kill switch, its group's status, or its own status.
@@ -56,9 +56,6 @@ pub(crate) struct CrewHub {
     github_api: Arc<Routed>,
     /// In-progress device-flow login, if any.
     pub(crate) github_login: tokio::sync::Mutex<Option<GithubLoginHandle>>,
-    /// The webhook-trigger delivery log of each crewmate (`triggers::webhook`), opened on first use.
-    pub(crate) webhook_deliveries:
-        Mutex<std::collections::HashMap<String, Arc<super::github::app::webhook::DeliveryLog>>>,
     /// Senders that wake when GitHub gets connected (connect_github action kind).
     pub(crate) github_connect_waiters: parking_lot::Mutex<Vec<tokio::sync::oneshot::Sender<()>>>,
     /// Senders for user-input actions keyed by task_id.
@@ -112,7 +109,6 @@ impl CrewHub {
             runners: Arc::new(runner::RunnerMap::new()),
             hub_ref: std::sync::OnceLock::new(),
             ask_waiters: parking_lot::Mutex::new(std::collections::HashMap::new()),
-            webhook_deliveries: Mutex::new(std::collections::HashMap::new()),
             github_login: tokio::sync::Mutex::new(None),
             github_connect_waiters: parking_lot::Mutex::new(vec![]),
             action_waiters: parking_lot::Mutex::new(std::collections::HashMap::new()),
@@ -198,7 +194,9 @@ impl CrewHub {
         super::voice::sweep_at_start(&self.dir);
         self.telegram.set_hub(hub.clone());
         self.telegram.clone().start();
-        schedule::start(hub.clone());
+        // The routines of a crewmate saved before triggers took over are schedule triggers from here on: the one
+        // scheduler (`triggers::start`) is the only ticker.
+        triggers::migrate_routines(&self.store, &self.audit);
         triggers::start(hub.clone());
         // A wait the last process left open is over: close its record, remember the call (`approval_records`).
         self.approvals

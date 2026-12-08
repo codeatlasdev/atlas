@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "ca6ccd75911eca7c780220ae20be3ac088b679f6"
+source_sha: "4fd30708ff84bc7d8b7a0869bcd45dc809f8f0ff"
 translation: machine
 ---
 
@@ -342,7 +342,12 @@ A regra mais restritiva vence entre os três arquivos e os padrões enviados com
 
 **Origem da tarefa.** Regras podem se aplicar apenas a algumas origens (`applies_to.origin`): `owner` (uma pessoa em um canal do próprio dono: Desktop e CLI, um celular pareado, o chat do Telegram vinculado: só o chat vinculado por `crew_telegram_link` envia tarefas, então é o dono digitando, a mesma confiança de um celular pareado), `automatic` (agenda, intervalo, rotina, gatilho de arquivo ou serviço), `delegated` (outro crewmate), `stranger` (texto que um estranho pode escrever: GitHub ou webhook).
 
-**Padrões enviados** se aplicam a tarefas `automatic`, `delegated` e `stranger`: `default.destructive` retém `rm -r`, force push, `DROP TABLE` etc. (hold); `default.git-push-protected` nega push para `main`, `master` ou `release/*` ou com `--force` (deny); `default.pr-merge` retém `gh pr merge` e o mesmo pela API (`gh api` com método diferente de GET em `pulls/<n>/merge`, ou `mergePullRequest` / `enablePullRequestAutoMerge` no GraphQL; os demais `gh api`, como comentários e leituras, não são retidos); `default.pr-merge-bun`, `-npm`, `-pnpm` e `-yarn` retêm `<runner> run pr:merge`. Um `git -c alias.x=...` na linha de comando é lido como o que executa; um alias na config do repositório não é visto.
+**Padrões enviados** se aplicam a tarefas `automatic`, `delegated` e `stranger`: `default.destructive` retém `rm -r`, force push, `DROP TABLE` etc. (hold); `default.git-push-protected` nega push para `main`, `master` ou `release/*` ou com `--force` (deny); `default.pr-merge` retém `gh pr merge` e o mesmo pela API (`gh api` com método diferente de GET em `pulls/<n>/merge`, ou `mergePullRequest` / `enablePullRequestAutoMerge` no GraphQL; os demais `gh api`, como comentários e leituras, não são retidos); `default.pr-merge-bun`, `-npm`, `-pnpm` e `-yarn` retêm `<runner> run pr:merge`. Um `git -c alias.x=...` na linha de comando é lido como o que executa.
+
+**O que a política não vê, e o que cobre.** A política lê o texto de uma chamada; não é um shell. Ela não vê um alias na config do repositório ou do `gh`, um arquivo de script executado pelo caminho (`bash deploy.sh`), `$CMD` usado como programa, uma string montada em tempo de execução nem um download enviado a um shell. Duas coisas cobrem isso:
+
+- Alcance de rede e `ssh` a partir de qualquer script: as regras de egress por crewmate (A4, [#693](https://github.com/codeatlasdev/atlas/issues/693)), que não fazem parte da política desta versão.
+- Um push ou um merge feito por um script que o matcher não consegue ler: a proteção de branch do próprio remoto e o alcance da credencial do GitHub do crewmate. Com o [GitHub App](#github-app), essa credencial é um token de instalação para os repositórios que você escolheu, com escrita em Contents e Pull requests do app; ela consegue enviar um branch e abrir um pull request, e só a proteção de branch do remoto (revisões obrigatórias, sem push direto no `main`) impede que faça merge ou push em um branch protegido. Um repositório que nenhuma instalação cobre usa o login do `gh`, tão amplo quanto esse login. Ative a proteção de branch em todo repositório que um crewmate alcança.
 
 **Formato da regra** (`{version: 1, rules: [...]}`): `id` (1 a 64 caracteres), `effect` (`deny`, `hold`, `allow`), `match` (campos `tool`, `argv_prefix`, `command_words`, `paths`, `hosts`, `builtin`), `applies_to` (`origin`, `engines`), `reason` (texto que o agente recebe numa negação). `bun run <script>` e `npm run <script>` resolvem o corpo do script em `package.json`.
 

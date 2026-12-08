@@ -407,7 +407,12 @@ Telegram counts as the owner's: only the chat linked by `crew_telegram_link` can
   }]
 }
 ```
-A `git -c alias.x=...` given on the command line is read as what it runs; an alias in a repository's git config is not seen (policy reads the text of the call, it is not a shell).
+A `git -c alias.x=...` given on the command line is read as what it runs.
+
+**What policy does not see, and what covers it.** Policy reads the text of a call; it is not a shell. It does not see an alias in a repository's git config or in `gh`'s config, a script file run by path (`bash deploy.sh`), `$CMD` used as a program, a string built at run time, or a download piped to a shell. Two things stand behind it:
+
+- Network reach, and `ssh` from any script: the per-crewmate egress rules (A4, [#693](https://github.com/codeatlasdev/atlas/issues/693)), which are not part of this release's policy.
+- A push or a merge done by a script the matcher cannot read: the remote's own branch protection, and the reach of the crewmate's GitHub credential. With the [GitHub App](#github-app) that credential is an installation token for the repositories you picked, with the app's Contents and Pull requests write; it can push a branch and open a pull request, and only the branch protection of the remote (required reviews, no direct push to `main`) stops it from merging or pushing to a protected branch. A repository no installation covers uses the `gh` login, which is as wide as that login. Turn branch protection on for every repository a crewmate can reach.
 
 Set it with `crew_policy_set {scope: "project", id: "github.com/codeatlasdev/ac", rules: [...]}`.
 

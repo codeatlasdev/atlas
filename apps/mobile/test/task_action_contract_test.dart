@@ -54,6 +54,16 @@ void main() {
       expect(a.options, ['staging', 'production']);
     });
 
+    test('dropped parses the cap and the count of dropped starts', () {
+      final j = fixture.firstWhere(
+        (e) => e['kind'] == 'dropped',
+      ) as Map<String, dynamic>;
+      final a = TaskAction.fromJson(j);
+      expect(a.known, isTrue);
+      expect(a.cap, 20);
+      expect(a.dropped, 3);
+    });
+
     test('sign_in_engine parses engine field', () {
       final j = fixture.firstWhere(
         (e) => e['kind'] == 'sign_in_engine',

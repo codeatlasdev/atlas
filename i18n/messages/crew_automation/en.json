@@ -115,5 +115,18 @@
 	"crew_automation_fields_webhook_hint": "Atlas generates a unique token. Use it in your webhook URL:",
 	"crew_automation_fields_weekdays": "Weekdays",
 	"crew_automation_fields_when": "When",
-	"crew_automation_fields_when_to_trigger": "When to trigger"
+	"crew_automation_fields_when_to_trigger": "When to trigger",
+	"crew_automation_limits_cooldown": "Wait between runs",
+	"crew_automation_limits_cooldown_amount": "Time to wait between runs",
+	"crew_automation_limits_cooldown_unit": "Unit of the time to wait between runs",
+	"crew_automation_limits_missed": "After downtime",
+	"crew_automation_limits_missed_catch_up": "Run every missed one",
+	"crew_automation_limits_missed_run_once": "Run once",
+	"crew_automation_limits_missed_skip": "Skip the missed runs",
+	"crew_automation_limits_none": "No limit",
+	"crew_automation_limits_per_hour": "Runs per hour",
+	"crew_automation_limits_per_hour_amount": "Most runs in an hour",
+	"crew_automation_limits_quiet": "May end quietly",
+	"crew_automation_limits_quiet_hint": "When a run has nothing to report, nobody is notified.",
+	"crew_automation_limits_title": "Limits"
 }

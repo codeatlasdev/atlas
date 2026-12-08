@@ -121,5 +121,18 @@
 	"crew_automation_fields_webhook_hint": "O Atlas gera um token único. Use-o na URL do webhook:",
 	"crew_automation_fields_weekdays": "Dias úteis",
 	"crew_automation_fields_when": "Quando",
-	"crew_automation_fields_when_to_trigger": "Quando disparar"
+	"crew_automation_fields_when_to_trigger": "Quando disparar",
+	"crew_automation_limits_cooldown": "Intervalo entre execuções",
+	"crew_automation_limits_cooldown_amount": "Tempo de espera entre execuções",
+	"crew_automation_limits_cooldown_unit": "Unidade do tempo de espera entre execuções",
+	"crew_automation_limits_missed": "Após inatividade",
+	"crew_automation_limits_missed_catch_up": "Executar cada uma das perdidas",
+	"crew_automation_limits_missed_run_once": "Executar uma vez",
+	"crew_automation_limits_missed_skip": "Pular as execuções perdidas",
+	"crew_automation_limits_none": "Sem limite",
+	"crew_automation_limits_per_hour": "Execuções por hora",
+	"crew_automation_limits_per_hour_amount": "Máximo de execuções em uma hora",
+	"crew_automation_limits_quiet": "Pode terminar em silêncio",
+	"crew_automation_limits_quiet_hint": "Quando uma execução não tem nada a relatar, ninguém é notificado.",
+	"crew_automation_limits_title": "Limites"
 }

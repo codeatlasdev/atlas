@@ -1,0 +1,5 @@
+{
+	"mobile_crew_dropped_detail": "Starts dropped: {dropped}. The queue holds at most {cap} waiting tasks.",
+	"mobile_crew_dropped_dismiss": "Dismiss",
+	"mobile_crew_dropped_title": "The queue is full"
+}

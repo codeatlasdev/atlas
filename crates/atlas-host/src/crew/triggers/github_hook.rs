@@ -144,37 +144,25 @@ async fn process(hub: &Arc<Hub>, event: &str, payload: &Value) {
             }
             match decide_delivery(api.clone(), event, payload, &watched, &cfg).await {
                 Ok(Some(fired)) => {
-                    // A delivery of a repository outside the crewmate's group starts nothing (#806).
-                    if super::skipped_outside_group(hub, &crewmate.id, &trigger.id, &watched) {
-                        continue;
-                    }
                     // `ci_passed` fires once per head commit: every check run that ends says "passed" once the last
-                    // one has, and a re-run says it again.
+                    // one has, and a re-run says it again. The commit is the event's key, claimed by the gate; the
+                    // trigger's webhook is then what covers its repo, so the poll must not baseline it.
+                    let mut event =
+                        super::gate::Event::github(&fired.event, &watched, fired.origin);
                     if let Some(key) = &fired.claim {
                         let dir = hub.crew.store.crewmate_dir(&crewmate.id);
-                        match super::github::claim_from_hook(&dir, &trigger.id, key) {
-                            Ok(true) => {}
-                            Ok(false) => continue,
-                            Err(e) => {
-                                // i18n-ignore: log
-                                eprintln!(
-                                    "atlas crew: github webhook: cannot record {key} for crewmate {}: {e}; not fired",
-                                    crewmate.id
-                                );
-                                continue;
-                            }
+                        if let Err(e) = super::github::mark_hooked(&dir, &trigger.id) {
+                            // i18n-ignore: log
+                            eprintln!(
+                                "atlas crew: github webhook: cannot record {key} for crewmate {}: {e}; not fired",
+                                crewmate.id
+                            );
+                            continue;
                         }
+                        event = event.keyed(key);
                     }
-                    super::fire(
-                        hub,
-                        &crewmate.id,
-                        &trigger.id,
-                        &trigger.prompt,
-                        super::Event::Github {
-                            text: &fired.event,
-                            origin: fired.origin,
-                        },
-                    )
+                    // A delivery of a repository outside the crewmate's group starts nothing (#806): the gate says so.
+                    super::gate::gate(hub, &crewmate.id, &trigger.id, crate::crew::now_s(), event);
                 }
                 Ok(None) => {}
                 Err(e) => {

@@ -1,0 +1,5 @@
+{
+	"mobile_crew_dropped_detail": "Detail of the dropped-start card: how many automatic starts were dropped and the queue cap",
+	"mobile_crew_dropped_dismiss": "Button of the dropped-start card that closes it",
+	"mobile_crew_dropped_title": "Title of the card that says an automatic start was dropped because the crewmate's queue was full"
+}

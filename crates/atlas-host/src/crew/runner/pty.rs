@@ -136,6 +136,13 @@ async fn finish_summarized(
         }
         (outcome, _) => outcome,
     };
+    // Said before the reply is summarized (the summary has no machine line); `finish_task` decides whether it counts.
+    if outcome
+        .as_ref()
+        .is_ok_and(|reply| super::action::is_quiet(reply))
+    {
+        task.outcome = Some(crate::crew::store::Outcome::Quiet);
+    }
     task.spoken = match &outcome {
         Ok(reply) => super::spoken::agent_line(reply).unwrap_or_default(),
         Err(_) => String::new(),

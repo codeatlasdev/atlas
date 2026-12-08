@@ -101,6 +101,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("group_config");
         // `crew_policy_get`, `crew_policy_set`, `rule` on an `agent_approval`, `started_by` on a task (#681).
         v.push("crew_policy");
+        // `command_id` on `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` and
+        // `agent_approve` (a crewmate's prompt): a repeat answers with the first result (#682).
+        v.push("command_ids");
     }
     v
 }
@@ -410,6 +413,10 @@ pub enum HostCmd {
         scope: crate::agents::ApproveScope,
         #[serde(default)]
         comment: Option<String>,
+        /// Makes a repeat of this command harmless (`crew::store::receipts`): sent again with the same id, it
+        /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
+        #[serde(default)]
+        command_id: Option<String>,
     },
     /// Answer a pending permission prompt with what was heard (#648). hostd decides what the words mean
     /// (`crew::voice_card`): `{verdict: allow|deny|comment|needs_tap|unclear, comment?, reason?}`. An allow is
@@ -775,6 +782,10 @@ pub enum HostCmd {
         /// The prompt was (partly) dictated: the agent is told so (`crew::voice`), never shown as user text.
         #[serde(default)]
         dictated: bool,
+        /// Makes a repeat of this command harmless (`crew::store::receipts`): sent again with the same id, it
+        /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
+        #[serde(default)]
+        command_id: Option<String>,
     },
     /// One piece of an image too big for a protocol line, staged for the next `crewmate_task`
     /// that names `upload`. The last piece (`last: true`) completes it.
@@ -805,6 +816,10 @@ pub enum HostCmd {
     CrewmateCancel {
         id: String,
         task: String,
+        /// Makes a repeat of this command harmless (`crew::store::receipts`): sent again with the same id, it
+        /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
+        #[serde(default)]
+        command_id: Option<String>,
     },
     CrewmateMemory {
         id: String,
@@ -902,6 +917,10 @@ pub enum HostCmd {
         key: Option<String>,
         #[serde(default)]
         text: Option<String>,
+        /// Makes a repeat of this command harmless (`crew::store::receipts`): sent again with the same id, it
+        /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
+        #[serde(default)]
+        command_id: Option<String>,
     },
     CrewmateUsage {
         #[serde(default)]
@@ -955,6 +974,10 @@ pub enum HostCmd {
         /// screenshot), uploaded like a task's (`crewmate_attachment_put`). Any other answer refuses them.
         #[serde(default)]
         attachments: Vec<crate::crew::attachments::Sent>,
+        /// Makes a repeat of this command harmless (`crew::store::receipts`): sent again with the same id, it
+        /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
+        #[serde(default)]
+        command_id: Option<String>,
     },
     /// Answer a waiting `choose` card with what was heard (#648): `{verdict: choice|needs_tap|unclear, choice?}`.
     #[serde(rename = "crewmate_action_answer_voice")]
@@ -1286,6 +1309,7 @@ mod tests {
             task,
             value,
             attachments,
+            ..
         } = answer.cmd
         {
             assert_eq!(id, "bot1");

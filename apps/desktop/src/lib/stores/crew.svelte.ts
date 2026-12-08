@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CrewmateLook } from "#lib/crew/look.ts";
 import { hostCall } from "#lib/host.ts";
+import { withCommandId } from "#lib/crew/commandId.ts";
 import { parseAudit, type AuditEntry } from "#lib/crew/settings/audit.ts";
 import { errText } from "#lib/api.ts";
 import { normalizeTask, withParkedTask } from "#lib/crew/wire.ts";
@@ -366,16 +367,20 @@ class CrewStore {
 			() => crypto.randomUUID(),
 			route,
 		);
-		await hostCall("crewmate_task", {
-			...route,
-			prompt,
-			source: "desktop",
-			tz,
-			attachments,
-			...(ui ? { ui } : {}),
-			// Part of the prompt was spoken: hostd tells the agent to expect homophones.
-			...(dictated ? { dictated } : {}),
-		});
+		// A retry of the same words reuses the id: after a lost reply hostd answers with the first task.
+		await withCommandId(`task:${hostKey}:${crewmateId}:${ui}:${dictated}:${prompt}`, (command_id) =>
+			hostCall("crewmate_task", {
+				...route,
+				prompt,
+				source: "desktop",
+				tz,
+				attachments,
+				...(ui ? { ui } : {}),
+				// Part of the prompt was spoken: hostd tells the agent to expect homophones.
+				...(dictated ? { dictated } : {}),
+				command_id,
+			}),
+		);
 		await this.refreshHost(hostKey);
 		await this.loadTasks();
 	}
@@ -383,7 +388,9 @@ class CrewStore {
 	async cancelTask(taskId: string): Promise<void> {
 		if (!this.selected) return;
 		const { hostKey, crewmateId } = this.selected;
-		await hostCall("crewmate_cancel", { ...hostArgs(hostKey), id: crewmateId, task: taskId });
+		await withCommandId(`cancel:${hostKey}:${crewmateId}:${taskId}`, (command_id) =>
+			hostCall("crewmate_cancel", { ...hostArgs(hostKey), id: crewmateId, task: taskId, command_id }),
+		);
 		await this.loadTasks();
 	}
 
@@ -493,12 +500,16 @@ class CrewStore {
 	 */
 	async crewmateAnswer(askId: string, opts: { key?: string; text?: string }): Promise<void> {
 		if (!this.selected) return;
-		await hostCall("crewmate_answer", {
-			...hostArgs(this.selected.hostKey),
-			id: this.selected.crewmateId,
-			ask_id: askId,
-			...opts,
-		});
+		const { hostKey, crewmateId } = this.selected;
+		await withCommandId(`ask:${hostKey}:${crewmateId}:${askId}`, (command_id) =>
+			hostCall("crewmate_answer", {
+				...hostArgs(hostKey),
+				id: crewmateId,
+				ask_id: askId,
+				...opts,
+				command_id,
+			}),
+		);
 		void this.loadTasks();
 	}
 
@@ -531,10 +542,11 @@ class CrewStore {
 
 	async approve(paneKey: string, req: string, answer: ApprovalAnswer): Promise<void> {
 		if (!this.selected) return;
-		await hostCall("agent_approve", {
-			...hostArgs(this.selected.hostKey),
-			...approveArgs(paneKey, req, answer),
-		});
+		const { hostKey } = this.selected;
+		const args = approveArgs(paneKey, req, answer);
+		await withCommandId(`approve:${hostKey}:${req}`, (command_id) =>
+			hostCall("agent_approve", { ...hostArgs(hostKey), ...args, command_id }),
+		);
 		this.scheduleRefresh(this.selected.hostKey, 500);
 	}
 

@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::super::attachments::{self, Sent};
+use super::super::store::receipts::Done;
 use super::super::store::{AskAnswer, Task, TaskAction, TaskState, Trigger};
 use super::super::{events, now_s, runner, triggers};
 use super::status;
@@ -14,15 +15,17 @@ use crate::server::Hub;
 /// The longest prompt a task takes (docs/crew.md): characters, not bytes.
 pub(crate) const MAX_PROMPT_CHARS: usize = 20_000;
 
-/// What marks a task as more than its words: `crewmate_task`'s `ui` and `dictated`.
+/// What marks a task as more than its words: `crewmate_task`'s `ui` and `dictated`, and the `command_id` that makes a
+/// repeat of it harmless.
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Marks {
+pub(crate) struct Marks<'a> {
     /// A UI task: it needs the agent's own captures to be `done`.
     pub ui: bool,
     /// The prompt was (partly) dictated: the agent is told to expect homophones (`voice::NOTE`).
     pub dictated: bool,
     /// Who sent it (`Hub::origin_of`): a `crewmate:<id>` connection is a crewmate delegating (`policy::Origin`).
     pub delegated: bool,
+    pub command_id: Option<&'a str>,
 }
 
 /// `CrewmateTask`
@@ -36,18 +39,51 @@ pub(crate) fn send_task(
     marks: Marks,
 ) -> Result<Value, Failure> {
     let store = &hub.crew.store;
+    let first = store.once(&id, marks.command_id, "crewmate_task", || {
+        queue_task(hub, &id, prompt, source, tz, &images, marks)
+    });
+    match first? {
+        Done::Acted(task) => Ok(json!({ "task": task })),
+        // The first copy made the task: answer with it, and drop the pieces this copy uploaded for nothing.
+        Done::Repeat(task_id) => {
+            attachments::discard_uploads(store, &id, &images);
+            let task = store
+                .task(&id, &task_id)
+                .and_then(|t| serde_json::to_value(t).ok())
+                .ok_or_else(|| {
+                    format!(
+                        "task {task_id} of command {} is gone",
+                        marks.command_id.unwrap_or_default()
+                    )
+                })?;
+            Ok(json!({ "task": task }))
+        }
+    }
+}
+
+/// What `crewmate_task` does once: the task as it was made, and its id.
+fn queue_task(
+    hub: &Hub,
+    id: &str,
+    prompt: String,
+    source: String,
+    tz: Option<String>,
+    images: &[Sent],
+    marks: Marks,
+) -> Result<(Value, String), Failure> {
+    let store = &hub.crew.store;
     // Whatever refuses the task also drops the pieces its images were uploaded in.
     let refuse = |e: Failure| {
-        attachments::discard_uploads(store, &id, &images);
+        attachments::discard_uploads(store, id, images);
         Err(e)
     };
-    let crewmate = match store.load_crewmate(&id) {
+    let crewmate = match store.load_crewmate(id) {
         Ok(c) => c,
         Err(_) => return refuse(format!("crewmate {id} not found").into()),
     };
     // An archived crewmate takes no tasks. A paused one does: the task waits for the resume.
-    if hub.crew.is_archived(&id) {
-        return refuse(status::archived(&id).into());
+    if hub.crew.is_archived(id) {
+        return refuse(status::archived(id).into());
     }
     let prompt = prompt.trim();
     if prompt.is_empty() {
@@ -61,21 +97,22 @@ pub(crate) fn send_task(
     task.ui = marks.ui;
     task.dictated = marks.dictated;
     task.started_by = marks.delegated.then_some(Origin::Delegated);
-    let incoming = match attachments::resolve(store, &id, &images) {
+    let incoming = match attachments::resolve(store, id, images) {
         Ok(v) => v,
         Err(e) => return refuse(e.into()),
     };
-    attachments::discard_uploads(store, &id, &images);
-    attachments::attach(store, &id, &mut task, &incoming)?;
-    if let Err(e) = store.append_task(&id, &task) {
+    attachments::discard_uploads(store, id, images);
+    attachments::attach(store, id, &mut task, &incoming)?;
+    if let Err(e) = store.append_task(id, &task) {
         // tree-access: attachments of a task hostd just made, under the crew store (task.id is hostd's own)
-        let _ = std::fs::remove_dir_all(attachments::task_dir(store, &id, &task.id));
+        let _ = std::fs::remove_dir_all(attachments::task_dir(store, id, &task.id));
         return Err(format!("append_task: {e}").into());
     }
     let task_val = serde_json::to_value(&task).map_err(|e| e.to_string())?;
+    let task_id = task.id.clone();
     runner::enqueue(hub, store, &crewmate, task);
-    hub.broadcast(events::task(&id, None));
-    Ok(json!({ "task": task_val }))
+    hub.broadcast(events::task(id, None));
+    Ok((task_val, task_id))
 }
 
 /// `CrewmateAttachmentPut`: one piece of an image on its way to a task.
@@ -124,8 +161,17 @@ pub(crate) fn tasks(hub: &Hub, id: String, limit: usize) -> Result<Value, String
 }
 
 /// `CrewmateCancel`
-pub(crate) fn cancel(hub: &Hub, id: String, task: String) -> Result<Value, String> {
-    runner::cancel(hub, &hub.crew.store, &id, &task).map(|()| json!({}))?;
+pub(crate) fn cancel(
+    hub: &Hub,
+    id: String,
+    task: String,
+    command_id: Option<&str>,
+) -> Result<Value, String> {
+    hub.crew
+        .store
+        .once(&id, command_id, "crewmate_cancel", || {
+            runner::cancel(hub, &hub.crew.store, &id, &task).map(|()| ((), task.clone()))
+        })?;
     Ok(json!({}))
 }
 
@@ -136,7 +182,23 @@ pub(crate) fn answer(
     ask_id: String,
     key: Option<String>,
     text: Option<String>,
+    command_id: Option<&str>,
 ) -> Result<Value, String> {
+    hub.crew
+        .store
+        .once(&id, command_id, "crewmate_answer", || {
+            answer_ask(hub, &id, &ask_id, key, text).map(|()| ((), ask_id.clone()))
+        })?;
+    Ok(json!({}))
+}
+
+fn answer_ask(
+    hub: &Hub,
+    id: &str,
+    ask_id: &str,
+    key: Option<String>,
+    text: Option<String>,
+) -> Result<(), String> {
     let answer = if let Some(k) = key {
         AskAnswer::Key { value: k }
     } else if let Some(t) = text {
@@ -146,7 +208,7 @@ pub(crate) fn answer(
     };
     // A question takes one answer, and only while the agent is blocked on it: the answer is recorded on the task
     // (the one source of truth the cards read) only when the agent will get it.
-    if !hub.crew.ask_waiting(&ask_id) {
+    if !hub.crew.ask_waiting(ask_id) {
         return Err(format!(
             "ask {ask_id} is not waiting for an answer (it already got one, or the agent stopped waiting)"
         ));
@@ -154,7 +216,7 @@ pub(crate) fn answer(
     let holder = hub
         .crew
         .store
-        .read_tasks(&id, usize::MAX)
+        .read_tasks(id, usize::MAX)
         .into_iter()
         .find(|t| t.ask.as_ref().is_some_and(|a| a.id == ask_id))
         .map(|t| t.id);
@@ -163,7 +225,7 @@ pub(crate) fn answer(
         Some(task_id) => hub
             .crew
             .store
-            .update_task(&id, &task_id, |t| match &mut t.ask {
+            .update_task(id, &task_id, |t| match &mut t.ask {
                 Some(ask) if ask.id == ask_id && ask.answered.is_some() => {
                     Err(format!("ask {ask_id} already has an answer"))
                 }
@@ -178,27 +240,48 @@ pub(crate) fn answer(
     if recorded.is_none() {
         return Err(format!("ask {ask_id} not found for crewmate {id}"));
     }
-    if !hub.crew.answer_ask(&ask_id, answer) {
+    if !hub.crew.answer_ask(ask_id, answer) {
         return Err(format!("ask {ask_id}: the agent stopped waiting for it"));
     }
-    Ok(json!({}))
+    Ok(())
 }
 
-/// `CrewmateActionAnswer`
+/// `CrewmateActionAnswer`. A repeat of the same `command_id` is answered like the first, and the task is not
+/// resumed again (its images, sent again, are dropped).
 pub(crate) fn action_answer(
     hub: &Hub,
     id: String,
     task_id: String,
     value: String,
     images: Vec<Sent>,
+    command_id: Option<&str>,
 ) -> Result<Value, String> {
-    let tasks = hub.crew.store.read_tasks(&id, usize::MAX);
+    let first = hub
+        .crew
+        .store
+        .once(&id, command_id, "crewmate_action_answer", || {
+            answer_action_card(hub, &id, &task_id, value, &images).map(|()| ((), task_id.clone()))
+        })?;
+    if matches!(first, Done::Repeat(_)) {
+        attachments::discard_uploads(&hub.crew.store, &id, &images);
+    }
+    Ok(json!({}))
+}
+
+fn answer_action_card(
+    hub: &Hub,
+    id: &str,
+    task_id: &str,
+    value: String,
+    images: &[Sent],
+) -> Result<(), String> {
+    let tasks = hub.crew.store.read_tasks(id, usize::MAX);
     let Some(task) = tasks
         .iter()
         .find(|t| t.id == task_id && t.state == TaskState::WaitingAction)
         .cloned()
     else {
-        attachments::discard_uploads(&hub.crew.store, &id, &images);
+        attachments::discard_uploads(&hub.crew.store, id, images);
         return Err(format!(
             "no waiting-action task {task_id} for crewmate {id}"
         ));
@@ -210,15 +293,15 @@ pub(crate) fn action_answer(
             Some(TaskAction::Refused { .. } | TaskAction::ProveUi { .. })
         )
     {
-        attachments::discard_uploads(&hub.crew.store, &id, &images);
+        attachments::discard_uploads(&hub.crew.store, id, images);
         return Err("only a refused or unproven task takes images with its answer".into());
     }
     // A card takes one answer, from a runner that is waiting for it: an answer nobody will read is an error, and
     // has none of the side effects below (a secret stored, an automation added, images kept). (#524)
     if !matches!(task.action, Some(TaskAction::ConnectGithub { .. }))
-        && !hub.crew.action_waiting(&task_id)
+        && !hub.crew.action_waiting(task_id)
     {
-        attachments::discard_uploads(&hub.crew.store, &id, &images);
+        attachments::discard_uploads(&hub.crew.store, id, images);
         return Err(NOT_WAITING.into());
     }
     match &task.action {
@@ -226,16 +309,16 @@ pub(crate) fn action_answer(
             let name = name.clone();
             hub.crew
                 .store
-                .set_secret(&id, &name, &value)
+                .set_secret(id, &name, &value)
                 .map_err(|e| format!("set_secret: {e}"))?;
-            deliver_action(hub, &task_id, name)?;
+            deliver_action(hub, task_id, name)?;
         }
         Some(TaskAction::ConnectGithub { .. }) => {
             return Err("use crew_github_connect_resume for connect_github actions".into());
         }
         Some(TaskAction::Refused { .. } | TaskAction::ProveUi { .. }) => {
             let refused = |e: String| {
-                attachments::discard_uploads(&hub.crew.store, &id, &images);
+                attachments::discard_uploads(&hub.crew.store, id, images);
                 Err(e)
             };
             if value != runner::REFUSAL_OVERRIDE && value != runner::REFUSAL_RETRY {
@@ -252,19 +335,19 @@ pub(crate) fn action_answer(
                 if value != runner::REFUSAL_RETRY {
                     return refused("images go with a retry, not with an override".into());
                 }
-                let incoming = match attachments::resolve(&hub.crew.store, &id, &images) {
+                let incoming = match attachments::resolve(&hub.crew.store, id, images) {
                     Ok(v) => v,
                     Err(e) => return refused(e),
                 };
-                attachments::discard_uploads(&hub.crew.store, &id, &images);
+                attachments::discard_uploads(&hub.crew.store, id, images);
                 let mut stored = task.clone();
-                attachments::add(&hub.crew.store, &id, &mut stored, &incoming, "")?;
+                attachments::add(&hub.crew.store, id, &mut stored, &incoming, "")?;
                 hub.crew
                     .store
-                    .append_task(&id, &stored)
+                    .append_task(id, &stored)
                     .map_err(|e| format!("append_task: {e}"))?;
             }
-            deliver_action(hub, &task_id, value)?;
+            deliver_action(hub, task_id, value)?;
         }
         Some(TaskAction::AddTrigger {
             trigger: trigger_kind,
@@ -276,7 +359,7 @@ pub(crate) fn action_answer(
                 let mut fresh = hub
                     .crew
                     .store
-                    .load_crewmate(&id)
+                    .load_crewmate(id)
                     .map_err(|e| format!("load_crewmate: {e}"))?;
                 let new_trigger = Trigger {
                     id: paths::new_id(),
@@ -289,7 +372,7 @@ pub(crate) fn action_answer(
                 };
                 triggers::validate_trigger(&new_trigger)?;
                 // A GitHub automation names a repository of the crewmate's group (#806).
-                if let Some(g) = hub.crew.store.group_of_crewmate(&id)
+                if let Some(g) = hub.crew.store.group_of_crewmate(id)
                     && let Some(outside) = g.outside(None, std::slice::from_ref(&new_trigger))
                 {
                     return Err(super::groups::project_outside(&g, &outside).message);
@@ -299,13 +382,13 @@ pub(crate) fn action_answer(
                     .store
                     .save_crewmate(&fresh)
                     .map_err(|e| format!("save_crewmate: {e}"))?;
-                hub.broadcast(events::crewmate_updated(&id));
+                hub.broadcast(events::crewmate_updated(id));
             }
-            deliver_action(hub, &task_id, value)?;
+            deliver_action(hub, task_id, value)?;
         }
-        _ => deliver_action(hub, &task_id, value)?,
+        _ => deliver_action(hub, task_id, value)?,
     }
-    Ok(json!({}))
+    Ok(())
 }
 
 /// What a client is told when it answers a card that no runner waits on any more.

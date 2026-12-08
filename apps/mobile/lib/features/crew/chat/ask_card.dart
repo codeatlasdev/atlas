@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_card_frame.dart';
+import 'package:atlas_mobile/features/crew/command_id.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/widgets/other_choice.dart';
 
@@ -44,9 +45,12 @@ class _TaskAskCardState extends ConsumerState<TaskAskCard> {
     });
     try {
       final mux = await requireMuxOf(ref, widget.device);
-      final resp = await mux.call(
-        'crewmate_answer',
-        ask.answerArgs(widget.crewmateId, key: key, text: text),
+      final resp = await withCommandId(
+        'ask:${widget.crewmateId}:${ask.id}',
+        (commandId) => mux.call('crewmate_answer', {
+          ...ask.answerArgs(widget.crewmateId, key: key, text: text),
+          'command_id': commandId,
+        }),
       );
       if (resp['ok'] != true) {
         throw resp['error'] as String? ?? 'the server refused';

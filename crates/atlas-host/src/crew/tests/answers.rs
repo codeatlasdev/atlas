@@ -17,7 +17,7 @@ const CHOOSE: &str = r#"Which?\nATLAS_ACTION: {\"kind\":\"choose\",\"question\":
 
 /// An omp whose first turn asks a `choose` question and whose second turn (the answer) works until
 /// `<dir>/release` exists, writing each prompt it was given to `<dir>/prompt.<n>`.
-fn choosing_omp(dir: &Path) -> PathBuf {
+pub(super) fn choosing_omp(dir: &Path) -> PathBuf {
     let run = dir.join("run");
     std::fs::create_dir_all(&run).unwrap();
     fake_agent(

@@ -29,6 +29,7 @@ import 'package:atlas_mobile/core/voice/platform_speech.dart';
 import 'package:atlas_mobile/core/voice/read_aloud.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_avatar.dart';
 import 'package:atlas_mobile/features/crew/avatar/crewmate_look.dart';
+import 'package:atlas_mobile/features/crew/command_id.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
 import 'package:atlas_mobile/features/crew/chat/composer.dart';
@@ -175,13 +176,18 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
         () => '${DateTime.now().microsecondsSinceEpoch}-${images.length}-up',
         crewmateId: widget.crewmateId,
       );
-      final resp = await mux.call('crewmate_task', {
-        'id': widget.crewmateId,
-        'prompt': text,
-        'source': 'mobile',
-        if (dictated) 'dictated': true,
-        if (attachments.isNotEmpty) 'attachments': attachments,
-      });
+      // The same words sent again after a failure are the same action: hostd answers with the first task.
+      final resp = await withCommandId(
+        'task:${widget.crewmateId}:$dictated:$text',
+        (commandId) => mux.call('crewmate_task', {
+          'id': widget.crewmateId,
+          'prompt': text,
+          'source': 'mobile',
+          if (dictated) 'dictated': true,
+          if (attachments.isNotEmpty) 'attachments': attachments,
+          'command_id': commandId,
+        }),
+      );
       if (resp['ok'] != true) {
         // An archived crewmate refuses with a code the app words itself; anything else is the server's text.
         final refusal = HostRefusal.fromReply(resp);
@@ -285,10 +291,14 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
       }
       return;
     }
-    await mux.call('crewmate_cancel', {
-      'id': widget.crewmateId,
-      'task': taskId,
-    });
+    await withCommandId(
+      'cancel:${widget.crewmateId}:$taskId',
+      (commandId) => mux.call('crewmate_cancel', {
+        'id': widget.crewmateId,
+        'task': taskId,
+        'command_id': commandId,
+      }),
+    );
     ref.invalidate(crewmateTasksProvider((widget.device, widget.crewmateId)));
   }
 

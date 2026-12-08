@@ -2,6 +2,7 @@
   "commands": {
     "agent_approve": {
       "optional": [
+        "command_id",
         "comment",
         "scope"
       ],
@@ -239,7 +240,8 @@
     },
     "crewmate_action_answer": {
       "optional": [
-        "attachments"
+        "attachments",
+        "command_id"
       ],
       "required": [
         "id",
@@ -259,6 +261,7 @@
     },
     "crewmate_answer": {
       "optional": [
+        "command_id",
         "key",
         "text"
       ],
@@ -306,7 +309,9 @@
       ]
     },
     "crewmate_cancel": {
-      "optional": [],
+      "optional": [
+        "command_id"
+      ],
       "required": [
         "id",
         "task"
@@ -406,6 +411,7 @@
     "crewmate_task": {
       "optional": [
         "attachments",
+        "command_id",
         "dictated",
         "tz",
         "ui"

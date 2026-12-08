@@ -21,10 +21,10 @@ pub fn is_engine_binary(bin: &str) -> bool {
 }
 /// The only git subcommands hostd may run as a crewmate: what the guards, the checkout and the GitHub
 /// reply read from the tree (`diff`, `ls-files`, `log`, `status`, `rev-parse`, `symbolic-ref`,
-/// `merge-base`, `remote`, `worktree`, `rev-list`), the three that talk to the network (`clone`, `fetch`, `pull`), and
+/// `merge-base`, `remote`, `worktree`, `rev-list`, `for-each-ref`), the three that talk to the network (`clone`, `fetch`, `pull`), and
 /// the ones that start a task on a clean tree (`checkout`, `add`, `commit`: what the last task left is committed on a
-/// leftover branch first, as [`COMMIT_IDENTITY`]).
-pub const GIT_SUBCOMMANDS: [&str; 16] = [
+/// leftover branch first, as [`COMMIT_IDENTITY`]), and `branch`, which removes a leftover branch that is no longer kept.
+pub const GIT_SUBCOMMANDS: [&str; 18] = [
     "clone",
     "fetch",
     "pull",
@@ -38,6 +38,8 @@ pub const GIT_SUBCOMMANDS: [&str; 16] = [
     "merge-base",
     "worktree",
     "rev-list",
+    "for-each-ref",
+    "branch",
     "checkout",
     "add",
     "commit",

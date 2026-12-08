@@ -40,6 +40,15 @@ pub(super) async fn release(hub: &Hub, crewmate: &Crewmate, task_id: &str) {
     match project::remove_task_tree(&main, &tree, &crewmate.id, task_id, &git).await {
         Ok(kept) => {
             if let Some(branch) = kept {
+                crate::crew::leftovers::record(
+                    &hub.crew.store,
+                    &git,
+                    &main,
+                    &crewmate.id,
+                    &branch,
+                    task_id,
+                )
+                .await;
                 hub.crew.audit.record(
                     Some(&crewmate.id),
                     "leftover_saved",
@@ -58,6 +67,51 @@ pub(super) async fn release(hub: &Hub, crewmate: &Crewmate, task_id: &str) {
                 crewmate.id,
                 tree.display()
             );
+        }
+    }
+}
+
+/// Start of a task, in the tree that is already prepared (`repo`, `git` as for the checkout): take away the leftover
+/// branches of the crewmate that are no longer kept (`leftovers::prune`), each audited as `leftover_pruned`. A task
+/// is live while it is queued, running or waiting for an answer; once it is over, 30 days from the save is what keeps
+/// its branch. A prune that fails is only logged: the task starts either way.
+pub(super) async fn prune_leftovers(
+    hub: &Hub,
+    crewmate_id: &str,
+    repo: &std::path::Path,
+    git: &crate::crew::gitrun::Git,
+) {
+    use crate::crew::store::TaskState;
+    let live = |task: &str| {
+        hub.crew.store.task(crewmate_id, task).is_some_and(|t| {
+            matches!(
+                t.state,
+                TaskState::Queued | TaskState::Running | TaskState::WaitingAction
+            )
+        })
+    };
+    match crate::crew::leftovers::prune(
+        &hub.crew.store,
+        git,
+        repo,
+        crewmate_id,
+        crate::crew::store::now_s(),
+        live,
+    )
+    .await
+    {
+        Ok(pruned) => {
+            for p in pruned {
+                hub.crew.audit.record(
+                    Some(crewmate_id),
+                    "leftover_pruned",
+                    serde_json::json!({"task_id": p.task_id, "branch": p.branch}),
+                );
+            }
+        }
+        Err(e) => {
+            // i18n-ignore: log
+            eprintln!("atlas crew: crewmate {crewmate_id}: leftover branches not pruned ({e})");
         }
     }
 }

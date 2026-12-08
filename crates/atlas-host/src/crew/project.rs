@@ -663,7 +663,7 @@ async fn git_run(args: &[&str], cwd: Option<&Path>) -> Result<String, String> {
 /// `args` run by `git` (bounded by a deadline, its process tree killed with it: a clone that never
 /// returns used to hold the checkout and the task until the 2 h task timeout, and a cancel could not
 /// reach it, #296), its trimmed stdout, or its stderr as the error. `net`: it talks to the network.
-async fn git_out(
+pub(super) async fn git_out(
     git: &Git,
     cwd: Option<&Path>,
     args: &[&str],

@@ -8,6 +8,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Added
 
+- Atlas Crew prunes `crew/<crewmate id>/leftover-<task id>` branches when a task starts: a branch goes 30 days after it was saved once its task is over, and a crewmate keeps at most its newest 50; each one is audited as `leftover_pruned`. A branch you pushed, one that is checked out, one with a commit you added by hand, and one hostd did not save are never touched ([#835](https://github.com/codeatlasdev/atlas/issues/835)).
 - `atlas doctor` checks local https: until this system trusts the local proxy's CA it warns that service URLs are http and names `atlas proxy trust` (`--json`: check `local https`) ([#875](https://github.com/codeatlasdev/atlas/issues/875)).
 - `atlas config explain` (and `atlas_config_explain`) names the line each value is on: `[atlas.yaml:12]`, `line` in `--json` (null when the value is in no file) ([#878](https://github.com/codeatlasdev/atlas/issues/878)).
 - Named URLs in Atlas Desktop and Atlas Mobile: each service card shows where the service answers (`http://web.shop--coral.localhost`), so two worktrees of one project show different URLs; the desktop opens it in its browser or the system browser and copies it, the phone copies it. A worktree on another machine keeps its port button. The proxy's own errors are a readable page in a browser, with the served names as links on a `404` ([#880](https://github.com/codeatlasdev/atlas/issues/880)).

@@ -34,6 +34,7 @@ pub(crate) mod engine_login;
 pub(crate) mod events;
 pub(crate) mod github;
 pub(crate) mod gitrun;
+pub(crate) mod leftovers;
 pub(crate) mod handlers;
 pub(crate) use handlers::groups;
 mod hub;

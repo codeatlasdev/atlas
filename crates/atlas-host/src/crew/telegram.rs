@@ -16,6 +16,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::crew::store::receipts::Done;
 use crate::crew::store::{Task, TaskState};
 use crate::paths::Loaded;
 use crate::server::Hub;
@@ -783,8 +784,18 @@ impl TelegramBridge {
                     .await;
                 return;
             }
-            self.create_task(chat_id, name, prompt, &[], ui, false)
-                .await;
+            self.create_task(
+                chat_id,
+                name,
+                prompt,
+                &[],
+                Marks {
+                    ui,
+                    dictated: false,
+                    command_id: telegram_command_id(chat_id, msg),
+                },
+            )
+            .await;
             return;
         }
 
@@ -793,7 +804,18 @@ impl TelegramBridge {
             let crewmates = hub.crew.store.list_crewmates();
             if crewmates.len() == 1 {
                 let name = crewmates[0].name.clone();
-                self.create_task(chat_id, &name, text, &[], ui, false).await;
+                self.create_task(
+                    chat_id,
+                    &name,
+                    text,
+                    &[],
+                    Marks {
+                        ui,
+                        dictated: false,
+                        command_id: telegram_command_id(chat_id, msg),
+                    },
+                )
+                .await;
             } else {
                 self.reply(chat_id, &t_in!(self.lang(), "crew_telegram_which_crewmate"))
                     .await;
@@ -929,8 +951,18 @@ impl TelegramBridge {
                     name: format!("telegram-{}.jpg", msg["message_id"].as_i64().unwrap_or(0)),
                     bytes,
                 };
-                self.create_task(chat_id, &name, prompt, &[image], ui, false)
-                    .await;
+                self.create_task(
+                    chat_id,
+                    &name,
+                    prompt,
+                    &[image],
+                    Marks {
+                        ui,
+                        dictated: false,
+                        command_id: telegram_command_id(chat_id, msg),
+                    },
+                )
+                .await;
             }
             Err(e) => {
                 self.reply(
@@ -1001,8 +1033,7 @@ impl TelegramBridge {
         crewmate_name: &str,
         prompt: &str,
         images: &[crate::crew::attachments::Incoming],
-        ui: bool,
-        dictated: bool,
+        marks: Marks,
     ) {
         let Some(hub) = self.hub() else {
             return;
@@ -1045,42 +1076,53 @@ impl TelegramBridge {
             .await;
             return;
         }
-        let mut task = crate::crew::store::Task::new("telegram", prompt);
-        task.ui = ui;
-        task.dictated = dictated;
+        // The same Telegram message twice (the poll's offset is lost on a restart, so an update can come again)
+        // is one task: its id is the command id (`crew::store::receipts`).
+        let made = hub.crew.store.once(
+            &crewmate.id,
+            marks.command_id.as_deref(),
+            "crewmate_task",
+            || {
+                let mut task = crate::crew::store::Task::new("telegram", prompt);
+                task.ui = marks.ui;
+                task.dictated = marks.dictated;
+                crate::crew::attachments::attach(&hub.crew.store, &crewmate.id, &mut task, images)
+                    .map_err(|e| NotQueued::Attach(e.to_string()))?;
+                if let Err(e) = hub.crew.store.append_task(&crewmate.id, &task) {
+                    // tree-access: attachments of a task hostd just made, under the crew store (task.id is hostd's own)
+                    let _ = std::fs::remove_dir_all(crate::crew::attachments::task_dir(
+                        &hub.crew.store,
+                        &crewmate.id,
+                        &task.id,
+                    ));
+                    return Err(NotQueued::Append(e.to_string()));
+                }
+                let id = task.id.clone();
+                Ok((task, id))
+            },
+        );
+        let task = match made {
+            Ok(Done::Acted(task)) => task,
+            // Already queued by the first copy, which told the chat.
+            Ok(Done::Repeat(_)) => return,
+            Err(NotQueued::Attach(reason) | NotQueued::Id(reason)) => {
+                self.reply(
+                    chat_id,
+                    &t_in!(self.lang(), "crew_telegram_not_queued", reason = reason),
+                )
+                .await;
+                return;
+            }
+            Err(NotQueued::Append(error)) => {
+                self.reply(
+                    chat_id,
+                    &t_in!(self.lang(), "crew_telegram_task_error", error = error),
+                )
+                .await;
+                return;
+            }
+        };
         let task_id = task.id.clone();
-        if let Err(e) =
-            crate::crew::attachments::attach(&hub.crew.store, &crewmate.id, &mut task, images)
-        {
-            self.reply(
-                chat_id,
-                &t_in!(
-                    self.lang(),
-                    "crew_telegram_not_queued",
-                    reason = e.to_string()
-                ),
-            )
-            .await;
-            return;
-        }
-        if let Err(e) = hub.crew.store.append_task(&crewmate.id, &task) {
-            // tree-access: attachments of a task hostd just made, under the crew store (task.id is hostd's own)
-            let _ = std::fs::remove_dir_all(crate::crew::attachments::task_dir(
-                &hub.crew.store,
-                &crewmate.id,
-                &task.id,
-            ));
-            self.reply(
-                chat_id,
-                &t_in!(
-                    self.lang(),
-                    "crew_telegram_task_error",
-                    error = e.to_string()
-                ),
-            )
-            .await;
-            return;
-        }
         // "Queued" goes out before the task can run: a task that fails at once (no engine binary) reports its failure
         // to the same chat, and the owner read "failed" before "queued" (seen on CI, #900).
         self.reply(
@@ -1105,6 +1147,33 @@ impl TelegramBridge {
         };
         let _ = client.post(&url).json(&body).send().await;
     }
+}
+
+/// What marks a task made from a Telegram message, and the id that makes a repeat of the message harmless.
+struct Marks {
+    ui: bool,
+    dictated: bool,
+    command_id: Option<String>,
+}
+
+/// Why a Telegram message did not become a task.
+enum NotQueued {
+    Id(String),
+    Attach(String),
+    Append(String),
+}
+
+impl From<String> for NotQueued {
+    fn from(s: String) -> Self {
+        Self::Id(s)
+    }
+}
+
+/// The command id of a task made from `msg`: Telegram's message ids are unique per chat.
+fn telegram_command_id(chat_id: i64, msg: &Value) -> Option<String> {
+    msg["message_id"]
+        .as_i64()
+        .map(|m| format!("telegram:{chat_id}:{m}"))
 }
 
 /// What the card message of a refused task becomes after a tap: the answer taken, or that nothing waits.

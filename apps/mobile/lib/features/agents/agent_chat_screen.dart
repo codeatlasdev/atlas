@@ -30,6 +30,7 @@ import 'package:atlas_mobile/features/agents/chat/pending_zone.dart';
 import 'package:atlas_mobile/features/agents/chat/same_json.dart';
 import 'package:atlas_mobile/features/agents/chat/thread_blocks.dart';
 import 'package:atlas_mobile/features/agents/chat/thread_list.dart';
+import 'package:atlas_mobile/features/crew/command_id.dart';
 
 /// How often the timeline is re-read while the agent can still add to it.
 const historyPoll = Duration(seconds: 2);
@@ -324,11 +325,15 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> {
       }
       return;
     }
-    final resp = await mux.call('agent_approve', {
-      'pane': widget.paneKey,
-      'req': a.req,
-      'allow': allow,
-    });
+    final resp = await withCommandId(
+      'approve:${widget.paneKey}:${a.req}',
+      (commandId) => mux.call('agent_approve', {
+        'pane': widget.paneKey,
+        'req': a.req,
+        'allow': allow,
+        'command_id': commandId,
+      }),
+    );
     if (resp['ok'] != true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(resp['error'] as String? ?? 'error')),

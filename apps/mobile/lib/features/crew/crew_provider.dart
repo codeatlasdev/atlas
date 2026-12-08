@@ -14,6 +14,7 @@ import 'package:atlas_mobile/core/protocol/permission_mode.dart';
 import 'package:atlas_mobile/core/protocol/voice_verdict.dart';
 import 'package:atlas_mobile/core/providers/push_events_provider.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
+import 'package:atlas_mobile/features/crew/command_id.dart';
 
 /// Result of `crewmate_list`: whether the server is a crew server, its crewmates, and whether
 /// the kill switch is on (`paused`: nothing runs, queues are held).
@@ -105,16 +106,19 @@ Future<void> answerApproval(
   String? comment,
 }) async {
   final mux = await requireMuxOf(ref, device);
-  final resp = await mux.call(
-    'agent_approve',
-    approvalAnswerArgs(
-      pane: approval.paneKey,
-      req: approval.req,
-      allow: allow,
-      scope: scope,
-      rail: approval.rail,
-      comment: comment,
-    ),
+  final resp = await withCommandId(
+    'approve:${approval.paneKey}:${approval.req}',
+    (commandId) => mux.call('agent_approve', {
+      ...approvalAnswerArgs(
+        pane: approval.paneKey,
+        req: approval.req,
+        allow: allow,
+        scope: scope,
+        rail: approval.rail,
+        comment: comment,
+      ),
+      'command_id': commandId,
+    }),
   );
   if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
 }
@@ -197,11 +201,15 @@ Future<void> answerWaitingAction(
   String value,
 ) async {
   final mux = await requireMuxOf(ref, device);
-  final resp = await mux.call('crewmate_action_answer', {
-    'id': crewmateId,
-    'task': task.id,
-    'value': value,
-  });
+  final resp = await withCommandId(
+    'action:$crewmateId:${task.id}',
+    (commandId) => mux.call('crewmate_action_answer', {
+      'id': crewmateId,
+      'task': task.id,
+      'value': value,
+      'command_id': commandId,
+    }),
+  );
   if (resp['ok'] != true) {
     throw StateError(resp['error'] as String? ?? 'the server refused');
   }

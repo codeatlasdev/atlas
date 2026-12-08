@@ -97,6 +97,7 @@ void main() {
       'id': 'crewmate-1',
       'ask_id': 'ask-fixture-1',
       'key': 'prod',
+      'command_id': isA<String>(),
     });
   });
 
@@ -126,6 +127,7 @@ void main() {
         'id': 'crewmate-1',
         'ask_id': 'ask-fixture-1',
         'text': 'canary',
+        'command_id': isA<String>(),
       });
     },
   );
@@ -144,6 +146,7 @@ void main() {
         'id': 'crewmate-1',
         'ask_id': 'ask-fixture-1',
         'key': 'stg',
+        'command_id': isA<String>(),
       });
     },
   );
@@ -171,5 +174,21 @@ void main() {
     await settle(t);
     expect(rec.answers(), hasLength(1));
     expect(find.textContaining('ask-fixture-1'), findsWidgets);
+  });
+
+  // #682: the answer of a card is one action. When the server refuses (or the line drops) and the owner taps
+  // again, the second send carries the id of the first, so hostd that did take the first answers instead of acting
+  // twice.
+  testWidgets('a retried tap reuses its command id', (t) async {
+    final rec = await _pump(t, _task());
+    await t.tap(find.text('Staging'));
+    await settle(t);
+    await t.tap(find.text('Staging'));
+    await settle(t);
+    final sent = rec.answers();
+    expect(sent, hasLength(2));
+    final first = sent[0]['args']['command_id'];
+    expect(first, isA<String>());
+    expect(sent[1]['args']['command_id'], first);
   });
 }

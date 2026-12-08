@@ -18,6 +18,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/action/action_parts.dart';
 import 'package:atlas_mobile/features/crew/chat/action/choose_action.dart';
+import 'package:atlas_mobile/features/crew/command_id.dart';
 import 'package:atlas_mobile/features/crew/chat/action/engine_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/github_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/retry_action.dart';
@@ -89,12 +90,17 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
               crewmateId: widget.crewmateId,
             )
           : const <Map<String, dynamic>>[];
-      final resp = await mux.call('crewmate_action_answer', {
-        'id': widget.crewmateId,
-        'task': widget.task.id,
-        'value': value,
-        if (attachments.isNotEmpty) 'attachments': attachments,
-      });
+      // A card takes one answer, so its task names the action (never the value: it can be a secret).
+      final resp = await withCommandId(
+        'action:${widget.crewmateId}:${widget.task.id}',
+        (commandId) => mux.call('crewmate_action_answer', {
+          'id': widget.crewmateId,
+          'task': widget.task.id,
+          'value': value,
+          if (attachments.isNotEmpty) 'attachments': attachments,
+          'command_id': commandId,
+        }),
+      );
       if (resp['ok'] != true) {
         throw StateError(resp['error'] as String? ?? 'the server refused');
       }
@@ -151,10 +157,14 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
     setState(() => _error = null);
     try {
       final mux = await requireMuxOf(ref, widget.device);
-      await mux.call('crewmate_cancel', {
-        'id': widget.crewmateId,
-        'task': widget.task.id,
-      });
+      await withCommandId(
+        'cancel:${widget.crewmateId}:${widget.task.id}',
+        (commandId) => mux.call('crewmate_cancel', {
+          'id': widget.crewmateId,
+          'task': widget.task.id,
+          'command_id': commandId,
+        }),
+      );
     } on DeviceUnavailable catch (e) {
       if (mounted) setState(() => _error = e.message);
       return;

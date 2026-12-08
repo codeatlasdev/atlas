@@ -364,8 +364,18 @@ impl TelegramBridge {
             .await;
             return;
         };
-        self.create_task(chat_id, &name, text, &[], false, true)
-            .await;
+        self.create_task(
+            chat_id,
+            &name,
+            text,
+            &[],
+            super::Marks {
+                ui: false,
+                dictated: true,
+                command_id: None,
+            },
+        )
+        .await;
     }
 
     /// Replace the text of a message of ours, which also takes its buttons away.

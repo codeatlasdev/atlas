@@ -312,13 +312,15 @@ void main() {
       expect(find.text('Deny'), findsOneWidget);
       await t.tap(find.text('Allow once'));
       await settle(t);
-      expect(_computer.calls('agent_approve'), [
-        {
-          'pane': 'crew:crewmate-2:task-n2',
-          'req': 'crewmate-approval-1',
-          'allow': true,
-        },
-      ]);
+      final sent = _computer.calls('agent_approve').single;
+      expect(sent['pane'], 'crew:crewmate-2:task-n2');
+      expect(sent['req'], 'crewmate-approval-1');
+      expect(sent['allow'], true);
+      expect(
+        sent['command_id'],
+        isA<String>().having((s) => s, 'id', isNotEmpty),
+      );
+      expect(sent.containsKey('scope'), isFalse);
       expect(find.text('Allow once'), findsNothing, reason: 'answered');
       await _unmount(t);
     });

@@ -86,6 +86,8 @@ mod capture;
 #[cfg(unix)]
 mod clean_tree;
 #[cfg(unix)]
+mod command_ids;
+#[cfg(unix)]
 mod concurrency;
 #[cfg(unix)]
 mod crewmate_state;

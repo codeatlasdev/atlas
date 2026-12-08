@@ -309,22 +309,26 @@ fn grant_key(call: &Call) -> String {
 
 // ── paths ────────────────────────────────────────────────────────────────────
 
+/// The keys of a call's input that hold one file name, and those that hold a list of them ([`paths_of`]).
+pub(crate) const PATH_KEYS: [&str; 6] = [
+    "file_path",
+    "path",
+    "notebook_path",
+    "filePath",
+    "target_file",
+    "file",
+];
+pub(crate) const PATH_LIST_KEYS: [&str; 2] = ["paths", "files"];
+
 /// The file names a call's input gives: the usual keys, and for omp's `edit` the headers of its patch text.
 pub(crate) fn paths_of(input: &Value) -> Vec<String> {
     let mut out = vec![];
-    for key in [
-        "file_path",
-        "path",
-        "notebook_path",
-        "filePath",
-        "target_file",
-        "file",
-    ] {
+    for key in PATH_KEYS {
         if let Some(p) = input[key].as_str() {
             out.push(p.to_string());
         }
     }
-    for key in ["paths", "files"] {
+    for key in PATH_LIST_KEYS {
         if let Some(list) = input[key].as_array() {
             out.extend(list.iter().filter_map(|p| p.as_str().map(str::to_string)));
         }
@@ -775,7 +779,9 @@ pub(crate) async fn decide(
                   comment: Option<&str>,
                   req: Option<&str>,
                   voice: Option<&str>,
-                  rule: Option<&str>| {
+                  rule: Option<&str>,
+                  // For an answer: whether it named the call it was given for (`action_hash`) and that was the one.
+                  hash_bound: Option<bool>| {
         let mut f = Map::new();
         if let Some(r) = req {
             f.insert("req".into(), json!(r));
@@ -808,6 +814,9 @@ pub(crate) async fn decide(
         if let Some(c) = comment {
             f.insert("comment".into(), json!(c));
         }
+        if let Some(b) = hash_bound {
+            f.insert("hash_bound".into(), json!(b));
+        }
         // Spoken, not tapped: the transcript is what was heard, so an audit can tell what the owner said.
         if let Some(t) = voice {
             f.insert("via".into(), json!("voice"));
@@ -821,7 +830,7 @@ pub(crate) async fn decide(
     let mut reply;
     match classify_pane(hub, pane, payload) {
         Auto::Allow(source) => {
-            record(true, source, None, None, None, None, None, None);
+            record(true, source, None, None, None, None, None, None, None);
             reply = Reply {
                 allow: Some(true),
                 message: None,
@@ -829,7 +838,17 @@ pub(crate) async fn decide(
             };
         }
         Auto::Rule(hit) if hit.effect == Effect::Allow => {
-            record(true, "policy", None, None, None, None, None, Some(&hit.id));
+            record(
+                true,
+                "policy",
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(&hit.id),
+                None,
+            );
             reply = Reply {
                 allow: Some(true),
                 message: None,
@@ -837,7 +856,17 @@ pub(crate) async fn decide(
             };
         }
         Auto::Rule(hit) if hit.effect == Effect::Deny => {
-            record(false, "policy", None, None, None, None, None, Some(&hit.id));
+            record(
+                false,
+                "policy",
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(&hit.id),
+                None,
+            );
             reply = Reply::deny(hit.feedback());
         }
         held => {
@@ -888,6 +917,7 @@ pub(crate) async fn decide(
                     None,
                     None,
                     rule_id.as_deref(),
+                    None,
                 );
                 notify_unanswered(hub, &crewmate_id, &task_id, &tool);
                 return finish(
@@ -961,6 +991,7 @@ pub(crate) async fn decide(
                                     comment: None,
                                     source,
                                     voice: None,
+                                    hash_bound: false,
                                 },
                             );
                         }
@@ -1015,6 +1046,8 @@ pub(crate) async fn decide(
                         Some(&req),
                         a.voice.as_deref(),
                         named,
+                        // Only a person's answer can carry (or lack) the hash of the call it was given for.
+                        (a.source == "person").then_some(a.hash_bound),
                     );
                     approval_records::decided(
                         &hub.crew.store,
@@ -1022,6 +1055,7 @@ pub(crate) async fn decide(
                         &held,
                         if a.allow { "allow" } else { "deny" },
                         &Actor::of_decision(a.source, Some(&a.by), named),
+                        (a.source == "person").then_some(a.hash_bound),
                     );
                     reply = if a.allow {
                         Reply {
@@ -1052,6 +1086,7 @@ pub(crate) async fn decide(
                         Some(&req),
                         None,
                         rule_id.as_deref(),
+                        None,
                     );
                     approval_records::expired(&hub.crew.store, &crewmate_id, &held, "timeout");
                     notify_unanswered(hub, &crewmate_id, &task_id, &tool);

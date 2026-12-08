@@ -102,6 +102,9 @@ pub struct Answer {
     pub source: &'static str,
     /// The transcript this answer was spoken as (`via: voice` in the audit), at most [`MAX_TRANSCRIPT`] characters.
     pub voice: Option<String>,
+    /// The answer named the call it was given for (`action_hash`) and it was the call that waited: the audit and
+    /// the approval record say so, so an answer bound to nothing is visible.
+    pub hash_bound: bool,
 }
 
 impl Answer {
@@ -114,6 +117,7 @@ impl Answer {
             comment: None,
             source: "person",
             voice: None,
+            hash_bound: false,
         }
     }
 }

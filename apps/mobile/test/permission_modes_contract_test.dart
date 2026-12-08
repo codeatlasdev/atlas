@@ -289,8 +289,8 @@ void main() {
   group('the audit of a decision and of a switch — real entries', () {
     test('a decision names the tool, who answered and how', () {
       final e = AuditEntry.fromJson(_modes('audit_approval_decision'));
-      expect(e.summary, 'Allowed Write (answered by desktop)');
-      expect(e.summaryIn(_pt), 'Permitido: Write (respondido por desktop)');
+      expect(e.summary, 'Allowed Write (by the owner (desktop))');
+      expect(e.summaryIn(_pt), 'Permitido: Write (pelo dono (desktop))');
     });
 
     test('a decision by the mode, by a grant, by a rail and by timeout', () {

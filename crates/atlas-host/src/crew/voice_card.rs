@@ -133,6 +133,8 @@ pub(crate) fn approve(
             comment: None,
             source: "person",
             voice: Some(clip(transcript)),
+            // hostd read the held call itself; no hash came from the client.
+            hash_bound: false,
         },
     )?;
     Ok(json!({"verdict": if allow { "allow" } else { "deny" }}))

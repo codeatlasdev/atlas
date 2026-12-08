@@ -37,6 +37,7 @@
       "crewmate_id": "crewmate-fixture",
       "decision": "allow",
       "device": "desktop",
+      "hash_bound": false,
       "kind": "approval_decision",
       "req": "req-fixture",
       "seq": 10,

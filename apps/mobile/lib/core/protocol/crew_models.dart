@@ -143,6 +143,10 @@ enum CrewmateStatusAction {
   final String command;
 }
 
+/// The `info.caps` entry of a crew server that binds an answer to the call it was given for (`agent_approve
+/// {action_hash}`) and keeps approval records (#688). An older one would drop the hash without a word.
+const approvalRecordsCap = 'approval_records';
+
 /// The `info.caps` entry of a crew server that knows crewmate statuses and their commands.
 const crewmateStatusCap = 'crewmate_status';
 

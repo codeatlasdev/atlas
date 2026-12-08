@@ -9,6 +9,7 @@
     "crewmate_id": "crewmate-fixture",
     "decision": "allow",
     "device": "desktop",
+    "hash_bound": false,
     "kind": "approval_decision",
     "rail": "protected_path",
     "req": "req-fixture",

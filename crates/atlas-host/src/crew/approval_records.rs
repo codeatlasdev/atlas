@@ -22,8 +22,9 @@
 //! 2. the tool name, lower-cased;
 //! 3. the file paths the call names ([`paths_of`]), relative ones resolved against the work tree (`.` and `..`
 //!    removed, nothing touched on disk), sorted and deduplicated;
-//! 4. every other string the input holds and every argv list joined with spaces ([`commands_of`]), walking the
-//!    objects with their keys sorted, so key order never changes it;
+//! 4. every other string the input holds with the key path that holds it (`.command=ls -la`, `.args[1]=x`: the same
+//!    text under another key is another call), and every list of strings also as the argv it joins, walking the
+//!    objects with their keys sorted, so key order never changes it; the strings under a path key are those of 3;
 //! 5. the numbers, booleans and nulls of the input, each with its key path.
 //!
 //! Every field is separated by a NUL byte. It is computed once, when the call is held, and travels in the
@@ -44,7 +45,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use super::actor::Actor;
-use super::approval::{commands_of, paths_of, resolve};
+use super::approval::{PATH_KEYS, PATH_LIST_KEYS, paths_of, resolve};
 use super::hub::CrewHub;
 use super::store::{CrewStore, jsonl, now_s};
 
@@ -77,13 +78,10 @@ pub(crate) fn action_hash(tool: &str, input: &Value, work: Option<&Path>) -> Str
         field(format!("path:{p}").as_bytes());
     }
     let sorted = sorted(input);
+    // Every string with the key path that holds it: the same text under another key is another call. The file
+    // names under a path key are in the hash normalized (above), not as typed.
     let mut strings = vec![];
-    // A path is in the hash normalized (above), not as typed: `./a.rs` and `a.rs` are the same file.
-    commands_of(&sorted, &mut |s| {
-        if !raw.iter().any(|p| p == s) {
-            strings.push(s.to_string());
-        }
-    });
+    strings_of(&sorted, "", true, &mut strings);
     for s in &strings {
         field(format!("str:{s}").as_bytes());
     }
@@ -93,6 +91,30 @@ pub(crate) fn action_hash(tool: &str, input: &Value, work: Option<&Path>) -> Str
         field(format!("val:{s}").as_bytes());
     }
     hex::encode(&h.finalize()[..16])
+}
+
+/// The strings of `v` as `key.path=text` (an array index is `[n]`), a list of strings also as the argv it joins (`path[argv]`). `top`: `v` is the
+/// call's input, whose path keys are left out.
+fn strings_of(v: &Value, path: &str, top: bool, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => out.push(format!("{path}={s}")),
+        Value::Array(a) => {
+            let argv: Option<Vec<&str>> = a.iter().map(Value::as_str).collect();
+            if let Some(argv) = argv {
+                out.push(format!("{path}[argv]={}", argv.join(" ")));
+            }
+            a.iter()
+                .enumerate()
+                .for_each(|(i, x)| strings_of(x, &format!("{path}[{i}]"), false, out));
+        }
+        Value::Object(o) => o
+            .iter()
+            .filter(|(k, _)| {
+                !(top && (PATH_KEYS.contains(&k.as_str()) || PATH_LIST_KEYS.contains(&k.as_str())))
+            })
+            .for_each(|(k, x)| strings_of(x, &format!("{path}.{k}"), false, out)),
+        _ => {}
+    }
 }
 
 /// `v` with the keys of every object in sorted order, whatever order `serde_json` keeps.
@@ -161,14 +183,21 @@ impl Held<'_> {
 }
 
 fn append(store: &CrewStore, crewmate: &str, line: Map<String, Value>) {
+    append_capped(store, crewmate, line, MAX_BYTES);
+}
+
+/// [`append`] with the size a file is cut back at (a test makes it small).
+fn append_capped(store: &CrewStore, crewmate: &str, line: Map<String, Value>, max_bytes: u64) {
     let path = store.crewmate_dir(crewmate).join(FILE);
     let text = Value::Object(line).to_string();
+    let lock = lock_for(&path);
+    let _one_at_a_time = lock.lock();
     // A failure is logged, never raised: the record must not stop the work it records, nor fail silently.
     let res = std::fs::create_dir_all(store.crewmate_dir(crewmate))
         .and_then(|()| jsonl::append_line(&path, &text, true))
         .and_then(|len| {
-            if len > MAX_BYTES {
-                jsonl::trim_to_tail(&path, MAX_BYTES, MAX_BYTES / 2)?;
+            if len > max_bytes {
+                jsonl::trim_to_tail(&path, max_bytes, max_bytes / 2)?;
             }
             Ok(())
         });
@@ -178,14 +207,39 @@ fn append(store: &CrewStore, crewmate: &str, line: Map<String, Value>) {
     }
 }
 
+/// One lock per `approvals.jsonl`: an append and the cut that follows it run one at a time (the cut reads the tail and
+/// renames a new file over the old: a line appended in between would be lost).
+fn lock_for(path: &Path) -> std::sync::Arc<parking_lot::Mutex<()>> {
+    static LOCKS: std::sync::OnceLock<
+        parking_lot::Mutex<HashMap<std::path::PathBuf, std::sync::Arc<parking_lot::Mutex<()>>>>,
+    > = std::sync::OnceLock::new();
+    LOCKS
+        .get_or_init(Default::default)
+        .lock()
+        .entry(path.to_path_buf())
+        .or_default()
+        .clone()
+}
+
 /// A call is held for a person.
 pub(crate) fn asked(store: &CrewStore, crewmate: &str, held: &Held) {
     append(store, crewmate, held.line("asked"));
 }
 
-/// The wait ended with an answer: `decision` is `allow` or `deny`, `by` who or what decided.
-pub(crate) fn decided(store: &CrewStore, crewmate: &str, held: &Held, decision: &str, by: &Actor) {
+/// The wait ended with an answer: `decision` is `allow` or `deny`, `by` who or what decided. `hash_bound`: for a
+/// person's answer, whether it named the call it was given for.
+pub(crate) fn decided(
+    store: &CrewStore,
+    crewmate: &str,
+    held: &Held,
+    decision: &str,
+    by: &Actor,
+    hash_bound: Option<bool>,
+) {
     let mut m = held.line("decided");
+    if let Some(b) = hash_bound {
+        m.insert("hash_bound".into(), b.into());
+    }
     m.insert("decision".into(), decision.into());
     m.insert("decided_by".into(), by.to_value());
     m.insert("decided_at".into(), now_s().into());
@@ -383,5 +437,81 @@ mod tests {
             Some(Path::new("/w/two")),
         );
         assert_ne!(here, there);
+    }
+
+    #[test]
+    fn a_string_is_bound_to_the_key_that_holds_it() {
+        // The same text under another key is another call.
+        assert_ne!(
+            hash("Bash", json!({"a": "x"})),
+            hash("Bash", json!({"b": "x"}))
+        );
+        assert_ne!(
+            hash("Task", json!({"from": "main", "to": "dev"})),
+            hash("Task", json!({"from": "dev", "to": "main"}))
+        );
+        // Nested, and inside a list of objects.
+        assert_ne!(
+            hash("T", json!({"x": {"a": "v"}})),
+            hash("T", json!({"x": {"b": "v"}}))
+        );
+        assert_ne!(
+            hash("T", json!({"x": [{"a": "v"}]})),
+            hash("T", json!({"x": [{"b": "v"}]}))
+        );
+        // A path under a path key is still compared as the file, whatever way it is written.
+        assert_eq!(
+            hash("Edit", json!({"file_path": "src/a.rs", "old": "x"})),
+            hash("Edit", json!({"file_path": "./src/a.rs", "old": "x"}))
+        );
+    }
+
+    // `append` and the cut that follows it (past the cap the file is cut back to its newest half) run one at a time
+    // per crewmate: a line appended between the cut's read and its rename was lost. Tasks of one crewmate decide at
+    // once (#802). Cutting removes only the oldest lines, so each writer's lines the file still holds are an unbroken run.
+    #[test]
+    fn concurrent_decisions_of_one_crewmate_lose_no_line_to_the_cut() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(CrewStore::new(tmp.path()));
+        let writers = 8;
+        let lines = 400;
+        let threads: Vec<_> = (0..writers)
+            .map(|w| {
+                let store = store.clone();
+                std::thread::spawn(move || {
+                    for n in 0..lines {
+                        let mut m = Map::new();
+                        m.insert("w".into(), w.into());
+                        m.insert("n".into(), n.into());
+                        m.insert("pad".into(), "p".repeat(2000).into());
+                        // Past 512 KiB the file is cut back to its newest 256 KiB: a cut reads and rewrites
+                        // hundreds of KiB, a window other writers land in.
+                        append_capped(&store, "c1", m, 512 * 1024);
+                    }
+                })
+            })
+            .collect();
+        threads.into_iter().for_each(|t| t.join().unwrap());
+        let kept: Vec<Value> = jsonl::read_lines(&store.crewmate_dir("c1").join(FILE))
+            .iter()
+            .map(|l| serde_json::from_str(l).expect("every line whole"))
+            .collect();
+        assert!(
+            kept.len() > 10,
+            "the cut keeps the newest half, not nothing"
+        );
+        for w in 0..writers {
+            let mut mine: Vec<u64> = kept
+                .iter()
+                .filter(|l| l["w"] == w)
+                .map(|l| l["n"].as_u64().unwrap())
+                .collect();
+            mine.sort_unstable();
+            // A writer that finished early may have been cut away whole; what is left of it is an unbroken run.
+            assert!(
+                mine.windows(2).all(|p| p[1] == p[0] + 1),
+                "writer {w}: a line in the middle was lost: {mine:?}"
+            );
+        }
     }
 }

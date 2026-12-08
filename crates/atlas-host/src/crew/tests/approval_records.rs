@@ -56,11 +56,15 @@ async fn an_answer_for_another_call_is_refused_and_the_same_answer_with_the_righ
         .await
         .unwrap_err();
     assert_eq!(code_of(&refused), "crew.approval.stale", "{refused:#}");
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Nothing was resolved: the refusal came back before any answer could have been sent, and hostd still lists
+    // the call as waiting.
+    let waiting = rig.pending().await;
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert_eq!(waiting[0]["req"], ev["req"]);
     assert!(!call.is_finished(), "the call still waits for a person");
-    assert_eq!(rig.pending().await.len(), 1);
 
     // What was shown is what is answered.
+    let first_req = ev["req"].clone();
     approve_showing(&rig.client, &ev, true, hash).await.unwrap();
     assert_eq!(call.await.unwrap(), json!({"behavior": "allow"}));
 
@@ -68,6 +72,28 @@ async fn an_answer_for_another_call_is_refused_and_the_same_answer_with_the_righ
     let (call, ev) = rig.held("t1", "Bash", bash("cargo build")).await;
     rig.answer(&ev, false, None, None).await;
     assert_eq!(call.await.unwrap()["behavior"], "deny");
+
+    // The audit and the record say which answers carried the hash (an unbound one is visible).
+    let decisions = rig.audit("approval_decision").await;
+    let bound = |req: &Value| {
+        decisions
+            .iter()
+            .find(|d| d["req"] == *req)
+            .map(|d| d["hash_bound"].clone())
+            .unwrap_or_else(|| panic!("no decision of {req}: {decisions:?}"))
+    };
+    assert_eq!(bound(&first_req), true, "{decisions:?}");
+    assert_eq!(bound(&ev["req"]), false, "{decisions:?}");
+    let lines = records(&rig.dir, &rig.id);
+    let decided_bound = |req: &Value| {
+        lines
+            .iter()
+            .find(|l| l["id"] == *req && l["event"] == "decided")
+            .map(|l| l["hash_bound"].clone())
+            .unwrap()
+    };
+    assert_eq!(decided_bound(&first_req), true, "{lines:?}");
+    assert_eq!(decided_bound(&ev["req"]), false, "{lines:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -207,6 +233,20 @@ async fn ask_hook(dir: &std::path::Path, pane: &str, command: &str) -> String {
     r.split("\r\n\r\n").nth(1).unwrap_or_default().to_string()
 }
 
+/// Wait until the old hostd of `dir` has let go of its lock (it is gone, and a new one can start): polled on the
+/// lock itself, never a guessed pause.
+async fn gone(dir: &std::path::Path) {
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    // Taking the lock and dropping it at once leaves it free for the next hostd.
+    while crate::server::lock_pid(dir).is_err() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the old hostd is still there"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 async fn pending_req(client: &HostClient) -> Value {
     for _ in 0..400 {
         let st = client.call("agent_status_all", json!({})).await.unwrap();
@@ -238,7 +278,7 @@ async fn a_restart_mid_approval_yields_one_ask_marked_as_asked_again_and_only_fo
     client.call("shutdown", json!({})).await.ok();
     drop(client);
     first.abort();
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    gone(&dir).await;
 
     // The resumed task makes a different call first: it is a new question, not the interrupted one.
     let client = daemon(&dir).await;
@@ -316,4 +356,67 @@ async fn a_restart_mid_approval_yields_one_ask_marked_as_asked_again_and_only_fo
     assert_eq!(of(&ev["req"], "asked")["reasked_of"], old["req"]);
     assert_eq!(of(&ev["req"], "decided")["decision"], "allow");
     client.call("shutdown", json!({})).await.ok();
+}
+
+// ── Telegram ─────────────────────────────────────────────────────────────────
+
+fn tap(data: &str) -> Value {
+    json!({"callback_query": {"message": {"chat": {"id": 42}, "message_id": 7}, "data": data}})
+}
+
+// The buttons of a message sent before this hostd carry no hash (`a:<req>:1`), the ones sent now do
+// (`a:<req>:1:<hash>`): both answer, and a tap for another call than the one that waits is refused and leaves the
+// call waiting. Through the bridge's own update handler, as a tap arrives.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_telegram_tap_answers_with_an_old_button_or_the_right_hash_and_is_refused_with_another() {
+    let rig = rig("claude", "ask").await;
+    let hub = hub_of(&rig.dir).await;
+    let telegram = &hub.crew.telegram;
+
+    // An old button (no hash): answered, as before.
+    let (call, ev) = rig.held("t1", "Bash", bash("make a")).await;
+    telegram
+        .handle_update(&tap(&format!("a:{}:0", ev["req"].as_str().unwrap())))
+        .await;
+    assert_eq!(call.await.unwrap()["behavior"], "deny");
+
+    // A new button with the hash of the call: answered.
+    let (call, ev) = rig.held("t1", "Bash", bash("make b")).await;
+    let (req, hash) = (
+        ev["req"].as_str().unwrap(),
+        ev["action_hash"].as_str().unwrap(),
+    );
+    telegram
+        .handle_update(&tap(&format!("a:{req}:1:{hash}")))
+        .await;
+    assert_eq!(call.await.unwrap(), json!({"behavior": "allow"}));
+
+    // A new button whose hash is another call's: refused, and the call still waits for the right answer.
+    let (call, ev) = rig.held("t1", "Bash", bash("make c")).await;
+    let req = ev["req"].as_str().unwrap();
+    telegram
+        .handle_update(&tap(&format!("a:{req}:1:{WRONG}")))
+        .await;
+    let waiting = rig.pending().await;
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    assert!(!call.is_finished());
+    let hash = ev["action_hash"].as_str().unwrap();
+    telegram
+        .handle_update(&tap(&format!("a:{req}:0:{hash}")))
+        .await;
+    assert_eq!(call.await.unwrap()["behavior"], "deny");
+
+    // Who answered is the chat, and whether the hash came with it is on record (oldest first).
+    let decisions = rig.audit("approval_decision").await;
+    assert_eq!(decisions.len(), 3, "{decisions:?}");
+    assert!(
+        decisions.iter().all(|d| d["device"] == "telegram:42"),
+        "{decisions:?}"
+    );
+    let bound: Vec<&Value> = decisions.iter().rev().map(|d| &d["hash_bound"]).collect();
+    assert_eq!(
+        bound,
+        [&json!(false), &json!(true), &json!(true)],
+        "{decisions:?}"
+    );
 }

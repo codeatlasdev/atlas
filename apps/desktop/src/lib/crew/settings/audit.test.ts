@@ -44,7 +44,8 @@ describe("auditSummary: one line per entry, from the keys hostd really sends", (
 	});
 
 	test("an approval decision says allow/deny, the tool and who answered", () => {
-		expect(auditSummary(by("approval_decision"))).toBe("Allowed Bash (answered by desktop)");
+		// The person, as the actor says it (the owner, on a device), not only the device.
+		expect(auditSummary(by("approval_decision"))).toBe("Allowed Bash (by the owner (desktop))");
 	});
 
 	test("an approval nobody answered says so", () => {
@@ -83,9 +84,19 @@ describe("auditSummary: one line per entry, from the keys hostd really sends", (
 	});
 
 	test("phone and telegram answerers are named readably", () => {
-		const e = { ...by("approval_decision"), decision: "deny", device: "phone:abcdef1234567890" };
-		expect(auditSummary(e)).toBe("Denied Bash (answered by phone abcdef12…)");
-		expect(auditSummary({ ...e, device: "telegram:42" })).toBe("Denied Bash (answered by Telegram chat 42)");
+		const person = (device) => ({ kind: "person", id: "owner", device });
+		const e = {
+			...by("approval_decision"),
+			decision: "deny",
+			device: "phone:abcdef1234567890",
+			actor: person("phone:abcdef1234567890"),
+		};
+		expect(auditSummary(e)).toBe("Denied Bash (by the owner (phone abcdef12…))");
+		expect(auditSummary({ ...e, device: "telegram:42", actor: person("telegram:42") })).toBe(
+			"Denied Bash (by the owner (Telegram chat 42))",
+		);
+		// A line from a server before `actor` has the device only.
+		expect(auditSummary({ ...e, actor: undefined })).toBe("Denied Bash (answered by phone abcdef12…)");
 	});
 
 	test("a config change shows field, before and after", () => {

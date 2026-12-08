@@ -32,6 +32,7 @@ import {
 import {
 	DEFAULT_POLICY,
 	approveArgs,
+	hasApprovalRecordsCap,
 	parsePolicy,
 	type ApprovalAnswer,
 	type CrewPolicy,
@@ -76,6 +77,8 @@ interface ServerEntry {
 	paused?: boolean;
 	/** The server lists `crewmate_status` in `info.caps`; absent until read (and again after a failed refresh). */
 	statusCap?: boolean;
+	/** The server lists `approval_records` in `info.caps`: an answer carries the hash of the call it was given for. */
+	approvalRecordsCap?: boolean;
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
 	policy?: CrewPolicy;
 	/** The crew groups of this server (`group_list`); empty on a server without groups. */
@@ -543,7 +546,8 @@ class CrewStore {
 	async approve(paneKey: string, req: string, answer: ApprovalAnswer): Promise<void> {
 		if (!this.selected) return;
 		const { hostKey } = this.selected;
-		const args = approveArgs(paneKey, req, answer);
+		const bound = this.servers.find((h) => h.key === hostKey)?.approvalRecordsCap === true;
+		const args = approveArgs(paneKey, req, answer, bound);
 		await withCommandId(`approve:${hostKey}:${req}`, (command_id) =>
 			hostCall("agent_approve", { ...hostArgs(hostKey), ...args, command_id }),
 		);
@@ -650,20 +654,29 @@ class CrewStore {
 			// Keep the crewmates we last saw: a crew server that restarted (redeploy, reboot) must not make the crew vanish
 			// from the sidebar; say why instead, and the next refresh brings it back.
 			// The capabilities are read again once it is back: it may have been upgraded meanwhile.
-			this.servers[idx] = { ...this.servers[idx], ok: false, error: errText(e), statusCap: undefined };
+			this.servers[idx] = {
+				...this.servers[idx],
+				ok: false,
+				error: errText(e),
+				statusCap: undefined,
+				approvalRecordsCap: undefined,
+			};
 		}
 	}
 
 	/** Whether the server has crewmate statuses (`info.caps`); an unreadable `info` leaves it unknown, read again next refresh. */
 	private async loadStatusCap(key: string): Promise<void> {
 		let statusCap: boolean;
+		let approvalRecordsCap: boolean;
 		try {
-			statusCap = hasStatusCap((await hostCall<{ caps?: unknown }>("info", hostArgs(key))).caps);
+			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
+			statusCap = hasStatusCap(caps);
+			approvalRecordsCap = hasApprovalRecordsCap(caps);
 		} catch {
 			return;
 		}
 		const idx = this.servers.findIndex((h) => h.key === key);
-		if (idx >= 0) this.servers[idx] = { ...this.servers[idx], statusCap };
+		if (idx >= 0) this.servers[idx] = { ...this.servers[idx], statusCap, approvalRecordsCap };
 	}
 
 	/** Read a server's crew groups (`group_list`) when it has them; a failure keeps the last list. */

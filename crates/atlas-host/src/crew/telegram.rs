@@ -634,11 +634,16 @@ impl TelegramBridge {
                 {
                     stale = hub.agents.check_action_hash(req, hash).is_err();
                     if !stale {
-                        let _ = hub.agents.approve_as(
+                        let _ = hub.agents.answer(
                             &pane,
                             req,
-                            allow,
-                            &format!("telegram:{chat_id}"),
+                            crate::agents::Answer {
+                                hash_bound: hash.is_some(),
+                                ..crate::agents::Answer::person(
+                                    allow,
+                                    &format!("telegram:{chat_id}"),
+                                )
+                            },
                         );
                     }
                 }

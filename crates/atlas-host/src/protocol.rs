@@ -104,6 +104,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `command_id` on `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` and
         // `agent_approve` (a crewmate's prompt): a repeat answers with the first result (#682).
         v.push("command_ids");
+        // `action_hash` on an `agent_approval` and on `agent_approve`, `grant_ttl_minutes` on `crew_policy_set` and
+        // `crew_policy_get`, `reasked_after_restart` on an `agent_approval`, `approvals.jsonl` (#688). A client sends
+        // the hash and the time to live only to a hostd that reports this.
+        v.push("approval_records");
     }
     v
 }
@@ -1227,7 +1231,6 @@ pub const REPLY_CODES: &[&str] = &[
     APPROVAL_UNSUPPORTED_ENGINE,
     APPROVAL_FORBIDDEN,
     APPROVAL_STALE,
-    APPROVAL_STALE,
     crate::crew::CREWMATE_ARCHIVED,
     crate::crew::github::app::EXISTS,
     crate::crew::github::app::CODE_EXPIRED,
@@ -1297,6 +1300,23 @@ pub(crate) async fn write_lines<W: tokio::io::AsyncWrite + Unpin>(
 
 #[cfg(test)]
 mod tests {
+    // A code listed twice shows twice in the catalog test and the fixture: each is listed once.
+    #[test]
+    fn every_reply_code_is_listed_once() {
+        let mut seen = std::collections::HashSet::new();
+        for code in REPLY_CODES {
+            assert!(seen.insert(*code), "{code} is in REPLY_CODES twice");
+        }
+    }
+
+    // The approval records (#688) are reported so a client sends `action_hash` and `grant_ttl_minutes` only to a
+    // hostd that knows them (an older one would drop them without a word).
+    #[test]
+    fn a_crew_server_reports_the_approval_records_cap_and_no_other_hostd_does() {
+        assert!(caps(true).contains(&"approval_records"));
+        assert!(!caps(false).contains(&"approval_records"));
+    }
+
     use super::*;
 
     #[test]

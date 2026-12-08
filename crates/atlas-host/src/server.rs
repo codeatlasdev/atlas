@@ -1232,6 +1232,7 @@ pub(crate) async fn answer(
                         crate::agents::Answer {
                             scope,
                             comment,
+                            hash_bound: action_hash.is_some(),
                             ..crate::agents::Answer::person(allow, &hub.origin_of(conn_id))
                         },
                     )

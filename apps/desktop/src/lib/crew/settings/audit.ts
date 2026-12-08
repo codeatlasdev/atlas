@@ -257,7 +257,9 @@ export function auditSummary(e: AuditEntry): string {
 								? answerer("none")
 								: e.source === "policy" && e.rule
 									? m.crew_settings_audit_actor_policy({ rule: e.rule })
-									: answerer(e.device ?? (typeof e.by === "string" ? e.by : undefined));
+									: e.actor?.kind === "person"
+										? actorText(e.actor)
+										: answerer(e.device ?? (typeof e.by === "string" ? e.by : undefined));
 			if (e.source === "timeout") return m.crew_settings_audit_decision_timed_out({ tool, answer });
 			switch (e.decision) {
 				case "allow":

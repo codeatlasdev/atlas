@@ -101,6 +101,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("group_config");
         // `crew_policy_get`, `crew_policy_set`, `rule` on an `agent_approval`, `started_by` on a task (#681).
         v.push("crew_policy");
+        // The `notify` section of the crew policy (`crew_policy_get` replies with it, `crew_policy_set` takes it): who
+        // hears which category of report, quiet hours, the burst window and the rate per crewmate; `task_failed`,
+        // `budget` and `digest` push kinds (#691).
+        v.push("crew_notify");
         // `command_id` on `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` and
         // `agent_approve` (a crewmate's prompt): a repeat answers with the first result (#682).
         v.push("command_ids");
@@ -1051,11 +1055,17 @@ pub enum HostCmd {
     /// for a phone. Audited as `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`;
     /// calls waiting for a person are decided again at once. A valid write repairs an unreadable file. Replies as
     /// `crew_policy_get` does.
+    ///
+    /// `notify` (cap `crew_notify`, crew scope only: `hostd.invalid_argument` for another scope) is the section of the
+    /// crew's file that says who hears what (`crew::notify::policy`); left out, it stays as it is, `{}` goes back to
+    /// the defaults. `crew_policy_get` replies with it as `notify` (`{}` when the file has none).
     CrewPolicySet {
         scope: String,
         #[serde(default)]
         id: Option<String>,
         rules: Vec<serde_json::Value>,
+        #[serde(default)]
+        notify: Option<serde_json::Value>,
     },
     /// Write crew-level reply-summary settings.
     #[serde(rename = "crew_settings_set")]

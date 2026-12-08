@@ -36,7 +36,10 @@ type registerReq struct {
 
 var kindBody = map[string]string{
 	"task_done":       "A crewmate finished a task",
+	"task_failed":     "A crewmate's task failed",
 	"needs_you":       "A crewmate needs you",
+	"budget":          "A crewmate hit its budget",
+	"digest":          "Your crew has a summary",
 	"agent_done":      "An agent finished",
 	"agent_needs_you": "An agent needs you",
 }

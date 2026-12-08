@@ -142,13 +142,20 @@ pub(super) async fn wait_for_action_answer(
     }
 }
 
-/// Park `task` as WaitingAction with `action`, store, and broadcast.
+/// Park `task` as WaitingAction with `action`, store, broadcast, and tell the owner (`notify`).
 pub(super) fn park_task(hub: &Hub, crewmate: &Crewmate, task: &mut Task, action: TaskAction) {
     task.state = TaskState::WaitingAction;
     task.action = Some(action);
     // A parked task the log does not know would come back as "running" after a restart; say so.
     let _ = persist(hub, &crewmate.id, task);
     broadcast_task(hub, &crewmate.id, task);
+    // Every card reaches a person through the one notification path: Telegram, and the phones that are away.
+    if let Some(action) = task.action.as_ref() {
+        crate::crew::notify::notify(
+            hub,
+            crate::crew::notify::Report::parked(&crewmate.id, &crewmate.name, task, action),
+        );
+    }
 }
 
 /// The owner's answer to the card was taken: the task is running again, stored and broadcast, so every client

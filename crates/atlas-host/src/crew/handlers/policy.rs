@@ -4,6 +4,7 @@
 
 use serde_json::{Value, json};
 
+use crate::crew::notify::policy::Policy;
 use crate::crew::policy::{self, Rule, Scope, defaults, rule};
 use crate::crew::store::groups::valid_id;
 use crate::protocol::{Failure, invalid_argument};
@@ -59,11 +60,12 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
 
 /// What both commands reply: the file's rules as stored, the shipped defaults, the files that exist.
 fn reply(hub: &Hub, scope: &Scope) -> Value {
-    let (rules, error) = match hub.crew.policy.load(scope) {
-        policy::Loaded::Missing => (vec![], None),
-        policy::Loaded::Ok(f) => (f.rules, None),
-        policy::Loaded::Unreadable(e) => (vec![], Some(e)),
+    let (rules, notify, error) = match hub.crew.policy.load(scope) {
+        policy::Loaded::Missing => (vec![], None, None),
+        policy::Loaded::Ok(f) => (f.rules, f.notify, None),
+        policy::Loaded::Unreadable(e) => (vec![], None, Some(e)),
     };
+    let notify = serde_json::to_value(notify.unwrap_or_default()).unwrap_or_else(|_| json!({}));
     let files: Vec<Value> = hub
         .crew
         .policy
@@ -79,6 +81,8 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "defaults": &*defaults::DEFAULTS,
         "error": error,
         "files": files,
+        // Only the crew's file carries it: `{}` when it holds no section, the defaults then apply (`crew::notify`).
+        "notify": notify,
     })
 }
 
@@ -105,10 +109,19 @@ pub(crate) fn set(
     scope: String,
     id: Option<String>,
     rules: Vec<Value>,
+    notify: Option<Value>,
     origin: &str,
 ) -> Result<Value, Failure> {
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
+    if notify.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "notify",
+            "unexpected",
+            "only the crew's policy carries notify".to_string(),
+        )
+        .into());
+    }
     let invalid = |text: String| Failure::from(invalid_argument("rules", "invalid_rule", text));
     let new = rules
         .into_iter()
@@ -118,16 +131,30 @@ pub(crate) fn set(
         })
         .collect::<Result<Vec<_>, _>>()?;
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
-    let file = rule::File::new(new);
-    file.check(false).map_err(invalid)?;
-    let old = match hub.crew.policy.load(&scope) {
-        policy::Loaded::Ok(f) => f.rules,
+    let mut file = rule::File::new(new);
+    let (old, was) = match hub.crew.policy.load(&scope) {
+        policy::Loaded::Ok(f) => (f.rules, f.notify),
         // Missing, or unreadable and about to be replaced.
-        _ => vec![],
+        _ => (vec![], None),
     };
+    // Left out, the section stays as it was: a client that edits rules does not reset it. An empty one goes back to
+    // the defaults.
+    file.notify = match notify {
+        None => was.clone(),
+        Some(v) => Some(
+            serde_json::from_value::<Policy>(v)
+                .map_err(|e| Failure::from(invalid_argument("notify", "invalid", e.to_string())))?,
+        )
+        .filter(|n| *n != Policy::default()),
+    };
+    if let Some(n) = &file.notify {
+        n.check()
+            .map_err(|e| Failure::from(invalid_argument("notify", "invalid", e)))?;
+    }
+    file.check(false).map_err(invalid)?;
     hub.crew
         .policy
-        .save(&scope, file.rules.clone())
+        .save(&scope, &file)
         .map_err(|e| format!("policy: {e}"))?;
 
     let ids = |rules: &[Rule]| rules.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
@@ -154,6 +181,7 @@ pub(crate) fn set(
             "added": added,
             "removed": removed,
             "changed": changed,
+            "notify_changed": file.notify != was,
             "by": origin,
         }),
     );

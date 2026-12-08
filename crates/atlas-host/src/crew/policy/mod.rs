@@ -241,16 +241,28 @@ impl PolicyStore {
         }
     }
 
-    /// Replace a file with `rules` (already checked by the caller), owner-only, atomically. The folders are made
+    /// Replace a file with `file` (already checked by the caller), owner-only, atomically. The folders are made
     /// 0700 on Unix: a crewmate's user cannot read or write the policy that binds it.
-    pub(crate) fn save(&self, scope: &Scope, rules: Vec<Rule>) -> std::io::Result<()> {
+    pub(crate) fn save(&self, scope: &Scope, file: &rule::File) -> std::io::Result<()> {
         let path = self.path(scope);
         if let Some(dir) = path.parent() {
             private_dir(dir)?;
         }
-        let data = serde_json::to_vec_pretty(&rule::File::new(rules))
+        let data = serde_json::to_vec_pretty(file)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         crate::paths::write_private(&path, &data)
+    }
+
+    /// Who hears what: the `notify` section of the crew's file with its defaults filled in. A file that is missing,
+    /// has no section, or cannot be read says the defaults (a notification is never held back by a policy file that
+    /// is broken: `crew_policy_get` reports the error, and calls wait for the owner under `policy.unreadable`).
+    pub(crate) fn notify_settings(&self) -> crate::crew::notify::policy::Settings {
+        match self.load(&Scope::Crew) {
+            Loaded::Ok(f) => {
+                crate::crew::notify::policy::Settings::of(f.notify.unwrap_or_default())
+            }
+            Loaded::Missing | Loaded::Unreadable(_) => Default::default(),
+        }
     }
 
     /// The files that exist, with what is wrong with each one that cannot be read.

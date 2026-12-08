@@ -181,7 +181,8 @@
     },
     "crew_policy_set": {
       "optional": [
-        "id"
+        "id",
+        "notify"
       ],
       "required": [
         "rules",

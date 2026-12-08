@@ -20,6 +20,8 @@
 //!
 //! * `version`: `1`. A file with any other version is unreadable to this hostd (it fails closed, see the module
 //!   docs of [`super`]), so a newer file never runs under a hostd that would misread it.
+//! * `notify`: who hears what, read from the crew's file only (`crew.json`); the section is described in
+//!   [`crate::crew::notify::policy`]. Left out, every default applies.
 //! * `id`: 1 to 64 characters of `A-Z a-z 0-9 . _ : -`, unique in its file. `default.` and `policy.` are
 //!   hostd's own: shipped rules ([`super::defaults`]) and the rule that holds calls while a file is unreadable.
 //! * `label`: a short name a person reads (optional). `reason`: what the agent is told when the rule denies a
@@ -204,7 +206,7 @@ pub(crate) struct Rule {
     pub reason: String,
 }
 
-/// A policy file: `{version, rules}`.
+/// A policy file: `{version, rules, notify?}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct File {
@@ -212,6 +214,9 @@ pub(crate) struct File {
     pub version: u32,
     #[serde(default)]
     pub rules: Vec<Rule>,
+    /// Who hears what (`crew::notify`): read from the crew's file only. Absent: the defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify: Option<crate::crew::notify::policy::Policy>,
 }
 
 /// The format [`File::version`] this hostd reads and writes.
@@ -233,6 +238,7 @@ impl File {
         Self {
             version: VERSION,
             rules,
+            notify: None,
         }
     }
 
@@ -261,6 +267,9 @@ impl File {
             if !seen.insert(r.id.as_str()) {
                 return Err(format!("rule {}: the id {:?} is used twice", i + 1, r.id));
             }
+        }
+        if let Some(n) = &self.notify {
+            n.check().map_err(|e| format!("notify: {e}"))?;
         }
         Ok(())
     }

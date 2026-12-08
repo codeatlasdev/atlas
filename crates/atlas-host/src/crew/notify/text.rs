@@ -1,0 +1,163 @@
+//! What Telegram reads of a [`Report`], in the server's language (`TelegramBridge::lang`): never the language of the
+//! chat or of the engine's reply. What an agent wrote (a result, a question, a reason) is passed as it is.
+
+use atlas_i18n::t_in;
+
+use super::state::{Out, Span};
+use super::{Body, Category, Report};
+use crate::crew::store::TaskAction;
+
+/// Telegram refuses a message past this many characters.
+const MAX: usize = 4000;
+
+fn cut(text: String) -> String {
+    if text.chars().count() <= MAX {
+        return text;
+    }
+    text.chars().take(MAX).collect()
+}
+
+/// The message of one report. `None` for one with nothing to say as text (an approval and the cards that carry
+/// buttons are sent by the bridge itself).
+pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
+    let name = r.crewmate.as_str();
+    let text = match &r.body {
+        Body::Outcome { result, error } => match r.category {
+            Category::Done => t_in!(
+                lang,
+                "crew_telegram_task_done",
+                name = name,
+                result = result.as_deref().unwrap_or("")
+            ),
+            Category::Failed => t_in!(
+                lang,
+                "crew_telegram_task_failed",
+                name = name,
+                error = error
+                    .clone()
+                    .unwrap_or_else(|| t_in!(lang, "crew_telegram_error_unknown"))
+            ),
+            _ => return None,
+        },
+        Body::Unanswered { tool } => t_in!(
+            lang,
+            "cmd_hostd_approval_unanswered",
+            crewmate = name,
+            tool = tool.as_str()
+        ),
+        Body::Ask { question } => t_in!(
+            lang,
+            "crew_telegram_ask",
+            name = name,
+            question = question.as_str()
+        ),
+        Body::Card(action) => parked(lang, r, action)?,
+        Body::None => r.title.clone(),
+        Body::Approval { .. } => return None,
+    };
+    Some(cut(text))
+}
+
+/// The message of a card that has no buttons: what the task waits for. `None` for the two cards the bridge sends with
+/// Override and Retry (`Refused`, `ProveUi`).
+fn parked(lang: &'static str, r: &Report, action: &TaskAction) -> Option<String> {
+    let name = r.crewmate.as_str();
+    Some(match action {
+        TaskAction::Choose { question, options } => t_in!(
+            lang,
+            "crew_telegram_parked_choose",
+            name = name,
+            question = question.as_str(),
+            options = options
+                .iter()
+                .map(|o| format!("- {o}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        TaskAction::Input { label, reason, .. } => t_in!(
+            lang,
+            "crew_telegram_parked_input",
+            name = name,
+            label = label.as_str(),
+            reason = reason.as_str()
+        ),
+        TaskAction::ProvideSecret { label, reason, .. } => t_in!(
+            lang,
+            "crew_telegram_parked_secret",
+            name = name,
+            label = label.as_str(),
+            reason = reason.as_str()
+        ),
+        TaskAction::ConnectGithub { reason } => t_in!(
+            lang,
+            "crew_telegram_parked_connect_github",
+            name = name,
+            reason = reason.as_str()
+        ),
+        TaskAction::SignInEngine { engine } => t_in!(
+            lang,
+            "crew_telegram_parked_sign_in",
+            name = name,
+            engine = engine.as_str()
+        ),
+        TaskAction::AddTrigger { reason, .. } => t_in!(
+            lang,
+            "crew_telegram_parked_add_trigger",
+            name = name,
+            reason = reason.as_str()
+        ),
+        TaskAction::Dropped { trigger_id, .. } => t_in!(
+            lang,
+            "crew_telegram_parked_dropped",
+            name = name,
+            trigger = trigger_id.as_str()
+        ),
+        TaskAction::Refused { .. } | TaskAction::ProveUi { .. } => return None,
+    })
+}
+
+/// One message for `o.count` reports of one key: "Ana: failed 10 times in the last minute" for a burst of failures
+/// (and of finished tasks), the latest report with how many more it stands for for any other, and for reports that
+/// quiet hours held.
+pub(super) fn counted(lang: &'static str, o: &Out, window_min: u32) -> String {
+    let r = &o.report;
+    let name = r.crewmate.as_str();
+    if o.span == Span::Window
+        && matches!(r.body, Body::Outcome { .. })
+        && matches!(r.category, Category::Done | Category::Failed)
+    {
+        return match r.category {
+            Category::Done => t_in!(
+                lang,
+                "crew_telegram_burst_done",
+                name = name,
+                count = o.count,
+                minutes = window_min
+            ),
+            _ => t_in!(
+                lang,
+                "crew_telegram_burst_failed",
+                name = name,
+                count = o.count,
+                minutes = window_min
+            ),
+        };
+    }
+    let latest = single(lang, r).unwrap_or_else(|| r.title.clone());
+    let others = o.count.saturating_sub(1);
+    cut(match o.span {
+        Span::Window => t_in!(
+            lang,
+            "crew_telegram_more_in_window",
+            text = latest,
+            others = others,
+            minutes = window_min
+        ),
+        Span::Held => t_in!(
+            lang,
+            "crew_telegram_more_held",
+            text = latest,
+            others = others
+        ),
+    })
+}

@@ -81,6 +81,8 @@ pub(crate) struct CrewHub {
     pub(crate) approvals: super::approval::State,
     /// The rules hostd enforces in front of the permission mode (`policy`): files it owns under `crew/policy/`.
     pub(crate) policy: super::policy::PolicyStore,
+    /// What the notifier holds, counts and has pushed (`notify`).
+    pub(crate) notifier: super::notify::Notifier,
 }
 
 impl CrewHub {
@@ -121,6 +123,7 @@ impl CrewHub {
             engine_auth_seen: Mutex::new(std::collections::HashMap::new()),
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),
+            notifier: Default::default(),
         })
     }
 
@@ -201,6 +204,7 @@ impl CrewHub {
         audit::observe(hub.clone());
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
+        super::notify::start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {
             runner::recover(&hub_arc);
         }
@@ -328,8 +332,8 @@ impl CrewHub {
     }
 }
 
-/// Forward an approval a crewmate's agent is waiting for to Telegram, and to the phones that are not
-/// connected (push), as agent events arrive. Runs until hostd stops.
+/// Report an approval a crewmate's agent is waiting for (`notify`: Telegram with its buttons, and the phones that are
+/// not connected), as agent events arrive. Runs until hostd stops.
 fn forward_approvals(hub_w: std::sync::Weak<Hub>) {
     tokio::spawn(async move {
         use tokio::sync::broadcast::error::RecvError;
@@ -358,24 +362,18 @@ fn forward_approvals(hub_w: std::sync::Weak<Hub>) {
                 .map(|b| b.name)
                 .unwrap_or_default();
             let req = ev["req"].as_str().unwrap_or_default();
-            h.crew.telegram.send_approval(
-                &crewmate_name,
-                ev["tool_name"].as_str().unwrap_or("?"),
-                &ev["tool_input"],
-                req,
-                &pane,
+            super::notify::notify(
+                &h,
+                super::notify::Report::approval(
+                    crewmate_id,
+                    &crewmate_name,
+                    pane::task_id(&pane, crewmate_id).unwrap_or_default(),
+                    ev["tool_name"].as_str().unwrap_or("?"),
+                    &ev["tool_input"],
+                    req,
+                    &pane,
+                ),
             );
-            let tokens: Vec<_> = h.crew.push_tokens.lock().clone();
-            let live = h.mobile.live_node_ids();
-            let offline: Vec<_> = tokens
-                .into_iter()
-                .filter(|t| !live.contains(&t.node_id))
-                .collect();
-            if !offline.is_empty() {
-                tokio::spawn(async move {
-                    crate::crew::push::notify(&offline, "needs_you").await;
-                });
-            }
         }
     });
 }

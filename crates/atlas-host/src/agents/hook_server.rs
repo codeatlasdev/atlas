@@ -561,6 +561,16 @@ async fn handle_ask(
         }
     }
 
+    // The owner is told the agent waits for an answer (`notify`).
+    if let Some(task_id) = pane_key.splitn(3, ':').nth(2)
+        && let Ok(c) = hub.crew.store.load_crewmate(crewmate_id)
+    {
+        crate::crew::notify::notify(
+            hub,
+            crate::crew::notify::Report::ask(crewmate_id, &c.name, task_id, &ask_id, &ask.question),
+        );
+    }
+
     // Register waiter and block until answered or timed out ([`CREWMATE_DECISION_WAIT`], 30 min).
     let rx = hub.crew.wait_ask(ask_id.clone());
     let _waiting = pane_key.splitn(3, ':').nth(2).map(|task_id| {

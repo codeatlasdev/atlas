@@ -590,6 +590,7 @@ fn handle_set_profile(
     let Ok(mut crewmate) = hub.crew.store.load_crewmate(crewmate_id) else {
         return ("404 Not Found", String::new());
     };
+    let before = crewmate.clone();
     if let Some(name) = v["name"].as_str() {
         let name = name.trim().to_string();
         if name.is_empty() || name.len() > 40 {
@@ -604,7 +605,16 @@ fn handle_set_profile(
         crewmate.role = role.to_string();
     }
     match hub.crew.store.save_crewmate(&crewmate) {
-        Ok(()) => ("204 No Content", String::new()),
+        Ok(()) => {
+            // The agent changed who it is: on record, naming the fields and that it was the agent.
+            hub.crew.audit.profile_changed(
+                crewmate_id,
+                &before,
+                &crewmate,
+                &crate::crew::actor::Actor::agent(crewmate_id),
+            );
+            ("204 No Content", String::new())
+        }
         Err(_) => ("500 Internal Server Error", String::new()),
     }
 }

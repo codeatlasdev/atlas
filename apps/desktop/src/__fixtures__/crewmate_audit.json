@@ -1,47 +1,92 @@
 {
   "entries": [
     {
+      "actor": {
+        "device": "desktop",
+        "id": "owner",
+        "kind": "person"
+      },
+      "bytes": 30,
+      "crewmate_id": "crewmate-fixture",
+      "kind": "memory_changed",
+      "seq": 12,
+      "sha": "00c4f6f0652c1e6720144044748ddc16c8dfcadad5861382960440705c91d92f",
+      "ts": 1700000012
+    },
+    {
+      "actor": {
+        "device": "desktop",
+        "id": "owner",
+        "kind": "person"
+      },
       "crewmate_id": "crewmate-fixture",
       "decision": "allow",
       "device": "desktop",
       "kind": "approval_decision",
       "req": "req-fixture",
-      "seq": 9,
+      "seq": 11,
       "source": "person",
       "task_id": "task-fixture",
       "tool": "Bash",
       "tool_input": {
         "command": "ls"
       },
-      "ts": 1700000009,
+      "ts": 1700000011,
       "wait_ms": 0
     },
     {
+      "actor": {
+        "id": "owner",
+        "kind": "person"
+      },
       "crewmate_id": "crewmate-fixture",
       "device": "owner",
       "from": "bypass",
       "kind": "approval_mode_changed",
-      "seq": 8,
+      "seq": 10,
       "to": "ask",
-      "ts": 1700000008
+      "ts": 1700000010
+    },
+    {
+      "by": {
+        "device": "desktop",
+        "id": "owner",
+        "kind": "person"
+      },
+      "crewmate_id": "crewmate-fixture",
+      "fields": [
+        "role"
+      ],
+      "kind": "profile_changed",
+      "seq": 9,
+      "ts": 1700000009
     },
     {
       "crewmate_id": "crewmate-fixture",
       "error": null,
       "kind": "task_finished",
-      "seq": 7,
+      "seq": 8,
       "source": "test",
       "state": "done",
       "task_id": "task-fixture",
-      "ts": 1700000007
+      "ts": 1700000008
     },
     {
       "crewmate_id": "crewmate-fixture",
       "field": "mode",
       "from": "bypass",
       "kind": "config_changed",
-      "seq": 6,
+      "seq": 7,
       "to": "ask",
+      "ts": 1700000007
+    },
+    {
+      "crewmate_id": "crewmate-fixture",
+      "field": "role_chars",
+      "from": 1,
+      "kind": "config_changed",
+      "seq": 6,
+      "to": 21,
       "ts": 1700000006
     },
     {

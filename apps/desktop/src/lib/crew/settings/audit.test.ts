@@ -103,6 +103,43 @@ describe("auditSummary: one line per entry, from the keys hostd really sends", (
 		expect(auditSummary(by("task_queued"))).toContain("run the tests");
 	});
 
+	test("a call a policy rule decided names the rule, not nobody", () => {
+		const e = {
+			seq: 1,
+			ts: 1,
+			kind: "approval_decision",
+			tool: "Bash",
+			decision: "deny",
+			source: "policy",
+			rule: "no-deploy",
+			actor: { kind: "policy", id: "no-deploy" },
+		};
+		expect(auditSummary(e)).toBe("Denied Bash (by policy rule no-deploy)");
+	});
+
+	test("a memory change says how big the memory is and who changed it", () => {
+		const e = by("memory_changed");
+		expect(e.sha).toHaveLength(64);
+		expect(auditSummary(e)).toBe(`Memory is now ${e.bytes} bytes (by the owner (desktop))`);
+		const task = { seq: 2, ts: 2, kind: "memory_changed", bytes: 12, actor: { kind: "agent", id: "c1" } };
+		expect(auditSummary(task)).toBe("Memory is now 12 bytes (by the crewmate itself)");
+	});
+
+	test("a profile change names the fields, and the phone or chat that changed them", () => {
+		expect(auditSummary(by("profile_changed"))).toBe("Changed role (by the owner (desktop))");
+		const from = (device) => ({
+			seq: 3,
+			ts: 3,
+			kind: "profile_changed",
+			fields: ["name", "role"],
+			by: { kind: "person", id: "owner", device },
+		});
+		expect(auditSummary(from("phone:abcdef1234567890"))).toBe(
+			"Changed name, role (by the owner (phone abcdef12…))",
+		);
+		expect(auditSummary(from("telegram:42"))).toBe("Changed name, role (by the owner (Telegram chat 42))");
+	});
+
 	test("a kind from a newer server still renders (its name), never throws", () => {
 		expect(auditSummary({ seq: 1, ts: 1, kind: "something_new" })).toBe("something_new");
 	});
@@ -133,6 +170,12 @@ describe("filterAudit", () => {
 		expect(approvals.every((e) => e.kind.startsWith("approval_"))).toBe(true);
 		const tools = filterAudit(entries, "tools");
 		expect(tools.every((e) => e.kind === "tool_call")).toBe(true);
+	});
+
+	test("a kind this build does not know is listed under Everything, with its name", () => {
+		const unknown = { seq: 9, ts: 9, kind: "something_new" };
+		expect(filterAudit([unknown, ...entries], null)[0]).toBe(unknown);
+		expect(auditKindLabel(unknown.kind)).toBe("something_new");
 	});
 
 	test("every kind belongs to exactly one group", () => {

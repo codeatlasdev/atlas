@@ -174,6 +174,12 @@ pub(super) fn audit_task(hub: &Hub, crewmate_id: &str, kind: &str, task: &Task) 
         _ => f["prompt"] = serde_json::json!(task.prompt),
     }
     hub.crew.audit.record(Some(crewmate_id), kind, f);
+    // The memory a task changes is traced to it: compared with what hostd last saw, at its start and its end.
+    match kind {
+        "task_started" => hub.crew.audit.memory_baseline(crewmate_id),
+        "task_finished" => hub.crew.audit.memory_after_task(crewmate_id, &task.id),
+        _ => {}
+    }
 }
 
 pub(super) fn finish_task(

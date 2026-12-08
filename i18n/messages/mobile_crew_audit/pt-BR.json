@@ -1,5 +1,9 @@
 {
 	"mobile_crew_audit_a_tool": "uma ferramenta",
+	"mobile_crew_audit_actor_agent": "pelo próprio crewmate",
+	"mobile_crew_audit_actor_owner": "pelo dono",
+	"mobile_crew_audit_actor_person": "pelo dono ({device})",
+	"mobile_crew_audit_actor_policy": "pela regra de política {rule}",
 	"mobile_crew_audit_answer_by": "respondido por {by}",
 	"mobile_crew_audit_answer_grant": "por uma permissão da tarefa",
 	"mobile_crew_audit_answer_mode": "pelo modo",
@@ -11,6 +15,12 @@
 	"mobile_crew_audit_decision_decided": "Decidido: {tool} ({answer})",
 	"mobile_crew_audit_decision_denied": "Negado: {tool} ({answer})",
 	"mobile_crew_audit_decision_timed_out": "Tempo esgotado: {tool} ({answer})",
+	"mobile_crew_audit_device_phone": "celular {node}…",
+	"mobile_crew_audit_device_telegram": "chat do Telegram {chat}",
+	"mobile_crew_audit_kind_memory_changed": "Memória alterada",
 	"mobile_crew_audit_kind_mode_changed": "Modo alterado",
-	"mobile_crew_audit_mode_changed": "Modo alterado de {from} para {to} ({answer})"
+	"mobile_crew_audit_kind_profile_changed": "Perfil alterado",
+	"mobile_crew_audit_memory_changed": "A memória agora tem {bytes} bytes ({who})",
+	"mobile_crew_audit_mode_changed": "Modo alterado de {from} para {to} ({answer})",
+	"mobile_crew_audit_profile_changed": "Alterou {fields} ({who})"
 }

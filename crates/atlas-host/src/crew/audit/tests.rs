@@ -206,7 +206,10 @@ fn rotation_bounds_the_total_size_and_keeps_the_newest() {
     let files: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_name().to_string_lossy().starts_with("audit.jsonl"))
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.starts_with("audit.jsonl") && !n.ends_with(".gz")
+        })
         .collect();
     assert!(
         files.len() <= 3,
@@ -218,6 +221,50 @@ fn rotation_bounds_the_total_size_and_keeps_the_newest() {
     let got = a.read(Some("c1"), &all());
     assert_eq!(got[0]["n"], 399, "newest first, and the newest survived");
     assert!(got.len() < 400, "the oldest were dropped");
+}
+
+// What rotates out is archived, never deleted (#683): the fifth file's lines go to a gzip next to the log, so
+// the live files and the archive together still hold every entry, in order, with no gap.
+#[test]
+fn the_oldest_rotated_file_is_archived_not_deleted() {
+    use std::io::Read;
+    let f = fx();
+    let a = Audit::with_limits(&f.base, 4 * 1024, 3);
+    for i in 0..400 {
+        a.record(
+            Some("c1"),
+            "tool_call",
+            json!({"tool_name": "T", "n": i, "pad": "p".repeat(100)}),
+        );
+    }
+    let dir = f.store.crewmate_dir("c1");
+    let archives: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".gz"))
+        .collect();
+    assert_eq!(archives.len(), 1, "one archive next to the log");
+    let mut text = String::new();
+    flate2::read::MultiGzDecoder::new(std::fs::File::open(archives[0].path()).unwrap())
+        .read_to_string(&mut text)
+        .unwrap();
+    let mut seqs: Vec<u64> = text
+        .lines()
+        .map(|l| {
+            serde_json::from_str::<Value>(l).unwrap()["seq"]
+                .as_u64()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(seqs.first(), Some(&1), "the oldest entry is in the archive");
+    // The live files carry the rest: together they have all 400, once each.
+    seqs.extend(
+        a.read(Some("c1"), &all())
+            .iter()
+            .map(|e| e["seq"].as_u64().unwrap()),
+    );
+    seqs.sort_unstable();
+    assert_eq!(seqs, (1..=400).collect::<Vec<u64>>());
 }
 
 // Entries are on disk when written: a new Audit (a restarted hostd) reads them, and numbering continues.

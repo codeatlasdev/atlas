@@ -175,6 +175,8 @@
 		color: var(--ca-brand-main);
 	}
 	.kind-secret_set,
+	.kind-memory_changed,
+	.kind-profile_changed,
 	.kind-config_changed {
 		color: var(--ca-semantic-warning, var(--ca-text-primary));
 	}

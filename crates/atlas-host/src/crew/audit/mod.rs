@@ -10,12 +10,17 @@
 //! - Redaction runs on every write: the values of the crewmate's secrets and the hook token (both read
 //!   at write time, so a secret set a minute ago is covered) become `[secret:NAME]`; a string over
 //!   [`MAX_STRING`] is cut with a marker saying how much was dropped.
-//! - Bounded: a file over `max_bytes` rotates to `audit.jsonl.1` …, keeping `keep` files in all.
+//! - Bounded: a file over `max_bytes` rotates to `audit.jsonl.1` …, keeping `keep` files in all. The oldest one
+//!   is not deleted: it is compressed into `audit.jsonl.gz` (one gzip member per rotation, appended; a
+//!   multi-member gzip is one gzip, like `usage-<day>.jsonl.gz`), so a poisoned memory or a policy change can
+//!   still be traced after months. Queries read the live files; the archive is for `zcat`.
+//! - Durable: approval lines (`approval_*`) and policy changes are flushed to disk before `record` returns.
 //! - Owner-only (0600): it holds tool inputs.
 //!
 //! The recorders live where the facts are: [`observe`] watches the agent hub for tool calls and
 //! approvals, the runner records task lifecycle, the handlers record changes.
 
+mod changes;
 mod observe;
 mod redact;
 #[cfg(test)]
@@ -27,6 +32,7 @@ use std::path::{Path, PathBuf};
 use parking_lot::Mutex;
 use serde_json::{Map, Value};
 
+pub(crate) use changes::{digest, output_digest};
 pub(crate) use observe::observe;
 
 use super::store::{CrewStore, jsonl, now_s};
@@ -64,6 +70,8 @@ pub(crate) struct Audit {
     keep: usize,
     /// One writer: the lock covers the sequence number, the rotation and the append, per log path.
     seq: Mutex<HashMap<PathBuf, u64>>,
+    /// The digest of each crewmate's `memory.md` as hostd last saw it (`changes`).
+    memory_seen: Mutex<HashMap<String, String>>,
 }
 
 impl Audit {
@@ -78,6 +86,7 @@ impl Audit {
             max_bytes,
             keep: keep.max(1),
             seq: Mutex::new(HashMap::new()),
+            memory_seen: Mutex::new(HashMap::new()),
         }
     }
 
@@ -126,6 +135,8 @@ impl Audit {
         seqs.insert(path.clone(), seq);
         entry["seq"] = seq.into();
         let line = entry.to_string();
+        // What decides who may do what is on disk before the decision takes effect.
+        let durable = kind.starts_with("approval_") || entry["field"] == "policy";
 
         if let Some(d) = path.parent() {
             std::fs::create_dir_all(d)?;
@@ -133,27 +144,34 @@ impl Audit {
         if std::fs::metadata(&path).is_ok_and(|m| m.len() + line.len() as u64 > self.max_bytes) {
             self.rotate(&path)?;
         }
-        jsonl::append_line(&path, &line, false).map(|_| ())
+        jsonl::append_line(&path, &line, durable).map(|_| ())
     }
 
-    /// `audit.jsonl` → `.1` → `.2` …, the oldest dropped so at most `keep` files remain.
+    /// `audit.jsonl` → `.1` → `.2` …; the oldest of the `keep` files goes to the archive ([`archive`]).
     fn rotate(&self, path: &Path) -> std::io::Result<()> {
         let nth = |n: usize| {
             let mut s = path.as_os_str().to_owned();
             s.push(format!(".{n}"));
             PathBuf::from(s)
         };
-        let _ = std::fs::remove_file(nth(self.keep - 1));
-        for n in (1..self.keep - 1).rev() {
+        let oldest = if self.keep > 1 {
+            nth(self.keep - 1)
+        } else {
+            path.to_path_buf()
+        };
+        if oldest.exists() {
+            archive(&oldest, path)?;
+            std::fs::remove_file(&oldest)?;
+        }
+        for n in (1..self.keep.saturating_sub(1)).rev() {
             if nth(n).exists() {
                 std::fs::rename(nth(n), nth(n + 1))?;
             }
         }
         if self.keep > 1 {
-            std::fs::rename(path, nth(1))
-        } else {
-            std::fs::remove_file(path)
+            std::fs::rename(path, nth(1))?;
         }
+        Ok(())
     }
 
     /// Entries matching `q`, newest first. A line that does not parse (a torn write) is skipped.
@@ -178,6 +196,21 @@ impl Audit {
         out.truncate(q.limit);
         out
     }
+}
+
+/// Append `file` to the log's archive (`<log>.gz`) as one gzip member, flushed to disk before the caller deletes
+/// the file: a crash in between duplicates lines in the archive at worst, never loses them.
+fn archive(file: &Path, log: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&std::fs::read(file)?)?;
+    let member = gz.finish()?;
+    let mut name = log.as_os_str().to_owned();
+    name.push(".gz");
+    let mut f = atlas_core::sys::owner_only(std::fs::OpenOptions::new().create(true).append(true))
+        .open(PathBuf::from(name))?;
+    f.write_all(&member)?;
+    f.sync_data()
 }
 
 fn entry_matches(e: &Value, q: &Query) -> bool {

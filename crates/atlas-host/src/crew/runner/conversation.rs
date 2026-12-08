@@ -229,7 +229,8 @@ impl Turn<'_> {
             hub.crew.audit.record(
                 Some(&crewmate.id),
                 "tool_call",
-                serde_json::json!({"task_id": task_id, "tool_name": tool, "tool_input": args}),
+                serde_json::json!({"task_id": task_id, "tool_name": tool, "tool_input": args,
+                                   "result_digest": crate::crew::audit::digest(output)}),
             );
             let mut t = live.lock();
             if t.steps.len() < MAX_STEPS {

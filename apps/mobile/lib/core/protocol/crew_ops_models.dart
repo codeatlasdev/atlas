@@ -38,16 +38,20 @@ const _auditKinds = <String, (String, AuditGroup)>{
   'task_finished': ('Task finished', AuditGroup.tasks),
   'config_changed': ('Setting changed', AuditGroup.config),
   'secret_set': ('Secret set', AuditGroup.config),
+  'memory_changed': ('Memory changed', AuditGroup.config),
+  'profile_changed': ('Profile changed', AuditGroup.config),
   'engine_login_started': ('Sign-in started', AuditGroup.config),
 };
 
 String auditKindLabel(String kind) => _auditKinds[kind]?.$1 ?? kind;
 
 /// [auditKindLabel] in the app's language for the kinds the permission modes added; the rest keep their English.
-String auditKindLabelIn(AppLocalizations l, String kind) =>
-    kind == 'approval_mode_changed'
-    ? l.mobile_crew_audit_kind_mode_changed
-    : auditKindLabel(kind);
+String auditKindLabelIn(AppLocalizations l, String kind) => switch (kind) {
+  'approval_mode_changed' => l.mobile_crew_audit_kind_mode_changed,
+  'memory_changed' => l.mobile_crew_audit_kind_memory_changed,
+  'profile_changed' => l.mobile_crew_audit_kind_profile_changed,
+  _ => auditKindLabel(kind),
+};
 
 const _listMax = 120;
 String _clip(String s) =>
@@ -78,6 +82,46 @@ String _answerer(AppLocalizations l, String? by) {
     return l.mobile_crew_audit_answer_telegram(by.substring(9));
   }
   return l.mobile_crew_audit_answer_by(by);
+}
+
+/// A device a person used, readable: `desktop`, `phone:<node>`, `telegram:<chat>`.
+String _device(AppLocalizations l, String device) {
+  if (device.startsWith('phone:')) {
+    final node = device.substring(6);
+    return l.mobile_crew_audit_device_phone(
+      node.length > 8 ? node.substring(0, 8) : node,
+    );
+  }
+  if (device.startsWith('telegram:')) {
+    return l.mobile_crew_audit_device_telegram(device.substring(9));
+  }
+  return device;
+}
+
+/// Who changed something, readable. `actor` is hostd's actor object (`crew/actor.rs`) or, from an older server,
+/// a plain string.
+String _actor(AppLocalizations l, Object? actor) {
+  if (actor is String) {
+    return actor == 'owner'
+        ? l.mobile_crew_audit_actor_owner
+        : _device(l, actor);
+  }
+  if (actor is Map) {
+    switch (actor['kind']) {
+      case 'person':
+        final device = actor['device'];
+        return device is String
+            ? l.mobile_crew_audit_actor_person(_device(l, device))
+            : l.mobile_crew_audit_actor_owner;
+      case 'policy':
+        return l.mobile_crew_audit_actor_policy('${actor['id']}');
+      case 'agent':
+        return l.mobile_crew_audit_actor_agent;
+      default:
+        return '${actor['id'] ?? '?'}';
+    }
+  }
+  return l.mobile_crew_audit_actor_owner;
 }
 
 /// A mode as a person reads it; a value this build does not know shows as sent.
@@ -137,12 +181,17 @@ class AuditEntry {
         return _clip('Asked to run $name${input.isEmpty ? '' : ': $input'}');
       case 'approval_decision':
         // `source` says what decided; a person's answer (an older server's `by`) names the device.
-        final tool = raw['tool'] as String? ?? raw['tool_name'] as String? ?? l.mobile_crew_audit_a_tool;
+        final tool =
+            raw['tool'] as String? ??
+            raw['tool_name'] as String? ??
+            l.mobile_crew_audit_a_tool;
         final answer = switch (raw['source']) {
           'mode' => l.mobile_crew_audit_answer_mode,
           'grant' => l.mobile_crew_audit_answer_grant,
           'rail' => l.mobile_crew_audit_answer_rail,
           'timeout' => _answerer(l, null),
+          'policy' when raw['rule'] is String =>
+            l.mobile_crew_audit_actor_policy(raw['rule'] as String),
           _ => _answerer(l, (raw['device'] ?? raw['by']) as String?),
         };
         if (raw['source'] == 'timeout') {
@@ -174,6 +223,17 @@ class AuditEntry {
         );
       case 'secret_set':
         return 'Set secret ${raw['name'] ?? '?'}';
+      case 'memory_changed':
+        return l.mobile_crew_audit_memory_changed(
+          raw['bytes'] ?? 0,
+          _actor(l, raw['actor']),
+        );
+      case 'profile_changed':
+        final fields = raw['fields'];
+        return l.mobile_crew_audit_profile_changed(
+          fields is List ? fields.join(', ') : '',
+          _actor(l, raw['by']),
+        );
       // The crew-wide log.
       case 'paused':
         return 'Crew paused';
@@ -370,7 +430,8 @@ class CrewSettings {
   factory CrewSettings.fromJson(Map<String, dynamic> j) => CrewSettings(
     shortReplies: j['short_replies'] as bool? ?? true,
     shortRepliesModel: j['short_replies_model'] as String?,
-    defaultMode: PermissionMode.tryParse(j['default_approval']) ?? PermissionMode.ask,
+    defaultMode:
+        PermissionMode.tryParse(j['default_approval']) ?? PermissionMode.ask,
     allowBypass: j['allow_bypass'] as bool? ?? true,
     memoryBudget: switch (j['memory_budget']) {
       final Map<String, dynamic> b => MemoryBudget.fromJson(b),
@@ -420,7 +481,9 @@ class MemoryBudget {
     const gib = 1 << 30, mib = 1 << 20;
     if (n >= gib) {
       final g = n / gib;
-      return g == g.roundToDouble() ? '${g.round()} GiB' : '${g.toStringAsFixed(1)} GiB';
+      return g == g.roundToDouble()
+          ? '${g.round()} GiB'
+          : '${g.toStringAsFixed(1)} GiB';
     }
     return '${(n / mib).round()} MiB';
   }

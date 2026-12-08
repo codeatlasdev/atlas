@@ -16,7 +16,17 @@ export type AuditKind =
 	| "task_started"
 	| "task_finished"
 	| "config_changed"
-	| "secret_set";
+	| "secret_set"
+	| "memory_changed"
+	| "profile_changed";
+
+/** Who or what decided or changed something (`crates/atlas-host/src/crew/actor.rs`). */
+export interface AuditActor {
+	kind: "person" | "policy" | "system" | "timeout" | "agent" | (string & {});
+	id: string;
+	/** For a person: the channel they used (`desktop`, `phone:<node>`, `telegram:<chat>`). */
+	device?: string;
+}
 
 /** One line of `audit.jsonl`: the common keys, plus whatever the kind adds (`tool_name`, `decision`, `field`, ...). */
 export interface AuditEntry {
@@ -34,9 +44,17 @@ export interface AuditEntry {
 	source?: string;
 	/** Who switched or answered: `desktop`, `phone:<node>`, `telegram:<chat>`, `owner`; absent when a mode or grant decided. */
 	device?: string;
-	/** Before hostd 1.5.0-alpha.28 the answerer was `by`. */
-	by?: string;
 	comment?: string;
+	/** The person, rule or crewmate behind the line (newer servers; older ones have `device`). */
+	actor?: AuditActor;
+	/** The policy rule that decided or held a call. */
+	rule?: string;
+	/** `memory_changed`: the size and SHA-256 of `memory.md` after the change. */
+	bytes?: number;
+	sha?: string;
+	/** `profile_changed`: the fields that changed, and who changed them. */
+	fields?: string[];
+	by?: string | AuditActor;
 	field?: string;
 	from?: unknown;
 	to?: unknown;
@@ -59,6 +77,8 @@ export const AUDIT_KINDS: Array<{ kind: AuditKind; group: AuditGroup }> = [
 	{ kind: "task_finished", group: "tasks" },
 	{ kind: "config_changed", group: "config" },
 	{ kind: "secret_set", group: "config" },
+	{ kind: "memory_changed", group: "config" },
+	{ kind: "profile_changed", group: "config" },
 ];
 
 export const AUDIT_GROUPS: AuditGroup[] = ["tools", "approvals", "tasks", "config"];
@@ -110,6 +130,10 @@ export function auditKindLabel(kind: string): string {
 			return m.crew_settings_audit_kind_config_changed();
 		case "secret_set":
 			return m.crew_settings_audit_kind_secret_set();
+		case "memory_changed":
+			return m.crew_settings_audit_kind_memory_changed();
+		case "profile_changed":
+			return m.crew_settings_audit_kind_profile_changed();
 		default:
 			return kind;
 	}
@@ -162,6 +186,32 @@ function answerer(by: string | undefined): string {
 	return m.crew_settings_audit_answer_by({ by });
 }
 
+/** A device a person used, readable: `desktop`, `phone:<node>`, `telegram:<chat>`. */
+function deviceText(device: string): string {
+	if (device.startsWith("phone:")) return m.crew_settings_audit_device_phone({ node: device.slice(6, 14) });
+	if (device.startsWith("telegram:")) return m.crew_settings_audit_device_telegram({ chat: device.slice(9) });
+	return device;
+}
+
+/** Who changed something, readable. `by` is an actor (newer servers) or what older ones wrote. */
+function actorText(actor: AuditActor | string | undefined): string {
+	if (!actor) return m.crew_settings_audit_actor_owner();
+	if (typeof actor === "string")
+		return actor === "owner" ? m.crew_settings_audit_actor_owner() : deviceText(actor);
+	switch (actor.kind) {
+		case "person":
+			return actor.device
+				? m.crew_settings_audit_actor_person({ device: deviceText(actor.device) })
+				: m.crew_settings_audit_actor_owner();
+		case "policy":
+			return m.crew_settings_audit_actor_policy({ rule: actor.id });
+		case "agent":
+			return m.crew_settings_audit_actor_agent();
+		default:
+			return actor.id;
+	}
+}
+
 /** One line for the list; the full entry is what Copy puts on the clipboard. */
 export function auditSummary(e: AuditEntry): string {
 	switch (e.kind) {
@@ -190,7 +240,9 @@ export function auditSummary(e: AuditEntry): string {
 							? m.crew_settings_audit_answer_rail()
 							: e.source === "timeout"
 								? answerer("none")
-								: answerer(e.device ?? e.by);
+								: e.source === "policy" && e.rule
+									? m.crew_settings_audit_actor_policy({ rule: e.rule })
+									: answerer(e.device ?? (typeof e.by === "string" ? e.by : undefined));
 			if (e.source === "timeout") return m.crew_settings_audit_decision_timed_out({ tool, answer });
 			switch (e.decision) {
 				case "allow":
@@ -234,6 +286,13 @@ export function auditSummary(e: AuditEntry): string {
 			);
 		case "secret_set":
 			return m.crew_settings_audit_secret_set({ name: e.name ?? "?" });
+		case "memory_changed":
+			return m.crew_settings_audit_memory_changed({ bytes: e.bytes ?? 0, who: actorText(e.actor) });
+		case "profile_changed":
+			return m.crew_settings_audit_profile_changed({
+				fields: (e.fields ?? []).join(", "),
+				who: actorText(e.by),
+			});
 		default:
 			return e.kind;
 	}

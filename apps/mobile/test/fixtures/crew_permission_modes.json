@@ -1,5 +1,10 @@
 {
   "audit_approval_decision": {
+    "actor": {
+      "device": "desktop",
+      "id": "owner",
+      "kind": "person"
+    },
     "comment": "only this once",
     "crewmate_id": "crewmate-fixture",
     "decision": "allow",
@@ -18,6 +23,11 @@
     "wait_ms": 1200
   },
   "audit_approval_mode_changed": {
+    "actor": {
+      "device": "desktop",
+      "id": "owner",
+      "kind": "person"
+    },
     "crewmate_id": "crewmate-fixture",
     "device": "desktop",
     "from": "edits",

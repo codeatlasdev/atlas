@@ -52,15 +52,18 @@ fn record_event(crew: &CrewHub, ev: &Value) {
     };
     let task_id = pane_key.rsplit(':').next().unwrap_or_default();
     match ev["ev"].as_str() {
-        Some("agent_step") => crew.audit.record(
-            Some(crewmate_id),
-            "tool_call",
-            json!({
+        Some("agent_step") => {
+            let mut f = json!({
                 "task_id": task_id,
                 "tool_name": ev["tool_name"],
                 "tool_input": ev["tool_input"],
-            }),
-        ),
+            });
+            // A hook that reports what the tool printed (claude's `post_tool_use`): its digest, never the output.
+            if let Some(d) = super::output_digest(&ev["tool_output"]) {
+                f["result_digest"] = d.into();
+            }
+            crew.audit.record(Some(crewmate_id), "tool_call", f);
+        }
         // How a prompt ended is `approval_decision`, recorded by `crew::approval::decide` where the decision is made
         // (a person's answer, the mode, a grant, a rail, a timeout), not here.
         Some("agent_approval") => crew.audit.record(

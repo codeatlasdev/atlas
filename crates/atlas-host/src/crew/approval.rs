@@ -34,6 +34,7 @@ use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
+use super::actor::Actor;
 use super::policy::{self, Effect, Hit, Who};
 use super::store::{Crewmate, Mode, ProjectRef, Task};
 use super::{events, pane, project};
@@ -750,6 +751,10 @@ pub(crate) async fn decide(
             json!(if allow { "allow" } else { "deny" }),
         );
         f.insert("source".into(), json!(source));
+        f.insert(
+            "actor".into(),
+            Actor::of_decision(source, device, rule).to_value(),
+        );
         if let Some(d) = device {
             f.insert("device".into(), json!(d));
         }
@@ -1119,7 +1124,7 @@ pub(crate) fn mode_changed(hub: &Hub, c: &Crewmate, from: Mode, device: &str) {
     hub.crew.audit.record(
         Some(&c.id),
         "approval_mode_changed",
-        json!({"from": from, "to": c.mode, "device": device}),
+        json!({"from": from, "to": c.mode, "device": device, "actor": Actor::from_origin(device).to_value()}),
     );
     hub.broadcast(events::crewmate_updated(&c.id));
     hub.crew.approvals.bump(device);

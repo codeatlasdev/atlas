@@ -430,6 +430,7 @@ pub(crate) fn update(
     setup_step: Option<Option<String>>,
     short_replies: Option<Option<bool>>,
     spoken_replies: Option<bool>,
+    origin: &str,
 ) -> Result<Value, Failure> {
     let mut crewmate = hub
         .crew
@@ -492,6 +493,12 @@ pub(crate) fn update(
         .save_crewmate(&crewmate)
         .map_err(|e| format!("save_crewmate: {e}"))?;
     audit_changes(hub, &before, &crewmate);
+    hub.crew.audit.profile_changed(
+        &id,
+        &before,
+        &crewmate,
+        &super::super::actor::Actor::from_origin(origin),
+    );
     if before.mode != crewmate.mode {
         super::super::approval::mode_changed(hub, &crewmate, before.mode, "owner");
     }

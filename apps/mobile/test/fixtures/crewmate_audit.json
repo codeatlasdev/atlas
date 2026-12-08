@@ -1,31 +1,71 @@
 {
   "entries": [
     {
+      "actor": {
+        "device": "desktop",
+        "id": "owner",
+        "kind": "person"
+      },
+      "bytes": 30,
+      "crewmate_id": "crewmate-fixture",
+      "kind": "memory_changed",
+      "seq": 10,
+      "sha": "00c4f6f0652c1e6720144044748ddc16c8dfcadad5861382960440705c91d92f",
+      "ts": 1700000010
+    },
+    {
+      "actor": {
+        "id": "owner",
+        "kind": "person"
+      },
       "crewmate_id": "crewmate-fixture",
       "device": "owner",
       "from": "bypass",
       "kind": "approval_mode_changed",
-      "seq": 7,
+      "seq": 9,
       "to": "ask",
-      "ts": 1700000007
+      "ts": 1700000009
+    },
+    {
+      "by": {
+        "device": "desktop",
+        "id": "owner",
+        "kind": "person"
+      },
+      "crewmate_id": "crewmate-fixture",
+      "fields": [
+        "role"
+      ],
+      "kind": "profile_changed",
+      "seq": 8,
+      "ts": 1700000008
     },
     {
       "crewmate_id": "crewmate-fixture",
       "error": null,
       "kind": "task_finished",
-      "seq": 6,
+      "seq": 7,
       "source": "test",
       "state": "done",
       "task_id": "task-fixture",
-      "ts": 1700000006
+      "ts": 1700000007
     },
     {
       "crewmate_id": "crewmate-fixture",
       "field": "mode",
       "from": "bypass",
       "kind": "config_changed",
-      "seq": 5,
+      "seq": 6,
       "to": "ask",
+      "ts": 1700000006
+    },
+    {
+      "crewmate_id": "crewmate-fixture",
+      "field": "role_chars",
+      "from": 1,
+      "kind": "config_changed",
+      "seq": 5,
+      "to": 21,
       "ts": 1700000005
     },
     {

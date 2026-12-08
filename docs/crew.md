@@ -993,10 +993,10 @@ What a crewmate did and who decided what, kept on the crew server in `<crewmate 
 
 | `kind` | Written when | Fields |
 |---|---|---|
-| `tool_call` | the agent reports a tool call (terminal agents and headless engines alike) | `task_id`, `tool_name`, `tool_input` |
+| `tool_call` | the agent reports a tool call (terminal agents and headless engines alike) | `task_id`, `tool_name`, `tool_input`, `result_digest` (SHA-256 of what the tool printed, when it was known as the line was written: headless engines and a hook that reports the output; the output itself is never stored) |
 | `approval_asked` | a call is held for a person | `task_id`, `req`, `tool_name`, `tool_input`, `rail` (what forced the question, if a rail did) |
-| `approval_decision` | **every** decision on a call of a crewmate that can ask, whoever made it | `task_id`, `req` (held calls), `tool`, `tool_input`, `decision` (`allow`/`deny`), `source` (`mode`, `grant`, `person`, `rail`, `timeout`), `device`, `wait_ms`, `rail`, `comment` |
-| `approval_mode_changed` | a crewmate's mode was switched (or Bypass taken off the crew) | `from`, `to`, `device` |
+| `approval_decision` | **every** decision on a call of a crewmate that can ask, whoever made it | `task_id`, `req` (held calls), `tool`, `tool_input`, `decision` (`allow`/`deny`), `source` (`mode`, `grant`, `person`, `rail`, `policy`, `timeout`), `actor` ([who decided](#who-decided)), `device`, `wait_ms`, `rail`, `rule` (the policy rule that decided or held the call), `comment` |
+| `approval_mode_changed` | a crewmate's mode was switched (or Bypass taken off the crew) | `from`, `to`, `device`, `actor` |
 | `task_queued`, `task_started`, `task_finished` | task lifecycle | `task_id`, `source`, `prompt`; `state` and `error` at the end |
 | `config_changed` | mode, engine, project, agent, name, role length, short replies, triggers, routines | `field`, `from`, `to` (webhook tokens are left out) |
 | `task_refused` | the guards refused a finished task | `task_id`, `reasons` |
@@ -1007,16 +1007,30 @@ What a crewmate did and who decided what, kept on the crew server in `<crewmate 
 | `task_branch_delete_failed` | a task that ran in a worktree of its own ended and one of its own branches (`atlas/<crewmate id>/task-<task id>/<base>`) could not be deleted (a stale lock, a name the spawn helper refuses); the task end is a success anyway | `task_id`, `branch`, `error` |
 | `task_unproven_ui` | a `ui` task finished without two agent captures | `task_id`, `reason`, `captures` |
 | `secret_set` | `crewmate_secret_set` | `name` |
+| `memory_changed` | `memory.md` changed: the owner's `crewmate_memory_set`, or a task whose end finds the file is not what hostd last saw | `bytes`, `sha` (SHA-256 of the file; its text is never in the audit), `actor`, `task_id` when a task wrote it |
+| `profile_changed` | the crewmate's `name` or `role` changed: by the agent (`set_profile`) or by the owner (`crewmate_update`) | `fields` (`name`, `role`), `by` (an [actor](#who-decided)) |
 | `engine_login_started` | `crew_engine_login` opened a sign-in terminal (never its keystrokes); crew-level when no crewmate was named | `engine`, `by` (who asked) |
 | `audit_gap` (crew-level) | the agent hub dropped events under load | `dropped` |
 
 Crew-level kinds: `crewmate_created`, `crewmate_deleted`, `group_created`, `group_updated`, `group_deleted`, `paused`, `resumed`, `audit_gap`.
 
+<a id="who-decided"></a>**Who decided.** One shape names the decider everywhere a record has to say who: the `actor` of an audit line and, in an approval record, `decided_by`: `{kind, id, device?}`. hostd has no user directory (one computer, one owner, and every channel that can answer is the owner's), so a person is always `id: "owner"` and the channel they used is the `device`:
+
+| `kind` | `id` | `device` |
+|---|---|---|
+| `person` | `owner` | the channel: `desktop`, `phone:<node id>`, `telegram:<chat id>` |
+| `policy` | the rule id (`default.destructive`) that decided by itself | none |
+| `system` | what decided: `mode`, `grant` or `rail` | who set it, when known (a mode a person switched) |
+| `timeout` | `timeout` | none |
+| `agent` | the crewmate's id: its own action (its memory, its profile) | none |
+
+A held call a person answered under a policy rule has the person as `actor` and the rule in `rule`. Lines written before `actor` existed have `device` only.
+
 **Who answered.** `device` is `desktop` for any client on the server's socket, which includes the CLI and, for a crew server, the Mac's relay: an approval a phone sends through the relay to a crew server reads `desktop` there. A phone connected straight to a hostd is `phone:<node id>`; Telegram is `telegram:<chat id>`. A call a mode or a grant allowed has no `device` (a mode switch that decided a waiting call names who switched).
 
 **Redaction.** The values of the crewmate's secrets and the hook token are replaced by `[secret:NAME]` / `[secret:hook_token]` before anything is written (the secrets are read on every write, so one set a minute ago is covered; values under 4 characters are not treated as secrets). A string over 8 KiB is cut with a marker that says how many bytes there were.
 
-**Bounded.** A file rotates at 1 MiB (`audit.jsonl.1` … `.4`); the oldest of five is dropped, so a log never exceeds about 5 MiB. A line that cannot be written is logged (`atlas crew logs`), never silently skipped. If the agent hub drops events under load, an `audit_gap` entry says so.
+**Bounded.** A file rotates at 1 MiB (`audit.jsonl.1` … `.4`); the oldest of five is not deleted: it is compressed into `audit.jsonl.gz` (one gzip member per rotation, `zcat` reads it whole; `crew-audit.jsonl.gz` for the crew-wide log), so the live files stay at about 5 MiB and nothing is lost. `crewmate_audit` reads the live files; the archive is for investigations. Approval lines (`approval_*`) and policy changes are flushed to disk before the decision takes effect. A line that cannot be written is logged (`atlas crew logs`), never silently skipped. If the agent hub drops events under load, an `audit_gap` entry says so.
 
 Read it with `crewmate_audit` and `crew_audit` (Mobile scope `read`); Atlas Desktop shows it under a crewmate's settings → **Audit** (filter by tool calls, approvals, tasks or settings; copy one entry or everything shown). Atlas Mobile has one too: a crewmate's profile → **Audit** and the Crew tab's options → **Crew audit** list the newest 200 entries (scope `read`); a crewmate's can be filtered by Tool calls, Approvals, Tasks or Settings, the crew-wide one has no filter, and tapping an entry opens the whole record with **Copy**.
 
@@ -1129,7 +1143,7 @@ For contributors. One concept per file; the module doc comment at the top of eac
     session.json                       agent session to resume
     secrets.json                       secrets (0600)
     usage.jsonl                        per-task usage records; past 1 MiB it is rotated into usage-<YYYY-MM-DD>.jsonl.gz (the day of its newest record), 400 rotated files kept; usage totals sum all of them
-    audit.jsonl (+ .1 … .4)            append-only audit, rotated at 1 MiB
+    audit.jsonl (+ .1 … .4, .gz)       append-only audit, rotated at 1 MiB; the oldest rotated file is archived into audit.jsonl.gz
     ui-gate/<task id>/                 the UI gate's shots and ui-gate.json
     dom/<task id>/                     element boxes of `capture {dom: true}` (JSON, one per combination)
 

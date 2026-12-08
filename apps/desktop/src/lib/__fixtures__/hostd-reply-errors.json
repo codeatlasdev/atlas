@@ -7,6 +7,8 @@
 		"crew.approval.bypass_disabled",
 		"crew.approval.unsupported_engine",
 		"crew.approval.forbidden",
+		"crew.approval.stale",
+		"crew.approval.stale",
 		"crew.crewmate.archived",
 		"crew.github_app.exists",
 		"crew.github_app.code_expired",
@@ -156,6 +158,11 @@
 			"args": {},
 			"code": "crew.approval.forbidden",
 			"message": "only the owner can change a permission mode"
+		},
+		{
+			"args": {},
+			"code": "crew.approval.stale",
+			"message": "this approval is for a call that has changed: look at it again"
 		},
 		{
 			"args": {

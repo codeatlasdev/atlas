@@ -1472,6 +1472,7 @@ mod tests {
             crate::crew::approval::bypass_disabled(),
             crate::crew::approval::unsupported_engine("codex", crate::crew::store::Mode::Ask),
             crate::crew::approval::forbidden(),
+            crate::crew::approval::stale(),
             crate::crew::handlers::status::archived("crewmate-1"),
             crate::crew::github::app::exists(),
             crate::crew::github::app::code_expired(),

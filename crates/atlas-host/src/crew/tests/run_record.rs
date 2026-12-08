@@ -13,7 +13,8 @@ use super::fixture::{
     wait_task_state,
 };
 use crate::HostClient;
-use crate::crew::store::{CrewStore, Run, RunParent, Taint, TaskState, WaitingOn};
+use crate::crew::store::run::RunParent;
+use crate::crew::store::{CrewStore, Run, Taint, TaskState, WaitingOn};
 
 async fn task_json(client: &HostClient, id: &str, task: &str) -> Value {
     let v = client

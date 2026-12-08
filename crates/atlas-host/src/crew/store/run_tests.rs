@@ -1,6 +1,7 @@
 //! The run record (`Task::run`, #684) in the real task log: it is written and read back, a task without one is
 //! written exactly as before, and the runner's copy of a task never takes back what a hook route recorded on it.
 
+use super::run::{Budget, RunParent};
 use super::*;
 
 fn store() -> (tempfile::TempDir, CrewStore) {

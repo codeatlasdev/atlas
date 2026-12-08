@@ -11,7 +11,7 @@
 //!       "label": "Never deploy production",
 //!       "match": { "argv_prefix": ["bun", "run", "deploy"] },
 //!       "effect": "deny",
-//!       "applies_to": { "origin": ["automatic", "delegated"], "engines": ["claude", "omp"] },
+//!       "applies_to": { "origin": ["automatic", "delegated"], "engines": ["claude"] },
 //!       "reason": "production is deployed by people"
 //!     }
 //!   ]

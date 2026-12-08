@@ -746,10 +746,10 @@ async fn claude_is_always_launched_in_ask_mode_even_for_a_bypass_crewmate_and_is
     ] {
         let rig = rig("claude", mode).await;
         let bin = fake_claude(rig._tmp.path(), "done");
-        *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-            Some(("claude".into(), bin.to_string_lossy().into_owned()));
+        crate::crew::engine::TEST_ENGINE_PROGRAM
+            .set(Some(("claude".into(), bin.to_string_lossy().into_owned())));
         run_task(&rig, "do it").await;
-        *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+        crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
 
         let args = args_of(rig._tmp.path(), 1);
         let pos = |a: &str| {
@@ -816,8 +816,8 @@ async fn the_fragment_is_sent_again_when_the_mode_changed_before_the_next_turn()
             second = r#"{"type":"result","result":"done","session_id":"s1","is_error":false}"#,
         ),
     );
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-        Some(("claude".into(), bin.to_string_lossy().into_owned()));
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("claude".into(), bin.to_string_lossy().into_owned())));
     let v = rig
         .client
         .call(
@@ -844,7 +844,7 @@ async fn the_fragment_is_sent_again_when_the_mode_changed_before_the_next_turn()
         .await
         .unwrap();
     wait_task_state(&rig.client, &rig.id, &task, "done", HANG).await;
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
     let second = args_of(dir, 2);
     let prompt = second.last().unwrap();
     assert!(
@@ -903,8 +903,8 @@ fn omp_with(dir: &Path, calls: Value) -> PathBuf {
 /// Start a task on the rig's omp crewmate with the fake omp running `calls`; returns the task id.
 async fn start_omp_task(rig: &Rig, calls: Value) -> String {
     let bin = omp_with(rig._tmp.path(), calls);
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-        Some(("omp".into(), bin.to_string_lossy().into_owned()));
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("omp".into(), bin.to_string_lossy().into_owned())));
     let v = rig
         .client
         .call(
@@ -934,7 +934,7 @@ async fn omp_in_accept_edits_mode_runs_an_edit_in_the_tree_and_holds_a_command()
     rig.answer(&ev, false, None, Some("run it in the sandbox"))
         .await;
     let done = wait_task_state(&rig.client, &rig.id, &task, "done", HANG).await;
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
     let reply = done["result"].as_str().unwrap();
     assert!(reply.contains("ran: edit"), "{reply}");
     // The deny's reason, with the person's comment, is what omp's block says.
@@ -969,7 +969,7 @@ async fn omp_in_bypass_mode_runs_a_command_and_still_holds_a_write_to_dotenv() {
     rig.answer(&ev, true, None, Some("fine, only this key"))
         .await;
     let done = wait_task_state(&rig.client, &rig.id, &task, "done", HANG).await;
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
     let reply = done["result"].as_str().unwrap();
     assert!(
         reply.contains("ran: make") && reply.contains("ran: write"),
@@ -1004,7 +1004,7 @@ async fn omp_in_ask_mode_holds_and_a_switch_runs_it_and_tells_omp_the_new_mode()
 
     rig.set_mode("bypass").await.unwrap();
     let done = wait_task_state(&rig.client, &rig.id, &task, "done", HANG).await;
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
     let reply = done["result"].as_str().unwrap();
     assert!(reply.contains("ran: echo hi"), "{reply}");
     // omp hears about the change at once, as a steering message, with the very decision.
@@ -1035,10 +1035,10 @@ async fn omp_is_never_launched_with_auto_approve_and_always_with_the_extension()
             mjs = mjs.display(),
         ),
     );
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-        Some(("omp".into(), bin.to_string_lossy().into_owned()));
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("omp".into(), bin.to_string_lossy().into_owned())));
     run_task(&rig, "go").await;
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
     let argv = std::fs::read_to_string(dir.join("argv.txt")).unwrap();
     let argv: Vec<&str> = argv.lines().collect();
     assert!(!argv.contains(&"--auto-approve"), "{argv:?}");

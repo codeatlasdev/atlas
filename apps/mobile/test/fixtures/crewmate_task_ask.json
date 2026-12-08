@@ -20,6 +20,12 @@
       "id": "task-asking",
       "pane": "crew:crewmate-fixture:task-asking",
       "prompt": "pick a deploy target",
+      "run": {
+        "waiting_on": {
+          "kind": "input",
+          "ref": "ask-fixture-1"
+        }
+      },
       "source": "test",
       "spoken": "",
       "started_at": 1700000005,

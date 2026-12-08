@@ -1,0 +1,65 @@
+//! A task's `run.waiting_on` while a hook route holds it (`store::Run`): a tool call held for a person
+//! (`approval::decide`) or a question the agent asked (`ask_user`). One value does both ends: it records the wait
+//! when it is made and clears it when it is dropped, however the wait ended (an answer, a timeout, a cancel, the
+//! request going away), so no path can leave a task waiting on something that is over.
+
+use super::store::{WaitKind, WaitingOn};
+use super::{events, pane};
+use crate::server::Hub;
+
+pub(crate) struct Held<'a> {
+    hub: &'a Hub,
+    crewmate_id: String,
+    task_id: String,
+    wait: WaitingOn,
+}
+
+impl<'a> Held<'a> {
+    /// Record that `task_id` waits on `wait`. A task that has no record (a pane of no stored task) records nothing.
+    pub(crate) fn new(hub: &'a Hub, crewmate_id: &str, task_id: &str, wait: WaitingOn) -> Self {
+        write(hub, crewmate_id, task_id, |t| {
+            t.run.waiting_on = Some(wait.clone());
+        });
+        Self {
+            hub,
+            crewmate_id: crewmate_id.to_string(),
+            task_id: task_id.to_string(),
+            wait,
+        }
+    }
+}
+
+impl Drop for Held<'_> {
+    /// Stop waiting on this, unless something else was recorded since. A task can hold several prompts at once
+    /// (parallel tool calls): another one still held becomes what it waits on.
+    fn drop(&mut self) {
+        let next = (self.wait.kind == WaitKind::Approval)
+            .then(|| {
+                let pane = pane::key(&self.crewmate_id, &self.task_id);
+                self.hub
+                    .agents
+                    .pending_approvals()
+                    .iter()
+                    .filter(|p| p["pane_key"] == pane.as_str())
+                    .filter_map(|p| p["req"].as_str())
+                    .find(|r| *r != self.wait.reference)
+                    .map(WaitingOn::approval)
+            })
+            .flatten();
+        write(self.hub, &self.crewmate_id, &self.task_id, |t| {
+            if t.run.waiting_on.as_ref() == Some(&self.wait) {
+                t.run.waiting_on = next;
+            }
+        });
+    }
+}
+
+fn write(hub: &Hub, crewmate_id: &str, task_id: &str, f: impl FnOnce(&mut super::store::Task)) {
+    let stored = hub.crew.store.update_task(crewmate_id, task_id, |t| {
+        f(t);
+        Ok(())
+    });
+    if let Ok(Some((t, ()))) = stored {
+        hub.broadcast(events::task(crewmate_id, Some(&t)));
+    }
+}

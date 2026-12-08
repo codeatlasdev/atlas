@@ -48,6 +48,7 @@ pub(crate) mod proc;
 pub(crate) mod project;
 pub(crate) mod push;
 pub mod relay;
+pub(crate) mod run;
 pub(crate) mod runner;
 pub(crate) mod schedule;
 pub mod spawn;

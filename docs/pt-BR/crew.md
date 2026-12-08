@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "f322f8873df56cd80882fe4a3fdeb9dbc9afaf2c"
+source_sha: "7715b4a903ea957bc262fb9d97523c59ab1de883"
 translation: machine
 ---
 
@@ -176,7 +176,7 @@ Sem nenhum PC ligado, um celular pareado com o crew server autentica um engine p
 | omp | `omp login` (seletor de provedor) | `omp auth export` (linhas de credenciais) | `No API key for provider: …` |
 | OpenCode | `opencode auth login` | `opencode auth list` | `ProviderAuthError`, `Unauthorized` |
 
-Fontes: a documentação e o código dos próprios CLIs (`code.claude.com/docs/en/cli-reference` e `/errors`, `openai/codex` `codex-rs/cli` e `codex-rs/login`, `omp.sh/docs` e `oh-my-pi` `docs/providers.md`, `opencode.ai/docs/cli/providers`). A tabela é `crew/engine_login.rs` (`ENGINES`), a única lista do que um celular pode iniciar: qualquer outro nome é recusado (`unknown engine`), então o escopo que o celular tem (`act`) não vira um shell. Uma tarefa que falha com o texto do próprio engine passa o engine para `needs_signin` sem executar nada, e todo cliente recebe `{"ev":"crew_engine_auth","engine","state"}`. O terminal de login é auditado (`engine_login_started`, com quem pediu), nunca as teclas digitadas. Atrás do relay de um Mac, o status funciona e o login não (terminais nunca passam pelo relay): pareie o celular com o crew server.
+Fontes: a documentação e o código dos próprios CLIs (`code.claude.com/docs/en/cli-reference` e `/errors`, `openai/codex` `codex-rs/cli` e `codex-rs/login`, `omp.sh/docs` e `oh-my-pi` `docs/providers.md`, `opencode.ai/docs/cli/providers`). A tabela é `crew/engine_login.rs` (`ENGINES`), a única lista do que um celular pode iniciar: qualquer outro nome é recusado (`unknown engine`), então o escopo que o celular tem (`act`) não vira um shell. Uma tarefa que falha com o texto do próprio engine passa o engine para `needs_signin` sem executar nada, e o servidor envia por push `{"ev":"crew_engine_auth","engine","state":"needs_signin","crewmate"}` (`crewmate` é `null` para o login do próprio usuário crew) a todo cliente; um celular com o escopo `read` também o recebe, inclusive atrás do relay de um Mac (embrulhado em `crew_event`). Nenhum app age sobre esse push ainda: a tela de configurações lê o `crew_engine_status` toda vez que abre. O terminal de login é auditado (`engine_login_started`, com quem pediu), nunca as teclas digitadas. Atrás do relay de um Mac, o status funciona e o login não (terminais nunca passam pelo relay): pareie o celular com o crew server.
 
 ## Crewmates
 
@@ -327,7 +327,7 @@ Um crew server tem um kill switch. **Pause** (`crew_pause`) cancela todas as tar
 - **Excluir um grupo** exige que não tenha membros (`crew.group.not_empty`), então ninguém fica rodando sob uma pausa que foi removida: a exclusão remove `groups/<id>/` com o status, e um grupo criado de novo depois é um grupo novo (id novo), ativo.
 - Cada comando é idempotente, auditado (`group_paused`, `group_resumed` no crew, com o `id` e o `name` do grupo, `from` e o `device` que pediu) e termina em `group_changed` (e `crewmate_updated` para cada membro); `group_list` traz `status` de cada grupo. O processo do próprio crewmate não pode usá-los (`crew.group.forbidden`). O Atlas Desktop (o cabeçalho do grupo na barra lateral do Crew) e o Atlas Mobile (o cabeçalho do grupo na aba Crew) mostram "Pausado" e o botão de pausar ou retomar, e só quando `info.caps` lista `group_status`.
 
-Acione o kill switch do crew inteiro pela CLI (`atlas crew pause|resume <ssh-target>`), pelo Atlas Desktop (menu do rodapé **Pausar tudo** / **Retomar tudo**, e Configurações → Atlas Crew por servidor) ou pelo Atlas Mobile (aba Crew, exige o escopo `act`). O estado é salvo em `<hostd dir>/crew.json` (`"paused": true`), então reiniciar o serviço mantém o crew pausado. Os clientes leem de `crewmate_list.paused` e do evento de push `crew_paused`; um servidor mais antigo que este recurso não envia nenhum dos dois e aparece como rodando.
+Acione o kill switch do crew inteiro pela CLI (`atlas crew pause|resume <ssh-target>`), pelo Atlas Desktop (menu do rodapé **Pausar tudo** / **Retomar tudo**, e Configurações → Atlas Crew por servidor) ou pelo Atlas Mobile (aba Crew, exige o escopo `act`). O estado é salvo em `<hostd dir>/crew.json` (`"paused": true`), então reiniciar o serviço mantém o crew pausado. Os clientes leem de `crewmate_list.paused` e do evento de push `crew_paused`; um servidor mais antigo que este recurso não envia nenhum dos dois e aparece como rodando. Um celular só com `read` recebe esse push também (inclusive atrás do relay de um Mac, embrulhado em `crew_event`), então uma pausa feita no desktop, pelo Telegram ou pela CLI aparece na aba Crew dele na hora.
 
 ### O que sobrevive a um reinício
 
@@ -615,7 +615,7 @@ Configurações → Atlas Crew guarda os crew servers (destino SSH + nome, lista
 
 O celular fala só com os Macs pareados; o hostd do Mac repassa os pedidos para os crew servers da lista do desktop. Detalhes e escopos: [Atlas Mobile → Crew no celular](mobile.md#crew-no-celular).
 
-A aba **Crew** lista todos os crewmates de todos os computadores pareados (ponto de estado, última mensagem, hora). Cada crew server tem um botão **Pause all** e, enquanto está pausado, um banner **Crew paused** com **Resume**. Os crewmates que esperam por você aparecem em um card "needs you" no topo das abas Computers e Crew. Um crewmate abre como um chat (balões de prompt e resposta, passos recolhidos, Allow / Deny embutidos, campo de mensagem que enfileira) e uma tela de perfil: função, aprovação, automações, memória (View / Edit) e exclusão.
+A aba **Crew** lista todos os crewmates de todos os computadores pareados (ponto de estado, última mensagem, hora). Cada crew server tem um botão **Pause all** e, enquanto está pausado, um banner **Crew paused** com **Resume**. Os crewmates que esperam por você aparecem em um card "needs you" no topo das abas Computers e Crew. Um crewmate abre como um chat (balões de prompt e resposta, passos recolhidos, Allow / Deny embutidos, campo de mensagem que enfileira) e uma tela de perfil: função, aprovação, automações, memória (View / Edit), **Audit**, **Usage** e exclusão. O botão de opções na linha de um servidor abre **Crew settings** e **Crew audit** ([Atlas Mobile → Audit, uso, rotinas e configurações do crew](mobile.md#audit-uso-rotinas-e-configurações-do-crew)).
 
 Quando você adiciona um Mac no Atlas Desktop, os celulares recebem um push `mobile_invite` (evento `computer_invite`) e mostram uma tela **Pair**; dispensá-la chama `mobile_invite_dismiss`.
 
@@ -879,6 +879,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `leftover_saved` | uma tarefa começou e achou mudanças ou commits que a anterior deixou na árvore: foram commitados num branch | `task_id` (a nova tarefa), `branch` (`crew/<id do crewmate>/leftover-<id da tarefa>`), `left_by` (a tarefa que os deixou) |
 | `task_unproven_ui` | uma tarefa `ui` terminou sem duas capturas do agente | `task_id`, `reason`, `captures` |
 | `secret_set` | `crewmate_secret_set` | `name` |
+| `engine_login_started` | o `crew_engine_login` abriu um terminal de login (nunca as teclas digitadas); no nível do crew quando nenhum crewmate foi nomeado | `engine`, `by` (quem pediu) |
 | `audit_gap` (nível do crew) | o hub de agentes descartou eventos sob carga | `dropped` |
 
 Tipos no nível do crew: `crewmate_created`, `crewmate_deleted`, `group_created`, `group_updated`, `group_deleted`, `paused`, `resumed`, `audit_gap`.
@@ -889,7 +890,7 @@ Tipos no nível do crew: `crewmate_created`, `crewmate_deleted`, `group_created`
 
 **Limites.** Um arquivo é rotacionado em 1 MiB (`audit.jsonl.1` … `.4`); o mais antigo de cinco é descartado, então um log nunca passa de cerca de 5 MiB. Uma linha que não pode ser gravada vai para o log (`atlas crew logs`), nunca é ignorada em silêncio. Se o hub de agentes descarta eventos sob carga, uma entrada `audit_gap` avisa.
 
-Leia com `crewmate_audit` e `crew_audit` (escopo `read` do Mobile); o Atlas Desktop mostra o log nas configurações de um crewmate → **Auditoria** (filtre por chamadas de ferramenta, aprovações, tarefas ou configurações; copie uma entrada ou tudo o que está na tela). O Atlas Mobile não tem tela de auditoria.
+Leia com `crewmate_audit` e `crew_audit` (escopo `read` do Mobile); o Atlas Desktop mostra o log nas configurações de um crewmate → **Auditoria** (filtre por chamadas de ferramenta, aprovações, tarefas ou configurações; copie uma entrada ou tudo o que está na tela). O Atlas Mobile também tem uma: o perfil de um crewmate → **Audit** e as opções da aba Crew → **Crew audit** listam as 200 entradas mais recentes (escopo `read`); a de um crewmate pode ser filtrada por Tool calls, Approvals, Tasks ou Settings, a do crew inteiro não tem filtro, e tocar em uma entrada abre o registro inteiro com **Copy**.
 
 ## Solução de problemas
 
@@ -1079,7 +1080,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 |---|---|---|
 | `crewmate_list` | `{}` | `{crewmates:[…], paused}` |
 | `crewmate_pause`, `crewmate_resume`, `crewmate_archive` | `{id}` | `{id, status}` (`active`, `paused`, `archived`); veja [Pausar e retomar](#pausar-e-retomar). Emite o push `crewmate_updated`; capacidade `crewmate_status`, escopo `act` do Mobile; o processo do próprio crewmate é recusado |
-| `crew_pause`, `crew_resume` | `{}` | `{}`; veja [Pausar e retomar](#pausar-e-retomar). Emite o push `{"ev":"crew_paused","paused":bool}` (escopo `act` do Mobile) |
+| `crew_pause`, `crew_resume` | `{}` | `{}`; veja [Pausar e retomar](#pausar-e-retomar). Emite o push `{"ev":"crew_paused","paused":bool}` (escopo `read` do Mobile: não leva entrada de ferramenta) |
 | `crewmate_create` | `{name, role, agent, approval?, mode?, workdir?, look?, engine?, project?}` | o crewmate; sem `mode` (nem o legado `approval`) começa no `default_approval` do crew (`bypass` para um engine que não consegue perguntar) |
 | `crewmate_update` | `{id, name?, role?, agent?, approval?, look?, spoken_replies?, …}` | o crewmate; `spoken_replies` pede ao agente dele uma linha `spoken:` ([Respostas faladas](#respostas-faladas)) |
 | `crewmate_set_approval` | `{id, mode}` (`ask`, `edits`, `bypass`) | o crewmate; só clientes do dono (escopo `approve` no Mobile); recusas codificadas `crew.approval.bypass_disabled`, `crew.approval.unsupported_engine`, `crew.approval.forbidden`; veja [Modos de permissão](#modos-de-permissão) |
@@ -1111,7 +1112,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crewmate_voice_put` | `{upload, piece_b64, last?}` | `{upload, bytes}`; `upload: ""` abre um (o id é do hostd), partes de até 512 KiB de um WAV PCM mono de 16 kHz; recusado para celulares. Falhas `crew.voice.too_long`, `crew.voice.bad_audio` |
 | `crewmate_transcribe` | `{id, upload, language?, partial?}` | `{text, raw, engine:{kind, label}, language, duration_ms, partial}`; falhas `crew.voice.off`, `crew.voice.not_installed`, `crew.voice.engine_failed` |
 | `crew_settings_get`, `crew_settings_set` | `{short_replies, short_replies_model?}` | configurações do crew |
-| `crew_engine_status`, `crew_engine_login` | `{refresh?}`, `{engine}` | `{engines:[{engine, state, reason?}]}` com `state` `signed_in` / `needs_signin` / `not_installed` / `unknown`; `{engine, pty}` (um terminal que roda só o login daquele engine; `unknown engine` para qualquer nome fora da lista de permitidos). Escopo `read` / `act` do Mobile; o login nunca passa pelo relay. Push `{"ev":"crew_engine_auth","engine","state"}`. Veja [Entrar pelo celular](#entrar-pelo-celular) |
+| `crew_engine_status`, `crew_engine_login` | `{refresh?}`, `{engine}` | `{engines:[{engine, state, reason?}]}` com `state` `signed_in` / `needs_signin` / `not_installed` / `unknown`; `{engine, pty}` (um terminal que roda só o login daquele engine; `unknown engine` para qualquer nome fora da lista de permitidos). Escopo `read` / `act` do Mobile; o login nunca passa pelo relay. Push `{"ev":"crew_engine_auth","engine","state","crewmate"}` (escopo `read` do Mobile). Veja [Entrar pelo celular](#entrar-pelo-celular) |
 | `crew_github_status`, `_login_start`, `_login_poll`, `_logout`, `_connect_resume` | `{}` | veja [GitHub](#github) |
 | `push_register`, `push_unregister` | `{token, platform:"fcm", grant}`, `{token}` | `{}`; `grant` é o que o relay emitiu para o token (opcional no protocolo para apps mais antigos que a autenticação do relay, que então não recebem notificações) |
 | `mobile_invite`, `mobile_invites`, `mobile_invite_dismiss` | `{url, name}`, `{}`, `{url}` | convites só do desktop para celulares (TTL de 120 s) |

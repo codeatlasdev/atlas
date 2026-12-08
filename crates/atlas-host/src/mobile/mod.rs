@@ -466,6 +466,9 @@ pub fn push_scope(ev: &str) -> Option<Scope> {
         "crewmate_updated" | "crewmate_approval_unanswered" => Scope::Read,
         // A crew group was made, renamed, deleted or got or lost a member: the phone lists groups again.
         "group_changed" => Scope::Read,
+        // The kill switch flipped, and an engine's sign-in is gone: state only, no tool input. A phone's crew list
+        // and its engine settings row update from them.
+        "crew_paused" | "crew_engine_auth" => Scope::Read,
         "atlas_update" => Scope::Read,
         "computer_invite" => Scope::Read,
         _ => return None,

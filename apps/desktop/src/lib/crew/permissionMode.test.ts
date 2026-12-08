@@ -110,6 +110,18 @@ describe("answers", () => {
 		expect(approveArgs("p", "r", a)).toEqual({ pane: "p", req: "r", allow: true, scope: "once" });
 	});
 
+	test("an answer carries the hash of the call it was shown, and none when the server sent none", () => {
+		const a = makeAnswer(true, "once", "", "0123456789abcdef0123456789abcdef");
+		expect(approveArgs("p", "r", a)).toEqual({
+			pane: "p",
+			req: "r",
+			allow: true,
+			scope: "once",
+			action_hash: "0123456789abcdef0123456789abcdef",
+		});
+		expect(approveArgs("p", "r", makeAnswer(true, "once", "", undefined))).not.toHaveProperty("action_hash");
+	});
+
 	test("Allow for this task keeps the scope and the trimmed note", () => {
 		expect(approveArgs("p", "r", makeAnswer(true, "task", "  only in src  "))).toEqual({
 			pane: "p",

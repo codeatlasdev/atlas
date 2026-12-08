@@ -241,14 +241,24 @@ impl PolicyStore {
         }
     }
 
-    /// Replace a file with `rules` (already checked by the caller), owner-only, atomically. The folders are made
-    /// 0700 on Unix: a crewmate's user cannot read or write the policy that binds it.
+    /// Replace a file with `rules` (already checked by the caller), owner-only, atomically, keeping the time to live
+    /// of grants the file has. The folders are made 0700 on Unix: a crewmate's user cannot read or write the policy
+    /// that binds it.
     pub(crate) fn save(&self, scope: &Scope, rules: Vec<Rule>) -> std::io::Result<()> {
+        let mut file = rule::File::new(rules);
+        if let Loaded::Ok(old) = self.load(scope) {
+            file.grant_ttl_minutes = old.grant_ttl_minutes;
+        }
+        self.save_file(scope, &file)
+    }
+
+    /// [`save`](Self::save) for a whole file (already checked by the caller).
+    pub(crate) fn save_file(&self, scope: &Scope, file: &rule::File) -> std::io::Result<()> {
         let path = self.path(scope);
         if let Some(dir) = path.parent() {
             private_dir(dir)?;
         }
-        let data = serde_json::to_vec_pretty(&rule::File::new(rules))
+        let data = serde_json::to_vec_pretty(file)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         crate::paths::write_private(&path, &data)
     }
@@ -293,6 +303,17 @@ impl PolicyStore {
             }
         }
         out
+    }
+
+    /// How long a task grant lasts: `grant_ttl_minutes` of the crew's file, else 30 minutes. A file that cannot be
+    /// read gives the default (its rules fail closed; the time to live is not worth failing a call over).
+    pub(crate) fn grant_ttl(&self) -> std::time::Duration {
+        let minutes = match self.load(&Scope::Crew) {
+            Loaded::Ok(f) => f.grant_ttl_minutes,
+            _ => None,
+        }
+        .unwrap_or(crate::crew::approval_records::TTL_DEFAULT_MIN);
+        std::time::Duration::from_secs(u64::from(minutes) * 60)
     }
 
     /// The rule that decides `call`, if one does: see the module docs. `None`: no rule has a say, and the

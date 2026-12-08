@@ -27,6 +27,7 @@
 
 pub(crate) mod actor;
 pub(crate) mod approval;
+pub(crate) mod approval_records;
 pub(crate) mod attachments;
 pub(crate) mod audit;
 pub mod capture;
@@ -140,9 +141,12 @@ pub(crate) async fn handle_coded(
             },
         ),
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
-        HostCmd::CrewPolicySet { scope, id, rules } => {
-            handlers::policy::set(hub, scope, id, rules, origin)
-        }
+        HostCmd::CrewPolicySet {
+            scope,
+            id,
+            rules,
+            grant_ttl_minutes,
+        } => handlers::policy::set(hub, scope, id, rules, grant_ttl_minutes, origin),
         HostCmd::CrewmateLimitsSet {
             id,
             memory_max,

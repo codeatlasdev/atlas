@@ -2,6 +2,7 @@
   "commands": {
     "agent_approve": {
       "optional": [
+        "action_hash",
         "command_id",
         "comment",
         "scope"
@@ -181,6 +182,7 @@
     },
     "crew_policy_set": {
       "optional": [
+        "grant_ttl_minutes",
         "id"
       ],
       "required": [

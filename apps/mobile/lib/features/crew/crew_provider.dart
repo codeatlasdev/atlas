@@ -116,6 +116,7 @@ Future<void> answerApproval(
         scope: scope,
         rail: approval.rail,
         comment: comment,
+        actionHash: approval.actionHash,
       ),
       'command_id': commandId,
     }),

@@ -421,7 +421,7 @@ impl AgentHub {
         wait: Duration,
         someone_can_answer: bool,
     ) -> Option<bool> {
-        let prompt = self.open(pane, agent, payload, someone_can_answer, None, None)?;
+        let prompt = self.open(pane, agent, payload, someone_can_answer, None, None, None)?;
         self.wait(prompt, wait).await.map(|a| a.allow)
     }
 
@@ -437,6 +437,7 @@ impl AgentHub {
         someone_can_answer: bool,
         rail: Option<&str>,
         rule: Option<Value>,
+        extra: Option<Value>,
     ) -> Option<Prompt> {
         let is_crewmate = crate::crew::pane::is_crewmate_pane(pane);
         let crewmate_can = is_crewmate
@@ -464,6 +465,11 @@ impl AgentHub {
         // The policy rule that forced the question (`crew::policy::Hit::event`): `{id, label, reason, scope}`.
         if let Some(rule) = rule {
             event["rule"] = rule;
+        }
+        // What binds an answer to this call and when the wait ends (`crew::approval_records`): `action_hash`,
+        // `expires_at`, and `reasked_after_restart` / `reasked_of` for a call a restart interrupted.
+        if let Some(Value::Object(extra)) = extra {
+            event.as_object_mut().expect("an object").extend(extra);
         }
         self.pending
             .lock()
@@ -524,6 +530,27 @@ impl AgentHub {
         let (_, _, tx) = p.remove(req).expect("checked above");
         tx.send(answer)
             .map_err(|_| "no such pending request".to_string())
+    }
+
+    /// Whether an answer that names `action_hash` is for the call `req` waits on: `crew.approval.stale` when it is
+    /// another. A request that is not waiting (or has no hash, a terminal agent's) passes: the answer itself says
+    /// what is wrong with it.
+    pub fn check_action_hash(
+        &self,
+        req: &str,
+        action_hash: Option<&str>,
+    ) -> Result<(), atlas_core::progress::Coded> {
+        let Some(given) = action_hash else {
+            return Ok(());
+        };
+        let held = self.pending.lock();
+        match held
+            .get(req)
+            .and_then(|(_, ev, _)| ev["action_hash"].as_str())
+        {
+            Some(h) if h != given => Err(crate::crew::approval::stale()),
+            _ => Ok(()),
+        }
     }
 
     /// End a pending prompt hostd itself decided now (the mode changed, a task grant covers it): same as

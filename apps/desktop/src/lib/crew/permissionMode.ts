@@ -89,15 +89,34 @@ export interface ApprovalAnswer {
 	scope: ApprovalScope;
 	/** Free text for the agent; trimmed, and absent when empty. */
 	comment?: string;
+	/** The `action_hash` of the prompt this answer was given for: hostd refuses it when the call changed. */
+	actionHash?: string;
 }
 
 /** An answer with its note trimmed and cut to what hostd takes; a deny never carries a scope other than `once`. */
-export function makeAnswer(allow: boolean, scope: ApprovalScope, note: string): ApprovalAnswer {
+export function makeAnswer(
+	allow: boolean,
+	scope: ApprovalScope,
+	note: string,
+	actionHash?: string,
+): ApprovalAnswer {
 	const comment = note.trim().slice(0, COMMENT_MAX);
-	return { allow, scope: allow ? scope : "once", ...(comment ? { comment } : {}) };
+	return {
+		allow,
+		scope: allow ? scope : "once",
+		...(comment ? { comment } : {}),
+		...(actionHash ? { actionHash } : {}),
+	};
 }
 
 /** The `agent_approve` arguments of an answer (the routing `host` is added by the store). */
 export function approveArgs(pane: string, req: string, a: ApprovalAnswer) {
-	return { pane, req, allow: a.allow, scope: a.scope, ...(a.comment ? { comment: a.comment } : {}) };
+	return {
+		pane,
+		req,
+		allow: a.allow,
+		scope: a.scope,
+		...(a.comment ? { comment: a.comment } : {}),
+		...(a.actionHash ? { action_hash: a.actionHash } : {}),
+	};
 }

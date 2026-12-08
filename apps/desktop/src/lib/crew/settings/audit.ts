@@ -49,6 +49,8 @@ export interface AuditEntry {
 	actor?: AuditActor;
 	/** The policy rule that decided or held a call. */
 	rule?: string;
+	/** `approval_asked`: the same call a restart interrupted, asked again. */
+	reasked_after_restart?: boolean;
 	/** `memory_changed`: the size and SHA-256 of `memory.md` after the change. */
 	bytes?: number;
 	sha?: string;
@@ -222,6 +224,8 @@ export function auditSummary(e: AuditEntry): string {
 		case "approval_asked": {
 			const input = inputText(e.tool_input);
 			const tool = e.tool_name ?? "?";
+			// The same call a restart interrupted: not a new question.
+			if (e.reasked_after_restart) return clip(m.crew_settings_audit_asked_again({ tool, input }));
 			return clip(
 				input
 					? m.crew_settings_audit_asked_to_run_input({ tool, input })

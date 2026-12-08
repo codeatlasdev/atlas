@@ -178,6 +178,9 @@ class AuditEntry {
       case 'approval_asked':
         final input = _inputText(raw['tool_input']);
         final name = raw['tool_name'] as String? ?? '?';
+        if (raw['reasked_after_restart'] == true) {
+          return _clip(l.mobile_crew_audit_asked_again(name, input));
+        }
         return _clip('Asked to run $name${input.isEmpty ? '' : ': $input'}');
       case 'approval_decision':
         // `source` says what decided; a person's answer (an older server's `by`) names the device.

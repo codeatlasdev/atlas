@@ -103,6 +103,18 @@ describe("auditSummary: one line per entry, from the keys hostd really sends", (
 		expect(auditSummary(by("task_queued"))).toContain("run the tests");
 	});
 
+	test("an ask a restart interrupted is read as asked again, not as a new question", () => {
+		const e = {
+			seq: 1,
+			ts: 1,
+			kind: "approval_asked",
+			tool_name: "Bash",
+			tool_input: { command: "cargo test" },
+			reasked_after_restart: true,
+		};
+		expect(auditSummary(e)).toBe("Asked again after a restart to run Bash: cargo test");
+	});
+
 	test("a call a policy rule decided names the rule, not nobody", () => {
 		const e = {
 			seq: 1,

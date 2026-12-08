@@ -1199,6 +1199,46 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::github::app::handle(hub, cmd, &origin).await
         }
+        HostCmd::AgentApprove {
+            pane,
+            req,
+            allow,
+            scope,
+            comment,
+            command_id,
+            action_hash,
+        } => {
+            // An answer for a call that is not the one waiting is refused; the call keeps waiting.
+            hub.agents
+                .check_action_hash(&req, action_hash.as_deref())
+                .map_err(Failure::from)?;
+            let answer = || {
+                hub.agents
+                    .answer(
+                        &pane,
+                        &req,
+                        crate::agents::Answer {
+                            scope,
+                            comment,
+                            ..crate::agents::Answer::person(allow, &hub.origin_of(conn_id))
+                        },
+                    )
+                    .map(|()| (json!({}), req.clone()))
+            };
+            // The receipts are a crewmate's: a terminal's prompt has no log to keep one in.
+            match crate::crew::pane::crewmate_id(&pane).filter(|_| command_id.is_some()) {
+                Some(crewmate) => hub
+                    .crew
+                    .store
+                    .once(crewmate, command_id.as_deref(), "agent_approve", answer)
+                    .map(|done| match done {
+                        crate::crew::store::receipts::Done::Acted(v) => v,
+                        crate::crew::store::receipts::Done::Repeat(_) => json!({}),
+                    })
+                    .map_err(Failure::from),
+                None => answer().map(|(v, _)| v).map_err(Failure::from),
+            }
+        }
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))
         }
@@ -1482,40 +1522,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             hub.crew.unregister_token(&token);
             Ok(json!({}))
         }
-        HostCmd::AgentApprove {
-            pane,
-            req,
-            allow,
-            scope,
-            comment,
-            command_id,
-        } => {
-            let answer = || {
-                hub.agents
-                    .answer(
-                        &pane,
-                        &req,
-                        crate::agents::Answer {
-                            scope,
-                            comment,
-                            ..crate::agents::Answer::person(allow, &hub.origin_of(conn_id))
-                        },
-                    )
-                    .map(|()| (json!({}), req.clone()))
-            };
-            // The receipts are a crewmate's: a terminal's prompt has no log to keep one in.
-            match crate::crew::pane::crewmate_id(&pane).filter(|_| command_id.is_some()) {
-                Some(crewmate) => hub
-                    .crew
-                    .store
-                    .once(crewmate, command_id.as_deref(), "agent_approve", answer)
-                    .map(|done| match done {
-                        crate::crew::store::receipts::Done::Acted(v) => v,
-                        crate::crew::store::receipts::Done::Repeat(_) => json!({}),
-                    }),
-                None => answer().map(|(v, _)| v),
-            }
-        }
         HostCmd::AgentApproveVoice {
             pane,
             req,
@@ -1647,6 +1653,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateUpdate { .. }
         | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateMemorySet { .. }
+        | HostCmd::AgentApprove { .. }
         | HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }
         | HostCmd::GroupUpdate { .. }

@@ -11,6 +11,7 @@
 	"mobile_crew_audit_answer_phone": "respondido pelo celular {node}…",
 	"mobile_crew_audit_answer_rail": "retido, ninguém pôde responder",
 	"mobile_crew_audit_answer_telegram": "respondido pelo chat do Telegram {chat}",
+	"mobile_crew_audit_asked_again": "Perguntou de novo após um reinício para executar {tool}: {input}",
 	"mobile_crew_audit_decision_allowed": "Permitido: {tool} ({answer})",
 	"mobile_crew_audit_decision_decided": "Decidido: {tool} ({answer})",
 	"mobile_crew_audit_decision_denied": "Negado: {tool} ({answer})",

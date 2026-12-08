@@ -11,6 +11,7 @@
 	"crew_settings_audit_answer_phone": "answered by phone {node}…",
 	"crew_settings_audit_answer_rail": "held, nobody could answer",
 	"crew_settings_audit_answer_telegram": "answered by Telegram chat {chat}",
+	"crew_settings_audit_asked_again": "Asked again after a restart to run {tool}: {input}",
 	"crew_settings_audit_asked_to_run": "Asked to run {tool}",
 	"crew_settings_audit_asked_to_run_input": "Asked to run {tool}: {input}",
 	"crew_settings_audit_changed": "Changed {field}: {from} → {to}",

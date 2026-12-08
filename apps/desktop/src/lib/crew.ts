@@ -155,6 +155,14 @@ export interface PendingApproval {
 	pane_key: string;
 	/** Set when a rail forced the question (no mode would have allowed it). */
 	rail?: ApprovalRail;
+	/** What an answer is bound to: the call as it was held (`crew::approval_records`). Sent back with the answer. */
+	action_hash?: string;
+	/** The policy rule that held the call. */
+	rule?: { id: string; label?: string; reason?: string; scope?: string };
+	/** When the wait ends by itself (unix seconds). */
+	expires_at?: number;
+	/** The same call a restart interrupted, asked again. */
+	reasked_after_restart?: boolean;
 }
 
 export interface CrewmateStep {

@@ -97,6 +97,16 @@ fn card_images_of(
         .collect()
 }
 
+/// The `callback_data` of an Allow (`allow`) or Deny tap: `a:<req>:<1|0>[:<action hash>]`. Telegram allows 64 bytes.
+fn approval_data(req: &str, allow: bool, action_hash: &str) -> String {
+    let base = format!("a:{req}:{}", u8::from(allow));
+    if action_hash.is_empty() {
+        base
+    } else {
+        format!("{base}:{action_hash}")
+    }
+}
+
 /// The `multipart/form-data` body of a `sendMediaGroup` for `chat_id`: a `media` JSON array whose items
 /// point (`attach://f<i>`) at the file parts, then one part per image. Built by hand, so no `multipart`
 /// feature of reqwest is needed for it. Returns the `content-type` (with the boundary) and the body.
@@ -373,6 +383,7 @@ impl TelegramBridge {
         tool_input: &serde_json::Value,
         req: &str,
         pane: &str,
+        action_hash: &str,
     ) {
         let token = self.config.lock().token.clone();
         if token.is_empty() {
@@ -387,7 +398,9 @@ impl TelegramBridge {
             tool = tool_name,
             input = serde_json::to_string_pretty(tool_input).unwrap_or_default()
         );
-        let req = req.to_string();
+        // The tap carries the hash of the call the message shows (`agent_approve {action_hash}`): an answer for a call
+        // that has changed since is refused. 2 + 12 + 3 + 32 bytes, inside Telegram's 64.
+        let (req, hash) = (req.to_string(), action_hash.to_string());
         let (allow, deny) = (
             t_in!(lang, "crew_telegram_button_allow"),
             t_in!(lang, "crew_telegram_button_deny"),
@@ -400,8 +413,8 @@ impl TelegramBridge {
             };
             let keyboard = json!({
                 "inline_keyboard": [[
-                    {"text": allow, "callback_data": format!("a:{req}:1")},
-                    {"text": deny,  "callback_data": format!("a:{req}:0")}
+                    {"text": allow, "callback_data": approval_data(&req, true, &hash)},
+                    {"text": deny,  "callback_data": approval_data(&req, false, &hash)}
                 ]]
             });
             for chat_id in &chats {
@@ -581,8 +594,8 @@ impl TelegramBridge {
         let msg_id = cb["message"]["message_id"].as_i64().unwrap_or(0);
         let data = cb["data"].as_str().unwrap_or("");
 
-        // Format: "a:{req}:{1|0}"
-        let parts: Vec<&str> = data.splitn(3, ':').collect();
+        // Format: "a:{req}:{1|0}[:{action hash}]" (`approval_data`)
+        let parts: Vec<&str> = data.splitn(4, ':').collect();
         // Format: "v:{note}:{s|e|c}", a tap on the echo of a voice note (`voice_notes`).
         if parts.len() == 3 && parts[0] == "v" {
             self.handle_voice_tap(chat_id, msg_id, parts[1], parts[2])
@@ -595,9 +608,11 @@ impl TelegramBridge {
                 .await;
             return;
         }
-        if parts.len() == 3 && parts[0] == "a" {
+        if matches!(parts.len(), 3 | 4) && parts[0] == "a" {
             let req = parts[1];
             let allow = parts[2] == "1";
+            let hash = parts.get(3).copied();
+            let mut stale = false;
 
             let answer_text = if allow {
                 format!(
@@ -617,11 +632,22 @@ impl TelegramBridge {
                     .and_then(|v| v["pane_key"].as_str())
                     .map(str::to_string)
                 {
-                    let _ =
-                        hub.agents
-                            .approve_as(&pane, req, allow, &format!("telegram:{chat_id}"));
+                    stale = hub.agents.check_action_hash(req, hash).is_err();
+                    if !stale {
+                        let _ = hub.agents.approve_as(
+                            &pane,
+                            req,
+                            allow,
+                            &format!("telegram:{chat_id}"),
+                        );
+                    }
                 }
             }
+            let answer_text = if stale {
+                format!("⚠️ {}", t_in!(self.lang(), "crew_telegram_approval_stale"))
+            } else {
+                answer_text
+            };
 
             // Edit the original message to show the decision.
             let token = self.config.lock().token.clone();
@@ -1586,14 +1612,28 @@ mod tests {
             ),
         ] {
             let (b, api, _tmp) = bridge_speaking(lang).await;
-            b.send_approval("Ana", "Bash", &json!({"cmd": "ls"}), "req1", "pane");
+            b.send_approval(
+                "Ana",
+                "Bash",
+                &json!({"cmd": "ls"}),
+                "req1",
+                "pane",
+                "0123456789abcdef0123456789abcdef",
+            );
             let (_, body) = telegram_call(&api).await;
             assert_eq!(body["text"], text, "{lang}");
             let row = &body["reply_markup"]["inline_keyboard"][0];
             assert_eq!(row[0]["text"], allow, "{lang}");
             assert_eq!(row[1]["text"], deny, "{lang}");
-            assert_eq!(row[0]["callback_data"], "a:req1:1");
-            assert_eq!(row[1]["callback_data"], "a:req1:0");
+            // The tap carries the hash of the call the message shows, inside Telegram's 64 bytes.
+            assert_eq!(
+                row[0]["callback_data"],
+                "a:req1:1:0123456789abcdef0123456789abcdef"
+            );
+            assert_eq!(
+                row[1]["callback_data"],
+                "a:req1:0:0123456789abcdef0123456789abcdef"
+            );
         }
     }
 

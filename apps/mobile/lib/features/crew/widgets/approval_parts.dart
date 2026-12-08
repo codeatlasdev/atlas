@@ -85,6 +85,39 @@ class ApprovalCommandPreview extends StatelessWidget {
   }
 }
 
+/// What else the owner should know about a held call: the policy rule that held it, and that it is a call a restart
+/// interrupted, asked again. Nothing when it is neither.
+class ApprovalHeldNotes extends StatelessWidget {
+  const ApprovalHeldNotes(this.approval, {super.key});
+  final CrewmatePendingApproval approval;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    final l = context.l10n;
+    final notes = [
+      if (approval.ruleId != null)
+        l.mobile_crew_approval_held_by_rule(approval.ruleId!),
+      if (approval.reaskedAfterRestart) l.mobile_crew_approval_reasked,
+    ];
+    if (notes.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final n in notes)
+            Text(
+              n,
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: c.muted, height: 1.35),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Why a mode did not decide this call, when a rail held it: protected paths and tasks that never auto-run ask in
 /// every mode, and can only be allowed once.
 class ApprovalRailNote extends StatelessWidget {

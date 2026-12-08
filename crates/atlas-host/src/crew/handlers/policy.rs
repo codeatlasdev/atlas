@@ -4,6 +4,7 @@
 
 use serde_json::{Value, json};
 
+use crate::crew::actor::Actor;
 use crate::crew::policy::{self, Rule, Scope, defaults, rule};
 use crate::crew::store::groups::valid_id;
 use crate::protocol::{Failure, invalid_argument};
@@ -59,10 +60,10 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
 
 /// What both commands reply: the file's rules as stored, the shipped defaults, the files that exist.
 fn reply(hub: &Hub, scope: &Scope) -> Value {
-    let (rules, error) = match hub.crew.policy.load(scope) {
-        policy::Loaded::Missing => (vec![], None),
-        policy::Loaded::Ok(f) => (f.rules, None),
-        policy::Loaded::Unreadable(e) => (vec![], Some(e)),
+    let (rules, grant_ttl, error) = match hub.crew.policy.load(scope) {
+        policy::Loaded::Missing => (vec![], None, None),
+        policy::Loaded::Ok(f) => (f.rules, f.grant_ttl_minutes, None),
+        policy::Loaded::Unreadable(e) => (vec![], None, Some(e)),
     };
     let files: Vec<Value> = hub
         .crew
@@ -76,6 +77,7 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "id": scope.id(),
         "version": rule::VERSION,
         "rules": rules,
+        "grant_ttl_minutes": grant_ttl,
         "defaults": &*defaults::DEFAULTS,
         "error": error,
         "files": files,
@@ -105,10 +107,19 @@ pub(crate) fn set(
     scope: String,
     id: Option<String>,
     rules: Vec<Value>,
+    grant_ttl_minutes: Option<u32>,
     origin: &str,
 ) -> Result<Value, Failure> {
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
+    if grant_ttl_minutes.is_some() && scope != Scope::Crew {
+        return Err(invalid_argument(
+            "grant_ttl_minutes",
+            "unexpected",
+            "the time to live of task grants is set in the crew's policy file",
+        )
+        .into());
+    }
     let invalid = |text: String| Failure::from(invalid_argument("rules", "invalid_rule", text));
     let new = rules
         .into_iter()
@@ -118,17 +129,27 @@ pub(crate) fn set(
         })
         .collect::<Result<Vec<_>, _>>()?;
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
-    let file = rule::File::new(new);
-    file.check(false).map_err(invalid)?;
-    let old = match hub.crew.policy.load(&scope) {
-        policy::Loaded::Ok(f) => f.rules,
+    let mut file = rule::File::new(new);
+    let (old, old_ttl) = match hub.crew.policy.load(&scope) {
+        policy::Loaded::Ok(f) => (f.rules, f.grant_ttl_minutes),
         // Missing, or unreadable and about to be replaced.
-        _ => vec![],
+        _ => (vec![], None),
     };
-    hub.crew
-        .policy
-        .save(&scope, file.rules.clone())
-        .map_err(|e| format!("policy: {e}"))?;
+    file.grant_ttl_minutes = grant_ttl_minutes.or(old_ttl);
+    file.check(false).map_err(|e| {
+        if grant_ttl_minutes.is_some() && e.starts_with("grant_ttl_minutes") {
+            Failure::from(invalid_argument("grant_ttl_minutes", "invalid", e))
+        } else {
+            invalid(e)
+        }
+    })?;
+    // Rules alone keep the file's time to live (`save`); a new one writes the whole file.
+    let saved = if grant_ttl_minutes.is_some() {
+        hub.crew.policy.save_file(&scope, &file)
+    } else {
+        hub.crew.policy.save(&scope, file.rules.clone())
+    };
+    saved.map_err(|e| format!("policy: {e}"))?;
 
     let ids = |rules: &[Rule]| rules.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
     let (before, after) = (ids(&old), ids(&file.rules));
@@ -154,7 +175,9 @@ pub(crate) fn set(
             "added": added,
             "removed": removed,
             "changed": changed,
+            "grant_ttl_minutes": file.grant_ttl_minutes,
             "by": origin,
+            "actor": Actor::from_origin(origin).to_value(),
         }),
     );
     // A call waiting for a person is decided again under the new rules.

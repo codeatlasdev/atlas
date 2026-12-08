@@ -212,7 +212,15 @@ pub(crate) struct File {
     pub version: u32,
     #[serde(default)]
     pub rules: Vec<Rule>,
+    /// How long "allow for this task" lasts, in minutes ([`GRANT_TTL_MIN`]..=[`GRANT_TTL_MAX`]); read from the crew's
+    /// file only. Absent: [`crate::crew::approval_records::TTL_DEFAULT_MIN`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_ttl_minutes: Option<u32>,
 }
+
+/// The shortest and longest time to live of a task grant, in minutes.
+pub(crate) const GRANT_TTL_MIN: u32 = 1;
+pub(crate) const GRANT_TTL_MAX: u32 = 24 * 60;
 
 /// The format [`File::version`] this hostd reads and writes.
 pub(crate) const VERSION: u32 = 1;
@@ -233,6 +241,7 @@ impl File {
         Self {
             version: VERSION,
             rules,
+            grant_ttl_minutes: None,
         }
     }
 
@@ -249,6 +258,13 @@ impl File {
             return Err(format!(
                 "version {} is not one this hostd reads (it reads {VERSION})",
                 self.version
+            ));
+        }
+        if let Some(n) = self.grant_ttl_minutes
+            && !(GRANT_TTL_MIN..=GRANT_TTL_MAX).contains(&n)
+        {
+            return Err(format!(
+                "grant_ttl_minutes is {n}: it is {GRANT_TTL_MIN} to {GRANT_TTL_MAX}"
             ));
         }
         if self.rules.len() > MAX_RULES {

@@ -417,6 +417,11 @@ pub enum HostCmd {
         /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
         #[serde(default)]
         command_id: Option<String>,
+        /// The `action_hash` of the `agent_approval` the client showed. When it is not the one of the call that
+        /// waits, the answer is refused with `crew.approval.stale` and the call keeps waiting. Absent: not checked
+        /// (a client from before the hash).
+        #[serde(default)]
+        action_hash: Option<String>,
     },
     /// Answer a pending permission prompt with what was heard (#648). hostd decides what the words mean
     /// (`crew::voice_card`): `{verdict: allow|deny|comment|needs_tap|unclear, comment?, reason?}`. An allow is
@@ -1048,6 +1053,10 @@ pub enum HostCmd {
         #[serde(default)]
         id: Option<String>,
         rules: Vec<serde_json::Value>,
+        /// How long "allow for this task" lasts, in minutes (1 to 1440; the crew's file only; absent keeps what the
+        /// file has, 30 when it has nothing).
+        #[serde(default)]
+        grant_ttl_minutes: Option<u32>,
     },
     /// Write crew-level reply-summary settings.
     #[serde(rename = "crew_settings_set")]
@@ -1213,6 +1222,7 @@ pub const REPLY_CODES: &[&str] = &[
     APPROVAL_BYPASS_DISABLED,
     APPROVAL_UNSUPPORTED_ENGINE,
     APPROVAL_FORBIDDEN,
+    APPROVAL_STALE,
     crate::crew::CREWMATE_ARCHIVED,
     crate::crew::github::app::EXISTS,
     crate::crew::github::app::CODE_EXPIRED,
@@ -1238,6 +1248,8 @@ pub const EXEC_SPAWN_FAILED: &str = "exec.spawn_failed";
 pub const INVALID_ARGUMENT: &str = "hostd.invalid_argument";
 pub const APPROVAL_BYPASS_DISABLED: &str = "crew.approval.bypass_disabled";
 pub const APPROVAL_UNSUPPORTED_ENGINE: &str = "crew.approval.unsupported_engine";
+/// `crew.approval.stale` (`args: {}`): `agent_approve` carried the `action_hash` of a call that is not the one waiting.
+pub const APPROVAL_STALE: &str = "crew.approval.stale";
 pub const APPROVAL_FORBIDDEN: &str = "crew.approval.forbidden";
 
 /// A request argument hostd cannot use: `field` is the argument, `reason` why (see [`REPLY_CODES`]).

@@ -11,6 +11,7 @@
 	"crew_settings_audit_answer_phone": "respondido pelo celular {node}…",
 	"crew_settings_audit_answer_rail": "retido, ninguém pôde responder",
 	"crew_settings_audit_answer_telegram": "respondido pelo chat do Telegram {chat}",
+	"crew_settings_audit_asked_again": "Perguntou de novo após um reinício para executar {tool}: {input}",
 	"crew_settings_audit_asked_to_run": "Pediu para executar {tool}",
 	"crew_settings_audit_asked_to_run_input": "Pediu para executar {tool}: {input}",
 	"crew_settings_audit_changed": "Alterou {field}: {from} → {to}",

@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 
 Map<String, dynamic> _fixture(String name) =>
@@ -377,16 +378,14 @@ void main() {
   });
 
   group('routines — real crewmate_list reply', () {
-    test('a crewmate lists its routines; one without lists none', () {
+    test('routines are schedule triggers: the list has none, the trigger has the cron', () {
       final list = parseCrewList(_fixture('crewmate_list.json'), 'x');
       final nightly = list.crewmates.firstWhere((c) => c.id == 'crewmate-done');
-      expect(nightly.routines, hasLength(1));
-      final r = nightly.routines.single;
-      expect(r.id, 'r-nightly');
-      expect(r.cron, '30 2 * * *');
-      expect(r.prompt, 'Run the nightly checks');
-      expect(r.enabled, isTrue);
-      expect(r.lastRun, isNull);
+      expect(nightly.routines, isEmpty);
+      final t = nightly.triggers.firstWhere((t) => t.id == 'r-nightly');
+      expect((t.kind as ScheduleTrigger).cron, '30 2 * * *');
+      expect(t.prompt, 'Run the nightly checks');
+      expect(t.enabled, isTrue);
       expect(
         list.crewmates.firstWhere((c) => c.id == 'crewmate-working').routines,
         isEmpty,

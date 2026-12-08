@@ -187,7 +187,7 @@ You manage crewmates from Atlas Desktop, Atlas Mobile, Telegram or the hostd pro
 - **project**: a Git URL (cloned once per server and checked out as a per-crewmate worktree) or a path on the server. Default working directory: `<crewmate dir>/work`.
 - **memory**: a markdown file (up to 64 KiB) the agent reads and edits across tasks.
 - **look**: see [Crewmate look](#crewmate-look).
-- **automations**: see [Automations](#automations). Older scheduled routines (5-field cron) still run.
+- **automations**: see [Automations](#automations). Older scheduled routines (5-field cron) became schedule automations (see [One gate in front of every start](#one-gate-in-front-of-every-start)).
 
 Crew-level settings (`crew_settings_get` / `crew_settings_set`): `short_replies` (default on) summarizes long replies, optionally with `short_replies_model`; `max_agents` (default 4, at least 1) is how many agents the server runs at once; `agent_memory_max` (bytes, at least 64 MiB, `0` back to the default) is the memory one agent may use ([below](#one-linux-user-per-crewmate)); `default_approval` and `allow_bypass` ([Permission modes](#permission-modes)). `crew_settings_get` also returns `memory_cap`: `{available: true, bytes}` or `{available: false, reason}`. Stored in `<hostd dir>/crew.json`.
 
@@ -434,6 +434,58 @@ A `git -c alias.x=...` given on the command line is read as what it runs.
 
 Set it with `crew_policy_set {scope: "project", id: "github.com/codeatlasdev/ac", rules: [...]}`.
 
+### Project profiles
+
+What a crew must know about one repository (its gate, what done means, the tools the work needs, which commands deploy, which hosts are production) comes in two halves that do not trust each other the same way.
+
+**Authority is yours.** A project policy file ([Policy](#policy)) named by the repository's key. A repository cannot change it: a pull request that loosened it would loosen it for the crewmate that wrote the pull request. When you give a crewmate a repository Atlas ships a starting profile for (`crewmate_create` or `crewmate_update` with a `project`), hostd writes that profile's policy as the project's file, once, and audits it as `policy_template_applied` (`project`, `template`). A crewmate that already has the repository gets the file when its next task starts, so the crewmates assigned before profiles existed are covered too. A project that already has a file keeps it (your edit, or a file hostd cannot read: that one keeps holding every call until you repair it), so neither sending a project again nor a new task overwrites anything. The key ignores the form of the remote and the case of a GitHub name: `git@github.com:CodeAtlasDev/ac.git` and `https://github.com/codeatlasdev/ac` are one project. These rules have no `applies_to`, so they bind every task, your own in `bypass` included (the shipped defaults are about tasks you did not start by hand; a project rule is about the repository).
+
+| Repository | What the starting policy forbids | What it holds for a person |
+|---|---|---|
+| `github.com/codeatlasdev/atlas` | merge (`gh pr merge`, `bun run pr:merge`), release, a push to `main`, cargo and the gate outside `atlas run --heavy` | `site:deploy`, `push:deploy`, `mobile:release` |
+| `github.com/codeatlasdev/ac` | deploy (`bun run deploy*`, the deploy tool, `deploy.sh`), `db:refresh-local`, the dev stack (`bun run dev*`, `atlas dev`), a push to `main`, writes over SSH to `prod-3-codeatlas` (`systemctl`, `docker exec`, `rm`...) | any other command that reaches `prod-3-codeatlas`, `bun install`, `bun add`, `bun remove`, an edit of `bun.lock`, a merge |
+| `github.com/codeatlasdev/zelvo` | `bun run deploy` and `deploy:*`, `deploy/deploy.sh`, `db:reset`, anything that reaches `awesome`, a push to `main` | a merge |
+| `github.com/codeatlasdev/wi` | `bun run deploy`, `test:live`, `test:engine:live`, anything that reaches `api.asaas.com` or `www.asaas.com` or the `wi` host, a push to `main` | any call to `wi.api.br`, a merge |
+
+The files are `docs/crew/profiles/<name>.policy.json` in the Atlas repository (the format of `crew_policy_set`, compiled into hostd), written from each repository's `AGENTS.md`. Use one as the start of your own: `crew_policy_get` shows the file a project has, `crew_policy_set` replaces it.
+
+Limits, because policy reads the text of a call and is not a shell ([What policy does not see](#policy)): it cannot tell whether `bun install` changes `bun.lock` (so ac holds every `bun install`, `add` and `remove`, even `--frozen-lockfile`, and holds an edit of the file), cannot tell a message to a real number from a read of the production wi API (so every call to `wi.api.br` waits), cannot tell a read over SSH from a write (so ac denies the write commands it knows and holds the rest), and cannot tell `atlas dev --status` from a start (so ac denies `atlas dev`; read the stack with the `atlas_status` tool). A script file run by path (`bash deploy.sh`) is not seen; the egress rules of [One Linux user per crewmate](#one-linux-user-per-crewmate) are the second line.
+
+**Description is the repository's.** `.atlas/crew.yaml`, in the repository, read from the task's work tree when each task starts. A change merged to the base branch is in force from the next task; a task already running keeps what it read.
+
+```yaml
+version: 1                      # optional; the only version is 1
+gate: bun run check             # the command whose exit code says the work is good
+checks_changed: bun run check-types
+done:                           # what a finished task shows, one line each
+  - bun run check is clean
+services: [redis, server]       # names from atlas.yaml
+toolchain: [go version, air -v] # programs the work needs
+branch_prefix: [feat/, fix/]    # one value or a list
+changelog: CHANGELOG.md         # where a change is written down
+language: pt-BR                 # the language of product text
+deny:                           # policy rules, without `effect`: the list says it
+  - id: repo.no-deploy
+    match: { argv_prefix: [bun, run, deploy] }
+    reason: a person deploys
+hold: []
+allow: []                       # ignored
+```
+
+Every field is optional, and a key hostd does not know makes the file invalid, so a typo is never a silent default. Lines are plain text (no line breaks, 500 characters), lists have at most 50 entries, the file is at most 64 KiB, and it is opened without following a link. `deny` and `hold` take the rules of [Policy](#policy) (`id`, `label`, `match`, `applies_to`, `reason`); their ids may not start with `default.` or `policy.`.
+
+At the start of every task, before the agent's first turn:
+
+- **The prompt** gets a project section: the gate (and to report its exit code), the checks for what changed, what done means, the services, the tools, the branch prefixes, where changes are written down and the language. It says the file describes the repository and cannot widen what the agent may do.
+- **The rules** the file adds are in force for this task only, scope `repo` (`Hit.scope`), and end with it. They are deny and hold only: an `allow`, in the `allow` list or as the `effect` of a rule, has no effect, and each one is audited as `profile_rule_ignored` (`task_id`, `rule`, `list`). A repository can add restrictions, never remove one that you, the shipped defaults or the project policy made.
+- **The toolchain** is checked. Each entry is a command line (`air -v`) but hostd never runs it, because the file is text a pull request can change and running it as hostd would be a way around every rule: it looks for the program, the first word, where the crewmate's agent looks for programs. A crewmate that runs as its own Linux user gets the spawn helper's directories (`/usr/local/lib/atlas-crew/engines`, `/usr/local/bin`, `/usr/bin`), so a tool in the crew user's `~/go/bin` is reported missing; any other crewmate gets hostd's `PATH`. Reading a version is the agent's job, under policy.
+
+If the file cannot be used (not YAML, an unknown key, a field of the wrong kind, a rule that does not compile, too large, a link) or a toolchain program is missing, the task is not run with a default. It waits on the same card the guards use (`waiting_action`, kind `refused`, every client shows and answers it) that names the file and the error, or each missing tool, and the agent never starts. **Retry** reads the file and looks for the tools again (you installed the tool, or the file was fixed); **Override** runs the task without the check that failed, and without the profile at all when the file is invalid (your policy files still apply; the repository's rules and prompt section do not). The machine-readable reason is the audit line `profile_blocked` (`task_id`, `code` `profile_invalid` or `toolchain_missing`, and `error` or `tools: [{tool, command}]`); an override is `profile_overridden`. A hostd that restarts while the card waits checks again when the task comes back.
+
+**Review evidence.** `.atlas/crew.yaml` steers the next task of every crewmate on the repository, so a task that changes it in its own work says so: when the task ends, hostd compares the file with the base the task's work is measured against and, when it differs, the task's result ends with a note naming the file and the fields touched (`gate`, `deny`...), and the audit has `project_profile_changed` (`task_id`, `status`: `added`, `changed` or `deleted`, `fields`). There is no review object on a task yet; the note and the audit line are what it will quote.
+
+The starting `.atlas/crew.yaml` for each repository Atlas ships a profile for is beside its policy: `docs/crew/profiles/<name>.yaml`.
+
 ### Pause and resume
 
 A crew server has one kill switch. **Pause** (`crew_pause`) cancels every running task (state `cancelled`, error `paused`) and ends its process: a task in a terminal has its terminal killed, and a task with a headless `engine` (`claude`, `codex`, `opencode`, `omp`) has its turn killed together with everything the agent started (its process group, so the tool processes of omp's `bash` calls or a build are gone too). The same holds for cancelling one task and for the 2-hour cap, which fails the task and kills the turn. Pause keeps queued tasks queued, starts nothing new, and skips every automation that would fire (a skipped automation is not queued for later). New tasks still queue while paused. **Resume** (`crew_resume`) starts the queues again.
@@ -478,7 +530,7 @@ Automations (`triggers` on the wire) start a task by themselves. Build one in a 
 | Interval | `interval` | `every_secs` ≥ 60 |
 | Webhook | `webhook` | `token`, called as `POST /crew/<crewmate id>/hook/<token>` on the hook server (webhooks set up before the rename keep working at `/bots/<crewmate id>/hook/<token>`) |
 
-**Webhook calls.** The token is compared in constant time against every enabled webhook automation of the crewmate. The body (up to 1 MiB) is `{{event}}`: its first 200 characters sit in the untrusted-content block of the prompt, and when it is longer the whole body is kept for the task (`<crewmate dir>/webhook-bodies/<task id>`, the newest 50) and copied into the agent's working directory when the task starts, as `.atlas/attachments/<task id>/webhook-body.txt` (kept out of git; an isolated agent cannot enter the crew home, so it reads this copy, and a task resumed after a restart gets it again). The prompt names that path, outside the quoted text (the file is as untrusted as the text). Send `X-Atlas-Delivery: <id>` (or `Idempotency-Key: <id>`) so a retry does not start a second task: the id is claimed in `<crewmate dir>/webhook-deliveries.jsonl` (the last 1000, on disk before the task starts, so a restart does not forget them), and a replay is answered `200 {"duplicate":true}`, starts nothing and is audited as `webhook_duplicate {crewmate, trigger, delivery}`. An id is 1 to 64 letters, digits or `-`; anything else is `400`. A paused crew, group or crewmate (or an archived crewmate) answers `503` without claiming the id, so the retry still works; an id that cannot be written answers `500`. Without the header every call starts a task (`204`).
+**Webhook calls.** The token is compared in constant time against every enabled webhook automation of the crewmate. The body (up to 1 MiB) is `{{event}}`: its first 200 characters sit in the untrusted-content block of the prompt, and when it is longer the whole body is kept for the task (`<crewmate dir>/webhook-bodies/<task id>`, the newest 50) and copied into the agent's working directory when the task starts, as `.atlas/attachments/<task id>/webhook-body.txt` (kept out of git; an isolated agent cannot enter the crew home, so it reads this copy, and a task resumed after a restart gets it again). The prompt names that path, outside the quoted text (the file is as untrusted as the text). Send `X-Atlas-Delivery: <id>` (or `Idempotency-Key: <id>`) so a retry does not start a second task: the id is the event's key, claimed for that automation in `<crewmate dir>/<automation id>_seen.jsonl` (on disk before the task starts, so a restart does not forget it), and a replay is answered `200 {"duplicate":true}`, starts nothing and is audited as `trigger_skipped {trigger_id, reason: "duplicate"}`. The same id sent to another automation of the crewmate is a different event. Ids accepted before the one-gate change, kept in the old `webhook-deliveries.jsonl`, are folded into each webhook automation's claims the first time one is checked, and that file is removed. An id is 1 to 64 letters, digits or `-`; anything else is `400`. A paused crew, group or crewmate (or an archived crewmate) answers `503` without claiming the id, so the retry still works; an id that cannot be written answers `500`. An automation over a limit (below) answers `200 {"skipped":"rate"}` (or `cooldown`, `cap`): answered, not failed, so the sender does not retry into the same limit. Without the header every call starts a task (`204`).
 | GitHub | `github` | `repo` (`owner/repo`), `events`: `mention`, `issue_assigned`, `pr_review_comment`, `ci_failed`, `ci_passed`, `pr_synchronize`, `pr_opened`, `pr_review_requested`, `issue_opened`, `release`, `authors`: who may start a task, `handle` (for `mention`) and `assignee` (for `issue_assigned`), see [GitHub in and out](#github-in-and-out). Polled every 2 minutes with `gh` |
 | File | `file` | `path` (watched recursively), optional `glob` (`*.md` matches Markdown files at any depth, `docs/*.md` is relative to `path`; a glob that does not parse matches nothing). A change inside the crewmate's own work tree never fires it. An edit (path, glob, prompt), a disable or a delete takes effect within 2 minutes, without restarting hostd: the old watcher stops and, for an edit, a new one starts |
 | After crewmate | `crewmate` | `from_crewmate` (id), `on`: `done` or `failed`. A task started this way remembers the crewmates that led to it (`chain`); a crewmate already in that chain is not started again, so two crewmates triggering each other run one round and stop (audit `chain_refused`) |
@@ -495,6 +547,37 @@ Rules the server enforces:
 - A paused crew skips automations ([Pause and resume](#pause-and-resume)).
 - `crewmate_task` takes the caller's `tz`; it is stored on the task and stamped on any automation proposed in it.
 - An agent proposes an automation with `ATLAS_ACTION: {"kind":"add_trigger","trigger":{...},"prompt":"...","reason":"..."}`. An invalid one resolves the task with `The automation was invalid: <error>` so the agent can retry. Otherwise a card shows **Add** / **Not now**, answered with `crewmate_action_answer {id, task, value: "add"|"skip"}`. Webhooks are not offered to agents.
+
+### One gate in front of every start
+
+Every way a task starts by itself (a schedule, an interval, a webhook, a GitHub event, a watched file, a service, another crewmate finishing) goes through one gate before the task is stored. Nothing else queues an automation's task, so a limit set on an automation holds for whichever source fires it. The gate checks, in this order, and the first answer wins:
+
+1. **Held.** The crew, the crewmate's group or the crewmate itself is paused or archived ([Pause and resume](#pause-and-resume)). Nothing starts and nothing is audited: a skipped fire is not made up.
+2. **Duplicate.** An event that has a key (a webhook's delivery id, a GitHub event id, a commit whose checks passed) is claimed once per automation, on disk, before anything starts. The same key twice is one task. The key is taken even when a later step skips the event: an event is decided once. The claims are one implementation (`<crewmate dir>/<automation id>_seen.jsonl`, the same one GitHub's deliveries use), bounded, and kept across a restart.
+3. **Repository.** A GitHub event of a repository outside the crewmate's group ([Groups](#groups)).
+4. **Cooldown** and **rate.** `cooldown_s` is the shortest time between two tasks the automation starts; `max_per_hour` the most it starts in any hour. Both are read from the crewmate's task log, so a restart does not reset them.
+5. **Queue cap.** The crewmate already has its cap of tasks waiting (not counting the ones running). The cap is 20, or `max_queued` of `crewmate_limits_set {id, max_queued}` (1 to 1000, `0` back to 20; stored in `crew/<id>/limits.json`, listed in `limits`).
+
+Every skip is one audit line, `trigger_skipped {trigger_id, reason}` with `reason` one of `duplicate`, `cooldown`, `rate`, `missed`, `cap` or `repo_outside_group`, plus what decided it (`cooldown_s`, `max_per_hour`, `cap`, `queued`). A schedule or an interval whose occurrence was skipped counts that occurrence as handled: the next one is asked at its own time, and a 60-second interval over its hourly cap does not audit twice a minute.
+
+**Optional fields of an automation** (new, all absent until set, sent and returned as fields of the automation; hostd keeps them in `crew/<id>/trigger-gates.json`, not in `crewmate.json`):
+
+`crewmate_triggers_set` leaves the stored limits of an automation alone when the sent automation mentions none of the four fields (a client from before them drops what it does not know); a client that means to clear one sends it as `null` (`quiet_ok: false` clears that one).
+
+| Field | Meaning |
+|---|---|
+| `cooldown_s` | Seconds between two runs. Absent: none. |
+| `max_per_hour` | At most this many runs in any hour (at least 1). Absent: none. |
+| `missed` | `schedule` and `interval` only (another kind refuses it). What happens to runs that came due while hostd was off or the crewmate was held: `run_once` (the default, what every schedule did before) runs once now, however many were missed; `skip` runs nothing for a run more than 2 minutes late and lets it go (`trigger_skipped {reason: "missed", missed: <how many>}`), while a run on time still runs; `catch_up` runs each missed occurrence, the newest 10 at most (cooldown, rate and the queue cap still count each run). |
+| `quiet_ok` | The agent may end a run with nothing to report and notify nobody (below). |
+
+**A full queue.** When the cap is reached the start is dropped: `task_dropped {trigger_id, cap, queued}` is audited next to the `trigger_skipped {reason: "cap"}` line, and the owner gets one card, `{"kind": "dropped", trigger_id, cap, dropped}`, on a task of its own that waits for the owner (the crewmate is `needs_you`). A later drop of the same automation adds to `dropped` instead of stacking a card. Answer it with `crewmate_action_answer {value: "dismiss"}`; the task it lives on ends `cancelled`. Nothing is queued for later.
+
+The fields, the `max_queued` limit, the `dropped` card and the `outcome` of a task are gated on cap `start_gate` (`info.caps`); a server without it ignores the fields.
+
+**Ending quietly.** An agent with nothing to report ends its reply with `ATLAS_ACTION: {"kind":"quiet"}`. When the task was started by an automation with `quiet_ok: true`, the task is `done` with `outcome: "quiet"` and nobody is notified: no Telegram message and no push (the board, the task log and the audit line `task_finished {outcome: "quiet"}` still show it; a GitHub task still edits its own reply comment, which was posted when it started). From anything else (an automation without `quiet_ok`, a task a person sent) the line is no card and no outcome: the task is an ordinary `done`, announced as usual. A quiet task never parks on a card.
+
+**Routines.** A crewmate saved with `routines` (the cron list of servers before this) has them moved to schedule automations once, when hostd starts: the same id, cron, prompt and `enabled`, with `last_run` as `last_fired`, so each is due at the instants it was. One `config_changed {field: "routines", migrated: [ids]}` line says so, and the crewmate has no routines left; there is one scheduler. `crewmate_list` still has a `routines` key, always `[]`. The command `crewmate_routine_set` still works for a client that sends it, but it only adds a schedule automation per routine (or updates the one with that id); remove an automation with `crewmate_triggers_set`. A task from a migrated routine has `source: "trigger"` (`"routine"` only on old tasks).
 
 The Crew board (below) shows every queued, working, waiting and finished task across crewmates.
 
@@ -543,7 +626,7 @@ By default a GitHub automation polls every 2 minutes. When GitHub can reach the 
 
 **What a delivery goes through**, each step before the next:
 1. The signature: `X-Hub-Signature-256` must be `sha256=` + the hex HMAC-SHA256 of the **raw** body under the webhook secret, compared in constant time. Nothing is parsed, claimed or looked up before it passes. An unsigned or wrongly signed delivery is `401` and an audit line `github_webhook_refused {reason, count}` (at most one per reason a minute, with the count since the last). Without an app or a secret the route is `404`.
-2. The delivery id (`X-GitHub-Delivery`) is claimed in `<crew dir>/github-deliveries.jsonl` (the last 1000, on disk before any work, so a restart does not forget them). A replay is answered `200` and does nothing (`github_webhook_duplicate`).
+2. The delivery id (`X-GitHub-Delivery`) is claimed in `<crew dir>/github-deliveries.jsonl` (on disk before any work, so a restart does not forget them; the file is cut back to its newest half once it passes 256 KiB). A replay is answered `200` and does nothing (`github_webhook_duplicate`).
 3. hostd answers `202` at once and does the work in a task of its own: GitHub counts a reply slower than 10 s as a failure and does not retry it. With the crew paused it answers `503` and claims nothing, so GitHub shows the failure.
 
 **Same event, same task.** A delivery goes through `decide`, the function the poll uses, so it starts exactly the task the poll would have. The payload's `author_association` answers the author check (no REST lookup); authors without write access are ignored unless the automation opts in, as with the poll.
@@ -998,15 +1081,22 @@ What a crewmate did and who decided what, kept on the crew server in `<crewmate 
 | `approval_asked` | a call is held for a person | `task_id`, `req`, `tool_name`, `tool_input`, `rail` (what forced the question, if a rail did) |
 | `approval_decision` | **every** decision on a call of a crewmate that can ask, whoever made it | `task_id`, `req` (held calls), `tool`, `tool_input`, `decision` (`allow`/`deny`), `source` (`mode`, `grant`, `person`, `rail`, `policy`, `timeout`), `actor` ([who decided](#who-decided)), `device`, `wait_ms`, `rail`, `rule` (the policy rule that decided or held the call), `comment` |
 | `approval_mode_changed` | a crewmate's mode was switched (or Bypass taken off the crew) | `from`, `to`, `device`, `actor` |
-| `task_queued`, `task_started`, `task_finished` | task lifecycle | `task_id`, `source`, `prompt`; `state` and `error` at the end |
+| `task_queued`, `task_started`, `task_finished` | task lifecycle | `task_id`, `source`, `prompt`; `state`, `error` and, for a quiet end, `outcome` at the end |
 | `config_changed` | mode, engine, project, agent, name, role length, short replies, triggers, routines | `field`, `from`, `to` (webhook tokens are left out) |
 | `task_refused` | the guards refused a finished task | `task_id`, `reasons` |
+| `trigger_skipped` | the gate did not start a task for an event ([One gate in front of every start](#one-gate-in-front-of-every-start)) | `trigger_id`, `reason` (`duplicate`, `cooldown`, `rate`, `missed`, `cap`, `repo_outside_group`), and what decided it |
+| `task_dropped` | an automatic start was dropped because the crewmate's queue was full | `trigger_id`, `source` (`schedule`, `interval`, `webhook`, `github`, `file`, `service`, `chain`), `cap`, `queued` |
 | `chain_refused` | an after-crewmate automation was not fired because its crewmate was already in the chain | `trigger_id`, `from_crewmate`, `from_task`, `chain` |
 | `refusal_overridden` | the owner accepted refused work | `task_id` |
 | `leftover_saved` | a task started and found changes or commits the last task left in the tree: they were committed on a branch | `task_id` (the new task), `branch` (`crew/<crewmate id>/leftover-<task id>`), `left_by` (the task that left them) |
 | `leftover_pruned` | a task started and a leftover branch was no longer kept (30 days old and its task over, or past the newest 50 of the crewmate): it was deleted | `task_id` (the task that left it), `branch` |
 | `task_branch_delete_failed` | a task that ran in a worktree of its own ended and one of its own branches (`atlas/<crewmate id>/task-<task id>/<base>`) could not be deleted (a stale lock, a name the spawn helper refuses); the task end is a success anyway | `task_id`, `branch`, `error` |
 | `task_unproven_ui` | a `ui` task finished without two agent captures | `task_id`, `reason`, `captures` |
+| `policy_template_applied` | hostd wrote a project's policy file from a starting profile, when the project was given to a crewmate or a task of a crewmate that has it started (crew-level) | `project`, `template`, `crewmate_id` |
+| `profile_blocked` | a task did not start: its project's `.atlas/crew.yaml` cannot be used, or a `toolchain` program is missing | `task_id`, `code` (`profile_invalid`, `toolchain_missing`), `error` or `tools` (`[{tool, command}]`) |
+| `profile_overridden` | the owner answered Override on that card | `task_id`, `code` |
+| `profile_rule_ignored` | a task's profile tried to allow something (an `allow` rule): it has no effect | `task_id`, `rule`, `list`, `reason` |
+| `project_profile_changed` | a finished task changed `.atlas/crew.yaml` in its own work | `task_id`, `status` (`added`, `changed`, `deleted`), `fields` |
 | `secret_set` | `crewmate_secret_set` | `name` |
 | `memory_changed` | `memory.md` changed: the owner's `crewmate_memory_set`, or a task whose end finds the file is not what hostd last saw | `bytes`, `sha` (SHA-256 of the file; its text is never in the audit), `actor`, `task_id` when a task wrote it, `task_ids` when tasks of the crewmate ran side by side (all of them: any may be the writer), `unattributed: true` when hostd had no earlier digest to compare with (the line says the memory had content then, not that the task wrote it) |
 | `profile_changed` | the crewmate's `name` or `role` changed: by the agent (`set_profile`) or by the owner (`crewmate_update`) | `fields` (`name`, `role`), `by` (an [actor](#who-decided)) |
@@ -1243,7 +1333,7 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 | `crewmate_answer` | `{id, ask_id, key?, text?}` | answer an `ask_user` question |
 | `crewmate_action_answer` | `{id, task, value, attachments?}` | answer a waiting action: a secret, text, a choice, `add`/`skip`, `override`/`retry` for a refusal; `attachments` (up to 4 images, like a task's) only with `retry` on a `refused` or `prove_ui` card |
 | `crewmate_memory`, `crewmate_memory_set` | `{id}`, `{id, text}` | `{text}`, `{}` (64 KiB max) |
-| `crewmate_routine_set` | `{id, routines}` | `{}`; replaces the list, invalid cron rejected |
+| `crewmate_routine_set` | `{id, routines}` | `{}`; legacy: each routine is added as a schedule automation, or updates the one with its id, invalid cron rejected |
 | `crewmate_triggers_set` | `{id, triggers[]}` | `{}`; see [Automations](#automations) |
 | `crewmate_secret_set` | `{id, key, value}` | `{}` |
 | `crewmate_usage` | `{id?, since?}` | usage records |
@@ -1313,7 +1403,8 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 }
 ```
 
-- `source`: `mobile`, `desktop`, `telegram`, `routine` or `trigger`.
+- `source`: `mobile`, `desktop`, `telegram` or `trigger` (`routine` on tasks written before routines became automations).
+- `outcome` (absent unless set): `quiet`, a `done` task of an automation with `quiet_ok` whose agent had nothing to report; nobody was notified ([One gate in front of every start](#one-gate-in-front-of-every-start)).
 - `state`: `queued`, `running`, `waiting_action`, `done`, `failed` or `cancelled`.
 - `steps` may be empty; `started_at` and `finished_at` are absent until reached. Other optional fields: `reply`, `reply_full`, `summarized`, `title`, `preparing`, `ask`, `action`, `answer`, `usage`, `trigger_id`, `tz`, `resumed` (a restart interrupted it and it started again) and `restarts` (how many).
 - `attachments` (absent without images): the images sent with the prompt, `[{name, mime, bytes_len, sha256, path, source?}]`. `name` is one safe file name unique within the task, `mime` comes from the file's own bytes, `path` is where the agent finds it in its work dir (`.atlas/attachments/<task id>/<name>`). The bytes are never part of a task: fetch them with `crewmate_attachment`. See [Images on tasks](#images-on-tasks). `source` is `"agent"` for a capture the crewmate took and absent for what you sent.

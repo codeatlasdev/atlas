@@ -152,6 +152,7 @@ class Trigger {
     this.tz,
     this.nextFire,
     this.invalid,
+    this.limits = Limits.none,
   });
   final String id;
   final TriggerKind kind;
@@ -167,6 +168,11 @@ class Trigger {
   /// never fires until it is fixed or deleted. Computed on crewmate_list, never sent back.
   final String? invalid;
 
+  /// The optional limits (cooldown, hourly cap, missed-run policy, quiet): fields of the trigger on the wire.
+  /// `crewmate_triggers_set` replaces the whole automation, so a build that did not carry them back would take
+  /// every limit off at the first edit.
+  final Limits limits;
+
   factory Trigger.fromJson(Map<String, dynamic> j) => Trigger(
     id: j['id'] as String? ?? '',
     kind: TriggerKind.fromJson((j['kind'] as Map).cast<String, dynamic>()),
@@ -176,6 +182,7 @@ class Trigger {
     tz: j['tz'] as String?,
     nextFire: (j['next_fire'] as num?)?.toInt(),
     invalid: j['invalid'] as String?,
+    limits: Limits.fromJson(j),
   );
 
   Map<String, dynamic> toJson() => {
@@ -185,6 +192,8 @@ class Trigger {
     'prompt': prompt,
     if (lastFired != null) 'last_fired': lastFired,
     if (tz != null) 'tz': tz,
+    // An automation of a kind this build does not know goes back as the server wrote it: only the limits it had.
+    ...(kind is UnknownTrigger ? limits.toSetJson() : limits.toJson()),
   };
 
   Trigger copyWith({
@@ -192,6 +201,7 @@ class Trigger {
     String? prompt,
     TriggerKind? kind,
     String? tz,
+    Limits? limits,
   }) => Trigger(
     id: id,
     kind: kind ?? this.kind,
@@ -201,5 +211,91 @@ class Trigger {
     tz: tz ?? this.tz,
     nextFire: nextFire,
     invalid: invalid,
+    limits: limits ?? this.limits,
+  );
+}
+
+/// What a schedule or an interval does about runs that came due while the server was off.
+enum MissedPolicy {
+  /// Nothing runs for what was missed; the next run on time does.
+  skip,
+
+  /// One run, however many were missed (what absent means).
+  runOnce,
+
+  /// One run for each occurrence that was missed.
+  catchUp;
+
+  String get wire => switch (this) {
+    MissedPolicy.skip => 'skip',
+    MissedPolicy.runOnce => 'run_once',
+    MissedPolicy.catchUp => 'catch_up',
+  };
+
+  /// A value this build does not know is the default, never an error: the server decides what it means.
+  static MissedPolicy of(String? wire) => switch (wire) {
+    'skip' => MissedPolicy.skip,
+    'catch_up' => MissedPolicy.catchUp,
+    _ => MissedPolicy.runOnce,
+  };
+}
+
+/// The optional limits of an automation (#690): all absent until the owner sets them.
+class Limits {
+  const Limits({
+    this.cooldownS,
+    this.maxPerHour,
+    this.missed = MissedPolicy.runOnce,
+    this.quietOk = false,
+  });
+
+  static const none = Limits();
+
+  /// The shortest time between two runs it starts, in seconds.
+  final int? cooldownS;
+
+  /// The most runs it starts in any hour.
+  final int? maxPerHour;
+
+  /// Only a schedule or an interval has one; the default is [MissedPolicy.runOnce].
+  final MissedPolicy missed;
+
+  /// The agent may end a run with nothing to report and notify nobody.
+  final bool quietOk;
+
+  factory Limits.fromJson(Map<String, dynamic> j) => Limits(
+    cooldownS: (j['cooldown_s'] as num?)?.toInt(),
+    maxPerHour: (j['max_per_hour'] as num?)?.toInt(),
+    missed: MissedPolicy.of(j['missed'] as String?),
+    quietOk: j['quiet_ok'] as bool? ?? false,
+  );
+
+  /// Always all four: hostd keeps the stored limits of an automation that mentions none of them (a phone from before
+  /// them drops what it does not know), so a limit that is not set is sent as `null`, which is how one is cleared.
+  Map<String, dynamic> toJson() => {
+    'cooldown_s': cooldownS,
+    'max_per_hour': maxPerHour,
+    'missed': missed == MissedPolicy.runOnce ? null : missed.wire,
+    'quiet_ok': quietOk,
+  };
+
+  /// Only what is set (an automation this build cannot edit goes back byte for byte).
+  Map<String, dynamic> toSetJson() => {
+    if (cooldownS != null) 'cooldown_s': cooldownS,
+    if (maxPerHour != null) 'max_per_hour': maxPerHour,
+    if (missed != MissedPolicy.runOnce) 'missed': missed.wire,
+    if (quietOk) 'quiet_ok': true,
+  };
+
+  Limits copyWith({
+    int? Function()? cooldownS,
+    int? Function()? maxPerHour,
+    MissedPolicy? missed,
+    bool? quietOk,
+  }) => Limits(
+    cooldownS: cooldownS != null ? cooldownS() : this.cooldownS,
+    maxPerHour: maxPerHour != null ? maxPerHour() : this.maxPerHour,
+    missed: missed ?? this.missed,
+    quietOk: quietOk ?? this.quietOk,
   );
 }

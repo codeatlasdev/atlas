@@ -19,6 +19,12 @@ const FILE: &str = "limits.json";
 /// Most tasks one crewmate may run at once (#802).
 pub const MAX_CONCURRENCY: usize = 8;
 
+/// Tasks that may wait in one crewmate's queue unless its limits say otherwise: an automatic start past it is dropped
+/// (`triggers::gate`).
+pub const DEFAULT_QUEUE_CAP: usize = 20;
+/// The most a crewmate can be allowed to queue.
+pub const MAX_QUEUE_CAP: usize = 1000;
+
 /// One crewmate's limits.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Limits {
@@ -28,11 +34,22 @@ pub struct Limits {
     /// Tasks of this crewmate that run at once, each in a worktree of its own (#802); absent is 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub concurrency: Option<usize>,
+    /// Tasks that may wait in the queue (not counting the ones running) before an automatic start is dropped; absent
+    /// is [`DEFAULT_QUEUE_CAP`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_queued: Option<usize>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, Value>,
 }
 
 impl Limits {
+    /// How many tasks may wait: the limit, [`DEFAULT_QUEUE_CAP`] without one, within 1 and [`MAX_QUEUE_CAP`].
+    pub fn queue_cap(&self) -> usize {
+        self.max_queued
+            .unwrap_or(DEFAULT_QUEUE_CAP)
+            .clamp(1, MAX_QUEUE_CAP)
+    }
+
     /// How many tasks run at once: the limit, 1 without one, never above [`MAX_CONCURRENCY`] (a hand-edited file).
     pub fn tasks_at_once(&self) -> usize {
         self.concurrency.unwrap_or(1).clamp(1, MAX_CONCURRENCY)

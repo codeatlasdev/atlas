@@ -1,0 +1,763 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "zelvo.no-push-main",
+      "label": "No push to main or release branches, no force push",
+      "match": {
+        "builtin": [
+          "protected_push"
+        ]
+      },
+      "effect": "deny",
+      "reason": "main and the release branches change only by pull request and a person's merge: push your branch and open a pull request"
+    },
+    {
+      "id": "zelvo.pr-merge",
+      "label": "Merging a pull request is the owner's",
+      "match": {
+        "builtin": [
+          "pr_merge"
+        ]
+      },
+      "effect": "hold",
+      "reason": "merging a pull request is the owner's decision, not the crewmate's"
+    },
+    {
+      "id": "zelvo.no-deploy:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-rollback:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:rollback"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:rollback` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-rollback:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:rollback"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:rollback` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-rollback:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:rollback"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:rollback` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-rollback:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:rollback"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:rollback` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-setup:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:setup"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:setup` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-setup:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:setup"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:setup` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-setup:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:setup"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:setup` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-setup:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:setup"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:setup` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-ssl:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:ssl"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:ssl` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-ssl:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:ssl"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:ssl` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-ssl:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:ssl"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:ssl` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-ssl:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:ssl"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:ssl` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-env:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:env"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:env` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-env:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:env"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:env` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-env:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:env"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:env` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-env:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:env"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:env` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-baseline:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:baseline"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:baseline` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-baseline:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:baseline"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:baseline` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-baseline:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:baseline"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:baseline` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-baseline:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:baseline"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:baseline` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:db"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:db"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:db"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:db"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db-backup:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:db-backup"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db-backup` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db-backup:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:db-backup"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db-backup` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db-backup:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:db-backup"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db-backup` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db-backup:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:db-backup"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db-backup` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db-backups:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:db-backups"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db-backups` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db-backups:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:db-backups"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db-backups` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db-backups:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:db-backups"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db-backups` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db-backups:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:db-backups"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db-backups` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db-restore-check:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:db-restore-check"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db-restore-check` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db-restore-check:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:db-restore-check"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db-restore-check` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db-restore-check:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:db-restore-check"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db-restore-check` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-db-restore-check:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:db-restore-check"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:db-restore-check` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-status:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:status"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:status` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-status:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:status"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:status` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-status:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:status"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:status` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-status:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:status"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:status` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-logs:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy:logs"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:logs` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-logs:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy:logs"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:logs` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-logs:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy:logs"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:logs` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-logs:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy:logs"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy:logs` acts on the production server (`bun run deploy` publishes HEAD there): a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-script",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bash",
+          "deploy/deploy.sh"
+        ]
+      },
+      "effect": "deny",
+      "reason": "deploy/deploy.sh acts on the production server over SSH: a person runs it"
+    },
+    {
+      "id": "zelvo.no-deploy-script-direct",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "deploy.sh"
+        ]
+      },
+      "effect": "deny",
+      "reason": "deploy.sh acts on the production server over SSH: a person runs it"
+    },
+    {
+      "id": "zelvo.no-db-reset:bun",
+      "label": "No db:reset",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "db:reset"
+        ]
+      },
+      "effect": "deny",
+      "reason": "db:reset wipes the dev database and reapplies the migrations: the owner asks for it"
+    },
+    {
+      "id": "zelvo.no-db-reset:npm",
+      "label": "No db:reset",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "db:reset"
+        ]
+      },
+      "effect": "deny",
+      "reason": "db:reset wipes the dev database and reapplies the migrations: the owner asks for it"
+    },
+    {
+      "id": "zelvo.no-db-reset:pnpm",
+      "label": "No db:reset",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "db:reset"
+        ]
+      },
+      "effect": "deny",
+      "reason": "db:reset wipes the dev database and reapplies the migrations: the owner asks for it"
+    },
+    {
+      "id": "zelvo.no-db-reset:yarn",
+      "label": "No db:reset",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "db:reset"
+        ]
+      },
+      "effect": "deny",
+      "reason": "db:reset wipes the dev database and reapplies the migrations: the owner asks for it"
+    },
+    {
+      "id": "zelvo.no-db-reset-file",
+      "label": "No db:reset",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "packages/db/src/reset.ts"
+        ]
+      },
+      "effect": "deny",
+      "reason": "packages/db/src/reset.ts wipes the dev database: the owner asks for it"
+    },
+    {
+      "id": "zelvo.no-db-reset-file-run",
+      "label": "No db:reset",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "packages/db/src/reset.ts"
+        ]
+      },
+      "effect": "deny",
+      "reason": "packages/db/src/reset.ts wipes the dev database: the owner asks for it"
+    },
+    {
+      "id": "zelvo.no-ssh-awesome",
+      "label": "No SSH to the shared server",
+      "match": {
+        "hosts": [
+          "awesome",
+          "awesome.*"
+        ]
+      },
+      "effect": "deny",
+      "reason": "awesome is the shared production server (it runs other apps too): a person works there"
+    }
+  ]
+}

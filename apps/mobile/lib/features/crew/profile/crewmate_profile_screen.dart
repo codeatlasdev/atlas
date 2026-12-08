@@ -14,6 +14,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
+import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/core/ui/route_page.dart';
 import 'package:atlas_mobile/features/crew/automation_editor_sheet.dart';
@@ -148,6 +149,10 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
 
   // ── automations ───────────────────────────────────────────────────────────
 
+  /// The crew server has the limits of an automation, and routines are automations (`start_gate`, #690).
+  bool get _hasStartGate =>
+      ref.read(hostInfoProvider(widget.device)).value?.hasStartGate ?? false;
+
   Future<void> _saveTriggers(List<Trigger> triggers) async {
     final mux = await _mux();
     if (mux == null) return;
@@ -162,6 +167,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
     final result = await showAutomationEditor(
       context,
       crewmateName: crewmateName,
+      limits: _hasStartGate,
     );
     if (result == null) return;
     final crewmate = ref
@@ -180,6 +186,7 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
       context,
       existing: trigger,
       crewmateName: crewmate.name,
+      limits: _hasStartGate,
     );
     if (result == null) return;
     await _saveTriggers([
@@ -473,15 +480,18 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                     ),
                     const SizedBox(height: Space.lg),
 
-                    RoutinesSection(
-                      crewmateName: crewmate.name,
-                      routines: crewmate.routines,
-                      onAdd: () => _editRoutine(null),
-                      onEdit: _editRoutine,
-                      onToggle: _toggleRoutine,
-                      onDelete: _deleteRoutine,
-                    ),
-                    const SizedBox(height: Space.lg),
+                    // A server with `start_gate` keeps routines as automations (above): nothing is left to list here.
+                    if (!_hasStartGate) ...[
+                      RoutinesSection(
+                        crewmateName: crewmate.name,
+                        routines: crewmate.routines,
+                        onAdd: () => _editRoutine(null),
+                        onEdit: _editRoutine,
+                        onToggle: _toggleRoutine,
+                        onDelete: _deleteRoutine,
+                      ),
+                      const SizedBox(height: Space.lg),
+                    ],
 
                     ProfileGroup(
                       title: 'Activity',

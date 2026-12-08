@@ -13,15 +13,13 @@
 
 use std::sync::Arc;
 
+use super::gate::{Reason, Verdict};
 use crate::crew::attachments;
-use crate::crew::github::app::webhook::{DeliveryLog, WEBHOOK_DELIVERIES_FILE, valid_delivery_id};
+use crate::crew::github::app::webhook::valid_delivery_id;
 use crate::crew::spawn::layout;
 use crate::crew::store::{CrewStore, Trigger, TriggerKind, constant_time_eq};
 use crate::server::Hub;
 
-/// Ids remembered per crewmate, and the size past which the file is cut back (as for GitHub's).
-const KEEP_IDS: usize = 1000;
-const IDS_MAX_BYTES: u64 = 128 * 1024;
 /// Folder of a crewmate's whole bodies, one file per task.
 const BODIES_DIR: &str = "webhook-bodies";
 /// Whole bodies kept per crewmate (the newest); older files are removed as new ones are written.
@@ -60,25 +58,6 @@ fn matching_trigger<'a>(triggers: &'a [Trigger], token: &str) -> Option<&'a Trig
         }
     }
     found
-}
-
-/// The crewmate's delivery log, opened on first use and shared by every request after (one lock around the claim).
-fn delivery_log(hub: &Hub, crewmate_id: &str) -> std::sync::Arc<DeliveryLog> {
-    hub.crew
-        .webhook_deliveries
-        .lock()
-        .entry(crewmate_id.to_string())
-        .or_insert_with(|| {
-            std::sync::Arc::new(DeliveryLog::open_file(
-                hub.crew
-                    .store
-                    .crewmate_dir(crewmate_id)
-                    .join(WEBHOOK_DELIVERIES_FILE),
-                KEEP_IDS,
-                IDS_MAX_BYTES,
-            ))
-        })
-        .clone()
 }
 
 /// `<crewmate dir>/webhook-bodies/<task id>`: hostd's copy of the whole body of the task a webhook started.
@@ -160,10 +139,12 @@ pub(crate) fn stage_body(
 /// Returns the status line and the reply body.
 ///
 /// The first 200 characters of the body are the `{{event}}` summary, handed over as untrusted text (quoted, behind a
-/// fixed preamble); a longer body is also written whole to a file in the agent's work dir that the prompt names. The task runs as `ask` unless the
-/// trigger has `allow_auto`. Order: unknown crewmate `404`, wrong token `403`, bad delivery id `400`, held (crew,
-/// group or crewmate paused, crewmate archived) `503` (before the id is claimed, so the retry is not taken for a replay), id unwritable `500`, replay
-/// `200 {"duplicate":true}` (audited, crew-wide, as `webhook_duplicate`), otherwise `204`.
+/// fixed preamble); a longer body is also written whole to a file in the agent's work dir that the prompt names. The
+/// task runs as `ask` unless the trigger has `allow_auto`. The request is an event for the gate (`triggers::gate`),
+/// keyed by the delivery id. Order: unknown crewmate `404`, wrong token `403`, bad delivery id `400`, then the gate:
+/// held (crew, group or crewmate paused, crewmate archived) `503` (before the id is claimed, so the retry is not taken
+/// for a replay), id unwritable `500`, a replay `200 {"duplicate":true}`, any other skip (`rate`, `cooldown`, `cap`)
+/// `200 {"skipped":"<reason>"}`, each audited as `trigger_skipped`, otherwise `204`.
 pub(crate) fn handle(
     hub: &Arc<Hub>,
     crewmate_id: &str,
@@ -180,29 +161,6 @@ pub(crate) fn handle(
     if delivery.is_some_and(|d| !valid_delivery_id(d)) {
         return ("400 Bad Request", String::new());
     }
-    // Held (the server, a paused or an archived crewmate): the caller is told nothing started, before the id is
-    // claimed, so the sender's retry is not taken for a replay.
-    if hub.crew.may_start(crewmate_id).is_err() {
-        return ("503 Service Unavailable", String::new());
-    }
-    if let Some(id) = delivery {
-        match delivery_log(hub, crewmate_id).claim(id) {
-            Ok(true) => {}
-            Ok(false) => {
-                hub.crew.audit.record(
-                    None,
-                    "webhook_duplicate",
-                    serde_json::json!({"crewmate": crewmate_id, "trigger": trigger.id, "delivery": id}),
-                );
-                return ("200 OK", r#"{"duplicate":true}"#.to_string());
-            }
-            Err(e) => {
-                // i18n-ignore: log
-                eprintln!("atlas crew: crewmate {crewmate_id}: webhook delivery {id}: {e}");
-                return ("500 Internal Server Error", String::new());
-            }
-        }
-    }
     // Trim body to a reasonable summary length (by characters: a byte cut can split a letter).
     let trimmed = body.trim();
     let long = trimmed.chars().count() > SUMMARY_CHARS;
@@ -218,19 +176,26 @@ pub(crate) fn handle(
     } else {
         trimmed.to_string()
     };
-    let (prompt_template, trigger_id) = (trigger.prompt.clone(), trigger.id.clone());
-    super::fire(
-        hub,
-        crewmate_id,
-        &trigger_id,
-        &prompt_template,
-        super::Event::Stranger {
-            source: "a webhook request body",
-            text: &event,
-            whole: long.then_some(body),
-        },
+    let mut event = super::gate::Event::stranger(
+        super::gate::Kind::Webhook,
+        "a webhook request body",
+        &event,
+        long.then_some(body),
     );
-    ("204 No Content", String::new())
+    if let Some(id) = delivery {
+        event = event.keyed(id);
+    }
+    match super::gate::gate(hub, crewmate_id, &trigger.id, crate::crew::now_s(), event) {
+        Verdict::Fired(_) => ("204 No Content", String::new()),
+        // Held (the server, a paused or an archived crewmate): the caller is told nothing started. The id was not
+        // claimed, so the sender's retry is not taken for a replay.
+        Verdict::Held => ("503 Service Unavailable", String::new()),
+        Verdict::Skipped(Reason::Duplicate) => ("200 OK", r#"{"duplicate":true}"#.to_string()),
+        // Answered, not failed: a sender that gets an error retries into the same limit.
+        Verdict::Skipped(why) => ("200 OK", format!(r#"{{"skipped":"{}"}}"#, why.name())),
+        Verdict::Gone => ("404 Not Found", String::new()),
+        Verdict::Failed(_) => ("500 Internal Server Error", String::new()),
+    }
 }
 
 #[cfg(test)]
@@ -249,6 +214,7 @@ mod tests {
             last_fired: None,
             tz: None,
             next_fire: None,
+            gate: Default::default(),
         }
     }
 

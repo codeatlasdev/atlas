@@ -80,9 +80,9 @@ async fn wait_tasks(client: &HostClient, id: &str, n: usize) -> Vec<Value> {
     }
 }
 
-async fn audited(client: &HostClient, kind: &str) -> Vec<Value> {
+async fn audited(client: &HostClient, id: &str, kind: &str) -> Vec<Value> {
     let v = client
-        .call("crew_audit", json!({"limit": 500}))
+        .call("crewmate_audit", json!({"id": id, "limit": 500}))
         .await
         .unwrap();
     v["entries"]
@@ -122,7 +122,7 @@ async fn a_replayed_delivery_id_enqueues_one_task_even_across_a_restart() {
         "one task per delivery id"
     );
     assert!(
-        !audited(&client, "webhook_duplicate").await.is_empty(),
+        !audited(&client, &id, "trigger_skipped").await.is_empty(),
         "the replay is audited"
     );
 

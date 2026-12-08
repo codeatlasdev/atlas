@@ -19,6 +19,7 @@ const READS: Record<string, string[]> = {
 	sign_in_engine: ["engine"],
 	refused: ["reasons"],
 	prove_ui: ["reason"],
+	dropped: ["trigger_id", "cap", "dropped"],
 };
 
 describe("TaskAction wire shape", () => {

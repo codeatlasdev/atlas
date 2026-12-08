@@ -138,15 +138,15 @@ impl Engine {
     /// Run `kind`'s real module with `bin` as its program.
     async fn use_program(kind: &str, bin: &Path) -> Self {
         let lock = lock_agent_bin().await;
-        *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-            Some((kind.to_string(), bin.to_string_lossy().into_owned()));
+        crate::crew::engine::TEST_ENGINE_PROGRAM
+            .set(Some((kind.to_string(), bin.to_string_lossy().into_owned())));
         Self { _lock: lock }
     }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+        crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
         *crate::crew::engine::TEST_TURN_TIMEOUT.lock() = None;
     }
 }

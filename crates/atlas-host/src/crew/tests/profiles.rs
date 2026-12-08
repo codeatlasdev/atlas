@@ -35,7 +35,7 @@ impl Hostd {
     async fn on_remote(&self, url: &str, mode: &str) -> String {
         *TEST_GIT_PROGRAM.lock() = Some("false".into());
         // The host's own `gh` login must not decide whether a task of a GitHub project starts.
-        *crate::crew::runner::TEST_GITHUB_LOGGED_IN.lock() = Some(true);
+        crate::crew::runner::TEST_GITHUB_LOGGED_IN.set(Some(true));
         let v = self
             .client
             .call(
@@ -104,7 +104,7 @@ impl Hostd {
 impl Drop for Hostd {
     fn drop(&mut self) {
         *TEST_GIT_PROGRAM.lock() = None;
-        *crate::crew::runner::TEST_GITHUB_LOGGED_IN.lock() = None;
+        crate::crew::runner::TEST_GITHUB_LOGGED_IN.set(None);
         let _ = &self.tmp;
     }
 }

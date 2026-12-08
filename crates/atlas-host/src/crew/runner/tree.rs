@@ -39,17 +39,8 @@ pub(super) async fn release(hub: &Hub, crewmate: &Crewmate, task_id: &str) {
     let git = hub.crew.store.git_in(&tree);
     match project::remove_task_tree(&main, &tree, &crewmate.id, task_id, &git).await {
         Ok(released) => {
-            for (branch, error) in released.undeleted {
-                hub.crew.audit.record(
-                    Some(&crewmate.id),
-                    "task_branch_delete_failed",
-                    serde_json::json!({
-                        "task_id": task_id,
-                        "branch": branch,
-                        "error": error,
-                    }),
-                );
-            }
+            // The work kept is recorded before any report of what could not be cleaned, so a reader
+            // that sees `task_branch_delete_failed` always finds the leftover already recorded.
             if let Some(branch) = released.kept {
                 crate::crew::leftovers::record(
                     &hub.crew.store,
@@ -67,6 +58,17 @@ pub(super) async fn release(hub: &Hub, crewmate: &Crewmate, task_id: &str) {
                         "task_id": task_id,
                         "branch": branch,
                         "left_by": task_id,
+                    }),
+                );
+            }
+            for (branch, error) in released.undeleted {
+                hub.crew.audit.record(
+                    Some(&crewmate.id),
+                    "task_branch_delete_failed",
+                    serde_json::json!({
+                        "task_id": task_id,
+                        "branch": branch,
+                        "error": error,
                     }),
                 );
             }

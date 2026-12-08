@@ -386,7 +386,7 @@ echo edit >> README.md
     wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
 
     let start = std::time::Instant::now();
-    let failed = loop {
+    let (failed, leftover_branch) = loop {
         let audit = client
             .call("crewmate_audit", json!({"id": id}))
             .await
@@ -396,13 +396,30 @@ echo edit >> README.md
             .iter()
             .find(|e| e["kind"] == "task_branch_delete_failed")
         {
-            let saved = entries.iter().filter(|e| e["kind"] == "leftover_saved");
-            assert_eq!(
-                saved.count(),
-                1,
-                "what the task left is still kept: {audit}"
+            // leftover_saved is written BEFORE task_branch_delete_failed in release():
+            // seeing the delete failure means the leftover must already be there.
+            let saved: Vec<&Value> = entries
+                .iter()
+                .filter(|e| e["kind"] == "leftover_saved")
+                .collect();
+            assert_eq!(saved.len(), 1, "what the task left is still kept: {audit}");
+            let leftover = saved[0]["branch"].as_str().unwrap().to_string();
+
+            // audit is newest-first; leftover_saved is written first (older seq), so it has a higher
+            // index; task_branch_delete_failed is written second (newer seq), so it has a lower index.
+            let saved_idx = entries
+                .iter()
+                .position(|e| e["kind"] == "leftover_saved")
+                .unwrap();
+            let failed_idx = entries
+                .iter()
+                .position(|e| e["kind"] == "task_branch_delete_failed")
+                .unwrap();
+            assert!(
+                failed_idx < saved_idx,
+                "task_branch_delete_failed (idx {failed_idx}) must be newer (lower index) than leftover_saved (idx {saved_idx}) in newest-first audit"
             );
-            break e.clone();
+            break (e.clone(), leftover);
         }
         assert!(
             start.elapsed() < atlas_core::scaling::HANG,
@@ -411,7 +428,8 @@ echo edit >> README.md
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
     assert_eq!(failed["task_id"], task.as_str());
-    assert_eq!(failed["branch"], format!("atlas/{id}/task-{task}/main"));
+    let expected_branch = format!("atlas/{id}/task-{task}/main");
+    assert_eq!(failed["branch"], expected_branch.as_str());
     assert!(
         failed["error"].as_str().is_some_and(|e| e.contains("lock")),
         "{failed}"
@@ -421,4 +439,32 @@ echo edit >> README.md
         0,
         "the worktree is gone"
     );
+
+    // The leftover branch holds the agent's edit and is in the shared clone.
+    let shared = shared_clone(&dir);
+    let branches = git(
+        &shared,
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)",
+            "refs/heads/crew/",
+        ],
+    );
+    assert!(
+        branches.lines().any(|b| b == leftover_branch),
+        "leftover branch {leftover_branch} not in clone: {branches}"
+    );
+    assert!(
+        git(&shared, &["show", &format!("{leftover_branch}:README.md")]).contains("edit"),
+        "agent's edit is on the leftover branch"
+    );
+
+    // The refused task branch is still there (the lock was the reason).
+    let still_there = git(&shared, &["branch", "--list", &expected_branch]);
+    assert!(
+        !still_there.trim().is_empty(),
+        "refused branch should still exist: {still_there}"
+    );
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
 }

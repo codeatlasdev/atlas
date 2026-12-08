@@ -7,12 +7,15 @@
 //!
 //! 1. the **rails** no mode removes: protected paths (`.git` internals, agent config, shell rc files, `.env*`,
 //!    key files) and tasks started by a stranger's text (`Task::no_auto`: GitHub, webhooks without `allow_auto`);
-//! 2. the crewmate's **current** mode: `edits` lets file edits inside its work tree run, `bypass` lets everything run;
-//! 3. the task's **grants** (`agent_approve` with `scope: task`): the same kind of call, for that task only;
-//! 4. otherwise the call is held for a person ([`AgentHub::open`]), who may allow once, allow for the task, or deny,
+//! 2. the **policy** ([`policy`], #681): `deny`, then `hold`, then `allow` rules from hostd's shipped defaults and
+//!    its policy files; the most restrictive matching rule wins, in every mode ([`classify_under`]);
+//! 3. the crewmate's **current** mode: `edits` lets file edits inside its work tree run, `bypass` lets everything run;
+//! 4. the task's **grants** (`agent_approve` with `scope: task`): the same kind of call, for that task only;
+//! 5. otherwise the call is held for a person ([`AgentHub::open`]), who may allow once, allow for the task, or deny,
 //!    with a comment the agent gets. Nobody answering in [`CREWMATE_DECISION_WAIT`] is a deny, and the owner is told.
 //!
-//! Every decision is one `approval_decision` audit entry, whoever or whatever made it. A waiting call is
+//! Every decision is one `approval_decision` audit entry, whoever or whatever made it; one a policy rule decided
+//! or held names it (`rule`; `source: "policy"` when the rule decided alone). A waiting call is
 //! decided again the moment the mode, the crew's settings or the task's grants change ([`State::changed`]).
 //!
 //! What the agent is told (the AX): a short fragment states the mode, what runs without asking, the rails and
@@ -31,7 +34,8 @@ use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
-use super::store::{Crewmate, Mode, Task};
+use super::policy::{self, Effect, Hit, Who};
+use super::store::{Crewmate, Mode, ProjectRef, Task};
 use super::{events, pane, project};
 use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
 use crate::agents::{Answer, ApproveScope};
@@ -56,16 +60,36 @@ pub(crate) struct Call<'a> {
     pub no_auto: bool,
 }
 
-/// What the rails, the mode and the grants make of a call, before any person is asked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the rails, the policy, the mode and the grants make of a call, before any person is asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Auto {
     /// Runs without asking; the source is `mode` or `grant`.
     Allow(&'static str),
     /// A person decides; the rail that forced the question, when one did.
     Hold(Option<&'static str>),
+    /// A policy rule decided: its effect says how (`allow` runs, `hold` asks a person, `deny` ends the call).
+    Rule(Hit),
 }
 
-/// The rails, then the mode, then the grants (`granted` says whether the task holds a grant for a key).
+/// [`classify`] with the policy in front of the mode: the rails, then the rule `policy` finds (deny, hold, allow:
+/// see [`policy`]), then the mode, the grants and a person. `policy` runs only when no rail already holds the call.
+pub(crate) fn classify_under(
+    policy: impl FnOnce() -> Option<Hit>,
+    mode: Mode,
+    call: &Call,
+    granted: impl Fn(&str) -> bool,
+) -> Auto {
+    if let Some(rail) = rail(call) {
+        return Auto::Hold(Some(rail));
+    }
+    match policy() {
+        Some(hit) => Auto::Rule(hit),
+        None => classify(mode, call, granted),
+    }
+}
+
+/// The rails, then the mode, then the grants (`granted` says whether the task holds a grant for a key). The policy
+/// goes between the rails and the mode: [`classify_under`].
 pub(crate) fn classify(mode: Mode, call: &Call, granted: impl Fn(&str) -> bool) -> Auto {
     if let Some(rail) = rail(call) {
         return Auto::Hold(Some(rail));
@@ -114,17 +138,19 @@ pub(crate) fn destructive(call: &Call) -> bool {
         return false;
     }
     let mut hit = false;
-    commands_of(call.input, &mut |s| {
-        hit = hit
-            || s.split(['\n', ';', '|', '&', '(', ')', '`'])
-                .any(destructive_command);
-    });
+    commands_of(call.input, &mut |s| hit = hit || destructive_line(s));
     hit
+}
+
+/// [`destructive`] for one string that may chain commands (a shell line, a `package.json` script body).
+pub(crate) fn destructive_line(s: &str) -> bool {
+    s.split(['\n', ';', '|', '&', '(', ')', '`'])
+        .any(destructive_command)
 }
 
 /// Every string in `v` that could be a command line: each string, and a list of strings joined as an argv
 /// (`["rm", "-rf", "x"]` is one command).
-fn commands_of(v: &Value, f: &mut dyn FnMut(&str)) {
+pub(crate) fn commands_of(v: &Value, f: &mut dyn FnMut(&str)) {
     match v {
         Value::String(s) => f(s),
         Value::Array(a) => {
@@ -154,8 +180,15 @@ fn skip_assignments(cmd: &str) -> &str {
     rest
 }
 
+/// The programs that run another program given as their arguments. [`destructive_command`] reads through them, and
+/// so does the policy's command reader (`policy::command`), which is why the list is shared.
+pub(crate) const WRAPPERS: [&str; 19] = [
+    "sudo", "doas", "env", "nohup", "time", "nice", "xargs", "exec", "command", "builtin",
+    "ionice", "timeout", "sh", "bash", "zsh", "dash", "eval", "-exec", "-execdir",
+];
+
 /// One command of a chain: [`destructive`] for the words between two separators.
-fn destructive_command(cmd: &str) -> bool {
+pub(crate) fn destructive_command(cmd: &str) -> bool {
     const DEVICES: [&str; 4] = ["/dev/sd", "/dev/nvme", "/dev/hd", "/dev/vd"];
     if cmd
         .split('>')
@@ -173,10 +206,6 @@ fn destructive_command(cmd: &str) -> bool {
         .collect();
     // `n` is what runs: the first word, or behind wrappers (`sudo`, `sh -c`, `xargs`, `find -exec`) and their
     // options. `grep -rn rm src` names rm; it does not run it.
-    const WRAPPERS: [&str; 19] = [
-        "sudo", "doas", "env", "nohup", "time", "nice", "xargs", "exec", "command", "builtin",
-        "ionice", "timeout", "sh", "bash", "zsh", "dash", "eval", "-exec", "-execdir",
-    ];
     let runs = |n: &str| {
         names.iter().enumerate().any(|(i, t)| {
             t == n
@@ -225,7 +254,7 @@ fn destructive_command(cmd: &str) -> bool {
 }
 
 /// Whether `tool` writes files by name.
-fn is_edit_tool(tool: &str) -> bool {
+pub(crate) fn is_edit_tool(tool: &str) -> bool {
     matches!(
         tool.to_ascii_lowercase().as_str(),
         "edit"
@@ -272,7 +301,7 @@ fn grant_key(call: &Call) -> String {
 // ── paths ────────────────────────────────────────────────────────────────────
 
 /// The file names a call's input gives: the usual keys, and for omp's `edit` the headers of its patch text.
-fn paths_of(input: &Value) -> Vec<String> {
+pub(crate) fn paths_of(input: &Value) -> Vec<String> {
     let mut out = vec![];
     for key in [
         "file_path",
@@ -321,7 +350,7 @@ fn paths_of(input: &Value) -> Vec<String> {
 }
 
 /// Every string in `v`, however deep.
-fn strings_of(v: &Value, f: &mut dyn FnMut(&str)) {
+pub(crate) fn strings_of(v: &Value, f: &mut dyn FnMut(&str)) {
     match v {
         Value::String(s) => f(s),
         Value::Array(a) => a.iter().for_each(|x| strings_of(x, f)),
@@ -392,7 +421,7 @@ fn protected_name(c: &str) -> bool {
 }
 
 /// `p` against `work`, `..` and `.` resolved without touching the disk.
-fn resolve(work: &Path, p: &str) -> PathBuf {
+pub(crate) fn resolve(work: &Path, p: &str) -> PathBuf {
     let joined = work.join(p);
     let mut out = PathBuf::new();
     for c in joined.components() {
@@ -509,7 +538,7 @@ impl Default for State {
 }
 
 impl State {
-    fn bump(&self, device: &str) {
+    pub(crate) fn bump(&self, device: &str) {
         self.changed.send_modify(|c| {
             c.generation += 1;
             c.device = device.to_string();
@@ -635,7 +664,8 @@ fn work_dir_of(hub: &Hub, c: &Crewmate, task_id: Option<&str>) -> PathBuf {
     }
 }
 
-/// [`classify`] for a call of `pane`: the crewmate's current mode and work tree, the task's marks and grants.
+/// [`classify_under`] for a call of `pane`: the crewmate's current mode and work tree, the task's marks and grants,
+/// and the policy of the task's origin, the crewmate's engine and project.
 fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
     let crewmate = pane::crewmate_id(pane).and_then(|id| hub.crew.store.load_crewmate(id).ok());
     let work = crewmate
@@ -647,13 +677,31 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         Mode::Bypass if !settings.allow_bypass => Mode::Ask,
         m => m,
     };
+    let task = task_of(hub, pane);
     let call = Call {
         tool: payload["tool_name"].as_str().unwrap_or_default(),
         input: &payload["tool_input"],
         work_dir: work.as_deref(),
-        no_auto: task_of(hub, pane).is_some_and(|t| t.no_auto),
+        no_auto: task.as_ref().is_some_and(|t| t.no_auto),
     };
-    classify(mode, &call, |key| {
+    let policy = || {
+        let c = crewmate.as_ref()?;
+        let project = match &c.project {
+            Some(ProjectRef::Git { url, .. }) => policy::project_key(url),
+            _ => None,
+        };
+        let who = Who {
+            origin: task.as_ref().map_or(policy::Origin::Owner, Task::origin),
+            engine: c
+                .engine
+                .as_ref()
+                .map_or(c.agent.as_str(), |e| e.kind.as_str()),
+            crewmate: &c.id,
+            project: project.as_deref(),
+        };
+        hub.crew.policy.verdict(&who, &call)
+    };
+    classify_under(policy, mode, &call, |key| {
         hub.crew
             .approvals
             .grants
@@ -688,7 +736,8 @@ pub(crate) async fn decide(
                   rail: Option<&str>,
                   comment: Option<&str>,
                   req: Option<&str>,
-                  voice: Option<&str>| {
+                  voice: Option<&str>,
+                  rule: Option<&str>| {
         let mut f = Map::new();
         if let Some(r) = req {
             f.insert("req".into(), json!(r));
@@ -711,6 +760,9 @@ pub(crate) async fn decide(
         if let Some(r) = rail {
             f.insert("rail".into(), json!(r));
         }
+        if let Some(r) = rule {
+            f.insert("rule".into(), json!(r));
+        }
         if let Some(c) = comment {
             f.insert("comment".into(), json!(c));
         }
@@ -727,28 +779,70 @@ pub(crate) async fn decide(
     let mut reply;
     match classify_pane(hub, pane, payload) {
         Auto::Allow(source) => {
-            record(true, source, None, None, None, None, None);
+            record(true, source, None, None, None, None, None, None);
             reply = Reply {
                 allow: Some(true),
                 message: None,
                 steer: None,
             };
         }
-        Auto::Hold(rail) => {
-            let Some(prompt) = hub.agents.open(pane, agent, payload, can_approve, rail) else {
-                // Nobody is there to ask. A rail refused it on its own; otherwise nobody answered.
-                let source = if rail.is_some() { "rail" } else { "timeout" };
-                record(false, source, None, rail, None, None, None);
+        Auto::Rule(hit) if hit.effect == Effect::Allow => {
+            record(true, "policy", None, None, None, None, None, Some(&hit.id));
+            reply = Reply {
+                allow: Some(true),
+                message: None,
+                steer: None,
+            };
+        }
+        Auto::Rule(hit) if hit.effect == Effect::Deny => {
+            record(false, "policy", None, None, None, None, None, Some(&hit.id));
+            reply = Reply::deny(hit.feedback());
+        }
+        held => {
+            // Held for a person: by a rail, or by a policy rule (an `allow` was answered above).
+            let (rail, rule) = match held {
+                Auto::Hold(rail) => (rail, None),
+                Auto::Rule(hit) => (None, Some(hit)),
+                Auto::Allow(_) => (None, None),
+            };
+            let rule_id = rule.as_ref().map(|h| h.id.clone());
+            let Some(prompt) = hub.agents.open(
+                pane,
+                agent,
+                payload,
+                can_approve,
+                rail,
+                rule.as_ref().map(Hit::event),
+            ) else {
+                // Nobody is there to ask. A rail or a rule refused it on its own; otherwise nobody answered.
+                let source = match (rail, &rule) {
+                    (Some(_), _) => "rail",
+                    (None, Some(_)) => "policy",
+                    (None, None) => "timeout",
+                };
+                record(
+                    false,
+                    source,
+                    None,
+                    rail,
+                    None,
+                    None,
+                    None,
+                    rule_id.as_deref(),
+                );
                 notify_unanswered(hub, &crewmate_id, &task_id, &tool);
                 return finish(
                     hub,
                     agent,
                     pane,
-                    Reply::unanswered(if rail.is_some() {
-                        "this call needs the owner's answer (a protected path, or a task started from GitHub or a webhook) and nobody is connected to give it".into()
-                    } else {
-                        "nobody can answer the approval request right now (no client is connected)"
-                            .into()
+                    Reply::unanswered(match (&rule, rail) {
+                        (Some(h), _) => format!(
+                            "this call needs the owner's answer (policy rule {}: {}) and nobody is connected to give it",
+                            h.id,
+                            h.reason.trim_end_matches('.')
+                        ),
+                        (None, Some(_)) => "this call needs the owner's answer (a protected path, or a task started from GitHub or a webhook) and nobody is connected to give it".into(),
+                        (None, None) => "nobody can answer the approval request right now (no client is connected)".into(),
                     }),
                 );
             };
@@ -761,6 +855,8 @@ pub(crate) async fn decide(
             );
             let wait = hub.agents.wait(prompt, CREWMATE_DECISION_WAIT);
             tokio::pin!(wait);
+            // The rule that decided a waiting call by itself when the policy changed under it.
+            let mut woken: Option<Hit> = None;
             let answer = loop {
                 let woke = tokio::select! {
                     a = &mut wait => Ok(a),
@@ -771,12 +867,24 @@ pub(crate) async fn decide(
                     Err(Err(_)) => break wait.await,
                     Err(Ok(())) => {
                         let device = changes.borrow_and_update().device.clone();
-                        // The mode, the crew's settings or a grant moved: the call may run now.
-                        if let Auto::Allow(source) = classify_pane(hub, pane, payload) {
+                        // The mode, the crew's settings, the policy or a grant moved: the call may run, or end, now.
+                        let (allow, source) = match classify_pane(hub, pane, payload) {
+                            Auto::Allow(source) => (Some(true), source),
+                            Auto::Rule(hit) if hit.effect == Effect::Allow => {
+                                woken = Some(hit);
+                                (Some(true), "policy")
+                            }
+                            Auto::Rule(hit) if hit.effect == Effect::Deny => {
+                                woken = Some(hit);
+                                (Some(false), "policy")
+                            }
+                            _ => (None, ""),
+                        };
+                        if let Some(allow) = allow {
                             hub.agents.resolve(
                                 &req,
                                 Answer {
-                                    allow: true,
+                                    allow,
                                     by: device,
                                     scope: ApproveScope::Once,
                                     comment: None,
@@ -796,7 +904,19 @@ pub(crate) async fn decide(
                         .map(str::trim)
                         .filter(|c| !c.is_empty())
                         .map(|c| c.chars().take(MAX_COMMENT).collect::<String>());
-                    if a.allow && a.scope == ApproveScope::Task && rail.is_none() {
+                    // A rule decided by itself (the policy changed while the call waited): it is the one to name.
+                    let decided_by = if a.source == "policy" {
+                        woken.take()
+                    } else {
+                        None
+                    };
+                    let named = decided_by
+                        .as_ref()
+                        .map(|h| h.id.as_str())
+                        .or(rule_id.as_deref());
+                    // A rule is not a grant's to skip: the same call asks again.
+                    if a.allow && a.scope == ApproveScope::Task && rail.is_none() && rule.is_none()
+                    {
                         hub.crew
                             .approvals
                             .grants
@@ -820,6 +940,7 @@ pub(crate) async fn decide(
                         comment.as_deref(),
                         Some(&req),
                         a.voice.as_deref(),
+                        named,
                     );
                     reply = if a.allow {
                         Reply {
@@ -828,6 +949,8 @@ pub(crate) async fn decide(
                             steer: comment
                                 .map(|c| format!("[Atlas] The owner allowed {tool} and said: {c}")),
                         }
+                    } else if let Some(hit) = decided_by {
+                        Reply::deny(hit.feedback())
                     } else {
                         let mut m = String::from("the owner denied this tool call");
                         if let Some(c) = comment {
@@ -839,7 +962,16 @@ pub(crate) async fn decide(
                     };
                 }
                 None => {
-                    record(false, "timeout", None, rail, None, Some(&req), None);
+                    record(
+                        false,
+                        "timeout",
+                        None,
+                        rail,
+                        None,
+                        Some(&req),
+                        None,
+                        rule_id.as_deref(),
+                    );
                     notify_unanswered(hub, &crewmate_id, &task_id, &tool);
                     reply = Reply::unanswered(
                         "nobody answered the approval request in time (the owner was told). Do not retry the same call: ask the user, or find another way.".into(),

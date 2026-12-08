@@ -53,8 +53,10 @@
 //! | `structure`   | a grep guard: code that touches an isolated crewmate's tree says how it is safe |
 //! | `time_contract` | cron and time zone semantics (DST included) pinned across the date-time crate swap |
 //! | `old_crons`   | crons croner 2 accepted and croner 4 refuses: load, list as invalid, never fire, edits of the rest |
+//! | `engine_steps` | a headless engine's task records a step and a `tool_call` audit line per tool call, pushed while it runs (#677) |
 //! | `omp_approval` | omp's `ask` through the real approval extension, under omp's own handler limit and a virtual clock |
 //! | `permissions` | permission modes (#642): the rails, each mode on claude and omp, switching, scopes, comments, the AX, Telegram `/mode`, the contract fixtures |
+//! | `policy`      | policy as data (#681): shipped defaults, deny, hold and allow rules, fail closed, owner-only commands |
 //! | `voice`       | dictation (#647): the engines, hints and replacements, the audio's lifetime, Telegram voice notes, the fixtures |
 //! | `voice_answers` | spoken replies and voice answers (#648): what needs a tap, exact phrases, choice cards, `spoken`, the fixtures |
 //! | `unknown_values` | the fixture of values an old client has never seen (a new state, card, trigger, origin, event): both apps must tolerate it |
@@ -99,6 +101,8 @@ mod crewmates;
 #[cfg(unix)]
 mod engine_login;
 #[cfg(unix)]
+mod engine_steps;
+#[cfg(unix)]
 mod engine_stop;
 #[cfg(unix)]
 mod engines;
@@ -140,6 +144,8 @@ mod omp_approval;
 mod pause;
 #[cfg(unix)]
 mod permissions;
+#[cfg(unix)]
+mod policy;
 #[cfg(unix)]
 mod prepare;
 #[cfg(unix)]

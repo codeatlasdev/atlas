@@ -99,6 +99,8 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crew_limits");
         // `group_instructions*`, `group_secret*`, `group_defaults_set`, `group` on `crewmate_create` (#805).
         v.push("group_config");
+        // `crew_policy_get`, `crew_policy_set`, `rule` on an `agent_approval`, `started_by` on a task (#681).
+        v.push("crew_policy");
         // `command_id` on `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` and
         // `agent_approve` (a crewmate's prompt): a repeat answers with the first result (#682).
         v.push("command_ids");
@@ -1024,6 +1026,29 @@ pub enum HostCmd {
     /// Read crew-level reply-summary settings.
     #[serde(rename = "crew_settings_get")]
     CrewSettingsGet {},
+    /// The policy rules hostd enforces in front of the permission mode (cap `crew_policy`, #681), owner clients only
+    /// (a `crewmate:<id>` connection is refused). `scope` is `crew` (the default), `project` (`id`: the project key,
+    /// `github.com/<owner>/<repo>`) or `crewmate` (`id`: the crewmate). Replies `{scope, id?, version, rules,
+    /// defaults, error?, files}`: the rules of that file as stored (`[]` when it has none), the shipped `defaults`
+    /// (code, not a file), `error` when the file cannot be read (every call then waits for the owner), and the
+    /// `files` that exist: `[{scope, id?, error?}]`. The format is in `crew::policy::rule`, docs/crew.md "Policy".
+    CrewPolicyGet {
+        #[serde(default)]
+        scope: Option<String>,
+        #[serde(default)]
+        id: Option<String>,
+    },
+    /// Replace the rules of one policy file with `rules` (checked as a whole: nothing is written when one rule is
+    /// wrong, `hostd.invalid_argument` with `field: "rules"`). Owner clients only: refused for `crewmate:<id>` and
+    /// for a phone. Audited as `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`;
+    /// calls waiting for a person are decided again at once. A valid write repairs an unreadable file. Replies as
+    /// `crew_policy_get` does.
+    CrewPolicySet {
+        scope: String,
+        #[serde(default)]
+        id: Option<String>,
+        rules: Vec<serde_json::Value>,
+    },
     /// Write crew-level reply-summary settings.
     #[serde(rename = "crew_settings_set")]
     CrewSettingsSet {

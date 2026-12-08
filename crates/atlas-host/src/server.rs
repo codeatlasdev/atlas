@@ -1221,7 +1221,10 @@ pub(crate) async fn answer(
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
         // Settings and limits that can be over what the server has (`crew.group.slots_over_server`).
-        cmd @ (HostCmd::CrewSettingsSet { .. } | HostCmd::CrewmateLimitsSet { .. }) => {
+        cmd @ (HostCmd::CrewSettingsSet { .. }
+        | HostCmd::CrewmateLimitsSet { .. }
+        | HostCmd::CrewPolicyGet { .. }
+        | HostCmd::CrewPolicySet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
         // Crew groups fail with codes a client writes its own sentence from (`crew.group.*`).
@@ -1637,6 +1640,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
         | HostCmd::CrewSettingsSet { .. }
+        | HostCmd::CrewPolicyGet { .. }
+        | HostCmd::CrewPolicySet { .. }
         | HostCmd::CrewmateLimitsSet { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }

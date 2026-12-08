@@ -421,14 +421,14 @@ impl AgentHub {
         wait: Duration,
         someone_can_answer: bool,
     ) -> Option<bool> {
-        let prompt = self.open(pane, agent, payload, someone_can_answer, None)?;
+        let prompt = self.open(pane, agent, payload, someone_can_answer, None, None)?;
         self.wait(prompt, wait).await.map(|a| a.allow)
     }
 
     /// Hold a permission prompt for an answer: announce it (`agent_approval`) and list it. `None` at once
     /// unless someone can answer (`someone_can_answer`: a connected phone with `approve`; crewmate panes can
     /// also be answered by telegram or push). `rail` names the rail that forced the question (it is asked even
-    /// where the mode would have allowed it), for the clients to say so. Finish with [`wait`](Self::wait).
+    /// where the mode would have allowed it), for the clients to say so; `rule` is the policy rule that did. Finish with [`wait`](Self::wait).
     pub fn open(
         &self,
         pane: &str,
@@ -436,6 +436,7 @@ impl AgentHub {
         payload: &Value,
         someone_can_answer: bool,
         rail: Option<&str>,
+        rule: Option<Value>,
     ) -> Option<Prompt> {
         let is_crewmate = crate::crew::pane::is_crewmate_pane(pane);
         let crewmate_can = is_crewmate
@@ -459,6 +460,10 @@ impl AgentHub {
         });
         if let Some(rail) = rail {
             event["rail"] = json!(rail);
+        }
+        // The policy rule that forced the question (`crew::policy::Hit::event`): `{id, label, reason, scope}`.
+        if let Some(rule) = rule {
+            event["rule"] = rule;
         }
         self.pending
             .lock()

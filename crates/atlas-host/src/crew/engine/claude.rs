@@ -1,10 +1,13 @@
-//! Claude engine — headless `-p` mode with JSON output.
+//! Claude engine — headless `-p` mode with `stream-json` output: one JSON event per line, the tool calls
+//! as they happen and the result last.
+
+use std::collections::BTreeMap;
 
 use serde_json::Value;
 
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
-use super::{TurnCtx, TurnResult, launch, program};
+use super::{ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text};
 
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mcp_config_path = write_mcp_config(&ctx)?;
@@ -15,7 +18,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mut cmd = ctx.command(&program("claude"));
     cmd.arg("-p")
         .arg("--output-format")
-        .arg("json")
+        .arg("stream-json")
+        // `-p` refuses `stream-json` without it.
+        .arg("--verbose")
         .arg("--mcp-config")
         .arg(&mcp_config_path)
         .arg("--permission-mode")
@@ -29,7 +34,13 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
 
     cmd.arg(ctx.prompt);
 
-    let out = launch::output(ctx.exec, cmd, ctx.cancel, "claude").await?;
+    let mut started = BTreeMap::new();
+    let mut on_line = |line: &str| {
+        if let Some(sink) = ctx.tools {
+            tool_calls(line, &mut started, sink);
+        }
+    };
+    let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "claude", Some(&mut on_line)).await?;
     let (engine, session) = (ctx.engine, ctx.session);
 
     let stdout = out.stdout.as_str();
@@ -39,8 +50,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         return Err(launch::exit_error("claude", &out));
     }
 
-    // Claude `-p --output-format json` emits a single JSON object on stdout.
-    // In practice there may be progress lines before it; find the result object.
+    // `-p --output-format stream-json` prints one event per line; the `result` event is the last.
     let result_val: Value = stdout
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
@@ -75,7 +85,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         output_tokens: u.get("output_tokens").and_then(|v| v.as_u64()),
         cache_read: u.get("cache_read_input_tokens").and_then(|v| v.as_u64()),
         cache_write: u.get("cache_write_input_tokens").and_then(|v| v.as_u64()),
-        cost_usd: result_val.get("cost_usd").and_then(|v| v.as_f64()),
+        cost_usd: result_val.get("total_cost_usd").and_then(|v| v.as_f64()),
         duration_ms: result_val.get("duration_ms").and_then(|v| v.as_u64()),
     });
 
@@ -103,4 +113,33 @@ fn write_mcp_config(ctx: &TurnCtx<'_>) -> Result<std::path::PathBuf, String> {
     // tree-access: ctx.crewmate_dir is hostd's own (crew-runtime under isolation, which the crewmate cannot write)
     std::fs::write(&path, json).map_err(|e| format!("claude: write mcp-config.json: {e}"))?;
     Ok(path)
+}
+
+/// Tell `sink` of the tool call a stream line finishes. A `tool_use` block (in an `assistant` event) names
+/// the call and its input; the `tool_result` block of the next `user` event carries what it printed.
+/// `started` holds the calls waiting for their result, by `tool_use` id.
+fn tool_calls(line: &str, started: &mut BTreeMap<String, (String, Value)>, sink: &ToolSink<'_>) {
+    let Ok(ev) = serde_json::from_str::<Value>(line) else {
+        return;
+    };
+    let blocks = ev["message"]["content"].as_array().into_iter().flatten();
+    match ev["type"].as_str() {
+        Some("assistant") => {
+            for b in blocks.filter(|b| b["type"] == "tool_use") {
+                let id = b["id"].as_str().unwrap_or_default().to_string();
+                let name = b["name"].as_str().unwrap_or_default().to_string();
+                started.insert(id, (name, b["input"].clone()));
+            }
+        }
+        Some("user") => {
+            for b in blocks.filter(|b| b["type"] == "tool_result") {
+                let id = b["tool_use_id"].as_str().unwrap_or_default();
+                if let Some((name, input)) = started.remove(id) {
+                    let failed = b["is_error"].as_bool() == Some(true);
+                    sink(&name, &input, &tool_result_text(&b["content"]), failed);
+                }
+            }
+        }
+        _ => {}
+    }
 }

@@ -35,6 +35,7 @@ pub(crate) mod events;
 pub(crate) mod github;
 pub(crate) mod gitrun;
 pub(crate) mod handlers;
+pub(crate) mod leftovers;
 pub(crate) use handlers::groups;
 mod hub;
 pub mod locate;
@@ -42,6 +43,7 @@ pub mod mcp;
 pub(crate) mod memory_cap;
 pub(crate) mod mirror;
 pub(crate) mod pane;
+pub(crate) mod policy;
 pub(crate) mod proc;
 pub(crate) mod project;
 pub(crate) mod push;
@@ -132,9 +134,14 @@ pub(crate) async fn handle_coded(
             t::Marks {
                 ui,
                 dictated,
+                delegated: origin.starts_with("crewmate:"),
                 command_id: command_id.as_deref(),
             },
         ),
+        HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
+        HostCmd::CrewPolicySet { scope, id, rules } => {
+            handlers::policy::set(hub, scope, id, rules, origin)
+        }
         HostCmd::CrewmateLimitsSet {
             id,
             memory_max,

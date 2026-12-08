@@ -261,6 +261,8 @@ A crewmate keeps one work tree (`work/`), and every task starts from its **base*
 
 What the last task left is **kept, never discarded**: uncommitted changes and new files are committed, and commits no remote has (on the branch the task was left on, or on the crewmate's own branch) are kept as they are, all on a branch `crew/<crewmate id>/leftover-<task id>` (the task that left them). The new task's audit has a `leftover_saved` entry naming the branch (`task_id` is the new task, `left_by` the one that left it). Look at it with `git branch --list 'crew/*'` in the project's shared clone (`<hostd dir>/projects/<slug>`), or in `work/` of a crewmate that runs as its own user; push it or delete it when you are done. If hostd cannot keep what is there (a hook refuses, the disk is full) the task fails with the reason, and the tree is left as it is. A task a restart interrupted, or one that waited for an answer, continues in its own tree and is not reset. A crewmate whose project is a folder on the server (`path`) works in that folder as it is: it is brought up to date when clean (as before) and never moved to another branch or cleaned.
 
+**Leftover branches are pruned.** A leftover branch is kept for 30 days from when it was saved, or for as long as the task that left it is still queued, running or waiting for an answer, whichever is later, and a crewmate never keeps more than its newest 50 (a branch past the 50th goes even when it is recent). The prune runs when a task starts, in the tree that was just prepared (as the crewmate, through the spawn helper, for one that runs as its own user), and each branch it removes is audited as `leftover_pruned`. Hostd writes down what it saved in `crew/<id>/leftovers.json` (the branch, the commit and the time), and removes only a branch with a line there that is still at that commit: a branch that has an upstream or a remote-tracking branch of the same name (you pushed it), a branch checked out in any tree, a branch with a commit someone added by hand, and a branch hostd did not save (made by hand, or saved before this existed) are never touched. Push a leftover branch to keep it for good.
+
 A crewmate that runs as its own Linux user does the same in its own clone, as that user, through the spawn helper (`checkout`, `add` and `commit` are in its list of git subcommands; the commit is Atlas's, authored `Atlas crew`).
 
 ### Guards against the agent itself
@@ -275,6 +277,8 @@ A task that ends well is checked before it is `done` (`runner/guard.rs`), becaus
 | Unproven claims | Not a refusal: a sentence of the result that says something was verified, tested, passes or compiles is removed, and a note says what was removed, unless a command of this task ran a test or check (`cargo test`, `bun test`, `bun run check`, `flutter test`, `pytest`, `go test`…) and printed output with no failure in it |
 
 Atlas learns what a command printed from the agent's own reports. Claude Code's `post_tool_use` carries it (`tool_response`). omp reports it when a call ends (`tool_execution_end`: the result's text and whether it failed): a terminal omp crewmate sends it through the status extension (`atlas setup omp --apply` rewrites it; before that omp still reports the commands but not their output, so its claims count as unproven), and an omp crewmate with an engine reports it on its RPC stream, which hostd reads itself. A result the tool marked as an error never proves a claim, whatever it printed. Output is kept to its last 16 KiB. A claim whose command has no recorded output counts as unproven. The commands are kept in memory per task and dropped when it ends; after a server restart the evidence is gone and the claim is judged without it. Engines that report nothing through a hook or a stream hostd reads (a headless `codex` or `opencode`, or a `claude` whose hooks `atlas setup claude-code` has not installed) leave no evidence, so their claims are removed.
+
+**Steps and audit of a headless engine.** A task on a headless engine records what a terminal task does, from the engine's own output: one step per finished tool call (the tool and its first argument, such as `Bash ls -1`, the same text a terminal agent's hook gives), pushed to clients as a `crewmate_task` event while the task runs, and one `tool_call` audit line with the full input. `claude` runs with `--output-format stream-json --verbose` (the `tool_use` and `tool_result` events), `codex exec` with `--json` (`command_execution`, `file_change`, `mcp_tool_call` and `web_search` items; a shell command is shown without codex's `<shell> -lc` wrapper), `opencode run` with `--format json` (`tool_use` events) and `omp` through its RPC stream (`tool_execution_end`). A call that failed (a non-zero exit, an error result) feeds the guards as a failure, as above. A task keeps its first 50 steps; the audit keeps every call.
 
 A refusal parks the task as `waiting_action` with a `refused` action, `{"kind": "refused", "reasons": ["…"]}`, shown by the action card on the desktop and the phone and as a Telegram message with **Override** and **Retry with reasons** buttons. Answer `crewmate_action_answer` with `"override"` (accept the work as it is: the task ends `done`) or `"retry"` (the task runs again from the start with the reasons added to its prompt; you may attach images to a retry, see [UI tasks and proof](#ui-tasks-and-proof)). Any other value is an error and the task keeps waiting. A refusal survives a restart like any other card. An agent cannot raise a `refused` action itself: an `ATLAS_ACTION` line of that kind is ignored. The audit records `task_refused` (with the reasons) and `refusal_overridden`.
 
@@ -326,6 +330,109 @@ A switch applies to the **next tool call**, and a call already waiting is decide
 **What the agent is told.** A short fragment (mode, what runs without asking, the rails, "if denied, find a safer path or ask the user") goes before the prompt of every turn whose agent was not told the current mode: a task's first turn, and again when the mode changed. omp also hears it at once, as a steering message the approval extension injects with the next decision; claude, whose permission tool has no such channel, hears it with the next turn, or in the reason of the next deny. A deny always carries its reason and the person's comment (claude's `message`, omp's block reason). The comment of an **allow** reaches omp as a steering message and claude with its next turn. Engines that cannot ask (`codex`, `opencode`) run without asking, as before: `approval_supported` is `false`, no mode but `bypass` is accepted, and their tasks are refused when the crew does not allow Bypass.
 
 **Terminal agents** (a crewmate with no `engine`) are launched the same way: an agent that can ask never gets its bypass flags, and its own ask mode is said explicitly through `ask_args` in `crates/atlas-core/data/agents.json` (`claude --permission-mode default`), so a `defaultMode` in the user's own Claude settings cannot widen what it may do unasked. Its hook is answered by the same decision as an engine's.
+
+
+### Policy
+
+A **permission mode** says how much a crewmate may do on its own; it cannot say "never `bun run deploy` in ac" or "never push to main". Policy rules can. They live in files hostd owns (not in `crew.json` or `crewmate.json`, which a rollback rewrites):
+
+```
+<hostd dir>/crew/policy/crew.json                   : every crewmate of the server
+<hostd dir>/crew/policy/projects/<project key>.json : crewmates on one repository
+<hostd dir>/crew/policy/crewmates/<id>.json         : one crewmate
+```
+
+The project key is the repository's normalized URL without its scheme (`github.com/codeatlasdev/ac`). Files are 0600, in 0700 folders: a crewmate's user cannot read or change the rules that bind it. That guarantee is Unix's: crewmates run as their own users only there (isolation is Unix-only), and on Windows the folder's per-user ACL is all there is.
+
+**Evaluation order** (the first step with an answer wins):
+
+1. **Rails**: protected paths, tasks from GitHub or a webhook: no rule or mode loosens them.
+2. **Deny rules**: the call ends; the agent reads the rule's `reason`.
+3. **Hold rules**: a person decides, whatever the mode; "allow for this task" does not skip a hold rule.
+4. **Allow rules**: the call runs, whatever the mode.
+5. **Mode**: `ask`, `edits`, `bypass` as before.
+6. **Task grants**: an allow-once or allow-for-task from a person.
+7. **A person**: the approval prompt.
+
+The most restrictive matching rule wins across the three files and the shipped defaults. With no policy files the behaviour is exactly what it was before.
+
+**Task origin.** Rules can apply to only some origins:
+
+| Origin | The task was started by |
+|---|---|
+| `owner` | a person on one of the owner's own channels: Desktop and the CLI (the owner's computer), a paired phone, the owner's linked Telegram chat |
+| `automatic` | something the owner configured: schedule, interval, routine, file, service trigger |
+| `delegated` | another crewmate: a crewmate chain trigger or `crewmate_task` from a crewmate's connection |
+| `stranger` | text a stranger can write: a GitHub event or a webhook body |
+
+Telegram counts as the owner's: only the chat linked by `crew_telegram_link` can send a task, so it is the owner typing, the same trust as a paired phone (open question Q7). A task from anything else is not: a schedule, interval, routine, file or service trigger is `automatic`; a crewmate's `crewmate_task` or a chain trigger is `delegated`; a GitHub event or a webhook body is `stranger`. The origin is stored on the task (`started_by`) where the task is made; a task with none (every task written before policy) is the owner's.
+
+**Shipped defaults** apply to `automatic`, `delegated` and `stranger` tasks (never the owner's own tasks in Bypass; Q7 of the architecture study):
+
+| Rule id | What it matches | Effect |
+|---|---|---|
+| `default.destructive` | `rm -r`, force push, `git reset --hard`, `DROP TABLE`, `mkfs`, `dd of=`, `chmod -R 777` and more (same logic as `approval::destructive`) | hold |
+| `default.git-push-protected` | `git push` to `main`, `master` or `release/*`, or with `--force` / `+ref` | deny |
+| `default.pr-merge` | `gh pr merge`, and the same through the API: `gh api` with a method that is not GET (`-X PUT`, `--method=put`, or implied by `-f`/`-F`/`--input`) on `pulls/<n>/merge`, or a GraphQL `mergePullRequest` / `enablePullRequestAutoMerge`. Other `gh api` calls (comments, reads) are not held | hold |
+| `default.pr-merge-bun`, `-npm`, `-pnpm`, `-yarn` | `<runner> run pr:merge` and `<runner> pr:merge` | hold |
+
+**Rule format** (`{version: 1, rules: [...]}`):
+
+```json
+{
+  "id": "no-prod-deploy",
+  "label": "Never deploy production",
+  "match": {
+    "argv_prefix": ["bun", "run", "deploy"]
+  },
+  "effect": "deny",
+  "applies_to": { "origin": ["automatic", "delegated"] },
+  "reason": "production is deployed by people, never by a crewmate"
+}
+```
+
+| Field | Values |
+|---|---|
+| `id` | 1 to 64 chars of `A-Z a-z 0-9 . _ : -`; unique in the file; `default.` and `policy.` are hostd's own |
+| `effect` | `deny`, `hold`, `allow` |
+| `match.tool` | tool name, a glob without regard to case (`Bash`, `mcp__atlas__*`) |
+| `match.argv_prefix` | command starts with these words; wrappers (`sudo`, `sh -c`, `xargs`, `env`, `timeout`, ...) are read through |
+| `match.command_words` | command holds all these words, in any order |
+| `match.paths` | globs for a file the call names (edit tools, redirect targets, path-looking arguments) |
+| `match.hosts` | globs for a host the command reaches (URL, `user@host:path`, `ssh` argument) |
+| `match.builtin` | `destructive` (same logic as the approval rail) or `protected_push` |
+| `applies_to.origin` | one of `owner`, `automatic`, `delegated`, `stranger` or a list |
+| `applies_to.engines` | engine kinds: `claude`, `omp`, `codex`, `opencode` |
+
+`match` fields combine with `and` (every given field must hold); each field's values combine with `or`. An empty `match` applies to every call. A field that takes one value or a list accepts both.
+
+`bun`, `npm`, `pnpm` and `yarn` (`run <script>`, or the bare script name) resolve the script body from `package.json` in the work tree (or `--cwd`), so a rule that names `ssh` matches a deploy script that runs it.
+
+**Commands.** `crew_policy_get {scope?, id?}` reads a file (scope: `crew` (default), `project`, `crewmate`; `id` names the project key or the crewmate id); the reply also carries `defaults` (the shipped rules) and `files` (the files that exist). `crew_policy_set {scope, id?, rules}` replaces the file atomically; a refused set leaves the old file unchanged (`hostd.invalid_argument {field: "rules"}`). Both are refused for `crewmate:<id>` connections. Mobile may read (`scope: read`) but not write (not available on mobile). Both are gated on cap `crew_policy`. Each change is audited: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
+
+**Fail closed.** A file that exists but cannot be used (not JSON, unknown field or version, a rule that does not validate, larger than 256 KiB) holds every call it would have allowed, under the rule id `policy.unreadable`. `crew_policy_get` reports the error. A valid `crew_policy_set` repairs it.
+
+**Example**: never `bun run deploy` in ac:
+```json
+{
+  "version": 1,
+  "rules": [{
+    "id": "no-ac-deploy",
+    "label": "Never deploy ac",
+    "match": { "argv_prefix": ["bun", "run", "deploy"] },
+    "effect": "deny",
+    "reason": "ac deployments are made by people after a successful CI run"
+  }]
+}
+```
+A `git -c alias.x=...` given on the command line is read as what it runs.
+
+**What policy does not see, and what covers it.** Policy reads the text of a call; it is not a shell. It does not see an alias in a repository's git config or in `gh`'s config, a script file run by path (`bash deploy.sh`), `$CMD` used as a program, a string built at run time, or a download piped to a shell. Two things stand behind it:
+
+- Network reach, and `ssh` from any script: the per-crewmate egress rules (A4, [#693](https://github.com/codeatlasdev/atlas/issues/693)), which are not part of this release's policy.
+- A push or a merge done by a script the matcher cannot read: the remote's own branch protection, and the reach of the crewmate's GitHub credential. With the [GitHub App](#github-app) that credential is an installation token for the repositories you picked, with the app's Contents and Pull requests write; it can push a branch and open a pull request, and only the branch protection of the remote (required reviews, no direct push to `main`) stops it from merging or pushing to a protected branch. A repository no installation covers uses the `gh` login, which is as wide as that login. Turn branch protection on for every repository a crewmate can reach.
+
+Set it with `crew_policy_set {scope: "project", id: "github.com/codeatlasdev/ac", rules: [...]}`.
 
 ### Pause and resume
 
@@ -693,7 +800,7 @@ Other behavior with isolation on:
 - **Sign in** as the crewmate: `atlas crew login <server> <agent> --crewmate <id>` (over ssh as your admin user to the server, where the crew user's hostd opens the engine's sign-in terminal, the request the phone's sign-in sends; the spawn helper starts it as the crewmate under the same confinement as its agents: no `sudo -u` shell of the crewmate's own, so a hook or MCP server the crewmate planted in its home never runs outside the sandbox). Hook registration (`atlas setup <agent> --apply`) is also per user.
 - **Sign in from the phone, per crewmate.** `crew_engine_login {engine, crewmate}` opens the engine's login terminal as that crewmate through the helper (in its own home), and `crew_engine_status {refresh?, crewmate}` runs the engine's status command as it. Without `crewmate` they are the crew user's, as before. On a server without the helper a `crewmate` is refused (never answered with the crew user's sign-in), and a task that fails with the engine's own auth error flips that crewmate's row, with `{"ev":"crew_engine_auth","engine","state","crewmate"}`.
 - **One launcher.** A headless turn (`claude`, `codex`, `opencode`, `omp`, and the reply summarizer) is built once in `engine/launch.rs` (`TurnCtx::command`: work dir, crewmate secrets, then hostd's `ATLAS_*`, which win) and started by `launch::output` / `launch::rpc`, which run it as the crew user or, through the helper, as the crewmate. Cancel, pause and the 2 h timeout end the process tree either way: the helper's `signal` goes to the session's process group (every spawn is its own session), and it never uses `reap`, which ends every process of the crewmate, a terminal agent included.
-- **git in the agent's tree runs as the crewmate, never as hostd.** The checkout and its `.git/config` belong to the crewmate, and git runs what that config names (`core.fsmonitor`, clean/smudge filters, `core.sshCommand`, credential helpers, `protocol.ext.allow`); `--no-ext-diff` and similar flags do not cover them. hostd (the crew user) owns `hostd.token` and reads every crewmate's secrets, so every git call it makes in a crewmate's tree (the guards' `diff`, `ls-files` and `log`, the gate's repo check, the branch for the GitHub reply, the fetch and the clean start before a task, the clone) is a `git` request to the spawn helper: `git` in a pinned directory, as the crewmate, subcommand from a fixed list (`clone fetch pull status rev-parse symbolic-ref remote diff ls-files log merge-base worktree rev-list checkout add commit`, never an option first; the last three start a task on a clean tree [above](#a-clean-tree-for-every-task), and a `commit` is authored `Atlas crew` whatever the crewmate has configured), in a directory of that crewmate, with a fixed environment, a deadline that ends its process group and a size limit on its output (`CrewStore::git_in`, `crew/gitrun.rs`, `spawn/git.rs`). The clone is made the same way, so the checkout is the crewmate's own (it can commit and edit every file). **The crew user's GitHub login (`gh auth token`) is never given to a process that runs as a crewmate**: the crewmate controls its checkout, its `~/.gitconfig` and `/proc/<its git>/environ`, and that token reaches every repository the operator's account can. A crewmate with a `GITHUB_TOKEN` secret of its own clones and fetches the real URL with that token (its own credential, its own reach). Any other gets a **mirror**: hostd makes and updates a bare mirror of the project (`refs/heads` and tags) at `crew-runtime/<project>.git` with the crew user's login, in its own process with a cleared environment, no hooks (`core.hooksPath=/dev/null`, `core.fsmonitor=`) and no global or system git configuration (`crew/mirror`), and the crewmate clones and fetches `file://<mirror>` with no token at all; its `origin` fetches from the mirror and pushes (`remote.origin.pushurl`) to the project's URL. `crew-runtime/` is the crew user's and `0750` with the crewmate's group, so the crewmate can read the mirror and change nothing in it, and a project is mirrored per crewmate: another crewmate cannot enter it. The mirror is refreshed before each task, so a crewmate without a token of its own sees GitHub as of the start of the task. When a `GITHUB_TOKEN` secret is set after the clone, the next task's fetch moves `origin` back to the project's URL and unsets the push URL (an `origin` that is not hostd's mirror is left alone). Its fetch runs in its own `work/` (never in a directory its own `git worktree list` names), and a git request, like an agent, runs with the crewmate's cgroup leaf, `no_new_privs`, only stdio open and its working directory entered **after** the uid change (`Command::current_dir` entered it as root and followed any link in it). hostd keeps no git config for the tree (`safe.directory` is gone with it), and puts the staged screenshots out of `git add -A` with a `.gitignore` inside `.atlas/attachments/` instead of editing `.git/info/exclude`. Deleting a crewmate removes its clone with its user, not through a shared clone's worktree list.
+- **git in the agent's tree runs as the crewmate, never as hostd.** The checkout and its `.git/config` belong to the crewmate, and git runs what that config names (`core.fsmonitor`, clean/smudge filters, `core.sshCommand`, credential helpers, `protocol.ext.allow`); `--no-ext-diff` and similar flags do not cover them. hostd (the crew user) owns `hostd.token` and reads every crewmate's secrets, so every git call it makes in a crewmate's tree (the guards' `diff`, `ls-files` and `log`, the gate's repo check, the branch for the GitHub reply, the fetch and the clean start before a task, the clone) is a `git` request to the spawn helper: `git` in a pinned directory, as the crewmate, subcommand from a fixed list (`clone fetch pull status rev-parse symbolic-ref remote diff ls-files log merge-base worktree rev-list for-each-ref branch checkout add commit`, never an option first; `for-each-ref` reads the [leftover branches](#a-clean-tree-for-every-task) and `branch` is only `branch -D` of one of that crewmate's own branches, `crew/<the crewmate's id>/leftover-<task id>` or a task's `atlas/<the crewmate's id>/task-<task id>/<base>` (ids made of letters, digits, `-` and `_`, the base's segments also with `.`, never `..` or a leading `-`; any other form of `branch`, another crewmate's branch or any other name is refused by the helper), and the last three start a task on a clean tree [above](#a-clean-tree-for-every-task), and a `commit` is authored `Atlas crew` whatever the crewmate has configured), in a directory of that crewmate, with a fixed environment, a deadline that ends its process group and a size limit on its output (`CrewStore::git_in`, `crew/gitrun.rs`, `spawn/git.rs`). The clone is made the same way, so the checkout is the crewmate's own (it can commit and edit every file). **The crew user's GitHub login (`gh auth token`) is never given to a process that runs as a crewmate**: the crewmate controls its checkout, its `~/.gitconfig` and `/proc/<its git>/environ`, and that token reaches every repository the operator's account can. A crewmate with a `GITHUB_TOKEN` secret of its own clones and fetches the real URL with that token (its own credential, its own reach). Any other gets a **mirror**: hostd makes and updates a bare mirror of the project (`refs/heads` and tags) at `crew-runtime/<project>.git` with the crew user's login, in its own process with a cleared environment, no hooks (`core.hooksPath=/dev/null`, `core.fsmonitor=`) and no global or system git configuration (`crew/mirror`), and the crewmate clones and fetches `file://<mirror>` with no token at all; its `origin` fetches from the mirror and pushes (`remote.origin.pushurl`) to the project's URL. `crew-runtime/` is the crew user's and `0750` with the crewmate's group, so the crewmate can read the mirror and change nothing in it, and a project is mirrored per crewmate: another crewmate cannot enter it. The mirror is refreshed before each task, so a crewmate without a token of its own sees GitHub as of the start of the task. When a `GITHUB_TOKEN` secret is set after the clone, the next task's fetch moves `origin` back to the project's URL and unsets the push URL (an `origin` that is not hostd's mirror is left alone). Its fetch runs in its own `work/` (never in a directory its own `git worktree list` names), and a git request, like an agent, runs with the crewmate's cgroup leaf, `no_new_privs`, only stdio open and its working directory entered **after** the uid change (`Command::current_dir` entered it as root and followed any link in it). hostd keeps no git config for the tree (`safe.directory` is gone with it), and puts the staged screenshots out of `git add -A` with a `.gitignore` inside `.atlas/attachments/` instead of editing `.git/info/exclude`. Deleting a crewmate removes its clone with its user, not through a shared clone's worktree list.
 - **Fail closed.** If the server has isolation installed (the crewmates' directory or an `atlas-cm-*` user exists) and the spawn helper's socket is missing (a stopped socket unit, a helper that never started), hostd does not run crewmates as the crew user: every task fails with that reason and the command that fixes it. Only a machine with no trace of the install runs crewmates the old way.
 - **Migration.** Existing crewmates get users during the install. Old checkouts are renamed `work.pre-isolation` (they were worktrees of a clone in the crew home that the crewmate's user cannot read; the next task clones again), `memory.md` moves on the first task (the old file is kept as `memory.md.pre-isolation`), and agents must be signed in again per crewmate (their shared sign-in stays with the crew user). Nothing is deleted.
 - **A memory cap per agent** ([#296](https://github.com/codeatlasdev/atlas/issues/296)). The helper's unit delegates its cgroup (`Delegate=memory pids`, `DelegateSubgroup=helper`; the one cgroup path it may write is in `ReadWritePaths=`, `ProtectControlGroups=yes` stays) and keeps one leaf per crewmate, `cm-<id>`, with `memory.max` = the cap, `memory.oom.group=1` (the kernel kills the agent's whole process tree, never half of it), no swap and `pids.max=4096`. The agent joins its leaf before it changes user, so it never runs uncapped. One agent that goes past its cap dies alone: hostd, the other crewmates and the server stay up, where before only the whole service's `MemoryMax=80%` could stop it, taking everyone with it. The cap is `agent_memory_max` when set, otherwise 75 % of the server's memory divided by `max_agents`, never under 1 GiB (16 GiB and 4 agents: 3 GiB each). Changing `agent_memory_max` or `max_agents` rewrites `memory.max` of the leaves that exist, and hostd tells the helper the cap before each agent starts, so a helper restart never leaves agents on a stale one. When the kernel killed an agent, its task fails with **"ran out of memory (cap 3 GiB); raise agent_memory_max"** instead of a bare exit code (the helper compares the leaf's `memory.events` `oom_kill` count before and after the session). No cgroup v2, no delegation (systemd older than 236, or a unit the install did not rewrite), a Mac or a non-root helper means no cap, one line in the helper's journal and `memory_cap: {available: false, reason}`; agents still run. `atlas crew install` rewrites the units and `try-restart`s a running helper (agents survive: `KillMode=process`), so re-run it to get the cap on an existing server. Agents now live in the helper's cgroup, not under hostd's unit, so `MemoryMax=80%` of `atlas-crew.service` no longer counts them; the per-agent caps do.
@@ -896,6 +1003,8 @@ What a crewmate did and who decided what, kept on the crew server in `<crewmate 
 | `chain_refused` | an after-crewmate automation was not fired because its crewmate was already in the chain | `trigger_id`, `from_crewmate`, `from_task`, `chain` |
 | `refusal_overridden` | the owner accepted refused work | `task_id` |
 | `leftover_saved` | a task started and found changes or commits the last task left in the tree: they were committed on a branch | `task_id` (the new task), `branch` (`crew/<crewmate id>/leftover-<task id>`), `left_by` (the task that left them) |
+| `leftover_pruned` | a task started and a leftover branch was no longer kept (30 days old and its task over, or past the newest 50 of the crewmate): it was deleted | `task_id` (the task that left it), `branch` |
+| `task_branch_delete_failed` | a task that ran in a worktree of its own ended and one of its own branches (`atlas/<crewmate id>/task-<task id>/<base>`) could not be deleted (a stale lock, a name the spawn helper refuses); the task end is a success anyway | `task_id`, `branch`, `error` |
 | `task_unproven_ui` | a `ui` task finished without two agent captures | `task_id`, `reason`, `captures` |
 | `secret_set` | `crewmate_secret_set` | `name` |
 | `engine_login_started` | `crew_engine_login` opened a sign-in terminal (never its keystrokes); crew-level when no crewmate was named | `engine`, `by` (who asked) |

@@ -604,6 +604,10 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::CrewGithubConnectResume {} => Scope::Act,
         C::CrewPause {} | C::CrewResume {} => Scope::Act,
         C::CrewSettingsGet {} => Scope::Read,
+        // Rules are read on a phone and written on the owner's computer: a phone that could write policy could lift
+        // what the owner put on a crewmate (#681).
+        C::CrewPolicyGet { .. } => Scope::Read,
+        C::CrewPolicySet { .. } => return Err("not available on mobile"),
         C::CrewSettingsSet { .. } => Scope::Act,
         // Reading a status runs the engine's own status command; the sign-in terminal starts a login: Act (and
         // the phone's Face ID gate). Both are for the crew server itself: through a Mac's relay a terminal

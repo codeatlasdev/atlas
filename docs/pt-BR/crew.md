@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "7ac6a010447f4d5e363426b771d9af352de214ef"
+source_sha: "bf86c8b6d31627724ae1ca03f178d273c9173854"
 translation: machine
 ---
 
@@ -880,6 +880,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `refusal_overridden` | o dono do crew server aceitou o trabalho recusado | `task_id` |
 | `leftover_saved` | uma tarefa começou e achou mudanças ou commits que a anterior deixou na árvore: foram commitados num branch | `task_id` (a nova tarefa), `branch` (`crew/<id do crewmate>/leftover-<id da tarefa>`), `left_by` (a tarefa que os deixou) |
 | `leftover_pruned` | uma tarefa começou e um branch de sobras não era mais mantido (30 dias e a tarefa terminada, ou além dos 50 mais recentes do crewmate): foi apagado | `task_id` (a tarefa que o deixou), `branch` |
+| `task_branch_delete_failed` | uma tarefa que rodou em um worktree próprio terminou e um branch dela (`atlas/<id do crewmate>/task-<id da tarefa>/<base>`) não pôde ser apagado (um lock antigo, um nome que o spawn helper recusa); o fim da tarefa é um sucesso mesmo assim | `task_id`, `branch`, `error` |
 | `task_unproven_ui` | uma tarefa `ui` terminou sem duas capturas do agente | `task_id`, `reason`, `captures` |
 | `secret_set` | `crewmate_secret_set` | `name` |
 | `audit_gap` (nível do crew) | o hub de agentes descartou eventos sob carga | `dropped` |

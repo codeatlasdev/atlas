@@ -879,6 +879,7 @@ What a crewmate did and who decided what, kept on the crew server in `<crewmate 
 | `refusal_overridden` | the owner accepted refused work | `task_id` |
 | `leftover_saved` | a task started and found changes or commits the last task left in the tree: they were committed on a branch | `task_id` (the new task), `branch` (`crew/<crewmate id>/leftover-<task id>`), `left_by` (the task that left them) |
 | `leftover_pruned` | a task started and a leftover branch was no longer kept (30 days old and its task over, or past the newest 50 of the crewmate): it was deleted | `task_id` (the task that left it), `branch` |
+| `task_branch_delete_failed` | a task that ran in a worktree of its own ended and one of its own branches (`atlas/<crewmate id>/task-<task id>/<base>`) could not be deleted (a stale lock, a name the spawn helper refuses); the task end is a success anyway | `task_id`, `branch`, `error` |
 | `task_unproven_ui` | a `ui` task finished without two agent captures | `task_id`, `reason`, `captures` |
 | `secret_set` | `crewmate_secret_set` | `name` |
 | `audit_gap` (crew-level) | the agent hub dropped events under load | `dropped` |

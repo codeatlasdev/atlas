@@ -361,3 +361,64 @@ async fn a_restart_resumes_each_task_in_its_own_worktree() {
     }
     client.call("shutdown", json!({})).await.ok();
 }
+
+// #835: a task branch that cannot be deleted when its worktree is released (here a stale `.lock` of the ref, which makes git
+// refuse) is no reason to fail the end of the task, and it is no longer silent: the audit says which branch and why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_branch_that_cannot_be_deleted_is_audited_and_the_release_still_succeeds() {
+    let _g = Guard::new().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let url = remote(tmp.path());
+    let dir = tmp.path().join("hostd");
+    // The agent leaves a stale lock of its own branch in the clone, then commits something (so a leftover is kept too).
+    let script = r#"lock="$(git rev-parse --path-format=absolute --git-common-dir)/refs/heads/$(git rev-parse --abbrev-ref HEAD).lock"
+touch "$lock"
+echo edit >> README.md
+"#;
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().done("ok").script_after(script),
+    ));
+    let client = daemon(&dir).await;
+    let id = project_crewmate(&client, &url, 2).await;
+    let task = send(&client, &id).await;
+    wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+
+    let start = std::time::Instant::now();
+    let failed = loop {
+        let audit = client
+            .call("crewmate_audit", json!({"id": id}))
+            .await
+            .unwrap();
+        let entries = audit["entries"].as_array().unwrap().clone();
+        if let Some(e) = entries
+            .iter()
+            .find(|e| e["kind"] == "task_branch_delete_failed")
+        {
+            let saved = entries.iter().filter(|e| e["kind"] == "leftover_saved");
+            assert_eq!(
+                saved.count(),
+                1,
+                "what the task left is still kept: {audit}"
+            );
+            break e.clone();
+        }
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "no task_branch_delete_failed: {audit}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert_eq!(failed["task_id"], task.as_str());
+    assert_eq!(failed["branch"], format!("atlas/{id}/task-{task}/main"));
+    assert!(
+        failed["error"].as_str().is_some_and(|e| e.contains("lock")),
+        "{failed}"
+    );
+    assert_eq!(
+        entries(&dir.join("crew").join(&id).join("tasks")),
+        0,
+        "the worktree is gone"
+    );
+}

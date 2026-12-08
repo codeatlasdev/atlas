@@ -38,8 +38,19 @@ pub(super) async fn release(hub: &Hub, crewmate: &Crewmate, task_id: &str) {
     }
     let git = hub.crew.store.git_in(&tree);
     match project::remove_task_tree(&main, &tree, &crewmate.id, task_id, &git).await {
-        Ok(kept) => {
-            if let Some(branch) = kept {
+        Ok(released) => {
+            for (branch, error) in released.undeleted {
+                hub.crew.audit.record(
+                    Some(&crewmate.id),
+                    "task_branch_delete_failed",
+                    serde_json::json!({
+                        "task_id": task_id,
+                        "branch": branch,
+                        "error": error,
+                    }),
+                );
+            }
+            if let Some(branch) = released.kept {
                 crate::crew::leftovers::record(
                     &hub.crew.store,
                     &git,

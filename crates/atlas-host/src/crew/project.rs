@@ -430,15 +430,17 @@ pub async fn start_task_tree(
 
 /// End of a task that had a worktree of its own: what is left in it (edits, new files, commits no remote has) goes on a
 /// branch `crew/<crewmate>/leftover-<task>` first, nothing is discarded, then the worktree and the task's local branch
-/// are removed. Returns the leftover branch, if there was anything to keep. A tree that cannot be kept is left where
-/// it is, with the reason (the task is over either way).
+/// are removed. Returns the leftover branch, if there was anything to keep, and the task branches that could not be
+/// deleted (a stale lock, a name the spawn helper refuses): each is logged here and listed for the caller to audit,
+/// and the release is a success either way. A tree that cannot be kept is left where it is, with the reason (the task
+/// is over either way).
 pub async fn remove_task_tree(
     main: &Path,
     tree: &Path,
     crewmate_id: &str,
     task_id: &str,
     git: &Git,
-) -> Result<Option<String>, String> {
+) -> Result<Released, String> {
     let lock = checkout_lock(main);
     let _one_at_a_time = lock.lock().await;
     let g = Tree { git, work: tree };
@@ -480,6 +482,7 @@ pub async fn remove_task_tree(
     .await?;
     let _ = git_out(git, Some(main), &["worktree", "prune"], false).await;
     // The task's own branch only held what the leftover branch (or the remote) has by now.
+    let mut undeleted = vec![];
     let pattern = format!("refs/heads/{}/", task_branch(crewmate_id, task_id));
     if let Ok(branches) = git_out(
         git,
@@ -490,10 +493,25 @@ pub async fn remove_task_tree(
     .await
     {
         for b in branches.lines().filter(|b| !b.is_empty()) {
-            let _ = git_out(git, Some(main), &["branch", "-D", b], false).await;
+            if let Err(error) = git_out(git, Some(main), &["branch", "-D", b], false).await {
+                // i18n-ignore: log
+                eprintln!(
+                    "atlas crew: crewmate {crewmate_id}: the branch {b} of task {task_id} was not deleted ({error})"
+                );
+                undeleted.push((b.to_string(), error));
+            }
         }
     }
-    Ok(kept)
+    Ok(Released { kept, undeleted })
+}
+
+/// What [`remove_task_tree`] leaves to say.
+#[derive(Debug, Default)]
+pub struct Released {
+    /// The leftover branch that holds what the task left, if there was anything.
+    pub kept: Option<String>,
+    /// The task's own branches that could not be deleted, with git's (or the helper's) reason.
+    pub undeleted: Vec<(String, String)>,
 }
 
 /// One tree and who runs git in it.
@@ -1206,13 +1224,65 @@ mod tests {
                 "the task branch was made: {listed:?}"
             );
 
-            remove_task_tree(&w, &tree, id, task, &git).await.unwrap();
+            let released = remove_task_tree(&w, &tree, id, task, &git).await.unwrap();
+            assert!(released.undeleted.is_empty(), "{:?}", released.undeleted);
             assert_eq!(
                 git_out(&w, &["branch", "--list", &format!("{own}/*")]).trim(),
                 "",
                 "the task branch of {task} is still in the crewmate's clone"
             );
         }
+    }
+
+    // A task branch the spawn helper refuses to delete (a base with a `+` is a valid ref but not a plain name) does not fail
+    // the release: the worktree is gone and the branch is reported with the helper's reason, for the audit.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_task_branch_the_helper_refuses_to_delete_is_reported_and_the_release_succeeds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        sh(&tmp.path().join("src"), &["branch", "feat/a+b"]);
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::create_dir_all(iso.tasks()).unwrap();
+        let tree = iso.tasks().join("t1");
+        let own = task_branch(id, "t1");
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "t1",
+            previous: None,
+            branch: Some("feat/a+b"),
+            pr_branch: None,
+            resume: false,
+            task_branch: Some(&own),
+        };
+        start_task_tree(&w, &tree, &git, None, &start)
+            .await
+            .unwrap();
+
+        let released = remove_task_tree(&w, &tree, id, "t1", &git).await.unwrap();
+        assert!(!tree.exists(), "the worktree is removed");
+        let name = format!("{own}/feat/a+b");
+        assert_eq!(released.undeleted.len(), 1, "{:?}", released.undeleted);
+        assert_eq!(released.undeleted[0].0, name);
+        assert!(
+            released.undeleted[0]
+                .1
+                .contains("not a leftover or task branch"),
+            "{:?}",
+            released.undeleted
+        );
+        assert!(git_out(&w, &["branch", "--list", &name]).contains("a+b"));
     }
 
     // Security review of the crew isolation, N4: `fetch` ran `git worktree list` in the crewmate's checkout and

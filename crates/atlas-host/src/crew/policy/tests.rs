@@ -10,6 +10,7 @@ use crate::crew::approval::Call;
 const PUSH: (&str, Effect) = ("default.git-push-protected", Effect::Deny);
 const DESTROY: (&str, Effect) = ("default.destructive", Effect::Hold);
 const MERGE: (&str, Effect) = ("default.pr-merge", Effect::Hold);
+const FROM_FILE: (&str, Effect) = ("default.pr-merge-unreadable", Effect::Hold);
 
 /// What the policy says of `line` run by a task of `origin`: `(rule id, effect)`, or `None`.
 fn verdict_for(work: &std::path::Path, origin: Origin, line: &str) -> Option<(String, Effect)> {
@@ -216,6 +217,25 @@ fn a_merge_is_held_through_every_wrapper_and_the_api_routes_to_it() {
                 "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
                 m,
             ),
+            // The path as gh takes it: a query string, a fragment, a leading slash, a full URL.
+            (
+                "gh api 'repos/o/r/pulls/7/merge?x=1' -f merge_method=squash",
+                m,
+            ),
+            ("gh api 'repos/o/r/pulls/7/merge#frag' -X PUT", m),
+            ("gh api /repos/o/r/pulls/7/merge -X PUT", m),
+            (
+                "gh api https://api.github.com/repos/o/r/pulls/7/merge -X PUT",
+                m,
+            ),
+            (
+                "gh api 'https://api.github.com/repos/o/r/pulls/7/merge?x=1' -f a=b",
+                m,
+            ),
+            ("gh api 'repos/o/r/pulls/7/merge?x=1'", None),
+            // Attached short flags (pflag): a parameter, so a POST.
+            ("gh api repos/o/r/pulls/7/merge -fmerge_method=squash", m),
+            ("gh api repos/o/r/pulls/7/merge -Fmerge_method=squash", m),
             // What agents do with `gh api` every day stays unmatched.
             ("gh api repos/o/r/pulls/7/merge", None),
             ("gh api -X GET repos/o/r/pulls/7/merge", None),
@@ -231,6 +251,28 @@ fn a_merge_is_held_through_every_wrapper_and_the_api_routes_to_it() {
             ("gh api -X PATCH repos/o/r/pulls/7 -f title=x", None),
             ("gh api graphql -f query='query { viewer { login } }'", None),
             ("gh api user", None),
+        ],
+    );
+}
+
+#[test]
+fn a_graphql_call_whose_query_comes_from_a_file_is_held_for_a_person() {
+    let t = dir();
+    let f = Some(FROM_FILE);
+    check(
+        t.path(),
+        &[
+            ("gh api graphql -F query=@m.graphql", f),
+            ("gh api graphql -f query=@-", f),
+            ("gh api graphql -fquery=@m.graphql", f),
+            ("gh api graphql --field query=@m.graphql", f),
+            ("gh api graphql --input m.json", f),
+            ("gh api graphql --input=m.json", f),
+            ("sudo gh api graphql -F query=@m.graphql", f),
+            // An inline query is read; a read-only one is free.
+            ("gh api graphql -f query='query { viewer { login } }'", None),
+            ("gh api graphql -X GET -F query=@m.graphql", None),
+            ("gh api repos/o/r/issues/7/comments -F body=@note.md", None),
         ],
     );
 }

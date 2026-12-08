@@ -123,6 +123,9 @@ pub(crate) enum Builtin {
     /// by `-f`, `-F`, `--raw-field`, `--field`, `--input`) on `.../pulls/<n>/merge`, or a GraphQL
     /// `mergePullRequest` / `enablePullRequestAutoMerge`. Other `gh api` calls (comments, reads) do not match.
     PrMerge,
+    /// A GraphQL `gh api` call whose query comes from a file or stdin (`-F query=@m.graphql`, `--input`): the
+    /// matcher cannot read it, so it may be a merge. Meant to hold, for a person to decide.
+    UnreadableGraphql,
 }
 
 /// `match`: see the module docs.

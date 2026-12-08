@@ -84,7 +84,8 @@ impl<'r> Compiled<'r> {
         let per_command =
             !(m.argv_prefix.is_empty() && m.command_words.is_empty() && m.hosts.is_empty())
                 || m.builtin.contains(&Builtin::ProtectedPush)
-                || m.builtin.contains(&Builtin::PrMerge);
+                || m.builtin.contains(&Builtin::PrMerge)
+                || m.builtin.contains(&Builtin::UnreadableGraphql);
         !per_command
             || subject
                 .reading()
@@ -122,6 +123,7 @@ impl<'r> Compiled<'r> {
         }
         (!m.builtin.contains(&Builtin::ProtectedPush) || protected_push(cmd))
             && (!m.builtin.contains(&Builtin::PrMerge) || pr_merge(cmd))
+            && (!m.builtin.contains(&Builtin::UnreadableGraphql) || unreadable_graphql(cmd))
     }
 }
 
@@ -247,6 +249,81 @@ fn protected_push(cmd: &Cmd) -> bool {
         })
 }
 
+/// What `gh api` is asked, read from its words.
+#[derive(Default)]
+struct GhApi {
+    /// `-X`, `--method`: the method as written, upper case.
+    method: Option<String>,
+    /// `-f`, `-F`, `--field`, `--raw-field` (separate, attached, or `=`): `key=value`.
+    params: Vec<String>,
+    /// `--input`: the body is a file or stdin.
+    input: bool,
+    /// The endpoint words, query string and fragment cut, with no scheme or host.
+    paths: Vec<String>,
+    graphql: bool,
+}
+
+impl GhApi {
+    fn read(args: &[&str]) -> Self {
+        let mut api = GhApi {
+            graphql: args.first() == Some(&"graphql"),
+            ..Self::default()
+        };
+        let mut it = args.iter().copied();
+        while let Some(a) = it.next() {
+            if let Some(m) = a.strip_prefix("--method=") {
+                api.method = Some(m.to_ascii_uppercase());
+            } else if a == "--method" || a == "-X" {
+                api.method = it.next().map(str::to_ascii_uppercase);
+            } else if let Some(m) = a.strip_prefix("-X").filter(|m| !m.is_empty()) {
+                api.method = Some(m.to_ascii_uppercase());
+            } else if a == "--input" || a.starts_with("--input=") {
+                api.input = true;
+                if a == "--input" {
+                    it.next();
+                }
+            } else if matches!(a, "-f" | "-F" | "--field" | "--raw-field") {
+                api.params.extend(it.next().map(str::to_string));
+            } else if let Some(kv) = ["--field=", "--raw-field="]
+                .iter()
+                .find_map(|p| a.strip_prefix(p))
+            {
+                api.params.push(kv.to_string());
+            } else if !a.starts_with("--")
+                && let Some(kv) = a.strip_prefix("-f").or_else(|| a.strip_prefix("-F"))
+            {
+                // pflag: `-fkey=value`.
+                api.params.push(kv.to_string());
+            } else if !a.starts_with('-') {
+                api.paths.push(endpoint(a));
+            }
+        }
+        api
+    }
+
+    /// gh sends POST as soon as it has a body, and GET otherwise; an explicit method wins.
+    fn sends(&self) -> bool {
+        match &self.method {
+            Some(m) => m != "GET",
+            None => self.input || !self.params.is_empty() || self.graphql,
+        }
+    }
+
+    /// The query of a GraphQL call, when it is given inline.
+    fn query(&self) -> Option<&str> {
+        self.params.iter().find_map(|p| p.strip_prefix("query="))
+    }
+}
+
+/// An endpoint as `gh api` takes it, cut to its path: no scheme and host, no `?query`, no `#fragment`.
+fn endpoint(a: &str) -> String {
+    let a = a.split(['?', '#']).next().unwrap_or(a);
+    let a = a
+        .split_once("://")
+        .map_or(a, |(_, rest)| rest.split_once('/').map_or("", |(_, p)| p));
+    a.to_string()
+}
+
 /// A merge of a pull request by `gh` (`Builtin::PrMerge`).
 fn pr_merge(cmd: &Cmd) -> bool {
     if cmd.program() != "gh" {
@@ -256,41 +333,31 @@ fn pr_merge(cmd: &Cmd) -> bool {
     match args.as_slice() {
         ["pr", "merge", ..] => true,
         ["api", rest @ ..] => {
-            let mut method: Option<String> = None;
-            let mut has_params = false;
-            let mut mutation = false;
-            let mut path_merges = false;
-            let mut it = rest.iter();
-            while let Some(&a) = it.next() {
-                if let Some(m) = a.strip_prefix("--method=") {
-                    method = Some(m.to_ascii_uppercase());
-                } else if a == "--method" || a == "-X" {
-                    method = it.next().map(|m| m.to_ascii_uppercase());
-                } else if let Some(m) = a.strip_prefix("-X").filter(|m| !m.is_empty()) {
-                    method = Some(m.to_ascii_uppercase());
-                } else if matches!(a, "-f" | "-F" | "--field" | "--raw-field" | "--input")
-                    || a.starts_with("--field=")
-                    || a.starts_with("--raw-field=")
-                    || a.starts_with("--input=")
-                {
-                    has_params = true;
-                }
-                let lower = a.to_ascii_lowercase();
-                mutation |= lower.contains("mergepullrequest")
-                    || lower.contains("enablepullrequestautomerge");
-                let segs: Vec<&str> = a.split('/').collect();
-                path_merges |= segs
-                    .windows(3)
-                    .any(|w| w[0] == "pulls" && !w[1].is_empty() && w[2] == "merge");
-            }
-            // gh sends POST as soon as a parameter is given, and GET otherwise; an explicit method wins.
-            let sends = method.map_or(has_params || rest.first() == Some(&"graphql"), |m| {
-                m != "GET"
+            let api = GhApi::read(rest);
+            let mutation = api.query().is_some_and(|q| {
+                let q = q.to_ascii_lowercase();
+                q.contains("mergepullrequest") || q.contains("enablepullrequestautomerge")
             });
-            sends && (mutation || path_merges)
+            let path_merges = api.paths.iter().any(|p| {
+                let segs: Vec<&str> = p.split('/').collect();
+                segs.windows(3)
+                    .any(|w| w[0] == "pulls" && !w[1].is_empty() && w[2] == "merge")
+            });
+            api.sends() && (mutation || path_merges)
         }
         _ => false,
     }
+}
+
+/// A GraphQL `gh api` call that sends a body the matcher cannot read: the query comes from a file or stdin
+/// (`-F query=@m.graphql`, `-f query=@-`, `--input`), so it may carry a merge (`Builtin::UnreadableGraphql`).
+fn unreadable_graphql(cmd: &Cmd) -> bool {
+    if cmd.program() != "gh" || cmd.argv.get(1).map(String::as_str) != Some("api") {
+        return false;
+    }
+    let args: Vec<&str> = cmd.argv[2..].iter().map(String::as_str).collect();
+    let api = GhApi::read(&args);
+    api.graphql && api.sends() && (api.input || api.query().is_some_and(|q| q.starts_with('@')))
 }
 
 /// The rule of `rules` that decides: the most restrictive of those that apply and match, the first one on a tie.

@@ -71,6 +71,17 @@ pub(crate) static DEFAULTS: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             Effect::Hold,
             "merging a pull request is the owner's decision",
         ),
+        rule(
+            "default.pr-merge-unreadable",
+            "A GraphQL query read from a file waits for a person",
+            Match {
+                builtin: vec![Builtin::UnreadableGraphql],
+                ..Match::default()
+            },
+            Effect::Hold,
+            "this gh api graphql call takes its query from a file or stdin, which policy cannot read, and it \
+             may merge a pull request: the owner decides",
+        ),
     ];
     // `<runner> run pr:merge`, and the bare `<runner> pr:merge`, for every package runner `command` reads.
     rules.extend(RUNNERS.iter().map(|runner| {

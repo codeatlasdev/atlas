@@ -16,6 +16,8 @@ use crate::paths::{self, Loaded};
 pub(crate) mod jsonl;
 mod origin;
 pub(crate) mod receipts;
+mod run;
+pub use run::{Budget, Run, RunParent, Taint, WaitKind, WaitingOn};
 mod status;
 mod tasklog;
 pub(crate) use status::Status;
@@ -448,6 +450,9 @@ pub struct Task {
     /// so two crewmates triggering each other on `done` run one round and stop.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chain: Vec<String>,
+    /// Lineage, taint, what the task waits on and its budget (`store::run`); absent while empty.
+    #[serde(default, skip_serializing_if = "Run::is_empty")]
+    pub run: Run,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -489,6 +494,7 @@ impl Task {
             ui: false,
             dictated: false,
             chain: vec![],
+            run: Run::default(),
         }
     }
 }
@@ -914,6 +920,12 @@ impl CrewStore {
                 snapshot.ui |= stored.ui;
                 snapshot.attachments = stored.attachments.clone();
                 snapshot.ask = stored.ask.clone();
+                // What it waits on is recorded by the routes that hold it (`crew::run::Held`); a task that has
+                // ended waits on nothing (a cancel ends it while its prompt is still held).
+                snapshot.run.waiting_on = match snapshot.state {
+                    TaskState::Done | TaskState::Failed | TaskState::Cancelled => None,
+                    _ => stored.run.waiting_on.clone(),
+                };
             }
             log.push_task(path, &snapshot, self.compact_min)
         })
@@ -1200,5 +1212,7 @@ mod hooktoken;
 pub(crate) use hooktoken::constant_time_eq;
 #[cfg(test)]
 mod log_tests;
+#[cfg(test)]
+mod run_tests;
 #[cfg(test)]
 mod tests;

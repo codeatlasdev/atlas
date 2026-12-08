@@ -51,6 +51,8 @@ fn step(text: &str) -> Step {
 /// failed one when it was interrupted too often.
 fn interrupted(mut t: Task) -> Task {
     t.restarts += 1;
+    // The prompt or question it waited on belonged to the agent that is gone.
+    t.run.waiting_on = None;
     if t.restarts > MAX_RESTARTS {
         t.state = TaskState::Failed;
         t.action = None;

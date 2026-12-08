@@ -753,6 +753,12 @@ pub(crate) async fn decide(
                 );
             };
             let req = prompt.req.clone();
+            let _held = crate::crew::run::Held::new(
+                hub,
+                &crewmate_id,
+                &task_id,
+                crate::crew::store::WaitingOn::approval(&req),
+            );
             let wait = hub.agents.wait(prompt, CREWMATE_DECISION_WAIT);
             tokio::pin!(wait);
             let answer = loop {

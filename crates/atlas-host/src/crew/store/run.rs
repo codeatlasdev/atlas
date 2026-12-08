@@ -1,0 +1,141 @@
+//! The run record of a task (`Task::run`, D1 of the crew roadmap): who it descends from, how deep, what taints it,
+//! what it waits on and what it may spend. Every field is optional and the whole record is left out of the log and
+//! of the wire while it is empty, so a task nothing touched serializes byte for byte as it did before the record
+//! existed. An older hostd reads a task with `run` and ignores it (docs/crew.md "What a task record holds").
+
+use serde::{Deserialize, Serialize};
+
+use super::Task;
+
+/// A task's lineage and state of mind. `Default` is the empty record.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Run {
+    /// The task this one was derived from (a chain trigger today, a delegation later).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<RunParent>,
+    /// How many derivations lie between this task and the one a person or an event started: 0 for that one.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub depth: u32,
+    /// Set when the task descends from text a stranger can write (`Task::no_auto`); inherited by every task derived
+    /// from a tainted one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taint: Option<Taint>,
+    /// What the task is blocked on right now; absent when it is not (or while it simply runs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_on: Option<WaitingOn>,
+    /// What the task may spend. Nothing enforces it yet; the field is where a limit will be kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<Budget>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+impl Run {
+    /// Nothing recorded: the record is not written.
+    pub fn is_empty(&self) -> bool {
+        *self == Run::default()
+    }
+
+    /// The record of a task derived from the task `parent_task` of `parent_crewmate`, whose own record is
+    /// `parent`: one level deeper, the same taint. What the parent waits on or may spend is its own.
+    pub fn derived_from(parent_crewmate: &str, parent_task: &Task) -> Run {
+        let parent = &parent_task.run;
+        Run {
+            parent: Some(RunParent {
+                crewmate: parent_crewmate.to_string(),
+                task: parent_task.id.clone(),
+            }),
+            depth: parent.depth + 1,
+            taint: parent_task.taint(),
+            waiting_on: None,
+            budget: None,
+        }
+    }
+}
+
+/// The task a run descends from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunParent {
+    pub crewmate: String,
+    pub task: String,
+}
+
+/// Why a run is not trusted: where the text came from, and the rule that made it untrusted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Taint {
+    /// Where the untrusted text entered: `github`, `webhook`.
+    pub source: String,
+    /// The rule that taints it: [`NO_AUTO`] for a trigger that did not opt in to `allow_auto`.
+    pub reason: String,
+}
+
+/// A task started by a stranger's text from a trigger without `allow_auto` (`Task::no_auto`).
+const NO_AUTO: &str = "no_auto";
+
+impl Taint {
+    pub fn no_auto(source: &str) -> Taint {
+        Taint {
+            source: source.to_string(),
+            reason: NO_AUTO.to_string(),
+        }
+    }
+}
+
+/// What a task is blocked on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WaitingOn {
+    pub kind: WaitKind,
+    /// The thing it waits for: the approval request id (`approval`), the question id (`input`), the child task
+    /// id (`child`), the limit that was hit (`budget`).
+    #[serde(rename = "ref")]
+    pub reference: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitKind {
+    /// A tool call is held for a person (`agent_approval`, answered with `agent_approve`).
+    Approval,
+    /// The agent asked a question (`ask_user`) and waits for `crewmate_answer`.
+    Input,
+    Child,
+    Budget,
+}
+
+impl WaitingOn {
+    pub fn approval(req: &str) -> WaitingOn {
+        WaitingOn {
+            kind: WaitKind::Approval,
+            reference: req.to_string(),
+        }
+    }
+
+    pub fn input(ask_id: &str) -> WaitingOn {
+        WaitingOn {
+            kind: WaitKind::Input,
+            reference: ask_id.to_string(),
+        }
+    }
+}
+
+/// What a run may spend. A field left out is no limit on that.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Budget {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall_minutes: Option<u32>,
+}
+
+impl Task {
+    /// The taint of this task: its record, else the one a task started by a stranger's text gets (a task stored
+    /// before the record existed has `no_auto` and no taint; where the text came from was not kept).
+    pub fn taint(&self) -> Option<Taint> {
+        self.run
+            .taint
+            .clone()
+            .or_else(|| self.no_auto.then(|| Taint::no_auto("unknown")))
+    }
+}

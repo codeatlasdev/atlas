@@ -527,7 +527,7 @@ async fn handle_ask(
     crewmate_id: &str,
     v: &Value,
 ) -> (&'static str, String) {
-    use crate::crew::store::{AskAnswer, AskOption, AskRequest};
+    use crate::crew::store::{AskAnswer, AskOption, AskRequest, WaitingOn};
 
     let ask_id = v["ask_id"].as_str().unwrap_or("").to_string();
     let question = v["question"].as_str().unwrap_or("").to_string();
@@ -563,6 +563,9 @@ async fn handle_ask(
 
     // Register waiter and block until answered or timed out ([`CREWMATE_DECISION_WAIT`], 30 min).
     let rx = hub.crew.wait_ask(ask_id.clone());
+    let _waiting = pane_key.splitn(3, ':').nth(2).map(|task_id| {
+        crate::crew::run::Held::new(hub, crewmate_id, task_id, WaitingOn::input(&ask_id))
+    });
     match tokio::time::timeout(CREWMATE_DECISION_WAIT, rx).await {
         Ok(Ok(answer)) => {
             let text = match &answer {

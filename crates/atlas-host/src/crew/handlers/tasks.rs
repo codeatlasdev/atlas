@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::super::attachments::{self, Sent};
 use super::super::store::receipts::Done;
-use super::super::store::{AskAnswer, Task, TaskAction, TaskState, Trigger};
+use super::super::store::{AskAnswer, Task, TaskAction, TaskState, Trigger, WaitingOn};
 use super::super::{events, now_s, runner, triggers};
 use super::status;
 use crate::paths;
@@ -227,6 +227,10 @@ fn answer_ask(
                 }
                 Some(ask) if ask.id == ask_id => {
                     ask.answered = Some(answer.clone());
+                    // The answer is what it waited on: both change in the one write.
+                    if t.run.waiting_on == Some(WaitingOn::input(ask_id)) {
+                        t.run.waiting_on = None;
+                    }
                     Ok(())
                 }
                 _ => Err(format!("ask {ask_id} is no longer open on task {task_id}")),

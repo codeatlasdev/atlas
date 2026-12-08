@@ -241,6 +241,20 @@ A phone on a mobile network, Telegram and a voice answer all retry. `crewmate_ta
 
 hostd keeps a receipt per crewmate in `receipts.jsonl` (its own file next to `tasks.jsonl`, not a field of `crewmate.json`): the command id, the command's name and the id of its result (the task, the question or the request). **Never the prompt, the answer or any other text.** Receipts older than 7 days are dropped and at most 2000 are kept. An `agent_approve` for a terminal's prompt (not a crewmate's) has no receipt log and acts as before. Atlas Desktop and Atlas Mobile send a fresh id per action and keep it until the action succeeds, so a retry after a lost reply reuses it; a Telegram message becomes a task with the id `telegram:<chat>:<message>`, so an update Telegram delivers again after a restart is one task. `info.caps` lists `command_ids`; an older server ignores the argument.
 
+### What a task record holds
+
+Besides its prompt, state and steps, a task carries a `run` object that names where it comes from and what it waits on. It is absent from the log and from `crewmate_tasks` while it has nothing to say (a task a person sent, running), so a log written before it existed is read and written back byte for byte. Clients that do not know it ignore it; `state` is not changed by it (no new values).
+
+| Field | Meaning |
+|---|---|
+| `parent` | `{crewmate, task}`: the task this one was derived from. Set today on a task a crewmate-chain trigger starts (it also lists the crewmates in `chain`) |
+| `depth` | how many derivations lie between this task and the one a person or an event started; absent for 0 |
+| `taint` | `{source, reason}`: set when the task descends from text a stranger can write. `source` is `github` or `webhook`, `reason` is `no_auto` (the trigger did not opt in to `allow_auto`). Every task derived from a tainted one carries the same taint |
+| `waiting_on` | `{kind, ref}` while the task is blocked: `approval` with the request id of a tool call held for a person (cleared by the allow, the deny, the timeout, a cancel or the end of the task), `input` with the id of an `ask_user` question (cleared by `crewmate_answer`). `child` and `budget` are reserved for delegation and budgets |
+| `budget` | `{tokens?, wall_minutes?}`: reserved; nothing enforces it yet |
+
+`run` is written with the task, so it survives a restart; `waiting_on` does not (the prompt or the question belonged to the agent that is gone, see [What survives a restart](#what-survives-a-restart)); the lineage and the taint do. An older hostd (after `atlas crew update --rollback`) that compacts `tasks.jsonl` drops `run`: the tasks stay, the record does not.
+
 ### A clean tree for every task
 
 A crewmate keeps one work tree (`work/`), and every task starts from its **base** in it, never from the branch and the changes the last task left. The base is the project's branch (`project.branch`, else the remote's default); for a task about a pull request's own work (`ci_failed`, `ci_passed`, `pr_review_comment`, `pr_opened`, `pr_synchronize`) it is the pull request's branch, when the remote has it. Before the agent starts, hostd fetches, then checks the base out (a branch of its own that follows `origin/<base>`, so it is the newest commit of it) with nothing modified. Ignored files (`target/`, `node_modules/`) stay, so a build is not cold at every task.
@@ -1181,3 +1195,4 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 - `attachments` (absent without images): the images sent with the prompt, `[{name, mime, bytes_len, sha256, path, source?}]`. `name` is one safe file name unique within the task, `mime` comes from the file's own bytes, `path` is where the agent finds it in its work dir (`.atlas/attachments/<task id>/<name>`). The bytes are never part of a task: fetch them with `crewmate_attachment`. See [Images on tasks](#images-on-tasks). `source` is `"agent"` for a capture the crewmate took and absent for what you sent.
 - `spoken` (string, always present, `""` until the task finishes or when there is nothing to read): what a client reads aloud ([Spoken replies](#spoken-replies)).
 - `ui` (absent unless true): the task is a [UI task](#ui-tasks-and-proof).
+- `run` (absent while empty): the run record, see [What a task record holds](#what-a-task-record-holds).

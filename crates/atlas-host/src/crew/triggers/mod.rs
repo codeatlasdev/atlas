@@ -290,13 +290,10 @@ pub(crate) fn on_task_finished(
         .unwrap_or_else(|| finished_crewmate_id.to_string());
     let event = format!("Crewmate {finished_name} {on_str}");
     // Who ran before this task, and this crewmate itself.
-    let mut lineage = hub
-        .crew
-        .store
-        .read_tasks(finished_crewmate_id, usize::MAX)
-        .into_iter()
-        .find(|t| t.id == task_id)
-        .map(|t| t.chain)
+    let finished = hub.crew.store.task(finished_crewmate_id, task_id);
+    let mut lineage = finished
+        .as_ref()
+        .map(|t| t.chain.clone())
         .unwrap_or_default();
     lineage.push(finished_crewmate_id.to_string());
 
@@ -355,6 +352,9 @@ pub(crate) fn on_task_finished(
             let mut task = Task::new("trigger", &prompt);
             task.trigger_id = Some(crewmate.triggers[i].id.clone());
             task.chain = lineage.clone();
+            if let Some(parent) = &finished {
+                task.run = crate::crew::store::Run::derived_from(finished_crewmate_id, parent);
+            }
             let stored = hub.crew.store.append_task(&crewmate.id, &task);
             if let Err(e) = &stored {
                 // i18n-ignore: log
@@ -532,7 +532,7 @@ pub(crate) fn fire(
     let mut task = Task::new("trigger", "");
     let mut kept_body = false;
     let (text, stranger, origin) = match event {
-        Event::Local(t) => (t.to_string(), false, None),
+        Event::Local(t) => (t.to_string(), None, None),
         Event::Stranger {
             source,
             text,
@@ -555,14 +555,14 @@ pub(crate) fn fire(
                     }
                 }
             }
-            (wrapped, true, None)
+            (wrapped, Some("webhook"), None)
         }
-        Event::Github { text, origin } => (text.to_string(), true, origin),
+        Event::Github { text, origin } => (text.to_string(), Some("github"), origin),
     };
     task.prompt = render_prompt(prompt_template, &text);
     task.trigger_id = Some(trigger_id.to_string());
     task.origin = origin;
-    if stranger {
+    if let Some(taint_source) = stranger {
         let allow_auto = crewmate.triggers.iter().any(|t| {
             t.id == trigger_id
                 && matches!(
@@ -577,6 +577,9 @@ pub(crate) fn fire(
                 )
         });
         task.no_auto = !allow_auto;
+        if task.no_auto {
+            task.run.taint = Some(crate::crew::store::Taint::no_auto(taint_source));
+        }
     }
     if let Err(e) = hub.crew.store.append_task(crewmate_id, &task) {
         if kept_body {

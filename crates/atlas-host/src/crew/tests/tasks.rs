@@ -709,7 +709,21 @@ async fn crewmate_tasks_json_contract() {
     assert_eq!(busy_fix["state"], "queued");
     assert_eq!(busy_fix["waiting_for"], "server busy");
 
-    let fixture = json!({ "tasks": [fix, running_fix, busy_fix] });
+    // A task derived from a tainted one and held for an approval (#684): the real record, as `crewmate_tasks`
+    // carries it. The apps ignore `run` until they use it.
+    let mut upstream = crate::crew::store::Task::new("trigger", "triage the issue");
+    upstream.id = "task-upstream".into();
+    upstream.run.taint = Some(crate::crew::store::Taint::no_auto("github"));
+    let mut held = crate::crew::store::Task::new("trigger", "fix it");
+    held.id = "task-held".into();
+    held.ts = 1761213300;
+    held.state = crate::crew::store::TaskState::Running;
+    held.run = crate::crew::store::Run::derived_from("crewmate-2", &upstream);
+    held.run.waiting_on = Some(crate::crew::store::WaitingOn::approval("a1b2c3"));
+    let held_fix = serde_json::to_value(&held).unwrap();
+    assert_eq!(held_fix["run"]["waiting_on"]["kind"], "approval");
+
+    let fixture = json!({ "tasks": [fix, running_fix, busy_fix, held_fix] });
 
     let desktop_fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../apps/desktop/src/__fixtures__/crewmate_tasks.json");

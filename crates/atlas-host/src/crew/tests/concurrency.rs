@@ -361,3 +361,110 @@ async fn a_restart_resumes_each_task_in_its_own_worktree() {
     }
     client.call("shutdown", json!({})).await.ok();
 }
+
+// #835: a task branch that cannot be deleted when its worktree is released (here a stale `.lock` of the ref, which makes git
+// refuse) is no reason to fail the end of the task, and it is no longer silent: the audit says which branch and why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_branch_that_cannot_be_deleted_is_audited_and_the_release_still_succeeds() {
+    let _g = Guard::new().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let url = remote(tmp.path());
+    let dir = tmp.path().join("hostd");
+    // The agent leaves a stale lock of its own branch in the clone, then commits something (so a leftover is kept too).
+    let script = r#"lock="$(git rev-parse --path-format=absolute --git-common-dir)/refs/heads/$(git rev-parse --abbrev-ref HEAD).lock"
+touch "$lock"
+echo edit >> README.md
+"#;
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().done("ok").script_after(script),
+    ));
+    let client = daemon(&dir).await;
+    let id = project_crewmate(&client, &url, 2).await;
+    let task = send(&client, &id).await;
+    wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+
+    let start = std::time::Instant::now();
+    let (failed, leftover_branch) = loop {
+        let audit = client
+            .call("crewmate_audit", json!({"id": id}))
+            .await
+            .unwrap();
+        let entries = audit["entries"].as_array().unwrap().clone();
+        if let Some(e) = entries
+            .iter()
+            .find(|e| e["kind"] == "task_branch_delete_failed")
+        {
+            // leftover_saved is written BEFORE task_branch_delete_failed in release():
+            // seeing the delete failure means the leftover must already be there.
+            let saved: Vec<&Value> = entries
+                .iter()
+                .filter(|e| e["kind"] == "leftover_saved")
+                .collect();
+            assert_eq!(saved.len(), 1, "what the task left is still kept: {audit}");
+            let leftover = saved[0]["branch"].as_str().unwrap().to_string();
+
+            // audit is newest-first; leftover_saved is written first (older seq), so it has a higher
+            // index; task_branch_delete_failed is written second (newer seq), so it has a lower index.
+            let saved_idx = entries
+                .iter()
+                .position(|e| e["kind"] == "leftover_saved")
+                .unwrap();
+            let failed_idx = entries
+                .iter()
+                .position(|e| e["kind"] == "task_branch_delete_failed")
+                .unwrap();
+            assert!(
+                failed_idx < saved_idx,
+                "task_branch_delete_failed (idx {failed_idx}) must be newer (lower index) than leftover_saved (idx {saved_idx}) in newest-first audit"
+            );
+            break (e.clone(), leftover);
+        }
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "no task_branch_delete_failed: {audit}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert_eq!(failed["task_id"], task.as_str());
+    let expected_branch = format!("atlas/{id}/task-{task}/main");
+    assert_eq!(failed["branch"], expected_branch.as_str());
+    assert!(
+        failed["error"].as_str().is_some_and(|e| e.contains("lock")),
+        "{failed}"
+    );
+    assert_eq!(
+        entries(&dir.join("crew").join(&id).join("tasks")),
+        0,
+        "the worktree is gone"
+    );
+
+    // The leftover branch holds the agent's edit and is in the shared clone.
+    let shared = shared_clone(&dir);
+    let branches = git(
+        &shared,
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)",
+            "refs/heads/crew/",
+        ],
+    );
+    assert!(
+        branches.lines().any(|b| b == leftover_branch),
+        "leftover branch {leftover_branch} not in clone: {branches}"
+    );
+    assert!(
+        git(&shared, &["show", &format!("{leftover_branch}:README.md")]).contains("edit"),
+        "agent's edit is on the leftover branch"
+    );
+
+    // The refused task branch is still there (the lock was the reason).
+    let still_there = git(&shared, &["branch", "--list", &expected_branch]);
+    assert!(
+        !still_there.trim().is_empty(),
+        "refused branch should still exist: {still_there}"
+    );
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}

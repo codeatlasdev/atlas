@@ -254,7 +254,10 @@ async fn a_read_phone_gets_the_pause_and_the_engine_sign_in_of_the_crew() {
     assert_eq!(paired["ok"], true, "{paired}");
     let node = paired["data"]["device"]["node_id"].as_str().unwrap();
     r.mac
-        .call("mobile_set_scopes", json!({"node_id": node, "scopes": ["read"]}))
+        .call(
+            "mobile_set_scopes",
+            json!({"node_id": node, "scopes": ["read"]}),
+        )
         .await
         .unwrap();
     // Connect first (the relay subscribes to the crew server's pushes with the link).
@@ -315,7 +318,11 @@ fn a_relayed_pause_and_engine_sign_in_need_only_read() {
     ] {
         let wrapped = json!({"ev": "crew_event", "server": "s", "event": serde_json::from_str::<Value>(&line).unwrap()});
         assert_eq!(line_scope(&line), Some(Scope::Read), "{line}");
-        assert_eq!(line_scope(&wrapped.to_string()), Some(Scope::Read), "{line}");
+        assert_eq!(
+            line_scope(&wrapped.to_string()),
+            Some(Scope::Read),
+            "{line}"
+        );
     }
 }
 

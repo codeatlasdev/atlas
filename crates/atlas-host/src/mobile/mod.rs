@@ -453,7 +453,15 @@ pub fn pair_url(start: &Value) -> Result<String, String> {
 
 /// The scope a push needs to reach a phone; `None` = never sent to one (the desktop's
 /// editor and file watching).
+///
+/// Crew-server events are delegated to [`crate::crew::events::crew_event_scope`], which is an
+/// exhaustive match on [`crate::crew::events::CrewEvent`]: a new crew event variant without a
+/// scope decision fails to compile.
 pub fn push_scope(ev: &str) -> Option<Scope> {
+    // Crew-server events: exhaustive enum match so a missing arm is a compile error.
+    if let Some(variant) = crate::crew::events::CrewEvent::from_name(ev) {
+        return crate::crew::events::crew_event_scope(variant);
+    }
     Some(match ev {
         "pty_output" | "pty_replay" | "pty_title" | "pty_activity" | "pty_exit" | "pty_dropped" => {
             Scope::TermRead
@@ -461,14 +469,6 @@ pub fn push_scope(ev: &str) -> Option<Scope> {
         // The prompt carries the tool input (a shell command, a file path).
         "agent_approval" | "agent_approval_done" => Scope::Approve,
         "agent_status" => Scope::Read,
-        "crewmate_task" => Scope::Read,
-        // A crewmate's definition changed (its permission mode included): the phone reads it again.
-        "crewmate_updated" | "crewmate_approval_unanswered" => Scope::Read,
-        // A crew group was made, renamed, deleted or got or lost a member: the phone lists groups again.
-        "group_changed" => Scope::Read,
-        // The kill switch flipped, and an engine's sign-in is gone: state only, no tool input. A phone's crew list
-        // and its engine settings row update from them.
-        "crew_paused" | "crew_engine_auth" => Scope::Read,
         "atlas_update" => Scope::Read,
         "computer_invite" => Scope::Read,
         _ => return None,

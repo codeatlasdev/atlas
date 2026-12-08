@@ -250,6 +250,57 @@ async fn a_task_that_creates_the_work_tree_does_not_restart_the_watcher() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// A change still in the debounce of the old watcher when the trigger is really edited is the new watcher's to fire: it
+// was neither lost with the aborted watcher nor fired by a trigger that no longer exists as it was. The new prompt
+// and glob judge it. (A 1.5 s debounce, a 200 ms rescan: the edit lands inside the window.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_pending_when_the_trigger_is_edited_still_becomes_a_task() {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    *crate::crew::triggers::TEST_FILE_DEBOUNCE.lock() = Some(Duration::from_millis(1500));
+    let tmp = tempfile::tempdir().unwrap();
+    let watched = tmp.path().join("watched");
+    std::fs::create_dir_all(&watched).unwrap();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "PendingMate").await;
+    let path = watched.display().to_string();
+
+    set_and_watch(&client, &id, &path, Some("*.md"), "old: {{event}}").await;
+    let before = watching(&id).0;
+    touch(&watched, "kept.md");
+    // Edited inside the debounce of kept.md: a new prompt and a glob that still matches it, and one that matches a
+    // file written only after the edit.
+    set_file(
+        &client,
+        &id,
+        &path,
+        Some("*.{md,txt}"),
+        "new: {{event}}",
+        true,
+    )
+    .await;
+    until("the edited watcher runs", || {
+        let (started, alive) = watching(&id);
+        started > before && alive == 1
+    })
+    .await;
+    let ts = wait_tasks(&client, &id, 1).await;
+    assert!(
+        ts[0]["prompt"].as_str().unwrap().starts_with("new: ") && naming(&ts, "kept.md") == 1,
+        "the pending change is fired once, under the edited trigger: {ts:?}"
+    );
+    quiet(2).await;
+    assert_eq!(
+        fired(&client, &id).await.len(),
+        1,
+        "once, not by both watchers"
+    );
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // Same class: disabling a trigger left its watcher firing until hostd restarted.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_disabled_trigger_creates_no_task() {

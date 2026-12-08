@@ -11,7 +11,6 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime};
 
 use notify::{RecursiveMode, Watcher};
-use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::crew::store::TriggerKind;
@@ -146,8 +145,58 @@ fn plan(
     (stop, start)
 }
 
+/// A running watcher: what it was started from, its task, and the changes it has seen and not fired yet.
+type Running = (Fingerprint, JoinHandle<()>, Arc<Pending>);
+
+/// The changes a watcher has seen and not fired yet (they wait out the debounce here, not in the task), so a restart
+/// for a real edit of the trigger hands them to the new watcher instead of losing them with the aborted one. Every
+/// change is kept whatever the glob: the new glob may match what the old one did not.
+#[derive(Default)]
+struct Pending {
+    events: parking_lot::Mutex<Vec<String>>,
+    /// When the latest change came in: a window does not end while changes are still arriving (a backend reports one
+    /// write in two batches a moment apart, and a handed-over change starts a window earlier than its writer expects).
+    last: parking_lot::Mutex<Option<std::time::Instant>>,
+    wake: tokio::sync::Notify,
+}
+
+/// The most changes kept while one debounce window runs; the newest win (the last change that counts fires).
+const PENDING_MAX: usize = 4096;
+
+impl Pending {
+    fn push(&self, path: String) {
+        *self.last.lock() = Some(std::time::Instant::now());
+        {
+            let mut e = self.events.lock();
+            if e.last() != Some(&path) {
+                if e.len() >= PENDING_MAX {
+                    e.drain(..PENDING_MAX / 2);
+                }
+                e.push(path);
+            }
+        }
+        self.wake.notify_one();
+    }
+
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.events.lock())
+    }
+
+    /// How long since the latest change came in.
+    fn quiet_for(&self) -> Duration {
+        self.last.lock().map_or(Duration::MAX, |t| t.elapsed())
+    }
+
+    /// Wait until there is a change.
+    async fn any(&self) {
+        while self.events.lock().is_empty() {
+            self.wake.notified().await;
+        }
+    }
+}
+
 pub(super) async fn run(hub_weak: Weak<Hub>) {
-    let mut watchers: HashMap<String, (Fingerprint, JoinHandle<()>)> = HashMap::new();
+    let mut watchers: HashMap<String, Running> = HashMap::new();
     // Initial pass, then a rescan every 2 minutes: it picks up triggers added after startup and
     // follows edits, disables and deletes.
     let mut interval = tokio::time::interval(rescan_every());
@@ -157,26 +206,28 @@ pub(super) async fn run(hub_weak: Weak<Hub>) {
         let Some(hub) = hub_weak.upgrade() else { break };
         rescan(&hub, &hub_weak, &mut watchers);
     }
-    for (_, (_, handle)) in watchers {
+    for (_, (_, handle, _)) in watchers {
         handle.abort();
     }
 }
 
-fn rescan(
-    hub: &Arc<Hub>,
-    hub_weak: &Weak<Hub>,
-    watchers: &mut HashMap<String, (Fingerprint, JoinHandle<()>)>,
-) {
+fn rescan(hub: &Arc<Hub>, hub_weak: &Weak<Hub>, watchers: &mut HashMap<String, Running>) {
     let crewmates = hub.crew.store.list_crewmates();
     let want = desired(&crewmates);
     let running: HashMap<String, Fingerprint> = watchers
         .iter()
-        .map(|(k, (fp, _))| (k.clone(), fp.clone()))
+        .map(|(k, (fp, _, _))| (k.clone(), fp.clone()))
         .collect();
     let (stop, start) = plan(&running, &want);
+    // What a watcher stopped for an edit had seen and not fired: the new one gets it (unless the watched path itself
+    // changed, which makes it another folder's changes).
+    let mut carried: HashMap<String, Arc<Pending>> = HashMap::new();
     for key in stop {
-        if let Some((_, handle)) = watchers.remove(&key) {
+        if let Some((old, handle, pending)) = watchers.remove(&key) {
             handle.abort();
+            if want.get(&key).is_some_and(|w| w.path == old.path) {
+                carried.insert(key, pending);
+            }
         }
     }
     for key in start {
@@ -189,14 +240,16 @@ fn rescan(
             .map(|c| own_trees(hub, c))
             .unwrap_or_default();
         let filter = Filter::new(fp.glob.as_deref(), &fp.path, own);
+        let pending = carried.remove(&key).unwrap_or_default();
         let handle = spawn_watcher(
             hub_weak.clone(),
             crewmate_id.to_string(),
             trigger_id.to_string(),
             fp.path.clone(),
             filter,
+            pending.clone(),
         );
-        watchers.insert(key, (fp, handle));
+        watchers.insert(key, (fp, handle, pending));
     }
 }
 
@@ -325,15 +378,16 @@ fn spawn_watcher(
     trigger_id: String,
     path: String,
     filter: Filter,
+    pending: Arc<Pending>,
 ) -> JoinHandle<()> {
     let watch_path = PathBuf::from(&path);
-    let (tx_cb, rx) = mpsc::unbounded_channel::<String>();
+    let seen = pending.clone();
     let watcher_result = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(ev) = res
             && changes(&ev.kind)
         {
             for p in ev.paths {
-                let _ = tx_cb.send(p.to_string_lossy().to_string());
+                seen.push(p.to_string_lossy().to_string());
             }
         }
     });
@@ -353,7 +407,7 @@ fn spawn_watcher(
                 let _watcher = watcher;
                 #[cfg(all(test, unix))]
                 let _watching = WatchingGuard::start(format!("{crewmate_id}:{trigger_id}"));
-                notify_loop(hub_weak, crewmate_id, trigger_id, rx, filter).await;
+                notify_loop(hub_weak, crewmate_id, trigger_id, pending, filter).await;
             }
             Err(e) => {
                 // i18n-ignore: log
@@ -364,29 +418,28 @@ fn spawn_watcher(
     })
 }
 
-/// Receive change events, debounce 5 s, then fire. Only the glob is judged as an event arrives; the crewmate's own
-/// trees are read when the change fires (the first task creates its work tree after the watcher started).
+/// Wait for changes, debounce 5 s, then fire. The changes wait in `pending` (shared with a restarted watcher), judged
+/// only when they fire: by the glob the trigger has then, against the crewmate's own trees as they are then (the first
+/// task creates its work tree after the watcher started).
 async fn notify_loop(
     hub_weak: Weak<Hub>,
     crewmate_id: String,
     trigger_id: String,
-    mut rx: mpsc::UnboundedReceiver<String>,
+    pending: Arc<Pending>,
     mut filter: Filter,
 ) {
     loop {
-        // Wait for the first change event that matches.
-        let mut seen = vec![match rx.recv().await {
-            Some(p) if filter.matches_glob(Path::new(&p)) => p,
-            Some(_) => continue,
-            None => return,
-        }];
+        pending.any().await;
         // Debounce: absorb further events (5 s; test-overridable).
-        tokio::time::sleep(debounce()).await;
-        while let Ok(p) = rx.try_recv() {
-            if filter.matches_glob(Path::new(&p)) {
-                seen.push(p);
-            }
+        let window = debounce();
+        tokio::time::sleep(window).await;
+        // Not while changes are still arriving: wait until a whole window passes without one, at most one more window
+        // (a backend reports one write in batches up to ~100 ms apart, and a window may start long before the write).
+        let end = std::time::Instant::now() + window;
+        while pending.quiet_for() < window && std::time::Instant::now() < end {
+            tokio::time::sleep(window / 8).await;
         }
+        let seen = pending.take();
         let Some(hub) = hub_weak.upgrade() else {
             return;
         };

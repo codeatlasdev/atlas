@@ -349,6 +349,15 @@ fn answer_action_card(
             }
             deliver_action(hub, task_id, value)?;
         }
+        Some(TaskAction::UnattendedEngine { .. }) => {
+            if value != runner::REFUSAL_RETRY {
+                return Err(format!(
+                    "this card is answered with \"{}\"",
+                    runner::REFUSAL_RETRY
+                ));
+            }
+            deliver_action(hub, task_id, value)?;
+        }
         Some(TaskAction::AddTrigger {
             trigger: trigger_kind,
             prompt: trigger_prompt,

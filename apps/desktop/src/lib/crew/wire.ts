@@ -24,6 +24,7 @@ const ACTION_KINDS = new Set([
 	"add_trigger",
 	"refused",
 	"prove_ui",
+	"unattended_engine",
 ]);
 
 const knownState = <S extends string>(known: Set<string>, state: S): S | "unknown" =>

@@ -54,10 +54,12 @@
 //! | `old_crons`   | crons croner 2 accepted and croner 4 refuses: load, list as invalid, never fire, edits of the rest |
 //! | `engine_steps` | a headless engine's task records a step and a `tool_call` audit line per tool call, pushed while it runs (#677) |
 //! | `omp_approval` | omp's `ask` through the real approval extension, under omp's own handler limit and a virtual clock |
+//! | `omp_mcp`     | an omp crewmate calls `capture` and `ask_user` through the atlas MCP server hostd renders for it (#687) |
 //! | `permissions` | permission modes (#642): the rails, each mode on claude and omp, switching, scopes, comments, the AX, Telegram `/mode`, the contract fixtures |
 //! | `policy`      | policy as data (#681): shipped defaults, deny, hold and allow rules, fail closed, owner-only commands |
 //! | `voice`       | dictation (#647): the engines, hints and replacements, the audio's lifetime, Telegram voice notes, the fixtures |
 //! | `voice_answers` | spoken replies and voice answers (#648): what needs a tap, exact phrases, choice cards, `spoken`, the fixtures |
+//! | `unattended`  | tasks that are not the owner's park on a card on an engine that cannot ask until `allow_unattended_engines` (#687): schedule, delegation, stranger, audit, warning |
 //! | `unknown_values` | the fixture of values an old client has never seen (a new state, card, trigger, origin, event): both apps must tolerate it |
 //! | `prove_ui`    | a `ui` task needs two agent captures to be done: the card, override/retry, Telegram |
 //! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
@@ -140,6 +142,8 @@ mod old_crons;
 #[cfg(unix)]
 mod omp_approval;
 #[cfg(unix)]
+mod omp_mcp;
+#[cfg(unix)]
 mod pause;
 #[cfg(unix)]
 mod permissions;
@@ -165,6 +169,8 @@ mod telegram;
 mod triggers;
 #[cfg(unix)]
 mod uigate;
+#[cfg(unix)]
+mod unattended;
 #[cfg(unix)]
 mod unknown_values;
 #[cfg(unix)]

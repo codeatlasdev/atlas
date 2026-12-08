@@ -462,7 +462,8 @@ async fn a_webhook_task_on_an_engine_that_cannot_ask_is_refused_not_run_auto() {
         "the engine must not have been started"
     );
 
-    // With `allow_auto: true` the owner opted in: the same webhook runs the engine.
+    // With `allow_auto: true` the trigger is opted in, but the crew still has to allow unattended engines (#687): the
+    // task waits on a card that says so, and runs once the crew policy allows it and the card is answered.
     client
         .call(
             "crewmate_triggers_set",
@@ -474,10 +475,42 @@ async fn a_webhook_task_on_an_engine_that_cannot_ask_is_refused_not_run_auto() {
         .unwrap();
     post_webhook(&dir, &id, "t-oc", "opted-in-webhook-7f3").await;
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    let parked = loop {
+        let v = client
+            .call("crewmate_tasks", json!({"id": id, "limit": 10}))
+            .await
+            .unwrap();
+        if let Some(t) = v["tasks"].as_array().unwrap().first()
+            && t["state"] == "waiting_action"
+        {
+            break t.clone();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the task never waited: {v}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    assert_eq!(parked["action"]["kind"], "unattended_engine", "{parked}");
+    assert!(!ran("opted-in-webhook-7f3"));
+    client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crew", "rules": [], "allow_unattended_engines": true}),
+        )
+        .await
+        .unwrap();
+    client
+        .call(
+            "crewmate_action_answer",
+            json!({"id": id, "task": parked["id"], "value": "retry"}),
+        )
+        .await
+        .unwrap();
     while !ran("opted-in-webhook-7f3") {
         assert!(
             std::time::Instant::now() < deadline,
-            "allow_auto must run the engine"
+            "allow_auto and the crew opt-in must run the engine"
         );
         tokio::time::sleep(Duration::from_millis(200)).await;
     }

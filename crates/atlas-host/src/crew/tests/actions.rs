@@ -114,6 +114,13 @@ fn task_action_fixture_is_real_payload() {
             reason: "Could not prove it: this is a UI task and the agent attached 1 of 2 captures."
                 .to_string(),
         },
+        TaskAction::UnattendedEngine {
+            engine: "codex".to_string(),
+            origin: crate::crew::policy::Origin::Automatic,
+            code: crate::crew::runner::unattended::CODE.to_string(),
+            reason: "codex cannot ask for approval, so nothing in the crew's policy can hold what this automatic task does on it."
+                .to_string(),
+        },
     ];
     let json = serde_json::to_string_pretty(&actions).expect("serialize actions");
     // The file the phone's contract test reads; a cwd-relative path made cargo (cwd = this crate) write and

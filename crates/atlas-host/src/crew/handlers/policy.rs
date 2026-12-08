@@ -79,6 +79,8 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "defaults": &*defaults::DEFAULTS,
         "error": error,
         "files": files,
+        // Only the crew's file carries it (`policy::rule::File::allow_unattended_engines`).
+        "allow_unattended_engines": matches!(scope, Scope::Crew) && hub.crew.policy.allow_unattended_engines(),
     })
 }
 
@@ -105,10 +107,19 @@ pub(crate) fn set(
     scope: String,
     id: Option<String>,
     rules: Vec<Value>,
+    allow_unattended_engines: Option<bool>,
     origin: &str,
 ) -> Result<Value, Failure> {
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
+    if allow_unattended_engines.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "allow_unattended_engines",
+            "unexpected",
+            "only the crew's policy carries allow_unattended_engines".to_string(),
+        )
+        .into());
+    }
     let invalid = |text: String| Failure::from(invalid_argument("rules", "invalid_rule", text));
     let new = rules
         .into_iter()
@@ -118,16 +129,18 @@ pub(crate) fn set(
         })
         .collect::<Result<Vec<_>, _>>()?;
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
-    let file = rule::File::new(new);
+    let mut file = rule::File::new(new);
     file.check(false).map_err(invalid)?;
-    let old = match hub.crew.policy.load(&scope) {
-        policy::Loaded::Ok(f) => f.rules,
+    let (old, was) = match hub.crew.policy.load(&scope) {
+        policy::Loaded::Ok(f) => (f.rules, f.allow_unattended_engines),
         // Missing, or unreadable and about to be replaced.
-        _ => vec![],
+        _ => (vec![], false),
     };
+    // Left out, the flag stays as it was: a client that edits rules does not switch it off.
+    file.allow_unattended_engines = allow_unattended_engines.unwrap_or(was);
     hub.crew
         .policy
-        .save(&scope, file.rules.clone())
+        .save(&scope, &file)
         .map_err(|e| format!("policy: {e}"))?;
 
     let ids = |rules: &[Rule]| rules.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
@@ -140,13 +153,7 @@ pub(crate) fn set(
         .filter(|r| old.iter().any(|o| o.id == r.id && o != *r))
         .map(|r| &r.id)
         .collect();
-    hub.crew.audit.record(
-        match &scope {
-            Scope::Crewmate(id) => Some(id.as_str()),
-            _ => None,
-        },
-        "config_changed",
-        json!({
+    let mut details = json!({
             "field": "policy",
             "scope": scope.name(),
             "id": scope.id(),
@@ -155,7 +162,17 @@ pub(crate) fn set(
             "removed": removed,
             "changed": changed,
             "by": origin,
-        }),
+    });
+    if matches!(scope, Scope::Crew) {
+        details["allow_unattended_engines"] = json!(file.allow_unattended_engines);
+    }
+    hub.crew.audit.record(
+        match &scope {
+            Scope::Crewmate(id) => Some(id.as_str()),
+            _ => None,
+        },
+        "config_changed",
+        details,
     );
     // A call waiting for a person is decided again under the new rules.
     hub.crew.approvals.bump(origin);

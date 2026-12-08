@@ -1,10 +1,11 @@
 //! omp engine — RPC mode.
 //!
 //! Protocol (per-turn):
-//! 1. Spawn `omp --mode rpc --extension <path> [--resume <session.jsonl>]` with piped stdin/stdout. Never
+//! 1. Spawn `omp --mode rpc --extension <package> [--resume <session.jsonl>]` with piped stdin/stdout. Never
 //!    `--auto-approve`: we write a TypeScript extension to `<crewmate_dir>/omp-approval.ts` and load it with
-//!    `--extension`; it blocks tool_call events via hostd's /decision endpoint, where the crewmate's mode, the
-//!    rails and the task's grants decide (`crew::approval`).
+//!    `--extension` (inside the package `<crewmate_dir>/omp-atlas/`, see `write_package`); it blocks tool_call
+//!    events via hostd's /decision endpoint, where the crewmate's mode, the rails and the task's grants decide
+//!    (`crew::approval`). The same package brings the atlas MCP server in its `.mcp.json`.
 //! 2. Send `{"id":"r1","type":"prompt","message":"<prompt>"}` on stdin.
 //! 3. Read stdout lines until `prompt_result` for id `r1` arrives.
 //!    Collect `agent_end` reply text and `message_end` usage along the way.
@@ -13,7 +14,7 @@
 //! 5. Kill the process.
 use std::collections::BTreeMap;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
@@ -88,7 +89,10 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // The extension reaches hostd through the ATLAS_* env.
     let ext_path = ctx.crewmate_dir.join("omp-approval.ts");
     write_approval_extension(&ext_path, ctx.hook_port, ctx.hook_token, ctx.pane_key)?;
-    cmd.arg("--extension").arg(&ext_path);
+    // The extension comes in a package that also brings the atlas MCP server (`capture`, `locate`, `ui_gate`,
+    // `ask_user`), as claude, codex and opencode get it.
+    let package = write_package(ctx.crewmate_dir, &ctx.mcp_server())?;
+    cmd.arg("--extension").arg(&package);
 
     if let Some(session_file) = &ctx.session.session_file {
         cmd.arg("--resume").arg(session_file);
@@ -260,6 +264,32 @@ async fn drive_rpc(
 
     Ok((reply, session_file, usage))
 }
+/// The extension package omp loads with `--extension`: `<crewmate_dir>/omp-atlas/`, whose `package.json` names the
+/// approval extension (`../omp-approval.ts`, written by [`write_approval_extension`]) and whose `.mcp.json` is the
+/// atlas MCP server ([`McpServer::omp_json`]). omp reads the MCP servers of an extension package from that file; a
+/// bare extension file brings none. Returns the package directory.
+fn write_package(
+    crewmate_dir: &std::path::Path,
+    mcp: &super::launch::McpServer,
+) -> Result<std::path::PathBuf, String> {
+    let dir = crewmate_dir.join(PACKAGE);
+    // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
+    std::fs::create_dir_all(&dir).map_err(|e| format!("omp package dir: {e}"))?;
+    let manifest = json!({
+        "name": "atlas-crew", "private": true,
+        "omp": { "extensions": ["../omp-approval.ts"] },
+    });
+    for (name, body) in [("package.json", manifest), (".mcp.json", mcp.omp_json())] {
+        // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
+        std::fs::write(dir.join(name), body.to_string())
+            .map_err(|e| format!("omp package {name}: {e}"))?;
+    }
+    Ok(dir)
+}
+
+/// The folder of the extension package inside the crewmate's dir.
+const PACKAGE: &str = "omp-atlas";
+
 /// Public wrapper for use from runner.rs.
 pub(crate) fn write_approval_extension_pub(
     path: &std::path::Path,

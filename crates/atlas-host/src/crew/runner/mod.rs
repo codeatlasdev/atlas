@@ -51,6 +51,7 @@ mod tree;
 pub(crate) use tree::tasks_at_once_of;
 #[cfg(test)]
 mod testing;
+pub(crate) mod unattended;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -430,6 +431,9 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
     if let Some(why) = hub.crew.store.isolation_fault() {
         outcome::finish_task(hub, crewmate, &mut task, Err(why.to_string()), vec![]);
         crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return;
+    }
+    if !unattended::admit(hub, crewmate, &mut task).await {
         return;
     }
     if let Some(engine_cfg) = &crewmate.engine {

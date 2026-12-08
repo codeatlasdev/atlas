@@ -61,6 +61,8 @@
 	"crew_chat_task_action_card_retry_with_these_reasons": "Retry with these reasons",
 	"crew_chat_task_action_card_sign_in_hint": "Sign in to {engine} in Settings, then click Done.",
 	"crew_chat_task_action_card_sign_in_to_engine": "Sign in to {engine}",
+	"crew_chat_task_action_card_unattended_hint": "A schedule, another crewmate or an outside event started it, and nothing in the crew's policy can hold what {engine} does. To let such tasks run, turn on allow_unattended_engines in the crew policy, then tap Retry.",
+	"crew_chat_task_action_card_unattended_title": "{engine} cannot ask, so this task did not start",
 	"crew_chat_task_action_card_wants_to_add_automation": "{crewmateName} wants to add an automation",
 	"crew_chat_task_action_card_work_refused": "{crewmateName}'s work was refused",
 	"crew_chat_task_message_cancelled": "Cancelled",

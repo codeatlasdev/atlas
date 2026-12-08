@@ -37,5 +37,12 @@
   {
     "kind": "prove_ui",
     "reason": "Could not prove it: this is a UI task and the agent attached 1 of 2 captures."
+  },
+  {
+    "kind": "unattended_engine",
+    "engine": "codex",
+    "origin": "automatic",
+    "code": "crew.unattended_engine.refused",
+    "reason": "codex cannot ask for approval, so nothing in the crew's policy can hold what this automatic task does on it."
   }
 ]

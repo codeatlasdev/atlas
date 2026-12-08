@@ -47,7 +47,9 @@ pub(crate) fn parse_atlas_action_for(
         // of all to park itself past the guards or the captures a UI task owes.
         if matches!(
             action,
-            TaskAction::Refused { .. } | TaskAction::ProveUi { .. }
+            TaskAction::Refused { .. }
+                | TaskAction::ProveUi { .. }
+                | TaskAction::UnattendedEngine { .. }
         ) {
             return None;
         }
@@ -217,6 +219,8 @@ pub(super) async fn resolve_action(
         }
         // Decided by `gate` (a recovered one by `resume_refusal`), never by a continuation prompt.
         TaskAction::Refused { .. } | TaskAction::ProveUi { .. } => None,
+        // Decided by `unattended::admit`, which waits for it itself.
+        TaskAction::UnattendedEngine { .. } => None,
         TaskAction::AddTrigger { trigger, .. } => {
             // Validate the trigger before waiting; if invalid, resolve immediately so
             // the agent can correct and retry (no user card is shown for a bad proposal).

@@ -21,6 +21,7 @@ class TaskAction {
     'add_trigger',
     'refused',
     'prove_ui',
+    'unattended_engine',
   };
 
   bool get known => knownKinds.contains(kind);

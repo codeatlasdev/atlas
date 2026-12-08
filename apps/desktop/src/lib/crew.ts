@@ -60,6 +60,8 @@ export type TaskAction =
 	| { kind: "add_trigger"; trigger: Trigger["kind"]; prompt: string; reason: string }
 	| { kind: "refused"; reasons: string[] }
 	| { kind: "prove_ui"; reason: string }
+	/** The task did not start: its engine cannot ask and it is not the owner's (`code` is the stable reason; `reason` English). */
+	| { kind: "unattended_engine"; engine: string; origin: string; code: string; reason: string }
 	/** A card kind a newer crew server sent that this build does not know (`wire.ts` maps it). */
 	| { kind: "unknown" };
 
@@ -204,6 +206,8 @@ export interface Crewmate {
 	 * When false: the UI shows the mode fixed, with the reason, and no way to change it.
 	 */
 	approval_supported?: boolean;
+	/** Tasks that are not the owner's run on this engine, which cannot ask, because the crew policy allows it (warn). Absent otherwise. */
+	unattended_engine?: boolean;
 	/**
 	 * Current setup conversation step. Present while the crewmate hasn't finished its
 	 * initial setup chat; cleared (absent) once setup completes.

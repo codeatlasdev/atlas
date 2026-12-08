@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "f322f8873df56cd80882fe4a3fdeb9dbc9afaf2c"
+source_sha: "bf068aeada9fcc1afe91b0f268baf9396cad584e"
 translation: machine
 ---
 
@@ -308,6 +308,41 @@ A troca vale a partir da **próxima chamada de ferramenta**, e uma chamada que j
 **O que o agente recebe.** Um fragmento curto (o modo, o que roda sem perguntar, as barreiras, "se negado, ache um caminho mais seguro ou pergunte ao usuário") vai antes do prompt de todo turno cujo agente não foi avisado do modo atual: o primeiro turno de uma tarefa e de novo quando o modo mudou. O omp também o recebe na hora, como mensagem de direcionamento que a extensão de aprovação injeta com a próxima decisão; o claude, cuja ferramenta de permissão não tem esse canal, recebe no turno seguinte, ou no motivo da próxima negação. Uma negação sempre leva o motivo e o comentário da pessoa (o `message` do claude, o motivo do bloqueio do omp). O comentário de um **allow** chega ao omp como mensagem de direcionamento e ao claude no turno seguinte. Engines que não conseguem perguntar (`codex`, `opencode`) rodam sem perguntar, como antes: `approval_supported` é `false`, só `bypass` é aceito, e as tarefas deles são recusadas quando o crew não permite Bypass.
 
 **Agentes de terminal** (um crewmate sem `engine`) são iniciados do mesmo jeito: um agente que consegue perguntar nunca recebe as flags de bypass, e o modo ask dele é dito de forma explícita pelo `ask_args` em `crates/atlas-core/data/agents.json` (`claude --permission-mode default`), então um `defaultMode` nas configurações do próprio Claude do usuário não amplia o que ele pode fazer sem perguntar. O hook dele é respondido pela mesma decisão de um engine.
+
+
+### Política
+
+Um **modo de permissão** diz quanto um crewmate pode fazer sozinho; ele não consegue dizer "nunca `bun run deploy` no ac" ou "nunca fazer push para o main". Regras de política podem. Elas vivem em arquivos que o hostd possui (não em `crew.json` ou `crewmate.json`, que um rollback reescreve):
+
+```
+<hostd dir>/crew/policy/crew.json                    — todo crewmate do servidor
+<hostd dir>/crew/policy/projects/<chave>.json         — crewmates em um repositório
+<hostd dir>/crew/policy/crewmates/<id>.json           — um crewmate
+```
+
+A chave do projeto é a URL do repositório normalizada sem o esquema (`github.com/codeatlasdev/ac`). Arquivos são 0600, em pastas 0700: o usuário de um crewmate não pode ler nem alterar as regras que o limitam.
+
+**Ordem de avaliação** (o primeiro passo com resposta vence):
+
+1. **Barreiras** — caminhos protegidos, tarefas do GitHub ou de um webhook: nenhuma regra ou modo as remove.
+2. **Regras deny** — a chamada é encerrada; o agente lê o `reason` da regra.
+3. **Regras hold** — uma pessoa decide, qualquer que seja o modo; "allow para esta tarefa" não pula uma regra hold.
+4. **Regras allow** — a chamada roda, qualquer que seja o modo.
+5. **Modo** — `ask`, `edits`, `bypass` como antes.
+6. **Grants da tarefa** — um allow-once ou allow-for-task de uma pessoa.
+7. **Uma pessoa** — o prompt de aprovação.
+
+A regra mais restritiva vence entre os três arquivos e os padrões enviados com o hostd. Sem arquivos de política, o comportamento é exatamente o de antes.
+
+**Origem da tarefa.** Regras podem se aplicar apenas a algumas origens (`applies_to.origin`): `owner` (uma pessoa: Desktop, Mobile, Telegram, CLI), `automatic` (agenda, intervalo, rotina, gatilho de arquivo ou serviço), `delegated` (outro crewmate), `stranger` (texto que um estranho pode escrever: GitHub ou webhook).
+
+**Padrões enviados** se aplicam a tarefas `automatic`, `delegated` e `stranger`: `default.destructive` retém `rm -r`, force push, `DROP TABLE` etc. (hold); `default.git-push-protected` nega push para `main`, `master` ou `release/*` ou com `--force` (deny); `default.pr-merge`, `default.pr-merge-bun` e `default.pr-merge-npm` retêm merges de PR (hold).
+
+**Formato da regra** (`{version: 1, rules: [...]}`): `id` (1–64 chars), `effect` (`deny`, `hold`, `allow`), `match` (campos `tool`, `argv_prefix`, `command_words`, `paths`, `hosts`, `builtin`), `applies_to` (`origin`, `engines`), `reason` (texto que o agente recebe numa negação). `bun run <script>` e `npm run <script>` resolvem o corpo do script em `package.json`.
+
+**Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules}` substitui o arquivo atomicamente; uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. Cada mudança é auditada: `config_changed {field: "policy", ...}`.
+
+**Falha fechada.** Um arquivo que existe mas não pode ser usado (JSON inválido, campo ou versão desconhecida, regra inválida, maior que 256 KiB) retém toda chamada que teria permitido, sob o id `policy.unreadable`. `crew_policy_get` informa o erro. Um `crew_policy_set` válido repara.
 
 ### Pausar e retomar
 

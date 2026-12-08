@@ -1,0 +1,294 @@
+//! The serde types of a policy file and the checks every rule passes before hostd stores or reads it.
+//!
+//! # File format
+//!
+//! ```json
+//! {
+//!   "version": 1,
+//!   "rules": [
+//!     {
+//!       "id": "no-prod-deploy",
+//!       "label": "Never deploy production",
+//!       "match": { "argv_prefix": ["bun", "run", "deploy"] },
+//!       "effect": "deny",
+//!       "applies_to": { "origin": ["automatic", "delegated"], "engines": ["claude", "omp"] },
+//!       "reason": "production is deployed by people"
+//!     }
+//!   ]
+//! }
+//! ```
+//!
+//! * `version`: `1`. A file with any other version is unreadable to this hostd (it fails closed, see the module
+//!   docs of [`super`]), so a newer file never runs under a hostd that would misread it.
+//! * `id`: 1 to 64 characters of `A-Z a-z 0-9 . _ : -`, unique in its file. `default.` and `policy.` are
+//!   hostd's own: shipped rules ([`super::defaults`]) and the rule that holds calls while a file is unreadable.
+//! * `label`: a short name a person reads (optional). `reason`: what the agent is told when the rule denies a
+//!   call and what the owner reads when it holds one (optional: a sentence naming the rule is used).
+//! * `effect`: `deny` ends the call, `hold` asks a person, `allow` lets it run without the mode or a grant.
+//! * `applies_to`: which tasks the rule is about. `origin` is one of [`Origin`] or a list; `engines` lists
+//!   engine kinds (`claude`, `omp`, `codex`, `opencode`). A field left out means every one.
+//! * `match`: what the call must be. Every field given must hold (`and`); a field with several values holds
+//!   when any of them does (`or`). A rule with an empty `match` is about every call.
+//!   * `tool`: the tool's name, a glob without regard to case (`Bash`, `mcp__atlas__*`).
+//!   * `argv_prefix`: a command that starts with these words. The program is compared by its file name
+//!     (`/usr/bin/git` is `git`); the other words are exact. Wrappers are read through first (see
+//!     [`super::command`]): `sudo git push origin main` is the command `git push origin main`.
+//!   * `command_words`: a command that holds all of these words, in any order and any place, exact: the
+//!     program, its arguments and the words inside a quoted argument (`ssh host 'systemctl restart api'`
+//!     holds `systemctl`).
+//!   * `paths`: globs (`*` stays inside a folder, `**` crosses folders; a glob with no `/` is compared with the
+//!     file name only). A path the call names: the edit tools' files, the words of a command that look like a
+//!     path and the files it redirects to or from; relative paths are taken from the crewmate's work tree.
+//!   * `hosts`: globs, without regard to case, for a host a command reaches: a URL, `user@host:path` (scp,
+//!     rsync, git over ssh) and the host argument of `ssh`.
+//!   * `builtin`: names of checks hostd implements (`destructive`, `protected_push`), see [`Builtin`].
+//!
+//! The wire name of the field `matcher` is `match`. Any key not listed here makes the file invalid.
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+/// What a rule does to a call it matches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Effect {
+    /// The call runs without asking, whatever the mode (unless a deny or hold matches it too).
+    Allow,
+    /// A person decides, whatever the mode.
+    Hold,
+    /// The call ends; the agent reads the rule's reason.
+    Deny,
+}
+
+impl Effect {
+    /// Higher is more restrictive: the most restrictive matching rule wins.
+    pub(crate) fn rank(self) -> u8 {
+        match self {
+            Effect::Allow => 1,
+            Effect::Hold => 2,
+            Effect::Deny => 3,
+        }
+    }
+}
+
+/// How the task that made a call was started: who stands behind its prompt. Stored on the task (`Task::started_by`),
+/// so a rule can treat a nightly schedule differently from the owner typing a prompt.
+///
+/// The origin is decided where the task is made, from the connection or the trigger, never from anything the
+/// task says about itself:
+///
+/// | origin      | the task was started by                                                                          |
+/// |-------------|--------------------------------------------------------------------------------------------------|
+/// | `owner`     | a person: `crewmate_task` from Desktop, a paired phone or a linked Telegram chat                 |
+/// | `automatic` | something the owner configured: a schedule, an interval, a routine, a file or service trigger    |
+/// | `delegated` | another crewmate: `crewmate_task` from a `crewmate:<id>` connection, a crewmate chain trigger    |
+/// | `stranger`  | text a stranger can write: a GitHub event, a webhook body                                        |
+///
+/// `owner` is what a task with no stored origin is (every task written before the field existed). A task marked
+/// `no_auto` is a `stranger` task whatever else it says. The run record (#684) extends this with the parent task
+/// and the taint a task inherits; the origin of a derived task is the one its parent had unless the parent was
+/// started by the owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    Owner,
+    Automatic,
+    Delegated,
+    Stranger,
+}
+
+impl Origin {
+    #[allow(dead_code)]
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Origin::Owner => "owner",
+            Origin::Automatic => "automatic",
+            Origin::Delegated => "delegated",
+            Origin::Stranger => "stranger",
+        }
+    }
+}
+
+/// A check hostd implements, for what a pattern cannot say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Builtin {
+    /// The call destroys data the way `approval::destructive` reads it (`rm -r`, a force push, `reset --hard`,
+    /// `DROP TABLE` ...), through wrappers, `sh -c` and the package scripts it runs.
+    Destructive,
+    /// A `git push` to `main`, `master` or `release/*`, with `--force` (or a `+ref`), deleting such a branch,
+    /// or with `--all` / `--mirror`. A push with no branch named goes to the branch that is checked out, which
+    /// for a crewmate is its task branch: the rule does not follow it.
+    ProtectedPush,
+}
+
+/// `match`: see the module docs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Match {
+    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    pub tool: Vec<String>,
+    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    pub command_words: Vec<String>,
+    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    pub argv_prefix: Vec<String>,
+    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
+    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    pub builtin: Vec<Builtin>,
+}
+
+/// `applies_to`: see the module docs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AppliesTo {
+    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    pub origin: Vec<Origin>,
+    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    pub engines: Vec<String>,
+}
+
+/// One rule of a policy file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Rule {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    #[serde(default, rename = "match")]
+    pub matcher: Match,
+    pub effect: Effect,
+    #[serde(default)]
+    pub applies_to: AppliesTo,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
+/// A policy file: `{version, rules}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct File {
+    #[serde(default = "current")]
+    pub version: u32,
+    #[serde(default)]
+    pub rules: Vec<Rule>,
+}
+
+/// The format [`File::version`] this hostd reads and writes.
+pub(crate) const VERSION: u32 = 1;
+
+fn current() -> u32 {
+    VERSION
+}
+
+/// Most rules in one file, and the longest text in one field: a policy is read on every tool call.
+pub(crate) const MAX_RULES: usize = 500;
+const MAX_TEXT: usize = 2000;
+const MAX_ID: usize = 64;
+/// The ids hostd keeps for its own rules.
+pub(crate) const RESERVED_PREFIXES: [&str; 2] = ["default.", "policy."];
+
+impl File {
+    pub(crate) fn new(rules: Vec<Rule>) -> Self {
+        Self {
+            version: VERSION,
+            rules,
+        }
+    }
+
+    /// Parse and check a file's bytes: what hostd reads from disk.
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self, String> {
+        let file: File = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        file.check(false)?;
+        Ok(file)
+    }
+
+    /// Check a file. `owner` rules (`allow_reserved`) may use hostd's reserved ids: only hostd's own defaults do.
+    pub(crate) fn check(&self, allow_reserved: bool) -> Result<(), String> {
+        if self.version != VERSION {
+            return Err(format!(
+                "version {} is not one this hostd reads (it reads {VERSION})",
+                self.version
+            ));
+        }
+        if self.rules.len() > MAX_RULES {
+            return Err(format!("a file holds at most {MAX_RULES} rules"));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for (i, r) in self.rules.iter().enumerate() {
+            r.check(allow_reserved)
+                .map_err(|e| format!("rule {} ({:?}): {e}", i + 1, r.id))?;
+            if !seen.insert(r.id.as_str()) {
+                return Err(format!("rule {}: the id {:?} is used twice", i + 1, r.id));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Rule {
+    fn check(&self, allow_reserved: bool) -> Result<(), String> {
+        if self.id.is_empty() || self.id.chars().count() > MAX_ID {
+            return Err(format!("an id has 1 to {MAX_ID} characters"));
+        }
+        if !self
+            .id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-'))
+        {
+            return Err("an id is made of letters, digits and . _ : -".into());
+        }
+        if !allow_reserved && RESERVED_PREFIXES.iter().any(|p| self.id.starts_with(p)) {
+            return Err(format!(
+                "ids starting with {} belong to hostd",
+                RESERVED_PREFIXES.join(" or ")
+            ));
+        }
+        for text in [&self.label, &self.reason] {
+            if text.chars().count() > MAX_TEXT {
+                return Err(format!("a label or reason has at most {MAX_TEXT} characters"));
+            }
+        }
+        let m = &self.matcher;
+        let lists = [
+            ("tool", &m.tool),
+            ("command_words", &m.command_words),
+            ("argv_prefix", &m.argv_prefix),
+            ("paths", &m.paths),
+            ("hosts", &m.hosts),
+            ("engines", &self.applies_to.engines),
+        ];
+        for (name, values) in lists {
+            if values.len() > 100
+                || values
+                    .iter()
+                    .any(|v| v.is_empty() || v.chars().count() > MAX_TEXT)
+            {
+                return Err(format!(
+                    "{name} holds up to 100 values of 1 to {MAX_TEXT} characters"
+                ));
+            }
+        }
+        // Compiling is what proves a glob is one.
+        super::matching::Compiled::new(self).map(|_| ())
+    }
+}
+
+/// A field that takes one value or a list: always read as a list.
+fn list<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany<T> {
+        One(T),
+        Many(Vec<T>),
+    }
+    Ok(match OneOrMany::<T>::deserialize(d)? {
+        OneOrMany::One(v) => vec![v],
+        OneOrMany::Many(v) => v,
+    })
+}

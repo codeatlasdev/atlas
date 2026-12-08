@@ -82,6 +82,8 @@ pub(crate) struct CrewHub {
     pub(crate) engine_auth_seen: Mutex<std::collections::HashMap<String, String>>,
     /// Task grants, what each agent was told about its mode, and the wake-up of waiting calls (`approval`).
     pub(crate) approvals: super::approval::State,
+    /// The rules hostd enforces in front of the permission mode (`policy`): files it owns under `crew/policy/`.
+    pub(crate) policy: super::policy::PolicyStore,
 }
 
 impl CrewHub {
@@ -122,6 +124,7 @@ impl CrewHub {
             engine_auth: Default::default(),
             engine_auth_seen: Mutex::new(std::collections::HashMap::new()),
             approvals: Default::default(),
+            policy: super::policy::PolicyStore::new(dir),
         })
     }
 

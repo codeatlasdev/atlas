@@ -307,6 +307,101 @@ A switch applies to the **next tool call**, and a call already waiting is decide
 
 **Terminal agents** (a crewmate with no `engine`) are launched the same way: an agent that can ask never gets its bypass flags, and its own ask mode is said explicitly through `ask_args` in `crates/atlas-core/data/agents.json` (`claude --permission-mode default`), so a `defaultMode` in the user's own Claude settings cannot widen what it may do unasked. Its hook is answered by the same decision as an engine's.
 
+
+### Policy
+
+A **permission mode** says how much a crewmate may do on its own; it cannot say "never `bun run deploy` in ac" or "never push to main". Policy rules can. They live in files hostd owns (not in `crew.json` or `crewmate.json`, which a rollback rewrites):
+
+```
+<hostd dir>/crew/policy/crew.json                    — every crewmate of the server
+<hostd dir>/crew/policy/projects/<project key>.json  — crewmates on one repository
+<hostd dir>/crew/policy/crewmates/<id>.json          — one crewmate
+```
+
+The project key is the repository's normalized URL without its scheme (`github.com/codeatlasdev/ac`). Files are 0600, in 0700 folders: a crewmate's user cannot read or change the rules that bind it.
+
+**Evaluation order** (the first step with an answer wins):
+
+1. **Rails** — protected paths, tasks from GitHub or a webhook: no rule or mode loosens them.
+2. **Deny rules** — the call ends; the agent reads the rule's `reason`.
+3. **Hold rules** — a person decides, whatever the mode; "allow for this task" does not skip a hold rule.
+4. **Allow rules** — the call runs, whatever the mode.
+5. **Mode** — `ask`, `edits`, `bypass` as before.
+6. **Task grants** — an allow-once or allow-for-task from a person.
+7. **A person** — the approval prompt.
+
+The most restrictive matching rule wins across the three files and the shipped defaults. With no policy files the behaviour is exactly what it was before.
+
+**Task origin.** Rules can apply to only some origins:
+
+| Origin | The task was started by |
+|---|---|
+| `owner` | a person: Desktop, Mobile, Telegram, the CLI |
+| `automatic` | something the owner configured: schedule, interval, routine, file, service trigger |
+| `delegated` | another crewmate: a crewmate chain trigger or `crewmate_task` from a crewmate's connection |
+| `stranger` | text a stranger can write: a GitHub event or a webhook body |
+
+**Shipped defaults** apply to `automatic`, `delegated` and `stranger` tasks (never the owner's own tasks in Bypass; Q7 of the architecture study):
+
+| Rule id | What it matches | Effect |
+|---|---|---|
+| `default.destructive` | `rm -r`, force push, `git reset --hard`, `DROP TABLE`, `mkfs`, `dd of=`, `chmod -R 777` and more (same logic as `approval::destructive`) | hold |
+| `default.git-push-protected` | `git push` to `main`, `master` or `release/*`, or with `--force` / `+ref` | deny |
+| `default.pr-merge` | `gh pr merge` | hold |
+| `default.pr-merge-bun` | `bun run pr:merge` | hold |
+| `default.pr-merge-npm` | `npm run pr:merge` | hold |
+
+**Rule format** (`{version: 1, rules: [...]}`):
+
+```json
+{
+  "id": "no-prod-deploy",
+  "label": "Never deploy production",
+  "match": {
+    "argv_prefix": ["bun", "run", "deploy"]
+  },
+  "effect": "deny",
+  "applies_to": { "origin": ["automatic", "delegated"] },
+  "reason": "production is deployed by people, never by a crewmate"
+}
+```
+
+| Field | Values |
+|---|---|
+| `id` | 1–64 chars of `A–Z a–z 0–9 . _ : -`; unique in the file; `default.` and `policy.` are hostd's own |
+| `effect` | `deny`, `hold`, `allow` |
+| `match.tool` | tool name, a glob without regard to case (`Bash`, `mcp__atlas__*`) |
+| `match.argv_prefix` | command starts with these words; wrappers (`sudo`, `sh -c`, `xargs`, `env`, `timeout`, ...) are read through |
+| `match.command_words` | command holds all these words, in any order |
+| `match.paths` | globs for a file the call names (edit tools, redirect targets, path-looking arguments) |
+| `match.hosts` | globs for a host the command reaches (URL, `user@host:path`, `ssh` argument) |
+| `match.builtin` | `destructive` (same logic as the approval rail) or `protected_push` |
+| `applies_to.origin` | one of `owner`, `automatic`, `delegated`, `stranger` or a list |
+| `applies_to.engines` | engine kinds: `claude`, `omp`, `codex`, `opencode` |
+
+`match` fields combine with `and` (every given field must hold); each field's values combine with `or`. An empty `match` applies to every call. A field that takes one value or a list accepts both.
+
+`bun run <script>` and `npm run <script>` resolve the script body from `package.json` in the work tree (or `--cwd`), so a rule that names `ssh` matches a deploy script that runs it.
+
+**Commands.** `crew_policy_get {scope?, id?}` reads a file (scope: `crew` (default), `project`, `crewmate`; `id` names the project key or the crewmate id); the reply also carries `defaults` (the shipped rules) and `files` (the files that exist). `crew_policy_set {scope, id?, rules}` replaces the file atomically; a refused set leaves the old file unchanged (`hostd.invalid_argument {field: "rules"}`). Both are refused for `crewmate:<id>` connections. Mobile may read (`scope: read`) but not write (not available on mobile). Both are gated on cap `crew_policy`. Each change is audited: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
+
+**Fail closed.** A file that exists but cannot be used (not JSON, unknown field or version, a rule that does not validate, larger than 256 KiB) holds every call it would have allowed, under the rule id `policy.unreadable`. `crew_policy_get` reports the error. A valid `crew_policy_set` repairs it.
+
+**Example** — never `bun run deploy` in ac:
+```json
+{
+  "version": 1,
+  "rules": [{
+    "id": "no-ac-deploy",
+    "label": "Never deploy ac",
+    "match": { "argv_prefix": ["bun", "run", "deploy"] },
+    "effect": "deny",
+    "reason": "ac deployments are made by people after a successful CI run"
+  }]
+}
+```
+Set it with `crew_policy_set {scope: "project", id: "github.com/codeatlasdev/ac", rules: [...]}`.
+
 ### Pause and resume
 
 A crew server has one kill switch. **Pause** (`crew_pause`) cancels every running task (state `cancelled`, error `paused`) and ends its process: a task in a terminal has its terminal killed, and a task with a headless `engine` (`claude`, `codex`, `opencode`, `omp`) has its turn killed together with everything the agent started (its process group, so the tool processes of omp's `bash` calls or a build are gone too). The same holds for cancelling one task and for the 2-hour cap, which fails the task and kills the turn. Pause keeps queued tasks queued, starts nothing new, and skips every automation that would fire (a skipped automation is not queued for later). New tasks still queue while paused. **Resume** (`crew_resume`) starts the queues again.

@@ -1,0 +1,353 @@
+//! Policy as data in front of the permission mode (#681, ADR 0001).
+//!
+//! A permission mode (`ask`, `edits`, `bypass`) says how much a crewmate may do on its own; it cannot say "never
+//! `bun run deploy` in ac". Rules hostd enforces can. They live in files hostd owns, next to the crew store and
+//! apart from `crew.json` and `crewmate.json` (a rolled-back hostd rewrites those and drops fields it does not
+//! know):
+//!
+//! ```text
+//! <hostd dir>/crew/policy/crew.json                     every crewmate of the server
+//! <hostd dir>/crew/policy/projects/<project key>.json   crewmates on one repository
+//! <hostd dir>/crew/policy/crewmates/<crewmate id>.json  one crewmate
+//! ```
+//!
+//! The project key is the repository's normalized URL without its scheme (`github.com/codeatlasdev/ac`, see
+//! [`project_key`]); in a file name `/` is written `%2F`. Files are written by hostd alone, 0600, in 0700
+//! folders ([`PolicyStore::save`]): a crewmate's user can neither read nor change them, and the commands that
+//! write them (`crew_policy_set`) refuse a connection that names itself `crewmate:<id>`. The format of a file and
+//! of a rule is documented in [`rule`].
+//!
+//! # Evaluation
+//!
+//! [`approval::classify_under`](crate::crew::approval::classify_under) decides a call in this order, and the
+//! first step that has an answer wins:
+//!
+//! 1. the **rails** (protected paths, tasks started by strangers' text): no rule or mode loosens them;
+//! 2. **deny** rules: the call ends and the agent reads the rule's reason;
+//! 3. **hold** rules: a person decides, whatever the mode, and "allow for this task" does not skip the rule;
+//! 4. **allow** rules: the call runs, whatever the mode;
+//! 5. the crewmate's **mode**;
+//! 6. the task's **grants**;
+//! 7. a **person**.
+//!
+//! Steps 2 to 4 are [`PolicyStore::verdict`]: the rules that apply to the task ([`Origin`], engine) and match the
+//! call are collected from hostd's shipped [`defaults`], then `crew.json`, then the project file, then the
+//! crewmate file; **the most restrictive matching rule wins** (deny, then hold, then allow), the first of them in
+//! that order on a tie. So a file can add restrictions anywhere and loosen only what no deny or hold names, never
+//! what the shipped defaults hold or deny.
+//!
+//! With no policy files only the shipped defaults exist, and they are about tasks the owner did not start by
+//! hand, so a crewmate the owner drives behaves exactly as it did before policy.
+//!
+//! **Fail closed.** A file that exists and cannot be used (unreadable, not JSON, an unknown field or version, a rule
+//! that does not check, larger than 256 KiB) holds every call it could have allowed: the verdict is a hold by the
+//! rule `policy.unreadable`, after the deny and hold rules that still read. `crew_policy_get` reports the error and
+//! a valid `crew_policy_set` repairs the file. A file of a project the crewmate is not on is not read.
+//!
+//! # For the next items
+//!
+//! * [`PolicyStore`]`::verdict(&Who, &Call) -> Option<`[`Hit`]`>` is the whole engine: A2 (profiles) writes
+//!   project files with [`PolicyStore::save`]; A3 (origins) sets `Task::started_by` where a task is made and
+//!   adds `applies_to`-style rules; A5 (approval records) stores [`Hit::event`] with the approval; D2 (the
+//!   journal) classifies a call with [`PolicyStore::verdict`] plus [`matching::Subject`]'s read of the commands.
+//! * A new kind of check is a [`rule::Builtin`] (hostd's code, named in a file); a new match field is a field of
+//!   [`rule::Match`] and a clause of `matching::Compiled::matches`. Both stay additive: a file with a field an
+//!   older hostd does not know fails closed there.
+//! * The audit of a decision carries `rule` (the id) and, for a call a rule decided alone, `source: "policy"`;
+//!   a held call answered by a person keeps `source: "person"` and the `rule` that held it.
+
+pub(crate) mod command;
+pub(crate) mod defaults;
+pub(crate) mod matching;
+pub(crate) mod rule;
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use crate::crew::approval::Call;
+use crate::crew::store::groups::normalize_repo_url;
+pub use rule::Origin;
+pub(crate) use rule::{Effect, Rule};
+
+/// The folder of the policy files under the crew store (`<hostd dir>/crew/`): it is not a crewmate.
+pub(crate) const DIR: &str = "policy";
+/// The longest policy file hostd reads.
+const MAX_FILE: u64 = 256 * 1024;
+
+/// Which file: the crew's, one project's (by [`project_key`]) or one crewmate's (by id).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Scope {
+    Crew,
+    Project(String),
+    Crewmate(String),
+}
+
+impl Scope {
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Scope::Crew => "crew",
+            Scope::Project(_) => "project",
+            Scope::Crewmate(_) => "crewmate",
+        }
+    }
+
+    pub(crate) fn id(&self) -> Option<&str> {
+        match self {
+            Scope::Crew => None,
+            Scope::Project(k) | Scope::Crewmate(k) => Some(k),
+        }
+    }
+}
+
+/// The key of a project: its repository URL, normalized, without the scheme (`github.com/codeatlasdev/ac`).
+/// `None` for a URL that names no repository.
+pub(crate) fn project_key(url: &str) -> Option<String> {
+    let https = crate::crew::project::ssh_to_https(url.trim());
+    let normalized = normalize_repo_url(&https).ok()?;
+    Some(normalized.split_once("://")?.1.to_string())
+}
+
+/// What a call is judged for.
+pub(crate) struct Who<'a> {
+    pub origin: Origin,
+    /// The engine kind of the crewmate, else its agent.
+    pub engine: &'a str,
+    pub crewmate: &'a str,
+    /// [`project_key`] of the crewmate's Git project.
+    pub project: Option<&'a str>,
+}
+
+/// The rule that decided a call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Hit {
+    pub id: String,
+    pub label: String,
+    pub reason: String,
+    pub effect: Effect,
+    /// `default`, `crew`, `project`, `crewmate`, or `policy` for hostd's own rule about an unreadable file.
+    pub scope: &'static str,
+}
+
+impl Hit {
+    fn of(scope: &'static str, r: &Rule) -> Self {
+        Self {
+            id: r.id.clone(),
+            label: r.label.clone(),
+            reason: if r.reason.is_empty() {
+                format!("the policy rule {} forbids this call", r.id)
+            } else {
+                r.reason.clone()
+            },
+            effect: r.effect,
+            scope,
+        }
+    }
+
+    fn unreadable(why: &[String]) -> Self {
+        Self {
+            id: "policy.unreadable".into(),
+            label: "A policy file cannot be read".into(),
+            reason: format!(
+                "a policy file cannot be read ({}); every call waits for the owner until crew_policy_set writes it again",
+                why.join("; ")
+            ),
+            effect: Effect::Hold,
+            scope: "policy",
+        }
+    }
+
+    /// `{id, label, reason, scope}`: what a client and the audit read of the rule.
+    pub(crate) fn event(&self) -> Value {
+        json!({"id": self.id, "label": self.label, "reason": self.reason, "scope": self.scope})
+    }
+
+    /// What the agent reads when the rule denies its call.
+    pub(crate) fn feedback(&self) -> String {
+        let name = if self.label.is_empty() {
+            self.id.clone()
+        } else {
+            format!("{} \u{2014} {}", self.id, self.label)
+        };
+        format!(
+            "blocked by the server's policy (rule {name}): {}. This is a rule, not a glitch: do not retry the same call; find another way or ask the user.",
+            self.reason.trim_end_matches('.')
+        )
+    }
+}
+
+/// A policy file as it is on disk.
+pub(crate) enum Loaded {
+    Missing,
+    Ok(rule::File),
+    /// Exists, cannot be used: why.
+    Unreadable(String),
+}
+
+/// A policy file that exists, for `crew_policy_get`.
+pub(crate) struct Listed {
+    pub scope: Scope,
+    pub error: Option<String>,
+}
+
+/// The policy files of a hostd dir.
+pub(crate) struct PolicyStore {
+    root: PathBuf,
+}
+
+impl PolicyStore {
+    pub(crate) fn new(hostd_dir: &Path) -> Self {
+        Self {
+            root: hostd_dir.join("crew").join(DIR),
+        }
+    }
+
+    fn path(&self, scope: &Scope) -> PathBuf {
+        match scope {
+            Scope::Crew => self.root.join("crew.json"),
+            Scope::Project(key) => self
+                .root
+                .join("projects")
+                .join(format!("{}.json", key.replace('%', "%25").replace('/', "%2F"))),
+            Scope::Crewmate(id) => self.root.join("crewmates").join(format!("{id}.json")),
+        }
+    }
+
+    /// Read one file.
+    pub(crate) fn load(&self, scope: &Scope) -> Loaded {
+        let path = self.path(scope);
+        let file = match std::fs::File::open(&path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Loaded::Missing,
+            Err(e) => return Loaded::Unreadable(format!("{}: {e}", path.display())),
+        };
+        let mut bytes = vec![];
+        if let Err(e) = file.take(MAX_FILE + 1).read_to_end(&mut bytes) {
+            return Loaded::Unreadable(format!("{}: {e}", path.display()));
+        }
+        if bytes.len() as u64 > MAX_FILE {
+            return Loaded::Unreadable(format!(
+                "{}: larger than {} KiB",
+                path.display(),
+                MAX_FILE / 1024
+            ));
+        }
+        match rule::File::parse(&bytes) {
+            Ok(f) => Loaded::Ok(f),
+            Err(e) => Loaded::Unreadable(format!("{}: {e}", path.display())),
+        }
+    }
+
+    /// Replace a file with `rules` (already checked by the caller), owner-only, atomically. The folders are made
+    /// 0700 on Unix: a crewmate's user cannot read or write the policy that binds it.
+    pub(crate) fn save(&self, scope: &Scope, rules: Vec<Rule>) -> std::io::Result<()> {
+        let path = self.path(scope);
+        if let Some(dir) = path.parent() {
+            private_dir(dir)?;
+        }
+        let data = serde_json::to_vec_pretty(&rule::File::new(rules))
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        crate::paths::write_private(&path, &data)
+    }
+
+    /// The files that exist, with what is wrong with each one that cannot be read.
+    pub(crate) fn list(&self) -> Vec<Listed> {
+        let mut out = vec![];
+        let mut add = |scope: Scope| {
+            if let Loaded::Unreadable(e) = self.load(&scope) {
+                out.push(Listed {
+                    scope,
+                    error: Some(e),
+                });
+            } else if !matches!(self.load(&scope), Loaded::Missing) {
+                out.push(Listed { scope, error: None });
+            }
+        };
+        add(Scope::Crew);
+        for (sub, make) in [
+            ("projects", (|k| Scope::Project(unescape(&k))) as fn(String) -> Scope),
+            ("crewmates", Scope::Crewmate),
+        ] {
+            // tree-access: hostd's own policy folders under the hostd dir
+            let Ok(rd) = std::fs::read_dir(self.root.join(sub)) else {
+                continue;
+            };
+            let mut names: Vec<String> = rd
+                .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".json").map(String::from))
+                .collect();
+            names.sort();
+            for n in names {
+                add(make(n));
+            }
+        }
+        out
+    }
+
+    /// The rule that decides `call`, if one does: see the module docs. `None`: no rule has a say, and the
+    /// mode, the grants and a person decide as they did before policy.
+    pub(crate) fn verdict(&self, who: &Who, call: &Call) -> Option<Hit> {
+        let mut scopes = vec![(Scope::Crew, "crew")];
+        if let Some(k) = who.project {
+            scopes.push((Scope::Project(k.to_string()), "project"));
+        }
+        // A pane key is the agent's own text: an id that is not one names no file.
+        if crate::crew::store::groups::valid_id(who.crewmate) {
+            scopes.push((Scope::Crewmate(who.crewmate.to_string()), "crewmate"));
+        }
+        let mut files = vec![];
+        let mut broken = vec![];
+        for (scope, name) in scopes {
+            match self.load(&scope) {
+                Loaded::Missing => {}
+                Loaded::Ok(f) => files.push((name, f)),
+                Loaded::Unreadable(e) => broken.push(e),
+            }
+        }
+        let rules = defaults::DEFAULTS
+            .iter()
+            .map(|r| ("default", r))
+            .chain(
+                files
+                    .iter()
+                    .flat_map(|(name, f)| f.rules.iter().map(move |r| (*name, r))),
+            );
+        let ctx = matching::Context {
+            origin: who.origin,
+            engine: who.engine,
+        };
+        let hit = match matching::best(rules, &ctx, call) {
+            Ok(found) => found.map(|(scope, r)| Hit::of(scope, r)),
+            Err(e) => {
+                broken.push(e);
+                None
+            }
+        };
+        match hit {
+            Some(h) if h.effect != Effect::Allow => Some(h),
+            // A file that cannot be used may have held what an allow lets through.
+            _ if !broken.is_empty() => Some(Hit::unreadable(&broken)),
+            hit => hit,
+        }
+    }
+}
+
+/// `dir` and its parents, made 0700 where they did not exist.
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        // tree-access: hostd's own policy folders under the hostd dir
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
+    }
+    #[cfg(not(unix))]
+    {
+        // tree-access: hostd's own policy folders under the hostd dir
+        std::fs::create_dir_all(dir)
+    }
+}
+
+/// A file name's `%2F` and `%25` back to `/` and `%`.
+fn unescape(name: &str) -> String {
+    name.replace("%2F", "/").replace("%25", "%")
+}

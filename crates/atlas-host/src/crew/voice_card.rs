@@ -76,7 +76,8 @@ fn tap_reason(hub: &Hub, event: &Value) -> Option<&'static str> {
         .is_some_and(|c| c.mode == Mode::Bypass);
     if in_bypass {
         Some("bypass")
-    } else if event["rail"].is_string() {
+    } else if event["rail"].is_string() || event["rule"].is_object() {
+        // A policy rule that holds a call is a rail the owner wrote: a tap, like the others.
         Some("rail")
     } else if approval::destructive(&approval::Call {
         tool: event["tool_name"].as_str().unwrap_or_default(),

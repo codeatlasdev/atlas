@@ -6,6 +6,7 @@ use super::super::attachments::{self, Sent};
 use super::super::store::{AskAnswer, Task, TaskAction, TaskState, Trigger};
 use super::super::{events, now_s, runner, triggers};
 use super::status;
+use crate::crew::policy::Origin;
 use crate::paths;
 use crate::protocol::Failure;
 use crate::server::Hub;
@@ -20,6 +21,8 @@ pub(crate) struct Marks {
     pub ui: bool,
     /// The prompt was (partly) dictated: the agent is told to expect homophones (`voice::NOTE`).
     pub dictated: bool,
+    /// Who sent it (`Hub::origin_of`): a `crewmate:<id>` connection is a crewmate delegating (`policy::Origin`).
+    pub delegated: bool,
 }
 
 /// `CrewmateTask`
@@ -57,6 +60,7 @@ pub(crate) fn send_task(
     task.tz = tz;
     task.ui = marks.ui;
     task.dictated = marks.dictated;
+    task.started_by = marks.delegated.then_some(Origin::Delegated);
     let incoming = match attachments::resolve(store, &id, &images) {
         Ok(v) => v,
         Err(e) => return refuse(e.into()),

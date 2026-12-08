@@ -1,5 +1,4 @@
-//! Who or what decided something, in one shape for every record that names it: the `actor` of an audit line (#683)
-//! and the `decided_by` of an approval record (#688).
+//! Who or what decided something, in one shape for every record that names it: the `actor` of an audit line (#683).
 //!
 //! hostd knows no user directory: the computer has one owner, and every channel that can answer is the owner's
 //! (Desktop and the CLI over the socket, a paired phone, the one linked Telegram chat). So a **person** is always

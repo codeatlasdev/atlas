@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "6a2d9161ad51d150ddc084ab42b2f0bdd9a3be0f"
+source_sha: "2fa3c0cb2a812b67a4102857ef787af6ef03250f"
 translation: machine
 ---
 
@@ -932,6 +932,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `kind` | Escrito quando | Campos |
 |---|---|---|
 | `tool_call` | o agente informa uma chamada de ferramenta (agentes de terminal e engines headless igualmente) | `task_id`, `tool_name`, `tool_input`, `result_digest` (SHA-256 do que a ferramenta imprimiu, quando era conhecido ao gravar a linha: engines headless e um hook que informa a saída; a saída em si nunca é guardada) |
+| `tool_result` | o omp, num terminal, informa o que uma ferramenta imprimiu à parte da chamada (`tool_execution_end`) | `task_id`, `tool_name`, `result_digest`, `is_error` |
 | `approval_asked` | uma chamada fica retida para uma pessoa | `task_id`, `req`, `tool_name`, `tool_input`, `rail` (o que forçou a pergunta, se foi uma barreira) |
 | `approval_decision` | **toda** decisão sobre uma chamada de um crewmate que consegue perguntar, quem quer que a tome | `task_id`, `req` (chamadas retidas), `tool`, `tool_input`, `decision` (`allow`/`deny`), `source` (`mode`, `grant`, `person`, `rail`, `policy`, `timeout`), `actor` ([quem decidiu](#quem-decidiu)), `device`, `wait_ms`, `rail`, `rule` (a regra de política que decidiu ou reteve a chamada), `comment` |
 | `approval_mode_changed` | o modo de um crewmate foi trocado (ou o Bypass foi retirado do crew) | `from`, `to`, `device`, `actor` |
@@ -945,14 +946,14 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `task_branch_delete_failed` | uma tarefa que rodou em um worktree próprio terminou e um branch dela (`atlas/<id do crewmate>/task-<id da tarefa>/<base>`) não pôde ser apagado (um lock antigo, um nome que o spawn helper recusa); o fim da tarefa é um sucesso mesmo assim | `task_id`, `branch`, `error` |
 | `task_unproven_ui` | uma tarefa `ui` terminou sem duas capturas do agente | `task_id`, `reason`, `captures` |
 | `secret_set` | `crewmate_secret_set` | `name` |
-| `memory_changed` | o `memory.md` mudou: o `crewmate_memory_set` do dono, ou uma tarefa cujo fim encontra o arquivo diferente do que o hostd viu por último | `bytes`, `sha` (SHA-256 do arquivo; o texto nunca vai para a auditoria), `actor`, `task_id` quando uma tarefa o escreveu |
+| `memory_changed` | o `memory.md` mudou: o `crewmate_memory_set` do dono, ou uma tarefa cujo fim encontra o arquivo diferente do que o hostd viu por último | `bytes`, `sha` (SHA-256 do arquivo; o texto nunca vai para a auditoria), `actor`, `task_id` quando uma tarefa o escreveu, `task_ids` quando tarefas do crewmate rodaram lado a lado (todas: qualquer uma pode ter escrito), `unattributed: true` quando o hostd não tinha um digest anterior para comparar (a linha diz que a memória tinha conteúdo nesse momento, não que a tarefa a escreveu) |
 | `profile_changed` | o `name` ou o `role` do crewmate mudou: pelo agente (`set_profile`) ou pelo dono (`crewmate_update`) | `fields` (`name`, `role`), `by` (um [actor](#quem-decidiu)) |
 | `engine_login_started` | o `crew_engine_login` abriu um terminal de login (nunca as teclas digitadas); no nível do crew quando nenhum crewmate foi nomeado | `engine`, `by` (quem pediu) |
 | `audit_gap` (nível do crew) | o hub de agentes descartou eventos sob carga | `dropped` |
 
 Tipos no nível do crew: `crewmate_created`, `crewmate_deleted`, `group_created`, `group_updated`, `group_deleted`, `paused`, `resumed`, `audit_gap`.
 
-<a id="quem-decidiu"></a>**Quem decidiu.** Um só formato nomeia quem decidiu em todo registro que precisa dizer isso: o `actor` de uma linha de auditoria e, num registro de aprovação, `decided_by`: `{kind, id, device?}`. O hostd não tem diretório de usuários (um computador, um dono, e todo canal que pode responder é do dono), então uma pessoa é sempre `id: "owner"` e o canal usado é o `device`:
+<a id="quem-decidiu"></a>**Quem decidiu.** Um só formato nomeia quem decidiu em todo registro que precisa dizer isso: o `actor` de uma linha de auditoria: `{kind, id, device?}`. O hostd não tem diretório de usuários (um computador, um dono, e todo canal que pode responder é do dono), então uma pessoa é sempre `id: "owner"` e o canal usado é o `device`:
 
 | `kind` | `id` | `device` |
 |---|---|---|
@@ -964,11 +965,11 @@ Tipos no nível do crew: `crewmate_created`, `crewmate_deleted`, `group_created`
 
 Uma chamada retida que uma pessoa respondeu sob uma regra de política tem a pessoa como `actor` e a regra em `rule`. Linhas escritas antes de existir o `actor` têm só `device`.
 
-**Quem respondeu.** `device` é `desktop` para qualquer cliente no socket do servidor, o que inclui a CLI e, para um crew server, o relay do Mac: uma aprovação que um celular envia pelo relay a um crew server aparece como `desktop` lá. Um celular conectado direto a um hostd é `phone:<node id>`; o Telegram é `telegram:<chat id>`. Uma chamada que um modo ou uma permissão da tarefa liberou não tem `device` (a troca de modo que decidiu uma chamada em espera nomeia quem trocou).
+**Quem respondeu.** `device` é `desktop` para qualquer cliente no socket do servidor, o que inclui a CLI. Um celular é `phone:<node id>`, conectado direto a um hostd ou pelo relay do Mac a um crew server (o Mac diz ao crew server de quem é o comando que repassa; só se acredita numa conexão que é o relay do Mac); o Telegram é `telegram:<chat id>`. Uma chamada que um modo ou uma permissão da tarefa liberou não tem `device` (a troca de modo que decidiu uma chamada em espera nomeia quem trocou).
 
 **Remoção de segredos.** Os valores dos segredos do crewmate e o token do hook são trocados por `[secret:NAME]` / `[secret:hook_token]` antes de qualquer gravação (os segredos são lidos a cada gravação, então um definido há um minuto também é coberto; valores com menos de 4 caracteres não são tratados como segredos). Uma string com mais de 8 KiB é cortada com um marcador que diz quantos bytes havia.
 
-**Limites.** Um arquivo é rotacionado em 1 MiB (`audit.jsonl.1` … `.4`); o mais antigo de cinco não é apagado: é compactado em `audit.jsonl.gz` (um membro gzip por rotação, o `zcat` lê tudo; `crew-audit.jsonl.gz` para o log do crew inteiro), então os arquivos ativos ficam em cerca de 5 MiB e nada se perde. O `crewmate_audit` lê os arquivos ativos; o arquivo compactado serve para investigações. As linhas de aprovação (`approval_*`) e as mudanças de política são gravadas em disco antes de a decisão valer. Uma linha que não pode ser gravada vai para o log (`atlas crew logs`), nunca é ignorada em silêncio. Se o hub de agentes descarta eventos sob carga, uma entrada `audit_gap` avisa.
+**Limites.** Um arquivo é rotacionado em 1 MiB (`audit.jsonl.1` … `.4`); o mais antigo de cinco não é apagado: é compactado, fora do caminho da gravação, num gzip próprio com o nome da sua primeira entrada (`audit.jsonl.<primeiro seq>.gz`, `crew-audit.jsonl.<primeiro seq>.gz` para o log do crew inteiro), gravado com nome temporário e renomeado, então uma queda deixa um arquivo completo ou nenhum e um arquivo ruim custa só a si mesmo. Os 100 arquivos mais recentes são mantidos (cerca de 100 MiB de log, um décimo disso em disco); os mais antigos são apagados. Os arquivos ativos ficam em cerca de 5 MiB. Se um arquivo não pode ser gravado, a falha vai para o log, a auditoria continua e o arquivo espera a próxima rotação para tentar de novo. O `crewmate_audit` lê os arquivos ativos; os arquivos compactados servem para investigações (`zcat`). As linhas de aprovação (`approval_*`) e as mudanças de política são gravadas em disco antes de a decisão valer. Uma linha que não pode ser gravada vai para o log (`atlas crew logs`), nunca é ignorada em silêncio. Se o hub de agentes descarta eventos sob carga, uma entrada `audit_gap` avisa.
 
 Leia com `crewmate_audit` e `crew_audit` (escopo `read` do Mobile); o Atlas Desktop mostra o log nas configurações de um crewmate → **Auditoria** (filtre por chamadas de ferramenta, aprovações, tarefas ou configurações; copie uma entrada ou tudo o que está na tela). O Atlas Mobile também tem uma: o perfil de um crewmate → **Audit** e as opções da aba Crew → **Crew audit** listam as 200 entradas mais recentes (escopo `read`); a de um crewmate pode ser filtrada por Tool calls, Approvals, Tasks ou Settings, a do crew inteiro não tem filtro, e tocar em uma entrada abre o registro inteiro com **Copy**.
 
@@ -1081,7 +1082,7 @@ Para quem contribui. Um conceito por arquivo; o comentário de documentação do
     session.json                       agent session to resume
     secrets.json                       secrets (0600)
     usage.jsonl                        per-task usage records; past 1 MiB it is rotated into usage-<YYYY-MM-DD>.jsonl.gz (the day of its newest record), 400 rotated files kept; usage totals sum all of them
-    audit.jsonl (+ .1 … .4, .gz)       append-only audit, rotated at 1 MiB; the oldest rotated file is archived into audit.jsonl.gz
+    audit.jsonl (+ .1 … .4, .<n>.gz)   append-only audit, rotated at 1 MiB; the oldest rotated file is archived as audit.jsonl.<first seq>.gz
     ui-gate/<task id>/                 the UI gate's shots and ui-gate.json
     dom/<task id>/                     element boxes of `capture {dom: true}` (JSON, one per combination)
 

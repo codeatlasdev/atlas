@@ -177,7 +177,11 @@ pub(super) fn audit_task(hub: &Hub, crewmate_id: &str, kind: &str, task: &Task) 
     // The memory a task changes is traced to it: compared with what hostd last saw, at its start and its end.
     match kind {
         "task_started" => hub.crew.audit.memory_baseline(crewmate_id),
-        "task_finished" => hub.crew.audit.memory_after_task(crewmate_id, &task.id),
+        "task_finished" => hub.crew.audit.memory_after_task(
+            crewmate_id,
+            &task.id,
+            &hub.crew.runners.running_tasks(crewmate_id),
+        ),
         _ => {}
     }
 }

@@ -281,3 +281,76 @@ async fn a_tool_call_the_agent_reports_finished_carries_the_digest_of_what_it_pr
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// ── origins ──────────────────────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mode_the_owner_switches_names_the_channel_not_the_word_owner() {
+    let rig = rig("claude", "bypass").await;
+    // `crewmate_update` and the crew's refusal of Bypass both change a mode.
+    rig.client
+        .call("crewmate_update", json!({"id": rig.id, "approval": "ask"}))
+        .await
+        .unwrap();
+    rig.client
+        .call(
+            "crewmate_update",
+            json!({"id": rig.id, "approval": "bypass"}),
+        )
+        .await
+        .unwrap();
+    rig.client
+        .call("crew_settings_set", json!({"allow_bypass": false}))
+        .await
+        .unwrap();
+    let changes = entries(&rig.client, &rig.id, "approval_mode_changed", 3).await;
+    assert_eq!(changes.len(), 3, "{changes:?}");
+    for c in &changes {
+        assert_eq!(c["device"], "desktop", "{c}");
+        assert_eq!(c["actor"], desktop(), "{c}");
+    }
+}
+
+// ── results of terminal tool calls ───────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_omp_tool_call_gets_its_result_digest_from_the_output_omp_reports_later() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    // omp reports the call, then (apart) what it printed when it ended.
+    let script = Hooks::new()
+        .post(json!({"event": "tool_call", "tool_name": "bash", "tool_input": {"command": "ls"}}))
+        .post(json!({"event": "tool_execution_end", "tool_name": "bash",
+                     "tool_output": "a.txt\nb.rs", "is_error": false}))
+        .done("ok")
+        .script();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", &script));
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Omp").await;
+    let v = client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "list", "source": "test"}),
+        )
+        .await
+        .unwrap();
+    let task = v["task"]["id"].as_str().unwrap().to_string();
+    wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+
+    let results = entries(&client, &id, "tool_result", 1).await;
+    assert_eq!(
+        results[0]["result_digest"],
+        sha("a.txt\nb.rs"),
+        "{results:?}"
+    );
+    assert_eq!(results[0]["task_id"], task.as_str());
+    assert_eq!(results[0]["tool_name"], "bash");
+    assert!(
+        !results[0].to_string().contains("b.rs"),
+        "the output is never stored"
+    );
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}

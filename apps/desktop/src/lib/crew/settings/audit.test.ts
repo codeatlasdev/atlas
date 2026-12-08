@@ -63,7 +63,7 @@ describe("auditSummary: one line per entry, from the keys hostd really sends", (
 
 	test("a mode switch names both modes and who switched", () => {
 		expect(auditSummary(by("approval_mode_changed"))).toBe(
-			"Mode changed from Bypass to Ask (answered by owner)",
+			"Mode changed from Bypass to Ask (answered by desktop)",
 		);
 	});
 
@@ -115,6 +115,19 @@ describe("auditSummary: one line per entry, from the keys hostd really sends", (
 			actor: { kind: "policy", id: "no-deploy" },
 		};
 		expect(auditSummary(e)).toBe("Denied Bash (by policy rule no-deploy)");
+	});
+
+	test("what a terminal omp tool printed is a line of its own, with the start of its digest", () => {
+		const e = {
+			seq: 5,
+			ts: 5,
+			kind: "tool_result",
+			tool_name: "bash",
+			result_digest: "0123456789abcdef0123456789abcdef",
+		};
+		expect(auditSummary(e)).toBe("Result of bash: sha256 0123456789ab…");
+		expect(auditKindLabel("tool_result")).toBe("Tool result");
+		expect(filterAudit([e], "tools")).toHaveLength(1);
 	});
 
 	test("a memory change says how big the memory is and who changed it", () => {

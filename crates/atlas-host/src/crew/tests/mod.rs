@@ -78,7 +78,7 @@ mod actions;
 #[cfg(unix)]
 mod answers;
 #[cfg(unix)]
-mod approvals;
+pub(crate) mod approvals;
 #[cfg(unix)]
 mod attachments;
 #[cfg(unix)]

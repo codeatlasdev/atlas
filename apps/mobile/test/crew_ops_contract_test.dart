@@ -57,7 +57,7 @@ void main() {
       expect(modeChange.summary, 'Changed mode: "bypass" → "ask"');
       expect(
         by['approval_mode_changed']!.summary,
-        'Mode changed from Bypass to Ask (answered by owner)',
+        'Mode changed from Bypass to Ask (answered by desktop)',
       );
       expect(by['secret_set']!.summary, 'Set secret GITHUB_TOKEN');
       expect(
@@ -75,6 +75,21 @@ void main() {
       expect(crew['resumed']!.summary, 'Crew resumed');
       expect(crew['crewmate_created']!.summary, 'Crewmate Fixture created');
     });
+
+    test(
+      'what a terminal omp tool printed reads as a result with its digest',
+      () {
+        final e = AuditEntry.fromJson({
+          'seq': 1,
+          'ts': 1,
+          'kind': 'tool_result',
+          'tool_name': 'bash',
+          'result_digest': '0123456789abcdef0123456789abcdef',
+        });
+        expect(e.summary, 'Result of bash: sha256 0123456789ab…');
+        expect(e.group, AuditGroup.tools);
+      },
+    );
 
     test('who decided is a rule, a crewmate or a person on a device', () {
       String line(Map<String, dynamic> j) =>

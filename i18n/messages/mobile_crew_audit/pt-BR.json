@@ -20,7 +20,9 @@
 	"mobile_crew_audit_kind_memory_changed": "Memória alterada",
 	"mobile_crew_audit_kind_mode_changed": "Modo alterado",
 	"mobile_crew_audit_kind_profile_changed": "Perfil alterado",
+	"mobile_crew_audit_kind_tool_result": "Resultado da ferramenta",
 	"mobile_crew_audit_memory_changed": "A memória agora tem {bytes} bytes ({who})",
 	"mobile_crew_audit_mode_changed": "Modo alterado de {from} para {to} ({answer})",
-	"mobile_crew_audit_profile_changed": "Alterou {fields} ({who})"
+	"mobile_crew_audit_profile_changed": "Alterou {fields} ({who})",
+	"mobile_crew_audit_tool_result": "Resultado de {tool}: sha256 {digest}…"
 }

@@ -9,6 +9,7 @@ import { m } from "#lib/i18n/m.ts";
 
 export type AuditKind =
 	| "tool_call"
+	| "tool_result"
 	| "approval_asked"
 	| "approval_decision"
 	| "approval_mode_changed"
@@ -49,6 +50,8 @@ export interface AuditEntry {
 	actor?: AuditActor;
 	/** The policy rule that decided or held a call. */
 	rule?: string;
+	/** `tool_call` / `tool_result`: SHA-256 of what the tool printed (never the output). */
+	result_digest?: string;
 	/** `memory_changed`: the size and SHA-256 of `memory.md` after the change. */
 	bytes?: number;
 	sha?: string;
@@ -69,6 +72,7 @@ export type AuditGroup = "tools" | "approvals" | "tasks" | "config";
 /** Every kind hostd writes for a crewmate and the filter group it sits in; its label is `auditKindLabel`. */
 export const AUDIT_KINDS: Array<{ kind: AuditKind; group: AuditGroup }> = [
 	{ kind: "tool_call", group: "tools" },
+	{ kind: "tool_result", group: "tools" },
 	{ kind: "approval_asked", group: "approvals" },
 	{ kind: "approval_decision", group: "approvals" },
 	{ kind: "approval_mode_changed", group: "approvals" },
@@ -114,6 +118,8 @@ export function auditKindLabel(kind: string): string {
 	switch (kind) {
 		case "tool_call":
 			return m.crew_settings_audit_kind_tool_call();
+		case "tool_result":
+			return m.crew_settings_audit_kind_tool_result();
 		case "approval_asked":
 			return m.crew_settings_audit_kind_approval_asked();
 		case "approval_decision":
@@ -219,6 +225,11 @@ export function auditSummary(e: AuditEntry): string {
 			const input = inputText(e.tool_input);
 			return clip(input ? `${e.tool_name ?? "?"}: ${input}` : `${e.tool_name ?? "?"}`);
 		}
+		case "tool_result":
+			return m.crew_settings_audit_tool_result({
+				tool: e.tool_name ?? "?",
+				digest: String(e.result_digest ?? "").slice(0, 12),
+			});
 		case "approval_asked": {
 			const input = inputText(e.tool_input);
 			const tool = e.tool_name ?? "?";

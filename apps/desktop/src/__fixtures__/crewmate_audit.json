@@ -36,11 +36,12 @@
     },
     {
       "actor": {
+        "device": "desktop",
         "id": "owner",
         "kind": "person"
       },
       "crewmate_id": "crewmate-fixture",
-      "device": "owner",
+      "device": "desktop",
       "from": "bypass",
       "kind": "approval_mode_changed",
       "seq": 10,

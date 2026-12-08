@@ -29,6 +29,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "hostd's own audit log under the hostd dir",
     ),
     (
+        "crew/audit/changes.rs",
+        "the digest of a crewmate's memory.md kept next to its audit in the crew store, and its memory read through the store",
+    ),
+    (
         "crew/audit/redact.rs",
         "hostd's own hook endpoint file, read to redact the token",
     ),

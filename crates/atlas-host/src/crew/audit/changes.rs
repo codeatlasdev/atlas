@@ -18,6 +18,32 @@ pub(crate) fn digest(text: &str) -> String {
 }
 
 impl Audit {
+    /// The file that keeps the digest of a crewmate's memory as hostd last saw it, across restarts of hostd.
+    fn digest_file(&self, crewmate: &str) -> std::path::PathBuf {
+        self.store.crewmate_dir(crewmate).join("memory.sha256")
+    }
+
+    /// The digest hostd last saw of `crewmate`'s memory: in memory, else what the file says (a restart).
+    fn seen(&self, crewmate: &str) -> Option<String> {
+        if let Some(sha) = self.memory_seen.lock().get(crewmate) {
+            return Some(sha.clone());
+        }
+        let sha = std::fs::read_to_string(self.digest_file(crewmate))
+            .ok()?
+            .trim()
+            .to_string();
+        (sha.len() == 64).then_some(sha)
+    }
+
+    fn remember(&self, crewmate: &str, sha: String) {
+        // A failure only costs the comparison across the next restart: said, not raised.
+        if let Err(e) = crate::paths::write_private(&self.digest_file(crewmate), sha.as_bytes()) {
+            // i18n-ignore: log
+            eprintln!("atlas crew: audit: cannot keep the memory digest of {crewmate}: {e}");
+        }
+        self.memory_seen.lock().insert(crewmate.to_string(), sha);
+    }
+
     /// `memory_changed{task_id?, bytes, sha, actor}`: `text` is what `memory.md` holds now. The digest becomes what
     /// the next task is compared with.
     pub(crate) fn memory_changed(
@@ -27,37 +53,70 @@ impl Audit {
         text: &str,
         actor: &Actor,
     ) {
+        self.write_memory_line(crewmate, task_id, &[], false, text, actor);
+    }
+
+    fn write_memory_line(
+        &self,
+        crewmate: &str,
+        task_id: Option<&str>,
+        task_ids: &[String],
+        unattributed: bool,
+        text: &str,
+        actor: &Actor,
+    ) {
         let sha = digest(text);
         let mut f = json!({"bytes": text.len(), "sha": sha, "actor": actor.to_value()});
         if let Some(t) = task_id {
             f["task_id"] = json!(t);
         }
-        self.memory_seen.lock().insert(crewmate.to_string(), sha);
+        if task_ids.len() > 1 {
+            f["task_ids"] = json!(task_ids);
+        }
+        if unattributed {
+            f["unattributed"] = json!(true);
+        }
+        self.remember(crewmate, sha);
         self.record(Some(crewmate), "memory_changed", f);
     }
 
-    /// A task starts: if hostd has not seen this crewmate's memory yet (a fresh start of hostd), what the file
-    /// holds now is what the task is compared with.
+    /// A task starts: if hostd has no digest of this crewmate's memory yet, what the file holds now is what the
+    /// task is compared with (kept on disk, so a restart of hostd mid-task does not lose it).
     pub(crate) fn memory_baseline(&self, crewmate: &str) {
-        let sha = digest(&self.store.read_memory(crewmate));
-        self.memory_seen
-            .lock()
-            .entry(crewmate.to_string())
-            .or_insert(sha);
+        if self.seen(crewmate).is_none() {
+            self.remember(crewmate, digest(&self.store.read_memory(crewmate)));
+        }
     }
 
-    /// A task ended: when `memory.md` is not what hostd last saw, the task changed it. With tasks running side by
-    /// side, the first to end after the change is the one named.
-    pub(crate) fn memory_after_task(&self, crewmate: &str, task_id: &str) {
+    /// A task ended. `running`: the crewmate's tasks running now (the one that ended may be among them).
+    ///
+    /// - `memory.md` is not what hostd last saw: a task changed it. With tasks running side by side any of them may
+    ///   have, so the line names the one that ended and all the others (`task_ids`).
+    /// - hostd never saw the memory (a crewmate from before the digest, a task that ended without starting here) and
+    ///   it has content: the line says so (`unattributed`), instead of adopting the content as the baseline.
+    pub(crate) fn memory_after_task(&self, crewmate: &str, task_id: &str, running: &[String]) {
         let text = self.store.read_memory(crewmate);
-        let changed = self
-            .memory_seen
-            .lock()
-            .get(crewmate)
-            .is_some_and(|seen| *seen != digest(&text));
-        if changed {
-            self.memory_changed(crewmate, Some(task_id), &text, &Actor::agent(crewmate));
-        }
+        let sha = digest(&text);
+        let seen = self.seen(crewmate);
+        let unattributed = match &seen {
+            Some(s) if *s == sha => return,
+            Some(_) => false,
+            None if text.is_empty() => {
+                self.remember(crewmate, sha);
+                return;
+            }
+            None => true,
+        };
+        let mut task_ids: Vec<String> = vec![task_id.to_string()];
+        task_ids.extend(running.iter().filter(|t| *t != task_id).cloned());
+        self.write_memory_line(
+            crewmate,
+            Some(task_id),
+            &task_ids,
+            unattributed,
+            &text,
+            &Actor::agent(crewmate),
+        );
     }
 
     /// `profile_changed{fields, by}`: the profile fields (`name`, `role`) that differ between `before` and

@@ -533,7 +533,7 @@ impl HostClient {
 
     /// Register a call and send it: its pending slot (freed when dropped) and the receiver of its reply. `Err`
     /// when the connection is gone.
-    fn send(&self, cmd: &str, args: Value) -> Result<(Slot<'_>, ReplyRx)> {
+    fn send(&self, cmd: &str, args: Value, via: Option<&str>) -> Result<(Slot<'_>, ReplyRx)> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (otx, orx) = oneshot::channel();
         match self.pending.lock().as_mut() {
@@ -541,7 +541,11 @@ impl HostClient {
             None => return Err(disconnected()),
         };
         let slot = Slot { client: self, id };
-        let line = json!({"id": id, "cmd": cmd, "args": args}).to_string();
+        let mut line = json!({"id": id, "cmd": cmd, "args": args});
+        if let Some(via) = via {
+            line["via"] = json!(via);
+        }
+        let line = line.to_string();
         if self.tx.force(line).is_err() {
             return Err(disconnected());
         }
@@ -554,7 +558,7 @@ impl HostClient {
     /// dropped connection counts as answered: the call being waited for reports that itself.
     async fn probe_once(&self, deadline: Duration) -> Probed {
         let before = self.received.load(Ordering::Relaxed);
-        let Ok((_slot, rx)) = self.send("info", json!({})) else {
+        let Ok((_slot, rx)) = self.send("info", json!({}), None) else {
             return Probed::Answered;
         };
         if tokio::time::timeout(deadline, rx).await.is_ok() {
@@ -572,7 +576,24 @@ impl HostClient {
     /// A call allowed more than [`CALL_DEADLINE`] also probes hostd while it waits, so a daemon that wedges
     /// mid-call is noticed within one probe interval and deadline, not after the class deadline (an hour, or a day).
     pub async fn call_within(&self, cmd: &str, args: Value, deadline: Duration) -> Result<Value> {
-        let (_slot, mut orx) = self.send(cmd, args)?;
+        self.call_within_as(cmd, args, deadline, None).await
+    }
+
+    /// [`call`](Self::call) for a command that is `via`'s (`phone:<node id>`): the Mac's relay forwarding a phone's
+    /// command to a crew server, which records the phone and not the relay.
+    pub async fn call_as(&self, cmd: &str, args: Value, via: Option<&str>) -> Result<Value> {
+        let deadline = deadline_for(cmd, &args);
+        self.call_within_as(cmd, args, deadline, via).await
+    }
+
+    async fn call_within_as(
+        &self,
+        cmd: &str,
+        args: Value,
+        deadline: Duration,
+        via: Option<&str>,
+    ) -> Result<Value> {
+        let (_slot, mut orx) = self.send(cmd, args, via)?;
         let probe = self.probe.filter(|_| deadline > CALL_DEADLINE);
         let wait = async {
             let mut missed = 0;

@@ -30,6 +30,7 @@ enum AuditGroup {
 /// Every kind hostd writes for a crewmate: its label and filter group.
 const _auditKinds = <String, (String, AuditGroup)>{
   'tool_call': ('Tool call', AuditGroup.tools),
+  'tool_result': ('Tool result', AuditGroup.tools),
   'approval_asked': ('Approval asked', AuditGroup.approvals),
   'approval_decision': ('Approval decided', AuditGroup.approvals),
   'approval_mode_changed': ('Mode changed', AuditGroup.approvals),
@@ -48,6 +49,7 @@ String auditKindLabel(String kind) => _auditKinds[kind]?.$1 ?? kind;
 /// [auditKindLabel] in the app's language for the kinds the permission modes added; the rest keep their English.
 String auditKindLabelIn(AppLocalizations l, String kind) => switch (kind) {
   'approval_mode_changed' => l.mobile_crew_audit_kind_mode_changed,
+  'tool_result' => l.mobile_crew_audit_kind_tool_result,
   'memory_changed' => l.mobile_crew_audit_kind_memory_changed,
   'profile_changed' => l.mobile_crew_audit_kind_profile_changed,
   _ => auditKindLabel(kind),
@@ -175,6 +177,12 @@ class AuditEntry {
         final input = _inputText(raw['tool_input']);
         final name = raw['tool_name'] as String? ?? '?';
         return _clip(input.isEmpty ? name : '$name: $input');
+      case 'tool_result':
+        final digest = '${raw['result_digest'] ?? ''}';
+        return l.mobile_crew_audit_tool_result(
+          raw['tool_name'] as String? ?? '?',
+          digest.length > 12 ? digest.substring(0, 12) : digest,
+        );
       case 'approval_asked':
         final input = _inputText(raw['tool_input']);
         final name = raw['tool_name'] as String? ?? '?';

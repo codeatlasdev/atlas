@@ -241,7 +241,10 @@ impl CrewRelay {
             .map(|p| p.node.clone())
             .collect();
         for node in nodes {
-            match self.call(host, "push_forget", json!({"node": node})).await {
+            match self
+                .call(host, "push_forget", json!({"node": node}), None)
+                .await
+            {
                 Ok(_) => {
                     let mut pending = self.pending.lock();
                     for p in pending.iter_mut().filter(|p| p.node == node) {
@@ -284,12 +287,14 @@ impl CrewRelay {
         }
     }
 
-    /// Run `cmd` on `server`, waiting for its connection when it is still coming up.
+    /// Run `cmd` on `server`, waiting for its connection when it is still coming up. `via`: the phone the command is
+    /// forwarded for (`phone:<node id>`), so the crew server records the phone.
     pub async fn call(
         self: &Arc<Self>,
         server: &str,
         cmd: &str,
         args: Value,
+        via: Option<&str>,
     ) -> Result<Value, String> {
         let entry = self
             .entries()
@@ -317,7 +322,10 @@ impl CrewRelay {
                 .unwrap_or_default();
             format!("{server} is not reachable ({state})")
         })?;
-        client.call(cmd, args).await.map_err(|e| format!("{e:#}"))
+        client
+            .call_as(cmd, args, via)
+            .await
+            .map_err(|e| format!("{e:#}"))
     }
 
     fn ensure(self: &Arc<Self>, e: &Entry) -> Arc<Server> {

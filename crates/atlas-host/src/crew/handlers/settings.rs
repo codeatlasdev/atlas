@@ -237,7 +237,8 @@ pub(crate) struct SettingsIn {
 }
 
 /// `CrewSettingsSet`
-pub(crate) async fn set(hub: &Hub, input: SettingsIn) -> Result<Value, Failure> {
+/// `origin`: who is asking (`Hub::origin_of`).
+pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Value, Failure> {
     let SettingsIn {
         short_replies,
         short_replies_model,
@@ -300,7 +301,7 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn) -> Result<Value, Failure> 
         .save_crew_settings(&settings)
         .map_err(|e| format!("save_crew_settings: {e}"))?;
     if !settings.allow_bypass {
-        super::super::approval::revoke_bypass(hub, "owner");
+        super::super::approval::revoke_bypass(hub, origin);
     }
     hub.crew.agent_slots.set_limit(settings.max_agents);
     // The cap depends on both numbers: the helper rewrites memory.max of the agents that run.

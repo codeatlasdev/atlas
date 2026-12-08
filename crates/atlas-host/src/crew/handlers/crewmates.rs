@@ -500,7 +500,7 @@ pub(crate) fn update(
         &super::super::actor::Actor::from_origin(origin),
     );
     if before.mode != crewmate.mode {
-        super::super::approval::mode_changed(hub, &crewmate, before.mode, "owner");
+        super::super::approval::mode_changed(hub, &crewmate, before.mode, origin);
     }
     // Notify connected clients that the crewmate changed.
     hub.broadcast(events::crewmate_updated(&crewmate.id));

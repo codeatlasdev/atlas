@@ -184,6 +184,7 @@ pub(crate) async fn handle_coded(
                     allow_bypass,
                     public_url,
                 },
+                origin,
             )
             .await
         }

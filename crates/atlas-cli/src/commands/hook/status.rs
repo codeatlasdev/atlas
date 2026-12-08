@@ -8,6 +8,9 @@ use serde_json::Value;
 
 use super::{Event, Harness};
 
+/// The largest tool input a status event carries (bytes of its JSON).
+const MAX_TOOL_INPUT: usize = 32 * 1024;
+
 /// Status event for hostd's hook server, in the vocabulary its `normalize`
 /// understands. `None` = not a status change worth sending.
 pub fn status_payload(event: Event, input: &Value) -> Option<Value> {
@@ -42,6 +45,20 @@ pub fn status_payload(event: Event, input: &Value) -> Option<Value> {
     }
     if let Some(v) = s("tool_name") {
         p["tool_name"] = v.into();
+    }
+    // What a crew server journals a tool call by (`crew::journal`): the call's id and its input, so the command
+    // that is about to run is known. Not forwarded when large (an edit's file text): hostd refuses a body over
+    // 1 MiB, and a status event lost for it would be worse than a call journaled without its input.
+    if matches!(event, Event::PreToolUse | Event::PostToolUse) {
+        if let Some(v) = s("tool_use_id") {
+            p["tool_use_id"] = v.into();
+        }
+        if let Some(v) = input
+            .get("tool_input")
+            .filter(|v| v.to_string().len() <= MAX_TOOL_INPUT)
+        {
+            p["tool_input"] = v.clone();
+        }
     }
     if let Some(v) = s("last_assistant_message")
         .or(s("error_details"))
@@ -131,6 +148,30 @@ mod tests {
     use super::*;
     use crate::commands::hook::respond;
     use serde_json::json;
+
+    // The crew server journals a terminal agent's tool calls by what the hook reports (`crew::journal`): the status
+    // event of a tool call must carry the call's id and input, or `gh pr create` could not be told from a `ls`.
+    #[test]
+    fn a_tool_call_status_carries_its_id_and_input_unless_it_is_large() {
+        let call = json!({"tool_name": "Bash", "tool_use_id": "toolu_01",
+                          "tool_input": {"command": "gh pr create --fill"}});
+        for event in [Event::PreToolUse, Event::PostToolUse] {
+            let p = status_payload(event, &call).unwrap();
+            assert_eq!(p["tool_use_id"], "toolu_01");
+            assert_eq!(p["tool_input"]["command"], "gh pr create --fill");
+        }
+        let big = json!({"tool_name": "Write",
+                         "tool_input": {"content": "x".repeat(MAX_TOOL_INPUT + 1)}});
+        let p = status_payload(Event::PostToolUse, &big).unwrap();
+        assert!(p.get("tool_input").is_none(), "a large input is not sent");
+        // Only tool events carry it.
+        assert!(
+            status_payload(Event::Stop, &call)
+                .unwrap()
+                .get("tool_input")
+                .is_none()
+        );
+    }
 
     #[test]
     fn status_payloads_map_events_and_skip_idle_notifications() {

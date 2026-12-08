@@ -81,6 +81,17 @@ impl Audit {
         }
     }
 
+    /// `text` as the audit would store it: the crewmate's secrets and the hook token replaced, capped.
+    pub(crate) fn scrubbed(&self, crewmate: &str, text: &str) -> String {
+        let mut v = Value::String(text.to_string());
+        let secrets = redact::secrets_of(&self.store, crewmate);
+        redact::scrub(&mut v, &secrets, &redact::hook_token(&self.base));
+        match v {
+            Value::String(s) => s,
+            _ => String::new(),
+        }
+    }
+
     fn path(&self, crewmate: Option<&str>) -> PathBuf {
         match crewmate {
             Some(id) => self.store.crewmate_dir(id).join(FILE),

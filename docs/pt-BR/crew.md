@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "ced0374115e228232c017c8b6d1a02b6211b22be"
+source_sha: "a05a278ae72ee1dd5355a8e953f7d4e63daee7a2"
 translation: machine
 ---
 
@@ -367,7 +367,7 @@ A regra mais restritiva vence entre os três arquivos e os padrões enviados com
 - Alcance de rede e `ssh` a partir de qualquer script: as regras de egress por crewmate (A4, [#693](https://github.com/codeatlasdev/atlas/issues/693)), que não fazem parte da política desta versão.
 - Um push ou um merge feito por um script que o matcher não consegue ler: a proteção de branch do próprio remoto e o alcance da credencial do GitHub do crewmate. Com o [GitHub App](#github-app), essa credencial é um token de instalação para os repositórios que você escolheu, com escrita em Contents e Pull requests do app; ela consegue enviar um branch e abrir um pull request, e só a proteção de branch do remoto (revisões obrigatórias, sem push direto no `main`) impede que faça merge ou push em um branch protegido. Um repositório que nenhuma instalação cobre usa o login do `gh`, tão amplo quanto esse login. Ative a proteção de branch em todo repositório que um crewmate alcança.
 
-**Formato da regra** (`{version: 1, rules: [...]}`): `id` (1 a 64 caracteres), `effect` (`deny`, `hold`, `allow`), `match` (campos `tool`, `argv_prefix`, `command_words`, `paths`, `hosts`, `builtin`), `applies_to` (`origin`, `engines`), `reason` (texto que o agente recebe numa negação). `bun run <script>` e `npm run <script>` resolvem o corpo do script em `package.json`.
+**Formato da regra** (`{version: 1, rules: [...]}`): `id` (1 a 64 caracteres), `effect` (`deny`, `hold`, `allow`), `match` (campos `tool`, `argv_prefix`, `command_words`, `paths`, `hosts`, `builtin`), `applies_to` (`origin`, `engines`), `reason` (texto que o agente recebe numa negação), `class` (`external`: um rótulo para o [diário de chamadas](#o-diário-de-chamadas), não uma decisão, e vale qualquer que seja o `effect`: uma chamada que a regra reconhece age fora da árvore de trabalho, então depois de uma queda a tarefa é avisada para conferi-la antes de repeti-la; um arquivo com `class` é ilegível para um hostd anterior a este campo, que falha fechado). `bun run <script>` e `npm run <script>` resolvem o corpo do script em `package.json`.
 
 **Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules}` substitui o arquivo atomicamente; uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. Cada mudança é auditada: `config_changed {field: "policy", ...}`.
 
@@ -400,12 +400,49 @@ Reiniciar o serviço (uma atualização, um reboot, uma queda) não perde nada q
 | A tarefa estava | Depois do reinício |
 |---|---|
 | `queued` | continua na fila, na mesma ordem |
-| `running`, crewmate com engine | de volta ao início da fila, mesmo id, marcada `resumed`; o agente continua a sessão salva com um prompt dizendo que a execução anterior foi interrompida |
-| `running`, agente em terminal | de volta ao início da fila, mesmo id, marcada `resumed`; o agente roda a tarefa de novo |
+| `running`, crewmate com engine | de volta ao início da fila, mesmo id, marcada `resumed`; o agente continua a sessão salva com um prompt dizendo que a execução anterior foi interrompida e quais chamadas que agem fora da árvore de trabalho podem já ter acontecido ([o diário](#o-diário-de-chamadas)) |
+| `running`, agente em terminal | de volta ao início da fila, mesmo id, marcada `resumed`; o agente roda a tarefa de novo, avisado do que o diário diz que já aconteceu |
 | `waiting_action` | continua esperando com o card; a resposta (`crewmate_action_answer`) ainda a continua |
 | segurando uma pergunta `ask_user` | a pergunta é descartada (o agente dela se foi) e um passo avisa |
 
 Uma tarefa retomada leva `resumed: true`, uma contagem `restarts` e um passo "The server restarted; running this task again". Depois de 2 reinícios a tarefa não é retomada de novo: o terceiro a falha com um erro que cita os reinícios, então uma tarefa que derruba o servidor não entra em loop. Um crew pausado não retoma nada até você clicar em **Retomar**. As aprovações de ferramenta pendentes não sobrevivem: o prompt pertencia ao processo do agente que morreu.
+
+### O diário de chamadas
+
+Uma queda depois de `gh pr create` e antes de o agente saber do resultado não pode abrir um segundo pull request. O hostd escreve cada chamada de ferramenta de uma tarefa em um diário, `<hostd dir>/crew/<id>/runs/<id da tarefa>.jsonl`: um arquivo próprio, ao lado de `tasks.jsonl` e não um campo dele, então um hostd mais antigo que compacte `tasks.jsonl` (após `atlas crew update --rollback`) nunca o perde. O arquivo só recebe linhas no fim e é dobrado na leitura, uma linha por evento:
+
+```json
+{"ev":"start","call_id":"toolu_01","tool":"Bash","class":"external","input_hash":"9f2c...","started_at":1700000000,"action":"gh_pr_create","summary":"gh pr create --title Fix"}
+{"ev":"end","call_id":"toolu_01","ended_at":1700000007,"ok":true,"result_digest":"sha256:ab12cd34ef56:212"}
+{"ev":"settle","call_id":"toolu_01","at":1700000100,"outcome":"checked"}
+```
+
+O `start` é escrito quando a chamada está para rodar e o `end` quando ela terminou, de um só lugar para todo engine: os hooks de um agente em terminal (escritos antes de o hostd responder ao hook, então o início já está no disco antes de o agente rodar a chamada) e a saída de um engine headless (`claude`, `codex`, `opencode`, `omp`). A entrada fica como hash e a saída como resumo, nunca como texto; `summary` é o comando de uma chamada externa, em uma linha, com os segredos do crewmate trocados. O diário de uma tarefa tem no máximo 1 MiB (depois disso só chamadas externas são escritas). O diário de uma tarefa dura o mesmo que o crewmate.
+
+**Classe.** Toda chamada é `read` (uma ferramenta de leitura, uma linha de programas só de leitura), `write` (o resto que roda ou edita) ou `external`: age fora da árvore de trabalho, e fazê-la duas vezes pode fazê-la duas vezes. Só uma chamada que roda um comando (a entrada tem `command` ou `cmd`) é lida como comandos, atravessando wrappers, `sh -c` e `git -C` como a policy faz, então um `grep` por `git push` não é um push. A lista embutida:
+
+| Ação | Chamadas | Depois de uma queda |
+|---|---|---|
+| `git_push` | `git push` | seguro repetir; o agente compara com o remoto |
+| `gh_pr_create` | `gh pr create` | o agente lista os pull requests do seu branch e usa o que existe |
+| `gh_pr_merge`, `gh_pr_comment`, `gh_issue_create`, `gh_release_create` | `gh pr merge`, `gh pr comment` e `review`, `gh issue comment` e `create`, `gh release create` | o agente vê antes o pull request, os comentários, a issue ou o release |
+| `http_put` | `gh api` ou `curl` com `PUT` ou `DELETE` | seguro repetir |
+| `gh_api_write`, `http_write` | `gh api` com método que não é GET (explícito, ou implícito por um campo ou `--input`); `curl`, `wget`, `http` e `xh` com método que não é GET ou com corpo | sem como conferir: o dono decide |
+| `ssh`, `deploy` | `ssh` para um host; um programa ou script chamado `deploy` (`./deploy.sh`, `bun run deploy:prod`, `make deploy`) | sem como conferir: o dono decide |
+| `label` | uma chamada que uma [regra de policy](#policy) rotula `class: external` | sem como conferir: o dono decide |
+
+Um rótulo de policy só pode subir a classe de uma chamada, nunca baixar o que a lista diz.
+
+**Recuperação.** Depois de um reinício, uma chamada externa com `start` e sem `end` é **incerta**: o agente morreu dentro dela. O prompt com o qual a tarefa roda de novo termina com a lista dessas chamadas, "Check each one before you repeat it, and do not repeat it if it already happened", e para cada uma como conferir (para `gh pr create`: `gh pr list --head <branch> --state all`). Um agente em terminal, que parte do prompt da tarefa e não lembra de nada, também é avisado de quais chamadas externas já terminaram ("Already done ... do not do these again"). A chamada é então marcada `checked` no diário, para um segundo reinício não avisar o agente de novo. As chamadas que caíram no mesmo reinício e que nada consegue conferir (`sem como conferir` acima) param a tarefa antes de o agente rodar: `waiting_action` com um card,
+
+```json
+{"kind": "uncertain_call", "reason": "outcome_unknown",
+ "calls": [{"call_id": "toolu_01", "tool": "Bash", "summary": "gh api -X POST repos/o/r/issues -f title=Bug"}]}
+```
+
+`reason` é uma palavra de máquina; os apps escrevem a frase no idioma do dono. O dono responde com `crewmate_action_answer {value: "happened"}` (o agente é avisado para não repetir) ou `"not_happened"` (ele pode fazer de novo); qualquer outro valor é recusado. A resposta fica no diário, então é perguntada uma vez, e um agente não consegue levantar esse card sozinho (uma linha `ATLAS_ACTION` desse tipo é ignorada). Um reinício com o card aberto o mantém.
+
+**O que o diário não vê.** Ele é tão bom quanto a fonte. Claude e Codex registram `pre_tool_use` só para `Bash` (`atlas setup`), então outra ferramenta deles é registrada quando termina; o opencode informa o fim de uma chamada e nunca o início (uma chamada registrada só no fim é prova de que aconteceu, nunca incerta); uma chamada retida para aprovação, ou negada, pode aparecer como iniciada e nunca terminada; um comando que o matcher não consegue ler (um script rodado por caminho, uma string montada em tempo de execução) é um `write`. O `atlas hook` encaminha ao hostd o id e a entrada de uma chamada, até 32 KiB; um agente com um binário `atlas` mais antigo registra suas chamadas como `write`.
 
 ## Automações
 
@@ -1038,7 +1075,7 @@ Para quem contribui. Um conceito por arquivo; o comentário de documentação do
 
 | Camada | Onde | Cobre |
 |---|---|---|
-| hostd (crew server e Mac) | `crates/atlas-host/src/crew/` | roteamento de comandos (`mod.rs`) para `handlers/` (crewmates, tarefas, configurações); `hub.rs` (o hub do crew); `store/` (tipos em disco, a migração do layout antigo, `archive.rs`: o arquivo de exportação e importação); `attachments.rs` (imagens em uma tarefa: limites, a verificação de tipo pelos bytes, nomes seguros, armazenamento, a cópia do agente, envio e busca em pedaços); `voice/` (ditado: `audio` o envio, o limite de 300 s e a exclusão, `engine` o whisper.cpp e o endpoint hospedado, `vocab` dicas e substituições; o lado do Telegram é `telegram/voice_notes.rs`); `runner/` (uma tarefa: fila, `pty`, `conversation`, `prompt`, `action`, `outcome`, `summary`, `recover` para tarefas que um reinício interrompeu, `guard`/`gate`/`tape` para as proteções contra o agente); `events.rs` (todo evento push, um builder para cada); `pane.rs` (a chave de painel `crew:`); `engine/` (omp, claude, codex, opencode); `triggers/` e `schedule.rs` (automações); `github/` (login e API do `gh`; `github/app/`: o GitHub App, veja [GitHub App](#github-app)); `telegram.rs`; `push.rs`; `project.rs` (checkout); `mcp.rs` (`atlas-crew-mcp`); `locate/` (a ferramenta `locate`: `route.rs` caminho da URL para arquivos de rota por framework, `rank.rs` as caixas de elementos da página e seu ranking, `mod.rs` a requisição, a captura com `dom: true` e o mapeamento para o código-fonte); `capture/` (a ferramenta `capture`: `spec.rs` regras de requisição e de relatório, `detectors.mjs` + `detectors.rs` + `fixtures/` os detectores de UI temporários, `runner.mjs` o script embutido do Playwright, `package-lock.json` o lock do qual o `npm ci` instala); `uigate/` (a ferramenta `ui_gate`: plano por mudança, nova execução do que falhou, regressões); `relay/` (do celular para o crew server); `tests/` (testes de integração por área, helpers compartilhados em `tests/fixture.rs`) |
+| hostd (crew server e Mac) | `crates/atlas-host/src/crew/` | roteamento de comandos (`mod.rs`) para `handlers/` (crewmates, tarefas, configurações); `hub.rs` (o hub do crew); `store/` (tipos em disco, a migração do layout antigo, `archive.rs`: o arquivo de exportação e importação); `attachments.rs` (imagens em uma tarefa: limites, a verificação de tipo pelos bytes, nomes seguros, armazenamento, a cópia do agente, envio e busca em pedaços); `voice/` (ditado: `audio` o envio, o limite de 300 s e a exclusão, `engine` o whisper.cpp e o endpoint hospedado, `vocab` dicas e substituições; o lado do Telegram é `telegram/voice_notes.rs`); `journal/` (o diário de chamadas: `classify`, `feed`, `recovery`); `runner/` (uma tarefa: fila, `pty`, `conversation`, `prompt`, `action`, `outcome`, `summary`, `recover` para tarefas que um reinício interrompeu, `uncertain` para as chamadas que ele deixou abertas, `guard`/`gate`/`tape` para as proteções contra o agente); `events.rs` (todo evento push, um builder para cada); `pane.rs` (a chave de painel `crew:`); `engine/` (omp, claude, codex, opencode); `triggers/` e `schedule.rs` (automações); `github/` (login e API do `gh`; `github/app/`: o GitHub App, veja [GitHub App](#github-app)); `telegram.rs`; `push.rs`; `project.rs` (checkout); `mcp.rs` (`atlas-crew-mcp`); `locate/` (a ferramenta `locate`: `route.rs` caminho da URL para arquivos de rota por framework, `rank.rs` as caixas de elementos da página e seu ranking, `mod.rs` a requisição, a captura com `dom: true` e o mapeamento para o código-fonte); `capture/` (a ferramenta `capture`: `spec.rs` regras de requisição e de relatório, `detectors.mjs` + `detectors.rs` + `fixtures/` os detectores de UI temporários, `runner.mjs` o script embutido do Playwright, `package-lock.json` o lock do qual o `npm ci` instala); `uigate/` (a ferramenta `ui_gate`: plano por mudança, nova execução do que falhou, regressões); `relay/` (do celular para o crew server); `tests/` (testes de integração por área, helpers compartilhados em `tests/fixture.rs`) |
 | rotas de hook | `crates/atlas-host/src/agents/hook_server.rs` | `/crew/<id>/ask`, `/crew/<id>/set_profile`, `/crew/<id>/capture`, `/crew/<id>/locate`, `/crew/<id>/ui_gate`, `/crew/<id>/set_ui`, `/crew/<id>/hook/<token>` |
 | CLI | `crates/atlas-cli/src/commands/crew/` | `atlas crew install\|update\|uninstall\|export\|import\|status\|logs\|login\|pause\|resume\|pair\|browsers\|voice`; o texto da unit, o plano de migração, o asset da release por arquitetura, os scripts de atualização e rollback e a decisão de saúde (`binary.rs`), os scripts e decisões de exportação, importação e desinstalação (`transfer.rs`), os scripts de instalação e status dos browsers do capture (`browsers.rs`) e o leitor do relatório de dependências do Playwright que monta o único `apt-get` de root (`apt.rs`) são funções puras com testes |
 | Backend do Desktop | `crates/atlas-desktop/src/crew.rs` | o registro de servidores (`crew-servers.json`), os comandos Tauri `crew_servers_*` (`crew_servers_set_admin` guarda o endereço de administrador), `crew_server_install`, `crew_browsers_status`, `crew_browsers_install`, `crew_agent_*` |
@@ -1164,7 +1201,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crewmate_tasks` | `{id, limit?}` | `{tasks:[…]}` da mais nova para a mais antiga, padrão 50 |
 | `crewmate_cancel` | `{id, task}` | `{}` |
 | `crewmate_answer` | `{id, ask_id, key?, text?}` | responde a uma pergunta de `ask_user` |
-| `crewmate_action_answer` | `{id, task, value, attachments?}` | responde a uma ação em espera: um segredo, um texto, uma escolha, `add`/`skip`, `override`/`retry` para uma recusa; `attachments` (até 4 imagens, como as de uma tarefa) só com `retry` em um card `refused` ou `prove_ui` |
+| `crewmate_action_answer` | `{id, task, value, attachments?}` | responde a uma ação em espera: um segredo, um texto, uma escolha, `add`/`skip`, `override`/`retry` para uma recusa, `happened`/`not_happened` para um card `uncertain_call`; `attachments` (até 4 imagens, como as de uma tarefa) só com `retry` em um card `refused` ou `prove_ui` |
 | `crewmate_memory`, `crewmate_memory_set` | `{id}`, `{id, text}` | `{text}`, `{}` (64 KiB no máximo) |
 | `crewmate_routine_set` | `{id, routines}` | `{}`; substitui a lista, um cron inválido é rejeitado |
 | `crewmate_triggers_set` | `{id, triggers[]}` | `{}`; veja [Automações](#automações) |

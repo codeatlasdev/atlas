@@ -42,6 +42,12 @@
 //!   * `hosts`: globs, without regard to case, for a host a command reaches: a URL, `user@host:path` (scp,
 //!     rsync, git over ssh) and the host argument of `ssh`.
 //!   * `builtin`: names of checks hostd implements (`destructive`, `protected_push`), see [`Builtin`].
+//! * `class`: a label for the tool-call journal (`crew::journal`), not a decision: `external` says that a call this
+//!   rule matches acts outside the work tree (a deploy script, an internal API), so after a crash the task is told
+//!   to check it before repeating it (`"class": "external"` with `"match": {"argv_prefix": ["./ship.sh"]}`). It
+//!   applies whatever the rule's `effect` is, to every task `applies_to` names, and can only raise what the
+//!   built-in list says (`journal::classify`), never lower it. A file with a `class` is unreadable to a hostd older
+//!   than this field, like any new key (it fails closed).
 //!
 //! The wire name of the field `matcher` is `match`. Any key not listed here makes the file invalid.
 
@@ -202,6 +208,9 @@ pub(crate) struct Rule {
     pub applies_to: AppliesTo,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// What the tool-call journal makes of a call this rule matches (see the module docs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<crate::crew::journal::Class>,
 }
 
 /// A policy file: `{version, rules}`.

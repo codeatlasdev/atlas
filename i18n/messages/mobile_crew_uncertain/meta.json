@@ -1,0 +1,6 @@
+{
+	"mobile_crew_uncertain_body": "Explanation under the title of the uncertain-call card, above the list of commands.",
+	"mobile_crew_uncertain_happened": "Button of the uncertain-call card: the owner says the calls took effect, so the agent must not repeat them.",
+	"mobile_crew_uncertain_not_happened": "Button of the uncertain-call card: the owner says the calls did not take effect, so the agent may do them again.",
+	"mobile_crew_uncertain_title": "Title of the card shown after a server restart cut short calls that act outside the work tree (a push, a pull request, an API write)."
+}

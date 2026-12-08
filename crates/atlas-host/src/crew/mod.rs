@@ -10,6 +10,7 @@
 //! | `engine`    | the conversational engines (omp, claude, codex, opencode)                   |
 //! | `attachments` | images on a task: caps, type check, storage, the agent's copy             |
 //! | `store`     | on-disk definitions, task logs, secrets, usage (`<hostd dir>/crew/<id>/`)   |
+//! | `journal`   | the tool calls of each task on disk, and what a restart does about the ones left open |
 //! | `triggers`  | webhook, GitHub, file, service, crewmate-chain and schedule triggers        |
 //! | `capture`   | the `capture` tool: Playwright screenshots of a URL, widths x themes x engines |
 //! | `locate`    | the `locate` tool: which route, component and selector draw a region of a screenshot |
@@ -35,6 +36,7 @@ pub(crate) mod events;
 pub(crate) mod github;
 pub(crate) mod gitrun;
 pub(crate) mod handlers;
+pub(crate) mod journal;
 pub(crate) mod leftovers;
 pub(crate) use handlers::groups;
 mod hub;

@@ -80,6 +80,18 @@ pub(super) async fn run_one_conversational(
 
     // A task parked on an action when hostd stopped keeps waiting (it is not running again).
     let waiting = recovered_wait(&task);
+    // A restart left external calls open that nothing can check: the owner says whether they happened (`uncertain`).
+    let decided = if waiting {
+        Default::default()
+    } else {
+        match super::uncertain::before_run(hub, crewmate, &mut task).await {
+            Some(decided) => decided,
+            None => {
+                triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+                return;
+            }
+        }
+    };
     // A slot for the agent, then mark running. A task cancelled while it prepared or waited for a slot never gets
     // its agent: the store has the cancel (#292). If running cannot be stored the task is failed (clients told) and
     // nothing starts.
@@ -132,17 +144,19 @@ pub(super) async fn run_one_conversational(
         triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return;
     }
-    let first = if task.resumed
+    let continues_session = task.resumed
         && hub
             .crew
             .store
             .load_session(&crewmate.id)
             .session_id
-            .is_some()
-    {
-        resume_prompt(&task.prompt)
+            .is_some();
+    // What the journal says about the external calls of earlier runs: after the prompt (never before the task text).
+    let note = super::uncertain::note_for(hub, crewmate, &task, !continues_session, &decided);
+    let first = if continues_session {
+        format!("{}{note}", resume_prompt(&task.prompt))
     } else {
-        full_prompt
+        format!("{full_prompt}{note}")
     };
     match turn.run(&mut task, &first).await {
         Ok((reply, usage, env)) => {
@@ -216,13 +230,43 @@ impl Turn<'_> {
         // `cancel_with` stores `Cancelled` before it looks the handle up, so one that landed before
         // this registration is seen here instead of being lost.
         let cancel = engine::TurnCancel::new();
+        // Calls an earlier turn left open are not running any more: this turn's ends are for this turn's starts.
+        hub.crew.journal.forget(&task_id);
         let _registered = TurnRegistration::new(hub, &task_id, cancel.clone());
         if was_cancelled(hub, &crewmate.id, &task_id) {
             cancel.fire();
         }
         // The turn's own copy of the task, which its steps are added to as the engine reports tool calls.
         let live = parking_lot::Mutex::new(task.clone());
-        let tools = |tool: &str, args: &serde_json::Value, output: &str, is_error: bool| {
+        let work_dir = std::path::Path::new(self.work_dir);
+        let tools = |ev: engine::ToolEvent<'_>| {
+            // The journal first: a call that is about to run is on disk before it does (`crew::journal`).
+            let (id, tool, args, output, is_error) = match ev {
+                engine::ToolEvent::Started { id, tool, input } => {
+                    return crate::crew::journal::feed::engine_started(
+                        hub,
+                        &crewmate.id,
+                        &task_id,
+                        work_dir,
+                        (id, tool, input),
+                    );
+                }
+                engine::ToolEvent::Finished {
+                    id,
+                    tool,
+                    input,
+                    output,
+                    failed,
+                } => (id, tool, input, output, failed),
+            };
+            crate::crew::journal::feed::engine_finished(
+                hub,
+                &crewmate.id,
+                &task_id,
+                work_dir,
+                (id, tool, args),
+                (output, is_error),
+            );
             hub.crew
                 .tape
                 .record_finished(&task_id, tool, args, output, is_error);

@@ -186,6 +186,7 @@ pub(super) fn finish_task(
     task.finished_at = Some(now_s());
     // Every ending lands here: the commands of this run are no evidence for any other.
     hub.crew.tape.forget(&task.id);
+    hub.crew.journal.forget(&task.id);
     // Its grants end with it: the next task asks again.
     hub.crew
         .approvals

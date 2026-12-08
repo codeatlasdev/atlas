@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
-use super::{ToolSink, TurnCtx, TurnResult, launch, program};
+use super::{ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program};
 
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mut cmd = ctx.command(&program("opencode"));
@@ -125,10 +125,11 @@ fn tool_call(line: &str, sink: &ToolSink<'_>) {
         _ => return,
     };
     let output = state["output"].as_str().or(state["error"].as_str());
-    sink(
-        tool.as_str().unwrap_or_default(),
-        &state["input"],
-        output.unwrap_or_default(),
+    sink(ToolEvent::Finished {
+        id: ev["part"]["id"].as_str().unwrap_or_default(),
+        tool: tool.as_str().unwrap_or_default(),
+        input: &state["input"],
+        output: output.unwrap_or_default(),
         failed,
-    );
+    });
 }

@@ -60,6 +60,8 @@ export type TaskAction =
 	| { kind: "add_trigger"; trigger: Trigger["kind"]; prompt: string; reason: string }
 	| { kind: "refused"; reasons: string[] }
 	| { kind: "prove_ui"; reason: string }
+	/** A restart cut short calls that act outside the work tree and nothing can check; the owner answers `happened` or `not_happened`. */
+	| { kind: "uncertain_call"; reason: string; calls: { call_id: string; tool: string; summary: string }[] }
 	/** A card kind a newer crew server sent that this build does not know (`wire.ts` maps it). */
 	| { kind: "unknown" };
 

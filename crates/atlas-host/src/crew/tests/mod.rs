@@ -165,6 +165,8 @@ mod tasks;
 #[cfg(unix)]
 mod telegram;
 #[cfg(unix)]
+mod tool_journal;
+#[cfg(unix)]
 mod triggers;
 #[cfg(unix)]
 mod uigate;

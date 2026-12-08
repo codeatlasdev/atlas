@@ -652,7 +652,7 @@ impl Reply {
 
 /// Where the crewmate's agent works: its project's tree, else its `workdir`, else its own folder (the same
 /// answer `runner::prompt::prepare_work_dir` gives). `task_id`: the task whose tree it is, `None` for the crewmate's.
-fn work_dir_of(hub: &Hub, c: &Crewmate, task_id: Option<&str>) -> PathBuf {
+pub(crate) fn work_dir_of(hub: &Hub, c: &Crewmate, task_id: Option<&str>) -> PathBuf {
     match (&c.project, &c.workdir) {
         (None, Some(w)) => PathBuf::from(w),
         _ => project::task_tree(
@@ -661,6 +661,31 @@ fn work_dir_of(hub: &Hub, c: &Crewmate, task_id: Option<&str>) -> PathBuf {
             task_id,
             hub.crew.store.isolated(&c.id).as_ref(),
         ),
+    }
+}
+
+/// The policy key of the crewmate's Git project (`policy::project_key`).
+pub(crate) fn project_key_of(c: &Crewmate) -> Option<String> {
+    match &c.project {
+        Some(ProjectRef::Git { url, .. }) => policy::project_key(url),
+        _ => None,
+    }
+}
+
+/// Who a policy rule judges a call of `task` for.
+pub(crate) fn who_of<'a>(
+    c: &'a Crewmate,
+    task: Option<&Task>,
+    project: Option<&'a str>,
+) -> Who<'a> {
+    Who {
+        origin: task.map_or(policy::Origin::Owner, Task::origin),
+        engine: c
+            .engine
+            .as_ref()
+            .map_or(c.agent.as_str(), |e| e.kind.as_str()),
+        crewmate: &c.id,
+        project,
     }
 }
 
@@ -686,20 +711,10 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
     };
     let policy = || {
         let c = crewmate.as_ref()?;
-        let project = match &c.project {
-            Some(ProjectRef::Git { url, .. }) => policy::project_key(url),
-            _ => None,
-        };
-        let who = Who {
-            origin: task.as_ref().map_or(policy::Origin::Owner, Task::origin),
-            engine: c
-                .engine
-                .as_ref()
-                .map_or(c.agent.as_str(), |e| e.kind.as_str()),
-            crewmate: &c.id,
-            project: project.as_deref(),
-        };
-        hub.crew.policy.verdict(&who, &call)
+        let project = project_key_of(c);
+        hub.crew
+            .policy
+            .verdict(&who_of(c, task.as_ref(), project.as_deref()), &call)
     };
     classify_under(policy, mode, &call, |key| {
         hub.crew

@@ -8,7 +8,7 @@ use crate::crew::store::{CrewmateSession, UsageRecord};
 use crate::paths;
 
 use super::launch::McpServer;
-use super::{ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text};
+use super::{ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text};
 use crate::crew::spawn::layout;
 
 /// The most of the reply file hostd reads from a crewmate's tree.
@@ -142,7 +142,8 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     })
 }
 
-/// Tell `sink` of the tool call a finished `item.completed` event is. Codex's item types: a shell command
+/// Tell `sink` of the tool call an `item.started` (a shell command, an MCP call) or a finished `item.completed` event
+/// is. Codex's item types: a shell command
 /// (`command_execution`, reported as `Bash`, the name its hooks give it), a patch (`file_change`, as
 /// `apply_patch`), an MCP call (`mcp__<server>__<tool>`) and a web search; messages, reasoning and the plan
 /// are not tool calls.
@@ -150,20 +151,39 @@ fn tool_call(line: &str, sink: &ToolSink<'_>) {
     let Ok(ev) = serde_json::from_str::<Value>(line) else {
         return;
     };
+    let item = &ev["item"];
+    let id = item["id"].as_str().unwrap_or_default();
+    if ev["type"] == "item.started" {
+        // The call is about to run: only the two kinds that run something the agent cannot take back.
+        match item["type"].as_str() {
+            Some("command_execution") => sink(ToolEvent::Started {
+                id,
+                tool: "Bash",
+                input: &json!({"command": unwrap_shell(item["command"].as_str().unwrap_or_default())}),
+            }),
+            Some("mcp_tool_call") => sink(ToolEvent::Started {
+                id,
+                tool: &mcp_name(item),
+                input: &item["arguments"],
+            }),
+            _ => {}
+        }
+        return;
+    }
     if ev["type"] != "item.completed" {
         return;
     }
-    let item = &ev["item"];
     let status_failed = matches!(item["status"].as_str(), Some("failed" | "declined"));
     match item["type"].as_str() {
         Some("command_execution") => {
             let failed = status_failed || item["exit_code"].as_i64().is_some_and(|c| c != 0);
-            sink(
-                "Bash",
-                &json!({"command": unwrap_shell(item["command"].as_str().unwrap_or_default())}),
-                item["aggregated_output"].as_str().unwrap_or_default(),
+            sink(ToolEvent::Finished {
+                id,
+                tool: "Bash",
+                input: &json!({"command": unwrap_shell(item["command"].as_str().unwrap_or_default())}),
+                output: item["aggregated_output"].as_str().unwrap_or_default(),
                 failed,
-            );
+            });
         }
         Some("file_change") => {
             let changes = item["changes"].as_array().map_or(&[][..], Vec::as_slice);
@@ -180,24 +200,46 @@ fn tool_call(line: &str, sink: &ToolSink<'_>) {
                 .join("\n");
             let input =
                 json!({"path": changes.first().map(|c| c["path"].clone()), "changes": changes});
-            sink("apply_patch", &input, &output, status_failed);
+            sink(ToolEvent::Finished {
+                id,
+                tool: "apply_patch",
+                input: &input,
+                output: &output,
+                failed: status_failed,
+            });
         }
         Some("mcp_tool_call") => {
-            let name = format!(
-                "mcp__{}__{}",
-                item["server"].as_str().unwrap_or_default(),
-                item["tool"].as_str().unwrap_or_default()
-            );
             let failed = status_failed || item["error"].is_object();
             let output = match item["error"]["message"].as_str() {
                 Some(m) => m.to_string(),
                 None => tool_result_text(&item["result"]),
             };
-            sink(&name, &item["arguments"], &output, failed);
+            sink(ToolEvent::Finished {
+                id,
+                tool: &mcp_name(item),
+                input: &item["arguments"],
+                output: &output,
+                failed,
+            });
         }
-        Some("web_search") => sink("web_search", &json!({"query": item["query"]}), "", false),
+        Some("web_search") => sink(ToolEvent::Finished {
+            id,
+            tool: "web_search",
+            input: &json!({"query": item["query"]}),
+            output: "",
+            failed: false,
+        }),
         _ => {}
     }
+}
+
+/// `mcp__<server>__<tool>`, the name a hook gives an MCP call.
+fn mcp_name(item: &Value) -> String {
+    format!(
+        "mcp__{}__{}",
+        item["server"].as_str().unwrap_or_default(),
+        item["tool"].as_str().unwrap_or_default()
+    )
 }
 
 /// The command a model wrote, from the `<shell> -lc '<command>'` line codex reports it as, so the step and

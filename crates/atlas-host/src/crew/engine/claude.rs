@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
-use super::{ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text};
+use super::{ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text};
 
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mcp_config_path = write_mcp_config(&ctx)?;
@@ -128,6 +128,11 @@ fn tool_calls(line: &str, started: &mut BTreeMap<String, (String, Value)>, sink:
             for b in blocks.filter(|b| b["type"] == "tool_use") {
                 let id = b["id"].as_str().unwrap_or_default().to_string();
                 let name = b["name"].as_str().unwrap_or_default().to_string();
+                sink(ToolEvent::Started {
+                    id: &id,
+                    tool: &name,
+                    input: &b["input"],
+                });
                 started.insert(id, (name, b["input"].clone()));
             }
         }
@@ -136,7 +141,13 @@ fn tool_calls(line: &str, started: &mut BTreeMap<String, (String, Value)>, sink:
                 let id = b["tool_use_id"].as_str().unwrap_or_default();
                 if let Some((name, input)) = started.remove(id) {
                     let failed = b["is_error"].as_bool() == Some(true);
-                    sink(&name, &input, &tool_result_text(&b["content"]), failed);
+                    sink(ToolEvent::Finished {
+                        id,
+                        tool: &name,
+                        input: &input,
+                        output: &tool_result_text(&b["content"]),
+                        failed,
+                    });
                 }
             }
         }

@@ -281,6 +281,55 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         title: 'Could not prove this UI work',
         reasons: [if (action.reason != null) action.reason!],
       ),
+      'uncertain_call' => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.l10n.mobile_crew_uncertain_title,
+            style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+              fontWeight: FontWeight.w600,
+              color: AtlasColors.of(context).text,
+            ),
+          ),
+          const SizedBox(height: Space.sm),
+          Text(
+            context.l10n.mobile_crew_uncertain_body,
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: AtlasColors.of(context).muted),
+          ),
+          const SizedBox(height: Space.sm),
+          for (final call in action.uncertainCalls)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Text(
+                call,
+                style: Theme.of(context).textTheme.bodySmall!.copyWith(
+                  fontFamily: 'monospace',
+                  color: AtlasColors.of(context).text,
+                ),
+              ),
+            ),
+          const SizedBox(height: Space.md),
+          Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: [
+              WarnPillButton(
+                label: context.l10n.mobile_crew_uncertain_happened,
+                onPressed: busy ? null : () => _submit('happened'),
+              ),
+              OutlinePillButton(
+                label: context.l10n.mobile_crew_uncertain_not_happened,
+                onPressed: busy ? null : () => _submit('not_happened'),
+              ),
+              OutlinePillButton(
+                label: 'Cancel task',
+                onPressed: busy ? null : _cancel,
+              ),
+            ],
+          ),
+        ],
+      ),
       // A card a newer crew server added: nothing to answer here, the task can still be cancelled.
       _ => Column(
         crossAxisAlignment: CrossAxisAlignment.start,

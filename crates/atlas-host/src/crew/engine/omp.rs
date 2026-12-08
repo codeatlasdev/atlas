@@ -178,17 +178,26 @@ async fn drive_rpc(
             Some("tool_execution_start") => {
                 let id = val["toolCallId"].as_str().unwrap_or_default().to_string();
                 let name = val["toolName"].as_str().unwrap_or_default().to_string();
-                started.insert(id, (name, val.get("args").cloned().unwrap_or(Value::Null)));
+                let args = val.get("args").cloned().unwrap_or(Value::Null);
+                if let Some(sink) = tools {
+                    sink(super::ToolEvent::Started {
+                        id: &id,
+                        tool: &name,
+                        input: &args,
+                    });
+                }
+                started.insert(id, (name, args));
             }
             Some("tool_execution_end") => {
                 let id = val["toolCallId"].as_str().unwrap_or_default();
                 if let (Some(sink), Some((name, args))) = (tools, started.remove(id)) {
-                    sink(
-                        &name,
-                        &args,
-                        &tool_result_text(&val["result"]),
-                        val["isError"].as_bool() == Some(true),
-                    );
+                    sink(super::ToolEvent::Finished {
+                        id,
+                        tool: &name,
+                        input: &args,
+                        output: &tool_result_text(&val["result"]),
+                        failed: val["isError"].as_bool() == Some(true),
+                    });
                 }
             }
             Some("agent_end") => {
@@ -427,10 +436,19 @@ mod tests {
     #[tokio::test]
     async fn the_rpc_stream_reports_every_finished_tool_with_its_output() {
         let seen: Mutex<Vec<(String, Value, String, bool)>> = Mutex::new(vec![]);
-        let sink = |tool: &str, args: &Value, out: &str, err: bool| {
-            seen.lock()
-                .unwrap()
-                .push((tool.into(), args.clone(), out.into(), err));
+        let sink = |ev: super::super::ToolEvent<'_>| {
+            if let super::super::ToolEvent::Finished {
+                tool,
+                input,
+                output,
+                failed,
+                ..
+            } = ev
+            {
+                seen.lock()
+                    .unwrap()
+                    .push((tool.into(), input.clone(), output.into(), failed));
+            }
         };
         let mut stdin = tokio::io::sink();
         let (reply, session_file, _) = drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink))
@@ -453,8 +471,17 @@ mod tests {
     async fn a_claim_is_proven_by_an_rpc_stream_and_not_by_a_failed_call() {
         use crate::crew::runner::{Tape, guard_strip_unproven};
         let tape = Tape::default();
-        let sink = |tool: &str, args: &Value, out: &str, err: bool| {
-            tape.record_finished("t1", tool, args, out, err)
+        let sink = |ev: super::super::ToolEvent<'_>| {
+            if let super::super::ToolEvent::Finished {
+                tool,
+                input,
+                output,
+                failed,
+                ..
+            } = ev
+            {
+                tape.record_finished("t1", tool, input, output, failed)
+            }
         };
         let mut stdin = tokio::io::sink();
         drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink))

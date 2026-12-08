@@ -22,6 +22,10 @@
 #   E2E_MESS                 leaves its work tree the way a careless task does: on another branch, with a new file
 #   E2E_LOOK                 answers `look: <branch> <lines of git status --porcelain>`: what the tree looked like when it
 #                            started (a task starts on its base, clean)
+#   E2E_PR                  the agent runs `gh pr create` (the stream says so, and the script records the effect in
+#                            $HOME/e2e-pr/calls) and hangs on `sleep 31340`. A run whose prompt says an earlier call is
+#                            uncertain ("Outcome unknown", the journal's recovery turn) checks instead of creating again, and
+#                            answers `pr <creates> <lists>`
 # `sleep <n>` is how the script finds the process tree on the server.
 if [ "$1" = auth ]; then
   # Like the real engine, it runs the hooks of the user's own config at startup (a SessionStart hook).
@@ -110,6 +114,21 @@ case "$prompt" in
   *E2E_HANG_ONCE*)
     case "$prompt" in *"was interrupted"*) reply "fake-claude resumed"; exit 0 ;; esac
     n=$(arg_of E2E_HANG_ONCE)
+    ;;
+  *E2E_PR*)
+    state=$HOME/e2e-pr
+    mkdir -p "$state"
+    case "$prompt" in
+      *"Outcome unknown"*"gh pr create"*)
+        echo list >>"$state/calls"
+        reply "pr $(grep -c create "$state/calls") $(grep -c list "$state/calls")"
+        exit 0
+        ;;
+    esac
+    # The tool call the stream reports, then its effect, then the crash window: hostd is restarted while it hangs.
+    printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_e2e","name":"Bash","input":{"command":"gh pr create --head crew/e2e --title e2e"}}]}}\n'
+    echo create >>"$state/calls"
+    n=31340
     ;;
   *E2E_MESS*)
     git checkout -q -b e2e-stray && echo wip >e2e-notes.txt

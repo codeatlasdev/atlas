@@ -114,6 +114,14 @@ fn task_action_fixture_is_real_payload() {
             reason: "Could not prove it: this is a UI task and the agent attached 1 of 2 captures."
                 .to_string(),
         },
+        TaskAction::UncertainCall {
+            reason: crate::crew::store::UNCERTAIN_REASON.to_string(),
+            calls: vec![crate::crew::store::UncertainCall {
+                call_id: "toolu_01".to_string(),
+                tool: "Bash".to_string(),
+                summary: "gh api -X POST repos/o/r/issues -f title=Bug".to_string(),
+            }],
+        },
     ];
     let json = serde_json::to_string_pretty(&actions).expect("serialize actions");
     // The file the phone's contract test reads; a cwd-relative path made cargo (cwd = this crate) write and

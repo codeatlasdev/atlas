@@ -1,0 +1,348 @@
+//! The class of a tool call (open question Q12): `read`, `write`, or `external`, an action that reaches outside the
+//! work tree and cannot be taken back by resetting it.
+//!
+//! The built-in list of external actions, read from the commands a call runs (`policy::command`: through wrappers,
+//! `sh -c`, `git -C`, package scripts):
+//!
+//! | action            | what                                                                          | after a crash        |
+//! |-------------------|-------------------------------------------------------------------------------|----------------------|
+//! | `git_push`        | `git push`                                                                    | repeatable, check    |
+//! | `gh_pr_create`    | `gh pr create`                                                                | check: list the PRs  |
+//! | `gh_pr_merge`     | `gh pr merge`                                                                 | check: view the PR   |
+//! | `gh_pr_comment`   | `gh pr comment`, `gh pr review`, `gh issue comment`                           | check: read comments |
+//! | `gh_issue_create` | `gh issue create`                                                             | check: search        |
+//! | `gh_release_create` | `gh release create`                                                         | check: view          |
+//! | `gh_api_write`    | `gh api` with a method that is not GET (explicit, or implied by a body)       | no known check       |
+//! | `http_write`      | `curl`, `wget`, `http`, `https` with a method that is not GET, or with a body | no known check       |
+//! | `http_put`        | the same with `PUT` or `DELETE`, which repeat without harm                    | repeatable           |
+//! | `ssh`             | `ssh`                                                                         | no known check       |
+//! | `deploy`          | a script or program named `deploy...` (`bun run deploy:prod`, `./deploy.sh`)  | no known check       |
+//! | `label`           | a call a policy rule labels `class: external` (`policy::rule::Rule::class`)   | no known check       |
+//!
+//! A call that is not external is a `write` when it can change a file or run a program, and a `read` when it only
+//! looks (the read tools, a command line of read-only programs). The split between those two only informs; recovery
+//! acts on `external` alone.
+
+use super::Class;
+use crate::crew::approval::{self, Call};
+use crate::crew::policy::command::{Cmd, RUNNERS, Reading, read_call};
+use crate::crew::policy::matching::GhApi;
+
+/// What the call is, and for an external call which action of the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Kind {
+    pub class: Class,
+    /// The built-in action of an external call; `None` otherwise.
+    pub action: Option<&'static str>,
+    /// The command that is external (the first of them), for the line a person reads. Never longer than
+    /// [`MAX_SUMMARY`] characters, one line.
+    pub summary: Option<String>,
+}
+
+/// The longest summary kept.
+pub(crate) const MAX_SUMMARY: usize = 200;
+
+/// The action a policy label makes of a call no built-in names.
+pub(crate) const LABELLED: &str = "label";
+
+/// Classify `call` with no feed around it (the tests: [`super::feed`] reads the commands itself, to label after them).
+#[cfg(test)]
+pub(crate) fn classify(call: &Call, label: Option<Class>) -> Kind {
+    classify_reading(call, &commands(call), label)
+}
+
+/// The commands of a call that runs one: its input has a `command` or `cmd` (a string, or an argv). Any other call
+/// (a read tool, an MCP tool, an edit) runs no command, whatever text it carries: a `grep` for `git push` is not one.
+pub(crate) fn commands(call: &Call) -> Reading {
+    let shell = ["command", "cmd"]
+        .iter()
+        .any(|k| call.input[*k].is_string() || call.input[*k].is_array());
+    if shell {
+        read_call(call)
+    } else {
+        Reading::default()
+    }
+}
+
+pub(crate) fn classify_reading(call: &Call, reading: &Reading, label: Option<Class>) -> Kind {
+    let external = reading
+        .cmds
+        .iter()
+        .find_map(|c| external_action(c).map(|a| (a, c)));
+    if let Some((action, cmd)) = external {
+        return Kind {
+            class: Class::External,
+            action: Some(action),
+            summary: Some(summarize(&cmd.argv.join(" "))),
+        };
+    }
+    let base = base_class(call, reading);
+    let class = label.map_or(base, |l| l.max(base));
+    if class == Class::External {
+        // A rule said so; the summary is what the call ran, or its tool.
+        let summary = reading
+            .cmds
+            .first()
+            .map(|c| c.argv.join(" "))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| call.tool.to_string());
+        return Kind {
+            class,
+            action: Some(LABELLED),
+            summary: Some(summarize(&summary)),
+        };
+    }
+    Kind {
+        class,
+        action: None,
+        summary: None,
+    }
+}
+
+/// One line, bounded.
+pub(crate) fn summarize(text: &str) -> String {
+    let one: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let one = one.trim();
+    if one.chars().count() <= MAX_SUMMARY {
+        return one.to_string();
+    }
+    let cut: String = one.chars().take(MAX_SUMMARY).collect();
+    format!("{cut}...")
+}
+
+/// Tools that only look.
+const READ_TOOLS: [&str; 14] = [
+    "read",
+    "grep",
+    "glob",
+    "ls",
+    "find",
+    "search",
+    "lsp",
+    "web_search",
+    "websearch",
+    "web_fetch",
+    "webfetch",
+    "notebookread",
+    "fetch",
+    "ask_user",
+];
+
+fn base_class(call: &Call, reading: &Reading) -> Class {
+    let tool = call.tool.to_ascii_lowercase();
+    if approval::is_edit_tool(&tool) {
+        return Class::Write;
+    }
+    if READ_TOOLS.contains(&tool.as_str()) {
+        return Class::Read;
+    }
+    if !reading.cmds.is_empty()
+        && reading
+            .cmds
+            .iter()
+            .all(|c| c.redirects.is_empty() && read_only(c))
+    {
+        return Class::Read;
+    }
+    Class::Write
+}
+
+/// A command that only looks.
+fn read_only(c: &Cmd) -> bool {
+    let program = c.program();
+    let sub = c.argv.get(1).map(String::as_str).unwrap_or_default();
+    match program.as_str() {
+        "ls" | "cat" | "head" | "tail" | "wc" | "grep" | "rg" | "fd" | "pwd" | "echo" | "which"
+        | "stat" | "file" | "du" | "df" | "tree" | "sort" | "uniq" | "diff" | "cut" | "tr"
+        | "true" | "env" | "printenv" | "whoami" | "date" | "uname" | "basename" | "dirname" => {
+            true
+        }
+        "find" => !c
+            .argv
+            .iter()
+            .any(|a| matches!(a.as_str(), "-exec" | "-execdir" | "-delete" | "-ok")),
+        "git" => matches!(
+            sub,
+            "status" | "diff" | "log" | "show" | "rev-parse" | "ls-files" | "ls-remote" | "blame"
+        ),
+        "gh" => {
+            let verb = c.argv.get(2).map(String::as_str).unwrap_or_default();
+            matches!(sub, "pr" | "issue" | "run" | "repo" | "release")
+                && matches!(verb, "view" | "list" | "status" | "checks" | "diff")
+        }
+        _ => false,
+    }
+}
+
+/// The built-in external action a command is, if it is one.
+pub(crate) fn external_action(c: &Cmd) -> Option<&'static str> {
+    let program = c.program();
+    let word = |i: usize| c.argv.get(i).map(String::as_str).unwrap_or_default();
+    match program.as_str() {
+        "git" => (word(1) == "push").then_some("git_push"),
+        "gh" => gh(c),
+        "curl" => http_method(&curl_method(c)),
+        "wget" => http_method(&wget_method(c)),
+        "http" | "https" | "xh" | "xhs" => http_method(&httpie_method(c)),
+        "ssh" => (c.argv.len() > 1 && !matches!(word(1), "-V" | "-Q")).then_some("ssh"),
+        _ => deploy(c, &program),
+    }
+}
+
+fn gh(c: &Cmd) -> Option<&'static str> {
+    let word = |i: usize| c.argv.get(i).map(String::as_str).unwrap_or_default();
+    match (word(1), word(2)) {
+        ("pr", "create") => Some("gh_pr_create"),
+        ("pr", "merge") => Some("gh_pr_merge"),
+        ("pr", "comment" | "review") | ("issue", "comment") => Some("gh_pr_comment"),
+        ("issue", "create") => Some("gh_issue_create"),
+        ("release", "create") => Some("gh_release_create"),
+        ("api", _) => {
+            let args: Vec<&str> = c.argv[2..].iter().map(String::as_str).collect();
+            let api = GhApi::read(&args);
+            if !api.sends() {
+                return None;
+            }
+            // PUT and DELETE say the same thing twice.
+            Some(match api.method.as_deref() {
+                Some("PUT" | "DELETE") => "http_put",
+                _ => "gh_api_write",
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The method an HTTP client is asked to send: `None` for a read.
+fn http_method(method: &Option<String>) -> Option<&'static str> {
+    match method.as_deref() {
+        None | Some("GET" | "HEAD" | "OPTIONS") => None,
+        Some("PUT" | "DELETE") => Some("http_put"),
+        Some(_) => Some("http_write"),
+    }
+}
+
+/// curl: `-X`, `--request` (also `-XPOST`, `--request=POST`), else POST when a body is given.
+fn curl_method(c: &Cmd) -> Option<String> {
+    let mut method = None;
+    let mut body = false;
+    let mut args = c.argv.iter().skip(1).map(String::as_str);
+    while let Some(a) = args.next() {
+        if a == "-X" || a == "--request" {
+            method = args.next().map(str::to_ascii_uppercase);
+        } else if let Some(m) = a.strip_prefix("--request=") {
+            method = Some(m.to_ascii_uppercase());
+        } else if let Some(m) = a
+            .strip_prefix("-X")
+            .filter(|m| !m.is_empty() && !a.starts_with("--"))
+        {
+            method = Some(m.to_ascii_uppercase());
+        } else if matches!(
+            a,
+            "-d" | "--data"
+                | "--data-raw"
+                | "--data-binary"
+                | "--data-urlencode"
+                | "--data-ascii"
+                | "--json"
+                | "-F"
+                | "--form"
+                | "--form-string"
+                | "-T"
+                | "--upload-file"
+        ) || [
+            "--data=",
+            "--data-raw=",
+            "--data-binary=",
+            "--json=",
+            "--form=",
+            "--upload-file=",
+        ]
+        .iter()
+        .any(|p| a.starts_with(p))
+            || (a.starts_with("-d") && a.len() > 2 && !a.starts_with("--"))
+        {
+            body = true;
+        } else if matches!(a, "-I" | "--head") {
+            method.get_or_insert_with(|| "HEAD".to_string());
+        }
+    }
+    method.or_else(|| body.then(|| "POST".to_string()))
+}
+
+/// wget: `--method=X`, else POST when `--post-data`, `--post-file`, `--body-data` or `--body-file` is given.
+fn wget_method(c: &Cmd) -> Option<String> {
+    let mut method = None;
+    let mut body = false;
+    let mut args = c.argv.iter().skip(1).map(String::as_str);
+    while let Some(a) = args.next() {
+        if a == "--method" {
+            method = args.next().map(str::to_ascii_uppercase);
+        } else if let Some(m) = a.strip_prefix("--method=") {
+            method = Some(m.to_ascii_uppercase());
+        } else if ["--post-data", "--post-file", "--body-data", "--body-file"]
+            .iter()
+            .any(|p| a == *p || a.starts_with(&format!("{p}=")))
+        {
+            body = true;
+        }
+    }
+    method.or_else(|| body.then(|| "POST".to_string()))
+}
+
+/// httpie (`http`, `https`) and xh: a method word before the URL, else POST when a request item carries data.
+fn httpie_method(c: &Cmd) -> Option<String> {
+    let mut method = None;
+    let mut data = false;
+    let mut seen_url = false;
+    for a in c.argv.iter().skip(1).map(String::as_str) {
+        if a.starts_with('-') {
+            continue;
+        }
+        if !seen_url {
+            if method.is_none()
+                && matches!(
+                    a,
+                    "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"
+                )
+            {
+                method = Some(a.to_string());
+                continue;
+            }
+            seen_url = true;
+            continue;
+        }
+        // `key=value`, `key:=json`, `key@file`: data. `Header:value` and `key==value` are not.
+        if (a.contains('=') && !a.contains("==")) || a.contains(":=") || a.contains('@') {
+            data = true;
+        }
+    }
+    method.or_else(|| data.then(|| "POST".to_string()))
+}
+
+/// A deploy: a program named `deploy...`, `make deploy`, or a package script named `deploy`, `deploy:x`, `deploy-x`.
+fn deploy(c: &Cmd, program: &str) -> Option<&'static str> {
+    let deployish = |w: &str| {
+        let w = w.rsplit('/').next().unwrap_or(w).to_ascii_lowercase();
+        let stem = w.split('.').next().unwrap_or(&w);
+        stem == "deploy"
+            || ["deploy:", "deploy-", "deploy_"]
+                .iter()
+                .any(|p| stem.starts_with(p))
+    };
+    if deployish(program) {
+        return Some("deploy");
+    }
+    let word = |i: usize| c.argv.get(i).map(String::as_str).unwrap_or_default();
+    let target = if RUNNERS.contains(&program) {
+        if word(1) == "run" { word(2) } else { word(1) }
+    } else if program == "make" || program == "just" {
+        word(1)
+    } else {
+        return None;
+    };
+    deployish(target).then_some("deploy")
+}

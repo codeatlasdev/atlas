@@ -37,5 +37,16 @@
   {
     "kind": "prove_ui",
     "reason": "Could not prove it: this is a UI task and the agent attached 1 of 2 captures."
+  },
+  {
+    "kind": "uncertain_call",
+    "reason": "outcome_unknown",
+    "calls": [
+      {
+        "call_id": "toolu_01",
+        "tool": "Bash",
+        "summary": "gh api -X POST repos/o/r/issues -f title=Bug"
+      }
+    ]
   }
 ]

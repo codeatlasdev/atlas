@@ -289,8 +289,26 @@ pub async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
 
 // ─── Test helpers ─────────────────────────────────────────────────────────────
 
-/// A finished tool call of a turn: `(tool name, its arguments, what it printed, whether it failed)`.
-pub(crate) type ToolSink<'a> = dyn Fn(&str, &serde_json::Value, &str, bool) + Send + Sync + 'a;
+/// What a turn's output says about a tool call. `id` is the engine's own id for the call (the pair of a start and an
+/// end carry the same one).
+pub(crate) enum ToolEvent<'a> {
+    /// The agent is about to run the tool (only the engines whose stream says so before the call ends).
+    Started {
+        id: &'a str,
+        tool: &'a str,
+        input: &'a serde_json::Value,
+    },
+    /// The call ended: its tool, its arguments, what it printed, whether it failed.
+    Finished {
+        id: &'a str,
+        tool: &'a str,
+        input: &'a serde_json::Value,
+        output: &'a str,
+        failed: bool,
+    },
+}
+
+pub(crate) type ToolSink<'a> = dyn Fn(ToolEvent<'_>) + Send + Sync + 'a;
 
 /// Test-only: override all engine dispatching with a fake binary.
 /// Acquire `runner::TEST_BIN_LOCK` before setting to serialise tests.

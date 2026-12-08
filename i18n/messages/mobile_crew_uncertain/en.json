@@ -1,0 +1,6 @@
+{
+	"mobile_crew_uncertain_body": "Atlas cannot tell whether these took effect, and the agent cannot check them. Say what happened, so it does not repeat them or skip them.",
+	"mobile_crew_uncertain_happened": "It happened",
+	"mobile_crew_uncertain_not_happened": "It did not happen",
+	"mobile_crew_uncertain_title": "This task was interrupted in the middle of calls that reach outside its work tree"
+}

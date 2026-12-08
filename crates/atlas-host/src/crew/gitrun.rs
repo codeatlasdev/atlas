@@ -156,6 +156,22 @@ impl Git {
     }
 }
 
+/// The error of a git call that did not succeed: `git error: <stderr>`. Git does not say everything on stderr (`git
+/// commit` with nothing to commit exits 1 and writes to stdout), so with an empty stderr the error is what it printed
+/// and how it ended, never a bare "git error: ".
+pub(super) fn failure(out: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stderr = stderr.trim();
+    if !stderr.is_empty() {
+        return format!("git error: {stderr}");
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    match stdout.trim() {
+        "" => format!("git error: git ended with {}", out.status),
+        said => format!("git error: {said} (git ended with {})", out.status),
+    }
+}
+
 #[cfg(unix)]
 fn request(user: &str, cwd: &Path, args: &[&str], token: Option<String>) -> GitReq {
     GitReq {

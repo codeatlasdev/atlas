@@ -29,8 +29,9 @@ pub(crate) static TEST_PAUSE_AFTER_SPAWN: parking_lot::Mutex<Option<Duration>> =
 
 /// A pause after the task is stored `running` and before its agent is spawned (after the store check that
 /// precedes the spawn), the window in which a cancel finds no session to kill.
-pub(crate) static TEST_PAUSE_BEFORE_SPAWN: parking_lot::Mutex<Option<Duration>> =
-    parking_lot::Mutex::new(None);
+/// Belongs to the hostd of the test that set it (`test_scope`).
+pub(crate) static TEST_PAUSE_BEFORE_SPAWN: crate::crew::test_scope::PerRuntime<Duration> =
+    crate::crew::test_scope::PerRuntime::new();
 
 /// If set, forces the GitHub auth pre-check to return Some(reason).
 pub(crate) static TEST_FORCE_GITHUB_AUTH: parking_lot::Mutex<Option<String>> =

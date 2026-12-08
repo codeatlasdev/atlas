@@ -201,6 +201,15 @@ async fn prepare_work_dir(
                         project::start_task(&p, &git, mirror.as_ref(), &start).await?
                     };
                     for kept in started {
+                        crate::crew::leftovers::record(
+                            &hub.crew.store,
+                            &git,
+                            &p,
+                            &crewmate.id,
+                            &kept,
+                            previous.as_deref().unwrap_or(&task_id),
+                        )
+                        .await;
                         hub.crew.audit.record(
                             Some(&crewmate.id),
                             "leftover_saved",
@@ -211,6 +220,7 @@ async fn prepare_work_dir(
                             }),
                         );
                     }
+                    super::tree::prune_leftovers(hub, &crewmate.id, &p, &git).await;
                 }
                 // A folder of the operator's own: never moved to another branch; brought up to date when it is clean.
                 ProjectRef::Path { .. } => project::refresh_folder(&p, &git).await,

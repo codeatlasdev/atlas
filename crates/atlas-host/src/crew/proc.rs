@@ -81,8 +81,11 @@ pub(crate) async fn run_bounded(
     // The child is waited for without being consumed: its handle stays open until this function returns, so on
     // Windows its pid is still ours (and its creation time readable) when the tree is ended below, whether it
     // exited or the deadline passed. Ending the tree of a consumed child ended whoever held its pid next.
-    let result =
-        tokio::time::timeout(deadline, crate::crew::engine::wait_with_output(&mut child)).await;
+    let result = tokio::time::timeout(
+        deadline,
+        crate::crew::engine::wait_with_output(&mut child, None),
+    )
+    .await;
     // The call is over (or given up on): a helper it left behind must not outlive it.
     tree.kill();
     match result {

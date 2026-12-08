@@ -22,6 +22,47 @@ fn clean_title(raw: &str) -> Option<String> {
     (!t.is_empty() && !t.starts_with("You are ")).then(|| t.to_string())
 }
 
+/// Steps kept on one task: the first ones; the audit keeps every call.
+pub(super) const MAX_STEPS: usize = 50;
+
+/// A tool call as the task's step list shows it: the tool and the first string of its input (a command, a
+/// path), cut at 80 characters, under the task's title. A terminal agent's hook and a headless engine's own
+/// output both become steps through this, so the two read the same.
+pub(super) fn tool_step(
+    tool_name: &str,
+    tool_input: &serde_json::Value,
+    group: Option<String>,
+) -> Step {
+    let target = tool_input
+        .as_object()
+        .and_then(|m| m.values().find_map(|v| v.as_str()))
+        .map(|s| s.chars().take(80).collect::<String>());
+    let text = match target {
+        Some(t) => format!("{tool_name} {t}"),
+        None => tool_name.to_string(),
+    };
+    Step {
+        ts: now_s(),
+        text,
+        group,
+    }
+}
+
+/// Record `step`, the one just pushed on `task.steps`, and tell the clients (`crewmate_task`), so the
+/// working line shows the latest step while it runs. Stored as the step alone: the whole task again for each
+/// of 50 steps was 50 copies of its prompt. A task with no record yet is stored whole.
+pub(super) fn store_step(hub: &Hub, crewmate_id: &str, task: &Task, step: &Step) {
+    if hub
+        .crew
+        .store
+        .append_step(crewmate_id, &task.id, step)
+        .is_err()
+    {
+        let _ = persist(hub, crewmate_id, task);
+    }
+    broadcast_task(hub, crewmate_id, task);
+}
+
 /// Poll agent status events and pty exit to determine the task outcome. `agent_rx` must be
 /// subscribed before the agent was spawned.
 pub(super) async fn wait_for_outcome(
@@ -71,26 +112,15 @@ pub(super) async fn wait_for_outcome(
                     Ok(v) if v["ev"] == "agent_step"
                         && v["pane_key"].as_str() == Some(pane_key) =>
                     {
-                        if steps.len() < 50 {
-                            let tool_name = v["tool_name"].as_str().unwrap_or("?");
-                            let target = v["tool_input"]
-                                .as_object()
-                                .and_then(|m| m.values().find_map(|v| v.as_str()))
-                                .map(|s| s.chars().take(80).collect::<String>());
-                            let text = match target {
-                                Some(t) => format!("{tool_name} {t}"),
-                                None => tool_name.to_string(),
-                            };
-                            let step = Step { ts: now_s(), text, group: task.title.clone() };
+                        if steps.len() < MAX_STEPS {
+                            let step = tool_step(
+                                v["tool_name"].as_str().unwrap_or("?"),
+                                &v["tool_input"],
+                                task.title.clone(),
+                            );
                             steps.push(step.clone());
-                            // Live, not only at the end: the working line shows the latest step while it runs.
-                            // Stored as the step alone: the whole task again for each of 50 steps was 50 copies of
-                            // its prompt. A task with no record yet is stored whole.
                             task.steps = steps.clone();
-                            if hub.crew.store.append_step(crewmate_id, &task.id, &step).is_err() {
-                                let _ = persist(hub, crewmate_id, task);
-                            }
-                            broadcast_task(hub, crewmate_id, task);
+                            store_step(hub, crewmate_id, task, &step);
                             reporting::progress(hub, &task.id, &steps).await;
                         }
                     }

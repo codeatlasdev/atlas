@@ -1,10 +1,11 @@
-//! OpenCode engine — `opencode run --format json --standalone`.
+//! OpenCode engine — `opencode run --format json --standalone`: one JSON event per line (`step_start`,
+//! `tool_use`, `text`, `step_finish`), each carrying its `sessionID` and a `part`.
 
 use serde_json::Value;
 
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
-use super::{TurnCtx, TurnResult, launch, program};
+use super::{ToolSink, TurnCtx, TurnResult, launch, program};
 
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mut cmd = ctx.command(&program("opencode"));
@@ -26,86 +27,108 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         ctx.mcp_server().opencode_config().to_string(),
     );
 
-    let out = launch::output(ctx.exec, cmd, ctx.cancel, "opencode").await?;
+    let mut on_line = |line: &str| {
+        if let Some(sink) = ctx.tools {
+            tool_call(line, sink);
+        }
+    };
+    let out =
+        launch::output_lines(ctx.exec, cmd, ctx.cancel, "opencode", Some(&mut on_line)).await?;
     let (engine, session) = (ctx.engine, ctx.session);
 
     if !out.success() {
         return Err(launch::exit_error("opencode", &out));
     }
 
-    let stdout = out.stdout.as_str();
-
-    // opencode may emit a single JSON object or JSONL; find the result line.
-    // Prefer lines that carry a reply field; fall back to parsing the whole stdout.
-    let result_val: Value = stdout
+    // The reply is the text of the last step that said anything (earlier steps narrate their tool calls); the
+    // final step ends the stream with its text and no `step_finish`. The tokens and the cost are the sum of
+    // the steps that finished.
+    let mut reply = String::new();
+    let mut step_text = String::new();
+    let mut session_id = None;
+    let mut usage = UsageRecord {
+        model: engine.model.clone(),
+        input_tokens: None,
+        output_tokens: None,
+        cache_read: None,
+        cache_write: None,
+        cost_usd: None,
+        duration_ms: None,
+    };
+    let mut any_event = false;
+    let add = |total: &mut Option<u64>, n: Option<u64>| {
+        if let Some(n) = n {
+            *total = Some(total.unwrap_or(0) + n);
+        }
+    };
+    for ev in out
+        .stdout
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .find(|v| {
-            v.get("result").is_some() || v.get("message").is_some() || v.get("text").is_some()
-        })
-        .or_else(|| serde_json::from_str::<Value>(stdout.trim()).ok())
-        .ok_or_else(|| format!("opencode: no JSON in output:\n{stdout}"))?;
-
-    // Reply — try result, message, text in order.
-    let reply = result_val
-        .get("result")
-        .or_else(|| result_val.get("message"))
-        .or_else(|| result_val.get("text"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-
-    // Session id — try session_id, session, id in order; fall back to prior.
-    let new_session_id = result_val
-        .get("session_id")
-        .or_else(|| result_val.get("session"))
-        .or_else(|| result_val.get("id"))
-        .and_then(|v| v.as_str())
-        .map(str::to_string)
-        .or(session.session_id);
-
-    // Usage — check both top-level and nested `usage` object.
-    let usage_obj = result_val.get("usage");
-    let input_tokens = result_val
-        .get("input_tokens")
-        .and_then(|v| v.as_u64())
-        .or_else(|| {
-            usage_obj
-                .and_then(|u| u.get("input_tokens"))
-                .and_then(|v| v.as_u64())
-        });
-    let output_tokens = result_val
-        .get("output_tokens")
-        .and_then(|v| v.as_u64())
-        .or_else(|| {
-            usage_obj
-                .and_then(|u| u.get("output_tokens"))
-                .and_then(|v| v.as_u64())
-        });
-    let cost_usd = result_val.get("cost_usd").and_then(|v| v.as_f64());
-    let duration_ms = result_val.get("duration_ms").and_then(|v| v.as_u64());
-
-    let usage = if input_tokens.is_some() || output_tokens.is_some() || cost_usd.is_some() {
-        Some(UsageRecord {
-            model: engine.model.clone(),
-            input_tokens,
-            output_tokens,
-            cache_read: None,
-            cache_write: None,
-            cost_usd,
-            duration_ms,
-        })
-    } else {
-        None
-    };
+    {
+        session_id = ev["sessionID"].as_str().map(str::to_string).or(session_id);
+        any_event |= ev["type"].is_string();
+        let part = &ev["part"];
+        match ev["type"].as_str() {
+            Some("step_start") => step_text.clear(),
+            Some("text") => step_text.push_str(part["text"].as_str().unwrap_or_default()),
+            Some("step_finish") => {
+                if !step_text.trim().is_empty() {
+                    reply = std::mem::take(&mut step_text);
+                }
+                let t = &part["tokens"];
+                add(&mut usage.input_tokens, t["input"].as_u64());
+                add(&mut usage.output_tokens, t["output"].as_u64());
+                add(&mut usage.cache_read, t["cache"]["read"].as_u64());
+                add(&mut usage.cache_write, t["cache"]["write"].as_u64());
+                if let Some(c) = part["cost"].as_f64() {
+                    usage.cost_usd = Some(usage.cost_usd.unwrap_or(0.0) + c);
+                }
+            }
+            _ => {}
+        }
+    }
+    if !step_text.trim().is_empty() {
+        reply = step_text;
+    }
+    if !any_event {
+        return Err(format!("opencode: no events in output:\n{}", out.stdout));
+    }
 
     Ok(TurnResult {
         reply,
         session: CrewmateSession {
-            session_id: new_session_id,
+            session_id: session_id.or(session.session_id),
             session_file: None,
             created_at: session.created_at,
         },
-        usage,
+        usage: (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage),
     })
+}
+
+/// Tell `sink` of a finished tool call: a `tool_use` event whose part is `completed` or `error` (the
+/// tool's name, its input, and what it printed or the error it ended with).
+fn tool_call(line: &str, sink: &ToolSink<'_>) {
+    let Ok(ev) = serde_json::from_str::<Value>(line) else {
+        return;
+    };
+    if ev["type"] != "tool_use" {
+        return;
+    }
+    let (tool, state) = (&ev["part"]["tool"], &ev["part"]["state"]);
+    // A shell command that exited non-zero is still a `completed` call: its exit code is in the metadata.
+    let failed = match state["status"].as_str() {
+        Some("completed") => state["metadata"]["metadata"]["exit"]
+            .as_i64()
+            .is_some_and(|c| c != 0),
+        Some("error") => true,
+        _ => return,
+    };
+    let output = state["output"].as_str().or(state["error"].as_str());
+    sink(
+        tool.as_str().unwrap_or_default(),
+        &state["input"],
+        output.unwrap_or_default(),
+        failed,
+    );
 }

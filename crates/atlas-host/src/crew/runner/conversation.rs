@@ -10,7 +10,9 @@ use super::action::{
 };
 use super::gate::{Gate, gate_success};
 use super::isolation::Ctx;
-use super::outcome::{finish_task, persist_running, was_cancelled};
+use super::outcome::{
+    MAX_STEPS, finish_task, persist_running, store_step, tool_step, was_cancelled,
+};
 use super::prompt::{Prepared, load_agent_env, prepare_task};
 use super::recover::{recovered_wait, resume_prompt};
 use super::summary::maybe_summarize;
@@ -142,7 +144,7 @@ pub(super) async fn run_one_conversational(
     } else {
         full_prompt
     };
-    match turn.run(&first).await {
+    match turn.run(&mut task, &first).await {
         Ok((reply, usage, env)) => {
             // Check for ATLAS_ACTION in the reply.
             let authors = hub.crew.store.crewmate_authors(&crewmate.id);
@@ -177,9 +179,12 @@ struct Turn<'a> {
 
 impl Turn<'_> {
     /// Run `prompt` as one turn on the stored session, save the new session and the usage, and return
-    /// `(reply, usage, env the turn ran with)`.
+    /// `(reply, usage, env the turn ran with)`. Each tool call the engine's output reports while the turn
+    /// runs becomes a step of `task`, a `tool_call` audit line and a `crewmate_task` push, as a terminal
+    /// agent's hook does; the steps stay on `task` however the turn ends.
     async fn run(
         &self,
+        task: &mut Task,
         prompt: &str,
     ) -> Result<
         (
@@ -215,13 +220,25 @@ impl Turn<'_> {
         if was_cancelled(hub, &crewmate.id, &task_id) {
             cancel.fire();
         }
-        let tools = {
-            let hub_w = hub.crew.hub_arc().map(|h| std::sync::Arc::downgrade(&h));
-            move |tool: &str, args: &serde_json::Value, output: &str, is_error: bool| {
-                if let Some(h) = hub_w.as_ref().and_then(std::sync::Weak::upgrade) {
-                    h.crew
-                        .tape
-                        .record_finished(&task_id, tool, args, output, is_error);
+        // The turn's own copy of the task, which its steps are added to as the engine reports tool calls.
+        let live = parking_lot::Mutex::new(task.clone());
+        let tools = |tool: &str, args: &serde_json::Value, output: &str, is_error: bool| {
+            hub.crew
+                .tape
+                .record_finished(&task_id, tool, args, output, is_error);
+            hub.crew.audit.record(
+                Some(&crewmate.id),
+                "tool_call",
+                serde_json::json!({"task_id": task_id, "tool_name": tool, "tool_input": args}),
+            );
+            let mut t = live.lock();
+            if t.steps.len() < MAX_STEPS {
+                let step = tool_step(tool, args, t.title.clone());
+                t.steps.push(step.clone());
+                store_step(hub, &crewmate.id, &t, &step);
+                if let Some(h) = hub.crew.hub_arc() {
+                    let (id, steps) = (task_id.clone(), t.steps.clone());
+                    tokio::spawn(async move { super::reporting::progress(&h, &id, &steps).await });
                 }
             }
         };
@@ -249,7 +266,10 @@ impl Turn<'_> {
             cancel: &cancel,
             exec: &exec,
         })
-        .await?;
+        .await;
+        // The steps of a turn that failed are the task's too (the engine ran before it failed).
+        task.steps = live.into_inner().steps;
+        let turn = turn?;
         if let Err(e) = hub.crew.store.save_session(&crewmate.id, &turn.session) {
             // The next turn would start a new conversation instead of continuing this one.
             // i18n-ignore: log
@@ -299,7 +319,7 @@ async fn answer_action_turn(
             if task.state != TaskState::Running {
                 running_again(hub, crewmate, task);
             }
-            match turn.run(&follow_up).await {
+            match turn.run(task, &follow_up).await {
                 Ok((reply2, usage2, env2)) => settle_reply(turn, task, reply2, usage2, &env2).await,
                 Err(e) => finish_task(hub, crewmate, task, Err(e), vec![]),
             }

@@ -35,6 +35,7 @@ pub(crate) mod events;
 pub(crate) mod github;
 pub(crate) mod gitrun;
 pub(crate) mod handlers;
+pub(crate) mod leftovers;
 pub(crate) use handlers::groups;
 mod hub;
 pub mod locate;

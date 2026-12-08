@@ -122,11 +122,19 @@ async fn pty_agent_starts_inside_the_crewmate_project() {
     let dir = tmp.path().join("hostd");
     let project = tmp.path().join("proj");
     std::fs::create_dir_all(&project).unwrap();
-    let mark = tmp.path().join("cwd.txt");
+    // The agent binary override is process-wide: a task of another test that runs while it is set runs this script
+    // too, in its own crewmate's folder. Each run writes the folder it ran in under its own task id, so this test
+    // reads its own run and never another's (it read `cwd.txt` and found `<other test>/crew/<id>/work` in the
+    // one-process run, `cargo test --lib -- crew::`).
+    let marks = tmp.path().join("cwd");
+    std::fs::create_dir_all(&marks).unwrap();
     let fake_bin = fake_agent(
         tmp.path(),
         "claude",
-        &format!("pwd -P > '{}'\nexit 3", mark.display()),
+        &format!(
+            "pwd -P > '{}/'\"${{ATLAS_PANE_KEY##*:}}\"\nexit 3",
+            marks.display()
+        ),
     );
     use_agent_bin(&fake_bin);
 
@@ -163,7 +171,7 @@ async fn pty_agent_starts_inside_the_crewmate_project() {
     )
     .await;
 
-    let ran_in = std::fs::read_to_string(&mark).expect("agent ran");
+    let ran_in = std::fs::read_to_string(marks.join(&task_id)).expect("agent ran");
     // Both sides canonical (a temp dir is a symlink on macOS: `/var` is `/private/var`, #597).
     assert_eq!(
         atlas_core::paths::canonical(std::path::Path::new(ran_in.trim())).unwrap(),

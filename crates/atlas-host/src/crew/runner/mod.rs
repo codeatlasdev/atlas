@@ -281,6 +281,21 @@ pub(crate) fn cancel_with(
     task_id: &str,
     reason: Option<&str>,
 ) -> Result<(), String> {
+    // The card of a dropped start has no runner or queue entry: a client from before the card cancels it like any
+    // task, and it ends like a dismiss.
+    if store.task(crewmate_id, task_id).is_some_and(|t| {
+        t.state == TaskState::WaitingAction
+            && matches!(
+                t.action,
+                Some(crate::crew::store::TaskAction::Dropped { .. })
+            )
+    }) {
+        update_task(hub, store, crewmate_id, task_id, |t| {
+            t.state = TaskState::Cancelled;
+            t.finished_at = Some(now_s());
+        });
+        return Ok(());
+    }
     let is_running;
     {
         let mut map = hub.crew.runners.0.lock();

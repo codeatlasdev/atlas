@@ -1,0 +1,5 @@
+{
+	"mobile_crew_dropped_detail": "Inícios descartados: {dropped}. A fila comporta no máximo {cap} tarefas esperando.",
+	"mobile_crew_dropped_dismiss": "Dispensar",
+	"mobile_crew_dropped_title": "A fila está cheia"
+}

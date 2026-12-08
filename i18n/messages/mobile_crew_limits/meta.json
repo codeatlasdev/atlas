@@ -1,0 +1,12 @@
+{
+	"mobile_crew_limits_cooldown": "Label of the cooldown field of an automation in the mobile editor: the shortest time between two runs, typed in minutes",
+	"mobile_crew_limits_missed": "Label of the missed-run policy choice of a schedule or interval automation in the mobile editor: what happens to runs that came due while the server was off",
+	"mobile_crew_limits_missed_catch_up": "Chip of the missed-run policy: one run for each occurrence that was missed, up to a limit",
+	"mobile_crew_limits_missed_run_once": "Chip of the missed-run policy: one run when the server is back, however many were missed (the default)",
+	"mobile_crew_limits_missed_skip": "Chip of the missed-run policy: nothing runs for what was missed, the next run on time does",
+	"mobile_crew_limits_none": "Hint of a limit field left empty in the mobile automation editor: no limit of that kind",
+	"mobile_crew_limits_per_hour": "Label of the hourly cap field of an automation in the mobile editor: at most this many runs start in any hour",
+	"mobile_crew_limits_quiet": "Label of the switch that lets the agent of an automation end with nothing to report and notify nobody",
+	"mobile_crew_limits_quiet_hint": "Hint under the quiet switch in the mobile automation editor",
+	"mobile_crew_limits_title": "Heading of the optional limits section in the mobile automation editor"
+}

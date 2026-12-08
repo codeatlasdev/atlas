@@ -2,7 +2,7 @@
  * Form state of the add / edit automation dialog: the fields of every trigger kind, loading them from an existing
  * trigger, and building the wire `Trigger` back. The dialog and its field components only bind to this.
  */
-import type { Trigger, TriggerKind } from "#lib/crew.ts";
+import type { MissedPolicy, Trigger, TriggerKind } from "#lib/crew.ts";
 import {
 	cronFromSchedule,
 	describeTrigger,
@@ -13,6 +13,14 @@ import {
 } from "#lib/crew/automations.ts";
 
 const WEEKDAYS = [1, 2, 3, 4, 5];
+
+/** The optional limits of an automation (#690): the fields of the wire `Trigger` that are not its kind. */
+export type Limits = {
+	cooldown_s: number | null;
+	max_per_hour: number | null;
+	missed: MissedPolicy | null;
+	quiet_ok: boolean;
+};
 
 export class AutomationForm {
 	kind = $state<TriggerKind>("schedule");
@@ -44,6 +52,16 @@ export class AutomationForm {
 
 	webhookToken = $state("");
 
+	/** Wait between runs, as typed (`null`: empty, no cooldown). */
+	cooldownValue = $state<number | null>(null);
+	cooldownUnit = $state<IntervalUnit>("minutes");
+	/** The cooldown the automation was loaded with, in seconds, and what the fields showed for it. */
+	private cooldownLoaded: { secs: number; value: number | null; unit: IntervalUnit } | null = null;
+	/** The hourly cap, as typed (`null`: empty, no cap). */
+	maxPerHour = $state<number | null>(null);
+	missed = $state<MissedPolicy>("run_once");
+	quietOk = $state(false);
+
 	/** Cron of the schedule kind: the typed one in custom mode, else built from days + time. */
 	readonly scheduleCron = $derived(
 		this.customCronMode
@@ -58,9 +76,26 @@ export class AutomationForm {
 			: "";
 	}
 
+	/** A limit that is typed is a whole number of at least 1 (empty: none). */
+	get limitsValid(): boolean {
+		const ok = (n: number | null) => n === null || (Number.isInteger(n) && n >= 1);
+		return (this.cooldownUntouched || ok(this.cooldownValue)) && ok(this.maxPerHour);
+	}
+
+	/** The cooldown still shows what it was loaded with (so it goes back as it was, whatever the fields can say). */
+	private get cooldownUntouched(): boolean {
+		const l = this.cooldownLoaded;
+		return !!l && this.cooldownValue === l.value && this.cooldownUnit === l.unit;
+	}
+
+	/** Whether the missed-run policy means anything for the chosen kind (a schedule or an interval). */
+	get hasMissedPolicy(): boolean {
+		return this.kind === "schedule" || this.kind === "interval";
+	}
+
 	/** True when the fields of the chosen kind (plus the prompt) are enough to save. */
 	get valid(): boolean {
-		if (!this.prompt.trim()) return false;
+		if (!this.prompt.trim() || !this.limitsValid) return false;
 		switch (this.kind) {
 			case "schedule":
 				return !!this.scheduleCron;
@@ -100,6 +135,15 @@ export class AutomationForm {
 		if (!trigger) return;
 		this.kind = trigger.kind.type as TriggerKind;
 		this.prompt = trigger.prompt;
+		if (trigger.cooldown_s) {
+			const { value, unit } = intervalFromSecs(trigger.cooldown_s);
+			this.cooldownValue = value;
+			this.cooldownUnit = unit;
+			this.cooldownLoaded = { secs: trigger.cooldown_s, value, unit };
+		}
+		this.maxPerHour = trigger.max_per_hour ?? null;
+		this.missed = trigger.missed ?? "run_once";
+		this.quietOk = trigger.quiet_ok ?? false;
 		const k = trigger.kind;
 		if (k.type === "schedule") {
 			const spec = scheduleFromCron(k.cron);
@@ -158,6 +202,31 @@ export class AutomationForm {
 		this.serviceName = "";
 		this.serviceOn = "failed";
 		this.webhookToken = "";
+		this.cooldownValue = null;
+		this.cooldownUnit = "minutes";
+		this.cooldownLoaded = null;
+		this.maxPerHour = null;
+		this.missed = "run_once";
+		this.quietOk = false;
+	}
+
+	/**
+	 * The limits as the wire carries them, always all four: hostd keeps the stored limits of an automation that mentions
+	 * none of them (a client from before them drops what it does not know), so a limit that is empty is sent as `null`.
+	 * The missed-run policy is only for a schedule or an interval, and `run_once` is what absent means. A cooldown the
+	 * fields cannot show exactly (90 s, 20 s) goes back as it was while it is not edited.
+	 */
+	toLimits(): Limits {
+		return {
+			cooldown_s: this.cooldownUntouched
+				? this.cooldownLoaded!.secs
+				: this.cooldownValue
+					? intervalToSecs(this.cooldownValue, this.cooldownUnit)
+					: null,
+			max_per_hour: this.maxPerHour || null,
+			missed: this.hasMissedPolicy && this.missed !== "run_once" ? this.missed : null,
+			quiet_ok: this.quietOk,
+		};
 	}
 
 	/** The wire trigger kind for the chosen kind (a webhook without a token gets a fresh one). */

@@ -36,15 +36,7 @@
       "name": "Nightly",
       "queued": 0,
       "role": "Nightly checks",
-      "routines": [
-        {
-          "cron": "30 2 * * *",
-          "enabled": true,
-          "id": "r-nightly",
-          "last_run": null,
-          "prompt": "Run the nightly checks"
-        }
-      ],
+      "routines": [],
       "spoken_replies": false,
       "state": "idle",
       "status": "active",
@@ -69,6 +61,16 @@
           },
           "next_fire": 1700103600,
           "prompt": "Check deployments"
+        },
+        {
+          "enabled": true,
+          "id": "r-nightly",
+          "kind": {
+            "cron": "30 2 * * *",
+            "type": "schedule"
+          },
+          "next_fire": 1700100000,
+          "prompt": "Run the nightly checks"
         }
       ]
     },

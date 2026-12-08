@@ -9,10 +9,13 @@
 	import { m } from "#lib/i18n/m.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import { triggerIcon } from "#lib/crew/settings/triggerIcons.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 
 	let { crewmate, settings }: { crewmate: Crewmate; settings: CrewmateSettings } = $props();
 
 	const triggers = $derived(crewmate.triggers ?? []);
+	/** The crew server has the limits of an automation (`start_gate`, #690). */
+	const limits = $derived(crew.servers.find((h) => h.key === crew.selected?.hostKey)?.startGateCap === true);
 
 	let dialogOpen = $state(false);
 	let editing = $state<Trigger | null>(null);
@@ -102,6 +105,7 @@
 		trigger={editing}
 		crewmateName={crewmate.name}
 		tz={Intl.DateTimeFormat().resolvedOptions().timeZone}
+		{limits}
 		onsave={save}
 		ondelete={remove}
 	/>

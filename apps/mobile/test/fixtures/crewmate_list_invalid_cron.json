@@ -8,30 +8,7 @@
       "name": "OldCrons",
       "queued": 0,
       "role": "r",
-      "routines": [
-        {
-          "cron": "0 * * * *",
-          "enabled": true,
-          "id": "r-ok",
-          "last_run": null,
-          "prompt": "run r-ok"
-        },
-        {
-          "cron": "? ?/2 * * *",
-          "enabled": true,
-          "id": "r-question",
-          "last_run": null,
-          "prompt": "run r-question"
-        },
-        {
-          "cron": "+5 * * * *",
-          "enabled": true,
-          "id": "r-plus",
-          "invalid": "invalid cron '+5 * * * *': Pattern contains illegal characters: CronPattern contains illegal character '+' in part '+5'",
-          "last_run": null,
-          "prompt": "run r-plus"
-        }
-      ],
+      "routines": [],
       "spoken_replies": false,
       "state": "idle",
       "status": "active",
@@ -66,6 +43,37 @@
           },
           "next_fire": null,
           "prompt": "run t-plus"
+        },
+        {
+          "enabled": true,
+          "id": "r-ok",
+          "kind": {
+            "cron": "0 * * * *",
+            "type": "schedule"
+          },
+          "next_fire": 1700100000,
+          "prompt": "run r-ok"
+        },
+        {
+          "enabled": true,
+          "id": "r-question",
+          "kind": {
+            "cron": "? ?/2 * * *",
+            "type": "schedule"
+          },
+          "next_fire": 1700100000,
+          "prompt": "run r-question"
+        },
+        {
+          "enabled": true,
+          "id": "r-plus",
+          "invalid": "invalid cron '+5 * * * *': Pattern contains illegal characters: CronPattern contains illegal character '+' in part '+5'",
+          "kind": {
+            "cron": "+5 * * * *",
+            "type": "schedule"
+          },
+          "next_fire": null,
+          "prompt": "run r-plus"
         }
       ]
     }

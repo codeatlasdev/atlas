@@ -60,6 +60,8 @@ export type TaskAction =
 	| { kind: "add_trigger"; trigger: Trigger["kind"]; prompt: string; reason: string }
 	| { kind: "refused"; reasons: string[] }
 	| { kind: "prove_ui"; reason: string }
+	/** An automatic start was dropped because the crewmate's queue was full (#690); answered `dismiss`. */
+	| { kind: "dropped"; trigger_id: string; cap: number; dropped: number }
 	/** A card kind a newer crew server sent that this build does not know (`wire.ts` maps it). */
 	| { kind: "unknown" };
 
@@ -100,7 +102,17 @@ export interface Trigger {
 	invalid?: string;
 	/** IANA timezone for evaluating cron (e.g. "America/Sao_Paulo"). None = UTC. */
 	tz?: string;
+	/** The shortest time between two runs this automation starts, in seconds. Absent: no cooldown. */
+	cooldown_s?: number | null;
+	/** The most runs it starts in any hour. Absent: no cap. */
+	max_per_hour?: number | null;
+	/** What a schedule or interval does about runs that came due while the server was off. Absent: `run_once`. */
+	missed?: MissedPolicy | null;
+	/** The agent may end a run with nothing to report and notify nobody. */
+	quiet_ok?: boolean;
 }
+/** `skip`: nothing runs for what was missed; `run_once`: one run, however many were missed; `catch_up`: one each. */
+export type MissedPolicy = "skip" | "run_once" | "catch_up";
 /** Convenience alias — kind discriminant for UI switch statements. */
 export type ScheduleTrigger = Trigger & { kind: { type: "schedule" } };
 export type IntervalTrigger = Trigger & { kind: { type: "interval" } };

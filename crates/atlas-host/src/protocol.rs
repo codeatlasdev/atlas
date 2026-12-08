@@ -104,6 +104,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `command_id` on `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` and
         // `agent_approve` (a crewmate's prompt): a repeat answers with the first result (#682).
         v.push("command_ids");
+        // The limits of an automation (`cooldown_s`, `max_per_hour`, `missed`, `quiet_ok` on a trigger), `max_queued` on
+        // `crewmate_limits_set`, `outcome` on a task, the `dropped` card, `trigger_skipped` and `task_dropped` in the
+        // audit (#690). Routines are schedule triggers: `routines` of `crewmate_list` is always empty.
+        v.push("start_gate");
     }
     v
 }
@@ -724,6 +728,10 @@ pub enum HostCmd {
         memory_max: Option<u64>,
         #[serde(default)]
         concurrency: Option<usize>,
+        /// Tasks that may wait in its queue before an automatic start is dropped (cap `start_gate`): 1 to 1000, `0`
+        /// takes it off (back to 20).
+        #[serde(default)]
+        max_queued: Option<usize>,
     },
     /// Put a crewmate in `group`, or back in the default group when `group` is absent or `null`. Replies with the
     /// crewmate as `crewmate_list` shows it.

@@ -137,7 +137,10 @@ class AuditEntry {
         return _clip('Asked to run $name${input.isEmpty ? '' : ': $input'}');
       case 'approval_decision':
         // `source` says what decided; a person's answer (an older server's `by`) names the device.
-        final tool = raw['tool'] as String? ?? raw['tool_name'] as String? ?? l.mobile_crew_audit_a_tool;
+        final tool =
+            raw['tool'] as String? ??
+            raw['tool_name'] as String? ??
+            l.mobile_crew_audit_a_tool;
         final answer = switch (raw['source']) {
           'mode' => l.mobile_crew_audit_answer_mode,
           'grant' => l.mobile_crew_audit_answer_grant,
@@ -370,7 +373,8 @@ class CrewSettings {
   factory CrewSettings.fromJson(Map<String, dynamic> j) => CrewSettings(
     shortReplies: j['short_replies'] as bool? ?? true,
     shortRepliesModel: j['short_replies_model'] as String?,
-    defaultMode: PermissionMode.tryParse(j['default_approval']) ?? PermissionMode.ask,
+    defaultMode:
+        PermissionMode.tryParse(j['default_approval']) ?? PermissionMode.ask,
     allowBypass: j['allow_bypass'] as bool? ?? true,
     memoryBudget: switch (j['memory_budget']) {
       final Map<String, dynamic> b => MemoryBudget.fromJson(b),
@@ -420,7 +424,9 @@ class MemoryBudget {
     const gib = 1 << 30, mib = 1 << 20;
     if (n >= gib) {
       final g = n / gib;
-      return g == g.roundToDouble() ? '${g.round()} GiB' : '${g.toStringAsFixed(1)} GiB';
+      return g == g.roundToDouble()
+          ? '${g.round()} GiB'
+          : '${g.toStringAsFixed(1)} GiB';
     }
     return '${(n / mib).round()} MiB';
   }

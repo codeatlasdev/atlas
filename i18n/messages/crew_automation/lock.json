@@ -88,6 +88,19 @@
     "crew_automation_fields_webhook_hint": "c2239a38ccdc",
     "crew_automation_fields_weekdays": "1e74f054afc6",
     "crew_automation_fields_when": "288f269b931d",
-    "crew_automation_fields_when_to_trigger": "9af3a38a1a2c"
+    "crew_automation_fields_when_to_trigger": "9af3a38a1a2c",
+    "crew_automation_limits_cooldown": "13ca6e505c6c",
+    "crew_automation_limits_cooldown_amount": "f6e29cda2551",
+    "crew_automation_limits_cooldown_unit": "c2c5ca2631f1",
+    "crew_automation_limits_missed": "21a75d579a37",
+    "crew_automation_limits_missed_catch_up": "0f314d00e589",
+    "crew_automation_limits_missed_run_once": "6bca2313a378",
+    "crew_automation_limits_missed_skip": "ceac62000a6c",
+    "crew_automation_limits_none": "69d9f48accd7",
+    "crew_automation_limits_per_hour": "5be405e4f901",
+    "crew_automation_limits_per_hour_amount": "cb19d5e9d187",
+    "crew_automation_limits_quiet": "318d9715f1f6",
+    "crew_automation_limits_quiet_hint": "ef05ec1f52ee",
+    "crew_automation_limits_title": "de426ff2905e"
   }
 }

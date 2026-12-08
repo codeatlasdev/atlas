@@ -5,9 +5,46 @@
 //! Instants are written as RFC 3339 UTC text and converted by the small integer functions below, so these tests
 //! name no date-time crate.
 
+use crate::crew::schedule::{due_cron, parse_cron};
 use crate::crew::schedule::{validate_cron, validate_tz};
 use crate::crew::store::TriggerKind;
-use crate::crew::triggers::{compute_next_fire, should_fire_cron};
+use crate::crew::triggers::compute_next_fire;
+
+/// Whether `cron` is due at `now_s` after `last`: the schedule a tick reads (`due_cron`, which looks back from now).
+fn should_fire_cron(cron: &str, last: Option<u64>, tz: Option<&str>, now_s: u64) -> bool {
+    parse_cron(cron).is_ok_and(|c| !due_cron(&c, last, tz, now_s).is_empty())
+}
+
+/// The occurrences a tick finds owed, as instants.
+fn owed(cron: &str, tz: &str, last: &str, now: &str) -> Vec<String> {
+    let c = parse_cron(cron).unwrap();
+    due_cron(&c, Some(at(last)), Some(tz), at(now))
+        .into_iter()
+        .map(iso)
+        .collect()
+}
+
+// The repeated hour of the autumn change and the skipped hour of the spring one run a daily job once, not twice
+// and not never: what a person reading `30 2 * * *` in Berlin expects.
+#[test]
+fn a_daily_job_in_the_repeated_or_skipped_hour_runs_once() {
+    // 2026-10-25: 02:30 happens at 00:30Z and again at 01:30Z.
+    let autumn = owed(
+        "30 2 * * *",
+        "Europe/Berlin",
+        "2026-10-24T23:00:00Z",
+        "2026-10-25T03:00:00Z",
+    );
+    assert_eq!(autumn.len(), 1, "the repeated hour fires once: {autumn:?}");
+    // 2026-03-29: 02:30 does not exist (02:00 jumps to 03:00): the job runs once that day, not never.
+    let spring = owed(
+        "30 2 * * *",
+        "Europe/Berlin",
+        "2026-03-28T12:00:00Z",
+        "2026-03-29T12:00:00Z",
+    );
+    assert_eq!(spring.len(), 1, "the skipped hour fires once: {spring:?}");
+}
 
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };

@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_triggers.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
 
 Map<String, dynamic> _fixture(String name) =>
@@ -248,7 +249,8 @@ void main() {
     });
 
     test('the memory budget the settings screen shows', () {
-      final b = CrewSettings.fromJson(_fixture('crew_settings.json')).memoryBudget;
+      final b = CrewSettings.fromJson(_fixture('crew_settings.json'))
+          .memoryBudget;
       expect(b, isNotNull);
       expect(MemoryBudget.bytes(b!.capsSum), '3 GiB');
       expect(MemoryBudget.bytes(b.memTotal!), '16 GiB');
@@ -257,13 +259,20 @@ void main() {
       expect(MemoryBudget.bytes(512 << 20), '512 MiB');
     });
 
-    test('a hostd from before the budget has none, and the screen shows no card', () {
-      final s = CrewSettings.fromJson({'short_replies': true});
-      expect(s.memoryBudget, isNull);
-      // memory_total unknown (a Mac): the sum alone, never a made-up total.
-      final b = MemoryBudget.fromJson({'caps_sum': 1 << 30, 'mem_total': null, 'over': false});
-      expect(b.memTotal, isNull);
-    });
+    test(
+      'a hostd from before the budget has none, and the screen shows no card',
+      () {
+        final s = CrewSettings.fromJson({'short_replies': true});
+        expect(s.memoryBudget, isNull);
+        // memory_total unknown (a Mac): the sum alone, never a made-up total.
+        final b = MemoryBudget.fromJson({
+          'caps_sum': 1 << 30,
+          'mem_total': null,
+          'over': false,
+        });
+        expect(b.memTotal, isNull);
+      },
+    );
 
     test('a saved model and short replies off', () {
       final s = CrewSettings.fromJson(_fixture('crew_settings_custom.json'));
@@ -301,16 +310,14 @@ void main() {
   });
 
   group('routines — real crewmate_list reply', () {
-    test('a crewmate lists its routines; one without lists none', () {
+    test('routines are schedule triggers: the list has none, the trigger has the cron', () {
       final list = parseCrewList(_fixture('crewmate_list.json'), 'x');
       final nightly = list.crewmates.firstWhere((c) => c.id == 'crewmate-done');
-      expect(nightly.routines, hasLength(1));
-      final r = nightly.routines.single;
-      expect(r.id, 'r-nightly');
-      expect(r.cron, '30 2 * * *');
-      expect(r.prompt, 'Run the nightly checks');
-      expect(r.enabled, isTrue);
-      expect(r.lastRun, isNull);
+      expect(nightly.routines, isEmpty);
+      final t = nightly.triggers.firstWhere((t) => t.id == 'r-nightly');
+      expect((t.kind as ScheduleTrigger).cron, '30 2 * * *');
+      expect(t.prompt, 'Run the nightly checks');
+      expect(t.enabled, isTrue);
       expect(
         list.crewmates.firstWhere((c) => c.id == 'crewmate-working').routines,
         isEmpty,

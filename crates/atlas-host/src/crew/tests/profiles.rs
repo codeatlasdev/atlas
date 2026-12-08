@@ -34,6 +34,8 @@ impl Hostd {
     /// A crewmate on a Git remote whose checkout never reaches the network (`git` is `false`).
     async fn on_remote(&self, url: &str, mode: &str) -> String {
         *TEST_GIT_PROGRAM.lock() = Some("false".into());
+        // The host's own `gh` login must not decide whether a task of a GitHub project starts.
+        *crate::crew::runner::TEST_GITHUB_LOGGED_IN.lock() = Some(true);
         let v = self
             .client
             .call(
@@ -102,6 +104,7 @@ impl Hostd {
 impl Drop for Hostd {
     fn drop(&mut self) {
         *TEST_GIT_PROGRAM.lock() = None;
+        *crate::crew::runner::TEST_GITHUB_LOGGED_IN.lock() = None;
         let _ = &self.tmp;
     }
 }
@@ -679,6 +682,65 @@ async fn the_prompt_of_a_task_carries_the_project_section_of_its_repository() {
     // The section comes before the task, which holds the text anyone could have written.
     assert!(prompts.find("Project profile") < prompts.find("refactor the cart"));
     crate::crew::engine::set_test_engine_bin(None);
+    crate::crew::runner::set_test_agent_bin(None);
+}
+
+// Incident (crew e2e on real systemd): a plain task of a crewmate that has no profile parked on the card with
+// "cannot read it: Not a directory". A repository with no usable profile never parks a task, and a crewmate with no
+// project reads none, wherever its folder is.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_profile_never_parks_a_task_and_a_crewmate_without_a_project_reads_none() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let marker = tmp.path().join("agent-started");
+    use_agent_bin(&marking_agent(tmp.path(), &marker));
+    // A project whose `.atlas` is a regular file: there is no profile in it.
+    let proj = project(tmp.path());
+    std::fs::write(proj.join(".atlas"), "not a folder\n").unwrap();
+    // Committed with the base, so the guards do not read it as a stray file the task made.
+    for args in [
+        &["add", "-A"][..],
+        &["commit", "-q", "-m", "atlas file"][..],
+    ] {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&proj)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    }
+    // A crewmate with no project, working in a folder that holds a profile it cannot use.
+    let folder = tmp.path().join("folder");
+    std::fs::create_dir_all(folder.join(".atlas")).unwrap();
+    std::fs::write(folder.join(".atlas/crew.yaml"), "gatee: x\n").unwrap();
+    let h = Hostd {
+        dir: tmp.path().join("hostd"),
+        client: daemon(&tmp.path().join("hostd")).await,
+        tmp,
+    };
+    let on_project = crewmate_on(&h.client, &proj).await;
+    let bare = h
+        .client
+        .call(
+            "crewmate_create",
+            json!({"name": "Bare", "role": "r", "agent": "claude", "approval": "auto",
+                   "workdir": folder.to_string_lossy()}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for id in [&on_project, &bare] {
+        let task = send(&h.client, id, "go").await;
+        wait_task_state(&h.client, id, &task, "done", HANG).await;
+        assert!(h.audit(Some(id), "profile_blocked").await.is_empty());
+    }
+    assert!(marker.exists());
     crate::crew::runner::set_test_agent_bin(None);
 }
 

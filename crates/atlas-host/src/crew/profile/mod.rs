@@ -136,13 +136,22 @@ fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D:
     })
 }
 
-/// Read `.atlas/crew.yaml` of the tree at `work`: `Ok(None)` when the repository has none. The file is the
+/// Read `.atlas/crew.yaml` of the tree at `work`: `Ok(None)` when the repository has none (no file, or no folder to
+/// hold it). Only a file that is there and cannot be used is an error. The file is the
 /// crewmate's to write, so it is opened without following a link anywhere on the way ([`layout::read_beneath`]).
 pub(crate) fn read(work: &Path) -> Result<Option<Profile>, String> {
     // tree-access: the crewmate's own file, read beneath its work tree with no link followed
     let text = match layout::read_beneath(work, PATH, MAX_FILE) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        // A component of the path that is not a directory (a `.atlas` that is a file) holds no file either.
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(None);
+        }
         Err(e) => return Err(format!("cannot read it: {e}")),
     };
     parse(&text).map(Some)

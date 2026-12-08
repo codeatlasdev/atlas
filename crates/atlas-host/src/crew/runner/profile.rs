@@ -103,6 +103,10 @@ pub(super) async fn start(
     task: &mut Task,
     work_dir: &str,
 ) -> Option<String> {
+    // A crewmate with no project has no repository: its folder is its own, and holds no profile.
+    if crewmate.project.is_none() {
+        return Some(String::new());
+    }
     let work = Path::new(work_dir);
     let path = agent_path(hub.crew.store.isolated(&crewmate.id).is_some());
     // A task a restart brought back to the card of another step (a question the agent asked) is not asked again:

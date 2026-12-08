@@ -401,14 +401,45 @@ fn a_profile_is_read_from_the_work_tree_and_a_link_is_not_followed() {
         std::os::unix::fs::symlink("../elsewhere.yaml", tmp.path().join(".atlas/crew.yaml"))
             .unwrap();
         assert!(super::read(tmp.path()).unwrap_err().contains("cannot read"));
-        // A folder that is a link is no better.
+        // A folder that is a link is not followed either: Linux says "not a directory", so there is no profile there.
         std::fs::remove_file(tmp.path().join(".atlas/crew.yaml")).unwrap();
         std::fs::remove_dir(tmp.path().join(".atlas")).unwrap();
         let other = tempfile::tempdir().unwrap();
         std::fs::write(other.path().join("crew.yaml"), "gate: leaked\n").unwrap();
         std::os::unix::fs::symlink(other.path(), tmp.path().join(".atlas")).unwrap();
-        assert!(super::read(tmp.path()).unwrap_err().contains("cannot read"));
+        assert_eq!(super::read(tmp.path()), Ok(None));
     }
+}
+
+// Incident (crew e2e on real systemd): a task on a crewmate with no profile parked with "cannot read it: Not a directory
+// (os error 20)". A component of the path that is not a directory means there is no file, as much as a missing one does.
+#[cfg(unix)]
+#[test]
+fn a_path_that_cannot_hold_the_file_means_there_is_no_profile() {
+    // `.atlas` is a regular file.
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join(".atlas"), "not a folder\n").unwrap();
+    assert_eq!(super::read(tmp.path()), Ok(None));
+    // The tree itself is a file, or is not there.
+    let file = tmp.path().join("tree");
+    std::fs::write(&file, "x").unwrap();
+    assert_eq!(super::read(&file), Ok(None));
+    assert_eq!(super::read(&tmp.path().join("missing")), Ok(None));
+    // A file that is there and cannot be used is not "no profile": a link out of the tree is refused, not followed.
+    let tree = tmp.path().join("work");
+    std::fs::create_dir_all(tree.join(".atlas")).unwrap();
+    std::fs::write(tmp.path().join("outside.yaml"), "gate: leaked\n").unwrap();
+    std::os::unix::fs::symlink("../../outside.yaml", tree.join(".atlas/crew.yaml")).unwrap();
+    assert!(super::read(&tree).unwrap_err().contains("cannot read"));
+    // `.atlas` itself a link (the e2e links it to another crewmate's tree): there is no profile there, and the link is
+    // not followed.
+    let other = tmp.path().join("other");
+    std::fs::create_dir_all(other.join("crew")).unwrap();
+    std::fs::write(other.join("crew.yaml"), "gate: leaked\n").unwrap();
+    let linked = tmp.path().join("linked");
+    std::fs::create_dir_all(&linked).unwrap();
+    std::os::unix::fs::symlink(&other, linked.join(".atlas")).unwrap();
+    assert_eq!(super::read(&linked), Ok(None));
 }
 
 #[test]

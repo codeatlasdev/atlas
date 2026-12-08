@@ -1,0 +1,503 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "atlas.no-push-main",
+      "label": "No push to main or release branches, no force push",
+      "match": {
+        "builtin": [
+          "protected_push"
+        ]
+      },
+      "effect": "deny",
+      "reason": "main and the release branches change only by pull request and a person's merge: push your branch and open a pull request"
+    },
+    {
+      "id": "atlas.pr-merge",
+      "label": "Merging a pull request is the owner's",
+      "match": {
+        "builtin": [
+          "pr_merge"
+        ]
+      },
+      "effect": "deny",
+      "reason": "merging a pull request is the owner's decision, not the crewmate's"
+    },
+    {
+      "id": "atlas.no-merge:bun",
+      "label": "No merge",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "pr:merge"
+        ]
+      },
+      "effect": "deny",
+      "reason": "merging is a maintainer's act (bun run pr:merge): open the pull request and stop"
+    },
+    {
+      "id": "atlas.no-merge:npm",
+      "label": "No merge",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "pr:merge"
+        ]
+      },
+      "effect": "deny",
+      "reason": "merging is a maintainer's act (bun run pr:merge): open the pull request and stop"
+    },
+    {
+      "id": "atlas.no-merge:pnpm",
+      "label": "No merge",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "pr:merge"
+        ]
+      },
+      "effect": "deny",
+      "reason": "merging is a maintainer's act (bun run pr:merge): open the pull request and stop"
+    },
+    {
+      "id": "atlas.no-merge:yarn",
+      "label": "No merge",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "pr:merge"
+        ]
+      },
+      "effect": "deny",
+      "reason": "merging is a maintainer's act (bun run pr:merge): open the pull request and stop"
+    },
+    {
+      "id": "atlas.no-release:bun",
+      "label": "No release",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "release"
+        ]
+      },
+      "effect": "deny",
+      "reason": "releases are cut by a maintainer from main (bun run release): prepare the change and stop"
+    },
+    {
+      "id": "atlas.no-release:npm",
+      "label": "No release",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "release"
+        ]
+      },
+      "effect": "deny",
+      "reason": "releases are cut by a maintainer from main (bun run release): prepare the change and stop"
+    },
+    {
+      "id": "atlas.no-release:pnpm",
+      "label": "No release",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "release"
+        ]
+      },
+      "effect": "deny",
+      "reason": "releases are cut by a maintainer from main (bun run release): prepare the change and stop"
+    },
+    {
+      "id": "atlas.no-release:yarn",
+      "label": "No release",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "release"
+        ]
+      },
+      "effect": "deny",
+      "reason": "releases are cut by a maintainer from main (bun run release): prepare the change and stop"
+    },
+    {
+      "id": "atlas.no-release-publish:bun",
+      "label": "No release",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "release:publish"
+        ]
+      },
+      "effect": "deny",
+      "reason": "publishing a release is a maintainer's act"
+    },
+    {
+      "id": "atlas.no-release-publish:npm",
+      "label": "No release",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "release:publish"
+        ]
+      },
+      "effect": "deny",
+      "reason": "publishing a release is a maintainer's act"
+    },
+    {
+      "id": "atlas.no-release-publish:pnpm",
+      "label": "No release",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "release:publish"
+        ]
+      },
+      "effect": "deny",
+      "reason": "publishing a release is a maintainer's act"
+    },
+    {
+      "id": "atlas.no-release-publish:yarn",
+      "label": "No release",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "release:publish"
+        ]
+      },
+      "effect": "deny",
+      "reason": "publishing a release is a maintainer's act"
+    },
+    {
+      "id": "atlas.hold-site-deploy:bun",
+      "label": "Deploys and store releases wait for a person",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "site:deploy"
+        ]
+      },
+      "effect": "hold",
+      "reason": "site:deploy ships to production or to a store: the owner decides"
+    },
+    {
+      "id": "atlas.hold-site-deploy:npm",
+      "label": "Deploys and store releases wait for a person",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "site:deploy"
+        ]
+      },
+      "effect": "hold",
+      "reason": "site:deploy ships to production or to a store: the owner decides"
+    },
+    {
+      "id": "atlas.hold-site-deploy:pnpm",
+      "label": "Deploys and store releases wait for a person",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "site:deploy"
+        ]
+      },
+      "effect": "hold",
+      "reason": "site:deploy ships to production or to a store: the owner decides"
+    },
+    {
+      "id": "atlas.hold-site-deploy:yarn",
+      "label": "Deploys and store releases wait for a person",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "site:deploy"
+        ]
+      },
+      "effect": "hold",
+      "reason": "site:deploy ships to production or to a store: the owner decides"
+    },
+    {
+      "id": "atlas.hold-push-deploy:bun",
+      "label": "Deploys and store releases wait for a person",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "push:deploy"
+        ]
+      },
+      "effect": "hold",
+      "reason": "push:deploy ships to production or to a store: the owner decides"
+    },
+    {
+      "id": "atlas.hold-push-deploy:npm",
+      "label": "Deploys and store releases wait for a person",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "push:deploy"
+        ]
+      },
+      "effect": "hold",
+      "reason": "push:deploy ships to production or to a store: the owner decides"
+    },
+    {
+      "id": "atlas.hold-push-deploy:pnpm",
+      "label": "Deploys and store releases wait for a person",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "push:deploy"
+        ]
+      },
+      "effect": "hold",
+      "reason": "push:deploy ships to production or to a store: the owner decides"
+    },
+    {
+      "id": "atlas.hold-push-deploy:yarn",
+      "label": "Deploys and store releases wait for a person",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "push:deploy"
+        ]
+      },
+      "effect": "hold",
+      "reason": "push:deploy ships to production or to a store: the owner decides"
+    },
+    {
+      "id": "atlas.hold-mobile-release:bun",
+      "label": "Deploys and store releases wait for a person",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "mobile:release"
+        ]
+      },
+      "effect": "hold",
+      "reason": "mobile:release ships to production or to a store: the owner decides"
+    },
+    {
+      "id": "atlas.hold-mobile-release:npm",
+      "label": "Deploys and store releases wait for a person",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "mobile:release"
+        ]
+      },
+      "effect": "hold",
+      "reason": "mobile:release ships to production or to a store: the owner decides"
+    },
+    {
+      "id": "atlas.hold-mobile-release:pnpm",
+      "label": "Deploys and store releases wait for a person",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "mobile:release"
+        ]
+      },
+      "effect": "hold",
+      "reason": "mobile:release ships to production or to a store: the owner decides"
+    },
+    {
+      "id": "atlas.hold-mobile-release:yarn",
+      "label": "Deploys and store releases wait for a person",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "mobile:release"
+        ]
+      },
+      "effect": "hold",
+      "reason": "mobile:release ships to production or to a store: the owner decides"
+    },
+    {
+      "id": "atlas.heavy-gate:bun",
+      "label": "The gate goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "check"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run the gate as `atlas run --heavy -- bun run check`: the machine-wide queue protects every worktree and agent"
+    },
+    {
+      "id": "atlas.heavy-gate:npm",
+      "label": "The gate goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "check"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run the gate as `atlas run --heavy -- bun run check`: the machine-wide queue protects every worktree and agent"
+    },
+    {
+      "id": "atlas.heavy-gate:pnpm",
+      "label": "The gate goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "check"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run the gate as `atlas run --heavy -- bun run check`: the machine-wide queue protects every worktree and agent"
+    },
+    {
+      "id": "atlas.heavy-gate:yarn",
+      "label": "The gate goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "check"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run the gate as `atlas run --heavy -- bun run check`: the machine-wide queue protects every worktree and agent"
+    },
+    {
+      "id": "atlas.heavy-gate-changed:bun",
+      "label": "The gate goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "check:changed"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run it as `atlas run --heavy -- bun run check:changed`: the machine-wide queue protects every worktree and agent"
+    },
+    {
+      "id": "atlas.heavy-gate-changed:npm",
+      "label": "The gate goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "check:changed"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run it as `atlas run --heavy -- bun run check:changed`: the machine-wide queue protects every worktree and agent"
+    },
+    {
+      "id": "atlas.heavy-gate-changed:pnpm",
+      "label": "The gate goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "check:changed"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run it as `atlas run --heavy -- bun run check:changed`: the machine-wide queue protects every worktree and agent"
+    },
+    {
+      "id": "atlas.heavy-gate-changed:yarn",
+      "label": "The gate goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "check:changed"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run it as `atlas run --heavy -- bun run check:changed`: the machine-wide queue protects every worktree and agent"
+    },
+    {
+      "id": "atlas.heavy-cargo-build",
+      "label": "Cargo goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "cargo",
+          "build"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run it as `atlas run --heavy -- cargo build ...`: the machine-wide queue protects every worktree and agent"
+    },
+    {
+      "id": "atlas.heavy-cargo-test",
+      "label": "Cargo goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "cargo",
+          "test"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run it as `atlas run --heavy -- cargo test ...`: the machine-wide queue protects every worktree and agent"
+    },
+    {
+      "id": "atlas.heavy-cargo-nextest",
+      "label": "Cargo goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "cargo",
+          "nextest"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run it as `atlas run --heavy -- cargo nextest ...`: the machine-wide queue protects every worktree and agent"
+    },
+    {
+      "id": "atlas.heavy-cargo-clippy",
+      "label": "Cargo goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "cargo",
+          "clippy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run it as `atlas run --heavy -- cargo clippy ...`: the machine-wide queue protects every worktree and agent"
+    },
+    {
+      "id": "atlas.heavy-cargo-bench",
+      "label": "Cargo goes through the heavy queue",
+      "match": {
+        "argv_prefix": [
+          "cargo",
+          "bench"
+        ]
+      },
+      "effect": "deny",
+      "reason": "run it as `atlas run --heavy -- cargo bench ...`: the machine-wide queue protects every worktree and agent"
+    }
+  ]
+}

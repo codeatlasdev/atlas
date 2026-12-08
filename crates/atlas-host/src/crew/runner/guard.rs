@@ -124,9 +124,9 @@ pub(crate) async fn review(input: &Input<'_>, api: &dyn GithubApi) -> Verdict {
 /// The work tree git runs in, and who runs it (an isolated crewmate's own tree: the crewmate itself,
 /// through the spawn helper; its git config is its own, never run by hostd).
 #[derive(Clone, Copy)]
-struct Tree<'a> {
-    dir: &'a Path,
-    git: &'a Git,
+pub(super) struct Tree<'a> {
+    pub(super) dir: &'a Path,
+    pub(super) git: &'a Git,
 }
 
 async fn git(t: Tree<'_>, args: &[&str]) -> Result<String, String> {
@@ -155,7 +155,7 @@ async fn in_work_tree(t: Tree<'_>) -> bool {
 /// What the task's work is measured against: where the branch left its upstream (the crewmate's
 /// branch tracks `origin/<branch>`, so commits not pushed yet count), else the remote's default
 /// branch, else the empty tree (a repo with no remote: everything is the agent's).
-async fn base_of(t: Tree<'_>) -> String {
+pub(super) async fn base_of(t: Tree<'_>) -> String {
     for upstream in ["@{upstream}", "origin/HEAD"] {
         if let Ok(b) = git(t, &["merge-base", "HEAD", upstream]).await {
             let b = b.trim();

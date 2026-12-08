@@ -1,0 +1,31 @@
+# .atlas/crew.yaml for codeatlasdev/ac: what a crewmate must know to work on this repository.
+# Written from AGENTS.md ("Limites de autorização", "Testes", "Idioma"). The authority half (no dev stack, no
+# push to main, no deploy, read-only SSH to prod-3-codeatlas, no db:refresh-local, bun.lock only on request) is
+# hostd's policy template, ac.policy.json beside this file; the two deny rules below repeat the ones that
+# protect production, so they hold on a server whose owner never installed it.
+version: 1
+gate: bun run check
+checks_changed: bun run check-types
+done:
+  - bun run check is clean, and bun run test for the workspace you touched
+  - a note in releases/YYYY-MM-DD-slug.md for a change users see, and bun run releases:check is clean
+  - interface text in Brazilian Portuguese, money as integer cents, components from the design system
+  - a pull request or a branch pushed; the push to main and every deploy stay with a person
+# The dev stack belongs to a developer: an agent reads it with bun run dev:status (exit 3 means stop and ask).
+services: []
+toolchain:
+  - git --version
+  - bun --version
+  - gh --version
+branch_prefix: [feat/, fix/]
+changelog: releases/
+language: pt-BR
+deny:
+  - id: repo.no-deploy
+    label: No deploy
+    match: { argv_prefix: [bun, run, deploy] }
+    reason: every deploy of ac is a person's act
+  - id: repo.no-refresh-local
+    label: No db:refresh-local
+    match: { argv_prefix: [bun, run, "db:refresh-local"] }
+    reason: it replaces the local database with a snapshot of production data

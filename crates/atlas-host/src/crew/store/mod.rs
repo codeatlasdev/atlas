@@ -1114,7 +1114,10 @@ impl CrewStore {
                 return out;
             };
             rd.filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(|p| !p.file_name().is_some_and(|n| is_not_a_crewmate(&n.to_string_lossy())))
+                .filter(|p| {
+                    !p.file_name()
+                        .is_some_and(|n| is_not_a_crewmate(&n.to_string_lossy()))
+                })
                 .collect()
         };
         for d in dirs {

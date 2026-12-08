@@ -83,7 +83,8 @@ impl<'r> Compiled<'r> {
         }
         let per_command =
             !(m.argv_prefix.is_empty() && m.command_words.is_empty() && m.hosts.is_empty())
-                || m.builtin.contains(&Builtin::ProtectedPush);
+                || m.builtin.contains(&Builtin::ProtectedPush)
+                || m.builtin.contains(&Builtin::PrMerge);
         !per_command
             || subject
                 .reading()
@@ -119,7 +120,8 @@ impl<'r> Compiled<'r> {
         {
             return false;
         }
-        !m.builtin.contains(&Builtin::ProtectedPush) || protected_push(cmd)
+        (!m.builtin.contains(&Builtin::ProtectedPush) || protected_push(cmd))
+            && (!m.builtin.contains(&Builtin::PrMerge) || pr_merge(cmd))
     }
 }
 
@@ -163,7 +165,10 @@ impl<'a> Subject<'a> {
                 raw.extend(c.redirects.iter().cloned());
                 for w in c.argv.iter().skip(1) {
                     // `--out=build/x` names `build/x`.
-                    let w = w.split_once('=').filter(|_| w.starts_with('-')).map_or(w.as_str(), |(_, v)| v);
+                    let w = w
+                        .split_once('=')
+                        .filter(|_| w.starts_with('-'))
+                        .map_or(w.as_str(), |(_, v)| v);
                     if !w.starts_with('-') {
                         raw.push(w.to_string());
                     }
@@ -190,9 +195,10 @@ impl<'a> Subject<'a> {
     fn names_a_path(&self, rule: &Compiled) -> bool {
         self.paths().iter().any(|p| {
             rule.paths.as_ref().is_some_and(|s| s.is_match(p))
-                || rule.names.as_ref().is_some_and(|s| {
-                    s.is_match(Path::new(p).file_name().unwrap_or_default())
-                })
+                || rule
+                    .names
+                    .as_ref()
+                    .is_some_and(|s| s.is_match(Path::new(p).file_name().unwrap_or_default()))
         })
     }
 }
@@ -239,6 +245,52 @@ fn protected_push(cmd: &Cmd) -> bool {
             let dst = dst.strip_prefix("refs/heads/").unwrap_or(dst);
             r.starts_with('+') || matches!(dst, "main" | "master") || dst.starts_with("release/")
         })
+}
+
+/// A merge of a pull request by `gh` (`Builtin::PrMerge`).
+fn pr_merge(cmd: &Cmd) -> bool {
+    if cmd.program() != "gh" {
+        return false;
+    }
+    let args: Vec<&str> = cmd.argv[1..].iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["pr", "merge", ..] => true,
+        ["api", rest @ ..] => {
+            let mut method: Option<String> = None;
+            let mut has_params = false;
+            let mut mutation = false;
+            let mut path_merges = false;
+            let mut it = rest.iter();
+            while let Some(&a) = it.next() {
+                if let Some(m) = a.strip_prefix("--method=") {
+                    method = Some(m.to_ascii_uppercase());
+                } else if a == "--method" || a == "-X" {
+                    method = it.next().map(|m| m.to_ascii_uppercase());
+                } else if let Some(m) = a.strip_prefix("-X").filter(|m| !m.is_empty()) {
+                    method = Some(m.to_ascii_uppercase());
+                } else if matches!(a, "-f" | "-F" | "--field" | "--raw-field" | "--input")
+                    || a.starts_with("--field=")
+                    || a.starts_with("--raw-field=")
+                    || a.starts_with("--input=")
+                {
+                    has_params = true;
+                }
+                let lower = a.to_ascii_lowercase();
+                mutation |= lower.contains("mergepullrequest")
+                    || lower.contains("enablepullrequestautomerge");
+                let segs: Vec<&str> = a.split('/').collect();
+                path_merges |= segs
+                    .windows(3)
+                    .any(|w| w[0] == "pulls" && !w[1].is_empty() && w[2] == "merge");
+            }
+            // gh sends POST as soon as a parameter is given, and GET otherwise; an explicit method wins.
+            let sends = method.map_or(has_params || rest.first() == Some(&"graphql"), |m| {
+                m != "GET"
+            });
+            sends && (mutation || path_merges)
+        }
+        _ => false,
+    }
 }
 
 /// The rule of `rules` that decides: the most restrictive of those that apply and match, the first one on a tie.

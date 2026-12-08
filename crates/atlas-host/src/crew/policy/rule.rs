@@ -119,23 +119,51 @@ pub(crate) enum Builtin {
     /// or with `--all` / `--mirror`. A push with no branch named goes to the branch that is checked out, which
     /// for a crewmate is its task branch: the rule does not follow it.
     ProtectedPush,
+    /// A merge of a pull request by `gh`: `gh pr merge`, `gh api` with a method that is not GET (explicit, or implied
+    /// by `-f`, `-F`, `--raw-field`, `--field`, `--input`) on `.../pulls/<n>/merge`, or a GraphQL
+    /// `mergePullRequest` / `enablePullRequestAutoMerge`. Other `gh api` calls (comments, reads) do not match.
+    PrMerge,
 }
 
 /// `match`: see the module docs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Match {
-    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub tool: Vec<String>,
-    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub command_words: Vec<String>,
-    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub argv_prefix: Vec<String>,
-    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub paths: Vec<String>,
-    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub hosts: Vec<String>,
-    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub builtin: Vec<Builtin>,
 }
 
@@ -143,9 +171,17 @@ pub(crate) struct Match {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AppliesTo {
-    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub origin: Vec<Origin>,
-    #[serde(default, deserialize_with = "list", skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub engines: Vec<String>,
 }
 
@@ -247,7 +283,9 @@ impl Rule {
         }
         for text in [&self.label, &self.reason] {
             if text.chars().count() > MAX_TEXT {
-                return Err(format!("a label or reason has at most {MAX_TEXT} characters"));
+                return Err(format!(
+                    "a label or reason has at most {MAX_TEXT} characters"
+                ));
             }
         }
         let m = &self.matcher;

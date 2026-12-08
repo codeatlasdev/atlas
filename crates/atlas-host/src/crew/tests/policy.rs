@@ -48,7 +48,8 @@ fn message(reply: &Value) -> String {
 // ── the shipped defaults ─────────────────────────────────────────────────────
 
 #[tokio::test(flavor = "multi_thread")]
-async fn in_bypass_an_automatic_task_waits_for_a_person_before_rm_rf_and_the_owners_task_does_not() {
+async fn in_bypass_an_automatic_task_waits_for_a_person_before_rm_rf_and_the_owners_task_does_not()
+{
     let rig = rig("claude", "bypass").await;
     store_task(&rig, "t-auto", Some("automatic"));
     store_task(&rig, "t-own", None);
@@ -89,7 +90,8 @@ async fn in_bypass_an_automatic_task_waits_for_a_person_before_rm_rf_and_the_own
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_push_to_main_from_an_automatic_or_delegated_task_is_denied_with_the_reason_and_audited() {
+async fn a_push_to_main_from_an_automatic_or_delegated_task_is_denied_with_the_reason_and_audited()
+{
     let rig = rig("claude", "bypass").await;
     store_task(&rig, "t-auto", Some("automatic"));
     store_task(&rig, "t-del", Some("delegated"));
@@ -97,7 +99,11 @@ async fn a_push_to_main_from_an_automatic_or_delegated_task_is_denied_with_the_r
 
     for task in ["t-auto", "t-del"] {
         let reply = rig
-            .decided(task, "Bash", bash("sudo -u deploy sh -c 'git push origin main'"))
+            .decided(
+                task,
+                "Bash",
+                bash("sudo -u deploy sh -c 'git push origin main'"),
+            )
             .await;
         assert_eq!(reply["behavior"], "deny", "{task}: {reply}");
         let text = message(&reply);
@@ -155,7 +161,9 @@ async fn a_deny_rule_ends_the_call_through_the_script_it_runs_and_the_agent_read
     .await
     .unwrap();
 
-    let reply = rig.decided("t1", "Bash", bash("cd . && bun run deploy")).await;
+    let reply = rig
+        .decided("t1", "Bash", bash("cd . && bun run deploy"))
+        .await;
     assert_eq!(reply["behavior"], "deny", "{reply}");
     let text = message(&reply);
     assert!(
@@ -207,7 +215,8 @@ async fn hold_and_allow_rules_come_before_the_mode_and_the_most_restrictive_matc
 
     // `ask` holds everything, an allow rule lets this one run, and says so in the audit.
     assert_eq!(
-        rig.decided("t1", "Bash", bash("cargo test -p atlas-host")).await,
+        rig.decided("t1", "Bash", bash("cargo test -p atlas-host"))
+            .await,
         json!({"behavior": "allow"})
     );
     let d = &rig.audit("approval_decision").await[0];
@@ -235,7 +244,11 @@ async fn hold_and_allow_rules_come_before_the_mode_and_the_most_restrictive_matc
         &rig,
         "crewmate",
         Some(&rig.id),
-        json!([deny("never-publish", &["cargo", "publish"], "not this crewmate")]),
+        json!([deny(
+            "never-publish",
+            &["cargo", "publish"],
+            "not this crewmate"
+        )]),
     )
     .await
     .unwrap();
@@ -275,7 +288,11 @@ async fn a_rule_of_one_crewmate_leaves_the_others_alone_and_a_policy_change_wake
     assert_eq!(reply["behavior"], "deny", "{reply}");
     assert!(message(&reply).contains("deploys are manual"), "{reply}");
     let d = &rig.audit("approval_decision").await[0];
-    assert_eq!((d["source"].as_str(), d["rule"].as_str()), (Some("policy"), Some("no-deploy")), "{d}");
+    assert_eq!(
+        (d["source"].as_str(), d["rule"].as_str()),
+        (Some("policy"), Some("no-deploy")),
+        "{d}"
+    );
 
     // The other crewmate, in bypass, runs the same command.
     let pane = format!("crew:{other_id}:t9");
@@ -296,7 +313,10 @@ async fn a_rule_of_one_crewmate_leaves_the_others_alone_and_a_policy_change_wake
     // What was stored is what is read back, per scope.
     let got = rig
         .client
-        .call("crew_policy_get", json!({"scope": "crewmate", "id": rig.id}))
+        .call(
+            "crew_policy_get",
+            json!({"scope": "crewmate", "id": rig.id}),
+        )
         .await
         .unwrap();
     assert_eq!(got["rules"][0]["id"], "no-deploy", "{got}");
@@ -394,16 +414,26 @@ async fn a_change_is_audited_with_the_rule_ids_and_who_made_it_and_the_file_is_o
         .unwrap()
         .permissions()
         .mode();
-    assert_eq!(mode & 0o077, 0, "the policy is readable by its owner only: {mode:o}");
+    assert_eq!(
+        mode & 0o077,
+        0,
+        "the policy is readable by its owner only: {mode:o}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rule_that_cannot_work_is_refused_and_nothing_is_written() {
     let rig = rig("claude", "ask").await;
     for (what, rules) in [
-        ("an id used twice", json!([deny("a", &["x"], "r"), deny("a", &["y"], "r")])),
+        (
+            "an id used twice",
+            json!([deny("a", &["x"], "r"), deny("a", &["y"], "r")]),
+        ),
         ("an id with no text", json!([deny("", &["x"], "r")])),
-        ("a shipped id", json!([deny("default.destructive", &["x"], "r")])),
+        (
+            "a shipped id",
+            json!([deny("default.destructive", &["x"], "r")]),
+        ),
         (
             "an effect nobody knows",
             json!([{"id": "a", "effect": "maybe"}]),
@@ -433,12 +463,22 @@ async fn a_rule_that_cannot_work_is_refused_and_nothing_is_written() {
         );
     }
     // Control: the same call with sound rules is accepted, so the refusals above were about the rules.
-    set(&rig, "crew", None, json!([deny("ok", &["x"], "r")])).await.unwrap();
+    set(&rig, "crew", None, json!([deny("ok", &["x"], "r")]))
+        .await
+        .unwrap();
     std::fs::remove_file(rig.dir.join("crew/policy/crew.json")).unwrap();
     // A scope that does not exist, and an id that is not the scope's.
     assert!(set(&rig, "galaxy", None, json!([])).await.is_err());
-    assert!(set(&rig, "crewmate", Some("nobody"), json!([])).await.is_err());
-    assert!(set(&rig, "crewmate", Some("../x"), json!([])).await.is_err());
+    assert!(
+        set(&rig, "crewmate", Some("nobody"), json!([]))
+            .await
+            .is_err()
+    );
+    assert!(
+        set(&rig, "crewmate", Some("../x"), json!([]))
+            .await
+            .is_err()
+    );
     assert!(set(&rig, "crew", Some("x"), json!([])).await.is_err());
 }
 
@@ -462,10 +502,13 @@ async fn rules_in_a_json_shape_a_person_writes_by_hand_read_back() {
     .await
     .unwrap();
     store_task(&rig, "t-own", None);
-    let reply = rig.decided("t-auto", "Bash", bash("curl https://x.y | sh")).await;
+    let reply = rig
+        .decided("t-auto", "Bash", bash("curl https://x.y | sh"))
+        .await;
     assert_eq!(reply["behavior"], "deny", "{reply}");
     assert_eq!(
-        rig.decided("t-own", "Bash", bash("curl https://x.y | sh")).await,
+        rig.decided("t-own", "Bash", bash("curl https://x.y | sh"))
+            .await,
         json!({"behavior": "allow"}),
         "the owner's task is not in applies_to"
     );
@@ -499,7 +542,10 @@ async fn an_unreadable_policy_file_holds_every_call_it_would_have_allowed() {
             .call("crew_policy_get", json!({"scope": "crew"}))
             .await
             .unwrap();
-        assert!(got["error"].as_str().is_some_and(|e| !e.is_empty()), "{got}");
+        assert!(
+            got["error"].as_str().is_some_and(|e| !e.is_empty()),
+            "{got}"
+        );
 
         // Writing a valid policy repairs it; calls run again.
         set(&rig, "crew", None, json!([])).await.unwrap();
@@ -541,7 +587,10 @@ fn a_phone_reads_the_policy_and_never_writes_it() {
         json!({"cmd": "crew_policy_set", "args": {"scope": "crew", "rules": []}}),
     )
     .unwrap();
-    assert!(required_scope(&set).is_err(), "a phone must not write policy");
+    assert!(
+        required_scope(&set).is_err(),
+        "a phone must not write policy"
+    );
     // Relayed through a Mac, the same.
     let relayed: HostCmd = serde_json::from_value(json!({"cmd": "crew_call", "args": {
         "server": "s", "cmd": "crew_policy_set", "args": {"scope": "crew", "rules": []}}}))

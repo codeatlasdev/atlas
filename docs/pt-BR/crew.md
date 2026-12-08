@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "bf068aeada9fcc1afe91b0f268baf9396cad584e"
+source_sha: "54e4753f4d27376bc6f56f0a5f21d46453aa1b08"
 translation: machine
 ---
 
@@ -315,30 +315,30 @@ A troca vale a partir da **próxima chamada de ferramenta**, e uma chamada que j
 Um **modo de permissão** diz quanto um crewmate pode fazer sozinho; ele não consegue dizer "nunca `bun run deploy` no ac" ou "nunca fazer push para o main". Regras de política podem. Elas vivem em arquivos que o hostd possui (não em `crew.json` ou `crewmate.json`, que um rollback reescreve):
 
 ```
-<hostd dir>/crew/policy/crew.json                    — todo crewmate do servidor
-<hostd dir>/crew/policy/projects/<chave>.json         — crewmates em um repositório
-<hostd dir>/crew/policy/crewmates/<id>.json           — um crewmate
+<hostd dir>/crew/policy/crew.json                   : todo crewmate do servidor
+<hostd dir>/crew/policy/projects/<chave>.json        : crewmates em um repositório
+<hostd dir>/crew/policy/crewmates/<id>.json          : um crewmate
 ```
 
-A chave do projeto é a URL do repositório normalizada sem o esquema (`github.com/codeatlasdev/ac`). Arquivos são 0600, em pastas 0700: o usuário de um crewmate não pode ler nem alterar as regras que o limitam.
+A chave do projeto é a URL do repositório normalizada sem o esquema (`github.com/codeatlasdev/ac`). Arquivos são 0600, em pastas 0700: o usuário de um crewmate não pode ler nem alterar as regras que o limitam. Essa garantia é do Unix: crewmates só rodam como usuários próprios lá (o isolamento é só Unix); no Windows vale apenas a ACL por usuário da pasta.
 
 **Ordem de avaliação** (o primeiro passo com resposta vence):
 
-1. **Barreiras** — caminhos protegidos, tarefas do GitHub ou de um webhook: nenhuma regra ou modo as remove.
-2. **Regras deny** — a chamada é encerrada; o agente lê o `reason` da regra.
-3. **Regras hold** — uma pessoa decide, qualquer que seja o modo; "allow para esta tarefa" não pula uma regra hold.
-4. **Regras allow** — a chamada roda, qualquer que seja o modo.
-5. **Modo** — `ask`, `edits`, `bypass` como antes.
-6. **Grants da tarefa** — um allow-once ou allow-for-task de uma pessoa.
-7. **Uma pessoa** — o prompt de aprovação.
+1. **Barreiras**: caminhos protegidos, tarefas do GitHub ou de um webhook: nenhuma regra ou modo as remove.
+2. **Regras deny**: a chamada é encerrada; o agente lê o `reason` da regra.
+3. **Regras hold**: uma pessoa decide, qualquer que seja o modo; "allow para esta tarefa" não pula uma regra hold.
+4. **Regras allow**: a chamada roda, qualquer que seja o modo.
+5. **Modo**: `ask`, `edits`, `bypass` como antes.
+6. **Grants da tarefa**: um allow-once ou allow-for-task de uma pessoa.
+7. **Uma pessoa**: o prompt de aprovação.
 
 A regra mais restritiva vence entre os três arquivos e os padrões enviados com o hostd. Sem arquivos de política, o comportamento é exatamente o de antes.
 
-**Origem da tarefa.** Regras podem se aplicar apenas a algumas origens (`applies_to.origin`): `owner` (uma pessoa: Desktop, Mobile, Telegram, CLI), `automatic` (agenda, intervalo, rotina, gatilho de arquivo ou serviço), `delegated` (outro crewmate), `stranger` (texto que um estranho pode escrever: GitHub ou webhook).
+**Origem da tarefa.** Regras podem se aplicar apenas a algumas origens (`applies_to.origin`): `owner` (uma pessoa em um canal do próprio dono: Desktop e CLI, um celular pareado, o chat do Telegram vinculado: só o chat vinculado por `crew_telegram_link` envia tarefas, então é o dono digitando, a mesma confiança de um celular pareado), `automatic` (agenda, intervalo, rotina, gatilho de arquivo ou serviço), `delegated` (outro crewmate), `stranger` (texto que um estranho pode escrever: GitHub ou webhook).
 
-**Padrões enviados** se aplicam a tarefas `automatic`, `delegated` e `stranger`: `default.destructive` retém `rm -r`, force push, `DROP TABLE` etc. (hold); `default.git-push-protected` nega push para `main`, `master` ou `release/*` ou com `--force` (deny); `default.pr-merge`, `default.pr-merge-bun` e `default.pr-merge-npm` retêm merges de PR (hold).
+**Padrões enviados** se aplicam a tarefas `automatic`, `delegated` e `stranger`: `default.destructive` retém `rm -r`, force push, `DROP TABLE` etc. (hold); `default.git-push-protected` nega push para `main`, `master` ou `release/*` ou com `--force` (deny); `default.pr-merge` retém `gh pr merge` e o mesmo pela API (`gh api` com método diferente de GET em `pulls/<n>/merge`, ou `mergePullRequest` / `enablePullRequestAutoMerge` no GraphQL; os demais `gh api`, como comentários e leituras, não são retidos); `default.pr-merge-bun`, `-npm`, `-pnpm` e `-yarn` retêm `<runner> run pr:merge`. Um `git -c alias.x=...` na linha de comando é lido como o que executa; um alias na config do repositório não é visto.
 
-**Formato da regra** (`{version: 1, rules: [...]}`): `id` (1–64 chars), `effect` (`deny`, `hold`, `allow`), `match` (campos `tool`, `argv_prefix`, `command_words`, `paths`, `hosts`, `builtin`), `applies_to` (`origin`, `engines`), `reason` (texto que o agente recebe numa negação). `bun run <script>` e `npm run <script>` resolvem o corpo do script em `package.json`.
+**Formato da regra** (`{version: 1, rules: [...]}`): `id` (1 a 64 caracteres), `effect` (`deny`, `hold`, `allow`), `match` (campos `tool`, `argv_prefix`, `command_words`, `paths`, `hosts`, `builtin`), `applies_to` (`origin`, `engines`), `reason` (texto que o agente recebe numa negação). `bun run <script>` e `npm run <script>` resolvem o corpo do script em `package.json`.
 
 **Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules}` substitui o arquivo atomicamente; uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. Cada mudança é auditada: `config_changed {field: "policy", ...}`.
 

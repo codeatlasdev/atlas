@@ -8,6 +8,7 @@
 
 use std::sync::LazyLock;
 
+use super::command::RUNNERS;
 use super::rule::{AppliesTo, Builtin, Effect, Match, Origin, Rule};
 
 fn unattended() -> AppliesTo {
@@ -37,7 +38,7 @@ fn prefix(words: &[&str]) -> Match {
 
 /// The shipped rules, in the order they are reported.
 pub(crate) static DEFAULTS: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    vec![
+    let mut rules = vec![
         rule(
             "default.destructive",
             "Destructive commands wait for a person",
@@ -63,23 +64,23 @@ pub(crate) static DEFAULTS: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         rule(
             "default.pr-merge",
             "Merging a pull request waits for a person",
-            prefix(&["gh", "pr", "merge"]),
+            Match {
+                builtin: vec![Builtin::PrMerge],
+                ..Match::default()
+            },
             Effect::Hold,
             "merging a pull request is the owner's decision",
         ),
+    ];
+    // `<runner> run pr:merge`, and the bare `<runner> pr:merge`, for every package runner `command` reads.
+    rules.extend(RUNNERS.iter().map(|runner| {
         rule(
-            "default.pr-merge-bun",
+            &format!("default.pr-merge-{runner}"),
             "Merging a pull request waits for a person",
-            prefix(&["bun", "run", "pr:merge"]),
+            prefix(&[runner, "run", "pr:merge"]),
             Effect::Hold,
             "merging a pull request is the owner's decision",
-        ),
-        rule(
-            "default.pr-merge-npm",
-            "Merging a pull request waits for a person",
-            prefix(&["npm", "run", "pr:merge"]),
-            Effect::Hold,
-            "merging a pull request is the owner's decision",
-        ),
-    ]
+        )
+    }));
+    rules
 });

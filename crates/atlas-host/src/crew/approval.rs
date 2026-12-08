@@ -183,8 +183,8 @@ fn skip_assignments(cmd: &str) -> &str {
 /// The programs that run another program given as their arguments. [`destructive_command`] reads through them, and
 /// so does the policy's command reader (`policy::command`), which is why the list is shared.
 pub(crate) const WRAPPERS: [&str; 19] = [
-    "sudo", "doas", "env", "nohup", "time", "nice", "xargs", "exec", "command", "builtin", "ionice",
-    "timeout", "sh", "bash", "zsh", "dash", "eval", "-exec", "-execdir",
+    "sudo", "doas", "env", "nohup", "time", "nice", "xargs", "exec", "command", "builtin",
+    "ionice", "timeout", "sh", "bash", "zsh", "dash", "eval", "-exec", "-execdir",
 ];
 
 /// One command of a chain: [`destructive`] for the words between two separators.
@@ -692,7 +692,10 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         };
         let who = Who {
             origin: task.as_ref().map_or(policy::Origin::Owner, Task::origin),
-            engine: c.engine.as_ref().map_or(c.agent.as_str(), |e| e.kind.as_str()),
+            engine: c
+                .engine
+                .as_ref()
+                .map_or(c.agent.as_str(), |e| e.kind.as_str()),
             crewmate: &c.id,
             project: project.as_deref(),
         };
@@ -817,7 +820,16 @@ pub(crate) async fn decide(
                     (None, Some(_)) => "policy",
                     (None, None) => "timeout",
                 };
-                record(false, source, None, rail, None, None, None, rule_id.as_deref());
+                record(
+                    false,
+                    source,
+                    None,
+                    rail,
+                    None,
+                    None,
+                    None,
+                    rule_id.as_deref(),
+                );
                 notify_unanswered(hub, &crewmate_id, &task_id, &tool);
                 return finish(
                     hub,
@@ -887,10 +899,18 @@ pub(crate) async fn decide(
                         .filter(|c| !c.is_empty())
                         .map(|c| c.chars().take(MAX_COMMENT).collect::<String>());
                     // A rule decided by itself (the policy changed while the call waited): it is the one to name.
-                    let decided_by = if a.source == "policy" { woken.take() } else { None };
-                    let named = decided_by.as_ref().map(|h| h.id.as_str()).or(rule_id.as_deref());
+                    let decided_by = if a.source == "policy" {
+                        woken.take()
+                    } else {
+                        None
+                    };
+                    let named = decided_by
+                        .as_ref()
+                        .map(|h| h.id.as_str())
+                        .or(rule_id.as_deref());
                     // A rule is not a grant's to skip: the same call asks again.
-                    if a.allow && a.scope == ApproveScope::Task && rail.is_none() && rule.is_none() {
+                    if a.allow && a.scope == ApproveScope::Task && rail.is_none() && rule.is_none()
+                    {
                         hub.crew
                             .approvals
                             .grants
@@ -936,7 +956,16 @@ pub(crate) async fn decide(
                     };
                 }
                 None => {
-                    record(false, "timeout", None, rail, None, Some(&req), None, rule_id.as_deref());
+                    record(
+                        false,
+                        "timeout",
+                        None,
+                        rail,
+                        None,
+                        Some(&req),
+                        None,
+                        rule_id.as_deref(),
+                    );
                     notify_unanswered(hub, &crewmate_id, &task_id, &tool);
                     reply = Reply::unanswered(
                         "nobody answered the approval request in time (the owner was told). Do not retry the same call: ask the user, or find another way.".into(),

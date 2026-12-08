@@ -60,6 +60,8 @@ pub(crate) mod command;
 pub(crate) mod defaults;
 pub(crate) mod matching;
 pub(crate) mod rule;
+#[cfg(test)]
+mod tests;
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -206,10 +208,10 @@ impl PolicyStore {
     fn path(&self, scope: &Scope) -> PathBuf {
         match scope {
             Scope::Crew => self.root.join("crew.json"),
-            Scope::Project(key) => self
-                .root
-                .join("projects")
-                .join(format!("{}.json", key.replace('%', "%25").replace('/', "%2F"))),
+            Scope::Project(key) => self.root.join("projects").join(format!(
+                "{}.json",
+                key.replace('%', "%25").replace('/', "%2F")
+            )),
             Scope::Crewmate(id) => self.root.join("crewmates").join(format!("{id}.json")),
         }
     }
@@ -266,7 +268,10 @@ impl PolicyStore {
         };
         add(Scope::Crew);
         for (sub, make) in [
-            ("projects", (|k| Scope::Project(unescape(&k))) as fn(String) -> Scope),
+            (
+                "projects",
+                (|k| Scope::Project(unescape(&k))) as fn(String) -> Scope,
+            ),
             ("crewmates", Scope::Crewmate),
         ] {
             // tree-access: hostd's own policy folders under the hostd dir
@@ -274,7 +279,13 @@ impl PolicyStore {
                 continue;
             };
             let mut names: Vec<String> = rd
-                .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".json").map(String::from))
+                .filter_map(|e| {
+                    e.ok()?
+                        .file_name()
+                        .to_str()?
+                        .strip_suffix(".json")
+                        .map(String::from)
+                })
                 .collect();
             names.sort();
             for n in names {
@@ -304,14 +315,11 @@ impl PolicyStore {
                 Loaded::Unreadable(e) => broken.push(e),
             }
         }
-        let rules = defaults::DEFAULTS
-            .iter()
-            .map(|r| ("default", r))
-            .chain(
-                files
-                    .iter()
-                    .flat_map(|(name, f)| f.rules.iter().map(move |r| (*name, r))),
-            );
+        let rules = defaults::DEFAULTS.iter().map(|r| ("default", r)).chain(
+            files
+                .iter()
+                .flat_map(|(name, f)| f.rules.iter().map(move |r| (*name, r))),
+        );
         let ctx = matching::Context {
             origin: who.origin,
             engine: who.engine,
@@ -332,13 +340,18 @@ impl PolicyStore {
     }
 }
 
-/// `dir` and its parents, made 0700 where they did not exist.
+/// `dir` and its parents, made 0700 where they did not exist. The guarantee that a crewmate cannot read or change
+/// the policy is Unix's: crewmates run as their own users only there (`store.isolated`, `spawn::layout` are Unix-only),
+/// so on Windows the folder's per-user ACL is all there is and no further lockdown is needed or made.
 fn private_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
         // tree-access: hostd's own policy folders under the hostd dir
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
     }
     #[cfg(not(unix))]
     {

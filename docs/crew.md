@@ -313,22 +313,22 @@ A switch applies to the **next tool call**, and a call already waiting is decide
 A **permission mode** says how much a crewmate may do on its own; it cannot say "never `bun run deploy` in ac" or "never push to main". Policy rules can. They live in files hostd owns (not in `crew.json` or `crewmate.json`, which a rollback rewrites):
 
 ```
-<hostd dir>/crew/policy/crew.json                    — every crewmate of the server
-<hostd dir>/crew/policy/projects/<project key>.json  — crewmates on one repository
-<hostd dir>/crew/policy/crewmates/<id>.json          — one crewmate
+<hostd dir>/crew/policy/crew.json                   : every crewmate of the server
+<hostd dir>/crew/policy/projects/<project key>.json : crewmates on one repository
+<hostd dir>/crew/policy/crewmates/<id>.json         : one crewmate
 ```
 
-The project key is the repository's normalized URL without its scheme (`github.com/codeatlasdev/ac`). Files are 0600, in 0700 folders: a crewmate's user cannot read or change the rules that bind it.
+The project key is the repository's normalized URL without its scheme (`github.com/codeatlasdev/ac`). Files are 0600, in 0700 folders: a crewmate's user cannot read or change the rules that bind it. That guarantee is Unix's: crewmates run as their own users only there (isolation is Unix-only), and on Windows the folder's per-user ACL is all there is.
 
 **Evaluation order** (the first step with an answer wins):
 
-1. **Rails** — protected paths, tasks from GitHub or a webhook: no rule or mode loosens them.
-2. **Deny rules** — the call ends; the agent reads the rule's `reason`.
-3. **Hold rules** — a person decides, whatever the mode; "allow for this task" does not skip a hold rule.
-4. **Allow rules** — the call runs, whatever the mode.
-5. **Mode** — `ask`, `edits`, `bypass` as before.
-6. **Task grants** — an allow-once or allow-for-task from a person.
-7. **A person** — the approval prompt.
+1. **Rails**: protected paths, tasks from GitHub or a webhook: no rule or mode loosens them.
+2. **Deny rules**: the call ends; the agent reads the rule's `reason`.
+3. **Hold rules**: a person decides, whatever the mode; "allow for this task" does not skip a hold rule.
+4. **Allow rules**: the call runs, whatever the mode.
+5. **Mode**: `ask`, `edits`, `bypass` as before.
+6. **Task grants**: an allow-once or allow-for-task from a person.
+7. **A person**: the approval prompt.
 
 The most restrictive matching rule wins across the three files and the shipped defaults. With no policy files the behaviour is exactly what it was before.
 
@@ -336,10 +336,12 @@ The most restrictive matching rule wins across the three files and the shipped d
 
 | Origin | The task was started by |
 |---|---|
-| `owner` | a person: Desktop, Mobile, Telegram, the CLI |
+| `owner` | a person on one of the owner's own channels: Desktop and the CLI (the owner's computer), a paired phone, the owner's linked Telegram chat |
 | `automatic` | something the owner configured: schedule, interval, routine, file, service trigger |
 | `delegated` | another crewmate: a crewmate chain trigger or `crewmate_task` from a crewmate's connection |
 | `stranger` | text a stranger can write: a GitHub event or a webhook body |
+
+Telegram counts as the owner's: only the chat linked by `crew_telegram_link` can send a task, so it is the owner typing, the same trust as a paired phone (open question Q7). A task from anything else is not: a schedule, interval, routine, file or service trigger is `automatic`; a crewmate's `crewmate_task` or a chain trigger is `delegated`; a GitHub event or a webhook body is `stranger`. The origin is stored on the task (`started_by`) where the task is made; a task with none (every task written before policy) is the owner's.
 
 **Shipped defaults** apply to `automatic`, `delegated` and `stranger` tasks (never the owner's own tasks in Bypass; Q7 of the architecture study):
 
@@ -347,9 +349,8 @@ The most restrictive matching rule wins across the three files and the shipped d
 |---|---|---|
 | `default.destructive` | `rm -r`, force push, `git reset --hard`, `DROP TABLE`, `mkfs`, `dd of=`, `chmod -R 777` and more (same logic as `approval::destructive`) | hold |
 | `default.git-push-protected` | `git push` to `main`, `master` or `release/*`, or with `--force` / `+ref` | deny |
-| `default.pr-merge` | `gh pr merge` | hold |
-| `default.pr-merge-bun` | `bun run pr:merge` | hold |
-| `default.pr-merge-npm` | `npm run pr:merge` | hold |
+| `default.pr-merge` | `gh pr merge`, and the same through the API: `gh api` with a method that is not GET (`-X PUT`, `--method=put`, or implied by `-f`/`-F`/`--input`) on `pulls/<n>/merge`, or a GraphQL `mergePullRequest` / `enablePullRequestAutoMerge`. Other `gh api` calls (comments, reads) are not held | hold |
+| `default.pr-merge-bun`, `-npm`, `-pnpm`, `-yarn` | `<runner> run pr:merge` and `<runner> pr:merge` | hold |
 
 **Rule format** (`{version: 1, rules: [...]}`):
 
@@ -368,7 +369,7 @@ The most restrictive matching rule wins across the three files and the shipped d
 
 | Field | Values |
 |---|---|
-| `id` | 1–64 chars of `A–Z a–z 0–9 . _ : -`; unique in the file; `default.` and `policy.` are hostd's own |
+| `id` | 1 to 64 chars of `A-Z a-z 0-9 . _ : -`; unique in the file; `default.` and `policy.` are hostd's own |
 | `effect` | `deny`, `hold`, `allow` |
 | `match.tool` | tool name, a glob without regard to case (`Bash`, `mcp__atlas__*`) |
 | `match.argv_prefix` | command starts with these words; wrappers (`sudo`, `sh -c`, `xargs`, `env`, `timeout`, ...) are read through |
@@ -381,13 +382,13 @@ The most restrictive matching rule wins across the three files and the shipped d
 
 `match` fields combine with `and` (every given field must hold); each field's values combine with `or`. An empty `match` applies to every call. A field that takes one value or a list accepts both.
 
-`bun run <script>` and `npm run <script>` resolve the script body from `package.json` in the work tree (or `--cwd`), so a rule that names `ssh` matches a deploy script that runs it.
+`bun`, `npm`, `pnpm` and `yarn` (`run <script>`, or the bare script name) resolve the script body from `package.json` in the work tree (or `--cwd`), so a rule that names `ssh` matches a deploy script that runs it.
 
 **Commands.** `crew_policy_get {scope?, id?}` reads a file (scope: `crew` (default), `project`, `crewmate`; `id` names the project key or the crewmate id); the reply also carries `defaults` (the shipped rules) and `files` (the files that exist). `crew_policy_set {scope, id?, rules}` replaces the file atomically; a refused set leaves the old file unchanged (`hostd.invalid_argument {field: "rules"}`). Both are refused for `crewmate:<id>` connections. Mobile may read (`scope: read`) but not write (not available on mobile). Both are gated on cap `crew_policy`. Each change is audited: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
 
 **Fail closed.** A file that exists but cannot be used (not JSON, unknown field or version, a rule that does not validate, larger than 256 KiB) holds every call it would have allowed, under the rule id `policy.unreadable`. `crew_policy_get` reports the error. A valid `crew_policy_set` repairs it.
 
-**Example** — never `bun run deploy` in ac:
+**Example**: never `bun run deploy` in ac:
 ```json
 {
   "version": 1,
@@ -400,6 +401,8 @@ The most restrictive matching rule wins across the three files and the shipped d
   }]
 }
 ```
+A `git -c alias.x=...` given on the command line is read as what it runs; an alias in a repository's git config is not seen (policy reads the text of the call, it is not a shell).
+
 Set it with `crew_policy_set {scope: "project", id: "github.com/codeatlasdev/ac", rules: [...]}`.
 
 ### Pause and resume

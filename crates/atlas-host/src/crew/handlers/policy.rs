@@ -19,14 +19,24 @@ fn refuse_crewmate(origin: &str) -> Result<(), Failure> {
 /// The file `scope` and `id` name. `exists`: a crewmate must be one of this server's (a write for an id nobody has
 /// would leave a file nothing reads).
 fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Scope, Failure> {
-    let bad = |field: &str, reason: &str, text: String| Failure::from(invalid_argument(field, reason, text));
+    let bad = |field: &str, reason: &str, text: String| {
+        Failure::from(invalid_argument(field, reason, text))
+    };
     match (scope, id) {
         ("crew", None) => Ok(Scope::Crew),
-        ("crew", Some(_)) => Err(bad("id", "unexpected", "the crew's policy has no id".into())),
+        ("crew", Some(_)) => Err(bad(
+            "id",
+            "unexpected",
+            "the crew's policy has no id".into(),
+        )),
         ("project", Some(id)) => policy::project_key(&format!("https://{id}"))
             .map(Scope::Project)
             .ok_or_else(|| {
-                bad("id", "invalid", format!("{id:?} is not a project key (github.com/<owner>/<repo>)"))
+                bad(
+                    "id",
+                    "invalid",
+                    format!("{id:?} is not a project key (github.com/<owner>/<repo>)"),
+                )
             }),
         ("crewmate", Some(id)) => {
             if !valid_id(id) || (exists && hub.crew.store.load_crewmate(id).is_err()) {
@@ -34,7 +44,11 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
             }
             Ok(Scope::Crewmate(id.to_string()))
         }
-        ("project" | "crewmate", None) => Err(bad("id", "missing", format!("the {scope} policy needs an id"))),
+        ("project" | "crewmate", None) => Err(bad(
+            "id",
+            "missing",
+            format!("the {scope} policy needs an id"),
+        )),
         _ => Err(bad(
             "scope",
             "invalid",
@@ -76,7 +90,12 @@ pub(crate) fn get(
     origin: &str,
 ) -> Result<Value, Failure> {
     refuse_crewmate(origin)?;
-    let scope = scope_of(hub, scope.as_deref().unwrap_or("crew"), id.as_deref(), false)?;
+    let scope = scope_of(
+        hub,
+        scope.as_deref().unwrap_or("crew"),
+        id.as_deref(),
+        false,
+    )?;
     Ok(reply(hub, &scope))
 }
 
@@ -94,8 +113,11 @@ pub(crate) fn set(
     let new = rules
         .into_iter()
         .enumerate()
-        .map(|(i, v)| serde_json::from_value::<Rule>(v).map_err(|e| invalid(format!("rule {}: {e}", i + 1))))
+        .map(|(i, v)| {
+            serde_json::from_value::<Rule>(v).map_err(|e| invalid(format!("rule {}: {e}", i + 1)))
+        })
         .collect::<Result<Vec<_>, _>>()?;
+    // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
     let file = rule::File::new(new);
     file.check(false).map_err(invalid)?;
     let old = match hub.crew.policy.load(&scope) {

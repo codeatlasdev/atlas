@@ -29,6 +29,10 @@ use serde_json::Value;
 use crate::crew::approval::{self, Call};
 use crate::crew::spawn::layout;
 
+/// The package runners: `<runner> run <script>`, and for all but npm a bare `<runner> <script>`. Read here, and the
+/// shipped defaults make one rule per runner from the same list.
+pub(crate) const RUNNERS: [&str; 4] = ["bun", "npm", "pnpm", "yarn"];
+
 /// Nested `sh -c`, `eval` and scripts read this deep.
 const MAX_DEPTH: usize = 6;
 /// The longest `package.json` hostd reads.
@@ -48,7 +52,10 @@ pub(crate) struct Cmd {
 impl Cmd {
     /// The program's file name, lower case, without `.exe`.
     pub(crate) fn program(&self) -> String {
-        self.argv.first().map(|p| program_name(p)).unwrap_or_default()
+        self.argv
+            .first()
+            .map(|p| program_name(p))
+            .unwrap_or_default()
     }
 
     /// Every word of the command: the arguments, and the words inside each (a quoted payload).
@@ -83,8 +90,14 @@ pub(crate) fn read_call(call: &Call) -> Reading {
 
 /// A program's file name, lower case, without `.exe`.
 pub(crate) fn program_name(p: &str) -> String {
-    let name = p.rsplit(['/', '\\']).next().unwrap_or(p).to_ascii_lowercase();
-    name.strip_suffix(".exe").map(str::to_string).unwrap_or(name)
+    let name = p
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(p)
+        .to_ascii_lowercase();
+    name.strip_suffix(".exe")
+        .map(str::to_string)
+        .unwrap_or(name)
 }
 
 struct Reader<'a> {
@@ -137,14 +150,30 @@ impl Reader<'_> {
                 return;
             }
             let name = program_name(&argv[0]);
+            let mut aliases = vec![];
             if name == "git" {
-                argv = drop_git_options(argv);
+                (argv, aliases) = drop_git_options(argv);
             }
             self.out.cmds.push(Cmd {
                 argv: argv.clone(),
                 redirects: redirects.take().unwrap_or_default(),
                 fed,
             });
+            // `git -c alias.p=push p ...`: the alias is the command it names.
+            if let Some((_, value)) = argv
+                .get(1)
+                .and_then(|sub| aliases.iter().find(|(a, _)| a == sub))
+            {
+                let rest = argv[2..]
+                    .iter()
+                    .map(|w| quote(w))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                match value.strip_prefix('!') {
+                    Some(shell) => self.line(&format!("{shell} {rest}"), depth + 1, dir),
+                    None => self.line(&format!("git {value} {rest}"), depth + 1, dir),
+                }
+            }
             match name.as_str() {
                 "sudo" | "doas" => argv = skip_options(&argv[1..], SUDO_WITH_VALUE),
                 "env" => {
@@ -159,7 +188,8 @@ impl Reader<'_> {
                 "nice" => argv = skip_options(&argv[1..], &["-n", "--adjustment"]),
                 "ionice" => argv = skip_options(&argv[1..], &["-c", "-n", "-p", "-P", "-u"]),
                 "timeout" => {
-                    let mut rest = skip_options(&argv[1..], &["-s", "-k", "--signal", "--kill-after"]);
+                    let mut rest =
+                        skip_options(&argv[1..], &["-s", "-k", "--signal", "--kill-after"]);
                     // The duration.
                     if !rest.is_empty() {
                         rest.remove(0);
@@ -187,8 +217,8 @@ impl Reader<'_> {
                     self.find_exec(&argv, depth, dir);
                     return;
                 }
-                "bun" | "npm" | "pnpm" | "yarn" => {
-                    self.package_script(&name, &argv, depth, dir);
+                runner if RUNNERS.contains(&runner) => {
+                    self.package_script(runner, &argv, depth, dir);
                     return;
                 }
                 _ => return,
@@ -247,7 +277,7 @@ impl Reader<'_> {
                 bodies.push(body);
             }
         }
-        if normalized != argv && (!found.bare || !bodies.is_empty()) {
+        if normalized != argv {
             self.out.cmds.push(Cmd {
                 argv: normalized,
                 ..Cmd::default()
@@ -291,8 +321,6 @@ struct Found {
     cwd: Option<String>,
     /// What follows the script's name.
     rest: Vec<String>,
-    /// Named without `run` (`bun deploy`): a script only when the package has one by that name.
-    bare: bool,
 }
 
 fn script_of(runner: &str, args: &[String]) -> Option<Found> {
@@ -307,7 +335,10 @@ fn script_of(runner: &str, args: &[String]) -> Option<Found> {
             positional.extend(args[i..].iter().filter(|a| *a != "--").cloned());
             break;
         }
-        if let Some(v) = ["--cwd=", "--prefix=", "--dir="].iter().find_map(|p| a.strip_prefix(p)) {
+        if let Some(v) = ["--cwd=", "--prefix=", "--dir="]
+            .iter()
+            .find_map(|p| a.strip_prefix(p))
+        {
             cwd = Some(v.to_string());
         } else if matches!(a, "--cwd" | "-C" | "--prefix" | "--dir") {
             cwd = args.get(i + 1).cloned();
@@ -325,15 +356,15 @@ fn script_of(runner: &str, args: &[String]) -> Option<Found> {
     }
     let mut it = positional.into_iter();
     let first = it.next()?;
-    let (name, rest, bare) = match first.as_str() {
-        "run" | "run-script" => (it.next()?, it.collect(), false),
+    let (name, rest) = match first.as_str() {
+        "run" | "run-script" => (it.next()?, it.collect()),
         // `npm test`, `npm start`: the lifecycle scripts have shorthands.
-        "test" | "start" | "stop" | "restart" if runner == "npm" => (first, it.collect(), true),
+        "test" | "start" | "stop" | "restart" if runner == "npm" => (first, it.collect()),
         // `bun deploy`, `pnpm deploy`, `yarn deploy`: a script by its bare name.
-        _ if runner != "npm" => (first, it.collect(), true),
+        _ if runner != "npm" => (first, it.collect()),
         _ => return None,
     };
-    Some(Found { name, cwd, rest, bare })
+    Some(Found { name, cwd, rest })
 }
 
 fn join_rel(dir: &str, sub: &str) -> String {
@@ -347,13 +378,29 @@ fn join_rel(dir: &str, sub: &str) -> String {
 
 /// `argv` without git's global options (`-C dir`, `-c k=v`, `--git-dir=x`, `--no-pager`, ...), so that
 /// `git -C repo push origin main` is `git push origin main`.
-fn drop_git_options(mut argv: Vec<String>) -> Vec<String> {
+///
+/// Also returns the aliases `-c alias.<name>=<value>` defines, which the caller expands.
+fn drop_git_options(mut argv: Vec<String>) -> (Vec<String>, Vec<(String, String)>) {
+    let mut aliases = vec![];
     let mut i = 1;
     while i < argv.len() {
         let a = argv[i].as_str();
+        if a == "-c"
+            && let Some((name, value)) = argv
+                .get(i + 1)
+                .and_then(|kv| kv.strip_prefix("alias."))
+                .and_then(|kv| kv.split_once('='))
+        {
+            aliases.push((name.to_string(), value.to_string()));
+        }
         let takes_value = matches!(
             a,
-            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--exec-path" | "--config-env"
+            "-C" | "-c"
+                | "--git-dir"
+                | "--work-tree"
+                | "--namespace"
+                | "--exec-path"
+                | "--config-env"
         );
         let flag = a.starts_with('-') && a.len() > 1;
         if takes_value {
@@ -365,7 +412,12 @@ fn drop_git_options(mut argv: Vec<String>) -> Vec<String> {
         }
     }
     argv.drain(1..i.min(argv.len()));
-    argv
+    (argv, aliases)
+}
+
+/// `w` as one shell word, so a line made of words reads back as the same words.
+fn quote(w: &str) -> String {
+    format!("'{}'", w.replace('\'', "'\\''"))
 }
 
 const SUDO_WITH_VALUE: &[&str] = &[
@@ -506,11 +558,33 @@ fn split(text: &str) -> Vec<Simple> {
                 }
                 end_command!();
             }
-            ' ' | '\t' | '\r' => if in_word { let w = std::mem::take(&mut word); in_word = false; if redirect { if !w.chars().all(|c| c.is_ascii_digit()) { cur.redirects.push(w); } } else { cur.argv.push(w); } },
+            ' ' | '\t' | '\r' => {
+                if in_word {
+                    let w = std::mem::take(&mut word);
+                    in_word = false;
+                    if redirect {
+                        if !w.chars().all(|c| c.is_ascii_digit()) {
+                            cur.redirects.push(w);
+                        }
+                    } else {
+                        cur.argv.push(w);
+                    }
+                }
+            }
             '\n' | ';' | '&' | '|' | '(' | ')' | '`' | '{' | '}' => {
                 // `&>` and `>&` are redirects; `&&`, `||`, `|&`, `;;` are separators.
                 if c == '&' && chars.peek() == Some(&'>') {
-                    if in_word { let w = std::mem::take(&mut word); in_word = false; if redirect { if !w.chars().all(|c| c.is_ascii_digit()) { cur.redirects.push(w); } } else { cur.argv.push(w); } };
+                    if in_word {
+                        let w = std::mem::take(&mut word);
+                        in_word = false;
+                        if redirect {
+                            if !w.chars().all(|c| c.is_ascii_digit()) {
+                                cur.redirects.push(w);
+                            }
+                        } else {
+                            cur.argv.push(w);
+                        }
+                    };
                     chars.next();
                     if chars.peek() == Some(&'>') {
                         chars.next();
@@ -526,7 +600,17 @@ fn split(text: &str) -> Vec<Simple> {
                     word.clear();
                     in_word = false;
                 } else {
-                    if in_word { let w = std::mem::take(&mut word); in_word = false; if redirect { if !w.chars().all(|c| c.is_ascii_digit()) { cur.redirects.push(w); } } else { cur.argv.push(w); } };
+                    if in_word {
+                        let w = std::mem::take(&mut word);
+                        in_word = false;
+                        if redirect {
+                            if !w.chars().all(|c| c.is_ascii_digit()) {
+                                cur.redirects.push(w);
+                            }
+                        } else {
+                            cur.argv.push(w);
+                        }
+                    };
                 }
                 while matches!(chars.peek(), Some('>' | '<' | '&' | '|')) {
                     chars.next();
@@ -668,7 +752,12 @@ mod tests {
             "echo $(git push origin main)",
             "sudo sh -c \"env X=1 xargs git push origin main\"",
         ] {
-            assert!(has(line, &["git", "push", "origin", "main"]) || has(line, &["/usr/bin/git", "push", "origin", "main"]), "{line}: {:?}", cmds(line));
+            assert!(
+                has(line, &["git", "push", "origin", "main"])
+                    || has(line, &["/usr/bin/git", "push", "origin", "main"]),
+                "{line}: {:?}",
+                cmds(line)
+            );
         }
     }
 
@@ -680,14 +769,23 @@ mod tests {
             "echo 'git push origin main' # git push origin main",
             "git push origin feat/x",
         ] {
-            assert!(!has(line, &["git", "push", "origin", "main"]), "{line}: {:?}", cmds(line));
+            assert!(
+                !has(line, &["git", "push", "origin", "main"]),
+                "{line}: {:?}",
+                cmds(line)
+            );
         }
     }
 
     #[test]
     fn redirect_targets_are_kept_apart_and_a_descriptor_is_not_a_file() {
         let input = json!({"command": "echo x 2>&1 >> infra/prod.env; cat < in.txt"});
-        let call = Call { tool: "Bash", input: &input, work_dir: None, no_auto: false };
+        let call = Call {
+            tool: "Bash",
+            input: &input,
+            work_dir: None,
+            no_auto: false,
+        };
         let r = read_call(&call);
         assert_eq!(r.cmds[0].argv, ["echo", "x"]);
         assert_eq!(r.cmds[0].redirects, ["infra/prod.env"]);
@@ -699,16 +797,30 @@ mod tests {
         let h = |line: &str| {
             cmds(line); // parses
             let input = json!({"command": line});
-            let call = Call { tool: "Bash", input: &input, work_dir: None, no_auto: false };
+            let call = Call {
+                tool: "Bash",
+                input: &input,
+                work_dir: None,
+                no_auto: false,
+            };
             let mut all: Vec<String> = read_call(&call).cmds.iter().flat_map(hosts_of).collect();
             all.sort();
             all.dedup();
             all
         };
-        assert_eq!(h("ssh -p 22 -i key deploy@Prod-3.example.com 'systemctl restart api'"), ["prod-3.example.com"]);
-        assert_eq!(h("curl -H 'a: b' https://user:pw@api.example.com:8443/x?y=1"), ["api.example.com"]);
+        assert_eq!(
+            h("ssh -p 22 -i key deploy@Prod-3.example.com 'systemctl restart api'"),
+            ["prod-3.example.com"]
+        );
+        assert_eq!(
+            h("curl -H 'a: b' https://user:pw@api.example.com:8443/x?y=1"),
+            ["api.example.com"]
+        );
         assert_eq!(h("git clone git@github.com:owner/repo.git"), ["github.com"]);
-        assert_eq!(h("rsync -a build/ deploy@host.example.com:/srv/app"), ["host.example.com"]);
+        assert_eq!(
+            h("rsync -a build/ deploy@host.example.com:/srv/app"),
+            ["host.example.com"]
+        );
         assert!(h("cat C:/x/y.txt build/out.txt").is_empty());
     }
 
@@ -728,24 +840,69 @@ mod tests {
         .unwrap();
         let read = |line: &str| {
             let input = json!({"command": line});
-            let call = Call { tool: "Bash", input: &input, work_dir: Some(tmp.path()), no_auto: false };
+            let call = Call {
+                tool: "Bash",
+                input: &input,
+                work_dir: Some(tmp.path()),
+                no_auto: false,
+            };
             read_call(&call)
         };
-        for line in ["bun run deploy", "bun deploy", "npm run deploy", "pnpm run -s deploy", "yarn deploy", "bun run ship", "sudo sh -c 'bun run ship'"] {
+        for line in [
+            "bun run deploy",
+            "bun deploy",
+            "npm run deploy",
+            "pnpm run -s deploy",
+            "yarn deploy",
+            "bun run ship",
+            "sudo sh -c 'bun run ship'",
+        ] {
             let r = read(line);
-            let deploys = r.cmds.iter().any(|c| c.argv.first().map(String::as_str) == Some("ssh"));
+            let deploys = r
+                .cmds
+                .iter()
+                .any(|c| c.argv.first().map(String::as_str) == Some("ssh"));
             // npm, pnpm and yarn run predeploy; bun does not.
             assert!(deploys, "{line}: {:?}", r.cmds);
         }
-        assert!(read("bun run deploy").cmds.iter().any(|c| c.argv == ["bun", "run", "deploy"]));
-        assert!(read("bun deploy").cmds.iter().any(|c| c.argv == ["bun", "run", "deploy"]));
-        assert!(read("npm run deploy").cmds.iter().any(|c| c.argv == ["git", "push", "--force"]));
-        assert!(!read("bun run deploy").cmds.iter().any(|c| c.argv == ["git", "push", "--force"]));
-        assert!(read("bun run --cwd apps/web dev").cmds.iter().any(|c| c.argv == ["rm", "-rf", "dist"]));
+        assert!(
+            read("bun run deploy")
+                .cmds
+                .iter()
+                .any(|c| c.argv == ["bun", "run", "deploy"])
+        );
+        assert!(
+            read("bun deploy")
+                .cmds
+                .iter()
+                .any(|c| c.argv == ["bun", "run", "deploy"])
+        );
+        assert!(
+            read("npm run deploy")
+                .cmds
+                .iter()
+                .any(|c| c.argv == ["git", "push", "--force"])
+        );
+        assert!(
+            !read("bun run deploy")
+                .cmds
+                .iter()
+                .any(|c| c.argv == ["git", "push", "--force"])
+        );
+        assert!(
+            read("bun run --cwd apps/web dev")
+                .cmds
+                .iter()
+                .any(|c| c.argv == ["rm", "-rf", "dist"])
+        );
         // A script that is not there, and a `package.json` that is not JSON, add nothing.
         assert_eq!(read("bun run nothing").cmds.len(), 1);
         // Scripts that call each other end.
-        std::fs::write(tmp.path().join("package.json"), r#"{"scripts": {"a": "bun run b", "b": "bun run a"}}"#).unwrap();
+        std::fs::write(
+            tmp.path().join("package.json"),
+            r#"{"scripts": {"a": "bun run b", "b": "bun run a"}}"#,
+        )
+        .unwrap();
         assert!(!read("bun run a").cmds.is_empty());
         std::fs::write(tmp.path().join("package.json"), "{").unwrap();
         assert_eq!(read("bun run a").cmds.len(), 1);
@@ -757,6 +914,10 @@ mod tests {
         for _ in 0..10 {
             line = format!("sh -c '{}'", line.replace('\'', "'\\''"));
         }
-        assert!(cmds(&line).iter().any(|c| c.iter().any(|w| w.contains("prod-3"))));
+        assert!(
+            cmds(&line)
+                .iter()
+                .any(|c| c.iter().any(|w| w.contains("prod-3")))
+        );
     }
 }

@@ -58,6 +58,7 @@
 //! | `omp_mcp`     | an omp crewmate calls `capture` and `ask_user` through the atlas MCP server hostd renders for it (#687) |
 //! | `permissions` | permission modes (#642): the rails, each mode on claude and omp, switching, scopes, comments, the AX, Telegram `/mode`, the contract fixtures |
 //! | `policy`      | policy as data (#681): shipped defaults, deny, hold and allow rules, fail closed, owner-only commands |
+//! | `profiles`    | project profiles (#686): the template an assigned repository gets, `.atlas/crew.yaml` per task, the toolchain card, the evidence of a changed profile |
 //! | `voice`       | dictation (#647): the engines, hints and replacements, the audio's lifetime, Telegram voice notes, the fixtures |
 //! | `voice_answers` | spoken replies and voice answers (#648): what needs a tap, exact phrases, choice cards, `spoken`, the fixtures |
 //! | `unattended`  | tasks that are not the owner's park on a card on an engine that cannot ask until `allow_unattended_engines` (#687): schedule, delegation, stranger, audit, warning |
@@ -153,6 +154,8 @@ mod permissions;
 mod policy;
 #[cfg(unix)]
 mod prepare;
+#[cfg(unix)]
+mod profiles;
 #[cfg(unix)]
 mod projects;
 #[cfg(unix)]

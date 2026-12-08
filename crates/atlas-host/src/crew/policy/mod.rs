@@ -32,9 +32,11 @@
 //!
 //! Steps 2 to 4 are [`PolicyStore::verdict`]: the rules that apply to the task ([`Origin`], engine) and match the
 //! call are collected from hostd's shipped [`defaults`], then `crew.json`, then the project file, then the
-//! crewmate file; **the most restrictive matching rule wins** (deny, then hold, then allow), the first of them in
-//! that order on a tie. So a file can add restrictions anywhere and loosen only what no deny or hold names, never
-//! what the shipped defaults hold or deny.
+//! crewmate file, then the repository's own rules ([`crate::crew::profile`], `repo`, held in memory for the task
+//! that read them); **the most restrictive matching rule wins** (deny, then hold, then allow), the first of them
+//! in that order on a tie. So a file can add restrictions anywhere and loosen only what no deny or hold names,
+//! never what the shipped defaults hold or deny. The repository's rules are deny and hold only: an allow there
+//! never reaches this list.
 //!
 //! With no policy files only the shipped defaults exist, and they are about tasks the owner did not start by
 //! hand, so a crewmate the owner drives behaves exactly as it did before policy.
@@ -104,11 +106,17 @@ impl Scope {
 }
 
 /// The key of a project: its repository URL, normalized, without the scheme (`github.com/codeatlasdev/ac`).
-/// `None` for a URL that names no repository.
+/// `None` for a URL that names no repository. GitHub names are not case sensitive, so a `github.com` key is lower
+/// case: `CodeAtlasDev/AC` and `codeatlasdev/ac` are one project, and one file.
 pub(crate) fn project_key(url: &str) -> Option<String> {
     let https = crate::crew::project::ssh_to_https(url.trim());
     let normalized = normalize_repo_url(&https).ok()?;
-    Some(normalized.split_once("://")?.1.to_string())
+    let key = normalized.split_once("://")?.1;
+    Some(if key.starts_with("github.com/") {
+        key.to_ascii_lowercase()
+    } else {
+        key.to_string()
+    })
 }
 
 /// What a call is judged for.
@@ -119,6 +127,8 @@ pub(crate) struct Who<'a> {
     pub crewmate: &'a str,
     /// [`project_key`] of the crewmate's Git project.
     pub project: Option<&'a str>,
+    /// The task the call belongs to: the repository's own rules ([`PolicyStore::set_repo_rules`]) are the task's.
+    pub task: Option<&'a str>,
 }
 
 /// The rule that decided a call.
@@ -128,7 +138,8 @@ pub(crate) struct Hit {
     pub label: String,
     pub reason: String,
     pub effect: Effect,
-    /// `default`, `crew`, `project`, `crewmate`, or `policy` for hostd's own rule about an unreadable file.
+    /// `default`, `crew`, `project`, `crewmate`, `repo` (the repository's `.atlas/crew.yaml`), or `policy` for hostd's
+    /// own rule about an unreadable file.
     pub scope: &'static str,
 }
 
@@ -193,16 +204,36 @@ pub(crate) struct Listed {
     pub error: Option<String>,
 }
 
-/// The policy files of a hostd dir.
+/// The policy files of a hostd dir, and the rules the repositories of running tasks add.
 pub(crate) struct PolicyStore {
     root: PathBuf,
+    /// What each running task's repository adds (`.atlas/crew.yaml`, deny and hold only), by task id: read when
+    /// the task starts (`crate::crew::profile`), dropped when it ends. Never written to disk: the repository
+    /// is read again at the next task.
+    repo: parking_lot::Mutex<std::collections::HashMap<String, std::sync::Arc<Vec<Rule>>>>,
 }
 
 impl PolicyStore {
     pub(crate) fn new(hostd_dir: &Path) -> Self {
         Self {
             root: hostd_dir.join("crew").join(DIR),
+            repo: Default::default(),
         }
+    }
+
+    /// The rules `task`'s repository adds, until [`PolicyStore::forget_repo_rules`] (an empty list forgets them).
+    pub(crate) fn set_repo_rules(&self, task: &str, rules: Vec<Rule>) {
+        let mut map = self.repo.lock();
+        if rules.is_empty() {
+            map.remove(task);
+        } else {
+            map.insert(task.to_string(), std::sync::Arc::new(rules));
+        }
+    }
+
+    /// `task` ended: its repository's rules go with it.
+    pub(crate) fn forget_repo_rules(&self, task: &str) {
+        self.repo.lock().remove(task);
     }
 
     fn path(&self, scope: &Scope) -> PathBuf {
@@ -321,11 +352,19 @@ impl PolicyStore {
                 Loaded::Unreadable(e) => broken.push(e),
             }
         }
-        let rules = defaults::DEFAULTS.iter().map(|r| ("default", r)).chain(
-            files
-                .iter()
-                .flat_map(|(name, f)| f.rules.iter().map(move |r| (*name, r))),
-        );
+        let repo = who.task.and_then(|t| self.repo.lock().get(t).cloned());
+        let rules = defaults::DEFAULTS
+            .iter()
+            .map(|r| ("default", r))
+            .chain(
+                files
+                    .iter()
+                    .flat_map(|(name, f)| f.rules.iter().map(move |r| (*name, r))),
+            )
+            .chain(
+                repo.iter()
+                    .flat_map(|rules| rules.iter().map(|r| ("repo", r))),
+            );
         let ctx = matching::Context {
             origin: who.origin,
             engine: who.engine,

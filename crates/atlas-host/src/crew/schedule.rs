@@ -1,16 +1,10 @@
-//! Cron scheduler for crewmate routines.
-//!
-//! Ticks every 30 s; enqueues `source="routine"` tasks for enabled routines whose
-//! next fire since `last_run` is ≤ now. Persists `last_run` after enqueue.
-
-use std::sync::Weak;
+//! How a schedule is read: the cron parser every automation goes through, time zones, and the occurrences that
+//! are due. The one ticker is `triggers::tick_schedule`; routines are schedule triggers (`triggers::migrate_routines`).
 
 use croner::Cron;
 use croner::parser::{CronParser, Seconds};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-
-use crate::server::Hub;
 
 /// The one parser every schedule goes through: five fields (no seconds, no year), and the `0/15` step
 /// spelling that older builds accepted (croner 4 wants `0-59/15` unless asked).
@@ -65,90 +59,60 @@ pub(crate) fn next_fire_after(cron: &Cron, since_s: u64, tz: Option<&str>) -> Op
     u64::try_from(next.timestamp().as_second()).ok()
 }
 
+#[cfg(test)]
 /// Whether `cron` is due at `now_s`: its next fire after `last_s` (or the epoch) is not in the future.
 pub(crate) fn is_due(cron: &Cron, last_s: Option<u64>, tz: Option<&str>, now_s: u64) -> bool {
     next_fire_after(cron, last_s.unwrap_or(0), tz).is_some_and(|next| next <= now_s)
 }
 
-/// Spawn the routine scheduler. Runs forever; call once from `CrewHub::start`.
-pub(crate) fn start(hub_weak: Weak<Hub>) {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            interval.tick().await;
-            let Some(hub) = hub_weak.upgrade() else { break };
-            let now_s = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
-            tick(&hub, now_s);
+/// How many due occurrences [`due_cron`] and [`due_interval`] list at most: `missed: catch_up` runs no more than
+/// this many, however long hostd was off.
+pub(crate) const MAX_DUE: usize = 10;
+
+/// The occurrences of `cron` after `last_s` up to `now_s`, newest first, at most [`MAX_DUE`] of them (the newest
+/// ones: a job that was off for a year has not got a year of runs to make up). `None` for `last_s`: it never ran,
+/// and it is due once, now.
+pub(crate) fn due_cron(cron: &Cron, last_s: Option<u64>, tz: Option<&str>, now_s: u64) -> Vec<u64> {
+    let Some(last) = last_s else {
+        return vec![now_s];
+    };
+    let zone = tz.and_then(atlas_core::time::zone).unwrap_or(TimeZone::UTC);
+    let Ok(now) = Timestamp::from_second(now_s as i64) else {
+        return vec![];
+    };
+    let mut from = now.to_zoned_datetime(zone);
+    let mut inclusive = true;
+    let mut due = vec![];
+    while due.len() < MAX_DUE {
+        let Ok(at) = cron.find_previous_occurrence(&from, inclusive) else {
+            break;
+        };
+        let Ok(secs) = u64::try_from(at.timestamp().as_second()) else {
+            break;
+        };
+        if secs <= last {
+            break;
         }
-    });
+        due.push(secs);
+        from = at;
+        inclusive = false;
+    }
+    due
 }
 
-pub(crate) fn tick(hub: &std::sync::Arc<Hub>, now_s: u64) {
-    let crewmates = hub.crew.store.list_crewmates();
-    for mut crewmate in crewmates {
-        // Held (the server, or this crewmate): a due routine is skipped, not queued for later.
-        if hub.crew.may_start(&crewmate.id).is_err() {
-            continue;
-        }
-        let mut fired: Vec<(usize, crate::crew::store::Task)> = Vec::new();
-        for (i, routine) in crewmate.routines.iter().enumerate() {
-            if !routine.enabled {
-                continue;
-            }
-            let Ok(cron) = parse_cron(&routine.cron) else {
-                continue;
-            };
-            // The next fire after last_run (or the epoch if never run) is due.
-            let should_fire = is_due(&cron, routine.last_run, None, now_s);
-
-            if should_fire {
-                let mut task = crate::crew::store::Task::new("routine", &routine.prompt);
-                task.started_by = Some(crate::crew::policy::Origin::Automatic);
-                match hub.crew.store.append_task(&crewmate.id, &task) {
-                    Ok(()) => fired.push((i, task)),
-                    // i18n-ignore: log
-                    Err(e) => eprintln!(
-                        "atlas crew: crewmate {} task {}: routine {} due but the task cannot be stored: {e}",
-                        crewmate.id, task.id, routine.id
-                    ),
-                }
-            }
-        }
-        let mut fired_ids = Vec::new();
-        for (i, task) in fired {
-            crewmate.routines[i].last_run = Some(now_s);
-            fired_ids.push(crewmate.routines[i].id.clone());
-            crate::crew::runner::enqueue(hub, &hub.crew.store, &crewmate, task);
-            hub.broadcast(super::events::task(&crewmate.id, None));
-        }
-        if !fired_ids.is_empty() {
-            // Write into the crewmate as it is now, not as this tick listed it: `tick_schedule` saves the
-            // `last_fired` of triggers in the same 30 s window, and a stale copy would undo one of the two.
-            let mut fresh = hub
-                .crew
-                .store
-                .load_crewmate(&crewmate.id)
-                .unwrap_or_else(|_| crewmate.clone());
-            for r in fresh
-                .routines
-                .iter_mut()
-                .filter(|r| fired_ids.contains(&r.id))
-            {
-                r.last_run = Some(now_s);
-            }
-            if let Err(e) = hub.crew.store.save_crewmate(&fresh) {
-                // i18n-ignore: log
-                eprintln!(
-                    "atlas crew: crewmate {}: cannot save the routines' last_run: {e}",
-                    crewmate.id
-                );
-            }
-        }
-    }
+/// The runs an interval of `every_secs` owes at `now_s`: one per whole interval since `last_s`, newest first, at most
+/// [`MAX_DUE`]. Never run: one, now.
+pub(crate) fn due_interval(every_secs: u64, last_s: Option<u64>, now_s: u64) -> Vec<u64> {
+    let Some(last) = last_s else {
+        return vec![now_s];
+    };
+    let every = every_secs.max(1);
+    let owed = now_s.saturating_sub(last) / every;
+    (1..=owed)
+        .rev()
+        .take(MAX_DUE)
+        .map(|k| last.saturating_add(k.saturating_mul(every)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -179,5 +143,32 @@ mod tests {
     fn validate_cron_accepts_and_rejects() {
         assert!(validate_cron("* * * * *").is_ok());
         assert!(validate_cron("not a cron").is_err());
+    }
+
+    // What `tick_schedule` reads: the occurrences owed, newest first, never more than MAX_DUE, none for a job that
+    // ran after them, and one, now, for a job that never ran.
+    #[test]
+    fn due_cron_lists_the_newest_occurrences_after_the_last_run() {
+        let hourly = parse_cron("0 * * * *").unwrap();
+        let noon = 1_772_366_400; // 2026-03-01T12:00:00Z
+        assert_eq!(
+            due_cron(&hourly, Some(noon - 3 * 3600 + 5), None, noon + 30),
+            [noon, noon - 3600, noon - 7200]
+        );
+        assert!(due_cron(&hourly, Some(noon), None, noon + 59 * 60).is_empty());
+        let minutely = parse_cron("* * * * *").unwrap();
+        let due = due_cron(&minutely, Some(0), None, noon);
+        assert_eq!(due.len(), MAX_DUE);
+        assert_eq!(due[0], noon, "the newest ones, not the oldest");
+        assert_eq!(due_cron(&minutely, None, None, noon + 7), [noon + 7]);
+    }
+
+    #[test]
+    fn due_interval_owes_one_run_per_whole_interval() {
+        assert!(due_interval(60, Some(1000), 1059).is_empty());
+        assert_eq!(due_interval(60, Some(1000), 1060), [1060]);
+        assert_eq!(due_interval(60, Some(1000), 1200), [1180, 1120, 1060]);
+        assert_eq!(due_interval(60, Some(0), 100_000).len(), MAX_DUE);
+        assert_eq!(due_interval(60, None, 5), [5]);
     }
 }

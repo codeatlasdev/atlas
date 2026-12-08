@@ -260,6 +260,26 @@ impl TaskLog {
         self.tasks.get(id)
     }
 
+    /// The tasks `trigger_id` started: how many were created at or after `since`, and when the newest was (whatever
+    /// its age). Newest first, so it stops at the first one older than `since`.
+    pub(super) fn trigger_fires(&self, trigger_id: &str, since: u64) -> (usize, Option<u64>) {
+        let (mut count, mut latest) = (0, None);
+        for t in self
+            .order
+            .iter()
+            .rev()
+            .filter_map(|id| self.tasks.get(id))
+            .filter(|t| t.trigger_id.as_deref() == Some(trigger_id))
+        {
+            latest = latest.max(Some(t.ts));
+            if t.ts < since {
+                break;
+            }
+            count += 1;
+        }
+        (count, latest)
+    }
+
     /// Newest-created first, at most `limit`.
     pub(super) fn newest(&self, limit: usize) -> Vec<Task> {
         self.order

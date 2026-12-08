@@ -90,5 +90,18 @@
 	"crew_automation_fields_webhook_hint": "Hint of the webhook trigger; a code sample with the URL pattern follows it.",
 	"crew_automation_fields_weekdays": "Button label in a <button> element, in AutomationFields (apps/desktop/src/lib/crew/automation/AutomationFields.svelte). Extracted by i18n:extract: refine this description on review.",
 	"crew_automation_fields_when": "Field label in a <label> element, in AutomationFields (apps/desktop/src/lib/crew/automation/AutomationFields.svelte). Extracted by i18n:extract: refine this description on review.",
-	"crew_automation_fields_when_to_trigger": "Accessible name (aria-label, read by screen readers) of a <select> element, in AutomationFields (apps/desktop/src/lib/crew/automation/AutomationFields.svelte). Extracted by i18n:extract: refine this description on review."
+	"crew_automation_fields_when_to_trigger": "Accessible name (aria-label, read by screen readers) of a <select> element, in AutomationFields (apps/desktop/src/lib/crew/automation/AutomationFields.svelte). Extracted by i18n:extract: refine this description on review.",
+	"crew_automation_limits_cooldown": "Label of the cooldown field of an automation: the shortest time between two runs it starts",
+	"crew_automation_limits_cooldown_amount": "Accessible name of the amount input of the cooldown field",
+	"crew_automation_limits_cooldown_unit": "Accessible name of the unit select of the cooldown field",
+	"crew_automation_limits_missed": "Label of the missed-run policy of a schedule or interval automation: what happens to runs that came due while the server was off",
+	"crew_automation_limits_missed_catch_up": "Option of the missed-run policy: one run for each occurrence that was missed, up to a limit",
+	"crew_automation_limits_missed_run_once": "Option of the missed-run policy: one run when the server is back, however many were missed (the default)",
+	"crew_automation_limits_missed_skip": "Option of the missed-run policy: nothing runs for what was missed; the next run on time does",
+	"crew_automation_limits_none": "Placeholder of a limit field that is left empty: the automation has no limit of that kind",
+	"crew_automation_limits_per_hour": "Label of the hourly cap field of an automation: at most this many runs start in any hour",
+	"crew_automation_limits_per_hour_amount": "Accessible name of the hourly cap input",
+	"crew_automation_limits_quiet": "Label of the checkbox that lets the agent of an automation end with nothing to report and notify nobody",
+	"crew_automation_limits_quiet_hint": "Hint under the quiet checkbox of an automation",
+	"crew_automation_limits_title": "Heading of the optional limits of an automation in the add / edit automation dialog (apps/desktop/src/lib/crew/automation/AutomationFields.svelte)"
 }

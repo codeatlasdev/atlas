@@ -1,7 +1,8 @@
 //! A cron saved under croner 2 that croner 4 refuses (#540): a server upgraded across that change has
 //! automations on disk it never wrote with this parser. They must load, show up as invalid, never fire, leave
 //! the others alone, and stay on disk as the user saved them; the `?` spellings croner 2 read as `*` keep
-//! running as the schedule they always were.
+//! running as the schedule they always were. The routines among them are schedule triggers since #690 (migrated
+//! when hostd starts): the same crons, the same ids, one list.
 
 use std::path::Path;
 use std::time::Duration;
@@ -44,6 +45,7 @@ fn trigger(id: &str, cron: &str) -> Trigger {
         last_fired: None,
         tz: None,
         next_fire: None,
+        gate: Default::default(),
     }
 }
 
@@ -66,25 +68,21 @@ fn by_id<'a>(list: &'a Value, id: &str) -> &'a Value {
         .unwrap()
 }
 
-/// `(id, cron)` of every routine and of every trigger, as the store has them.
-type Crons = (Vec<(String, String)>, Vec<(String, String)>);
-
-fn stored_crons(dir: &Path, id: &str) -> Crons {
+/// `(id, cron)` of every trigger, as the store has them; the routines are among them once hostd has started.
+fn stored_crons(dir: &Path, id: &str) -> Vec<(String, String)> {
     let c = CrewStore::new(dir).load_crewmate(id).unwrap();
-    let routines = c
-        .routines
-        .iter()
-        .map(|r| (r.id.clone(), r.cron.clone()))
-        .collect();
-    let triggers = c
-        .triggers
+    assert!(
+        c.routines.is_empty(),
+        "routines are migrated: {:?}",
+        c.routines
+    );
+    c.triggers
         .iter()
         .map(|t| match &t.kind {
             TriggerKind::Schedule { cron } => (t.id.clone(), cron.clone()),
             _ => unreachable!(),
         })
-        .collect();
-    (routines, triggers)
+        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -116,29 +114,39 @@ async fn automations_an_older_parser_accepted_load_list_and_run_without_hurting_
         t.last_fired = Some(crate::crew::now_s());
     }
     store.save_crewmate(&crewmate).unwrap();
-    let before = stored_crons(&dir, &id);
 
-    // hostd starts, lists all six, and marks only the refused ones, with the parser's words.
+    // hostd starts, migrates the routines, lists all six, and marks only the refused ones, with the parser's words.
     let client = daemon(&dir).await;
+    let before = stored_crons(&dir, &id);
+    assert_eq!(
+        before.iter().map(|(i, _)| i.as_str()).collect::<Vec<_>>(),
+        [
+            "t-ok",
+            "t-question",
+            "t-plus",
+            "r-ok",
+            "r-question",
+            "r-plus"
+        ],
+        "the routines follow the triggers, in their order"
+    );
     let c = crewmate_json(&client, &id).await;
-    assert_eq!(c["routines"].as_array().unwrap().len(), 3);
-    assert_eq!(c["triggers"].as_array().unwrap().len(), 3);
-    for (list, ok, question, plus) in [
-        (&c["routines"], "r-ok", "r-question", "r-plus"),
-        (&c["triggers"], "t-ok", "t-question", "t-plus"),
+    assert_eq!(c["routines"], json!([]), "nothing is left to list");
+    assert_eq!(c["triggers"].as_array().unwrap().len(), 6);
+    for (ok, question, plus) in [
+        ("t-ok", "t-question", "t-plus"),
+        ("r-ok", "r-question", "r-plus"),
     ] {
+        let list = &c["triggers"];
         assert!(by_id(list, ok).get("invalid").is_none());
         assert!(by_id(list, question).get("invalid").is_none(), "{question}");
         let why = by_id(list, plus)["invalid"].as_str().expect(plus);
         assert!(why.starts_with("invalid cron '+5 * * * *': "), "{why}");
+        assert!(by_id(list, plus)["next_fire"].is_null());
+        for t in [ok, question] {
+            assert!(by_id(list, t)["next_fire"].is_u64(), "{t} has a next fire");
+        }
     }
-    for t in ["t-ok", "t-question"] {
-        assert!(
-            by_id(&c["triggers"], t)["next_fire"].is_u64(),
-            "{t} has a next fire"
-        );
-    }
-    assert!(by_id(&c["triggers"], "t-plus")["next_fire"].is_null());
 
     // The reply is the fixture of the phone's parser (`apps/mobile/test/crewmate_list_invalid_cron_test.dart`).
     // Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host automations_an_older_parser_accepted
@@ -150,9 +158,6 @@ async fn automations_an_older_parser_accepted_load_list_and_run_without_hurting_
     fields.remove("running_task");
     fix["state"] = json!("idle");
     fix["queued"] = json!(0);
-    for r in fix["routines"].as_array_mut().unwrap() {
-        r["last_run"] = Value::Null; // the scheduler may already have fired it
-    }
     for t in fix["triggers"].as_array_mut().unwrap() {
         t.as_object_mut().unwrap().remove("last_fired");
         if t["next_fire"].is_u64() {
@@ -178,11 +183,17 @@ async fn automations_an_older_parser_accepted_load_list_and_run_without_hurting_
         "the fixture of apps/mobile is stale: regenerate it"
     );
 
-    // The scheduler ran at start: the parsable routines fired (last_run set), the refused one never does.
+    // The scheduler ran at start: the parsable routines, never run, fired (`last_fired` set), the refused one never
+    // does. The triggers were saved as just run, so they are not due.
     let mut fired = Vec::new();
     for _ in 0..600 {
-        fired = CrewStore::new(&dir).load_crewmate(&id).unwrap().routines;
-        if fired.iter().filter(|r| r.last_run.is_some()).count() >= 2 {
+        fired = CrewStore::new(&dir).load_crewmate(&id).unwrap().triggers;
+        if fired
+            .iter()
+            .filter(|t| t.id.starts_with("r-") && t.last_fired.is_some())
+            .count()
+            >= 2
+        {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -190,9 +201,9 @@ async fn automations_an_older_parser_accepted_load_list_and_run_without_hurting_
     let ran = |name: &str| {
         fired
             .iter()
-            .find(|r| r.id == name)
+            .find(|t| t.id == name)
             .unwrap()
-            .last_run
+            .last_fired
             .is_some()
     };
     assert!(
@@ -210,11 +221,15 @@ async fn automations_an_older_parser_accepted_load_list_and_run_without_hurting_
             {"id": "r-plus", "cron": plus, "prompt": "run r-plus", "enabled": true},
         ])
     };
+    // The whole list: `crewmate_triggers_set` replaces it, and the routines are in it.
     let triggers = |plus: &str, ok_enabled: bool| {
         json!([
             {"id": "t-ok", "kind": {"type": "schedule", "cron": "0 9 * * *"}, "enabled": ok_enabled, "prompt": "run t-ok"},
             {"id": "t-question", "kind": {"type": "schedule", "cron": TRIGGER_QUESTION}, "enabled": true, "prompt": "run t-question"},
             {"id": "t-plus", "kind": {"type": "schedule", "cron": plus}, "enabled": true, "prompt": "run t-plus"},
+            {"id": "r-ok", "kind": {"type": "schedule", "cron": "0 * * * *"}, "enabled": ok_enabled, "prompt": "run r-ok"},
+            {"id": "r-question", "kind": {"type": "schedule", "cron": QUESTION}, "enabled": true, "prompt": "run r-question"},
+            {"id": "r-plus", "kind": {"type": "schedule", "cron": plus}, "enabled": true, "prompt": "run r-plus"},
         ])
     };
     client
@@ -270,8 +285,9 @@ async fn automations_an_older_parser_accepted_load_list_and_run_without_hurting_
         .await
         .unwrap();
     let c = crewmate_json(&client, &id).await;
-    assert!(by_id(&c["routines"], "r-plus").get("invalid").is_none());
-    assert!(by_id(&c["triggers"], "t-plus").get("invalid").is_none());
-    assert!(by_id(&c["triggers"], "t-plus")["next_fire"].is_u64());
+    for fixed in ["r-plus", "t-plus"] {
+        assert!(by_id(&c["triggers"], fixed).get("invalid").is_none());
+        assert!(by_id(&c["triggers"], fixed)["next_fire"].is_u64());
+    }
     client.call("shutdown", json!({})).await.ok();
 }

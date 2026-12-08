@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::super::store::limits::MAX_CONCURRENCY;
+use super::super::store::limits::{MAX_CONCURRENCY, MAX_QUEUE_CAP};
 use super::super::store::{Mode, Routine, Trigger, TriggerKind};
 use super::super::{events, now_s, schedule, triggers};
 use crate::protocol::{Failure, invalid_argument};
@@ -24,29 +24,55 @@ pub(crate) fn set_memory(hub: &Hub, id: String, text: String) -> Result<Value, S
     Ok(json!({}))
 }
 
-/// `CrewmateRoutineSet`
+/// `CrewmateRoutineSet`: the command of the cron routines, kept for the clients that still send it (#690). Routines
+/// are schedule triggers now: each routine of `routines` is added as a schedule trigger with its id, or, when the
+/// crewmate has a schedule trigger of that id, updates its cron, prompt and `enabled`. Nothing is removed (an
+/// automation is removed with `crewmate_triggers_set`), and `crewmate_list` has no routines left to list.
 pub(crate) fn set_routines(hub: &Hub, id: String, routines: Vec<Value>) -> Result<Value, String> {
+    // A trigger firing stamps `last_fired` in the same file: not between this load and save.
+    let _update = hub.crew.store.lock_crewmate_update();
     let mut crewmate = hub
         .crew
         .store
         .load_crewmate(&id)
         .map_err(|_| format!("crewmate {id} not found"))?;
-    // Parse and validate the routines.
     let parsed: Vec<Routine> =
         serde_json::from_value(json!(routines)).map_err(|e| format!("invalid routines: {e}"))?;
-    // A routine kept as it is stays, even when its cron no longer parses (one saved under an older cron parser):
-    // it must not block editing the others, and `crewmate_list` marks it `invalid` until the user fixes or
-    // deletes it. Only what is new or changed is validated.
-    for r in &parsed {
-        if !crewmate
-            .routines
-            .iter()
-            .any(|old| old.id == r.id && old.cron == r.cron)
-        {
-            schedule::validate_cron(&r.cron)?;
+    let old = audit_triggers(&crewmate.triggers);
+    for r in parsed {
+        // A cron kept as it is stays, even when it no longer parses (one saved under an older cron parser): it must
+        // not block editing the others, and `crewmate_list` marks it `invalid` until the user fixes or deletes it.
+        // Only what is new or changed is validated.
+        match crewmate.triggers.iter_mut().find(|t| t.id == r.id) {
+            Some(t) => {
+                let TriggerKind::Schedule { cron } = &mut t.kind else {
+                    return Err(format!(
+                        "the id {} belongs to an automation that is not a schedule",
+                        r.id
+                    ));
+                };
+                if *cron != r.cron {
+                    schedule::validate_cron(&r.cron)?;
+                    *cron = r.cron;
+                }
+                t.prompt = r.prompt;
+                t.enabled = r.enabled;
+            }
+            None => {
+                schedule::validate_cron(&r.cron)?;
+                crewmate.triggers.push(Trigger {
+                    id: r.id,
+                    kind: TriggerKind::Schedule { cron: r.cron },
+                    enabled: r.enabled,
+                    prompt: r.prompt,
+                    last_fired: r.last_run,
+                    tz: None,
+                    next_fire: None,
+                    gate: Default::default(),
+                });
+            }
         }
     }
-    let old = std::mem::replace(&mut crewmate.routines, parsed);
     hub.crew
         .store
         .save_crewmate(&crewmate)
@@ -54,8 +80,9 @@ pub(crate) fn set_routines(hub: &Hub, id: String, routines: Vec<Value>) -> Resul
     hub.crew.audit.record(
         Some(&id),
         "config_changed",
-        json!({"field": "routines", "from": old, "to": crewmate.routines}),
+        json!({"field": "triggers", "from": old, "to": audit_triggers(&crewmate.triggers)}),
     );
+    hub.broadcast(events::crewmate_updated(&id));
     Ok(json!({}))
 }
 
@@ -85,6 +112,7 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
             let unchanged = old_triggers.iter().any(|ot| {
                 ot.id == t.id
                     && ot.tz == t.tz
+                    && ot.gate == t.gate
                     && serde_json::to_value(&ot.kind).ok() == serde_json::to_value(&t.kind).ok()
             });
             if !unchanged {
@@ -334,6 +362,7 @@ pub(crate) async fn set_limits(
     id: &str,
     memory_max: Option<u64>,
     concurrency: Option<usize>,
+    max_queued: Option<usize>,
 ) -> Result<Value, Failure> {
     let store = &hub.crew.store;
     let crewmate = store
@@ -357,6 +386,20 @@ pub(crate) async fn set_limits(
         }
         Some(n) => Some((n > 1).then_some(n)),
     };
+    // `0` takes it off (the default cap applies).
+    let queued = match max_queued {
+        None => None,
+        Some(0) => Some(None),
+        Some(n) if n > MAX_QUEUE_CAP => {
+            return Err(invalid_argument(
+                "max_queued",
+                "invalid",
+                format!("max_queued must be at most {MAX_QUEUE_CAP}"),
+            )
+            .into());
+        }
+        Some(n) => Some(Some(n)),
+    };
     // Each task works in a worktree of the crewmate's clone: a folder or no project has none to give.
     if tasks.is_some_and(|t| t.is_some())
         && !matches!(
@@ -379,6 +422,9 @@ pub(crate) async fn set_limits(
             if let Some(t) = tasks {
                 l.concurrency = t;
             }
+            if let Some(q) = queued {
+                l.max_queued = q;
+            }
         })
         .map_err(|e| format!("limits: {e}"))?;
     for (field, from, to) in [
@@ -391,6 +437,11 @@ pub(crate) async fn set_limits(
             "concurrency",
             json!(before.concurrency),
             json!(after.concurrency),
+        ),
+        (
+            "max_queued",
+            json!(before.max_queued),
+            json!(after.max_queued),
         ),
     ] {
         if from != to {

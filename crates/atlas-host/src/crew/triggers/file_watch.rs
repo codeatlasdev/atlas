@@ -196,15 +196,14 @@ fn rescan(
     }
 }
 
-/// The prompt of the trigger as it is stored now, or `None` when it is gone, disabled or no longer a
-/// file trigger: a watcher must not fire a trigger that changed since the last rescan.
-fn live_prompt(hub: &Hub, crewmate_id: &str, trigger_id: &str) -> Option<String> {
-    let crewmate = hub.crew.store.load_crewmate(crewmate_id).ok()?;
-    crewmate
-        .triggers
-        .into_iter()
-        .find(|t| t.id == trigger_id && t.enabled && matches!(t.kind, TriggerKind::File { .. }))
-        .map(|t| t.prompt)
+/// Whether the trigger is, as it is stored now, still an enabled file trigger: a watcher must not fire a trigger
+/// that was removed, disabled or changed to another kind since the last rescan.
+fn still_watching(hub: &Hub, crewmate_id: &str, trigger_id: &str) -> bool {
+    hub.crew.store.load_crewmate(crewmate_id).is_ok_and(|c| {
+        c.triggers
+            .iter()
+            .any(|t| t.id == trigger_id && t.enabled && matches!(t.kind, TriggerKind::File { .. }))
+    })
 }
 
 /// Which changes under a watched path start a task: the ones that match the trigger's `glob` (against
@@ -365,15 +364,15 @@ async fn notify_loop(
         let Some(hub) = hub_weak.upgrade() else {
             return;
         };
-        let Some(prompt) = live_prompt(&hub, &crewmate_id, &trigger_id) else {
+        if !still_watching(&hub, &crewmate_id, &trigger_id) {
             continue;
-        };
-        super::fire(
+        }
+        super::gate::gate(
             &hub,
             &crewmate_id,
             &trigger_id,
-            &prompt,
-            super::Event::Local(&last),
+            crate::crew::now_s(),
+            super::gate::Event::own(super::gate::Kind::File, &last),
         );
     }
 }
@@ -407,15 +406,15 @@ async fn poll_fallback(
             if !filter.accepts(Path::new(&path)) {
                 continue;
             }
-            let Some(prompt) = live_prompt(&hub, &crewmate_id, &trigger_id) else {
+            if !still_watching(&hub, &crewmate_id, &trigger_id) {
                 continue;
-            };
-            super::fire(
+            }
+            super::gate::gate(
                 &hub,
                 &crewmate_id,
                 &trigger_id,
-                &prompt,
-                super::Event::Local(&path),
+                crate::crew::now_s(),
+                super::gate::Event::own(super::gate::Kind::File, &path),
             );
         }
     }

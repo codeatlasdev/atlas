@@ -44,6 +44,7 @@
 			prompt: form.prompt.trim(),
 			enabled: trigger?.enabled ?? true,
 			...(tz ? { tz } : {}),
+			...form.toLimits(),
 		};
 		saving = true;
 		try {

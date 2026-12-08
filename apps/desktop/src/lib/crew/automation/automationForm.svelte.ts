@@ -2,7 +2,7 @@
  * Form state of the add / edit automation dialog: the fields of every trigger kind, loading them from an existing
  * trigger, and building the wire `Trigger` back. The dialog and its field components only bind to this.
  */
-import type { Trigger, TriggerKind } from "#lib/crew.ts";
+import type { MissedPolicy, Trigger, TriggerKind } from "#lib/crew.ts";
 import {
 	cronFromSchedule,
 	describeTrigger,
@@ -13,6 +13,9 @@ import {
 } from "#lib/crew/automations.ts";
 
 const WEEKDAYS = [1, 2, 3, 4, 5];
+
+/** The optional limits of an automation (#690): the fields of the wire `Trigger` that are not its kind. */
+export type Limits = Pick<Trigger, "cooldown_s" | "max_per_hour" | "missed" | "quiet_ok">;
 
 export class AutomationForm {
 	kind = $state<TriggerKind>("schedule");
@@ -44,6 +47,14 @@ export class AutomationForm {
 
 	webhookToken = $state("");
 
+	/** Wait between runs, as typed (`null`: empty, no cooldown). */
+	cooldownValue = $state<number | null>(null);
+	cooldownUnit = $state<IntervalUnit>("minutes");
+	/** The hourly cap, as typed (`null`: empty, no cap). */
+	maxPerHour = $state<number | null>(null);
+	missed = $state<MissedPolicy>("run_once");
+	quietOk = $state(false);
+
 	/** Cron of the schedule kind: the typed one in custom mode, else built from days + time. */
 	readonly scheduleCron = $derived(
 		this.customCronMode
@@ -58,9 +69,20 @@ export class AutomationForm {
 			: "";
 	}
 
+	/** A limit that is typed is a whole number of at least 1 (empty: none). */
+	get limitsValid(): boolean {
+		const ok = (n: number | null) => n === null || (Number.isInteger(n) && n >= 1);
+		return ok(this.cooldownValue) && ok(this.maxPerHour);
+	}
+
+	/** Whether the missed-run policy means anything for the chosen kind (a schedule or an interval). */
+	get hasMissedPolicy(): boolean {
+		return this.kind === "schedule" || this.kind === "interval";
+	}
+
 	/** True when the fields of the chosen kind (plus the prompt) are enough to save. */
 	get valid(): boolean {
-		if (!this.prompt.trim()) return false;
+		if (!this.prompt.trim() || !this.limitsValid) return false;
 		switch (this.kind) {
 			case "schedule":
 				return !!this.scheduleCron;
@@ -100,6 +122,14 @@ export class AutomationForm {
 		if (!trigger) return;
 		this.kind = trigger.kind.type as TriggerKind;
 		this.prompt = trigger.prompt;
+		if (trigger.cooldown_s) {
+			const { value, unit } = intervalFromSecs(trigger.cooldown_s);
+			this.cooldownValue = value;
+			this.cooldownUnit = unit;
+		}
+		this.maxPerHour = trigger.max_per_hour ?? null;
+		this.missed = trigger.missed ?? "run_once";
+		this.quietOk = trigger.quiet_ok ?? false;
 		const k = trigger.kind;
 		if (k.type === "schedule") {
 			const spec = scheduleFromCron(k.cron);
@@ -158,6 +188,25 @@ export class AutomationForm {
 		this.serviceName = "";
 		this.serviceOn = "failed";
 		this.webhookToken = "";
+		this.cooldownValue = null;
+		this.cooldownUnit = "minutes";
+		this.maxPerHour = null;
+		this.missed = "run_once";
+		this.quietOk = false;
+	}
+
+	/**
+	 * The limits as the wire carries them: only what is set. `crewmate_triggers_set` replaces the whole automation,
+	 * so a limit left out is a limit taken off. The missed-run policy is only for a schedule or an interval, and
+	 * `run_once` is what absent means.
+	 */
+	toLimits(): Limits {
+		return {
+			...(this.cooldownValue ? { cooldown_s: intervalToSecs(this.cooldownValue, this.cooldownUnit) } : {}),
+			...(this.maxPerHour ? { max_per_hour: this.maxPerHour } : {}),
+			...(this.hasMissedPolicy && this.missed !== "run_once" ? { missed: this.missed } : {}),
+			...(this.quietOk ? { quiet_ok: true } : {}),
+		};
 	}
 
 	/** The wire trigger kind for the chosen kind (a webhook without a token gets a fresh one). */

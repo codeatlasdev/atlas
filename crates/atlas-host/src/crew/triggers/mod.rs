@@ -10,12 +10,16 @@
 //! | Crewmate        | another crewmate's task finishes with a matching state     |
 //! | Service    | a service log indicates `failed` or `recovered`       |
 //!
+//! Every source hands what happened to [`gate::gate`] and nothing else enqueues a trigger's task: dedupe keys,
+//! cooldowns, hourly caps, the missed-run policy and the queue cap hold for all of them (`gate` has the order).
+//!
 //! # Integration points (wired up by the main agent)
 //! - `CrewHub::start` calls `triggers::start(hub_weak)`.
 //! - `runner::finish_task` calls `triggers::on_task_finished`.
 //! - `hook_server::route` calls `triggers::webhook::handle` for `/crew/…/hook/…`.
 
 mod file_watch;
+pub(crate) mod gate;
 mod github;
 pub(crate) mod github_events;
 pub(crate) mod github_hook;
@@ -30,8 +34,7 @@ pub(crate) use github::TEST_GITHUB_POLL;
 
 use std::sync::{Arc, Weak};
 
-use crate::crew::policy::Origin;
-use crate::crew::store::{Task, TaskState, Trigger, TriggerKind};
+use crate::crew::store::{Missed, Task, TaskState, Trigger, TriggerKind};
 use crate::crew::{now_s, schedule};
 use crate::server::Hub;
 
@@ -40,6 +43,17 @@ use crate::server::Hub;
 /// Validate a trigger definition. Returns `Err` with a human-readable message
 /// for any constraint violation.
 pub(crate) fn validate_trigger(t: &Trigger) -> Result<(), String> {
+    if t.gate.max_per_hour == Some(0) {
+        return Err("max_per_hour must be at least 1".into());
+    }
+    if t.gate.missed.is_some()
+        && !matches!(
+            &t.kind,
+            TriggerKind::Schedule { .. } | TriggerKind::Interval { .. }
+        )
+    {
+        return Err("missed applies to schedule and interval automations only".into());
+    }
     match &t.kind {
         TriggerKind::Schedule { cron } => crate::crew::schedule::validate_cron(cron)?,
         TriggerKind::Interval { every_secs } => {
@@ -194,77 +208,119 @@ pub(crate) fn yolo_for(mode: crate::crew::store::Mode, task: &Task, can_ask: boo
     mode == crate::crew::store::Mode::Bypass && !task.no_auto && !can_ask
 }
 
-/// Tick `Schedule` and `Interval` triggers. Call every ~30 s from a background
-/// task (or directly from tests via `tick_schedule`).
+/// How late an occurrence may be and still be on time: more than this after the time it was due, a run is a
+/// missed one (hostd was off, or the crewmate held). The ticker runs every 30 s.
+const ON_TIME_S: u64 = 120;
+
+/// Tick `Schedule` and `Interval` triggers. Call every ~30 s from a background task (or directly from tests via
+/// `tick_schedule`, with the clock they choose). The only scheduler: routines are schedule triggers.
+///
+/// What a trigger that is due does about occurrences it did not run on time is its `missed` policy: `run_once` (the
+/// default) runs once now, `skip` runs only an occurrence that is on time and lets the rest go (audited), `catch_up`
+/// runs each one, the newest [`schedule::MAX_DUE`] at most. Every run goes through [`gate::gate`].
 pub(crate) fn tick_schedule(hub: &Arc<Hub>, now_s: u64) {
-    let crewmates = hub.crew.store.list_crewmates();
-    for crewmate in crewmates {
+    for crewmate in hub.crew.store.list_crewmates() {
         // Held (the server, or this crewmate): nothing fires, and nothing is queued for later (a skipped fire
         // is not made up).
         if hub.crew.may_start(&crewmate.id).is_err() {
             continue;
         }
-        // Collect trigger indices that should fire this tick.
-        let indices: Vec<usize> = crewmate
-            .triggers
-            .iter()
-            .enumerate()
-            .filter_map(|(i, t)| {
-                if !t.enabled {
-                    return None;
+        for t in crewmate.triggers.iter().filter(|t| t.enabled) {
+            let (kind, due) = match &t.kind {
+                TriggerKind::Schedule { cron } => {
+                    let Ok(cron) = schedule::parse_cron(cron) else {
+                        continue;
+                    };
+                    (
+                        gate::Kind::Schedule,
+                        schedule::due_cron(&cron, t.last_fired, t.tz.as_deref(), now_s),
+                    )
                 }
-                let fires = match &t.kind {
-                    TriggerKind::Schedule { cron } => {
-                        should_fire_cron(cron, t.last_fired, t.tz.as_deref(), now_s)
-                    }
-                    TriggerKind::Interval { every_secs } => match t.last_fired {
-                        None => true,
-                        Some(last) => now_s.saturating_sub(last) >= *every_secs,
-                    },
-                    _ => false,
-                };
-                fires.then_some(i)
-            })
-            .collect();
-
-        if indices.is_empty() {
-            continue;
-        }
-        for i in indices {
-            let prompt = render_prompt(&crewmate.triggers[i].prompt, "");
-            let mut task = Task::new("trigger", &prompt);
-            task.started_by = Some(Origin::Automatic);
-            let trigger_id = crewmate.triggers[i].id.clone();
-            let crewmate_id = crewmate.id.clone();
-            let stored = hub.crew.store.append_task(&crewmate_id, &task);
-            if let Err(e) = &stored {
-                // i18n-ignore: log
-                eprintln!(
-                    "atlas crew: crewmate {crewmate_id} task {}: trigger {trigger_id} due but the task cannot be stored: {e}",
-                    task.id
-                );
-            }
-            if stored.is_ok() {
-                // Reload the crewmate before updating last_fired to avoid overwriting
-                // a concurrent crewmate_triggers_set (tick_schedule stale-snapshot bug).
-                if let Ok(mut fresh) = hub.crew.store.load_crewmate(&crewmate_id) {
-                    if let Some(t) = fresh.triggers.iter_mut().find(|t| t.id == trigger_id) {
-                        t.last_fired = Some(now_s);
-                    }
-                    if let Err(e) = hub.crew.store.save_crewmate(&fresh) {
-                        // i18n-ignore: log
-                        eprintln!(
-                            "atlas crew: crewmate {crewmate_id}: cannot save last_fired of trigger {trigger_id}: {e}"
-                        );
-                    }
-                    crate::crew::runner::enqueue(hub, &hub.crew.store, &fresh, task.clone());
-                } else {
-                    crate::crew::runner::enqueue(hub, &hub.crew.store, &crewmate, task.clone());
+                TriggerKind::Interval { every_secs } => (
+                    gate::Kind::Interval,
+                    schedule::due_interval(*every_secs, t.last_fired, now_s),
+                ),
+                _ => continue,
+            };
+            // Newest first. Nothing owed: not due.
+            let Some(&newest) = due.first() else {
+                continue;
+            };
+            let on_time = now_s.saturating_sub(newest) <= ON_TIME_S;
+            let runs = match t.gate.missed_policy() {
+                Missed::RunOnce => 1,
+                Missed::Skip if on_time => 1,
+                Missed::Skip => {
+                    gate::skip_missed(hub, &crewmate.id, &t.id, now_s, due.len());
+                    continue;
                 }
-                hub.broadcast(crate::crew::events::task(&crewmate_id, None));
+                Missed::CatchUp => due.len(),
+            };
+            for _ in 0..runs {
+                gate::gate(hub, &crewmate.id, &t.id, now_s, gate::Event::own(kind, ""));
             }
         }
     }
+}
+
+/// Move the routines of every crewmate to schedule triggers, once. A routine becomes a schedule trigger with its id,
+/// cron, prompt and `enabled`, and its `last_run` as `last_fired`, so it is due at the same instants it was. The
+/// routines are then removed from the crewmate and one `config_changed {field: "routines", migrated: [ids]}` line says
+/// so. A routine whose id a trigger already has gets `routine-<id>`. Runs at hostd's start, before any ticker.
+pub(crate) fn migrate_routines(
+    store: &crate::crew::store::CrewStore,
+    audit: &crate::crew::audit::Audit,
+) {
+    for crewmate in store.list_crewmates() {
+        if crewmate.routines.is_empty() {
+            continue;
+        }
+        let _update = store.lock_crewmate_update();
+        let Ok(mut crewmate) = store.load_crewmate(&crewmate.id) else {
+            continue;
+        };
+        let migrated = absorb_routines(&mut crewmate);
+        if migrated.is_empty() {
+            continue;
+        }
+        match store.save_crewmate(&crewmate) {
+            Ok(()) => audit.record(
+                Some(&crewmate.id),
+                "config_changed",
+                serde_json::json!({"field": "routines", "migrated": migrated}),
+            ),
+            // i18n-ignore: log
+            Err(e) => eprintln!(
+                "atlas crew: crewmate {}: cannot migrate its routines to triggers: {e}",
+                crewmate.id
+            ),
+        }
+    }
+}
+
+/// The routines of `crewmate` as schedule triggers appended to its triggers; the ids they got, in order. The routines
+/// are emptied.
+pub(crate) fn absorb_routines(crewmate: &mut crate::crew::store::Crewmate) -> Vec<String> {
+    let mut ids = vec![];
+    for r in std::mem::take(&mut crewmate.routines) {
+        let id = if crewmate.triggers.iter().any(|t| t.id == r.id) {
+            format!("routine-{}", r.id)
+        } else {
+            r.id
+        };
+        crewmate.triggers.push(Trigger {
+            id: id.clone(),
+            kind: TriggerKind::Schedule { cron: r.cron },
+            enabled: r.enabled,
+            prompt: r.prompt,
+            last_fired: r.last_run,
+            tz: None,
+            next_fire: None,
+            gate: Default::default(),
+        });
+        ids.push(id);
+    }
+    ids
 }
 
 /// Called by the runner when a task completes. Fires any `Crewmate` triggers that
@@ -299,50 +355,38 @@ pub(crate) fn on_task_finished(
         .unwrap_or_default();
     lineage.push(finished_crewmate_id.to_string());
 
-    // Need an Arc to call enqueue.
+    // The gate needs an Arc to queue the task.
     let Some(hub_arc) = hub.crew.hub_arc() else {
         return;
     };
+    let now = now_s();
 
-    let crewmates = hub.crew.store.list_crewmates();
-    for mut crewmate in crewmates {
-        let indices: Vec<usize> = crewmate
-            .triggers
-            .iter()
-            .enumerate()
-            .filter_map(|(i, t)| {
-                if !t.enabled {
-                    return None;
-                }
-                matches!(
+    for crewmate in hub.crew.store.list_crewmates() {
+        for t in crewmate.triggers.iter().filter(|t| {
+            t.enabled
+                && matches!(
                     &t.kind,
                     TriggerKind::Crewmate { from_crewmate, on }
                     if from_crewmate == finished_crewmate_id && on == on_str
                 )
-                .then_some(i)
-            })
-            .collect();
-
-        // A held crewmate (the server, or the one the chain reaches) starts nothing: the fire is skipped.
-        if indices.is_empty() || hub.crew.may_start(&crewmate.id).is_err() {
-            continue;
-        }
-        let now = now_s();
-        let mut changed = false;
-        for i in indices {
+        }) {
+            // A held crewmate (the server, or the one the chain reaches) starts nothing: the fire is skipped.
+            if hub.crew.may_start(&crewmate.id).is_err() {
+                continue;
+            }
             if lineage.contains(&crewmate.id) {
                 // i18n-ignore: log
                 eprintln!(
                     "atlas crew: crewmate {}: chain trigger {} refused: it already ran in this chain ({})",
                     crewmate.id,
-                    crewmate.triggers[i].id,
+                    t.id,
                     lineage.join(" -> ")
                 );
                 hub.crew.audit.record(
                     Some(&crewmate.id),
                     "chain_refused",
                     serde_json::json!({
-                        "trigger_id": crewmate.triggers[i].id,
+                        "trigger_id": t.id,
                         "from_crewmate": finished_crewmate_id,
                         "from_task": task_id,
                         "chain": lineage,
@@ -350,35 +394,19 @@ pub(crate) fn on_task_finished(
                 );
                 continue;
             }
-            let prompt = render_prompt(&crewmate.triggers[i].prompt, &event);
-            let mut task = Task::new("trigger", &prompt);
-            if let Some(parent) = &finished {
-                task.run = crate::crew::store::Run::derived_from(finished_crewmate_id, parent);
-            }
-            task.trigger_id = Some(crewmate.triggers[i].id.clone());
-            task.chain = lineage.clone();
-            // The prompt carries what another crewmate answered.
-            task.started_by = Some(Origin::Delegated);
-            let stored = hub.crew.store.append_task(&crewmate.id, &task);
-            if let Err(e) = &stored {
-                // i18n-ignore: log
-                eprintln!(
-                    "atlas crew: crewmate {} task {}: chain trigger due but the task cannot be stored: {e}",
-                    crewmate.id, task.id
-                );
-            }
-            if stored.is_ok() {
-                crewmate.triggers[i].last_fired = Some(now);
-                crate::crew::runner::enqueue(&hub_arc, &hub.crew.store, &crewmate, task);
-                hub.broadcast(crate::crew::events::task(&crewmate.id, None));
-                changed = true;
-            }
-        }
-        if changed && let Err(e) = hub.crew.store.save_crewmate(&crewmate) {
-            // i18n-ignore: log
-            eprintln!(
-                "atlas crew: crewmate {}: cannot save last_fired of chain triggers: {e}",
-                crewmate.id
+            gate::gate(
+                &hub_arc,
+                &crewmate.id,
+                &t.id,
+                now,
+                gate::Event::chain(
+                    &event,
+                    gate::Parent {
+                        crewmate: finished_crewmate_id,
+                        task: finished.as_ref(),
+                        lineage: &lineage,
+                    },
+                ),
             );
         }
     }
@@ -430,6 +458,7 @@ pub(crate) fn start(hub_weak: Weak<Hub>) {
 
 // ─── Shared helpers ──────────────────────────────────────────────────────────
 
+#[cfg(test)]
 /// Evaluate a cron expression in an optional IANA timezone; returns true when the
 /// next occurrence since `last_fired` (or epoch) has passed `now_s`.
 pub(crate) fn should_fire_cron(
@@ -462,26 +491,6 @@ pub(crate) fn compute_next_fire(
     }
 }
 
-/// Where the `{{event}}` text of a fired trigger comes from.
-pub(crate) enum Event<'a> {
-    /// The server's own data (a file path, a service log line): handed over as is.
-    Local(&'a str),
-    /// Text a stranger can write that is still raw (a webhook body): wrapped as untrusted here.
-    /// `whole`: the full text when `text` is only its start; kept for the task and staged in the agent's work dir
-    /// (`webhook::stage_body`), the prompt naming the file.
-    Stranger {
-        source: &'a str,
-        text: &'a str,
-        whole: Option<&'a str>,
-    },
-    /// A GitHub event: its text already wrapped by [`untrusted_event`], and where the crewmate
-    /// replies (none for an event with no issue or PR, such as a release).
-    Github {
-        text: &'a str,
-        origin: Option<crate::crew::store::GithubOrigin>,
-    },
-}
-
 /// Whether a GitHub event of `repo` (`owner/name`) for `trigger_id` of `crewmate_id` is outside the repositories of
 /// that crewmate's group (#806), and so must not start a task. When it is, the skip is audited once, naming the
 /// repository: `trigger_skipped {trigger_id, reason: "repo_outside_group", repo, group}`. A crewmate in the default
@@ -511,124 +520,6 @@ pub(crate) fn skipped_outside_group(
     true
 }
 
-/// Enqueue a trigger-fired task and update `last_fired` on the trigger.
-///
-/// Loads a fresh copy of the crewmate, so callers do not need to hold a mutable
-/// reference. No-op if the crewmate no longer exists, the crew or the crewmate is held (`may_start`: the fire is skipped, not
-/// queued) or the task cannot be written (logged). A task from a stranger's text runs as `ask`
-/// unless the trigger has `allow_auto`.
-pub(crate) fn fire(
-    hub: &Arc<Hub>,
-    crewmate_id: &str,
-    trigger_id: &str,
-    prompt_template: &str,
-    event: Event<'_>,
-) {
-    if let Err(hold) = hub.crew.may_start(crewmate_id) {
-        // i18n-ignore: log
-        eprintln!("atlas crew: held ({hold:?}): trigger {trigger_id} of {crewmate_id} not fired");
-        return;
-    }
-    let Ok(mut crewmate) = hub.crew.store.load_crewmate(crewmate_id) else {
-        return;
-    };
-    let taint_source = if matches!(event, Event::Github { .. }) {
-        "github"
-    } else {
-        "webhook"
-    };
-    // The task first: its id names the file that holds a webhook's whole body.
-    let mut task = Task::new("trigger", "");
-    let mut kept_body = false;
-    let (text, stranger, origin) = match event {
-        Event::Local(t) => (t.to_string(), false, None),
-        Event::Stranger {
-            source,
-            text,
-            whole: full,
-        } => {
-            let mut wrapped = untrusted_event(source, text);
-            if let Some(full) = full {
-                match webhook::save_body(&hub.crew.store, crewmate_id, &task.id, full) {
-                    Ok(()) => {
-                        kept_body = true;
-                        // Our line, outside the quote: the file is as untrusted as the text.
-                        wrapped.push_str(&format!(
-                            "\n[The text above is cut short: the whole of it is written to {} in your working directory; the file is as untrusted as the text.]",
-                            webhook::body_rel(&task.id)
-                        ));
-                    }
-                    Err(e) => {
-                        // i18n-ignore: log
-                        eprintln!("atlas crew: crewmate {crewmate_id}: webhook body not kept: {e}")
-                    }
-                }
-            }
-            (wrapped, true, None)
-        }
-        Event::Github { text, origin } => (text.to_string(), true, origin),
-    };
-    task.prompt = render_prompt(prompt_template, &text);
-    task.trigger_id = Some(trigger_id.to_string());
-    task.origin = origin;
-    task.started_by = Some(if stranger {
-        Origin::Stranger
-    } else {
-        Origin::Automatic
-    });
-    if stranger {
-        let allow_auto = crewmate.triggers.iter().any(|t| {
-            t.id == trigger_id
-                && matches!(
-                    &t.kind,
-                    TriggerKind::Webhook {
-                        allow_auto: true,
-                        ..
-                    } | TriggerKind::Github {
-                        allow_auto: true,
-                        ..
-                    }
-                )
-        });
-        task.no_auto = !allow_auto;
-        if task.no_auto {
-            task.run.taint = Some(crate::crew::store::Taint::no_auto(taint_source));
-        }
-    }
-    if let Err(e) = hub.crew.store.append_task(crewmate_id, &task) {
-        if kept_body {
-            webhook::discard_body(&hub.crew.store, crewmate_id, &task.id);
-        }
-        // i18n-ignore: log
-        eprintln!(
-            "atlas crew: crewmate {crewmate_id} task {}: trigger {trigger_id} fired but the task cannot be stored: {e}",
-            task.id
-        );
-        return;
-    }
-    // `crewmate` was loaded before the task was stored: an edit of the triggers (`crewmate_triggers_set`)
-    // saved since then must not be written back over, or an edited prompt or glob reverts and the
-    // file watcher's next rescan restarts the old definition. Reload under the lock the edit takes,
-    // change `last_fired` only, save.
-    {
-        let _update = hub.crew.store.lock_crewmate_update();
-        if let Ok(fresh) = hub.crew.store.load_crewmate(crewmate_id) {
-            crewmate = fresh;
-        }
-        if let Some(t) = crewmate.triggers.iter_mut().find(|t| t.id == trigger_id) {
-            t.last_fired = Some(now_s());
-        }
-        if let Err(e) = hub.crew.store.save_crewmate(&crewmate) {
-            // i18n-ignore: log
-            eprintln!(
-                "atlas crew: crewmate {crewmate_id}: cannot save last_fired of trigger {trigger_id}: {e}"
-            );
-        }
-    }
-    crate::crew::runner::enqueue(hub, &hub.crew.store, &crewmate, task);
-    hub.broadcast(crate::crew::events::task(crewmate_id, None));
-}
-
 // ─── Tests ───────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -645,6 +536,7 @@ mod tests {
             last_fired: None,
             tz: None,
             next_fire: None,
+            gate: Default::default(),
         }
     }
 

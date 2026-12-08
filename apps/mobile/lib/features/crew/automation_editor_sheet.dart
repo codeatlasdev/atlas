@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/automation_draft.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/field_label.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/interval_fields.dart';
+import 'package:atlas_mobile/features/crew/automation_editor/limits_fields.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/schedule_fields.dart';
 import 'package:atlas_mobile/features/crew/automation_editor/source_fields.dart';
 
@@ -144,6 +145,10 @@ class _AutomationEditorSheetState extends State<_AutomationEditorSheet> {
               ),
             },
 
+            const SizedBox(height: Space.lg),
+
+            // Limits
+            LimitsFields(draft: _draft, onChanged: _refresh),
             const SizedBox(height: Space.lg),
 
             // Prompt

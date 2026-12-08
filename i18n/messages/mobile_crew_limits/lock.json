@@ -1,0 +1,14 @@
+{
+  "pt-BR": {
+    "mobile_crew_limits_cooldown": "a88d51b67c70",
+    "mobile_crew_limits_missed": "21a75d579a37",
+    "mobile_crew_limits_missed_catch_up": "ca0f1550b3d0",
+    "mobile_crew_limits_missed_run_once": "6bca2313a378",
+    "mobile_crew_limits_missed_skip": "b5631594712e",
+    "mobile_crew_limits_none": "69d9f48accd7",
+    "mobile_crew_limits_per_hour": "5be405e4f901",
+    "mobile_crew_limits_quiet": "318d9715f1f6",
+    "mobile_crew_limits_quiet_hint": "ef05ec1f52ee",
+    "mobile_crew_limits_title": "de426ff2905e"
+  }
+}

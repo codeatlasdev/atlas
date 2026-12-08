@@ -437,7 +437,7 @@ async fn a_cancel_between_running_and_the_spawn_never_leaves_an_agent_running() 
         "claude",
         &format!("echo $$ > \"{}\"\nsleep 600\nexit 0", pidfile.display()),
     ));
-    *crate::crew::runner::TEST_PAUSE_BEFORE_SPAWN.lock() = Some(Duration::from_millis(1500));
+    crate::crew::runner::TEST_PAUSE_BEFORE_SPAWN.set(Some(Duration::from_millis(1500)));
     let client = daemon(&dir).await;
     let id = create_crewmate(&client, "Racer").await;
     let task = send(&client, &id, "go").await;
@@ -471,7 +471,78 @@ async fn a_cancel_between_running_and_the_spawn_never_leaves_an_agent_running() 
         "still cancelled"
     );
 
-    *crate::crew::runner::TEST_PAUSE_BEFORE_SPAWN.lock() = None;
+    crate::crew::runner::TEST_PAUSE_BEFORE_SPAWN.set(None);
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// Shutdown between "stored running" and the spawn: the agent used to start after the daemon had killed the sessions it
+// knew of, and nothing ended it (an orphan that outlived its daemon, and a second one beside the next daemon's resume of
+// the same task). The spawn now sees the daemon is stopping, starts no agent and leaves the task `running` as stored, so
+// the next daemon resumes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shutdown_between_running_and_the_spawn_leaves_no_agent_and_the_next_daemon_resumes_the_task()
+ {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let pidfile = tmp.path().join("agent.pid");
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &format!("echo $$ > \"{}\"\nsleep 600\nexit 0", pidfile.display()),
+    ));
+    crate::crew::runner::TEST_PAUSE_BEFORE_SPAWN.set(Some(Duration::from_millis(1500)));
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Racer").await;
+    let task = send(&client, &id, "go").await;
+    wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
+
+    client.call("shutdown", json!({})).await.ok();
+    drop(client);
+    // The daemon is gone once its socket is; then the pause ends and the runner reaches the spawn.
+    let start = std::time::Instant::now();
+    while crate::paths::socket(&dir).exists() {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "hostd did not stop"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    if let Some(pid) = std::fs::read_to_string(&pidfile)
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+    {
+        let start = std::time::Instant::now();
+        while atlas_core::sys::pid_alive(pid) && !zombie(pid) {
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "the agent {pid} started after its daemon was stopped and nothing ends it"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    let stored = crate::crew::store::CrewStore::new(&dir)
+        .task(&id, &task)
+        .unwrap();
+    assert_eq!(
+        stored.state,
+        crate::crew::store::TaskState::Running,
+        "the task stays as it was stored, for the next daemon: {stored:?}"
+    );
+
+    crate::crew::runner::TEST_PAUSE_BEFORE_SPAWN.set(None);
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().done("resumed").script(),
+    ));
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let client = daemon(&dir).await;
+    let done = wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert_eq!(done["resumed"], true, "{done}");
+    assert_eq!(done["result"], "resumed", "{done}");
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }

@@ -18,6 +18,7 @@
 //! | `events`    | the push events broadcast to clients                                        |
 //! | `pane`      | the `crew:<crewmate>:<task>` pane key                                       |
 //! | `project`   | Git/path project checkout                                                   |
+//! | `profile`   | project profiles: `.atlas/crew.yaml`, policy templates, toolchain check     |
 //! | `mirror`    | hostd's bare mirror of a project, so a crewmate never holds the GitHub login  |
 //! | `spawn`     | the root helper protocol that starts each crewmate as its own Linux user    |
 //! | `telegram`, `push` | delivery channels                                                    |
@@ -46,6 +47,7 @@ pub(crate) mod mirror;
 pub(crate) mod pane;
 pub(crate) mod policy;
 pub(crate) mod proc;
+pub(crate) mod profile;
 pub(crate) mod project;
 pub(crate) mod push;
 pub mod relay;

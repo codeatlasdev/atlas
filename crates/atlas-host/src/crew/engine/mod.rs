@@ -166,11 +166,13 @@ pub(crate) async fn read_lines(
     mut on_line: Option<&mut LineSink<'_>>,
 ) -> std::io::Result<()> {
     use tokio::io::AsyncReadExt;
-    let (mut done, mut chunk) = (0, [0u8; 8192]);
+    // Read straight into `all`: a buffer of its own would live in this future, which sits inside the crew
+    // command handlers' futures (a stack of 16 KiB per `wait_with_output` overflowed a worker's stack).
+    let mut done = 0;
     let end = loop {
-        match r.read(&mut chunk).await {
+        match r.read_buf(all).await {
             Ok(0) => break Ok(()),
-            Ok(n) => all.extend_from_slice(&chunk[..n]),
+            Ok(_) => {}
             Err(e) => break Err(e),
         }
         if let Some(f) = on_line.as_deref_mut() {
@@ -333,4 +335,42 @@ pub(crate) async fn run_fake(bin: &str, ctx: TurnCtx<'_>) -> Result<TurnResult, 
         session: new_session,
         usage: None,
     })
+}
+
+#[cfg(test)]
+mod read_tests {
+    use super::*;
+
+    // Regression: #928 first read through an 8 KiB array held across the await, twice per
+    // `wait_with_output`, inside the future of every crew command that runs a process: worker threads overflowed.
+    #[test]
+    fn reading_lines_keeps_no_buffer_in_its_future() {
+        let mut all = Vec::new();
+        let fut = read_lines(tokio::io::empty(), &mut all, None);
+        assert!(
+            std::mem::size_of_val(&fut) < 512,
+            "{}",
+            std::mem::size_of_val(&fut)
+        );
+    }
+
+    #[tokio::test]
+    async fn every_line_is_told_once_as_it_arrives_and_the_last_without_a_newline() {
+        let (mut w, r) = tokio::io::duplex(64);
+        let big = "x".repeat(20_000);
+        let sent = format!("a\n\n{big}\nlast");
+        let writer = tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            w.write_all(sent.as_bytes()).await.unwrap();
+        });
+        let (mut all, mut seen) = (Vec::new(), Vec::<String>::new());
+        let mut on_line = |l: &str| seen.push(l.to_string());
+        read_lines(r, &mut all, Some(&mut on_line)).await.unwrap();
+        writer.await.unwrap();
+        assert_eq!(
+            seen,
+            ["a".to_string(), String::new(), big, "last".to_string()]
+        );
+        assert_eq!(all.len(), 2 + 1 + 20_000 + 1 + 4);
+    }
 }

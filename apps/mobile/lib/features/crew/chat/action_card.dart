@@ -282,6 +282,27 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         reasons: [if (action.reason != null) action.reason!],
       ),
       'unattended_engine' => _unattended(action, busy),
+      // An automatic start was dropped: nothing to decide, the owner reads it and dismisses it.
+      'dropped' => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.l10n.mobile_crew_dropped_title,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: Space.xs),
+          Text(
+            context.l10n.mobile_crew_dropped_detail(action.dropped, action.cap),
+            style: Theme.of(context).textTheme.bodyMedium!
+                .copyWith(color: AtlasColors.of(context).muted),
+          ),
+          const SizedBox(height: Space.sm),
+          OutlinePillButton(
+            label: context.l10n.mobile_crew_dropped_dismiss,
+            onPressed: busy ? null : () => _submit('dismiss'),
+          ),
+        ],
+      ),
       // A card a newer crew server added: nothing to answer here, the task can still be cancelled.
       _ => Column(
         crossAxisAlignment: CrossAxisAlignment.start,

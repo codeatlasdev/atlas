@@ -4,6 +4,8 @@
  * Every hostd crewmate/crew command routes through `hostCall` with the server's host key in args; the local
  * daemon (key `""`) takes no host arg.
  */
+import { taskNotification } from "#lib/crew/notify.ts";
+import { hasStartGate } from "#lib/crew/startGate.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CrewmateLook } from "#lib/crew/look.ts";
@@ -76,6 +78,8 @@ interface ServerEntry {
 	paused?: boolean;
 	/** The server lists `crewmate_status` in `info.caps`; absent until read (and again after a failed refresh). */
 	statusCap?: boolean;
+	/** The server lists `start_gate` (limits on an automation, #690); read with `statusCap`. */
+	startGateCap?: boolean;
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
 	policy?: CrewPolicy;
 	/** The crew groups of this server (`group_list`); empty on a server without groups. */
@@ -144,7 +148,7 @@ class CrewStore {
 				ev: string;
 				paused?: boolean;
 				crewmate_id?: string;
-				task?: { id: string; state: string; result?: string; error?: string };
+				task?: { id: string; state: string; result?: string; error?: string; outcome?: string };
 				pane_key?: string;
 				tool_name?: string;
 			}>("host://event", (e) => void this.onHostEvent(e.payload)),
@@ -650,20 +654,29 @@ class CrewStore {
 			// Keep the crewmates we last saw: a crew server that restarted (redeploy, reboot) must not make the crew vanish
 			// from the sidebar; say why instead, and the next refresh brings it back.
 			// The capabilities are read again once it is back: it may have been upgraded meanwhile.
-			this.servers[idx] = { ...this.servers[idx], ok: false, error: errText(e), statusCap: undefined };
+			this.servers[idx] = {
+				...this.servers[idx],
+				ok: false,
+				error: errText(e),
+				statusCap: undefined,
+				startGateCap: undefined,
+			};
 		}
 	}
 
 	/** Whether the server has crewmate statuses (`info.caps`); an unreadable `info` leaves it unknown, read again next refresh. */
 	private async loadStatusCap(key: string): Promise<void> {
 		let statusCap: boolean;
+		let startGateCap: boolean;
 		try {
-			statusCap = hasStatusCap((await hostCall<{ caps?: unknown }>("info", hostArgs(key))).caps);
+			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
+			statusCap = hasStatusCap(caps);
+			startGateCap = hasStartGate(caps);
 		} catch {
 			return;
 		}
 		const idx = this.servers.findIndex((h) => h.key === key);
-		if (idx >= 0) this.servers[idx] = { ...this.servers[idx], statusCap };
+		if (idx >= 0) this.servers[idx] = { ...this.servers[idx], statusCap, startGateCap };
 	}
 
 	/** Read a server's crew groups (`group_list`) when it has them; a failure keeps the last list. */
@@ -719,14 +732,10 @@ class CrewStore {
 	}) {
 		if (payload.ev === "crewmate_task") {
 			const { crewmate_id: crewmateId, task } = payload;
-			if (task && (task.state === "done" || task.state === "failed")) {
+			if (task) {
 				const entry = this.allCrewmates.find((b) => b.crewmate.id === crewmateId);
-				const name = entry?.crewmate.name ?? "Crewmate";
-				const body =
-					task.state === "done"
-						? (task.result ?? "Task done").replace(/\s+/g, " ").slice(0, 120)
-						: (task.error ?? "Task failed");
-				void invoke("agent_notify", { title: `${name} · ${task.state}`, body, sound: true }).catch(() => {});
+				const note = taskNotification(entry?.crewmate.name ?? "Crewmate", task);
+				if (note) void invoke("agent_notify", { ...note, sound: true }).catch(() => {});
 			}
 			const ownerKey = this.allCrewmates.find((b) => b.crewmate.id === crewmateId)?.hostKey ?? "";
 			this.scheduleRefresh(ownerKey, 200);

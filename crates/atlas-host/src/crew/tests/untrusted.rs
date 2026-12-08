@@ -336,8 +336,10 @@ fn a_task_from_github_or_a_webhook_runs_with_the_bypass_flags_only_if_allow_auto
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_webhook_task_is_marked_no_auto_unless_the_trigger_allows_auto() {
+    let _bin_lock = lock_agent_bin().await;
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("hostd");
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
     let client = daemon(&dir).await;
     let id = super::fixture::create_crewmate(&client, "Hooked").await;
     client
@@ -350,13 +352,12 @@ async fn a_webhook_task_is_marked_no_auto_unless_the_trigger_allows_auto() {
         )
         .await
         .unwrap();
-    // Stop the crewmate from starting them: the stored task is what we read.
-    client.call("crew_pause", json!({})).await.unwrap();
-    client.call("crew_resume", json!({})).await.unwrap();
     for (token, body) in [("t-plain", "plain body"), ("t-auto", "auto body")] {
         let r = post_webhook(&dir, &id, token, body).await;
         assert!(r.contains("204"), "{r}");
     }
+    // The tasks start immediately (no hang file, the fake agent exits at once): wait for both to finish,
+    // then read their no_auto flag from the log.
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
     let tasks = loop {
         let v = client
@@ -364,10 +365,18 @@ async fn a_webhook_task_is_marked_no_auto_unless_the_trigger_allows_auto() {
             .await
             .unwrap();
         let t = v["tasks"].as_array().unwrap().clone();
-        if t.len() == 2 {
+        // Both tasks must be done: `no_auto` is stored the moment the task is queued, so we do not need to
+        // stop the agent; we just wait until both have finished so they are in the log.
+        if t.len() == 2
+            && t.iter()
+                .all(|t| matches!(t["state"].as_str(), Some("done" | "failed" | "cancelled")))
+        {
             break t;
         }
-        assert!(std::time::Instant::now() < deadline, "webhooks never fired");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "webhooks never finished"
+        );
         tokio::time::sleep(Duration::from_millis(200)).await;
     };
     let find = |needle: &str| {

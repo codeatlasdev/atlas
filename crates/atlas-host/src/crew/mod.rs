@@ -14,7 +14,7 @@
 //! | `capture`   | the `capture` tool: Playwright screenshots of a URL, widths x themes x engines |
 //! | `locate`    | the `locate` tool: which route, component and selector draw a region of a screenshot |
 //! | `uigate`    | the `ui_gate` tool: plan per change, rerun only failures, regression replay |
-//! | `schedule`  | cron routines                                                               |
+//! | `schedule`  | cron parsing and time zones: the one reading of a schedule                  |
 //! | `events`    | the push events broadcast to clients                                        |
 //! | `pane`      | the `crew:<crewmate>:<task>` pane key                                       |
 //! | `project`   | Git/path project checkout                                                   |
@@ -29,6 +29,7 @@ pub(crate) mod approval;
 pub(crate) mod attachments;
 pub(crate) mod audit;
 pub mod capture;
+pub(crate) mod claims;
 pub(crate) mod engine;
 pub(crate) mod engine_login;
 pub(crate) mod events;
@@ -151,11 +152,12 @@ pub(crate) async fn handle_coded(
             id,
             memory_max,
             concurrency,
+            max_queued,
         } => {
             if origin.starts_with("crewmate:") {
                 return Err("only the owner can change a crewmate's limits".into());
             }
-            s::set_limits(hub, &id, memory_max, concurrency).await
+            s::set_limits(hub, &id, memory_max, concurrency, max_queued).await
         }
         HostCmd::CrewSettingsSet {
             short_replies,

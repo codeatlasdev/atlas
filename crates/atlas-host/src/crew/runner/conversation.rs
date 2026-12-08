@@ -346,6 +346,10 @@ async fn settle_reply(
         },
         None => reply,
     };
+    // Said before the reply is summarized (the summary has no machine line); `finish_task` decides whether it counts.
+    if super::action::is_quiet(&reply) {
+        task.outcome = Some(crate::crew::store::Outcome::Quiet);
+    }
     // The agent's `spoken:` line is for listening: it is not part of the reply, and survives the summary.
     task.spoken = super::spoken::agent_line(&reply).unwrap_or_default();
     task.reply = Some(super::spoken::without_line(&reply));

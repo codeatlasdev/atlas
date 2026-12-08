@@ -1,0 +1,53 @@
+{
+  "triggers": [
+    {
+      "cooldown_s": 3600,
+      "enabled": true,
+      "id": "daily",
+      "kind": {
+        "cron": "0 9 * * 1-5",
+        "type": "schedule"
+      },
+      "missed": "catch_up",
+      "next_fire": 1700100000,
+      "prompt": "Review the open PRs.",
+      "tz": "America/Sao_Paulo"
+    },
+    {
+      "enabled": true,
+      "id": "watch",
+      "kind": {
+        "every_secs": 300,
+        "type": "interval"
+      },
+      "max_per_hour": 6,
+      "missed": "skip",
+      "next_fire": 1700100000,
+      "prompt": "Check the deploy.",
+      "quiet_ok": true
+    },
+    {
+      "cooldown_s": 60,
+      "enabled": true,
+      "id": "hook",
+      "kind": {
+        "allow_auto": false,
+        "token": "tok-fixture",
+        "type": "webhook"
+      },
+      "max_per_hour": 30,
+      "next_fire": null,
+      "prompt": "Handle {{event}}."
+    },
+    {
+      "enabled": true,
+      "id": "plain",
+      "kind": {
+        "every_secs": 3600,
+        "type": "interval"
+      },
+      "next_fire": 1700100000,
+      "prompt": "No limits."
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart'
-    show crewmateStatusCap, groupConfigCap, groupStatusCap;
+    show crewmateStatusCap, groupConfigCap, groupStatusCap, startGateCap;
 import 'package:atlas_mobile/core/protocol/models.dart';
 
 /// What a computer says about its Atlas: the installed version, what it can do, and whether a newer one is
@@ -34,6 +34,9 @@ class HostInfo {
 
   /// This crew server's groups carry instructions, secrets and defaults for new members (#805).
   bool get hasGroupConfig => caps.contains(groupConfigCap);
+
+  /// This crew server has the limits of an automation, and routines are schedule automations (#690).
+  bool get hasStartGate => caps.contains(startGateCap);
 
   /// A newer version is offered than the one installed.
   bool get updateAvailable => offered != null && offered != version;

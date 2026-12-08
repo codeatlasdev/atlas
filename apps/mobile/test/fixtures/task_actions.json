@@ -44,5 +44,11 @@
     "origin": "automatic",
     "code": "crew.unattended_engine.refused",
     "reason": "codex cannot ask for approval, so nothing in the crew's policy can hold what this automatic task does on it."
+  },
+  {
+    "kind": "dropped",
+    "trigger_id": "t-interval",
+    "cap": 20,
+    "dropped": 3
   }
 ]

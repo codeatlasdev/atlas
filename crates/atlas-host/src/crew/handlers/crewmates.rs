@@ -220,13 +220,19 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         }
         // What this crewmate may use on its own (`limits.json`, #807); absent while it has no limit of its own.
         let limits = hub.crew.store.crewmate_limits(&b.id);
-        if limits.memory_max.is_some() || limits.concurrency.is_some() {
+        if limits.memory_max.is_some()
+            || limits.concurrency.is_some()
+            || limits.max_queued.is_some()
+        {
             let mut l = json!({});
             if let Some(m) = limits.memory_max {
                 l["memory_max"] = json!(m);
             }
             if let Some(n) = limits.concurrency {
                 l["concurrency"] = json!(n);
+            }
+            if let Some(n) = limits.max_queued {
+                l["max_queued"] = json!(n);
             }
             v["limits"] = l;
         }
@@ -271,19 +277,8 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         } else {
             v["triggers"] = json!([]);
         }
-        // The cron routines, so a client can edit them (`crewmate_routine_set` replaces the whole list).
-        v["routines"] = b
-            .routines
-            .iter()
-            .map(|r| {
-                let mut rv = json!(r);
-                if let Err(why) = schedule::validate_cron(&r.cron) {
-                    rv["invalid"] = json!(why);
-                }
-                rv
-            })
-            .collect::<Vec<_>>()
-            .into();
+        // Routines are schedule triggers now (`triggers::migrate_routines`); the key stays for a client that reads it.
+        v["routines"] = json!([]);
         v
     }
 }

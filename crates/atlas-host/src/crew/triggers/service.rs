@@ -86,12 +86,12 @@ pub(crate) fn check(
             State::Unknown => "unknown",
         };
         let event = format!("Service {service} {label} in {project_dir}");
-        super::fire(
+        super::gate::gate(
             hub,
             crewmate_id,
             &trigger.id,
-            &trigger.prompt,
-            super::Event::Local(&event),
+            crate::crew::now_s(),
+            super::gate::Event::own(super::gate::Kind::Service, &event),
         );
     }
 }

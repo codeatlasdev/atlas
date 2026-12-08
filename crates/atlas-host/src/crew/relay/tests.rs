@@ -237,6 +237,95 @@ fn a_relayed_push_needs_the_scope_of_the_push_inside() {
     assert_eq!(line_scope(r#"{"ev":"crewmate_task"}"#), Some(Scope::Read));
 }
 
+// Regression (#674): `mobile::push_scope` had no arm for `crew_paused` or `crew_engine_auth`, so the phone session
+// dropped both and the phone's crew list showed a pause from the desktop or Telegram only after a refetch. The real
+// path: a phone paired with `read` only, over iroh, behind the Mac's relay, and the crew server's own pushes.
+// Unix like `mobile::tests`, whose real phone it uses.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_phone_gets_the_pause_and_the_engine_sign_in_of_the_crew() {
+    let r = Rig::new().await;
+    let info = crate::mobile::tests::pair_start(&r.mac).await;
+    let mut phone = crate::mobile::tests::Phone::dial(&info).await;
+    let paired = phone
+        .call("pair", json!({"code": info["code"], "name": "iPhone"}))
+        .await
+        .unwrap();
+    assert_eq!(paired["ok"], true, "{paired}");
+    let node = paired["data"]["device"]["node_id"].as_str().unwrap();
+    r.mac
+        .call(
+            "mobile_set_scopes",
+            json!({"node_id": node, "scopes": ["read"]}),
+        )
+        .await
+        .unwrap();
+    // Connect first (the relay subscribes to the crew server's pushes with the link).
+    let list = phone
+        .call(
+            "crew_call",
+            json!({"server": "atlas-crew@box", "cmd": "crewmate_list", "args": {}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list["ok"], true, "{list}");
+
+    // A pause from anywhere (desktop, Telegram) is the crew server's broadcast.
+    r.crewmate.call("crew_pause", json!({})).await.unwrap();
+    // A crewmate's task failing with the engine's auth error flips its sign-in (the real path of the push).
+    let dir = r._tmp.path().join("crewmate");
+    let hub = crate::crew::hub::TEST_HUBS
+        .lock()
+        .iter()
+        .rev()
+        .find(|(d, _)| *d == dir)
+        .and_then(|(_, h)| h.upgrade())
+        .expect("the crew server's hub");
+    crate::crew::engine_login::note_task_failure(
+        &hub,
+        "nobody",
+        "claude",
+        "claude: Not logged in · Please run /login",
+    );
+
+    let pushes = phone
+        .pushes_until(atlas_core::scaling::HANG.as_millis() as u64, |v| {
+            v["event"]["ev"] == "crew_engine_auth"
+        })
+        .await;
+    let inner = |ev: &str| {
+        pushes
+            .iter()
+            .find(|p| p["ev"] == "crew_event" && p["event"]["ev"] == ev)
+            .unwrap_or_else(|| panic!("a read phone never got {ev}: {pushes:?}"))
+    };
+    let paused = inner("crew_paused");
+    assert_eq!(paused["server"], "atlas-crew@box", "{paused}");
+    assert_eq!(paused["event"]["paused"], true, "{paused}");
+    let auth = inner("crew_engine_auth");
+    assert_eq!(auth["event"]["engine"], "claude", "{auth}");
+    assert_eq!(auth["event"]["state"], "needs_signin", "{auth}");
+}
+
+#[test]
+fn a_relayed_pause_and_engine_sign_in_need_only_read() {
+    use crate::crew::events;
+    for line in [
+        events::crew_paused(true),
+        events::crew_paused(false),
+        events::engine_auth_needs_signin("claude", None),
+        events::engine_auth_needs_signin("codex", Some("jorge")),
+    ] {
+        let wrapped = json!({"ev": "crew_event", "server": "s", "event": serde_json::from_str::<Value>(&line).unwrap()});
+        assert_eq!(line_scope(&line), Some(Scope::Read), "{line}");
+        assert_eq!(
+            line_scope(&wrapped.to_string()),
+            Some(Scope::Read),
+            "{line}"
+        );
+    }
+}
+
 // Guards the rename Bot -> Crew: a Mac whose desktop has not run since the update still has the
 // registry under its old name (`desktop/bot-hosts.json`); the phone must keep seeing its crew servers.
 #[tokio::test(flavor = "multi_thread")]

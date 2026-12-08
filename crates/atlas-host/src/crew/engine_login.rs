@@ -518,10 +518,7 @@ pub(crate) fn note_task_failure(hub: &Hub, crewmate: &str, engine: &str, error: 
             .engine_auth_seen
             .lock()
             .insert(key(subject, engine), "needs_signin".to_string());
-        hub.broadcast(
-            json!({"ev": "crew_engine_auth", "engine": engine, "state": "needs_signin", "crewmate": subject})
-                .to_string(),
-        );
+        hub.broadcast(super::events::engine_auth_needs_signin(engine, subject));
     }
 }
 

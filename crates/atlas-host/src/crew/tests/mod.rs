@@ -39,6 +39,7 @@
 //! | `crewmate_status` | `crewmate_pause` / `crewmate_resume` / `crewmate_archive`: one crewmate held, `may_start` on every start path |
 //! | `pause`       | `crew_pause` / `crew_resume`: the kill switch, its persistence, its event |
 //! | `restart`     | tasks in flight when hostd restarts: resumed, capped, answered, held while paused |
+//! | `run_record`  | `Task::run` (#684): taint and lineage through chain triggers, `waiting_on` for a held approval and an open question, kept across a restart |
 //! | `untrusted`   | text from GitHub/webhooks: author filter, quoting, no bypass flags       |
 //! | `github_in`   | GitHub events to tasks: mentions, assignment, review comments, CI logs   |
 //! | `github_out`  | the progress comment: created, edited (throttled), finished, failed      |
@@ -155,6 +156,8 @@ mod prove_ui;
 mod push;
 #[cfg(unix)]
 mod restart;
+#[cfg(unix)]
+mod run_record;
 #[cfg(unix)]
 mod slot_limits;
 #[cfg(unix)]

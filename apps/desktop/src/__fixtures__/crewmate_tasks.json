@@ -53,6 +53,30 @@
       "summarized": false,
       "ts": 1761213200,
       "waiting_for": "server busy"
+    },
+    {
+      "id": "task-held",
+      "prompt": "fix it",
+      "run": {
+        "depth": 1,
+        "parent": {
+          "crewmate": "crewmate-2",
+          "task": "task-upstream"
+        },
+        "taint": {
+          "reason": "no_auto",
+          "source": "github"
+        },
+        "waiting_on": {
+          "kind": "approval",
+          "ref": "a1b2c3"
+        }
+      },
+      "source": "trigger",
+      "spoken": "",
+      "state": "running",
+      "summarized": false,
+      "ts": 1761213300
     }
   ]
 }

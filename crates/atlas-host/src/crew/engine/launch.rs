@@ -184,7 +184,7 @@ impl TurnCtx<'_> {
     /// there the test names the process that serves the tools in its place.
     fn mcp_command(&self) -> (String, Vec<String>) {
         #[cfg(test)]
-        if let Some(over) = TEST_MCP_SERVER.lock().clone() {
+        if let Some(over) = TEST_MCP_SERVER.get() {
             return over;
         }
         let command = std::env::current_exe()
@@ -491,10 +491,10 @@ async fn rpc_isolated(client: &Client, user: &str, cmd: &Cmd, name: &str) -> Res
 }
 
 /// Test-only: the command and arguments the atlas MCP server is rendered with, instead of `atlas mcp --crewmate <id>`
-/// (the current executable is the test binary there).
+/// (the current executable is the test binary there). Per test runtime, like the engine program override.
 #[cfg(test)]
-pub(crate) static TEST_MCP_SERVER: parking_lot::Mutex<Option<(String, Vec<String>)>> =
-    parking_lot::Mutex::new(None);
+pub(crate) static TEST_MCP_SERVER: crate::crew::test_scope::PerRuntime<(String, Vec<String>)> =
+    crate::crew::test_scope::PerRuntime::new();
 
 /// One MCP stdio server, engine-neutral. Each engine renders it in its own config language.
 #[derive(Debug, Clone, PartialEq, Eq)]

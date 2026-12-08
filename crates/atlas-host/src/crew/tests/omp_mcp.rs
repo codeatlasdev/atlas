@@ -55,9 +55,9 @@ async fn an_omp_crewmate_calls_capture_and_ask_user_through_the_rendered_mcp_con
             mjs.display()
         ),
     );
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-        Some(("omp".into(), omp.to_string_lossy().into_owned()));
-    *crate::crew::engine::launch::TEST_MCP_SERVER.lock() = Some((
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("omp".into(), omp.to_string_lossy().into_owned())));
+    crate::crew::engine::launch::TEST_MCP_SERVER.set(Some((
         std::env::current_exe()
             .unwrap()
             .to_string_lossy()
@@ -70,7 +70,7 @@ async fn an_omp_crewmate_calls_capture_and_ask_user_through_the_rendered_mcp_con
                 module_path!().split_once("::").unwrap().1
             ),
         ],
-    ));
+    )));
     *TEST_RUNNER.lock() = Some((
         fake_runner(tmp.path(), &full_report(&[])),
         atlas_core::scaling::HANG,
@@ -146,8 +146,8 @@ async fn an_omp_crewmate_calls_capture_and_ask_user_through_the_rendered_mcp_con
         "the capture was attached to the task"
     );
 
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
-    *crate::crew::engine::launch::TEST_MCP_SERVER.lock() = None;
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
+    crate::crew::engine::launch::TEST_MCP_SERVER.set(None);
     *TEST_RUNNER.lock() = None;
     client.call("shutdown", json!({})).await.ok();
 }

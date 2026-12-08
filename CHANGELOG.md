@@ -33,6 +33,7 @@ All notable changes to Atlas (CLI, TUI, MCP server and Atlas Desktop). Versions 
 
 ### Fixed
 
+- Crew: a task on a headless engine (`claude`, `codex`, `opencode`, `omp`) records a step and a `tool_call` audit line for every tool call, pushed to clients while it runs, like a terminal task; before, its board showed nothing, the audit had no tool calls and the guards' tape had less to judge ([#677](https://github.com/codeatlasdev/atlas/issues/677)).
 - macOS: Atlas Desktop's browser opens a service's named URL (`http://web.shop.localhost:7980`) instead of "This page can't be reached": App Transport Security now allows plain http to `*.localhost` names, and to no other host.
 - A linked worktree started with `atlas dev --detach` (and so `atlas_up`) kept its own name (`shop--coral.localhost`); it took the main checkout's name instead, so its route clashed with the main checkout's and its status showed the other checkout's URL.
 - Crew on Telegram: the "queued" reply to `/task` always comes before the task's own result; a task that failed at once could report "failed" first ([#911](https://github.com/codeatlasdev/atlas/pull/911)).

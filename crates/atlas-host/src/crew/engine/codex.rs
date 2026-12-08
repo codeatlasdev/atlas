@@ -1,14 +1,14 @@
-//! Codex engine — `codex exec` with JSONL output.
+//! Codex engine — `codex exec --json`: one JSONL event per line (`thread.started`, `item.*`, `turn.*`).
 
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::crew::store::{CrewmateSession, UsageRecord};
 use crate::paths;
 
 use super::launch::McpServer;
-use super::{TurnCtx, TurnResult, launch, program};
+use super::{ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text};
 use crate::crew::spawn::layout;
 
 /// The most of the reply file hostd reads from a crewmate's tree.
@@ -65,7 +65,12 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         &ctx.mcp_server(),
     ));
 
-    let out = launch::output(ctx.exec, cmd, ctx.cancel, "codex").await?;
+    let mut on_line = |line: &str| {
+        if let Some(sink) = ctx.tools {
+            tool_call(line, sink);
+        }
+    };
+    let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "codex", Some(&mut on_line)).await?;
     let (engine, session) = (ctx.engine, ctx.session);
 
     if !out.success() {
@@ -75,8 +80,15 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // Parse JSONL stdout for session id and usage.
     let stdout = out.stdout.as_str();
     let mut thread_id: Option<String> = session.session_id.clone();
-    let mut usage_in: Option<u64> = None;
-    let mut usage_out: Option<u64> = None;
+    let mut usage = UsageRecord {
+        model: engine.model.clone(),
+        input_tokens: None,
+        output_tokens: None,
+        cache_read: None,
+        cache_write: None,
+        cost_usd: None,
+        duration_ms: None,
+    };
 
     for line in stdout.lines() {
         let Ok(val) = serde_json::from_str::<Value>(line) else {
@@ -88,15 +100,13 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
                     thread_id = Some(id.to_string());
                 }
             }
-            Some("usage") => {
-                usage_in = val
-                    .get("input_tokens")
-                    .and_then(|v| v.as_u64())
-                    .or(usage_in);
-                usage_out = val
-                    .get("output_tokens")
-                    .and_then(|v| v.as_u64())
-                    .or(usage_out);
+            // The tokens of the turn (one `turn.completed` per `exec`).
+            Some("turn.completed") => {
+                let u = &val["usage"];
+                usage.input_tokens = u["input_tokens"].as_u64().or(usage.input_tokens);
+                usage.output_tokens = u["output_tokens"].as_u64().or(usage.output_tokens);
+                usage.cache_read = u["cached_input_tokens"].as_u64().or(usage.cache_read);
+                usage.cache_write = u["cache_write_input_tokens"].as_u64().or(usage.cache_write);
             }
             _ => {}
         }
@@ -119,19 +129,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     .trim()
     .to_string();
 
-    let usage = if usage_in.is_some() || usage_out.is_some() {
-        Some(UsageRecord {
-            model: engine.model.clone(),
-            input_tokens: usage_in,
-            output_tokens: usage_out,
-            cache_read: None,
-            cache_write: None,
-            cost_usd: None,
-            duration_ms: None,
-        })
-    } else {
-        None
-    };
+    let usage = (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage);
 
     Ok(TurnResult {
         reply,
@@ -142,4 +140,100 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         },
         usage,
     })
+}
+
+/// Tell `sink` of the tool call a finished `item.completed` event is. Codex's item types: a shell command
+/// (`command_execution`, reported as `Bash`, the name its hooks give it), a patch (`file_change`, as
+/// `apply_patch`), an MCP call (`mcp__<server>__<tool>`) and a web search; messages, reasoning and the plan
+/// are not tool calls.
+fn tool_call(line: &str, sink: &ToolSink<'_>) {
+    let Ok(ev) = serde_json::from_str::<Value>(line) else {
+        return;
+    };
+    if ev["type"] != "item.completed" {
+        return;
+    }
+    let item = &ev["item"];
+    let status_failed = matches!(item["status"].as_str(), Some("failed" | "declined"));
+    match item["type"].as_str() {
+        Some("command_execution") => {
+            let failed = status_failed || item["exit_code"].as_i64().is_some_and(|c| c != 0);
+            sink(
+                "Bash",
+                &json!({"command": unwrap_shell(item["command"].as_str().unwrap_or_default())}),
+                item["aggregated_output"].as_str().unwrap_or_default(),
+                failed,
+            );
+        }
+        Some("file_change") => {
+            let changes = item["changes"].as_array().map_or(&[][..], Vec::as_slice);
+            let output = changes
+                .iter()
+                .map(|c| {
+                    format!(
+                        "{} {}",
+                        c["kind"].as_str().unwrap_or("update"),
+                        c["path"].as_str().unwrap_or_default()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let input =
+                json!({"path": changes.first().map(|c| c["path"].clone()), "changes": changes});
+            sink("apply_patch", &input, &output, status_failed);
+        }
+        Some("mcp_tool_call") => {
+            let name = format!(
+                "mcp__{}__{}",
+                item["server"].as_str().unwrap_or_default(),
+                item["tool"].as_str().unwrap_or_default()
+            );
+            let failed = status_failed || item["error"].is_object();
+            let output = match item["error"]["message"].as_str() {
+                Some(m) => m.to_string(),
+                None => tool_result_text(&item["result"]),
+            };
+            sink(&name, &item["arguments"], &output, failed);
+        }
+        Some("web_search") => sink("web_search", &json!({"query": item["query"]}), "", false),
+        _ => {}
+    }
+}
+
+/// The command a model wrote, from the `<shell> -lc '<command>'` line codex reports it as, so the step and
+/// the audit read like a terminal agent's hook (`Bash ls -1`) and the guards match the command itself.
+/// Anything else is returned as it is.
+fn unwrap_shell(line: &str) -> &str {
+    let Some((shell, rest)) = line.split_once(" -lc ") else {
+        return line;
+    };
+    let shell = shell.rsplit('/').next().unwrap_or(shell);
+    let inner = ['\'', '"'].iter().find_map(|q| {
+        rest.strip_prefix(*q)
+            .and_then(|r| r.strip_suffix(*q))
+            // A quote inside would end it early: the wrapper is not one command line then.
+            .filter(|r| !r.contains(*q))
+    });
+    match inner {
+        Some(cmd) if shell.ends_with("sh") => cmd,
+        _ => line,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unwrap_shell;
+
+    #[test]
+    fn the_shell_wrapper_codex_reports_is_taken_off() {
+        assert_eq!(unwrap_shell("/bin/zsh -lc 'ls -1'"), "ls -1");
+        assert_eq!(unwrap_shell("bash -lc \"cargo test\""), "cargo test");
+        // Not a wrapper, or not one command line: as reported.
+        assert_eq!(unwrap_shell("ls -1"), "ls -1");
+        assert_eq!(
+            unwrap_shell("sh -lc 'echo '\\''x'\\'''"),
+            "sh -lc 'echo '\\''x'\\'''"
+        );
+        assert_eq!(unwrap_shell("python -lc 'x'"), "python -lc 'x'");
+    }
 }

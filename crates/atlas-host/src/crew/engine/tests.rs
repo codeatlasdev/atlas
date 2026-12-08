@@ -47,7 +47,15 @@ fn fake_cli(dir: &Path, kind: &str) -> std::path::PathBuf {
              printf '{\"type\":\"thread.started\",\"thread_id\":\"th1\"}\\n'"
                 .to_string()
         }
-        _ => r#"printf '{"result":"ok","session_id":"s1"}\n'"#.to_string(),
+        // opencode: `--format json` events, the reply in a `text` part.
+        _ => concat!(
+            r#"printf '{"type":"step_start","sessionID":"s1","part":{"type":"step-start"}}\n'"#,
+            "\n",
+            r#"printf '{"type":"text","sessionID":"s1","part":{"type":"text","text":"ok"}}\n'"#,
+            "\n",
+            r#"printf '{"type":"step_finish","sessionID":"s1","part":{"type":"step-finish","cost":0,"tokens":{"input":1,"output":1,"reasoning":0,"cache":{"read":0,"write":0}}}}\n'"#,
+        )
+        .to_string(),
     };
     let path = dir.join(format!("fake-{kind}"));
     std::fs::write(
@@ -581,4 +589,175 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
         "the reply file is {path:?}, not directly in the crewmate's work tree {work:?}"
     );
     assert!(!path.exists(), "the reply file is left behind");
+}
+
+// ─── Tool calls from each engine's own output ────────────────────────────────────────────────────────────
+//
+// What each engine prints for a small task that makes tool calls, replayed by a fake CLI through the real
+// engine module. `testdata/{claude,opencode,omp}.jsonl` are RECORDED output of the real CLIs (claude 2.x
+// `-p --output-format stream-json --verbose`, opencode 2.0.16 `run --format json`, omp `--mode rpc`; paths and
+// account data removed, omp's bulky `message_update` and `trace` events dropped). `codex-from-schema.jsonl` is
+// NOT recorded: the installed codex was over its usage limit when this was written, so it is built from the
+// documented `codex exec --json` event schema (openai/codex `codex-rs/exec/src/exec_events.rs`, 0.172).
+
+const CLAUDE_STREAM: &str = include_str!("testdata/claude.jsonl");
+const CODEX_STREAM: &str = include_str!("testdata/codex-from-schema.jsonl");
+const OPENCODE_STREAM: &str = include_str!("testdata/opencode.jsonl");
+const OMP_STREAM: &str = include_str!("testdata/omp.jsonl");
+
+/// A fake CLI that prints `stream` the way `kind`'s real CLI does for a finished turn.
+fn replay_cli(dir: &Path, kind: &str, stream: &str) -> std::path::PathBuf {
+    let file = dir.join("stream.jsonl");
+    std::fs::write(&file, stream).unwrap();
+    let cat = format!("cat \"{}\"", file.display());
+    let script = match kind {
+        // omp reads its prompt on stdin first.
+        "omp" => format!("read -r _prompt\n{cat}"),
+        // The real `claude -p` refuses stream-json without --verbose.
+        "claude" => format!(
+            "case \"$*\" in *\"--output-format stream-json\"*--verbose*|*--verbose*\"--output-format stream-json\"*) ;; \
+             *) echo 'Error: When using --print, --output-format=stream-json requires --verbose' >&2; exit 1;; esac\n{cat}"
+        ),
+        // The reply travels through `--output-last-message <file>`.
+        "codex" => format!(
+            "while [ $# -gt 0 ]; do [ \"$1\" = --output-last-message ] && echo 'Files: a.txt, b.rs' > \"$2\"; shift; done\n{cat}"
+        ),
+        _ => cat,
+    };
+    let path = dir.join(format!("replay-{kind}"));
+    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// One tool call as the sink was told of it: `(tool, input, output, failed)`.
+type Call = (String, serde_json::Value, String, bool);
+
+async fn replay(kind: &str, stream: &str) -> (super::TurnResult, Vec<Call>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = replay_cli(tmp.path(), kind, stream);
+    let _lock = crate::crew::runner::TEST_BIN_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+    *TEST_ENGINE_PROGRAM.lock() = Some((kind.into(), bin.to_string_lossy().into_owned()));
+    let calls = parking_lot::Mutex::new(Vec::<Call>::new());
+    let sink = |tool: &str, input: &serde_json::Value, output: &str, failed: bool| {
+        calls
+            .lock()
+            .push((tool.into(), input.clone(), output.into(), failed));
+    };
+    let work = tmp.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let engine = EngineConfig {
+        kind: kind.into(),
+        provider: None,
+        base_url: None,
+        model: None,
+    };
+    let out = run_turn(TurnCtx {
+        engine: &engine,
+        session: CrewmateSession::default(),
+        prompt: "list the files",
+        crewmate_dir: &tmp.path().join("crewmate"),
+        crewmate_id: "c1",
+        hook_port: HOOK_PORT,
+        hook_token: HOOK_TOKEN,
+        pane_key: PANE_KEY,
+        extra_env: &BTreeMap::new(),
+        work_dir: work.to_str().unwrap(),
+        tools: Some(&sink),
+        cancel: &TurnCancel::new(),
+        exec: &Exec::local(),
+    })
+    .await;
+    *TEST_ENGINE_PROGRAM.lock() = None;
+    let out = out.unwrap_or_else(|e| panic!("{kind}: the turn failed: {e}"));
+    (out, calls.into_inner())
+}
+
+/// A call's command (or other first input string) and its verdict.
+fn summary(calls: &[Call]) -> Vec<(&str, &str, bool)> {
+    calls
+        .iter()
+        .map(|(tool, input, _, failed)| {
+            let target = input.as_object().unwrap().values().find_map(|v| v.as_str());
+            (tool.as_str(), target.unwrap(), *failed)
+        })
+        .collect()
+}
+
+// Incident #677: a headless claude printed one JSON result, so its task had no steps and no tool_call audit.
+// With stream-json the tool_use/tool_result pairs are the calls (a failed one marked as such), and the reply,
+// usage and session id still come from the result event.
+#[tokio::test]
+async fn claude_reports_each_tool_call_with_its_output_and_still_returns_the_reply() {
+    let (out, calls) = replay("claude", CLAUDE_STREAM).await;
+    assert_eq!(
+        summary(&calls),
+        [("Bash", "ls missing-dir", true), ("Bash", "ls -1", false)]
+    );
+    assert!(calls[0].2.contains("No such file"), "{:?}", calls[0]);
+    assert_eq!(calls[1].2, "a.txt\nb.rs");
+    assert!(!out.reply.is_empty());
+    assert!(out.session.session_id.is_some_and(|s| s.len() > 8));
+    let u = out.usage.expect("usage from the result event");
+    assert!(u.input_tokens.is_some() && u.output_tokens.is_some_and(|n| n > 0));
+    assert!(u.cost_usd.is_some_and(|c| c > 0.0), "{u:?}");
+}
+
+#[tokio::test]
+async fn opencode_reports_each_tool_call_and_a_failed_command_is_failed() {
+    let (out, calls) = replay("opencode", OPENCODE_STREAM).await;
+    assert_eq!(
+        summary(&calls),
+        [("shell", "ls missing-dir", true), ("shell", "ls -1", false)]
+    );
+    assert_eq!(calls[1].2, "a.txt\nb.rs\n");
+    // The reply is the last step's text (the stream ends with it, with no step_finish after it).
+    assert!(out.reply.contains("a.txt"), "{:?}", out.reply);
+    assert!(
+        out.session
+            .session_id
+            .is_some_and(|s| s.starts_with("ses_"))
+    );
+    // The tokens of the steps that finished.
+    let u = out.usage.expect("usage from step_finish");
+    assert_eq!(u.input_tokens, Some(4577 + 4595));
+}
+
+#[tokio::test]
+async fn omp_reports_each_tool_call_from_the_rpc_stream() {
+    let (out, calls) = replay("omp", OMP_STREAM).await;
+    assert_eq!(summary(&calls), [("bash", "ls -1", false)]);
+    assert!(calls[0].2.starts_with("a.txt\nb.rs"), "{:?}", calls[0].2);
+    assert!(!out.reply.is_empty());
+}
+
+#[tokio::test]
+async fn codex_reports_commands_patches_and_mcp_calls_and_not_messages() {
+    let (out, calls) = replay("codex", CODEX_STREAM).await;
+    // The `-lc` wrapper is taken off the command; reasoning and the agent's message are no calls.
+    assert_eq!(
+        summary(&calls),
+        [
+            ("Bash", "ls missing-dir", true),
+            ("Bash", "ls -1", false),
+            ("apply_patch", "/tmp/w/c.txt", false),
+            ("mcp__atlas__atlas_status", "api", false),
+        ]
+    );
+    assert_eq!(calls[0].2, "ls: missing-dir: No such file or directory\n");
+    assert_eq!(calls[3].2, "api: running");
+    assert_eq!(out.reply, "Files: a.txt, b.rs");
+    assert_eq!(
+        out.session.session_id.as_deref(),
+        Some("0199a213-81c0-7800-8aa1-bbab2a035a53")
+    );
+    let u = out.usage.expect("usage from turn.completed");
+    assert_eq!(
+        (u.input_tokens, u.output_tokens, u.cache_read),
+        (Some(24763), Some(122), Some(24448))
+    );
 }

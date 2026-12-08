@@ -127,9 +127,10 @@ impl TurnProc {
         mut self,
         cancel: &TurnCancel,
         label: &str,
+        on_line: Option<&mut LineSink<'_>>,
     ) -> Result<std::process::Output, String> {
         let outcome = tokio::select! {
-            r = wait_with_output(&mut self.child) => Ok(r),
+            r = wait_with_output(&mut self.child, on_line) => Ok(r),
             () = cancel.fired() => Err(format!("{label}: cancelled")),
             () = tokio::time::sleep(turn_timeout()) => Err(format!("{label}: timed out after 2 h")),
         };
@@ -153,37 +154,89 @@ impl Drop for TurnProc {
     }
 }
 
+/// Told of each complete line the process prints to stdout, while it runs (`launch::output_lines`).
+pub(crate) type LineSink<'a> = dyn FnMut(&str) + Send + 'a;
+
+/// Read `r` to its end into `all`, telling `on_line` of every complete line as it arrives (the last one
+/// without its newline too, when the stream ends). Like `read_to_end`, what was read stays in `all` when
+/// the read fails.
+pub(crate) async fn read_lines(
+    mut r: impl tokio::io::AsyncRead + Unpin,
+    all: &mut Vec<u8>,
+    mut on_line: Option<&mut LineSink<'_>>,
+) -> std::io::Result<()> {
+    use tokio::io::AsyncReadExt;
+    let (mut done, mut chunk) = (0, [0u8; 8192]);
+    let end = loop {
+        match r.read(&mut chunk).await {
+            Ok(0) => break Ok(()),
+            Ok(n) => all.extend_from_slice(&chunk[..n]),
+            Err(e) => break Err(e),
+        }
+        if let Some(f) = on_line.as_deref_mut() {
+            while let Some(i) = all[done..].iter().position(|b| *b == b'\n') {
+                f(&String::from_utf8_lossy(&all[done..done + i]));
+                done += i + 1;
+            }
+        }
+    };
+    if let Some(f) = on_line
+        && done < all.len()
+    {
+        f(&String::from_utf8_lossy(&all[done..]));
+    }
+    end
+}
+
 /// `Child::wait_with_output` without consuming the child, so a cancelled wait can still kill it (and, on
 /// Windows, the child's handle keeps its pid from being reused until the caller lets go of it): stdout and
-/// stderr are read to the end while the process is waited for.
+/// stderr are read to the end while the process is waited for, stdout line by line to `on_line`.
 pub(crate) async fn wait_with_output(
     child: &mut tokio::process::Child,
+    on_line: Option<&mut LineSink<'_>>,
 ) -> std::io::Result<std::process::Output> {
-    use tokio::io::AsyncReadExt;
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
-    let (out, err) = tokio::join!(
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (o, e) = tokio::join!(
         async {
-            let mut b = Vec::new();
-            if let Some(p) = stdout.as_mut() {
-                p.read_to_end(&mut b).await?;
+            match stdout.as_mut() {
+                Some(p) => read_lines(p, &mut out, on_line).await,
+                None => Ok(()),
             }
-            std::io::Result::Ok(b)
         },
         async {
-            let mut b = Vec::new();
-            if let Some(p) = stderr.as_mut() {
-                p.read_to_end(&mut b).await?;
+            match stderr.as_mut() {
+                Some(p) => read_lines(p, &mut err, None).await,
+                None => Ok(()),
             }
-            std::io::Result::Ok(b)
         }
     );
     let status = child.wait().await?;
+    o?;
+    e?;
     Ok(std::process::Output {
         status,
-        stdout: out?,
-        stderr: err?,
+        stdout: out,
+        stderr: err,
     })
+}
+
+/// The text of a tool result: a string, or the text blocks of `[{type: "text", text}]` or of
+/// `{content: [..]}` (omp's `tool_execution_end`, claude's `tool_result`, codex's MCP results).
+pub(crate) fn tool_result_text(result: &serde_json::Value) -> String {
+    use serde_json::Value;
+    match result {
+        Value::String(s) => s.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter(|b| b["type"] == "text")
+            .filter_map(|b| b["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Object(o) => o.get("content").map(tool_result_text).unwrap_or_default(),
+        _ => String::new(),
+    }
 }
 
 /// Result of one conversational turn.

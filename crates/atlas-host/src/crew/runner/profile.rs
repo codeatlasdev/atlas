@@ -1,0 +1,263 @@
+//! A task's project profile (#686): read `.atlas/crew.yaml` of the work tree when the task starts, before the agent's
+//! first turn.
+//!
+//! * A profile that cannot be used, or a `toolchain` program the crewmate's agent cannot find, parks the task on a
+//!   card that names it, and the agent never starts. The card is the one the guards use (`Refused`): every client
+//!   shows it and answers it. `retry` reads the file and looks for the tools again (the owner installed one, or
+//!   the file was fixed); `override` runs the task without the check that failed (without the profile at all when
+//!   the file is invalid: the owner's policy files still apply, the repository's rules and prompt do not). The
+//!   machine-readable reason is the audit line `profile_blocked`: `task_id`, `code` (`profile_invalid`,
+//!   `toolchain_missing`) and the `error` or the `tools`.
+//! * A profile that passes puts its deny and hold rules in force for this task ([`PolicyStore::set_repo_rules`],
+//!   dropped when the task ends), audits each `allow` it tried as `profile_rule_ignored`, and gives the prompt its
+//!   project section.
+//!
+//! [`PolicyStore::set_repo_rules`]: crate::crew::policy::PolicyStore::set_repo_rules
+
+use std::path::Path;
+
+use serde_json::json;
+
+use super::action::{
+    AnswerResult, finish_unanswered, park_task, running_again, wait_for_action_answer,
+};
+use super::guard::{self, OVERRIDE, RETRY};
+use super::outcome::finish_task;
+use crate::crew::gitrun::Git;
+use crate::crew::profile::toolchain::{Missing, agent_path};
+use crate::crew::profile::{self, Profile};
+use crate::crew::store::{Crewmate, Task, TaskAction, TaskState};
+use crate::crew::triggers;
+use crate::server::Hub;
+
+/// Why a task cannot start yet.
+enum Blocked {
+    /// The file is there and cannot be used.
+    Invalid(String),
+    /// Programs of the `toolchain` that are not installed.
+    Tools(Vec<Missing>),
+}
+
+impl Blocked {
+    fn code(&self) -> &'static str {
+        match self {
+            Blocked::Invalid(_) => "profile_invalid",
+            Blocked::Tools(_) => "toolchain_missing",
+        }
+    }
+
+    /// What the owner reads: one sentence per cause, in the server's language.
+    fn reasons(&self) -> Vec<String> {
+        match self {
+            Blocked::Invalid(error) => vec![atlas_i18n::t!(
+                "cmd_hostd_profile_invalid",
+                path = profile::PATH,
+                error = error.as_str()
+            )],
+            Blocked::Tools(tools) => tools
+                .iter()
+                .map(|m| {
+                    atlas_i18n::t!(
+                        "cmd_hostd_profile_tool_missing",
+                        path = profile::PATH,
+                        tool = m.tool.as_str(),
+                        command = m.command.as_str()
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    fn audit(&self) -> serde_json::Value {
+        match self {
+            Blocked::Invalid(error) => json!({"code": self.code(), "error": error}),
+            Blocked::Tools(tools) => json!({
+                "code": self.code(),
+                "tools": tools.iter().map(|m| json!({"tool": m.tool, "command": m.command})).collect::<Vec<_>>(),
+            }),
+        }
+    }
+}
+
+/// What the owner answered.
+enum Answer {
+    Retry,
+    Override,
+    /// The task ended while it waited (cancelled, timed out, an answer the card does not offer).
+    Ended,
+}
+
+/// The starting policy of the crewmate's repository, when it has none yet (`profile::templates`).
+pub(super) fn template(hub: &Hub, crewmate: &Crewmate) {
+    if let Some(project) = &crewmate.project {
+        profile::templates::apply(hub, &crewmate.id, project);
+    }
+}
+
+/// Read the profile of the tree at `work_dir` for `task`. The project section of the prompt (empty when the
+/// repository has no profile), or `None` when the task ended here: the owner cancelled it, or it ran out of time
+/// waiting. Called once at the start of every task, by both runners (`prompt::prepare_task`).
+pub(super) async fn start(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    task: &mut Task,
+    work_dir: &str,
+) -> Option<String> {
+    // A crewmate with no project has no repository: its folder is its own, and holds no profile.
+    if crewmate.project.is_none() {
+        return Some(String::new());
+    }
+    let work = Path::new(work_dir);
+    let path = agent_path(hub.crew.store.isolated(&crewmate.id).is_some());
+    // A task a restart brought back to the card of another step (a question the agent asked) is not asked again:
+    // the agent already started. Only the rules go back in force.
+    let on_other_card =
+        task.state == TaskState::WaitingAction && task.action.is_some() && !on_profile_card(task);
+    loop {
+        let read = profile::read(work);
+        let blocked = match &read {
+            Err(e) => Some(Blocked::Invalid(e.clone())),
+            Ok(Some(p)) => {
+                let missing = p.missing_tools(&path);
+                (!missing.is_empty()).then_some(Blocked::Tools(missing))
+            }
+            Ok(None) => None,
+        };
+        let Some(blocked) = blocked else {
+            return Some(adopt(hub, crewmate, task, read.ok().flatten()));
+        };
+        hub.crew.audit.record(
+            Some(&crewmate.id),
+            "profile_blocked",
+            with_task(task, blocked.audit()),
+        );
+        if on_other_card {
+            return Some(adopt(hub, crewmate, task, None));
+        }
+        match ask(hub, crewmate, task, &blocked).await {
+            Answer::Retry => continue,
+            Answer::Override => {
+                hub.crew.audit.record(
+                    Some(&crewmate.id),
+                    "profile_overridden",
+                    with_task(task, json!({"code": blocked.code()})),
+                );
+                // Without the toolchain check; the file's rules and prompt stay when the file itself is fine.
+                let profile = match blocked {
+                    Blocked::Tools(_) => read.ok().flatten(),
+                    Blocked::Invalid(_) => None,
+                };
+                return Some(adopt(hub, crewmate, task, profile));
+            }
+            Answer::Ended => return None,
+        }
+    }
+}
+
+fn with_task(task: &Task, mut fields: serde_json::Value) -> serde_json::Value {
+    fields["task_id"] = json!(task.id);
+    fields
+}
+
+/// A task parked by [`ask`]: the card of the guards, before the agent ever started (a guard's card comes after).
+fn on_profile_card(task: &Task) -> bool {
+    task.state == TaskState::WaitingAction
+        && matches!(task.action, Some(TaskAction::Refused { .. }))
+        && task.started_at.is_none()
+}
+
+/// Put the profile's rules in force for the task and answer with its prompt section. The task is running again.
+fn adopt(hub: &Hub, crewmate: &Crewmate, task: &mut Task, profile: Option<Profile>) -> String {
+    let Some(p) = profile else {
+        hub.crew.policy.forget_repo_rules(&task.id);
+        clear_card(hub, crewmate, task);
+        return String::new();
+    };
+    for ignored in &p.ignored {
+        hub.crew.audit.record(
+            Some(&crewmate.id),
+            "profile_rule_ignored",
+            with_task(
+                task,
+                json!({
+                    "rule": ignored.id,
+                    "list": ignored.list,
+                    "reason": "a repository's profile can only restrict: an allow has no effect",
+                }),
+            ),
+        );
+    }
+    hub.crew.policy.set_repo_rules(&task.id, p.rules.clone());
+    clear_card(hub, crewmate, task);
+    p.section()
+}
+
+/// The card is answered: the task is running again, stored and shown so.
+fn clear_card(hub: &Hub, crewmate: &Crewmate, task: &mut Task) {
+    if on_profile_card(task) {
+        task.action = None;
+        running_again(hub, crewmate, task);
+    }
+}
+
+/// Park the task on a card that names why, tell Telegram, and wait for the owner.
+async fn ask(hub: &Hub, crewmate: &Crewmate, task: &mut Task, blocked: &Blocked) -> Answer {
+    let reasons = blocked.reasons();
+    park_task(
+        hub,
+        crewmate,
+        task,
+        TaskAction::Refused {
+            reasons: reasons.clone(),
+        },
+    );
+    hub.crew
+        .telegram
+        .send_card(&crewmate.name, &crewmate.id, &task.id, &reasons);
+    let ended = |hub: &Hub, task: &mut Task| {
+        triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        Answer::Ended
+    };
+    let Some(hub_arc) = hub.crew.hub_arc() else {
+        finish_task(hub, crewmate, task, Err(reasons.join("; ")), vec![]);
+        return ended(hub, task);
+    };
+    match wait_for_action_answer(&hub_arc, &crewmate.id, &task.id).await {
+        AnswerResult::Answer(a) if a == RETRY => Answer::Retry,
+        AnswerResult::Answer(a) if a == OVERRIDE => Answer::Override,
+        AnswerResult::Answer(_) => {
+            task.action = None;
+            finish_task(hub, crewmate, task, Err(reasons.join("; ")), vec![]);
+            ended(hub, task)
+        }
+        AnswerResult::Cancelled | AnswerResult::Timeout => {
+            finish_unanswered(hub, crewmate, task);
+            ended(hub, task)
+        }
+    }
+}
+
+/// A task that changed `.atlas/crew.yaml` in its own work says so in its result, and in the audit
+/// (`project_profile_changed`: `task_id`, `status`, `fields`): the review evidence ([`profile::evidence`]).
+pub(super) async fn note_changes(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    task: &Task,
+    git: &Git,
+    dir: &Path,
+    result: &mut String,
+) {
+    let base = guard::base_of(guard::Tree { dir, git }).await;
+    let Some(change) = profile::evidence::changed(git, dir, &base).await else {
+        return;
+    };
+    result.push_str(&change.note());
+    hub.crew.audit.record(
+        Some(&crewmate.id),
+        "project_profile_changed",
+        with_task(
+            task,
+            json!({"status": change.status, "fields": change.fields}),
+        ),
+    );
+}

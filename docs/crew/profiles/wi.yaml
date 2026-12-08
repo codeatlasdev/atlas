@@ -1,0 +1,33 @@
+# .atlas/crew.yaml for codeatlasdev/wi: what a crewmate must know to work on this repository.
+# Written from AGENTS.md ("Issue workflow") and .agents/AGENTS.md. The authority half (no deploy, no live tests
+# on a real number, no Asaas production calls, no SSH to the wi host, production API calls wait for a person)
+# is hostd's policy template, wi.policy.json beside this file; the two deny rules below repeat the ones that
+# protect production, so they hold on a server whose owner never installed it.
+version: 1
+gate: bun run check
+checks_changed: bun run test:affected
+done:
+  - bun run check-types and bun run test are clean, bun run test:integration for database work, bun run test:engine for engine work
+  - each acceptance item of the issue has evidence, written in the issue's resolution comment
+  - a release note (bun run release:new) for anything a client can observe
+  - a pull request; closing the issue waits until the change is on main
+services: [postgres, nats, server]
+toolchain:
+  - git --version
+  - bun --version
+  - go version
+  - air -v
+  - docker --version
+  - gh --version
+branch_prefix: [feat/, fix/]
+changelog: apps/docs/src/content/releases/
+language: pt-BR
+deny:
+  - id: repo.no-deploy
+    label: No deploy
+    match: { argv_prefix: [bun, run, deploy] }
+    reason: bun run deploy deploys the single production host
+  - id: repo.no-asaas-production
+    label: No Asaas production calls
+    match: { hosts: [api.asaas.com] }
+    reason: the production Asaas account is shared with other products

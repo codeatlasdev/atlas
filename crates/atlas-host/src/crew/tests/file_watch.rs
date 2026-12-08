@@ -219,6 +219,37 @@ async fn an_edited_prompt_reaches_the_next_task() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// The first task of a crewmate creates its work tree, so what its watcher must keep out (`own`) changed after the
+// watcher started. That is not an edit of the trigger: restarting for it aborted the debounce of a change made just
+// before and missed one made while it restarted (a save a second after an edit of the trigger started no task, about
+// 5 times in 100 runs of `an_edited_prompt_reaches_the_next_task`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_creates_the_work_tree_does_not_restart_the_watcher() {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    let tmp = tempfile::tempdir().unwrap();
+    let watched = tmp.path().join("watched");
+    std::fs::create_dir_all(&watched).unwrap();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "TreeMate").await;
+    let path = watched.display().to_string();
+
+    set_and_watch(&client, &id, &path, None, "p: {{event}}").await;
+    let started = watching(&id).0;
+    touch_once_until_fired(&client, &id, &watched, "a.txt", 1).await;
+    // Several rescans after the task ran (200 ms each): the watcher is the same one.
+    quiet(2).await;
+    assert_eq!(
+        watching(&id),
+        (started, 1),
+        "the watcher was restarted by the task's own work tree"
+    );
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // Same class: disabling a trigger left its watcher firing until hostd restarted.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_disabled_trigger_creates_no_task() {

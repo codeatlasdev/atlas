@@ -92,21 +92,20 @@ fn debounce() -> Duration {
 }
 
 /// What a running watcher was started from. A trigger whose fingerprint differs from its watcher's
-/// (or that is gone, or disabled) has that watcher stopped; a new or changed one is started.
+/// (or that is gone, or disabled) has that watcher stopped; a new or changed one is started. The crewmate's own
+/// trees are not part of it: the first task creates its work tree, which is no edit of the trigger, and a restart
+/// aborts the debounce of a change made just before and misses one made while it restarts. They are read when a
+/// change fires (`notify_loop`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Fingerprint {
     path: String,
     glob: Option<String>,
     prompt: String,
-    own: Vec<PathBuf>,
 }
 
 /// The watchers that should run now: every enabled `File` trigger of every crewmate, by
 /// `crewmate:trigger` key. A deleted crewmate or trigger is simply absent.
-fn desired(
-    crewmates: &[crate::crew::store::Crewmate],
-    own_trees: impl Fn(&crate::crew::store::Crewmate) -> Vec<PathBuf>,
-) -> HashMap<String, Fingerprint> {
+fn desired(crewmates: &[crate::crew::store::Crewmate]) -> HashMap<String, Fingerprint> {
     let mut out = HashMap::new();
     for crewmate in crewmates {
         for trigger in &crewmate.triggers {
@@ -120,7 +119,6 @@ fn desired(
                         path: path.clone(),
                         glob: glob.clone(),
                         prompt: trigger.prompt.clone(),
-                        own: own_trees(crewmate),
                     },
                 );
             }
@@ -170,7 +168,7 @@ fn rescan(
     watchers: &mut HashMap<String, (Fingerprint, JoinHandle<()>)>,
 ) {
     let crewmates = hub.crew.store.list_crewmates();
-    let want = desired(&crewmates, |c| own_trees(hub, c));
+    let want = desired(&crewmates);
     let running: HashMap<String, Fingerprint> = watchers
         .iter()
         .map(|(k, (fp, _))| (k.clone(), fp.clone()))
@@ -184,7 +182,13 @@ fn rescan(
     for key in start {
         let fp = want[&key].clone();
         let (crewmate_id, trigger_id) = key.split_once(':').expect("a crewmate:trigger key");
-        let filter = Filter::new(fp.glob.as_deref(), &fp.path, fp.own.clone());
+        // The trees as they are now; `notify_loop` reads them again when a change fires.
+        let own = crewmates
+            .iter()
+            .find(|c| c.id == crewmate_id)
+            .map(|c| own_trees(hub, c))
+            .unwrap_or_default();
+        let filter = Filter::new(fp.glob.as_deref(), &fp.path, own);
         let handle = spawn_watcher(
             hub_weak.clone(),
             crewmate_id.to_string(),
@@ -196,15 +200,20 @@ fn rescan(
     }
 }
 
-/// The prompt of the trigger as it is stored now, or `None` when it is gone, disabled or no longer a
+/// The crewmate and the prompt of the trigger as stored now, or `None` when it is gone, disabled or no longer a
 /// file trigger: a watcher must not fire a trigger that changed since the last rescan.
-fn live_prompt(hub: &Hub, crewmate_id: &str, trigger_id: &str) -> Option<String> {
+fn live(
+    hub: &Hub,
+    crewmate_id: &str,
+    trigger_id: &str,
+) -> Option<(crate::crew::store::Crewmate, String)> {
     let crewmate = hub.crew.store.load_crewmate(crewmate_id).ok()?;
-    crewmate
+    let prompt = crewmate
         .triggers
-        .into_iter()
+        .iter()
         .find(|t| t.id == trigger_id && t.enabled && matches!(t.kind, TriggerKind::File { .. }))
-        .map(|t| t.prompt)
+        .map(|t| t.prompt.clone())?;
+    Some((crewmate, prompt))
 }
 
 /// Which changes under a watched path start a task: the ones that match the trigger's `glob` (against
@@ -245,10 +254,22 @@ impl Filter {
         }
     }
 
-    pub(super) fn accepts(&self, changed: &Path) -> bool {
-        if self.own.iter().any(|t| changed.starts_with(t)) {
-            return false;
-        }
+    /// The folders a change in which never fires, as they are now.
+    pub(super) fn set_own(&mut self, own: Vec<PathBuf>) {
+        self.own = own;
+    }
+
+    /// The last of `changes` that counts, against the trees as set now.
+    pub(super) fn last_that_counts(&self, changes: &[String]) -> Option<String> {
+        changes
+            .iter()
+            .rev()
+            .find(|p| self.accepts(Path::new(p)))
+            .cloned()
+    }
+
+    /// Whether `changed` matches the trigger's glob; the trees are for [`Self::accepts`].
+    fn matches_glob(&self, changed: &Path) -> bool {
         let Some(g) = &self.glob else { return true };
         let below = changed.strip_prefix(&self.root).unwrap_or(changed);
         g.matcher.is_match(below)
@@ -256,6 +277,10 @@ impl Filter {
                 && changed
                     .file_name()
                     .is_some_and(|n| g.matcher.is_match(Path::new(n))))
+    }
+
+    pub(super) fn accepts(&self, changed: &Path) -> bool {
+        !self.own.iter().any(|t| changed.starts_with(t)) && self.matches_glob(changed)
     }
 }
 
@@ -339,33 +364,37 @@ fn spawn_watcher(
     })
 }
 
-/// Receive change events, debounce 5 s, then fire.
+/// Receive change events, debounce 5 s, then fire. Only the glob is judged as an event arrives; the crewmate's own
+/// trees are read when the change fires (the first task creates its work tree after the watcher started).
 async fn notify_loop(
     hub_weak: Weak<Hub>,
     crewmate_id: String,
     trigger_id: String,
     mut rx: mpsc::UnboundedReceiver<String>,
-    filter: Filter,
+    mut filter: Filter,
 ) {
     loop {
-        // Wait for the first change event that counts.
-        let changed = match rx.recv().await {
-            Some(p) if filter.accepts(Path::new(&p)) => p,
+        // Wait for the first change event that matches.
+        let mut seen = vec![match rx.recv().await {
+            Some(p) if filter.matches_glob(Path::new(&p)) => p,
             Some(_) => continue,
             None => return,
-        };
+        }];
         // Debounce: absorb further events (5 s; test-overridable).
         tokio::time::sleep(debounce()).await;
-        let mut last = changed;
         while let Ok(p) = rx.try_recv() {
-            if filter.accepts(Path::new(&p)) {
-                last = p;
+            if filter.matches_glob(Path::new(&p)) {
+                seen.push(p);
             }
         }
         let Some(hub) = hub_weak.upgrade() else {
             return;
         };
-        let Some(prompt) = live_prompt(&hub, &crewmate_id, &trigger_id) else {
+        let Some((crewmate, prompt)) = live(&hub, &crewmate_id, &trigger_id) else {
+            continue;
+        };
+        filter.set_own(own_trees(&hub, &crewmate));
+        let Some(last) = filter.last_that_counts(&seen) else {
             continue;
         };
         super::fire(
@@ -384,7 +413,7 @@ async fn poll_fallback(
     crewmate_id: String,
     trigger_id: String,
     path: String,
-    filter: Filter,
+    mut filter: Filter,
 ) {
     // tree-access: a path the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
     let mut last_mtime: Option<SystemTime> = std::fs::metadata(&path)
@@ -404,12 +433,13 @@ async fn poll_fallback(
         if mtime.is_some() && mtime != last_mtime {
             last_mtime = mtime;
             // The poll only sees the watched path itself, so it is the path the filter judges.
+            let Some((crewmate, prompt)) = live(&hub, &crewmate_id, &trigger_id) else {
+                continue;
+            };
+            filter.set_own(own_trees(&hub, &crewmate));
             if !filter.accepts(Path::new(&path)) {
                 continue;
             }
-            let Some(prompt) = live_prompt(&hub, &crewmate_id, &trigger_id) else {
-                continue;
-            };
             super::fire(
                 &hub,
                 &crewmate_id,
@@ -445,8 +475,7 @@ mod tests {
         before: &[crate::crew::store::Crewmate],
         after: &[crate::crew::store::Crewmate],
     ) -> (Vec<String>, Vec<String>) {
-        let own = |_: &crate::crew::store::Crewmate| vec![PathBuf::from("/own")];
-        let (mut stop, mut start) = plan(&desired(before, own), &desired(after, own));
+        let (mut stop, mut start) = plan(&desired(before), &desired(after));
         stop.sort();
         start.sort();
         (stop, start)
@@ -493,7 +522,7 @@ mod tests {
     }
 
     #[test]
-    fn a_changed_path_or_own_tree_restarts_the_watcher() {
+    fn a_changed_path_restarts_the_watcher() {
         let c = [crewmate(
             "a",
             serde_json::json!([file_trigger("*.md", "p", true)]),
@@ -507,12 +536,25 @@ mod tests {
             rescan_of(&c, &moved),
             (vec!["a:f1".to_string()], vec!["a:f1".to_string()])
         );
-        let before = desired(&c, |_| vec![PathBuf::from("/own")]);
-        let after = desired(&c, |_| vec![PathBuf::from("/own"), PathBuf::from("/other")]);
+    }
+
+    // What a fire acts on: the last change that counts, judged against the trees as they are when it fires (the first
+    // task of a crewmate creates its work tree after its watcher started, and it must never fire the trigger).
+    #[test]
+    fn the_last_change_that_counts_is_judged_by_the_trees_at_fire_time() {
+        let seen = ["/watched/a.md", "/own/work/x.md", "/watched/b.txt"].map(String::from);
+        let mut f = Filter::new(Some("*.md"), "/watched", vec![]);
+        // The work tree is not one of the trees the watcher started with: its change is the last that counts.
         assert_eq!(
-            plan(&before, &after),
-            (vec!["a:f1".to_string()], vec!["a:f1".to_string()])
+            f.last_that_counts(&seen[..2]),
+            Some("/own/work/x.md".to_string())
         );
+        f.set_own(vec![PathBuf::from("/own/work")]);
+        assert_eq!(
+            f.last_that_counts(&seen[..2]),
+            Some("/watched/a.md".to_string())
+        );
+        assert_eq!(f.last_that_counts(&seen[1..2]), None);
     }
 
     #[test]

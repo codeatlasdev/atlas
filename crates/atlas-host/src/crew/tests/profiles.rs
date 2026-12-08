@@ -202,11 +202,14 @@ async fn the_template_is_made_once_per_repository_and_never_over_the_owners_file
         first.iter().any(|r| r.starts_with("zelvo.no-deploy")),
         "{first:?}"
     );
-    let written = h.audit(None, "config_changed").await;
+    let written = h.audit(None, "policy_template_applied").await;
     assert_eq!(written.len(), 1, "{written:?}");
     assert_eq!(
-        (written[0]["by"].as_str(), written[0]["id"].as_str()),
-        (Some("profile"), Some(key))
+        (
+            written[0]["project"].as_str(),
+            written[0]["template"].as_str()
+        ),
+        (Some(key), Some("zelvo"))
     );
 
     // The owner edits the file; the next crewmate on the repository, and a project sent again, leave it alone.
@@ -241,6 +244,62 @@ async fn the_template_is_made_once_per_repository_and_never_over_the_owners_file
     h.on_remote("https://github.com/codeatlasdev/wi", "ask")
         .await;
     assert_eq!(std::fs::read_to_string(&broken).unwrap(), "{ broken");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_given_its_repository_before_profiles_gets_the_template_when_a_task_starts() {
+    let _bin = lock_agent_bin().await;
+    let h = hostd().await;
+    let key = "github.com/codeatlasdev/ac";
+    let id = h
+        .on_remote("https://github.com/codeatlasdev/ac", "bypass")
+        .await;
+    // What an older hostd left: the crewmate has the project and the project has no policy file.
+    let file = h
+        .dir
+        .join("crew/policy/projects/github.com%2Fcodeatlasdev%2Fac.json");
+    std::fs::remove_file(&file).unwrap();
+    assert!(h.project_rules(key).await.is_empty());
+    assert_eq!(
+        h.run(&id, "t0", "bun run deploy").await,
+        json!({"behavior": "allow"}),
+        "without the file nothing stops the deploy"
+    );
+
+    // A task starts (its checkout fails here, which is after the template): the file is there for it.
+    let task = send(&h.client, &id, "go").await;
+    wait_task_state(&h.client, &id, &task, "failed", HANG).await;
+    assert!(
+        h.project_rules(key)
+            .await
+            .iter()
+            .any(|r| r.starts_with("ac.no-deploy"))
+    );
+    let text = denied_by(&h.run(&id, &task, "bun run deploy").await)
+        .expect("the template's deny did not apply to the task");
+    assert!(text.contains("ac.no-deploy-deploy:bun"), "{text}");
+    let applied: Vec<Value> = h
+        .audit(None, "policy_template_applied")
+        .await
+        .into_iter()
+        .filter(|e| e["project"] == key)
+        .collect();
+    assert_eq!(
+        applied.len(),
+        2,
+        "one when the crewmate was made, one at the task: {applied:?}"
+    );
+    assert_eq!(applied[0]["template"], "ac");
+
+    // Once is enough: the next task, and an edited or unreadable file, are left alone.
+    let again = send(&h.client, &id, "again").await;
+    wait_task_state(&h.client, &id, &again, "failed", HANG).await;
+    assert_eq!(h.audit(None, "policy_template_applied").await.len(), 2);
+    std::fs::write(&file, "{ broken").unwrap();
+    let third = send(&h.client, &id, "third").await;
+    wait_task_state(&h.client, &id, &third, "failed", HANG).await;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ broken");
+    assert_eq!(h.audit(None, "policy_template_applied").await.len(), 2);
 }
 
 // ── description: what a task reads from the repository ───────────────────────────────────────

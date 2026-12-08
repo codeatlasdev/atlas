@@ -61,9 +61,9 @@ pub(crate) fn template_for(key: &str) -> Option<&'static Template> {
     TEMPLATES.iter().find(|t| t.key == key)
 }
 
-/// A crewmate was given `project`: write the template of its repository as the project's policy file, unless the
-/// project already has one. Audited as a `config_changed` of the policy, by `profile`.
-pub(crate) fn assign(hub: &Hub, crewmate_id: &str, project: &ProjectRef) {
+/// A crewmate has `project`: write the template of its repository as the project's policy file, unless the project
+/// already has one (or one hostd cannot read). Audited as `policy_template_applied` (`project`, `template`).
+pub(crate) fn apply(hub: &Hub, crewmate_id: &str, project: &ProjectRef) {
     let ProjectRef::Git { url, .. } = project else {
         return;
     };
@@ -88,8 +88,6 @@ pub(crate) fn assign(hub: &Hub, crewmate_id: &str, project: &ProjectRef) {
             return;
         }
     };
-    let ids: Vec<&str> = file.rules.iter().map(|r| r.id.as_str()).collect();
-    let rule_ids = json!(ids);
     if let Err(e) = hub.crew.policy.save(&scope, file.rules) {
         // i18n-ignore: log
         eprintln!(
@@ -100,19 +98,8 @@ pub(crate) fn assign(hub: &Hub, crewmate_id: &str, project: &ProjectRef) {
     }
     hub.crew.audit.record(
         None,
-        "config_changed",
-        json!({
-            "field": "policy",
-            "scope": "project",
-            "id": key,
-            "rule_ids": rule_ids,
-            "added": rule_ids,
-            "removed": [],
-            "changed": [],
-            "by": "profile",
-            "template": template.name,
-            "crewmate_id": crewmate_id,
-        }),
+        "policy_template_applied",
+        json!({"project": key, "template": template.name, "crewmate_id": crewmate_id}),
     );
     // A call waiting for a person is decided again under the new rules.
     hub.crew.approvals.bump("profile");

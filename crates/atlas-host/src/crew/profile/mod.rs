@@ -4,7 +4,7 @@
 //!
 //! * **Authority** is hostd's own: a policy file per project (`crew/policy/projects/<key>.json`, see
 //!   [`super::policy`]), made from a [`templates`] template when the owner first gives a crewmate the repository
-//!   ([`templates::assign`]). The repository cannot change it: a pull request that loosened it would loosen it
+//!   ([`templates::apply`]). The repository cannot change it: a pull request that loosened it would loosen it
 //!   for the crewmate that wrote the pull request.
 //! * **Description** is the repository's: `.atlas/crew.yaml`, read from the task's work tree when each task
 //!   starts (`runner::profile`), so a change merged to the base branch is in force from the next task on. It states

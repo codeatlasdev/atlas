@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "cfc90f8b8b02f8511048a9f1154c4b49f31559c1"
+source_sha: "22c89ff89dcde432f1addb266a72db991abb6997"
 translation: machine
 ---
 
@@ -355,28 +355,34 @@ A regra mais restritiva vence entre os três arquivos e os padrões enviados com
 
 **Formato da regra** (`{version: 1, rules: [...]}`): `id` (1 a 64 caracteres), `effect` (`deny`, `hold`, `allow`), `match` (campos `tool`, `argv_prefix`, `command_words`, `paths`, `hosts`, `builtin`), `applies_to` (`origin`, `engines`), `reason` (texto que o agente recebe numa negação). `bun run <script>` e `npm run <script>` resolvem o corpo do script em `package.json`.
 
-**Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules}` substitui o arquivo atomicamente; uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. Cada mudança é auditada: `config_changed {field: "policy", ...}`; `by` é `profile` quando o hostd gravou o arquivo de um projeto a partir de um perfil inicial ([Perfis de projeto](#perfis-de-projeto)).
+**Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules}` substitui o arquivo atomicamente; uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. Cada mudança é auditada: `config_changed {field: "policy", ...}`.
 
 **Falha fechada.** Um arquivo que existe mas não pode ser usado (JSON inválido, campo ou versão desconhecida, regra inválida, maior que 256 KiB) retém toda chamada que teria permitido, sob o id `policy.unreadable`. `crew_policy_get` informa o erro. Um `crew_policy_set` válido repara.
 
 ### Perfis de projeto
 
-O que um crew precisa saber sobre um repositório (o gate, o que significa "pronto", as ferramentas de que o trabalho precisa, quais comandos fazem deploy, quais hosts são produção) vem em duas metades que não têm a mesma confiança.
+O que um crew precisa saber sobre um repositório (o gate, o que significa "pronto", as ferramentas de que o trabalho precisa, quais comandos fazem deploy, quais hosts são produção) vem em duas metades, e elas não merecem a mesma confiança.
 
-**A autoridade é sua.** Um arquivo de política de projeto ([Política](#política)) nomeado pela chave do repositório. Um repositório não pode alterá-lo: um pull request que o afrouxasse o afrouxaria para o crewmate que escreveu o pull request. Quando você dá a um crewmate um repositório para o qual o Atlas envia um perfil inicial (`crewmate_create` ou `crewmate_update` com um `project`), o hostd grava a política desse perfil como o arquivo do projeto, uma única vez. Um projeto que já tem arquivo o mantém (sua edição, ou um arquivo que o hostd não consegue ler: esse continua retendo toda chamada até você repará-lo), então enviar o projeto de novo nunca sobrescreve nada. Um crewmate que recebeu o repositório antes de existirem perfis ganha o arquivo do mesmo jeito: envie o projeto dele de novo. A chave ignora a forma do remoto e a caixa de um nome do GitHub: `git@github.com:CodeAtlasDev/ac.git` e `https://github.com/codeatlasdev/ac` são um só projeto. Essas regras não têm `applies_to`, então valem para toda tarefa, inclusive as suas em `bypass` (os padrões enviados com o hostd são sobre tarefas que você não iniciou à mão; uma regra de projeto é sobre o repositório).
+**A autoridade é sua.** Ela fica em um arquivo de política de projeto ([Política](#política)), nomeado pela chave do repositório. O repositório não consegue alterá-lo: um pull request que afrouxasse o arquivo afrouxaria as regras do crewmate que escreveu o próprio pull request. Quando você dá a um crewmate um repositório para o qual o Atlas tem um perfil inicial (`crewmate_create` ou `crewmate_update` com um `project`), o hostd grava a política desse perfil como o arquivo do projeto, uma única vez, e registra `policy_template_applied` (`project`, `template`) na auditoria. Um crewmate que já tem o repositório recebe o arquivo quando a próxima tarefa dele começa, então os crewmates atribuídos antes de existirem perfis também ficam cobertos. Um projeto que já tem arquivo o mantém (uma edição sua, ou um arquivo que o hostd não consegue ler: esse continua retendo toda chamada até você repará-lo). Por isso nem reenviar o projeto nem uma tarefa nova sobrescreve nada. A chave ignora a forma do remoto e a caixa do nome no GitHub: `git@github.com:CodeAtlasDev/ac.git` e `https://github.com/codeatlasdev/ac` são o mesmo projeto. Essas regras não têm `applies_to`, então valem para toda tarefa, inclusive as suas em `bypass`. Os padrões enviados com o hostd tratam das tarefas que você não iniciou à mão; uma regra de projeto trata do repositório.
 
-| Repositório | O que a política inicial proíbe | O que ela retém para uma pessoa |
+| Repositório | O que a política inicial proíbe | O que ela retém para uma pessoa decidir |
 |---|---|---|
 | `github.com/codeatlasdev/atlas` | merge (`gh pr merge`, `bun run pr:merge`), release, push para `main`, cargo e o gate fora de `atlas run --heavy` | `site:deploy`, `push:deploy`, `mobile:release` |
-| `github.com/codeatlasdev/ac` | deploy (`bun run deploy*`, a ferramenta de deploy, `deploy.sh`), `db:refresh-local`, a dev stack (`bun run dev*`, `atlas dev`), push para `main`, escritas por SSH em `prod-3-codeatlas` (`systemctl`, `docker exec`, `rm`...) | qualquer outro comando que alcance `prod-3-codeatlas`, `bun install`, `bun add`, `bun remove`, uma edição de `bun.lock`, um merge |
-| `github.com/codeatlasdev/zelvo` | `bun run deploy` e `deploy:*`, `deploy/deploy.sh`, `db:reset`, qualquer coisa que alcance `awesome`, push para `main` | um merge |
-| `github.com/codeatlasdev/wi` | `bun run deploy`, `test:live`, `test:engine:live`, qualquer coisa que alcance `api.asaas.com`, `www.asaas.com` ou o host `wi`, push para `main` | qualquer chamada a `wi.api.br`, um merge |
+| `github.com/codeatlasdev/ac` | deploy (`bun run deploy*`, a ferramenta de deploy, `deploy.sh`), `db:refresh-local`, a dev stack (`bun run dev*`, `atlas dev`), push para `main`, escritas por SSH em `prod-3-codeatlas` (`systemctl`, `docker exec`, `rm`...) | qualquer outro comando que chegue a `prod-3-codeatlas`, `bun install`, `bun add`, `bun remove`, uma edição de `bun.lock`, um merge |
+| `github.com/codeatlasdev/zelvo` | `bun run deploy` e `deploy:*`, `deploy/deploy.sh`, `db:reset`, qualquer coisa que chegue a `awesome`, push para `main` | um merge |
+| `github.com/codeatlasdev/wi` | `bun run deploy`, `test:live`, `test:engine:live`, qualquer coisa que chegue a `api.asaas.com`, `www.asaas.com` ou ao host `wi`, push para `main` | qualquer chamada a `wi.api.br`, um merge |
 
-Os arquivos são `docs/crew/profiles/<nome>.policy.json` no repositório do Atlas (o formato de `crew_policy_set`, compilado dentro do hostd), escritos a partir do `AGENTS.md` de cada repositório. Use um deles como ponto de partida do seu: `crew_policy_get` mostra o arquivo que um projeto tem, `crew_policy_set` o substitui.
+Os arquivos são `docs/crew/profiles/<nome>.policy.json` no repositório do Atlas (o formato de `crew_policy_set`, compilado dentro do hostd), escritos a partir do `AGENTS.md` de cada repositório. Use um deles como ponto de partida: `crew_policy_get` mostra o arquivo que um projeto tem e `crew_policy_set` o substitui.
 
-Limites, porque a política lê o texto de uma chamada e não é um shell ([O que a política não vê](#política)): ela não sabe se `bun install` altera o `bun.lock` (por isso o ac retém todo `bun install`, `add` e `remove`, até com `--frozen-lockfile`, e retém uma edição do arquivo), não distingue uma mensagem para um número real de uma leitura da API de produção do wi (por isso toda chamada a `wi.api.br` espera), não distingue uma leitura por SSH de uma escrita (por isso o ac nega os comandos de escrita que conhece e retém o resto) e não distingue `atlas dev --status` de um start (por isso o ac nega `atlas dev`; leia a stack com a ferramenta `atlas_status`). Um arquivo de script executado pelo caminho (`bash deploy.sh`) não é visto; as regras de egress de [Um usuário Linux por crewmate](#um-usuário-linux-por-crewmate) são a segunda linha.
+O que a política não cobre, porque ela lê o texto de uma chamada e não é um shell ([O que a política não vê](#política)):
 
-**A descrição é do repositório.** `.atlas/crew.yaml`, no repositório, lido da árvore de trabalho da tarefa quando cada tarefa começa. Uma mudança integrada ao branch base vale a partir da próxima tarefa; uma tarefa que já roda mantém o que leu.
+- Ela não sabe se `bun install` altera o `bun.lock`. O ac retém todo `bun install`, `add` e `remove` (até com `--frozen-lockfile`) e retém a edição do arquivo.
+- Ela não distingue uma mensagem para um número real de uma leitura da API de produção do wi. Toda chamada a `wi.api.br` espera uma pessoa.
+- Ela não distingue uma leitura por SSH de uma escrita. O ac nega os comandos de escrita que conhece e retém o resto.
+- Ela não distingue `atlas dev --status` de um start. O ac nega `atlas dev`; leia a stack com a ferramenta `atlas_status`.
+- Ela não vê um arquivo de script executado pelo caminho (`bash deploy.sh`). As regras de egress de [Um usuário Linux por crewmate](#um-usuário-linux-por-crewmate) são a segunda linha.
+
+**A descrição é do repositório.** Ela fica em `.atlas/crew.yaml`, no repositório, e o hostd a lê da árvore de trabalho da tarefa quando cada tarefa começa. Uma mudança integrada ao branch base vale a partir da próxima tarefa; uma tarefa em andamento mantém o que leu.
 
 ```yaml
 version: 1                      # opcional; a única versão é 1
@@ -387,7 +393,7 @@ done:                           # o que uma tarefa pronta mostra, uma linha cada
 services: [redis, server]       # nomes do atlas.yaml
 toolchain: [go version, air -v] # programas de que o trabalho precisa
 branch_prefix: [feat/, fix/]    # um valor ou uma lista
-changelog: CHANGELOG.md         # onde uma mudança é registrada
+changelog: CHANGELOG.md         # onde registrar uma mudança
 language: pt-BR                 # o idioma do texto de produto
 deny:                           # regras de política, sem `effect`: a lista diz qual é
   - id: repo.no-deploy
@@ -397,19 +403,19 @@ hold: []
 allow: []                       # ignorado
 ```
 
-Todo campo é opcional, e uma chave que o hostd não conhece torna o arquivo inválido, então um erro de digitação nunca vira um padrão silencioso. As linhas são texto simples (sem quebras de linha, 500 caracteres), as listas têm no máximo 50 entradas, o arquivo tem no máximo 64 KiB e é aberto sem seguir links. `deny` e `hold` aceitam as regras de [Política](#política) (`id`, `label`, `match`, `applies_to`, `reason`); os ids não podem começar com `default.` nem `policy.`.
+Todo campo é opcional. Uma chave que o hostd não conhece invalida o arquivo, então um erro de digitação nunca passa em silêncio. As linhas são texto simples (sem quebra de linha, até 500 caracteres), cada lista tem até 50 entradas e o arquivo tem até 64 KiB. O hostd o abre sem seguir links. `deny` e `hold` aceitam as regras de [Política](#política) (`id`, `label`, `match`, `applies_to`, `reason`); os ids não podem começar com `default.` nem `policy.`.
 
 No começo de toda tarefa, antes do primeiro turno do agente:
 
-- **O prompt** ganha uma seção do projeto: o gate (e que o agente informe o código de saída dele), as verificações do que mudou, o que significa "pronto", os serviços, as ferramentas, os prefixos de branch, onde as mudanças são registradas e o idioma. Ela diz que o arquivo descreve o repositório e não amplia o que o agente pode fazer.
-- **As regras** que o arquivo adiciona valem só para esta tarefa, escopo `repo` (`Hit.scope`), e terminam com ela. São só deny e hold: um `allow`, na lista `allow` ou como `effect` de uma regra, não tem efeito, e cada um é auditado como `profile_rule_ignored` (`task_id`, `rule`, `list`). Um repositório pode acrescentar restrições, nunca remover uma que você, os padrões do hostd ou a política do projeto criaram.
-- **O toolchain** é verificado. Cada entrada é uma linha de comando (`air -v`), mas o hostd nunca a executa, porque o arquivo é texto que um pull request pode mudar e executá-lo como hostd seria um jeito de contornar toda regra: ele procura o programa, a primeira palavra, onde o agente do crewmate procura programas. Um crewmate que roda como usuário Linux próprio recebe os diretórios do helper de spawn (`/usr/local/lib/atlas-crew/engines`, `/usr/local/bin`, `/usr/bin`), então uma ferramenta no `~/go/bin` do usuário do crew é dada como ausente; qualquer outro crewmate recebe o `PATH` do hostd. Ler uma versão é trabalho do agente, sob a política.
+- **O prompt** ganha uma seção do projeto: o gate (com a instrução de informar o código de saída), as verificações do que mudou, o que significa "pronto", os serviços, as ferramentas, os prefixos de branch, onde registrar as mudanças e o idioma. A seção avisa que o arquivo descreve o repositório e não amplia o que o agente pode fazer.
+- **As regras** que o arquivo acrescenta valem só para essa tarefa, no escopo `repo` (`Hit.scope`), e terminam com ela. São só deny e hold: um `allow`, na lista `allow` ou como `effect` de uma regra, não tem efeito, e a auditoria registra cada um como `profile_rule_ignored` (`task_id`, `rule`, `list`). Um repositório pode acrescentar restrições, mas nunca remove uma que você, os padrões do hostd ou a política do projeto criaram.
+- **O toolchain** passa por uma verificação. Cada entrada é uma linha de comando (`air -v`), mas o hostd nunca a executa: o arquivo é texto que um pull request pode mudar, e executá-lo como hostd contornaria toda regra. O hostd procura o programa (a primeira palavra) onde o agente do crewmate procura programas. Um crewmate que roda como usuário Linux próprio usa os diretórios do helper de spawn (`/usr/local/lib/atlas-crew/engines`, `/usr/local/bin`, `/usr/bin`), então uma ferramenta no `~/go/bin` do usuário do crew conta como ausente; qualquer outro crewmate usa o `PATH` do hostd. Ler a versão é trabalho do agente, sob a política.
 
-Se o arquivo não pode ser usado (não é YAML, chave desconhecida, campo do tipo errado, regra que não compila, grande demais, um link) ou falta um programa do toolchain, a tarefa não roda com um padrão. Ela espera no mesmo card que as proteções usam (`waiting_action`, tipo `refused`, todo cliente o mostra e responde) que nomeia o arquivo e o erro, ou cada ferramenta ausente, e o agente nunca começa. **Tentar de novo** lê o arquivo e procura as ferramentas outra vez (você instalou a ferramenta, ou o arquivo foi corrigido); **Aceitar mesmo assim** roda a tarefa sem a verificação que falhou, e sem o perfil quando o arquivo é inválido (seus arquivos de política continuam valendo; as regras e a seção do prompt do repositório, não). O motivo legível por máquina é a linha de auditoria `profile_blocked` (`task_id`, `code` `profile_invalid` ou `toolchain_missing`, e `error` ou `tools: [{tool, command}]`); aceitar mesmo assim é `profile_overridden`. Um hostd que reinicia enquanto o card espera verifica de novo quando a tarefa volta.
+Se o arquivo não pode ser usado (não é YAML, tem uma chave desconhecida, um campo do tipo errado, uma regra que não compila, é grande demais ou é um link) ou se falta um programa do toolchain, a tarefa não roda com um padrão. Ela espera no mesmo card das proteções (`waiting_action`, tipo `refused`; todo cliente o mostra e o responde). O card nomeia o arquivo e o erro, ou cada ferramenta ausente, e o agente não começa. **Tentar novamente** lê o arquivo e procura as ferramentas de novo (você instalou a ferramenta ou corrigiu o arquivo). **Aceitar mesmo assim** roda a tarefa sem a verificação que falhou e, quando o arquivo é inválido, sem o perfil inteiro: seus arquivos de política continuam valendo, mas as regras e a seção do prompt do repositório não. O motivo legível por máquina é a linha de auditoria `profile_blocked` (`task_id`, `code` `profile_invalid` ou `toolchain_missing`, e `error` ou `tools: [{tool, command}]`); aceitar mesmo assim vira `profile_overridden`. Se o hostd reinicia enquanto o card espera, ele verifica de novo quando a tarefa volta.
 
-**Evidência para revisão.** O `.atlas/crew.yaml` orienta a próxima tarefa de todo crewmate do repositório, então uma tarefa que o altera no próprio trabalho avisa: quando a tarefa termina, o hostd compara o arquivo com a base a partir da qual o trabalho dela é medido e, se diferir, o resultado da tarefa termina com uma nota que nomeia o arquivo e os campos tocados (`gate`, `deny`...), e a auditoria ganha `project_profile_changed` (`task_id`, `status`: `added`, `changed` ou `deleted`, `fields`). Ainda não há um objeto de revisão na tarefa; a nota e a linha de auditoria são o que ele vai citar.
+**Evidência para revisão.** O `.atlas/crew.yaml` orienta a próxima tarefa de todo crewmate do repositório, então uma tarefa que o altera no próprio trabalho avisa. Quando a tarefa termina, o hostd compara o arquivo com a base a partir da qual mede o trabalho dela. Se houver diferença, o resultado da tarefa termina com uma nota que nomeia o arquivo e os campos alterados (`gate`, `deny`...), e a auditoria registra `project_profile_changed` (`task_id`, `status`: `added`, `changed` ou `deleted`, `fields`). A tarefa ainda não tem um objeto de revisão; a nota e a linha de auditoria são o que ele vai citar.
 
-O `.atlas/crew.yaml` inicial de cada repositório para o qual o Atlas envia um perfil fica ao lado da política dele: `docs/crew/profiles/<nome>.yaml`.
+O `.atlas/crew.yaml` inicial de cada repositório com perfil do Atlas fica ao lado da política dele: `docs/crew/profiles/<nome>.yaml`.
 
 ### Pausar e retomar
 
@@ -982,6 +988,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `leftover_pruned` | uma tarefa começou e um branch de sobras não era mais mantido (30 dias e a tarefa terminada, ou além dos 50 mais recentes do crewmate): foi apagado | `task_id` (a tarefa que o deixou), `branch` |
 | `task_branch_delete_failed` | uma tarefa que rodou em um worktree próprio terminou e um branch dela (`atlas/<id do crewmate>/task-<id da tarefa>/<base>`) não pôde ser apagado (um lock antigo, um nome que o spawn helper recusa); o fim da tarefa é um sucesso mesmo assim | `task_id`, `branch`, `error` |
 | `task_unproven_ui` | uma tarefa `ui` terminou sem duas capturas do agente | `task_id`, `reason`, `captures` |
+| `policy_template_applied` | o hostd gravou o arquivo de política de um projeto a partir de um perfil inicial, quando o projeto foi dado a um crewmate ou quando começou uma tarefa de um crewmate que o tem (nível do crew) | `project`, `template`, `crewmate_id` |
 | `profile_blocked` | uma tarefa não começou: o `.atlas/crew.yaml` do projeto não pode ser usado, ou falta um programa do `toolchain` | `task_id`, `code` (`profile_invalid`, `toolchain_missing`), `error` ou `tools` (`[{tool, command}]`) |
 | `profile_overridden` | o dono respondeu "Aceitar mesmo assim" nesse card | `task_id`, `code` |
 | `profile_rule_ignored` | o perfil de uma tarefa tentou permitir algo (uma regra `allow`): não tem efeito | `task_id`, `rule`, `list`, `reason` |

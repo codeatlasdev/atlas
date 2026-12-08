@@ -87,6 +87,13 @@ enum Answer {
     Ended,
 }
 
+/// The starting policy of the crewmate's repository, when it has none yet (`profile::templates`).
+pub(super) fn template(hub: &Hub, crewmate: &Crewmate) {
+    if let Some(project) = &crewmate.project {
+        profile::templates::apply(hub, &crewmate.id, project);
+    }
+}
+
 /// Read the profile of the tree at `work_dir` for `task`. The project section of the prompt (empty when the
 /// repository has no profile), or `None` when the task ended here: the owner cancelled it, or it ran out of time
 /// waiting. Called once at the start of every task, by both runners (`prompt::prepare_task`).

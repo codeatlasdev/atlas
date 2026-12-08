@@ -350,11 +350,11 @@ pub(crate) fn on_task_finished(
             }
             let prompt = render_prompt(&crewmate.triggers[i].prompt, &event);
             let mut task = Task::new("trigger", &prompt);
-            task.trigger_id = Some(crewmate.triggers[i].id.clone());
-            task.chain = lineage.clone();
             if let Some(parent) = &finished {
                 task.run = crate::crew::store::Run::derived_from(finished_crewmate_id, parent);
             }
+            task.trigger_id = Some(crewmate.triggers[i].id.clone());
+            task.chain = lineage.clone();
             let stored = hub.crew.store.append_task(&crewmate.id, &task);
             if let Err(e) = &stored {
                 // i18n-ignore: log
@@ -528,11 +528,16 @@ pub(crate) fn fire(
     let Ok(mut crewmate) = hub.crew.store.load_crewmate(crewmate_id) else {
         return;
     };
+    let taint_source = if matches!(event, Event::Github { .. }) {
+        "github"
+    } else {
+        "webhook"
+    };
     // The task first: its id names the file that holds a webhook's whole body.
     let mut task = Task::new("trigger", "");
     let mut kept_body = false;
     let (text, stranger, origin) = match event {
-        Event::Local(t) => (t.to_string(), None, None),
+        Event::Local(t) => (t.to_string(), false, None),
         Event::Stranger {
             source,
             text,
@@ -555,14 +560,14 @@ pub(crate) fn fire(
                     }
                 }
             }
-            (wrapped, Some("webhook"), None)
+            (wrapped, true, None)
         }
-        Event::Github { text, origin } => (text.to_string(), Some("github"), origin),
+        Event::Github { text, origin } => (text.to_string(), true, origin),
     };
     task.prompt = render_prompt(prompt_template, &text);
     task.trigger_id = Some(trigger_id.to_string());
     task.origin = origin;
-    if let Some(taint_source) = stranger {
+    if stranger {
         let allow_auto = crewmate.triggers.iter().any(|t| {
             t.id == trigger_id
                 && matches!(

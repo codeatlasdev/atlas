@@ -218,7 +218,8 @@ fn only_the_allowed_files_are_exported() {
                     "memory.md",
                     "tasks.jsonl",
                     "usage.jsonl",
-                    "secrets.json"
+                    "secrets.json",
+                    "secret-meta.json"
                 ]
                 .iter()
                 .any(|f| n.ends_with(&format!("/{f}")))

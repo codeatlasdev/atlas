@@ -147,7 +147,7 @@ fn a_secret_set_later_is_redacted_too() {
 fn tiny_secret_values_do_not_mangle_the_log() {
     let f = fx();
     f.store.set_secret("c1", "FLAG", "1").unwrap();
-    f.store.set_secret("c1", "EMPTY", "").unwrap();
+    f.store.set_secret("c1", "SHORT", "ab").unwrap();
     let a = Audit::new(&f.base);
     a.record(
         Some("c1"),

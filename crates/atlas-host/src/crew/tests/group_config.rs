@@ -391,7 +391,9 @@ async fn a_group_secret_value_is_in_no_reply_audit_event_or_export() {
         .call("group_secrets", json!({"id": g}))
         .await
         .unwrap();
-    assert_eq!(names, json!({"names": ["GITHUB_TOKEN", "STRIPE_KEY"]}));
+    // `names` is what a client from before leases reads; `secrets` carries the delivery and the state.
+    assert_eq!(names["names"], json!(["GITHUB_TOKEN", "STRIPE_KEY"]));
+    assert_eq!(names["secrets"][0]["mode"], "env");
     replies.push(names);
     replies.push(client.call("group_list", json!({})).await.unwrap());
     replies.push(
@@ -760,7 +762,7 @@ async fn bad_defaults_and_unknown_groups_are_refused() {
             .call("group_secrets", json!({"id": g}))
             .await
             .unwrap(),
-        json!({"names": []})
+        json!({"names": [], "secrets": []})
     );
     client.call("shutdown", json!({})).await.ok();
 }

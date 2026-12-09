@@ -272,7 +272,7 @@ Each recommendation names: what already exists, what is missing, why it is neede
 | R4 | Digests and value reports, measured only | N1, W3 | A hostd job, no agent turn needed. |
 | R5 | Routing by role or capability; a coordinator crewmate | R1, W2 | Uses queue length and slots that exist. |
 | R6 | Organization Architect: a crew proposed from a description or a repo, as an editable proposal | A2, R1 | Nothing runs until the owner approves (Monocode's proposal card, research/study-monocode.md §6). |
-| R7 | Capability registry, per-crewmate grants, external MCP servers | A1 | `McpServer` becomes a list; grants filter `tools_list()`. |
+| R7 | Capability registry, per-crewmate grants, external MCP servers | A1 | `McpServer` becomes a list; grants filter `tools_list()`. Designed in [capabilities.md](capabilities.md): versioned files under `<hostd dir>/capabilities/` (servers, and grants at crew, project, team and crewmate scope), enforcement in hostd's route guard and `classify_pane` (the tool list is only a view), servers run by the engine as the crewmate's own user, claude and omp first and codex and opencode with R16. |
 | R8 | Secrets broker and leases instead of environment variables | A1, O1 | The GitHub App credential helper is the model. |
 | R9 | AG-UI inbound engine kind: any AG-UI agent becomes a crewmate | N2 | Interrupt outcomes map to parked actions one to one (research/study-ag-ui.md §6). |
 | R10 | AG-UI outbound SSE projection of crewmate runs | N2 | Hash-pinned 1.0 schema, own serde types, no SDK dependency. |

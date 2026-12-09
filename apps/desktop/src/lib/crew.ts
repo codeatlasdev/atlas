@@ -114,6 +114,22 @@ export type TaskAction =
 			code: string;
 			reason: string;
 	  }
+	/**
+	 * A tool call is held for the owner and nothing runs while it waits (#712): the run ended, the task continues when the call
+	 * is answered (with `agent_approve`, as a live one) and ends at `expires_at` (unix seconds) if nobody does. `decision` is set
+	 * once it was answered and the task waits in the queue to continue.
+	 */
+	| {
+			kind: "approval";
+			req: string;
+			tool: string;
+			created_at: number;
+			suspended_at: number;
+			expires_at: number;
+			decision?: { allow: boolean };
+			code: string;
+			reason: string;
+	  }
 	/** A card kind a newer crew server sent that this build does not know (`wire.ts` maps it). */
 	| { kind: "unknown" };
 
@@ -225,6 +241,10 @@ export interface PendingApproval {
 	rule?: { id: string; label?: string; reason?: string; scope?: string };
 	/** When the wait ends by itself (unix seconds). */
 	expires_at?: number;
+	/** The run ended at this call and nothing runs while it waits (#712): the task continues when it is answered. */
+	suspended?: boolean;
+	/** The run may end if this waits long (the crew server has durable approvals for this crewmate). */
+	suspendable?: boolean;
 	/** The same call a restart interrupted, asked again. */
 	reasked_after_restart?: boolean;
 }

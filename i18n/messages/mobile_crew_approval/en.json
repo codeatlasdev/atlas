@@ -1,6 +1,8 @@
 {
 	"mobile_crew_approval_allow_once": "Allow once",
 	"mobile_crew_approval_allow_task": "Allow for this task",
+	"mobile_crew_approval_card_body": "Nothing is running. The task continues when you answer, and ends if nobody does by {time}.",
+	"mobile_crew_approval_card_title": "Waiting for your approval to run {tool}",
 	"mobile_crew_approval_comment_hint": "Why, or what to do instead",
 	"mobile_crew_approval_comment_label": "Comment for the agent (optional)",
 	"mobile_crew_approval_deny": "Deny",
@@ -12,6 +14,7 @@
 	"mobile_crew_approval_reasked": "Asked again after a restart: the server restarted while this call was waiting.",
 	"mobile_crew_approval_sheet_title": "Answer {name}",
 	"mobile_crew_approval_stale": "This approval is for a call that has changed. Look at it again.",
+	"mobile_crew_approval_suspended": "The agent is not running while this waits. It continues when you answer. Expires {time}.",
 	"mobile_crew_approval_task_note": "Allow for this task covers the same kind of call until the task ends.",
 	"mobile_crew_approval_wants_to_run": "Wants to run {tool}",
 	"mobile_crew_approval_wants_to_run_unknown": "Wants to run a tool"

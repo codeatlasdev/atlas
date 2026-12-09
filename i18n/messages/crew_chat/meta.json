@@ -34,6 +34,8 @@
 	"crew_chat_setup_conversation_setup_answer": "Accessible name of the answer box of the first-run conversation with a new crewmate. Code finds the box by data-composer, never by this text.",
 	"crew_chat_setup_conversation_setup_conversation": "Accessible name of the thread of the first-run conversation with a new crewmate.",
 	"crew_chat_setup_conversation_thinking": "Label of the typing indicator while the crewmate prepares its next setup question.",
+	"crew_chat_task_action_card_approval_body": "Body of the suspended tool-call card: what happens next and when it expires",
+	"crew_chat_task_action_card_approval_title": "Title of the card of a task suspended at a tool call that waits for the owner",
 	"crew_chat_task_action_card_cancel_task": "Button of the GitHub card: cancels the waiting task.",
 	"crew_chat_task_action_card_connect": "Button of the GitHub card: starts the GitHub sign-in.",
 	"crew_chat_task_action_card_connect_github_to_continue": "Title of the card shown when a task waits for a GitHub connection.",

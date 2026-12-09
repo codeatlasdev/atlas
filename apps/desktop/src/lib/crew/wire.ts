@@ -29,6 +29,7 @@ const ACTION_KINDS = new Set([
 	"dropped",
 	"budget",
 	"delegation",
+	"approval",
 ]);
 
 const knownState = <S extends string>(known: Set<string>, state: S): S | "unknown" =>

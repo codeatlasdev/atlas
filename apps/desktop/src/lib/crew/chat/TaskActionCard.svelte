@@ -206,9 +206,10 @@
 				</summary>
 				{#if action.context}
 					<blockquote class="ca-selectable delegation-context">{action.context}</blockquote>
-					{#if (action.context_chars ?? 0) > action.context.length}
+					{@const more = (action.context_chars ?? 0) - action.context.length}
+					{#if more > 0}
 						<div class="action-reason">
-							{m.crew_chat_task_action_card_delegation_cut({ more: action.context_chars - action.context.length })}
+							{m.crew_chat_task_action_card_delegation_cut({ more })}
 						</div>
 					{/if}
 				{/if}

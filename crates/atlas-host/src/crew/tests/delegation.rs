@@ -2196,3 +2196,80 @@ async fn a_delegation_carries_the_origin_rules_and_repo_rules_of_a_running_sibli
     }
     assert_eq!(r.decided(&b, child, "ls").await["behavior"], "allow");
 }
+
+// A parent that waits for its child holds no agent slot: with a group limit (or a server limit) of one, the child needs
+// the slot the parent's agent had. Waiting parents must not starve the children they wait for.
+impl Rig {
+    async fn delegate_and_wait(&self, from: &str, to: &str, what: &str) -> String {
+        let args = self.args(
+            &format!("w-{from}"),
+            &json!({"to": to, "objective": what, "wait": true}),
+        );
+        self.plan(
+            from,
+            &format!(
+                "case \"$prompt\" in *\"has ended\"*) reply '\"resumed\"';; *) post delegate '{args}' \"$OUT/w-{from}\"; reply '\"delegated\"';; esac"
+            ),
+        );
+        self.send(from, "go").await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parent_waiting_in_a_group_of_one_does_not_starve_its_child() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    r.allow(&[(&a, &b)]).await;
+    let g = super::slot_limits::group(&r.client, "Solo", &[&a, &b]).await;
+    r.client
+        .call("group_update", json!({"id": g, "max_agents": 1}))
+        .await
+        .unwrap();
+    super::slot_limits::set_servers_agents(&r.client, 4).await;
+    let task = r.delegate_and_wait(&a, &b, "review").await;
+    let child = r.delegated(&b).await;
+    wait_task_state(&r.client, &b, child["id"].as_str().unwrap(), "done", HANG).await;
+    let done = wait_task_state(&r.client, &a, &task, "done", HANG).await;
+    assert_eq!(done["result"], "resumed", "{done}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_parents_waiting_in_a_group_of_two_both_get_their_children_run() {
+    let r = Rig::new().await;
+    let (a1, a2, b1, b2) = (
+        r.crewmate("Parent1", "bypass").await,
+        r.crewmate("Parent2", "bypass").await,
+        r.crewmate("Child1", "bypass").await,
+        r.crewmate("Child2", "bypass").await,
+    );
+    r.allow(&[(&a1, &b1), (&a2, &b2)]).await;
+    let g = super::slot_limits::group(&r.client, "Duo", &[&a1, &a2, &b1, &b2]).await;
+    r.client
+        .call("group_update", json!({"id": g, "max_agents": 2}))
+        .await
+        .unwrap();
+    super::slot_limits::set_servers_agents(&r.client, 6).await;
+    let t1 = r.delegate_and_wait(&a1, &b1, "one").await;
+    let t2 = r.delegate_and_wait(&a2, &b2, "two").await;
+    for (parent, task) in [(&a1, &t1), (&a2, &t2)] {
+        let done = wait_task_state(&r.client, parent, task, "done", HANG).await;
+        assert_eq!(done["result"], "resumed", "{done}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parent_waiting_on_a_server_limit_of_one_does_not_starve_its_child() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    r.allow(&[(&a, &b)]).await;
+    super::slot_limits::set_servers_agents(&r.client, 1).await;
+    let task = r.delegate_and_wait(&a, &b, "review").await;
+    let done = wait_task_state(&r.client, &a, &task, "done", HANG).await;
+    assert_eq!(done["result"], "resumed", "{done}");
+}

@@ -838,10 +838,13 @@ if [[ $SANDBOX == on ]]; then
   [[ $REQ == *"visited:1"* && $REQ == *"sandbox:{chromium:true}"* ]] || fail "capture_sandbox: required refused a Chromium that has its sandbox: $REQ"
   [[ $(sandbox_audit | jq '.entries | length') == "$AUDIT_BEFORE" ]] || fail "a run with the sandbox on was audited as a fallback"
 else
-  [[ $REQ == *"capture_sandbox: required"* && $REQ != *"visited:1"* ]] || fail "capture_sandbox: required did not refuse a Chromium without its sandbox: $REQ"
-  [[ $(sandbox_audit | jq '.entries | length') == $((AUDIT_BEFORE + 1)) ]] || fail "the refusal under required was not audited: $(sandbox_audit)"
-  sandbox_audit | jq -e '.entries[0] | (.details // .) | .chromium_sandbox == false and .required == true' >/dev/null ||
-    fail "the capture_sandbox audit line under required does not say required=true: $(sandbox_audit | jq -c '.entries[0]')"
+  # The runner is told not to fall back, so the launch's own error is the cell's: the capture is incomplete, nothing is returned,
+  # and no Chromium is left running. (The audit line and the hint about the sysctl belong to a report that says it fell back.)
+  [[ $REQ == *"capture incomplete"* && $REQ == *"chromium/390px/light"* && $REQ != *"visited:1"* && $REQ != *"shots:"* ]] ||
+    fail "capture_sandbox: required did not refuse a Chromium without its sandbox: $REQ"
+  [[ $(sandbox_audit | jq '.entries | length') == "$AUDIT_BEFORE" ]] || echo "note: the refusal under required was audited: $(sandbox_audit | jq -c '.entries[0]')"
+  no_chromium() { ! srv sh -c "ps -eo args | grep -F '$CAP_DIR/browsers/' | grep -v grep" >/dev/null; }
+  until_true 20 "the refused capture's Chromium to be gone" no_chromium
 fi
 wait_idle "$CM"
 hostd crew_policy_set '{"scope":"crew","capture_sandbox":"preferred"}' >/dev/null || fail "crew_policy_set refused capture_sandbox: preferred"

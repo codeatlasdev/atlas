@@ -151,6 +151,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // for them with `push_wants {caps: ["crew_run_events"]}`, and the `crew_run_since` and `crew_attention`
         // commands (#696). A client that never says `push_wants` is pushed exactly what it always was.
         v.push(PUSH_RUN_EVENTS);
+        // `crew_dry_run`, `crew_replays` and `crewmate_recording_set` (R11, #708): what hostd would decide for a recorded task or
+        // a timeline of events, rehearsed in a scratch hub that starts no process and reaches nothing.
+        v.push("crew_dry_run");
     }
     v
 }
@@ -991,6 +994,45 @@ pub enum HostCmd {
         #[serde(default)]
         command_id: Option<String>,
     },
+    /// A dry run (cap `crew_dry_run`, R11): what hostd would decide for a recorded task or a timeline of events, in a scratch
+    /// hub on a read-only copy of this server's configuration, with the change under test applied to the copy. It starts no
+    /// process, opens no connection and writes nothing outside the scratch directory (`crew::dry_run`). `replay` is the
+    /// replay file's text, or `replay_ref` (`task:<id>[:<turn>]`) names a recording of the crewmate's; `policy` is a list
+    /// of `crew_policy_set` arguments (`scope`, `id`, `rules`, `budget`, ...) and `triggers` the crewmate's triggers as a
+    /// whole, both applied to the copy only; `events` is `[{at, kind?, trigger?, text?, key?, repo?}]` (left out, one task
+    /// starts now as `origin` says: `owner`, `automatic`, `stranger` or `delegated`). Replies with the report: its `steps`
+    /// say, per event and per tool call, what the gate and the approval path decide and why. Not for a `crewmate:<id>`
+    /// connection. Audited as `dry_run`.
+    CrewDryRun {
+        crewmate: String,
+        #[serde(default)]
+        replay: Option<String>,
+        #[serde(default)]
+        replay_ref: Option<String>,
+        #[serde(default)]
+        policy: Vec<serde_json::Value>,
+        #[serde(default)]
+        triggers: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        events: Vec<serde_json::Value>,
+        #[serde(default)]
+        origin: Option<String>,
+        #[serde(default)]
+        prompt: Option<String>,
+    },
+    /// The recordings of a crewmate (cap `crew_dry_run`): `{recording: {enabled, keep}, replays: [{ref, file, bytes, modified}]}`,
+    /// newest first. Names and sizes only.
+    CrewReplays {
+        crewmate: String,
+    },
+    /// Turn the recording of a crewmate's headless turns on or off (cap `crew_dry_run`, `recording.json`; `keep` is how many
+    /// files stay, 1 to 200, default 20). Owner only, and not from a phone. Audited as `config_changed {field: "recording"}`.
+    CrewmateRecordingSet {
+        id: String,
+        enabled: bool,
+        #[serde(default)]
+        keep: Option<usize>,
+    },
     CrewmateUsage {
         #[serde(default)]
         id: Option<String>,
@@ -1341,6 +1383,8 @@ impl From<Failure> for String {
 /// | `crew.group.not_empty` | `id`, `members` (how many) | a group with members is not deleted: move them out first |
 /// | `crew.group.slots_over_server` | `sum` (the groups' `max_agents` added up), `server` (the server's `max_agents`) | the groups' limits add up to more than the server has |
 /// | `crew.group.forbidden` | none | a crewmate's own connection used a group command (to read or to change) |
+/// | `crew.dry_run.invalid` | `field` (`replay`, `crewmate`, `policy`, `triggers`, `events`, `origin`, `scratch`), `reason` | the dry run cannot be rehearsed: the text says what is wrong with that field |
+/// | `crew.replay.newer` | `version`, `max` | the replay is a format this atlas does not read: update atlas |
 /// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
@@ -1372,6 +1416,8 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::groups::FORBIDDEN,
     crate::crew::groups::SLOTS_OVER_SERVER,
     crate::crew::groups::PROJECT_OUTSIDE,
+    crate::crew::dry_run::INVALID,
+    crate::crew::dry_run::script::NEWER,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";

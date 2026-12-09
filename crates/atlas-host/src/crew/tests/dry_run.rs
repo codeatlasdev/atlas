@@ -106,7 +106,7 @@ impl Tripwire {
             super::fixture::fake_agent(
                 tmp.path(),
                 tool,
-                &format!("echo {tool} >> \"{}\"\nexit 97", shims.display()),
+                &format!("echo {tool} $PWD $* >> \"{}\"\nexit 97", shims.display()),
             );
         }
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

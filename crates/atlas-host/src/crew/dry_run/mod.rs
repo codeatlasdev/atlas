@@ -12,7 +12,7 @@
 //! With a change to try, the script runs twice, on the snapshot as it is and with the change, and the report is the
 //! second run with each step's earlier answer beside it.
 
-mod report;
+pub mod report;
 pub mod script;
 mod snapshot;
 
@@ -129,7 +129,7 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    fn new(replay: Replay) -> Arc<Self> {
+    pub(crate) fn new(replay: Replay) -> Arc<Self> {
         Arc::new(Self {
             replay: Arc::new(replay),
             steps: Mutex::new(vec![]),
@@ -265,13 +265,13 @@ fn decision_of(auto: &Auto) -> Decision {
 }
 
 /// A scratch directory, removed when it is dropped unless it is kept.
-struct Scratch {
-    dir: PathBuf,
+pub(crate) struct Scratch {
+    pub(crate) dir: PathBuf,
     keep: bool,
 }
 
 impl Scratch {
-    fn new(keep: bool) -> std::io::Result<Self> {
+    pub(crate) fn new(keep: bool) -> std::io::Result<Self> {
         let dir = std::env::temp_dir().join(format!("atlas-dry-run-{}", crate::paths::new_id()));
         std::fs::create_dir_all(&dir)?;
         #[cfg(unix)]

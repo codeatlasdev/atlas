@@ -494,7 +494,8 @@ async fn settle_reply(
 ) {
     let (hub, crewmate) = (turn.hub, turn.crewmate);
     task.usage = usage;
-    let reply = match hub.crew.hub_arc() {
+    // The guards read the work tree with git: a dry run has none, and its recording proves no claim either way.
+    let reply = match hub.crew.hub_arc().filter(|_| hub.crew.dry_run().is_none()) {
         Some(hub_arc) => match gate_success(&hub_arc, crewmate, task, reply, turn.work_dir).await {
             Gate::Finish(reply) => reply,
             Gate::Handled => return,

@@ -47,6 +47,7 @@ pub mod dry_run;
 pub(crate) mod egress;
 pub(crate) mod engine;
 pub(crate) mod engine_login;
+pub mod eval;
 pub(crate) mod events;
 pub(crate) mod github;
 pub(crate) mod gitrun;
@@ -185,6 +186,36 @@ pub(crate) async fn handle_coded(
         .map_err(Into::into),
         HostCmd::CrewmateBudgetRaise { id, command_id } => {
             t::budget_raise(hub, id, command_id.as_deref(), origin).map_err(Into::into)
+        }
+        HostCmd::CrewDryRun {
+            crewmate,
+            replay,
+            replay_ref,
+            policy,
+            triggers,
+            events,
+            origin: task_origin,
+            prompt,
+        } => {
+            handlers::dry_run::run(
+                hub,
+                handlers::dry_run::Args {
+                    crewmate,
+                    replay,
+                    replay_ref,
+                    policy,
+                    triggers,
+                    events,
+                    origin: task_origin,
+                    prompt,
+                },
+                origin,
+            )
+            .await
+        }
+        HostCmd::CrewReplays { crewmate } => handlers::dry_run::replays(hub, &crewmate, origin),
+        HostCmd::CrewmateRecordingSet { id, enabled, keep } => {
+            handlers::dry_run::set_recording(hub, &id, enabled, keep, origin)
         }
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
         HostCmd::CrewPolicySet {

@@ -460,7 +460,7 @@ async fn a_restarted_hostd_stops_the_stacks_the_last_one_left() {
 /// `volatile` values pinned so the stored fixture is the same on every run.
 fn pin(review: &mut Value) {
     review["branch"] = json!("main");
-    if review["gate"].is_object() {
+    if review["gate"]["ran_at"].is_u64() {
         review["gate"]["ran_at"] = json!(1700000100);
     }
     for c in review["captures"].as_array_mut().into_iter().flatten() {
@@ -469,6 +469,24 @@ fn pin(review: &mut Value) {
             c["name"].as_str().unwrap()
         ));
     }
+}
+
+/// `task` as the serializer writes it with what changes from run to run pinned: what the clients' fixture holds.
+fn pinned_task(task: &Value) -> Value {
+    let mut task: crate::crew::store::Task = serde_json::from_value(task.clone()).unwrap();
+    task.id = "task-review-1".into();
+    task.ts = 1700000000;
+    task.started_at = Some(1700000005);
+    task.finished_at = Some(1700000200);
+    task.pane = Some("crew:crewmate-review:task-review-1".into());
+    task.steps.clear();
+    task.usage = None;
+    for a in &mut task.attachments {
+        a.path = format!(".atlas/attachments/task-review-1/{}", a.name);
+    }
+    let mut live = serde_json::to_value(&task).unwrap();
+    pin(&mut live["review"]);
+    live
 }
 
 fn fixture(name: &str, live: &Value) {
@@ -593,19 +611,7 @@ async fn a_finished_task_has_a_review_with_the_gate_exit_code_the_pr_url_and_a_c
     assert!(review["branch"].as_str().is_some_and(|b| !b.is_empty()));
 
     // The task as the serializer writes it, the volatile values pinned, is what the clients' fixture holds.
-    let mut task: crate::crew::store::Task = serde_json::from_value(done.clone()).unwrap();
-    task.id = "task-review-1".into();
-    task.ts = 1700000000;
-    task.started_at = Some(1700000005);
-    task.finished_at = Some(1700000200);
-    task.pane = Some("crew:crewmate-review:task-review-1".into());
-    task.steps.clear();
-    task.usage = None;
-    for a in &mut task.attachments {
-        a.path = format!(".atlas/attachments/task-review-1/{}", a.name);
-    }
-    let mut live = serde_json::to_value(&task).unwrap();
-    pin(&mut live["review"]);
+    let live = pinned_task(&done);
     fixture("crewmate_task_review.json", &live);
     client.call("shutdown", json!({})).await.ok();
     crate::crew::runner::set_test_agent_bin(None);
@@ -688,9 +694,16 @@ async fn a_failed_task_reviews_what_it_left_and_a_task_with_nothing_has_no_revie
     };
     let review = &failed["review"];
     assert_eq!(review["files"][0]["path"], "src/half.rs", "{failed}");
-    assert!(
-        review["gate"].is_null() && review["pr_url"].is_null(),
+    // The profile names a gate and the agent never ran it: the review says so, never an absence.
+    assert_eq!(
+        review["gate"],
+        json!({"ran": false, "command": "echo the-gate-says-no; exit 3"}),
         "{review}"
+    );
+    assert!(review["pr_url"].is_null(), "{review}");
+    fixture(
+        "crewmate_task_review_gate_not_run.json",
+        &pinned_task(&failed),
     );
     client.call("shutdown", json!({})).await.ok();
 
@@ -708,4 +721,34 @@ async fn a_failed_task_reviews_what_it_left_and_a_task_with_nothing_has_no_revie
     assert!(done.get("review").is_none(), "{done}");
     client.call("shutdown", json!({})).await.ok();
     crate::crew::runner::set_test_agent_bin(None);
+}
+
+// A repository whose profile has no gate has no gate entry in a review; one whose profile has a gate the agent never
+// called shows "not run" on a task that finished normally too (the failed one above is the other end).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gate_is_said_not_run_only_when_the_profile_has_one() {
+    let _bin = lock_agent_bin().await;
+    for (profile, expected) in [
+        (
+            ZELVO,
+            json!({"ran": false, "command": "echo the-gate-says-no; exit 3"}),
+        ),
+        ("services: [redis]\n", Value::Null),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = repo_with_profile(tmp.path(), profile);
+        let script = Hooks::new()
+            .shell("printf 'pub fn b() {}\\n' > src/b.rs")
+            .done("Added b.")
+            .script();
+        use_agent_bin(&fake_agent(tmp.path(), "claude", &script));
+        let client = daemon(&tmp.path().join("hostd")).await;
+        let id = crewmate_on(&client, &proj).await;
+        let task = send(&client, &id, "add b").await;
+        let done = wait_task_state(&client, &id, &task, "done", HANG).await;
+        assert_eq!(done["review"]["files"][0]["path"], "src/b.rs", "{done}");
+        assert_eq!(done["review"]["gate"], expected, "{profile}: {done}");
+        client.call("shutdown", json!({})).await.ok();
+        crate::crew::runner::set_test_agent_bin(None);
+    }
 }

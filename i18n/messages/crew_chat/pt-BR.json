@@ -124,6 +124,7 @@
 	"crew_chat_task_review_files_more": "e mais {count}",
 	"crew_chat_task_review_gate_ended": "Gate terminou sem código de saída",
 	"crew_chat_task_review_gate_failed": "Gate falhou (saída {code})",
+	"crew_chat_task_review_gate_not_run": "Gate não executado",
 	"crew_chat_task_review_gate_passed": "Gate passou",
 	"crew_chat_task_review_profile_added": "Adiciona .atlas/crew.yaml",
 	"crew_chat_task_review_profile_changed": "Altera .atlas/crew.yaml",

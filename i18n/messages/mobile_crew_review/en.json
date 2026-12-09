@@ -39,6 +39,7 @@
 	"mobile_crew_review_files_more": "and {count} more",
 	"mobile_crew_review_gate_ended": "Gate ended without an exit code",
 	"mobile_crew_review_gate_failed": "Gate failed (exit {code})",
+	"mobile_crew_review_gate_not_run": "Gate not run",
 	"mobile_crew_review_gate_passed": "Gate passed",
 	"mobile_crew_review_profile_added": "Adds .atlas/crew.yaml",
 	"mobile_crew_review_profile_changed": "Changes .atlas/crew.yaml",

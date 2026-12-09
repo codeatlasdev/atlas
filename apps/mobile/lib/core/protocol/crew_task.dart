@@ -132,6 +132,7 @@ class TaskReview {
     this.additions = 0,
     this.deletions = 0,
     this.gateCommand,
+    this.gateRan = true,
     this.gateExitCode,
     this.captures = 0,
     this.profileStatus,
@@ -149,9 +150,10 @@ class TaskReview {
   final int additions;
   final int deletions;
 
-  /// The gate the server ran through its heavy queue: its command, and its exit code (null when a signal ended it).
-  /// No command: the agent never ran it.
+  /// The profile's gate: its command, whether the agent ran it (through the server's heavy queue) and its exit code
+  /// (null when a signal ended it, or it did not run). No command: the profile has no gate.
   final String? gateCommand;
+  final bool gateRan;
   final int? gateExitCode;
 
   /// How many images the agent captured.
@@ -162,7 +164,7 @@ class TaskReview {
   final List<String> profileFields;
 
   bool get hasGate => gateCommand != null;
-  bool get gatePassed => hasGate && gateExitCode == 0;
+  bool get gatePassed => hasGate && gateRan && gateExitCode == 0;
 
   /// Files the list leaves out.
   int get hiddenFiles => (filesTotal - files.length).clamp(0, filesTotal);
@@ -181,6 +183,7 @@ class TaskReview {
       additions: (j['additions'] as num?)?.toInt() ?? 0,
       deletions: (j['deletions'] as num?)?.toInt() ?? 0,
       gateCommand: gate?['command'] as String?,
+      gateRan: gate?['ran'] as bool? ?? true,
       gateExitCode: (gate?['exit_code'] as num?)?.toInt(),
       captures: ((j['captures'] as List<dynamic>?) ?? const []).length,
       profileStatus: profile?['status'] as String?,

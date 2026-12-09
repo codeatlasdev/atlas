@@ -48,6 +48,8 @@
 					{m.crew_chat_task_review_gate_passed()}
 				{:else if verdict.kind === "failed"}
 					{m.crew_chat_task_review_gate_failed({ code: verdict.code })}
+				{:else if verdict.kind === "not_run"}
+					{m.crew_chat_task_review_gate_not_run()}
 				{:else}
 					{m.crew_chat_task_review_gate_ended()}
 				{/if}
@@ -134,7 +136,8 @@
 		border-radius: 8px;
 		background: color-mix(in oklab, var(--ca-status-warning, #d9a400) 14%, transparent);
 	}
-	.gate[data-verdict="failed"] {
+	.gate[data-verdict="failed"],
+	.gate[data-verdict="not_run"] {
 		color: var(--ca-status-danger, #c0392b);
 	}
 	summary {

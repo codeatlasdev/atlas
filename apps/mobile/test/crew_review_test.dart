@@ -82,6 +82,38 @@ void main() {
     },
   );
 
+  testWidgets('a gate the agent never ran says so, not nothing', (t) async {
+    final fixture = jsonDecode(
+      File('test/fixtures/crewmate_task_review_gate_not_run.json')
+          .readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final review = CrewmateTask.fromJson(fixture).review!;
+    expect(review.hasGate, isTrue);
+    expect(review.gateRan, isFalse);
+    expect(review.gatePassed, isFalse);
+    await t.pumpWidget(
+      demoWrap(
+        Scaffold(
+          body: SingleChildScrollView(child: TaskReviewCard(review: review)),
+        ),
+        const [],
+      ),
+    );
+    await settle(t);
+    expect(find.text('Gate not run'), findsOneWidget);
+    expect(find.text(review.gateCommand!), findsOneWidget);
+    expect(find.textContaining('Gate failed'), findsNothing);
+  });
+
+  testWidgets('a profile with no gate has no gate line', (t) async {
+    const review = TaskReview(filesTotal: 1, additions: 1);
+    await t.pumpWidget(
+      demoWrap(const Scaffold(body: TaskReviewCard(review: review)), const []),
+    );
+    await settle(t);
+    expect(find.textContaining('Gate'), findsNothing);
+  });
+
   testWidgets('a passing gate is not an error', (t) async {
     const review = TaskReview(gateCommand: 'bun run check', gateExitCode: 0);
     await t.pumpWidget(

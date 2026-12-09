@@ -5,6 +5,7 @@
 	"mobile_crew_review_files_more": "Line after the first files of the review card when more files changed than it lists",
 	"mobile_crew_review_gate_ended": "Review card: a signal ended the gate command, so it has no exit code",
 	"mobile_crew_review_gate_failed": "Review card: the repository's gate command exited with a non-zero code",
+	"mobile_crew_review_gate_not_run": "Review card: the repository's profile names a gate command and the crewmate never ran it, so the card says so instead of leaving the gate out",
 	"mobile_crew_review_gate_passed": "Review card: the repository's gate command exited 0 when the server ran it",
 	"mobile_crew_review_profile_added": "Review card: the task created the repository's crew profile file",
 	"mobile_crew_review_profile_changed": "Review card: the task edited the repository's crew profile file",

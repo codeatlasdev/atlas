@@ -47,16 +47,55 @@ pub struct ReviewFile {
     pub deletions: u32,
 }
 
-/// One run of the profile's gate.
+/// The profile's gate for this task: its last run, or that the agent never ran it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewGate {
+    /// Whether the gate ran. `false`: the profile names a gate and the agent never called the `gate` tool, so a
+    /// reviewer reads "not run" and not an absence; the fields below are then empty.
+    #[serde(default = "ran")]
+    pub ran: bool,
     /// The command the profile names.
     pub command: String,
-    /// Its exit code; `None` when a signal ended it.
+    /// Its exit code; `None` when a signal ended it (or it did not run).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub ran_at: u64,
     /// Whether it went through the machine-wide heavy queue (`atlas run --heavy`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub heavy: bool,
+}
+
+fn ran() -> bool {
+    true
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+impl ReviewGate {
+    /// A run of the gate.
+    pub fn run(command: String, exit_code: Option<i32>, ran_at: u64, heavy: bool) -> Self {
+        Self {
+            ran: true,
+            command,
+            exit_code,
+            ran_at,
+            heavy,
+        }
+    }
+
+    /// The profile names `command` as its gate and the agent never ran it.
+    pub fn not_run(command: String) -> Self {
+        Self {
+            ran: false,
+            command,
+            exit_code: None,
+            ran_at: 0,
+            heavy: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

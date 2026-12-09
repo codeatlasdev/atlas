@@ -279,8 +279,8 @@ export interface TaskReview {
 	files_total: number;
 	additions: number;
 	deletions: number;
-	/** The repository's gate as the server ran it through its heavy queue; absent when the agent never ran it. */
-	gate?: { command: string; exit_code: number | null; ran_at: number; heavy: boolean };
+	/** The repository's gate as the server ran it through its heavy queue; `ran: false` when the profile has one and the agent never ran it; absent when the profile has none. */
+	gate?: { ran: boolean; command: string; exit_code?: number | null; ran_at?: number; heavy?: boolean };
 	captures?: { name: string; path: string; mime: string }[];
 	/** The task changed `.atlas/crew.yaml`: the fields whose lines changed. */
 	profile?: { status: "added" | "changed" | "deleted"; fields: string[] };

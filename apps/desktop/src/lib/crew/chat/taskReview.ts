@@ -4,10 +4,12 @@
  */
 import type { TaskReview } from "#lib/crew.ts";
 
-/** What the gate's exit code says: it passed, it failed (with its code), or a signal ended it. */
-export type GateVerdict = { kind: "passed" } | { kind: "failed"; code: number } | { kind: "ended" };
+/** What the gate says: it passed, it failed (with its code), a signal ended it, or the agent never ran it. */
+export type GateVerdict =
+	{ kind: "passed" } | { kind: "failed"; code: number } | { kind: "ended" } | { kind: "not_run" };
 
 export function gateVerdict(gate: NonNullable<TaskReview["gate"]>): GateVerdict {
+	if (gate.ran === false) return { kind: "not_run" };
 	if (gate.exit_code === null || gate.exit_code === undefined) return { kind: "ended" };
 	return gate.exit_code === 0 ? { kind: "passed" } : { kind: "failed", code: gate.exit_code };
 }

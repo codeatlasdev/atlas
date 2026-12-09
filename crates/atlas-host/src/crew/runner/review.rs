@@ -19,7 +19,9 @@ use crate::crew::journal;
 use crate::crew::profile;
 use crate::crew::project;
 use crate::crew::spawn::layout;
-use crate::crew::store::review::{MAX_FILES, Review, ReviewCapture, ReviewFile, ReviewProfile};
+use crate::crew::store::review::{
+    MAX_FILES, Review, ReviewCapture, ReviewFile, ReviewGate, ReviewProfile,
+};
 use crate::crew::store::{Crewmate, Task};
 use crate::server::Hub;
 
@@ -35,6 +37,19 @@ pub(super) async fn attach(hub: &Hub, crewmate: &Crewmate, task: &mut Task, work
 }
 
 async fn build(hub: &Hub, crewmate: &Crewmate, task: &Task, work_dir: &str) -> Option<Review> {
+    let mut review = gather(hub, crewmate, task, work_dir).await;
+    // A gate the agent never ran is said so: a reviewer cannot tell "not run" from "not shown" in an absence. Only
+    // when there is something to review (a task that changed nothing has no use for a gate).
+    if review.gate.is_none()
+        && !review.is_empty()
+        && let Some(gate) = hub.crew.devenv.entry(&task.id).and_then(|e| e.gate)
+    {
+        review.gate = Some(ReviewGate::not_run(gate));
+    }
+    Some(review)
+}
+
+async fn gather(hub: &Hub, crewmate: &Crewmate, task: &Task, work_dir: &str) -> Review {
     let dir = Path::new(work_dir);
     let git = hub.crew.store.git_in(dir);
     let tree = Tree { dir, git: &git };
@@ -57,7 +72,7 @@ async fn build(hub: &Hub, crewmate: &Crewmate, task: &Task, work_dir: &str) -> O
         ..Review::default()
     };
     if !guard::in_work_tree(tree).await {
-        return Some(review);
+        return review;
     }
     let base = guard::base_of(tree).await;
     review.branch = project::current_branch(dir, &git).await;
@@ -80,7 +95,7 @@ async fn build(hub: &Hub, crewmate: &Crewmate, task: &Task, work_dir: &str) -> O
             fields: c.fields,
         });
     review.pr_url = pr_url(hub, crewmate, task, &git, dir, review.branch.as_deref()).await;
-    Some(review)
+    review
 }
 
 /// `git diff --numstat` of the work since `base`: path and lines. A binary file counts 0 and 0.

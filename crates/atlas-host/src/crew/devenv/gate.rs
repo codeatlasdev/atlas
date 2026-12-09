@@ -87,12 +87,7 @@ pub(crate) async fn run(hub: &Hub, crewmate_id: &str, task_id: &str) -> Result<V
         .cloned()
         .unwrap_or_else(TurnCancel::new);
     let out = output(&Ctx::of(hub, crewmate_id).exec(), cmd, &cancel, "gate").await?;
-    let run = ReviewGate {
-        command: gate,
-        exit_code: out.code,
-        ran_at: crate::crew::now_s(),
-        heavy,
-    };
+    let run = ReviewGate::run(gate, out.code, crate::crew::now_s(), heavy);
     hub.crew.devenv.set_gate_run(hub, task_id, run.clone());
     hub.crew.audit.record(
         Some(crewmate_id),

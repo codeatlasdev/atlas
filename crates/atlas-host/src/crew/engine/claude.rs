@@ -23,6 +23,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         .arg("--verbose")
         .arg("--mcp-config")
         .arg(&mcp_config_path)
+        // Only this server: not the user's `~/.claude.json`, the project's `.mcp.json` or a plugin's. Those can carry
+        // `atlas mcp` unscoped (what `atlas setup` writes), with the project tools no profile decides.
+        .arg("--strict-mcp-config")
         .arg("--permission-mode")
         .arg("default")
         .arg("--permission-prompt-tool")

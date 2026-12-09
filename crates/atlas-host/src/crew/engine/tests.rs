@@ -770,3 +770,41 @@ async fn codex_reports_commands_patches_and_mcp_calls_and_not_messages() {
         (Some(24763), Some(122), Some(24448))
     );
 }
+
+// What a crewmate's engine loads. A user-level config (`~/.claude.json`, omp's `mcp.json`) can carry `atlas mcp` with no
+// profile deciding what it starts (`atlas setup` writes it), so claude and omp are told to load the one server hostd
+// rendered for the run; codex and opencode take that server under the name `atlas`, which replaces any entry of the
+// same name in their own config (the `-c mcp_servers.atlas.*` overrides, the inline `mcp.atlas`).
+#[tokio::test]
+async fn claude_loads_only_the_server_hostd_rendered() {
+    let seen = run_kind("claude", &[]).await;
+    let at = |flag: &str| seen.argv.iter().position(|a| a == flag);
+    let config = at("--mcp-config").expect("--mcp-config");
+    assert_eq!(
+        seen.argv.get(config + 2).map(String::as_str),
+        Some("--strict-mcp-config"),
+        "right after the config it names: {:?}",
+        seen.argv
+    );
+}
+
+#[tokio::test]
+async fn omp_loads_only_the_atlas_server_of_its_package() {
+    let seen = run_kind("omp", &[]).await;
+    let only = seen
+        .argv
+        .iter()
+        .position(|a| a == "--only-mcp")
+        .expect("--only-mcp");
+    assert_eq!(
+        seen.argv.get(only + 1).map(String::as_str),
+        Some("atlas"),
+        "{:?}",
+        seen.argv
+    );
+    assert!(
+        seen.argv.iter().any(|a| a == "--extension"),
+        "{:?}",
+        seen.argv
+    );
+}

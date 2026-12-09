@@ -76,6 +76,8 @@ class TaskReviewCard extends StatelessWidget {
           _Row(
             label: review.gatePassed
                 ? l10n.mobile_crew_review_gate_passed
+                : !review.gateRan
+                ? l10n.mobile_crew_review_gate_not_run
                 : review.gateExitCode == null
                 ? l10n.mobile_crew_review_gate_ended
                 : l10n.mobile_crew_review_gate_failed(review.gateExitCode!),

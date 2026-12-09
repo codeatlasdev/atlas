@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "6b7f95158626ab16e2c365bd34ed39e67c71948b"
+source_sha: "830918ed95452f929b70644f969b37df879fd4c0"
 translation: machine
 ---
 
@@ -450,7 +450,7 @@ Um servidor crew roda os serviços do projeto para a tarefa de um crewmate, na w
 
 **Parar no fim.** O que uma tarefa iniciou para quando a execução dela termina, de qualquer jeito (pronta, falhou, cancelada): o hostd roda `atlas down --dir <worktree>`, a parada do próprio runtime pelo arquivo de pids e pelos PIDs exatos (nunca um kill por porta), como o usuário Linux do crewmate quando ele tem um, antes de a worktree ser removida. Uma tarefa que não iniciou serviço nenhum não para nada. Um hostd que parou com uma stack rodando deixa `crew/<id>/devenv/<tarefa>.json`; o próximo início para toda essa stack antes de retomar qualquer tarefa, e a tarefa retomada inicia os serviços de novo (`devenv_stop_failed` na auditoria quando uma parada falha).
 
-**O gate.** A ferramenta `gate` roda o `gate` do perfil na worktree da tarefa por `atlas run --heavy` (a fila da máquina inteira que todo build do servidor divide; um gate que já começa com `atlas run` não é embrulhado duas vezes), como o usuário do crewmate e com os segredos e o offset de portas dele, e responde com o código de saída e o fim da saída. A execução é auditada (`gate_run`: `task_id`, `command`, `exit_code`, `heavy`) e a última é o que a revisão mostra. Um gate que o agente nunca rodou fica fora da revisão em vez de ser adivinhado.
+**O gate.** A ferramenta `gate` roda o `gate` do perfil na worktree da tarefa por `atlas run --heavy` (a fila da máquina inteira que todo build do servidor divide; um gate que já começa com `atlas run` não é embrulhado duas vezes), como o usuário do crewmate e com os segredos e o offset de portas dele, e responde com o código de saída e o fim da saída. A execução é auditada (`gate_run`: `task_id`, `command`, `exit_code`, `heavy`) e a última é o que a revisão mostra. Um gate que o agente nunca rodou aparece na revisão como `ran: false` (o Desktop e o Mobile dizem "Gate não executado"), então um revisor o distingue de um repositório sem gate.
 
 **A revisão.** Quando uma execução termina, o hostd monta o `review` da tarefa e o guarda com ela (ausente quando não há nada para olhar: nenhum arquivo alterado, pull request, gate, captura ou mudança no perfil). Ele é montado a partir da worktree, do [diário de chamadas](#o-diário-de-chamadas) e da evidência da execução, e o Desktop e o Mobile o mostram numa tarefa terminada:
 
@@ -459,7 +459,7 @@ Um servidor crew roda os serviços do projeto para a tarefa de um crewmate, na w
 | `branch` | a branch da worktree |
 | `pr_url` | a URL que o `gh pr create` imprimiu (a fita de comandos da execução); senão o pull request aberto cuja head é a branch, perguntado ao GitHub quando o diário diz que a tarefa rodou `gh pr create` |
 | `files`, `files_total`, `additions`, `deletions` | o que mudou desde a base a partir da qual o trabalho é medido (commitado, não commitado e arquivos que o agente criou e não adicionou): `{path, additions, deletions}`, os mais alterados primeiro, no máximo 100 listados; os totais contam todos |
-| `gate` | `{command, exit_code, ran_at, heavy}` da última execução da ferramenta `gate`; `exit_code` é `null` quando um sinal a encerrou |
+| `gate` | `{ran, command, exit_code, ran_at, heavy}` da última execução da ferramenta `gate` (`exit_code` some quando um sinal a encerrou); `{ran: false, command}` quando o perfil nomeia um gate, o agente nunca chamou a ferramenta e a tarefa tem algo mais para revisar; ausente quando o perfil não tem gate |
 | `captures` | `{name, path, mime}` das imagens que o agente capturou |
 | `profile` | `{status, fields}` quando a tarefa alterou o `.atlas/crew.yaml`: a única mudança que um revisor não pode perder |
 
@@ -916,6 +916,8 @@ Um engine headless recebe o mesmo servidor, descrito uma vez (`crew/engine/launc
 | `approve` | responde a um prompt de permissão do Claude (`--permission-prompt-tool atlas:approve`) |
 
 As rotas de hook ficam no mesmo servidor HTTP local dos hooks do agente e exigem o token dele.
+
+**O que o engine carrega.** O `atlas setup` registra o `atlas mcp` (as ferramentas do projeto, sem perfil decidindo o que elas iniciam) na configuração de usuário de cada agente; então, num servidor crew em que o usuário crew o rodou, um engine headless poderia carregá-lo ao lado do servidor acima, ou no lugar dele. Por isso o hostd pede a cada engine exatamente um servidor. O `claude` recebe `--strict-mcp-config` (só o `--mcp-config`: nem o `~/.claude.json`, nem o `.mcp.json` do projeto, nem servidores de plugin; isso também significa que o claude de um crewmate não tem servidor MCP próprio além deste), o `omp` recebe `--only-mcp atlas` (o servidor do pacote de extensão dele; quando um servidor de usuário também se chama `atlas`, a precedência do próprio omp decide), e o `codex` e o `opencode` recebem o servidor com o nome `atlas`, que substitui uma entrada com esse nome na configuração deles (`-c mcp_servers.atlas.*`, o `mcp.atlas` inline); um servidor de outro nome na configuração deles continua carregando. Um crewmate que roda como o próprio usuário Linux lê a própria home, nunca a do usuário crew. O que sobra: um agente em terminal (sem engine) lê a configuração do usuário como sempre leu, e o shell do próprio crewmate é assunto da política ([Política](#política)).
 
 ## Um usuário Linux por crewmate
 

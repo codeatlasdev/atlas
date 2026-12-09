@@ -506,7 +506,7 @@ A crew server runs the project's services for a crewmate's task, in the task's o
 
 **Stop at the end.** What a task started stops when its run ends, by any end (done, failed, cancelled): hostd runs `atlas down --dir <work tree>`, the runtime's own stop by its pids file and exact PIDs (never a port kill), as the crewmate's own Linux user when it has one, before the work tree is removed. A task that never started a service stops nothing. A hostd that stopped with a stack running leaves `crew/<id>/devenv/<task>.json`; the next start stops every such stack before any task is resumed, and the resumed task starts its services again (`devenv_stop_failed` in the audit when a stop fails).
 
-**The gate.** The `gate` tool runs the profile's `gate` in the task's work tree through `atlas run --heavy` (the machine-wide queue every build of the server shares; a gate that already starts with `atlas run` is not wrapped twice), as the crewmate's user and with its secrets and port offset, and answers with the exit code and the end of the output. The run is audited (`gate_run`: `task_id`, `command`, `exit_code`, `heavy`) and the last one is what the review shows. A gate the agent never ran is absent from the review rather than guessed.
+**The gate.** The `gate` tool runs the profile's `gate` in the task's work tree through `atlas run --heavy` (the machine-wide queue every build of the server shares; a gate that already starts with `atlas run` is not wrapped twice), as the crewmate's user and with its secrets and port offset, and answers with the exit code and the end of the output. The run is audited (`gate_run`: `task_id`, `command`, `exit_code`, `heavy`) and the last one is what the review shows. A gate the agent never ran is in the review as `ran: false` (Desktop and Mobile say "Gate not run"), so a reviewer can tell it from a repository that has no gate.
 
 **The review.** When a run ends hostd builds the task's `review` and stores it with the task (absent when there is nothing to look at: no changed file, pull request, gate, capture or profile change). It is built from the work tree, the [tool-call journal](#the-tool-call-journal) and the evidence of the run, and shown on a finished task by Desktop and Mobile:
 
@@ -515,7 +515,7 @@ A crew server runs the project's services for a crewmate's task, in the task's o
 | `branch` | the branch of the work tree |
 | `pr_url` | the URL `gh pr create` printed (the command tape of the run), else the open pull request whose head is the branch, asked of GitHub when the journal says the task ran `gh pr create` |
 | `files`, `files_total`, `additions`, `deletions` | what changed since the base the work is measured against (committed, uncommitted and files the agent made and did not add): `{path, additions, deletions}`, most changed first, at most 100 listed; the totals count all |
-| `gate` | `{command, exit_code, ran_at, heavy}` of the last run of the `gate` tool; `exit_code` is `null` when a signal ended it |
+| `gate` | `{ran, command, exit_code, ran_at, heavy}` of the last run of the `gate` tool (`exit_code` is absent when a signal ended it); `{ran: false, command}` when the profile names a gate, the agent never called the tool and the task has something else to review; absent when the profile has no gate |
 | `captures` | `{name, path, mime}` of the images the agent captured |
 | `profile` | `{status, fields}` when the task changed `.atlas/crew.yaml`: the one change a reviewer must not miss |
 
@@ -973,6 +973,8 @@ A headless engine gets the same server, described once (`crew/engine/launch.rs`)
 | `approve` | answer a Claude permission prompt (`--permission-prompt-tool atlas:approve`) |
 
 The hook routes live on the same local HTTP server as the agent hooks and need its token.
+
+**What the engine loads.** `atlas setup` registers `atlas mcp` (the project tools, with no profile deciding what they start) in the user-level config of every agent, so on a crew server where the crew user ran it a headless engine could load it next to, or in place of, the server above. hostd therefore asks each engine for exactly one server. `claude` gets `--strict-mcp-config` (`--mcp-config` only: not `~/.claude.json`, a project `.mcp.json` or a plugin's servers, which also means a crewmate's claude has no MCP server of its own beyond this one), `omp` gets `--only-mcp atlas` (the server of its extension package; omp's own precedence decides when a user-level server is also named `atlas`), and `codex` and `opencode` get the server under the name `atlas`, which replaces an entry of that name in their config (`-c mcp_servers.atlas.*`, the inline `mcp.atlas`); a server of another name in their config still loads. A crewmate that runs as its own Linux user reads its own home, never the crew user's. What is left: an agent in a terminal (no engine) reads the user's config as it always did, and a crewmate's own shell is the policy's to govern ([Policy](#policy)).
 
 ## One Linux user per crewmate
 

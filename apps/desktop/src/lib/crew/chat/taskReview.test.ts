@@ -14,6 +14,14 @@ const task = JSON.parse(
 	),
 );
 
+// The review of a task whose profile names a gate the agent never ran (the Rust serializer's, too).
+const notRun = JSON.parse(
+	readFileSync(
+		join(import.meta.dir, "../../../../../mobile/test/fixtures/crewmate_task_review_gate_not_run.json"),
+		"utf8",
+	),
+);
+
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
@@ -55,12 +63,31 @@ describe("TaskReview", () => {
 		for (const f of task.review.files) expect(text).toContain(f.path);
 	});
 
+	test("a gate the profile names and the agent never ran says so, not nothing", () => {
+		expect(notRun.review.gate.ran).toBe(false);
+		const t = show(notRun.review);
+		expect(t.textContent).toContain("Gate not run");
+		expect(t.textContent).toContain(notRun.review.gate.command);
+		expect(t.textContent).not.toContain("Gate passed");
+		expect(t.textContent).not.toContain("Gate failed");
+	});
+
+	test("a profile with no gate has no gate line", () => {
+		const t = show({
+			files_total: 1,
+			additions: 1,
+			deletions: 0,
+			files: [{ path: "a", additions: 1, deletions: 0 }],
+		});
+		expect(t.textContent).not.toContain("Gate");
+	});
+
 	test("a passing gate and nothing else says only that", () => {
 		const t = show({
 			files_total: 0,
 			additions: 0,
 			deletions: 0,
-			gate: { command: "bun run check", exit_code: 0, ran_at: 1, heavy: true },
+			gate: { ran: true, command: "bun run check", exit_code: 0, ran_at: 1, heavy: true },
 		});
 		expect(t.textContent).toContain("Gate passed");
 		expect(t.querySelector("details")).toBeNull();
@@ -70,8 +97,11 @@ describe("TaskReview", () => {
 
 describe("review helpers", () => {
 	test("a signal has no exit code", () => {
-		expect(gateVerdict({ command: "x", exit_code: null, ran_at: 1, heavy: true })).toEqual({ kind: "ended" });
-		expect(gateVerdict({ command: "x", exit_code: 2, ran_at: 1, heavy: true })).toEqual({
+		expect(gateVerdict({ ran: true, command: "x", exit_code: null, ran_at: 1, heavy: true })).toEqual({
+			kind: "ended",
+		});
+		expect(gateVerdict({ ran: false, command: "x" })).toEqual({ kind: "not_run" });
+		expect(gateVerdict({ ran: true, command: "x", exit_code: 2, ran_at: 1, heavy: true })).toEqual({
 			kind: "failed",
 			code: 2,
 		});

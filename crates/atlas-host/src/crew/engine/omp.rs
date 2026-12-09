@@ -93,6 +93,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // `ask_user`), as claude, codex and opencode get it.
     let package = write_package(ctx.crewmate_dir, &ctx.mcp_server())?;
     cmd.arg("--extension").arg(&package);
+    // Only the server of that package: omp discovers the user's and the project's MCP servers too, and `atlas setup`
+    // writes `atlas mcp` there, the project tools no profile decides.
+    cmd.arg("--only-mcp").arg("atlas");
 
     if let Some(session_file) = &ctx.session.session_file {
         cmd.arg("--resume").arg(session_file);

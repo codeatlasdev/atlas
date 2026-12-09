@@ -60,6 +60,7 @@
       "command": "echo the-gate-says-no; exit 3",
       "exit_code": 3,
       "heavy": true,
+      "ran": true,
       "ran_at": 1700000100
     },
     "pr_url": "https://github.com/codeatlasdev/demo/pull/42",

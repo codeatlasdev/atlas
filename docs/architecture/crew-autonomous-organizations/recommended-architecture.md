@@ -277,7 +277,7 @@ Each recommendation names: what already exists, what is missing, why it is neede
 | R9 | AG-UI inbound engine kind: any AG-UI agent becomes a crewmate | N2 | Interrupt outcomes map to parked actions one to one (research/study-ag-ui.md §6). |
 | R10 | AG-UI outbound SSE projection of crewmate runs | N2 | Hash-pinned 1.0 schema, own serde types, no SDK dependency. |
 | R11 | Dry-run engine, simulation, eval suite with recorded scenarios | D2, W1 | Promote the test-only fake engine (`engine/mod.rs:241-264`). |
-| R12 | Live streaming replies and revisioned sync for clients | N2 | stream-json engines; `sync(since)` for cheap phone catch-up. |
+| R12 | Live streaming replies and revisioned sync for clients | N2 | Design note [streaming-sync.md](streaming-sync.md). `crew_text` chunks keyed by `(message_id, offset)` beside the numbered `crew_run` events (claude `--include-partial-messages`, scrubbed with a hold-back), `crew_sync {since}` answering `unchanged`, `delta` or `snapshot` from an in-memory revision log under an epoch, a told `crew_resync` for a slow or reconnecting client, caps `crew_stream` and `crew_sync` through `push_wants`; old clients get the same bytes. R10's SSE projects the same two streams. |
 | R13 | CPU and IO limits, per-run wall time | A4 | cgroup `cpu.max`, `io.max`. |
 | R14 | Tamper-evident audit (hash chain) and signed export | O1 | |
 | R15 | Durable approvals as interrupts (suspend and resume) | A5 | Product decision, see open-questions.md. |

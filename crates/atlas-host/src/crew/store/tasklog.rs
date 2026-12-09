@@ -304,11 +304,8 @@ impl TaskLog {
         task: &Task,
         compact_min: u64,
     ) -> io::Result<()> {
-        let (waited_s, waiting_since) = super::waiting::fold(
-            self.tasks.get(&task.id),
-            task,
-            crate::crew::budget::now(),
-        );
+        let (waited_s, waiting_since) =
+            super::waiting::fold(self.tasks.get(&task.id), task, crate::crew::budget::now());
         let line = if (waited_s, waiting_since) == (task.waited_s, task.waiting_since) {
             serde_json::to_string(task)
         } else {

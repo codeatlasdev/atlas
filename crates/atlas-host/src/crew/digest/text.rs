@@ -87,7 +87,11 @@ pub(crate) fn render(lang: &'static str, name: &str, r: &Report) -> String {
                 s
             })
             .collect();
-        let mut line = t_in!(lang, "crew_telegram_digest_failed", items = items.join("; "));
+        let mut line = t_in!(
+            lang,
+            "crew_telegram_digest_failed",
+            items = items.join("; ")
+        );
         if t.failed_more > 0 {
             line.push(' ');
             line.push_str(&t_in!(lang, "crew_telegram_digest_more", n = t.failed_more));
@@ -140,7 +144,11 @@ pub(crate) fn render(lang: &'static str, name: &str, r: &Report) -> String {
     if let Some(s) = &r.spend {
         let total = s.tokens.input.unwrap_or(0) + s.tokens.output.unwrap_or(0);
         if s.tokens.input.is_some() || s.tokens.output.is_some() {
-            out.push(t_in!(lang, "crew_telegram_digest_tokens", tokens = tokens(total)));
+            out.push(t_in!(
+                lang,
+                "crew_telegram_digest_tokens",
+                tokens = tokens(total)
+            ));
         }
         if let Some(usd) = s.usd {
             out.push(t_in!(

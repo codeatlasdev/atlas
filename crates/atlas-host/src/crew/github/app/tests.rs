@@ -536,21 +536,31 @@ async fn app_get_reads_with_the_installation_token_and_never_falls_back_to_gh() 
     cli.stage("other/repo/pulls/1", json!({"state": "open"}));
     let api = routed(&rig, cli.clone());
 
-    assert_eq!(api.app_get("acme/web", "issues/5").await.unwrap()["title"], "hi");
+    assert_eq!(
+        api.app_get("acme/web", "issues/5").await.unwrap()["title"],
+        "hi"
+    );
     let read = rig
         .fake
         .seen()
         .into_iter()
         .find(|r| r.path == "/repos/acme/web/issues/5")
         .unwrap();
-    assert_eq!(read.bearer.as_deref(), Some("ghs_token_1"), "an installation token, not the JWT");
+    assert_eq!(
+        read.bearer.as_deref(),
+        Some("ghs_token_1"),
+        "an installation token, not the JWT"
+    );
 
     let e = api.app_get("other/repo", "pulls/1").await.unwrap_err();
     assert!(e.contains("not installed"), "{e}");
     assert!(cli.reads().is_empty(), "gh was never asked");
     // And a server with no app has no token to read with.
     let bare = self::rig().await;
-    let e = routed(&bare, Arc::new(FakeGithub::new("x"))).app_get("acme/web", "issues/5").await.unwrap_err();
+    let e = routed(&bare, Arc::new(FakeGithub::new("x")))
+        .app_get("acme/web", "issues/5")
+        .await
+        .unwrap_err();
     assert!(e.contains("no GitHub App"), "{e}");
 }
 

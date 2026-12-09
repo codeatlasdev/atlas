@@ -44,7 +44,9 @@ impl Scope {
             "crew" => Err("the crew scope has no id".into()),
             "group" => Ok(Scope::Group { id: need("group")? }),
             "team" => Ok(Scope::Team { id: need("team")? }),
-            "crewmate" => Ok(Scope::Crewmate { id: need("crewmate")? }),
+            "crewmate" => Ok(Scope::Crewmate {
+                id: need("crewmate")?,
+            }),
             other => Err(format!("unknown scope {other}")),
         }
     }

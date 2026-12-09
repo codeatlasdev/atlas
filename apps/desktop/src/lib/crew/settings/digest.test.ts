@@ -1,5 +1,5 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
-import "../../../test/setup.ts";
+import "../../../../test/setup.ts";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

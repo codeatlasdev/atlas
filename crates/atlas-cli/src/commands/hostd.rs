@@ -84,13 +84,23 @@ pub struct HostdArgs {
     #[arg(long, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import"])]
     pub crew_value: bool,
     /// With `--crew-value`: how far back the window starts: `90m`, `24h`, `7d`, or a unix time
-    #[arg(long, value_name = "SPAN", default_value = "24h", requires = "crew_value")]
+    #[arg(
+        long,
+        value_name = "SPAN",
+        default_value = "24h",
+        requires = "crew_value"
+    )]
     pub since: String,
     /// With `--crew-value`: when the window ends, a unix time (default now)
     #[arg(long, value_name = "UNIX", requires = "crew_value")]
     pub until: Option<u64>,
     /// With `--crew-value`: `crew` (default), `group:<id>` or `crewmate:<id>`
-    #[arg(long, value_name = "SCOPE", default_value = "crew", requires = "crew_value")]
+    #[arg(
+        long,
+        value_name = "SCOPE",
+        default_value = "crew",
+        requires = "crew_value"
+    )]
     pub scope: String,
     /// With `--crew-value`: do not ask GitHub what became of the pull requests the tasks opened
     #[arg(long, requires = "crew_value")]

@@ -32,10 +32,7 @@ pub(super) fn waiting_for_person(t: &Task) -> bool {
 pub(super) fn fold(prev: Option<&Task>, next: &Task, now: u64) -> (Option<u64>, Option<u64>) {
     let waiting = waiting_for_person(next);
     let Some(prev) = prev else {
-        return (
-            next.waited_s,
-            next.waiting_since.or(waiting.then_some(now)),
-        );
+        return (next.waited_s, next.waiting_since.or(waiting.then_some(now)));
     };
     let Some(waited) = prev.waited_s else {
         return (None, None);
@@ -68,12 +65,18 @@ mod tests {
     fn the_seconds_on_a_card_are_counted_when_it_is_answered() {
         let running = written(None, task(TaskState::Running), 100);
         let parked = written(Some(&running), task(TaskState::WaitingAction), 110);
-        assert_eq!((parked.waited_s, parked.waiting_since), (Some(0), Some(110)));
+        assert_eq!(
+            (parked.waited_s, parked.waiting_since),
+            (Some(0), Some(110))
+        );
         // The runner writes back its own copy, which knows nothing of the wait: the count is the stored one's.
         let stale = written(Some(&parked), task(TaskState::WaitingAction), 150);
         assert_eq!((stale.waited_s, stale.waiting_since), (Some(0), Some(110)));
         let answered = written(Some(&stale), task(TaskState::Running), 200);
-        assert_eq!((answered.waited_s, answered.waiting_since), (Some(90), None));
+        assert_eq!(
+            (answered.waited_s, answered.waiting_since),
+            (Some(90), None)
+        );
     }
 
     #[test]

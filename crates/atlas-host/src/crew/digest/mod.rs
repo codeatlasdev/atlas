@@ -52,7 +52,11 @@ pub(crate) async fn report(
 
 /// The seconds `text` goes back from `now`: `90m`, `24h`, `7d`, or a unix time as it is. `atlas hostd --crew-value --since`.
 pub fn since_from(text: &str, now: u64) -> Result<u64, String> {
-    let bad = || format!("--since is a number of minutes (90m), hours (24h) or days (7d), or a unix time, not {text:?}");
+    let bad = || {
+        format!(
+            "--since is a number of minutes (90m), hours (24h) or days (7d), or a unix time, not {text:?}"
+        )
+    };
     let (digits, unit) = match text.char_indices().last() {
         Some((i, c)) if c.is_ascii_alphabetic() => (&text[..i], Some(c)),
         _ => (text, None),

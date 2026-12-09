@@ -14,9 +14,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 
 use super::attachments::{daemon_with_telegram, fake_telegram, wait_for};
-use super::fixture::{
-    create_crewmate, fake_agent, hub_of, lock_agent_bin, wait_task_state,
-};
+use super::fixture::{create_crewmate, fake_agent, hub_of, lock_agent_bin, wait_task_state};
 use crate::HostClient;
 use crate::crew::budget;
 use crate::crew::digest::{self, config::Files};
@@ -91,7 +89,10 @@ impl Rig {
     }
 
     async fn history(&self) -> Vec<Value> {
-        self.client.call("crew_digest_list", json!({})).await.unwrap()["entries"]
+        self.client
+            .call("crew_digest_list", json!({}))
+            .await
+            .unwrap()["entries"]
             .as_array()
             .cloned()
             .unwrap()
@@ -127,7 +128,10 @@ impl Rig {
         );
         let sent = self.sent.clone();
         wait_for(&format!("the message {marker}"), move || {
-            sent.lock().iter().any(|m| m.contains(&marker)).then_some(())
+            sent.lock()
+                .iter()
+                .any(|m| m.contains(&marker))
+                .then_some(())
         })
         .await;
         self.sent.lock().clone()
@@ -199,9 +203,15 @@ async fn counts_match_the_task_log() {
     );
     r.put(&ana, failed);
     r.put(&bia, ended(TaskState::Failed, None, at + 9, "telegram"));
-    r.put(&bia, ended(TaskState::Cancelled, Some(at), at + 1, "desktop"));
+    r.put(
+        &bia,
+        ended(TaskState::Cancelled, Some(at), at + 1, "desktop"),
+    );
     // Not in the window: finished before it, and still running / parked now.
-    r.put(&ana, ended(TaskState::Done, Some(T0 - 500), T0 - 400, "desktop"));
+    r.put(
+        &ana,
+        ended(TaskState::Done, Some(T0 - 500), T0 - 400, "desktop"),
+    );
     let mut running = Task::new("desktop", "p");
     running.state = TaskState::Running;
     running.started_at = Some(at);
@@ -213,7 +223,12 @@ async fn counts_match_the_task_log() {
     let v = r.value(SINCE, UNTIL).await;
     let t = &v["tasks"];
     assert_eq!(
-        (t["done"].as_u64(), t["quiet"].as_u64(), t["failed"].as_u64(), t["cancelled"].as_u64()),
+        (
+            t["done"].as_u64(),
+            t["quiet"].as_u64(),
+            t["failed"].as_u64(),
+            t["cancelled"].as_u64()
+        ),
         (Some(3), Some(1), Some(2), Some(1)),
         "{v}"
     );
@@ -228,10 +243,16 @@ async fn counts_match_the_task_log() {
     // One row per crewmate with something in the window.
     let rows = v["rows"].as_array().unwrap();
     let row = |n: &str| rows.iter().find(|r| r["name"] == n).unwrap().clone();
-    assert_eq!((row("Ana")["done"].as_u64(), row("Ana")["failed"].as_u64()), (Some(3), Some(1)));
+    assert_eq!(
+        (row("Ana")["done"].as_u64(), row("Ana")["failed"].as_u64()),
+        (Some(3), Some(1))
+    );
     assert_eq!(row("Bia")["quiet"], 1);
     // The window is half open: a task that finished exactly at `until` is the next one's.
-    r.put(&ana, ended(TaskState::Done, Some(UNTIL - 5), UNTIL, "desktop"));
+    r.put(
+        &ana,
+        ended(TaskState::Done, Some(UNTIL - 5), UNTIL, "desktop"),
+    );
     assert_eq!(r.value(SINCE, UNTIL).await["tasks"]["done"], 3);
     assert_eq!(r.value(SINCE, UNTIL + 1).await["tasks"]["done"], 4);
 }
@@ -247,10 +268,22 @@ async fn absent_data_is_absent_not_zero() {
     // A turn with tokens and no cost (codex), and one with both (another engine).
     let store = &r.hub.crew.store;
     store
-        .append_usage_of_task(&codex, "codex", T0 + 60, "t1", &usage_record(1000, 200, None))
+        .append_usage_of_task(
+            &codex,
+            "codex",
+            T0 + 60,
+            "t1",
+            &usage_record(1000, 200, None),
+        )
         .unwrap();
     store
-        .append_usage_of_task(&codex, "claude", T0 + 70, "t2", &usage_record(10, 5, Some(0.25)))
+        .append_usage_of_task(
+            &codex,
+            "claude",
+            T0 + 70,
+            "t2",
+            &usage_record(10, 5, Some(0.25)),
+        )
         .unwrap();
 
     let v = r.value(SINCE, UNTIL).await;
@@ -284,11 +317,17 @@ async fn absent_data_is_absent_not_zero() {
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    assert!(named.contains(&"time_saved") && named.contains(&"value_usd"), "{v}");
+    assert!(
+        named.contains(&"time_saved") && named.contains(&"value_usd"),
+        "{v}"
+    );
     let mut all = vec![];
     keys(&v, &mut all);
     for n in &named {
-        assert!(!all.iter().any(|k| k == n), "{n} must be named, never reported");
+        assert!(
+            !all.iter().any(|k| k == n),
+            "{n} must be named, never reported"
+        );
     }
 }
 
@@ -297,10 +336,32 @@ async fn spend_counts_the_records_of_the_window() {
     let r = Rig::new().await;
     let ana = r.crewmate("Ana").await;
     let s = &r.hub.crew.store;
-    s.append_usage_of_task(&ana, "claude", SINCE - 1, "a", &usage_record(1, 1, Some(1.0))).unwrap();
-    s.append_usage_of_task(&ana, "claude", SINCE, "b", &usage_record(10, 10, Some(2.0))).unwrap();
-    s.append_usage_of_task(&ana, "claude", UNTIL - 1, "c", &usage_record(100, 100, Some(4.0))).unwrap();
-    s.append_usage_of_task(&ana, "claude", UNTIL, "d", &usage_record(1000, 1000, Some(8.0))).unwrap();
+    s.append_usage_of_task(
+        &ana,
+        "claude",
+        SINCE - 1,
+        "a",
+        &usage_record(1, 1, Some(1.0)),
+    )
+    .unwrap();
+    s.append_usage_of_task(&ana, "claude", SINCE, "b", &usage_record(10, 10, Some(2.0)))
+        .unwrap();
+    s.append_usage_of_task(
+        &ana,
+        "claude",
+        UNTIL - 1,
+        "c",
+        &usage_record(100, 100, Some(4.0)),
+    )
+    .unwrap();
+    s.append_usage_of_task(
+        &ana,
+        "claude",
+        UNTIL,
+        "d",
+        &usage_record(1000, 1000, Some(8.0)),
+    )
+    .unwrap();
     let v = r.value(SINCE, UNTIL).await;
     assert_eq!(v["spend"]["tokens"]["input"], 110, "{v}");
     assert_eq!(v["spend"]["usd"], 6.0);
@@ -321,11 +382,20 @@ async fn elapsed_takes_waits_out_only_where_they_were_counted() {
     r.put(&ana, ended(TaskState::Failed, None, T0 + 70, "desktop"));
     let e = &r.value(SINCE, UNTIL).await["elapsed"];
     assert_eq!(
-        (e["tasks"].as_u64(), e["sum_s"].as_u64(), e["max_s"].as_u64(), e["unknown"].as_u64()),
+        (
+            e["tasks"].as_u64(),
+            e["sum_s"].as_u64(),
+            e["max_s"].as_u64(),
+            e["unknown"].as_u64()
+        ),
         (Some(2), Some(360), Some(300), Some(1)),
         "{e}"
     );
-    assert_eq!(e["waits"], json!({"tasks": 1, "waited_s": 100, "work_s": 200}), "{e}");
+    assert_eq!(
+        e["waits"],
+        json!({"tasks": 1, "waited_s": 100, "work_s": 200}),
+        "{e}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -347,13 +417,26 @@ async fn work_counts_prs_files_and_the_gate_of_the_tasks_in_the_window() {
     let v = r.value(SINCE, UNTIL).await;
     let w = &v["work"];
     assert_eq!(w["files_changed"], 6, "{v}");
-    assert_eq!((w["additions"].as_u64(), w["deletions"].as_u64()), (Some(20), Some(4)));
+    assert_eq!(
+        (w["additions"].as_u64(), w["deletions"].as_u64()),
+        (Some(20), Some(4))
+    );
     assert_eq!(w["gate"], json!({"passed": 1, "failed": 1, "not_run": 0}));
     let prs = w["prs_opened"].as_array().unwrap();
     assert_eq!(prs.len(), 2);
     // Nothing looked them up: hostd never recorded a merge, so it does not say one.
-    assert!(prs.iter().all(|p| p["state"] == "unknown" && p.get("checked_at").is_none()), "{prs:?}");
-    assert!(v["not_measured"].as_array().unwrap().iter().any(|n| n == "pr_merged_without_lookup"));
+    assert!(
+        prs.iter()
+            .all(|p| p["state"] == "unknown" && p.get("checked_at").is_none()),
+        "{prs:?}"
+    );
+    assert!(
+        v["not_measured"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n == "pr_merged_without_lookup")
+    );
 }
 
 // ── approvals and the cut of their file ──────────────────────────────────────────────────────────────────────
@@ -367,7 +450,7 @@ async fn approvals_say_when_the_file_was_cut() {
         json!({"event": event, "id": id, "task": "t", "tool": "Bash", "action_hash": "h",
                "created_at": created, "expires_at": created + 1800, "decided_at": decided,
                "decided_by": {"kind": by, "id": "owner"}, "decision": "allow"})
-            .to_string()
+        .to_string()
     };
     let write = |id: &str, lines: Vec<String>| {
         let path = r.hub.crew.store.crewmate_dir(id).join("approvals.jsonl");
@@ -382,12 +465,19 @@ async fn approvals_say_when_the_file_was_cut() {
             line("decided", "b", "policy", T0 + 6 * HOUR, T0 + 6 * HOUR),
         ],
     );
-    write(&whole, vec![line("decided", "c", "person", T0 + HOUR, T0 + HOUR + 20)]);
+    write(
+        &whole,
+        vec![line("decided", "c", "person", T0 + HOUR, T0 + HOUR + 20)],
+    );
 
     let v = r.value(SINCE, UNTIL).await;
     let d = &v["needs_you"]["decided"];
     assert_eq!(
-        (d["person"].as_u64(), d["policy"].as_u64(), d["median_wait_s"].as_u64()),
+        (
+            d["person"].as_u64(),
+            d["policy"].as_u64(),
+            d["median_wait_s"].as_u64()
+        ),
         (Some(2), Some(1), Some(40)),
         "{v}"
     );
@@ -403,10 +493,16 @@ async fn approvals_say_when_the_file_was_cut() {
         )
         .await
         .unwrap();
-    assert!(only["basis"]["approvals"].get("partial").is_none(), "{only}");
+    assert!(
+        only["basis"]["approvals"].get("partial").is_none(),
+        "{only}"
+    );
     // A window that starts after the cut is whole for the cut file too.
     let late = r.value(T0 + 5 * HOUR, UNTIL).await;
-    assert!(late["basis"]["approvals"].get("partial").is_none(), "{late}");
+    assert!(
+        late["basis"]["approvals"].get("partial").is_none(),
+        "{late}"
+    );
 }
 
 // ── scopes ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -436,12 +532,20 @@ async fn a_group_scope_counts_only_its_members_and_a_missing_scope_is_refused() 
         )
     };
     assert_eq!(call("group", Some(&gid)).await.unwrap()["tasks"]["done"], 2);
-    assert_eq!(call("crewmate", Some(&ana)).await.unwrap()["tasks"]["done"], 1);
+    assert_eq!(
+        call("crewmate", Some(&ana)).await.unwrap()["tasks"]["done"],
+        1
+    );
     assert_eq!(call("crew", None).await.unwrap()["tasks"]["done"], 3);
     // Teams do not exist yet; a group or crewmate that is gone is not an empty success.
     let team = format!("{:#}", call("team", Some("t1")).await.unwrap_err());
     assert!(team.contains("no teams"), "{team}");
-    let gone = format!("{:#}", call("group", Some("0000000000000000000000000000000000")).await.unwrap_err());
+    let gone = format!(
+        "{:#}",
+        call("group", Some("0000000000000000000000000000000000"))
+            .await
+            .unwrap_err()
+    );
     assert!(gone.contains("no such group"), "{gone}");
     let bad = format!("{:#}", call("group", None).await.unwrap_err());
     assert!(bad.contains("needs an id"), "{bad}");
@@ -475,12 +579,21 @@ async fn a_digest_is_made_once_per_period_and_a_restart_does_not_repeat_it() {
     digest::job::tick(&r.hub, NEXT_MORNING);
     let sent = r.sent.clone();
     let text = wait_for("the digest", move || {
-        sent.lock().iter().find(|m| m.contains("Digest Daily")).cloned()
+        sent.lock()
+            .iter()
+            .find(|m| m.contains("Digest Daily"))
+            .cloned()
     })
     .await;
-    assert!(text.contains("Done 1 · Quiet 0 · Failed 1 · Needs you now 0"), "{text}");
+    assert!(
+        text.contains("Done 1 · Quiet 0 · Failed 1 · Needs you now 0"),
+        "{text}"
+    );
     assert!(text.contains("Ana (it broke)"), "{text}");
-    assert!(!text.contains("PROMPT-TEXT"), "a digest never carries a prompt: {text}");
+    assert!(
+        !text.contains("PROMPT-TEXT"),
+        "a digest never carries a prompt: {text}"
+    );
     let h = r.history().await;
     assert_eq!(h.len(), 1, "{h:?}");
     assert_eq!(h[0]["sent"], true);
@@ -496,12 +609,20 @@ async fn a_digest_is_made_once_per_period_and_a_restart_does_not_repeat_it() {
     digest::job::tick(&r.hub, NEXT_MORNING);
     r.told().await;
     assert_eq!(r.history().await.len(), 1);
-    let digests = r.sent.lock().iter().filter(|m| m.contains("Digest Daily")).count();
+    let digests = r
+        .sent
+        .lock()
+        .iter()
+        .filter(|m| m.contains("Digest Daily"))
+        .count();
     assert_eq!(digests, 1, "one message per period");
     // The next morning is the next period, tiled to the first.
     let next = NEXT_MORNING + DAY;
     r.set_clock(next);
-    r.put(&ana, ended(TaskState::Done, Some(T0 + DAY), T0 + DAY + HOUR, "desktop"));
+    r.put(
+        &ana,
+        ended(TaskState::Done, Some(T0 + DAY), T0 + DAY + HOUR, "desktop"),
+    );
     digest::job::tick(&r.hub, next);
     let end = r.hub.dir.clone();
     wait_for("the second digest", move || {
@@ -517,7 +638,10 @@ async fn after_long_downtime_one_digest_covers_at_most_seven_days() {
     let r = Rig::new().await;
     let ana = r.crewmate("Ana").await;
     r.digests(daily()).await;
-    r.put(&ana, ended(TaskState::Done, Some(T0), T0 + DAY * 9, "desktop"));
+    r.put(
+        &ana,
+        ended(TaskState::Done, Some(T0), T0 + DAY * 9, "desktop"),
+    );
     let boot = T0 + 10 * DAY + 9 * HOUR;
     r.set_clock(boot);
     digest::job::tick(&r.hub, boot);
@@ -534,7 +658,10 @@ async fn after_long_downtime_one_digest_covers_at_most_seven_days() {
     assert_eq!(h[0]["report"]["window"]["capped"], true);
     let sent = r.sent.clone();
     let text = wait_for("the digest text", move || {
-        sent.lock().iter().find(|m| m.contains("Digest Daily")).cloned()
+        sent.lock()
+            .iter()
+            .find(|m| m.contains("Digest Daily"))
+            .cloned()
     })
     .await;
     assert!(text.contains("Window shortened to 7 days."), "{text}");
@@ -553,7 +680,10 @@ async fn a_window_with_nothing_in_it_is_recorded_and_not_sent() {
     })
     .await;
     let h = r.history().await;
-    assert_eq!((h[0]["sent"].as_bool(), h[0]["reason"].as_str()), (Some(false), Some("nothing")));
+    assert_eq!(
+        (h[0]["sent"].as_bool(), h[0]["reason"].as_str()),
+        (Some(false), Some("nothing"))
+    );
     let told = r.told().await;
     assert!(!told.iter().any(|m| m.contains("Digest Daily")), "{told:?}");
 }
@@ -569,7 +699,10 @@ async fn quiet_hours_hold_a_digest_until_they_end() {
         )
         .await
         .unwrap();
-    r.digests(json!([{"id": "early", "cron": "0 6 * * *", "tz": "UTC", "scope": {"kind": "crew"}}])).await;
+    r.digests(
+        json!([{"id": "early", "cron": "0 6 * * *", "tz": "UTC", "scope": {"kind": "crew"}}]),
+    )
+    .await;
     r.put(&ana, ended(TaskState::Done, Some(T0), T0 + HOUR, "desktop"));
     // 06:00 UTC next day, inside the quiet hours.
     let six = T0 + 18 * HOUR + 30;
@@ -581,13 +714,19 @@ async fn quiet_hours_hold_a_digest_until_they_end() {
     })
     .await;
     let told = r.told().await;
-    assert!(!told.iter().any(|m| m.contains("Digest early")), "held: {told:?}");
+    assert!(
+        !told.iter().any(|m| m.contains("Digest early")),
+        "held: {told:?}"
+    );
     // When the hours end it arrives, once.
     r.set_clock(T0 + 19 * HOUR + 60);
     notify::sweep(&r.hub);
     let sent = r.sent.clone();
     wait_for("the held digest", move || {
-        sent.lock().iter().find(|m| m.contains("Digest early")).cloned()
+        sent.lock()
+            .iter()
+            .find(|m| m.contains("Digest early"))
+            .cloned()
     })
     .await;
 }
@@ -615,15 +754,29 @@ async fn the_text_never_carries_a_prompt_a_result_or_a_secret() {
     digest::job::tick(&r.hub, NEXT_MORNING);
     let sent = r.sent.clone();
     let text = wait_for("the digest", move || {
-        sent.lock().iter().find(|m| m.contains("Digest Daily")).cloned()
+        sent.lock()
+            .iter()
+            .find(|m| m.contains("Digest Daily"))
+            .cloned()
     })
     .await;
-    for secret in ["PROMPT-TEXT", "RESULT-TEXT", "REPLY-TEXT", "s3cr3t-value-42"] {
-        assert!(!text.contains(secret), "{secret} reached the message: {text}");
+    for secret in [
+        "PROMPT-TEXT",
+        "RESULT-TEXT",
+        "REPLY-TEXT",
+        "s3cr3t-value-42",
+    ] {
+        assert!(
+            !text.contains(secret),
+            "{secret} reached the message: {text}"
+        );
     }
     let h = serde_json::to_string(&r.history().await).unwrap();
     assert!(!h.contains("s3cr3t-value-42"), "nor the history");
-    assert!(text.contains("[secret:TOKEN]"), "the secret is taken out, not just dropped: {text}");
+    assert!(
+        text.contains("[secret:TOKEN]"),
+        "the secret is taken out, not just dropped: {text}"
+    );
 }
 
 // ── who may read and change it; where it lives ───────────────────────────────────────────────────────────────
@@ -638,35 +791,61 @@ async fn only_the_owner_reads_or_changes_digests_and_a_phone_only_reads() {
     ] {
         assert!(format!("{err:?}").contains("only the owner"), "{err:?}");
     }
-    let refused = digest::handlers::value(&r.hub, 0, Some(10), None, None, Some(false), "crewmate:abc")
-        .await
-        .unwrap_err();
+    let refused =
+        digest::handlers::value(&r.hub, 0, Some(10), None, None, Some(false), "crewmate:abc")
+            .await
+            .unwrap_err();
     assert!(format!("{refused:?}").contains("only the owner"));
     use crate::mobile::{Scope, required_scope};
     use crate::protocol::HostCmd;
     assert!(matches!(
-        required_scope(&HostCmd::CrewValue { since: 0, until: None, scope: None, id: None, lookup: None }),
+        required_scope(&HostCmd::CrewValue {
+            since: 0,
+            until: None,
+            scope: None,
+            id: None,
+            lookup: None
+        }),
         Ok(Scope::Read)
     ));
-    assert!(matches!(required_scope(&HostCmd::CrewDigestGet {}), Ok(Scope::Read)));
     assert!(matches!(
-        required_scope(&HostCmd::CrewDigestList { limit: None, before: None }),
+        required_scope(&HostCmd::CrewDigestGet {}),
         Ok(Scope::Read)
     ));
-    assert!(required_scope(&HostCmd::CrewDigestSet { digests: None, lookup: None }).is_err());
+    assert!(matches!(
+        required_scope(&HostCmd::CrewDigestList {
+            limit: None,
+            before: None
+        }),
+        Ok(Scope::Read)
+    ));
+    assert!(
+        required_scope(&HostCmd::CrewDigestSet {
+            digests: None,
+            lookup: None
+        })
+        .is_err()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn digest_settings_live_in_their_own_files_and_a_bad_one_changes_nothing() {
     let r = Rig::new().await;
     // Off by default: with no file there is nothing to send.
-    assert_eq!(r.client.call("crew_digest_get", json!({})).await.unwrap()["digests"], json!([]));
+    assert_eq!(
+        r.client.call("crew_digest_get", json!({})).await.unwrap()["digests"],
+        json!([])
+    );
     let ana = r.crewmate("Ana").await;
     let read = |p: PathBuf| std::fs::read(p).ok();
     let crew_json = r.dir.join("crew.json");
     let crewmate_json = r.hub.crew.store.crewmate_dir(&ana).join("crewmate.json");
     let policy = r.dir.join("crew").join("policy").join("crew.json");
-    let before = (read(crew_json.clone()), read(crewmate_json.clone()), read(policy.clone()));
+    let before = (
+        read(crew_json.clone()),
+        read(crewmate_json.clone()),
+        read(policy.clone()),
+    );
     let set = r.digests(daily()).await;
     assert_eq!(set["digests"][0]["id"], "daily");
     assert!(set["digests"][0]["next_fire"].as_u64().is_some(), "{set}");
@@ -680,10 +859,16 @@ async fn digest_settings_live_in_their_own_files_and_a_bad_one_changes_nothing()
         json!([{"id": "a", "cron": "0 8 * * *", "scope": {"kind": "crew"}},
                {"id": "a", "cron": "0 9 * * *", "scope": {"kind": "crew"}}]),
     ] {
-        let e = r.client.call("crew_digest_set", json!({"digests": bad})).await;
+        let e = r
+            .client
+            .call("crew_digest_set", json!({"digests": bad}))
+            .await;
         assert!(e.is_err(), "{bad}");
     }
-    assert_eq!(saved, std::fs::read(r.dir.join("digests").join("config.json")).unwrap());
+    assert_eq!(
+        saved,
+        std::fs::read(r.dir.join("digests").join("config.json")).unwrap()
+    );
 }
 
 // ── pull request state ───────────────────────────────────────────────────────────────────────────────────────
@@ -697,8 +882,14 @@ async fn pull_request_state_is_looked_up_through_the_app_and_bounded() {
     let api = Arc::new(FakeGithub::new("bot"));
     {
         let mut app = api.app.lock();
-        app.insert("o/r/pulls/1".into(), Ok(json!({"state": "closed", "merged_at": "2026-03-01T00:00:00Z"})));
-        app.insert("o/r/pulls/2".into(), Ok(json!({"state": "closed", "merged_at": null})));
+        app.insert(
+            "o/r/pulls/1".into(),
+            Ok(json!({"state": "closed", "merged_at": "2026-03-01T00:00:00Z"})),
+        );
+        app.insert(
+            "o/r/pulls/2".into(),
+            Ok(json!({"state": "closed", "merged_at": null})),
+        );
         app.insert("o/r/pulls/3".into(), Err("GitHub answered 500".into()));
     }
     let dyn_api: Arc<dyn GithubApi> = api.clone();
@@ -713,7 +904,10 @@ async fn pull_request_state_is_looked_up_through_the_app_and_bounded() {
     }
     let v = r
         .client
-        .call("crew_value", json!({"since": SINCE, "until": UNTIL, "lookup": true}))
+        .call(
+            "crew_value",
+            json!({"since": SINCE, "until": UNTIL, "lookup": true}),
+        )
         .await
         .unwrap();
     *TEST_GITHUB_API.lock() = None;
@@ -728,10 +922,25 @@ async fn pull_request_state_is_looked_up_through_the_app_and_bounded() {
     assert!(state(1)["checked_at"].as_u64().is_some());
     assert_eq!(state(2)["state"], "closed");
     // A failed call, a repository the app does not cover and a pull request past the cap stay unknown.
-    assert_eq!((state(3)["state"].as_str(), state(3).get("checked_at").is_none()), (Some("unknown"), true));
+    assert_eq!(
+        (
+            state(3)["state"].as_str(),
+            state(3).get("checked_at").is_none()
+        ),
+        (Some("unknown"), true)
+    );
     assert_eq!(state(30)["state"], "unknown");
-    assert_eq!(api.app_reads.lock().len(), crate::crew::digest::pr::MAX_LOOKUPS);
-    assert!(!v["not_measured"].as_array().unwrap().iter().any(|n| n == "pr_merged_without_lookup"));
+    assert_eq!(
+        api.app_reads.lock().len(),
+        crate::crew::digest::pr::MAX_LOOKUPS
+    );
+    assert!(
+        !v["not_measured"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n == "pr_merged_without_lookup")
+    );
 }
 
 // ── what the engine path records ─────────────────────────────────────────────────────────────────────────────
@@ -754,8 +963,10 @@ async fn a_tasks_usage_is_every_turn_each_record_names_its_task_and_a_wait_on_a_
         f = flag.display()
     );
     let bin = fake_agent(&tmp, "claude-two-turns", &script);
-    crate::crew::engine::TEST_ENGINE_PROGRAM
-        .set(Some(("claude".to_string(), bin.to_string_lossy().into_owned())));
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(Some((
+        "claude".to_string(),
+        bin.to_string_lossy().into_owned(),
+    )));
     let id = r
         .client
         .call(
@@ -769,17 +980,30 @@ async fn a_tasks_usage_is_every_turn_each_record_names_its_task_and_a_wait_on_a_
         .to_string();
     let task = r
         .client
-        .call("crewmate_task", json!({"id": id, "prompt": "go", "source": "test"}))
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "go", "source": "test"}),
+        )
         .await
         .unwrap()["task"]["id"]
         .as_str()
         .unwrap()
         .to_string();
-    wait_task_state(&r.client, &id, &task, "waiting_action", atlas_core::scaling::HANG).await;
+    wait_task_state(
+        &r.client,
+        &id,
+        &task,
+        "waiting_action",
+        atlas_core::scaling::HANG,
+    )
+    .await;
     // The owner takes ten minutes to answer.
     r.set_clock(T0 + 600);
     r.client
-        .call("crewmate_action_answer", json!({"id": id, "task": task, "value": "a"}))
+        .call(
+            "crewmate_action_answer",
+            json!({"id": id, "task": task, "value": "a"}),
+        )
         .await
         .unwrap();
     let done = wait_task_state(&r.client, &id, &task, "done", atlas_core::scaling::HANG).await;
@@ -791,10 +1015,17 @@ async fn a_tasks_usage_is_every_turn_each_record_names_its_task_and_a_wait_on_a_
     assert_eq!(done["waited_s"], 600, "{done}");
     assert!(done.get("waiting_since").is_none(), "{done}");
     // Every usage record names the task whose turn it was.
-    let usage = r.client.call("crewmate_usage", json!({"id": id})).await.unwrap();
+    let usage = r
+        .client
+        .call("crewmate_usage", json!({"id": id}))
+        .await
+        .unwrap();
     let records = usage["records"].as_array().unwrap();
     assert_eq!(records.len(), 2, "{usage}");
-    assert!(records.iter().all(|u| u["task_id"] == task.as_str()), "{usage}");
+    assert!(
+        records.iter().all(|u| u["task_id"] == task.as_str()),
+        "{usage}"
+    );
 }
 
 // ── the payloads the clients read, made by the real builder ──────────────────────────────────────────────────
@@ -816,7 +1047,12 @@ async fn digest_fixtures_are_real_payloads() {
         files_total: 4,
         additions: 120,
         deletions: 30,
-        gate: Some(ReviewGate::run("bun run check".into(), Some(0), T0 + 600, false)),
+        gate: Some(ReviewGate::run(
+            "bun run check".into(),
+            Some(0),
+            T0 + 600,
+            false,
+        )),
         ..Default::default()
     });
     r.put(&ana, done);
@@ -824,7 +1060,10 @@ async fn digest_fixtures_are_real_payloads() {
     failed.id = "task-failed".into();
     failed.error = Some("agent exited (code 1)".into());
     failed.origin = Some(
-        serde_json::from_value::<GithubOrigin>(json!({"repo": "acme/web", "kind": "mention", "number": 7})).unwrap(),
+        serde_json::from_value::<GithubOrigin>(
+            json!({"repo": "acme/web", "kind": "mention", "number": 7}),
+        )
+        .unwrap(),
     );
     r.put(&ana, failed);
     let mut quiet = ended(TaskState::Done, Some(T0 + 1000), T0 + 1010, "trigger");
@@ -834,7 +1073,13 @@ async fn digest_fixtures_are_real_payloads() {
     r.hub
         .crew
         .store
-        .append_usage_of_task(&ana, "claude", T0 + 650, "task-done", &usage_record(1200, 340, Some(0.0123)))
+        .append_usage_of_task(
+            &ana,
+            "claude",
+            T0 + 650,
+            "task-done",
+            &usage_record(1200, 340, Some(0.0123)),
+        )
         .unwrap();
     // Bia runs her agent in a terminal (no usage) and her approval file lost its oldest lines.
     let mut b = ended(TaskState::Done, Some(T0 + 50), T0 + 300, "desktop");
@@ -863,12 +1108,18 @@ async fn digest_fixtures_are_real_payloads() {
     let dyn_api: Arc<dyn GithubApi> = api.clone();
     *TEST_GITHUB_API.lock() = Some(dyn_api);
     let norm = |v: Value| -> Value {
-        let s = v.to_string().replace(&ana, "crewmate-fixture-a").replace(&bia, "crewmate-fixture-b");
+        let s = v
+            .to_string()
+            .replace(&ana, "crewmate-fixture-a")
+            .replace(&bia, "crewmate-fixture-b");
         serde_json::from_str(&s).unwrap()
     };
     let full = r
         .client
-        .call("crew_value", json!({"since": SINCE, "until": UNTIL, "lookup": true}))
+        .call(
+            "crew_value",
+            json!({"since": SINCE, "until": UNTIL, "lookup": true}),
+        )
         .await
         .unwrap();
     let bia_only = r
@@ -888,11 +1139,17 @@ async fn digest_fixtures_are_real_payloads() {
 
     // The configuration and one digest that was made.
     r.digests(daily()).await;
-    fixture("crew_digest_get.json", &norm(r.client.call("crew_digest_get", json!({})).await.unwrap()));
+    fixture(
+        "crew_digest_get.json",
+        &norm(r.client.call("crew_digest_get", json!({})).await.unwrap()),
+    );
     r.set_clock(NEXT_MORNING);
     digest::job::tick(&r.hub, NEXT_MORNING);
     let dir = r.hub.dir.clone();
-    wait_for("the digest", move || (!Files::at(&dir).history(1, None).is_empty()).then_some(())).await;
+    wait_for("the digest", move || {
+        (!Files::at(&dir).history(1, None).is_empty()).then_some(())
+    })
+    .await;
     let list = r.client.call("crew_digest_list", json!({})).await.unwrap();
     assert_eq!(list["entries"][0]["sent"], true, "{list}");
     fixture("crew_digest_list.json", &norm(list));

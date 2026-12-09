@@ -102,7 +102,9 @@ impl Config {
                 schedule::validate_tz(tz)?;
             }
             if let Some(n) = &e.name
-                && (n.trim().is_empty() || n.chars().count() > 40 || n.chars().any(char::is_control))
+                && (n.trim().is_empty()
+                    || n.chars().count() > 40
+                    || n.chars().any(char::is_control))
             {
                 return Err(format!("{}: name is 1 to 40 characters", e.id));
             }

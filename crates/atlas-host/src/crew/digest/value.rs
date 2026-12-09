@@ -14,9 +14,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::scope::{self, Refused, Scope};
+use crate::crew::approval_records;
 use crate::crew::audit::{Audit, Query};
 use crate::crew::store::{CrewStore, Crewmate, Outcome, TaskState, jsonl};
-use crate::crew::approval_records;
 
 /// The shape of the report: `version` of the JSON.
 pub(crate) const VERSION: u32 = 1;
@@ -376,7 +376,12 @@ fn scan(store: &CrewStore, c: &Crewmate, w: &Window) -> PerCrewmate {
         let Some(fin) = t
             .finished_at
             .filter(|f| (w.from..w.until).contains(f))
-            .filter(|_| matches!(t.state, TaskState::Done | TaskState::Failed | TaskState::Cancelled))
+            .filter(|_| {
+                matches!(
+                    t.state,
+                    TaskState::Done | TaskState::Failed | TaskState::Cancelled
+                )
+            })
         else {
             return;
         };
@@ -458,7 +463,12 @@ fn spend(store: &CrewStore, c: &Crewmate, w: &Window) -> Option<Spend> {
 }
 
 /// The held calls of `c` that ended in the window, and from when the file covers it when it does not cover all of it.
-fn approvals(store: &CrewStore, c: &Crewmate, w: &Window, waits: &mut Vec<u64>) -> (Decided, Option<u64>) {
+fn approvals(
+    store: &CrewStore,
+    c: &Crewmate,
+    w: &Window,
+    waits: &mut Vec<u64>,
+) -> (Decided, Option<u64>) {
     let path = store.crewmate_dir(&c.id).join(approval_records::FILE);
     let lines: Vec<Value> = jsonl::read_lines(&path)
         .iter()
@@ -472,18 +482,21 @@ fn approvals(store: &CrewStore, c: &Crewmate, w: &Window, waits: &mut Vec<u64>) 
         .filter(|l| l["event"] != approval_records::CUT)
         .filter_map(|l| l["created_at"].as_u64())
         .min();
-    let possibly_cut = cut
-        || std::fs::metadata(&path).is_ok_and(|m| m.len() > UNMARKED_CUT_BYTES);
+    let possibly_cut = cut || std::fs::metadata(&path).is_ok_and(|m| m.len() > UNMARKED_CUT_BYTES);
     let covered_from = first.filter(|f| possibly_cut && *f > w.from);
     let mut d = Decided::default();
     for l in &lines {
-        let in_window = |k: &str| l[k].as_u64().is_some_and(|t| (w.from..w.until).contains(&t));
+        let in_window = |k: &str| {
+            l[k].as_u64()
+                .is_some_and(|t| (w.from..w.until).contains(&t))
+        };
         match l["event"].as_str() {
             Some("asked") if in_window("created_at") => d.asked += 1,
             Some("decided") if in_window("decided_at") => match l["decided_by"]["kind"].as_str() {
                 Some("person") => {
                     d.person += 1;
-                    if let (Some(a), Some(b)) = (l["created_at"].as_u64(), l["decided_at"].as_u64()) {
+                    if let (Some(a), Some(b)) = (l["created_at"].as_u64(), l["decided_at"].as_u64())
+                    {
                         waits.push(b.saturating_sub(a));
                     }
                 }
@@ -515,7 +528,12 @@ fn skipped(audit: &Audit, c: &Crewmate, w: &Window, out: &mut Skipped) -> Option
             .filter(|e| e["ts"].as_u64().is_some_and(|t| t < w.until))
     };
     for e in read("trigger_skipped") {
-        let reason = e["reason"].as_str().unwrap_or("other").chars().take(24).collect();
+        let reason = e["reason"]
+            .as_str()
+            .unwrap_or("other")
+            .chars()
+            .take(24)
+            .collect();
         *out.by_reason.entry(reason).or_default() += 1;
     }
     out.dropped += read("task_dropped").count() as u32;
@@ -614,7 +632,9 @@ pub(crate) fn collect(inp: &Inputs, scope: &Scope, window: Window) -> Result<Rep
     }
     tasks.now.parked = parked;
     // Newest failure first; the rest are counted, never silently dropped.
-    tasks.failed_list.sort_by(|a, b| b.finished_at.cmp(&a.finished_at));
+    tasks
+        .failed_list
+        .sort_by(|a, b| b.finished_at.cmp(&a.finished_at));
     tasks.failed_more = tasks.failed_list.len().saturating_sub(FAILED_LISTED) as u32;
     tasks.failed_list.truncate(FAILED_LISTED);
     for f in &mut tasks.failed_list {
@@ -636,8 +656,9 @@ pub(crate) fn collect(inp: &Inputs, scope: &Scope, window: Window) -> Result<Rep
     });
 
     decided.median_wait_s = (!person_waits.is_empty()).then(|| median(&mut person_waits));
-    let decided = (decided.asked + decided.person + decided.policy + decided.system + decided.expired > 0)
-        .then_some(decided);
+    let decided =
+        (decided.asked + decided.person + decided.policy + decided.system + decided.expired > 0)
+            .then_some(decided);
 
     let now = match inp.attention {
         Some(entries) => {

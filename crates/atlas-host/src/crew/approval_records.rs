@@ -540,7 +540,10 @@ mod tests {
                 .collect()
         };
         append_capped(&store, "c1", line(0), 4096);
-        assert!(read().iter().all(|l| l["event"] != CUT), "nothing was cut yet");
+        assert!(
+            read().iter().all(|l| l["event"] != CUT),
+            "nothing was cut yet"
+        );
         for n in 1..40 {
             append_capped(&store, "c1", line(n), 4096);
         }

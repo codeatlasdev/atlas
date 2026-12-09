@@ -59,7 +59,11 @@ pub(crate) async fn look_up(report: &mut Report, api: Option<&dyn GithubApi>, no
 
 /// Say that the states of `report`'s pull requests were not asked for.
 pub(crate) fn unchecked(report: &mut Report) {
-    if report.work.as_ref().is_some_and(|w| !w.prs_opened.is_empty()) {
+    if report
+        .work
+        .as_ref()
+        .is_some_and(|w| !w.prs_opened.is_empty())
+    {
         report.not_measured.push(PR_STATE_UNCHECKED);
     }
 }
@@ -101,8 +105,14 @@ mod tests {
 
     #[test]
     fn merged_wins_over_closed() {
-        assert_eq!(state_of(&json!({"state": "closed", "merged_at": "2026-12-01T00:00:00Z"})), Some("merged"));
-        assert_eq!(state_of(&json!({"state": "closed", "merged_at": null})), Some("closed"));
+        assert_eq!(
+            state_of(&json!({"state": "closed", "merged_at": "2026-12-01T00:00:00Z"})),
+            Some("merged")
+        );
+        assert_eq!(
+            state_of(&json!({"state": "closed", "merged_at": null})),
+            Some("closed")
+        );
         assert_eq!(state_of(&json!({"state": "open"})), Some("open"));
         assert_eq!(state_of(&json!({"state": "weird"})), None);
         assert_eq!(state_of(&json!({})), None);

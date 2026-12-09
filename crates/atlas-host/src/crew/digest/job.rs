@@ -70,7 +70,10 @@ pub(crate) fn tick(hub: &Arc<Hub>, now: u64) {
             Ok(false) => continue,
             Err(err) => {
                 // i18n-ignore: log
-                eprintln!("atlas crew: digest {}: cannot claim its period: {err}", e.id);
+                eprintln!(
+                    "atlas crew: digest {}: cannot claim its period: {err}",
+                    e.id
+                );
                 state.insert(e.id.clone(), last);
                 continue;
             }

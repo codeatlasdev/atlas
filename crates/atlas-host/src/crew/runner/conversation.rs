@@ -364,8 +364,7 @@ impl Turn<'_> {
                 now,
                 &task_id,
                 u,
-            )
-            {
+            ) {
                 // i18n-ignore: log
                 eprintln!(
                     "atlas crew: crewmate {} ({}): cannot record usage: {e}",

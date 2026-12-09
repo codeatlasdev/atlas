@@ -427,12 +427,21 @@ mod tests {
     #[test]
     fn the_value_script_asks_hostd_as_the_crew_user_in_its_dir() {
         let sh = value_script("7d", Some(1_800_000_000), "group:abc", true);
-        assert!(sh.contains(WHICH_USER) && sh.contains("sudo -u \"$u\""), "{sh}");
+        assert!(
+            sh.contains(WHICH_USER) && sh.contains("sudo -u \"$u\""),
+            "{sh}"
+        );
         assert!(sh.contains("atlas hostd --crew-value --since 7d --scope group:abc --until 1800000000 --no-lookup"), "{sh}");
         assert!(sh.contains("--dir \"/var/lib/$u/.atlas\""), "{sh}");
         let plain = value_script("24h", None, "crew", false);
-        assert!(!plain.contains("--until") && !plain.contains("--no-lookup"), "{plain}");
-        assert!(!plain.contains("|| true"), "a failure must reach the caller: {plain}");
+        assert!(
+            !plain.contains("--until") && !plain.contains("--no-lookup"),
+            "{plain}"
+        );
+        assert!(
+            !plain.contains("|| true"),
+            "a failure must reach the caller: {plain}"
+        );
     }
 
     // Security review 4, C2: `atlas crew login --crewmate` ran `sudo -u atlas-cm-X sh -c '<engine>'` over ssh, the

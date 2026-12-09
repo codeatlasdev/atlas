@@ -140,9 +140,7 @@ pub(crate) fn set(
     if let Some(l) = lookup {
         config.lookup = l;
     }
-    config
-        .check()
-        .map_err(|m| bad("digests", "invalid", m))?;
+    config.check().map_err(|m| bad("digests", "invalid", m))?;
     files
         .write(&config, notify::now())
         .map_err(|e| Failure::from(format!("cannot write the digests: {e}")))?;

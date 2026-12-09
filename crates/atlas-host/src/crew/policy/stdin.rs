@@ -14,12 +14,30 @@
 use super::command::Cmd;
 
 /// Shells: they read a program from stdin unless given a script or `-c`.
-const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish", "ash", "csh", "tcsh"];
+const SHELLS: &[&str] = &[
+    "sh", "bash", "zsh", "dash", "ksh", "fish", "ash", "csh", "tcsh",
+];
 /// Language interpreters, by name without a version (`python3.12` is `python`).
-const INTERPRETERS: &[&str] = &["python", "node", "nodejs", "ruby", "perl", "php", "lua", "deno", "irb", "ipython", "tclsh"];
+const INTERPRETERS: &[&str] = &[
+    "python", "node", "nodejs", "ruby", "perl", "php", "lua", "deno", "irb", "ipython", "tclsh",
+];
 /// Database and cache clients and the flags that give them their text on the command line.
 const CLIENTS: &[(&str, &[&str])] = &[
-    ("psql", &["-c", "--command", "-f", "--file", "-l", "--list", "-V", "--version", "-?", "--help"]),
+    (
+        "psql",
+        &[
+            "-c",
+            "--command",
+            "-f",
+            "--file",
+            "-l",
+            "--list",
+            "-V",
+            "--version",
+            "-?",
+            "--help",
+        ],
+    ),
     ("mysql", &["-e", "--execute", "-V", "--version", "--help"]),
     ("mariadb", &["-e", "--execute", "-V", "--version", "--help"]),
     ("mongosh", &["--eval", "--file", "--version", "--help"]),
@@ -28,7 +46,8 @@ const CLIENTS: &[(&str, &[&str])] = &[
 ];
 /// ssh options that take a value as the next word.
 const SSH_VALUE: &[&str] = &[
-    "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w",
+    "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-Q",
+    "-R", "-S", "-W", "-w",
 ];
 
 /// Whether `cmd` starts something that executes what it is given on stdin.
@@ -47,11 +66,15 @@ pub(crate) fn matches(cmd: &Cmd) -> bool {
     }
     if program == "sqlite3" {
         // `sqlite3 db` reads stdin; `sqlite3 db 'select 1'` is given its text.
-        return positionals(&args, &["-cmd", "-init"]) < 2 && !args.iter().any(|a| matches!(*a, "-version" | "-help"));
+        return positionals(&args, &["-cmd", "-init"]) < 2
+            && !args.iter().any(|a| matches!(*a, "-version" | "-help"));
     }
     if program == "ssh" {
         // `ssh host` opens a shell on the other side; `ssh host cmd` runs `cmd`.
-        return positionals(&args, SSH_VALUE) < 2 && !args.iter().any(|a| matches!(*a, "-V" | "-Q" | "-O" | "-N" | "-W"));
+        return positionals(&args, SSH_VALUE) < 2
+            && !args
+                .iter()
+                .any(|a| matches!(*a, "-V" | "-Q" | "-O" | "-N" | "-W"));
     }
     false
 }
@@ -67,7 +90,10 @@ fn shell(args: &[&str]) -> bool {
         if a == "-" {
             return true;
         }
-        if let Some(opts) = a.strip_prefix('-').filter(|o| !o.is_empty() && !o.starts_with('-')) {
+        if let Some(opts) = a
+            .strip_prefix('-')
+            .filter(|o| !o.is_empty() && !o.starts_with('-'))
+        {
             // `-c` anywhere in a cluster (`-lc`, `-ec`): the next word is the program text.
             if opts.contains('c') {
                 return false;
@@ -97,7 +123,18 @@ fn shell(args: &[&str]) -> bool {
 fn interpreter(name: &str, args: &[&str]) -> bool {
     let inline: &[&str] = match name {
         "python" => &["-c", "-m", "-V", "--version", "-h", "--help"],
-        "node" | "nodejs" => &["-e", "--eval", "-p", "--print", "-v", "--version", "-h", "--help", "--check", "-c"],
+        "node" | "nodejs" => &[
+            "-e",
+            "--eval",
+            "-p",
+            "--print",
+            "-v",
+            "--version",
+            "-h",
+            "--help",
+            "--check",
+            "-c",
+        ],
         "ruby" => &["-e", "-v", "--version", "-h", "--help", "-c"],
         "perl" => &["-e", "-E", "-v", "--version", "-h", "--help", "-c"],
         "php" => &["-r", "-v", "--version", "-h", "--help", "-f", "-l"],

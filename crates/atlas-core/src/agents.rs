@@ -228,6 +228,9 @@ mod tests {
             assert_eq!(a.gate.is_some(), !a.can_ask, "{}", a.id);
             assert_eq!(a.stdin_tool, a.id == "codex", "{}", a.id);
         }
-        assert_eq!(get("codex").unwrap().gate.as_deref(), Some("pre_tool_use_hook"));
+        assert_eq!(
+            get("codex").unwrap().gate.as_deref(),
+            Some("pre_tool_use_hook")
+        );
     }
 }

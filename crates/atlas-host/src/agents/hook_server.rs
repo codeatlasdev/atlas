@@ -398,7 +398,11 @@ async fn route_crew(
 /// Handle `POST /crew/<id>/gate_ready`: the engine's hooks (codex) or plugin (opencode) of this turn are running, so
 /// the tripwire of `crew::approval` need not end the turn for a call it sees. `204` when the pane is a task of this
 /// crewmate, else the `422` of any tool route.
-fn handle_gate_ready(hub: &crate::server::Hub, crewmate_id: &str, v: &Value) -> (&'static str, String) {
+fn handle_gate_ready(
+    hub: &crate::server::Hub,
+    crewmate_id: &str,
+    v: &Value,
+) -> (&'static str, String) {
     match task_of_pane(hub, crewmate_id, v, "gate_ready") {
         Ok(_) => {
             hub.crew

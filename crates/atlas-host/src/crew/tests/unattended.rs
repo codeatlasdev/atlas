@@ -233,7 +233,11 @@ async fn a_schedule_on_codex_parks_on_a_card_that_names_the_engine_and_runs_afte
             audit[0]["engine"].as_str(),
             audit[0]["origin"].as_str()
         ),
-        (Some(task.as_str()), Some("legacy-engine"), Some("automatic")),
+        (
+            Some(task.as_str()),
+            Some("legacy-engine"),
+            Some("automatic")
+        ),
         "{audit:?}"
     );
     assert_eq!(
@@ -320,14 +324,22 @@ async fn an_engine_that_can_ask_runs_automatic_tasks_without_the_opt_in() {
 // repository's own are not loaded), so automatic, delegated and stranger tasks run with no opt-in and no card, and the crewmate
 // carries no "unattended" warning (every call of it is decided).
 #[tokio::test(flavor = "multi_thread")]
-async fn an_engine_behind_an_unremovable_gate_runs_automatic_and_delegated_tasks_without_the_opt_in() {
+async fn an_engine_behind_an_unremovable_gate_runs_automatic_and_delegated_tasks_without_the_opt_in()
+ {
     let r = Rig::new().await;
     let id = r.crewmate("opencode").await;
     let task = r.schedule(&id).await;
     wait_task_state(&r.client, &id, &task, "done", atlas_core::scaling::HANG).await;
     assert!(r.ran());
     let delegated = r.start(&id, Origin::Delegated).await;
-    wait_task_state(&r.client, &id, &delegated, "done", atlas_core::scaling::HANG).await;
+    wait_task_state(
+        &r.client,
+        &id,
+        &delegated,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
     assert!(r.audit(&id, "unattended_engine").await.is_empty());
     assert!(r.audit(&id, "unattended_engine_refused").await.is_empty());
     r.allow(true).await.unwrap();

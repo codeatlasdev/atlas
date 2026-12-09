@@ -25,7 +25,8 @@ use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
 
 /// How long a `PreToolUse` hook may run: hostd's own wait (30 minutes) and 90 s more, so the innermost wait, hostd's,
 /// ends first and says why (codex's own limit would *allow* the call).
-pub(crate) const HOOK_TIMEOUT: Duration = Duration::from_secs(CREWMATE_DECISION_WAIT.as_secs() + 90);
+pub(crate) const HOOK_TIMEOUT: Duration =
+    Duration::from_secs(CREWMATE_DECISION_WAIT.as_secs() + 90);
 /// How long the readiness hook may run.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -202,7 +203,9 @@ export default {{
 
 /// Write the plugin into `<crewmate_dir>/opencode-atlas/` (`index.js`, and a `package.json` that makes it a module) and
 /// return the folder.
-pub(crate) fn write_opencode_plugin(crewmate_dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+pub(crate) fn write_opencode_plugin(
+    crewmate_dir: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
     let dir = crewmate_dir.join(OPENCODE_PLUGIN_DIR);
     // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
     std::fs::create_dir_all(&dir).map_err(|e| format!("opencode plugin dir: {e}"))?;
@@ -315,9 +318,18 @@ mod tests {
     #[test]
     fn each_engines_names_become_the_ones_policy_rules_are_written_for() {
         assert_eq!(normalized("shell", &json!({"command": "ls"})).0, "Bash");
-        let (t, i) = normalized("apply_patch", &json!({"command": "*** Begin Patch\n*** End Patch"}));
-        assert_eq!((t.as_str(), i["input"].as_str()), ("apply_patch", Some("*** Begin Patch\n*** End Patch")));
-        assert_eq!(normalized("mcp__atlas__capture", &json!({"a": 1})).0, "mcp__atlas__capture");
+        let (t, i) = normalized(
+            "apply_patch",
+            &json!({"command": "*** Begin Patch\n*** End Patch"}),
+        );
+        assert_eq!(
+            (t.as_str(), i["input"].as_str()),
+            ("apply_patch", Some("*** Begin Patch\n*** End Patch"))
+        );
+        assert_eq!(
+            normalized("mcp__atlas__capture", &json!({"a": 1})).0,
+            "mcp__atlas__capture"
+        );
         assert_eq!(normalized("write", &json!({"path": "a"})).0, "write");
     }
 
@@ -326,7 +338,16 @@ mod tests {
         for t in ["update_plan", "get_goal", "question", "request_user_input"] {
             assert!(inert(t), "{t}");
         }
-        for t in ["Bash", "shell", "apply_patch", "write", "edit", "view_image", "web_search", "mcp__atlas__delegate"] {
+        for t in [
+            "Bash",
+            "shell",
+            "apply_patch",
+            "write",
+            "edit",
+            "view_image",
+            "web_search",
+            "mcp__atlas__delegate",
+        ] {
             assert!(!inert(t), "{t}");
         }
     }
@@ -336,18 +357,31 @@ mod tests {
     #[test]
     fn the_codex_overrides_name_both_hooks_with_a_timeout_that_outlives_hostds_wait() {
         let v = codex_overrides("codex");
-        let flags: Vec<&str> = v.iter().filter(|s| *s == "-c").map(|s| s.as_str()).collect();
+        let flags: Vec<&str> = v
+            .iter()
+            .filter(|s| *s == "-c")
+            .map(|s| s.as_str())
+            .collect();
         assert_eq!(flags.len(), 5);
         let all = v.join("\n");
         assert!(all.contains("features.hooks=true"), "{all}");
         assert!(all.contains("web_search=\"disabled\""), "{all}");
         assert!(all.contains("features.multi_agent=false"), "{all}");
         assert!(
-            all.contains(&format!("timeout={}", CREWMATE_DECISION_WAIT.as_secs() + 90)),
+            all.contains(&format!(
+                "timeout={}",
+                CREWMATE_DECISION_WAIT.as_secs() + 90
+            )),
             "{all}"
         );
-        assert!(all.contains("hooks.PreToolUse=[{matcher=\"*\",hooks=[{type=\"command\",command="), "{all}");
-        assert!(all.contains("hooks.UserPromptSubmit=[{hooks=[{type=\"command\",command="), "{all}");
+        assert!(
+            all.contains("hooks.PreToolUse=[{matcher=\"*\",hooks=[{type=\"command\",command="),
+            "{all}"
+        );
+        assert!(
+            all.contains("hooks.UserPromptSubmit=[{hooks=[{type=\"command\",command="),
+            "{all}"
+        );
         assert!(all.contains("crew gate codex"), "{all}");
     }
 

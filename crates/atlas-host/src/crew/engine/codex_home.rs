@@ -95,7 +95,7 @@ pub(crate) fn sealed(dir: &Path) -> bool {
         // tree-access: metadata of hostd's own directory and files, never their content, never through a link
         std::fs::symlink_metadata(p)
             .ok()
-            .map(|m| (m.is_dir(), m.is_file(), m.uid(), m.mode()))
+            .map(|m| (m.is_dir(), m.is_file(), m.uid(), m.mode())) // tree-access: only the metadata of the link itself
     })
 }
 
@@ -197,9 +197,27 @@ mod tests {
         assert!(!sealed_with(0o41770, HOSTD, 0o100644, CM, None));
         assert!(!sealed_with(0o41770, HOSTD, 0o100664, HOSTD, None));
         // not rendered yet
-        assert!(!sealed_with(0o41770, HOSTD, 0o100644, HOSTD, Some("hooks.json")));
-        assert!(!sealed_with(0o41770, HOSTD, 0o100644, HOSTD, Some("config.toml")));
-        assert!(!sealed_with(0o41770, HOSTD, 0o100644, HOSTD, Some("codex-home")));
+        assert!(!sealed_with(
+            0o41770,
+            HOSTD,
+            0o100644,
+            HOSTD,
+            Some("hooks.json")
+        ));
+        assert!(!sealed_with(
+            0o41770,
+            HOSTD,
+            0o100644,
+            HOSTD,
+            Some("config.toml")
+        ));
+        assert!(!sealed_with(
+            0o41770,
+            HOSTD,
+            0o100644,
+            HOSTD,
+            Some("codex-home")
+        ));
     }
 
     #[test]
@@ -212,7 +230,10 @@ mod tests {
         };
         let t = config_toml(&e);
         assert!(t.contains("model = \"gpt \\\"x\\\"\"\n"), "{t}");
-        assert!(t.contains("openai_base_url = \"https://x.example/v1\"\n"), "{t}");
+        assert!(
+            t.contains("openai_base_url = \"https://x.example/v1\"\n"),
+            "{t}"
+        );
         // Only these keys, one per line, after the comment: the run mode first, then what the crewmate named.
         let keys: Vec<_> = t
             .lines()
@@ -221,7 +242,12 @@ mod tests {
             .collect();
         assert_eq!(
             keys,
-            ["approval_policy", "sandbox_mode", "model", "openai_base_url"],
+            [
+                "approval_policy",
+                "sandbox_mode",
+                "model",
+                "openai_base_url"
+            ],
             "{t}"
         );
         // Nothing named: nothing but the comment.
@@ -231,7 +257,10 @@ mod tests {
             base_url: None,
             model: Some("  ".into()),
         });
-        assert!(!bare.contains("model") && !bare.contains("openai_base_url"), "{bare}");
+        assert!(
+            !bare.contains("model") && !bare.contains("openai_base_url"),
+            "{bare}"
+        );
     }
 
     #[cfg(unix)]
@@ -249,9 +278,15 @@ mod tests {
         render(t.path(), &e("two")).unwrap();
         let cfg = std::fs::read_to_string(t.path().join("config.toml")).unwrap();
         assert!(cfg.contains("model = \"two\""), "{cfg}");
-        assert_eq!(std::fs::read_to_string(t.path().join("hooks.json")).unwrap(), HOOKS_JSON);
+        assert_eq!(
+            std::fs::read_to_string(t.path().join("hooks.json")).unwrap(),
+            HOOKS_JSON
+        );
         for f in ["config.toml", "hooks.json"] {
-            let mode = std::fs::metadata(t.path().join(f)).unwrap().permissions().mode();
+            let mode = std::fs::metadata(t.path().join(f))
+                .unwrap()
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o777, 0o644, "{f}");
         }
         // The real stat of a directory this test made is not sealed: not sticky.

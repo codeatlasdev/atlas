@@ -571,7 +571,11 @@ async fn an_engine_behind_the_gate_has_every_mode_and_one_hostd_does_not_see_has
                 .call("crewmate_set_approval", json!({"id": id, "mode": mode}))
                 .await
                 .unwrap();
-            assert_eq!((r["mode"].as_str(), r["approval_supported"].as_bool()), (Some(mode), Some(true)), "{kind} {mode}: {r}");
+            assert_eq!(
+                (r["mode"].as_str(), r["approval_supported"].as_bool()),
+                (Some(mode), Some(true)),
+                "{kind} {mode}: {r}"
+            );
         }
     }
     let id = make("legacy-engine").await;
@@ -582,7 +586,12 @@ async fn an_engine_behind_the_gate_has_every_mode_and_one_hostd_does_not_see_has
         .unwrap_err();
     assert_eq!(code_of(&e), "crew.approval.unsupported_engine");
     let listed = rig.client.call("crewmate_list", json!({})).await.unwrap();
-    let it = listed["crewmates"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap();
+    let it = listed["crewmates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .unwrap();
     assert_eq!(it["approval_supported"], false, "{it}");
     assert_eq!(rig.listed().await["approval_supported"], true);
 }

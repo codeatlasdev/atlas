@@ -114,8 +114,8 @@ pub fn import_archive(
     archive::import(&store::CrewStore::new(dir), input, rename)
 }
 
-pub use github::app::gh_shim;
 pub use engine::gate_cli;
+pub use github::app::gh_shim;
 pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;
 pub(crate) use push::PushToken;

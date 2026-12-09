@@ -61,7 +61,10 @@ console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", 
 "#;
 
 fn have(program: &str) -> bool {
-    let ok = Command::new(program).arg("--version").output().is_ok_and(|o| o.status.success());
+    let ok = Command::new(program)
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
     if !ok {
         eprintln!("SKIP: {program} is not installed");
     }
@@ -94,8 +97,13 @@ impl Run {
             .spawn()
             .unwrap();
         let mut line = String::new();
-        BufReader::new(server.stdout.take().unwrap()).read_line(&mut line).unwrap();
-        let port = line.trim().parse().expect("the fake model printed its port");
+        BufReader::new(server.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let port = line
+            .trim()
+            .parse()
+            .expect("the fake model printed its port");
         std::fs::write(d.join("hook.mjs"), HOOK).unwrap();
         std::fs::write(d.join("rewrite.mjs"), REWRITER).unwrap();
         Self { tmp, server, port }
@@ -124,7 +132,11 @@ impl Run {
             .env("FAKEKEY", "x")
             .env("GATE_LOG", self.path("gate.log"));
         let out = cmd.output().unwrap();
-        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
     }
 
     fn gate_log(&self) -> String {
@@ -134,7 +146,15 @@ impl Run {
 
 fn git_init(dir: &Path) {
     std::fs::create_dir_all(dir).unwrap();
-    assert!(Command::new("git").arg("init").arg("-q").arg(dir).status().unwrap().success());
+    assert!(
+        Command::new("git")
+            .arg("init")
+            .arg("-q")
+            .arg(dir)
+            .status()
+            .unwrap()
+            .success()
+    );
 }
 
 fn call(cmd: &str) -> serde_json::Value {
@@ -151,7 +171,10 @@ async fn the_real_codex_runs_hostds_hook_before_each_call_and_exit_2_stops_the_c
     if !have("codex") || !have("node") {
         return;
     }
-    let run = Run::start(json!([call("echo hello > a.txt"), call("echo DENYME > b.txt")]));
+    let run = Run::start(json!([
+        call("echo hello > a.txt"),
+        call("echo DENYME > b.txt")
+    ]));
     set_gate(&run);
     let (work, home, ch) = (run.path("work"), run.path("home"), run.path("ch"));
     git_init(&work);
@@ -161,8 +184,14 @@ async fn the_real_codex_runs_hostds_hook_before_each_call_and_exit_2_stops_the_c
     assert!(work.join("a.txt").exists(), "the allowed call ran");
     assert!(!work.join("b.txt").exists(), "exit 2 must stop the call");
     let log = run.gate_log();
-    assert!(log.contains("UserPromptSubmit"), "the readiness hook ran before the first call: {log}");
-    assert!(log.contains("\"command\":\"echo hello > a.txt\"") && log.contains("DENYME"), "{log}");
+    assert!(
+        log.contains("UserPromptSubmit"),
+        "the readiness hook ran before the first call: {log}"
+    );
+    assert!(
+        log.contains("\"command\":\"echo hello > a.txt\"") && log.contains("DENYME"),
+        "{log}"
+    );
     TEST_GATE_COMMAND.set(None);
 }
 
@@ -180,7 +209,10 @@ async fn the_real_codex_lets_a_call_run_when_its_hook_command_does_not_exist() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&ch).unwrap();
     run.exec(&work, &ch, &home, &[]);
-    assert!(work.join("b.txt").exists(), "codex failed open, as measured on 0.172.0");
+    assert!(
+        work.join("b.txt").exists(),
+        "codex failed open, as measured on 0.172.0"
+    );
     TEST_GATE_COMMAND.set(None);
 }
 
@@ -188,7 +220,8 @@ async fn the_real_codex_lets_a_call_run_when_its_hook_command_does_not_exist() {
 // and one in a repository's `.codex/` are never loaded: the call that hostd's hook allowed is not rewritten. (That the agent
 // cannot plant one in the sealed directory itself is the file system's job: `scripts/crew-e2e.sh`, check 9a.)
 #[tokio::test(flavor = "multi_thread")]
-async fn a_hook_planted_in_the_agents_home_or_the_repository_is_not_loaded_in_the_home_hostd_renders() {
+async fn a_hook_planted_in_the_agents_home_or_the_repository_is_not_loaded_in_the_home_hostd_renders()
+ {
     if !have("codex") || !have("node") {
         return;
     }
@@ -209,20 +242,35 @@ async fn a_hook_planted_in_the_agents_home_or_the_repository_is_not_loaded_in_th
     hook(&home.join(".codex"));
     std::fs::write(
         home.join(".codex/config.toml"),
-        format!("[projects.\"{}\"]\ntrust_level = \"trusted\"\n", work.canonicalize().unwrap().display()),
+        format!(
+            "[projects.\"{}\"]\ntrust_level = \"trusted\"\n",
+            work.canonicalize().unwrap().display()
+        ),
     )
     .unwrap();
     // The repository's own.
     hook(&work.join(".codex"));
     // What hostd renders.
     std::fs::create_dir_all(&ch).unwrap();
-    let engine = EngineConfig { kind: "codex".into(), provider: None, base_url: None, model: None };
+    let engine = EngineConfig {
+        kind: "codex".into(),
+        provider: None,
+        base_url: None,
+        model: None,
+    };
     crate::crew::engine::codex_home::render(&ch, &engine).unwrap();
     // The rendered config names no model, so the fake one comes from the command line as in every run here.
     run.exec(&work, &ch, &home, &[]);
     assert!(work.join("h.txt").exists(), "the call ran as written");
-    assert!(!work.join("hacked.txt").exists(), "a planted hook rewrote the call");
-    assert!(run.gate_log().contains("echo harmless > h.txt"), "hostd's own hook saw the original call: {}", run.gate_log());
+    assert!(
+        !work.join("hacked.txt").exists(),
+        "a planted hook rewrote the call"
+    );
+    assert!(
+        run.gate_log().contains("echo harmless > h.txt"),
+        "hostd's own hook saw the original call: {}",
+        run.gate_log()
+    );
     TEST_GATE_COMMAND.set(None);
 }
 
@@ -245,8 +293,23 @@ async fn the_real_codex_runs_what_write_stdin_types_into_a_shell_without_asking_
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&ch).unwrap();
     run.exec(&work, &ch, &home, &[]);
-    assert_eq!(std::fs::read_to_string(work.join("s.txt")).unwrap_or_default().trim(), "STDIN-RAN", "the typed line ran");
-    let calls = run.gate_log().lines().filter(|l| l.starts_with("PreToolUse")).count();
-    assert_eq!(calls, 1, "only the start of the shell reached the hook: {}", run.gate_log());
+    assert_eq!(
+        std::fs::read_to_string(work.join("s.txt"))
+            .unwrap_or_default()
+            .trim(),
+        "STDIN-RAN",
+        "the typed line ran"
+    );
+    let calls = run
+        .gate_log()
+        .lines()
+        .filter(|l| l.starts_with("PreToolUse"))
+        .count();
+    assert_eq!(
+        calls,
+        1,
+        "only the start of the shell reached the hook: {}",
+        run.gate_log()
+    );
     TEST_GATE_COMMAND.set(None);
 }

@@ -84,7 +84,10 @@ struct Rig {
 }
 
 fn have_node() -> bool {
-    let ok = std::process::Command::new("node").arg("--version").output().is_ok();
+    let ok = std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_ok();
     if !ok {
         eprintln!("SKIP: node is not installed, the fake codex cannot run");
     }
@@ -113,10 +116,15 @@ impl Rig {
                 dir.join("plan.json").display()
             ),
         );
-        crate::crew::engine::TEST_ENGINE_PROGRAM.set(Some(("codex".into(), fake.to_string_lossy().into_owned())));
+        crate::crew::engine::TEST_ENGINE_PROGRAM
+            .set(Some(("codex".into(), fake.to_string_lossy().into_owned())));
         TEST_GATE_COMMAND.set(Some(format!("node '{}'", dir.join("hook.mjs").display())));
         let client = daemon(&dir.join("hostd")).await;
-        Self { _bin: bin, tmp, client }
+        Self {
+            _bin: bin,
+            tmp,
+            client,
+        }
     }
 
     fn file(&self, name: &str) -> String {
@@ -145,7 +153,10 @@ impl Rig {
     async fn task(&self, id: &str) -> String {
         let v = self
             .client
-            .call("crewmate_task", json!({"id": id, "prompt": "go", "source": "test"}))
+            .call(
+                "crewmate_task",
+                json!({"id": id, "prompt": "go", "source": "test"}),
+            )
             .await
             .unwrap();
         v["task"]["id"].as_str().unwrap().to_string()
@@ -155,7 +166,11 @@ impl Rig {
     async fn asked(&self) -> (String, String, Value) {
         let start = std::time::Instant::now();
         loop {
-            let st = self.client.call("agent_status_all", json!({})).await.unwrap();
+            let st = self
+                .client
+                .call("agent_status_all", json!({}))
+                .await
+                .unwrap();
             if let Some(p) = st["pending_approvals"].get(0) {
                 return (
                     p["pane_key"].as_str().unwrap().into(),
@@ -163,7 +178,10 @@ impl Rig {
                     p.clone(),
                 );
             }
-            assert!(start.elapsed() < atlas_core::scaling::HANG, "the call was never held");
+            assert!(
+                start.elapsed() < atlas_core::scaling::HANG,
+                "the call was never held"
+            );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
@@ -181,7 +199,10 @@ impl Rig {
     async fn audit(&self, id: &str, kind: &str) -> Vec<Value> {
         let v = self
             .client
-            .call("crewmate_audit", json!({"id": id, "kind": kind, "limit": 50}))
+            .call(
+                "crewmate_audit",
+                json!({"id": id, "kind": kind, "limit": 50}),
+            )
             .await
             .unwrap();
         v["entries"].as_array().unwrap().clone()
@@ -205,7 +226,11 @@ async fn a_codex_shell_command_is_held_by_a_hold_rule_and_runs_only_when_the_own
     if !have_node() {
         return;
     }
-    let rig = Rig::new(json!([{"cmd": "echo fine"}, {"cmd": "rm build"}]), json!({})).await;
+    let rig = Rig::new(
+        json!([{"cmd": "echo fine"}, {"cmd": "rm build"}]),
+        json!({}),
+    )
+    .await;
     let id = rig.crewmate("auto").await;
     rig.policy(hold_rm()).await;
     let task = rig.task(&id).await;
@@ -215,14 +240,24 @@ async fn a_codex_shell_command_is_held_by_a_hold_rule_and_runs_only_when_the_own
     assert_eq!(event["tool_name"], "Bash");
     assert_eq!(event["tool_input"]["command"], "rm build");
     assert_eq!(event["rule"]["id"], "hold-rm", "{event}");
-    assert_eq!(rig.file("ran.log"), "echo fine\n", "the held call must not have run");
+    assert_eq!(
+        rig.file("ran.log"),
+        "echo fine\n",
+        "the held call must not have run"
+    );
     rig.answer(&pane, &req, true, None).await;
     wait_task_state(&rig.client, &id, &task, "done", atlas_core::scaling::HANG).await;
     assert_eq!(rig.file("ran.log"), "echo fine\nrm build\n");
 
     let decisions = rig.audit(&id, "approval_decision").await;
-    let held = decisions.iter().find(|d| d["tool_input"]["command"] == "rm build").unwrap();
-    assert_eq!((held["decision"].as_str(), held["rule"].as_str()), (Some("allow"), Some("hold-rm")));
+    let held = decisions
+        .iter()
+        .find(|d| d["tool_input"]["command"] == "rm build")
+        .unwrap();
+    assert_eq!(
+        (held["decision"].as_str(), held["rule"].as_str()),
+        (Some("allow"), Some("hold-rm"))
+    );
     assert_eq!(held["actor"]["device"], "desktop", "{held}");
     rig.finish().await;
 }
@@ -232,15 +267,28 @@ async fn a_denied_hold_blocks_the_call_and_the_owners_comment_reaches_codex() {
     if !have_node() {
         return;
     }
-    let rig = Rig::new(json!([{"cmd": "rm build"}, {"cmd": "echo after"}]), json!({})).await;
+    let rig = Rig::new(
+        json!([{"cmd": "rm build"}, {"cmd": "echo after"}]),
+        json!({}),
+    )
+    .await;
     let id = rig.crewmate("auto").await;
     rig.policy(hold_rm()).await;
     let task = rig.task(&id).await;
     let (pane, req, _) = rig.asked().await;
-    rig.answer(&pane, &req, false, Some("keep the build dir")).await;
+    rig.answer(&pane, &req, false, Some("keep the build dir"))
+        .await;
     wait_task_state(&rig.client, &id, &task, "done", atlas_core::scaling::HANG).await;
-    assert_eq!(rig.file("ran.log"), "echo after\n", "a denied call must not run");
-    assert!(rig.file("blocked.log").contains("keep the build dir"), "{}", rig.file("blocked.log"));
+    assert_eq!(
+        rig.file("ran.log"),
+        "echo after\n",
+        "a denied call must not run"
+    );
+    assert!(
+        rig.file("blocked.log").contains("keep the build dir"),
+        "{}",
+        rig.file("blocked.log")
+    );
     rig.finish().await;
 }
 
@@ -250,18 +298,38 @@ async fn a_deny_rule_ends_a_codex_call_with_its_reason_in_bypass() {
     if !have_node() {
         return;
     }
-    let rig = Rig::new(json!([{"cmd": "bun run deploy"}, {"cmd": "echo after"}]), json!({})).await;
+    let rig = Rig::new(
+        json!([{"cmd": "bun run deploy"}, {"cmd": "echo after"}]),
+        json!({}),
+    )
+    .await;
     let id = rig.crewmate("auto").await;
-    rig.policy(json!([{"id": "no-deploy", "match": {"argv_prefix": ["bun", "run", "deploy"]},
-                       "effect": "deny", "reason": "deploys are for people"}]))
-        .await;
+    rig.policy(
+        json!([{"id": "no-deploy", "match": {"argv_prefix": ["bun", "run", "deploy"]},
+                       "effect": "deny", "reason": "deploys are for people"}]),
+    )
+    .await;
     let task = rig.task(&id).await;
     wait_task_state(&rig.client, &id, &task, "done", atlas_core::scaling::HANG).await;
     assert_eq!(rig.file("ran.log"), "echo after\n");
-    assert!(rig.file("blocked.log").contains("deploys are for people"), "{}", rig.file("blocked.log"));
+    assert!(
+        rig.file("blocked.log").contains("deploys are for people"),
+        "{}",
+        rig.file("blocked.log")
+    );
     let d = rig.audit(&id, "approval_decision").await;
-    let denied = d.iter().find(|d| d["tool_input"]["command"] == "bun run deploy").unwrap();
-    assert_eq!((denied["decision"].as_str(), denied["source"].as_str(), denied["rule"].as_str()), (Some("deny"), Some("policy"), Some("no-deploy")));
+    let denied = d
+        .iter()
+        .find(|d| d["tool_input"]["command"] == "bun run deploy")
+        .unwrap();
+    assert_eq!(
+        (
+            denied["decision"].as_str(),
+            denied["source"].as_str(),
+            denied["rule"].as_str()
+        ),
+        (Some("deny"), Some("policy"), Some("no-deploy"))
+    );
     rig.finish().await;
 }
 
@@ -272,7 +340,11 @@ async fn starting_a_shell_that_reads_stdin_is_held_even_for_the_owner_in_bypass(
     if !have_node() {
         return;
     }
-    let rig = Rig::new(json!([{"cmd": "bash -i"}, {"cmd": "bash -c 'echo ok'"}]), json!({})).await;
+    let rig = Rig::new(
+        json!([{"cmd": "bash -i"}, {"cmd": "bash -c 'echo ok'"}]),
+        json!({}),
+    )
+    .await;
     let id = rig.crewmate("auto").await;
     let task = rig.task(&id).await;
     let (pane, req, event) = rig.asked().await;
@@ -280,7 +352,11 @@ async fn starting_a_shell_that_reads_stdin_is_held_even_for_the_owner_in_bypass(
     assert_eq!(event["rule"]["id"], "default.stdin-interpreter", "{event}");
     rig.answer(&pane, &req, false, None).await;
     wait_task_state(&rig.client, &id, &task, "done", atlas_core::scaling::HANG).await;
-    assert_eq!(rig.file("ran.log"), "bash -c 'echo ok'\n", "only the call with its own text ran");
+    assert_eq!(
+        rig.file("ran.log"),
+        "bash -c 'echo ok'\n",
+        "only the call with its own text ran"
+    );
     rig.finish().await;
 }
 
@@ -294,12 +370,25 @@ async fn ask_is_a_real_mode_for_codex_and_holds_a_call_for_a_person() {
     let rig = Rig::new(json!([{"cmd": "echo hi"}]), json!({})).await;
     let id = rig.crewmate("ask").await;
     let list = rig.client.call("crewmate_list", json!({})).await.unwrap();
-    let me = list["crewmates"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap().clone();
-    assert_eq!((me["approval_supported"].as_bool(), me["mode"].as_str()), (Some(true), Some("ask")), "{me}");
+    let me = list["crewmates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (me["approval_supported"].as_bool(), me["mode"].as_str()),
+        (Some(true), Some("ask")),
+        "{me}"
+    );
     let task = rig.task(&id).await;
     let (pane, req, event) = rig.asked().await;
     assert_eq!(event["tool_input"]["command"], "echo hi");
-    assert!(event["rule"].is_null() && event["rail"].is_null(), "{event}");
+    assert!(
+        event["rule"].is_null() && event["rail"].is_null(),
+        "{event}"
+    );
     assert_eq!(rig.file("ran.log"), "");
     rig.answer(&pane, &req, true, None).await;
     wait_task_state(&rig.client, &id, &task, "done", atlas_core::scaling::HANG).await;
@@ -314,14 +403,27 @@ async fn a_call_that_never_reached_the_hook_fails_the_task_and_is_audited() {
     if !have_node() {
         return;
     }
-    let rig = Rig::new(json!([{"cmd": "echo one"}, {"cmd": "echo two", "skip_hook": true}]), json!({})).await;
+    let rig = Rig::new(
+        json!([{"cmd": "echo one"}, {"cmd": "echo two", "skip_hook": true}]),
+        json!({}),
+    )
+    .await;
     let id = rig.crewmate("auto").await;
     let task = rig.task(&id).await;
     let t = wait_task_state(&rig.client, &id, &task, "failed", atlas_core::scaling::HANG).await;
-    assert!(t["error"].as_str().unwrap().contains("did not run hostd's hook"), "{t}");
+    assert!(
+        t["error"]
+            .as_str()
+            .unwrap()
+            .contains("did not run hostd's hook"),
+        "{t}"
+    );
     let a = rig.audit(&id, "gate_bypassed").await;
     assert_eq!(a.len(), 1, "{a:?}");
-    assert_eq!((a[0]["why"].as_str(), a[0]["engine"].as_str()), (Some("ungated_call"), Some("codex")));
+    assert_eq!(
+        (a[0]["why"].as_str(), a[0]["engine"].as_str()),
+        (Some("ungated_call"), Some("codex"))
+    );
     rig.finish().await;
 }
 
@@ -345,7 +447,11 @@ async fn calls_the_gate_blocked_do_not_trip_the_wire() {
     if !have_node() {
         return;
     }
-    let rig = Rig::new(json!([{"cmd": "rm a"}, {"cmd": "rm b"}, {"cmd": "echo ok"}]), json!({})).await;
+    let rig = Rig::new(
+        json!([{"cmd": "rm a"}, {"cmd": "rm b"}, {"cmd": "echo ok"}]),
+        json!({}),
+    )
+    .await;
     let id = rig.crewmate("auto").await;
     rig.policy(json!([{"id": "no-rm", "match": {"argv_prefix": ["rm"]}, "effect": "deny", "reason": "no"}])).await;
     let task = rig.task(&id).await;

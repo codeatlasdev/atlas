@@ -639,7 +639,9 @@ impl Default for State {
 impl State {
     /// A turn of `pane` starts: the tally starts over (a new process, new hooks, new call ids).
     pub(crate) fn gate_begin(&self, pane: &str) {
-        self.gate.lock().insert(pane.to_string(), GateTally::default());
+        self.gate
+            .lock()
+            .insert(pane.to_string(), GateTally::default());
     }
 
     /// The engine's hooks (or plugin) of this turn reported in.
@@ -652,7 +654,11 @@ impl State {
     }
 
     fn gate_decided(&self, pane: &str) {
-        self.gate.lock().entry(pane.to_string()).or_default().decided += 1;
+        self.gate
+            .lock()
+            .entry(pane.to_string())
+            .or_default()
+            .decided += 1;
     }
 
     /// The engine's stream says a tool call of this turn ran. `needs_ready`: its hooks must have reported in first.

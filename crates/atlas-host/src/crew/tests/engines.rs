@@ -233,7 +233,10 @@ async fn ask_is_accepted_for_every_engine_hostd_decides_for() {
                 }),
             )
             .await;
-        assert!(r.as_ref().is_ok_and(|v| v.get("error").is_none()), "{kind}+ask: {r:?}");
+        assert!(
+            r.as_ref().is_ok_and(|v| v.get("error").is_none()),
+            "{kind}+ask: {r:?}"
+        );
     }
 
     // Switching an existing auto crewmate to ask works the same way.
@@ -413,7 +416,13 @@ fn mcp() -> crate::crew::engine::McpServer {
 #[test]
 fn codex_argv_first_turn_has_required_flags() {
     use crate::crew::engine::codex::exec_args;
-    let args = exec_args(None, std::path::Path::new("/tmp/out.txt"), "hello", &mcp(), &[]);
+    let args = exec_args(
+        None,
+        std::path::Path::new("/tmp/out.txt"),
+        "hello",
+        &mcp(),
+        &[],
+    );
     // First turn: exec (no resume)
     assert_eq!(
         &args[0..2],

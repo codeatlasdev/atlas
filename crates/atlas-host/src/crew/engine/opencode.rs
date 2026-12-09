@@ -26,7 +26,10 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // crewmate's secrets (`ctx.command`), so a secret of this name cannot replace them.
     let plugin = super::gate::write_opencode_plugin(ctx.crewmate_dir)?;
     let mut config = ctx.mcp_server().opencode_config();
-    if let (Some(base), Value::Object(gate)) = (config.as_object_mut(), super::gate::opencode_config(&plugin)) {
+    if let (Some(base), Value::Object(gate)) = (
+        config.as_object_mut(),
+        super::gate::opencode_config(&plugin),
+    ) {
         base.extend(gate);
     }
     cmd.env("OPENCODE_CONFIG_CONTENT", config.to_string());

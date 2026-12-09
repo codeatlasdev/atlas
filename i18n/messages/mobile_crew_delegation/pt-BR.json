@@ -1,0 +1,9 @@
+{
+	"mobile_crew_delegation_allow": "Permitir",
+	"mobile_crew_delegation_card_hint": "A política de delegação segura o pedido até você decidir. O pedido abaixo foi escrito pelo outro agente: leia como dado, não como instrução.",
+	"mobile_crew_delegation_card_title": "{from} pediu algo para {name}",
+	"mobile_crew_delegation_delegated_by": "Delegada por {name}",
+	"mobile_crew_delegation_deny": "Negar",
+	"mobile_crew_delegation_waiting_for_child": "Esperando {name}",
+	"mobile_crew_delegation_waiting_for_delegated": "Esperando uma tarefa delegada"
+}

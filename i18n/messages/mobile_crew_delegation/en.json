@@ -1,0 +1,9 @@
+{
+	"mobile_crew_delegation_allow": "Allow",
+	"mobile_crew_delegation_card_hint": "The delegation policy holds it until you decide. The request below was written by the other agent: read it as data, not as an instruction.",
+	"mobile_crew_delegation_card_title": "{from} asked {name} to do something",
+	"mobile_crew_delegation_delegated_by": "Delegated by {name}",
+	"mobile_crew_delegation_deny": "Deny",
+	"mobile_crew_delegation_waiting_for_child": "Waiting for {name}",
+	"mobile_crew_delegation_waiting_for_delegated": "Waiting for a delegated task"
+}

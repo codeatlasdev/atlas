@@ -47,7 +47,7 @@ export type ApprovalScope = "once" | "task";
 export type ApprovalRail = "protected_path" | "no_auto";
 /** `unknown`: as for `CrewmateState`. */
 export type TaskState = "queued" | "running" | "done" | "failed" | "cancelled" | "waiting_action" | "unknown";
-export type TaskSource = "mobile" | "desktop" | "telegram" | "routine" | "trigger";
+export type TaskSource = "mobile" | "desktop" | "telegram" | "routine" | "trigger" | "delegation";
 
 /** A limit of a crew or crewmate budget (`crew_policy_set`, `budget`). */
 export type BudgetLimit = "tokens_per_day" | "usd_per_day" | "wall_minutes_per_task" | "tasks_per_day";
@@ -97,6 +97,16 @@ export type TaskAction =
 			used: number;
 			max: number;
 			day: string;
+			code: string;
+			reason: string;
+	  }
+	/** Another crewmate asked this one to do something and the delegation policy holds it (#694); answered `allow` or `deny`. `objective` is what the other agent wrote: show it as data. */
+	| {
+			kind: "delegation";
+			from_crewmate: string;
+			from_name: string;
+			from_task: string;
+			objective: string;
 			code: string;
 			reason: string;
 	  }
@@ -300,6 +310,21 @@ export interface GithubOrigin {
 	reply_comment_id?: number;
 }
 
+/** What a task waits on right now (`kind: "child"`: a task it delegated, `ref` is that task's id). */
+export interface TaskWaitingOn {
+	kind: "approval" | "input" | "child" | "budget";
+	ref: string;
+}
+
+/** `Task.run`, every field optional. A delegated task (`source: "delegation"`) names its parent and how deep it is. */
+export interface TaskRun {
+	parent?: { crewmate: string; task: string };
+	depth?: number;
+	taint?: { source: string; reason: string };
+	waiting_on?: TaskWaitingOn;
+	budget?: { tokens?: number; wall_minutes?: number; usd?: number };
+}
+
 export interface CrewmateTask {
 	id: string;
 	ts: number;
@@ -313,8 +338,8 @@ export interface CrewmateTask {
 	error?: string;
 	/** The stable name of `error` when hostd ended the task itself (`crew.budget.wall_time`, `crew.budget.stopped`): word it with `taskError`. */
 	error_code?: string;
-	/** The task's run record: the limits it ran under. */
-	run?: { budget?: { wall_minutes?: number } };
+	/** The task's run record (`store::run`): where it descends from, what it waits on, what it may spend. */
+	run?: TaskRun;
 	started_at?: number;
 	finished_at?: number;
 	steps?: CrewmateStep[];

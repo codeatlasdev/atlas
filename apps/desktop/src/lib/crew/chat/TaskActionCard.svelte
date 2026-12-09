@@ -188,6 +188,21 @@
 				{m.crew_budget_card_stop()}
 			</Button>
 		</div>
+	{:else if action.kind === "delegation"}
+		<div class="action-title">
+			{m.crew_chat_task_action_card_delegation_title({ from: action.from_name, crewmateName })}
+		</div>
+		<div class="action-reason">{m.crew_chat_task_action_card_delegation_hint()}</div>
+		<!-- What the other agent wrote: quoted data, never a line of the card's own. -->
+		<blockquote class="action-detail ca-selectable">{action.objective}</blockquote>
+		<div class="action-btns">
+			<Button size="sm" disabled={submitting} onclick={() => answer("allow")}>
+				{m.crew_chat_approval_prompt_allow()}
+			</Button>
+			<Button variant="ghost" size="sm" disabled={submitting} onclick={() => answer("deny")}>
+				{m.crew_chat_approval_prompt_deny()}
+			</Button>
+		</div>
 	{:else if action.kind === "dropped"}
 		<div class="action-title">{m.crew_chat_task_action_card_dropped_title({ crewmateName })}</div>
 		<div class="action-reason">

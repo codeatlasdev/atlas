@@ -23,6 +23,7 @@ const READS: Record<string, string[]> = {
 	unattended_engine: ["engine", "origin", "code", "reason"],
 	dropped: ["trigger_id", "cap", "dropped"],
 	budget: ["limit", "used", "max", "day", "code", "reason"],
+	delegation: ["from_crewmate", "from_name", "from_task", "objective", "code", "reason"],
 };
 
 describe("TaskAction wire shape", () => {

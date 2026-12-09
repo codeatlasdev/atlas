@@ -12,6 +12,10 @@ const handlers = [];
 const mod = await import(pathToFileURL(copy).href);
 mod.default({ on: (event, handler) => event === "tool_call" && handlers.push(handler) });
 
+// hostd writes the hook endpoint a moment after it starts the agent: wait for it, as a real agent's first hook would
+// find it there (the extension is inert until it exists).
+for (let i = 0; i < 200 && !existsSync(process.env.ATLAS_HOOK_ENDPOINT); i++) await new Promise((r) => setTimeout(r, 50));
+
 const event = { type: "tool_call", toolCallId: "c1", toolName: "bash", input: { command: process.env.CALL } };
 for (const handler of handlers) await handler(event, {});
 

@@ -1574,7 +1574,7 @@ async fn a_tainted_task_naming_the_owners_pane_waits_for_the_owner() {
     );
     let held = issue_in_background(&hub, &rig.id, &owners, "NPM_TOKEN");
     let ev = rig.wait_pending().await;
-    rig.answer(&ev, false, Some("no"), None).await;
+    rig.answer(&ev, false, None, None).await;
     assert!(held.await.unwrap().is_err());
 }
 

@@ -34,6 +34,7 @@ import 'package:atlas_mobile/features/crew/profile/github_card.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_dialogs.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_header.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_rows.dart';
+import 'package:atlas_mobile/features/crew/profile/secrets_section.dart';
 import 'package:atlas_mobile/features/crew/widgets/github_device_login.dart';
 
 class CrewmateProfileScreen extends ConsumerStatefulWidget {
@@ -492,6 +493,16 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                       ),
                       const SizedBox(height: Space.lg),
                     ],
+
+                    if (ref
+                            .watch(hostInfoProvider(widget.device))
+                            .value
+                            ?.hasSecrets ??
+                        false)
+                      SecretsSection(
+                        device: widget.device,
+                        crewmateId: widget.crewmateId,
+                      ),
 
                     ProfileGroup(
                       title: 'Activity',

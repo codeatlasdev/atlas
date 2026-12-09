@@ -812,6 +812,27 @@ fn probe_failure_in(lang: &str, f: ProbeFailure<'_>) -> String {
 
 // ─── tests ────────────────────────────────────────────────────────────────────
 
+/// Compares `live` with `testdata/crew/<name>`, the folder of the crew contract fixtures every client reads (written by
+/// `atlas-host`'s crew tests and by these); with `UPDATE_FIXTURES=1` the file is written first.
+#[cfg(test)]
+pub(crate) fn contract_fixture(name: &str, live: &serde_json::Value) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/crew")
+        .join(name);
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
+    }
+    let committed: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&path)
+            .unwrap_or_else(|_| panic!("{name} missing: run with UPDATE_FIXTURES=1")),
+    )
+    .unwrap();
+    assert_eq!(
+        &committed, live,
+        "{name} is stale: re-run with UPDATE_FIXTURES=1"
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1077,34 +1098,14 @@ mod tests {
             }
         );
 
-        // Contract with the screen: `apps/desktop/src/__fixtures__/crew_browsers_status.json` is what
+        // Contract with the screen: `testdata/crew/crew_browsers_status.json` is what
         // `crew_browsers_status` really serializes; `browsers.test.ts` feeds it to the frontend's own reader.
         // `UPDATE_FIXTURES=1` regenerates it.
         let fresh = serde_json::json!({
             "missing": s,
             "ready": parse_browsers_status(Some(0), &ready, "").unwrap(),
         });
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../apps/desktop/src/__fixtures__/crew_browsers_status.json");
-        if std::env::var_os("UPDATE_FIXTURES").is_some() {
-            // Tab-indented, as `prettier --check src` (useTabs) wants the committed file.
-            let mut buf = Vec::new();
-            let mut ser = serde_json::Serializer::with_formatter(
-                &mut buf,
-                serde_json::ser::PrettyFormatter::with_indent(b"\t"),
-            );
-            serde::Serialize::serialize(&fresh, &mut ser).unwrap();
-            std::fs::write(&path, String::from_utf8(buf).unwrap() + "\n").unwrap();
-        }
-        let committed: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(&path)
-                .expect("fixture missing: run with UPDATE_FIXTURES=1 to create it"),
-        )
-        .unwrap();
-        assert_eq!(
-            committed, fresh,
-            "stale fixture: re-run with UPDATE_FIXTURES=1"
-        );
+        contract_fixture("crew_browsers_status.json", &fresh);
     }
 
     // A failure that is not "pieces missing" is an error with the reason, never an empty "missing" list.

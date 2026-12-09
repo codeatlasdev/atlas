@@ -76,7 +76,7 @@ impl Last {
     }
 
     /// Whether anything is kept for `id` (a test of delete).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn knows(&self, id: &str) -> bool {
         self.applied.lock().contains_key(id)
             || self.failing.lock().contains_key(id)
@@ -112,7 +112,7 @@ impl Last {
 
 /// Test seam: runs inside an apply once it holds its crewmate's lock and has read the crewmate, before it asks the service
 /// (a delete that lands here is the race the lock closes).
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) static TEST_BEFORE_APPLY: crate::crew::test_scope::PerRuntime<
     std::sync::Arc<dyn Fn() + Send + Sync>,
 > = crate::crew::test_scope::PerRuntime::new();
@@ -191,6 +191,7 @@ pub(crate) fn sync_at(
         // its record (which would bring back the Linux user and the folder of a crewmate that is gone).
         // A crewmate that is gone has nothing to apply: not an error (the tick must not keep retrying for it), and nothing is
         // kept for it (not even its lock).
+        // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
         let gone = || hub.crew.store.is_deleted(id) || !hub.crew.store.crewmate_dir(id).is_dir();
         if gone() {
             return Ok(None);
@@ -206,7 +207,7 @@ pub(crate) fn sync_at(
             .store
             .load_crewmate(id)
             .map_err(|e| format!("cannot read crewmate {id}: {e}"))?;
-        #[cfg(test)]
+        #[cfg(all(test, unix))]
         if let Some(hook) = TEST_BEFORE_APPLY.get() {
             hook();
         }
@@ -313,6 +314,7 @@ fn write_applied(
     // nothing removes).
     store
         .with_live_dir(id, |dir| {
+            // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
             if !dir.is_dir() {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::NotFound,

@@ -354,6 +354,7 @@ pub(crate) async fn handle_with(
     let mut kept: std::collections::BTreeMap<PathBuf, String> = Default::default();
     if !captured.doms.is_empty() || !captured.findings.is_empty() {
         // Never makes `crew/<id>/` itself: a crewmate deleted while its capture ran has no folder to put them in.
+        // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
         if !store.crewmate_dir(crewmate_id).is_dir() {
             return Err(format!("capture: crewmate {crewmate_id} is gone"));
         }

@@ -184,10 +184,7 @@ async fn git(args: &[&str], token: Option<String>, scope: Option<&str>) -> Resul
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!(
-            "git error: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))
+        Err(super::gitrun::failure(&out))
     }
 }
 

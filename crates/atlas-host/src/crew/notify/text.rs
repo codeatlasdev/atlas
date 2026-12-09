@@ -185,14 +185,13 @@ fn parked(lang: &'static str, r: &Report, action: &TaskAction) -> Option<String>
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
-        TaskAction::Approval {
-            tool, expires_at, ..
-        } => t_in!(
+        TaskAction::Approval(c) => t_in!(
             lang,
             "crew_telegram_parked_approval",
             name = name,
-            tool = tool.as_str(),
-            hours = expires_at
+            tool = c.tool.as_str(),
+            hours = c
+                .expires_at
                 .saturating_sub(crate::crew::now_s())
                 .div_ceil(3600)
                 .to_string()

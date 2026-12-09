@@ -104,7 +104,7 @@ pub(crate) fn recover(hub: &Hub) {
                             crate::crew::store::TaskAction::Dropped { .. }
                                 | crate::crew::store::TaskAction::Delegation { .. }
                                 // Suspended at a held call: `suspend::reopen_all` asks again and waits.
-                                | crate::crew::store::TaskAction::Approval { .. }
+                                | crate::crew::store::TaskAction::Approval(_)
                         )
                     ) =>
                 {

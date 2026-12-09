@@ -30,8 +30,8 @@ use crate::crew::engine;
 use crate::crew::policy::Effect;
 use crate::crew::run_events::RunEvent;
 use crate::crew::store::{
-    ApprovalDecision, Crewmate, CrewmateSession, ProjectRef, SessionPin, Task, TaskAction,
-    TaskState, WaitingOn,
+    ApprovalCard, ApprovalDecision, Crewmate, CrewmateSession, ProjectRef, SessionPin, Task,
+    TaskAction, TaskState, WaitingOn,
 };
 use crate::crew::{events, now_s, pane};
 use crate::server::Hub;
@@ -129,7 +129,7 @@ pub(crate) fn begin(hub: &Arc<Hub>, call: Call, prompt: Prompt) -> Reply {
         expires_at,
         reasked_of: None,
     };
-    if let Err(second) = hub
+    if !hub
         .crew
         .approvals
         .try_suspend(&task_id, Suspension { call, prompt })
@@ -137,7 +137,6 @@ pub(crate) fn begin(hub: &Arc<Hub>, call: Call, prompt: Prompt) -> Reply {
         // Another call of this turn suspended it first: this one is made again after the resume.
         hub.agents.forget(&req);
         approval_records::expired(&hub.crew.store, &crewmate_id, &h, "superseded");
-        drop(second);
         return Reply::suspended(PAUSED_MESSAGE.to_string());
     }
     approval_records::suspended(&hub.crew.store, &crewmate_id, &h, &engine_kind);
@@ -235,7 +234,7 @@ pub(super) fn after_turn(
         .store
         .save_session(&crewmate.id, &CrewmateSession::default());
     let holds_queue = !matches!(crewmate.project, Some(ProjectRef::Git { .. }));
-    let action = TaskAction::Approval {
+    let action = TaskAction::Approval(Box::new(ApprovalCard {
         req: call.req.clone(),
         tool: tool.clone(),
         tool_input: call.payload["tool_input"].clone(),
@@ -251,7 +250,7 @@ pub(super) fn after_turn(
         code: CODE_SUSPENDED.to_string(),
         reason: "A tool call waits for the owner's answer and nothing runs meanwhile; the task continues when it is answered."
             .to_string(),
-    };
+    }));
     let wait = WaitingOn::approval(&call.req);
     task.state = TaskState::WaitingAction;
     task.action = Some(action.clone());
@@ -298,7 +297,8 @@ fn spawn_watch(hub: Arc<Hub>, crewmate_id: String, task_id: String, prompt: Prom
 fn card_of(hub: &Hub, crewmate_id: &str, task_id: &str) -> Option<(Task, TaskAction)> {
     let t = hub.crew.store.task(crewmate_id, task_id)?;
     match (&t.state, &t.action) {
-        (TaskState::WaitingAction, Some(a @ TaskAction::Approval { decision: None, .. })) => {
+        (TaskState::WaitingAction, Some(a)) if matches!(a, TaskAction::Approval(c) if c.decision.is_none()) =>
+        {
             let a = a.clone();
             Some((t, a))
         }
@@ -312,14 +312,12 @@ async fn watch(hub: Arc<Hub>, crewmate_id: String, task_id: String, mut prompt: 
     // The rule that decided the call by itself when the policy changed under it.
     let mut woken: Option<crate::crew::policy::Hit> = None;
     loop {
-        let Some((task, TaskAction::Approval { expires_at, .. })) =
-            card_of(&hub, &crewmate_id, &task_id)
-        else {
+        let Some((task, TaskAction::Approval(card))) = card_of(&hub, &crewmate_id, &task_id) else {
             // Cancelled or ended meanwhile: nothing waits.
             hub.agents.forget(&prompt.req);
             return;
         };
-        let left = expires_at.saturating_sub(hub.crew.approvals.now());
+        let left = card.expires_at.saturating_sub(hub.crew.approvals.now());
         if left == 0 {
             expire(&hub, &crewmate_id, &task, &prompt);
             return;
@@ -357,14 +355,11 @@ fn reclassify(
     req: &str,
     device: String,
 ) -> Option<crate::crew::policy::Hit> {
-    let Some(TaskAction::Approval {
-        tool, tool_input, ..
-    }) = &task.action
-    else {
+    let Some(TaskAction::Approval(c)) = &task.action else {
         return None;
     };
     let pane = pane::key(crewmate_id, &task.id);
-    let payload = payload_of(tool, tool_input);
+    let payload = payload_of(&c.tool, &c.tool_input);
     let (allow, source, hit) = match approval::classify_pane(hub, &pane, &payload) {
         Auto::Allow(source) => (true, source, None),
         Auto::Rule(hit) if hit.effect == Effect::Allow => (true, "policy", Some(hit)),
@@ -454,29 +449,18 @@ struct Card {
 
 impl Card {
     fn of(a: &TaskAction) -> Option<Self> {
-        let TaskAction::Approval {
-            req,
-            tool,
-            tool_input,
-            action_hash,
-            rail,
-            rule,
-            created_at,
-            expires_at,
-            ..
-        } = a
-        else {
+        let TaskAction::Approval(c) = a else {
             return None;
         };
         Some(Self {
-            req: req.clone(),
-            tool: tool.clone(),
-            input: tool_input.clone(),
-            hash: action_hash.clone(),
-            rail: rail.clone(),
-            rule: rule.clone(),
-            created_at: *created_at,
-            expires_at: *expires_at,
+            req: c.req.clone(),
+            tool: c.tool.clone(),
+            input: c.tool_input.clone(),
+            hash: c.action_hash.clone(),
+            rail: c.rail.clone(),
+            rule: c.rule.clone(),
+            created_at: c.created_at,
+            expires_at: c.expires_at,
         })
     }
 
@@ -584,8 +568,8 @@ fn answered(
     );
     // Decided: the task waits in its crewmate's queue, at the head, to continue (`resume_from_card`).
     let stored = hub.crew.store.update_task(crewmate_id, &task.id, |t| {
-        if let Some(TaskAction::Approval { decision: d, .. }) = &mut t.action {
-            *d = Some(decision.clone());
+        if let Some(TaskAction::Approval(c)) = &mut t.action {
+            c.decision = Some(decision.clone());
         }
         t.state = TaskState::Queued;
         t.run.waiting_on = None;
@@ -678,20 +662,12 @@ fn ask_again(
     );
     let new_req = new.req.clone();
     let stored = hub.crew.store.update_task(crewmate_id, &task.id, |t| {
-        if let Some(TaskAction::Approval {
-            req,
-            rail: r,
-            rule: ru,
-            created_at: c,
-            expires_at: e,
-            ..
-        }) = &mut t.action
-        {
-            *req = new_req.clone();
-            *r = rail.clone();
-            *ru = rule.clone();
-            *c = created_at;
-            *e = expires_at;
+        if let Some(TaskAction::Approval(c)) = &mut t.action {
+            c.req = new_req.clone();
+            c.rail = rail.clone();
+            c.rule = rule.clone();
+            c.created_at = created_at;
+            c.expires_at = expires_at;
         }
         t.run.waiting_on = Some(WaitingOn::approval(&new_req));
         Ok(())
@@ -812,9 +788,10 @@ pub(crate) fn reopen_all(hub: &Arc<Hub>) {
             let Some(card) = Card::of(&action) else {
                 continue;
             };
-            let TaskAction::Approval { holds_queue, .. } = &action else {
+            let TaskAction::Approval(held) = &action else {
                 continue;
             };
+            let holds_queue = &held.holds_queue;
             let pane = pane::key(&c.id, &task.id);
             let payload = payload_of(&card.tool, &card.input);
             let opened = hub.agents.open_as(
@@ -847,13 +824,7 @@ pub(crate) fn reopen_all(hub: &Arc<Hub>) {
 
 /// Whether `task` waits in the queue with the owner's decision on a suspended call: its next run continues the session.
 pub(super) fn is_resume(task: &Task) -> bool {
-    matches!(
-        &task.action,
-        Some(TaskAction::Approval {
-            decision: Some(_),
-            ..
-        })
-    )
+    matches!(&task.action, Some(TaskAction::Approval(c)) if c.decision.is_some())
 }
 
 /// Another task of `crewmate_id` waits suspended in the crewmate's own work tree, which a task starting now must not take.
@@ -865,7 +836,7 @@ pub(super) fn tree_taken(hub: &Hub, crewmate_id: &str, except: &str) -> bool {
         .read_tasks(crewmate_id, crate::crew::store::default_task_limit())
         .iter()
         .filter(|t| t.id != except)
-        .filter(|t| matches!(&t.action, Some(TaskAction::Approval { .. })))
+        .filter(|t| matches!(&t.action, Some(TaskAction::Approval(_))))
         .filter(|t| matches!(t.state, TaskState::WaitingAction | TaskState::Queued))
         .any(|t| {
             crate::crew::project::task_tree(&hub.crew.dir, crewmate_id, Some(&t.id), iso.as_ref())
@@ -882,7 +853,10 @@ pub(super) struct Resume {
 /// The queued task carries the owner's decision on its suspended call: the prompt that tells the agent, the pinned session,
 /// and for an allow the ticket that lets exactly that call through. The card is spent.
 pub(super) fn resume_from_card(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> Option<Resume> {
-    let Some(TaskAction::Approval {
+    let Some(TaskAction::Approval(c)) = task.action.take() else {
+        return None;
+    };
+    let ApprovalCard {
         req,
         tool,
         tool_input,
@@ -891,12 +865,10 @@ pub(super) fn resume_from_card(hub: &Hub, crewmate: &Crewmate, task: &mut Task) 
         rule,
         session,
         created_at,
-        decision: Some(d),
+        decision,
         ..
-    }) = task.action.take()
-    else {
-        return None;
-    };
+    } = *c;
+    let d = decision?;
     let pane = pane::key(&crewmate.id, &task.id);
     let summary = summary_of(&tool, &tool_input);
     let mut prompt;

@@ -107,11 +107,11 @@ fn card(action: &TaskAction) -> (&'static str, Value) {
         // Another crewmate asked this one to work (#694): `allow` queues the task, `deny` cancels it.
         TaskAction::Delegation { .. } => ("delegation", act(&["allow", "deny"])),
         // A suspended call is listed once, as the held call it is (`held_calls`), and answered with `agent_approve`.
-        TaskAction::Approval { req, .. } => (
+        TaskAction::Approval(c) => (
             "approval",
             answer_via(
                 "agent_approve",
-                json!({ "req": req, "values": ["allow", "deny"] }),
+                json!({ "req": c.req, "values": ["allow", "deny"] }),
             ),
         ),
     }
@@ -239,7 +239,7 @@ fn tasks_of(hub: &Hub, c: &Crewmate, now_s: u64, items: &mut Vec<Item>) {
     for (i, t) in hub.crew.store.read_tasks(&c.id, SCAN).iter().enumerate() {
         match (&t.state, &t.action) {
             // Listed with the held calls, once.
-            (TaskState::WaitingAction, Some(TaskAction::Approval { .. })) => {}
+            (TaskState::WaitingAction, Some(TaskAction::Approval(_))) => {}
             (TaskState::WaitingAction, Some(action)) => {
                 let (action_kind, answer) = card(action);
                 let kind = if matches!(action, TaskAction::Budget { .. }) {

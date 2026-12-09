@@ -613,18 +613,14 @@ impl State {
     }
 
     /// The call of `task` that was just suspended is the only one that asks: from here its other calls are refused. `Err`: the
-    /// task already was suspending (a parallel call of the same turn), and gets `s` back.
-    pub(crate) fn try_suspend(
-        &self,
-        task: &str,
-        s: super::runner::suspend::Suspension,
-    ) -> Result<(), super::runner::suspend::Suspension> {
+    /// task already was suspending (a parallel call of the same turn).
+    pub(crate) fn try_suspend(&self, task: &str, s: super::runner::suspend::Suspension) -> bool {
         let mut all = self.suspensions.lock();
         if all.contains_key(task) {
-            return Err(s);
+            return false;
         }
         all.insert(task.to_string(), s);
-        Ok(())
+        true
     }
 
     pub(crate) fn is_suspending(&self, task: &str) -> bool {

@@ -317,7 +317,7 @@ pub(super) async fn resolve_action(
         // Decided by `budget::admit` and `budget::before_turn`, which wait for it themselves.
         TaskAction::Budget { .. } => None,
         // Decided by `suspend`: the task is not waiting in a runner, its watcher settles it and queues the task again.
-        TaskAction::Approval { .. } => None,
+        TaskAction::Approval(_) => None,
         // The card of a delegation has no runner: the owner's answer queues or ends the task (`delegation::answer`).
         TaskAction::Delegation { .. } => None,
         // The owner says whether the calls a restart cut short took effect: recorded in the journal, so it is

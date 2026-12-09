@@ -429,28 +429,32 @@ pub enum TaskAction {
     /// say what held it. `expires_at` is when an unanswered call ends the task. `decision` is set once the owner (or the
     /// policy) decided and the task waits in the queue to continue: the next turn tells the agent. `code` is the stable
     /// reason clients word themselves; `reason` is the English sentence for logs and old clients.
-    Approval {
-        req: String,
-        tool: String,
-        tool_input: serde_json::Value,
-        action_hash: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        rail: Option<String>,
-        /// The policy rule that held it, as the `agent_approval` event carries it (`{id, label, reason, scope}`).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        rule: Option<serde_json::Value>,
-        created_at: u64,
-        suspended_at: u64,
-        expires_at: u64,
-        session: SessionPin,
-        /// Whether the crewmate's other tasks wait for this one: a crewmate with no Git project has one tree.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        holds_queue: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        decision: Option<ApprovalDecision>,
-        code: String,
-        reason: String,
-    },
+    Approval(Box<ApprovalCard>),
+}
+
+/// The card of a suspended tool call ([`TaskAction::Approval`]), boxed in the action: it is larger than every other card.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalCard {
+    pub req: String,
+    pub tool: String,
+    pub tool_input: serde_json::Value,
+    pub action_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rail: Option<String>,
+    /// The policy rule that held it, as the `agent_approval` event carries it (`{id, label, reason, scope}`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<serde_json::Value>,
+    pub created_at: u64,
+    pub suspended_at: u64,
+    pub expires_at: u64,
+    pub session: SessionPin,
+    /// Whether the crewmate's other tasks wait for this one: a crewmate with no Git project has one tree.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub holds_queue: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<ApprovalDecision>,
+    pub code: String,
+    pub reason: String,
 }
 
 /// The engine session of a suspended turn: what the next turn resumes (`engine` is the engine kind; `id` for claude,

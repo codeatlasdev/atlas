@@ -475,26 +475,28 @@ fn a_task_line_an_older_hostd_cannot_read_leaves_the_record_before_it() {
     t.state = TaskState::Running;
     store.append_task(id, &t).unwrap();
     t.state = TaskState::WaitingAction;
-    t.action = Some(TaskAction::Approval {
-        req: "r1".into(),
-        tool: "Bash".into(),
-        tool_input: json!({"command": "x"}),
-        action_hash: "h".into(),
-        rail: None,
-        rule: None,
-        created_at: 1,
-        suspended_at: 2,
-        expires_at: 3,
-        session: SessionPin {
-            engine: "claude".into(),
-            id: Some("s".into()),
-            file: None,
+    t.action = Some(TaskAction::Approval(Box::new(
+        crate::crew::store::ApprovalCard {
+            req: "r1".into(),
+            tool: "Bash".into(),
+            tool_input: json!({"command": "x"}),
+            action_hash: "h".into(),
+            rail: None,
+            rule: None,
+            created_at: 1,
+            suspended_at: 2,
+            expires_at: 3,
+            session: SessionPin {
+                engine: "claude".into(),
+                id: Some("s".into()),
+                file: None,
+            },
+            holds_queue: false,
+            decision: None,
+            code: "crew.approval.suspended".into(),
+            reason: "r".into(),
         },
-        holds_queue: false,
-        decision: None,
-        code: "crew.approval.suspended".into(),
-        reason: "r".into(),
-    });
+    )));
     let line = serde_json::to_string(&t).unwrap().replace(
         r#""kind":"approval""#,
         r#""kind":"approval_from_the_future""#,

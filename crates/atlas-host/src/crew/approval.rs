@@ -564,7 +564,7 @@ impl State {
     }
 
     /// Move the grants' clock forward by `secs`: how a test lets a grant's time to live pass.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn skew_clock(&self, secs: u64) {
         self.skew_s
             .fetch_add(secs, std::sync::atomic::Ordering::Relaxed);

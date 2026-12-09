@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use atlas_host::HostClient;
 use atlas_host::crew::dry_run::{self, PolicyEdit, Request, SimEvent};
+use atlas_i18n::t;
 use clap::Args;
 use serde_json::{Value, json};
 
@@ -73,8 +74,15 @@ impl AtlasCommand for DryRunArgs {
     async fn run(self) -> Result<()> {
         let dir = dir_of(self.dir);
         let replay = match self.replay.strip_prefix("task:") {
-            Some(_) => dry_run::recording(&dir, &self.crewmate, &self.replay)
-                .with_context(|| format!("no recording {} of {}", self.replay, self.crewmate))?,
+            Some(_) => {
+                dry_run::recording(&dir, &self.crewmate, &self.replay).with_context(|| {
+                    t!(
+                        "cmd_crew_dry_run_no_recording",
+                        replay = self.replay.as_str(),
+                        crewmate = self.crewmate.as_str()
+                    )
+                })?
+            }
             None => std::fs::read_to_string(&self.replay).with_context(|| self.replay.clone())?,
         };
         let mut policy = vec![];
@@ -182,7 +190,7 @@ impl AtlasCommand for RecordArgs {
         let enabled = match self.state.as_str() {
             "on" => true,
             "off" => false,
-            other => bail!("record takes on or off, not {other:?}"),
+            other => bail!("{}", t!("cmd_crew_record_state", state = other)),
         };
         let c = HostClient::connect_dir(&dir_of(self.dir), "cli").await?;
         let v = c
@@ -212,6 +220,7 @@ impl AtlasCommand for EvalArgs {
         let suite = eval::run(self.scenario)
             .await
             .map_err(|e| anyhow::anyhow!(e))?;
+        // i18n-ignore: a file name in an error chain
         let baseline = serde_json::from_str(eval::BASELINE).context("baseline.json")?;
         let (regressions, improvements) = suite.against(&baseline);
         if self.json {

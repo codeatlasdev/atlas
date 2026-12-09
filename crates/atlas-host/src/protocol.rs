@@ -1687,6 +1687,11 @@ mod tests {
             crate::crew::groups::forbidden(),
             crate::crew::groups::slots_over_server(5, 4),
             crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
+            crate::crew::dry_run::invalid(
+                "events",
+                "event 2: the crewmate has no enabled trigger of kind webhook to give it to",
+            ),
+            crate::crew::dry_run::script::newer(2),
         ];
         let errors: Vec<Value> = samples
             .iter()

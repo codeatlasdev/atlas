@@ -37,6 +37,15 @@ pub struct Parsed {
     pub prompt_sha256: Option<String>,
 }
 
+/// `crew.replay.newer`: a replay of a format this atlas does not read.
+pub fn newer(version: u64) -> Coded {
+    Coded::new(
+        NEWER,
+        json!({"version": version, "max": VERSION}),
+        format!("this replay is format {version}; this atlas reads up to {VERSION}: update atlas"),
+    )
+}
+
 fn invalid(text: String) -> Coded {
     super::invalid("replay", text)
 }
@@ -69,13 +78,7 @@ pub fn parse(text: &str, hint: Option<Body>) -> Result<Parsed, Coded> {
         .as_u64()
         .ok_or_else(|| invalid("atlas_replay must be a whole number".into()))?;
     if version > VERSION {
-        return Err(Coded::new(
-            NEWER,
-            json!({"version": version, "max": VERSION}),
-            format!(
-                "this replay is format {version}; this atlas reads up to {VERSION}: update atlas"
-            ),
-        ));
+        return Err(newer(version));
     }
     let origin = h["origin"].as_str().unwrap_or("authored").to_string();
     let rest = lines.collect::<Vec<_>>().join("\n");

@@ -466,3 +466,246 @@ async fn a_dry_run_starts_no_process_through_the_launch_path() {
     assert!(e.contains("starts no process"), "{e}");
     assert!(!marker.exists(), "the program ran");
 }
+
+// ── recordings ──
+
+/// Run `n` tasks of a claude crewmate whose fake CLI prints `stream`; each one's id, in order.
+async fn run_tasks(client: &crate::HostClient, id: &str, n: usize) -> Vec<String> {
+    let mut ids = vec![];
+    for i in 0..n {
+        let v = client
+            .call(
+                "crewmate_task",
+                json!({"id": id, "prompt": format!("task {i}"), "source": "test"}),
+            )
+            .await
+            .unwrap();
+        let task = v["task"]["id"].as_str().unwrap().to_string();
+        super::fixture::wait_task_state(client, id, &task, "done", atlas_core::scaling::HANG).await;
+        ids.push(task);
+    }
+    ids
+}
+
+// Recording is the owner's choice, per crewmate: nothing is kept until it is turned on, what is kept has no secret value
+// in it and is private to hostd, only the newest `keep` files stay, a recording plays back through a dry run, and it is
+// deleted with its crewmate. The reply of `crew_dry_run` and of `crew_replays` are the desktop's contract fixtures.
+#[tokio::test(flavor = "multi_thread")]
+async fn recording_is_opt_in_scrubbed_capped_and_deleted_with_the_crewmate() {
+    let _bin = super::fixture::lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let secret = "s3cr3t-token-value-42";
+    let events = [
+        tool(
+            "Bash",
+            json!({"command": "printenv API_TOKEN"}),
+            &format!("API_TOKEN={secret}"),
+        ),
+        tool("Bash", json!({"command": "git push origin HEAD"}), "ok"),
+        json!({"reply": "pushed"}),
+        json!({"usage": {"input_tokens": 120, "output_tokens": 30}}),
+    ];
+    let stream = script::parse(&neutral(&events), None)
+        .unwrap()
+        .replay
+        .stdout;
+    let file = tmp.path().join("stream.jsonl");
+    std::fs::write(&file, stream).unwrap();
+    let bin =
+        super::fixture::fake_agent(tmp.path(), "claude", &format!("cat \"{}\"", file.display()));
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("claude".into(), bin.to_string_lossy().into_owned())));
+    let dir = tmp.path().join("hostd");
+    let client = super::fixture::daemon(&dir).await;
+    let id = super::engine_steps::new_crewmate(&client, "claude").await;
+    client
+        .call(
+            "crewmate_secret_set",
+            json!({"id": id, "key": "API_TOKEN", "value": secret}),
+        )
+        .await
+        .unwrap();
+    let transcripts = dir.join("crew").join(&id).join("transcripts");
+
+    // Off by default: a task leaves no recording.
+    run_tasks(&client, &id, 1).await;
+    assert!(
+        !transcripts.exists(),
+        "a recording was kept without being asked for"
+    );
+    let none = client
+        .call("crew_replays", json!({"crewmate": id}))
+        .await
+        .unwrap();
+    assert_eq!(
+        none,
+        json!({"recording": {"enabled": false, "keep": 20}, "replays": []})
+    );
+
+    // On, keeping two: three tasks leave the newest two.
+    client
+        .call(
+            "crewmate_recording_set",
+            json!({"id": id, "enabled": true, "keep": 2}),
+        )
+        .await
+        .unwrap();
+    let tasks = run_tasks(&client, &id, 3).await;
+    let listed = client
+        .call("crew_replays", json!({"crewmate": id}))
+        .await
+        .unwrap();
+    let refs: Vec<&str> = listed["replays"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["ref"].as_str().unwrap())
+        .collect();
+    assert_eq!(refs.len(), 2, "{listed}");
+    assert!(
+        !refs.contains(&format!("task:{}:1", tasks[0]).as_str()),
+        "the oldest stayed: {refs:?}"
+    );
+    let newest = format!("task:{}:1", tasks[2]);
+    assert!(refs.contains(&newest.as_str()), "{refs:?}");
+
+    // What is kept has no secret value, is private, and says what it is.
+    let text =
+        std::fs::read_to_string(transcripts.join(format!("{}-1.replay.jsonl", tasks[2]))).unwrap();
+    assert!(!text.contains(secret), "the secret is in the recording");
+    assert!(text.contains("[secret:API_TOKEN]"), "{text}");
+    let header: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert_eq!(
+        (
+            header["atlas_replay"].clone(),
+            header["body"].clone(),
+            header["origin"].clone()
+        ),
+        (json!(1), json!("claude-stream"), json!("recorded"))
+    );
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(transcripts.join(format!("{}-1.replay.jsonl", tasks[2])))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    // It plays back: a dry run of the recording decides the calls it holds, under a rule the owner is trying.
+    let report = client
+        .call(
+            "crew_dry_run",
+            json!({"crewmate": id, "replay_ref": newest, "policy": [deny_push()]}),
+        )
+        .await
+        .unwrap();
+    let steps = report["steps"].as_array().unwrap();
+    let push = steps
+        .iter()
+        .find(|s| s["input"] == "git push origin HEAD")
+        .unwrap();
+    assert_eq!(
+        (
+            push["decision"]["decision"].as_str(),
+            push["changed"].as_bool()
+        ),
+        (Some("deny"), Some(true))
+    );
+    assert_eq!(report["replay"]["origin"], "recorded");
+    assert!(
+        !report.to_string().contains(secret),
+        "a report carries what a tool printed"
+    );
+    let audit = client
+        .call("crewmate_audit", json!({"id": id, "kind": "dry_run"}))
+        .await
+        .unwrap();
+    assert_eq!(audit["entries"].as_array().unwrap().len(), 1, "{audit}");
+
+    contract_fixture(&report, &listed);
+
+    // Deleted with the crewmate.
+    client
+        .call("crewmate_delete", json!({"id": id}))
+        .await
+        .unwrap();
+    assert!(
+        !transcripts.exists(),
+        "the recordings outlived the crewmate"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+fn tool(name: &str, input: Value, output: &str) -> Value {
+    json!({"tool": name, "input": input, "output": output})
+}
+
+/// What the desktop and the phone read: the real serializer's `crew_dry_run` and `crew_replays` replies, with what changes
+/// from run to run (ids, times, sizes) fixed.
+fn contract_fixture(report: &Value, replays: &Value) {
+    let mut report = report.clone();
+    report["id"] = json!("dr_fixture");
+    for s in report["steps"].as_array_mut().unwrap() {
+        if s.get("task").is_some() {
+            s["task"] = json!("t_fixture");
+        }
+        if s.get("action_hash").is_some() {
+            s["action_hash"] = json!("hash_fixture");
+        }
+    }
+    report["replay"]["ref"] = json!("task:t_fixture:1");
+    let mut replays = replays.clone();
+    for (i, r) in replays["replays"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        *r = json!({"ref": format!("task:t_fixture{i}:1"), "file": format!("t_fixture{i}-1.replay.jsonl"), "bytes": 1000, "modified": 1_800_000_000});
+    }
+    let fixture = json!({"report": report, "replays": replays});
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/mobile/test/fixtures/crew_dry_run.json");
+    let live = serde_json::to_string_pretty(&fixture).unwrap();
+    if std::env::var("UPDATE_FIXTURES").is_ok() {
+        std::fs::write(&path, live + "\n").unwrap();
+    } else {
+        let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
+            "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::dry_run",
+        ))
+        .unwrap();
+        assert_eq!(
+            stored, fixture,
+            "the fixture is out of date: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::dry_run"
+        );
+    }
+}
+
+#[test]
+fn the_new_commands_have_their_phone_scopes_and_a_crewmate_connection_is_refused() {
+    use crate::mobile::{Scope, required_scope};
+    let cmd = |name: &str, args: Value| {
+        serde_json::from_value::<crate::protocol::HostCmd>(json!({"cmd": name, "args": args}))
+            .unwrap()
+    };
+    assert_eq!(
+        required_scope(&cmd(
+            "crew_dry_run",
+            json!({"crewmate": "c", "replay": "x"})
+        )),
+        Ok(Scope::Read)
+    );
+    assert_eq!(
+        required_scope(&cmd("crew_replays", json!({"crewmate": "c"}))),
+        Ok(Scope::Read)
+    );
+    assert!(
+        required_scope(&cmd(
+            "crewmate_recording_set",
+            json!({"id": "c", "enabled": true})
+        ))
+        .is_err(),
+        "recording is not set from a phone"
+    );
+}

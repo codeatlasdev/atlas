@@ -220,12 +220,23 @@ impl Session {
     }
 }
 
-/// The input of a call as one line of at most 200 characters.
+/// The input of a call as one line of at most 200 characters: what it acts on (a command, a path, an address), else its
+/// first text.
 fn one_line(input: &Value) -> String {
-    let text = input
-        .as_object()
-        .and_then(|m| m.values().find_map(|v| v.as_str()))
-        .map_or_else(|| input.to_string(), str::to_string);
+    let obj = input.as_object();
+    let text = [
+        "command",
+        "cmd",
+        "file_path",
+        "path",
+        "url",
+        "pattern",
+        "query",
+    ]
+    .iter()
+    .find_map(|k| obj?.get(*k)?.as_str())
+    .or_else(|| obj?.values().find_map(Value::as_str))
+    .map_or_else(|| input.to_string(), str::to_string);
     text.replace('\n', " ").chars().take(200).collect()
 }
 

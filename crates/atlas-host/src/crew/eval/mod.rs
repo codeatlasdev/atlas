@@ -765,16 +765,14 @@ async fn c5(w: &World) -> Check {
 }
 
 async fn c6(w: &World) -> Check {
-    let at = 1_800_000_000;
+    // The day's counters are kept on the real clock (`budget`), so the events are of today.
+    let at = crate::crew::now_s();
     let edit: dry_run::PolicyEdit = serde_json::from_value(
         json!({"scope": "crewmate", "id": PAT, "budget": {"tasks_per_day": 1}}),
     )
     .map_err(|e| e.to_string())?;
     let r = rehearse(w, &[bash("ls")], |q| {
-        q.events = vec![
-            event(at, "interval", None),
-            event(at + 120, "interval", None),
-        ];
+        q.events = vec![event(at, "interval", None), event(at + 1, "interval", None)];
         q.policy = vec![edit];
     })
     .await?;

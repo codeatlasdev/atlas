@@ -43,6 +43,14 @@ pub(crate) struct Missing {
 }
 
 impl Profile {
+    /// The `gate`, when it starts with `atlas run` (`atlas run --heavy -- bun run check`): the `gate` tool already runs
+    /// the gate through the heavy queue, so the wrapper is refused and not run twice.
+    pub(crate) fn queued_gate(&self) -> Option<&str> {
+        let gate = self.gate.as_deref()?;
+        let mut words = gate.split_whitespace();
+        (words.next() == Some("atlas") && words.next() == Some("run")).then_some(gate)
+    }
+
     /// The `toolchain` entries whose program is in none of the directories of `path`, in the profile's order.
     pub(crate) fn missing_tools(&self, path: &OsStr) -> Vec<Missing> {
         self.toolchain

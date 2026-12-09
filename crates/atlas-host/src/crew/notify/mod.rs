@@ -262,7 +262,7 @@ pub(crate) struct Notifier {
     state: Mutex<State>,
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl Notifier {
     /// Reports counted into open windows, and keys held by quiet hours: what a test waits on instead of a pause.
     pub(crate) fn waiting(&self) -> (u32, usize) {

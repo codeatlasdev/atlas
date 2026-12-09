@@ -187,7 +187,7 @@ impl State {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl State {
     /// How many reports are counted into open windows, and how many keys quiet hours hold.
     pub(super) fn waiting(&self) -> (u32, usize) {

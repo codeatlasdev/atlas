@@ -209,7 +209,7 @@ fn partial_text(line: &str) -> Option<Partial> {
 
 /// [`partial_text`] as a test reads it: `None` for a line that is not a partial message, `Some(None)` for one that is
 /// said as nothing, `Some(Some(text))` for text.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) fn partial_text_for_test(line: &str) -> Option<Option<String>> {
     partial_text(line).map(|p| match p {
         Partial::Delta(t) => Some(t),

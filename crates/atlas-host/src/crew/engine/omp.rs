@@ -150,7 +150,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
 }
 
 /// [`drive_rpc`] with only a text sink, for a test of what the engine says of the reply.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) async fn drive_rpc_for_test(
     stdin: &mut (impl tokio::io::AsyncWrite + Unpin),
     stdout: impl tokio::io::AsyncRead + Unpin,

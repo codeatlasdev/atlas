@@ -148,9 +148,8 @@ async fn prepare_work_dir(
     let dir = if let Some(proj) = &crewmate.project {
         // Not checked out yet (a first task, or one sent while the background clone runs): say so on the task.
         let iso = hub.crew.store.isolated(&crewmate.id);
-        let resume = task.resumed
-            || super::recover::recovered_wait(task)
-            || super::suspend::is_resume(task);
+        let resume =
+            task.resumed || super::recover::recovered_wait(task) || super::suspend::is_resume(task);
         // The crewmate's own tree, and the task's: the same, unless the crewmate runs several tasks at once (#802), when
         // each works in a worktree of its own. A task that already has one keeps it (a restart); a resumed task that
         // has none was started in the crewmate's tree and finishes there.

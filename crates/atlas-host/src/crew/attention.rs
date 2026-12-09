@@ -109,7 +109,10 @@ fn card(action: &TaskAction) -> (&'static str, Value) {
         // A suspended call is listed once, as the held call it is (`held_calls`), and answered with `agent_approve`.
         TaskAction::Approval { req, .. } => (
             "approval",
-            answer_via("agent_approve", json!({ "req": req, "values": ["allow", "deny"] })),
+            answer_via(
+                "agent_approve",
+                json!({ "req": req, "values": ["allow", "deny"] }),
+            ),
         ),
     }
 }

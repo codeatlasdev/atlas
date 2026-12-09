@@ -263,7 +263,6 @@ pub(crate) fn expired(store: &CrewStore, crewmate: &str, held: &Held, reason: &s
     append(store, crewmate, m);
 }
 
-
 /// The run ended and the call waits with nothing running (`crew::suspend`): `engine` is the engine kind whose session
 /// is pinned.
 pub(crate) fn suspended(store: &CrewStore, crewmate: &str, held: &Held, engine: &str) {

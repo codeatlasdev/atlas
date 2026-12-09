@@ -522,9 +522,15 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        let (reply, session_file, _) = drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), &crate::crew::engine::TurnCancel::new())
-            .await
-            .unwrap();
+        let (reply, session_file, _) = drive_rpc(
+            &mut stdin,
+            STREAM.as_bytes(),
+            "go",
+            Some(&sink),
+            &crate::crew::engine::TurnCancel::new(),
+        )
+        .await
+        .unwrap();
         assert_eq!(reply, "Done. All tests pass.");
         assert_eq!(session_file.as_deref(), Some("/s.jsonl"));
         let seen = seen.into_inner().unwrap();
@@ -555,9 +561,15 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), &crate::crew::engine::TurnCancel::new())
-            .await
-            .unwrap();
+        drive_rpc(
+            &mut stdin,
+            STREAM.as_bytes(),
+            "go",
+            Some(&sink),
+            &crate::crew::engine::TurnCancel::new(),
+        )
+        .await
+        .unwrap();
         let ran = tape.of("t1");
         assert_eq!(ran.len(), 2, "the read is no command: {ran:?}");
         let (kept, removed) = guard_strip_unproven("All tests pass.", &ran);

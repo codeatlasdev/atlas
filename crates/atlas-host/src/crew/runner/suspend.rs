@@ -514,7 +514,10 @@ fn answered(
     let payload = payload_of(&card.tool, &card.input);
     let mut allow = a.allow;
     let mut source = a.source.to_string();
-    let mut rule = woken.as_ref().map(|h| h.id.clone()).or_else(|| card.rule_id().map(str::to_string));
+    let mut rule = woken
+        .as_ref()
+        .map(|h| h.id.clone())
+        .or_else(|| card.rule_id().map(str::to_string));
     // A person who allows a call a day later is allowing it under today's rules.
     if a.allow && a.source == "person" {
         let now = approval::classify_pane(hub, &pane, &payload);
@@ -645,8 +648,16 @@ fn ask_again(
         return Next::Done;
     };
     hub.agents.finish(prompt, &None);
-    approval_records::expired(&hub.crew.store, crewmate_id, &card.held(&task.id), "reclassified");
-    let rule_id = rule.as_ref().and_then(|r| r["id"].as_str()).map(str::to_string);
+    approval_records::expired(
+        &hub.crew.store,
+        crewmate_id,
+        &card.held(&task.id),
+        "reclassified",
+    );
+    let rule_id = rule
+        .as_ref()
+        .and_then(|r| r["id"].as_str())
+        .map(str::to_string);
     let line = Held {
         id: &new.req,
         task: &task.id,
@@ -697,7 +708,12 @@ fn expire(hub: &Arc<Hub>, crewmate_id: &str, task: &Task, prompt: &Prompt) {
         return;
     };
     let pane = pane::key(crewmate_id, &task.id);
-    approval_records::expired(&hub.crew.store, crewmate_id, &card.held(&task.id), "timeout");
+    approval_records::expired(
+        &hub.crew.store,
+        crewmate_id,
+        &card.held(&task.id),
+        "timeout",
+    );
     let d = ApprovalDecision {
         allow: false,
         source: "timeout".into(),
@@ -718,7 +734,11 @@ fn expire(hub: &Arc<Hub>, crewmate_id: &str, task: &Task, prompt: &Prompt) {
             source: "none".into(),
         },
     );
-    hub.broadcast(events::approval_unanswered(crewmate_id, &task.id, &card.tool));
+    hub.broadcast(events::approval_unanswered(
+        crewmate_id,
+        &task.id,
+        &card.tool,
+    ));
     super::release_queue(hub, crewmate_id, &task.id);
     let Ok(crewmate) = hub.crew.store.load_crewmate(crewmate_id) else {
         return;
@@ -751,7 +771,12 @@ pub(crate) fn cancel_card(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
         return false;
     };
     hub.agents.forget(&card.req);
-    approval_records::expired(&hub.crew.store, crewmate_id, &card.held(task_id), "cancelled");
+    approval_records::expired(
+        &hub.crew.store,
+        crewmate_id,
+        &card.held(task_id),
+        "cancelled",
+    );
     super::release_queue(hub, crewmate_id, task_id);
     let ended = hub.crew.store.update_task(crewmate_id, task_id, |t| {
         t.state = TaskState::Cancelled;
@@ -759,9 +784,7 @@ pub(crate) fn cancel_card(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
         t.run.waiting_on = None;
         Ok(())
     });
-    hub.crew
-        .approvals
-        .forget(&pane::key(crewmate_id, &task.id));
+    hub.crew.approvals.forget(&pane::key(crewmate_id, &task.id));
     if let Ok(Some((t, ()))) = ended {
         audit_task(hub, crewmate_id, "task_finished", &t);
         hub.broadcast_task(crewmate_id, &t);
@@ -885,7 +908,10 @@ pub(super) fn resume_from_card(hub: &Hub, crewmate: &Crewmate, task: &mut Task) 
                 tool: tool.clone(),
                 action_hash,
                 rail,
-                rule: rule.as_ref().and_then(|r| r["id"].as_str()).map(str::to_string),
+                rule: rule
+                    .as_ref()
+                    .and_then(|r| r["id"].as_str())
+                    .map(str::to_string),
                 by: d.by.clone(),
             },
         );

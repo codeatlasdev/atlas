@@ -470,7 +470,8 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                 runner.worker_active = false;
                 return;
             }
-            if !runner.queue.is_empty() && runner.running.len() < at_once && runner.holds.is_empty() {
+            if !runner.queue.is_empty() && runner.running.len() < at_once && runner.holds.is_empty()
+            {
                 let t = runner.queue.pop_front().expect("queue is not empty");
                 runner.running.push(t.id.clone());
                 if t.origin() != crate::crew::policy::Origin::Owner {

@@ -63,20 +63,22 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
 
 /// What both commands reply: the file's rules as stored, the shipped defaults, the files that exist.
 fn reply(hub: &Hub, scope: &Scope) -> Value {
-    let (rules, grant_ttl, notify, budget, delegation, approvals, error) = match hub.crew.policy.load(scope) {
-        policy::Loaded::Missing => (vec![], None, None, None, None, None, None),
-        policy::Loaded::Ok(f) => (
-            f.rules,
-            f.grant_ttl_minutes,
-            f.notify,
-            f.budget,
-            f.delegation,
-            f.approvals,
-            None,
-        ),
-        policy::Loaded::Unreadable(e) => (vec![], None, None, None, None, None, Some(e)),
-    };
-    let approvals = serde_json::to_value(approvals.unwrap_or_default()).unwrap_or_else(|_| json!({}));
+    let (rules, grant_ttl, notify, budget, delegation, approvals, error) =
+        match hub.crew.policy.load(scope) {
+            policy::Loaded::Missing => (vec![], None, None, None, None, None, None),
+            policy::Loaded::Ok(f) => (
+                f.rules,
+                f.grant_ttl_minutes,
+                f.notify,
+                f.budget,
+                f.delegation,
+                f.approvals,
+                None,
+            ),
+            policy::Loaded::Unreadable(e) => (vec![], None, None, None, None, None, Some(e)),
+        };
+    let approvals =
+        serde_json::to_value(approvals.unwrap_or_default()).unwrap_or_else(|_| json!({}));
     let notify = serde_json::to_value(notify.unwrap_or_default()).unwrap_or_else(|_| json!({}));
     let budget =
         serde_json::to_value(budget.map(|b| *b).unwrap_or_default()).unwrap_or_else(|_| json!({}));
@@ -308,30 +310,40 @@ pub(crate) fn set(
     };
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
     let mut file = rule::File::new(new);
-    let (old, was, was_ttl, was_notify, was_budget, was_delegation, old_egress, old_sandbox, was_approvals) =
-        match hub.crew.policy.load(&scope) {
-            policy::Loaded::Ok(f) => (
-                f.rules,
-                f.allow_unattended_engines,
-                f.grant_ttl_minutes,
-                f.notify,
-                f.budget,
-                f.delegation,
-                f.egress,
-                f.capture_sandbox,
-                f.approvals,
-            ),
-            // Missing, or unreadable and about to be replaced.
-            _ => (vec![], false, None, None, None, None, None, None, None),
-        };
-    // Likewise how a held call waits; `{}` goes back to the defaults.
-    file.approvals = match approvals {
-        None => was_approvals.clone(),
-        Some(v) => Some(serde_json::from_value::<rule::Approvals>(v).map_err(|e| {
-            Failure::from(invalid_argument("approvals", "invalid", e.to_string()))
-        })?)
-        .filter(|a| *a != rule::Approvals::default()),
+    let (
+        old,
+        was,
+        was_ttl,
+        was_notify,
+        was_budget,
+        was_delegation,
+        old_egress,
+        old_sandbox,
+        was_approvals,
+    ) = match hub.crew.policy.load(&scope) {
+        policy::Loaded::Ok(f) => (
+            f.rules,
+            f.allow_unattended_engines,
+            f.grant_ttl_minutes,
+            f.notify,
+            f.budget,
+            f.delegation,
+            f.egress,
+            f.capture_sandbox,
+            f.approvals,
+        ),
+        // Missing, or unreadable and about to be replaced.
+        _ => (vec![], false, None, None, None, None, None, None, None),
     };
+    // Likewise how a held call waits; `{}` goes back to the defaults.
+    file.approvals =
+        match approvals {
+            None => was_approvals.clone(),
+            Some(v) => Some(serde_json::from_value::<rule::Approvals>(v).map_err(|e| {
+                Failure::from(invalid_argument("approvals", "invalid", e.to_string()))
+            })?)
+            .filter(|a| *a != rule::Approvals::default()),
+        };
     // Left out, they stay as they were: a client that edits rules does not loosen the browser's sandbox or lift the
     // owner's network rules.
     file.capture_sandbox = capture_sandbox.or(old_sandbox);

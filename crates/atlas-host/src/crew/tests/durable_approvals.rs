@@ -136,7 +136,10 @@ impl Rig {
                 return t;
             }
             assert!(
-                matches!(t["state"].as_str(), Some("queued" | "running" | "waiting_action")),
+                matches!(
+                    t["state"].as_str(),
+                    Some("queued" | "running" | "waiting_action")
+                ),
                 "the task ended instead of suspending: {t}"
             );
             assert!(
@@ -229,14 +232,24 @@ async fn an_approval_answered_a_day_later_resumes_the_task_and_nothing_runs_mean
 
     // The crewmate is not blocked: another task of it runs, in a work tree of its own, and finishes.
     let b = rig.send("TASK-B").await;
-    wait_task_state(&rig.client, &rig.crewmate, &b, "done", atlas_core::scaling::HANG).await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &b,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
     let runs = rig.runs();
     let b_run = runs.iter().find(|r| r[0] == "b").expect("task b ran");
     assert!(
         b_run[3].contains("/tasks/"),
         "the second task takes a tree of its own, the suspended one keeps the crewmate's: {b_run:?}"
     );
-    assert_eq!(b_run[2], "", "and its own session, not the suspended one's: {b_run:?}");
+    assert_eq!(
+        b_run[2], "",
+        "and its own session, not the suspended one's: {b_run:?}"
+    );
     assert_eq!(
         rig.task(&a).await["state"],
         "waiting_action",
@@ -246,11 +259,29 @@ async fn an_approval_answered_a_day_later_resumes_the_task_and_nothing_runs_mean
     // A day later the owner allows it: the task continues the pinned session and the call runs.
     hub_of(&rig.dir).await.crew.approvals.skew_clock(24 * 3600);
     rig.answer(true).await;
-    let done = wait_task_state(&rig.client, &rig.crewmate, &a, "done", atlas_core::scaling::HANG).await;
-    assert_eq!(done["restarts"], Value::Null, "a resume is not a restart: {done}");
+    let done = wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    assert_eq!(
+        done["restarts"],
+        Value::Null,
+        "a resume is not a restart: {done}"
+    );
     let runs = rig.runs();
-    let resumed = runs.iter().filter(|r| r[0] == "a").nth(1).expect("task a ran again");
-    assert_eq!(resumed[2], "sess-a", "the pinned session continues: {runs:?}");
+    let resumed = runs
+        .iter()
+        .filter(|r| r[0] == "a")
+        .nth(1)
+        .expect("task a ran again");
+    assert_eq!(
+        resumed[2], "sess-a",
+        "the pinned session continues: {runs:?}"
+    );
     let out = std::fs::read_to_string(Path::new(&resumed[3]).join("README.md")).unwrap();
     assert!(out.contains("r15"), "the allowed call ran: {out}");
     let prompt = std::fs::read_to_string(
@@ -258,7 +289,12 @@ async fn an_approval_answered_a_day_later_resumes_the_task_and_nothing_runs_mean
             .unwrap()
             .filter_map(Result::ok)
             .map(|e| e.path())
-            .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("prompt-a-"))
+            .filter(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("prompt-a-")
+            })
             .max()
             .unwrap(),
     )
@@ -268,10 +304,16 @@ async fn an_approval_answered_a_day_later_resumes_the_task_and_nothing_runs_mean
     let suspended = rig.audit("approval_suspended").await;
     assert_eq!(suspended.len(), 1, "{suspended:?}");
     let decided = rig.audit("approval_decision").await;
-    let d = decided.iter().find(|e| e["suspended"] == true).expect("the answer is audited");
+    let d = decided
+        .iter()
+        .find(|e| e["suspended"] == true)
+        .expect("the answer is audited");
     assert_eq!(d["decision"], "allow", "{d}");
     assert_eq!(d["source"], "person", "{d}");
-    assert!(d["wait_ms"].as_u64().unwrap() >= 24 * 3600 * 1000, "the wait is the whole day: {d}");
+    assert!(
+        d["wait_ms"].as_u64().unwrap() >= 24 * 3600 * 1000,
+        "the wait is the whole day: {d}"
+    );
     assert_eq!(rig.audit("approval_resumed").await.len(), 1);
     assert_eq!(rig.audit("approval_ticket_used").await.len(), 1);
     rig.finish().await;
@@ -289,10 +331,16 @@ async fn the_answer_covers_only_the_call_that_was_shown() {
 
     // The resumed turn asks to run another command: it is a new question, suspended again.
     let second = rig.suspended(&a, Some(&req)).await;
-    assert_eq!(second["action"]["tool_input"]["command"], "echo changed >> README.md", "{second}");
+    assert_eq!(
+        second["action"]["tool_input"]["command"], "echo changed >> README.md",
+        "{second}"
+    );
     let runs = rig.runs();
     let readme = std::fs::read_to_string(Path::new(&runs[0][3]).join("README.md")).unwrap();
-    assert!(!readme.contains("r15") && !readme.contains("changed"), "nothing ran on the old answer: {readme}");
+    assert!(
+        !readme.contains("r15") && !readme.contains("changed"),
+        "nothing ran on the old answer: {readme}"
+    );
     assert_eq!(rig.audit("approval_ticket_used").await.len(), 0);
     let unused = rig.audit("approval_ticket_unused").await;
     assert_eq!(unused.len(), 1, "{unused:?}");
@@ -309,11 +357,26 @@ async fn an_unanswered_approval_ends_the_task_with_a_named_error() {
     let hub = hub_of(&rig.dir).await;
     hub.crew.approvals.skew_clock(2 * 3600);
     hub.crew.approvals.skew_wake();
-    let t = wait_task_state(&rig.client, &rig.crewmate, &a, "failed", atlas_core::scaling::HANG).await;
+    let t = wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "failed",
+        atlas_core::scaling::HANG,
+    )
+    .await;
     assert_eq!(t["error_code"], "crew.approval.expired", "{t}");
     let d = rig.audit("approval_decision").await;
-    assert!(d.iter().any(|e| e["source"] == "timeout" && e["decision"] == "deny"), "{d:?}");
-    assert_eq!(rig.pending().await, Value::Null, "nothing is left to answer");
+    assert!(
+        d.iter()
+            .any(|e| e["source"] == "timeout" && e["decision"] == "deny"),
+        "{d:?}"
+    );
+    assert_eq!(
+        rig.pending().await,
+        Value::Null,
+        "nothing is left to answer"
+    );
     rig.finish().await;
 }
 
@@ -331,13 +394,31 @@ async fn a_deny_rule_written_while_suspended_denies_the_call_and_names_the_rule(
         )
         .await
         .unwrap();
-    wait_task_state(&rig.client, &rig.crewmate, &a, "done", atlas_core::scaling::HANG).await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
     let runs = rig.runs();
     let readme = std::fs::read_to_string(Path::new(&runs[0][3]).join("README.md")).unwrap();
-    assert!(!readme.contains("r15"), "the denied call did not run: {readme}");
+    assert!(
+        !readme.contains("r15"),
+        "the denied call did not run: {readme}"
+    );
     let d = rig.audit("approval_decision").await;
     let e = d.iter().find(|e| e["suspended"] == true).expect("audited");
-    assert_eq!((e["decision"].as_str(), e["source"].as_str(), e["rule"].as_str()), (Some("deny"), Some("policy"), Some("no-echo")), "{e}");
+    assert_eq!(
+        (
+            e["decision"].as_str(),
+            e["source"].as_str(),
+            e["rule"].as_str()
+        ),
+        (Some("deny"), Some("policy"), Some("no-echo")),
+        "{e}"
+    );
     assert!(rig.audit("approval_ticket_used").await.is_empty());
     rig.finish().await;
 }
@@ -353,16 +434,29 @@ async fn a_restart_while_suspended_keeps_the_call_and_the_answer_still_resumes()
     rig.client = daemon(&rig.dir).await;
 
     let p = rig.pending().await;
-    assert_eq!(p["req"], card["action"]["req"], "the same request id: old buttons still answer");
+    assert_eq!(
+        p["req"], card["action"]["req"],
+        "the same request id: old buttons still answer"
+    );
     assert_eq!(p["suspended"], true, "{p}");
-    assert_eq!(p["expires_at"], card["action"]["expires_at"], "the expiry is not renewed: {p}");
+    assert_eq!(
+        p["expires_at"], card["action"]["expires_at"],
+        "the expiry is not renewed: {p}"
+    );
     let t = rig.task(&a).await;
     assert_eq!(t["state"], "waiting_action", "{t}");
     assert!(t["restarts"].is_null(), "nothing was interrupted: {t}");
     assert_eq!(rig.runs().len(), 1, "nothing ran again by itself");
 
     rig.answer(true).await;
-    wait_task_state(&rig.client, &rig.crewmate, &a, "done", atlas_core::scaling::HANG).await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
     let runs = rig.runs();
     assert_eq!(runs[1][2], "sess-a", "{runs:?}");
     rig.finish().await;
@@ -401,9 +495,10 @@ fn a_task_line_an_older_hostd_cannot_read_leaves_the_record_before_it() {
         code: "crew.approval.suspended".into(),
         reason: "r".into(),
     });
-    let line = serde_json::to_string(&t)
-        .unwrap()
-        .replace(r#""kind":"approval""#, r#""kind":"approval_from_the_future""#);
+    let line = serde_json::to_string(&t).unwrap().replace(
+        r#""kind":"approval""#,
+        r#""kind":"approval_from_the_future""#,
+    );
     assert!(line.contains("approval_from_the_future"), "{line}");
     use std::io::Write;
     let mut f = std::fs::OpenOptions::new()
@@ -416,7 +511,9 @@ fn a_task_line_an_older_hostd_cannot_read_leaves_the_record_before_it() {
     assert_eq!(read[0].state, TaskState::Running);
     assert!(read[0].action.is_none());
     assert!(
-        std::fs::read_to_string(store.tasks_path(id)).unwrap().contains("approval_from_the_future"),
+        std::fs::read_to_string(store.tasks_path(id))
+            .unwrap()
+            .contains("approval_from_the_future"),
         "the line stays in the file for the hostd that knows it"
     );
 }
@@ -426,7 +523,11 @@ fn a_task_line_an_older_hostd_cannot_read_leaves_the_record_before_it() {
 // (`--resume <session file>`) with the owner's decision in the prompt.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_omp_run_ends_at_a_held_call_and_continues_its_session_after_the_answer() {
-    if std::process::Command::new("node").arg("--version").output().is_err() {
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
         eprintln!("SKIP: node is not installed, the fake omp cannot run the real extension");
         return;
     }
@@ -465,7 +566,10 @@ async fn an_omp_run_ends_at_a_held_call_and_continues_its_session_after_the_answ
         .unwrap();
     let id = v["id"].as_str().unwrap().to_string();
     let v = client
-        .call("crewmate_task", json!({"id": id, "prompt": "go", "source": "test"}))
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "go", "source": "test"}),
+        )
         .await
         .unwrap();
     let task = v["task"]["id"].as_str().unwrap().to_string();
@@ -476,7 +580,10 @@ async fn an_omp_run_ends_at_a_held_call_and_continues_its_session_after_the_answ
         if t["state"] == "waiting_action" && t["action"]["kind"] == "approval" {
             break t;
         }
-        assert!(start.elapsed() < atlas_core::scaling::HANG, "never suspended: {t}");
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "never suspended: {t}"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
     assert_eq!(card["action"]["session"]["file"], "/s.jsonl", "{card}");
@@ -492,14 +599,22 @@ async fn an_omp_run_ends_at_a_held_call_and_continues_its_session_after_the_answ
         .await
         .unwrap();
     let done = wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
-    assert!(done["result"].as_str().unwrap().contains("ran: echo hi"), "{done}");
+    assert!(
+        done["result"].as_str().unwrap().contains("ran: echo hi"),
+        "{done}"
+    );
     let args = std::fs::read_to_string(tmp.path().join("args")).unwrap();
     let runs: Vec<&str> = args.lines().collect();
     assert_eq!(runs.len(), 2, "{args}");
     assert!(!runs[0].contains("--resume"), "{args}");
-    assert!(runs[1].contains("--resume /s.jsonl"), "the pinned session continues: {args}");
     assert!(
-        std::fs::read_to_string(&prompt_file).unwrap().contains("the owner allowed it"),
+        runs[1].contains("--resume /s.jsonl"),
+        "the pinned session continues: {args}"
+    );
+    assert!(
+        std::fs::read_to_string(&prompt_file)
+            .unwrap()
+            .contains("the owner allowed it"),
         "the agent is told what the owner decided"
     );
     client.call("shutdown", json!({})).await.ok();

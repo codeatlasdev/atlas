@@ -452,7 +452,16 @@ impl AgentHub {
         rule: Option<Value>,
         extra: Option<Value>,
     ) -> Option<Prompt> {
-        self.open_as(None, pane, agent, payload, someone_can_answer, rail, rule, extra)
+        self.open_as(
+            None,
+            pane,
+            agent,
+            payload,
+            someone_can_answer,
+            rail,
+            rule,
+            extra,
+        )
     }
 
     /// [`open`](Self::open) under the request id `req`: a prompt that was open before a restart, announced again with
@@ -518,7 +527,10 @@ impl AgentHub {
     /// Wait up to `wait` for the answer to `prompt` and announce how it ended (`agent_approval_done`). `None`:
     /// nobody answered in time.
     pub async fn wait(&self, mut prompt: Prompt, wait: Duration) -> Option<Answer> {
-        let res = tokio::time::timeout(wait, prompt.answer()).await.ok().flatten();
+        let res = tokio::time::timeout(wait, prompt.answer())
+            .await
+            .ok()
+            .flatten();
         self.finish(&prompt, &res);
         res
     }

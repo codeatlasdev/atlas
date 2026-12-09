@@ -431,9 +431,18 @@ fn approvals_defaults_and_what_the_crews_file_says() {
     assert_eq!((a.after.as_secs(), a.expires.as_secs()), (0, 5 * 3600));
 
     for bad in [
-        Approvals { suspend_after_s: Some(rule::SUSPEND_AFTER_MAX + 1), ..Default::default() },
-        Approvals { expires_hours: Some(0), ..Default::default() },
-        Approvals { expires_hours: Some(rule::EXPIRES_MAX + 1), ..Default::default() },
+        Approvals {
+            suspend_after_s: Some(rule::SUSPEND_AFTER_MAX + 1),
+            ..Default::default()
+        },
+        Approvals {
+            expires_hours: Some(0),
+            ..Default::default()
+        },
+        Approvals {
+            expires_hours: Some(rule::EXPIRES_MAX + 1),
+            ..Default::default()
+        },
     ] {
         let mut f = File::new(vec![]);
         f.approvals = Some(bad);

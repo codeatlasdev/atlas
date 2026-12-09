@@ -638,16 +638,30 @@ impl State {
 
     /// Give the resumed turn of `pane` the ticket of the call the owner allowed.
     pub(crate) fn give_ticket(&self, pane: &str, ticket: Ticket) {
-        self.tickets.lock().entry(pane.to_string()).or_default().push(ticket);
+        self.tickets
+            .lock()
+            .entry(pane.to_string())
+            .or_default()
+            .push(ticket);
     }
 
     /// Use the ticket of `pane` that covers this call: the same tool and `action_hash`, held by the same rail or rule it
     /// was allowed under. One use.
-    pub(crate) fn take_ticket(&self, pane: &str, tool: &str, hash: &str, rail: Option<&str>, rule: Option<&str>) -> Option<Ticket> {
+    pub(crate) fn take_ticket(
+        &self,
+        pane: &str,
+        tool: &str,
+        hash: &str,
+        rail: Option<&str>,
+        rule: Option<&str>,
+    ) -> Option<Ticket> {
         let mut all = self.tickets.lock();
         let list = all.get_mut(pane)?;
         let i = list.iter().position(|t| {
-            t.tool == tool && t.action_hash == hash && t.rail.as_deref() == rail && t.rule.as_deref() == rule
+            t.tool == tool
+                && t.action_hash == hash
+                && t.rail.as_deref() == rail
+                && t.rule.as_deref() == rule
         })?;
         Some(list.remove(i))
     }
@@ -1034,8 +1048,8 @@ pub(crate) async fn decide(
             let created_at = now_s();
             // A call of an engine turn may end the run and wait with nothing running (`runner::suspend`).
             let cfg = hub.crew.policy.approvals();
-            let suspendable = cfg.suspend
-                && super::runner::suspend::can_suspend(hub, agent, pane, payload);
+            let suspendable =
+                cfg.suspend && super::runner::suspend::can_suspend(hub, agent, pane, payload);
             // Nobody can answer now: the run ends at once instead of the call being denied.
             let nobody = suspendable && !can_approve && !hub.agents.crewmate_can_answer(pane);
             let expires_at = created_at
@@ -1059,14 +1073,16 @@ pub(crate) async fn decide(
                 can_approve || suspendable,
                 rail,
                 rule.as_ref().map(Hit::event),
-                Some(approval_records::event_fields(&approval_records::EventFields {
-                    action_hash: &hash,
-                    expires_at,
-                    created_at,
-                    reasked_of: reasked.as_deref(),
-                    suspendable,
-                    suspended: false,
-                })),
+                Some(approval_records::event_fields(
+                    &approval_records::EventFields {
+                        action_hash: &hash,
+                        expires_at,
+                        created_at,
+                        reasked_of: reasked.as_deref(),
+                        suspendable,
+                        suspended: false,
+                    },
+                )),
             ) else {
                 // Nobody is there to ask. A rail or a rule refused it on its own; otherwise nobody answered.
                 let source = match (rail, &rule) {
@@ -1230,7 +1246,14 @@ pub(crate) async fn decide(
                     // A rule is not a grant's to skip: the same call asks again.
                     if a.allow && a.scope == ApproveScope::Task && rail.is_none() && rule.is_none()
                     {
-                        install_grant(hub, pane, &crewmate_id, &tool, &payload["tool_input"], &a.by);
+                        install_grant(
+                            hub,
+                            pane,
+                            &crewmate_id,
+                            &tool,
+                            &payload["tool_input"],
+                            &a.by,
+                        );
                     }
                     record(
                         a.allow,
@@ -1338,11 +1361,20 @@ fn ticket_for(hub: &Hub, pane: &str, tool: &str, payload: &Value, auto: &Auto) -
         _ => return None,
     };
     let hash = action_hash_of(hub, pane, tool, &payload["tool_input"]);
-    hub.crew.approvals.take_ticket(pane, tool, &hash, rail, rule)
+    hub.crew
+        .approvals
+        .take_ticket(pane, tool, &hash, rail, rule)
 }
 
 /// "Allow for this task": the same kind of call is covered for the rest of the task, for the grant's time to live.
-pub(crate) fn install_grant(hub: &Hub, pane: &str, crewmate_id: &str, tool: &str, input: &Value, device: &str) {
+pub(crate) fn install_grant(
+    hub: &Hub,
+    pane: &str,
+    crewmate_id: &str,
+    tool: &str,
+    input: &Value,
+    device: &str,
+) {
     hub.crew
         .approvals
         .grants

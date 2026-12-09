@@ -498,3 +498,75 @@ async fn the_team_scope_is_refused_until_teams_exist() {
         .unwrap_err();
     assert_eq!(code_of(&err), "crew.capability.no_teams");
 }
+
+// ── the contract: Rust → Desktop and Mobile, from the real output ───────────
+
+fn write_fixture(rel: &str, name: &str, live: &Value) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(rel)
+        .join(name);
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
+    }
+    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::capabilities")
+    }))
+    .unwrap();
+    assert_eq!(&stored, live, "{name} changed: rerun with UPDATE_FIXTURES=1");
+}
+
+/// The same bytes to both clients.
+fn fixture(name: &str, live: &Value) {
+    write_fixture("../../apps/desktop/src/__fixtures__", name, live);
+    write_fixture("../../apps/mobile/test/fixtures", name, live);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn capability_fixtures_are_real_payloads() {
+    let rig = rig("claude", "bypass").await;
+    add_server(
+        &rig,
+        "my-lin",
+        json!({"get_issue": {"class": "read"}, "create_issue": {"class": "external"}}),
+        false,
+    )
+    .await;
+    add_server(&rig, "docs", json!({}), true).await;
+    rig.client
+        .call(
+            "capability_set",
+            json!({"scope": "crew", "set": [
+                {"id": "no-ui", "effect": "deny", "tools": ["set_ui"], "reason": "no UI work here"},
+                {"id": "docs-for-all", "effect": "allow", "server": "docs"}]}),
+        )
+        .await
+        .unwrap();
+    grant(
+        &rig,
+        json!([allow("allow:my-lin", "my-lin"),
+               {"id": "tool:capture", "effect": "deny", "tools": ["capture"]}]),
+    )
+    .await
+    .unwrap();
+    let list = rig
+        .client
+        .call("capability_list", json!({"crewmate": rig.id}))
+        .await
+        .unwrap();
+    // Ids and times differ by run; the shape does not.
+    let text = list
+        .to_string()
+        .replace(&rig.id, "c1")
+        .replace(&rig.dir.to_string_lossy().to_string(), "/hostd");
+    let mut list: Value = serde_json::from_str(&text).unwrap();
+    for s in list["servers"].as_array_mut().unwrap() {
+        s["created_at"] = json!(1);
+        s["updated_at"] = json!(1);
+    }
+    fixture("capability_list.json", &list);
+    fixture(
+        "capability_changed_event.json",
+        &serde_json::from_str::<Value>(&crate::crew::events::capability_changed("crewmate", Some("c1"))).unwrap(),
+    );
+}

@@ -48,6 +48,16 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q20 | Should a crewmate thread accept client-sent history (AG-UI's model), or only the newest message? | Only the newest message; hostd owns the session. | R10 |
 | Q21 | Should the desktop crew tests keep reading `apps/mobile/test/fixtures`, or should fixtures move to a shared `testdata/` folder? | Move to `testdata/crew/` so every client reads one place. | B6 |
 
+## Audit
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q70 | Who is the trust root of an export: the server's own key (trust on first use, a pin on the owner's machine), or the owner's key only (the server signs nothing)? | Both, in layers: the server key signs every export and head (namespace `atlas-audit`), the owner may countersign with their own key (`--countersign`), and a reviewer who needs more than the server's word asks for the countersigned file. An export is useful with no owner key set up, and a rewrite by someone holding the crew user stays visible against the owner's pin. | R14 |
+| Q71 | Does an export carry the content of the lines, or only an envelope? | Envelope by default (an allowlist of fields: who, what kind, which task and rule, when, hashes), the content with `--with-content`, and a line that matches a secret as it is now is elided in either mode. A leaked secret that was never a known secret is not found by any redaction; the header says `redaction: "exact-values"`. | R14 |
+| Q72 | Is the chain a switch or always on? Does verification fail the server when it breaks? | Always on, no switch (a silent off would be one more way to hide an edit). A broken chain is a report and an exit code, a chip on the desktop and phone, and one durable crew-wide line; it never stops a crewmate or refuses a task. | R14 |
+| Q73 | Does the phone's `mobile/audit.log` (what a paired phone commanded; unbounded, no lock, no `seq`) join the chain? | Yes, in the same PR: it goes through the same writer (one `write` per line under a lock, a `seq`, the same bounds as the crew logs), because "who did what from a phone" is evidence too. Its existing lines are sealed by `audit_chain_started`. If the maintainer prefers a smaller R14, it stays out and the note says so. | R14 |
+| Q74 | Anchor heads outside the machine (a timestamp authority, a public ledger, git notes) so a rewrite by the crew user is detectable without the owner's pin? | No for v1 (a network service and a trust root this baseline avoids). The pin on the owner's machine and the owner countersignature cover it; an anchor is a later option for customers that need to prove a time to a third party. | R14 |
+
 ## Questions the audits could not answer from code
 
 These need a run on a real crew server and are part of E1's checklist:

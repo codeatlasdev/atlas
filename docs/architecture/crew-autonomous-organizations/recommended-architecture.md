@@ -279,7 +279,7 @@ Each recommendation names: what already exists, what is missing, why it is neede
 | R11 | Dry-run engine, simulation, eval suite with recorded scenarios | D2, W1 | Promote the test-only fake engine (`engine/mod.rs:241-264`). |
 | R12 | Live streaming replies and revisioned sync for clients | N2 | stream-json engines; `sync(since)` for cheap phone catch-up. |
 | R13 | CPU and IO limits, per-run wall time | A4 | cgroup `cpu.max`, `io.max`. |
-| R14 | Tamper-evident audit (hash chain) and signed export | O1 | |
+| R14 | Tamper-evident audit (hash chain) and signed export | O1 | Design note [audit-chain.md](audit-chain.md). `prev_hash` (SHA-256 of the previous line's bytes) per log, written under the log's lock so disk order is chain order; the chain crosses rotation and restarts, and an older hostd's lines are a named, later-sealed segment; `atlas crew audit verify` names the line that broke; one ed25519 key per server (`audit-key.json`, 0600, hostd only) signs a one-file `.atlas-audit` export in the sshsig format, verifiable with `ssh-keygen`; the export carries an envelope by default and elides any line that matches a secret; the owner's machine pins heads to catch a cut tail. |
 | R15 | Durable approvals as interrupts (suspend and resume) | A5 | Product decision, see open-questions.md. |
 | R16 | Hostd-side wrapper so codex and opencode calls reach `classify` | A3 | Lets non-asking engines run autonomously under policy. |
 

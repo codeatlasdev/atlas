@@ -72,6 +72,7 @@
 //! | `run_events`  | typed run events, `crew_run_since` and the attention list (N2, #696): tool rows for a headless and a terminal task, the cap, the phone's scopes, oldest first until answered |
 //! | `devenv`      | a crewmate's own dev environment and the review of its task (#695): the profile decides what the agent starts, ports of its own, services stopped at every end, the gate through the heavy queue, the `review` object |
 //! | `budget`      | budgets that stop work (#692): tasks per day parks a task on a card, raise and stop, skipped automatic starts, the day's time zone, tokens and cost from recorded engine output, wall time kills the process tree, rebuilt from the files |
+//! | `dry_run`     | a dry run (R11, #708): a recorded task decided by the real approval path under a changed policy, a trigger change on a timeline of events, each engine's recorded stream, nothing outside the scratch hub touched |
 //! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
 
 pub(crate) mod github_fake;
@@ -119,6 +120,8 @@ mod crewmates;
 mod delegation;
 #[cfg(unix)]
 mod devenv;
+#[cfg(unix)]
+mod dry_run;
 #[cfg(unix)]
 mod egress;
 #[cfg(unix)]

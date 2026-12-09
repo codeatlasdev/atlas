@@ -279,6 +279,10 @@ impl Turn<'_> {
                     failed,
                 } => (id, tool, input, output, failed),
             };
+            // A dry run says what hostd decides for the call (`dry_run::decided`); it never asks anybody.
+            if let Some(dry) = hub.crew.dry_run() {
+                dry.decided(hub, &crewmate.id, &task_id, work_dir, tool, args);
+            }
             crate::crew::journal::feed::engine_finished(
                 hub,
                 &crewmate.id,
@@ -309,7 +313,9 @@ impl Turn<'_> {
         };
         // Where the agent reads what the engine writes for it, and who runs the process: one answer per task.
         let crewmate_dir = self.ctx.runtime_dir(hub, &crewmate.id);
-        let exec = self.ctx.exec();
+        // The recording of this crewmate, when the owner turned it on (`crew::record`): what the engine prints.
+        let recorder = crate::crew::record::start(hub, &crewmate.id);
+        let exec = self.ctx.exec().with_recorder(recorder.clone());
         // What the agent is told about its permissions goes before the prompt: the fragment when it was not told
         // its current mode yet (a first turn, a resumed task, a mode changed since), and what the owner said.
         let prompt = format!(
@@ -339,6 +345,9 @@ impl Turn<'_> {
             exec: &exec,
         })
         .await;
+        if let Some(r) = &recorder {
+            r.finish(hub, &crewmate.id, &task_id, &self.engine_cfg.kind, &prompt);
+        }
         drop(wall);
         // The steps of a turn that failed are the task's too (the engine ran before it failed).
         task.steps = live.into_inner().steps;

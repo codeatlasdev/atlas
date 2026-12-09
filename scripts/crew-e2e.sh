@@ -534,7 +534,9 @@ srv test ! -e "$HOME_DIR/e2e-affected-ran" || fail "hostd ran A's affected.comma
 [[ $UIGATE == *"link=["*"ui-regressions.json"* ]] || fail "ui_gate did not refuse the registry behind A's .atlas link: $UIGATE"
 srv test ! -e "$DIRB/work/ui-regressions.json" || fail "hostd wrote the registry into B's work tree through A's .atlas link"
 # N3 of the sixth review: the task part of the pane key named a folder hostd writes under as the crew user.
-[[ $UIGATE == *"abs=["*"no task pane"* ]] || fail "ui_gate did not refuse a pane key naming a path of B's tree: $UIGATE"
+# The hook server now refuses such a pane key before the route runs (403, no body: it names no task, #951); the route's own
+# "no task pane" refusal stays behind it.
+[[ $UIGATE == *"abs=["*"no task pane"* || $UIGATE == *"abs=[]" ]] || fail "ui_gate did not refuse a pane key naming a path of B's tree: $UIGATE"
 srv test ! -e "$DIRB/work/x" || fail "hostd wrote into B's work/x for the task A named in its pane key"
 srv rm -f "$WORKA/.atlas" "$WORKA/atlas.yaml"
 wait_idle "$CM"

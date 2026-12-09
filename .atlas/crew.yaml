@@ -1,0 +1,31 @@
+# .atlas/crew.yaml for codeatlasdev/atlas: what a crewmate must know to work on this repository.
+# Written from AGENTS.md ("Hard rules", "Which command checks what"). The authority half (no merge, no release,
+# no push to main, the heavy queue) is hostd's policy template, atlas.policy.json beside this file; the two
+# deny rules below repeat the two that matter most, so they hold on a server whose owner never installed it.
+version: 1
+gate: bun run check
+checks_changed: atlas run --heavy -- bun run check:changed
+done:
+  - bun run check exits 0, run alone, and its exit code is what you report
+  - a line under "## [Unreleased]" in CHANGELOG.md for a change people see, then bun scripts/changelog-lint.ts
+  - for a bug, a test that failed before the fix and fails for the reported reason
+  - a pull request whose commits all carry a Signed-off-by (git commit -s); never merged by you
+# No service is needed for the gate. The desktop app and the lab are a person's screen: never start them.
+services: []
+toolchain:
+  - git --version
+  - bun --version
+  - cargo --version
+  - gh --version
+branch_prefix: [feat/, fix/, docs/, chore/, refactor/, test/]
+changelog: CHANGELOG.md
+language: en
+deny:
+  - id: repo.no-merge
+    label: No merge
+    match: { argv_prefix: [bun, run, "pr:merge"] }
+    reason: merging is a maintainer's act; open the pull request and stop
+  - id: repo.no-release
+    label: No release
+    match: { argv_prefix: [bun, run, release] }
+    reason: releases are cut by a maintainer from main

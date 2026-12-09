@@ -317,6 +317,7 @@ fn allow_delegation(hub: &Hub, id: &str, to: &str, origin: &str) -> Result<Value
     };
     let mut file = match hub.crew.policy.load(&Scope::Crew) {
         policy::Loaded::Ok(f) => f,
+        // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
         policy::Loaded::Missing => rule::File::new(vec![]),
         policy::Loaded::Unreadable(e) => {
             return Err(invalid_argument(

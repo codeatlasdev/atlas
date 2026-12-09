@@ -388,92 +388,9 @@ class CrewStore {
 		await this.refreshHost(hostKey);
 	}
 
-	// ─── organization: teams, charters and reports_to (#698) ───────────────────
-
-	/** Whether the server of `hostKey` has teams and a place for every crewmate (`crew_org`). */
+	/** Whether the server of `hostKey` has teams and a place for every crewmate (`crew_org`, #698); the commands are in `crew/org/orgActions.ts`. */
 	orgCapOf(hostKey: string): boolean {
 		return this.servers.find((s) => s.key === hostKey)?.orgCap === true;
-	}
-
-	/** Make a team in a group; a refusal rejects with hostd's (coded) error. */
-	async createTeam(hostKey: string, group: string, name: string, mission?: string): Promise<void> {
-		await hostCall("team_create", { ...hostArgs(hostKey), group, name, ...(mission ? { mission } : {}) });
-		await this.refreshHost(hostKey);
-	}
-
-	/** Rename a team and/or change its mission (`null` takes it off). */
-	async updateTeam(
-		hostKey: string,
-		id: string,
-		change: { name?: string; mission?: string | null },
-	): Promise<void> {
-		await hostCall("team_update", { ...hostArgs(hostKey), id, ...change });
-		await this.refreshHost(hostKey);
-	}
-
-	/** Delete a team with no members (`crew.team.not_empty` otherwise). */
-	async deleteTeam(hostKey: string, id: string): Promise<void> {
-		await hostCall("team_delete", { ...hostArgs(hostKey), id });
-		await this.refreshHost(hostKey);
-	}
-
-	/** Change where a crewmate sits: only the keys given change, `null` takes one off. */
-	async setCrewmateOrg(hostKey: string, id: string, change: OrgChange): Promise<void> {
-		await hostCall("crewmate_org_set", { ...hostArgs(hostKey), id, ...change });
-		await this.refreshHost(hostKey);
-	}
-
-	/** A group's mission (`group_update`); `""` takes it off. */
-	async setGroupMission(hostKey: string, id: string, mission: string): Promise<void> {
-		await hostCall("group_update", { ...hostArgs(hostKey), id, mission });
-		await this.refreshHost(hostKey);
-	}
-
-	/**
-	 * The owner's explicit step from an edge to a delegation rule: `allow` pairs from this crewmate to its reports or to its
-	 * manager, in the crew's policy. Resolves with the ids of the rules written (none when they were all there already).
-	 */
-	async allowDelegation(hostKey: string, id: string, to: DelegationDirection): Promise<string[]> {
-		const r = await hostCall<{ rules?: string[] }>("crewmate_org_allow_delegation", {
-			...hostArgs(hostKey),
-			id,
-			to,
-		});
-		return r.rules ?? [];
-	}
-
-	/** A team's own policy file as stored: its rules and its budget (`{}` when it has none). */
-	async teamPolicy(
-		hostKey: string,
-		id: string,
-	): Promise<{ rules: unknown[]; budget: Record<string, unknown> }> {
-		const r = await hostCall<{ rules?: unknown[]; budget?: Record<string, unknown> }>("crew_policy_get", {
-			...hostArgs(hostKey),
-			scope: "team",
-			id,
-		});
-		return { rules: r.rules ?? [], budget: r.budget ?? {} };
-	}
-
-	/** Replace a team's rules and budget (`{}` takes the budget off); hostd checks them whole and refuses a bad one. */
-	async setTeamPolicy(
-		hostKey: string,
-		id: string,
-		rules: unknown[],
-		budget: Record<string, unknown>,
-	): Promise<void> {
-		await hostCall("crew_policy_set", { ...hostArgs(hostKey), scope: "team", id, rules, budget });
-		await this.refreshHost(hostKey);
-	}
-
-	/** The policy of the team crewmate `id` is in (`crew_policy_get` of the crewmate), `undefined` for none. */
-	async teamPolicyOf(hostKey: string, id: string): Promise<TeamPolicyView | undefined> {
-		const r = await hostCall<{ team?: unknown }>("crew_policy_get", {
-			...hostArgs(hostKey),
-			scope: "crewmate",
-			id,
-		});
-		return parseTeamPolicy(r.team);
 	}
 
 	// ─── tasks ────────────────────────────────────────────────────────────────
@@ -854,7 +771,7 @@ class CrewStore {
 	}
 	// ─── internal ─────────────────────────────────────────────────────────────
 
-	private async refreshHost(key: string): Promise<void> {
+	async refreshHost(key: string): Promise<void> {
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (idx < 0) return;
 		try {

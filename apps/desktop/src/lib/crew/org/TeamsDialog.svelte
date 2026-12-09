@@ -12,7 +12,7 @@
 	import { MAX_MISSION, MAX_TEAM_NAME, type CrewTeam } from "#lib/crew/org.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
-	import { crew } from "#lib/stores/crew.svelte.ts";
+	import * as org from "#lib/crew/org/orgActions.ts";
 
 	let {
 		open = $bindable(false),
@@ -34,7 +34,7 @@
 
 	async function loadDraft(t: CrewTeam) {
 		try {
-			const p = await crew.teamPolicy(hostKey, t.id);
+			const p = await org.teamPolicy(hostKey, t.id);
 			drafts[t.id] = {
 				name: t.name,
 				mission: t.mission ?? "",
@@ -69,11 +69,11 @@
 		}
 	}
 
-	const saveMission = () => run(() => crew.setGroupMission(hostKey, group.id, mission.trim()));
+	const saveMission = () => run(() => org.setGroupMission(hostKey, group.id, mission.trim()));
 
 	const addTeam = () =>
 		run(async () => {
-			await crew.createTeam(hostKey, group.id, newName.trim(), newMission.trim() || undefined);
+			await org.createTeam(hostKey, group.id, newName.trim(), newMission.trim() || undefined);
 			newName = "";
 			newMission = "";
 		});
@@ -100,8 +100,8 @@
 				...(name !== t.name ? { name } : {}),
 				...(d.mission.trim() !== (t.mission ?? "") ? { mission: d.mission.trim() || null } : {}),
 			};
-			if (Object.keys(change).length) await crew.updateTeam(hostKey, t.id, change);
-			await crew.setTeamPolicy(hostKey, t.id, rules, budget as Record<string, unknown>);
+			if (Object.keys(change).length) await org.updateTeam(hostKey, t.id, change);
+			await org.setTeamPolicy(hostKey, t.id, rules, budget as Record<string, unknown>);
 			toast.success(m.crew_org_teams_saved({ name }));
 		});
 
@@ -111,7 +111,7 @@
 				confirmLabel: m.common_action_delete(),
 				destructive: true,
 			});
-			if (ok) await crew.deleteTeam(hostKey, t.id);
+			if (ok) await org.deleteTeam(hostKey, t.id);
 		});
 </script>
 

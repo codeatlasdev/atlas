@@ -19,6 +19,7 @@
 	} from "#lib/crew/org.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
+	import * as orgActions from "#lib/crew/org/orgActions.ts";
 
 	let { crewmate }: { crewmate: Crewmate } = $props();
 
@@ -48,7 +49,7 @@
 
 	async function loadTeamPolicy() {
 		try {
-			teamPolicy = crewmate.org?.team ? await crew.teamPolicyOf(hostKey, crewmate.id) : undefined;
+			teamPolicy = crewmate.org?.team ? await orgActions.teamPolicyOf(hostKey, crewmate.id) : undefined;
 		} catch {
 			teamPolicy = undefined;
 		}
@@ -72,16 +73,18 @@
 
 	const setTeam = (team: string) =>
 		run(async () => {
-			await crew.setCrewmateOrg(hostKey, crewmate.id, { team: team || null });
+			await orgActions.setCrewmateOrg(hostKey, crewmate.id, { team: team || null });
 			await loadTeamPolicy();
 		});
 	const setManager = (id: string) =>
-		run(() => crew.setCrewmateOrg(hostKey, crewmate.id, { reports_to: id || null }));
+		run(() => orgActions.setCrewmateOrg(hostKey, crewmate.id, { reports_to: id || null }));
 	const saveCharter = () =>
-		run(() => crew.setCrewmateOrg(hostKey, crewmate.id, { charter: charterOf(mission, owns, escalation) }));
+		run(() =>
+			orgActions.setCrewmateOrg(hostKey, crewmate.id, { charter: charterOf(mission, owns, escalation) }),
+		);
 	const allow = (to: DelegationDirection) =>
 		run(async () => {
-			const written = await crew.allowDelegation(hostKey, crewmate.id, to);
+			const written = await orgActions.allowDelegation(hostKey, crewmate.id, to);
 			toast.success(
 				written.length > 0 ? m.crew_org_settings_allowed() : m.crew_org_settings_allowed_already(),
 			);

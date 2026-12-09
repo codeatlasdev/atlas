@@ -749,11 +749,11 @@ mod tests {
         );
     }
 
-    // The bounding set is the whole point of "hardened as far as compatible": exactly these seven (CAP_SYS_PTRACE is what the
+    // The bounding set is the whole point of "hardened as far as compatible": exactly these nine (CAP_SYS_PTRACE is what the
     // helper needs to see crewmates' processes under `ProtectProc=invisible`, CAP_NET_ADMIN to check the egress table),
     // and none of the capabilities that would let a bug in the helper do more.
     #[test]
-    fn the_service_keeps_seven_capabilities_and_a_read_only_system() {
+    fn the_service_keeps_nine_capabilities_and_a_read_only_system() {
         let u = service_unit();
         let caps = u
             .lines()
@@ -769,11 +769,15 @@ mod tests {
                 "CAP_KILL",
                 "CAP_NET_ADMIN",
                 "CAP_SETGID",
+                "CAP_SETPCAP",
                 "CAP_SETUID",
+                "CAP_SYS_ADMIN",
                 "CAP_SYS_PTRACE"
             ]
         );
-        for bad in ["CAP_SYS_ADMIN", "CAP_FOWNER", "CAP_NET_RAW"] {
+        // CAP_SYS_ADMIN joins a crewmate's network namespace and CAP_SETPCAP empties its bounding set, in one step of the
+        // child before `setuid` (`exec::spawn_becoming`); nothing else was added.
+        for bad in ["CAP_FOWNER", "CAP_NET_RAW", "CAP_SYS_MODULE", "CAP_SYS_RAWIO"] {
             assert!(!caps.contains(bad));
         }
         for want in [
@@ -862,6 +866,11 @@ mod tests {
             // 237 and 1: the egress unit follows a reload of nftables (security review 5, S-1).
             "ReloadPropagatedFrom",
             "ExecReload",
+            // 219 and 209: the namespaces' descriptors survive a restart of the provisioning service.
+            "FileDescriptorStoreMax",
+            "NotifyAccess",
+            // 231: the net unit's reload extends Docker's own chain (a second ExecReload is the same directive).
+            "ExecStartPost",
         ];
         for unit in [
             service_unit(),
@@ -869,6 +878,8 @@ mod tests {
             provision_service_unit(),
             provision_socket_unit(&acct()),
             egress_unit(),
+            net_unit(),
+            service_unit_with(true),
         ] {
             for line in unit.lines().filter(|l| l.contains('=')) {
                 let key = line.split('=').next().unwrap();
@@ -991,11 +1002,11 @@ mod tests {
         for want in [
             // The egress unit too: it stays active (RemainAfterExit) from boot, or from a PartOf= restart with nftables, and
             // `disable` leaves an active unit loaded after its file is gone ("not-found active exited" in the E2E's last check).
-            "systemctl stop atlas-crew-spawn.socket atlas-crew-spawn.service atlas-crew-provision.socket atlas-crew-provision.service atlas-crew-egress.service",
-            "systemctl disable atlas-crew-spawn.socket atlas-crew-provision.socket atlas-crew-egress.service",
+            "systemctl stop atlas-crew-spawn.socket atlas-crew-spawn.service atlas-crew-provision.socket atlas-crew-provision.service atlas-crew-egress.service atlas-crew-net.service",
+            "systemctl disable atlas-crew-spawn.socket atlas-crew-provision.socket atlas-crew-egress.service atlas-crew-net.service",
             "nft delete table inet atlas_crew",
             "/etc/systemd/system/atlas-crew-provision.service",
-            "/etc/systemd/system/atlas-crew-egress.service /etc/atlas-crew/egress.nft",
+            "/etc/systemd/system/atlas-crew-egress.service /etc/systemd/system/atlas-crew-net.service /etc/atlas-crew/egress.nft",
             "rm -rf /var/lib/atlas-cm",
             "/etc/atlas-crew/egress.nft /etc/sysctl.d/60-atlas-crew-ports.conf",
         ] {
@@ -1017,6 +1028,7 @@ mod tests {
                 "/etc/systemd/system/atlas-crew-provision.socket",
                 "/etc/systemd/system/atlas-crew-provision.service",
                 "/etc/systemd/system/atlas-crew-egress.service",
+                "/etc/systemd/system/atlas-crew-net.service",
             ]
         );
         assert_eq!(files[0].1, socket_unit(&acct()));
@@ -1024,12 +1036,13 @@ mod tests {
         assert_eq!(files[2].1, provision_socket_unit(&acct()));
         assert_eq!(files[3].1, provision_service_unit());
         assert_eq!(files[4].1, egress_unit());
+        assert_eq!(files[5].1, net_unit());
         let steps = start_steps();
         assert!(steps[0].ends_with("daemon-reload"));
         for want in [
             "enable atlas-crew-spawn.socket",
             "enable atlas-crew-provision.socket",
-            "enable atlas-crew-egress.service",
+            "enable atlas-crew-egress.service atlas-crew-net.service",
             "restart atlas-crew-spawn.socket",
             "restart atlas-crew-provision.socket",
         ] {
@@ -1094,12 +1107,15 @@ mod tests {
                 "CAP_FSETID",
                 "CAP_KILL",
                 "CAP_NET_ADMIN",
+                "CAP_NET_BIND_SERVICE",
                 "CAP_SETGID",
-                "CAP_SETUID"
+                "CAP_SETUID",
+                "CAP_SYS_ADMIN"
             ]
         );
+        // CAP_SYS_ADMIN makes the crewmates' namespaces and CAP_NET_BIND_SERVICE lets the DNS forwarder in them answer on port 53.
         for bad in [
-            "CAP_SYS_ADMIN",
+            "CAP_SETPCAP",
             "CAP_SYS_PTRACE",
             "CAP_SYS_MODULE",
             "CAP_NET_RAW",

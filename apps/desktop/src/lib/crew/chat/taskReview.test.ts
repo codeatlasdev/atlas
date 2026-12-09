@@ -8,10 +8,7 @@ import { tauriMock } from "../../../../test/tauri.ts";
 // The review of a finished task (W4): the real `TaskReview` component over the real Rust `Task` of a finished run
 // (`testdata/crew/crewmate_task_review.json`, written by `crew::tests::devenv`, never by hand).
 const task = JSON.parse(
-	readFileSync(
-		join(import.meta.dir, "../../../../../../testdata/crew/crewmate_task_review.json"),
-		"utf8",
-	),
+	readFileSync(join(import.meta.dir, "../../../../../../testdata/crew/crewmate_task_review.json"), "utf8"),
 );
 
 // The review of a task whose profile names a gate the agent never ran (the Rust serializer's, too).

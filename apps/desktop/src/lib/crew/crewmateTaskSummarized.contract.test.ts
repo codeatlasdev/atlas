@@ -4,10 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const task = JSON.parse(
-	readFileSync(
-		join(import.meta.dir, "../../../../../testdata/crew/crewmate_task_summarized.json"),
-		"utf8",
-	),
+	readFileSync(join(import.meta.dir, "../../../../../testdata/crew/crewmate_task_summarized.json"), "utf8"),
 );
 
 describe("CrewmateTask summarized wire shape", () => {

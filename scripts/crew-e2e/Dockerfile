@@ -15,7 +15,8 @@ ARG NODE_SHA256_ARM64=c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b09
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       systemd systemd-sysv dbus openssh-server sudo curl ca-certificates tar git gawk passwd procps nftables iproute2 \
- && rm -rf /var/lib/apt/lists/* \
+ # The apt lists stay, like on a VPS: `playwright install-deps --dry-run` (atlas crew browsers install) runs
+ # `apt-get install -s` and fails with 'Unable to locate package' without them.
  # Node from nodejs.org, checked against a hash written here, for the architecture the image is built on.
  && case "$(dpkg --print-architecture)" in \
       amd64) node_arch=x64; node_sha=$NODE_SHA256_X64 ;; \

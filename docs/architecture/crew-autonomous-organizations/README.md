@@ -18,6 +18,7 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [architecture-gap-analysis.md](architecture-gap-analysis.md) | The gaps ranked by what they block (S1 to S3) and the recommendation that closes each |
 | [dependency-graph.md](dependency-graph.md) | What must exist before what, and the critical path |
 | [crew-groups.md](crew-groups.md) | Several crews on one server: the revised answer to Q2, the word "group", the on-disk layout #805 to #807 and #685 build on (#804) |
+| [hook-task-binding.md](hook-task-binding.md) | A hook call is the task that makes it: binding the caller of a hook route to its task through the spawn helper, so a sibling or a leftover cannot name another task's pane (#951) |
 | [recommended-architecture.md](recommended-architecture.md) | The smallest evolution, as recommendations with what exists, what is missing, why, dependencies, alternatives, risks and acceptance criteria |
 | [implementation-sequence.md](implementation-sequence.md) | The phases of `1.5.0-alpha.29`, the end-to-end acceptance, and what follows |
 | [open-questions.md](open-questions.md) | Decisions for the maintainer, with a default recommendation each |

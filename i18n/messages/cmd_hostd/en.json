@@ -132,6 +132,7 @@
 	"cmd_hostd_not_running_in": "atlas hostd is not running ({dir})",
 	"cmd_hostd_omp_mcp_old": "omp {version} cannot be told to load only the Atlas MCP server (--only-mcp, added in omp {minimum}), so an atlas mcp in the user's own config could add the project tools with no profile deciding what they start. This task did not come from you ({origin}), so it does not run on it. Update omp to {minimum} or later on this server and retry, or choose Override to run it anyway.",
 	"cmd_hostd_pair_no_address": "the pairing endpoint has no address a phone could dial (no relay, no LAN address): is this machine online?",
+	"cmd_hostd_profile_gate_queued": "{path} has the gate \"{gate}\", which starts with `atlas run`: drop `atlas run --heavy --` from it, the gate tool already runs the gate in the heavy queue. Fix the file and retry, or choose Override to run without a gate.",
 	"cmd_hostd_profile_invalid": "{path} cannot be used: {error}. Fix the file and retry, or choose Override to run without it.",
 	"cmd_hostd_profile_tool_missing": "{path} needs {tool} (from \"{command}\"), which is not installed for this crewmate on this server. Install it and retry, or choose Override to run without it.",
 	"cmd_hostd_project_down_still_stopping": "Atlas (pid {pid}) is still stopping the stack",

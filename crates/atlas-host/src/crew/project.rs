@@ -871,9 +871,17 @@ async fn prepare_isolated(
         // What git writes in the checkout stays group-writable: hostd (the crew group) adds attachments.
         "core.sharedRepository=group",
     ];
-    if let Some(u) = &upload_pack {
+    // `--upload-pack` serves the clone itself; the checkout of a partial clone and every later blob are fetches git
+    // makes on its own from the promisor remote, which read only the checkout's config: without
+    // `remote.origin.uploadpack` git < 2.45 refuses the mirror as "dubious ownership" and the checkout fails.
+    let uploadpack_cfg = upload_pack
+        .as_ref()
+        .map(|u| format!("remote.origin.uploadpack={u}"));
+    if let (Some(u), Some(cfg)) = (&upload_pack, &uploadpack_cfg) {
         args.push("--upload-pack");
         args.push(u);
+        args.push("-c");
+        args.push(cfg);
     }
     if let Some(b) = branch {
         args.push("--branch");

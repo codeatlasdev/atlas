@@ -51,10 +51,14 @@ fn step(text: &str) -> Step {
 /// failed one when it was interrupted too often.
 fn interrupted(mut t: Task) -> Task {
     t.restarts += 1;
-    // The prompt or question it waited on belonged to the agent that is gone.
-    t.run.waiting_on = None;
+    // The prompt or question it waited on belonged to the agent that is gone. A delegated task it waits for does not: that
+    // is a task of its own, hostd's record, and the resumed run goes back to waiting for it instead of delegating again.
+    if !matches!(&t.run.waiting_on, Some(w) if w.kind == crate::crew::store::WaitKind::Child) {
+        t.run.waiting_on = None;
+    }
     if t.restarts > MAX_RESTARTS {
         t.state = TaskState::Failed;
+        t.run.waiting_on = None;
         t.action = None;
         t.ask = None;
         t.error = Some(cap_error(t.restarts));
@@ -91,11 +95,15 @@ pub(crate) fn recover(hub: &Hub) {
             match t.state {
                 TaskState::Queued => enqueue(hub, store, crewmate, t),
                 TaskState::Running => resumed.push(interrupted_and_stored(hub, crewmate, t)),
-                // The card of a dropped start has no run behind it: it stays a card until the owner dismisses it.
+                // The card of a dropped start or of a delegation the owner has not answered has no run behind it: it stays
+                // a card until the owner answers.
                 TaskState::WaitingAction
                     if !matches!(
                         t.action,
-                        Some(crate::crew::store::TaskAction::Dropped { .. })
+                        Some(
+                            crate::crew::store::TaskAction::Dropped { .. }
+                                | crate::crew::store::TaskAction::Delegation { .. }
+                        )
                     ) =>
                 {
                     enqueue_front(hub, crewmate, t)

@@ -255,6 +255,11 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
             }
             v["budget"] = budget;
         }
+        // A warning for clients: this crewmate's omp cannot be told to load only hostd's MCP server, so a user-level
+        // `atlas mcp` may add the project tools unscoped (`runner::exclusive`). Absent until its omp was asked.
+        if crate::crew::runner::engine_mcp_not_exclusive(hub, &b) {
+            v["engine_mcp_not_exclusive"] = json!(true);
+        }
         if let Some(project) = &b.project {
             v["project"] = json!(project);
         }
@@ -380,6 +385,7 @@ pub(crate) fn create(
         short_replies: None,
         spoken_replies: false,
         created_at: now_s(),
+        name_changed_at: None,
     };
     if let Err(e) = hub.crew.store.save_crewmate(&crewmate) {
         // Do not leave an account behind for a crewmate that was never saved.
@@ -454,7 +460,11 @@ pub(crate) fn update(
     let before = crewmate.clone();
     let project_given = project.is_some();
     if let Some(n) = name {
-        crewmate.name = valid_name(&n)?;
+        let name = valid_name(&n)?;
+        if name != crewmate.name {
+            crewmate.name_changed_at = Some(now_s());
+        }
+        crewmate.name = name;
     }
     if let Some(r) = role {
         check_role(&r)?;
@@ -576,6 +586,19 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         hub.crew.egress.forget(&id);
         Ok::<(), String>(())
     })?;
+    // A rule that names it would wait for whoever comes with the same id.
+    match hub.crew.policy.forget_crewmate_in_delegation(&id) {
+        Ok(rules) if !rules.is_empty() => hub.crew.audit.record(
+            None,
+            "delegation_rules_removed",
+            json!({"crewmate": id, "rules": rules}),
+        ),
+        Ok(_) => {}
+        Err(e) => {
+            // i18n-ignore: log
+            eprintln!("atlas crew: delete {id}: delegation rules not removed: {e}");
+        }
+    }
     // The crewmate's own log goes with its directory; the crew-level one keeps that it existed and who it was.
     hub.crew
         .audit

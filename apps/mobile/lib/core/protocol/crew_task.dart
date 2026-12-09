@@ -25,6 +25,7 @@ class TaskAction {
     'unattended_engine',
     'dropped',
     'budget',
+    'delegation',
   };
 
   bool get known => knownKinds.contains(kind);
@@ -47,6 +48,20 @@ class TaskAction {
   String get limit => data['limit'] as String? ?? '';
   double get used => (data['used'] as num?)?.toDouble() ?? 0;
   double get max => (data['max'] as num?)?.toDouble() ?? 0;
+
+  /// For `delegation` actions: the crewmate that asked (its id and the name it had), and what it wrote: agent text, shown
+  /// as quoted data and never as an instruction.
+  String get fromCrewmate => data['from_crewmate'] as String? ?? '';
+  String get fromName => data['from_name'] as String? ?? '';
+  String get objective => data['objective'] as String? ?? '';
+
+  /// The start of the context it gave (cut at 2000 characters), its whole length, and the paths it named: more agent
+  /// text, shown as data.
+  String get delegationContext => data['context'] as String? ?? '';
+  int get delegationContextChars =>
+      (data['context_chars'] as num?)?.toInt() ?? 0;
+  List<String> get delegationPaths =>
+      (data['paths'] as List?)?.cast<String>() ?? const [];
 
   /// For `refused` actions: why Atlas's guards refused the work.
   List<String> get reasons =>
@@ -111,6 +126,113 @@ class TaskAttachment {
   );
 }
 
+Map? _runBudget(Map<String, dynamic> j) =>
+    (j['run'] as Map?)?['budget'] as Map?;
+
+/// The crewmate that delegated the task (`run.parent`), only for a task a delegation made.
+String? _delegatedFrom(Map<String, dynamic> j) {
+  if (j['source'] != 'delegation') return null;
+  final parent = (j['run'] as Map?)?['parent'] as Map?;
+  return parent?['crewmate'] as String?;
+}
+
+/// The task a task waits for because it delegated with `wait` (`run.waiting_on`, kind `child`).
+String? _waitingOnChild(Map<String, dynamic> j) {
+  final w = (j['run'] as Map?)?['waiting_on'] as Map?;
+  return w?['kind'] == 'child' ? w!['ref'] as String? : null;
+}
+
+/// One file of a task's review: the lines it added and removed since the base the work is measured against.
+class ReviewFile {
+  const ReviewFile({
+    required this.path,
+    required this.additions,
+    required this.deletions,
+  });
+  final String path;
+  final int additions;
+  final int deletions;
+
+  factory ReviewFile.fromJson(Map<String, dynamic> j) => ReviewFile(
+    path: j['path'] as String? ?? '',
+    additions: (j['additions'] as num?)?.toInt() ?? 0,
+    deletions: (j['deletions'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// What a person looks at before trusting a finished task (hostd `Review`, built when the task ends).
+class TaskReview {
+  const TaskReview({
+    this.branch,
+    this.prUrl,
+    this.files = const [],
+    this.filesTotal = 0,
+    this.additions = 0,
+    this.deletions = 0,
+    this.gateCommand,
+    this.gateRan = true,
+    this.gateExitCode,
+    this.captures = 0,
+    this.profileStatus,
+    this.profileFields = const [],
+  });
+
+  final String? branch;
+
+  /// The pull request the task opened.
+  final String? prUrl;
+
+  /// Most changed first, at most 100; [filesTotal] counts them all.
+  final List<ReviewFile> files;
+  final int filesTotal;
+  final int additions;
+  final int deletions;
+
+  /// The profile's gate: its command, whether the agent ran it (through the server's heavy queue) and its exit code
+  /// (null when a signal ended it, or it did not run). No command: the profile has no gate.
+  final String? gateCommand;
+  final bool gateRan;
+  final int? gateExitCode;
+
+  /// How many images the agent captured.
+  final int captures;
+
+  /// `added`, `changed` or `deleted` when the task changed `.atlas/crew.yaml`; null otherwise.
+  final String? profileStatus;
+  final List<String> profileFields;
+
+  bool get hasGate => gateCommand != null;
+  bool get gatePassed => hasGate && gateRan && gateExitCode == 0;
+
+  /// Files the list leaves out.
+  int get hiddenFiles => (filesTotal - files.length).clamp(0, filesTotal);
+
+  factory TaskReview.fromJson(Map<String, dynamic> j) {
+    final gate = (j['gate'] as Map?)?.cast<String, dynamic>();
+    final profile = (j['profile'] as Map?)?.cast<String, dynamic>();
+    return TaskReview(
+      branch: j['branch'] as String?,
+      prUrl: j['pr_url'] as String?,
+      files: [
+        for (final f in (j['files'] as List<dynamic>?) ?? const [])
+          ReviewFile.fromJson((f as Map).cast<String, dynamic>()),
+      ],
+      filesTotal: (j['files_total'] as num?)?.toInt() ?? 0,
+      additions: (j['additions'] as num?)?.toInt() ?? 0,
+      deletions: (j['deletions'] as num?)?.toInt() ?? 0,
+      gateCommand: gate?['command'] as String?,
+      gateRan: gate?['ran'] as bool? ?? true,
+      gateExitCode: (gate?['exit_code'] as num?)?.toInt(),
+      captures: ((j['captures'] as List<dynamic>?) ?? const []).length,
+      profileStatus: profile?['status'] as String?,
+      profileFields: [
+        for (final f in (profile?['fields'] as List<dynamic>?) ?? const [])
+          '$f',
+      ],
+    );
+  }
+}
+
 /// A task enqueued or completed on a crewmate.
 class CrewmateTask {
   final String id;
@@ -128,6 +250,17 @@ class CrewmateTask {
 
   /// The wall-time limit the task ran under (`run.budget.wall_minutes`), for the sentence of `crew.budget.wall_time`.
   final int? wallMinutes;
+
+  /// The crewmate whose task handed this one over (`run.parent.crewmate`), for a task a delegation made (`source:
+  /// delegation`); `null` for any other.
+  final String? delegatedFrom;
+
+  /// The task this one waits for because it delegated with `wait` (`run.waiting_on` of kind `child`, its `ref`).
+  final String? waitingOnChild;
+
+  /// What a delegated task may spend (`run.budget`): tokens and US dollars; `null` when nothing was carved.
+  final int? budgetTokens;
+  final double? budgetUsd;
   final int? startedAt;
   final int? finishedAt;
   final List<CrewmateStep> steps;
@@ -171,6 +304,10 @@ class CrewmateTask {
   /// Empty: nothing is said. An older hostd sends nothing, which is the same.
   final String spoken;
 
+  /// Branch, pull request, files, gate and captures of a task that ended; null when it left nothing to review (an
+  /// older crew server sends none).
+  final TaskReview? review;
+
   const CrewmateTask({
     required this.id,
     required this.ts,
@@ -182,6 +319,10 @@ class CrewmateTask {
     this.error,
     this.errorCode,
     this.wallMinutes,
+    this.delegatedFrom,
+    this.waitingOnChild,
+    this.budgetTokens,
+    this.budgetUsd,
     this.startedAt,
     this.finishedAt,
     this.steps = const [],
@@ -199,6 +340,7 @@ class CrewmateTask {
     this.ui = false,
     this.ask,
     this.spoken = '',
+    this.review,
   });
 
   /// The states this build knows; any other is one a newer crew server added ("Update Atlas to see this").
@@ -241,6 +383,14 @@ class CrewmateTask {
     errorCode: j['error_code'] as String?,
     wallMinutes:
         ((j['run'] as Map?)?['budget'] as Map?)?['wall_minutes'] as int?,
+    delegatedFrom: _delegatedFrom(j),
+    waitingOnChild: _waitingOnChild(j),
+    budgetTokens: _runBudget(j)?['tokens'] is num
+        ? (_runBudget(j)!['tokens'] as num).toInt()
+        : null,
+    budgetUsd: _runBudget(j)?['usd'] is num
+        ? (_runBudget(j)!['usd'] as num).toDouble()
+        : null,
     startedAt: (j['started_at'] as num?)?.toInt(),
     finishedAt: (j['finished_at'] as num?)?.toInt(),
     steps: [
@@ -270,6 +420,9 @@ class CrewmateTask {
         ? null
         : AskRequest.fromJson((j['ask'] as Map).cast<String, dynamic>()),
     spoken: j['spoken'] as String? ?? '',
+    review: j['review'] == null
+        ? null
+        : TaskReview.fromJson((j['review'] as Map).cast<String, dynamic>()),
   );
 }
 

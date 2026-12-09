@@ -315,6 +315,21 @@ fn a_task_from_github_or_a_webhook_runs_with_the_bypass_flags_only_if_allow_auto
         !yolo_for(Mode::Bypass, &t, false),
         "an untrusted-origin task runs as `ask`"
     );
+
+    // The shape a task derived from a stranger's text has when its own trigger set no flag (a chain trigger, an older
+    // log): the taint is in the run record and `no_auto` is not set. It is as untrusted as the task it came from.
+    let mut derived = Task::new("trigger", "p");
+    derived.run.taint = Some(crate::crew::store::Taint::no_auto("webhook"));
+    assert!(!derived.no_auto);
+    assert!(
+        !yolo_for(Mode::Bypass, &derived, false),
+        "a tainted task never gets the bypass flags"
+    );
+    assert_eq!(
+        derived.origin(),
+        crate::crew::policy::Origin::Stranger,
+        "and without a recorded origin it is a stranger's"
+    );
     assert!(!yolo_for(Mode::Ask, &t, false));
 
     // The argv built for a bypass crewmate carries the flag only when yolo_for says so.

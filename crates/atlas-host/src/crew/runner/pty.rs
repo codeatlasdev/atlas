@@ -134,6 +134,11 @@ async fn finish_summarized(
     agent_env: &BTreeMap<String, String>,
     work_dir: &str,
 ) {
+    // A run that failed or was cancelled still leaves a tree, a branch and maybe a pull request to look at (a run that
+    // succeeded gets its review in the gate, before the guards).
+    if outcome.is_err() {
+        super::review::attach(hub, crewmate, task, work_dir).await;
+    }
     let outcome = match (outcome, hub.crew.hub_arc()) {
         (Ok(result), Some(hub_arc)) => {
             match gate_success(&hub_arc, crewmate, task, result, work_dir).await {
@@ -205,17 +210,19 @@ async fn run_pty_inner(
         "{}{full_prompt}{note}",
         crate::crew::approval::prelude(hub, &crewmate.id, pane_key)
     );
+    // The bypass flags of an agent that cannot ask follow the narrowest mode of the lineage a delegated task came down.
+    let mode = crate::crew::delegation::lineage::narrow_mode(crewmate.mode, Some(&*task));
     // In tests a fake binary can be injected; production always uses the agent def.
     #[cfg(test)]
     let argv = match TEST_AGENT_BIN.get().filter(|_| ctx.isolated().is_none()) {
         // An isolated agent is an engine by name, found by the helper in its own directories. The fake gets the prompt
         // as its argument, as the real agent does, so a test can read what the agent was told.
         Some(bin) => vec![bin, prompt.clone()],
-        None => launch_argv(agent_def, crewmate.mode, task, &prompt),
+        None => launch_argv(agent_def, mode, task, &prompt),
     };
     #[cfg(not(test))]
     let argv = {
-        let mut argv = launch_argv(agent_def, crewmate.mode, task, &prompt);
+        let mut argv = launch_argv(agent_def, mode, task, &prompt);
         if crewmate.agent == "omp" {
             let overlay =
                 crate::crew::engine::omp::overlay_args(&ctx.runtime_dir(hub, &crewmate.id));
@@ -245,6 +252,8 @@ async fn run_pty_inner(
     // An isolated agent reports to its own endpoint (a token that opens only its routes); the
     // request's values win over `hook_env`'s defaults, which name the crew user's global endpoint.
     req.env.extend(ctx.agent_env(hub, &crewmate.id));
+    // The task's port offset, when its repository lists services: whatever the agent starts is on ports of its own.
+    req.env.extend(hub.crew.devenv.env(&task.id));
     // Git through the GitHub App (helper and bot identity, never a token).
     req.env
         .extend(crate::crew::github::app::agent_env(hub, &crewmate.id, pane_key).await);

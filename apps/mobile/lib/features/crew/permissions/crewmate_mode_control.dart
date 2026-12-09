@@ -108,6 +108,18 @@ class _CrewmateModeControlState extends ConsumerState<CrewmateModeControl> {
                   .copyWith(color: c.warning),
             ),
           ),
+        if (crewmate.engineMcpNotExclusive)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.sm),
+            child: Semantics(
+              container: true,
+              child: Text(
+                l.mobile_crew_mode_mcp_not_exclusive,
+                style: Theme.of(context).textTheme.bodyMedium!
+                    .copyWith(color: c.error, height: 1.4),
+              ),
+            ),
+          ),
         if (_error != null)
           Semantics(
             liveRegion: true,

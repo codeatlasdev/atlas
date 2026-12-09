@@ -13,13 +13,16 @@
 	import CrewTyping from "#lib/crew/CrewTyping.svelte";
 	import type { CrewmateLook } from "#lib/crew/look.ts";
 	import { msgIn, msgOut } from "#lib/crew/motion.ts";
+	import { delegatedByLine, lookupOf, waitingForLine } from "#lib/crew/delegation.ts";
 	import { workingLabel } from "#lib/crew/stepPhrase.ts";
+	import { crew } from "#lib/stores/crew.svelte.ts";
 	import TaskWork from "#lib/crew/TaskWork.svelte";
 	import ApprovalPrompt from "./ApprovalPrompt.svelte";
 	import type { ChatState } from "./chat.svelte.ts";
 	import TaskActionCard from "./TaskActionCard.svelte";
 	import TaskImages from "./TaskImages.svelte";
 	import TaskReply from "./TaskReply.svelte";
+	import TaskReview from "./TaskReview.svelte";
 	import { cardView, fmtElapsed } from "./taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -46,6 +49,12 @@
 		onterminal,
 	}: Props = $props();
 
+	/** Delegation (#694): who handed this task over, and what it waits for when it delegated with `wait`. */
+	const lookup = $derived(
+		lookupOf(crew.boardEntries, crew.servers.find((s) => s.key === hostKey)?.crewmates ?? []),
+	);
+	const delegatedBy = $derived(delegatedByLine(t, lookup));
+	const waitingFor = $derived(waitingForLine(t, lookup));
 	const look = $derived(crewmate.look as CrewmateLook | undefined);
 	const approval = $derived(crewmate.running_task?.id === t.id ? crewmate.pending_approval : undefined);
 	/** What the owner sent with the prompt (under it) and what the agent captured (under its reply, or on its card). */
@@ -71,7 +80,9 @@
 		{#if ownerImages.length}
 			<TaskImages attachments={ownerImages} taskId={t.id} crewmateId={crewmate.id} {hostKey} />
 		{/if}
-		{#if t.source !== "desktop"}
+		{#if delegatedBy}
+			<div class="msg-meta">· {delegatedBy}</div>
+		{:else if t.source !== "desktop"}
 			<div class="msg-meta">· {t.source}</div>
 		{/if}
 		{#if t.preparing}
@@ -115,6 +126,9 @@
 				<!-- While it works, what it is doing stays on screen: a section per title the agent set itself, its
 				     steps ticking off, finished sections folded. -->
 				<TaskWork steps={t.steps ?? []} title={t.title} running />
+				{#if waitingFor}
+					<div class="msg-meta muted">{waitingFor}</div>
+				{/if}
 				{#if approval}
 					<ApprovalPrompt
 						{approval}
@@ -142,6 +156,7 @@
 						align="start"
 					/>
 				{/if}
+				{#if t.review}<TaskReview review={t.review} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "failed"}
@@ -149,6 +164,7 @@
 			<div class="msg-in-body">
 				<TaskWork steps={t.steps ?? []} title={t.title} running={false} />
 				<div class="bubble in error ca-selectable">{taskError(t) ?? m.crew_chat_task_message_failed()}</div>
+				{#if t.review}<TaskReview review={t.review} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "cancelled"}
@@ -159,6 +175,7 @@
 					<X size={12} aria-hidden="true" />
 					{t.error_code === STOPPED ? taskError(t) : m.crew_chat_task_message_cancelled()}
 				</div>
+				{#if t.review}<TaskReview review={t.review} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "unknown"}

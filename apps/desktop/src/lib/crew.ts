@@ -47,7 +47,7 @@ export type ApprovalScope = "once" | "task";
 export type ApprovalRail = "protected_path" | "no_auto";
 /** `unknown`: as for `CrewmateState`. */
 export type TaskState = "queued" | "running" | "done" | "failed" | "cancelled" | "waiting_action" | "unknown";
-export type TaskSource = "mobile" | "desktop" | "telegram" | "routine" | "trigger";
+export type TaskSource = "mobile" | "desktop" | "telegram" | "routine" | "trigger" | "delegation";
 
 /** A limit of a crew or crewmate budget (`crew_policy_set`, `budget`). */
 export type BudgetLimit = "tokens_per_day" | "usd_per_day" | "wall_minutes_per_task" | "tasks_per_day";
@@ -97,6 +97,20 @@ export type TaskAction =
 			used: number;
 			max: number;
 			day: string;
+			code: string;
+			reason: string;
+	  }
+	/** Another crewmate asked this one to do something and the delegation policy holds it (#694); answered `allow` or `deny`. `objective` is what the other agent wrote: show it as data. */
+	| {
+			kind: "delegation";
+			from_crewmate: string;
+			from_name: string;
+			from_task: string;
+			objective: string;
+			/** The start of the context the other agent gave (cut at 2000 characters), its whole length, and the paths it named: more agent text, shown as data. */
+			context?: string;
+			context_chars?: number;
+			paths?: string[];
 			code: string;
 			reason: string;
 	  }
@@ -264,6 +278,8 @@ export interface Crewmate {
 	approval_supported?: boolean;
 	/** Tasks that are not the owner's run on this engine, which cannot ask, because the crew policy allows it (warn). Absent otherwise. */
 	unattended_engine?: boolean;
+	/** The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3), so a user-level `atlas mcp` may add the project tools unscoped. Absent until its omp was asked. */
+	engine_mcp_not_exclusive?: boolean;
 	/** A daily limit of its budget is used up: new tasks wait on a card. Absent otherwise (#692). */
 	over_budget?: boolean;
 	/** Its budget and what it used today; absent while nothing limits it (#692). */
@@ -300,6 +316,45 @@ export interface GithubOrigin {
 	reply_comment_id?: number;
 }
 
+/** What a task waits on right now (`kind: "child"`: a task it delegated, `ref` is that task's id). */
+export interface TaskWaitingOn {
+	kind: "approval" | "input" | "child" | "budget";
+	ref: string;
+}
+
+/** `Task.run`, every field optional. A delegated task (`source: "delegation"`) names its parent and how deep it is. */
+export interface TaskRun {
+	parent?: { crewmate: string; task: string };
+	depth?: number;
+	taint?: { source: string; reason: string };
+	waiting_on?: TaskWaitingOn;
+	budget?: { tokens?: number; wall_minutes?: number; usd?: number };
+}
+
+/** One file of a finished task's review: the lines it added and removed since the base the work is measured against. */
+export interface ReviewFile {
+	path: string;
+	additions: number;
+	deletions: number;
+}
+
+/** What a person looks at before trusting a finished task (hostd's `Review`, built when the task ends). */
+export interface TaskReview {
+	branch?: string;
+	/** The pull request the task opened. */
+	pr_url?: string;
+	/** Most changed first, at most 100; `files_total` counts them all. */
+	files?: ReviewFile[];
+	files_total: number;
+	additions: number;
+	deletions: number;
+	/** The repository's gate as the server ran it through its heavy queue; `ran: false` when the profile has one and the agent never ran it; absent when the profile has none. */
+	gate?: { ran: boolean; command: string; exit_code?: number | null; ran_at?: number; heavy?: boolean };
+	captures?: { name: string; path: string; mime: string }[];
+	/** The task changed `.atlas/crew.yaml`: the fields whose lines changed. */
+	profile?: { status: "added" | "changed" | "deleted"; fields: string[] };
+}
+
 export interface CrewmateTask {
 	id: string;
 	ts: number;
@@ -313,8 +368,8 @@ export interface CrewmateTask {
 	error?: string;
 	/** The stable name of `error` when hostd ended the task itself (`crew.budget.wall_time`, `crew.budget.stopped`): word it with `taskError`. */
 	error_code?: string;
-	/** The task's run record: the limits it ran under. */
-	run?: { budget?: { wall_minutes?: number } };
+	/** The task's run record (`store::run`): where it descends from, what it waits on, what it may spend. */
+	run?: TaskRun;
 	started_at?: number;
 	finished_at?: number;
 	steps?: CrewmateStep[];
@@ -362,6 +417,8 @@ export interface CrewmateTask {
 	attachments?: Attachment[];
 	/** The task changes what people see: it is only done with two captures the agent took (`prove_ui` otherwise). */
 	ui?: boolean;
+	/** Branch, pull request, files, gate and captures of a task that ended; absent when it left nothing to review. */
+	review?: TaskReview;
 }
 
 export interface CrewSettingsData {

@@ -15,6 +15,7 @@
 	"mobile_crew_mode_error_unsupported_engine": "Error (code crew.approval.unsupported_engine): a mode other than Bypass was asked for a crewmate whose engine cannot ask. {engine} is the engine name.",
 	"mobile_crew_mode_label": "Label of the permission mode control on a crewmate (chat header sheet, profile, new crewmate sheet).",
 	"mobile_crew_mode_locked_semantics": "Screen reader label of the mode badge of a crewmate whose engine has no approval channel, so the mode is fixed.",
+	"mobile_crew_mode_mcp_not_exclusive": "Warning under the mode picker of a crewmate on omp, when the server's omp has no --only-mcp",
 	"mobile_crew_mode_no_channel": "Reason shown when a crewmate's engine (codex, opencode) cannot ask, so its mode is fixed at Bypass and cannot be changed.",
 	"mobile_crew_mode_semantics": "Screen reader label of the mode badge on a crewmate (list row, profile, chat). {mode} is Ask, Accept edits or Bypass.",
 	"mobile_crew_mode_sheet_title": "Title of the bottom sheet that switches a crewmate's mode. {name} is the crewmate."

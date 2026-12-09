@@ -5,6 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:atlas_mobile/features/crew/crew_budget.dart';
+import 'package:atlas_mobile/features/crew/crew_delegation.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
@@ -16,6 +17,7 @@ import 'package:atlas_mobile/features/crew/chat/action_card.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/permissions/approval_actions.dart';
 import 'package:atlas_mobile/features/crew/chat/ask_card.dart';
+import 'package:atlas_mobile/features/crew/chat/review_card.dart';
 import 'package:atlas_mobile/features/crew/chat/step_views.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
 import 'package:atlas_mobile/features/crew/chat/task_images.dart';
@@ -43,6 +45,7 @@ class CrewmateTaskPair extends StatelessWidget {
     this.onAnswer,
     this.voiceAnswer,
     this.crewmateName = '',
+    this.crewmates = const [],
   });
 
   final CrewmateTask task;
@@ -65,6 +68,9 @@ class CrewmateTaskPair extends StatelessWidget {
   final VoiceAnswerer? voiceAnswer;
   final String crewmateName;
 
+  /// The crewmates of this server, to name who delegated the task and who it waits for (#694).
+  final List<CrewmateEntry> crewmates;
+
   @override
   Widget build(BuildContext context) {
     final exchange = Column(
@@ -83,7 +89,7 @@ class CrewmateTaskPair extends StatelessWidget {
               ),
             ),
           ),
-        _UserBubble(task: task, enter: enter),
+        _UserBubble(task: task, enter: enter, crewmates: crewmates),
         TaskImageRow(
           images: task.ownerImages,
           taskId: task.id,
@@ -96,6 +102,7 @@ class CrewmateTaskPair extends StatelessWidget {
           delay: const Duration(milliseconds: 110),
           expanded: expanded,
           onToggle: onToggle,
+          crewmates: crewmates,
         ),
         // The captures the agent took, under what it said (a done task; a waiting one shows them on its card).
         if (task.state != 'waiting_action')
@@ -106,6 +113,10 @@ class CrewmateTaskPair extends StatelessWidget {
             crewmateId: crewmateId,
             alignEnd: false,
           ),
+        // What the finished task changed and proved: branch, pull request, gate, files.
+        if (task.review != null &&
+            const {'done', 'failed', 'cancelled'}.contains(task.state))
+          TaskReviewCard(review: task.review!),
 
         // ── approval bubble (inline with task) ─────────────────────────
         if (pendingApproval != null) ...[
@@ -148,9 +159,14 @@ class CrewmateTaskPair extends StatelessWidget {
 }
 
 class _UserBubble extends StatelessWidget {
-  const _UserBubble({required this.task, this.enter = false});
+  const _UserBubble({
+    required this.task,
+    this.enter = false,
+    this.crewmates = const [],
+  });
   final CrewmateTask task;
   final bool enter;
+  final List<CrewmateEntry> crewmates;
 
   @override
   Widget build(BuildContext context) {
@@ -164,7 +180,9 @@ class _UserBubble extends StatelessWidget {
           play: enter,
           child: _Bubble(
             mine: true,
-            tag: task.source == 'mobile' ? null : _sourceLabel(task.source),
+            tag:
+                delegatedByText(context.l10n, task, crewmates) ??
+                (task.source == 'mobile' ? null : _sourceLabel(task.source)),
             child: Text(
               task.prompt,
               style: Theme.of(context).textTheme.titleMedium!.copyWith(
@@ -187,7 +205,9 @@ class _CrewmateBubble extends StatelessWidget {
     this.delay = Duration.zero,
     required this.expanded,
     required this.onToggle,
+    this.crewmates = const [],
   });
+  final List<CrewmateEntry> crewmates;
   final bool enter;
   final Duration delay;
   final CrewmateTask task;
@@ -223,6 +243,22 @@ class _CrewmateBubble extends StatelessWidget {
           expanded: expanded,
           onToggle: onToggle,
         );
+        // A task that delegated with `wait` says who it waits for, under its steps.
+        final waiting = waitingForText(context.l10n, task, crewmates);
+        if (waiting != null) {
+          content = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              content,
+              const SizedBox(height: Space.xs),
+              Text(
+                waiting,
+                style: Theme.of(context).textTheme.bodySmall!
+                    .copyWith(color: c.muted),
+              ),
+            ],
+          );
+        }
 
       case 'failed':
         content = Text(

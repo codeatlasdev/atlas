@@ -129,7 +129,7 @@ pub(super) struct Tree<'a> {
     pub(super) git: &'a Git,
 }
 
-async fn git(t: Tree<'_>, args: &[&str]) -> Result<String, String> {
+pub(super) async fn git(t: Tree<'_>, args: &[&str]) -> Result<String, String> {
     let sub = args.first().copied().unwrap_or("");
     let out = t
         .git
@@ -146,7 +146,7 @@ async fn git(t: Tree<'_>, args: &[&str]) -> Result<String, String> {
 }
 
 /// Whether `dir` is inside a git work tree.
-async fn in_work_tree(t: Tree<'_>) -> bool {
+pub(super) async fn in_work_tree(t: Tree<'_>) -> bool {
     git(t, &["rev-parse", "--is-inside-work-tree"])
         .await
         .is_ok_and(|o| o.trim() == "true")
@@ -191,7 +191,7 @@ async fn diff_of(t: Tree<'_>, base: &str) -> Result<String, String> {
     .await
 }
 
-async fn untracked_of(t: Tree<'_>) -> Result<Vec<String>, String> {
+pub(super) async fn untracked_of(t: Tree<'_>) -> Result<Vec<String>, String> {
     let out = git(t, &["ls-files", "-z", "--others", "--exclude-standard"]).await?;
     Ok(nul_separated(&out))
 }

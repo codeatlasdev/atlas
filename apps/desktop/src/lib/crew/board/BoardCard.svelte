@@ -5,10 +5,21 @@
 	import { workingLabel } from "#lib/crew/stepPhrase.ts";
 	import { actionLabel, elapsed, finishedLabel, queuedLabel } from "#lib/crew/board/boardText.ts";
 	import type { BoardCard, ColumnId } from "#lib/crew/board.ts";
+	import { type DelegationLookup, delegatedByLine, waitingForLine } from "#lib/crew/delegation.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { card, column, now, onopen }: { card: BoardCard; column: ColumnId; now: number; onopen: () => void } =
+	let {
+		card,
+		column,
+		now,
+		onopen,
+		lookup,
+	}: { card: BoardCard; column: ColumnId; now: number; onopen: () => void; lookup: DelegationLookup } =
 		$props();
+
+	/** Where a delegated task comes from, and what a task that delegated waits for (#694). */
+	const delegatedBy = $derived(delegatedByLine(card.task, lookup));
+	const waitingFor = $derived(waitingForLine(card.task, lookup));
 </script>
 
 <button
@@ -44,6 +55,13 @@
 
 	<!-- The work as the agent named it; the message only until it has a name. -->
 	<p class="card-prompt">{card.title ?? card.task.prompt}</p>
+
+	{#if delegatedBy}
+		<p class="card-link">{delegatedBy}</p>
+	{/if}
+	{#if waitingFor}
+		<p class="card-link card-link--waiting">{waitingFor}</p>
+	{/if}
 
 	{#if column === "working"}
 		<p class="card-step">
@@ -144,6 +162,16 @@
 	.badge--muted {
 		background: var(--ca-vibrancy-fill);
 		color: var(--ca-text-disabled);
+	}
+
+	.card-link {
+		margin: 0;
+		font-size: 10.5px;
+		color: var(--ca-text-secondary);
+	}
+
+	.card-link--waiting {
+		font-style: italic;
 	}
 
 	.card-prompt {

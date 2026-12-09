@@ -153,11 +153,27 @@ pub async fn detach(
 /// detected-config notice, a banner) and the MCP server's stdout is protocol. `Err` is what the
 /// command printed on stderr. Running already is not an error, as with `--detach`.
 pub async fn detach_cli(root: &Path) -> Result<(), String> {
+    detach_cli_with(root, &[], false).await
+}
+
+/// [`detach_cli`] narrowed to `services` (`atlas dev --detach --dir <root> SERVICE...`), with `--no-deps` when
+/// `no_deps`: exactly those services start, and the others of the file stay off until someone starts them. An
+/// empty list starts the whole stack.
+pub async fn detach_cli_with(
+    root: &Path,
+    services: &[String],
+    no_deps: bool,
+) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut cmd = tokio::process::Command::new(exe);
-    let out = atlas_core::sys::CommandExt::no_window(&mut cmd)
+    atlas_core::sys::CommandExt::no_window(&mut cmd)
         .args(["dev", "--detach", "--dir"])
         .arg(root)
+        .args(services);
+    if no_deps {
+        cmd.arg("--no-deps");
+    }
+    let out = cmd
         .stdin(std::process::Stdio::null())
         .output()
         .await

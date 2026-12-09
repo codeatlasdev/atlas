@@ -1,0 +1,31 @@
+{
+  "error": "agent exited (code 1)",
+  "finished_at": 1700000200,
+  "id": "task-review-1",
+  "pane": "crew:crewmate-review:task-review-1",
+  "prompt": "half",
+  "review": {
+    "additions": 1,
+    "branch": "main",
+    "captures": null,
+    "deletions": 0,
+    "files": [
+      {
+        "additions": 1,
+        "deletions": 0,
+        "path": "src/half.rs"
+      }
+    ],
+    "files_total": 1,
+    "gate": {
+      "command": "echo the-gate-says-no; exit 3",
+      "ran": false
+    }
+  },
+  "source": "test",
+  "spoken": "",
+  "started_at": 1700000005,
+  "state": "failed",
+  "summarized": false,
+  "ts": 1700000000
+}

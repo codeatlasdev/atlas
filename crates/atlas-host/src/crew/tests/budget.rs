@@ -233,6 +233,20 @@ impl Rig {
         v["tasks"].as_array().cloned().unwrap_or_default()
     }
 
+    /// Wait until Telegram got the budget notice itself. A notice is sent right after the task parks (or the start is
+    /// skipped), from a task of its own, so a later message can reach the fake Bot API first: `told` alone is no proof
+    /// that the notice is already there.
+    async fn budget_notice(&self) {
+        let sent = self.sent.clone();
+        wait_for("the budget notice", move || {
+            sent.lock()
+                .iter()
+                .any(|m| m.contains("reached its"))
+                .then_some(())
+        })
+        .await;
+    }
+
     /// Everything Telegram has been told so far, once something later proves nothing earlier is still on its way: a
     /// digest of a crewmate of its own, which must arrive.
     async fn told(&self) -> Vec<String> {
@@ -333,6 +347,7 @@ async fn the_second_task_of_a_day_parks_on_a_budget_card_and_the_owner_is_told_o
     );
     assert_eq!(reached[0]["parked"], true);
 
+    r.budget_notice().await;
     // Told once, and the card did not also announce itself as a parked card (that would be a second message).
     let told = r.told().await;
     assert_eq!(
@@ -411,6 +426,7 @@ async fn raising_from_the_card_resumes_the_parked_task_for_the_rest_of_the_day_o
     let c = r.crewmate(&id).await;
     assert_eq!(c["budget"]["raised"]["tasks"], 1);
 
+    r.budget_notice().await;
     // Told once for the day: the second card of the day (and the third) made no new message.
     let told = r.told().await;
     assert_eq!(budget_texts(&told).len(), 1, "{told:?}");
@@ -499,6 +515,7 @@ async fn an_automatic_start_over_budget_is_skipped_audited_and_the_raise_command
         c["over_budget"], true,
         "it shows over budget with no card to look at: {c}"
     );
+    r.budget_notice().await;
     let told = r.told().await;
     assert_eq!(budget_texts(&told).len(), 1, "told once: {told:?}");
 
@@ -640,6 +657,7 @@ async fn an_omp_turn_records_its_tokens_and_cost_and_the_limit_it_uses_up_holds_
         t["run"]["waiting_on"],
         json!({"kind": "budget", "ref": "tokens_per_day"})
     );
+    r.budget_notice().await;
     let told = r.told().await;
     assert_eq!(
         budget_texts(&told),

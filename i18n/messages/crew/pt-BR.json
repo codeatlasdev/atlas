@@ -39,6 +39,7 @@
 	"crew_permission_hint_ask": "Pergunta antes de cada chamada de ferramenta.",
 	"crew_permission_hint_bypass": "Executa toda chamada de ferramenta sem perguntar, exceto arquivos protegidos e tarefas do GitHub ou de webhook.",
 	"crew_permission_hint_edits": "Edita arquivos na própria árvore de trabalho sem perguntar; pergunta antes de todo o resto.",
+	"crew_permission_mcp_not_exclusive_warning": "Aviso: o omp deste servidor é anterior à 19.4.3 e não consegue carregar só o servidor MCP do Atlas; por isso um atlas mcp na configuração do próprio usuário poderia somar as ferramentas do projeto sem perfil decidindo o que elas iniciam. Tarefas que não são suas são recusadas aqui até o omp ser atualizado.",
 	"crew_permission_mode_ask": "Perguntar",
 	"crew_permission_mode_bypass": "Bypass",
 	"crew_permission_mode_edits": "Aceitar edições",

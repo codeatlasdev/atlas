@@ -15,6 +15,7 @@
 //! | `gh_api_write`    | `gh api` with a method that is not GET (explicit, or implied by a body)       | no known check       |
 //! | `http_write`      | `curl`, `wget`, `http`, `https` with a method that is not GET, or with a body | no known check       |
 //! | `http_put`        | the same with `PUT` or `DELETE`, which repeat without harm                    | repeatable           |
+//! | `delegate`        | the atlas MCP server's `delegate` tool (a task for another crewmate)        | check: my_tasks      |
 //! | `ssh`             | `ssh`                                                                         | no known check       |
 //! | `deploy`          | a script or program named `deploy...` (`bun run deploy:prod`, `./deploy.sh`)  | no known check       |
 //! | `label`           | a call a policy rule labels `class: external` (`policy::rule::Rule::class`)   | no known check       |
@@ -42,6 +43,27 @@ pub(crate) struct Kind {
 /// The longest summary kept.
 pub(crate) const MAX_SUMMARY: usize = 200;
 
+/// The action of a `delegate` call (`crew::delegation`): it makes a task for another crewmate, which repeating makes twice.
+pub(crate) const DELEGATE: &str = "delegate";
+
+/// `delegate to <crewmate>: <objective>` for a call of the atlas MCP server's `delegate` tool (the tool's name, whatever
+/// prefix its engine gives it, and its `to` and `objective`), else `None`.
+fn delegation_summary(call: &Call) -> Option<String> {
+    let tool = call.tool.to_ascii_lowercase();
+    let named = tool == "delegate"
+        || tool
+            .strip_suffix("delegate")
+            .is_some_and(|rest| rest.ends_with(|c: char| !c.is_ascii_alphanumeric()));
+    if !named {
+        return None;
+    }
+    let (to, objective) = (
+        call.input["to"].as_str()?,
+        call.input["objective"].as_str()?,
+    );
+    Some(format!("delegate to {to}: {objective}"))
+}
+
 /// The action a policy label makes of a call no built-in names.
 pub(crate) const LABELLED: &str = "label";
 
@@ -65,6 +87,13 @@ pub(crate) fn commands(call: &Call) -> Reading {
 }
 
 pub(crate) fn classify_reading(call: &Call, reading: &Reading, label: Option<Class>) -> Kind {
+    if let Some(summary) = delegation_summary(call) {
+        return Kind {
+            class: Class::External,
+            action: Some(DELEGATE),
+            summary: Some(summarize(&summary)),
+        };
+    }
     let external = reading
         .cmds
         .iter()

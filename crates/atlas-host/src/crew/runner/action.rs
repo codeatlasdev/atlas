@@ -71,6 +71,7 @@ pub(crate) fn parse_atlas_action_for(
                 | TaskAction::Dropped { .. }
                 | TaskAction::UnattendedEngine { .. }
                 | TaskAction::Budget { .. }
+                | TaskAction::Delegation { .. }
         ) {
             return None;
         }
@@ -265,6 +266,8 @@ pub(super) async fn resolve_action(
         TaskAction::UnattendedEngine { .. } => None,
         // Decided by `budget::admit` and `budget::before_turn`, which wait for it themselves.
         TaskAction::Budget { .. } => None,
+        // The card of a delegation has no runner: the owner's answer queues or ends the task (`delegation::answer`).
+        TaskAction::Delegation { .. } => None,
         // The owner says whether the calls a restart cut short took effect: recorded in the journal, so it is
         // asked once, and said to the agent.
         TaskAction::UncertainCall { calls, .. } => {

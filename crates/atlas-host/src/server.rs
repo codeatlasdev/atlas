@@ -249,11 +249,14 @@ impl Hub {
     /// Who is on connection `id`: what [`set_origin`](Self::set_origin) named, else `desktop` (the desktop
     /// app and the CLI both reach hostd over its socket).
     pub(crate) fn origin_of(&self, id: u64) -> String {
-        self.conn_origins
-            .lock()
-            .get(&id)
-            .cloned()
-            .unwrap_or_else(|| "desktop".to_string())
+        let named = self.conn_origins.lock().get(&id).cloned();
+        match named {
+            Some(origin) => origin,
+            // The Mac's relay to this crew server (an unnamed connection) says whose command it forwards.
+            None => VIA
+                .try_with(Clone::clone)
+                .unwrap_or_else(|_| "desktop".to_string()),
+        }
     }
 
     /// Push `line` to every connection. One over its byte cap (it stopped reading) misses this
@@ -1032,11 +1035,15 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
                 // Slow commands (exec, kill) must not block this connection's other requests.
                 let hub = hub.clone();
                 let tx = tx.clone();
+                // Only a phone can be named, and only on a connection that names nobody (never a crewmate's).
+                let via = req.via.filter(|v| v.starts_with("phone:"));
                 tokio::spawn(async move {
-                    let _ = tx.force(protocol::reply_failure(
-                        id,
-                        answer(&hub, cmd, conn_id).await,
-                    ));
+                    let work = answer(&hub, cmd, conn_id);
+                    let res = match via {
+                        Some(via) => VIA.scope(via, work).await,
+                        None => work.await,
+                    };
+                    let _ = tx.force(protocol::reply_failure(id, res));
                 });
                 continue;
             }
@@ -1187,6 +1194,11 @@ pub(crate) fn hook_env(hub: &Hub, req: &mut crate::protocol::PtyCreate) {
     }
 }
 
+tokio::task_local! {
+    /// The phone a command is forwarded for (`Request::via`), for the length of that command.
+    static VIA: String;
+}
+
 /// [`handle`] for every command, with the code of a failure that has one: the filesystem and `exec` (see
 /// `protocol::REPLY_CODES`). Every other failure is the text it always was.
 pub(crate) async fn answer(
@@ -1242,6 +1254,7 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateTask { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
+        | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateTriggersSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
@@ -1588,7 +1601,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateTasks { .. }
         | HostCmd::CrewmateCancel { .. }
         | HostCmd::CrewmateMemory { .. }
-        | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateRoutineSet { .. }
         | HostCmd::CrewmateSecretSet { .. }
         | HostCmd::CrewmateAnswer { .. }
@@ -1617,8 +1629,11 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         }
         HostCmd::CrewServers {} => Ok(hub.crew_relay.servers()),
         HostCmd::CrewCall { server, cmd, args } => {
-            let args = stamp_phone(&hub.origin_of(conn_id), &cmd, args);
-            hub.crew_relay.call(&server, &cmd, args).await
+            let origin = hub.origin_of(conn_id);
+            let args = stamp_phone(&origin, &cmd, args);
+            // The crew server's own audit says who did it: the phone, not this Mac's relay.
+            let via = origin.starts_with("phone:").then_some(origin.as_str());
+            hub.crew_relay.call(&server, &cmd, args, via).await
         }
         HostCmd::MobileInvite { url, name } => {
             hub.mobile.mobile_invite(url, name, hub);
@@ -1671,6 +1686,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
         | HostCmd::CrewmateTriggersSet { .. }
+        | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }
         | HostCmd::GroupUpdate { .. }

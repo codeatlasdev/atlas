@@ -17,7 +17,7 @@ fn fx() -> Fx {
     let base = t.path().to_path_buf();
     let store = CrewStore::new(&base);
     // The audit writes under crewmates the crew has, and never makes one's folder.
-    for id in ["c1", "c2"] {
+    for id in ["c0", "c1", "c2", "c3"] {
         std::fs::create_dir_all(store.crewmate_dir(id)).unwrap();
     }
     Fx { _t: t, base, store }
@@ -206,22 +206,268 @@ fn rotation_bounds_the_total_size_and_keeps_the_newest() {
             json!({"tool_name": "T", "n": i, "pad": "p".repeat(100)}),
         );
     }
+    // The archive thread may still be compressing the last rotated file: wait for it, then count by name, never by a
+    // timing. What a query reads is bounded by `keep`; the directory listing is in the message for the next failure.
+    a.flush_archives();
     let dir = f.store.crewmate_dir("c1");
-    let files: Vec<_> = std::fs::read_dir(&dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_name().to_string_lossy().starts_with("audit.jsonl"))
+    let names = listing(&dir);
+    let files: Vec<_> = names
+        .iter()
+        .filter(|n| is_live(n))
+        .map(|n| std::fs::metadata(dir.join(n)).unwrap())
         .collect();
     assert!(
         files.len() <= 3,
-        "keeps at most 3 files, has {}",
+        "keeps at most 3 files, has {}: {names:?}",
         files.len()
     );
-    let total: u64 = files.iter().map(|e| e.metadata().unwrap().len()).sum();
+    let total: u64 = files.iter().map(|m| m.len()).sum();
     assert!(total <= 3 * 4 * 1024 + 1024, "bounded, is {total}");
     let got = a.read(Some("c1"), &all());
     assert_eq!(got[0]["n"], 399, "newest first, and the newest survived");
     assert!(got.len() < 400, "the oldest were dropped");
+}
+
+// What rotates out is archived, never deleted (#683): each rotation's oldest file becomes its own gzip next to the
+// log, named for its first entry, written whole or not at all; the live files and the archives together still hold
+// every entry, once each. A torn or missing archive costs only itself.
+#[test]
+fn the_oldest_rotated_file_is_archived_one_file_per_rotation() {
+    use std::io::Read;
+    let f = fx();
+    let a = Audit::with_limits(&f.base, 4 * 1024, 3);
+    for i in 0..400 {
+        a.record(
+            Some("c1"),
+            "tool_call",
+            json!({"tool_name": "T", "n": i, "pad": "p".repeat(100)}),
+        );
+    }
+    a.flush_archives();
+    let dir = f.store.crewmate_dir("c1");
+    let names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .collect();
+    let mut archives: Vec<&String> = names.iter().filter(|n| n.ends_with(".gz")).collect();
+    archives.sort_by_key(|n| n.split('.').nth(2).and_then(|s| s.parse::<u64>().ok()));
+    assert!(archives.len() > 1, "one archive per rotation: {names:?}");
+    assert_eq!(
+        archives[0], "audit.jsonl.1.gz",
+        "named for its first entry: {names:?}"
+    );
+    assert!(
+        names
+            .iter()
+            .all(|n| !n.ends_with(".tmp") && !n.ends_with(".archiving")),
+        "nothing half-written is left: {names:?}"
+    );
+    let mut seqs = vec![];
+    for n in &archives {
+        let mut text = String::new();
+        flate2::read::MultiGzDecoder::new(std::fs::File::open(dir.join(n)).unwrap())
+            .read_to_string(&mut text)
+            .unwrap();
+        let in_file: Vec<u64> = text
+            .lines()
+            .map(|l| {
+                serde_json::from_str::<Value>(l).unwrap()["seq"]
+                    .as_u64()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(
+            n.as_str(),
+            format!("audit.jsonl.{}.gz", in_file[0]),
+            "the name is the first entry's seq"
+        );
+        seqs.extend(in_file);
+    }
+    // The live files carry the rest: together they have all 400, once each.
+    seqs.extend(
+        a.read(Some("c1"), &all())
+            .iter()
+            .map(|e| e["seq"].as_u64().unwrap()),
+    );
+    seqs.sort_unstable();
+    assert_eq!(seqs, (1..=400).collect::<Vec<u64>>());
+}
+
+// The archives are bounded too: past the cap the oldest go and the newest stay.
+#[test]
+fn only_the_newest_archives_are_kept() {
+    let f = fx();
+    let a = Audit::with_limits(&f.base, 2 * 1024, 2).with_archive_cap(3);
+    for i in 0..600 {
+        a.record(
+            Some("c1"),
+            "tool_call",
+            json!({"n": i, "pad": "p".repeat(100)}),
+        );
+    }
+    a.flush_archives();
+    let mut firsts: Vec<u64> = std::fs::read_dir(f.store.crewmate_dir("c1"))
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".gz"))
+        .map(|n| n.split('.').nth(2).unwrap().parse().unwrap())
+        .collect();
+    firsts.sort_unstable();
+    assert_eq!(firsts.len(), 3, "{firsts:?}");
+    let live = a.read(Some("c1"), &all());
+    let oldest_live = live.last().unwrap()["seq"].as_u64().unwrap();
+    assert!(
+        firsts.iter().all(|f| *f < oldest_live) && firsts[0] > 1,
+        "the newest archives stay, the oldest went: {firsts:?} live from {oldest_live}"
+    );
+}
+
+// An archive that cannot be written never stops the audit (a full disk, a file nobody can read): the failure is
+// logged and the line is still appended, approval decisions included.
+#[cfg(unix)]
+#[test]
+fn a_failing_archive_does_not_stop_the_audit() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fx();
+    let a = Audit::with_limits(&f.base, 2 * 1024, 2);
+    let dir = f.store.crewmate_dir("c1");
+    for i in 0..40 {
+        a.record(
+            Some("c1"),
+            "tool_call",
+            json!({"n": i, "pad": "p".repeat(100)}),
+        );
+    }
+    // The file that is archived next cannot be read.
+    let next = dir.join("audit.jsonl.1");
+    assert!(next.exists());
+    std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o000)).unwrap();
+    for i in 40..200 {
+        a.record(
+            Some("c1"),
+            "approval_decision",
+            json!({"n": i, "pad": "p".repeat(100)}),
+        );
+    }
+    a.flush_archives();
+    let newest = a.read(Some("c1"), &Query { limit: 1, ..all() });
+    assert_eq!(
+        newest[0]["n"], 199,
+        "every line after the failure was appended: {newest:?}"
+    );
+    assert_eq!(newest[0]["seq"], 200);
+}
+
+// The audit lock is not held across the write: approval lines are fsynced, and N of them at once (omp asks for
+// every tool call) must not queue behind one another's disk flush, for one crewmate's log or for several.
+#[test]
+fn concurrent_approval_lines_do_not_queue_behind_each_others_write() {
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+    for logs in [1usize, 4] {
+        let f = fx();
+        let a = Arc::new(Audit::new(&f.base));
+        a.set_write_delay(Duration::from_millis(200));
+        let start = Instant::now();
+        let threads: Vec<_> = (0..8)
+            .map(|i| {
+                let a = a.clone();
+                std::thread::spawn(move || {
+                    a.record(
+                        Some(&format!("c{}", i % logs)),
+                        "approval_decision",
+                        json!({"n": i}),
+                    )
+                })
+            })
+            .collect();
+        threads.into_iter().for_each(|t| t.join().unwrap());
+        let took = start.elapsed();
+        // Serialized they would take 8 x 200 ms.
+        assert!(
+            took < Duration::from_millis(800),
+            "{logs} log(s): 8 writes of 200 ms took {took:?}: they queued"
+        );
+        // Every line is whole, and each log's numbering is gapless and unique.
+        for c in 0..logs {
+            let mut seqs: Vec<u64> = a
+                .read(Some(&format!("c{c}")), &all())
+                .iter()
+                .map(|e| e["seq"].as_u64().unwrap())
+                .collect();
+            seqs.sort_unstable();
+            assert_eq!(seqs, (1..=(8 / logs) as u64).collect::<Vec<_>>(), "c{c}");
+        }
+    }
+}
+
+/// The files of crewmate `c1`'s log directory, sorted, for a message that says which ones.
+fn listing(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.starts_with("audit.jsonl"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// `audit.jsonl` and `audit.jsonl.<n>`: what a query reads. Anything else of the log that is not a finished
+/// `.gz` is on its way to the archive (`.archiving`, `.tmp`).
+fn is_live(name: &str) -> bool {
+    name == "audit.jsonl"
+        || name
+            .strip_prefix("audit.jsonl.")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+// Rotated files wait for the archive thread under their own name. However slow it is, they do not pile up: at most
+// one waits (and its temporary copy), because a rotation that finds the previous one unfinished waits for it. The
+// disk the audit takes is bounded by `keep` files plus that one, not by how fast the log rotates.
+#[test]
+fn files_waiting_for_the_archive_never_pile_up_behind_a_slow_archiver() {
+    let f = fx();
+    let a = Audit::with_limits(&f.base, 2 * 1024, 3);
+    a.set_archive_delay(std::time::Duration::from_millis(40));
+    let dir = f.store.crewmate_dir("c1");
+    let mut worst: Vec<String> = vec![];
+    for i in 0..300 {
+        a.record(
+            Some("c1"),
+            "tool_call",
+            json!({"n": i, "pad": "p".repeat(100)}),
+        );
+        let names = listing(&dir);
+        let live = names.iter().filter(|n| is_live(n)).count();
+        let bound = names
+            .iter()
+            .filter(|n| !is_live(n) && !n.ends_with(".gz"))
+            .count();
+        assert!(live <= 3, "live files past keep: {names:?}");
+        if bound
+            > worst
+                .iter()
+                .filter(|n| !is_live(n) && !n.ends_with(".gz"))
+                .count()
+        {
+            worst = names;
+        }
+    }
+    a.flush_archives();
+    let waiting = worst
+        .iter()
+        .filter(|n| !is_live(n) && !n.ends_with(".gz"))
+        .count();
+    assert!(
+        waiting <= 2,
+        "{waiting} files were waiting for the archive at once (one source and its temporary copy at most): {worst:?}"
+    );
+    // Once the archive has caught up, only the live files and finished archives are left.
+    let done = listing(&dir);
+    assert!(
+        done.iter().all(|n| is_live(n) || n.ends_with(".gz")),
+        "{done:?}"
+    );
 }
 
 // Entries are on disk when written: a new Audit (a restarted hostd) reads them, and numbering continues.
@@ -373,6 +619,98 @@ fn the_audit_never_makes_a_folder_for_an_unknown_crewmate() {
         .unwrap()
         .map(|e| e.unwrap().file_name())
         .collect();
-    assert_eq!(made.len(), 2, "{made:?}");
+    assert_eq!(
+        made.len(),
+        4,
+        "only the crewmates the fixture has: {made:?}"
+    );
     assert!(!f.base.join("escape").exists());
+}
+
+// Memory is traced to the task that changed it, across a restart of hostd: what hostd last saw is on disk, so a
+// task that was running when it restarted is compared with the memory as it was before the restart.
+#[test]
+fn a_memory_change_made_before_a_restart_is_still_traced_to_its_task() {
+    let f = fx();
+    f.store.write_memory("c1", "- v1\n").unwrap();
+    let before = Audit::new(&f.base);
+    before.memory_baseline("c1");
+    // The agent writes what it learned; hostd restarts before the task ends.
+    f.store.write_memory("c1", "- v1\n- poisoned\n").unwrap();
+    drop(before);
+    let after = Audit::new(&f.base);
+    after.memory_after_task("c1", "t1", &["t1".to_string()]);
+    let lines = after.read(
+        Some("c1"),
+        &Query {
+            kind: Some("memory_changed".into()),
+            ..all()
+        },
+    );
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["task_id"], "t1");
+    assert!(lines[0].get("unattributed").is_none(), "{lines:?}");
+    // Compared again, nothing changed: no second line.
+    after.memory_after_task("c1", "t1", &["t1".to_string()]);
+    assert_eq!(
+        after
+            .read(
+                Some("c1"),
+                &Query {
+                    kind: Some("memory_changed".into()),
+                    ..all()
+                }
+            )
+            .len(),
+        1
+    );
+}
+
+// Nothing is known of the memory (a crewmate from before the digest, a task that never started here): a memory that
+// has content is recorded against the task as unattributed, never silently adopted as the baseline.
+#[test]
+fn a_memory_with_no_known_baseline_is_recorded_as_unattributed() {
+    let f = fx();
+    f.store.write_memory("c1", "- old note\n").unwrap();
+    let a = Audit::new(&f.base);
+    a.memory_after_task("c1", "t1", &["t1".to_string()]);
+    let lines = a.read(
+        Some("c1"),
+        &Query {
+            kind: Some("memory_changed".into()),
+            ..all()
+        },
+    );
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(
+        (
+            lines[0]["task_id"].as_str(),
+            lines[0]["unattributed"].as_bool()
+        ),
+        (Some("t1"), Some(true))
+    );
+    // An empty memory has nothing to attribute.
+    f.store.write_memory("c2", "").unwrap();
+    a.memory_after_task("c2", "t9", &["t9".to_string()]);
+    assert!(a.read(Some("c2"), &all()).is_empty());
+}
+
+// Tasks of one crewmate run side by side (#802): the change may be any of them, so the line names them all.
+#[test]
+fn a_memory_change_with_tasks_side_by_side_names_every_running_task() {
+    let f = fx();
+    f.store.write_memory("c1", "- v1\n").unwrap();
+    let a = Audit::new(&f.base);
+    a.memory_baseline("c1");
+    f.store.write_memory("c1", "- v1\n- v2\n").unwrap();
+    a.memory_after_task("c1", "t1", &["t1".to_string(), "t2".to_string()]);
+    let lines = a.read(
+        Some("c1"),
+        &Query {
+            kind: Some("memory_changed".into()),
+            ..all()
+        },
+    );
+    assert_eq!(lines[0]["task_id"], "t1", "{lines:?}");
+    assert_eq!(lines[0]["task_ids"], json!(["t1", "t2"]), "{lines:?}");
 }

@@ -435,6 +435,155 @@ async fn revoking_a_phone_on_the_mac_clears_its_tokens_on_the_crew_server() {
     assert!(left.iter().any(|(t, _)| t == "fcm-other"), "{left:?}");
 }
 
+/// `cmd` on the crew server through the Mac's relay, as the phone sends it.
+#[cfg(unix)]
+async fn via_phone(phone: &mut crate::mobile::tests::Phone, cmd: &str, args: Value) {
+    let reply = phone
+        .call(
+            "crew_call",
+            json!({"server": "atlas-crew@box", "cmd": cmd, "args": args}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reply["ok"], true, "{cmd}: {reply}");
+}
+
+// The crew audit names the person, and a phone behind the Mac's relay is a person on another channel: the commands it
+// sends to a crew server arrive over the relay's connection (which is no phone), so the Mac says whose they are and
+// the crew server records `phone:<node>`, not `desktop`.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_phone_does_through_the_relay_is_audited_as_the_phone_s() {
+    let r = Rig::new().await;
+    let info = crate::mobile::tests::pair_start(&r.mac).await;
+    let mut phone = crate::mobile::tests::Phone::dial(&info).await;
+    let paired = phone
+        .call("pair", json!({"code": info["code"], "name": "iPhone"}))
+        .await
+        .unwrap();
+    let node = paired["data"]["device"]["node_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    r.mac
+        .call(
+            "mobile_set_scopes",
+            json!({"node_id": node, "scopes": ["read", "act", "approve"]}),
+        )
+        .await
+        .unwrap();
+    let id = r
+        .crewmate
+        .call(
+            "crewmate_create",
+            json!({"name": "Jorge", "role": "r", "agent": "claude", "approval": "ask"}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    via_phone(
+        &mut phone,
+        "crewmate_memory_set",
+        json!({"id": id, "text": "- note\n"}),
+    )
+    .await;
+    via_phone(
+        &mut phone,
+        "crewmate_update",
+        json!({"id": id, "role": "a new role"}),
+    )
+    .await;
+    via_phone(
+        &mut phone,
+        "crewmate_set_approval",
+        json!({"id": id, "mode": "edits"}),
+    )
+    .await;
+    // A call held on the crew server, answered from the phone.
+    let pane = format!("crew:{id}:t-phone");
+    let dir = r._tmp.path().join("crewmate");
+    let held = {
+        let (d, p) = (dir.clone(), pane.clone());
+        tokio::spawn(async move { crate::crew::tests::approvals::decision(&d, &p).await })
+    };
+    let req = loop {
+        let st = r
+            .crewmate
+            .call("agent_status_all", json!({}))
+            .await
+            .unwrap();
+        if let Some(q) = st["pending_approvals"][0]["req"].as_str() {
+            break q.to_string();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    via_phone(
+        &mut phone,
+        "agent_approve",
+        json!({"pane": pane, "req": req, "allow": false}),
+    )
+    .await;
+    held.await.unwrap();
+    // The same commands from the crew server's own socket stay `desktop`.
+    r.crewmate
+        .call(
+            "crewmate_memory_set",
+            json!({"id": id, "text": "- note 2\n"}),
+        )
+        .await
+        .unwrap();
+
+    let phone_device = format!("phone:{node}");
+    let entries = |kind: &'static str| {
+        let c = &r.crewmate;
+        let id = id.clone();
+        async move {
+            for _ in 0..200 {
+                let v = c
+                    .call(
+                        "crewmate_audit",
+                        json!({"id": id, "kind": kind, "limit": 20}),
+                    )
+                    .await
+                    .unwrap();
+                let e = v["entries"].as_array().unwrap().clone();
+                if !e.is_empty() {
+                    return e;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("no {kind}");
+        }
+    };
+    let memory = entries("memory_changed").await;
+    assert_eq!(memory[0]["actor"]["device"], "desktop", "{memory:?}");
+    assert_eq!(
+        memory[1]["actor"]["device"],
+        phone_device.as_str(),
+        "{memory:?}"
+    );
+    assert_eq!(
+        entries("profile_changed").await[0]["by"]["device"],
+        phone_device.as_str()
+    );
+    let mode = entries("approval_mode_changed").await;
+    assert_eq!(
+        mode[0]["actor"]["device"],
+        phone_device.as_str(),
+        "{mode:?}"
+    );
+    assert_eq!(mode[0]["device"], phone_device.as_str(), "{mode:?}");
+    let decision = entries("approval_decision").await;
+    assert_eq!(
+        decision[0]["actor"]["device"],
+        phone_device.as_str(),
+        "{decision:?}"
+    );
+    assert_eq!(decision[0]["device"], phone_device.as_str(), "{decision:?}");
+}
+
 // Issue #355: the relay dialled every crew server on port 22. The real `ssh_link` runs against a fake `ssh` that
 // records its argv: the probe and the tunnel of a server registered on 2222 both carry `-p 2222` before the
 // target, and a server without a port gets no `-p` (a port in ~/.ssh/config still applies).

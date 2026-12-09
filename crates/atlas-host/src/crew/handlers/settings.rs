@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+use super::super::actor::Actor;
 use super::super::store::limits::{MAX_CONCURRENCY, MAX_QUEUE_CAP};
 use super::super::store::{Mode, Routine, Trigger, TriggerKind};
 use super::super::{events, now_s, schedule, triggers};
@@ -15,12 +16,24 @@ pub(crate) fn memory(hub: &Hub, id: String) -> Result<Value, String> {
     Ok(json!({ "text": text }))
 }
 
-/// `CrewmateMemorySet`
-pub(crate) fn set_memory(hub: &Hub, id: String, text: String) -> Result<Value, String> {
+/// `CrewmateMemorySet`: the owner replaces `memory.md`. `origin` is who is asking (`Hub::origin_of`).
+pub(crate) fn set_memory(
+    hub: &Hub,
+    id: String,
+    text: String,
+    origin: &str,
+) -> Result<Value, Failure> {
     hub.crew
         .store
         .write_memory(&id, &text)
         .map_err(|e| format!("write_memory: {e}"))?;
+    // What was stored (the file is capped), so the line says what an agent will read.
+    hub.crew.audit.memory_changed(
+        &id,
+        None,
+        &hub.crew.store.read_memory(&id),
+        &Actor::from_origin(origin),
+    );
     Ok(json!({}))
 }
 
@@ -264,7 +277,8 @@ pub(crate) struct SettingsIn {
 }
 
 /// `CrewSettingsSet`
-pub(crate) async fn set(hub: &Hub, input: SettingsIn) -> Result<Value, Failure> {
+/// `origin`: who is asking (`Hub::origin_of`).
+pub(crate) async fn set(hub: &Hub, input: SettingsIn, origin: &str) -> Result<Value, Failure> {
     let SettingsIn {
         short_replies,
         short_replies_model,
@@ -327,7 +341,7 @@ pub(crate) async fn set(hub: &Hub, input: SettingsIn) -> Result<Value, Failure> 
         .save_crew_settings(&settings)
         .map_err(|e| format!("save_crew_settings: {e}"))?;
     if !settings.allow_bypass {
-        super::super::approval::revoke_bypass(hub, "owner");
+        super::super::approval::revoke_bypass(hub, origin);
     }
     hub.crew.agent_slots.set_limit(settings.max_agents);
     // The cap depends on both numbers: the helper rewrites memory.max of the agents that run.

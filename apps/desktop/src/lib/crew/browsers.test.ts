@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/crew_browsers_status.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/crew_browsers_status.json" with { type: "json" };
 import { parseSSHTarget } from "./sshTarget.ts";
 import {
 	addressText,

@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/crewmate_tasks.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/crewmate_tasks.json" with { type: "json" };
 import { queuedLabel } from "./board/boardText.ts";
 import { normalizeCrewmate, normalizeTask, withParkedTask } from "./wire.ts";
 

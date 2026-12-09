@@ -778,30 +778,8 @@ async fn crewmate_tasks_json_contract() {
 
     let fixture = json!({ "tasks": [fix, running_fix, busy_fix, held_fix, child_fix, waiting_fix, card_fix] });
 
-    let desktop_fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/desktop/src/__fixtures__/crewmate_tasks.json");
-    let mobile_fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/crewmate_tasks.json");
-
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(
-            &desktop_fixture_path,
-            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
-        )
-        .unwrap();
-        std::fs::write(
-            &mobile_fixture_path,
-            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-
-    let stored: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(&desktop_fixture_path).expect(
-            "fixture missing — run: UPDATE_FIXTURES=1 cargo test -p atlas-host crewmate_tasks_json_contract",
-        ),
-    )
-    .unwrap();
+    super::contract::check("crewmate_tasks.json", &fixture);
+    let stored = super::contract::stored("crewmate_tasks.json");
 
     // Structural invariant: stored fixture has ts fields as numbers.
     let stored_tasks = stored["tasks"].as_array().unwrap();

@@ -51,6 +51,16 @@ describe("areas (what CI's plan job outputs)", () => {
 		expect(on(["Cargo.lock"])).toEqual(["rust"]);
 	});
 
+	// The crew contract fixtures are written by atlas-host's tests and read by the desktop's and the phone's.
+	test("a crew fixture runs the Rust tests of its writers, the desktop tests and the phone's, not the whole workspace", () => {
+		const f = ["testdata/crew/crew_groups.json"];
+		expect(on(f)).toEqual(["rust", "desktop", "scripts", "mobile"]);
+		const p = plan(f, graph);
+		expect(p.workspace).toBe(false);
+		expect(p.crates).toEqual(["atlas-cli", "atlas-desktop", "atlas-host"]);
+		expect(ids(f)).toEqual(expect.arrayContaining(["desktop", "mobile"]));
+	});
+
 	test("markdown that is source is not skipped: skills are embedded and checked", () => {
 		expect(on(["skills/atlas/yaml.md"])).toEqual(["rust", "i18n", "skills"]);
 	});

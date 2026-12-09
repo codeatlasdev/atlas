@@ -1,7 +1,7 @@
 /**
  * The crew server's GitHub App (#643): what `crew_github_app_status` / `_manifest` answer, read defensively, and the
  * small pure rules the Settings card shows. The wire shape is `crates/atlas-host`'s (`crew/github/app`); the real
- * payloads are `__fixtures__/crew-github-app.json`, written by that code's own test.
+ * payloads are `testdata/crew/crew_github_app.json`, written by that code's own test.
  */
 
 /** One place the app is installed. */

@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/crewmate_task_attachments.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/crewmate_task_attachments.json" with { type: "json" };
 import {
 	CHUNK,
 	MAX_ATTACHMENTS,

@@ -1,9 +1,8 @@
 // @ts-nocheck
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { m } from "#lib/i18n/m.ts";
 import { inLocale } from "../../../../test/locale.ts";
+import words from "../../../../../../testdata/crew/crew_task_words.json" with { type: "json" };
 import { actionLabel, elapsed, finishedLabel, queuedLabel } from "./boardText.ts";
 
 describe("elapsed", () => {
@@ -50,14 +49,10 @@ describe("queuedLabel", () => {
 		expect(queuedLabel({ waiting_for: "server busy" })).toBe("Queued · server busy");
 	});
 
-	// hostd's `waiting_for` is its own English word, not a message: the one value it sends today (the `BUSY` constant of
-	// crates/atlas-host/src/crew/runner/slots.rs, read here from the real source) must be the catalog's message in the
-	// user's language, and a value this build has never heard of is shown as sent.
-	const slots = readFileSync(
-		join(import.meta.dir, "../../../../../../crates/atlas-host/src/crew/runner/slots.rs"),
-		"utf8",
-	);
-	const busy = /const BUSY: &str = "([^"]+)";/.exec(slots)?.[1];
+	// hostd's `waiting_for` is its own English word, not a message: the one value it sends today (the `BUSY` constant,
+	// written to testdata/crew/crew_task_words.json by hostd's test) must be the catalog's message in the user's
+	// language, and a value this build has never heard of is shown as sent.
+	const busy = words.waiting_for.server_busy;
 
 	test("hostd's busy word is translated, not shown raw", async () => {
 		expect(busy).toBeTruthy();

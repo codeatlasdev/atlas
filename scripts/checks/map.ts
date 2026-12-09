@@ -31,10 +31,12 @@ export const AREAS: Record<string, string[]> = {
 		"scripts/term-agent-judge.ts",
 		"docs/perf/terminal-linux-baseline.json",
 		"atlas.yaml", // crates/atlas-tui/src/config/tests.rs validates the repo's own config (include_str!)
+		"testdata/crew/**", // the crew contract fixtures: atlas-host and atlas-desktop write and compare them
 	],
 	// The built-in agent list (crates/atlas-core/data/agents.json) is imported by the desktop frontend and generated into
 	// Atlas Mobile's Dart; the scripts area runs the staleness test of that copy.
-	desktop: ["apps/desktop/**", "crates/atlas-core/data/agents.json"],
+	// The crew contract fixtures (testdata/crew/, written by the Rust tests) are read by the desktop and the mobile tests.
+	desktop: ["apps/desktop/**", "crates/atlas-core/data/agents.json", "testdata/crew/**"],
 	// Catalogs, locks, the writing lint and the hardcoded-text ratchets (scripts/i18n). Offline and bun only. Any user-facing
 	// source can add a hardcoded string, and the catalogs are read by the desktop, the site and the Rust crates.
 	i18n: [
@@ -77,7 +79,7 @@ export const AREAS: Record<string, string[]> = {
 		"apps/desktop/src/lib/debug/selectionBench.ts",
 		"crates/atlas-core/data/agents.json",
 	],
-	mobile: ["apps/mobile/**", "scripts/mobile-check.sh", "crates/atlas-core/data/agents.json", "i18n/surfaces.json", "i18n/messages/mobile*/**", "i18n/messages/common*/**", "scripts/i18n/generate.ts", "scripts/i18n/emit/arb.ts"],
+	mobile: ["apps/mobile/**", "testdata/crew/**", "scripts/mobile-check.sh", "crates/atlas-core/data/agents.json", "i18n/surfaces.json", "i18n/messages/mobile*/**", "i18n/messages/common*/**", "scripts/i18n/generate.ts", "scripts/i18n/emit/arb.ts"],
 	relay: ["services/push-relay/**", "scripts/push-relay-check.sh"],
 	// docs/ is rendered by the site.
 	site: ["site/**", "docs/**"],
@@ -110,11 +112,13 @@ export const IGNORE: string[] = [
  * their own area (workflows): linting them is what an edit loop needs. */
 export const CI_RUNS_ALL: string[] = [".github/workflows/**", ".github/actions/**"];
 
-/** Rust files that are not under `crates/<name>/` but rebuild one crate: glob -> crate. */
+/** Files that are not under `crates/<name>/` but rebuild or retest one crate: glob -> crate. */
 export const EMBEDS: [string, string][] = [
 	["apps/desktop/**", "atlas-desktop"],
 	["skills/**", "atlas-skills"],
 	["atlas.yaml", "atlas-tui"],
+	// The crew fixtures are written and compared by atlas-host's tests (and atlas-desktop's, which depends on it).
+	["testdata/crew/**", "atlas-host"],
 ];
 
 export interface Check {

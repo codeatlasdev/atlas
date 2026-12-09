@@ -489,26 +489,6 @@ fn pinned_task(task: &Value) -> Value {
     live
 }
 
-fn fixture(name: &str, live: &Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures")
-        .join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-            panic!(
-                "{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::devenv"
-            )
-        }))
-        .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
-
 // The whole review of one task, made by a real run: the agent edits the profile, writes a file, runs the gate through
 // hostd, captures, opens a pull request and says it is done. The review names the branch, the pull request the
 // command printed, the files and their lines (the one the agent did not add included), the gate's exit code and that
@@ -612,7 +592,7 @@ async fn a_finished_task_has_a_review_with_the_gate_exit_code_the_pr_url_and_a_c
 
     // The task as the serializer writes it, the volatile values pinned, is what the clients' fixture holds.
     let live = pinned_task(&done);
-    fixture("crewmate_task_review.json", &live);
+    super::contract::check("crewmate_task_review.json", &live);
     client.call("shutdown", json!({})).await.ok();
     crate::crew::runner::set_test_agent_bin(None);
     *TEST_RUNNER.lock() = None;
@@ -701,7 +681,7 @@ async fn a_failed_task_reviews_what_it_left_and_a_task_with_nothing_has_no_revie
         "{review}"
     );
     assert!(review["pr_url"].is_null(), "{review}");
-    fixture(
+    super::contract::check(
         "crewmate_task_review_gate_not_run.json",
         &pinned_task(&failed),
     );

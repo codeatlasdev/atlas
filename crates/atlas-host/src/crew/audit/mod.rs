@@ -14,8 +14,11 @@
 //!   is not deleted: a thread compresses it into a gzip of its own, `audit.jsonl.<first seq>.gz`, written under a
 //!   temporary name and renamed (a crash leaves a whole archive or none, and a bad one costs only itself). The
 //!   newest [`ARCHIVES_KEPT`] archives are kept. At most one rotated file waits for its archive (and its temporary
-//!   copy): a rotation that finds the previous archive unfinished waits for it, so the files on disk are `keep`
-//!   live ones, that one, and the archives. A failing archive is logged and retried at the next rotation; it
+//!   copy) per log: a rotation that finds the previous archive of its log unfinished is skipped (the live file runs
+//!   over its size for a moment, the next record tries again), so the files on disk are `keep` live ones, that one,
+//!   and the archives, and no writer ever waits for an archive, its own log's or another's.
+//!   Both invariants hold together: at most one file per log is pending archive, and nothing waits under the writer's
+//!   lock (a rotation is skipped while that log's archive is still running, never waited for). A failing archive is logged and retried at the next rotation; it
 //!   never stops the audit. Queries read the live files; the archives are for `zcat`.
 //! - Durable: approval lines (`approval_*`) and policy changes are flushed to disk before `record` returns, with no
 //!   lock held: one lock per log numbers the lines and rotates, the write and the fsync happen after it is released
@@ -71,18 +74,25 @@ pub(crate) struct Query {
     pub kind: Option<String>,
 }
 
+/// What one log keeps under its lock.
+#[derive(Default)]
+struct LogState {
+    /// The last sequence number written (unknown until first needed).
+    seq: Option<u64>,
+    /// The thread compressing the file this log last set aside: at most one per log.
+    archive: Option<std::thread::JoinHandle<()>>,
+}
+
 pub(crate) struct Audit {
     store: CrewStore,
     base: PathBuf,
     max_bytes: u64,
     keep: usize,
     archives_kept: usize,
-    /// One lock per log path, holding its last sequence number (unknown until first needed): numbering and rotation
-    /// happen under it, the write does not. `read` takes it too, so it never sees a rotation half done.
-    logs: Mutex<HashMap<PathBuf, Arc<Mutex<Option<u64>>>>>,
-    /// The threads compressing rotated files, and the lock that makes them one at a time.
-    archiving: Mutex<Vec<std::thread::JoinHandle<()>>>,
-    archiver: Arc<Mutex<()>>,
+    /// One lock per log path, holding its state ([`LogState`]): numbering and rotation happen under it, the write
+    /// does not. `read` takes it too, so it never sees a rotation half done. Nothing under it ever waits for a
+    /// thread or for another log.
+    logs: Mutex<HashMap<PathBuf, Arc<Mutex<LogState>>>>,
     /// The digest of each crewmate's `memory.md` as hostd last saw it (`changes`).
     memory_seen: Mutex<HashMap<String, String>>,
     /// Test seam: how long a write takes (a slow disk's fsync), in milliseconds.
@@ -106,8 +116,6 @@ impl Audit {
             keep: keep.max(1),
             archives_kept: ARCHIVES_KEPT,
             logs: Mutex::new(HashMap::new()),
-            archiving: Mutex::new(Vec::new()),
-            archiver: Arc::new(Mutex::new(())),
             memory_seen: Mutex::new(HashMap::new()),
             #[cfg(test)]
             write_delay_ms: std::sync::atomic::AtomicU64::new(0),
@@ -134,18 +142,17 @@ impl Audit {
         self
     }
 
-    /// Wait for the archives being written (a rotation hands them to a thread).
-    fn wait_archives(&self) {
-        let handles: Vec<_> = self.archiving.lock().drain(..).collect();
-        handles.into_iter().for_each(|h| {
-            let _ = h.join();
-        });
-    }
-
-    /// [`wait_archives`](Self::wait_archives) for a test that counts the files.
+    /// Wait for the archives being written, of every log (a test that counts the files). Never called by the audit
+    /// itself: a writer does not wait for an archive.
     #[cfg(test)]
     pub(crate) fn flush_archives(&self) {
-        self.wait_archives();
+        let logs: Vec<_> = self.logs.lock().values().cloned().collect();
+        for log in logs {
+            let handle = log.lock().archive.take();
+            if let Some(h) = handle {
+                let _ = h.join();
+            }
+        }
     }
 
     #[cfg(test)]
@@ -161,7 +168,7 @@ impl Audit {
     }
 
     /// The lock of the log at `path`.
-    fn log(&self, path: &Path) -> Arc<Mutex<Option<u64>>> {
+    fn log(&self, path: &Path) -> Arc<Mutex<LogState>> {
         self.logs
             .lock()
             .entry(path.to_path_buf())
@@ -219,12 +226,12 @@ impl Audit {
 
         let log = self.log(&path);
         let line = {
-            let mut last = log.lock();
-            let seq = match *last {
+            let mut state = log.lock();
+            let seq = match state.seq {
                 Some(n) => n + 1,
                 None => last_seq(&path, self.keep) + 1,
             };
-            *last = Some(seq);
+            state.seq = Some(seq);
             entry["seq"] = seq.into();
             let line = entry.to_string();
             if let Some(d) = path.parent() {
@@ -232,7 +239,7 @@ impl Audit {
             }
             if std::fs::metadata(&path).is_ok_and(|m| m.len() + line.len() as u64 > self.max_bytes)
             {
-                self.rotate(&path);
+                self.rotate(&path, &mut state);
             }
             line
         };
@@ -249,8 +256,10 @@ impl Audit {
 
     /// `audit.jsonl` → `.1` → `.2` …; the oldest of the `keep` files is handed to a thread that archives it. A step
     /// that fails is logged and the rotation goes on: the audit must not stop because a file would not move.
-    /// Called with the log's lock held.
-    fn rotate(&self, path: &Path) {
+    /// Called with the log's lock held, so it never waits: when the previous archive of this log is still running
+    /// there is no room to set another file aside (at most one waits, so a burst cannot pile them up), and the
+    /// rotation is skipped. The live file runs over `max_bytes` for a moment and the next record tries again.
+    fn rotate(&self, path: &Path, state: &mut LogState) {
         let nth = |n: usize| {
             let mut s = path.as_os_str().to_owned();
             s.push(format!(".{n}"));
@@ -261,11 +270,16 @@ impl Audit {
         } else {
             path.to_path_buf()
         };
+        let mut archive = false;
         if oldest.exists() {
-            // At most one rotated file waits for the archive: a log that rotates faster than the disk compresses
-            // would pile them up. The wait is the previous archive finishing (about a millisecond per 100 KiB), and
-            // it only happens when the log rotated twice inside it.
-            self.wait_archives();
+            if state.archive.as_ref().is_some_and(|h| !h.is_finished()) {
+                return;
+            }
+            // A finished thread: nothing to wait for.
+            if let Some(h) = state.archive.take() {
+                let _ = h.join();
+            }
+            archive = true;
             // Under a name nothing else touches, so the shift below cannot overwrite it while it is compressed.
             let pending = pending_name(path, first_seq(&oldest));
             if let Err(e) = std::fs::rename(&oldest, &pending) {
@@ -291,17 +305,13 @@ impl Audit {
             // i18n-ignore: log
             eprintln!("atlas crew: audit: cannot rotate {}: {e}", path.display());
         }
-        let (log, cap, gate) = (
-            path.to_path_buf(),
-            self.archives_kept,
-            self.archiver.clone(),
-        );
+        if !archive {
+            return;
+        }
+        let (log, cap) = (path.to_path_buf(), self.archives_kept);
         #[cfg(test)]
         let delay = self.archive_delay_ms.clone();
-        let mut running = self.archiving.lock();
-        running.retain(|h| !h.is_finished());
-        running.push(std::thread::spawn(move || {
-            let _one_at_a_time = gate.lock();
+        state.archive = Some(std::thread::spawn(move || {
             #[cfg(test)]
             std::thread::sleep(std::time::Duration::from_millis(
                 delay.load(std::sync::atomic::Ordering::Relaxed),

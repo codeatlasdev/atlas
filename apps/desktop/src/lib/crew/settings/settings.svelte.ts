@@ -122,7 +122,7 @@ export class CrewmateSettings {
 		try {
 			this.auditEntries = await crew.getAudit();
 			// Every sync pins the head of what is shown (R14): a history the server changed since is reported at once.
-			if (crew.selected) void crew.checkAuditChain(crew.selected.hostKey);
+			if (crew.selected) void crew.checkAuditChain(crew.selected.hostKey, true);
 		} catch (e) {
 			this.auditEntries = [];
 			this.auditError = errText(e);

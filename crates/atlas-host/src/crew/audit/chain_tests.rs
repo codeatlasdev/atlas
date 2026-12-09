@@ -18,7 +18,7 @@ fn log_path(f: &Fx, id: &str) -> PathBuf {
 
 /// A crewmate the store lists (the audit's `logs` and the export read the store's list).
 fn enroll(f: &Fx, id: &str, name: &str) {
-    let json = json!({"id": id, "name": name, "role": "r", "agent": "claude", "mode": "ask"});
+    let json = json!({"id": id, "name": name, "role": "r", "agent": "claude", "mode": "ask", "created_at": 1});
     std::fs::write(
         f.store.crewmate_dir(id).join("crewmate.json"),
         json.to_string(),

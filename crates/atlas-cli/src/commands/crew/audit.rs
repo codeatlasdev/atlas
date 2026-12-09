@@ -400,11 +400,16 @@ fn trusted_keys(spec: Option<&str>, export_key: &str) -> Result<Vec<Vec<u8>>> {
     Ok(out)
 }
 
-fn verify_file(file: &Path, key: Option<&str>, json: bool) -> Result<()> {
+fn check_file(file: &Path, key: Option<&str>) -> Result<ExportReport> {
     let text = std::fs::read_to_string(file).with_context(|| file.display().to_string())?;
-    let header_key = ac::verify_export(&text, &[]).map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))?;
+    let header_key =
+        ac::verify_export(&text, &[]).map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))?;
     let trusted = trusted_keys(key, &header_key.header.server.key)?;
-    let r: ExportReport = ac::verify_export(&text, &trusted).map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))?;
+    ac::verify_export(&text, &trusted).map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))
+}
+
+fn verify_file(file: &Path, key: Option<&str>, json: bool) -> Result<()> {
+    let r = check_file(file, key)?;
     let code = r.exit_code();
     if json {
         let mut v = serde_json::to_value(&r)?;
@@ -533,5 +538,81 @@ impl KeyArgs {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/audit").join(name)
+    }
+
+    fn scope(args: &[&str]) -> (Option<Vec<String>>, bool, bool) {
+        #[derive(clap::Parser)]
+        struct W {
+            #[command(flatten)]
+            s: Selection,
+        }
+        let w = <W as clap::Parser>::parse_from(std::iter::once("w").chain(args.iter().copied()));
+        w.s.scope()
+    }
+
+    #[test]
+    fn nothing_selected_is_every_log_and_a_selection_is_only_what_was_named() {
+        assert_eq!(scope(&[]), (None, true, true));
+        assert_eq!(scope(&["--crew"]), (Some(vec![]), true, false));
+        assert_eq!(scope(&["--mobile"]), (Some(vec![]), false, true));
+        assert_eq!(
+            scope(&["--crewmate", "a", "--crewmate", "b"]),
+            (Some(vec!["a".into(), "b".into()]), false, false)
+        );
+    }
+
+    #[test]
+    fn the_request_reaches_the_server_as_one_quoted_argument() {
+        let s = tool_script(&json!({"op": "verify", "crewmates": ["x'; rm -rf /; '"]}));
+        // The whole request is one single-quoted word fed to printf, so an id can never run as shell.
+        assert!(s.contains("printf %s '{"), "{s}");
+        assert!(s.contains("hostd --audit-tool"), "{s}");
+        assert!(!s.contains("x'; rm"), "{s}");
+    }
+
+    // The fixture is the real exporter's file: a reviewer with only its server's public key verifies it.
+    #[test]
+    fn an_export_file_verifies_offline_with_the_key_in_any_of_its_three_spellings() {
+        let file = fixture("export.atlas-audit");
+        let signers = fixture("allowed_signers");
+        // An allowed_signers line (options before the key type), a bare key, and the fingerprint.
+        let line = std::fs::read_to_string(&signers).unwrap();
+        let key = line.trim().to_string();
+        assert_eq!(check_file(&file, Some(signers.to_str().unwrap())).unwrap().exit_code(), 0);
+        let bare = key[key.find("ssh-ed25519").unwrap()..].to_string();
+        assert_eq!(check_file(&file, Some(&bare)).unwrap().exit_code(), 0);
+        let id = check_file(&file, None).unwrap().server_signature.key_id.unwrap();
+        assert_eq!(check_file(&file, Some(&id)).unwrap().exit_code(), 0);
+        // No key: valid and not trusted. Another key: the same.
+        assert_eq!(check_file(&file, None).unwrap().exit_code(), 4);
+        assert_eq!(check_file(&file, Some("SHA256:other")).unwrap().exit_code(), 4);
+        assert!(check_file(&file, Some("not a key")).is_err());
+    }
+
+    #[test]
+    fn pins_survive_a_round_trip_and_a_damaged_file_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("pins.json");
+        let mut f = PinFile::default();
+        f.servers.insert(
+            "me@srv".into(),
+            ServerPins {
+                key_id: "SHA256:x".into(),
+                pins: vec![PinRec { log: "crew".into(), seq: 4, hash: "a".repeat(64), seen: 9 }],
+            },
+        );
+        save_pins(&p, &f).unwrap();
+        assert_eq!(load_pins(&p).servers["me@srv"].pins[0].seq, 4);
+        std::fs::write(&p, "{not json").unwrap();
+        assert!(load_pins(&p).servers.is_empty());
     }
 }

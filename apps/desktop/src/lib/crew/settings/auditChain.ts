@@ -57,7 +57,11 @@ export function loadPins(storage: Pick<Storage, "getItem"> | undefined, host: st
 	}
 }
 
-export function savePins(storage: Pick<Storage, "setItem"> | undefined, host: string, pins: AuditPin[]): void {
+export function savePins(
+	storage: Pick<Storage, "setItem"> | undefined,
+	host: string,
+	pins: AuditPin[],
+): void {
 	try {
 		storage?.setItem(KEY(host), JSON.stringify(pins));
 	} catch {
@@ -67,7 +71,10 @@ export function savePins(storage: Pick<Storage, "setItem"> | undefined, host: st
 
 /** The `crew_audit_head` arguments: the logs to take the head of, and every pin this machine holds for them. */
 export function headArgs(logs: string[], pins: AuditPin[]) {
-	return { logs, pins: pins.filter((p) => logs.includes(p.log)).map(({ log, seq, hash }) => ({ log, seq, hash })) };
+	return {
+		logs,
+		pins: pins.filter((p) => logs.includes(p.log)).map(({ log, seq, hash }) => ({ log, seq, hash })),
+	};
 }
 
 interface HeadReply {
@@ -105,16 +112,27 @@ export function applyHead(
 		if (p.status !== "changed" && p.status !== "shorter") continue;
 		const pin = pins.find((x) => x.log === p.log && x.seq === p.seq);
 		failed.add(p.log);
-		changes.push({ log: p.log, seq: p.seq, status: p.status, since: pin?.seen ?? nowSeconds, fresh: !pin?.alerted });
+		changes.push({
+			log: p.log,
+			seq: p.seq,
+			status: p.status,
+			since: pin?.seen ?? nowSeconds,
+			fresh: !pin?.alerted,
+		});
 	}
 	let next = pins
 		.filter((p) => !head.pins.some((r) => r.log === p.log && r.seq === p.seq && r.status === "no_log"))
-		.map((p) => (changes.some((c) => c.log === p.log && c.seq === p.seq && c.fresh) ? { ...p, alerted: true } : p));
+		.map((p) =>
+			changes.some((c) => c.log === p.log && c.seq === p.seq && c.fresh) ? { ...p, alerted: true } : p,
+		);
 	for (const h of head.heads) {
 		if (failed.has(h.log)) continue;
 		const old = next.find((p) => p.log === h.log);
 		if (old && old.seq === h.seq && old.hash === h.hash) continue;
-		next = [...next.filter((p) => p.log !== h.log), { log: h.log, seq: h.seq, hash: h.hash, seen: nowSeconds }];
+		next = [
+			...next.filter((p) => p.log !== h.log),
+			{ log: h.log, seq: h.seq, hash: h.hash, seen: nowSeconds },
+		];
 	}
 	return { pins: next, changes };
 }
@@ -186,7 +204,9 @@ export function parseVerify(reply: unknown): VerifyReply {
 export function chainSummary(r: LogReport): string {
 	switch (r.status) {
 		case "ok":
-			return r.completeFromStart ? m.crew_settings_audit_chain_ok_from_start() : m.crew_settings_audit_chain_ok();
+			return r.completeFromStart
+				? m.crew_settings_audit_chain_ok_from_start()
+				: m.crew_settings_audit_chain_ok();
 		case "partial": {
 			const seg = r.segments.find((s) => s.kind === "unchained" && s.sealed_by === undefined);
 			return m.crew_settings_audit_chain_partial({ from: seg?.from_seq ?? 0, to: seg?.to_seq ?? 0 });

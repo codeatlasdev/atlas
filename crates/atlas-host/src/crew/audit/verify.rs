@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use atlas_core::audit_chain::{self as ac, Pin, PinStatus, Report};
 
-use super::{Archive, Audit, archive_files, files_newest_first};
+use super::{Archive, Audit, archive_files, files_newest_first, first_seq};
 use crate::crew::store::jsonl;
 
 /// One log of a crew server.
@@ -118,16 +118,39 @@ impl Audit {
     }
 
     /// Whether the line a pin names is still in the log with the same hash. Only the live and rotated files are
-    /// read: a pin older than them is `AgedOut`, not a failure.
+    /// read, and of those only the one that holds the line: a pin older than them is `AgedOut`, not a failure. A client
+    /// asks on every sync, so this must not read the whole log.
     pub(crate) fn pin_status(&self, path: &Path, pin: &Pin) -> PinStatus {
-        let lines = self.lines_of(path, false);
-        let seqs = |l: &str| serde_json::from_str::<serde_json::Value>(l).ok()?["seq"].as_u64();
-        let first = lines.iter().find_map(|l| seqs(l));
-        let last = lines.iter().rev().find_map(|l| seqs(l));
-        let at = lines
+        let log = self.log(path);
+        let _writer = log.lock();
+        let mut files: Vec<(u64, PathBuf)> = files_newest_first(path, self.keep)
+            .into_iter()
+            .chain(
+                archive_files(path)
+                    .into_iter()
+                    .filter(|(_, _, s)| *s == Archive::Waiting)
+                    .map(|(_, p, _)| p),
+            )
+            .filter_map(|p| match first_seq(&p) {
+                0 => None,
+                n => Some((n, p)),
+            })
+            .collect();
+        files.sort_by_key(|(n, _)| *n);
+        let tail = super::chain::read_tail(path, self.keep);
+        let first = files.first().map(|(n, _)| *n);
+        let last = (!tail.empty).then_some(tail.seq);
+        let at = files
             .iter()
-            .find(|l| seqs(l) == Some(pin.seq))
-            .map(|l| ac::hash_line(l));
+            .rfind(|(n, _)| *n <= pin.seq)
+            .and_then(|(_, p)| {
+                jsonl::read_lines(p).into_iter().find(|l| {
+                    serde_json::from_str::<serde_json::Value>(l)
+                        .ok()
+                        .is_some_and(|v| v["seq"].as_u64() == Some(pin.seq))
+                })
+            })
+            .map(|l| ac::hash_line(&l));
         ac::pin_status(pin, first, last, at.as_deref())
     }
 }

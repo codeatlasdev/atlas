@@ -307,13 +307,19 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                 children: [
                   Text(
                     context.l10n.mobile_crew_audit_chain_changed(
-                      _time(changes.map((x) => x.since).reduce((a, b) => a < b ? a : b)),
+                      _time(
+                        changes
+                            .map((x) => x.since)
+                            .reduce((a, b) => a < b ? a : b),
+                      ),
                     ),
-                    style: TextStyle(color: c.error, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      color: c.error,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   TextButton(
-                    onPressed: () =>
-                        acceptAuditHistory(ref, scope, changes),
+                    onPressed: () => acceptAuditHistory(ref, scope, changes),
                     child: Text(context.l10n.mobile_crew_audit_chain_accept),
                   ),
                 ],
@@ -325,7 +331,9 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                 child: Text(
                   shown == null ? '' : _summary(shown),
                   style: TextStyle(
-                    color: shown?.status == ChainStatus.broken ? c.error : c.muted,
+                    color: shown?.status == ChainStatus.broken
+                        ? c.error
+                        : c.muted,
                   ),
                 ),
               ),

@@ -84,7 +84,9 @@
 	{#if changes.length}
 		<div class="chain chain-bad" role="alert">
 			<ShieldAlert size={14} />
-			<span>{m.crew_settings_audit_chain_changed_chip({ since: when(Math.min(...changes.map((c) => c.since))) })}</span>
+			<span>
+				{m.crew_settings_audit_chain_changed_chip({ since: when(Math.min(...changes.map((c) => c.since))) })}
+			</span>
 			<button class="btn" onclick={() => server && void crewStore.acceptAuditHistory(server.key)}>
 				{m.crew_settings_audit_chain_accept()}
 			</button>

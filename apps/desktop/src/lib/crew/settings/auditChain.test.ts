@@ -73,7 +73,15 @@ describe("owner-side pins", () => {
 			pins: pins.map((p) => ({ log: p.log, seq: p.seq, status: p.log === "crew" ? "changed" : "ok" })),
 		};
 		const first = applyHead(rewritten, pins, NOW + 100);
-		expect(first.changes).toEqual([{ log: "crew", seq: pins.find((p) => p.log === "crew").seq, status: "changed", since: NOW, fresh: true }]);
+		expect(first.changes).toEqual([
+			{
+				log: "crew",
+				seq: pins.find((p) => p.log === "crew").seq,
+				status: "changed",
+				since: NOW,
+				fresh: true,
+			},
+		]);
 		const kept = first.pins.find((p) => p.log === "crew");
 		expect(kept.hash).toBe(pins.find((p) => p.log === "crew").hash);
 		expect(kept.alerted).toBe(true);
@@ -81,7 +89,11 @@ describe("owner-side pins", () => {
 		const second = applyHead(rewritten, first.pins, NOW + 200);
 		expect(second.changes[0]).toMatchObject({ log: "crew", fresh: false, since: NOW });
 		// A cut tail is the other failure.
-		const cut = applyHead({ heads, pins: [{ log: "crew", seq: kept.seq, status: "shorter" }] }, first.pins, NOW + 300);
+		const cut = applyHead(
+			{ heads, pins: [{ log: "crew", seq: kept.seq, status: "shorter" }] },
+			first.pins,
+			NOW + 300,
+		);
 		expect(cut.changes[0].status).toBe("shorter");
 		// Accepting forgets the failed pin; the next sync pins what the server has now.
 		const accepted = acceptHistory(first.pins, ["crew"]);
@@ -94,7 +106,11 @@ describe("owner-side pins", () => {
 	test("a deleted crewmate loses its pin without a warning", () => {
 		const { pins } = applyHead({ heads, pins: [] }, [], NOW);
 		const gone = pins.find((p) => p.log !== "crew") ?? pins[0];
-		const r = applyHead({ heads: [], pins: [{ log: gone.log, seq: gone.seq, status: "no_log" }] }, pins, NOW + 1);
+		const r = applyHead(
+			{ heads: [], pins: [{ log: gone.log, seq: gone.seq, status: "no_log" }] },
+			pins,
+			NOW + 1,
+		);
 		expect(r.changes).toEqual([]);
 		expect(r.pins.some((p) => p.log === gone.log && p.seq === gone.seq)).toBe(false);
 	});

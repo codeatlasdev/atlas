@@ -161,6 +161,7 @@ class CrewStore {
 	#regap = new Set<string>();
 	private refreshTimers = new Map<string, TimerHandle>();
 	/** key = `crewmateKey`, value = last-seen task ts (ms) */
+	#chainChecked = new Map<string, number>();
 	#lastSeen = $state<Map<string, number>>(new Map());
 
 	// ─── lifecycle ────────────────────────────────────────────────────────────
@@ -678,7 +679,6 @@ class CrewStore {
 		return parseAudit(reply);
 	}
 
-
 	// ─── audit chain (R14) ─────────────────────────────────────────────────────
 
 	/**
@@ -686,14 +686,22 @@ class CrewStore {
 	 * crewmate's, give back the heads this computer remembers, and keep what the server says (`applyHead`). A log the
 	 * server no longer holds a pinned line of is a loud chip and one notification: the history was cut or rewritten.
 	 */
-	async checkAuditChain(key: string): Promise<void> {
+	async checkAuditChain(key: string, force = false): Promise<void> {
 		const entry = this.servers.find((h) => h.key === key);
 		if (!entry?.auditChainCap) return;
+		// Reading a log to check a pin costs the server a file read: a sync that is not a person opening the audit
+		// does it at most once a minute per server.
+		const at = Date.now();
+		if (!force && at - (this.#chainChecked.get(key) ?? 0) < 60_000) return;
+		this.#chainChecked.set(key, at);
 		const logs = ["crew"];
 		if (this.selected?.hostKey === key) logs.push(`crewmate:${this.selected.crewmateId}`);
 		let reply: unknown;
 		try {
-			reply = await hostCall("crew_audit_head", { ...hostArgs(key), ...headArgs(logs, loadPins(localStorage, key)) });
+			reply = await hostCall("crew_audit_head", {
+				...hostArgs(key),
+				...headArgs(logs, loadPins(localStorage, key)),
+			});
 		} catch {
 			return; // Unreachable or refused: a sync never fails for this.
 		}
@@ -718,13 +726,16 @@ class CrewStore {
 		savePins(localStorage, key, acceptHistory(loadPins(localStorage, key), logs));
 		const idx = this.servers.findIndex((h) => h.key === key);
 		this.servers[idx] = { ...this.servers[idx], auditChanges: [] };
-		await this.checkAuditChain(key);
+		await this.checkAuditChain(key, true);
 	}
 
 	/** `crew_audit_verify` for the selected crewmate's log (and its key custody), for the Audit section. */
 	async verifyAuditChain(): Promise<unknown> {
 		if (!this.selected) return null;
-		return hostCall("crew_audit_verify", { ...hostArgs(this.selected.hostKey), id: this.selected.crewmateId });
+		return hostCall("crew_audit_verify", {
+			...hostArgs(this.selected.hostKey),
+			id: this.selected.crewmateId,
+		});
 	}
 
 	// ─── approvals ────────────────────────────────────────────────────────────
@@ -873,7 +884,14 @@ class CrewStore {
 		}
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (idx < 0) return;
-		this.servers[idx] = { ...this.servers[idx], statusCap, approvalRecordsCap, startGateCap, runCap, auditChainCap };
+		this.servers[idx] = {
+			...this.servers[idx],
+			statusCap,
+			approvalRecordsCap,
+			startGateCap,
+			runCap,
+			auditChainCap,
+		};
 		if (runCap) void this.loadAttention(key);
 		if (auditChainCap) void this.checkAuditChain(key);
 	}

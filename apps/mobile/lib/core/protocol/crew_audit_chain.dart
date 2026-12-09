@@ -114,7 +114,8 @@ Map<String, dynamic> headArgs(List<String> logs, List<AuditPin> pins) => {
   int now,
 ) {
   final heads = reply['heads'], checked = reply['pins'];
-  if (heads is! List || checked is! List) return (pins: pins, changes: const []);
+  if (heads is! List || checked is! List)
+    return (pins: pins, changes: const []);
   final changes = <ChainChange>[];
   final failed = <String>{};
   final gone = <(String, int)>{};
@@ -218,9 +219,15 @@ class ChainReport {
         status: status,
         lines: (r['lines'] as num?)?.toInt() ?? 0,
         completeFromStart: r['complete_from_start'] == true,
-        firstBreak: breaks.isEmpty ? null : (breaks.first['seq'] as num?)?.toInt(),
-        unchainedFrom: loose.isEmpty ? null : (loose.first['from_seq'] as num?)?.toInt(),
-        unchainedTo: loose.isEmpty ? null : (loose.first['to_seq'] as num?)?.toInt(),
+        firstBreak: breaks.isEmpty
+            ? null
+            : (breaks.first['seq'] as num?)?.toInt(),
+        unchainedFrom: loose.isEmpty
+            ? null
+            : (loose.first['from_seq'] as num?)?.toInt(),
+        unchainedTo: loose.isEmpty
+            ? null
+            : (loose.first['to_seq'] as num?)?.toInt(),
       ),
     );
   }

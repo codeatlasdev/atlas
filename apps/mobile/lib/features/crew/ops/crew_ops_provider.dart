@@ -174,7 +174,10 @@ final auditChainProvider = FutureProvider.autoDispose
       final prefs = _prefs();
       final key = _pinsKey(scope.device);
       final held = decodePins(await prefs?.getString(key));
-      final logs = ['crew', if (scope.crewmateId != null) 'crewmate:${scope.crewmateId}'];
+      final logs = [
+        'crew',
+        if (scope.crewmateId != null) 'crewmate:${scope.crewmateId}',
+      ];
       final reply = await callCrew(
         ref,
         scope.device,

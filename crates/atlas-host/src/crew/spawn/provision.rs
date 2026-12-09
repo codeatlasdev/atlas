@@ -73,6 +73,9 @@ pub struct NetInfo {
     /// The crewmate's own address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer: Option<std::net::Ipv4Addr>,
+    /// The block every crewmate's address is cut from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
 }
 
 /// Who owns a path: a crewmate user, or the crew user that runs hostd.
@@ -748,6 +751,7 @@ impl Host for System {
             enabled: true,
             gateway: Some(a.gateway),
             peer: Some(a.peer),
+            prefix: Some(net.prefix.clone()),
         }))
     }
 
@@ -1166,6 +1170,7 @@ impl Service {
                             enabled: false,
                             gateway: None,
                             peer: None,
+                            prefix: None,
                         })),
                         None,
                     ),
@@ -1184,6 +1189,7 @@ impl Service {
                                 enabled: false,
                                 gateway: None,
                                 peer: None,
+                                prefix: None,
                             }),
                             None,
                         );

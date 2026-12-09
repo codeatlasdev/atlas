@@ -28,6 +28,7 @@ fn world(script: &str) -> (Rig, Reach) {
         live: None,
         sandbox_required: false,
         audit: None,
+        net: None,
         runner: Some(AsCrewmate {
             client: r.client.clone(),
             user: USER.into(),

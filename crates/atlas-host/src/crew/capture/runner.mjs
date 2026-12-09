@@ -264,8 +264,9 @@ async function shot(browser, spec, engine, width, theme) {
  * and `sandboxed.chromium` says which it got. Any other failure is the launch's own and is not retried.
  */
 async function launch(engine, spec, sandboxed, reasons) {
-	// `<-loopback>`: Chromium never sends loopback through a proxy otherwise.
-	const options = spec.proxy ? { proxy: { server: spec.proxy, bypass: "<-loopback>" } } : {};
+	// `<-loopback>`: Chromium never sends loopback through a proxy otherwise. In the crewmate's own network namespace
+	// (`spec.netns`) loopback is the crewmate's own: its dev server is reached directly, and nothing of the host is there.
+	const options = spec.proxy ? { proxy: spec.netns ? { server: spec.proxy } : { server: spec.proxy, bypass: "<-loopback>" } } : {};
 	if (engine !== "chromium" || !spec.sandbox) return playwright[engine].launch(options);
 	try {
 		const browser = await playwright.chromium.launch({ ...options, chromiumSandbox: true });
@@ -294,7 +295,7 @@ for (const engine of spec.engines) {
 		// that arrives proves a bypass. Run as the crewmate it is the crewmate's own server and the proxy serves it, while the
 		// crewmate's chain drops a direct connection to loopback: so a request that arrives proves the browser used the proxy,
 		// and none arriving means it did not (or the proxy refused it).
-		if (spec.proxy && !(await proxyIsUsed(browser, !!spec.firewalled))) {
+		if (spec.proxy && !spec.netns && !(await proxyIsUsed(browser, !!spec.firewalled))) {
 			await browser.close().catch(() => {});
 			throw new Error(`${engine} does not send loopback addresses through the network guard, so nothing it loads can be checked`);
 		}

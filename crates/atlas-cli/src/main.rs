@@ -167,6 +167,11 @@ async fn main() {
         std::process::exit(atlas_host::crew::gh_shim::run());
     }
 
+    // The same for `docker`: a crewmate with no containers gets a clear error, one with them gets the real `docker`.
+    if atlas_host::crew::docker_shim::invoked_as(std::env::args_os().next().as_deref()) {
+        std::process::exit(atlas_host::crew::docker_shim::run());
+    }
+
     if let Err(e) = run().await {
         eprintln!("{} {}", chrome::error(), chrome::error_text(&e));
         for cause in e.chain().skip(1) {

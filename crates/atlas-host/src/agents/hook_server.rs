@@ -409,6 +409,10 @@ async fn route_crew(
         "git_credential" => {
             crate::crew::github::app::credential_reply(hub, crewmate_id, &v()).await
         }
+        "containers_needed" => {
+            crate::crew::containers::needed(hub, crewmate_id, &v());
+            ("200 OK", "{}".to_string())
+        }
         _ => ("404 Not Found", String::new()),
     }
 }

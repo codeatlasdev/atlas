@@ -71,6 +71,8 @@ type Lookup = Arc<dyn Fn(&str) -> Vec<IpAddr> + Send + Sync>;
 pub(crate) struct DenyNames {
     lookup: Lookup,
     seen: parking_lot::Mutex<HashMap<String, (Instant, Vec<IpAddr>)>>,
+    /// Ranges refused whatever the owner's policy says (the crewmates' own block, in namespace mode).
+    extra: Vec<String>,
 }
 
 impl DenyNames {
@@ -78,17 +80,27 @@ impl DenyNames {
         Arc::new(Self {
             lookup: Arc::new(lookup),
             seen: Default::default(),
+            extra: vec![],
         })
     }
 
     /// The system's resolver.
     pub(crate) fn system() -> Arc<Self> {
+        Self::system_with(vec![])
+    }
+
+    /// The system's resolver, and `extra` ranges that are refused as if the owner had denied them.
+    pub(crate) fn system_with(extra: Vec<String>) -> Arc<Self> {
         use std::net::ToSocketAddrs;
-        Self::new(|name| {
-            (name, 0)
-                .to_socket_addrs()
-                .map(|a| a.map(|a| a.ip()).collect())
-                .unwrap_or_default()
+        Arc::new(Self {
+            lookup: Arc::new(|name: &str| {
+                (name, 0)
+                    .to_socket_addrs()
+                    .map(|a| a.map(|a| a.ip()).collect())
+                    .unwrap_or_default()
+            }),
+            seen: Default::default(),
+            extra,
         })
     }
 
@@ -103,10 +115,13 @@ impl DenyNames {
             .keys()
             .filter(|n| !n.contains('/') && n.parse::<IpAddr>().is_err())
             .collect();
-        if names.is_empty() {
+        if names.is_empty() && self.extra.is_empty() {
             return Cow::Borrowed(egress);
         }
         let mut out = egress.clone();
+        if !self.extra.is_empty() {
+            out.hosts.insert("(the crewmates' network)".to_string(), self.extra.clone());
+        }
         for name in names {
             let cached = self.seen.lock().get(name).cloned();
             let addrs = match cached {
@@ -188,6 +203,21 @@ impl Reach {
             )
         })?;
         let sandbox_required = crate::crew::egress::capture_sandbox_required(store, id);
+        // In its own network namespace: where the proxy listens, and the block no page may load.
+        let net = store
+            .isolation()
+            .and_then(|setup| {
+                crate::crew::spawn::provision::ProvClient::at(&setup.provision_socket)
+                    .net_info(&iso.user)
+                    .ok()
+            })
+            .and_then(|i| {
+                Some(super::spec::NetReach {
+                    gateway: i.gateway.filter(|_| i.enabled)?,
+                    peer: i.peer?,
+                    prefix: i.prefix?,
+                })
+            });
         let dir = store.crewmate_dir(id);
         let live: Rules =
             Arc::new(move || crate::crew::egress::read_applied_in(&dir).unwrap_or_default());
@@ -201,6 +231,7 @@ impl Reach {
                     live: Some(live),
                     sandbox_required,
                     audit: None,
+                    net,
                     runner,
                 })
             })
@@ -225,20 +256,38 @@ impl Reach {
         self
     }
 
+    /// What names are resolved with, and what ranges are refused whatever the owner's policy says.
+    pub(crate) fn names(&self) -> Arc<DenyNames> {
+        DenyNames::system_with(self.net.iter().map(|n| n.prefix.clone()).collect())
+    }
+
     /// Refuse `url` when its host is out of reach: a refusal reads as the reason, an `Ok` as "the browser may try".
     pub async fn check_url(&self, url: &str) -> Result<(), String> {
         let (host, port) = authority(url).ok_or_else(|| format!("capture: '{url}' has no host"))?;
+        // In its own network namespace `localhost` is the crewmate's: the browser, which runs in it, finds its own server or
+        // nothing, never one of this machine's.
+        if self.net.is_some() && is_loopback_name(&host) {
+            return Ok(());
+        }
         decide(
             &host,
             port,
             self.uid,
             &(Arc::new(proc_tables) as Tables),
             &self.egress,
-            &DenyNames::system(),
+            &self.names(),
         )
         .await
         .map(|_| ())
     }
+}
+
+/// `localhost`, `127.x.y.z` and `::1`: the names of a machine's own loopback.
+fn is_loopback_name(host: &str) -> bool {
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    h == "localhost"
+        || h.ends_with(".localhost")
+        || h.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// `(host, port)` of an http(s) URL: userinfo dropped, brackets of an IPv6 literal removed, the scheme's port when
@@ -497,6 +546,7 @@ fn parse_hex_ip(s: &str) -> Option<IpAddr> {
 
 /// A forward proxy on this machine's loopback that connects only where [`decide`] allows, for as long as it lives.
 pub struct Guard {
+    host: Ipv4Addr,
     port: u16,
     task: tokio::task::JoinHandle<()>,
     /// The reserved port this proxy listens on, given back to the pool when it ends.
@@ -869,7 +919,12 @@ impl Guard {
     /// Otherwise it listens on any free port and serves the runner that started it.
     pub async fn start(reach: &Reach) -> std::io::Result<Self> {
         let rules = reach.rules();
-        let names = DenyNames::system();
+        let names = reach.names();
+        // In its own network namespace the proxy is on the crewmate's gateway address, which only its veth reaches, and
+        // serves connections from its address alone: the other ends of the ports are other crewmates' gateways.
+        if let (Some(net), Some(_)) = (&reach.net, &reach.runner) {
+            return Self::start_on_gateway(net, reach.uid, rules, names).await;
+        }
         if reach.runner.is_none() {
             return Self::start_with(reach.uid, Arc::new(proc_tables), rules, names).await;
         }
@@ -887,12 +942,52 @@ impl Guard {
                     rules,
                     names,
                     true,
+                    None,
                     Some(lease),
                 ))
             }
             // No pool (a developer's machine, a test): the first free port of the range, held only while this lives.
             None => Self::bind(reach.uid, Arc::new(proc_tables), rules, names, true).await,
         }
+    }
+
+    /// [`Guard::start`] for a crewmate in its own namespace: the first free port of [`GUARD_PORTS`] on its gateway address.
+    /// Another crewmate's gateway is another address, so the ports do not compete across crewmates.
+    async fn start_on_gateway(
+        net: &super::spec::NetReach,
+        uid: u32,
+        rules: Rules,
+        names: Arc<DenyNames>,
+    ) -> std::io::Result<Self> {
+        let mut listener = None;
+        for port in GUARD_PORTS {
+            match crate::crew::gateway::freebind(net.gateway, port) {
+                Ok(l) => {
+                    listener = Some(l);
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let listener = listener.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::AddrInUse,
+                "every capture proxy port of this crewmate is in use: too many captures are running at once",
+            )
+        })?;
+        let mut g = Self::serving(
+            listener,
+            uid,
+            Arc::new(proc_tables),
+            rules,
+            names,
+            false,
+            Some(IpAddr::V4(net.peer)),
+            None,
+        );
+        g.host = net.gateway;
+        Ok(g)
     }
 
     async fn start_with(
@@ -903,7 +998,7 @@ impl Guard {
     ) -> std::io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         Ok(Self::serving(
-            listener, uid, tables, rules, names, false, None,
+            listener, uid, tables, rules, names, false, None, None,
         ))
     }
 
@@ -940,6 +1035,7 @@ impl Guard {
             names,
             own_connections_only,
             None,
+            None,
         ))
     }
 
@@ -950,6 +1046,7 @@ impl Guard {
         rules: Rules,
         names: Arc<DenyNames>,
         own_connections_only: bool,
+        peer_only: Option<IpAddr>,
         lease: Option<Lease>,
     ) -> Self {
         let port = listener.local_addr().map_or(0, |a| a.port());
@@ -991,6 +1088,13 @@ impl Guard {
                         turn_away(&conn);
                         continue;
                     }
+                    // In a namespace: the crewmate's own address is the only source its gateway takes.
+                    if let Some(ip) = peer_only
+                        && conn.peer_addr().map(|a| a.ip()).ok() != Some(ip)
+                    {
+                        turn_away(&conn);
+                        continue;
+                    }
                     if conns.len() >= MAX_CONNECTIONS {
                         continue; // dropped: closed at once
                     }
@@ -1002,6 +1106,7 @@ impl Guard {
             }
         });
         Self {
+            host: Ipv4Addr::LOCALHOST,
             port,
             task,
             _lease: lease,
@@ -1010,7 +1115,7 @@ impl Guard {
 
     /// What the browser is started with (`proxy.server`).
     pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
+        format!("http://{}:{}", self.host, self.port)
     }
 }
 

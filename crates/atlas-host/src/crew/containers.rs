@@ -68,6 +68,41 @@ pub(crate) async fn ensure(hub: &Hub, id: &str) -> Result<(), String> {
     }
 }
 
+/// A crewmate ran `docker` with containers off (`docker_shim`, `containers_needed`): the owner is told, once per crewmate until
+/// it is answered, with the command that turns them on. Never an error for the crewmate: it already got its own.
+pub(crate) fn needed(hub: &Hub, id: &str, body: &serde_json::Value) {
+    let Ok(crewmate) = hub.crew.store.load_crewmate(id) else {
+        return;
+    };
+    let command: String = body["command"]
+        .as_str()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(40)
+        .collect();
+    hub.crew.audit.record(Some(id), "containers_needed", json!({ "command": command }));
+    hub.broadcast(
+        json!({"ev": "containers_needed", "crewmate_id": id, "crewmate": crewmate.name}).to_string(),
+    );
+    crate::crew::notify::notify(
+        hub,
+        crate::crew::notify::Report {
+            category: crate::crew::notify::Category::NeedsYou,
+            task_id: String::new(),
+            crewmate_id: id.to_string(),
+            crewmate: crewmate.name.clone(),
+            title: format!(
+                "{} ran docker and has no containers. Turn them on: atlas crew containers <server> {} on",
+                crewmate.name, crewmate.name
+            ),
+            decision_required: true,
+            key: format!("containers:{id}"),
+            body: crate::crew::notify::Body::None,
+        },
+    );
+}
+
 /// Stop `id`'s daemon (the owner turned containers off, the crewmate is deleted, or it was idle).
 pub(crate) async fn stop(hub: &Hub, id: &str, why: &str) {
     let was_up = hub.crew.containers.up.lock().remove(id).is_some();

@@ -13,7 +13,7 @@ use crate::crew::pane;
 /// The crew routes (`POST /crew/<id>/<route>`) an agent's MCP server calls with its own token: the one
 /// list, read by [`authorize`]; `hook_server::route_crew` dispatches the same names (a test over a real
 /// socket keeps the two in step). The webhook route is not here: it is for outsiders.
-pub(crate) const AGENT_ROUTES: [&str; 12] = [
+pub(crate) const AGENT_ROUTES: [&str; 13] = [
     "ask",
     "set_profile",
     "capture",
@@ -29,6 +29,8 @@ pub(crate) const AGENT_ROUTES: [&str; 12] = [
     "gate",
     // The git credential helper of the agent (`atlas crew git-credential`), not its MCP server.
     "git_credential",
+    // The `docker` shim of a crewmate that has no containers: tells the owner (`crew::containers::needed`).
+    "containers_needed",
 ];
 
 /// Who the presented token says is calling.
@@ -144,6 +146,7 @@ mod tests {
             [
                 "ask",
                 "capture",
+                "containers_needed",
                 "delegate",
                 "dev",
                 "gate",

@@ -117,6 +117,7 @@ pub fn import_archive(
 }
 
 pub use github::app::gh_shim;
+pub mod docker_shim;
 pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;
 pub(crate) use push::PushToken;

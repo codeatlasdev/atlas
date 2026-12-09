@@ -144,12 +144,22 @@ pub(super) fn ask(
     body: &str,
     timeout: Duration,
 ) -> Result<serde_json::Value, String> {
+    ask_route(ep, "git_credential", body, timeout)
+}
+
+/// `POST /crew/<id>/<route>` to the hook server; the JSON of a `200`. Also the docker shim's call (`containers_needed`).
+pub(crate) fn ask_route(
+    ep: &Endpoint,
+    route: &str,
+    body: &str,
+    timeout: Duration,
+) -> Result<serde_json::Value, String> {
     let addr = std::net::SocketAddr::from((ep.host, ep.port));
     let mut s = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2))
         .map_err(|e| format!("hostd is not reachable: {e}"))?;
     let _ = s.set_read_timeout(Some(timeout));
     let req = format!(
-        "POST /crew/{}/git_credential HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Atlas-Hook-Token: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST /crew/{}/{route} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Atlas-Hook-Token: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         ep.crewmate,
         ep.token,
         body.len()

@@ -408,6 +408,9 @@ pub const ENGINES_DIR: &str = "/usr/local/lib/atlas-crew/engines";
 /// by every crewmate user. Not a crewmate's home and not the crew user's: nobody's sign-in lives here.
 pub const ENGINE_HOME: &str = "/usr/local/lib/atlas-crew/engine-home";
 
+/// The `docker` every crewmate finds first is the same link (`atlas_host::crew::docker_shim`): the real `docker` for a crewmate whose
+/// owner turned containers on, a clear error and a notice to the owner for any other. It follows [`gh_shim_step`].
+///
 /// The `gh` every crewmate finds first: a link to the `atlas` binary in the helper's engine directory (the helper pins
 /// its `PATH`, so this is the one place a root-owned name can win over `/usr/bin/gh`). `atlas` run as `gh` asks hostd for
 /// an installation token of the GitHub App for the repo the command targets and runs the real `gh` with it
@@ -415,7 +418,7 @@ pub const ENGINE_HOME: &str = "/usr/local/lib/atlas-crew/engine-home";
 /// (it names the path, not the file).
 pub fn gh_shim_step() -> String {
     format!(
-        "sudo install -d -m 0755 {ENGINES_DIR} && sudo ln -sfn {INSTALL_DIR}/atlas {ENGINES_DIR}/gh"
+        "sudo install -d -m 0755 {ENGINES_DIR} && sudo ln -sfn {INSTALL_DIR}/atlas {ENGINES_DIR}/gh && sudo ln -sfn {INSTALL_DIR}/atlas {ENGINES_DIR}/docker"
     )
 }
 
@@ -1280,6 +1283,13 @@ mod tests {
                 ENGINE_DIRS[0]
             )),
             "{sh}"
+        );
+        assert!(
+            sh.contains(&format!(
+                "ln -sfn {INSTALL_DIR}/atlas {}/docker",
+                ENGINE_DIRS[0]
+            )),
+            "the docker shim is linked the same way: {sh}"
         );
         assert!(sh.starts_with("sudo install -d -m 0755 "), "{sh}");
     }

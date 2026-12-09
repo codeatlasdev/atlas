@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "e55188e73b440160b784ec2171e14cfa503d6207"
+source_sha: "3d461c57759fc9d8132d1c61fed13c121dea0843"
 translation: machine
 ---
 
@@ -652,6 +652,18 @@ Um rótulo de policy só pode subir a classe de uma chamada, nunca baixar o que 
 `reason` é uma palavra de máquina; os apps escrevem a frase no idioma do dono. O dono responde com `crewmate_action_answer {value: "happened"}` (o agente é avisado para não repetir) ou `"not_happened"` (ele pode fazer de novo); qualquer outro valor é recusado. A resposta fica no diário, então é perguntada uma vez, e um agente não consegue levantar esse card sozinho (uma linha `ATLAS_ACTION` desse tipo é ignorada). Um reinício com o card aberto o mantém.
 
 **O que o diário não vê.** Ele é tão bom quanto a fonte. Claude e Codex registram `pre_tool_use` só para `Bash` (`atlas setup`), então outra ferramenta deles é registrada quando termina; o opencode informa o fim de uma chamada e nunca o início (uma chamada registrada só no fim é prova de que aconteceu, nunca incerta); uma chamada retida para aprovação, ou negada, pode aparecer como iniciada e nunca terminada; um comando que o matcher não consegue ler (um script rodado por caminho, uma string montada em tempo de execução) é um `write`. O `atlas hook` encaminha ao hostd o id e a entrada de uma chamada, até 32 KiB; um agente com um binário `atlas` mais antigo registra suas chamadas como `write`.
+
+### Eventos da execução e o que precisa de você
+
+Uma chamada de ferramenta só chegava a um cliente como uma linha de `steps` dentro da tarefa inteira, reenviada a cada passo. O hostd agora envia eventos tipados da execução de uma tarefa, e uma lista única do que espera por uma pessoa em todos os crewmates.
+
+`{"ev":"crew_run","crewmate_id","task_id","seq","ts","event":{"type":…}}` tem seis tipos de evento: `tool_started` e `tool_ended` (o `call_id` do engine, a `tool`, um `summary` de uma linha com no máximo 80 caracteres e os segredos do crewmate removidos, e no fim `ok` e `duration_ms`), `approval_held` e `approval_resolved` (o id do pedido e o nome da ferramenta, nunca para que serve a chamada: isso é do `agent_approval`, que exige o escopo `approve`), `phase` (`queued`, `running`, `waiting`, `done`, `failed`, `cancelled`) e `text` (a resposta final, uma vez). Os eventos de ferramenta vêm do único lugar onde hooks e streams de engines já se encontram (o [diário de chamadas](#o-diario-de-chamadas)), então uma tarefa de claude, codex, opencode ou omp headless e um agente de terminal aparecem do mesmo jeito; `ok` é `null` quando um engine não diz como a chamada terminou, e `duration_ms` é `null` para uma chamada vista só no fim.
+
+- **Capability.** Só uma conexão que enviou `push_wants {caps: ["crew_run_events"]}` recebe `crew_run` e `crew_attention`, e só um crew server lista `crew_run_events` em `info.caps` (todo hostd lista `push_wants`). Um cliente que nunca pede, como um desktop mais antigo, recebe exatamente o que sempre recebeu; o Mac só repassa os eventos de um crew server aos celulares que também pediram. O escopo do celular é `read` para os dois.
+- **Numeração e ressincronização.** `seq` conta os eventos de uma tarefa a partir de 1, sem buracos, mesmo entre reinícios do hostd (os eventos ficam em `runs/<task>.events.jsonl`, que para de crescer em 512 KiB: depois disso os eventos ainda são enviados, mas não guardados). Um cliente que vê um número inesperado lê `crew_run_since {id, task, seq, limit?}`: os eventos depois de `seq`, como foram enviados, no máximo 500 (`more` diz que há outros, `truncated` diz que o arquivo encheu), com erro para uma tarefa que o crewmate não tem. Escopo `read`.
+- **`crew_attention {}`** é derivado a cada leitura do que o hostd já tem: chamadas retidas, perguntas `ask_user` abertas, tarefas paradas em qualquer card (todo tipo de `TaskAction`; uma parada por orçamento tem `kind: "budget"`) e tarefas que falharam. As entradas vêm da mais antiga para a mais nova, cada uma `{id, kind, crewmate_id, crewmate_name, task_id, since, age_s, answer, …}`, em que `answer` diz o que responder significa: `{via, values}` ou `{via, input}` (`agent_approve` com `allow` ou `deny`, `crewmate_action_answer` com os valores do card, `crewmate_answer`, `crewmate_task` para uma falha). Uma entrada de aprovação nomeia só a ferramenta e o pedido. Uma tarefa que falhou fica na lista até o crewmate receber uma tarefa mais nova, por no máximo sete dias. `since` é quando a chamada foi retida ou a tarefa falhou; senão, quando o hostd listou a entrada pela primeira vez (um reinício recomeça essa contagem). Uma entrada some no instante em que é respondida; `{"ev":"crew_attention","count":n}` é enviado quando a lista muda. Escopo `read`.
+
+O Atlas Desktop mostra as linhas de ferramenta (executando, concluída, falhou, com o tempo de cada uma) na conversa, uma faixa "Trabalhando · N" em todos os crewmates, uma visão "Precisa de você" que lista as entradas (com estado vazio) e a [revisão](#o-ambiente-de-desenvolvimento-de-um-crewmate-e-a-revisao-da-tarefa) de uma tarefa só depois que ela termina (concluída, falhou ou cancelada). O Atlas Mobile tem as mesmas linhas, faixa e lista.
 
 ## Automações
 
@@ -1553,6 +1565,9 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crewmate_tasks` | `{id, limit?}` | `{tasks:[…]}` da mais nova para a mais antiga, padrão 50 |
 | `crewmate_cancel` | `{id, task}` | `{}` |
 | `crewmate_budget_raise` | `{id, command_id?}` | `{raised: [{limit, from, to}]}`; "aumentar por hoje" sem card, veja [Orçamentos](#orçamentos). Cap `crew_budget`, escopo `act` no Mobile |
+| `crew_attention` | `{}` | `{entries:[{id, kind, crewmate_id, crewmate_name, task_id, since, age_s, answer, …}]}`, da mais antiga para a mais nova; veja [Eventos da execução e o que precisa de você](#eventos-da-execucao-e-o-que-precisa-de-voce). Cap `crew_run_events`, escopo Mobile `read` |
+| `crew_run_since` | `{id, task, seq?, limit?}` | `{events, last_seq, more, truncated}`: os eventos `crew_run` depois de `seq`, no máximo 500. Cap `crew_run_events`, escopo Mobile `read` |
+| `push_wants` | `{caps}` | `{caps}`: os pushes que esta conexão quer além do que todo cliente recebe (`crew_run_events`); todo hostd. Escopo Mobile `read` |
 | `crewmate_answer` | `{id, ask_id, key?, text?}` | responde a uma pergunta de `ask_user` |
 | `crewmate_action_answer` | `{id, task, value, attachments?}` | responde a uma ação em espera: um segredo, um texto, uma escolha, `add`/`skip`, `override`/`retry` para uma recusa, `happened`/`not_happened` para um card `uncertain_call`; `attachments` (até 4 imagens, como as de uma tarefa) só com `retry` em um card `refused` ou `prove_ui` |
 | `crewmate_memory`, `crewmate_memory_set` | `{id}`, `{id, text}` | `{text}`, `{}` (64 KiB no máximo) |

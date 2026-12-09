@@ -341,7 +341,7 @@ fn answer_action_card(
                 Ok(())
             })?
             .ok_or_else(|| NOT_WAITING.to_string())?;
-        hub.broadcast(events::task(id, Some(&ended)));
+        hub.broadcast_task(id, &ended);
         return Ok(());
     }
     // The card of a delegation has no runner behind it either: the owner's answer queues the task or ends it.

@@ -228,6 +228,17 @@ struct Pending {
     call_id: String,
     tool: String,
     external: bool,
+    started: std::time::Instant,
+    /// The line a person reads for the call (`run_events::summary`), kept for the event that ends it.
+    summary: Option<String>,
+}
+
+/// A call [`Journal::end`] closed: what its `tool_ended` event says.
+pub(crate) struct Ended {
+    pub call_id: String,
+    pub tool: String,
+    pub duration_ms: u64,
+    pub summary: Option<String>,
 }
 
 /// The writer: remembers, per task, the calls that started and have not ended, to pair an end with its start when
@@ -311,6 +322,8 @@ impl Journal {
                 call_id: id.clone(),
                 tool: tool.to_string(),
                 external,
+                started: std::time::Instant::now(),
+                summary: None,
             });
         self.write(
             store,
@@ -321,8 +334,21 @@ impl Journal {
         id
     }
 
+    /// Remember the line a person reads for the open call `id` of `task_id`, for the event that will end it.
+    pub(crate) fn describe(&self, task_id: &str, id: &str, summary: Option<String>) {
+        if let Some(p) = self
+            .pending
+            .lock()
+            .get_mut(task_id)
+            .and_then(|l| l.iter_mut().find(|p| p.call_id == id))
+        {
+            p.summary = summary;
+        }
+    }
+
     /// A call ended. It is the one with this `id`, else the oldest call of `tool` that has not ended. An end that
-    /// matches no start (the start was never seen) is dropped: there is nothing it could settle.
+    /// matches no start (the start was never seen) is dropped: there is nothing it could settle. Returns the call it
+    /// closed.
     pub(crate) fn end(
         &self,
         store: &CrewStore,
@@ -331,22 +357,25 @@ impl Journal {
         tool: &str,
         ok: Option<bool>,
         output: Option<&str>,
-    ) {
+    ) -> Option<Ended> {
         let found = {
             let mut map = self.pending.lock();
-            let Some(list) = map.get_mut(of.task) else {
-                return;
-            };
+            let list = map.get_mut(of.task)?;
             Self::find(list, id, tool).map(|i| list.remove(i))
         };
-        if let Some(p) = found {
-            self.write(
-                store,
-                of,
-                &[Self::end_line(&p.call_id, ok, output)],
-                p.external,
-            );
-        }
+        let p = found?;
+        self.write(
+            store,
+            of,
+            &[Self::end_line(&p.call_id, ok, output)],
+            p.external,
+        );
+        Some(Ended {
+            call_id: p.call_id,
+            tool: p.tool,
+            duration_ms: p.started.elapsed().as_millis() as u64,
+            summary: p.summary,
+        })
     }
 
     /// Whether the call is one the journal saw start and that has not ended.
@@ -381,7 +410,7 @@ impl Journal {
         input: &Value,
         kind: &Kind,
         (ok, output): (Option<bool>, &str),
-    ) {
+    ) -> String {
         let id = id
             .filter(|i| !i.is_empty())
             .map_or_else(|| self.new_id(), str::to_string);
@@ -394,6 +423,7 @@ impl Journal {
             ],
             kind.class == Class::External,
         );
+        id
     }
 
     /// Mark `calls` of a task as dealt with by a recovery, with `outcome` ([`HAPPENED`], [`NOT_HAPPENED`],

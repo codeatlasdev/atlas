@@ -91,6 +91,8 @@ use crate::server::Hub;
 
 // Re-exported for the crew integration tests, which spawn `/bin/sh` fake agents (unix only).
 #[cfg(all(test, unix))]
+pub(crate) use action::TEST_PARK_DELAY;
+#[cfg(all(test, unix))]
 #[cfg(all(test, unix))]
 pub(crate) use action::parse_atlas_action;
 #[cfg(all(test, unix))]

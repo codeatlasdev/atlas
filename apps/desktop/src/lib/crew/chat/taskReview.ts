@@ -23,3 +23,8 @@ export function lines(additions: number, deletions: number): string {
 export function hiddenFiles(review: TaskReview): number {
 	return Math.max(0, review.files_total - (review.files?.length ?? 0));
 }
+
+/** The review of a task that settled (done, failed or cancelled); none while it is queued, running or waiting on a card. */
+export function settledReview(t: { state: string; review?: TaskReview }): TaskReview | undefined {
+	return t.state === "done" || t.state === "failed" || t.state === "cancelled" ? t.review : undefined;
+}

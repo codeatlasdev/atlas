@@ -4,8 +4,8 @@
 //! request going away), so no path can leave a task waiting on something that is over. (A wait for a delegated task
 //! is not one of these: `delegation` records it, the runner ends it.)
 
+use super::pane;
 use super::store::{WaitKind, WaitingOn};
-use super::{events, pane};
 use crate::server::Hub;
 
 pub(crate) struct Held<'a> {
@@ -65,6 +65,6 @@ fn write(hub: &Hub, crewmate_id: &str, task_id: &str, f: impl FnOnce(&mut super:
         Ok(())
     });
     if let Ok(Some((t, ()))) = stored {
-        hub.broadcast(events::task(crewmate_id, Some(&t)));
+        hub.broadcast_task(crewmate_id, &t);
     }
 }

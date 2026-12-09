@@ -96,6 +96,9 @@ pub(crate) struct Hub {
     pub(crate) lsp: atlas_lsp::Manager,
     /// Live connections' outgoing queues: LSP pushes are broadcast to all of them.
     pub(crate) subscribers: Mutex<HashMap<u64, Out>>,
+    /// What each connection asked to be pushed besides what every client gets (`push_wants`, #696): the capabilities
+    /// it named, by connection id. A connection that never asked is not in it.
+    wants: Mutex<HashMap<u64, std::collections::HashSet<&'static str>>>,
     /// Who a connection is when it is not the desktop or the CLI: `phone:<node id>` for a paired phone's
     /// session. The crew audit names the answerer of an approval with it (`origin_of`).
     conn_origins: Mutex<HashMap<u64, String>>,
@@ -238,7 +241,21 @@ impl Hub {
 
     pub(crate) fn remove_subscriber(&self, id: u64) {
         self.subscribers.lock().remove(&id);
+        self.wants.lock().remove(&id);
         self.conn_origins.lock().remove(&id);
+    }
+
+    /// Connection `id` asks to be pushed `caps` (`push_wants`): the ones this hostd knows are kept, and the reply says
+    /// which. Asking again replaces what it asked before.
+    pub(crate) fn want(&self, id: u64, caps: &[String]) -> Value {
+        let known: Vec<&'static str> = [crate::protocol::PUSH_RUN_EVENTS]
+            .into_iter()
+            .filter(|k| caps.iter().any(|c| c == k))
+            .collect();
+        self.wants
+            .lock()
+            .insert(id, known.iter().copied().collect());
+        json!({ "caps": known })
     }
 
     /// Name connection `id` (`phone:<node id>`), until it is removed.
@@ -263,9 +280,35 @@ impl Hub {
     /// line: a stuck client loses broadcasts (it re-syncs on reconnect) instead of hostd queueing
     /// them for it. Nothing here blocks, and the other connections are untouched.
     pub(crate) fn broadcast(&self, line: String) {
+        // What can move the list of what needs a person is looked at again a moment later (`crew::attention`).
+        if self.crew_host
+            && crate::crew::events::moves_attention(&line)
+            && let Some(hub) = self.crew.hub_arc()
+        {
+            self.crew.attention.poke(hub);
+        }
         for tx in self.subscribers.lock().values() {
             let _ = tx.send(line.clone());
         }
+    }
+
+    /// [`broadcast`](Self::broadcast) to the connections that asked for `cap` (`push_wants`): a client that did not
+    /// is pushed exactly what it always was.
+    pub(crate) fn broadcast_cap(&self, cap: &str, line: String) {
+        let wants = self.wants.lock();
+        for (id, tx) in self.subscribers.lock().iter() {
+            if wants.get(id).is_some_and(|w| w.contains(cap)) {
+                let _ = tx.send(line.clone());
+            }
+        }
+    }
+
+    /// Tell every client a task of `crewmate_id` changed (`crewmate_task`, carrying the task), and the clients that
+    /// asked for run events its phase and its final reply (`crew::run_events`). The one place a task's change is
+    /// broadcast, so no change of state is missed by them.
+    pub(crate) fn broadcast_task(&self, crewmate_id: &str, task: &crate::crew::Task) {
+        self.broadcast(crate::crew::events::task(crewmate_id, Some(task)));
+        self.crew.runs.observe(self, crewmate_id, task);
     }
 
     /// Whether the daemon is stopping (`kill_all` has taken the sessions it will kill).
@@ -646,6 +689,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         lock,
         lsp: atlas_lsp::Manager::new(dir, atlas_lsp::Config::default(), lsp_tx),
         subscribers: Mutex::new(HashMap::new()),
+        wants: Mutex::new(HashMap::new()),
         conn_origins: Mutex::new(HashMap::new()),
         lsp_docs: Mutex::new(HashMap::new()),
         agents,
@@ -1013,7 +1057,7 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
                     match hub.get(&pty) {
                         Ok(s) => {
                             // A raw byte stream cannot carry JSON pushes.
-                            hub.subscribers.lock().remove(&conn_id);
+                            hub.remove_subscriber(conn_id);
                             return raw(s, conn_id, replay, id, tx, writer, lines).await;
                         }
                         Err(e) => Err(e),
@@ -1055,7 +1099,7 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
             s.detach(conn_id);
         }
     }
-    hub.subscribers.lock().remove(&conn_id);
+    hub.remove_subscriber(conn_id);
     crate::lsp::connection_closed(&hub, conn_id).await;
     drop(tx);
     let _ = writer.await;
@@ -1599,6 +1643,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         })),
         HostCmd::AgentIntegrations {} => Ok(crate::agents::integrations::all().await),
         HostCmd::Upgrade { exe } => crate::upgrade::run(hub, &exe).await,
+        HostCmd::PushWants { caps } => Ok(hub.want(conn_id, &caps)),
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))
                 .map_err(String::from)
@@ -1608,6 +1653,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateAttachmentPut { .. }
         | HostCmd::CrewmateAttachment { .. }
         | HostCmd::CrewmateTasks { .. }
+        | HostCmd::CrewAttention {}
+        | HostCmd::CrewRunSince { .. }
         | HostCmd::CrewmateCancel { .. }
         | HostCmd::CrewmateMemory { .. }
         | HostCmd::CrewmateRoutineSet { .. }

@@ -136,7 +136,7 @@ fn park(hub: &Hub, crewmate: &Crewmate, task: &mut Task, stop: &Stop) {
         Ok(())
     });
     match stored {
-        Ok(Some((t, ()))) => hub.broadcast(crate::crew::events::task(&crewmate.id, Some(&t))),
+        Ok(Some((t, ()))) => hub.broadcast_task(&crewmate.id, &t),
         // A task with no record yet is stored whole, with what it waits on.
         _ => {
             let _ = persist(hub, &crewmate.id, task);

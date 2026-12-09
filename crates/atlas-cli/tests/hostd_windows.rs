@@ -80,8 +80,15 @@ async fn ptys_exec_fs_auth_and_cold_restore_over_the_named_pipe() {
     let caps = c.call("info", json!({})).await.unwrap()["caps"].clone();
     assert_eq!(
         caps,
-        json!(["pty_attach_raw", "lsp", "agents", "push", "update"]),
-        "no `upgrade` on Windows (no live handoff), `update` on every OS"
+        json!([
+            "pty_attach_raw",
+            "lsp",
+            "agents",
+            "push",
+            "update",
+            "push_wants"
+        ]),
+        "no `upgrade` on Windows (no live handoff), `update` and `push_wants` on every OS"
     );
 
     // ConPTY: output, exit code, input refused once exited.

@@ -1,0 +1,91 @@
+[
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "phase": "running",
+      "type": "phase"
+    },
+    "seq": 1,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_015XxziyuBCXkka8QToWCA9m",
+      "summary": "ls missing-dir",
+      "tool": "Bash",
+      "type": "tool_started"
+    },
+    "seq": 2,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_015XxziyuBCXkka8QToWCA9m",
+      "duration_ms": 1250,
+      "ok": false,
+      "summary": "ls missing-dir",
+      "tool": "Bash",
+      "type": "tool_ended"
+    },
+    "seq": 3,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_01KZwecLS2W3ZcDgGxgXkJzE",
+      "summary": "ls -1",
+      "tool": "Bash",
+      "type": "tool_started"
+    },
+    "seq": 4,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_01KZwecLS2W3ZcDgGxgXkJzE",
+      "duration_ms": 1250,
+      "ok": true,
+      "summary": "ls -1",
+      "tool": "Bash",
+      "type": "tool_ended"
+    },
+    "seq": 5,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "text": "`ls missing-dir` failed as expected because the directory doesn't exist. The files are: a.txt b.rs",
+      "type": "text"
+    },
+    "seq": 6,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "phase": "done",
+      "type": "phase"
+    },
+    "seq": 7,
+    "task_id": "task-1",
+    "ts": 1700000000
+  }
+]

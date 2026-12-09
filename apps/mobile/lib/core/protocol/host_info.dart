@@ -8,6 +8,7 @@ import 'package:atlas_mobile/core/protocol/crew_models.dart'
         groupConfigCap,
         groupStatusCap,
         startGateCap;
+import 'package:atlas_mobile/core/protocol/crew_run.dart' show runEventsCap;
 import 'package:atlas_mobile/core/protocol/models.dart';
 
 /// What a computer says about its Atlas: the installed version, what it can do, and whether a newer one is
@@ -45,6 +46,9 @@ class HostInfo {
 
   /// This crew server has the limits of an automation, and routines are schedule automations (#690).
   bool get hasStartGate => caps.contains(startGateCap);
+
+  /// This crew server pushes typed run events and lists what needs a person (`crew_run`, `crew_attention`).
+  bool get hasRunEvents => caps.contains(runEventsCap);
 
   /// A newer version is offered than the one installed.
   bool get updateAvailable => offered != null && offered != version;

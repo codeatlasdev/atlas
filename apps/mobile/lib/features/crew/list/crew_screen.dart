@@ -31,6 +31,7 @@ import 'package:atlas_mobile/features/crew/list/crew_deck.dart';
 import 'package:atlas_mobile/features/crew/list/crew_group_header.dart';
 import 'package:atlas_mobile/features/crew/list/crewmate_row.dart';
 import 'package:atlas_mobile/features/crew/list/needs_you_card.dart';
+import 'package:atlas_mobile/features/crew/run/crew_run_strip.dart';
 import 'package:atlas_mobile/features/crew/list/pause_card.dart';
 import 'package:atlas_mobile/features/crew/new_crewmate_sheet.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_audit_screen.dart';
@@ -365,6 +366,12 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                                 ref.invalidate(crewProvider(f.device)),
                           ),
                         ),
+                      SliverToBoxAdapter(
+                        child: CrewRunStrip(
+                          entries: allEntries,
+                          onOpen: (e) => _openCrewmate(context, e),
+                        ),
+                      ),
                       SliverToBoxAdapter(
                         child: CrewDeck(
                           entries: allEntries,

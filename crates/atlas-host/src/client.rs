@@ -130,6 +130,7 @@ const QUICK: &[&str] = &[
     "agent_pane_exited",
     "agent_send",
     "agent_status_all",
+    "crew_attention",
     "crew_audit",
     "crew_github_app_manifest",
     "crew_github_connect_resume",
@@ -137,6 +138,7 @@ const QUICK: &[&str] = &[
     "crew_policy_get",
     "crew_policy_set",
     "crew_resume",
+    "crew_run_since",
     "crew_servers",
     "crew_settings_get",
     "crew_settings_set",
@@ -222,6 +224,7 @@ const QUICK: &[&str] = &[
     "push_forget",
     "push_register",
     "push_unregister",
+    "push_wants",
     "shutdown",
 ];
 
@@ -530,6 +533,14 @@ impl HostClient {
     pub async fn call(&self, cmd: &str, args: Value) -> Result<Value> {
         let deadline = deadline_for(cmd, &args);
         self.call_within(cmd, args, deadline).await
+    }
+
+    /// Ask this connection to be pushed what a client that never asked is not (`push_wants`, #696: `crew_run` and
+    /// `crew_attention`). A hostd from before it refuses the command: the pushes it never sends are then missing, and
+    /// the caller goes on without them.
+    pub async fn want(&self, caps: &[&str]) -> Result<()> {
+        self.call("push_wants", json!({ "caps": caps })).await?;
+        Ok(())
     }
 
     /// Register a call and send it: its pending slot (freed when dropped) and the receiver of its reply. `Err`

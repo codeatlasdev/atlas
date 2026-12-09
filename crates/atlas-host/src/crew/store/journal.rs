@@ -68,3 +68,53 @@ impl CrewStore {
             .unwrap_or_default()
     }
 }
+
+/// A task's run events file (`runs/<task>.events.jsonl`, `crew::run_events`) stops taking lines at this size: an agent
+/// that runs thousands of calls keeps a bounded file. Events past it are still pushed, never stored; `crew_run_since`
+/// says `truncated`.
+pub(crate) const RUN_EVENTS_MAX_BYTES: u64 = 512 * 1024;
+
+impl CrewStore {
+    /// The file of a task's run events: next to its journal, and a name no journal can have (a task id has no dot).
+    fn run_events_path(&self, crewmate_id: &str, task_id: &str) -> Option<PathBuf> {
+        plain(task_id).then(|| {
+            self.crewmate_dir(crewmate_id)
+                .join(DIR)
+                .join(format!("{task_id}.events.jsonl"))
+        })
+    }
+
+    /// Append one run event line. `Ok(false)`: the file is full ([`RUN_EVENTS_MAX_BYTES`]), the line was not stored.
+    pub(crate) fn append_run_event(
+        &self,
+        crewmate_id: &str,
+        task_id: &str,
+        line: &str,
+    ) -> io::Result<bool> {
+        let Some(path) = self.run_events_path(crewmate_id, task_id) else {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a task id"));
+        };
+        self.writable_dir(crewmate_id)?;
+        // tree-access: hostd's own store (`crew/<crewmate>/runs/`), not the crewmate's work tree
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let _one = APPEND.lock();
+        // tree-access: hostd's own store (`crew/<crewmate>/runs/<task>.events.jsonl`)
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() >= RUN_EVENTS_MAX_BYTES) {
+            return Ok(false);
+        }
+        jsonl::append_line(&path, line, false).map(|_| true)
+    }
+
+    /// The stored lines of a task's run events, and whether the file is full.
+    pub(crate) fn read_run_events(&self, crewmate_id: &str, task_id: &str) -> (Vec<String>, bool) {
+        let Some(path) = self.run_events_path(crewmate_id, task_id) else {
+            return (vec![], false);
+        };
+        let lines = jsonl::read_lines(&path);
+        // tree-access: hostd's own store (`crew/<crewmate>/runs/<task>.events.jsonl`)
+        let full = std::fs::metadata(&path).is_ok_and(|m| m.len() >= RUN_EVENTS_MAX_BYTES);
+        (lines, full)
+    }
+}

@@ -1,0 +1,116 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+import "../../../../test/setup.ts";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { tauriMock } from "../../../../test/tauri.ts";
+
+// The thread shows a task's tool rows (N2, #696) and its review (W4) only when it should: the review of a task that is
+// still running or parked on a card is not shown (a person reviews what settled). The real `TaskMessage`, the real
+// Rust `Task` of a finished run with a review, and the real run events of a terminal task.
+const fixture = (name) =>
+	JSON.parse(readFileSync(join(import.meta.dir, "../../../../../mobile/test/fixtures", name), "utf8"));
+const finished = fixture("crewmate_task_review.json");
+const terminal = fixture("crew_run_terminal.json");
+
+// Reduced motion: the thread's pop-in transitions are instant, so unmounting a row never aborts a running animation.
+const realMatchMedia = window.matchMedia;
+window.matchMedia = (query) => ({
+	matches: query.includes("reduced-motion"),
+	media: query,
+	addEventListener() {},
+	removeEventListener() {},
+	addListener() {},
+	removeListener() {},
+	onchange: null,
+	dispatchEvent: () => false,
+});
+
+tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+const uiKit = await import("../../../../test/uiKit.ts");
+await uiKit.installUiKit();
+
+const { flushSync, mount, unmount } = await import("svelte");
+const { default: TaskMessage } = await import("./TaskMessage.svelte");
+const { ChatState } = await import("./chat.svelte.ts");
+const { crew } = await import("#lib/stores/crew.svelte.ts");
+const { applyRun, parseRunLine } = await import("#lib/crew/runEvents.ts");
+const { normalizeTask } = await import("#lib/crew/wire.ts");
+const { settledReview } = await import("./taskReview.ts");
+
+let done: (() => void) | undefined;
+afterAll(() => {
+	window.matchMedia = realMatchMedia;
+});
+
+function close() {
+	done?.();
+	done = undefined;
+}
+afterEach(() => {
+	close();
+	crew.runs = {};
+});
+
+function show(task) {
+	const target = document.createElement("div");
+	document.body.append(target);
+	const crewmate = { id: "crewmate-1", name: "Pat", role: "r", agent: "claude", state: "idle", queued: 0 };
+	const app = flushSync(() =>
+		mount(TaskMessage, {
+			target,
+			props: {
+				task,
+				crewmate,
+				hostKey: "",
+				chat: new ChatState(),
+				groupStart: true,
+				now: Date.now(),
+				onterminal() {},
+			},
+		}),
+	);
+	done = () => (unmount(app), target.remove());
+	return target;
+}
+
+describe("the review card", () => {
+	test("is shown once the task is done, failed or cancelled", () => {
+		const base = normalizeTask(finished);
+		for (const state of ["done", "failed", "cancelled"]) {
+			const t = show({ ...base, state });
+			expect(t.querySelector("section[aria-label='Review']"), state).not.toBeNull();
+			close();
+		}
+	});
+
+	test("is not shown while the task runs, waits or is queued, even when it carries one", () => {
+		const base = normalizeTask(finished);
+		expect(base.review).toBeTruthy();
+		for (const state of ["running", "queued", "waiting_action"]) {
+			const t = show({ ...base, state });
+			expect(t.textContent, state).not.toContain("Gate failed");
+			expect(t.querySelector("section[aria-label='Review']"), state).toBeNull();
+			close();
+		}
+		expect(settledReview({ ...base, state: "running" })).toBeUndefined();
+		expect(settledReview({ ...base, state: "done" })).toBe(base.review);
+	});
+});
+
+describe("tool rows in the thread", () => {
+	test("a task with run events shows its rows, else its steps as before", () => {
+		const base = { ...normalizeTask(finished), id: "task-1", steps: [{ ts: 1, text: "Bash ls" }] };
+		let t = show(base);
+		expect(t.querySelector("section[aria-label='Tool calls']")).toBeNull();
+		expect(t.textContent).toContain("1 step");
+		close();
+		let state;
+		for (const raw of terminal) state = applyRun(state, parseRunLine(raw)).state;
+		crew.runs = { "task-1": state };
+		t = show(base);
+		const rows = [...t.querySelectorAll("section[aria-label='Tool calls'] li")];
+		expect(rows.map((li) => li.dataset.status)).toEqual(["ok", "failed"]);
+	});
+});

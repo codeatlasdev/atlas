@@ -1,7 +1,7 @@
 // A fake omp for the journal's tests: loads the REAL status extension (`atlas_status.ts`, the one `atlas setup omp`
 // installs) and emits one `tool_call` the way omp does: it waits for every handler of the event before it runs the
 // tool. "Running the tool" is writing to SEEN what the task's journal holds at that moment.
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -21,4 +21,6 @@ for (const handler of handlers) await handler(event, {});
 
 const task = process.env.ATLAS_PANE_KEY.split(":")[2];
 const journal = join(process.env.RUNS, `${task}.jsonl`);
-writeFileSync(process.env.SEEN, existsSync(journal) ? readFileSync(journal, "utf8") : "");
+// Written whole and put in place by a rename: the test polls for the file, and must never read it half written.
+writeFileSync(`${process.env.SEEN}.tmp`, existsSync(journal) ? readFileSync(journal, "utf8") : "");
+renameSync(`${process.env.SEEN}.tmp`, process.env.SEEN);

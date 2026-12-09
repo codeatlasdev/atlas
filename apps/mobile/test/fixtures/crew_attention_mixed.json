@@ -1,0 +1,39 @@
+{
+  "entries": [
+    {
+      "age_s": 42,
+      "answer": {
+        "req": "req-1",
+        "values": [
+          "allow",
+          "deny"
+        ],
+        "via": "agent_approve"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "approval:req-1",
+      "kind": "approval",
+      "since": 1700000000,
+      "task_id": "task-1",
+      "tool": "Bash"
+    },
+    {
+      "action_kind": "choose",
+      "age_s": 42,
+      "answer": {
+        "values": [
+          "A",
+          "B"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-2",
+      "crewmate_name": "Gerente",
+      "id": "card:task-2",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-2"
+    }
+  ]
+}

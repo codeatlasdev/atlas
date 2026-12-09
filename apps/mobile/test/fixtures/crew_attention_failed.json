@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "age_s": 42,
+      "answer": {
+        "via": "crewmate_task"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "failed:task-1",
+      "kind": "failed",
+      "since": 1700000000,
+      "task_id": "task-1"
+    }
+  ]
+}

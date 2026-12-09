@@ -28,7 +28,7 @@ pub(crate) mod webhook;
 
 // Only the Unix e2e tests use it (`crew/tests/github_e2e.rs` is `cfg(unix)`).
 #[cfg(all(test, unix))]
-pub(crate) use file_watch::{TEST_FILE_DEBOUNCE, TEST_FILE_RESCAN, test_watching};
+pub(crate) use file_watch::{TEST_FILE_BLIND, TEST_FILE_DEBOUNCE, TEST_FILE_RESCAN, test_watching};
 #[cfg(all(test, unix))]
 pub(crate) use github::TEST_GITHUB_POLL;
 

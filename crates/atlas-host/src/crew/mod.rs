@@ -159,10 +159,12 @@ pub(crate) async fn handle_coded(
             hub,
             scope,
             id,
-            rules,
-            notify,
-            allow_unattended_engines,
-            grant_ttl_minutes,
+            handlers::policy::Changes {
+                rules,
+                notify,
+                allow_unattended_engines,
+                grant_ttl_minutes,
+            },
             origin,
         ),
         HostCmd::CrewmateLimitsSet {

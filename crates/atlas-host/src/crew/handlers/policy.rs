@@ -108,17 +108,28 @@ pub(crate) fn get(
     Ok(reply(hub, &scope))
 }
 
+/// What a `crew_policy_set` changes: each field left out keeps what the file has.
+pub(crate) struct Changes {
+    pub rules: Option<Vec<Value>>,
+    pub notify: Option<Value>,
+    pub allow_unattended_engines: Option<bool>,
+    pub grant_ttl_minutes: Option<u32>,
+}
+
 /// `CrewPolicySet`
 pub(crate) fn set(
     hub: &Hub,
     scope: String,
     id: Option<String>,
-    rules: Option<Vec<Value>>,
-    notify: Option<Value>,
-    allow_unattended_engines: Option<bool>,
-    grant_ttl_minutes: Option<u32>,
+    changes: Changes,
     origin: &str,
 ) -> Result<Value, Failure> {
+    let Changes {
+        rules,
+        notify,
+        allow_unattended_engines,
+        grant_ttl_minutes,
+    } = changes;
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
     if grant_ttl_minutes.is_some() && !matches!(scope, Scope::Crew) {

@@ -118,6 +118,16 @@ pub(crate) enum Body {
     None,
 }
 
+/// A tool call that waits for a person, as the agent event names it (`req` is its request id).
+pub(crate) struct Approval<'a> {
+    pub tool: &'a str,
+    pub input: &'a Value,
+    pub req: &'a str,
+    pub pane: &'a str,
+    /// The hash of the call, so a tap answers that call and no other.
+    pub action_hash: &'a str,
+}
+
 /// One thing the owner may need to hear.
 #[derive(Debug, Clone)]
 pub(crate) struct Report {
@@ -192,16 +202,12 @@ impl Report {
         }
     }
 
-    /// A tool call of `task_id` that waits for a person (`req` names it).
+    /// A tool call of `task_id` that waits for a person.
     pub(crate) fn approval(
         crewmate_id: &str,
         crewmate: &str,
         task_id: &str,
-        tool: &str,
-        input: &Value,
-        req: &str,
-        pane: &str,
-        action_hash: &str,
+        call: &Approval<'_>,
     ) -> Self {
         Self {
             category: Category::NeedsYou,
@@ -210,13 +216,13 @@ impl Report {
             crewmate: crewmate.to_string(),
             title: String::new(),
             decision_required: true,
-            key: format!("approval:{crewmate_id}:{req}"),
+            key: format!("approval:{crewmate_id}:{}", call.req),
             body: Body::Approval {
-                tool: tool.to_string(),
-                input: input.clone(),
-                req: req.to_string(),
-                pane: pane.to_string(),
-                action_hash: action_hash.to_string(),
+                tool: call.tool.to_string(),
+                input: call.input.clone(),
+                req: call.req.to_string(),
+                pane: call.pane.to_string(),
+                action_hash: call.action_hash.to_string(),
             },
         }
     }

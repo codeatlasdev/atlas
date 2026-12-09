@@ -371,11 +371,13 @@ fn forward_approvals(hub_w: std::sync::Weak<Hub>) {
                     crewmate_id,
                     &crewmate_name,
                     pane::task_id(&pane, crewmate_id).unwrap_or_default(),
-                    ev["tool_name"].as_str().unwrap_or("?"),
-                    &ev["tool_input"],
-                    req,
-                    &pane,
-                    ev["action_hash"].as_str().unwrap_or_default(),
+                    &super::notify::Approval {
+                        tool: ev["tool_name"].as_str().unwrap_or("?"),
+                        input: &ev["tool_input"],
+                        req,
+                        pane: &pane,
+                        action_hash: ev["action_hash"].as_str().unwrap_or_default(),
+                    },
                 ),
             );
         }

@@ -31,6 +31,25 @@ pub fn parse_setting(bytes: u64) -> Result<Option<u64>, String> {
     }
 }
 
+/// `Err` for a heavy budget no gate could run under; `Ok(None)` for `0` (back to the computed default).
+pub fn parse_heavy_setting(bytes: u64) -> Result<Option<u64>, String> {
+    match bytes {
+        0 => Ok(None),
+        n if n < MIN_EXPLICIT => Err(format!(
+            "heavy_memory_max must be at least {} (or 0 for the computed default): a build cannot run in {}",
+            cgroup::human(MIN_EXPLICIT),
+            cgroup::human(n)
+        )),
+        n => Ok(Some(n)),
+    }
+}
+
+/// The memory every heavy job (the `gate` tool's runs) may use together under `settings` on a machine with `mem_total`
+/// bytes: the setting, or what the machine has left after hostd and the agents (`cgroup::compute_heavy_cap`).
+pub fn heavy_cap_for(settings: &CrewSettings, mem_total: u64) -> u64 {
+    cgroup::compute_heavy_cap(settings.heavy_memory_max, mem_total, settings.max_agents)
+}
+
 /// The cap agents get under `settings` on a machine with `mem_total` bytes.
 #[cfg(unix)]
 pub fn cap_for(settings: &CrewSettings, mem_total: u64) -> u64 {
@@ -123,6 +142,9 @@ impl Plan {
                 );
             };
             let client = super::spawn::client::Client::at(&setup.socket);
+            let heavy = heavy_cap_for(&self.settings, mem_total());
+            // An older helper has no heavy node: a gate then runs in the crewmate's own leaf, as it always did.
+            let _ = client.set_heavy_memory(heavy);
             let status = match client.set_memory_cap(cap_for(&self.settings, mem_total())) {
                 Ok(s) => s,
                 // An older helper answers an error for a request it does not know.
@@ -235,6 +257,45 @@ pub(crate) fn budget(hub: &Hub) -> Value {
 /// The `memory_cap` object of `crew_settings_get`.
 pub(crate) fn report(hub: &Hub) -> Value {
     json!(apply(hub))
+}
+
+/// The `heavy_memory` object of `crew_settings_get` and of `hostd`'s info: the memory budget of the gate's runs, in bytes,
+/// the setting it came from, and whether the spawn helper applies it (`applied`; else `reason` says why there is no
+/// separate budget and a gate shares its crewmate's cap). The machine's memory is there to read the budget against.
+pub(crate) fn heavy_report(hub: &Hub) -> Value {
+    let mut report = heavy_figures(hub);
+    #[cfg(unix)]
+    let status = match hub.crew.store.isolation() {
+        None => Status::off("crewmates do not run as their own users here (no spawn helper)"),
+        Some(setup) => match super::spawn::client::Client::at(&setup.socket)
+            .set_heavy_memory(report["bytes"].as_u64().unwrap_or_default())
+        {
+            Ok(s) => s,
+            Err(e) => Status::off(format!(
+                "the spawn helper did not accept the heavy budget: {e}; run atlas crew install again"
+            )),
+        },
+    };
+    #[cfg(not(unix))]
+    let status = Status::off("heavy budgets need Linux");
+    report["applied"] = json!(status.available);
+    report["reason"] = json!(status.reason);
+    report
+}
+
+/// The budget of the gate's runs and where it comes from, without asking the helper: `{bytes, source, mem_total}`
+/// (`atlas hostd --status`, which `atlas crew status --json` carries, reports it).
+pub(crate) fn heavy_figures(hub: &Hub) -> Value {
+    let settings = hub.crew.store.load_crew_settings();
+    #[cfg(unix)]
+    let total = mem_total();
+    #[cfg(not(unix))]
+    let total = 0;
+    json!({
+        "bytes": heavy_cap_for(&settings, total),
+        "source": if settings.heavy_memory_max.is_some() { "setting" } else { "computed" },
+        "mem_total": (total > 0).then_some(total),
+    })
 }
 
 #[cfg(test)]

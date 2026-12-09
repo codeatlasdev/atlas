@@ -22,6 +22,21 @@ const notRun = JSON.parse(
 	),
 );
 
+// The review of a task that ended while its gate was still running, and the same task once hostd filled the result in
+// (the Rust serializer's: `crew::tests::devenv`).
+const gateRunning = JSON.parse(
+	readFileSync(
+		join(import.meta.dir, "../../../../../mobile/test/fixtures/crewmate_task_review_gate_running.json"),
+		"utf8",
+	),
+);
+const gateFilled = JSON.parse(
+	readFileSync(
+		join(import.meta.dir, "../../../../../mobile/test/fixtures/crewmate_task_review_gate_filled.json"),
+		"utf8",
+	),
+);
+
 tauriMock("@tauri-apps/api/core", () => ({ invoke: async () => ({}) }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 
@@ -92,6 +107,39 @@ describe("TaskReview", () => {
 		expect(t.textContent).toContain("Gate passed");
 		expect(t.querySelector("details")).toBeNull();
 		expect(t.querySelector("[role=note]")).toBeNull();
+	});
+
+	// #992: a task that ended while its gate ran says so, and is updated when the run ends. Both are the real Rust task.
+	test("a task that ended while its gate runs says 'Gate running', then shows the result hostd filled in", () => {
+		expect(gateRunning.state).toBe("done");
+		expect(gateRunning.review.gate.running).toBe(true);
+		const t = show(gateRunning.review);
+		expect(t.textContent).toContain("Gate running");
+		expect(t.textContent).not.toContain("Gate passed");
+		expect(t.textContent).not.toContain("Gate failed");
+		expect(t.textContent).not.toContain("without an exit code");
+		expect(gateFilled.review.gate.running).toBeUndefined();
+		const filled = show(gateFilled.review);
+		expect(filled.textContent).toContain("Gate failed (exit 3)");
+		expect(filled.textContent).not.toContain("Gate running");
+	});
+
+	test("a gate that ran out of memory shows the server's sentence, not an exit code", () => {
+		const t = show({
+			files_total: 0,
+			additions: 0,
+			deletions: 0,
+			gate: {
+				ran: true,
+				command: "cargo clippy",
+				exit_code: 137,
+				ran_at: 1,
+				heavy: true,
+				error: "the gate ran out of memory (cap 5 GiB); raise heavy_memory_max",
+			},
+		});
+		expect(t.textContent).toContain("the gate ran out of memory (cap 5 GiB)");
+		expect(t.textContent).not.toContain("exit 137");
 	});
 });
 

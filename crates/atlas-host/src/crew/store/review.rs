@@ -47,7 +47,7 @@ pub struct ReviewFile {
     pub deletions: u32,
 }
 
-/// The profile's gate for this task: its last run, or that the agent never ran it.
+/// The profile's gate for this task: its last run (finished, or still running), or that the agent never ran it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewGate {
     /// Whether the gate ran. `false`: the profile names a gate and the agent never called the `gate` tool, so a
@@ -56,14 +56,23 @@ pub struct ReviewGate {
     pub ran: bool,
     /// The command the profile names.
     pub command: String,
-    /// Its exit code; `None` when a signal ended it (or it did not run).
+    /// Its exit code; `None` when a signal ended it, it did not run, it is still running or `error` says why not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
+    /// When the run ended, or started while it `running`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ran_at: u64,
     /// Whether it went through the machine-wide heavy queue (`atlas run --heavy`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub heavy: bool,
+    /// The run has not ended: the task finished while it went on, and hostd fills this in when it does (a client shows
+    /// "gate running", then the result).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub running: bool,
+    /// Why the run has no verdict of its own: the gate ran out of memory (and the cap), it was cancelled with its task, it
+    /// could not start, hostd restarted before it ended. The run is then a failure; `exit_code` may still say how it died.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 fn ran() -> bool {
@@ -75,7 +84,7 @@ fn is_zero(n: &u64) -> bool {
 }
 
 impl ReviewGate {
-    /// A run of the gate.
+    /// A run of the gate that ended with `exit_code`.
     pub fn run(command: String, exit_code: Option<i32>, ran_at: u64, heavy: bool) -> Self {
         Self {
             ran: true,
@@ -83,7 +92,31 @@ impl ReviewGate {
             exit_code,
             ran_at,
             heavy,
+            running: false,
+            error: None,
         }
+    }
+
+    /// A run of the gate that started at `started_at` and has not ended.
+    pub fn running(command: String, started_at: u64) -> Self {
+        Self {
+            running: true,
+            ..Self::run(command, None, started_at, true)
+        }
+    }
+
+    /// A run that ended without a verdict of its own (`error`, in the words a reviewer reads); `exit_code` when the
+    /// process still left one.
+    pub fn failed(command: String, exit_code: Option<i32>, error: String, ran_at: u64) -> Self {
+        Self {
+            error: Some(error),
+            ..Self::run(command, exit_code, ran_at, true)
+        }
+    }
+
+    /// Whether the gate ran and passed: it ended, with no error, and exited 0.
+    pub fn passed(&self) -> bool {
+        self.ran && !self.running && self.error.is_none() && self.exit_code == Some(0)
     }
 
     /// The profile names `command` as its gate and the agent never ran it.
@@ -94,6 +127,8 @@ impl ReviewGate {
             exit_code: None,
             ran_at: 0,
             heavy: false,
+            running: false,
+            error: None,
         }
     }
 }

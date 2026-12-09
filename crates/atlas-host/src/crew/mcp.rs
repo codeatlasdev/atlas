@@ -19,7 +19,8 @@
 //! - **`atlas_status`, `atlas_start_service`, `atlas_stop_service`, `atlas_logs`, `atlas_logs_search`,
 //!   `atlas_wait_ready`, `atlas_url`** — the project's own tools, scoped to the task's work tree and, for a
 //!   service, to what the repository's profile lists (`crew::devenv`): hostd decides each call, this process runs it.
-//! - **`gate`**      — the profile's gate, run by hostd through the heavy queue; its exit code is recorded.
+//! - **`gate`**, **`gate_status`** — the profile's gate, run by hostd through the heavy queue; its exit code is recorded. A
+//!   run that outlives the tool-call wait answers `running` with a run id, and `gate_status` polls it.
 //!
 //! Reads from env:
 //!   `ATLAS_HOOK_PORT`, `ATLAS_HOOK_TOKEN`, `ATLAS_CREWMATE_ID`, `ATLAS_PANE_KEY`
@@ -172,7 +173,7 @@ async fn call_tool(
         "approve" => tool_approve(args, client, env).await,
         // Hostd does the work: these only relay, as capture and locate do.
         "delegate" | "task_status" | "my_tasks" => post_task_tool(name, args, client, env).await,
-        "gate" => post_task_tool("gate", Value::Null, client, env).await,
+        "gate" | "gate_status" => post_task_tool(name, args, client, env).await,
         project if devenv::TOOLS.contains(&project) => {
             tool_project(project, args, client, env).await
         }
@@ -261,8 +262,24 @@ fn project_tools() -> Vec<Value> {
         .collect();
     tools.push(json!({
         "name": "gate",
-        "description": "Run this repository's gate (`gate` in .atlas/crew.yaml) for your work: the server runs it in your work tree through its heavy queue (`atlas run --heavy`, shared by every build of the machine, so it may wait for a slot) and answers with the exit code and the end of its output. The exit code is recorded on your task's review. Run it before you call the work done, and report the exit code it gave.",
-        "inputSchema": { "type": "object", "properties": {} }
+        "description": "Run this repository's gate (`gate` in .atlas/crew.yaml) for your work: the server runs it in your work tree through its heavy queue (`atlas run --heavy`, shared by every build of the machine, so it may wait for a slot), in a memory budget of its own (a gate that runs out of memory fails as the gate, it does not kill you), and answers with the exit code and the end of its output. The exit code is recorded on your task's review. A gate can take longer than a tool call may wait: the call then answers `{run_id, state: \"running\"}` after about 45 seconds and the server goes on with the run, also after your turn ends; call gate_status with that run_id and wait true until it says finished. Run it before you call the work done, and report the exit code it gave. If a run is already going, this call joins it instead of starting another.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wait": { "type": "boolean", "description": "Hold the call up to about 45 seconds for the result (default true); false answers {run_id, state: \"running\"} at once." }
+            }
+        }
+    }));
+    tools.push(json!({
+        "name": "gate_status",
+        "description": "How a run of the gate stands: {run_id, state: \"running\"} or {state: \"finished\", exit_code, passed, error, output}. With wait true the call holds up to about 45 seconds for a run that is still going (call it again while the state is running). Without run_id it is your task's latest run. The result is also what your task's review shows.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "run_id": { "type": "string", "description": "The run_id the gate tool answered. Default: the latest run of this task." },
+                "wait": { "type": "boolean", "description": "Hold the call up to about 45 seconds for the run to end. Default false." }
+            }
+        }
     }));
     tools
 }
@@ -755,6 +772,7 @@ mod tests {
                 "capture",
                 "delegate",
                 "gate",
+                "gate_status",
                 "locate",
                 "my_tasks",
                 "set_profile",

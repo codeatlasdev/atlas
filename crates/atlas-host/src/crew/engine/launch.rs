@@ -112,6 +112,9 @@ pub struct Output {
     pub stdout: String,
     /// Empty through the helper (merged into `stdout`).
     pub stderr: String,
+    /// The kernel killed the process for memory under the heavy budget (a gate, `cgroup::CapSource::Heavy`). An agent's
+    /// own kill is an `Err` of [`output`] (its turn is dead); a gate's is its result, which the caller reports.
+    pub oom: Option<crate::crew::spawn::cgroup::Oom>,
 }
 
 impl Output {
@@ -260,6 +263,7 @@ pub async fn output_lines(
         code: out.status.code(),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        oom: None,
     })
 }
 
@@ -435,11 +439,12 @@ async fn output_isolated(
             {
                 return Err(format!("{name}: read failed: {e}"));
             }
-            let code = finish_isolated(session, name).await?;
+            let (code, oom) = finish_isolated(session, name).await?;
             Ok(Output {
                 code,
                 stdout: String::from_utf8_lossy(&buf).into_owned(),
                 stderr: String::new(),
+                oom,
             })
         }
     }
@@ -447,9 +452,14 @@ async fn output_isolated(
 
 /// The exit of a session whose output has ended: its code, or the memory cap the kernel killed it under (what it printed
 /// before is a partial turn, and "exited 137" does not say which setting to raise, #296). Its tree goes either way: a tool
-/// the CLI left behind must not outlive the turn.
+/// the CLI left behind must not outlive the turn. A kill under the heavy budget (a gate) is not an error: the code comes
+/// back with the cap, and the caller says it was the gate that ran out of memory.
 #[cfg(unix)]
-async fn finish_isolated(mut session: Session, name: &str) -> Result<Option<i32>, String> {
+async fn finish_isolated(
+    mut session: Session,
+    name: &str,
+) -> Result<(Option<i32>, Option<crate::crew::spawn::cgroup::Oom>), String> {
+    use crate::crew::spawn::cgroup::CapSource;
     let (c, sid) = (session.client.clone(), session.session);
     let code = tokio::task::spawn_blocking(move || c.wait_exit(sid))
         .await
@@ -457,13 +467,16 @@ async fn finish_isolated(mut session: Session, name: &str) -> Result<Option<i32>
     let c = session.client.clone();
     if let Ok(Ok((_, _, Some(oom)))) = tokio::task::spawn_blocking(move || c.wait_oom(sid)).await {
         session.end();
+        if oom.source == CapSource::Heavy {
+            return Ok((code, Some(oom)));
+        }
         return Err(format!(
             "{name}: {}",
             crate::crew::spawn::cgroup::oom_reason(oom)
         ));
     }
     session.end();
-    Ok(code)
+    Ok((code, None))
 }
 
 /// Run `cmd` as the crewmate through the helper with `input` on its stdin (closed after it, so a program that reads to the
@@ -498,11 +511,12 @@ pub(crate) async fn output_with_input(
     {
         return Err(format!("{name}: read failed: {e}"));
     }
-    let code = finish_isolated(session, name).await?;
+    let (code, oom) = finish_isolated(session, name).await?;
     Ok(Output {
         code,
         stdout: String::from_utf8_lossy(&out).into_owned(),
         stderr: String::new(),
+        oom,
     })
 }
 

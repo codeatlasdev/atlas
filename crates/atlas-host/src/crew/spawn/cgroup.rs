@@ -28,6 +28,14 @@ pub const HELPER_SUBGROUP: &str = "helper";
 pub const MIN_CAP: u64 = 1 << 30;
 /// Processes one crewmate may have: far above any real agent, far below a fork bomb.
 pub const PIDS_MAX: u32 = 4096;
+/// The node under the helper's cgroup that holds the gates' own leaves (`heavy/`): a crew-wide memory budget for the heavy
+/// jobs (the `gate` tool's `atlas run --heavy`), outside every crewmate's agent leaf, so a cargo workspace's clippy cannot
+/// fit-or-kill an agent. One ephemeral leaf per job below it, named after the crewmate's slug.
+pub const HEAVY_NODE: &str = "heavy";
+/// What the default heavy budget leaves the rest of the server: hostd, the helper, the page cache and the system.
+pub const HEAVY_RESERVE_BASE: u64 = 1 << 30;
+/// What the default heavy budget leaves each agent that can run at once, beyond what it uses at rest (a CLI and its tools).
+pub const HEAVY_RESERVE_PER_AGENT: u64 = 512 << 20;
 
 /// What the crew reports about the cap (`crew_settings_get.memory_cap`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +76,18 @@ pub fn compute_cap(explicit: Option<u64>, mem_total: u64, max_agents: usize) -> 
     }
     let agents = max_agents.max(1) as u64;
     (mem_total / 4 * 3 / agents).max(MIN_CAP)
+}
+
+/// The memory budget of the heavy jobs, in bytes: `explicit` (the `heavy_memory_max` setting) when set, otherwise what is
+/// left of the machine's memory after [`HEAVY_RESERVE_BASE`] and [`HEAVY_RESERVE_PER_AGENT`] for each of `max_agents`
+/// agents, never below [`MIN_CAP`]. The agents' own caps are not subtracted: they promise more than agents use at rest
+/// (the caps of a default server add up to 75 % of its memory), and a gate has to fit a workspace's clippy on a small server.
+pub fn compute_heavy_cap(explicit: Option<u64>, mem_total: u64, max_agents: usize) -> u64 {
+    if let Some(n) = explicit {
+        return n;
+    }
+    let reserve = HEAVY_RESERVE_BASE + HEAVY_RESERVE_PER_AGENT * max_agents.max(1) as u64;
+    mem_total.saturating_sub(reserve).max(MIN_CAP)
 }
 
 /// `MemTotal` of `/proc/meminfo` text, in bytes (`MemTotal:  16384000 kB`).
@@ -122,6 +142,8 @@ pub enum CapSource {
     Server,
     Group,
     Crewmate,
+    /// The heavy budget (`heavy_memory_max`): the gate's own cgroup, not an agent's.
+    Heavy,
 }
 
 /// A memory kill: the cap the agent ran under and the setting that set it.
@@ -133,10 +155,16 @@ pub struct Oom {
 
 /// What a task says when the kernel killed its agent for memory: the cap and the setting to raise.
 pub fn oom_reason(oom: Oom) -> String {
+    if oom.source == CapSource::Heavy {
+        return format!(
+            "the gate ran out of memory (cap {}); raise heavy_memory_max",
+            human(oom.cap)
+        );
+    }
     let raise = match oom.source {
         CapSource::Server => "agent_memory_max",
         CapSource::Group => "the group's agent_memory_max",
-        CapSource::Crewmate => "the crewmate's memory_max",
+        CapSource::Crewmate | CapSource::Heavy => "the crewmate's memory_max",
     };
     format!("ran out of memory (cap {}); raise {raise}", human(oom.cap))
 }
@@ -178,10 +206,12 @@ mod linux {
         own_cgroup_of,
     };
 
-    /// One crewmate's leaf: the directory and the open `cgroup.procs` the child joins through.
+    /// One leaf: the directory and the open `cgroup.procs` the child joins through. A crewmate's own lasts as long as
+    /// the pool; a heavy job's (`Pool::heavy_leaf`) is removed when the last holder lets go of it.
     pub struct Leaf {
         pub dir: PathBuf,
         procs: File,
+        ephemeral: bool,
     }
 
     impl Leaf {
@@ -199,6 +229,25 @@ mod linux {
         }
     }
 
+    impl Drop for Leaf {
+        fn drop(&mut self) {
+            if !self.ephemeral {
+                return;
+            }
+            // The job's last processes may still be going away when its leader is collected (the kernel empties a killed
+            // cgroup a moment after the signal): a few short tries. What is still there is removed by the next start of
+            // the pool (`Pool::ensure_heavy`).
+            for _ in 0..10 {
+                match std::fs::remove_dir(&self.dir) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    _ => return,
+                }
+            }
+        }
+    }
+
     /// The helper's cgroup subtree: where leaves are made and which cap they get.
     pub struct Pool {
         root: PathBuf,
@@ -206,6 +255,9 @@ mod linux {
         /// A leaf with a cap of its own (a crewmate's or its group's limit, #807), by leaf name.
         overrides: Mutex<HashMap<String, u64>>,
         leaves: Mutex<HashMap<String, std::sync::Arc<Leaf>>>,
+        /// The heavy node's memory budget ([`super::HEAVY_NODE`]) and whether the node exists yet.
+        heavy: Mutex<(u64, bool)>,
+        next_job: std::sync::atomic::AtomicU64,
     }
 
     impl Pool {
@@ -282,6 +334,18 @@ mod linux {
                 cap: Mutex::new(cap),
                 overrides: Mutex::new(HashMap::new()),
                 leaves: Mutex::new(HashMap::new()),
+                heavy: Mutex::new((
+                    super::compute_heavy_cap(
+                        None,
+                        std::fs::read_to_string("/proc/meminfo")
+                            .ok()
+                            .and_then(|t| super::mem_total_of(&t))
+                            .unwrap_or(0),
+                        crate::crew::store::DEFAULT_MAX_AGENTS,
+                    ),
+                    false,
+                )),
+                next_job: std::sync::atomic::AtomicU64::new(1),
             })
         }
 
@@ -358,6 +422,82 @@ mod linux {
             let leaf = std::sync::Arc::new(Leaf { dir, procs });
             leaves.insert(name, leaf.clone());
             Ok(leaf)
+        }
+
+        /// The budget the heavy node runs under (memory of every gate at once).
+        pub fn heavy_cap(&self) -> u64 {
+            self.heavy.lock().0
+        }
+
+        /// A new budget for the heavy jobs; the node, when it exists, is rewritten at once.
+        pub fn set_heavy_cap(&self, bytes: u64) -> io::Result<()> {
+            let mut heavy = self.heavy.lock();
+            heavy.0 = bytes;
+            if heavy.1 {
+                std::fs::write(
+                    self.root.join(super::HEAVY_NODE).join("memory.max"),
+                    bytes.to_string(),
+                )?;
+            }
+            Ok(())
+        }
+
+        /// A leaf for one heavy job of `user` (a gate): below the crew-wide heavy node, named after the crewmate, outside
+        /// its agent leaf. The kernel kills the whole job when the node's budget is exhausted (`memory.oom.group`); the
+        /// job's own `oom_kills` says so.
+        pub fn heavy_leaf(&self, user: &str) -> io::Result<std::sync::Arc<Leaf>> {
+            let slug = super::slug_of(user)
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "not a crewmate user"))?;
+            let node = self.ensure_heavy()?;
+            let job = self
+                .next_job
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let dir = node.join(format!("{slug}-{job}"));
+            std::fs::create_dir(&dir)?;
+            let made = std::fs::write(dir.join("memory.oom.group"), "1").and_then(|()| {
+                // Not every pool has the pids controller (the scratch cgroup of a test).
+                let _ = std::fs::write(dir.join("pids.max"), PIDS_MAX.to_string());
+                OpenOptions::new().write(true).open(dir.join("cgroup.procs"))
+            });
+            match made {
+                Ok(procs) => Ok(std::sync::Arc::new(Leaf {
+                    dir,
+                    procs,
+                    ephemeral: true,
+                })),
+                Err(e) => {
+                    let _ = std::fs::remove_dir(&dir);
+                    Err(e)
+                }
+            }
+        }
+
+        /// The heavy node, made on first use: its budget, no swap, the controllers its leaves need, and an empty
+        /// directory where an earlier helper left jobs behind.
+        fn ensure_heavy(&self) -> io::Result<PathBuf> {
+            let mut heavy = self.heavy.lock();
+            let node = self.root.join(super::HEAVY_NODE);
+            if !heavy.1 {
+                std::fs::create_dir_all(&node)?;
+                std::fs::write(node.join("memory.max"), heavy.0.to_string())?;
+                let _ = std::fs::write(node.join("memory.swap.max"), "0");
+                for old in std::fs::read_dir(&node)?.flatten() {
+                    let _ = std::fs::remove_dir(old.path());
+                }
+                let enabled = std::fs::read_to_string(self.root.join("cgroup.subtree_control"))
+                    .unwrap_or_default();
+                let line = enabled
+                    .split_whitespace()
+                    .filter(|c| matches!(*c, "memory" | "pids"))
+                    .map(|c| format!("+{c}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if !line.is_empty() {
+                    std::fs::write(node.join("cgroup.subtree_control"), line)?;
+                }
+                heavy.1 = true;
+            }
+            Ok(node)
         }
     }
 
@@ -932,5 +1072,128 @@ mod tests {
         assert_eq!(sibling_leaf.oom_kills(), 0);
         sibling.child.kill().ok();
         sibling.child.wait().ok();
+    }
+
+    // #992: a gate runs in the crew-wide heavy node, outside the crewmate's agent leaf. One that allocates more than the
+    // agent's cap and less than the heavy budget finishes; one over the budget is killed by the kernel, in its own leaf, and
+    // the agent leaf of the same crewmate sees no OOM kill. The job's leaf goes when the job does.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
+    fn a_gate_over_the_agents_cap_fits_the_heavy_budget_and_one_over_the_budget_is_the_gates_oom() {
+        if let Err(why) = in_delegated_unit("inside_heavy_budget") {
+            eprintln!("skipped: {why}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a systemd unit by a_gate_over_the_agents_cap_fits_the_heavy_budget_and_one_over_the_budget_is_the_gates_oom"]
+    fn inside_heavy_budget() {
+        use super::super::exec::{Where, lookup, spawn_capped};
+        use super::super::protocol::{Mode, SpawnReq};
+        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::process::ExitStatusExt;
+        use std::time::{Duration, Instant};
+
+        if !inside("inside_heavy_budget") {
+            return;
+        }
+        let nobody = lookup("nobody").expect("user nobody");
+        // Agents: 64 MiB each. Heavy jobs: 256 MiB together.
+        let pool = Pool::detect(64 << 20).expect("the unit's settings must give a usable cgroup");
+        pool.set_heavy_cap(256 << 20).unwrap();
+        let t = tempfile::tempdir().unwrap();
+        let user = "atlas-cm-aaaaaaaaaaaa";
+        std::fs::create_dir_all(t.path().join("cm/aaaaaaaaaaaa/work")).unwrap();
+        let engines = t.path().join("engines");
+        std::fs::create_dir_all(&engines).unwrap();
+        let bin = engines.join("claude");
+        std::fs::write(&bin, "#!/bin/sh\neval \"$FAKE\"\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            std::process::Command::new("chmod")
+                .args(["-R", "a+rwX"])
+                .arg(t.path())
+                .status()
+                .unwrap()
+                .success()
+        );
+        let engines_s = engines.to_string_lossy().into_owned();
+        let root = t.path().join("cm").to_string_lossy().into_owned();
+        let agent_leaf = pool.leaf(user).unwrap();
+        // A job of the crewmate in a heavy leaf that allocates `mb` MiB, answers `allocated` and ends.
+        let job = |mb: u64| {
+            let w = Where {
+                engines: &[engines_s.as_str(), "/usr/bin", "/bin"],
+                cm_root: &root,
+                capture: crate::crew::spawn::layout::CAPTURE_DIR,
+            };
+            let fake = format!(
+                "x=$(head -c {} /dev/zero | tr '\\0' a); echo allocated",
+                mb << 20
+            );
+            let req = SpawnReq {
+                user: user.into(),
+                argv: vec!["claude".into()],
+                env: [("FAKE".to_string(), fake)].into(),
+                cwd: format!("{root}/aaaaaaaaaaaa/work"),
+                mode: Mode::Pipe,
+                cols: 80,
+                rows: 24,
+            };
+            let leaf = pool.heavy_leaf(user).unwrap();
+            let started = spawn_capped(&w, &req, nobody, "/tmp", Some(leaf.procs_fd())).unwrap();
+            (started, leaf)
+        };
+        let wait = |c: &mut std::process::Child| {
+            let t0 = Instant::now();
+            loop {
+                if let Some(st) = c.try_wait().unwrap() {
+                    break st;
+                }
+                assert!(
+                    t0.elapsed() < atlas_core::scaling::HANG,
+                    "the job never ended"
+                );
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        // 96 MiB: over the agent's cap (64 MiB), under the budget (256 MiB, even with the shell's copy of it).
+        let (mut fits, fits_leaf) = job(96);
+        let node = fits_leaf.dir.parent().unwrap().to_path_buf();
+        assert_eq!(node.file_name().unwrap(), HEAVY_NODE, "{}", node.display());
+        assert!(!fits_leaf.dir.starts_with(&agent_leaf.dir));
+        let st = wait(&mut fits.child);
+        assert!(
+            st.success(),
+            "a gate under the heavy budget must finish: {st:?}"
+        );
+        assert_eq!(fits_leaf.oom_kills(), 0);
+        // 600 MiB: over the budget.
+        let (mut over, over_leaf) = job(600);
+        let st = wait(&mut over.child);
+        assert_eq!(st.signal(), Some(atlas_core::sys::SIGKILL), "{st:?}");
+        assert!(
+            over_leaf.oom_kills() > 0,
+            "memory.events oom_kill did not grow in the gate's leaf"
+        );
+        // The kill was the gate's: the crewmate's agent leaf has none, and its memory.max is the agent's cap.
+        assert_eq!(agent_leaf.oom_kills(), 0);
+        let read = |p: &Path| std::fs::read_to_string(p).unwrap().trim().to_string();
+        assert_eq!(read(&agent_leaf.dir.join("memory.max")), (64u64 << 20).to_string());
+        assert_eq!(read(&node.join("memory.max")), (256u64 << 20).to_string());
+        // A leaf is the job's: it goes with it, and its name says whose it was.
+        let name = over_leaf.dir.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("aaaaaaaaaaaa-"), "{name}");
+        let (dir_fits, dir_over) = (fits_leaf.dir.clone(), over_leaf.dir.clone());
+        drop((fits_leaf, over_leaf));
+        assert!(
+            !dir_fits.exists() && !dir_over.exists(),
+            "the jobs' leaves stay behind"
+        );
+        // A raised budget is written to the node that exists.
+        pool.set_heavy_cap(512 << 20).unwrap();
+        assert_eq!(read(&node.join("memory.max")), (512u64 << 20).to_string());
     }
 }

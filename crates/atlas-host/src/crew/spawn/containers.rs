@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileTypeExt;
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -113,7 +114,12 @@ fn start(cfg: &Config, user: &str, dir: &str) -> io::Result<Child> {
              (`atlas crew install` turns it on when the server can)",
         )
     })?;
+    #[cfg(target_os = "linux")]
     let leaf = cfg.memory.leaf(user)?;
+    #[cfg(target_os = "linux")]
+    let procs = leaf.as_ref().map(|l| l.procs_fd());
+    #[cfg(not(target_os = "linux"))]
+    let procs = None;
     let home = format!("{dir}/home");
     let run = format!("{dir}/run");
     let mut cmd = Command::new("/bin/sh");
@@ -141,7 +147,7 @@ fn start(cfg: &Config, user: &str, dir: &str) -> io::Result<Child> {
         Becoming {
             identity: identity_for(ids)?,
             netns: Some(ns.as_raw_fd()),
-            leaf: leaf.as_ref().map(|l| l.procs_fd()),
+            leaf: procs,
             tty: false,
             cwd: &home,
             max_file: None,

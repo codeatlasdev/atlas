@@ -303,3 +303,14 @@ From the issue: **an approval answered after a day resumes the task; no live pro
 ## Questions this note adds
 
 [open-questions.md](open-questions.md) Q30 to Q34 (the numbers this note took; Q22 to Q25 are R3's and Q26 to Q29 R1's). Q9 itself is answered by decisions 1 to 4 and its recommendation is updated there.
+
+## As built (2026-12-09)
+
+What the implementation settled, where it differs from the plan above:
+
+- The suspended call is `TaskAction::Approval(Box<ApprovalCard>)` (boxed: it is larger than every other card). The code is `crew/runner/suspend.rs`; `decide` hands the call over (`suspend::begin`) and the runner parks the task after the turn (`suspend::after_turn`). A suspended task is a card, a watcher future and nothing else: no slot, no process.
+- Q30: the task holds no slot, and the crewmate's other tasks run. A Git crewmate's suspended task keeps the main tree and a task that starts meanwhile gets a worktree of its own (`tree_taken`); a crewmate with no Git project holds its queue (`holds_queue`). The crewmate's `session.json` is released on suspension and the pin is the task's.
+- Engines: `suspend` is `true` for claude and omp only. codex and opencode flip with R16, with the kill path of E3 and E4. `suspend_after_s` is at most 1800 (the live chain is 30 minutes).
+- Tests (`crew/tests/durable_approvals.rs`, a fake claude that crosses the real hook route and ends its turn as claude does on `interrupt`, and the real generated omp extension loaded by `fake_omp.mjs`): a day later with a second task running meanwhile and no live process, the exact-call ticket, expiry, a deny rule written while suspended, a restart while suspended, omp's run and its resume, and the fold of a card kind an older reader does not know. The real-engine experiments E1 to E6 were run by hand for this note, not in CI (no engine binaries there).
+- Rollback, run by hand: the previous release's hostd (1.5.0-alpha.28, `~/.atlas/bin/atlas hostd`) on a copy of a data directory holding a suspended task read the task as its last parseable record (`running`), resumed it (`restarts: 1`, "The server restarted; running this task again") and ran the engine again. Nothing was lost; the cost is one resume where the owner's answer was still open. A crew policy file that carries `approvals` is a file an older hostd may refuse to read (`deny_unknown_fields`), which fails closed (every call is held): set `approvals` only on a server that will not be rolled back [INFERENCE: not observed, the by-hand copy's policy was not read by that hostd, see its log].
+

@@ -214,7 +214,7 @@ pub(crate) struct Rule {
     pub class: Option<crate::crew::journal::Class>,
 }
 
-/// A policy file: `{version, rules, allow_unattended_engines?}`.
+/// A policy file: `{version, rules, allow_unattended_engines?, grant_ttl_minutes?}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct File {
@@ -227,7 +227,15 @@ pub(crate) struct File {
     /// [`crate::crew::runner::unattended`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_unattended_engines: bool,
+    /// How long "allow for this task" lasts, in minutes ([`GRANT_TTL_MIN`]..=[`GRANT_TTL_MAX`]); read from the crew's
+    /// file only. Absent: [`crate::crew::approval_records::TTL_DEFAULT_MIN`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_ttl_minutes: Option<u32>,
 }
+
+/// The shortest and longest time to live of a task grant, in minutes.
+pub(crate) const GRANT_TTL_MIN: u32 = 1;
+pub(crate) const GRANT_TTL_MAX: u32 = 24 * 60;
 
 /// The format [`File::version`] this hostd reads and writes.
 pub(crate) const VERSION: u32 = 1;
@@ -249,6 +257,7 @@ impl File {
             version: VERSION,
             rules,
             allow_unattended_engines: false,
+            grant_ttl_minutes: None,
         }
     }
 
@@ -265,6 +274,13 @@ impl File {
             return Err(format!(
                 "version {} is not one this hostd reads (it reads {VERSION})",
                 self.version
+            ));
+        }
+        if let Some(n) = self.grant_ttl_minutes
+            && !(GRANT_TTL_MIN..=GRANT_TTL_MAX).contains(&n)
+        {
+            return Err(format!(
+                "grant_ttl_minutes is {n}: it is {GRANT_TTL_MIN} to {GRANT_TTL_MAX}"
             ));
         }
         if self.rules.len() > MAX_RULES {

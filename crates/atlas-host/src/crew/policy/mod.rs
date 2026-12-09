@@ -332,6 +332,17 @@ impl PolicyStore {
         out
     }
 
+    /// How long a task grant lasts: `grant_ttl_minutes` of the crew's file, else 30 minutes. A file that cannot be
+    /// read gives the default (its rules fail closed; the time to live is not worth failing a call over).
+    pub(crate) fn grant_ttl(&self) -> std::time::Duration {
+        let minutes = match self.load(&Scope::Crew) {
+            Loaded::Ok(f) => f.grant_ttl_minutes,
+            _ => None,
+        }
+        .unwrap_or(crate::crew::approval_records::TTL_DEFAULT_MIN);
+        std::time::Duration::from_secs(u64::from(minutes) * 60)
+    }
+
     /// The files that apply to `who`, and what is wrong with the ones that cannot be used.
     fn files_for(&self, who: &Who) -> (Vec<(&'static str, rule::File)>, Vec<String>) {
         let mut scopes = vec![(Scope::Crew, "crew")];

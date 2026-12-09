@@ -2,6 +2,7 @@
 	"crew_telegram_approval_allowed": "Allowed",
 	"crew_telegram_approval_denied": "Denied",
 	"crew_telegram_approval_prompt": "*{name}* wants to run `{tool}`\n```\n{input}\n```",
+	"crew_telegram_approval_stale": "This approval no longer matches the call that is waiting. Open the app to answer it.",
 	"crew_telegram_button_allow": "Allow",
 	"crew_telegram_button_deny": "Deny",
 	"crew_telegram_button_override": "Override",

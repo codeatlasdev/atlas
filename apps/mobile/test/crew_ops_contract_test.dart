@@ -77,6 +77,18 @@ void main() {
       expect(crew['crewmate_created']!.summary, 'Crewmate Fixture created');
     });
 
+    test('an ask a restart interrupted reads as asked again', () {
+      final e = AuditEntry.fromJson({
+        'seq': 1,
+        'ts': 1,
+        'kind': 'approval_asked',
+        'tool_name': 'Bash',
+        'tool_input': {'command': 'cargo test'},
+        'reasked_after_restart': true,
+      });
+      expect(e.summary, 'Asked again after a restart to run Bash: cargo test');
+    });
+
     test(
       'what a terminal omp tool printed reads as a result with its digest',
       () {

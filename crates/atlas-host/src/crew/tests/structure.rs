@@ -57,6 +57,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "crew/policy/mod.rs",
         "hostd's own policy files under <hostd dir>/crew/policy/, named from a validated crewmate id or a normalized project key",
     ),
+    (
+        "crew/approval_records.rs",
+        "the crewmate's approvals.jsonl under the hostd dir, ids from the store",
+    ),
     ("crew/push.rs", "the push token file under the hostd dir"),
     (
         "crew/relay/mod.rs",

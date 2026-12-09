@@ -162,14 +162,10 @@ fn a_policy_rule_labels_a_command_external_and_never_lowers_one() {
     store
         .save(
             &crate::crew::policy::Scope::Crew,
-            &crate::crew::policy::rule::File {
-                version: crate::crew::policy::rule::VERSION,
-                rules: vec![
-                    rule("owner.ship", ship, Some(Class::External)),
-                    rule("owner.push-is-read", push, Some(Class::Read)),
-                ],
-                allow_unattended_engines: false,
-            },
+            &crate::crew::policy::rule::File::new(vec![
+                rule("owner.ship", ship, Some(Class::External)),
+                rule("owner.push-is-read", push, Some(Class::Read)),
+            ]),
         )
         .unwrap();
     let who = Who {

@@ -11,6 +11,7 @@
 	"mobile_crew_audit_answer_phone": "answered by phone {node}…",
 	"mobile_crew_audit_answer_rail": "held, nobody could answer",
 	"mobile_crew_audit_answer_telegram": "answered by Telegram chat {chat}",
+	"mobile_crew_audit_asked_again": "Asked again after a restart to run {tool}: {input}",
 	"mobile_crew_audit_decision_allowed": "Allowed {tool} ({answer})",
 	"mobile_crew_audit_decision_decided": "Decided {tool} ({answer})",
 	"mobile_crew_audit_decision_denied": "Denied {tool} ({answer})",

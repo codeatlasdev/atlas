@@ -1,6 +1,21 @@
 {
   "entries": [
     {
+      "action_hash": "0123456789abcdef0123456789abcdef",
+      "crewmate_id": "crewmate-fixture",
+      "expires_at": 1700001800,
+      "kind": "approval_asked",
+      "rail": null,
+      "req": "req-fixture",
+      "seq": 12,
+      "task_id": "task-fixture",
+      "tool_input": {
+        "command": "ls"
+      },
+      "tool_name": "Bash",
+      "ts": 1700000012
+    },
+    {
       "actor": {
         "device": "desktop",
         "id": "owner",
@@ -9,9 +24,9 @@
       "bytes": 30,
       "crewmate_id": "crewmate-fixture",
       "kind": "memory_changed",
-      "seq": 12,
+      "seq": 11,
       "sha": "00c4f6f0652c1e6720144044748ddc16c8dfcadad5861382960440705c91d92f",
-      "ts": 1700000012
+      "ts": 1700000011
     },
     {
       "actor": {
@@ -22,16 +37,17 @@
       "crewmate_id": "crewmate-fixture",
       "decision": "allow",
       "device": "desktop",
+      "hash_bound": false,
       "kind": "approval_decision",
       "req": "req-fixture",
-      "seq": 11,
+      "seq": 10,
       "source": "person",
       "task_id": "task-fixture",
       "tool": "Bash",
       "tool_input": {
         "command": "ls"
       },
-      "ts": 1700000011,
+      "ts": 1700000010,
       "wait_ms": 0
     },
     {
@@ -44,9 +60,9 @@
       "device": "desktop",
       "from": "bypass",
       "kind": "approval_mode_changed",
-      "seq": 10,
+      "seq": 9,
       "to": "ask",
-      "ts": 1700000010
+      "ts": 1700000009
     },
     {
       "by": {
@@ -59,48 +75,35 @@
         "role"
       ],
       "kind": "profile_changed",
-      "seq": 9,
-      "ts": 1700000009
+      "seq": 8,
+      "ts": 1700000008
     },
     {
       "crewmate_id": "crewmate-fixture",
       "error": null,
       "kind": "task_finished",
-      "seq": 8,
+      "seq": 7,
       "source": "test",
       "state": "done",
       "task_id": "task-fixture",
-      "ts": 1700000008
+      "ts": 1700000007
     },
     {
       "crewmate_id": "crewmate-fixture",
       "field": "mode",
       "from": "bypass",
       "kind": "config_changed",
-      "seq": 7,
+      "seq": 6,
       "to": "ask",
-      "ts": 1700000007
+      "ts": 1700000006
     },
     {
       "crewmate_id": "crewmate-fixture",
       "field": "role_chars",
       "from": 1,
       "kind": "config_changed",
-      "seq": 6,
-      "to": 21,
-      "ts": 1700000006
-    },
-    {
-      "crewmate_id": "crewmate-fixture",
-      "kind": "approval_asked",
-      "rail": null,
-      "req": "req-fixture",
       "seq": 5,
-      "task_id": "task-fixture",
-      "tool_input": {
-        "command": "ls"
-      },
-      "tool_name": "Bash",
+      "to": 21,
       "ts": 1700000005
     },
     {

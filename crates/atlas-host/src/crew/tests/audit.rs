@@ -559,6 +559,13 @@ async fn crewmate_audit_fixture_is_real_payload() {
         if e["wait_ms"].is_number() {
             e["wait_ms"] = json!(0);
         }
+        // The call's hash and the end of its wait (the clock): fixed shapes.
+        if e["action_hash"].is_string() {
+            e["action_hash"] = json!("0123456789abcdef0123456789abcdef");
+        }
+        if e["expires_at"].is_number() {
+            e["expires_at"] = json!(1_700_001_800);
+        }
         e["seq"] = json!(0);
     }
     // Keys sorted at every level, so the order does not depend on serde_json's `preserve_order`.

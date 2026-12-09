@@ -66,6 +66,7 @@ class CrewmateApprovalBubble extends StatelessWidget {
                     const SizedBox(height: Space.sm),
                     ApprovalRailNote(approval.rail!),
                   ],
+                  ApprovalHeldNotes(approval),
                   const SizedBox(height: Space.sm),
                   ApprovalActions(
                     approval: approval,

@@ -112,6 +112,7 @@ class NeedsYouCard extends StatelessWidget {
                   const SizedBox(height: Space.sm),
                   ApprovalRailNote(pa.rail!),
                 ],
+                ApprovalHeldNotes(pa),
                 const SizedBox(height: Space.md),
                 ApprovalActions(
                   approval: pa,

@@ -29,6 +29,7 @@
 
 pub(crate) mod actor;
 pub(crate) mod approval;
+pub(crate) mod approval_records;
 pub(crate) mod attachments;
 pub(crate) mod audit;
 pub mod capture;
@@ -152,7 +153,16 @@ pub(crate) async fn handle_coded(
             id,
             rules,
             allow_unattended_engines,
-        } => handlers::policy::set(hub, scope, id, rules, allow_unattended_engines, origin),
+            grant_ttl_minutes,
+        } => handlers::policy::set(
+            hub,
+            scope,
+            id,
+            rules,
+            allow_unattended_engines,
+            grant_ttl_minutes,
+            origin,
+        ),
         HostCmd::CrewmateLimitsSet {
             id,
             memory_max,

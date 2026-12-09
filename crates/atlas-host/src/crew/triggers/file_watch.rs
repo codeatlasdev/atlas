@@ -163,6 +163,9 @@ struct Pending {
     /// then each fire. A watcher restarted for an edit looks at what changed since (`replay`): the backend may have
     /// delivered the old watcher's last changes late, and its stream of the next one starts from "now".
     synced: parking_lot::Mutex<SystemTime>,
+    /// What fired lately and when: a file's change time can lie within `SLACK` before the sync its own fire made, and
+    /// a replay must not fire it a second time.
+    fired: parking_lot::Mutex<std::collections::HashMap<String, SystemTime>>,
     /// When the latest change came in: a window does not end while changes are still arriving (a backend reports one
     /// write in two batches a moment apart, and a handed-over change starts a window earlier than its writer expects).
     last: parking_lot::Mutex<Option<std::time::Instant>>,
@@ -174,6 +177,7 @@ impl Default for Pending {
         Self {
             events: Default::default(),
             synced: parking_lot::Mutex::new(SystemTime::now()),
+            fired: Default::default(),
             last: Default::default(),
             wake: Default::default(),
         }
@@ -199,16 +203,24 @@ impl Pending {
     }
 
     fn take(&self) -> Vec<String> {
-        *self.synced.lock() = SystemTime::now();
-        std::mem::take(&mut *self.events.lock())
+        let now = SystemTime::now();
+        *self.synced.lock() = now;
+        let taken = std::mem::take(&mut *self.events.lock());
+        let mut fired = self.fired.lock();
+        fired.retain(|_, at| now.duration_since(*at).is_ok_and(|d| d < SLACK * 4));
+        fired.extend(taken.iter().map(|p| (p.clone(), now)));
+        taken
     }
 
     /// Add the files under `root` that changed after the last sync (less a little for a file system whose clock runs
-    /// behind the wall clock). A file already fired changed before the sync that fire made, so it is not here again.
+    /// behind the wall clock). A file that fired and has not changed since is not here again.
     fn replay(&self, root: &Path) {
         let since = *self.synced.lock() - SLACK;
-        for p in changed_since(root, since) {
-            self.push(p);
+        for (changed, p) in changed_since(root, since) {
+            let fired = self.fired.lock().get(&p).is_some_and(|at| changed <= *at);
+            if !fired && !self.events.lock().contains(&p) {
+                self.push(p);
+            }
         }
     }
 
@@ -232,7 +244,7 @@ const SLACK: Duration = Duration::from_millis(50);
 const REPLAY_MAX_ENTRIES: usize = 20_000;
 
 /// The files under `root` (links are not followed) whose change time is after `since`, oldest first.
-fn changed_since(root: &Path, since: SystemTime) -> Vec<String> {
+fn changed_since(root: &Path, since: SystemTime) -> Vec<(SystemTime, String)> {
     let mut found: Vec<(SystemTime, String)> = vec![];
     let mut dirs = vec![root.to_path_buf()];
     let mut seen = 0usize;
@@ -245,15 +257,17 @@ fn changed_since(root: &Path, since: SystemTime) -> Vec<String> {
             seen += 1;
             if seen > REPLAY_MAX_ENTRIES {
                 found.sort();
-                return found.into_iter().map(|(_, p)| p).collect();
+                return found;
             }
             // tree-access: a path the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
             let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
                 continue;
             };
-            if meta.is_dir() {
+            // tree-access: a path the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
+            let (is_dir, is_file) = (meta.is_dir(), meta.is_file());
+            if is_dir {
                 dirs.push(entry.path());
-            } else if meta.is_file()
+            } else if is_file
                 && let Ok(m) = meta.modified()
                 && m > since
             {
@@ -262,7 +276,7 @@ fn changed_since(root: &Path, since: SystemTime) -> Vec<String> {
         }
     }
     found.sort();
-    found.into_iter().map(|(_, p)| p).collect()
+    found
 }
 
 pub(super) async fn run(hub_weak: Weak<Hub>) {

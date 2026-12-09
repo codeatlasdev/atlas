@@ -154,3 +154,47 @@ pub(crate) fn binds(hub: &Hub, to: &Crewmate, inherited: &Inherited) -> bool {
         Err(_) => false,
     }
 }
+
+/// What `task` carries of a delegation's restrictions: its copy, or (for a delegated task that has none) the record that
+/// asks for everything. `None` for a task no delegation made.
+fn carried(task: &Task) -> Option<Inherited> {
+    match (&task.run.inherited, task.source == SOURCE) {
+        (Some(i), _) => Some(i.clone()),
+        (None, true) => Some(unreadable(
+            "a task of this crewmate was delegated and has no record of what bound it",
+        )),
+        (None, false) => None,
+    }
+}
+
+/// The task a delegation of `claimed`'s crewmate derives from. Every task of a crewmate runs under one token and one
+/// Linux user, so the pane key of a request names a task the caller may not be; the child therefore inherits the worst of
+/// the crewmate's running tasks: the deepest depth, every crewmate of any chain, the taint of any of them and the
+/// narrowest restrictions. `claimed` still is the parent in every record (its id, and the wait).
+pub(crate) fn standing(running: impl IntoIterator<Item = Task>, claimed: Task) -> Task {
+    let mut eff = claimed;
+    let mut inherited = carried(&eff);
+    for t in running.into_iter().filter(|t| t.id != eff.id) {
+        eff.run.depth = eff.run.depth.max(t.run.depth);
+        if eff.run.taint.is_none() {
+            eff.run.taint = t.taint();
+        }
+        for c in &t.chain {
+            if !eff.chain.contains(c) {
+                eff.chain.push(c.clone());
+            }
+        }
+        if let Some(theirs) = carried(&t) {
+            inherited = Some(match inherited {
+                None => theirs,
+                Some(mine) => Inherited {
+                    mode: narrower(mine.mode, theirs.mode),
+                    levels: [mine.levels, theirs.levels].concat(),
+                    unreadable: mine.unreadable.or(theirs.unreadable),
+                },
+            });
+        }
+    }
+    eff.run.inherited = inherited;
+    eff
+}

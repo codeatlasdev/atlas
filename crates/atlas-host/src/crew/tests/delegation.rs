@@ -418,7 +418,13 @@ async fn a_delegation_from_a_tainted_parent_is_tainted_and_runs_under_the_rail()
     );
     r.allow(&[(&a, &b)]).await;
     r.plan(&b, "hold b-go\nreply '\"ok\"'");
+    // Which task is running when the delegation is made matters (a crewmate's running tasks share its token, so the child
+    // inherits the worst of them): the clean one delegates first, the tainted one starts afterwards.
     let clean = r.running(&a, |_| {});
+    let from_clean = r
+        .tool(&a, &clean, "delegate", json!({"to": &b, "objective": "x"}))
+        .await
+        .unwrap();
     let tainted = r.running(&a, |t| {
         t.no_auto = true;
         t.run.taint = Some(crate::crew::store::Taint {
@@ -426,11 +432,6 @@ async fn a_delegation_from_a_tainted_parent_is_tainted_and_runs_under_the_rail()
             reason: "no_auto".into(),
         });
     });
-
-    let from_clean = r
-        .tool(&a, &clean, "delegate", json!({"to": &b, "objective": "x"}))
-        .await
-        .unwrap();
     let from_tainted = r
         .tool(
             &a,
@@ -1676,4 +1677,66 @@ async fn a_busy_recipient_does_not_hide_earlier_delegations_from_the_hourly_cap(
         .await
         .unwrap_err();
     assert!(e.contains("(rate)"), "{e}");
+}
+
+// F4. Every task of a crewmate shares its token and its Linux user, so the pane key in a request names a task the caller
+// may not be. What a delegation inherits is therefore the worst of the crewmate's running tasks (depth, chain, taint and
+// restrictions), whichever one the pane key claims: a task cannot borrow the standing of a sibling that is freer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delegation_inherits_the_worst_of_the_crewmates_running_tasks_whichever_one_the_pane_claims()
+ {
+    let r = Rig::new().await;
+    let (a, b, x) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+        r.crewmate("Upstream", "bypass").await,
+    );
+    r.allow(&[(&a, &b), (&a, &x)]).await;
+    // Two tasks of Builder run at once: a plain one, and one that is three delegations deep, tainted, with Upstream in
+    // its chain. The request claims the plain one.
+    let plain = r.running(&a, |_| {});
+    r.running(&a, |t| {
+        t.source = crate::crew::delegation::SOURCE.to_string();
+        t.run.depth = 3;
+        t.run.taint = Some(crate::crew::store::Taint::no_auto("webhook"));
+        t.chain = vec![x.clone()];
+        t.run.inherited = Some(crate::crew::store::Inherited {
+            mode: crate::crew::store::Mode::Bypass,
+            levels: vec![],
+            unreadable: None,
+        });
+    });
+
+    let e = r
+        .tool(&a, &plain, "delegate", json!({"to": &b, "objective": "go"}))
+        .await
+        .unwrap_err();
+    assert!(e.contains("(depth)"), "{e}");
+    let e = r
+        .tool(&a, &plain, "delegate", json!({"to": &x, "objective": "go"}))
+        .await
+        .unwrap_err();
+    assert!(e.contains("(depth)") || e.contains("(cycle)"), "{e}");
+}
+
+// F4 (taint). A sibling task that came from a stranger's text taints what its crewmate delegates, whichever task asks.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delegation_is_tainted_when_any_running_task_of_the_crewmate_is() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    r.allow(&[(&a, &b)]).await;
+    r.plan(&b, "hold never\nreply '\"ok\"'");
+    let plain = r.running(&a, |_| {});
+    r.running(&a, |t| {
+        t.run.taint = Some(crate::crew::store::Taint::no_auto("webhook"));
+        t.no_auto = true;
+    });
+    r.tool(&a, &plain, "delegate", json!({"to": &b, "objective": "go"}))
+        .await
+        .unwrap();
+    let child = r.delegated(&b).await;
+    assert_eq!(child["run"]["taint"]["source"], "webhook", "{child}");
 }

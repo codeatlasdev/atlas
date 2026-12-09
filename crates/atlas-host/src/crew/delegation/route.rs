@@ -16,6 +16,8 @@ use crate::server::Hub;
 /// `my_tasks` takes at most this many.
 const MAX_LIST: usize = 100;
 const DEFAULT_LIST: usize = 20;
+/// How many of a crewmate's newest tasks are looked at for the ones that run now.
+const STANDING_WINDOW: usize = 200;
 
 /// The crewmate that calls and the running task its pane key names.
 fn caller(hub: &Hub, crewmate_id: &str, v: &Value, tool: &str) -> Result<(Crewmate, Task), String> {
@@ -39,6 +41,14 @@ pub(crate) fn delegate(hub: &Arc<Hub>, crewmate_id: &str, v: &Value) -> Result<V
         return Err("delegate: only a task that is running can delegate".into());
     }
     let req = Request::parse(&v["args"])?;
+    // Inherits the worst of this crewmate's running tasks, whichever one the pane key names (`lineage::standing`).
+    let running = hub
+        .crew
+        .store
+        .read_tasks(&from.id, STANDING_WINDOW)
+        .into_iter()
+        .filter(|t| t.state == TaskState::Running);
+    let parent = super::lineage::standing(running, parent);
     match start(hub, &from, &parent, &req) {
         Ok(reply) => Ok(reply),
         Err(refusal) => {

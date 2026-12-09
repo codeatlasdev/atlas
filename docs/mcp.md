@@ -109,6 +109,7 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_last_result`](#atlas_last_result) | `name`, `project?` | no |
 | [`atlas_affected`](#atlas_affected) | `files?`, `base?` | no |
 | [`atlas_estimate`](#atlas_estimate) | `action` or `command`, `label?`, `inputs?`, `outputs?`, `env?`, `tools?` | no |
+| [`atlas_crew_dry_run`](#atlas_crew_dry_run) | `crewmate`, `replay`, `policy?`, `triggers?`, `events?`, `origin?`, `prompt?`, `dir?` | no |
 
 ### `atlas_status`
 
@@ -403,6 +404,22 @@ Read-only and it runs nothing: what running a task would cost right now. Pass `a
 - An action without a `cache:` block has durations but no key and `run_with: null`; `note` says how to make it cacheable.
 
 An unknown action, both `action` and `command`, or an invalid glob in `inputs` is an `isError` result naming the problem.
+
+### `atlas_crew_dry_run`
+
+Read-only: it starts no agent, spends no token and touches no repository. It rehearses a policy or trigger change of an [Atlas Crew](crew.md#dry-run-replay-and-the-scenario-suite) crewmate against a recorded task and returns what the crew server would decide, the same report as `atlas crew dry-run --json`. This is the owner's tool: a crewmate's own tools come from hostd's server and never list it.
+
+`crewmate` is the crewmate's id and `replay` a recording of a real turn (`task:<id>`, listed by `atlas crew replays <crewmate>`) or the path of a replay file. `policy` is a list of `crew_policy_set` arguments and `triggers` the crewmate's triggers as a whole; both are applied to a copy. `events` is a timeline (`{at, kind?, trigger?, text?, key?, repo?}`); without it one task starts now as `origin` says (`owner`, `automatic`, `stranger`, `delegated`).
+
+```json
+{ "report": 1, "crewmate": "c1", "engine": "claude", "spent": { "tokens": 0, "usd": 0 },
+  "steps": [ { "n": 2, "kind": "call", "tool": "Bash", "input": "git push origin HEAD", "class": "external", "action": "git_push",
+               "decision": { "decision": "deny", "source": "policy", "rule": "org.no-push", "scope": "crew" },
+               "before": { "decision": "allow", "source": "mode" }, "changed": true } ],
+  "summary": { "events": {}, "calls": { "allow": 1, "deny": 1 }, "changed": 1, "after_stop": 0 } }
+```
+
+An unknown crewmate, a recording that does not exist, a replay of a newer format than this atlas reads, or a change that does not validate is an `isError` result naming the problem.
 
 ### Typical agent workflow
 

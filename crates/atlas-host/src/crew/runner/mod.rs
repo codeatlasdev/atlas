@@ -423,6 +423,7 @@ pub(crate) fn limits_changed(hub: &Hub, crewmate_id: &str) {
 }
 
 /// The tasks of `crewmate_id` that run now, oldest first.
+#[cfg(unix)]
 pub(crate) fn running_of(hub: &Hub, crewmate_id: &str) -> Vec<String> {
     hub.crew
         .runners

@@ -4,7 +4,9 @@
 use serde_json::{Value, json};
 
 use super::super::resources::{self, Effective, Source, parse_cpu, parse_hold, parse_io};
-use super::super::spawn::limits::{Control, Controllers, LeafStats};
+#[cfg(unix)]
+use super::super::spawn::limits::LeafStats;
+use super::super::spawn::limits::{Control, Controllers};
 use crate::protocol::{Failure, invalid_argument};
 use crate::server::Hub;
 
@@ -210,6 +212,7 @@ fn limits_json(hub: &Hub, id: &str, eff: &Effective) -> Value {
 }
 
 /// `now` of `crewmate_resources`: what the leaf has used since it was made.
+#[cfg(unix)]
 fn now_json(s: &LeafStats) -> Value {
     let share = if s.cpu_nr_periods > 0 {
         s.cpu_nr_throttled as f64 / s.cpu_nr_periods as f64
@@ -255,7 +258,7 @@ pub(crate) async fn crewmate(hub: &Hub, id: &str) -> Result<Value, String> {
     Ok(v)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

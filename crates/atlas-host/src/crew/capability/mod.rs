@@ -176,9 +176,11 @@ pub(crate) fn guard(
     sub: &str,
     body: &str,
 ) -> Option<(&'static str, String)> {
-    let parsed = (sub == "dev")
-        .then(|| serde_json::from_str::<Value>(body).unwrap_or_default())
-        .unwrap_or_default();
+    let parsed = if sub == "dev" {
+        serde_json::from_str::<Value>(body).unwrap_or_default()
+    } else {
+        Value::Null
+    };
     let tool = route_tool(sub, &parsed)?;
     let c = hub.crew.store.load_crewmate(crewmate_id).ok()?;
     let files = scope::files(&hub.crew.capabilities, &hub.crew.store, &c);
@@ -595,7 +597,7 @@ pub(crate) fn effective(caps: &CapabilityStore, store: &CrewStore, c: &Crewmate)
     let servers = caps
         .servers()
         .into_iter()
-        .filter_map(|(name, loaded)| {
+        .map(|(name, loaded)| {
             let server_level = grant::decide(
                 &files,
                 Target::External {
@@ -649,7 +651,7 @@ pub(crate) fn effective(caps: &CapabilityStore, store: &CrewStore, c: &Crewmate)
                 (true, None, _) => (false, Some("definition")),
                 (false, ..) => (false, code),
             };
-            Some(ServerView {
+            ServerView {
                 name,
                 label,
                 granted,
@@ -657,7 +659,7 @@ pub(crate) fn effective(caps: &CapabilityStore, store: &CrewStore, c: &Crewmate)
                 code,
                 scope,
                 tools: tool_list,
-            })
+            }
         })
         .collect();
     Effective {

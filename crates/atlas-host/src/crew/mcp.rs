@@ -220,7 +220,7 @@ async fn offered(client: &reqwest::Client, env: &Env) -> Value {
     };
     let mut all = tools_list();
     if let Value::Array(list) = &mut all {
-        list.retain(|t| t["name"].as_str().is_some_and(|n| keep(n)));
+        list.retain(|t| t["name"].as_str().is_some_and(keep));
     }
     all
 }

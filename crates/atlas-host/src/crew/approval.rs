@@ -797,10 +797,10 @@ pub(crate) async fn decide(
 ) -> Reply {
     let reply = decide_call(hub, agent, pane, payload, can_approve).await;
     // A call of an external MCP server's tool that runs: its result is text somebody else may have written.
-    if reply.allow == Some(true) {
-        if let Some(tool) = payload["tool_name"].as_str() {
-            super::capability::note_external_call(hub, pane, tool);
-        }
+    if reply.allow == Some(true)
+        && let Some(tool) = payload["tool_name"].as_str()
+    {
+        super::capability::note_external_call(hub, pane, tool);
     }
     reply
 }

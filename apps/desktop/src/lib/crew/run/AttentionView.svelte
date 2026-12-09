@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
 	import { onMount } from "svelte";
+	import { ChevronRight } from "@lucide/svelte";
 	import { Button } from "@codeatlasdev/ui";
 	import { ageMs } from "#lib/crew/attention.ts";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
@@ -62,6 +63,7 @@
 						<span class="age">
 							{m.crew_run_attention_waiting({ age: fmtElapsed(ageMs(entry, readAt, readAt)) })}
 						</span>
+						<ChevronRight class="go" size={16} aria-hidden="true" />
 					</button>
 				</li>
 			{/each}
@@ -116,10 +118,10 @@
 		width: 100%;
 		cursor: pointer;
 		display: grid;
-		grid-template-columns: 140px 1fr auto;
+		grid-template-columns: 140px 1fr auto 16px;
 		grid-template-areas:
-			"who what age"
-			"who means age";
+			"who what age go"
+			"who means age go";
 		column-gap: 14px;
 		row-gap: 2px;
 		padding: 10px 14px;
@@ -136,6 +138,19 @@
 	}
 	li[data-kind="failed"] .what {
 		color: var(--ca-semantic-error, #e03131);
+	}
+	.entry :global(.go) {
+		grid-area: go;
+		align-self: center;
+		color: var(--ca-text-secondary);
+	}
+	.entry:hover :global(.go),
+	.entry:focus-visible :global(.go) {
+		color: var(--ca-text-primary);
+	}
+	.means {
+		text-decoration: underline dotted;
+		text-underline-offset: 3px;
 	}
 	.who {
 		grid-area: who;

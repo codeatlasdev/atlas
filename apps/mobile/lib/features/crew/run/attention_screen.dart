@@ -138,6 +138,11 @@ class AttentionTile extends StatelessWidget {
                         waiting,
                         style: t.bodySmall!.copyWith(color: c.muted),
                       ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: c.muted,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 2),

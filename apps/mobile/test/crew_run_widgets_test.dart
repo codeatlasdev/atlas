@@ -224,8 +224,16 @@ void main() {
       ),
     );
     await settle(t);
+    expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(2));
+    expect(
+      t.getSemantics(find.bySemanticsLabel(RegExp('^Gerente'))),
+      isSemantics(isButton: true, hasTapAction: true),
+    );
     await t.tap(find.text('Gerente'));
     expect(opened?.entry.taskId, 'task-2');
+    expect(opened?.entry.crewmateId, 'crewmate-2');
+    await t.tap(find.text('Pat'));
+    expect(opened?.entry.crewmateId, 'crewmate-1');
   });
 
   CrewEntry working(String name) => (

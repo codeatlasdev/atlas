@@ -253,6 +253,30 @@ describe("the attention view", () => {
 		expect(crew.selected.crewmateId).toBe("crewmate-2");
 	});
 
+	test("each row is a focusable button with a chevron, and Enter or a click opens its crewmate at the task", async () => {
+		crew.servers[0].crewmates = [{ ...working(), id: "crewmate-2", name: "Gerente" }, working()];
+		const t = show(AttentionView);
+		await settle();
+		const buttons = [...t.querySelectorAll("li > button.entry")];
+		expect(buttons).toHaveLength(2);
+		for (const b of buttons) {
+			expect(b.tagName).toBe("BUTTON");
+			expect(b.tabIndex).toBeGreaterThanOrEqual(0);
+			expect(b.querySelector("svg.go")).not.toBeNull();
+		}
+		// Enter on a button is a click (the browser's own rule): the handler is the one under test.
+		buttons[0].focus();
+		expect(document.activeElement).toBe(buttons[0]);
+		buttons[0].click();
+		await settle();
+		expect(crew.selected.crewmateId).toBe("crewmate-1");
+		expect(crew.focusTask).toBe("task-1");
+		buttons[1].click();
+		await settle();
+		expect(crew.selected.crewmateId).toBe("crewmate-2");
+		expect(crew.focusTask).toBe("task-2");
+	});
+
 	test("an entry that was answered is gone when hostd pushes the change", async () => {
 		await crew.init();
 		const t = show(AttentionView);

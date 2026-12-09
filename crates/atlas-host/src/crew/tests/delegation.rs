@@ -1314,8 +1314,13 @@ async fn a_chain_task_that_reads_a_tainted_reply_runs_under_the_rail_and_gets_th
     let id = chained["id"].as_str().unwrap().to_string();
 
     // Its call is held for a person although Chain is in bypass.
+    // (The engine writes the prompt file in one go; wait for all of it, not for the file.)
+    let webhook_task = finished["id"].as_str().unwrap().to_string();
     let prompt = eventually("the first turn of the chain task", || async {
-        r.turns(&c).into_iter().next()
+        r.turns(&c)
+            .into_iter()
+            .next()
+            .filter(|p| p.contains(&webhook_task) && p.contains("Now run"))
     })
     .await;
     r.held(&c, &id, "echo hi").await;

@@ -455,8 +455,8 @@ async fn a_held_call_pushes_approval_held_and_resolved_with_no_content() {
         .held("t1", "Bash", bash("cargo test --no-fail-fast SECRET-ARG"))
         .await;
     let req1 = ev["req"].as_str().unwrap().to_string();
-    let held = run_events(&mut events, "t1", |e| kind(e) == "approval_held").await;
-    let held = held.last().unwrap();
+    let first = run_events(&mut events, "t1", |e| kind(e) == "approval_held").await;
+    let held = first.last().unwrap();
     assert_eq!(held["crewmate_id"], rig.id.as_str());
     assert_eq!(held["event"]["req"], ev["req"], "{held}");
     assert_eq!(held["event"]["tool"], "Bash");
@@ -464,8 +464,8 @@ async fn a_held_call_pushes_approval_held_and_resolved_with_no_content() {
 
     rig.answer(&ev, true, None, None).await;
     call.await.unwrap();
-    let done = run_events(&mut events, "t1", |e| kind(e) == "approval_resolved").await;
-    let resolved = done.last().unwrap();
+    let second = run_events(&mut events, "t1", |e| kind(e) == "approval_resolved").await;
+    let resolved = second.last().unwrap();
     assert_eq!(resolved["event"]["req"], ev["req"], "{resolved}");
     assert_eq!(resolved["event"]["decision"], "allow");
     assert_eq!(resolved["event"]["source"], "person");
@@ -491,11 +491,8 @@ async fn a_held_call_pushes_approval_held_and_resolved_with_no_content() {
     .await;
     assert_eq!(done.last().unwrap()["event"]["decision"], "deny");
     let req2 = ev["req"].as_str().unwrap().to_string();
-    let all: Vec<Value> = [held, resolved]
-        .into_iter()
-        .chain(done.iter())
-        .cloned()
-        .collect();
+    // Every event of the task, in the order it arrived: its phase too (a held call is a task waiting).
+    let all: Vec<Value> = first.iter().chain(&second).chain(&done).cloned().collect();
     fixture(
         "crew_run_approval.json",
         &json!(all),

@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "6dd089bf9b9e9aaabe454786de65273ecaf00663"
+source_sha: "93a896945b324b2eb7e89243b7b17635efa9a012"
 translation: machine
 ---
 
@@ -142,7 +142,7 @@ De qualquer máquina que acesse o servidor por SSH (um laptop, um tablet com app
 
 ### Perguntas de um crewmate (`ask_user`)
 
-Um agente que não pode continuar sem uma resposta pergunta (`ask_user`) e espera até 30 minutos. A pergunta fica na tarefa (`ask`: `id`, `question`, `options` com `key`/`title`/`subtitle`, `allow_text`), então a conversa mostra um card com a pergunta, um botão por opção e um botão **Outro…** que abre um campo (sempre, seja qual for o valor de `allow_text`: quem o adiciona é o celular, nunca o agente). Tocar numa opção envia `crewmate_answer {id, ask_id, key}`, digitar em Outro… envia `{id, ask_id, text}` (`act`; abrir o campo não envia nada e um texto vazio não pode ser enviado; o mesmo Outro… termina um card de ação `choose`); a chamada do agente devolve a resposta e o card fecha com o próximo push da tarefa. O hostd recusa a resposta a uma pergunta fechada ou desconhecida, e o card mantém a pergunta com essa mensagem. O card lê a tarefa exatamente como o hostd a serializa (fixture `apps/mobile/test/fixtures/crewmate_task_ask.json`, gerada por `ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_agent`).
+Um agente que não pode continuar sem uma resposta pergunta (`ask_user`) e espera até 30 minutos. A pergunta fica na tarefa (`ask`: `id`, `question`, `options` com `key`/`title`/`subtitle`, `allow_text`), então a conversa mostra um card com a pergunta, um botão por opção e um botão **Outro…** que abre um campo (sempre, seja qual for o valor de `allow_text`: quem o adiciona é o celular, nunca o agente). Tocar numa opção envia `crewmate_answer {id, ask_id, key}`, digitar em Outro… envia `{id, ask_id, text}` (`act`; abrir o campo não envia nada e um texto vazio não pode ser enviado; o mesmo Outro… termina um card de ação `choose`); a chamada do agente devolve a resposta e o card fecha com o próximo push da tarefa. O hostd recusa a resposta a uma pergunta fechada ou desconhecida, e o card mantém a pergunta com essa mensagem. O card lê a tarefa exatamente como o hostd a serializa (fixture `testdata/crew/crewmate_task_ask.json`, gerada por `ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_agent`).
 
 ### Imagens numa tarefa
 

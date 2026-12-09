@@ -15,7 +15,7 @@ void main() {
   late CrewmateEntry entry;
 
   setUpAll(() {
-    final raw = File('test/fixtures/crewmate_list_invalid_cron.json')
+    final raw = File('../../testdata/crew/crewmate_list_invalid_cron.json')
         .readAsStringSync();
     final fixture = jsonDecode(raw) as Map<String, dynamic>;
     entry = CrewmateEntry.fromJson(

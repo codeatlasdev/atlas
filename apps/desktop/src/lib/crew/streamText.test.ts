@@ -17,7 +17,7 @@ import {
 } from "./streamText.ts";
 
 const fixture = (name) =>
-	JSON.parse(readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures", name), "utf8"));
+	JSON.parse(readFileSync(join(import.meta.dir, "../../../../../testdata/crew", name), "utf8"));
 const chunks = fixture("crew_text_chunks.json").map(parseTextChunk);
 const since = fixture("crew_text_since.json");
 

@@ -75,6 +75,7 @@
 //! | `budget`      | budgets that stop work (#692): tasks per day parks a task on a card, raise and stop, skipped automatic starts, the day's time zone, tokens and cost from recorded engine output, wall time kills the process tree, rebuilt from the files |
 //! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
 
+mod contract;
 pub(crate) mod github_fake;
 mod github_hook_events;
 mod github_in;

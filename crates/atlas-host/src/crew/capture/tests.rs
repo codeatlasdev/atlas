@@ -909,3 +909,116 @@ async fn a_real_browser_behind_the_guard_loads_the_askers_page_and_never_reaches
     assert!(direct.unwrap_err().contains("no server of yours"));
     assert!(metadata.unwrap_err().contains("metadata"));
 }
+
+/// The real `runner.mjs` against a stand-in `playwright` whose Chromium cannot start in its own sandbox (Ubuntu 24.04's
+/// restricted user namespaces): what it launches, and what its report says. Needs `node`, not a browser.
+fn run_runner_without_a_sandbox(required: bool) -> (Value, Vec<Value>) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::write(
+        dir.join("package.json"),
+        r#"{"name":"stub","private":true,"type":"module"}"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("runner.mjs"), RUNNER_MJS).unwrap();
+    std::fs::write(dir.join("detectors.mjs"), DETECTORS_MJS).unwrap();
+    let pw = dir.join("node_modules/playwright");
+    std::fs::create_dir_all(&pw).unwrap();
+    std::fs::write(
+        pw.join("package.json"),
+        r#"{"name":"playwright","main":"index.js"}"#,
+    )
+    .unwrap();
+    let log = dir.join("launches.log");
+    std::fs::write(
+        pw.join("index.js"),
+        format!(
+            r#"const fs = require("node:fs");
+module.exports = {{ chromium: {{ launch: async (o) => {{
+  fs.appendFileSync({log:?}, JSON.stringify({{ chromiumSandbox: o.chromiumSandbox }}) + "\n");
+  if (o.chromiumSandbox) throw new Error("browserType.launch: Target page, context or browser has been closed.\n  Chromium sandboxing failed!");
+  throw new Error("stub: no browser behind the fallback");
+}} }} }};
+"#
+        ),
+    )
+    .unwrap();
+    let spec = json!({
+        "url": "http://127.0.0.1:1/", "widths": [390], "themes": ["light"], "engines": ["chromium"],
+        "slow_network": false, "full_page": false, "steps": [],
+        "sandbox": true, "sandbox_required": required,
+        "out_dir": dir.join("out"),
+    });
+    let mut child = std::process::Command::new("node")
+        .arg(dir.join("runner.mjs"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(spec.to_string().as_bytes())
+            .unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "the runner exits 0 with a report");
+    let report: Value = serde_json::from_str(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .rev()
+            .find(|l| l.starts_with('{'))
+            .unwrap(),
+    )
+    .unwrap();
+    let launches = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    (report, launches)
+}
+
+// `capture_sandbox: required`: the runner does not start Chromium without its sandbox (one launch, with it), and its report
+// still says the sandbox is off and why, which is what hostd turns into the audit line and the policy's message. Preferred
+// (the default): the second launch is without it and the report says so too.
+#[test]
+fn the_runner_reports_why_the_sandbox_is_off_and_only_falls_back_when_the_policy_allows() {
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("SKIP: no node");
+        return;
+    }
+    let (report, launches) = run_runner_without_a_sandbox(true);
+    assert_eq!(
+        launches,
+        vec![json!({"chromiumSandbox": true})],
+        "required: no launch without the sandbox"
+    );
+    assert_eq!(report["sandbox"], json!({"chromium": false}));
+    assert!(
+        report["sandbox_reason"]["chromium"]
+            .as_str()
+            .unwrap()
+            .contains("sandboxing failed"),
+        "{report}"
+    );
+    assert!(report["shots"][0]["error"].is_string(), "{report}");
+
+    let (report, launches) = run_runner_without_a_sandbox(false);
+    assert_eq!(
+        launches,
+        vec![
+            json!({"chromiumSandbox": true}),
+            json!({"chromiumSandbox": false})
+        ],
+        "preferred: the second launch is without the sandbox"
+    );
+    assert_eq!(report["sandbox"], json!({"chromium": false}));
+}

@@ -86,8 +86,7 @@ fn seqs(evs: &[Value]) -> Vec<u64> {
 }
 
 /// `live` as the clients' fixture holds it: what changes from run to run (ids, the clock, how long a call took) is
-/// pinned, the shape is what the producer wrote. `UPDATE_FIXTURES=1` rewrites the file; the files are read by the
-/// desktop's and the phone's contract tests (`apps/mobile/test/fixtures/`).
+/// pinned, the shape is what the producer wrote (`contract::check` writes it with `UPDATE_FIXTURES=1`).
 pub(super) fn fixture(name: &str, live: &Value, ids: &[(&str, &str)]) {
     let mut text = live.to_string();
     for (real, pinned) in ids {
@@ -95,23 +94,7 @@ pub(super) fn fixture(name: &str, live: &Value, ids: &[(&str, &str)]) {
     }
     let mut live: Value = serde_json::from_str(&text).unwrap();
     pin_numbers(&mut live);
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures")
-        .join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(&path, serde_json::to_string_pretty(&live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-            panic!(
-                "{name} missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::run_events"
-            )
-        }))
-        .unwrap();
-    assert_eq!(
-        &stored, &live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
+    super::contract::check(name, &live);
 }
 
 /// The clock and the durations of a run: the numbers a fixture cannot keep.

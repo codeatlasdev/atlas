@@ -8,7 +8,7 @@ import 'package:atlas_mobile/core/protocol/crew_sync.dart';
 // `crew_sync` (R12 #709) as hostd's own serializer writes it: the fixtures are produced by Rust (UPDATE_FIXTURES=1 cargo
 // test -p atlas-host crew::tests::stream_sync), never by hand; the desktop reads the same files.
 Map<String, dynamic> obj(String name) =>
-    jsonDecode(File('test/fixtures/$name').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
         as Map<String, dynamic>;
 
 void main() {

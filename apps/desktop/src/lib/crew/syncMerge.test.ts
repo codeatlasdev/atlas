@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { hasSync, mergeRows, mergeTasks, parseSync, SYNC_CAP } from "./syncMerge.ts";
 
 const fixture = (name) =>
-	JSON.parse(readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures", name), "utf8"));
+	JSON.parse(readFileSync(join(import.meta.dir, "../../../../../testdata/crew", name), "utf8"));
 
 describe("the capability", () => {
 	test("is read from info.caps, and only as a list entry", () => {

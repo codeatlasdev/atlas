@@ -11,7 +11,7 @@ import { tauriMock } from "../../../test/tauri.ts";
 // and is read back when one skipped. Only the Tauri boundary is fake: its answers are the fixtures hostd's own
 // serializer wrote (UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::stream_sync).
 const fixture = (name) =>
-	JSON.parse(readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures", name), "utf8"));
+	JSON.parse(readFileSync(join(import.meta.dir, "../../../../../testdata/crew", name), "utf8"));
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 const sent = (cmd: string) => calls.filter((c) => c.cmd === cmd);
 let syncAnswer = () => fixture("crew_sync_unchanged.json");

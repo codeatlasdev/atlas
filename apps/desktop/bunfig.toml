@@ -1,3 +1,4 @@
 [test]
+# preflight.ts first: a checkout without `bun install` fails with the command to run, not with a missing module.
 # One DOM for every test file: bun runs them in a single process, so the DOM must not depend on which file imports test/setup.ts first.
-preload = ["./test/setup.ts"]
+preload = ["./test/preflight.ts", "./test/setup.ts"]

@@ -339,7 +339,7 @@ class CrewNotifier extends AsyncNotifier<CrewListResult> {
 }
 
 /// Whether hostd push [e] is a task change for [crewmateId]. The shape is hostd's real
-/// `crewmate_task` event (contract fixture `test/fixtures/crewmate_task_event.json`): a
+/// `crewmate_task` event (contract fixture `testdata/crew/crewmate_task_event.json`): a
 /// flat `crewmate_id`, not a nested object (reading a nested one never matched, so a
 /// crewmate's task list refreshed only in the demo).
 bool isTaskPushFor(Map<String, dynamic> e, String crewmateId) =>

@@ -94,10 +94,10 @@ Map<String, Object?> _ok(Object data) => {'ok': true, 'data': data};
 Map<String, Object?> _err(String e) => {'ok': false, 'error': e};
 
 /// A `crewmate_list` reply with one crewmate, in the shape hostd really sends it (contract fixture
-/// `test/fixtures/crewmate_list.json`, made by hostd's own test).
+/// `testdata/crew/crewmate_list.json`, made by hostd's own test).
 Map<String, Object?> _oneCrewmate() {
   final real = jsonDecode(
-    File('test/fixtures/crewmate_list.json').readAsStringSync(),
+    File('../../testdata/crew/crewmate_list.json').readAsStringSync(),
   ) as Map<String, dynamic>;
   final first = (real['crewmates'] as List).first as Map<String, dynamic>;
   return _ok({

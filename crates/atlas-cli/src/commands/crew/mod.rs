@@ -78,7 +78,7 @@ pub enum CrewCommands {
     /// Install or check the browsers behind the crewmates' `capture` tool (Playwright chromium + webkit)
     Browsers(browsers::BrowsersArgs),
     /// Show or change the CPU, disk and heavy-job limits of a server, a group or a crewmate, and what a crewmate used
-    Resources(resources::ResourcesArgs),
+    Resources(Box<resources::ResourcesArgs>),
     /// Install or check dictation's speech engine (pinned whisper.cpp built on the server, and its model)
     Voice(voice::VoiceArgs),
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App

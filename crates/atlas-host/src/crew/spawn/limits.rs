@@ -323,7 +323,7 @@ mod tests {
     fn device_numbers_split_the_way_the_kernel_does() {
         // 8:1 (sda1), 259:0 (nvme0n1), 253:2 (dm-2) and a minor past 255.
         assert_eq!(major_minor((8 << 8) | 1), (8, 1));
-        assert_eq!(major_minor((259 << 8) | 0), (259, 0));
+        assert_eq!(major_minor(259 << 8), (259, 0));
         assert_eq!(major_minor((253 << 8) | 2), (253, 2));
         assert_eq!(major_minor((8 << 8) | 0x10 | (0x1 << 20)), (8, 0x110));
     }

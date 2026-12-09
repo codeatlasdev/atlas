@@ -19,6 +19,7 @@
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+#[cfg(not(test))]
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -27,6 +28,7 @@ use super::spawn::limits::{flocks, major_minor};
 use crate::server::Hub;
 
 /// How often the queue is looked at.
+#[cfg(not(test))]
 pub(crate) const TICK: Duration = Duration::from_secs(10);
 /// A holder hostd asked the helper to end is not asked again for this long (the helper's grace is 10 seconds).
 const ASK_AGAIN_S: u64 = 30;
@@ -311,6 +313,7 @@ fn tick_blocking(hub: &Hub, now_s: u64, mem: &mut Memory, only: Option<(&str, Li
 }
 
 /// Start the guard: a tick every [`TICK`] on a server that has isolation and a heavy queue.
+#[cfg(not(test))]
 pub(crate) fn start(hub: std::sync::Weak<Hub>) {
     tokio::spawn(async move {
         let mut mem = Memory::default();

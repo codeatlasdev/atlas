@@ -28,10 +28,17 @@
 //!   does not expect reads `crew_run_since {id, task, seq}`: the events after `seq` as they were pushed, at most 500
 //!   (`more` says there are others), from `runs/<task>.events.jsonl`, which stops growing at 512 KiB: past it events are
 //!   still pushed and `crew_run_since` says `truncated`, and a client reads the task (`crewmate_tasks`) instead.
+//! * **`gen`** (absent: 0) says the numbering started over. The file stops at 512 KiB but the numbers do not, so a
+//!   restart of hostd that finds the file full cannot know how far the pushes got: it numbers on from the last stored
+//!   line and tags every event of that run with a `gen` no earlier run had (a time in milliseconds, never repeated). A
+//!   client that holds events of another `gen` and sees a number it already passed starts the task's run over from
+//!   this line instead of ignoring it for ever. A client from before `gen` ignores the key, as it ignores any other.
 //! * **Behind a capability.** Only a connection that asked with `push_wants {caps: ["crew_run_events"]}` is pushed
 //!   them: a client from before this existed sees exactly the pushes it always did.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -142,8 +149,8 @@ pub(crate) struct Fed {
 
 #[derive(Default)]
 struct State {
-    /// The newest `seq` of each task that has events in this process.
-    seq: HashMap<String, u64>,
+    /// The `(gen, seq)` newest of each task that has events in this process.
+    seq: HashMap<String, (u64, u64)>,
     /// The last phase pushed for each task.
     phase: HashMap<String, (&'static str, Option<&'static str>)>,
 }
@@ -171,20 +178,22 @@ impl RunLog {
         // Under the lock from the number to the push: two events of a task never swap on the wire.
         let mut st = self.state.lock();
         if st.seq.len() > KEEP {
-            // The numbers of tasks that ended are in their files; a task that still runs is read back on its next event.
+            // The numbers of tasks that ended are in their files; a task that still runs keeps its own (a full file
+            // cannot give them back: it stopped storing, not numbering).
             let phases = std::mem::take(&mut st.phase);
             st.phase = phases
                 .into_iter()
                 .filter(|(_, (p, _))| !settled(p))
                 .collect();
-            st.seq.clear();
+            let State { seq, phase } = &mut *st;
+            seq.retain(|task, _| phase.contains_key(task));
         }
-        let last = match st.seq.get(task_id) {
+        let (generation, last) = match st.seq.get(task_id) {
             Some(n) => *n,
-            None => last_stored(hub, crewmate_id, task_id),
+            None => resume_from(hub, crewmate_id, task_id),
         };
         let seq = last + 1;
-        let line = events::run(crewmate_id, task_id, seq, now_s(), &event).to_string();
+        let line = events::run(crewmate_id, task_id, generation, seq, now_s(), &event).to_string();
         if let Err(e) = hub.crew.store.append_run_event(crewmate_id, task_id, &line) {
             // The history must not stop the work it describes, but it must not fail silently either.
             // i18n-ignore: log
@@ -192,7 +201,7 @@ impl RunLog {
                 "atlas crew: crewmate {crewmate_id} task {task_id}: cannot store a run event: {e}"
             );
         }
-        st.seq.insert(task_id.to_string(), seq);
+        st.seq.insert(task_id.to_string(), (generation, seq));
         hub.broadcast_cap(PUSH_RUN_EVENTS, line);
         // No reader is no error: the feed is for whoever listens.
         let _ = self.feed.send(std::sync::Arc::new(Fed {
@@ -251,22 +260,45 @@ impl RunLog {
     /// The newest number a task has, stored or not yet.
     fn newest(&self, hub: &Hub, crewmate_id: &str, task_id: &str) -> u64 {
         match self.state.lock().seq.get(task_id) {
-            Some(n) => *n,
-            None => last_stored(hub, crewmate_id, task_id),
+            Some((_, n)) => *n,
+            None => last_stored(hub, crewmate_id, task_id).0,
         }
     }
 }
 
-/// The newest `seq` in a task's file; 0 for a task with none.
-fn last_stored(hub: &Hub, crewmate_id: &str, task_id: &str) -> u64 {
-    hub.crew
-        .store
-        .read_run_events(crewmate_id, task_id)
-        .0
+/// The newest `seq` in a task's file, and whether the file is full; 0 for a task with none.
+fn last_stored(hub: &Hub, crewmate_id: &str, task_id: &str) -> (u64, bool) {
+    let (lines, full) = hub.crew.store.read_run_events(crewmate_id, task_id);
+    let seq = lines
         .iter()
         .rev()
         .find_map(|l| serde_json::from_str::<Value>(l).ok()?["seq"].as_u64())
-        .unwrap_or(0)
+        .unwrap_or(0);
+    (seq, full)
+}
+
+/// A `gen` no earlier run of any task used: the clock in milliseconds, and always above the last one handed out.
+fn next_generation() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let mut prev = LAST.load(Ordering::Relaxed);
+    loop {
+        let next = now.max(prev + 1);
+        match LAST.compare_exchange_weak(prev, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return next,
+            Err(p) => prev = p,
+        }
+    }
+}
+
+/// Where a task's numbering goes on when this process has none of it: after the last stored line. A full file stopped
+/// storing before the pushes stopped, so the pushes may have gone past it and clients may hold a higher number: the
+/// run is tagged with a new `gen`, and a file that is not full lost nothing, so its run keeps `gen` 0.
+fn resume_from(hub: &Hub, crewmate_id: &str, task_id: &str) -> (u64, u64) {
+    let (seq, full) = last_stored(hub, crewmate_id, task_id);
+    (if full { next_generation() } else { 0 }, seq)
 }
 
 /// `CrewRunSince`: the events of a task after `seq`, as they were pushed.

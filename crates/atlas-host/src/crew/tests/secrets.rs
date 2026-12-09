@@ -46,9 +46,7 @@ fn task(rig: &Rig, id: &str, f: impl FnOnce(&mut Task)) -> String {
     let mut t = Task::new("test", "look");
     t.id = id.to_string();
     f(&mut t);
-    CrewStore::new(&rig.dir)
-        .append_task(&rig.id, &t)
-        .unwrap();
+    CrewStore::new(&rig.dir).append_task(&rig.id, &t).unwrap();
     rig.pane(id)
 }
 
@@ -165,17 +163,12 @@ async fn a_read_is_audited_with_its_task_before_the_value_leaves() {
     assert_eq!(body["code"], "crew.secret.audit");
     assert!(!body.to_string().contains(LEASED), "{body}");
     assert!(
-        hub(&rig)
-            .await
-            .crew
-            .secrets
-            .count(
-                hub(&rig).await.crew.audit.now(),
-                "crewmate",
-                &rig.id,
-                "NPM_TOKEN"
-            )
-            <= 1,
+        hub(&rig).await.crew.secrets.count(
+            hub(&rig).await.crew.audit.now(),
+            "crewmate",
+            &rig.id,
+            "NPM_TOKEN"
+        ) <= 1,
         "the refused read left no lease behind"
     );
 }
@@ -191,11 +184,19 @@ async fn only_a_task_of_the_crewmate_can_read() {
         rig.pane("nope"),
     ] {
         let (status, body) = read_secret(&rig, &pane, "NPM_TOKEN", "exec").await;
-        assert_eq!((status, body["code"].as_str()), (422, Some("crew.secret.no_task")), "{pane}: {body}");
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (422, Some("crew.secret.no_task")),
+            "{pane}: {body}"
+        );
         assert!(!body.to_string().contains(LEASED));
     }
     let (status, body) = read_secret(&rig, &task(&rig, "t1", |_| {}), "NOT_A_SECRET", "exec").await;
-    assert_eq!((status, body["code"].as_str()), (404, Some("crew.secret.unknown")), "{body}");
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (404, Some("crew.secret.unknown")),
+        "{body}"
+    );
 }
 
 // Acceptance (#705): a revoked secret is refused on the next read, after a restart too, and a hostd from before R8 does
@@ -209,21 +210,38 @@ async fn a_revoked_secret_is_refused_on_the_next_read_and_after_a_restart() {
     assert_eq!(read_secret(&rig, &pane, "NPM_TOKEN", "exec").await.0, 200);
 
     // Before the revoke: the env secret is where a pre-R8 hostd finds it, the leased one is not.
-    assert_eq!(pre_r8_env(&rig.dir, &rig.id).get("OLD_STYLE").map(String::as_str), Some(ENVY));
+    assert_eq!(
+        pre_r8_env(&rig.dir, &rig.id)
+            .get("OLD_STYLE")
+            .map(String::as_str),
+        Some(ENVY)
+    );
     assert!(!pre_r8_env(&rig.dir, &rig.id).contains_key("NPM_TOKEN"));
 
     for name in ["NPM_TOKEN", "OLD_STYLE"] {
         rig.client
-            .call("crew_secret_revoke", json!({"crewmate": rig.id, "name": name}))
+            .call(
+                "crew_secret_revoke",
+                json!({"crewmate": rig.id, "name": name}),
+            )
             .await
             .unwrap();
         let (status, body) = read_secret(&rig, &pane, name, "exec").await;
-        assert_eq!((status, body["code"].as_str()), (410, Some("crew.secret.revoked")), "{name}: {body}");
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (410, Some("crew.secret.revoked")),
+            "{name}: {body}"
+        );
         assert!(!body.to_string().contains(LEASED) && !body.to_string().contains(ENVY));
     }
     let denied = rig.audit("secret_denied").await;
     assert_eq!(denied.len(), 2, "{denied:?}");
-    assert!(denied.iter().all(|d| d["task_id"] == "t1" && d["reason"] == "crew.secret.revoked"), "{denied:?}");
+    assert!(
+        denied
+            .iter()
+            .all(|d| d["task_id"] == "t1" && d["reason"] == "crew.secret.revoked"),
+        "{denied:?}"
+    );
     let revoked = rig.audit("secret_revoked").await;
     assert_eq!(revoked.len(), 2, "{revoked:?}");
 
@@ -233,14 +251,24 @@ async fn a_revoked_secret_is_refused_on_the_next_read_and_after_a_restart() {
     assert_eq!(again.lookup_secret(&rig.id, "OLD_STYLE"), Lookup::Revoked);
     assert!(again.secret_env(&rig.id).is_empty());
     // And the hostd before R8: the revoked env secret moved to the vault, so it delivers nothing.
-    assert!(pre_r8_env(&rig.dir, &rig.id).is_empty(), "{:?}", pre_r8_env(&rig.dir, &rig.id));
+    assert!(
+        pre_r8_env(&rig.dir, &rig.id).is_empty(),
+        "{:?}",
+        pre_r8_env(&rig.dir, &rig.id)
+    );
 
     // Restore: the same read works again (the value was kept).
     rig.client
-        .call("crew_secret_restore", json!({"crewmate": rig.id, "name": "NPM_TOKEN"}))
+        .call(
+            "crew_secret_restore",
+            json!({"crewmate": rig.id, "name": "NPM_TOKEN"}),
+        )
         .await
         .unwrap();
-    assert_eq!(read_secret(&rig, &pane, "NPM_TOKEN", "exec").await.1["value"], LEASED);
+    assert_eq!(
+        read_secret(&rig, &pane, "NPM_TOKEN", "exec").await.1["value"],
+        LEASED
+    );
 }
 
 // A secret the crewmate does not hold is `crew.secret.unknown` for the owner's commands too, and an agent's own connection
@@ -251,7 +279,10 @@ async fn a_crewmates_own_connection_changes_no_secret_and_an_unknown_name_is_cod
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     let e = rig
         .client
-        .call("crew_secret_revoke", json!({"crewmate": rig.id, "name": "NOPE"}))
+        .call(
+            "crew_secret_revoke",
+            json!({"crewmate": rig.id, "name": "NOPE"}),
+        )
         .await
         .unwrap_err();
     assert_eq!(code_of(&e), "crew.secret.unknown");
@@ -260,11 +291,23 @@ async fn a_crewmates_own_connection_changes_no_secret_and_an_unknown_name_is_cod
         .await
         .unwrap();
     for (cmd, args) in [
-        ("crewmate_secret_set", json!({"id": rig.id, "key": "X", "value": "yyyy1234"})),
+        (
+            "crewmate_secret_set",
+            json!({"id": rig.id, "key": "X", "value": "yyyy1234"}),
+        ),
         ("crewmate_secrets", json!({"id": rig.id})),
-        ("crew_secret_revoke", json!({"crewmate": rig.id, "name": "NPM_TOKEN"})),
-        ("crew_secret_restore", json!({"crewmate": rig.id, "name": "NPM_TOKEN"})),
-        ("crew_secret_mode_set", json!({"crewmate": rig.id, "name": "NPM_TOKEN", "mode": "env"})),
+        (
+            "crew_secret_revoke",
+            json!({"crewmate": rig.id, "name": "NPM_TOKEN"}),
+        ),
+        (
+            "crew_secret_restore",
+            json!({"crewmate": rig.id, "name": "NPM_TOKEN"}),
+        ),
+        (
+            "crew_secret_mode_set",
+            json!({"crewmate": rig.id, "name": "NPM_TOKEN", "mode": "env"}),
+        ),
     ] {
         let e = own.call(cmd, args).await.unwrap_err();
         assert_eq!(code_of(&e), "crew.secret.forbidden", "{cmd}");
@@ -318,7 +361,10 @@ async fn a_new_secret_is_not_in_the_engine_environment() {
         .unwrap()
         .to_string();
     client
-        .call("group_secret_set", json!({"id": g, "key": "GROUP_LEASED", "value": "grp_leased_Bn4410Tt"}))
+        .call(
+            "group_secret_set",
+            json!({"id": g, "key": "GROUP_LEASED", "value": "grp_leased_Bn4410Tt"}),
+        )
         .await
         .unwrap();
     client
@@ -327,26 +373,61 @@ async fn a_new_secret_is_not_in_the_engine_environment() {
         .unwrap();
 
     let t = client
-        .call("crewmate_task", json!({"id": id, "prompt": "go", "source": "test"}))
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "go", "source": "test"}),
+        )
         .await
         .unwrap();
-    wait_task_state(&client, &id, t["task"]["id"].as_str().unwrap(), "done", HANG).await;
+    wait_task_state(
+        &client,
+        &id,
+        t["task"]["id"].as_str().unwrap(),
+        "done",
+        HANG,
+    )
+    .await;
     let dump = std::fs::read_to_string(tmp.path().join(format!("env-{id}"))).unwrap();
-    assert!(!dump.contains(LEASED), "a leased secret is in the environment");
-    assert!(!dump.contains("grp_leased_Bn4410Tt"), "a leased group secret is in the environment");
-    assert!(dump.contains(&format!("LEGACY={ENVY}")), "an env secret is no longer delivered");
+    assert!(
+        !dump.contains(LEASED),
+        "a leased secret is in the environment"
+    );
+    assert!(
+        !dump.contains("grp_leased_Bn4410Tt"),
+        "a leased group secret is in the environment"
+    );
+    assert!(
+        dump.contains(&format!("LEGACY={ENVY}")),
+        "an env secret is no longer delivered"
+    );
 
     // The names are listed with their delivery, never a value.
-    let listed = client.call("crewmate_secrets", json!({"id": id})).await.unwrap();
+    let listed = client
+        .call("crewmate_secrets", json!({"id": id}))
+        .await
+        .unwrap();
     assert!(!listed.to_string().contains(LEASED) && !listed.to_string().contains(ENVY));
-    let by_name = |v: &Value, n: &str| v.as_array().unwrap().iter().find(|s| s["name"] == n).cloned().unwrap();
+    let by_name = |v: &Value, n: &str| {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == n)
+            .cloned()
+            .unwrap()
+    };
     assert_eq!(by_name(&listed["secrets"], "NPM_TOKEN")["mode"], "lease");
     assert_eq!(by_name(&listed["secrets"], "LEGACY")["mode"], "env");
-    assert_eq!(by_name(&listed["inherited"], "GROUP_LEASED")["scope"], "group");
+    assert_eq!(
+        by_name(&listed["inherited"], "GROUP_LEASED")["scope"],
+        "group"
+    );
     // The prompt of the next task tells the agent how to use a leased secret, and which ones it has.
     let hub = hub_of(&tmp.path().join("hostd")).await;
     let note = secrets::prompt_note(&hub, &id);
-    assert!(note.contains("NPM_TOKEN") && note.contains("crew secret exec"), "{note}");
+    assert!(
+        note.contains("NPM_TOKEN") && note.contains("crew secret exec"),
+        "{note}"
+    );
     assert!(!note.contains(LEASED) && !note.contains("LEGACY"), "{note}");
 }
 
@@ -358,27 +439,41 @@ async fn moving_secrets_between_modes_keeps_the_values_and_never_unrevokes() {
     set(&rig.client, &rig.id, "A_KEY", ENVY, Some("env")).await;
     set(&rig.client, &rig.id, "B_KEY", LEASED, Some("env")).await;
     rig.client
-        .call("crew_secret_revoke", json!({"crewmate": rig.id, "name": "B_KEY"}))
+        .call(
+            "crew_secret_revoke",
+            json!({"crewmate": rig.id, "name": "B_KEY"}),
+        )
         .await
         .unwrap();
     let moved = rig
         .client
-        .call("crew_secret_mode_set", json!({"crewmate": rig.id, "mode": "lease", "all": true}))
+        .call(
+            "crew_secret_mode_set",
+            json!({"crewmate": rig.id, "mode": "lease", "all": true}),
+        )
         .await
         .unwrap();
     assert_eq!(moved["moved"], json!(["A_KEY"]), "{moved}");
     let store = CrewStore::new(&rig.dir);
     assert!(store.secret_env(&rig.id).is_empty());
-    assert!(matches!(store.lookup_secret(&rig.id, "A_KEY"), Lookup::Found(f) if f.value == ENVY && f.delivery == Delivery::Lease));
+    assert!(
+        matches!(store.lookup_secret(&rig.id, "A_KEY"), Lookup::Found(f) if f.value == ENVY && f.delivery == Delivery::Lease)
+    );
     assert_eq!(store.lookup_secret(&rig.id, "B_KEY"), Lookup::Revoked);
     // Back to the environment: a revoked secret does not go.
     let back = rig
         .client
-        .call("crew_secret_mode_set", json!({"crewmate": rig.id, "mode": "env", "all": true}))
+        .call(
+            "crew_secret_mode_set",
+            json!({"crewmate": rig.id, "mode": "env", "all": true}),
+        )
         .await
         .unwrap();
     assert_eq!(back["moved"], json!(["A_KEY"]), "{back}");
-    assert_eq!(store.secret_env(&rig.id).get("A_KEY").map(String::as_str), Some(ENVY));
+    assert_eq!(
+        store.secret_env(&rig.id).get("A_KEY").map(String::as_str),
+        Some(ENVY)
+    );
     assert!(!store.secret_env(&rig.id).contains_key("B_KEY"));
 }
 
@@ -396,12 +491,24 @@ async fn a_leased_value_is_printed_only_when_the_owner_allowed_it() {
         .unwrap();
     let pane = task(&rig, "t1", |_| {});
     let (status, body) = read_secret(&rig, &pane, "NPM_TOKEN", "get").await;
-    assert_eq!((status, body["code"].as_str()), (403, Some("crew.secret.print_not_allowed")), "{body}");
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (403, Some("crew.secret.print_not_allowed")),
+        "{body}"
+    );
     assert!(!body.to_string().contains(LEASED));
-    assert_eq!(read_secret(&rig, &pane, "PRINTABLE", "get").await.1["value"], ENVY);
+    assert_eq!(
+        read_secret(&rig, &pane, "PRINTABLE", "get").await.1["value"],
+        ENVY
+    );
     // The audit line says it was printed.
     let reads = rig.audit("secret_read").await;
-    assert!(reads.iter().any(|r| r["name"] == "PRINTABLE" && r["via"] == "get"), "{reads:?}");
+    assert!(
+        reads
+            .iter()
+            .any(|r| r["name"] == "PRINTABLE" && r["via"] == "get"),
+        "{reads:?}"
+    );
 
     // The agent's own commands: `get` on a secret that may not be printed prints nothing and says why.
     let (dir, id, pane2) = (rig.dir.clone(), rig.id.clone(), pane.clone());
@@ -460,13 +567,22 @@ async fn exec_puts_the_value_in_the_commands_environment_only() {
             &mut err,
             &lookup,
         );
-        assert!(missing.is_err(), "a refused secret ends the command before it runs");
+        assert!(
+            missing.is_err(),
+            "a refused secret ends the command before it runs"
+        );
         (ok.unwrap(), String::from_utf8(err).unwrap())
     })
     .await
     .unwrap();
     let envs: Vec<_> = cmd.get_envs().collect();
-    assert_eq!(envs, [(std::ffi::OsStr::new("TOKEN"), Some(std::ffi::OsStr::new(LEASED)))]);
+    assert_eq!(
+        envs,
+        [(
+            std::ffi::OsStr::new("TOKEN"),
+            Some(std::ffi::OsStr::new(LEASED))
+        )]
+    );
     assert!(!err.contains(LEASED), "{err}");
     // Not in this process's own environment either.
     assert!(std::env::var("TOKEN").is_err());
@@ -502,23 +618,36 @@ async fn a_printed_value_is_redacted_in_the_stored_reply_the_steps_and_the_audit
     set(&client, &id, "NPM_TOKEN", LEASED, None).await;
 
     let t = client
-        .call("crewmate_task", json!({"id": id, "prompt": "go", "source": "test"}))
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "go", "source": "test"}),
+        )
         .await
         .unwrap();
     let task_id = t["task"]["id"].as_str().unwrap().to_string();
     let done = wait_task_state(&client, &id, &task_id, "done", HANG).await;
-    let record = client.call("crewmate_tasks", json!({"id": id, "limit": 5})).await.unwrap();
+    let record = client
+        .call("crewmate_tasks", json!({"id": id, "limit": 5}))
+        .await
+        .unwrap();
     for text in [done.to_string(), record.to_string()] {
         assert!(!text.contains(LEASED), "the value reached a reply: {text}");
     }
     assert_eq!(done["result"], "the token is [secret:NPM_TOKEN]", "{done}");
     assert!(
-        done["steps"].as_array().unwrap().iter().any(|s| s["text"].as_str().unwrap().contains("[secret:NPM_TOKEN]")),
+        done["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["text"].as_str().unwrap().contains("[secret:NPM_TOKEN]")),
         "{done}"
     );
     // The leased read is in the audit with this very task, and nothing on disk holds the value but its own file.
     let audit = client
-        .call("crewmate_audit", json!({"id": id, "kind": "secret_read", "limit": 10}))
+        .call(
+            "crewmate_audit",
+            json!({"id": id, "kind": "secret_read", "limit": 10}),
+        )
         .await
         .unwrap();
     assert_eq!(audit["entries"][0]["task_id"], task_id.as_str(), "{audit}");
@@ -554,10 +683,17 @@ async fn a_lease_ends_when_its_task_ends_and_expires_at_its_ttl() {
     let id = headless(&client, "Pat").await;
     set(&client, &id, "NPM_TOKEN", LEASED, None).await;
     let hub = hub_of(&dir).await;
-    let live = |hub: &Hub| hub.crew.secrets.count(hub.crew.audit.now(), "crewmate", &id, "NPM_TOKEN");
+    let live = |hub: &Hub| {
+        hub.crew
+            .secrets
+            .count(hub.crew.audit.now(), "crewmate", &id, "NPM_TOKEN")
+    };
 
     let t = client
-        .call("crewmate_task", json!({"id": id, "prompt": "go", "source": "test"}))
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "go", "source": "test"}),
+        )
         .await
         .unwrap();
     let task_id = t["task"]["id"].as_str().unwrap().to_string();
@@ -566,7 +702,10 @@ async fn a_lease_ends_when_its_task_ends_and_expires_at_its_ttl() {
         assert!(start.elapsed() < HANG, "the agent never read its secret");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let listed = client.call("crewmate_secrets", json!({"id": id})).await.unwrap();
+    let listed = client
+        .call("crewmate_secrets", json!({"id": id}))
+        .await
+        .unwrap();
     assert_eq!(listed["secrets"][0]["leases"], 1, "{listed}");
     std::fs::write(&release, "").unwrap();
     wait_task_state(&client, &id, &task_id, "done", HANG).await;
@@ -574,7 +713,9 @@ async fn a_lease_ends_when_its_task_ends_and_expires_at_its_ttl() {
 
     // A lease that nobody ends expires: a lease made now, the clock moved past the policy's time to live.
     let pane = format!("crew:{id}:{task_id}");
-    secrets::issue(&hub, &id, &pane, "NPM_TOKEN", Via::Exec).await.unwrap();
+    secrets::issue(&hub, &id, &pane, "NPM_TOKEN", Via::Exec)
+        .await
+        .unwrap();
     assert_eq!(live(&hub), 1);
     hub.crew.audit.skew.store(
         hub.crew.policy.grant_ttl().as_secs() + 1,
@@ -590,7 +731,12 @@ fn issue_in_background(
     pane: &str,
     name: &str,
 ) -> tokio::task::JoinHandle<Result<(), atlas_core::progress::Coded>> {
-    let (hub, id, pane, name) = (hub.clone(), id.to_string(), pane.to_string(), name.to_string());
+    let (hub, id, pane, name) = (
+        hub.clone(),
+        id.to_string(),
+        pane.to_string(),
+        name.to_string(),
+    );
     tokio::spawn(async move {
         secrets::issue(&hub, &id, &pane, &name, Via::Exec)
             .await
@@ -649,7 +795,9 @@ async fn a_rule_can_deny_or_hold_a_secret_read_by_name() {
     rig.answer(&ev, true, None, None).await;
     held.await.unwrap().unwrap();
     // A secret no rule names is read at once.
-    secrets::issue(&hub, &rig.id, &pane, "OTHER", Via::Exec).await.unwrap();
+    secrets::issue(&hub, &rig.id, &pane, "OTHER", Via::Exec)
+        .await
+        .unwrap();
 }
 
 // A read needs no card in any mode when no rule says so (unattended work keeps working).
@@ -679,7 +827,11 @@ async fn a_stranger_origin_task_cannot_read_a_secret() {
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     let pane = task(&rig, "t1", |t| t.no_auto = true);
     let (status, body) = read_secret(&rig, &pane, "NPM_TOKEN", "exec").await;
-    assert_eq!((status, body["code"].as_str()), (403, Some("crew.secret.denied")), "{body}");
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (403, Some("crew.secret.denied")),
+        "{body}"
+    );
     assert_eq!(body["args"]["rule"], "default.secret-stranger", "{body}");
     assert!(!body.to_string().contains(LEASED));
 }
@@ -744,30 +896,59 @@ async fn own_secret_over_group_secret_and_a_revoked_own_one_does_not_fall_throug
         .await
         .unwrap();
     rig.client
-        .call("group_secret_set", json!({"id": g, "key": "NPM_TOKEN", "value": "group_value_Hh1180"}))
+        .call(
+            "group_secret_set",
+            json!({"id": g, "key": "NPM_TOKEN", "value": "group_value_Hh1180"}),
+        )
         .await
         .unwrap();
     rig.client
-        .call("group_secret_set", json!({"id": g, "key": "ONLY_GROUP", "value": "only_group_Jj7731"}))
+        .call(
+            "group_secret_set",
+            json!({"id": g, "key": "ONLY_GROUP", "value": "only_group_Jj7731"}),
+        )
         .await
         .unwrap();
     let pane = task(&rig, "t1", |_| {});
-    assert_eq!(read_secret(&rig, &pane, "NPM_TOKEN", "exec").await.1["value"], "group_value_Hh1180");
+    assert_eq!(
+        read_secret(&rig, &pane, "NPM_TOKEN", "exec").await.1["value"],
+        "group_value_Hh1180"
+    );
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     let (_, own) = read_secret(&rig, &pane, "NPM_TOKEN", "exec").await;
-    assert_eq!((own["value"].as_str(), own["lease"].is_object()), (Some(LEASED), true));
-    assert!(rig.audit("secret_read").await.iter().any(|r| r["scope"] == "group" && r["name"] == "NPM_TOKEN"));
+    assert_eq!(
+        (own["value"].as_str(), own["lease"].is_object()),
+        (Some(LEASED), true)
+    );
+    assert!(
+        rig.audit("secret_read")
+            .await
+            .iter()
+            .any(|r| r["scope"] == "group" && r["name"] == "NPM_TOKEN")
+    );
     rig.client
-        .call("crew_secret_revoke", json!({"crewmate": rig.id, "name": "NPM_TOKEN"}))
+        .call(
+            "crew_secret_revoke",
+            json!({"crewmate": rig.id, "name": "NPM_TOKEN"}),
+        )
         .await
         .unwrap();
-    assert_eq!(read_secret(&rig, &pane, "NPM_TOKEN", "exec").await.1["code"], "crew.secret.revoked");
+    assert_eq!(
+        read_secret(&rig, &pane, "NPM_TOKEN", "exec").await.1["code"],
+        "crew.secret.revoked"
+    );
     // A revoke of the group's secret ends the group's reads, for every member.
     rig.client
-        .call("crew_secret_revoke", json!({"group": g, "name": "ONLY_GROUP"}))
+        .call(
+            "crew_secret_revoke",
+            json!({"group": g, "name": "ONLY_GROUP"}),
+        )
         .await
         .unwrap();
-    assert_eq!(read_secret(&rig, &pane, "ONLY_GROUP", "exec").await.1["code"], "crew.secret.revoked");
+    assert_eq!(
+        read_secret(&rig, &pane, "ONLY_GROUP", "exec").await.1["code"],
+        "crew.secret.revoked"
+    );
 }
 
 // A secret value is in no reply, event or file outside its own: not the lists, not the commands' answers.
@@ -784,7 +965,10 @@ async fn no_reply_carries_a_value() {
         .unwrap()
         .to_string();
     rig.client
-        .call("group_secret_set", json!({"id": g, "key": "G", "value": ENVY}))
+        .call(
+            "group_secret_set",
+            json!({"id": g, "key": "G", "value": ENVY}),
+        )
         .await
         .unwrap();
     for (cmd, args) in [
@@ -792,7 +976,10 @@ async fn no_reply_carries_a_value() {
         ("group_secrets", json!({"id": g})),
         ("group_list", json!({})),
         ("crewmate_list", json!({})),
-        ("crew_secret_revoke", json!({"crewmate": rig.id, "name": "NPM_TOKEN"})),
+        (
+            "crew_secret_revoke",
+            json!({"crewmate": rig.id, "name": "NPM_TOKEN"}),
+        ),
         ("crew_audit", json!({"limit": 100})),
         ("crewmate_audit", json!({"id": rig.id, "limit": 100})),
     ] {
@@ -800,7 +987,11 @@ async fn no_reply_carries_a_value() {
         assert!(!r.contains(LEASED) && !r.contains(ENVY), "{cmd}: {r}");
     }
     // The group's list carries names and state: the contract the clients read.
-    let l = rig.client.call("group_secrets", json!({"id": g})).await.unwrap();
+    let l = rig
+        .client
+        .call("group_secrets", json!({"id": g}))
+        .await
+        .unwrap();
     assert_eq!(l["names"], json!(["G"]));
     assert_eq!(l["secrets"][0]["mode"], "lease");
 }
@@ -847,13 +1038,26 @@ async fn a_github_token_request_names_its_task_and_its_token_is_scrubbed() {
     assert_eq!(status, 200, "{body}");
     let token = body["password"].as_str().unwrap().to_string();
     let audit = client
-        .call("crewmate_audit", json!({"id": id, "kind": "secret_read", "limit": 10}))
+        .call(
+            "crewmate_audit",
+            json!({"id": id, "kind": "secret_read", "limit": 10}),
+        )
         .await
         .unwrap();
     let line = &audit["entries"][0];
     assert_eq!(
-        (line["task_id"].as_str(), line["name"].as_str(), line["scope"].as_str(), line["via"].as_str()),
-        (Some("t1"), Some("github:acme/web"), Some("github"), Some("helper")),
+        (
+            line["task_id"].as_str(),
+            line["name"].as_str(),
+            line["scope"].as_str(),
+            line["via"].as_str()
+        ),
+        (
+            Some("t1"),
+            Some("github:acme/web"),
+            Some("github"),
+            Some("helper")
+        ),
         "{audit}"
     );
     assert!(!audit.to_string().contains(&token));
@@ -865,16 +1069,28 @@ async fn a_github_token_request_names_its_task_and_its_token_is_scrubbed() {
         "my token is [secret:github:acme/web]"
     );
     let ttl = hub.crew.policy.grant_ttl().as_secs();
-    hub.crew.audit.skew.store(ttl + 60, std::sync::atomic::Ordering::Relaxed);
-    assert!(!hub.crew.audit.scrubbed_full(&id, &said).contains(&token), "still scrubbed after the lease");
+    hub.crew
+        .audit
+        .skew
+        .store(ttl + 60, std::sync::atomic::Ordering::Relaxed);
+    assert!(
+        !hub.crew.audit.scrubbed_full(&id, &said).contains(&token),
+        "still scrubbed after the lease"
+    );
     hub.crew.audit.skew.store(
         ttl + secrets::MARGIN_S + 7200,
         std::sync::atomic::Ordering::Relaxed,
     );
-    assert!(hub.crew.audit.scrubbed_full(&id, &said).contains(&token), "scrubbed for ever");
+    assert!(
+        hub.crew.audit.scrubbed_full(&id, &said).contains(&token),
+        "scrubbed for ever"
+    );
 
     // A rule can refuse the token like any other secret.
-    hub.crew.audit.skew.store(0, std::sync::atomic::Ordering::Relaxed);
+    hub.crew
+        .audit
+        .skew
+        .store(0, std::sync::atomic::Ordering::Relaxed);
     client
         .call(
             "crew_policy_set",
@@ -890,7 +1106,11 @@ async fn a_github_token_request_names_its_task_and_its_token_is_scrubbed() {
         json!({"pane_key": pane, "host": "github.com", "path": "acme/web.git"}),
     )
     .await;
-    assert_eq!((status, body["code"].as_str()), (403, Some("crew.secret.denied")), "{body}");
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (403, Some("crew.secret.denied")),
+        "{body}"
+    );
     assert!(!body.to_string().contains(&token));
 }
 
@@ -914,13 +1134,19 @@ async fn a_line_of_a_multi_line_secret_is_scrubbed() {
 fn no_code_reads_secrets_outside_the_broker() {
     // (the method, the files allowed to call it)
     let readers: [(&str, &[&str]); 5] = [
-        (".secret_env(", &["runner/conversation.rs", "devenv/gate.rs"]),
+        (
+            ".secret_env(",
+            &["runner/conversation.rs", "devenv/gate.rs"],
+        ),
         (".secret_values(", &["audit/redact.rs"]),
         (
             ".lookup_secret(",
             &["secrets/mod.rs", "github/app/mod.rs", "store/secrets.rs"],
         ),
-        (".secret_value(", &["voice/mod.rs", "store/mod.rs", "store/secrets.rs"]),
+        (
+            ".secret_value(",
+            &["voice/mod.rs", "store/mod.rs", "store/secrets.rs"],
+        ),
         (".visible_secrets(", &["secrets/mod.rs", "secrets/route.rs"]),
     ];
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/crew");
@@ -940,7 +1166,11 @@ fn no_code_reads_secrets_outside_the_broker() {
     }
     walk(&root, &mut files);
     for f in files {
-        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+        let rel = f
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
         if rel.ends_with("tests.rs") || rel.ends_with("_tests.rs") {
             continue;
         }
@@ -948,7 +1178,9 @@ fn no_code_reads_secrets_outside_the_broker() {
         for (call, allowed) in readers {
             // `fn secret_env(` definitions have no leading dot.
             if text.contains(call) && !allowed.contains(&rel.as_str()) {
-                panic!("{rel} calls {call}: read secrets through crew::secrets (a lease, the policy and the audit)");
+                panic!(
+                    "{rel} calls {call}: read secrets through crew::secrets (a lease, the policy and the audit)"
+                );
             }
         }
     }
@@ -976,25 +1208,48 @@ async fn a_group_secret_keeps_its_mode_description_and_print_flag() {
         .unwrap();
     // Setting the value again keeps what the owner chose.
     rig.client
-        .call("group_secret_set", json!({"id": g, "key": "NPM_TOKEN", "value": "npm_rotated_Pq9921Aa"}))
+        .call(
+            "group_secret_set",
+            json!({"id": g, "key": "NPM_TOKEN", "value": "npm_rotated_Pq9921Aa"}),
+        )
         .await
         .unwrap();
-    let l = rig.client.call("group_secrets", json!({"id": g})).await.unwrap();
+    let l = rig
+        .client
+        .call("group_secrets", json!({"id": g}))
+        .await
+        .unwrap();
     let s = &l["secrets"][0];
     assert_eq!(
-        (s["mode"].as_str(), s["description"].as_str(), s["allow_print"].as_bool(), s["scope"].as_str()),
-        (Some("lease"), Some("publishes @acme/*"), Some(true), Some("group")),
+        (
+            s["mode"].as_str(),
+            s["description"].as_str(),
+            s["allow_print"].as_bool(),
+            s["scope"].as_str()
+        ),
+        (
+            Some("lease"),
+            Some("publishes @acme/*"),
+            Some(true),
+            Some("group")
+        ),
         "{l}"
     );
     let e = rig
         .client
-        .call("group_secret_set", json!({"id": g, "key": "bad name", "value": "zzzz1234"}))
+        .call(
+            "group_secret_set",
+            json!({"id": g, "key": "bad name", "value": "zzzz1234"}),
+        )
         .await
         .unwrap_err();
     assert_eq!(code_of(&e), "hostd.invalid_argument");
     let e = rig
         .client
-        .call("group_secret_set", json!({"id": g, "key": "OK_NAME", "value": "zzzz1234", "mode": "sideways"}))
+        .call(
+            "group_secret_set",
+            json!({"id": g, "key": "OK_NAME", "value": "zzzz1234", "mode": "sideways"}),
+        )
         .await
         .unwrap_err();
     assert_eq!(code_of(&e), "hostd.invalid_argument");
@@ -1003,7 +1258,12 @@ async fn a_group_secret_keeps_its_mode_description_and_print_flag() {
         CrewStore::new(&rig.dir).lookup_secret(&rig.id, "NPM_TOKEN"),
         Lookup::Unknown
     ));
-    assert!(CrewStore::new(&rig.dir).list_secrets(&Owner::Group(g)).iter().all(|i| i.delivery == Delivery::Lease));
+    assert!(
+        CrewStore::new(&rig.dir)
+            .list_secrets(&Owner::Group(g))
+            .iter()
+            .all(|i| i.delivery == Delivery::Lease)
+    );
 }
 
 // ── the contract: Rust → Desktop and Mobile, from the real output ───────────
@@ -1018,7 +1278,10 @@ fn write_fixture(rel: &str, name: &str, live: &Value) {
         panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::secrets")
     }))
     .unwrap();
-    assert_eq!(&stored, live, "{name} changed: rerun with UPDATE_FIXTURES=1");
+    assert_eq!(
+        &stored, live,
+        "{name} changed: rerun with UPDATE_FIXTURES=1"
+    );
 }
 
 /// A listing with the times that change pinned, so the same bytes serve both clients.
@@ -1051,7 +1314,10 @@ async fn secrets_fixtures_are_real_payloads() {
         .as_str()
         .unwrap()
         .to_string();
-    rig.client.call("crewmate_set_group", json!({"id": rig.id, "group": g})).await.unwrap();
+    rig.client
+        .call("crewmate_set_group", json!({"id": rig.id, "group": g}))
+        .await
+        .unwrap();
     rig.client
         .call(
             "group_secret_set",
@@ -1060,19 +1326,46 @@ async fn secrets_fixtures_are_real_payloads() {
         .await
         .unwrap();
     set(&rig.client, &rig.id, "STRIPE_KEY", "sk_live_Bb0002", None).await;
-    set(&rig.client, &rig.id, "LEGACY_API_KEY", "legacy_Cc0003", Some("env")).await;
+    set(
+        &rig.client,
+        &rig.id,
+        "LEGACY_API_KEY",
+        "legacy_Cc0003",
+        Some("env"),
+    )
+    .await;
     set(&rig.client, &rig.id, "OLD_TOKEN", "old_Dd0004", None).await;
-    rig.client.call("crew_secret_revoke", json!({"crewmate": rig.id, "name": "OLD_TOKEN"})).await.unwrap();
-    let crewmate = rig.client.call("crewmate_secrets", json!({"id": rig.id})).await.unwrap();
-    let group = rig.client.call("group_secrets", json!({"id": g})).await.unwrap();
+    rig.client
+        .call(
+            "crew_secret_revoke",
+            json!({"crewmate": rig.id, "name": "OLD_TOKEN"}),
+        )
+        .await
+        .unwrap();
+    let crewmate = rig
+        .client
+        .call("crewmate_secrets", json!({"id": rig.id}))
+        .await
+        .unwrap();
+    let group = rig
+        .client
+        .call("group_secrets", json!({"id": g}))
+        .await
+        .unwrap();
     let moved = rig
         .client
-        .call("crew_secret_mode_set", json!({"crewmate": rig.id, "mode": "lease", "all": true}))
+        .call(
+            "crew_secret_mode_set",
+            json!({"crewmate": rig.id, "mode": "lease", "all": true}),
+        )
         .await
         .unwrap();
     let unknown = rig
         .client
-        .call("crew_secret_revoke", json!({"crewmate": rig.id, "name": "NOPE"}))
+        .call(
+            "crew_secret_revoke",
+            json!({"crewmate": rig.id, "name": "NOPE"}),
+        )
         .await
         .unwrap_err();
     let live = json!({
@@ -1082,26 +1375,62 @@ async fn secrets_fixtures_are_real_payloads() {
         "unknown": serde_json::json!({"code": code_of(&unknown)}),
     });
     let text = live.to_string();
-    for value in ["grp_value_Aa0001", "sk_live_Bb0002", "legacy_Cc0003", "old_Dd0004"] {
+    for value in [
+        "grp_value_Aa0001",
+        "sk_live_Bb0002",
+        "legacy_Cc0003",
+        "old_Dd0004",
+    ] {
         assert!(!text.contains(value), "a fixture holds {value}");
     }
-    write_fixture("../../apps/desktop/src/__fixtures__", "crew_secrets.json", &live);
-    write_fixture("../../apps/mobile/test/fixtures", "crew_secrets.json", &live);
+    write_fixture(
+        "../../apps/desktop/src/__fixtures__",
+        "crew_secrets.json",
+        &live,
+    );
+    write_fixture(
+        "../../apps/mobile/test/fixtures",
+        "crew_secrets.json",
+        &live,
+    );
 }
 
 #[test]
 fn secret_commands_have_phone_scopes() {
     use crate::mobile::{Scope, required_scope};
     use crate::protocol::HostCmd;
-    let cmd = |c: &str, a: Value| HostCmd::crew_inner("crew_call", &json!({"server": "s", "cmd": c, "args": a})).unwrap();
-    assert_eq!(required_scope(&cmd("crewmate_secrets", json!({"id": "c"}))), Ok(Scope::Read));
-    assert_eq!(required_scope(&cmd("group_secrets", json!({"id": "g"}))), Ok(Scope::Read));
-    assert_eq!(required_scope(&cmd("crew_secret_revoke", json!({"crewmate": "c", "name": "N"}))), Ok(Scope::Act));
+    let cmd = |c: &str, a: Value| {
+        HostCmd::crew_inner("crew_call", &json!({"server": "s", "cmd": c, "args": a})).unwrap()
+    };
+    assert_eq!(
+        required_scope(&cmd("crewmate_secrets", json!({"id": "c"}))),
+        Ok(Scope::Read)
+    );
+    assert_eq!(
+        required_scope(&cmd("group_secrets", json!({"id": "g"}))),
+        Ok(Scope::Read)
+    );
+    assert_eq!(
+        required_scope(&cmd(
+            "crew_secret_revoke",
+            json!({"crewmate": "c", "name": "N"})
+        )),
+        Ok(Scope::Act)
+    );
     for (c, a) in [
         ("crew_secret_restore", json!({"crewmate": "c", "name": "N"})),
-        ("crew_secret_mode_set", json!({"crewmate": "c", "name": "N", "mode": "env"})),
-        ("crewmate_secret_set", json!({"id": "c", "key": "K", "value": "v"})),
+        (
+            "crew_secret_mode_set",
+            json!({"crewmate": "c", "name": "N", "mode": "env"}),
+        ),
+        (
+            "crewmate_secret_set",
+            json!({"id": "c", "key": "K", "value": "v"}),
+        ),
     ] {
-        assert!(required_scope(&cmd(c, a)).is_err(), "{c} is not for the phone");
+        assert!(
+            required_scope(&cmd(c, a)).is_err(),
+            "{c} is not for the phone"
+        );
     }
 }

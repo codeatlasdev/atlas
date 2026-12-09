@@ -110,7 +110,7 @@ export function auditGroupLabel(group: AuditGroup): string {
 		case "config":
 			return m.crew_settings_audit_group_config();
 		case "secrets":
-			return m.crew_settings_audit_group_secrets();
+			return m.crew_settings_audit_secrets_group();
 	}
 }
 
@@ -151,15 +151,15 @@ export function auditKindLabel(kind: string): string {
 		case "secret_set":
 			return m.crew_settings_audit_kind_secret_set();
 		case "secret_read":
-			return m.crew_settings_audit_kind_secret_read();
+			return m.crew_settings_audit_secrets_kind_read();
 		case "secret_denied":
-			return m.crew_settings_audit_kind_secret_denied();
+			return m.crew_settings_audit_secrets_kind_denied();
 		case "secret_revoked":
-			return m.crew_settings_audit_kind_secret_revoked();
+			return m.crew_settings_audit_secrets_kind_revoked();
 		case "secret_restored":
-			return m.crew_settings_audit_kind_secret_restored();
+			return m.crew_settings_audit_secrets_kind_restored();
 		case "secret_mode_changed":
-			return m.crew_settings_audit_kind_secret_mode_changed();
+			return m.crew_settings_audit_secrets_kind_mode_changed();
 		case "memory_changed":
 			return m.crew_settings_audit_kind_memory_changed();
 		case "profile_changed":
@@ -326,23 +326,23 @@ export function auditSummary(e: AuditEntry): string {
 		case "secret_set":
 			return m.crew_settings_audit_secret_set({ name: e.name ?? "?" });
 		case "secret_read":
-			return m.crew_settings_audit_secret_read({
+			return m.crew_settings_audit_secrets_line_read({
 				name: e.name ?? "?",
 				task: String(e.task_id ?? "").slice(0, 8) || "-",
 				via: String(e.via ?? "?"),
 			});
 		case "secret_denied":
-			return m.crew_settings_audit_secret_denied({
+			return m.crew_settings_audit_secrets_line_denied({
 				name: e.name ?? "?",
 				task: String(e.task_id ?? "").slice(0, 8) || "-",
 				reason: String(e.reason ?? "?"),
 			});
 		case "secret_revoked":
-			return m.crew_settings_audit_secret_revoked({ name: e.name ?? "?" });
+			return m.crew_settings_audit_secrets_line_revoked({ name: e.name ?? "?" });
 		case "secret_restored":
-			return m.crew_settings_audit_secret_restored({ name: e.name ?? "?" });
+			return m.crew_settings_audit_secrets_line_restored({ name: e.name ?? "?" });
 		case "secret_mode_changed":
-			return m.crew_settings_audit_secret_mode_changed({
+			return m.crew_settings_audit_secrets_line_mode_changed({
 				name: e.name ?? "?",
 				from: String(e.from ?? "?"),
 				to: String(e.to ?? "?"),

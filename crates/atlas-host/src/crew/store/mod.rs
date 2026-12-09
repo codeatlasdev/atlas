@@ -1312,8 +1312,8 @@ pub mod group_config;
 #[cfg(test)]
 mod group_tests;
 pub mod groups;
-pub mod secrets;
 mod hooktoken;
+pub mod secrets;
 pub(crate) use hooktoken::constant_time_eq;
 #[cfg(test)]
 mod log_tests;

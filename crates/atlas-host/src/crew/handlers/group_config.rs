@@ -10,10 +10,10 @@ use serde_json::{Value, json};
 use super::super::events;
 use super::super::store::group_config::GroupDefaults;
 use super::super::store::groups::GroupError;
+use super::super::store::secrets::Owner;
 use super::super::triggers;
 use super::groups::{failure, group_json, members_of};
 use super::secrets;
-use super::super::store::secrets::Owner;
 use crate::protocol::{Failure, HostCmd, invalid_argument};
 use crate::server::Hub;
 

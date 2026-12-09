@@ -22,8 +22,8 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::groups::{GroupError, valid_id};
 use super::group_config::{MAX_SECRET_VALUE, MAX_SECRETS, valid_secret_name};
+use super::groups::{GroupError, valid_id};
 use super::{CrewStore, now_s};
 use crate::paths::{self, Loaded};
 
@@ -520,8 +520,7 @@ impl CrewStore {
 
     /// What a read of `name` finds for the crewmate: its own secret, else its group's.
     pub fn lookup_secret(&self, id: &str, name: &str) -> Lookup {
-        let owners = std::iter::once(Owner::Crewmate(id.to_string()))
-            .chain(self.group_owner(id));
+        let owners = std::iter::once(Owner::Crewmate(id.to_string())).chain(self.group_owner(id));
         for owner in owners {
             let files = self.lenient(&owner);
             if let Some((delivery, value)) = files.entry(name) {
@@ -552,8 +551,7 @@ impl CrewStore {
     /// Every value the crewmate's outputs must not carry: its own and its group's, in both files, revoked ones too (a
     /// revoked value is still one an agent may have seen).
     pub fn secret_values(&self, id: &str) -> Vec<(String, String)> {
-        let owners = std::iter::once(Owner::Crewmate(id.to_string()))
-            .chain(self.group_owner(id));
+        let owners = std::iter::once(Owner::Crewmate(id.to_string())).chain(self.group_owner(id));
         let mut out = Vec::new();
         for owner in owners {
             let f = self.lenient(&owner);
@@ -566,8 +564,7 @@ impl CrewStore {
     pub fn visible_secrets(&self, id: &str) -> Vec<Visible> {
         let mut by_name: BTreeMap<String, Visible> = BTreeMap::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
-        let owners = std::iter::once(Owner::Crewmate(id.to_string()))
-            .chain(self.group_owner(id));
+        let owners = std::iter::once(Owner::Crewmate(id.to_string())).chain(self.group_owner(id));
         for owner in owners {
             for info in self.list_secrets(&owner) {
                 // The nearest owner decides: a name seen already is shadowed, revoked or not.

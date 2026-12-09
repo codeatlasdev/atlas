@@ -190,9 +190,13 @@ mod tests {
     // server that answered nothing, or one whose helper accepts, makes no such claim.
     #[test]
     fn the_status_tells_a_server_where_crewmates_share_one_user() {
-        let down = parse(r#"{"spawn":{"reachable":false,"version":null},"provision":{"reachable":false,"version":null}}"#);
+        let down = parse(
+            r#"{"spawn":{"reachable":false,"version":null},"provision":{"reachable":false,"version":null}}"#,
+        );
         assert_eq!(separate_users(&down), Some(false));
-        let up = parse(r#"{"spawn":{"reachable":true,"version":"1.5.0"},"provision":{"reachable":true,"version":"1.5.0"}}"#);
+        let up = parse(
+            r#"{"spawn":{"reachable":true,"version":"1.5.0"},"provision":{"reachable":true,"version":"1.5.0"}}"#,
+        );
         assert_eq!(separate_users(&up), Some(true));
         assert_eq!(separate_users(&parse("")), None);
     }

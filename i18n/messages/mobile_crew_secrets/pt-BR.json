@@ -1,14 +1,14 @@
 {
 	"mobile_crew_secrets_env": "Ambiente",
-	"mobile_crew_secrets_hint": "Um secret emprestado é lido pelo agente para um comando e termina com a tarefa. Os valores nunca são mostrados. Restaurar um secret revogado é feito no computador.",
+	"mobile_crew_secrets_hint": "Um segredo emprestado é lido pelo agente para um comando e termina com a tarefa. Os valores nunca são mostrados. Restaurar um segredo revogado é feito no computador.",
 	"mobile_crew_secrets_in_use": "{count} em uso",
 	"mobile_crew_secrets_inherited": "Do grupo",
 	"mobile_crew_secrets_lease": "Lease",
 	"mobile_crew_secrets_may_print": "Pode imprimir",
-	"mobile_crew_secrets_none": "Nenhum secret",
+	"mobile_crew_secrets_none": "Nenhum segredo",
 	"mobile_crew_secrets_revoke": "Revogar {name}",
 	"mobile_crew_secrets_revoke_confirm": "Revogar {name}? Os agentes não poderão mais lê-lo. O valor continua válido no provedor: troque-o lá.",
 	"mobile_crew_secrets_revoked": "Revogado",
-	"mobile_crew_secrets_title": "Secrets",
-	"mobile_crew_secrets_unsupported": "Este crew server ainda não tem leases de secrets."
+	"mobile_crew_secrets_title": "Segredos",
+	"mobile_crew_secrets_unsupported": "Este crew server ainda não tem leases de segredos."
 }

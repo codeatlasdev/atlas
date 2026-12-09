@@ -111,7 +111,11 @@ fn audit_failed(name: &str) -> Coded {
 }
 
 fn paused() -> Coded {
-    Coded::new(PAUSED, json!({}), "this crewmate is paused: no secret is handed out")
+    Coded::new(
+        PAUSED,
+        json!({}),
+        "this crewmate is paused: no secret is handed out",
+    )
 }
 
 /// How a read was made.
@@ -190,7 +194,9 @@ impl Broker {
         self.leases
             .lock()
             .iter()
-            .filter(|l| l.expires_at > now && l.scope == scope && l.holder == holder && l.name == name)
+            .filter(|l| {
+                l.expires_at > now && l.scope == scope && l.holder == holder && l.name == name
+            })
             .count()
     }
 
@@ -445,7 +451,10 @@ pub(crate) fn prompt_note(hub: &Hub, crewmate_id: &str) -> String {
                 one.push_str(&format!(" ({d})"));
             }
             if s.allow_print {
-                one.push_str(&format!(" [may be printed: {exe} crew secret get {}]", s.name));
+                one.push_str(&format!(
+                    " [may be printed: {exe} crew secret get {}]",
+                    s.name
+                ));
             }
             one
         })

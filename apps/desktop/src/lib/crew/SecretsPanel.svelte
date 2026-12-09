@@ -90,7 +90,7 @@
 	const remove = (r: SecretRow) =>
 		run(async () => {
 			if (!group) return;
-			const ok = await confirmDialog(m.crew_secrets_delete_confirm({ name: r.name }), {
+			const ok = await confirmDialog(m.crew_group_config_secret_remove_confirm({ name: r.name }), {
 				confirmLabel: m.common_action_remove(),
 				destructive: true,
 			});
@@ -133,8 +133,8 @@
 					{#if group}
 						<button
 							class="icon"
-							aria-label={m.crew_secrets_delete({ name: r.name })}
-							title={m.crew_secrets_delete({ name: r.name })}
+							aria-label={m.crew_group_config_secret_remove({ name: r.name })}
+							title={m.crew_group_config_secret_remove({ name: r.name })}
 							onclick={() => void remove(r)}
 						>
 							<Trash2 size={13} />
@@ -148,7 +148,7 @@
 
 {@render list(rows, true)}
 {#if !rows.length && !inherited.length}
-	<p class="hint">{m.crew_secrets_none()}</p>
+	<p class="hint">{m.crew_group_config_secrets_none()}</p>
 {/if}
 {#if inherited.length}
 	<h5>{m.crew_secrets_inherited()}</h5>
@@ -177,7 +177,7 @@
 	/>
 	<label class="check"><input type="checkbox" bind:checked={asEnv} /> {m.crew_secrets_env_option()}</label>
 	<label class="check"><input type="checkbox" bind:checked={allowPrint} /> {m.crew_secrets_print_option()}</label>
-	<Button size="sm" onclick={add} disabled={busy || !nameOk || !newValue}>{m.crew_secrets_set()}</Button>
+	<Button size="sm" onclick={add} disabled={busy || !nameOk || !newValue}>{m.crew_group_config_secret_set()}</Button>
 </div>
 
 <style>

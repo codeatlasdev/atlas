@@ -1,3 +1,5 @@
+//! (i18n: every message here is for `atlas crew secrets`, which prints its own; this flag is hidden and run over ssh.)
+//!
 //! `atlas hostd --crew-secrets ACTION`: list, revoke, restore or move the secrets of a crew, from a person's shell. `atlas
 //! crew secrets <ssh-target> …` runs this on the server as the crew user and prints what it answers: one JSON object,
 //! the reply of the hostd command the phone and the desktop send (`crewmate_secrets`, `group_secrets`,
@@ -20,6 +22,7 @@ pub(crate) fn request(
     let who = |key: bool| -> Result<Value> {
         let (scope, id) = owner
             .and_then(|o| o.split_once(':'))
+            // i18n-ignore: hidden flag run over ssh by `atlas crew secrets`, which words its own errors
             .ok_or_else(|| anyhow!("--secret-owner is crewmate:<id> or group:<id>"))?;
         match scope {
             "crewmate" => Ok(if key {
@@ -32,6 +35,7 @@ pub(crate) fn request(
             } else {
                 json!({"id": id})
             }),
+            // i18n-ignore: hidden flag run over ssh by `atlas crew secrets`, which words its own errors
             _ => bail!("--secret-owner is crewmate:<id> or group:<id>"),
         }
     };
@@ -41,6 +45,7 @@ pub(crate) fn request(
         }
         base
     };
+    // i18n-ignore: hidden flag run over ssh by `atlas crew secrets`, which words its own errors
     let name = || name.ok_or_else(|| anyhow!("--secret-name is required"));
     Ok(Some(match action {
         "list" => match owner {
@@ -62,11 +67,13 @@ pub(crate) fn request(
                 who(true)?,
                 json!({
                     "name": if all { "" } else { name()? },
+                    // i18n-ignore: hidden flag run over ssh by `atlas crew secrets`, which words its own errors
                     "mode": mode.ok_or_else(|| anyhow!("--secret-mode is required"))?,
                     "all": all,
                 }),
             ),
         ),
+        // i18n-ignore: hidden flag run over ssh by `atlas crew secrets`, which words its own errors
         other => bail!("unknown secrets action {other}"),
     }))
 }
@@ -81,6 +88,7 @@ pub(crate) async fn run(
 ) -> Result<()> {
     let c = HostClient::connect_dir(dir, "cli")
         .await
+        // i18n-ignore: hidden flag run over ssh by `atlas crew secrets`, which words its own errors
         .map_err(|_| anyhow!("hostd is not running in {}", dir.display()))?;
     let out = match request(action, owner, name, mode, all)? {
         Some((cmd, args)) => c.call(cmd, args).await?,
@@ -94,7 +102,9 @@ pub(crate) async fn run(
             {
                 let id = g["id"].as_str().unwrap_or_default();
                 let l = c.call("group_secrets", json!({"id": id})).await?;
-                owners.push(json!({"scope": "group", "id": id, "name": g["name"], "secrets": l["secrets"]}));
+                owners.push(
+                    json!({"scope": "group", "id": id, "name": g["name"], "secrets": l["secrets"]}),
+                );
             }
             for m in c.call("crewmate_list", json!({})).await?["crewmates"]
                 .as_array()

@@ -37,8 +37,8 @@ use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
 use super::group_config::{self, GroupDefaults};
-use super::secrets::{ENV_FILE, META_FILE, Meta, VAULT_FILE};
 use super::groups::{Group, MEMBERSHIP, normalize_projects, valid_id, valid_name};
+use super::secrets::{ENV_FILE, META_FILE, Meta, VAULT_FILE};
 use super::{CrewSettings, CrewStore, Crewmate, TriggerKind, now_s};
 use crate::paths;
 
@@ -410,9 +410,9 @@ pub fn export(
             VAULT_FILE,
             META_FILE,
         ]
-            .map(String::from)
-            .into_iter()
-            .chain(super::usage::rotated_names(&dir));
+        .map(String::from)
+        .into_iter()
+        .chain(super::usage::rotated_names(&dir));
         for file in files {
             if !is_exported(&file, with_secrets) {
                 continue;

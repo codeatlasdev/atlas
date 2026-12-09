@@ -21,18 +21,17 @@ struct Lease {
     expires_at: u64,
 }
 
-fn fetch(
-    env: &impl Fn(&str) -> Option<String>,
-    name: &str,
-    via: &str,
-) -> Result<Lease, String> {
+fn fetch(env: &impl Fn(&str) -> Option<String>, name: &str, via: &str) -> Result<Lease, String> {
     let ep = Endpoint::from_env(env)
         .ok_or("not running inside a crewmate task (no hostd endpoint in the environment)")?;
     let body = json!({"pane_key": ep.pane_key, "name": name, "via": via});
     // A held read waits for the owner: as long as an approval does.
     let v = ask_route(&ep, "secret", &body.to_string(), Duration::from_secs(1810))?;
     Ok(Lease {
-        value: v["value"].as_str().ok_or("hostd sent no value")?.to_string(),
+        value: v["value"]
+            .as_str()
+            .ok_or("hostd sent no value")?
+            .to_string(),
         id: v["lease"]["id"].as_str().unwrap_or_default().to_string(),
         expires_at: v["lease"]["expires_at"].as_u64().unwrap_or(0),
     })

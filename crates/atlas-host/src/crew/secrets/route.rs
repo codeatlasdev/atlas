@@ -36,7 +36,9 @@ pub(crate) async fn reply(hub: &Arc<Hub>, crewmate_id: &str, v: &Value) -> (&'st
     };
     let (Some(pane_key), Some(name), Some(via)) = (
         v["pane_key"].as_str(),
-        v["name"].as_str().filter(|n| !n.is_empty() && n.len() <= 256),
+        v["name"]
+            .as_str()
+            .filter(|n| !n.is_empty() && n.len() <= 256),
         v["via"].as_str().and_then(Via::parse),
     ) else {
         return bad("secret: needs pane_key, a name and via get or exec");

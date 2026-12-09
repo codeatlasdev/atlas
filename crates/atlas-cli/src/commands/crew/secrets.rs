@@ -63,7 +63,7 @@ impl AtlasCommand for SecretArgs {
                 for v in vars.iter().chain(names.iter()) {
                     match agent::parse_var(v) {
                         Some(p) => pairs.push(p),
-                        None => bail!("{v:?} is not VAR=NAME (letters, digits and underscores)"),
+                        None => bail!("{}", t!("cmd_crew_secrets_bad_var", value = v.as_str())),
                     }
                 }
                 agent::exec(&pairs, &command, std::io::stderr().lock(), env)
@@ -147,7 +147,10 @@ fn plain(s: &str, what: &str) -> Result<()> {
     {
         Ok(())
     } else {
-        bail!("{what} {s:?}: letters, digits, `_` and `-` only")
+        bail!(
+            "{}",
+            t!("cmd_crew_secrets_bad_name", what = what, value = s)
+        )
     }
 }
 
@@ -169,24 +172,25 @@ impl AtlasCommand for SecretsArgs {
     async fn run(self) -> Result<()> {
         let (action, who, name, mode, all) = match &self.action {
             SecretsAction::List { who } => ("list", who, None, None, false),
-            SecretsAction::Revoke { name, who } => ("revoke", who, Some(name.as_str()), None, false),
-            SecretsAction::Restore { name, who } => ("restore", who, Some(name.as_str()), None, false),
-            SecretsAction::Mode {
-                name,
-                all,
-                to,
-                who,
-            } => ("mode", who, name.as_deref(), Some(to.as_str()), *all),
+            SecretsAction::Revoke { name, who } => {
+                ("revoke", who, Some(name.as_str()), None, false)
+            }
+            SecretsAction::Restore { name, who } => {
+                ("restore", who, Some(name.as_str()), None, false)
+            }
+            SecretsAction::Mode { name, all, to, who } => {
+                ("mode", who, name.as_deref(), Some(to.as_str()), *all)
+            }
         };
         let owner = owner(who)?;
         if action != "list" && owner.is_none() {
-            bail!("name the owner: --crewmate <id> or --group <id>");
+            bail!("{}", t!("cmd_crew_secrets_need_owner"));
         }
         if let Some(n) = name {
             plain(n, "secret name")?;
         }
         if action == "mode" && name.is_none() && !all {
-            bail!("name the secret, or pass --all");
+            bail!("{}", t!("cmd_crew_secrets_need_name"));
         }
         let script = layout::secrets_script(action, owner.as_deref(), name, mode, all);
         let o = self.ssh.remote(&self.ssh_target).exec(&script).await?;
@@ -206,7 +210,7 @@ impl AtlasCommand for SecretsArgs {
             );
         }
         let reply: Value = serde_json::from_str(o.stdout.trim())
-            .with_context(|| format!("hostd answered: {}", o.stdout.trim()))?;
+            .with_context(|| t!("cmd_crew_secrets_bad_reply", reply = o.stdout.trim()))?;
         if self.json {
             println!("{}", serde_json::to_string_pretty(&reply)?);
             return Ok(());
@@ -224,16 +228,16 @@ fn rows(secrets: &Value) -> Vec<String> {
         .flatten()
         .map(|s| {
             let mode = if s["mode"] == "env" {
-                t!("cmd_crew_secret_mode_env")
+                t!("cmd_crew_secrets_mode_env")
             } else {
-                t!("cmd_crew_secret_mode_lease")
+                t!("cmd_crew_secrets_mode_lease")
             };
             let mut flags = Vec::new();
             if s["revoked"] == true {
-                flags.push(t!("cmd_crew_secret_revoked").to_string());
+                flags.push(t!("cmd_crew_secrets_flag_revoked").to_string());
             }
             if s["allow_print"] == true {
-                flags.push(t!("cmd_crew_secret_may_print").to_string());
+                flags.push(t!("cmd_crew_secrets_flag_may_print").to_string());
             }
             let flags = if flags.is_empty() {
                 String::new()

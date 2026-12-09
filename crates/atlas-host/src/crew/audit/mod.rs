@@ -301,9 +301,7 @@ impl Audit {
             entry.extend(f);
         }
         let mut entry = Value::Object(entry);
-        let secrets = crewmate
-            .map(|id| self.secrets(id))
-            .unwrap_or_default();
+        let secrets = crewmate.map(|id| self.secrets(id)).unwrap_or_default();
         redact::scrub(&mut entry, &secrets, &redact::hook_token(&self.base));
 
         let log = self.log(&path);

@@ -54,7 +54,7 @@ pub(crate) mod text;
 mod tools;
 mod wakes;
 
-pub(crate) use decide::{answer, cancel_card};
+pub(crate) use decide::{ALLOW, DENY, answer, cancel_card};
 pub(crate) use route::{child_ended, delegate, my_tasks, task_status};
 pub(crate) use tools::tool_schemas;
 pub(crate) use wakes::Wakes;

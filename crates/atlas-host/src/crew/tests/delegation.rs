@@ -51,10 +51,20 @@ struct Rig {
     plan: PathBuf,
     client: HostClient,
     hub: Arc<Hub>,
+    /// What Telegram was told, when the hostd has a bridge to a fake Bot API (`with_telegram`).
+    sent: Option<Arc<parking_lot::Mutex<Vec<String>>>>,
 }
 
 impl Rig {
     async fn new() -> Self {
+        Self::build(false).await
+    }
+
+    async fn with_telegram() -> Self {
+        Self::build(true).await
+    }
+
+    async fn build(telegram: bool) -> Self {
         let bin = lock_agent_bin().await;
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("hostd");
@@ -66,7 +76,15 @@ impl Rig {
             .replace("%PLAN%", &format!("'{}'", plan.display()));
         let engine = fake_agent(tmp.path(), "engine", &script);
         crate::crew::engine::set_test_engine_bin(Some(&engine.to_string_lossy()));
-        let client = daemon(&dir).await;
+        let (client, sent) = if telegram {
+            let (api, _paths, sent) = super::attachments::fake_telegram(json!([]), vec![], 0).await;
+            (
+                super::attachments::daemon_with_telegram(&dir, &api).await,
+                Some(sent),
+            )
+        } else {
+            (daemon(&dir).await, None)
+        };
         let hub = hub_of(&dir).await;
         Self {
             _bin: bin,
@@ -76,6 +94,7 @@ impl Rig {
             plan,
             client,
             hub,
+            sent,
         }
     }
 
@@ -1143,4 +1162,81 @@ impl Rig {
             Err(_) => vec![],
         }
     }
+}
+
+// ── Telegram ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+impl Rig {
+    /// The owner taps `data` under a message of the bot, in `chat` (42 is the linked one).
+    async fn tap(&self, chat: i64, data: &str) {
+        self.hub
+            .crew
+            .telegram
+            .handle_update(&json!({"callback_query": {
+                "message": {"chat": {"id": chat}, "message_id": 7}, "data": data}}))
+            .await;
+    }
+}
+
+// An owner who lives in Telegram is told about the held delegation with the request, and Allow and Deny do what the
+// card does in the app: the same answer, with the chat as the actor. A chat nobody linked decides nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_delegation_reaches_telegram_and_its_buttons_decide_it_as_the_chat() {
+    let r = Rig::with_telegram().await;
+    let (a, b) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    let parent = r.running(&a, |_| {});
+    let sent = r.sent.clone().unwrap();
+    let mut ids = vec![];
+    for objective in ["review PR 7", "review PR 8"] {
+        let told = r
+            .tool(
+                &a,
+                &parent,
+                "delegate",
+                json!({"to": &b, "objective": objective}),
+            )
+            .await
+            .unwrap();
+        ids.push(told["task"].as_str().unwrap().to_string());
+        let sent = sent.clone();
+        eventually("the message on Telegram", || {
+            let sent = sent.clone();
+            async move { sent.lock().iter().find(|m| m.contains(objective)).cloned() }
+        })
+        .await;
+    }
+    let told = sent
+        .lock()
+        .iter()
+        .find(|m| m.contains("PR 7"))
+        .cloned()
+        .unwrap();
+    assert!(
+        told.contains("Builder asked Reviewer") && told.contains("> review PR 7"),
+        "{told}"
+    );
+
+    // A chat nobody linked decides nothing.
+    r.tap(999, &format!("d:{}:a", ids[0])).await;
+    assert_eq!(r.task(&b, &ids[0]).await["state"], "waiting_action");
+
+    r.tap(42, &format!("d:{}:n", ids[0])).await;
+    let denied = r.task(&b, &ids[0]).await;
+    assert_eq!(
+        (denied["state"].clone(), denied["error_code"].clone()),
+        (json!("cancelled"), json!("crew.delegation.refused"))
+    );
+    r.tap(42, &format!("d:{}:a", ids[1])).await;
+    wait_task_state(&r.client, &b, &ids[1], "done", HANG).await;
+    let decided = r.audit(&b, "delegation_decided").await;
+    assert_eq!(decided.len(), 2, "{decided:?}");
+    assert!(
+        decided
+            .iter()
+            .all(|d| d["actor"]["device"] == "telegram:42"),
+        "{decided:?}"
+    );
 }

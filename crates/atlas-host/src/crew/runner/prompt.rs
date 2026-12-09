@@ -276,7 +276,14 @@ async fn prepare_work_dir(
         let Some(p) = p else {
             return Err("cancelled while the project was being checked out".into());
         };
-        let p = p.map_err(|e| format!("project prepare: {e}"))?;
+        let p = p.map_err(|e| {
+            hub.crew.audit.record(
+                Some(&crewmate.id),
+                "project_prepare_failed",
+                serde_json::json!({"task_id": task.id, "error": e}),
+            );
+            format!("project prepare: {e}")
+        })?;
 
         p.to_string_lossy().to_string()
     } else {

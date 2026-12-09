@@ -255,6 +255,30 @@ task_json "$CM" "$T" | jq -e '.error | tostring | length > 0' >/dev/null || fail
 echo "failed: $(task_json "$CM" "$T" | jq -r .error | head -n1)"
 wait_idle "$CM"
 
+# ── 3c. a hook call is the task that makes it (#951) ─────────────────────────────────────────────
+say "3c. hook calls are bound to their task: a sibling's pane key and an ended task's leftover are refused"
+atlas crew status "$TARGET" --port "$PORT" --json | jq -e '.hook_binding.active == true' >/dev/null ||
+  fail "atlas crew status --json does not say the hook binding is active: $(atlas crew status "$TARGET" --port "$PORT" --json | jq -c .hook_binding)"
+# An earlier task of the same crewmate stands for the sibling (the pane key names it; the helper is asked who is calling).
+SIBLING=$T
+T=$(send_task "$CM" "E2E_BIND $SIBLING")
+wait_task "$CM" "$T" "done" 60
+BIND=$(task_json "$CM" "$T" | jq -r .result)
+[[ $BIND == "bind own=204 sibling=403" ]] || fail "a task's own hook call must be served (204) and a sibling's pane key refused (403): $BIND"
+# The task has ended; its detached job now posts with the pane key of the task that is over.
+srv test -e "$DIRA/home/e2e-bind-go" && fail "the go file was there before the task ended"
+as_user "$CMUSER" touch "$DIRA/home/e2e-bind-go"
+leftover_answered() { srv test -s "$DIRA/home/e2e-bind-left"; }
+until_true 30 "the job the ended task left behind to post" leftover_answered
+LEFT=$(srv cat "$DIRA/home/e2e-bind-left")
+[[ $LEFT == 403 ]] || fail "what an ended task left behind was answered $LEFT, not 403"
+hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "hook_refused", limit: 20}')" |
+  jq -e '[.entries[].reason] | (index("other_task") != null) and (index("no_live_task") != null)' >/dev/null ||
+  fail "the audit does not hold hook_refused for the sibling and for the leftover: $(hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "hook_refused", limit: 20}')" | jq -c '[.entries[].reason]')"
+srv rm -f "$DIRA/home/e2e-bind-go" "$DIRA/home/e2e-bind-left"
+wait_idle "$CM"
+echo "hook binding: own call 204, a sibling's pane key 403, the leftover of an ended task 403 (audited), status says active"
+
 # ── 3. cancel ends the process tree (#290) ────────────────────────────────────────────────────────
 say "4. a hanging task: cancel ends it and everything it started (#290)"
 T=$(send_task "$CM" "E2E_HANG 31337")

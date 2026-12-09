@@ -141,7 +141,7 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
         HostCmd::GroupDelete { id } => delete(hub, &id),
         HostCmd::GroupPause { id } => change_status(hub, &id, Status::Paused, origin),
         HostCmd::GroupResume { id } => change_status(hub, &id, Status::Active, origin),
-        HostCmd::CrewmateSetGroup { id, group } => set_group(hub, &id, group.as_deref()),
+        HostCmd::CrewmateSetGroup { id, group } => set_group(hub, &id, group.as_deref(), origin),
         cmd @ (HostCmd::GroupInstructions { .. }
         | HostCmd::GroupInstructionsSet { .. }
         | HostCmd::GroupSecrets { .. }
@@ -237,14 +237,14 @@ fn update(
 /// `GroupDelete`: refused while the group has members (`crew.group.not_empty`).
 fn delete(hub: &Hub, id: &str) -> Result<Value, Failure> {
     let g = hub.crew.store.load_group(id).map_err(failure)?;
-    // The group's directory, and the teams in it, go with it; a team's policy file is elsewhere and goes too.
+    // The group's directory, and the teams in it, go with it; a team's policy file is elsewhere and stays (team ids are
+    // never reused: what is left binds nobody).
     let teams = hub.crew.store.list_teams(id);
     hub.crew.store.delete_group(id).map_err(|e| match e {
         GroupError::NotEmpty(members) => not_empty(id, &g.name, members).into(),
         e => failure(e),
     })?;
     for t in &teams {
-        super::org::forget_policy(hub, &t.id);
         hub.crew.audit.record(
             None,
             "team_deleted",
@@ -296,8 +296,13 @@ fn change_status(hub: &Hub, id: &str, to: Status, origin: &str) -> Result<Value,
 /// `CrewmateSetGroup`: `group` of `None` is the default group. Moving a crewmate into a paused group holds it at
 /// once (its running task is cancelled, error `paused`); moving it out of one lets its queue run, if its own
 /// status allows.
-fn set_group(hub: &Hub, id: &str, group: Option<&str>) -> Result<Value, Failure> {
+fn set_group(hub: &Hub, id: &str, group: Option<&str>, origin: &str) -> Result<Value, Failure> {
     let store = &hub.crew.store;
+    // A team is of one group: leaving the group leaves the team, and its rules stop binding. From a phone that is refused
+    // when the team has rules (`crew.org.policy_bound`).
+    if store.group_of(id).as_deref() != group {
+        super::org::leave_allowed(hub, id, origin)?;
+    }
     // A member's checkout and automations are inside its group's repositories: a move is no way around that.
     if let Some(g) = group {
         let g = store.load_group(g).map_err(failure)?;

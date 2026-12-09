@@ -1245,6 +1245,308 @@ fn org_commands_have_phone_scopes_and_the_pushes_they_reuse_reach_a_phone() {
     }
 }
 
+// ── what a phone may not undo, what a torn file does, what a client may not plant ──
+
+const PHONE: Option<&str> = Some("phone:n1");
+
+// The owner's team rules are the desktop's to unbind. A phone (`act`) puts a crewmate in a team, and takes one out of a team
+// that has no rules; it cannot take one out of a team that has rules or a budget, move it to another group, or delete the
+// team. The desktop can, and the file the team's rules were in stays on disk after the team is gone. Every one of these
+// changes is audited with who asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_cannot_unbind_a_teams_rules_and_a_deleted_teams_file_stays() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let g = group(&client, "Atlas").await;
+    let other = group(&client, "Other").await;
+    let (a, b) = (
+        member(&client, "Aria", &g).await,
+        member(&client, "Bo", &g).await,
+    );
+    let bound = team(&client, &g, "Bound").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let free = team(&client, &g, "Free").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "team", "id": bound, "rules": [deny("no-ship", &["make", "ship"])]}),
+        )
+        .await
+        .unwrap();
+    org_set(&client, &a, json!({"team": bound})).await.unwrap();
+    org_set(&client, &b, json!({"team": free})).await.unwrap();
+    let team_of = |id: &str| {
+        let id = id.to_string();
+        let client = &client;
+        async move { listed(client, &id).await["org"]["team"].clone() }
+    };
+
+    // Refused, each with the code and the team, and nothing moved.
+    let refusals = [
+        ("crewmate_org_set", json!({"id": a, "team": null})),
+        ("crewmate_org_set", json!({"id": a, "team": free})),
+        ("crewmate_set_group", json!({"id": a, "group": other})),
+        ("crewmate_set_group", json!({"id": a, "group": null})),
+        ("team_delete", json!({"id": bound})),
+    ];
+    for (cmd, args) in refusals {
+        let e = client.call_as(cmd, args.clone(), PHONE).await.unwrap_err();
+        assert_eq!(code_of(&e), "crew.org.policy_bound", "{cmd} {args}");
+        assert_eq!(json!(coded(&e).args), json!({"team": bound}), "{cmd}");
+    }
+    assert_eq!(team_of(&a).await, json!(bound));
+    assert_eq!(listed(&client, &a).await["group"], json!(g));
+
+    // What does not unbind anything passes from the phone: joining a team with rules, leaving one without, the same team,
+    // and anything else of the place.
+    client
+        .call_as("crewmate_org_set", json!({"id": b, "team": bound}), PHONE)
+        .await
+        .unwrap();
+    assert_eq!(team_of(&b).await, json!(bound));
+    client
+        .call_as(
+            "crewmate_org_set",
+            json!({"id": a, "team": bound, "reports_to": b}),
+            PHONE,
+        )
+        .await
+        .unwrap();
+    let e = client
+        .call_as("crewmate_org_set", json!({"id": b, "team": null}), PHONE)
+        .await
+        .unwrap_err();
+    assert_eq!(code_of(&e), "crew.org.policy_bound", "b is bound now too");
+    client
+        .call_as("team_delete", json!({"id": free}), PHONE)
+        .await
+        .unwrap();
+
+    // The desktop can: take both out, delete the team.
+    org_set(&client, &a, json!({"team": null})).await.unwrap();
+    org_set(&client, &b, json!({"team": null})).await.unwrap();
+    client
+        .call("team_delete", json!({"id": bound}))
+        .await
+        .unwrap();
+    let file = dir.join(format!("crew/policy/teams/{bound}.json"));
+    assert!(
+        file.exists(),
+        "the owner's rules stay on disk: team ids are never reused, so the file binds nobody"
+    );
+    assert!(
+        std::fs::read_to_string(&file).unwrap().contains("no-ship"),
+        "and they are the rules he wrote"
+    );
+
+    // Who asked is in the audit of every change of a place or a team.
+    let audit = client
+        .call("crew_audit", json!({"limit": 100}))
+        .await
+        .unwrap();
+    let entries = audit["entries"].as_array().unwrap();
+    let by = |kind: &str, pred: &dyn Fn(&Value) -> bool| -> Vec<String> {
+        entries
+            .iter()
+            .filter(|e| e["kind"] == kind && pred(e))
+            .map(|e| {
+                assert!(e["actor"].is_object(), "{e}");
+                e["by"].as_str().unwrap().to_string()
+            })
+            .collect()
+    };
+    let orgs = by("config_changed", &|e| e["field"] == "org");
+    assert!(orgs.contains(&"phone:n1".to_string()), "{orgs:?}");
+    assert!(orgs.contains(&"desktop".to_string()), "{orgs:?}");
+    assert_eq!(by("team_created", &|_| true), vec!["desktop", "desktop"]);
+    assert_eq!(
+        sorted(by("team_deleted", &|_| true)),
+        vec!["desktop", "phone:n1"]
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A file the team's rules are found through that cannot be read leaves the member's calls with the owner, like a policy
+// file that cannot be read: the rules might apply. The place is `org.json`, the membership, or the team's own file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_place_that_cannot_be_read_holds_the_members_calls() {
+    let rig = rig("claude", "bypass").await;
+    let client = &rig.client;
+    let g = group(client, "Atlas").await;
+    client
+        .call("crewmate_set_group", json!({"id": rig.id, "group": g}))
+        .await
+        .unwrap();
+    let t = team(client, &g, "Release").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    org_set(client, &rig.id, json!({"team": t})).await.unwrap();
+    client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "team", "id": t, "rules": [deny("no-ship", &["make", "ship"])]}),
+        )
+        .await
+        .unwrap();
+    let bash = |c: &str| json!({"command": c});
+    assert_eq!(
+        rig.decided("t0", "Bash", bash("make ship")).await["behavior"],
+        "deny"
+    );
+
+    let store = CrewStore::new(&rig.dir);
+    let me = store.crewmate_dir(&rig.id);
+    for (n, file) in [
+        me.join("org.json"),
+        me.join("group.json"),
+        rig.dir.join(format!("crew/groups/{g}/teams/{t}.json")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let good = std::fs::read(&file).unwrap();
+        std::fs::write(&file, "{ torn").unwrap();
+        let task = format!("t{}", n + 1);
+        // Not "no team, so allowed" (bypass), and not a deny it cannot know: a person is asked.
+        let (call, ev) = rig.held(&task, "Bash", bash("make ship")).await;
+        assert_eq!(ev["rule"]["id"], "policy.unreadable", "{file:?}: {ev}");
+        let policy = client
+            .call(
+                "crew_policy_get",
+                json!({"scope": "crewmate", "id": rig.id}),
+            )
+            .await
+            .unwrap();
+        assert!(policy["team_error"].is_string(), "{file:?}: {policy}");
+        rig.answer(&ev, false, None, Some("no")).await;
+        call.await.unwrap();
+        // Repaired, the rule binds again.
+        std::fs::write(&file, good).unwrap();
+        assert_eq!(
+            rig.decided(&task, "Bash", bash("make ship")).await["behavior"],
+            "deny",
+            "{file:?}"
+        );
+    }
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A client (and an archive) cannot write the keys a later hostd will read as its own: a charter's unknown keys are dropped
+// where it is set. What a later hostd wrote in its own files stays through hostd's own rewrites.
+#[tokio::test(flavor = "multi_thread")]
+async fn unknown_keys_from_a_client_are_dropped_and_those_a_later_hostd_wrote_stay() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let g = group(&client, "Atlas").await;
+    let a = member(&client, "Aria", &g).await;
+    let org_json = CrewStore::new(&dir).crewmate_dir(&a).join("org.json");
+
+    org_set(
+        &client,
+        &a,
+        json!({"charter": {"mission": "ship", "capabilities": ["root"], "lead": "x"}}),
+    )
+    .await
+    .unwrap();
+    let on_disk: Value = serde_json::from_slice(&std::fs::read(&org_json).unwrap()).unwrap();
+    assert_eq!(on_disk, json!({"charter": {"mission": "ship"}}));
+    assert_eq!(
+        listed(&client, &a).await["org"],
+        json!({"charter": {"mission": "ship"}})
+    );
+
+    // A file a later hostd wrote, with keys of its own: a rewrite by this hostd keeps them.
+    std::fs::write(
+        &org_json,
+        r#"{"charter":{"mission":"ship","capabilities":["docs"]},"future":{"a":1}}"#,
+    )
+    .unwrap();
+    let t = team(&client, &g, "Builders").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    org_set(&client, &a, json!({"team": t})).await.unwrap();
+    org_set(&client, &a, json!({"charter": {"mission": "ship it"}}))
+        .await
+        .unwrap();
+    let on_disk: Value = serde_json::from_slice(&std::fs::read(&org_json).unwrap()).unwrap();
+    assert_eq!(
+        on_disk,
+        json!({
+            "team": t,
+            "charter": {"mission": "ship it", "capabilities": ["docs"]},
+            "future": {"a": 1}
+        })
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// Two owner clients that write the crew's policy file at once both land: each reads the file, adds its own and writes it
+// back under one hold, so neither loads over the other's change.
+#[tokio::test(flavor = "multi_thread")]
+async fn concurrent_writers_of_the_crews_policy_file_all_land() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = std::sync::Arc::new(daemon(&dir).await);
+    let g = group(&client, "Atlas").await;
+    const N: usize = 12;
+    let mut managers = vec![];
+    for i in 0..N {
+        let m = member(&client, &format!("M{i}"), &g).await;
+        let r = member(&client, &format!("R{i}"), &g).await;
+        org_set(&client, &r, json!({"reports_to": m}))
+            .await
+            .unwrap();
+        managers.push(m);
+    }
+    let mut writers = tokio::task::JoinSet::new();
+    for (i, m) in managers.iter().enumerate() {
+        let (client, m) = (client.clone(), m.clone());
+        writers.spawn(async move {
+            if i % 2 == 0 {
+                client
+                    .call(
+                        "crewmate_org_allow_delegation",
+                        json!({"id": m, "to": "reports"}),
+                    )
+                    .await
+                    .unwrap();
+            } else {
+                // The crew's budget is another writer of the same file.
+                client
+                    .call(
+                        "crew_policy_set",
+                        json!({"scope": "crew", "budget": {"tasks_per_day": 100 + i}}),
+                    )
+                    .await
+                    .unwrap();
+            }
+        });
+    }
+    while let Some(done) = writers.join_next().await {
+        done.unwrap();
+    }
+    let policy = client
+        .call("crew_policy_get", json!({"scope": "crew"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        policy["delegation"]["rules"].as_array().unwrap().len(),
+        N / 2,
+        "every pair written by a writer is in the file: {policy}"
+    );
+    assert!(policy["budget"]["tasks_per_day"].is_number(), "{policy}");
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // ── the contract: Rust to every client (`testdata/crew/`), from the real output ──
 
 /// Ids and times are random: the fixture keeps the shape and the relations, with stable stand-ins.

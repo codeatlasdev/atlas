@@ -55,6 +55,7 @@
 	"hostd_wire_org_cycle": "Reply when the manager chosen would close a cycle of reporting (code crew.org.cycle)",
 	"hostd_wire_org_forbidden": "Reply when a crewmate's own connection tried to change teams or its place (code crew.org.forbidden)",
 	"hostd_wire_org_no_group": "Reply when a team is chosen for a crewmate that is in no group (code crew.org.no_group)",
+	"hostd_wire_org_policy_bound": "Reply when a phone tries to move a crewmate out of a team, or delete a team, that has policy rules or a budget (code crew.org.policy_bound)",
 	"hostd_wire_org_self": "Reply when a crewmate is chosen as its own manager (code crew.org.self)",
 	"hostd_wire_org_too_deep": "Reply when a change would make the chain of managers longer than hostd allows (code crew.org.too_deep)",
 	"hostd_wire_refused": "The terminal host (hostd) answered a request with a refusal instead of its data (code hostd.refused). {why} is its own word for it (unauthorized, hostd busy, too many clients), English, shown as is.",

@@ -1397,6 +1397,7 @@ impl From<Failure> for String {
 /// | `crew.org.self` | none | a crewmate cannot report to itself |
 /// | `crew.org.cycle` | `chain` (crewmate ids) | the manager chosen reports, through others, to this crewmate |
 /// | `crew.org.too_deep` | `max` | the change would make a chain of managers longer than `max` (8) |
+/// | `crew.org.policy_bound` | `team` | a phone asked to take a crewmate out of a team, or to delete a team, that has policy rules or a budget: the owner does that from the desktop |
 /// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
@@ -1437,6 +1438,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::org::SELF_REPORT,
     crate::crew::org::CYCLE,
     crate::crew::org::TOO_DEEP,
+    crate::crew::org::POLICY_BOUND,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -1715,6 +1717,7 @@ mod tests {
             crate::crew::org::self_report(),
             crate::crew::org::cycle(&["b".to_string(), "a".to_string(), "boss".to_string()]),
             crate::crew::org::too_deep(),
+            crate::crew::org::policy_bound("t-9f"),
         ];
         let errors: Vec<Value> = samples
             .iter()

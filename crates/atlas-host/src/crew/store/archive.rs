@@ -80,6 +80,10 @@ pub struct Manifest {
     /// The crew groups inside (format 2); absent in a format 1 archive.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<ManifestGroup>,
+    /// The teams inside (format 3) that had a policy file on the server that exported them. The files do not travel; this
+    /// is how an import says which teams arrive without their rules.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub teams_with_policy: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -154,6 +158,8 @@ pub struct ImportedTeam {
     pub old_id: String,
     pub new_id: String,
     pub name: String,
+    /// The team had a policy file where it was exported; its members arrive without those rules (the file does not travel).
+    pub had_policy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -336,6 +342,11 @@ pub fn export(
                 id: g.id.clone(),
                 name: g.name.clone(),
             })
+            .collect(),
+        teams_with_policy: teams
+            .iter()
+            .filter(|(_, t)| store.team_has_policy_file(&t.id))
+            .map(|(_, t)| t.id.clone())
             .collect(),
     };
     let mut b = tar::Builder::new(flate2::write::GzEncoder::new(
@@ -848,6 +859,7 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
         teams: planned_teams
             .into_iter()
             .map(|(old_id, _, t)| ImportedTeam {
+                had_policy: parsed.manifest.teams_with_policy.contains(&old_id),
                 old_id,
                 new_id: t.id,
                 name: t.name,

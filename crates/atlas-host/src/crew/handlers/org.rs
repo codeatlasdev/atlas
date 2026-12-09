@@ -23,6 +23,7 @@ pub const CROSS_GROUP: &str = "crew.org.cross_group";
 pub const SELF_REPORT: &str = "crew.org.self";
 pub const CYCLE: &str = "crew.org.cycle";
 pub const TOO_DEEP: &str = "crew.org.too_deep";
+pub const POLICY_BOUND: &str = "crew.org.policy_bound";
 
 /// A team or organization command from a crewmate's own connection: where a crewmate sits is the owner's to say, never
 /// its own (an agent can rename itself with `set_profile`; it cannot move itself).
@@ -32,6 +33,39 @@ pub(crate) fn forbidden() -> Coded {
         json!({}),
         "only the owner can change teams and where a crewmate sits",
     )
+}
+
+/// A phone is asked to unbind a team's rules (move a member out, delete the team): those are the owner's, from the desktop.
+pub(crate) fn policy_bound(team: &str) -> Coded {
+    Coded::new(
+        POLICY_BOUND,
+        json!({"team": team}),
+        format!("team {team} has policy rules or a budget: change this on the desktop"),
+    )
+}
+
+/// Whether team `team`'s policy file holds rules or a budget, or cannot be read (what binds its members is not for a phone
+/// to unbind).
+pub(crate) fn has_policy(hub: &Hub, team: &str) -> bool {
+    match hub.crew.policy.load(&Scope::Team(team.to_string())) {
+        policy::Loaded::Missing => false,
+        policy::Loaded::Ok(f) => !f.rules.is_empty() || f.budget.is_some(),
+        policy::Loaded::Unreadable(_) => true,
+    }
+}
+
+/// A phone leaving a team whose rules bind: refused. `team` is the team the crewmate is in now (a place that cannot be read
+/// is read as bound). The desktop, and a phone leaving a team without rules, pass.
+pub(crate) fn leave_allowed(hub: &Hub, crewmate: &str, origin: &str) -> Result<(), Failure> {
+    if !origin.starts_with("phone:") {
+        return Ok(());
+    }
+    match hub.crew.store.try_team_of(crewmate) {
+        Ok(None) => Ok(()),
+        Ok(Some(team)) if !has_policy(hub, &team) => Ok(()),
+        Ok(Some(team)) => Err(policy_bound(&team).into()),
+        Err(_) => Err(policy_bound("").into()),
+    }
 }
 
 pub(crate) fn team_not_found(id: &str) -> Coded {
@@ -154,14 +188,15 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
             group,
             name,
             mission,
-        } => team_create(hub, &group, &name, mission.as_deref()),
+        } => team_create(hub, &group, &name, mission.as_deref(), origin),
         HostCmd::TeamUpdate { id, name, mission } => team_update(
             hub,
             &id,
             name.as_deref(),
             mission.as_ref().map(Option::as_deref),
+            origin,
         ),
-        HostCmd::TeamDelete { id } => team_delete(hub, &id),
+        HostCmd::TeamDelete { id } => team_delete(hub, &id, origin),
         HostCmd::CrewmateOrgSet {
             id,
             team,
@@ -175,6 +210,7 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
                 reports_to,
                 charter,
             },
+            origin,
         ),
         HostCmd::CrewmateOrgAllowDelegation { id, to } => allow_delegation(hub, &id, &to, origin),
         _ => Err("not an organization command".into()),
@@ -186,6 +222,7 @@ fn team_create(
     group: &str,
     name: &str,
     mission: Option<&str>,
+    origin: &str,
 ) -> Result<Value, Failure> {
     let team = hub
         .crew
@@ -195,7 +232,7 @@ fn team_create(
     hub.crew.audit.record(
         None,
         "team_created",
-        json!({"id": team.id, "group": group, "name": team.name, "mission": team.mission}),
+        json!({"id": team.id, "group": group, "name": team.name, "mission": team.mission, "by": origin, "actor": Actor::from_origin(origin).to_value()}),
     );
     hub.broadcast(events::group_changed(group));
     Ok(team_json(hub, group, &team, &[]))
@@ -206,6 +243,7 @@ fn team_update(
     id: &str,
     name: Option<&str>,
     mission: Option<Option<&str>>,
+    origin: &str,
 ) -> Result<Value, Failure> {
     let (group, before, team) = hub
         .crew
@@ -220,7 +258,7 @@ fn team_update(
             hub.crew.audit.record(
                 None,
                 "team_updated",
-                json!({"id": id, "group": group, "field": field, "from": from, "to": to}),
+                json!({"id": id, "group": group, "field": field, "from": from, "to": to, "by": origin, "actor": Actor::from_origin(origin).to_value()}),
             );
         }
     }
@@ -229,37 +267,43 @@ fn team_update(
     Ok(team_json(hub, &group, &team, &members))
 }
 
-/// A team that has no members goes, with its policy file (a file left behind would apply to nobody, but it is not left).
-fn team_delete(hub: &Hub, id: &str) -> Result<Value, Failure> {
+/// A team that has no members goes. Its policy file stays on disk: team ids are never reused, so what is left binds nobody,
+/// and the owner's rules are not lost with a click (a phone may not delete a team that has them: `crew.org.policy_bound`).
+fn team_delete(hub: &Hub, id: &str, origin: &str) -> Result<Value, Failure> {
+    if origin.starts_with("phone:") && has_policy(hub, id) {
+        return Err(policy_bound(id).into());
+    }
     let (group, team) = hub.crew.store.delete_team(id).map_err(|e| match e {
         OrgError::TeamNotEmpty(members) => team_not_empty(id, members).into(),
         e => failure(e),
     })?;
-    forget_policy(hub, &team.id);
     hub.crew.audit.record(
         None,
         "team_deleted",
-        json!({"id": team.id, "group": group, "name": team.name}),
+        json!({"id": team.id, "group": group, "name": team.name, "by": origin, "actor": Actor::from_origin(origin).to_value()}),
     );
     hub.broadcast(events::group_changed(&group));
     Ok(json!({}))
 }
 
-/// The policy file of a team that is gone.
-pub(crate) fn forget_policy(hub: &Hub, team: &str) {
-    if let Err(e) = hub.crew.policy.remove(&Scope::Team(team.to_string())) {
-        // i18n-ignore: log
-        eprintln!("atlas crew: the policy of team {team} was not removed: {e}");
+fn org_set(hub: &Hub, id: &str, change: OrgChange, origin: &str) -> Result<Value, Failure> {
+    // A phone may put a crewmate in a team (more rules bind it), not take it out of one whose rules bind.
+    if let Some(to) = &change.team
+        && hub
+            .crew
+            .store
+            .try_team_of(id)
+            .as_ref()
+            .map_or(true, |now| now != to)
+    {
+        leave_allowed(hub, id, origin)?;
     }
-}
-
-fn org_set(hub: &Hub, id: &str, change: OrgChange) -> Result<Value, Failure> {
     let (before, after) = hub.crew.store.set_org(id, change).map_err(failure)?;
     if before != after {
         hub.crew.audit.record(
             Some(id),
             "config_changed",
-            json!({"field": "org", "from": before, "to": after}),
+            json!({"field": "org", "from": before, "to": after, "by": origin, "actor": Actor::from_origin(origin).to_value()}),
         );
         hub.broadcast(events::crewmate_updated(id));
         // Members of a team, and the graph, are read with the group.
@@ -315,6 +359,8 @@ fn allow_delegation(hub: &Hub, id: &str, to: &str, origin: &str) -> Result<Value
             return Err(bad(format!("to is reports or manager, not {other:?}")));
         }
     };
+    // Read, edited and written back under one hold (`PolicyStore::write_lock`).
+    let _write = hub.crew.policy.write_lock();
     let mut file = match hub.crew.policy.load(&Scope::Crew) {
         policy::Loaded::Ok(f) => f,
         // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)

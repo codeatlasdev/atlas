@@ -68,6 +68,7 @@
 	"hostd_wire_org_cycle": "Isso criaria um ciclo: o gestor já reporta, por meio de outros, a este crewmate.",
 	"hostd_wire_org_forbidden": "Só o dono pode mudar as equipes e o lugar de um crewmate.",
 	"hostd_wire_org_no_group": "Este crewmate não está em nenhum grupo. Crie um grupo para usar equipes e mova-o para lá.",
+	"hostd_wire_org_policy_bound": "Esta equipe tem regras de política ou um orçamento. Mude isso no desktop.",
 	"hostd_wire_org_self": "Um crewmate não pode reportar a si mesmo.",
 	"hostd_wire_org_too_deep": "Uma cadeia de gestores tem no máximo {max} níveis.",
 	"hostd_wire_refused": "hostd: {why}",

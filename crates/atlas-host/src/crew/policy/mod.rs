@@ -45,7 +45,10 @@
 //! **Fail closed.** A file that exists and cannot be used (unreadable, not JSON, an unknown field or version, a rule
 //! that does not check, larger than 256 KiB) holds every call it could have allowed: the verdict is a hold by the
 //! rule `policy.unreadable`, after the deny and hold rules that still read. `crew_policy_get` reports the error and
-//! a valid `crew_policy_set` repairs the file. A file of a project the crewmate is not on is not read.
+//! a valid `crew_policy_set` repairs the file. A file of a project the crewmate is not on is not read. A crewmate whose
+//! place cannot be read (its `org.json`, its group membership or its team's file, `CrewStore::try_team_of`) holds the same
+//! way: the rules of the team it may be in might apply. A team's file is never deleted by hostd (team ids are not reused,
+//! so the file left binds nobody and the owner's rules stay on disk).
 //!
 //! # For the next items
 //!
@@ -239,6 +242,8 @@ pub(crate) struct PolicyStore {
     /// the task starts (`crate::crew::profile`), dropped when it ends. Never written to disk: the repository
     /// is read again at the next task.
     repo: parking_lot::Mutex<std::collections::HashMap<String, std::sync::Arc<Vec<Rule>>>>,
+    /// Held by whoever reads a file and writes it back ([`PolicyStore::write_lock`]).
+    write: parking_lot::Mutex<()>,
 }
 
 impl PolicyStore {
@@ -247,7 +252,15 @@ impl PolicyStore {
             root: hostd_dir.join("crew").join(DIR),
             store: crate::crew::store::CrewStore::new(hostd_dir),
             repo: Default::default(),
+            write: Default::default(),
         }
+    }
+
+    /// Held across load, edit and save by every writer of a policy file: two owner clients (or the desktop and the phone's
+    /// relay) that write at once would otherwise each save what it loaded, and the second save would drop the first's
+    /// change, a deny rule among them. [`PolicyStore::save`] does not take it: the caller holds it for the whole edit.
+    pub(crate) fn write_lock(&self) -> parking_lot::MutexGuard<'_, ()> {
+        self.write.lock()
     }
 
     /// The rules `task`'s repository adds, until [`PolicyStore::forget_repo_rules`] (an empty list forgets them).
@@ -274,14 +287,6 @@ impl PolicyStore {
             )),
             Scope::Team(id) => self.root.join("teams").join(format!("{id}.json")),
             Scope::Crewmate(id) => self.root.join("crewmates").join(format!("{id}.json")),
-        }
-    }
-
-    /// Delete a file (a team's, when the team is deleted). A file that is not there is not an error.
-    pub(crate) fn remove(&self, scope: &Scope) -> std::io::Result<()> {
-        match std::fs::remove_file(self.path(scope)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
         }
     }
 
@@ -365,11 +370,11 @@ impl PolicyStore {
         let crew = section(Scope::Crew);
         // A crewmate id is checked like the verdict does: it names a file.
         if crate::crew::store::groups::valid_id(crewmate_id) {
-            let team = self
-                .store
-                .team_of(crewmate_id)
-                .map(|t| section(Scope::Team(t)))
-                .unwrap_or_default();
+            // A team that cannot be read limits nothing here: its members' calls wait under `policy.unreadable` (`files_for`).
+            let team = match self.store.try_team_of(crewmate_id) {
+                Ok(Some(t)) => section(Scope::Team(t)),
+                _ => Default::default(),
+            };
             crew.tightest(&team)
                 .tightest(&section(Scope::Crewmate(crewmate_id.to_string())))
         } else {
@@ -399,6 +404,7 @@ impl PolicyStore {
         &self,
         crewmate_id: &str,
     ) -> std::io::Result<Vec<String>> {
+        let _write = self.write_lock();
         let Loaded::Ok(mut file) = self.load(&Scope::Crew) else {
             return Ok(vec![]);
         };
@@ -481,19 +487,23 @@ impl PolicyStore {
     /// The files that apply to `who`, and what is wrong with the ones that cannot be used.
     fn files_for(&self, who: &Who) -> (Vec<(&'static str, rule::File)>, Vec<String>) {
         let mut scopes = vec![(Scope::Crew, "crew")];
+        let mut broken = vec![];
         if let Some(k) = who.project {
             scopes.push((Scope::Project(k.to_string()), "project"));
         }
         // A pane key is the agent's own text: an id that is not one names no file.
         if crate::crew::store::groups::valid_id(who.crewmate) {
-            // Only the team the crewmate is in now: a file of a team it left, or of one that is gone, binds nobody.
-            if let Some(team) = self.store.team_of(who.crewmate) {
-                scopes.push((Scope::Team(team), "team"));
+            // Only the team the crewmate is in now: a file of a team it left, or of one that is gone, binds nobody. Where
+            // the crewmate's place cannot be read, its team's rules might apply: the calls wait like for a policy file
+            // that cannot be read.
+            match self.store.try_team_of(who.crewmate) {
+                Ok(Some(team)) => scopes.push((Scope::Team(team), "team")),
+                Ok(None) => {}
+                Err(e) => broken.push(e),
             }
             scopes.push((Scope::Crewmate(who.crewmate.to_string()), "crewmate"));
         }
         let mut files = vec![];
-        let mut broken = vec![];
         for (scope, name) in scopes {
             match self.load(&scope) {
                 Loaded::Missing => {}

@@ -223,6 +223,8 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			const max = typeof args.max === "number" ? String(args.max) : undefined;
 			return max === undefined ? undefined : m.hostd_wire_org_too_deep({ max });
 		}
+		case "crew.org.policy_bound":
+			return m.hostd_wire_org_policy_bound();
 		default:
 			return undefined;
 	}

@@ -68,6 +68,7 @@
 	"hostd_wire_org_cycle": "That would make a loop: the manager already reports, through others, to this crewmate.",
 	"hostd_wire_org_forbidden": "Only the owner can change teams and where a crewmate sits.",
 	"hostd_wire_org_no_group": "This crewmate is in no group. Create a group to use teams, then move it in.",
+	"hostd_wire_org_policy_bound": "This team has policy rules or a budget. Change this on the desktop.",
 	"hostd_wire_org_self": "A crewmate cannot report to itself.",
 	"hostd_wire_org_too_deep": "A chain of managers is at most {max} long.",
 	"hostd_wire_refused": "hostd: {why}",

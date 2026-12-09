@@ -176,7 +176,8 @@ impl Charter {
             && self.extra.is_empty()
     }
 
-    /// The charter as stored: text trimmed, lengths checked, an empty charter is none.
+    /// The charter as stored: text trimmed, lengths checked, an empty charter is none. Keys this version does not know
+    /// are dropped: a client or an archive is no way to write what a later version will read as hostd's own.
     fn checked(self) -> Result<Option<Charter>, OrgError> {
         let mission = self
             .mission
@@ -208,7 +209,7 @@ impl Charter {
             mission,
             owns,
             escalation,
-            extra: self.extra,
+            extra: Default::default(),
         };
         Ok((!c.is_empty()).then_some(c))
     }
@@ -242,6 +243,8 @@ impl OrgFile {
             Some(c) => c.checked().map_err(|e| e.to_string())?,
             None => None,
         };
+        // Keys this version does not know are not carried in (`Charter::checked`).
+        f.extra.clear();
         Ok(f)
     }
 
@@ -271,6 +274,8 @@ impl Team {
             Some(m) => text("mission", &m, MAX_MISSION).map_err(|e| e.to_string())?,
             None => None,
         };
+        // Keys this version does not know are not carried in (`Charter::checked`).
+        t.extra.clear();
         Ok(t)
     }
 }
@@ -636,12 +641,54 @@ impl CrewStore {
     }
 
     /// The team a crewmate is in: the id its `org.json` names, if that team's file is in the crewmate's current group.
-    /// This is the one authorization question R3's team-scoped records ask, and what the policy reads for every call:
-    /// one small read when the crewmate has no team.
+    /// This is the one authorization question R3's team-scoped records ask: a file that cannot be read says no team
+    /// (the closed side for an access check). What a team's rules bind uses [`CrewStore::try_team_of`].
     pub fn team_of(&self, crewmate: &str) -> Option<String> {
-        let team = self.org_file_or_none(crewmate)?.team?;
-        let group = self.group_of(crewmate)?;
-        self.load_team_in(&group, &team).is_ok().then_some(team)
+        self.try_team_of(crewmate).ok().flatten()
+    }
+
+    /// [`CrewStore::team_of`] for what must not read "no team" when a file is torn: `Ok(None)` is no `org.json`, no team
+    /// in it, no group, or a team that is not in the group; `Err` is a file that exists and cannot be used (`org.json`,
+    /// the membership or the team's file), and the policy holds the member's calls for it. One small read when the
+    /// crewmate has no team: what the policy asks for every call.
+    pub fn try_team_of(&self, crewmate: &str) -> Result<Option<String>, String> {
+        let Some(team) = self
+            .read_org_file(crewmate)
+            .map_err(|e| e.to_string())?
+            .and_then(|f| f.team)
+        else {
+            return Ok(None);
+        };
+        let Some(group) = self
+            .membership_checked(crewmate)
+            .map_err(|e| e.to_string())?
+        else {
+            return Ok(None);
+        };
+        match self.load_group(&group) {
+            Ok(_) => {}
+            Err(GroupError::NotFound(_)) => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        }
+        match self.load_team_in(&group, &team) {
+            Ok(_) => Ok(Some(team)),
+            Err(OrgError::TeamNotFound(_)) => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Whether team `id` has a policy file on this server (`crew/policy/teams/<id>.json`): what an export records, so
+    /// an import can say which teams had rules (the files do not travel).
+    pub(crate) fn team_has_policy_file(&self, id: &str) -> bool {
+        // tree-access: hostd's own policy folder under the hostd dir
+        valid_id(id)
+            && self
+                .base
+                .join(super::DIR)
+                .join(crate::crew::policy::DIR)
+                .join("teams")
+                .join(format!("{id}.json"))
+                .is_file()
     }
 
     /// Members of `team`, sorted. Empty for a team that does not exist.
@@ -810,7 +857,10 @@ impl CrewStore {
             };
         }
         if let Some(c) = charter {
-            file.charter = c;
+            // What a newer hostd wrote beside the keys we know stays; the keys a client sent that we do not know never
+            // arrive (`Charter::checked`).
+            let kept = file.charter.take().map(|o| o.extra).unwrap_or_default();
+            file.charter = c.map(|c| Charter { extra: kept, ..c });
         }
 
         // Checked and written under the lock a delete takes: before the delete (and removed with the directory) or

@@ -1107,12 +1107,48 @@ fn a_group_with_teams_charters_and_edges_arrives_whole_and_without_the_team_poli
     let dst = CrewStore::new(t2.path());
     let report = archive::import(&dst, &bytes[..], false).unwrap();
     assert_eq!(report.teams.len(), 1);
+    assert!(
+        report.teams[0].had_policy,
+        "the team had a policy file where it was exported: the import says its members arrive without it"
+    );
     assert_eq!(dst.team_of("bbb").as_deref(), Some(team.as_str()));
     assert_eq!(dst.org_of("bbb"), src.org_of("bbb"));
     assert_eq!(dst.org_of("aaa"), src.org_of("aaa"));
     assert_eq!(dst.org_of("bbb").reports_to.as_deref(), Some("aaa"));
     assert_eq!(dst.list_teams(&alpha.id), src.list_teams(&alpha.id));
     assert!(!t2.path().join("crew/policy").exists());
+}
+
+// A team with no policy file says so too: only the teams that had rules are reported as having lost them.
+#[test]
+fn a_team_that_had_no_policy_is_not_reported_as_having_lost_one() {
+    let (t, src, alpha, team) = organized();
+    std::fs::remove_file(t.path().join(format!("crew/policy/teams/{team}.json"))).unwrap();
+    let bytes = export_groups(&src, &[], &[&alpha.id], false);
+    let t2 = tempfile::tempdir().unwrap();
+    let report = archive::import(&CrewStore::new(t2.path()), &bytes[..], false).unwrap();
+    assert_eq!(report.teams.len(), 1);
+    assert!(!report.teams[0].had_policy);
+}
+
+// Keys an archive carries that this version does not know are not stored: an archive is no way to write what a later hostd
+// will read as its own.
+#[test]
+fn unknown_keys_of_an_archive_are_not_stored() {
+    let org = super::org::OrgFile::from_archive(
+        br#"{"team":"t","charter":{"mission":"m","capabilities":["root"]},"lead":"x"}"#,
+    )
+    .unwrap();
+    let again = serde_json::to_value(&org).unwrap();
+    assert_eq!(again, json!({"team": "t", "charter": {"mission": "m"}}));
+    let team = super::org::Team::from_archive(
+        br#"{"id":"t","name":"Builders","created_at":1,"lead":"c1"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&team).unwrap(),
+        json!({"id": "t", "name": "Builders", "created_at": 1})
+    );
 }
 
 // With `--rename` every id changes: the crewmates, the group and the team. Edges and the team follow, so the graph is the

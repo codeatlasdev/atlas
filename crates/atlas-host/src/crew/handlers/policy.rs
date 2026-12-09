@@ -123,6 +123,10 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         // The policy of the team it is in, shown with its own: what binds it besides what its own file says. A team's
         // rules bind a hostd that has this field and no other (the docs say what a rollback does to them).
         reply["team"] = team_summary(hub, id);
+        // Its place cannot be read: its calls wait under `policy.unreadable` until the owner repairs the file.
+        if let Err(e) = hub.crew.store.try_team_of(id) {
+            reply["team_error"] = json!(e);
+        }
         // What is applied to it: the section with `ssh` filled in from the crewmate's triggers.
         if let Ok(c) = hub.crew.store.load_crewmate(id) {
             let spec = crate::crew::egress::spec_for(hub, &c, false);
@@ -139,8 +143,10 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
 /// The policy of the team crewmate `id` is in, as its settings show it: `{id, name, rules, budget, error?}`, `null`
 /// when it is in none.
 fn team_summary(hub: &Hub, crewmate: &str) -> Value {
-    let Some(team) = hub.crew.store.team_of(crewmate) else {
-        return Value::Null;
+    let team = match hub.crew.store.try_team_of(crewmate) {
+        Ok(Some(team)) => team,
+        // In none, or its place cannot be read (`reply` says so in `team_error`).
+        Ok(None) | Err(_) => return Value::Null,
     };
     let name = hub
         .crew
@@ -213,6 +219,8 @@ pub(crate) fn set(
     } = changes;
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
+    // The file is read, edited and written back under one hold: another writer's change is never loaded over.
+    let _write = hub.crew.policy.write_lock();
     if grant_ttl_minutes.is_some() && !matches!(scope, Scope::Crew) {
         return Err(invalid_argument(
             "grant_ttl_minutes",

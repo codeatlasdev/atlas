@@ -2,7 +2,7 @@
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
-import fixture from "../../../__fixtures__/crewmate_task_attachments.json" with { type: "json" };
+import fixture from "../../../../../../testdata/crew/crewmate_task_attachments.json" with { type: "json" };
 
 // The images of a task in the thread, against the real `TaskImages`, the real `hostCall` and the real piece-by-piece
 // fetch. Only the Tauri boundary is stubbed: `host_call` answers `crewmate_attachment` with what the Rust

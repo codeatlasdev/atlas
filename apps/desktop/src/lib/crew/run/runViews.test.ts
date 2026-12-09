@@ -6,11 +6,11 @@ import { join } from "node:path";
 import { tauriMock } from "../../../../test/tauri.ts";
 
 // The run events, the working strip and the attention list as a person sees them, against the real components, the
-// real `crew` store and the real hostd payloads (apps/mobile/test/fixtures, written by hostd's own tests): a headless
+// real `crew` store and the real hostd payloads (testdata/crew, written by hostd's own tests): a headless
 // claude task and a terminal task both show tool rows with their status; an attention entry clears when answered.
 // Only the Tauri boundary is stubbed: `host_call` answers from the fixtures and records every command.
 const fixture = (name) =>
-	JSON.parse(readFileSync(join(import.meta.dir, "../../../../../mobile/test/fixtures", name), "utf8"));
+	JSON.parse(readFileSync(join(import.meta.dir, "../../../../../../testdata/crew", name), "utf8"));
 const headless = fixture("crew_run_headless.json");
 const terminal = fixture("crew_run_terminal.json");
 const mixed = fixture("crew_attention_mixed.json");

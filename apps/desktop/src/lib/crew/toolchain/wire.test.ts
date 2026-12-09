@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/crew-toolchain.json" with { type: "json" };
+import fixture from "../../../../../../testdata/crew/crew_toolchain.json" with { type: "json" };
 import { missingParts, parseToolchainStatus } from "./wire.ts";
 
 // The fixture is what hostd's serializer wrote for `crew_toolchain_status` (`UPDATE_FIXTURES=1 cargo test -p atlas-host

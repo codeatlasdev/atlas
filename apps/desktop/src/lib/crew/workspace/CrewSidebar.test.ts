@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mockModule } from "../../../../test/mockModule.ts";
 import { tauriMock } from "../../../../test/tauri.ts";
 import { join } from "node:path";
-import fixture from "../../../__fixtures__/crew_groups.json" with { type: "json" };
+import fixture from "../../../../../../testdata/crew/crew_groups.json" with { type: "json" };
 
 // #804 acceptance, on the real sidebar: with two crew servers it lists crewmates by group, each group naming its
 // server, and a server with no groups looks as it always did. The crewmates and groups are what hostd's own

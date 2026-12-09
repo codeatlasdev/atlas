@@ -1,4 +1,4 @@
-// Contract: `crew_toolchain_status` as hostd really sends it (test/fixtures/crew_toolchain.json is written by hostd's
+// Contract: `crew_toolchain_status` as hostd really sends it (testdata/crew/crew_toolchain.json is written by hostd's
 // serializer: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::toolchain, never by hand). The phone reads it and
 // shows what each project's pin lacks; it installs nothing.
 import 'dart:convert';
@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:atlas_mobile/core/protocol/crew_toolchain.dart';
 
 final _fixture =
-    jsonDecode(File('test/fixtures/crew_toolchain.json').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/crew_toolchain.json').readAsStringSync())
         as Map<String, dynamic>;
 
 CrewToolchain _read(String key) =>

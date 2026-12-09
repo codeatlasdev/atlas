@@ -1,7 +1,7 @@
 /// `crew_toolchain_status`: the Rust toolchains of a crew server's shared home and what its projects pin that it lacks
 /// (#990). The phone only reads it (`read` scope): installing is the owner's, from a computer
 /// (`atlas crew toolchain sync`). The shape is hostd's: `test/crew_toolchain_contract_test.dart` reads its real reply as a
-/// fixture (`test/fixtures/crew_toolchain.json`). Plain Dart.
+/// fixture (`testdata/crew/crew_toolchain.json`). Plain Dart.
 library;
 
 /// One distinct pin (`rust-toolchain.toml`) of the crew's projects, and whether the shared home meets it.

@@ -1,7 +1,7 @@
 /**
  * The client half of `crew_toolchain_status` (#990): the Rust toolchains of a crew server's shared home and what its
  * projects pin that it lacks. Read defensively: a field an older hostd does not send reads as its default, an unknown
- * field is ignored. The shape is `apps/desktop/src/lib/__fixtures__/crew-toolchain.json`, written by hostd's serializer.
+ * field is ignored. The shape is `testdata/crew/crew_toolchain.json`, written by hostd's serializer.
  */
 
 /** What a project's pin lacks in the shared home. */

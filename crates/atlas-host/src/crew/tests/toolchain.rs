@@ -1,15 +1,12 @@
 //! `crew_toolchain_status` and `crew_toolchain_record` (#990) through a real hostd on a real spawn helper rig: what the
 //! shared Rust home holds, what the crew's projects pin that it lacks, the audit line of a sync, and the fixtures the
-//! desktop and the phone read (`UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::toolchain`).
-
-use std::path::Path;
+//! desktop and the phone read (`testdata/crew/crew_toolchain.json`, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::toolchain`).
 
 use serde_json::{Value, json};
 
 use super::fixture::{daemon, daemon_with};
 use super::guards::{crewmate_on, project};
 use super::profiles::install_toolchain;
-use super::voice::fixture;
 use crate::crew::spawn::testing::rig;
 
 const PIN: &str = "[toolchain]\nchannel = \"1.100.0\"\ncomponents = [\"rustfmt\", \"clippy\"]\ntargets = [\"aarch64-apple-darwin\"]\n";
@@ -109,17 +106,7 @@ async fn the_status_names_what_the_shared_home_holds_and_each_project_pin_it_lac
         "met": stable(met),
         "not_isolated": not_isolated,
     });
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fixture(
-        &root.join("apps/desktop/src/lib/__fixtures__/crew-toolchain.json"),
-        &value,
-        true,
-    );
-    fixture(
-        &root.join("apps/mobile/test/fixtures/crew_toolchain.json"),
-        &value,
-        false,
-    );
+    super::contract::check("crew_toolchain.json", &value);
 }
 
 // What `atlas crew toolchain sync` tells hostd after it installed: one audit line with what was installed. A name

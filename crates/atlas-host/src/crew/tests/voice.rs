@@ -323,31 +323,6 @@ async fn the_crews_replacements_extend_the_table_and_bad_rows_are_refused() {
 
 // ── a dictation, end to end, and the fixtures ────────────────────────────────
 
-pub(super) fn fixture(path: &Path, live: &Value, tabs: bool) {
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        let text = if tabs {
-            let mut buf = Vec::new();
-            let mut ser = serde_json::Serializer::with_formatter(
-                &mut buf,
-                serde_json::ser::PrettyFormatter::with_indent(b"\t"),
-            );
-            serde::Serialize::serialize(live, &mut ser).unwrap();
-            String::from_utf8(buf).unwrap() + "\n"
-        } else {
-            serde_json::to_string_pretty(live).unwrap() + "\n"
-        };
-        std::fs::write(path, text).unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_else(|_| {
-        panic!("{path:?} missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::voice")
-    }))
-    .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{path:?} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
-
 // The whole path of the issue: the desktop's recording (header with unknown sizes, pieces, a partial while it
 // records, the last piece) becomes text with the table applied, the engine named, hints from the crew; the audio
 // is gone; and every payload the apps parse is written from these real replies.
@@ -589,17 +564,7 @@ async fn the_voice_fixtures_are_real_replies() {
             "forbidden": crate::crew::voice::forbidden().wire(),
         },
     });
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fixture(
-        &root.join("apps/desktop/src/lib/__fixtures__/crew-voice.json"),
-        &value,
-        true,
-    );
-    fixture(
-        &root.join("apps/mobile/test/fixtures/crew_voice.json"),
-        &value,
-        false,
-    );
+    super::contract::check("crew_voice.json", &value);
     client.call("shutdown", json!({})).await.ok();
 }
 

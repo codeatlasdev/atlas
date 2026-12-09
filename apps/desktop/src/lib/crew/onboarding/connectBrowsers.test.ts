@@ -2,7 +2,7 @@
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
-import keyFixture from "../../__fixtures__/crew-key-lookup.json";
+import keyFixture from "../../../../../../testdata/crew/crew_key_lookup.json";
 
 // The crew-server install offers the capture browsers as an opt-in (off by default). Against the real `Onboarding`
 // and the real `ConnectStep`/`InstallChecklist`; only the Tauri boundary is stubbed, so what `crew_server_install`

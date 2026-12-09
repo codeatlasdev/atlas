@@ -2,10 +2,10 @@
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
-import fixture from "../../__fixtures__/crew-toolchain.json" with { type: "json" };
+import fixture from "../../../../../../testdata/crew/crew_toolchain.json" with { type: "json" };
 
 // A crew server's Rust toolchain row, against the real `ToolchainRow`, `CrewToolchain` and `hostCall`. Only the Tauri
-// boundary is stubbed: hostd answers `crew_toolchain_status` with what a real hostd wrote (`crew-toolchain.json`), and
+// boundary is stubbed: hostd answers `crew_toolchain_status` with what a real hostd wrote (`crew_toolchain.json`), and
 // the install streams lines on `crew://install-line`.
 type Call = { cmd: string; args: Record<string, unknown> };
 const calls: Call[] = [];

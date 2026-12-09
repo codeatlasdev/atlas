@@ -38,6 +38,11 @@ fn pin_machine(settings: &mut Value) {
     assert!(b["caps_sum"].is_u64(), "{b}");
     assert!(b["over"].is_boolean(), "{b}");
     *b = json!({"caps_sum": 3u64 << 30, "mem_total": 16u64 << 30, "over": false});
+    // The heavy budget follows the machine's memory too: what it computes on 16 GiB with 4 agents.
+    let h = &mut settings["heavy_memory"];
+    assert!(h["bytes"].is_u64() && h["applied"].is_boolean(), "{h}");
+    h["bytes"] = json!(13u64 << 30);
+    h["mem_total"] = json!(16u64 << 30);
 }
 
 #[tokio::test(flavor = "multi_thread")]

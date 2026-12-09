@@ -419,7 +419,11 @@ mod linux {
             let procs = OpenOptions::new()
                 .write(true)
                 .open(dir.join("cgroup.procs"))?;
-            let leaf = std::sync::Arc::new(Leaf { dir, procs });
+            let leaf = std::sync::Arc::new(Leaf {
+                dir,
+                procs,
+                ephemeral: false,
+            });
             leaves.insert(name, leaf.clone());
             Ok(leaf)
         }

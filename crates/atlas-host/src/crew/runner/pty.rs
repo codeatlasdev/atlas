@@ -323,9 +323,16 @@ async fn run_pty_inner(
         return (Err("cancelled before the agent started".into()), vec![]);
     }
 
-    // Wait for completion.
+    // Wait for completion, under the task's wall-time limit (`budget::wall`: it ends the agent through the session).
+    let wall = crate::crew::budget::wall::guard(
+        hub,
+        &crewmate.id,
+        &task.id,
+        task.run.budget.as_ref().and_then(|b| b.wall_minutes),
+    );
     let (outcome, steps) =
         wait_for_outcome(hub, agent_rx, &session, pane_key, &crewmate.id, task).await;
+    drop(wall);
 
     // Clean up session.
     hub.sessions.lock().remove(&pty_id);

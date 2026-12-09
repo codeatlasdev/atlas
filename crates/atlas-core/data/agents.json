@@ -22,7 +22,8 @@
     "sessions_dir": ".omp/agent/sessions",
     "install": "curl -fsSL https://omp.sh/install | sh",
     "key_env": "OPENROUTER_API_KEY",
-    "can_ask": true
+    "can_ask": true,
+    "reports_usd": true
   },
   {
     "id": "claude",
@@ -37,7 +38,8 @@
     "sessions_dir": ".claude/projects",
     "install": "curl -fsSL https://claude.ai/install.sh | bash",
     "key_env": "ANTHROPIC_API_KEY",
-    "can_ask": true
+    "can_ask": true,
+    "reports_usd": true
   },
   {
     "id": "codex",
@@ -62,7 +64,8 @@
     "sessions_dir": ".codex/sessions",
     "install": "npm_config_prefix=\"$HOME/.npm-global\" npm install -g @openai/codex",
     "key_env": "OPENAI_API_KEY",
-    "can_ask": false
+    "can_ask": false,
+    "reports_usd": false
   },
   {
     "id": "opencode",
@@ -77,6 +80,7 @@
     "sessions_dir": null,
     "install": "curl -fsSL https://opencode.ai/install | bash",
     "key_env": "OPENAI_API_KEY",
-    "can_ask": false
+    "can_ask": false,
+    "reports_usd": true
   }
 ]

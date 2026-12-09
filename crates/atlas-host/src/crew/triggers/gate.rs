@@ -13,7 +13,10 @@
 //! 3. **repo_outside_group**: a GitHub event of a repository outside the crewmate's group.
 //! 4. **cooldown** and 5. **rate**: `cooldown_s` since the trigger's latest task, `max_per_hour` tasks in the last
 //!    hour. Read from the task log (`CrewStore::trigger_fires`), so a restart does not forget them.
-//! 6. **cap**: the crewmate's queue already holds its cap of waiting tasks (`limits.json`, default 20). The start is
+//! 6. **budget**: the crewmate already used up a daily limit (`crew::budget`: tokens, cost or tasks per day). The start is
+//!    skipped, not parked: nothing is stored or queued (an interval would stack a card a minute), the audit says
+//!    `trigger_skipped {reason: "budget", limit, used, max}` and the owner is told once per crewmate per day.
+//! 7. **cap**: the crewmate's queue already holds its cap of waiting tasks (`limits.json`, default 20). The start is
 //!    dropped (`task_dropped`) and the owner gets one card (`TaskAction::Dropped`).
 //!
 //! Then the task is stored, `last_fired` is stamped and the task is queued. Every skip is one audit line,
@@ -180,6 +183,7 @@ pub(crate) enum Reason {
     Cooldown,
     Rate,
     Missed,
+    Budget,
     Cap,
     RepoOutsideGroup,
 }
@@ -191,6 +195,7 @@ impl Reason {
             Reason::Cooldown => "cooldown",
             Reason::Rate => "rate",
             Reason::Missed => "missed",
+            Reason::Budget => "budget",
             Reason::Cap => "cap",
             Reason::RepoOutsideGroup => "repo_outside_group",
         }
@@ -315,6 +320,14 @@ fn decide(
         && last_hour >= max as usize
     {
         return skip(Reason::Rate, json!({"max_per_hour": max}));
+    }
+
+    if let Some(stop) = crate::crew::budget::exhausted(hub, crewmate_id, now_s, None) {
+        crate::crew::budget::announce(hub, crewmate, "", &stop, now_s);
+        return skip(
+            Reason::Budget,
+            json!({"limit": stop.limit.name(), "used": stop.used, "max": stop.max, "day": stop.day}),
+        );
     }
 
     let cap = store.crewmate_limits(crewmate_id).queue_cap();

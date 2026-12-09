@@ -117,6 +117,9 @@
 				{#if tag}
 					<span class="role-tag">{tag}</span>
 				{/if}
+				{#if crewmate.over_budget}
+					<span class="status-tag" data-status="over-budget">{m.crew_budget_over()}</span>
+				{/if}
 				{#if status === "paused" || status === "archived"}
 					<span class="status-tag" data-status={status}>
 						{status === "paused" ? m.crew_status_paused() : m.crew_status_archived()}

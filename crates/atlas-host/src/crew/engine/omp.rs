@@ -175,8 +175,16 @@ async fn drive_rpc(
 
     let mut reply = String::new();
     let mut session_file: Option<String> = None;
-    let mut input_tokens: Option<u64> = None;
-    let mut output_tokens: Option<u64> = None;
+    // What each model call of the turn used, added up: one turn is several calls (a tool call and the answer after it).
+    let mut usage = UsageRecord {
+        model: None,
+        input_tokens: None,
+        output_tokens: None,
+        cache_read: None,
+        cache_write: None,
+        cost_usd: None,
+        duration_ms: None,
+    };
     let mut prompt_done = false;
 
     while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
@@ -223,17 +231,10 @@ async fn drive_rpc(
                     }
                 }
             }
-            Some("message_end") => {
-                if let Some(u) = val.get("usage") {
-                    input_tokens = u
-                        .get("input_tokens")
-                        .and_then(|v| v.as_u64())
-                        .or(input_tokens);
-                    output_tokens = u
-                        .get("output_tokens")
-                        .and_then(|v| v.as_u64())
-                        .or(output_tokens);
-                }
+            // The usage of a model call is on the assistant's message (`message.usage`, recorded in
+            // `testdata/omp.jsonl`): `input`, `output`, `cacheRead`, `cacheWrite` and `cost.total` in US dollars.
+            Some("message_end") if val["message"]["role"] == "assistant" => {
+                add_usage(&mut usage, &val["message"]);
             }
             Some("prompt_result") if val.get("id").and_then(|v| v.as_str()) == Some("r1") => {
                 prompt_done = true;
@@ -263,22 +264,34 @@ async fn drive_rpc(
         }
     }
 
-    let usage = if input_tokens.is_some() || output_tokens.is_some() {
-        Some(UsageRecord {
-            model: None,
-            input_tokens,
-            output_tokens,
-            cache_read: None,
-            cache_write: None,
-            cost_usd: None,
-            duration_ms: None,
-        })
-    } else {
-        None
-    };
+    let usage = (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage);
 
     Ok((reply, session_file, usage))
 }
+/// Add the usage of the model call `message` (an assistant `message_end`) to the turn's `usage`. A field the message
+/// does not carry leaves the total as it was; a message with no `usage` adds nothing.
+fn add_usage(usage: &mut UsageRecord, message: &Value) {
+    let u = &message["usage"];
+    if !u.is_object() {
+        return;
+    }
+    let add = |total: &mut Option<u64>, n: Option<u64>| {
+        if let Some(n) = n {
+            *total = Some(total.unwrap_or(0).saturating_add(n));
+        }
+    };
+    add(&mut usage.input_tokens, u["input"].as_u64());
+    add(&mut usage.output_tokens, u["output"].as_u64());
+    add(&mut usage.cache_read, u["cacheRead"].as_u64());
+    add(&mut usage.cache_write, u["cacheWrite"].as_u64());
+    if let Some(c) = u["cost"]["total"].as_f64() {
+        usage.cost_usd = Some(usage.cost_usd.unwrap_or(0.0) + c);
+    }
+    if let Some(m) = message["model"].as_str() {
+        usage.model = Some(m.to_string());
+    }
+}
+
 /// The extension package omp loads with `--extension`: `<crewmate_dir>/omp-atlas/`, whose `package.json` names the
 /// approval extension (`../omp-approval.ts`, written by [`write_approval_extension`]) and whose `.mcp.json` is the
 /// atlas MCP server ([`McpServer::omp_json`]). omp reads the MCP servers of an extension package from that file; a

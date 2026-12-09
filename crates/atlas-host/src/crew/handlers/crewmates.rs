@@ -247,6 +247,14 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         if crate::crew::runner::unattended::warns(hub, &b) {
             v["unattended_engine"] = json!(true);
         }
+        // What it may spend per day and per task, what it used today, and whether a daily limit is used up
+        // (`over_budget`); absent for a crewmate nothing limits (`crew::budget`, #692).
+        if let Some(budget) = crate::crew::budget::list_value(hub, &b, crate::crew::budget::now()) {
+            if budget["over"].as_array().is_some_and(|o| !o.is_empty()) {
+                v["over_budget"] = json!(true);
+            }
+            v["budget"] = budget;
+        }
         // A warning for clients: this crewmate's omp cannot be told to load only hostd's MCP server, so a user-level
         // `atlas mcp` may add the project tools unscoped (`runner::exclusive`). Absent until its omp was asked.
         if crate::crew::runner::engine_mcp_not_exclusive(hub, &b) {

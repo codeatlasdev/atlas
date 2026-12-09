@@ -52,6 +52,15 @@
     "dropped": 3
   },
   {
+    "kind": "budget",
+    "limit": "tokens_per_day",
+    "used": 2150000.0,
+    "max": 2000000.0,
+    "day": "2026-03-02",
+    "code": "crew.budget.reached",
+    "reason": "the daily budget (tokens_per_day) is used up: 2150000 of 2000000 tokens on 2026-03-02. Raise it for today to go on, or stop the task."
+  },
+  {
     "kind": "uncertain_call",
     "reason": "outcome_unknown",
     "calls": [

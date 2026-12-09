@@ -87,6 +87,8 @@ pub(crate) struct CrewHub {
     pub(crate) notifier: super::notify::Notifier,
     /// The dev environment of each running task whose repository has a profile (`devenv`).
     pub(crate) devenv: super::devenv::Devenv,
+    /// The counters of today per crewmate and the wall time of running tasks (`budget`).
+    pub(crate) budget: super::budget::Ledger,
 }
 
 impl CrewHub {
@@ -130,6 +132,7 @@ impl CrewHub {
             policy: super::policy::PolicyStore::new(dir),
             notifier: Default::default(),
             devenv: Default::default(),
+            budget: Default::default(),
         })
     }
 

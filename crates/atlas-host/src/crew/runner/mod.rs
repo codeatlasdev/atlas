@@ -16,6 +16,7 @@
 //! | `profile`      | the project's `.atlas/crew.yaml`: toolchain check, rules, prompt  |
 //! | `review`       | the review of a task: branch, PR, files, gate, captures           |
 //! | `action`       | `ATLAS_ACTION` lines: parse, park, wait for the answer            |
+//! | `budget`       | a daily limit used up: park on the budget card, wait, resume or stop |
 //! | `github`       | GitHub login a project needs                                      |
 //! | `reporting`    | a GitHub task's reply comment: posted, edited, finished           |
 //! | `slots`        | how many agents run at once on the server                          |
@@ -26,6 +27,7 @@
 //! | `testing`      | test-only overrides                                               |
 
 mod action;
+mod budget;
 mod conversation;
 mod exclusive;
 mod gate;
@@ -333,27 +335,32 @@ pub(crate) fn cancel_with(
         audit_task(hub, crewmate_id, "task_finished", t);
     });
 
-    // Kill the pty if the task is currently running; an engine turn has no pty, its handle ends the
-    // turn's process tree instead.
     if is_running {
-        if let Some(cancel) = hub.crew.turn_cancels.lock().get(task_id) {
-            cancel.fire();
-        }
-        let pane_key = pane::key(crewmate_id, task_id);
-        let sessions: Vec<Arc<Session>> = hub.sessions.lock().values().cloned().collect();
-        if let Some(s) = sessions
-            .into_iter()
-            .find(|s| s.meta.scope.pane_key.as_deref() == Some(&pane_key) && s.exited().is_none())
-        {
-            let s = s.clone();
-            tokio::spawn(async move { s.kill().await });
-        }
+        kill_running(hub, crewmate_id, task_id);
     }
 
     // Wake any action or github-connect waiter for this task.
     hub.crew.notify_github_connected(); // wakes github_connect waiters (they check cancel state)
     hub.crew.cancel_action(task_id); // drops action waiter sender → receiver gets Err
     Ok(())
+}
+
+/// End the process of a running task: the process group of the engine turn it is in (its handle), or the terminal
+/// session of its pane. Only what the runner started for this task: a cancel, a pause and a budget's wall limit all end
+/// a task's agent here, never by a port or a name.
+pub(crate) fn kill_running(hub: &Hub, crewmate_id: &str, task_id: &str) {
+    // An engine turn has no pty, its handle ends the turn's process tree instead.
+    if let Some(cancel) = hub.crew.turn_cancels.lock().get(task_id) {
+        cancel.fire();
+    }
+    let pane_key = pane::key(crewmate_id, task_id);
+    let sessions: Vec<Arc<Session>> = hub.sessions.lock().values().cloned().collect();
+    if let Some(s) = sessions
+        .into_iter()
+        .find(|s| s.meta.scope.pane_key.as_deref() == Some(&pane_key) && s.exited().is_none())
+    {
+        tokio::spawn(async move { s.kill().await });
+    }
 }
 
 // ─── worker loop ─────────────────────────────────────────────────────────────
@@ -460,6 +467,10 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
         return;
     }
     if !unattended::admit(hub, crewmate, &mut task).await {
+        return;
+    }
+    // A daily budget that is used up holds the task before it starts (`budget`); every origin, the owner's included.
+    if !budget::admit(hub, crewmate, &mut task).await {
         return;
     }
     if !exclusive::admit(hub, crewmate, &mut task).await {

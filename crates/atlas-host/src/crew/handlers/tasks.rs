@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::super::attachments::{self, Sent};
+use super::super::budget;
 use super::super::store::receipts::Done;
 use super::super::store::{AskAnswer, Task, TaskAction, TaskState, Trigger, WaitingOn};
 use super::super::{events, now_s, runner, triggers};
@@ -175,6 +176,40 @@ pub(crate) fn cancel(
     Ok(json!({}))
 }
 
+/// `CrewmateBudgetRaise`: "raise for today" without a card. The tasks parked on a budget card go on (`budget::raise`).
+pub(crate) fn budget_raise(
+    hub: &Hub,
+    id: String,
+    command_id: Option<&str>,
+    origin: &str,
+) -> Result<Value, String> {
+    if origin.starts_with("crewmate:") {
+        return Err("only the owner can raise a budget".into());
+    }
+    if hub.crew.store.load_crewmate(&id).is_err() {
+        return Err(format!("crewmate {id} not found"));
+    }
+    let raised = hub
+        .crew
+        .store
+        .once(&id, command_id, "crewmate_budget_raise", || {
+            let raised = budget::raise(
+                hub,
+                &id,
+                budget::now(),
+                &crate::crew::actor::Actor::from_origin(origin),
+                origin,
+            );
+            let list: Vec<Value> = raised
+                .iter()
+                .map(|r| json!({"limit": r.limit.name(), "from": r.from, "to": r.to}))
+                .collect();
+            Ok::<_, String>((list, id.clone()))
+        })?;
+    // A repeat does not raise again: it says nothing was raised this time.
+    Ok(json!({"raised": match raised { Done::Acted(l) => l, Done::Repeat(_) => vec![] }}))
+}
+
 /// `CrewmateAnswer`
 pub(crate) fn answer(
     hub: &Hub,
@@ -251,7 +286,8 @@ fn answer_ask(
 }
 
 /// `CrewmateActionAnswer`. A repeat of the same `command_id` is answered like the first, and the task is not
-/// resumed again (its images, sent again, are dropped).
+/// resumed again (its images, sent again, are dropped). `origin` is who answers (`Hub::origin_of`): a budget raise
+/// is audited with it.
 pub(crate) fn action_answer(
     hub: &Hub,
     id: String,
@@ -259,12 +295,14 @@ pub(crate) fn action_answer(
     value: String,
     images: Vec<Sent>,
     command_id: Option<&str>,
+    origin: &str,
 ) -> Result<Value, String> {
     let first = hub
         .crew
         .store
         .once(&id, command_id, "crewmate_action_answer", || {
-            answer_action_card(hub, &id, &task_id, value, &images).map(|()| ((), task_id.clone()))
+            answer_action_card(hub, &id, &task_id, value, &images, origin)
+                .map(|()| ((), task_id.clone()))
         })?;
     if matches!(first, Done::Repeat(_)) {
         attachments::discard_uploads(&hub.crew.store, &id, &images);
@@ -278,6 +316,7 @@ fn answer_action_card(
     task_id: &str,
     value: String,
     images: &[Sent],
+    origin: &str,
 ) -> Result<(), String> {
     let tasks = hub.crew.store.read_tasks(id, usize::MAX);
     let Some(task) = tasks
@@ -393,6 +432,26 @@ fn answer_action_card(
             }
             deliver_action(hub, task_id, value)?;
         }
+        Some(TaskAction::Budget { .. }) => match value.as_str() {
+            // The raise wakes this task and every other of the crewmate parked on a budget card (`budget::raise`).
+            budget::RAISE => {
+                budget::raise(
+                    hub,
+                    id,
+                    budget::now(),
+                    &crate::crew::actor::Actor::from_origin(origin),
+                    origin,
+                );
+            }
+            budget::STOP => deliver_action(hub, task_id, value)?,
+            _ => {
+                return Err(format!(
+                    "this card is answered with \"{}\" or \"{}\"",
+                    budget::RAISE,
+                    budget::STOP
+                ));
+            }
+        },
         Some(TaskAction::AddTrigger {
             trigger: trigger_kind,
             prompt: trigger_prompt,

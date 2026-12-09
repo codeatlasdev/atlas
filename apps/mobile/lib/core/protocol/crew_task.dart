@@ -24,6 +24,7 @@ class TaskAction {
     'uncertain_call',
     'unattended_engine',
     'dropped',
+    'budget',
   };
 
   bool get known => knownKinds.contains(kind);
@@ -40,6 +41,12 @@ class TaskAction {
   /// For `dropped` actions: the queue cap that was reached and how many automatic starts were dropped.
   int get cap => (data['cap'] as num?)?.toInt() ?? 0;
   int get dropped => (data['dropped'] as num?)?.toInt() ?? 0;
+
+  /// For `budget` actions: the daily limit that is used up (`tokens_per_day`, `usd_per_day`, `tasks_per_day`), what is
+  /// used and what it allows today, in that limit's unit (tokens, US dollars, tasks).
+  String get limit => data['limit'] as String? ?? '';
+  double get used => (data['used'] as num?)?.toDouble() ?? 0;
+  double get max => (data['max'] as num?)?.toDouble() ?? 0;
 
   /// For `refused` actions: why Atlas's guards refused the work.
   List<String> get reasons =>
@@ -205,6 +212,13 @@ class CrewmateTask {
   final String? pane;
   final String? result;
   final String? error;
+
+  /// The stable name of [error] when hostd ended the task itself (`crew.budget.wall_time`, `crew.budget.stopped`): the
+  /// app words it in its own language ([taskErrorText]).
+  final String? errorCode;
+
+  /// The wall-time limit the task ran under (`run.budget.wall_minutes`), for the sentence of `crew.budget.wall_time`.
+  final int? wallMinutes;
   final int? startedAt;
   final int? finishedAt;
   final List<CrewmateStep> steps;
@@ -261,6 +275,8 @@ class CrewmateTask {
     this.pane,
     this.result,
     this.error,
+    this.errorCode,
+    this.wallMinutes,
     this.startedAt,
     this.finishedAt,
     this.steps = const [],
@@ -318,6 +334,9 @@ class CrewmateTask {
     pane: j['pane'] as String?,
     result: j['result'] as String?,
     error: j['error'] as String?,
+    errorCode: j['error_code'] as String?,
+    wallMinutes:
+        ((j['run'] as Map?)?['budget'] as Map?)?['wall_minutes'] as int?,
     startedAt: (j['started_at'] as num?)?.toInt(),
     finishedAt: (j['finished_at'] as num?)?.toInt(),
     steps: [

@@ -23,7 +23,8 @@ pub struct Run {
     /// What the task is blocked on right now; absent when it is not (or while it simply runs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_on: Option<WaitingOn>,
-    /// What the task may spend. Nothing enforces it yet; the field is where a limit will be kept.
+    /// What the task may spend. `wall_minutes` is enforced (the stricter of it and the crew's `wall_minutes_per_task`,
+    /// `crew::budget`); `tokens` is where W2's carve of a parent's budget will be kept, and nothing enforces it yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<Budget>,
 }
@@ -116,6 +117,14 @@ impl WaitingOn {
         WaitingOn {
             kind: WaitKind::Input,
             reference: ask_id.to_string(),
+        }
+    }
+
+    /// Parked on a budget card: `limit` is the one that was hit (`tokens_per_day`, `usd_per_day`, `tasks_per_day`).
+    pub fn budget(limit: &str) -> WaitingOn {
+        WaitingOn {
+            kind: WaitKind::Budget,
+            reference: limit.to_string(),
         }
     }
 }

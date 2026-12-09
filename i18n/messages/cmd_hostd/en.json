@@ -15,6 +15,22 @@
 			}
 		}
 	],
+	"cmd_hostd_budget_stopped": "Stopped on its budget card: the daily budget was used up.",
+	"cmd_hostd_budget_wall_time": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "Stopped: the task ran for its limit of {minutes} minute (wall_minutes_per_task).",
+				"minutesPlural=*": "Stopped: the task ran for its limit of {minutes} minutes (wall_minutes_per_task)."
+			}
+		}
+	],
 	"cmd_hostd_check_fix": "Fix:",
 	"cmd_hostd_check_fix_asks": "asks first",
 	"cmd_hostd_check_fix_asks_ends": "asks first; ends the terminals above",

@@ -9,6 +9,7 @@
 	import type { Component } from "svelte";
 	import type { Crewmate, CrewmateTask } from "#lib/crew.ts";
 	import { queuedLabel } from "#lib/crew/board/boardText.ts";
+	import { STOPPED, taskError } from "#lib/crew/budget.ts";
 	import CrewTyping from "#lib/crew/CrewTyping.svelte";
 	import type { CrewmateLook } from "#lib/crew/look.ts";
 	import { msgIn, msgOut } from "#lib/crew/motion.ts";
@@ -149,7 +150,7 @@
 		<div class="msg-in" class:group-start={groupStart} in:msgIn>
 			<div class="msg-in-body">
 				<TaskWork steps={t.steps ?? []} title={t.title} running={false} />
-				<div class="bubble in error ca-selectable">{t.error ?? m.crew_chat_task_message_failed()}</div>
+				<div class="bubble in error ca-selectable">{taskError(t) ?? m.crew_chat_task_message_failed()}</div>
 				{#if t.review}<TaskReview review={t.review} />{/if}
 			</div>
 		</div>
@@ -157,7 +158,10 @@
 		<div class="msg-in" class:group-start={groupStart} in:msgIn>
 			<div class="msg-in-body">
 				<TaskWork steps={t.steps ?? []} title={t.title} running={false} />
-				<div class="task-note"><X size={12} aria-hidden="true" /> {m.crew_chat_task_message_cancelled()}</div>
+				<div class="task-note">
+					<X size={12} aria-hidden="true" />
+					{t.error_code === STOPPED ? taskError(t) : m.crew_chat_task_message_cancelled()}
+				</div>
 				{#if t.review}<TaskReview review={t.review} />{/if}
 			</div>
 		</div>

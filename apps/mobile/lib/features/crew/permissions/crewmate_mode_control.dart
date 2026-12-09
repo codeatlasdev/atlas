@@ -89,6 +89,25 @@ class _CrewmateModeControlState extends ConsumerState<CrewmateModeControl> {
               ? l.mobile_crew_unattended_warning
               : l.mobile_crew_mode_no_channel,
         ),
+        // A dollar limit on a crewmate that records no cost never stops it: said where its settings are.
+        if (crewmate.budget?.usdLimitIsInert ?? false)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.sm),
+            child: Text(
+              l.mobile_crew_budget_usd_not_reported,
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: c.muted),
+            ),
+          ),
+        if (crewmate.overBudget)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.sm),
+            child: Text(
+              l.mobile_crew_budget_over_hint,
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: c.warning),
+            ),
+          ),
         if (crewmate.engineMcpNotExclusive)
           Padding(
             padding: const EdgeInsets.only(top: Space.sm),

@@ -22,6 +22,8 @@
 //!   docs of [`super`]), so a newer file never runs under a hostd that would misread it.
 //! * `notify`: who hears what, read from the crew's file only (`crew.json`); the section is described in
 //!   [`crate::crew::notify::policy`]. Left out, every default applies.
+//! * `budget`: what a crewmate may spend, read from the crew's file and from a crewmate's (the narrower of each
+//!   field wins); the section is described in [`crate::crew::budget`]. Left out, nothing is limited.
 //! * `allow_unattended_engines`: `true` or left out (`false`). Read from the crew's file only: tasks that are not the
 //!   owner's may run on an engine that cannot ask (`crew::runner::unattended`). `crew_policy_set` writes it.
 //! * `id`: 1 to 64 characters of `A-Z a-z 0-9 . _ : -`, unique in its file. `default.` and `policy.` are
@@ -216,7 +218,7 @@ pub(crate) struct Rule {
     pub class: Option<crate::crew::journal::Class>,
 }
 
-/// A policy file: `{version, rules, notify?, allow_unattended_engines?, grant_ttl_minutes?}`.
+/// A policy file: `{version, rules, notify?, budget?, allow_unattended_engines?, grant_ttl_minutes?}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct File {
@@ -227,6 +229,10 @@ pub(crate) struct File {
     /// Who hears what (`crew::notify`): read from the crew's file only. Absent: the defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify: Option<crate::crew::notify::policy::Policy>,
+    /// What the crew, or one crewmate, may spend (`crew::budget`): read from the crew's file and the crewmate's. Absent:
+    /// no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<Box<crate::crew::budget::Limits>>,
     /// Only read from the crew's file (`crew.json`): automatic, delegated and stranger tasks may run on an engine that
     /// cannot ask (`can_ask` false: its tool calls never reach the rules). Off when left out. See
     /// [`crate::crew::runner::unattended`].
@@ -262,6 +268,7 @@ impl File {
             version: VERSION,
             rules,
             notify: None,
+            budget: None,
             allow_unattended_engines: false,
             grant_ttl_minutes: None,
         }
@@ -302,6 +309,9 @@ impl File {
         }
         if let Some(n) = &self.notify {
             n.check().map_err(|e| format!("notify: {e}"))?;
+        }
+        if let Some(b) = &self.budget {
+            b.check().map_err(|e| format!("budget: {e}"))?;
         }
         Ok(())
     }

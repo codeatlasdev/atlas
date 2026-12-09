@@ -1,5 +1,6 @@
 /** Board card text (pure): elapsed time, finish time and the "needs you" line of a card. */
 import type { BoardCard } from "#lib/crew/board.ts";
+import { budgetTitle } from "#lib/crew/budget.ts";
 import { dateTime } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 
@@ -58,6 +59,8 @@ export function actionLabel(card: BoardCard): string {
 			return m.crew_workspace_board_work_refused();
 		case "unattended_engine":
 			return m.crew_chat_task_action_card_unattended_title({ engine: a.engine });
+		case "budget":
+			return budgetTitle(a.limit, card.crewmate.name);
 		case "unknown":
 			return m.crew_unknown_update();
 		default:

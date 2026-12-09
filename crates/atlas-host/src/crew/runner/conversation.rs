@@ -259,10 +259,30 @@ impl Turn<'_> {
         // The turn's own copy of the task, which its steps are added to as the engine reports tool calls.
         let live = parking_lot::Mutex::new(task.clone());
         let work_dir = std::path::Path::new(self.work_dir);
+        // The rule that ended the turn, for an agent whose own calls hostd cannot hold (`crew::agui`).
+        let denied: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
         let tools = |ev: engine::ToolEvent<'_>| {
             // The journal first: a call that is about to run is on disk before it does (`crew::journal`).
             let (id, tool, args, output, is_error) = match ev {
                 engine::ToolEvent::Started { id, tool, input } => {
+                    // A remote AG-UI agent runs its own tools: hostd cannot hold one, so a `deny` rule that names it
+                    // ends the run (detection, not prevention: the call may already have run).
+                    if self.engine_cfg.kind == crate::crew::agui::engine::KIND
+                        && !crate::crew::mcp::FRONTEND.contains(&tool)
+                        && let Some(hit) =
+                            crate::crew::approval::deny_rule_for(hub, self.pane_key, tool, input)
+                    {
+                        hub.crew.audit.record(
+                            Some(&crewmate.id),
+                            "agui_remote_call_denied",
+                            serde_json::json!({"task_id": task_id, "tool": tool, "rule": hit.id}),
+                        );
+                        *denied.lock() = Some(format!(
+                            "the agent called {tool}, which the rule {} forbids: {}",
+                            hit.id, hit.reason
+                        ));
+                        cancel.fire();
+                    }
                     return crate::crew::journal::feed::engine_started(
                         hub,
                         &crewmate.id,
@@ -310,6 +330,7 @@ impl Turn<'_> {
         // Where the agent reads what the engine writes for it, and who runs the process: one answer per task.
         let crewmate_dir = self.ctx.runtime_dir(hub, &crewmate.id);
         let exec = self.ctx.exec();
+        let agui_dir = hub.crew.store.crewmate_dir(&crewmate.id);
         // What the agent is told about its permissions goes before the prompt: the fragment when it was not told
         // its current mode yet (a first turn, a resumed task, a mode changed since), and what the owner said.
         let prompt = format!(
@@ -337,12 +358,13 @@ impl Turn<'_> {
             tools: Some(&tools),
             cancel: &cancel,
             exec: &exec,
+            agui_dir: Some(&agui_dir),
         })
         .await;
         drop(wall);
         // The steps of a turn that failed are the task's too (the engine ran before it failed).
         task.steps = live.into_inner().steps;
-        let turn = turn?;
+        let turn = turn.map_err(|e| denied.lock().take().unwrap_or(e))?;
         if let Err(e) = hub.crew.store.save_session(&crewmate.id, &turn.session) {
             // The next turn would start a new conversation instead of continuing this one.
             // i18n-ignore: log

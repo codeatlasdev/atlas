@@ -53,7 +53,9 @@ fn violation(rule: &'static str, message: impl Into<String>) -> Violation {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum End {
     /// `RUN_FINISHED` with no outcome or the success outcome. `pending` names the calls left unanswered.
-    Success { pending: Vec<String> },
+    Success {
+        pending: Vec<String>,
+    },
     Interrupt(Vec<Interrupt>),
     Cancelled,
     Error {
@@ -89,6 +91,8 @@ pub(crate) struct Call {
     pub args: String,
     pub ended: bool,
     pub subagent_run_id: Option<String>,
+    /// The assistant message that made the call, when the stream said.
+    pub parent: Option<String>,
     /// The result's text, once the stream answered it.
     pub result: Option<String>,
 }
@@ -130,6 +134,9 @@ pub(crate) struct Stream {
     pub state: Option<Value>,
     pub runs: Vec<RunEnd>,
     pub warnings: Vec<String>,
+    /// A `CUSTOM` event named `on_interrupt` was seen: LangGraph's adapter reports an interrupt that way unless it
+    /// emits the structured outcome.
+    pub legacy_interrupt: bool,
 }
 
 impl Default for Stream {
@@ -157,6 +164,7 @@ impl Stream {
             state: None,
             runs: vec![],
             warnings: vec![],
+            legacy_interrupt: false,
         }
     }
 
@@ -262,9 +270,8 @@ impl Stream {
             self.warnings
                 .push(format!("stripped an unknown property `{k}` of {ty}"));
         }
-        let mut event: Event = serde_json::from_value(raw).map_err(|e| {
-            violation("malformed", format!("a malformed {ty} event: {e}"))
-        })?;
+        let mut event: Event = serde_json::from_value(raw)
+            .map_err(|e| violation("malformed", format!("a malformed {ty} event: {e}")))?;
         // The subagent events name the invocation in their own field; the envelope copy is the same key.
         if matches!(
             event.body,
@@ -380,7 +387,12 @@ impl Stream {
                 };
                 if continues {
                     if tool_call_name.is_some()
-                        && self.calls.iter().rev().find(|c| Some(&c.id) == open.as_ref()).map(|c| &c.name)
+                        && self
+                            .calls
+                            .iter()
+                            .rev()
+                            .find(|c| Some(&c.id) == open.as_ref())
+                            .map(|c| &c.name)
                             != tool_call_name.as_ref()
                     {
                         return Err(violation(
@@ -396,7 +408,8 @@ impl Stream {
                             "the first tool call chunk must carry `toolCallId` and `toolCallName`",
                         ));
                     };
-                    self.lanes.insert(lane.clone(), Lane::Tool { id: id.clone() });
+                    self.lanes
+                        .insert(lane.clone(), Lane::Tool { id: id.clone() });
                     out.push(ev(Body::ToolCallStart {
                         tool_call_id: id.clone(),
                         tool_call_name: name.clone(),
@@ -541,11 +554,18 @@ impl Stream {
                 self.thread_id = Some(thread_id.clone());
                 self.protocol_version = protocol_version.clone();
                 if let Some(v) = protocol_version {
-                    let major = v.split('.').next().unwrap_or_default();
-                    if major != "1" {
-                        self.warnings.push(format!(
-                            "the producer declares protocol version {v}, this reader speaks 1.0"
-                        ));
+                    let mut parts = v.split('.').map(|p| p.parse::<u32>());
+                    match (parts.next(), parts.next(), parts.next()) {
+                        (Some(Ok(1)), Some(Ok(0)), None) => {}
+                        (Some(Ok(1)), Some(Ok(minor)), None) => self.warnings.push(format!(
+                            "the producer declares protocol version {v}, newer than 1.0: served as 1.0 ({minor} minors ahead)"
+                        )),
+                        (Some(Ok(_)), Some(Ok(_)), None) => self.warnings.push(format!(
+                            "the producer declares protocol version {v}, a major version this reader (1.0) does not speak"
+                        )),
+                        _ => self.warnings.push(format!(
+                            "cannot interpret the producer's protocol version {v:?}"
+                        )),
                     }
                 }
                 self.text_open.clear();
@@ -691,6 +711,7 @@ impl Stream {
                         args: String::new(),
                         ended: false,
                         subagent_run_id: sub.clone(),
+                        parent: parent_message_id.clone(),
                         result: None,
                     }),
                 }
@@ -710,13 +731,23 @@ impl Stream {
                 tool_call_id,
                 delta,
             } => {
-                self.same_owner(self.tool_open.get(tool_call_id), &sub, tool_call_id, "tool call")?;
+                self.same_owner(
+                    self.tool_open.get(tool_call_id),
+                    &sub,
+                    tool_call_id,
+                    "tool call",
+                )?;
                 if let Some(c) = self.calls.iter_mut().rev().find(|c| &c.id == tool_call_id) {
                     c.args.push_str(delta);
                 }
             }
             Body::ToolCallEnd { tool_call_id } => {
-                self.same_owner(self.tool_open.get(tool_call_id), &sub, tool_call_id, "tool call")?;
+                self.same_owner(
+                    self.tool_open.get(tool_call_id),
+                    &sub,
+                    tool_call_id,
+                    "tool call",
+                )?;
                 self.tool_open.remove(tool_call_id);
                 if let Some(c) = self.calls.iter_mut().rev().find(|c| &c.id == tool_call_id) {
                     c.ended = true;
@@ -776,7 +807,10 @@ impl Stream {
             }
             Body::StateSnapshot { snapshot } => self.state = Some(snapshot.clone()),
             Body::StateDelta { delta } => {
-                let base = self.state.clone().unwrap_or_else(|| Value::Object(Map::new()));
+                let base = self
+                    .state
+                    .clone()
+                    .unwrap_or_else(|| Value::Object(Map::new()));
                 match super::patch::apply(&base, delta) {
                     Ok(next) => self.state = Some(next),
                     Err(e) => self
@@ -788,7 +822,8 @@ impl Stream {
                 let ids: HashSet<&str> = messages.iter().map(|m| m.id()).collect();
                 // Held messages the snapshot omits are dropped; activity and reasoning ones stay unless restated.
                 self.messages.retain(|m| {
-                    ids.contains(m.id.as_str()) || matches!(m.role.as_str(), "activity" | "reasoning")
+                    ids.contains(m.id.as_str())
+                        || matches!(m.role.as_str(), "activity" | "reasoning")
                 });
                 for m in messages {
                     let folded = fold_message(m);
@@ -853,8 +888,12 @@ impl Stream {
             | Body::ToolCallChunk { .. }
             | Body::ActivityDelta { .. }
             | Body::ReasoningEncryptedValue { .. }
-            | Body::Raw { .. }
-            | Body::Custom { .. } => {}
+            | Body::Raw { .. } => {}
+            Body::Custom { name, .. } => {
+                if name == "on_interrupt" {
+                    self.legacy_interrupt = true;
+                }
+            }
         }
         Ok(())
     }
@@ -878,7 +917,9 @@ impl Stream {
         {
             return Err(violation(
                 "attribution",
-                format!("The subagentRunId '{b}' of {what} '{id}' does not match its opener's '{a}'"),
+                format!(
+                    "The subagentRunId '{b}' of {what} '{id}' does not match its opener's '{a}'"
+                ),
             ));
         }
         Ok(())

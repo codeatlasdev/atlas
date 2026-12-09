@@ -89,7 +89,10 @@ fn add(doc: &mut Value, path: &str, v: Value) -> Result<(), String> {
         *doc = v;
         return Ok(());
     };
-    let parent_path: String = segs.iter().map(|s| format!("/{}", s.replace('~', "~0").replace('/', "~1"))).collect();
+    let parent_path: String = segs
+        .iter()
+        .map(|s| format!("/{}", s.replace('~', "~0").replace('/', "~1")))
+        .collect();
     match target(doc, &parent_path)? {
         Value::Object(m) => {
             m.insert(last, v);
@@ -116,7 +119,10 @@ fn remove(doc: &mut Value, path: &str) -> Result<Value, String> {
     let last = segs
         .pop()
         .ok_or_else(|| "cannot remove the document".to_string())?;
-    let parent_path: String = segs.iter().map(|s| format!("/{}", s.replace('~', "~0").replace('/', "~1"))).collect();
+    let parent_path: String = segs
+        .iter()
+        .map(|s| format!("/{}", s.replace('~', "~0").replace('/', "~1")))
+        .collect();
     match target(doc, &parent_path)? {
         Value::Object(m) => m.remove(&last).ok_or_else(|| format!("{path} not found")),
         Value::Array(a) => {
@@ -168,9 +174,15 @@ mod tests {
     #[test]
     fn pointers_unescape_and_a_failed_test_is_an_error() {
         let doc = json!({"a/b": {"c~d": 1}});
-        let ok = apply(&doc, &[json!({"op": "test", "path": "/a~1b/c~0d", "value": 1})]);
+        let ok = apply(
+            &doc,
+            &[json!({"op": "test", "path": "/a~1b/c~0d", "value": 1})],
+        );
         assert!(ok.is_ok());
-        let bad = apply(&doc, &[json!({"op": "test", "path": "/a~1b/c~0d", "value": 2})]);
+        let bad = apply(
+            &doc,
+            &[json!({"op": "test", "path": "/a~1b/c~0d", "value": 2})],
+        );
         assert!(bad.is_err());
     }
 }

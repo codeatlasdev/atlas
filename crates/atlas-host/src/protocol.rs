@@ -151,6 +151,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // for them with `push_wants {caps: ["crew_run_events"]}`, and the `crew_run_since` and `crew_attention`
         // commands (#696). A client that never says `push_wants` is pushed exactly what it always was.
         v.push(PUSH_RUN_EVENTS);
+        // A crewmate whose engine is `agui` (a remote AG-UI agent): `crew_agui_engine_get` and `crew_agui_engine_set`
+        // (#706).
+        v.push("agui");
     }
     v
 }
@@ -1112,6 +1115,32 @@ pub enum HostCmd {
         seq: u64,
         #[serde(default)]
         limit: Option<usize>,
+    },
+    /// The remote AG-UI agent of a crewmate whose engine is `agui` (cap `agui`, #706): `{configured, url?, host?, auth?,
+    /// tools?, max_history_bytes?, state_bytes?, idle_secs?, status?: {at, ok, code, message?}, error?}`. Never the
+    /// credential: `auth` names the crewmate secret it is read from.
+    #[serde(rename = "crew_agui_engine_get")]
+    CrewAguiEngineGet {
+        id: String,
+    },
+    /// Set where a crewmate's AG-UI agent is (cap `agui`, #706): `url` (https, or http for a loopback host), `auth`
+    /// (`{header, scheme?, secret}`: the name of a crewmate secret, never its value; `null` takes it off), `tools`
+    /// (`atlas` or `none`) and the bounds. Left out, a field stays as it is. The owner's computer only: a phone
+    /// cannot choose where a crewmate's prompts go.
+    #[serde(rename = "crew_agui_engine_set")]
+    CrewAguiEngineSet {
+        id: String,
+        url: String,
+        #[serde(default)]
+        auth: Option<Value>,
+        #[serde(default)]
+        tools: Option<String>,
+        #[serde(default)]
+        max_history_bytes: Option<usize>,
+        #[serde(default)]
+        state_bytes: Option<usize>,
+        #[serde(default)]
+        idle_secs: Option<u64>,
     },
     /// The pushes this connection wants besides what every client gets (cap `crew_run_events`, #696): `caps` lists
     /// them (`crew_run_events`); a name this hostd does not know is left out of the reply `{caps}`.

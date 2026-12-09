@@ -64,7 +64,11 @@ impl Event {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "SCREAMING_SNAKE_CASE",
+    rename_all_fields = "camelCase"
+)]
 pub(crate) enum Body {
     RunStarted {
         thread_id: String,
@@ -334,14 +338,20 @@ impl Content {
 
 /// How a finished run ended. Absent on the wire means success.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 pub(crate) enum Outcome {
     Success {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pending_tool_call_ids: Option<Vec<String>>,
     },
     /// At least one interrupt: the schema refuses an empty list ([`Outcome::interrupt`] cannot build one).
-    Interrupt { interrupts: Vec<Interrupt> },
+    Interrupt {
+        interrupts: Vec<Interrupt>,
+    },
     Cancelled,
 }
 
@@ -353,7 +363,11 @@ impl Outcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 pub(crate) enum SubagentOutcome {
     Success,
     Suspended {
@@ -427,7 +441,11 @@ pub(crate) struct TokenUsage {
 
 /// A message of the conversation. Kept loose where hostd does not read it (content parts, tool-call arguments).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "role", rename_all = "lowercase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "role",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
 pub(crate) enum Message {
     Developer {
         id: String,
@@ -569,7 +587,13 @@ const ENVELOPE_KEYS: [&str; 5] = ["type", "timestamp", "rawEvent", "metadata", "
 
 fn known_props(ty: &str) -> Vec<&'static str> {
     let own: &[&str] = match ty {
-        "RUN_STARTED" => &["threadId", "runId", "protocolVersion", "parentRunId", "input"],
+        "RUN_STARTED" => &[
+            "threadId",
+            "runId",
+            "protocolVersion",
+            "parentRunId",
+            "input",
+        ],
         "RUN_FINISHED" => &["threadId", "runId", "result", "outcome", "usage"],
         "RUN_ERROR" => &["message", "code", "usage"],
         "STEP_STARTED" | "STEP_FINISHED" => &["stepName"],

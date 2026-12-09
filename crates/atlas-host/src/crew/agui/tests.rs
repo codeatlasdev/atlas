@@ -17,7 +17,8 @@ fn root() -> PathBuf {
 #[test]
 fn the_vendored_schema_is_the_pinned_one() {
     let bytes = std::fs::read(root().join("crates/atlas-host/data/agui/schema-1.0.json")).unwrap();
-    let pinned = std::fs::read_to_string(root().join("crates/atlas-host/data/agui/PINNED")).unwrap();
+    let pinned =
+        std::fs::read_to_string(root().join("crates/atlas-host/data/agui/PINNED")).unwrap();
     let want = pinned
         .lines()
         .find_map(|l| l.strip_prefix("sha256:"))
@@ -101,7 +102,11 @@ fn every_conformance_stream_ends_the_way_the_spec_requires() {
             continue;
         }
         if expect["noWarnings"] == true {
-            assert!(s.warnings.is_empty(), "{name}: unexpected warnings {:?}", s.warnings);
+            assert!(
+                s.warnings.is_empty(),
+                "{name}: unexpected warnings {:?}",
+                s.warnings
+            );
         }
         for w in expect["warnings"].as_array().into_iter().flatten() {
             let w = w.as_str().unwrap();
@@ -125,20 +130,32 @@ fn every_conformance_stream_ends_the_way_the_spec_requires() {
         let got: Vec<(&str, String)> = s
             .messages
             .iter()
-            .filter(|m| matches!(m.role.as_str(), "assistant" | "user" | "system" | "developer"))
+            .filter(|m| {
+                matches!(
+                    m.role.as_str(),
+                    "assistant" | "user" | "system" | "developer"
+                )
+            })
             .filter_map(|m| match &m.content {
-                super::types::Content::Text(t) if !t.is_empty() => Some((m.role.as_str(), t.clone())),
+                super::types::Content::Text(t) if !t.is_empty() => {
+                    Some((m.role.as_str(), t.clone()))
+                }
                 _ => None,
             })
             .collect();
         assert_eq!(
-            got.iter().map(|(r, c)| (*r, c.as_str())).collect::<Vec<_>>(),
+            got.iter()
+                .map(|(r, c)| (*r, c.as_str()))
+                .collect::<Vec<_>>(),
             want,
             "{name}: messages"
         );
         checked += 1;
     }
-    assert_eq!(checked, 64, "four 0.x streams are not translated, the other 64 are checked");
+    assert_eq!(
+        checked, 64,
+        "four 0.x streams are not translated, the other 64 are checked"
+    );
 }
 
 #[test]
@@ -149,7 +166,10 @@ fn a_stream_cut_before_its_terminal_event_has_no_outcome() {
         json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m", "delta": "half"}),
     ]);
     assert!(end.unwrap_err().contains("no outcome"));
-    assert!(s.runs.is_empty(), "a truncated run never gets a made-up end");
+    assert!(
+        s.runs.is_empty(),
+        "a truncated run never gets a made-up end"
+    );
 }
 
 #[test]
@@ -164,7 +184,12 @@ fn an_interrupt_outcome_and_the_calls_left_unanswered_are_what_the_stream_says()
     ]);
     end.unwrap();
     // No `pendingToolCallIds` and no result: absence is not "nothing pending" (the spec), the consumer derives it.
-    assert_eq!(s.runs[0].end, End::Success { pending: vec!["c1".into()] });
+    assert_eq!(
+        s.runs[0].end,
+        End::Success {
+            pending: vec!["c1".into()]
+        }
+    );
     assert_eq!(s.calls[0].args, "{\"q\":1}");
 
     let (s, end) = replay(&[
@@ -188,7 +213,10 @@ fn an_interrupt_outcome_with_no_interrupt_or_a_repeated_id_is_refused() {
 
 #[test]
 fn hostd_events_round_trip_through_the_types_without_gaining_a_null() {
-    for fx in streams().into_iter().filter(|(n, _)| !NOT_TRANSLATED.contains(&n.as_str())) {
+    for fx in streams()
+        .into_iter()
+        .filter(|(n, _)| !NOT_TRANSLATED.contains(&n.as_str()))
+    {
         for raw in fx.1["stream"].as_array().unwrap() {
             let Ok(e) = serde_json::from_value::<Event>(raw.clone()) else {
                 continue;
@@ -201,6 +229,8 @@ fn hostd_events_round_trip_through_the_types_without_gaining_a_null() {
 
 /// A `null` as the value of an event's own property (not inside an open-by-key object).
 fn contains_optional_null(v: &Value) -> bool {
-    v.as_object()
-        .is_some_and(|m| m.iter().any(|(k, x)| x.is_null() && !matches!(k.as_str(), "value" | "snapshot" | "event")))
+    v.as_object().is_some_and(|m| {
+        m.iter()
+            .any(|(k, x)| x.is_null() && !matches!(k.as_str(), "value" | "snapshot" | "event"))
+    })
 }

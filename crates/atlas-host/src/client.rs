@@ -131,6 +131,8 @@ const QUICK: &[&str] = &[
     "agent_send",
     "agent_status_all",
     "crew_attention",
+    "crew_agui_engine_get",
+    "crew_agui_engine_set",
     "crew_audit",
     "crew_github_app_manifest",
     "crew_github_connect_resume",

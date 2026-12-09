@@ -152,6 +152,9 @@ pub struct TurnCtx<'a> {
     pub cancel: &'a TurnCancel,
     /// Where the turn's processes run.
     pub exec: &'a Exec,
+    /// The crewmate's folder in hostd's store (`<store>/crew/<id>/`), where the `agui` engine keeps its files: the
+    /// one engine with no process, so none of the others read it.
+    pub agui_dir: Option<&'a Path>,
 }
 
 impl TurnCtx<'_> {

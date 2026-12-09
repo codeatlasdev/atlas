@@ -134,6 +134,28 @@ pub(crate) async fn handle_coded(
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {
+        HostCmd::CrewAguiEngineSet {
+            id,
+            url,
+            auth,
+            tools,
+            max_history_bytes,
+            state_bytes,
+            idle_secs,
+        } => handlers::agui::engine_set(
+            hub,
+            handlers::agui::EngineSet {
+                id,
+                url,
+                auth,
+                tools,
+                max_history_bytes,
+                state_bytes,
+                idle_secs,
+            },
+            origin,
+        )
+        .map_err(Into::into),
         HostCmd::CrewmatePause { id } => st::change(hub, &id, st::Change::Pause, origin),
         HostCmd::CrewmateResume { id } => st::change(hub, &id, st::Change::Resume, origin),
         HostCmd::CrewmateArchive { id } => st::change(hub, &id, st::Change::Archive, origin),
@@ -340,6 +362,8 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         } => t::attachment(hub, id, task, name, offset, limit),
         HostCmd::CrewmateTasks { id, limit } => t::tasks(hub, id, limit),
         HostCmd::CrewAttention {} => Ok(attention::read(hub)),
+        HostCmd::CrewAguiEngineGet { id } => handlers::agui::engine_get(hub, &id),
+
         HostCmd::CrewRunSince {
             id,
             task,

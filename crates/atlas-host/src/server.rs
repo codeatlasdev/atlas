@@ -1341,6 +1341,7 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateBudgetRaise { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
+        | HostCmd::CrewAguiEngineSet { .. }
         | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateTriggersSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
@@ -1655,6 +1656,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateTasks { .. }
         | HostCmd::CrewAttention {}
         | HostCmd::CrewRunSince { .. }
+        | HostCmd::CrewAguiEngineGet { .. }
         | HostCmd::CrewmateCancel { .. }
         | HostCmd::CrewmateMemory { .. }
         | HostCmd::CrewmateRoutineSet { .. }
@@ -1740,6 +1742,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateLimitsSet { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
+        | HostCmd::CrewAguiEngineSet { .. }
         | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateActionAnswer { .. }

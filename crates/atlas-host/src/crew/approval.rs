@@ -737,6 +737,17 @@ pub(crate) fn who_of<'a>(
     }
 }
 
+/// The `deny` rule that matches a call an agent made by itself, when hostd cannot hold it (a remote AG-UI agent's own
+/// tools, `crew::agui`): it only learns of the call from the agent's stream, so the most it can do is end the run.
+/// Read-only: nothing is held or audited here.
+pub(crate) fn deny_rule_for(hub: &Hub, pane: &str, tool: &str, input: &Value) -> Option<Hit> {
+    let payload = json!({"tool_name": tool, "tool_input": input});
+    match classify_pane(hub, pane, &payload) {
+        Auto::Rule(hit) if hit.effect == Effect::Deny => Some(hit),
+        _ => None,
+    }
+}
+
 /// [`classify_under`] for a call of `pane`: the crewmate's current mode and work tree, the task's marks and grants,
 /// and the policy of the task's origin, the crewmate's engine and project.
 fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {

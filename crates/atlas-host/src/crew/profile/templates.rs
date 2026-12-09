@@ -88,7 +88,7 @@ pub(crate) fn apply(hub: &Hub, crewmate_id: &str, project: &ProjectRef) {
             return;
         }
     };
-    if let Err(e) = hub.crew.policy.save(&scope, file.rules) {
+    if let Err(e) = hub.crew.policy.save(&scope, &file) {
         // i18n-ignore: log
         eprintln!(
             "atlas crew: cannot write the {} policy template: {e}",

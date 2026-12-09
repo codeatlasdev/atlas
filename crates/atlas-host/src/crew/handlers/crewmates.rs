@@ -241,6 +241,11 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
             v["engine"] = json!({"kind": engine.kind});
             v["approval_supported"] = json!(approval_supported);
         }
+        // A warning for clients: this crewmate's engine cannot ask and the crew lets tasks that are not the owner's
+        // run on it anyway (`allow_unattended_engines`, #687). Absent otherwise.
+        if crate::crew::runner::unattended::warns(hub, &b) {
+            v["unattended_engine"] = json!(true);
+        }
         if let Some(project) = &b.project {
             v["project"] = json!(project);
         }

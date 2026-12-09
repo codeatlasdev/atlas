@@ -181,10 +181,11 @@
     },
     "crew_policy_set": {
       "optional": [
-        "id"
+        "allow_unattended_engines",
+        "id",
+        "rules"
       ],
       "required": [
-        "rules",
         "scope"
       ]
     },

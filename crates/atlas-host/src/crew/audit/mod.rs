@@ -103,17 +103,30 @@ impl Audit {
     /// A failure is logged (`atlas crew logs`), never raised: the audit must not stop the work it
     /// records, but it must not fail silently either.
     pub(crate) fn record(&self, crewmate: Option<&str>, kind: &str, fields: Value) {
-        if let Err(e) = self.try_record(crewmate, kind, fields) {
-            // i18n-ignore: log
-            eprintln!(
-                "atlas crew: audit: cannot record {kind} for {}: {e}",
-                crewmate.unwrap_or("the crew")
-            );
+        match self.try_record(crewmate, kind, fields) {
+            Ok(()) => {}
+            // A crewmate this crew does not have (a pane key is the agent's own word, a deleted crewmate's agent
+            // may still report): there is nothing to record it under.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && crewmate.is_some() => {}
+            Err(e) => {
+                // i18n-ignore: log
+                eprintln!(
+                    "atlas crew: audit: cannot record {kind} for {}: {e}",
+                    crewmate.unwrap_or("the crew")
+                );
+            }
         }
     }
 
     fn try_record(&self, crewmate: Option<&str>, kind: &str, fields: Value) -> std::io::Result<()> {
         let path = self.path(crewmate);
+        // The audit never makes a crewmate's folder: an id that is not one of this crew's crewmates (the pane key
+        // that named it is untrusted) has no entry, and no memory of one is kept either.
+        if let Some(id) = crewmate
+            && !(crate::crew::store::groups::valid_id(id) && self.store.crewmate_dir(id).is_dir())
+        {
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
         let mut entry = Map::new();
         entry.insert("ts".into(), now_s().into());
         entry.insert("kind".into(), kind.into());

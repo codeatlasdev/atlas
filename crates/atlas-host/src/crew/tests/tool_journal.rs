@@ -647,7 +647,37 @@ async fn a_hook_that_names_no_task_of_the_crewmate_writes_no_journal() {
     post_agent_hook(&dir, pre(format!("crew:{id}:nosuchtask"))).await;
     post_agent_hook(&dir, pre(format!("crew:{id}:../../escape"))).await;
     post_agent_hook(&dir, pre("crew:nosuchcrewmate:t1".into())).await;
-    assert!(!dir.join("crew").join(&id).join("runs").exists());
+    post_agent_hook(&dir, pre("crew:../../escape:t1".into())).await;
+    // The writers of a hook (the journal, the audit observer) run behind the hook's answer: one hook of a real task
+    // of this crewmate, after the others, shows in the journal and the audit once every earlier one has been handled.
+    let task = send(&client, &id).await;
+    post_agent_hook(&dir, pre(format!("crew:{id}:{task}"))).await;
+    let store = CrewStore::new(&dir);
+    let audit = store.crewmate_dir(&id).join("audit.jsonl");
+    for _ in 0..400 {
+        let audited = std::fs::read_to_string(&audit).is_ok_and(|a| a.contains("\"tool_call\""));
+        if audited && !crate::crew::journal::read(&store, &id, &task).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!crate::crew::journal::read(&store, &id, &task).is_empty());
+    assert!(std::fs::read_to_string(&audit).is_ok_and(|a| a.contains("\"tool_call\"")));
+    assert!(
+        !dir.join("crew")
+            .join(&id)
+            .join("runs")
+            .join("nosuchtask.jsonl")
+            .exists()
+    );
+    assert!(
+        !dir.join("crew")
+            .join(&id)
+            .join("runs")
+            .join("escape.jsonl")
+            .exists()
+    );
+    assert!(!dir.join("escape").exists() && !dir.join("crew").join("escape").exists());
     assert!(!dir.join("crew").join("nosuchcrewmate").exists());
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();

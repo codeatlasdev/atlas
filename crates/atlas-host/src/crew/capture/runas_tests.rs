@@ -339,6 +339,8 @@ async fn a_browser_without_its_sandbox_is_audited_and_refused_when_the_policy_re
     let _lock = TEST_LOCK.lock().await;
     *TEST_RUNNER.lock() = None;
     let base = tempfile::tempdir().unwrap();
+    // The audit only records for a crewmate of the crew (its folder exists), never makes one.
+    std::fs::create_dir_all(base.path().join("crew/c")).unwrap();
     let audit = std::sync::Arc::new(crate::crew::audit::Audit::new(base.path()));
     for required in [false, true] {
         let (_r, mut reach) = world(NO_SANDBOX);

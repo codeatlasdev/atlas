@@ -42,13 +42,20 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
                     format!("{id:?} is not a project key (github.com/<owner>/<repo>)"),
                 )
             }),
+        ("team", Some(id)) => {
+            // `exists`: a write for a team nobody has would leave a file nothing reads.
+            if !valid_id(id) || (exists && hub.crew.store.find_team(id).is_none()) {
+                return Err(bad("id", "not_found", format!("team {id} not found")));
+            }
+            Ok(Scope::Team(id.to_string()))
+        }
         ("crewmate", Some(id)) => {
             if !valid_id(id) || (exists && hub.crew.store.load_crewmate(id).is_err()) {
                 return Err(bad("id", "not_found", format!("crewmate {id} not found")));
             }
             Ok(Scope::Crewmate(id.to_string()))
         }
-        ("project" | "crewmate", None) => Err(bad(
+        ("project" | "team" | "crewmate", None) => Err(bad(
             "id",
             "missing",
             format!("the {scope} policy needs an id"),
@@ -56,7 +63,7 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
         _ => Err(bad(
             "scope",
             "invalid",
-            format!("scope is crew, project or crewmate, not {scope:?}"),
+            format!("scope is crew, project, team or crewmate, not {scope:?}"),
         )),
     }
 }
@@ -113,6 +120,9 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
     }
     if let Scope::Crewmate(id) = scope {
         reply["egress"] = json!(hub.crew.policy.egress_of(id).ok().flatten());
+        // The policy of the team it is in, shown with its own: what binds it besides what its own file says. A team's
+        // rules bind a hostd that has this field and no other (the docs say what a rollback does to them).
+        reply["team"] = team_summary(hub, id);
         // What is applied to it: the section with `ssh` filled in from the crewmate's triggers.
         if let Ok(c) = hub.crew.store.load_crewmate(id) {
             let spec = crate::crew::egress::spec_for(hub, &c, false);
@@ -124,6 +134,32 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         }
     }
     reply
+}
+
+/// The policy of the team crewmate `id` is in, as its settings show it: `{id, name, rules, budget, error?}`, `null`
+/// when it is in none.
+fn team_summary(hub: &Hub, crewmate: &str) -> Value {
+    let Some(team) = hub.crew.store.team_of(crewmate) else {
+        return Value::Null;
+    };
+    let name = hub
+        .crew
+        .store
+        .find_team(&team)
+        .map(|(_, t)| t.name)
+        .unwrap_or_default();
+    let (rules, budget, error) = match hub.crew.policy.load(&Scope::Team(team.clone())) {
+        policy::Loaded::Missing => (vec![], None, None),
+        policy::Loaded::Ok(f) => (f.rules, f.budget, None),
+        policy::Loaded::Unreadable(e) => (vec![], None, Some(e)),
+    };
+    json!({
+        "id": team,
+        "name": name,
+        "rules": rules,
+        "budget": serde_json::to_value(budget.map(|b| *b).unwrap_or_default()).unwrap_or_else(|_| json!({})),
+        "error": error,
+    })
 }
 
 /// `CrewPolicyGet`
@@ -197,7 +233,7 @@ pub(crate) fn set(
         return Err(invalid_argument(
             "budget",
             "unexpected",
-            "budgets are set in the crew's policy and in a crewmate's, not in a project's"
+            "budgets are set in the crew's policy, a team's and a crewmate's, not in a project's"
                 .to_string(),
         )
         .into());
@@ -463,6 +499,12 @@ pub(crate) fn set(
             Scope::Crew => crate::crew::budget::policy_changed(hub, None),
             Scope::Crewmate(id) => crate::crew::budget::policy_changed(hub, Some(id)),
             Scope::Project(_) => {}
+            // Every member's limits changed with the team's.
+            Scope::Team(id) => {
+                for member in hub.crew.store.team_members(id) {
+                    crate::crew::budget::policy_changed(hub, Some(&member));
+                }
+            }
         }
     }
     let mut out = reply(hub, &scope);

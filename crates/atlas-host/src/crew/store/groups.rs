@@ -56,15 +56,21 @@ pub struct Group {
     /// Bytes one agent of this group may use (#807); absent: the server's cap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_memory_max: Option<u64>,
+    /// What the group is for, one or two sentences (#698); absent: none. The first piece of an organization's charter,
+    /// shown by the clients and in a member's prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mission: Option<String>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, Value>,
 }
 
 /// A change to the limits of a group (#807). `None` leaves a limit as it is; `Some(None)` takes it off.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GroupLimits {
     pub max_agents: Option<Option<usize>>,
     pub agent_memory_max: Option<Option<u64>>,
+    /// The mission (#698); `Some(None)` takes it off.
+    pub mission: Option<Option<String>>,
 }
 
 impl Group {
@@ -322,6 +328,7 @@ impl CrewStore {
             created_at: now_s(),
             max_agents: None,
             agent_memory_max: None,
+            mission: None,
             extra: Default::default(),
         };
         self.save_group(&group)?;
@@ -352,6 +359,7 @@ impl CrewStore {
     ) -> Result<(Group, Group), GroupError> {
         let name = name.map(valid_name).transpose()?;
         let projects = projects.map(projects_of).transpose()?;
+        let mission = limits.mission.clone().map(super::org::valid_mission).transpose()?;
         if limits.max_agents == Some(Some(0)) {
             return Err(GroupError::Invalid {
                 field: "max_agents",
@@ -378,6 +386,9 @@ impl CrewStore {
         }
         if let Some(m) = limits.agent_memory_max {
             group.agent_memory_max = m;
+        }
+        if let Some(m) = mission {
+            group.mission = m;
         }
         self.save_group(&group)?;
         Ok((before, group))

@@ -8,6 +8,7 @@
 //! ```text
 //! <hostd dir>/crew/policy/crew.json                     every crewmate of the server
 //! <hostd dir>/crew/policy/projects/<project key>.json   crewmates on one repository
+//! <hostd dir>/crew/policy/teams/<team id>.json          the members of one team (`crew::store::org`, #698)
 //! <hostd dir>/crew/policy/crewmates/<crewmate id>.json  one crewmate
 //! ```
 //!
@@ -32,7 +33,7 @@
 //!
 //! Steps 2 to 4 are [`PolicyStore::verdict`]: the rules that apply to the task ([`Origin`], engine) and match the
 //! call are collected from hostd's shipped [`defaults`], then `crew.json`, then the project file, then the
-//! crewmate file, then the repository's own rules ([`crate::crew::profile`], `repo`, held in memory for the task
+//! team file (when the crewmate is in a team, `rules` and `budget` only), then the crewmate file, then the repository's own rules ([`crate::crew::profile`], `repo`, held in memory for the task
 //! that read them); **the most restrictive matching rule wins** (deny, then hold, then allow), the first of them
 //! in that order on a tie. So a file can add restrictions anywhere and loosen only what no deny or hold names,
 //! never what the shipped defaults hold or deny. The repository's rules are deny and hold only: an allow there
@@ -82,11 +83,12 @@ pub(crate) const DIR: &str = "policy";
 /// The longest policy file hostd reads.
 const MAX_FILE: u64 = 256 * 1024;
 
-/// Which file: the crew's, one project's (by [`project_key`]) or one crewmate's (by id).
+/// Which file: the crew's, one project's (by [`project_key`]), one team's (by id) or one crewmate's (by id).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Scope {
     Crew,
     Project(String),
+    Team(String),
     Crewmate(String),
 }
 
@@ -95,6 +97,7 @@ impl Scope {
         match self {
             Scope::Crew => "crew",
             Scope::Project(_) => "project",
+            Scope::Team(_) => "team",
             Scope::Crewmate(_) => "crewmate",
         }
     }
@@ -102,7 +105,7 @@ impl Scope {
     pub(crate) fn id(&self) -> Option<&str> {
         match self {
             Scope::Crew => None,
-            Scope::Project(k) | Scope::Crewmate(k) => Some(k),
+            Scope::Project(k) | Scope::Team(k) | Scope::Crewmate(k) => Some(k),
         }
     }
 }
@@ -140,7 +143,7 @@ pub(crate) struct Hit {
     pub label: String,
     pub reason: String,
     pub effect: Effect,
-    /// `default`, `crew`, `project`, `crewmate`, `repo` (the repository's `.atlas/crew.yaml`), `policy` for hostd's
+    /// `default`, `crew`, `project`, `team`, `crewmate`, `repo` (the repository's `.atlas/crew.yaml`), `policy` for hostd's
     /// own rule about an unreadable file, or `parent`: a rule of a crewmate that delegated the task (`crew::delegation`).
     pub scope: &'static str,
 }
@@ -230,6 +233,8 @@ pub(crate) struct Listed {
 /// The policy files of a hostd dir, and the rules the repositories of running tasks add.
 pub(crate) struct PolicyStore {
     root: PathBuf,
+    /// Where a crewmate's team is read from (`CrewStore::team_of`): the same files the crew store owns.
+    store: crate::crew::store::CrewStore,
     /// What each running task's repository adds (`.atlas/crew.yaml`, deny and hold only), by task id: read when
     /// the task starts (`crate::crew::profile`), dropped when it ends. Never written to disk: the repository
     /// is read again at the next task.
@@ -240,6 +245,7 @@ impl PolicyStore {
     pub(crate) fn new(hostd_dir: &Path) -> Self {
         Self {
             root: hostd_dir.join("crew").join(DIR),
+            store: crate::crew::store::CrewStore::new(hostd_dir),
             repo: Default::default(),
         }
     }
@@ -266,7 +272,16 @@ impl PolicyStore {
                 "{}.json",
                 key.replace('%', "%25").replace('/', "%2F")
             )),
+            Scope::Team(id) => self.root.join("teams").join(format!("{id}.json")),
             Scope::Crewmate(id) => self.root.join("crewmates").join(format!("{id}.json")),
+        }
+    }
+
+    /// Delete a file (a team's, when the team is deleted). A file that is not there is not an error.
+    pub(crate) fn remove(&self, scope: &Scope) -> std::io::Result<()> {
+        match std::fs::remove_file(self.path(scope)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
         }
     }
 
@@ -350,7 +365,13 @@ impl PolicyStore {
         let crew = section(Scope::Crew);
         // A crewmate id is checked like the verdict does: it names a file.
         if crate::crew::store::groups::valid_id(crewmate_id) {
-            crew.tightest(&section(Scope::Crewmate(crewmate_id.to_string())))
+            let team = self
+                .store
+                .team_of(crewmate_id)
+                .map(|t| section(Scope::Team(t)))
+                .unwrap_or_default();
+            crew.tightest(&team)
+                .tightest(&section(Scope::Crewmate(crewmate_id.to_string())))
         } else {
             crew
         }
@@ -422,6 +443,7 @@ impl PolicyStore {
                 "projects",
                 (|k| Scope::Project(unescape(&k))) as fn(String) -> Scope,
             ),
+            ("teams", Scope::Team),
             ("crewmates", Scope::Crewmate),
         ] {
             // tree-access: hostd's own policy folders under the hostd dir
@@ -464,6 +486,10 @@ impl PolicyStore {
         }
         // A pane key is the agent's own text: an id that is not one names no file.
         if crate::crew::store::groups::valid_id(who.crewmate) {
+            // Only the team the crewmate is in now: a file of a team it left, or of one that is gone, binds nobody.
+            if let Some(team) = self.store.team_of(who.crewmate) {
+                scopes.push((Scope::Team(team), "team"));
+            }
             scopes.push((Scope::Crewmate(who.crewmate.to_string()), "crewmate"));
         }
         let mut files = vec![];

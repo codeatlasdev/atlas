@@ -1378,6 +1378,7 @@ pub mod group_config;
 mod group_tests;
 pub mod groups;
 mod hooktoken;
+pub mod org;
 pub(crate) use hooktoken::constant_time_eq;
 #[cfg(test)]
 mod log_tests;

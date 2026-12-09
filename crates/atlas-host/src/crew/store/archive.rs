@@ -10,15 +10,18 @@
 //! groups/<id>.json              a crew group's file (format 2, only when the export names groups, #804)
 //! groups/<id>/instructions.md  defaults.json   what the group carries for its members (#805)
 //! groups/<id>/secrets.json      only with `secrets: true`
+//! groups/<id>/teams/<team>.json a team of the group (format 3, #698); its policy file is not carried
 //! crew/<id>/crewmate.json       definition + automations (a pre-rename `bot.json` is written under this name)
 //! crew/<id>/memory.md  tasks.jsonl  usage.jsonl  usage-<date>.jsonl.gz
 //! crew/<id>/group.json          the membership, for a member of an exported group
 //! crew/<id>/secrets.json        only with `secrets: true`
 //! crew/<id>/defaults.json       the automation authors a member took from its group
+//! crew/<id>/org.json            team, reports_to and charter (format 3, #698)
 //! ```
 //!
 //! An archive without groups is format 1 and imports on every atlas that reads the archive at all; one with
-//! groups is format 2, which an older atlas refuses whole ("update atlas") instead of dropping the groups.
+//! groups is format 2, one with teams or a crewmate's `org.json` format 3: an older atlas refuses either whole ("update
+//! atlas") instead of dropping what it does not know.
 //!
 //! Never exported: the `work/` checkout, `session.json` (an agent session id means nothing on another
 //! machine), `<trigger>_seen.jsonl` (per-machine GitHub dedupe), agent sign-in files (they live outside
@@ -35,6 +38,7 @@ use serde::{Deserialize, Serialize};
 
 use super::group_config::{self, GroupDefaults};
 use super::groups::{Group, MEMBERSHIP, normalize_projects, valid_id, valid_name};
+use super::org::{ORG, OrgFile, Team};
 use super::{CrewSettings, CrewStore, Crewmate, TriggerKind, now_s};
 use crate::paths;
 
@@ -42,6 +46,8 @@ use crate::paths;
 pub const FORMAT_VERSION: u32 = 1;
 /// An archive that carries crew groups (`groups/<id>.json`, `crew/<id>/group.json`).
 pub const FORMAT_GROUPS: u32 = 2;
+/// An archive that carries teams (`groups/<id>/teams/<team>.json`) or a crewmate's `org.json` (#698).
+pub const FORMAT_ORG: u32 = 3;
 /// The first entry of every archive.
 pub const MANIFEST: &str = "manifest.json";
 const SETTINGS: &str = "crew.json";
@@ -82,7 +88,7 @@ pub enum ImportError {
     Unreadable(String),
     /// A tar without `manifest.json` first: not one of ours.
     NoManifest,
-    /// A `format` this atlas does not read (it reads [`FORMAT_VERSION`] and [`FORMAT_GROUPS`]).
+    /// A `format` this atlas does not read (it reads [`FORMAT_VERSION`] to [`FORMAT_ORG`]).
     UnsupportedFormat(u32),
     /// An entry or id that could write outside its crewmate's directory, or is not in the layout.
     BadEntry(String),
@@ -100,7 +106,7 @@ impl std::fmt::Display for ImportError {
             Self::NoManifest => write!(f, "not a crew archive (no {MANIFEST} first)"),
             Self::UnsupportedFormat(v) => write!(
                 f,
-                "archive format {v} is not supported by this atlas (it reads formats {FORMAT_VERSION} to {FORMAT_GROUPS}); update atlas"
+                "archive format {v} is not supported by this atlas (it reads formats {FORMAT_VERSION} to {FORMAT_ORG}); update atlas"
             ),
             Self::BadEntry(e) => write!(f, "refused unsafe archive entry: {e}"),
             Self::Collision(ids) => write!(
@@ -144,9 +150,18 @@ pub struct ImportedGroup {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct ImportedTeam {
+    pub old_id: String,
+    pub new_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct ImportReport {
     pub imported: Vec<Imported>,
     pub groups: Vec<ImportedGroup>,
+    /// The teams that came with the groups (#698); their policy files do not travel.
+    pub teams: Vec<ImportedTeam>,
     /// `crew.json` was restored (the target had none).
     pub settings_restored: bool,
 }
@@ -159,6 +174,7 @@ pub fn is_exported(name: &str, with_secrets: bool) -> bool {
         DEFINITION
         | super::LEGACY_FILE
         | MEMBERSHIP
+        | ORG
         | group_config::DEFAULTS
         | "memory.md"
         | "tasks.jsonl"
@@ -282,8 +298,24 @@ pub fn export(
     if !whole {
         crewmates.retain(|c| ids.contains(&c.id) || group_of(&c.id).is_some());
     }
+    // Teams of the chosen groups, and which crewmates have a place of their own to carry (#698).
+    let teams: Vec<(String, Team)> = chosen
+        .iter()
+        .flat_map(|g| {
+            store
+                .list_teams(&g.id)
+                .into_iter()
+                .map(|t| (g.id.clone(), t))
+        })
+        .collect();
+    let has_org = !teams.is_empty()
+        || crewmates
+            .iter()
+            .any(|c| store.crewmate_dir(&c.id).join(ORG).exists());
     let manifest = Manifest {
-        format: if chosen.is_empty() {
+        format: if has_org {
+            FORMAT_ORG
+        } else if chosen.is_empty() {
             FORMAT_VERSION
         } else {
             FORMAT_GROUPS
@@ -354,6 +386,14 @@ pub fn export(
             }
         }
     }
+    for (group, t) in &teams {
+        append(
+            &mut b,
+            &format!("groups/{group}/teams/{}.json", t.id),
+            &serde_json::to_vec_pretty(t)?,
+            true,
+        )?;
+    }
     for mut c in crewmates {
         let id = c.id.clone();
         let dir = store.crewmate_dir(&id);
@@ -375,7 +415,7 @@ pub fn export(
                 true,
             )?;
         }
-        let files = ["memory.md", "tasks.jsonl", "usage.jsonl", "secrets.json"]
+        let files = ["memory.md", "tasks.jsonl", "usage.jsonl", "secrets.json", ORG]
             .map(String::from)
             .into_iter()
             .chain(super::usage::rotated_names(&dir));
@@ -437,6 +477,8 @@ struct Parsed {
     groups: BTreeMap<String, Vec<u8>>,
     /// `(group id, file name) → groups/<id>/<file>`
     group_files: BTreeMap<(String, String), Vec<u8>>,
+    /// `(group id, team id) → groups/<id>/teams/<team>.json`
+    teams: BTreeMap<(String, String), Vec<u8>>,
 }
 
 /// An entry path must be `manifest.json`, `crew.json`, `groups/<plain id>.json` or
@@ -455,6 +497,10 @@ fn classify(path: &str) -> Result<Entry<'_>, ImportError> {
         ["groups", id, file] if valid_id(id) && group_file_exported(file, true) => {
             Ok(Entry::GroupFile(id, file))
         }
+        ["groups", id, "teams", file] if valid_id(id) => match file.strip_suffix(".json") {
+            Some(team) if valid_id(team) => Ok(Entry::Team(id, team)),
+            _ => Err(bad()),
+        },
         ["groups", file] => match file.strip_suffix(".json") {
             Some(id) if valid_id(id) => Ok(Entry::Group(id)),
             _ => Err(bad()),
@@ -469,6 +515,7 @@ enum Entry<'a> {
     File(&'a str, &'a str),
     Group(&'a str),
     GroupFile(&'a str, &'a str),
+    Team(&'a str, &'a str),
 }
 
 fn parse(r: impl Read) -> Result<Parsed, ImportError> {
@@ -479,6 +526,7 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
     let mut files = BTreeMap::new();
     let mut groups = BTreeMap::new();
     let mut group_files = BTreeMap::new();
+    let mut teams = BTreeMap::new();
     for (i, entry) in archive.entries().map_err(unreadable)?.enumerate() {
         let mut entry = entry.map_err(unreadable)?;
         let path = entry
@@ -497,7 +545,7 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
                 let m: Manifest = serde_json::from_slice(&data)
                     .map_err(|e| ImportError::Unreadable(format!("manifest: {e}")))?;
                 // Checked as soon as it is read: a future format may change what follows.
-                if m.format != FORMAT_VERSION && m.format != FORMAT_GROUPS {
+                if !(FORMAT_VERSION..=FORMAT_ORG).contains(&m.format) {
                     return Err(ImportError::UnsupportedFormat(m.format));
                 }
                 manifest = Some(m);
@@ -511,6 +559,9 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
             }
             Entry::GroupFile(id, file) => {
                 group_files.insert((id.to_string(), file.to_string()), data);
+            }
+            Entry::Team(group, team) => {
+                teams.insert((group.to_string(), team.to_string()), data);
             }
         }
     }
@@ -549,11 +600,26 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
             "groups/{id}/… is not in the manifest"
         )));
     }
+    if let Some(((id, _), _)) = teams
+        .iter()
+        .find(|((id, _), _)| !manifest.groups.iter().any(|g| &g.id == id))
+    {
+        return Err(ImportError::BadEntry(format!(
+            "groups/{id}/teams/… is not in the manifest"
+        )));
+    }
     if manifest.format < FORMAT_GROUPS
         && (!manifest.groups.is_empty() || !groups.is_empty() || !group_files.is_empty())
     {
         return Err(ImportError::BadEntry(
             "groups in an archive of format 1".into(),
+        ));
+    }
+    if manifest.format < FORMAT_ORG
+        && (!teams.is_empty() || files.keys().any(|(_, file)| file == ORG))
+    {
+        return Err(ImportError::BadEntry(
+            "teams or a crewmate's org.json in an archive of format 1 or 2".into(),
         ));
     }
     Ok(Parsed {
@@ -562,6 +628,7 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
         files,
         groups,
         group_files,
+        teams,
     })
 }
 
@@ -628,6 +695,56 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
             }
         }
     }
+    // The teams of the groups (#698), under new ids with `rename`; a team's name is unique in its group.
+    let mut planned_teams: Vec<(String, String, Team)> = Vec::new();
+    let mut team_map: HashMap<String, String> = HashMap::new();
+    for ((old_group, old_team), data) in &parsed.teams {
+        let Some(group) = group_map.get(old_group) else {
+            continue;
+        };
+        let bad = |e: String| {
+            ImportError::Unreadable(format!("groups/{old_group}/teams/{old_team}.json: {e}"))
+        };
+        let mut t = Team::from_archive(data).map_err(bad)?;
+        if t.id != *old_team {
+            return Err(ImportError::BadEntry(format!(
+                "groups/{old_group}/teams/{old_team}.json says id {}",
+                t.id
+            )));
+        }
+        let new = if rename { paths::new_id() } else { old_team.clone() };
+        if store.find_team(&new).is_some() {
+            return Err(ImportError::BadEntry(format!(
+                "team {new} is already on this server"
+            )));
+        }
+        let same_group = |g: &(String, String, Team)| g.1 == *group;
+        if planned_teams
+            .iter()
+            .any(|p| same_group(p) && p.2.name.to_lowercase() == t.name.to_lowercase())
+            || planned_teams.iter().filter(|p| same_group(p)).count() >= super::org::MAX_TEAMS
+        {
+            return Err(ImportError::BadEntry(format!(
+                "groups/{old_group}/teams/: two teams with one name, or more than {}",
+                super::org::MAX_TEAMS
+            )));
+        }
+        team_map.insert(old_team.clone(), new.clone());
+        t.id = new;
+        planned_teams.push((old_team.clone(), group.clone(), t));
+    }
+    // Each member's place (#698), decoded now and pointed at the new ids; a team or a manager the archive does not carry
+    // is dropped.
+    let mut orgs: HashMap<String, OrgFile> = HashMap::new();
+    for m in &parsed.manifest.crewmates {
+        if let Some(data) = parsed.files.get(&(m.id.clone(), ORG.to_string())) {
+            let f = OrgFile::from_archive(data)
+                .map_err(|e| ImportError::Unreadable(format!("crew/{}/{ORG}: {e}", m.id)))?;
+            if let Some(f) = f.remapped(&team_map, &map) {
+                orgs.insert(m.id.clone(), f);
+            }
+        }
+    }
     // The files of each group, decoded now like the definitions: a corrupt one refuses the whole import.
     for ((id, file), data) in &parsed.group_files {
         let bad = |e: String| ImportError::Unreadable(format!("groups/{id}/{file}: {e}"));
@@ -669,6 +786,11 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
             paths::write_private(&dir.join(file), data)?;
         }
     }
+    for (_, group, team) in &planned_teams {
+        store
+            .import_team(group, team)
+            .map_err(|e| ImportError::Io(e.to_string()))?;
+    }
     let mut imported = Vec::new();
     for (old_id, mut c) in definitions {
         let new_id = c.id.clone();
@@ -682,9 +804,19 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
             .range((old_id.clone(), String::new())..)
             .take_while(|((id, _), _)| *id == old_id);
         for ((_, file), data) in own {
-            if file != DEFINITION && file != super::LEGACY_FILE && file != MEMBERSHIP {
+            if file != DEFINITION
+                && file != super::LEGACY_FILE
+                && file != MEMBERSHIP
+                && file != ORG
+            {
                 paths::write_private(&dir.join(file), data)?;
             }
+        }
+        if let Some(org) = orgs.get(&old_id) {
+            paths::write_private(
+                &dir.join(ORG),
+                &org.to_bytes().map_err(|e| ImportError::Io(e.to_string()))?,
+            )?;
         }
         if let Some(group) = memberships.get(&old_id) {
             store
@@ -706,6 +838,14 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
         _ => false,
     };
     Ok(ImportReport {
+        teams: planned_teams
+            .into_iter()
+            .map(|(old_id, _, t)| ImportedTeam {
+                old_id,
+                new_id: t.id,
+                name: t.name,
+            })
+            .collect(),
         imported,
         groups: planned
             .into_iter()

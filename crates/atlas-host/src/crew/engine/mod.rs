@@ -11,8 +11,8 @@ pub mod omp;
 pub(crate) mod omp_mcp;
 pub mod opencode;
 
-pub use launch::{Exec, TurnCtx};
 pub(crate) use launch::McpServer;
+pub use launch::{Exec, TurnCtx};
 
 #[cfg(all(test, unix))]
 mod tests;

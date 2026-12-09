@@ -63,25 +63,82 @@ pub(crate) struct Builtin {
 
 /// Every tool of hostd's own MCP server (`crew::mcp`): a test keeps this list and `tools/list` the same.
 pub(crate) const BUILTIN: [Builtin; 19] = [
-    Builtin { name: "approve", group: "approval" },
-    Builtin { name: "ask_user", group: "ask" },
-    Builtin { name: "my_capabilities", group: "capabilities" },
-    Builtin { name: "set_profile", group: "profile" },
-    Builtin { name: "capture", group: "ui" },
-    Builtin { name: "locate", group: "ui" },
-    Builtin { name: "ui_gate", group: "ui" },
-    Builtin { name: "set_ui", group: "ui" },
-    Builtin { name: "delegate", group: "delegation" },
-    Builtin { name: "task_status", group: "delegation" },
-    Builtin { name: "my_tasks", group: "delegation" },
-    Builtin { name: "atlas_status", group: "project" },
-    Builtin { name: "atlas_start_service", group: "project" },
-    Builtin { name: "atlas_stop_service", group: "project" },
-    Builtin { name: "atlas_logs", group: "project" },
-    Builtin { name: "atlas_logs_search", group: "project" },
-    Builtin { name: "atlas_wait_ready", group: "project" },
-    Builtin { name: "atlas_url", group: "project" },
-    Builtin { name: "gate", group: "gate" },
+    Builtin {
+        name: "approve",
+        group: "approval",
+    },
+    Builtin {
+        name: "ask_user",
+        group: "ask",
+    },
+    Builtin {
+        name: "my_capabilities",
+        group: "capabilities",
+    },
+    Builtin {
+        name: "set_profile",
+        group: "profile",
+    },
+    Builtin {
+        name: "capture",
+        group: "ui",
+    },
+    Builtin {
+        name: "locate",
+        group: "ui",
+    },
+    Builtin {
+        name: "ui_gate",
+        group: "ui",
+    },
+    Builtin {
+        name: "set_ui",
+        group: "ui",
+    },
+    Builtin {
+        name: "delegate",
+        group: "delegation",
+    },
+    Builtin {
+        name: "task_status",
+        group: "delegation",
+    },
+    Builtin {
+        name: "my_tasks",
+        group: "delegation",
+    },
+    Builtin {
+        name: "atlas_status",
+        group: "project",
+    },
+    Builtin {
+        name: "atlas_start_service",
+        group: "project",
+    },
+    Builtin {
+        name: "atlas_stop_service",
+        group: "project",
+    },
+    Builtin {
+        name: "atlas_logs",
+        group: "project",
+    },
+    Builtin {
+        name: "atlas_logs_search",
+        group: "project",
+    },
+    Builtin {
+        name: "atlas_wait_ready",
+        group: "project",
+    },
+    Builtin {
+        name: "atlas_url",
+        group: "project",
+    },
+    Builtin {
+        name: "gate",
+        group: "gate",
+    },
 ];
 
 /// The tool of hostd's own server that the agent route `sub` serves, or `None` for a route that is not one of its tools
@@ -101,10 +158,7 @@ fn engine_of(c: &Crewmate) -> &str {
         .map_or(c.agent.as_str(), |e| e.kind.as_str())
 }
 
-fn builtin_decision(
-    files: &[(&'static str, Loaded<grant::File>)],
-    name: &str,
-) -> Decision {
+fn builtin_decision(files: &[(&'static str, Loaded<grant::File>)], name: &str) -> Decision {
     if CORE.contains(&name) {
         return Decision::Granted { scope: None };
     }
@@ -198,9 +252,7 @@ pub(crate) fn verdict(hub: &Hub, c: &Crewmate, task: Option<&Task>, call: &Call)
                 call.tool
             ),
         )),
-        names::Called::External { server, tool } => {
-            external(hub, c, task, engine, &server, &tool)
-        }
+        names::Called::External { server, tool } => external(hub, c, task, engine, &server, &tool),
     }
 }
 
@@ -301,8 +353,7 @@ pub(crate) fn kind_of(hub: &Hub, c: &Crewmate, tool: &str) -> Option<Kind> {
     } else {
         vec![]
     };
-    let names::Called::External { server, tool } = names::parse(engine, tool, &registered)
-    else {
+    let names::Called::External { server, tool } = names::parse(engine, tool, &registered) else {
         return None;
     };
     let Loaded::Ok(def) = caps.server(&server) else {
@@ -397,7 +448,13 @@ pub(crate) fn render(caps: &CapabilityStore, store: &CrewStore, c: &Crewmate) ->
     let mut out = Rendered::default();
     for (name, loaded) in caps.servers() {
         let granted = matches!(
-            grant::decide(&files, Target::External { server: &name, tool: None }),
+            grant::decide(
+                &files,
+                Target::External {
+                    server: &name,
+                    tool: None
+                }
+            ),
             Decision::Granted { .. }
         );
         if !granted {
@@ -432,8 +489,19 @@ pub(crate) fn report_unavailable(hub: &Hub, crewmate_id: &str, task_id: &str, r:
 }
 
 /// An engine said the server `server` is `status` (not `connected`) at the start of the task's turn.
-pub(crate) fn report_status(hub: &Hub, crewmate_id: &str, task_id: &str, server: &str, status: &str) {
-    if server != OWN && hub.crew.capabilities.first_report(task_id, server, "not_connected") {
+pub(crate) fn report_status(
+    hub: &Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    server: &str,
+    status: &str,
+) {
+    if server != OWN
+        && hub
+            .crew
+            .capabilities
+            .first_report(task_id, server, "not_connected")
+    {
         hub.crew.audit.record(
             Some(crewmate_id),
             "mcp_server_unavailable",
@@ -663,7 +731,17 @@ mod tests {
     #[test]
     fn a_route_names_the_tool_it_serves() {
         let none = Value::Null;
-        for r in ["capture", "locate", "ui_gate", "set_ui", "delegate", "task_status", "my_tasks", "gate", "set_profile"] {
+        for r in [
+            "capture",
+            "locate",
+            "ui_gate",
+            "set_ui",
+            "delegate",
+            "task_status",
+            "my_tasks",
+            "gate",
+            "set_profile",
+        ] {
             assert_eq!(route_tool(r, &none).as_deref(), Some(r));
         }
         assert_eq!(

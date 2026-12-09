@@ -309,7 +309,10 @@ fn write_package(
         "name": "atlas-crew", "private": true,
         "omp": { "extensions": ["../omp-approval.ts"] },
     });
-    for (name, body) in [("package.json", manifest), (".mcp.json", super::launch::omp_json(mcp))] {
+    for (name, body) in [
+        ("package.json", manifest),
+        (".mcp.json", super::launch::omp_json(mcp)),
+    ] {
         // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
         std::fs::write(dir.join(name), body.to_string())
             .map_err(|e| format!("omp package {name}: {e}"))?;

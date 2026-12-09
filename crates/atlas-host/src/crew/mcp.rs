@@ -184,7 +184,11 @@ async fn call_tool(
 // ─── what this crewmate may use ───────────────────────────────────────────────
 
 /// What hostd says this crewmate has (`POST /crew/<id>/capabilities`, `crew::capability::agent_view`).
-async fn capabilities_of(client: &reqwest::Client, env: &Env, tool: &str) -> Result<String, String> {
+async fn capabilities_of(
+    client: &reqwest::Client,
+    env: &Env,
+    tool: &str,
+) -> Result<String, String> {
     post_hook(
         client,
         env,

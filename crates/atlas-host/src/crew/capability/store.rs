@@ -326,7 +326,13 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let s = CapabilityStore::new(t.path());
         s.save_grants(&Scope::Crew, &file()).unwrap();
-        let mode = |p: &str| std::fs::metadata(t.path().join(p)).unwrap().permissions().mode() & 0o777;
+        let mode = |p: &str| {
+            std::fs::metadata(t.path().join(p))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        };
         assert_eq!(mode("capabilities"), 0o700);
         assert_eq!(mode("capabilities/crew.json"), 0o600);
     }

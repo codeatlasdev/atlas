@@ -140,7 +140,9 @@ impl Entry {
                     && match tool {
                         // The server as a whole: an entry that names tools only decides those tools.
                         None => self.effect == Effect::Allow || self.covers_all(),
-                        Some(tool) => self.tools.is_empty() || self.tools.iter().any(|t| glob(t, tool)),
+                        Some(tool) => {
+                            self.tools.is_empty() || self.tools.iter().any(|t| glob(t, tool))
+                        }
                     }
             }
         }
@@ -224,8 +226,14 @@ impl File {
                 return Err(format!("grant {:?}: at most 64 tools", e.id));
             }
             for t in &e.tools {
-                if t.is_empty() || t.len() > 128 || t.chars().any(|c| c.is_control() || c.is_whitespace()) {
-                    return Err(format!("grant {:?}: tool {t:?} is not a name or a glob", e.id));
+                if t.is_empty()
+                    || t.len() > 128
+                    || t.chars().any(|c| c.is_control() || c.is_whitespace())
+                {
+                    return Err(format!(
+                        "grant {:?}: tool {t:?} is not a name or a glob",
+                        e.id
+                    ));
                 }
                 if e.server.is_none() && super::CORE.contains(&t.as_str()) {
                     return Err(format!(
@@ -234,8 +242,14 @@ impl File {
                     ));
                 }
             }
-            if e.reason.as_deref().is_some_and(|r| r.len() > 500 || r.chars().any(char::is_control)) {
-                return Err(format!("grant {:?}: reason is at most 500 characters on one line", e.id));
+            if e.reason
+                .as_deref()
+                .is_some_and(|r| r.len() > 500 || r.chars().any(char::is_control))
+            {
+                return Err(format!(
+                    "grant {:?}: reason is at most 500 characters on one line",
+                    e.id
+                ));
             }
         }
         Ok(())
@@ -306,7 +320,12 @@ mod tests {
         );
         let files = vec![(
             "crew",
-            file(vec![entry("no-ui", Effect::Deny, None, &["capture", "ui_*"])]),
+            file(vec![entry(
+                "no-ui",
+                Effect::Deny,
+                None,
+                &["capture", "ui_*"],
+            )]),
         )];
         for t in ["capture", "ui_gate"] {
             assert!(matches!(
@@ -336,7 +355,9 @@ mod tests {
         ];
         assert_eq!(
             decide(&files, ext(Some("list"))),
-            Decision::Granted { scope: Some("crew") }
+            Decision::Granted {
+                scope: Some("crew")
+            }
         );
         assert!(matches!(
             decide(&files, ext(Some("delete_issue"))),
@@ -364,7 +385,10 @@ mod tests {
     #[test]
     fn a_deny_of_every_tool_refuses_the_server() {
         let files = vec![
-            ("crew", file(vec![entry("a", Effect::Allow, Some("linear"), &[])])),
+            (
+                "crew",
+                file(vec![entry("a", Effect::Allow, Some("linear"), &[])]),
+            ),
             (
                 "crewmate",
                 file(vec![entry("d", Effect::Deny, Some("linear"), &[])]),
@@ -378,7 +402,10 @@ mod tests {
                     tool: None
                 }
             ),
-            Decision::Denied { scope: "crewmate", .. }
+            Decision::Denied {
+                scope: "crewmate",
+                ..
+            }
         ));
     }
 
@@ -408,13 +435,34 @@ mod tests {
             grants: vec![entry("a", Effect::Allow, Some("linear"), &[])],
         };
         assert_eq!(ok.check(), Ok(()));
-        let bad = |g: Vec<Entry>| File { version: 1, grants: g }.check().unwrap_err();
+        let bad = |g: Vec<Entry>| {
+            File {
+                version: 1,
+                grants: g,
+            }
+            .check()
+            .unwrap_err()
+        };
         assert!(bad(vec![entry("a", Effect::Deny, None, &[])]).contains("about nothing"));
         assert!(bad(vec![entry("a", Effect::Deny, None, &["ask_user"])]).contains("core"));
-        assert!(bad(vec![entry("a", Effect::Deny, None, &["x"]), entry("a", Effect::Deny, None, &["y"])]).contains("twice"));
+        assert!(
+            bad(vec![
+                entry("a", Effect::Deny, None, &["x"]),
+                entry("a", Effect::Deny, None, &["y"])
+            ])
+            .contains("twice")
+        );
         assert!(bad(vec![entry("a b", Effect::Deny, None, &["x"])]).contains("id"));
         assert!(bad(vec![entry("a", Effect::Allow, Some("At_las"), &[])]).contains("server name"));
-        assert!(File { version: 2, grants: vec![] }.check().unwrap_err().contains("version 2"));
+        assert!(
+            File {
+                version: 2,
+                grants: vec![]
+            }
+            .check()
+            .unwrap_err()
+            .contains("version 2")
+        );
         // A core tool named under a server is an external tool that happens to share a name: allowed.
         assert_eq!(
             File {
@@ -442,10 +490,11 @@ mod tests {
             ],
             &["b".to_string()],
         );
-        let ids: Vec<_> = out.grants.iter().map(|g| (g.id.as_str(), g.effect)).collect();
-        assert_eq!(
-            ids,
-            [("a", Effect::Deny), ("c", Effect::Deny)]
-        );
+        let ids: Vec<_> = out
+            .grants
+            .iter()
+            .map(|g| (g.id.as_str(), g.effect))
+            .collect();
+        assert_eq!(ids, [("a", Effect::Deny), ("c", Effect::Deny)]);
     }
 }

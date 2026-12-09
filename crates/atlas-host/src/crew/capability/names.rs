@@ -98,7 +98,10 @@ mod tests {
             );
             assert_eq!(parse(engine, "mcp__atlas__atlas_status", &[]), Called::Own);
         }
-        assert_eq!(parse("claude", "mcp__ghost__x", &[]), external("ghost", "x"));
+        assert_eq!(
+            parse("claude", "mcp__ghost__x", &[]),
+            external("ghost", "x")
+        );
         assert_eq!(parse("claude", "mcp__nothing", &[]), Called::Unknown);
         assert_eq!(parse("claude", "mcp____x", &[]), Called::Unknown);
         assert_eq!(parse("claude", "Bash", &[]), Called::NotMcp);

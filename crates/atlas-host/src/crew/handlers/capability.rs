@@ -65,7 +65,11 @@ pub(crate) fn no_teams_coded() -> Coded {
 }
 
 pub(crate) fn limit_coded(max: usize) -> Coded {
-    Coded::new(LIMIT, json!({"max": max}), format!("at most {max} entries or servers"))
+    Coded::new(
+        LIMIT,
+        json!({"max": max}),
+        format!("at most {max} entries or servers"),
+    )
 }
 
 /// A connection of a crewmate's own process never reads or writes the registry.
@@ -303,7 +307,9 @@ pub(crate) fn server_set(hub: &Hub, definition: Value, origin: &str) -> Result<V
         .iter()
         .find(|n| **n != def.name && server::ambiguous(n, &def.name))
         .cloned()
-        .or_else(|| server::ambiguous(capability::OWN, &def.name).then(|| capability::OWN.to_string()))
+        .or_else(|| {
+            server::ambiguous(capability::OWN, &def.name).then(|| capability::OWN.to_string())
+        })
     {
         return Err(invalid(
             "name",

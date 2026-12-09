@@ -93,6 +93,34 @@
       "optional": [],
       "required": []
     },
+    "capability_list": {
+      "optional": [
+        "crewmate"
+      ],
+      "required": []
+    },
+    "capability_server_delete": {
+      "optional": [],
+      "required": [
+        "name"
+      ]
+    },
+    "capability_server_set": {
+      "optional": [],
+      "required": [
+        "definition"
+      ]
+    },
+    "capability_set": {
+      "optional": [
+        "id",
+        "remove",
+        "set"
+      ],
+      "required": [
+        "scope"
+      ]
+    },
     "crew_attention": {
       "optional": [],
       "required": []
@@ -345,6 +373,15 @@
       "required": [
         "id",
         "task"
+      ]
+    },
+    "crewmate_capability_set": {
+      "optional": [
+        "remove",
+        "set"
+      ],
+      "required": [
+        "id"
       ]
     },
     "crewmate_create": {

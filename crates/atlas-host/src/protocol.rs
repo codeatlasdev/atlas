@@ -1701,7 +1701,10 @@ mod tests {
             crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
             crate::crew::handlers::capability::forbidden_coded(),
             crate::crew::handlers::capability::not_found_coded("linear"),
-            crate::crew::handlers::capability::invalid_coded("definition", "name is not a server name"),
+            crate::crew::handlers::capability::invalid_coded(
+                "definition",
+                "name is not a server name",
+            ),
             crate::crew::handlers::capability::core_coded("grant \"x\": ask_user is a core tool"),
             crate::crew::handlers::capability::no_teams_coded(),
             crate::crew::handlers::capability::limit_coded(64),

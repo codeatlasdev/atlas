@@ -808,7 +808,11 @@ pub(crate) async fn decide(
 /// The more restrictive of two hits (deny, then hold, then allow); `first` on a tie.
 fn most_restrictive(first: Option<Hit>, second: Option<Hit>) -> Option<Hit> {
     match (first, second) {
-        (Some(a), Some(b)) => Some(if b.effect.rank() > a.effect.rank() { b } else { a }),
+        (Some(a), Some(b)) => Some(if b.effect.rank() > a.effect.rank() {
+            b
+        } else {
+            a
+        }),
         (a, b) => a.or(b),
     }
 }

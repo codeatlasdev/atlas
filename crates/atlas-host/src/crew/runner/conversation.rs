@@ -312,7 +312,8 @@ impl Turn<'_> {
         let exec = self.ctx.exec();
         // The external MCP servers the crewmate is granted (`crew::capability`): only an engine whose every call reaches
         // hostd's decision is given any; a granted one it cannot be given is said in the audit, once per task.
-        let rendered = crate::crew::capability::render(&hub.crew.capabilities, &hub.crew.store, crewmate);
+        let rendered =
+            crate::crew::capability::render(&hub.crew.capabilities, &hub.crew.store, crewmate);
         crate::crew::capability::report_unavailable(hub, &crewmate.id, &task_id, &rendered);
         let health = |server: &str, status: &str| {
             crate::crew::capability::report_status(hub, &crewmate.id, &task_id, server, status)

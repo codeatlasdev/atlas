@@ -597,7 +597,6 @@ pub fn omp_json(servers: &[McpServer]) -> Value {
 }
 
 impl McpServer {
-
     /// codex's per-run `-c key=value` overrides (values are TOML). `default_tools_approval_mode =
     /// "approve"` is required: `codex exec` has nobody to ask, so without it every call of this
     /// server is cancelled with "user cancelled MCP tool call" (openai/codex#29857, #24135).
@@ -671,7 +670,11 @@ mod mcp_tests {
             r#"{"mcpServers":{"atlas":{"args":["mcp","--crewmate","c1"],"command":"/usr/bin/atlas","env":{"ATLAS_CREWMATE_ID":"c1"},"type":"stdio"}}}"#
         );
         assert_eq!(
-            atlas().codex_overrides().iter().filter(|a| a.starts_with("mcp_servers.atlas.")).count(),
+            atlas()
+                .codex_overrides()
+                .iter()
+                .filter(|a| a.starts_with("mcp_servers.atlas."))
+                .count(),
             4
         );
     }

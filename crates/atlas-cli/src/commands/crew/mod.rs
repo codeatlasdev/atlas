@@ -498,7 +498,11 @@ fn capabilities_text(v: &serde_json::Value) -> String {
             out.push(format!(
                 "  {}  {}  {}",
                 s["name"].as_str().unwrap_or_default(),
-                if s["granted"] == true { "granted" } else { "off" },
+                if s["granted"] == true {
+                    "granted"
+                } else {
+                    "off"
+                },
                 s["code"].as_str().unwrap_or_default()
             ));
         }
@@ -803,7 +807,10 @@ mod capabilities_tests {
         assert!(text.contains("docs  Docs  npx"), "{text}");
         assert!(text.contains("bad: not json"), "{text}");
         assert!(text.contains("capture  revoked  crew"), "{text}");
-        assert!(!text.contains("locate"), "a tool that is on is not listed: {text}");
+        assert!(
+            !text.contains("locate"),
+            "a tool that is on is not listed: {text}"
+        );
         assert!(text.contains("docs  granted"), "{text}");
         assert!(text.contains("servers/bad"), "{text}");
     }

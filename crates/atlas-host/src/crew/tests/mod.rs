@@ -113,6 +113,8 @@ mod crewmate_status;
 #[cfg(unix)]
 mod crewmates;
 #[cfg(unix)]
+mod delegation;
+#[cfg(unix)]
 mod engine_login;
 #[cfg(unix)]
 mod engine_steps;

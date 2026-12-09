@@ -350,10 +350,14 @@ pub(crate) async fn run_fake(bin: &str, ctx: TurnCtx<'_>) -> Result<TurnResult, 
         session_id,
         ..ctx.session
     };
+    // A fake that reports what its turn used (`"usage": {"input_tokens": 5, "output_tokens": 1}`), so a test can spend.
+    let usage = v
+        .get("usage")
+        .and_then(|u| serde_json::from_value::<UsageRecord>(u.clone()).ok());
     Ok(TurnResult {
         reply,
         session: new_session,
-        usage: None,
+        usage,
     })
 }
 

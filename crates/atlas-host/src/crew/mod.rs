@@ -20,6 +20,7 @@
 //! | `pane`      | the `crew:<crewmate>:<task>` pane key                                       |
 //! | `project`   | Git/path project checkout                                                   |
 //! | `profile`   | project profiles: `.atlas/crew.yaml`, policy templates, toolchain check     |
+//! | `devenv`    | a crewmate's own services (project MCP tools, port offset) and the gate through the heavy queue |
 //! | `mirror`    | hostd's bare mirror of a project, so a crewmate never holds the GitHub login  |
 //! | `spawn`     | the root helper protocol that starts each crewmate as its own Linux user    |
 //! | `notify`    | the one path every message to the owner takes, and its policy (N1)          |
@@ -35,6 +36,7 @@ pub(crate) mod attachments;
 pub(crate) mod audit;
 pub mod capture;
 pub(crate) mod claims;
+pub(crate) mod devenv;
 pub(crate) mod engine;
 pub(crate) mod engine_login;
 pub(crate) mod events;

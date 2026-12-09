@@ -14,6 +14,7 @@
 //! | `pty`          | a task whose agent runs in a terminal                             |
 //! | `prompt`       | working directory, instructions, agent env files, hook endpoint   |
 //! | `profile`      | the project's `.atlas/crew.yaml`: toolchain check, rules, prompt  |
+//! | `review`       | the review of a task: branch, PR, files, gate, captures           |
 //! | `action`       | `ATLAS_ACTION` lines: parse, park, wait for the answer            |
 //! | `github`       | GitHub login a project needs                                      |
 //! | `reporting`    | a GitHub task's reply comment: posted, edited, finished           |
@@ -36,6 +37,7 @@ mod prompt;
 mod pty;
 mod recover;
 mod reporting;
+mod review;
 mod slots;
 pub(crate) mod spoken;
 pub(crate) use reporting::Live as ReportingLive;
@@ -435,6 +437,8 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     run_one(&hub, &crewmate, task).await;
                     // The rules the task's repository added end with it.
                     hub.crew.policy.forget_repo_rules(&task_id);
+                    // What it started in its work tree stops first (any end), then the tree itself goes.
+                    crate::crew::devenv::release(&hub, &task_id).await;
                     // The worktree a task of its own had goes with it, before the next one may take its place.
                     tree::release(&hub, &crewmate, &task_id).await;
                 });

@@ -97,8 +97,15 @@ pub(super) async fn prepare_task(
         &crewmate.id,
         hub.crew.store.isolated(&crewmate.id).as_ref(),
     )) {
-        "Other tasks of this crewmate run at the same time, each in its own work tree. \
-         Do not start services (atlas dev) for this task: another task may need the same ports.\n"
+        // A repository whose profile lists services gives the task ports of its own (`crew::devenv`).
+        if hub.crew.devenv.env(&task.id).is_empty() {
+            "Other tasks of this crewmate run at the same time, each in its own work tree. \
+             Do not start services (atlas dev) for this task: another task may need the same ports.\n"
+        } else {
+            "Other tasks of this crewmate run at the same time, each in its own work tree. \
+             Your task has ports of its own: start the services it needs only with atlas_start_service, \
+             never with atlas dev or a dev server of your own.\n"
+        }
     } else {
         ""
     };

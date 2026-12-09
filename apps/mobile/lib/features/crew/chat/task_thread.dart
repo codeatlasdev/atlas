@@ -15,6 +15,7 @@ import 'package:atlas_mobile/features/crew/chat/action_card.dart';
 import 'package:atlas_mobile/features/crew/chat/approval_bubble.dart';
 import 'package:atlas_mobile/features/crew/permissions/approval_actions.dart';
 import 'package:atlas_mobile/features/crew/chat/ask_card.dart';
+import 'package:atlas_mobile/features/crew/chat/review_card.dart';
 import 'package:atlas_mobile/features/crew/chat/step_views.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
 import 'package:atlas_mobile/features/crew/chat/task_images.dart';
@@ -105,6 +106,10 @@ class CrewmateTaskPair extends StatelessWidget {
             crewmateId: crewmateId,
             alignEnd: false,
           ),
+        // What the finished task changed and proved: branch, pull request, gate, files.
+        if (task.review != null &&
+            const {'done', 'failed', 'cancelled'}.contains(task.state))
+          TaskReviewCard(review: task.review!),
 
         // ── approval bubble (inline with task) ─────────────────────────
         if (pendingApproval != null) ...[

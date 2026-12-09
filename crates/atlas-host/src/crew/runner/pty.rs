@@ -134,6 +134,11 @@ async fn finish_summarized(
     agent_env: &BTreeMap<String, String>,
     work_dir: &str,
 ) {
+    // A run that failed or was cancelled still leaves a tree, a branch and maybe a pull request to look at (a run that
+    // succeeded gets its review in the gate, before the guards).
+    if outcome.is_err() {
+        super::review::attach(hub, crewmate, task, work_dir).await;
+    }
     let outcome = match (outcome, hub.crew.hub_arc()) {
         (Ok(result), Some(hub_arc)) => {
             match gate_success(&hub_arc, crewmate, task, result, work_dir).await {
@@ -245,6 +250,8 @@ async fn run_pty_inner(
     // An isolated agent reports to its own endpoint (a token that opens only its routes); the
     // request's values win over `hook_env`'s defaults, which name the crew user's global endpoint.
     req.env.extend(ctx.agent_env(hub, &crewmate.id));
+    // The task's port offset, when its repository lists services: whatever the agent starts is on ports of its own.
+    req.env.extend(hub.crew.devenv.env(&task.id));
     // Git through the GitHub App (helper and bot identity, never a token).
     req.env
         .extend(crate::crew::github::app::agent_env(hub, &crewmate.id, pane_key).await);

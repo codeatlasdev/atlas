@@ -262,6 +262,30 @@ export interface GithubOrigin {
 	reply_comment_id?: number;
 }
 
+/** One file of a finished task's review: the lines it added and removed since the base the work is measured against. */
+export interface ReviewFile {
+	path: string;
+	additions: number;
+	deletions: number;
+}
+
+/** What a person looks at before trusting a finished task (hostd's `Review`, built when the task ends). */
+export interface TaskReview {
+	branch?: string;
+	/** The pull request the task opened. */
+	pr_url?: string;
+	/** Most changed first, at most 100; `files_total` counts them all. */
+	files?: ReviewFile[];
+	files_total: number;
+	additions: number;
+	deletions: number;
+	/** The repository's gate as the server ran it through its heavy queue; absent when the agent never ran it. */
+	gate?: { command: string; exit_code: number | null; ran_at: number; heavy: boolean };
+	captures?: { name: string; path: string; mime: string }[];
+	/** The task changed `.atlas/crew.yaml`: the fields whose lines changed. */
+	profile?: { status: "added" | "changed" | "deleted"; fields: string[] };
+}
+
 export interface CrewmateTask {
 	id: string;
 	ts: number;
@@ -320,6 +344,8 @@ export interface CrewmateTask {
 	attachments?: Attachment[];
 	/** The task changes what people see: it is only done with two captures the agent took (`prove_ui` otherwise). */
 	ui?: boolean;
+	/** Branch, pull request, files, gate and captures of a task that ended; absent when it left nothing to review. */
+	review?: TaskReview;
 }
 
 export interface CrewSettingsData {

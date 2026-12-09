@@ -17,8 +17,10 @@ pub(crate) mod journal;
 pub(crate) mod jsonl;
 mod origin;
 pub(crate) mod receipts;
+pub(crate) mod review;
 pub(crate) mod run;
 mod trigger_gate;
+pub use review::Review;
 pub use run::{Run, Taint, WaitKind, WaitingOn};
 pub use trigger_gate::{Gate, Missed};
 mod status;
@@ -511,6 +513,10 @@ pub struct Task {
     /// (`quiet_ok`) whose agent had nothing to report. Nobody is notified of it. Absent for every other task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Outcome>,
+    /// What a person reviews when the task ends: branch, pull request, files, gate, captures (`store::review`).
+    /// Absent while the task has nothing to review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Review>,
 }
 
 /// How a task that is `done` ended (`Task::outcome`).
@@ -574,6 +580,7 @@ impl Task {
             chain: vec![],
             run: Run::default(),
             outcome: None,
+            review: None,
         }
     }
 }

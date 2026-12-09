@@ -1,0 +1,17 @@
+{
+  "pt-BR": {
+    "mobile_crew_review_branch": "20f84e7d1345",
+    "mobile_crew_review_captures": "08cd96c84455",
+    "mobile_crew_review_files": "8e353ce63dba",
+    "mobile_crew_review_files_more": "48a6e0814417",
+    "mobile_crew_review_gate_ended": "dac02c89d9d0",
+    "mobile_crew_review_gate_failed": "3fcb87490e69",
+    "mobile_crew_review_gate_passed": "60d44a30f22e",
+    "mobile_crew_review_profile_added": "634738a10d61",
+    "mobile_crew_review_profile_changed": "2326b4b2c96d",
+    "mobile_crew_review_profile_deleted": "87b9ffd8c3ec",
+    "mobile_crew_review_profile_note": "4726a2638df2",
+    "mobile_crew_review_pull_request": "e0632f6d4065",
+    "mobile_crew_review_title": "552e425de43e"
+  }
+}

@@ -76,8 +76,11 @@
 	<!-- Right panel -->
 	<div class="col-right">
 		<PauseBanner />
+		<Lazy load={() => import("#lib/crew/run/WorkingStrip.svelte")} props={{}} />
 		{#if crewView.value === "board"}
 			<CrewBoard />
+		{:else if crewView.value === "attention"}
+			<Lazy load={() => import("#lib/crew/run/AttentionView.svelte")} props={{}} />
 		{:else if crew.selectedCrewmate}
 			<CrewmateView />
 		{:else}

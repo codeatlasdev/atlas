@@ -1,0 +1,69 @@
+/**
+ * Owns: the words of the attention list, from what an entry is (`kind`, the card's kind) and what answering it takes.
+ * One static `m.*` call per phrase, so each message stays in the chunk of the screen that uses it.
+ */
+import type { AttentionEntry } from "#lib/crew/attention.ts";
+import { m } from "#lib/i18n/m.ts";
+
+/** What is wrong or asked: "Wants to run Bash", "Needs a choice"... */
+export function attentionTitle(e: AttentionEntry): string {
+	switch (e.kind) {
+		case "approval":
+			return m.crew_run_attention_approval({ tool: e.tool ?? "" });
+		case "question":
+			return m.crew_run_attention_question();
+		case "failed":
+			return m.crew_run_attention_failed();
+		case "budget":
+			return m.crew_run_attention_budget();
+		case "card":
+			switch (e.actionKind) {
+				case "connect_github":
+					return m.crew_run_attention_card_connect_github();
+				case "provide_secret":
+					return m.crew_run_attention_card_provide_secret();
+				case "input":
+					return m.crew_run_attention_card_input();
+				case "choose":
+					return m.crew_run_attention_card_choose();
+				case "sign_in_engine":
+					return m.crew_run_attention_card_sign_in_engine();
+				case "add_trigger":
+					return m.crew_run_attention_card_add_trigger();
+				case "refused":
+					return m.crew_run_attention_card_refused();
+				case "dropped":
+					return m.crew_run_attention_card_dropped();
+				case "prove_ui":
+					return m.crew_run_attention_card_prove_ui();
+				case "uncertain_call":
+					return m.crew_run_attention_card_uncertain_call();
+				case "delegation":
+					return m.crew_run_attention_card_delegation();
+				case "unattended_engine":
+					return m.crew_run_attention_card_unattended_engine();
+			}
+	}
+	return m.crew_chat_header_needs_you();
+}
+
+/** What answering means, from the command and the values it takes: "Allow or deny", "Raise the limit or stop the task"... */
+export function answerMeaning(e: AttentionEntry): string | undefined {
+	const { via, values = [], input } = e.answer;
+	const has = (v: string) => values.includes(v);
+	if (via === "agent_approve") return m.crew_run_answer_allow_deny();
+	if (via === "crewmate_task") return m.crew_run_answer_new_task();
+	if (via === "crew_github_connect_resume") return m.crew_run_answer_connect();
+	if (input === "secret") return m.crew_run_answer_secret();
+	if (has("raise")) return m.crew_run_answer_raise_stop();
+	if (has("allow") && via === "crewmate_action_answer") return m.crew_run_answer_allow_deny_task();
+	if (has("override")) return m.crew_run_answer_retry_override();
+	if (has("happened")) return m.crew_run_answer_happened();
+	if (has("dismiss")) return m.crew_run_answer_dismiss();
+	if (has("add")) return m.crew_run_answer_add_skip();
+	if (has("done")) return m.crew_run_answer_done();
+	if (has("retry")) return m.common_action_retry();
+	if (values.length > 0) return m.crew_run_answer_pick();
+	if (input === "text") return m.crew_run_answer_text();
+	return undefined;
+}

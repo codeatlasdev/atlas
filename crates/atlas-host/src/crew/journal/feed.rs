@@ -5,6 +5,9 @@
 //!   before it answers the hook, so a call's `start` is on disk before the agent runs it;
 //! * a headless engine's output (`engine::ToolEvent`), through [`engine_started`] and [`engine_finished`].
 //!
+//! The same calls are the `tool_started` and `tool_ended` events clients that asked for them are pushed
+//! (`crew::run_events`): one feed, so every engine's tool rows read the same.
+//!
 //! Hook coverage differs and the journal is only as good as the feed: Claude's and Codex's `pre_tool_use` is
 //! registered for `Bash` only (`atlas setup`), so another tool of theirs is recorded when it ends; opencode reports
 //! the end of every call and never the start. A call recorded only at its end cannot be uncertain, but it is
@@ -18,6 +21,7 @@ use super::classify::{self, Kind};
 use super::{Class, Of};
 use crate::crew::approval::{self, Call};
 use crate::crew::pane;
+use crate::crew::run_events::{self, RunEvent};
 use crate::crew::store::Crewmate;
 use crate::server::Hub;
 
@@ -160,19 +164,48 @@ impl<'a> Feed<'a> {
         kind
     }
 
+    /// Tell the clients that asked (`crew::run_events`): the same call, once, whatever engine it came from.
+    fn emit(&self, event: RunEvent) {
+        self.hub
+            .crew
+            .runs
+            .emit(self.hub, &self.crewmate.id, self.task_id, event);
+    }
+
     fn started(&self, id: Option<&str>, tool: &str, input: &Value) {
         let kind = self.kind(tool, input);
+        let call_id =
+            self.hub
+                .crew
+                .journal
+                .start(&self.hub.crew.store, self.of(), id, tool, input, &kind);
+        let summary = run_events::summary(self.hub, &self.crewmate.id, input);
         self.hub
             .crew
             .journal
-            .start(&self.hub.crew.store, self.of(), id, tool, input, &kind);
+            .describe(self.task_id, &call_id, summary.clone());
+        self.emit(RunEvent::ToolStarted {
+            call_id,
+            tool: tool.to_string(),
+            summary,
+        });
     }
 
     fn ended(&self, id: Option<&str>, tool: &str, ok: Option<bool>, output: Option<&str>) {
-        self.hub
-            .crew
-            .journal
-            .end(&self.hub.crew.store, self.of(), id, tool, ok, output);
+        let closed =
+            self.hub
+                .crew
+                .journal
+                .end(&self.hub.crew.store, self.of(), id, tool, ok, output);
+        if let Some(c) = closed {
+            self.emit(RunEvent::ToolEnded {
+                call_id: c.call_id,
+                tool: c.tool,
+                ok,
+                duration_ms: Some(c.duration_ms),
+                summary: c.summary,
+            });
+        }
     }
 
     /// The end of a call the journal saw start; else the whole call, when its input is known.
@@ -192,7 +225,7 @@ impl<'a> Feed<'a> {
             return;
         }
         let kind = self.kind(tool, input);
-        self.hub.crew.journal.finished(
+        let call_id = self.hub.crew.journal.finished(
             &self.hub.crew.store,
             self.of(),
             id,
@@ -201,5 +234,19 @@ impl<'a> Feed<'a> {
             &kind,
             (ok, output.unwrap_or_default()),
         );
+        // Its start was not seen: both events at once, and no duration.
+        let summary = run_events::summary(self.hub, &self.crewmate.id, input);
+        self.emit(RunEvent::ToolStarted {
+            call_id: call_id.clone(),
+            tool: tool.to_string(),
+            summary: summary.clone(),
+        });
+        self.emit(RunEvent::ToolEnded {
+            call_id,
+            tool: tool.to_string(),
+            ok,
+            duration_ms: None,
+            summary,
+        });
     }
 }

@@ -1,0 +1,61 @@
+{
+	"crew_run_answer_add_skip": "Adicionar ou ignorar",
+	"crew_run_answer_allow_deny": "Permitir ou negar",
+	"crew_run_answer_allow_deny_task": "Permitir ou negar o pedido",
+	"crew_run_answer_connect": "Conectar o GitHub",
+	"crew_run_answer_dismiss": "Dispensar",
+	"crew_run_answer_done": "Marcar como concluído após o login",
+	"crew_run_answer_happened": "Diga se aconteceu",
+	"crew_run_answer_new_task": "Envie uma nova tarefa",
+	"crew_run_answer_pick": "Escolha uma opção",
+	"crew_run_answer_raise_stop": "Aumentar o limite ou parar a tarefa",
+	"crew_run_answer_retry_override": "Tentar de novo ou passar por cima do guard",
+	"crew_run_answer_secret": "Informe o segredo",
+	"crew_run_answer_text": "Digite uma resposta",
+	"crew_run_attention_approval": "Quer executar {tool}",
+	"crew_run_attention_budget": "Parou pelo orçamento",
+	"crew_run_attention_card_add_trigger": "Propõe uma automação",
+	"crew_run_attention_card_choose": "Precisa de uma escolha",
+	"crew_run_attention_card_connect_github": "Precisa do GitHub conectado",
+	"crew_run_attention_card_delegation": "Outro crewmate pede que ele trabalhe",
+	"crew_run_attention_card_dropped": "Inícios automáticos foram descartados",
+	"crew_run_attention_card_input": "Precisa de uma resposta",
+	"crew_run_attention_card_prove_ui": "Não conseguiu provar a mudança de UI",
+	"crew_run_attention_card_provide_secret": "Precisa de um segredo",
+	"crew_run_attention_card_refused": "Um guard recusou o trabalho",
+	"crew_run_attention_card_sign_in_engine": "Precisa do login de um engine",
+	"crew_run_attention_card_unattended_engine": "Precisa da sua palavra para rodar sem supervisão",
+	"crew_run_attention_card_uncertain_call": "Não há certeza de que uma chamada executou",
+	"crew_run_attention_empty": "Nada está esperando você.",
+	"crew_run_attention_empty_hint": "Chamadas retidas, perguntas, cards e falhas de todos os crewmates aparecem aqui.",
+	"crew_run_attention_error": "Não foi possível ler o que precisa de você.",
+	"crew_run_attention_failed": "A tarefa falhou",
+	"crew_run_attention_open": "Abrir a tarefa de {name}",
+	"crew_run_attention_question": "Fez uma pergunta a você",
+	"crew_run_attention_unsupported": "Este crew server é mais antigo e não lista o que precisa de você. Atualize-o para ver aqui.",
+	"crew_run_attention_waiting": "Esperando há {age}",
+	"crew_run_needs_you_count": "Precisa de você · {count}",
+	"crew_run_tool_running": "Executando",
+	"crew_run_tools_earlier": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} chamada anterior",
+				"countPlural=*": "{count} chamadas anteriores"
+			}
+		}
+	],
+	"crew_run_tools_show_fewer": "Mostrar menos",
+	"crew_run_tools_title": "Chamadas de ferramentas",
+	"crew_run_working_expand": "Mostrar quem está trabalhando",
+	"crew_run_working_group": "Crewmates trabalhando agora",
+	"crew_run_working_label": "Trabalhando · {count}",
+	"crew_run_working_more": "mais {count}",
+	"crew_run_working_open": "Abrir {name}"
+}

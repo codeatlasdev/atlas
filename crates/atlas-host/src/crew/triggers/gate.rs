@@ -609,6 +609,6 @@ fn drop_for_cap(
         }
     };
     if let Some(card) = card {
-        hub.broadcast(events::task(crewmate_id, Some(&card)));
+        hub.broadcast_task(crewmate_id, &card);
     }
 }

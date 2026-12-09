@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use atlas_host::{HostClient, paths};
 use atlas_i18n::t;
 use base64::Engine;
@@ -85,6 +85,10 @@ pub struct HostdArgs {
     /// With `--crew-login`: the crewmate's id
     #[arg(long, value_name = "ID", hide = true, requires = "crew_login")]
     pub login_as: Option<String>,
+    /// Turn a crewmate's containers on or off through the running hostd and print the crewmate's `limits` as one JSON line
+    /// (`atlas crew containers` runs this on a crew server): `--crew-containers <CREWMATE> <on|off>`, the crewmate by id or name
+    #[arg(long, num_args = 2, value_names = ["CREWMATE", "STATE"], hide = true)]
+    pub crew_containers: Option<Vec<String>>,
     /// Lab lane: run a SHADOW hostd that follows your real one (read-only) so a branch can be
     /// validated, with its own pairing and a Lab phone app, without touching your installation. Its
     /// files live in `<main dir>/lab` (override with --dir); combine with --stop/--status to manage it
@@ -257,6 +261,41 @@ impl AtlasCommand for HostdArgs {
             if code != 0 {
                 std::process::exit(code);
             }
+            return Ok(());
+        }
+        if let Some(args) = &self.crew_containers {
+            let c = HostClient::connect_dir(&dir, "cli")
+                .await
+                .map_err(|_| not_running(&dir))?;
+            let on = match args[1].as_str() {
+                "on" => true,
+                "off" => false,
+                // i18n-ignore: hidden machine interface, read by `atlas crew containers`
+                other => bail!("containers: {other:?} is not on or off"),
+            };
+            let list = c.call("crewmate_list", json!({})).await?;
+            let all = list["crewmates"].as_array().or_else(|| list.as_array());
+            let found: Vec<&Value> = all
+                .into_iter()
+                .flatten()
+                .filter(|m| m["id"] == args[0] || m["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&args[0])))
+                .collect();
+            let [one] = found.as_slice() else {
+                // i18n-ignore: hidden machine interface, read by `atlas crew containers`
+                bail!(
+                    "containers: {} crewmates match {:?} (use the id)",
+                    found.len(),
+                    args[0]
+                );
+            };
+            let id = one["id"].as_str().unwrap_or_default().to_string();
+            let reply = c
+                .call("crewmate_limits_set", json!({"id": id, "containers": on}))
+                .await?;
+            println!(
+                "{}",
+                json!({"id": id, "name": one["name"], "containers": on, "limits": reply["limits"]})
+            );
             return Ok(());
         }
         if self.mobile_pair {

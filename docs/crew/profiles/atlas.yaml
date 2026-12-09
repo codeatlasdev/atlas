@@ -3,7 +3,7 @@
 # no push to main, the heavy queue) is hostd's policy template, atlas.policy.json beside this file; the two
 # deny rules below repeat the two that matter most, so they hold on a server whose owner never installed it.
 version: 1
-gate: atlas run --heavy -- bun run check
+gate: bun run check
 checks_changed: atlas run --heavy -- bun run check:changed
 done:
   - bun run check exits 0, run alone, and its exit code is what you report

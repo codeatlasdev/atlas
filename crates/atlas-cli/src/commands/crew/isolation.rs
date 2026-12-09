@@ -16,7 +16,7 @@
 //! exist ([`provision_script`], [`migrate_script`]).
 //!
 use atlas_host::crew::spawn::layout::{EGRESS_FILE, PROVISION_SOCKET_PATH, SOCKET_PATH};
-use atlas_host::crew::spawn::netns::{HOST_IF_PREFIX, NAT_TABLE, NET_RULES_FILE, NET_STATE_FILE, NET_TABLE};
+use atlas_host::crew::spawn::netns::{FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_RULES_FILE, NET_STATE_FILE, NET_TABLE};
 use atlas_host::crew::spawn::validate::{CM_ROOT, USER_PREFIX, slug_of};
 
 use super::layout::{Account, INSTALL_DIR};
@@ -383,7 +383,7 @@ sudo nft delete table inet atlas_crew 2>/dev/null || true; \
 {release}; \
 sudo rm -f /etc/systemd/system/{SPAWN_UNIT}.socket /etc/systemd/system/{SPAWN_UNIT}.service \
 /etc/systemd/system/{PROVISION_UNIT}.socket /etc/systemd/system/{PROVISION_UNIT}.service \
-/etc/systemd/system/{EGRESS_UNIT}.service /etc/systemd/system/{NET_UNIT}.service {EGRESS_FILE} {PORTS_SYSCTL_FILE} {NET_RULES_FILE} {NET_STATE_FILE}; \
+/etc/systemd/system/{EGRESS_UNIT}.service /etc/systemd/system/{NET_UNIT}.service {EGRESS_FILE} {PORTS_SYSCTL_FILE} {NET_RULES_FILE} {NET_STATE_FILE} {FORWARD_SYSCTL_FILE}; \
 sudo rm -rf {CM_ROOT} /etc/atlas-crew /run/atlas-crew; \
 sudo systemctl daemon-reload 2>/dev/null || true"
     )
@@ -1583,6 +1583,7 @@ mod tests {
             "/etc/systemd/system/atlas-crew-net.service",
             "/etc/atlas-crew/netns.nft",
             "/etc/atlas-crew/netns.json",
+            "/etc/sysctl.d/62-atlas-crew-forward.conf",
         ] {
             assert!(sh.contains(want), "{want} in {sh}");
         }

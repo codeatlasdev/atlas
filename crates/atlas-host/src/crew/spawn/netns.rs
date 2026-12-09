@@ -36,6 +36,10 @@ pub const NET_STATE_FILE: &str = "/etc/atlas-crew/netns.json";
 pub const NET_TABLE: &str = "atlas_crew_net";
 /// The table that translates the crewmates' addresses on their way out.
 pub const NAT_TABLE: &str = "atlas_crew_nat";
+/// Where the install makes new interfaces forward packets (`net.ipv4.conf.default.forwarding`): a crewmate's veth is made later by
+/// the provisioning service, which cannot write `/proc/sys` (`ProtectKernelTunables`), and takes the value from `default` when
+/// it is created. Only new interfaces: the server's global `ip_forward` is left as it was.
+pub const FORWARD_SYSCTL_FILE: &str = "/etc/sysctl.d/62-atlas-crew-forward.conf";
 /// RFC 2544's benchmark range: never routed on the internet, in none of [`NEVER`], not used by a cloud's own network.
 pub const DEFAULT_PREFIX: &str = "198.18.0.0/15";
 /// Host side of a crewmate's veth: `vh-` and the 12 hex digits of its user, 15 characters, the most Linux allows.
@@ -460,6 +464,10 @@ pub fn setup(opts: &SetupOpts, state_path: &Path) -> Result<Vec<String>, String>
         keep_old(&mut state, format!("the self-test failed: {e}"), &mut said)?;
         return Ok(said);
     }
+    if let Err(e) = enable_forwarding() {
+        keep_old(&mut state, format!("cannot let new interfaces forward: {e}"), &mut said)?;
+        return Ok(said);
+    }
     state.enabled = true;
     state.prefix = prefix.to_string();
     state.containers = opts.containers || state.containers;
@@ -469,6 +477,17 @@ pub fn setup(opts: &SetupOpts, state_path: &Path) -> Result<Vec<String>, String>
         prefix.slots()
     ));
     Ok(said)
+}
+
+/// New interfaces forward packets, now and after a reboot. The packets a crewmate's veth receives are forwarded to the server's
+/// uplink, so the interface must; the rules (`inet atlas_crew_net`) decide which.
+#[cfg(target_os = "linux")]
+fn enable_forwarding() -> io::Result<()> {
+    std::fs::write(
+        FORWARD_SYSCTL_FILE,
+        "# Atlas Crew: a crewmate's veth is made later and takes this value: its packets are forwarded, and its chain decides which.\nnet.ipv4.conf.default.forwarding = 1\n",
+    )?;
+    run_tool(&["sysctl", "-w", "net.ipv4.conf.default.forwarding=1"])
 }
 
 #[cfg(not(target_os = "linux"))]

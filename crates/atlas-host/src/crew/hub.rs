@@ -83,8 +83,12 @@ pub(crate) struct CrewHub {
     pub(crate) approvals: super::approval::State,
     /// The rules hostd enforces in front of the permission mode (`policy`): files it owns under `crew/policy/`.
     pub(crate) policy: super::policy::PolicyStore,
+    /// What each isolated crewmate's egress last came to, and when (`egress`).
+    pub(crate) egress: super::egress::Last,
     /// What the notifier holds, counts and has pushed (`notify`).
     pub(crate) notifier: super::notify::Notifier,
+    /// The dev environment of each running task whose repository has a profile (`devenv`).
+    pub(crate) devenv: super::devenv::Devenv,
     /// The counters of today per crewmate and the wall time of running tasks (`budget`).
     pub(crate) budget: super::budget::Ledger,
     /// The wake-up of each task that waits for a task it delegated (`delegation`, `runner::delegated`).
@@ -132,7 +136,9 @@ impl CrewHub {
             engine_auth_seen: Mutex::new(std::collections::HashMap::new()),
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),
+            egress: super::egress::Last::default(),
             notifier: Default::default(),
+            devenv: Default::default(),
             budget: Default::default(),
             delegations: Default::default(),
             delegation_book: Default::default(),
@@ -217,11 +223,32 @@ impl CrewHub {
         self.approvals
             .set_interrupted(super::approval_records::sweep_at_start(self));
         audit::observe(hub.clone());
+        super::egress::start(hub.clone());
+        // A server with isolation holds the capture proxy's ports for as long as hostd runs: no crewmate can bind one
+        // (tests run many hostds in one machine and bind on demand instead).
+        #[cfg(all(unix, not(test)))]
+        if self.store.isolation().is_some() {
+            let holders = super::capture::guard::SystemHolders(
+                self.store
+                    .isolation()
+                    .map(|s| super::spawn::client::Client::at(&s.socket)),
+            );
+            super::capture::guard::reserve_ports(Arc::new(holders), Some(self.audit.clone()));
+        }
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {
-            runner::recover(&hub_arc);
+            // The stacks a previous hostd left running are stopped before any task comes back: a resumed one starts
+            // its services again, on ports the old stack would still hold.
+            if super::devenv::has_leftovers(&hub_arc) {
+                tokio::spawn(async move {
+                    super::devenv::sweep(&hub_arc).await;
+                    runner::recover(&hub_arc);
+                });
+            } else {
+                runner::recover(&hub_arc);
+            }
         }
     }
 

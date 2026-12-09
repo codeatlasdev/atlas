@@ -101,6 +101,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("group_config");
         // `crew_policy_get`, `crew_policy_set`, `rule` on an `agent_approval`, `started_by` on a task (#681).
         v.push("crew_policy");
+        // `egress` on `crew_policy_set` and its reply, and on `crew_policy_get` (crewmate scope): what a crewmate may
+        // reach on the network (#693).
+        v.push("crew_egress");
         // The `notify` section of the crew policy (`crew_policy_get` replies with it, `crew_policy_set` takes it): who
         // hears which category of report, quiet hours, the burst window and the rate per crewmate; `task_failed`,
         // `budget` and `digest` push kinds (#691).
@@ -120,6 +123,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `crewmate_limits_set`, `outcome` on a task, the `dropped` card, `trigger_skipped` and `task_dropped` in the
         // audit (#690). Routines are schedule triggers: `routines` of `crewmate_list` is always empty.
         v.push("start_gate");
+        // `review` on a task that ended: branch, pull request, files, gate exit code, captures, a change to the profile
+        // (`store::review`); the project tools and `gate` of a crewmate's agent, and `devenv_*` and `gate_run` in the
+        // audit (#695). A client reads `review` when a task has one and needs nothing else.
+        v.push("crew_review");
         // The `budget` section of the crew and crewmate policy (`crew_policy_get`, `crew_policy_set`), `budget` and
         // `over_budget` on a listed crewmate, the `budget` card (`waiting_task.action.kind`) answered `raise` or `stop`,
         // `crewmate_budget_raise`, `error_code` on a task, `budget_reached` and `budget_raised` in the audit (#692).
@@ -1103,7 +1110,8 @@ pub enum HostCmd {
         scope: String,
         #[serde(default)]
         id: Option<String>,
-        /// Left out (with `notify`, `allow_unattended_engines` or `grant_ttl_minutes` given), the file keeps the rules it has.
+        /// Left out (with `notify`, `allow_unattended_engines`, `grant_ttl_minutes`, `egress` or `capture_sandbox` given), the
+        /// file keeps the rules it has.
         #[serde(default)]
         rules: Option<Vec<serde_json::Value>>,
         #[serde(default)]
@@ -1126,6 +1134,20 @@ pub enum HostCmd {
         /// what it has (30 when it has nothing).
         #[serde(default)]
         grant_ttl_minutes: Option<u32>,
+        /// What a crewmate may reach on the network (cap `crew_egress`, `scope: "crewmate"` only: `hostd.invalid_argument`
+        /// for another): `{ssh?: "deny" | "allow", deny_hosts?: [name | address | cidr], allow_ports?: [port]}`. Left
+        /// out, the file keeps the section it has; `null` removes it. Hostd applies it at once and records
+        /// `egress_applied {ssh, hosts: {name: [addresses]}, ports, unresolved, why}` in the audit; the reply adds
+        /// `egress` (the stored section or `null`), `egress_effective` (what is applied for this crewmate, the default
+        /// for `ssh` filled in: denied while the crewmate has an enabled automatic trigger) and `egress_applied`
+        /// (what the server's firewall took) or `egress_error`. `crew_policy_get` replies with the first two.
+        #[serde(default, deserialize_with = "present")]
+        egress: Option<Option<serde_json::Value>>,
+        /// `required` | `preferred` (crew scope only; cap `crew_egress`): `required` refuses a `capture`/`locate`/`ui_gate`
+        /// whose Chromium could not start in its own sandbox; `preferred` (the default) lets it run without and audits
+        /// `capture_sandbox`. Left out, it stays as it is; `crew_policy_get` replies with it for the crew scope.
+        #[serde(default)]
+        capture_sandbox: Option<String>,
     },
     /// Write crew-level reply-summary settings.
     #[serde(rename = "crew_settings_set")]

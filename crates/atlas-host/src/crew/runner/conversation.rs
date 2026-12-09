@@ -188,7 +188,10 @@ pub(super) async fn run_one_conversational(
                 _ => finish_turn(&turn, &mut task, Some((reply, usage, env)), &mut slot).await,
             }
         }
-        Err(e) => finish_task(hub, crewmate, &mut task, Err(e), vec![]),
+        Err(e) => {
+            super::review::attach(hub, crewmate, &mut task, &work_dir).await;
+            finish_task(hub, crewmate, &mut task, Err(e), vec![]);
+        }
     }
     drop(slot);
     triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
@@ -234,6 +237,8 @@ impl Turn<'_> {
         }
         // Git through the GitHub App (helper and bot identity, never a token): hostd's, so it wins over a secret.
         env.extend(crate::crew::github::app::agent_env(hub, &crewmate.id, self.pane_key).await);
+        // The task's port offset, when its repository lists services: whatever the agent starts is on ports of its own.
+        env.extend(hub.crew.devenv.env(&task.id));
         // What the engine's stream says the agent ran, for the guards (`runner::tape`).
         let task_id = self
             .pane_key

@@ -98,6 +98,9 @@
 		}
 	],
 	"cmd_crew_gone_none": "Nenhum dado do crew foi encontrado em {target}.",
+	"cmd_crew_helper_behind": "{helper} {version} (mais antigo que o hostd {hostd}: rode `{command}` para atualizar)",
+	"cmd_crew_helper_old": "{helper} é mais antigo que o hostd {hostd} e não informa a versão (rode `{command}` para atualizar)",
+	"cmd_crew_helpers_current": "helper de spawn e serviço de provisionamento {version} (atualizados)",
 	"cmd_crew_host_download_failed": "O host não conseguiu baixar o atlas {version} ({reason}); baixando aqui e enviando por SSH",
 	"cmd_crew_hostd_version_mismatch": "O hostd responde como {got}, não como {want}: um processo anterior à atualização ainda pode estar com o socket aberto",
 	"cmd_crew_import_failed": "Não foi possível importar em {target}: {reason}",

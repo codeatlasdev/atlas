@@ -8,6 +8,7 @@ pub mod claude;
 pub mod codex;
 pub(crate) mod launch;
 pub mod omp;
+pub(crate) mod omp_mcp;
 pub mod opencode;
 
 pub use launch::{Exec, TurnCtx};

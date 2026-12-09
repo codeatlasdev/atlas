@@ -14,6 +14,7 @@
 //! | `pty`          | a task whose agent runs in a terminal                             |
 //! | `prompt`       | working directory, instructions, agent env files, hook endpoint   |
 //! | `profile`      | the project's `.atlas/crew.yaml`: toolchain check, rules, prompt  |
+//! | `review`       | the review of a task: branch, PR, files, gate, captures           |
 //! | `action`       | `ATLAS_ACTION` lines: parse, park, wait for the answer            |
 //! | `budget`       | a daily limit used up: park on the budget card, wait, resume or stop |
 //! | `delegated`    | a parent that waits for a delegated task: give the slot back, take the second turn |
@@ -30,6 +31,7 @@ mod action;
 mod budget;
 mod conversation;
 mod delegated;
+mod exclusive;
 mod gate;
 mod github;
 mod guard;
@@ -40,6 +42,7 @@ mod prompt;
 mod pty;
 mod recover;
 mod reporting;
+mod review;
 mod slots;
 pub(crate) mod spoken;
 pub(crate) use reporting::Live as ReportingLive;
@@ -58,6 +61,7 @@ mod uncertain;
 pub(crate) use tree::tasks_at_once_of;
 #[cfg(test)]
 mod testing;
+pub(crate) use exclusive::warns as engine_mcp_not_exclusive;
 pub(crate) mod unattended;
 
 use std::collections::{HashMap, VecDeque};
@@ -104,6 +108,9 @@ struct CrewmateRunner {
     queue: VecDeque<Task>,
     /// task_ids of the tasks executing now, oldest first (several only with `concurrency` above 1).
     running: Vec<String>,
+    /// Those of `running` that the owner did not start (a schedule, a webhook, another crewmate, a stranger's text): kept
+    /// from the moment the task starts so the egress rules never read the task log to find out (`egress::spec_for`).
+    unattended: Vec<String>,
     notify: Arc<tokio::sync::Notify>,
     /// True while a tokio worker task is alive for this crewmate.
     worker_active: bool,
@@ -114,6 +121,7 @@ impl CrewmateRunner {
         Self {
             queue: VecDeque::new(),
             running: vec![],
+            unattended: vec![],
             notify: Arc::new(tokio::sync::Notify::new()),
             worker_active: false,
         }
@@ -141,6 +149,14 @@ impl RunnerMap {
             .get(crewmate_id)
             .map(|r| r.running.clone())
             .unwrap_or_default()
+    }
+
+    /// Whether a task that the owner did not start is running for `crewmate_id` now.
+    pub fn has_unattended_running(&self, crewmate_id: &str) -> bool {
+        self.0
+            .lock()
+            .get(crewmate_id)
+            .is_some_and(|r| !r.unattended.is_empty())
     }
 
     /// Drop the runner of a deleted crewmate once its worker has ended (`run_worker` expects its
@@ -384,6 +400,7 @@ impl Drop for Running {
             let mut map = self.hub.crew.runners.0.lock();
             map.get_mut(&self.crewmate_id).map(|runner| {
                 runner.running.retain(|t| *t != self.task_id);
+                runner.unattended.retain(|t| *t != self.task_id);
                 runner.notify.clone()
             })
         };
@@ -425,6 +442,9 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
             if !runner.queue.is_empty() && runner.running.len() < at_once {
                 let t = runner.queue.pop_front().expect("queue is not empty");
                 runner.running.push(t.id.clone());
+                if t.origin() != crate::crew::policy::Origin::Owner {
+                    runner.unattended.push(t.id.clone());
+                }
                 Next::Start(Box::new(t))
             } else if runner.queue.is_empty() && runner.running.is_empty() {
                 runner.worker_active = false;
@@ -451,6 +471,8 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     run_one(&hub, &crewmate, task).await;
                     // The rules the task's repository added end with it.
                     hub.crew.policy.forget_repo_rules(&task_id);
+                    // What it started in its work tree stops first (any end), then the tree itself goes.
+                    crate::crew::devenv::release(&hub, &task_id).await;
                     // The worktree a task of its own had goes with it, before the next one may take its place.
                     tree::release(&hub, &crewmate, &task_id).await;
                 });
@@ -472,8 +494,39 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
     if !unattended::admit(hub, crewmate, &mut task).await {
         return;
     }
+    // Its network is what its policy says now, and what this task is: applied before anything of the task runs (the checkout
+    // included), from the triggers as they are and the origin of this task (not the owner's: nobody at the keyboard).
+    let not_the_owners = task.origin() != crate::crew::policy::Origin::Owner;
+    let applied =
+        match crate::crew::egress::sync_blocking(hub, &crewmate.id, "task", not_the_owners) {
+            Ok(applied) => applied,
+            Err(why) => {
+                outcome::finish_task(hub, crewmate, &mut task, Err(why), vec![]);
+                crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+                return;
+            }
+        };
+    // This task's own apply denied ssh: the record a capture reads must still say so before anything of the task runs (a
+    // concurrent apply may not have re-opened it). An owner's `ssh: allow` applied allowed, and is not checked.
+    if applied.is_some_and(|a| !a.ssh)
+        && !crate::crew::egress::records_ssh_denied(hub, &crewmate.id)
+    {
+        let why = format!(
+            "crewmate {}'s network rules no longer deny ssh, which this task runs without (it was not started by the owner): not starting it",
+            crewmate.id
+        );
+        outcome::finish_task(hub, crewmate, &mut task, Err(why), vec![]);
+        crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return;
+    }
     // A daily budget that is used up holds the task before it starts (`budget`); every origin, the owner's included.
     if !budget::admit(hub, crewmate, &mut task).await {
+        return;
+    }
+    // The last gate before the engine starts: an omp that cannot be told to load only hostd's MCP server (`exclusive`). After the
+    // admission, the network and the budget, so a task they park or refuse never asks the binary, and before the checkout and the
+    // turn, which are what it protects.
+    if !exclusive::admit(hub, crewmate, &mut task).await {
         return;
     }
     if let Some(engine_cfg) = &crewmate.engine {

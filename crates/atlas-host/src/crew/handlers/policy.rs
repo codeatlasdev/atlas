@@ -8,7 +8,7 @@ use crate::crew::actor::Actor;
 use crate::crew::budget::Limits as Budget;
 use crate::crew::notify::policy::Policy;
 use crate::crew::policy::delegation::Delegation;
-use crate::crew::policy::{self, Rule, Scope, defaults, rule};
+use crate::crew::policy::{self, Rule, Scope, defaults, egress::Egress, rule};
 use crate::crew::store::groups::valid_id;
 use crate::protocol::{Failure, invalid_argument};
 use crate::server::Hub;
@@ -87,7 +87,7 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         .into_iter()
         .map(|f| json!({"scope": f.scope.name(), "id": f.scope.id(), "error": f.error}))
         .collect();
-    json!({
+    let mut reply = json!({
         "scope": scope.name(),
         "id": scope.id(),
         "version": rule::VERSION,
@@ -106,7 +106,24 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "delegation": delegation,
         // Only the crew's file carries it (`policy::rule::File::allow_unattended_engines`).
         "allow_unattended_engines": matches!(scope, Scope::Crew) && hub.crew.policy.allow_unattended_engines(),
-    })
+    });
+    if matches!(scope, Scope::Crew) {
+        let required = hub.crew.policy.capture_sandbox_required();
+        reply["capture_sandbox"] = json!(if required { "required" } else { "preferred" });
+    }
+    if let Scope::Crewmate(id) = scope {
+        reply["egress"] = json!(hub.crew.policy.egress_of(id).ok().flatten());
+        // What is applied to it: the section with `ssh` filled in from the crewmate's triggers.
+        if let Ok(c) = hub.crew.store.load_crewmate(id) {
+            let spec = crate::crew::egress::spec_for(hub, &c, false);
+            reply["egress_effective"] = json!({
+                "ssh": if spec.ssh { "allow" } else { "deny" },
+                "deny_hosts": spec.deny_hosts,
+                "allow_ports": spec.allow_ports,
+            });
+        }
+    }
+    reply
 }
 
 /// `CrewPolicyGet`
@@ -134,6 +151,10 @@ pub(crate) struct Changes {
     pub delegation: Option<Value>,
     pub allow_unattended_engines: Option<bool>,
     pub grant_ttl_minutes: Option<u32>,
+    /// A crewmate's network (`policy::egress`): `Some(None)` removes the section.
+    pub egress: Option<Option<Value>>,
+    /// `required` or `preferred`, the crew's file only.
+    pub capture_sandbox: Option<String>,
 }
 
 /// `CrewPolicySet`
@@ -151,6 +172,8 @@ pub(crate) fn set(
         delegation,
         allow_unattended_engines,
         grant_ttl_minutes,
+        egress,
+        capture_sandbox,
     } = changes;
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
@@ -195,6 +218,35 @@ pub(crate) fn set(
         )
         .into());
     }
+    if capture_sandbox.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "capture_sandbox",
+            "unexpected",
+            "only the crew's policy carries capture_sandbox".to_string(),
+        )
+        .into());
+    }
+    let capture_sandbox = match capture_sandbox.as_deref() {
+        None => None,
+        Some("required") => Some(rule::CaptureSandbox::Required),
+        Some("preferred") => Some(rule::CaptureSandbox::Preferred),
+        Some(other) => {
+            return Err(invalid_argument(
+                "capture_sandbox",
+                "invalid",
+                format!("capture_sandbox is required or preferred, not {other:?}"),
+            )
+            .into());
+        }
+    };
+    if egress.as_ref().is_some_and(Option::is_some) && !matches!(scope, Scope::Crewmate(_)) {
+        return Err(invalid_argument(
+            "egress",
+            "unexpected",
+            "only a crewmate's own policy carries egress".to_string(),
+        )
+        .into());
+    }
     let invalid = |text: String| Failure::from(invalid_argument("rules", "invalid_rule", text));
     let new = match rules {
         Some(rules) => rules
@@ -210,7 +262,9 @@ pub(crate) fn set(
             || grant_ttl_minutes.is_some()
             || notify.is_some()
             || budget.is_some()
-            || delegation.is_some() =>
+            || delegation.is_some()
+            || egress.is_some()
+            || capture_sandbox.is_some() =>
         {
             match hub.crew.policy.load(&scope) {
                 policy::Loaded::Ok(f) => f.rules,
@@ -229,7 +283,7 @@ pub(crate) fn set(
             return Err(invalid_argument(
                 "rules",
                 "missing",
-                "send rules, notify, budget, delegation, allow_unattended_engines, grant_ttl_minutes, or several of them"
+                "send rules, notify, budget, delegation, allow_unattended_engines, grant_ttl_minutes, egress, capture_sandbox, or several of them"
                     .to_string(),
             )
             .into());
@@ -237,7 +291,7 @@ pub(crate) fn set(
     };
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
     let mut file = rule::File::new(new);
-    let (old, was, was_ttl, was_notify, was_budget, was_delegation) =
+    let (old, was, was_ttl, was_notify, was_budget, was_delegation, old_egress, old_sandbox) =
         match hub.crew.policy.load(&scope) {
             policy::Loaded::Ok(f) => (
                 f.rules,
@@ -246,10 +300,22 @@ pub(crate) fn set(
                 f.notify,
                 f.budget,
                 f.delegation,
+                f.egress,
+                f.capture_sandbox,
             ),
             // Missing, or unreadable and about to be replaced.
-            _ => (vec![], false, None, None, None, None),
+            _ => (vec![], false, None, None, None, None, None, None),
         };
+    // Left out, they stay as they were: a client that edits rules does not loosen the browser's sandbox or lift the
+    // owner's network rules.
+    file.capture_sandbox = capture_sandbox.or(old_sandbox);
+    file.egress = match egress {
+        None => old_egress.clone(),
+        Some(None) => None,
+        Some(Some(v)) => Some(serde_json::from_value::<Egress>(v).map_err(|e| {
+            Failure::from(invalid_argument("egress", "invalid_egress", e.to_string()))
+        })?),
+    };
     // Left out, the flag and the time to live stay as they were: a client that edits rules does not reset them.
     file.allow_unattended_engines = allow_unattended_engines.unwrap_or(was);
     file.grant_ttl_minutes = grant_ttl_minutes.or(was_ttl);
@@ -327,6 +393,8 @@ pub(crate) fn set(
             Failure::from(invalid_argument("budget", "invalid", e))
         } else if e.starts_with("delegation") {
             Failure::from(invalid_argument("delegation", "invalid", e))
+        } else if e.starts_with("egress") {
+            Failure::from(invalid_argument("egress", "invalid_egress", e))
         } else {
             invalid(e)
         }
@@ -373,6 +441,12 @@ pub(crate) fn set(
     if matches!(scope, Scope::Crew) {
         details["allow_unattended_engines"] = json!(file.allow_unattended_engines);
         details["grant_ttl_minutes"] = json!(file.grant_ttl_minutes);
+        if file.capture_sandbox != old_sandbox {
+            details["capture_sandbox"] = json!(file.capture_sandbox);
+        }
+    }
+    if matches!(scope, Scope::Crewmate(_)) && file.egress != old_egress {
+        details["egress"] = json!(file.egress);
     }
     hub.crew.audit.record(
         match &scope {
@@ -391,5 +465,15 @@ pub(crate) fn set(
             Scope::Project(_) => {}
         }
     }
-    Ok(reply(hub, &scope))
+    let mut out = reply(hub, &scope);
+    // The crewmate's network follows its file at once. The file is saved either way: a failure here is reported, and
+    // the next task or refresh applies it again.
+    if let Scope::Crewmate(id) = &scope {
+        // Names are looked up and the table loaded: off the async worker's other work, like the provisioning calls.
+        match crate::crew::egress::sync_blocking(hub, id, "policy", false) {
+            Ok(applied) => out["egress_applied"] = json!(applied),
+            Err(e) => out["egress_error"] = json!(e),
+        }
+    }
+    Ok(out)
 }

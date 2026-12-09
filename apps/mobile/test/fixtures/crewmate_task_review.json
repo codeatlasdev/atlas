@@ -1,0 +1,80 @@
+{
+  "attachments": [
+    {
+      "bytes_len": 25,
+      "mime": "image/png",
+      "name": "chromium-390-dark.png",
+      "path": ".atlas/attachments/task-review-1/chromium-390-dark.png",
+      "sha256": "0dcbb278715dee9393705be46e5bf569b64c0a6b6067a1466ce90aff691228e2",
+      "source": "agent"
+    },
+    {
+      "bytes_len": 23,
+      "mime": "image/png",
+      "name": "webkit-390-dark.png",
+      "path": ".atlas/attachments/task-review-1/webkit-390-dark.png",
+      "sha256": "6c59c0df928c7e4c5b41041ec30ae82057bd3981dfc09619fbfbea8714f4b80e",
+      "source": "agent"
+    }
+  ],
+  "finished_at": 1700000200,
+  "id": "task-review-1",
+  "pane": "crew:crewmate-review:task-review-1",
+  "prompt": "rework the tests",
+  "result": "Opened the pull request.\n\n[Atlas: this task changes .atlas/crew.yaml (gate). The file steers the next task on this repository (its gate, what done means, the rules it adds; an allow there is ignored): review that diff first.]",
+  "review": {
+    "additions": 3,
+    "branch": "main",
+    "captures": [
+      {
+        "mime": "image/png",
+        "name": "chromium-390-dark.png",
+        "path": ".atlas/attachments/task-review-1/chromium-390-dark.png"
+      },
+      {
+        "mime": "image/png",
+        "name": "webkit-390-dark.png",
+        "path": ".atlas/attachments/task-review-1/webkit-390-dark.png"
+      }
+    ],
+    "deletions": 1,
+    "files": [
+      {
+        "additions": 1,
+        "deletions": 1,
+        "path": ".atlas/crew.yaml"
+      },
+      {
+        "additions": 1,
+        "deletions": 0,
+        "path": "src/new.rs"
+      },
+      {
+        "additions": 1,
+        "deletions": 0,
+        "path": "src/tests.rs"
+      }
+    ],
+    "files_total": 3,
+    "gate": {
+      "command": "echo the-gate-says-no; exit 3",
+      "exit_code": 3,
+      "heavy": true,
+      "ran": true,
+      "ran_at": 1700000100
+    },
+    "pr_url": "https://github.com/codeatlasdev/demo/pull/42",
+    "profile": {
+      "fields": [
+        "gate"
+      ],
+      "status": "changed"
+    }
+  },
+  "source": "test",
+  "spoken": "Opened the pull request. [Atlas: this task changes (gate). The file steers the next task on this repository (its gate, what done means, the rules it adds; an allow there is ignored): review that diff first.]",
+  "started_at": 1700000005,
+  "state": "done",
+  "summarized": false,
+  "ts": 1700000000
+}

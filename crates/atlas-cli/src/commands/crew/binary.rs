@@ -6,6 +6,7 @@
 use anyhow::{Result, bail};
 use atlas_i18n::t;
 
+use super::isolation::{PROVISION_UNIT, SPAWN_UNIT};
 use super::layout::{INSTALL_DIR, SERVICE, WHICH_USER};
 use crate::commands::deploy::remote::shq;
 
@@ -288,7 +289,9 @@ fn restart_and_wait() -> String {
 /// wait up to `timeout_s` for hostd and, if it does not answer, restore the binary that was there and restart.
 /// Prints `update: ok <version>` or `update: rolled-back` and exits 0 / 3 (rolled back) / 4 (rollback failed).
 /// Only the binary dir is touched: the crew home (data, secrets, `crew.json` with the paused flag) never is,
-/// so a paused crew stays paused.
+/// so a paused crew stays paused. The two root helpers are restarted with the new binary before hostd is (a running
+/// helper keeps the code it started with, and hostd asks it for things it may not know, #693); the agents they started
+/// keep running (`KillMode=process`), and a server without them has nothing to restart.
 ///
 /// Safe to run twice (ssh can drop after the remote side ran and the client retries): the backup is made
 /// only from a binary that differs from the staged one, so a re-run never overwrites `atlas.prev` with the
@@ -301,6 +304,7 @@ test -x {d}/atlas.new || {{ echo 'no staged binary at {d}/atlas.new' >&2; exit 2
 kept=
 if [ -x {d}/atlas ] && ! cmp -s {d}/atlas {d}/atlas.new; then sudo cp -p {d}/atlas {d}/atlas.prev || exit 2; kept=1; fi
 sudo mv -f {d}/atlas.new {d}/atlas || exit 2
+sudo systemctl try-restart {spawn}.service {provision}.service >/dev/null 2>&1 || true
 if {restart}; then echo "update: ok $v"; exit 0; fi
 echo 'hostd did not come back' >&2
 if [ -n "$kept" ]; then
@@ -311,6 +315,8 @@ fi
 echo 'update: rollback-failed' >&2; exit 4"#,
         health = health_wait(timeout_s),
         restart = restart_and_wait(),
+        spawn = SPAWN_UNIT,
+        provision = PROVISION_UNIT,
     )
 }
 
@@ -547,12 +553,18 @@ mod tests {
             at("sudo cp -p /usr/local/lib/atlas-crew/atlas /usr/local/lib/atlas-crew/atlas.prev");
         let swap =
             at("sudo mv -f /usr/local/lib/atlas-crew/atlas.new /usr/local/lib/atlas-crew/atlas");
+        let helpers =
+            at("sudo systemctl try-restart atlas-crew-spawn.service atlas-crew-provision.service");
         let restart = at("if sudo systemctl restart atlas-crew && healthy");
         let restore =
             at("sudo mv -f /usr/local/lib/atlas-crew/atlas.prev /usr/local/lib/atlas-crew/atlas");
         let rollback = at("update: rolled-back");
         assert!(
-            backup < swap && swap < restart && restart < restore && restore < rollback,
+            backup < swap
+                && swap < helpers
+                && helpers < restart
+                && restart < restore
+                && restore < rollback,
             "{sh}"
         );
         // The wait is a function defined before use, polling hostd --status.

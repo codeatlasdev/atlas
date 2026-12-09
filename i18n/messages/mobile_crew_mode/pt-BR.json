@@ -15,6 +15,7 @@
 	"mobile_crew_mode_error_unsupported_engine": "O {engine} não tem canal de aprovação, então sempre roda sem perguntar. Só o Bypass vale para ele.",
 	"mobile_crew_mode_label": "Modo de permissão",
 	"mobile_crew_mode_locked_semantics": "Modo de permissão: {mode}. Não pode ser mudado.",
+	"mobile_crew_mode_mcp_not_exclusive": "O omp deste servidor é anterior à 19.4.3 e não consegue carregar só o servidor MCP do Atlas; por isso um atlas mcp na configuração do próprio usuário poderia somar as ferramentas do projeto sem perfil decidindo o que elas iniciam. Tarefas que não são suas são recusadas aqui até o omp ser atualizado.",
 	"mobile_crew_mode_no_channel": "Este engine não tem canal de aprovação.",
 	"mobile_crew_mode_semantics": "Modo de permissão: {mode}",
 	"mobile_crew_mode_sheet_title": "Modo de permissão de {name}"

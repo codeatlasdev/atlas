@@ -88,6 +88,7 @@ impl Capturer for Fake {
             files,
             doms: Vec::new(),
             findings,
+            sandbox: Default::default(),
         })
     }
 }

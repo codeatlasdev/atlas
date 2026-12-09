@@ -37,6 +37,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "hostd's own hook endpoint file, read to redact the token",
     ),
     (
+        "crew/devenv/mod.rs",
+        "the record of a running task's dev environment under the crewmate's directory in the crew store; the work tree is only the cwd of `atlas down`, run as the crewmate",
+    ),
+    (
         "crew/github/cli.rs",
         "the crew user's own ~/.local/bin (the gh install), no cwd and no tree",
     ),

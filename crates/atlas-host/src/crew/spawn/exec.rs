@@ -63,6 +63,7 @@ pub fn spawn_as(req: &SpawnReq, ids: Ids, home: &str) -> io::Result<Started> {
         &Where {
             engines: &ENGINE_DIRS,
             cm_root: CM_ROOT,
+            capture: crate::crew::spawn::layout::CAPTURE_DIR,
         },
         req,
         ids,
@@ -70,10 +71,12 @@ pub fn spawn_as(req: &SpawnReq, ids: Ids, home: &str) -> io::Result<Started> {
     )
 }
 
-/// The two directories a spawn depends on; tests point both at temp dirs.
+/// The directories a spawn depends on; tests point all of them at temp dirs.
 pub struct Where<'a> {
     pub engines: &'a [&'a str],
     pub cm_root: &'a str,
+    /// The capture runtime: `node <capture>/runner.mjs` is the one program besides an engine that may start.
+    pub capture: &'a str,
 }
 
 /// What the child must do about its identity before `exec`.
@@ -128,7 +131,7 @@ pub fn spawn_capped(
     leaf: Option<RawFd>,
 ) -> io::Result<Started> {
     let dirs = w.engines;
-    check_spawn_in(w.cm_root, req)
+    check_spawn_in(w.cm_root, w.capture, req)
         .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
     let program = resolve(dirs, &req.argv[0])?;
     let mut cmd = Command::new(&program);
@@ -577,6 +580,7 @@ mod tests {
             &Where {
                 engines: &[f.engines.as_str()],
                 cm_root: &f.root,
+                capture: crate::crew::spawn::layout::CAPTURE_DIR,
             },
             &req(&f, Mode::Pipe),
             me(),
@@ -614,6 +618,7 @@ mod tests {
         let w = Where {
             engines: &[f.engines.as_str()],
             cm_root: &f.root,
+            capture: crate::crew::spawn::layout::CAPTURE_DIR,
         };
         let mut s = spawn_in(&w, &req(f, mode), me(), "/home/x").unwrap();
         let mut io = std::fs::File::from(s.fd.try_clone().unwrap());
@@ -704,6 +709,7 @@ mod tests {
         let w = Where {
             engines: &[f.engines.as_str()],
             cm_root: &f.root,
+            capture: crate::crew::spawn::layout::CAPTURE_DIR,
         };
         for tweak in [
             (|r: &mut SpawnReq| r.argv[0] = "sh".into()) as fn(&mut SpawnReq),
@@ -726,6 +732,7 @@ mod tests {
         let w = Where {
             engines: &["/nonexistent"],
             cm_root: &f.root,
+            capture: crate::crew::spawn::layout::CAPTURE_DIR,
         };
         let e = spawn_in(&w, &req(&f, Mode::Pipe), me(), "/h")
             .err()
@@ -813,6 +820,7 @@ mod tests {
         let w = Where {
             engines: &[f.engines.as_str()],
             cm_root: &f.root,
+            capture: crate::crew::spawn::layout::CAPTURE_DIR,
         };
         let mut s = spawn_in(&w, &r, ids, &format!("{dir}/home")).unwrap();
         let mut io = std::fs::File::from(s.fd.try_clone().unwrap());
@@ -902,6 +910,7 @@ mod tests {
         let w = Where {
             engines: &[f.engines.as_str(), "/usr/bin", "/bin"],
             cm_root: &f.root,
+            capture: crate::crew::spawn::layout::CAPTURE_DIR,
         };
         let mut r = req(&f, Mode::Pipe);
         r.user = user.into();

@@ -286,11 +286,23 @@ fn as_locate(e: &str) -> String {
 }
 
 /// What the `locate` hook route does. `Err` is the message the agent sees as the tool's error.
+#[cfg(all(test, unix))]
 pub async fn handle(
     hostd_dir: &Path,
     store: &super::store::CrewStore,
     crewmate_id: &str,
     args: &Value,
+) -> Result<Value, String> {
+    handle_with(hostd_dir, store, crewmate_id, args, None).await
+}
+
+/// [`handle`], recording what the capture learns about its browser in `audit`.
+pub(crate) async fn handle_with(
+    hostd_dir: &Path,
+    store: &super::store::CrewStore,
+    crewmate_id: &str,
+    args: &Value,
+    audit: Option<std::sync::Arc<crate::crew::audit::Audit>>,
 ) -> Result<Value, String> {
     let req = Request::from_args(args)?;
     let crewmate = store
@@ -316,7 +328,9 @@ pub async fn handle(
         "full_page": true, "dom": true,
     }))
     .map_err(|e| as_locate(&e))?;
-    spec.reach = capture::Reach::of(store, crewmate_id).map_err(|e| as_locate(&e))?;
+    spec.reach = capture::Reach::of(store, crewmate_id)
+        .map_err(|e| as_locate(&e))?
+        .map(|r| r.audited(audit));
 
     let scratch = capture::scratch_dir(hostd_dir);
     // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree

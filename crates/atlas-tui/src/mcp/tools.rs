@@ -803,6 +803,33 @@ async fn control_tool(root: &Path, cmd: &str, args: &Value, caller: &Caller) -> 
     Ok(serde_json::to_string_pretty(&data).unwrap_or_default())
 }
 
+/// `atlas_start_service` for an agent that has no stack of its own yet (a crewmate in its task's work tree): a
+/// running stack starts the service as the tool does; with none running, a runner is started that runs exactly
+/// this service (`--no-deps`: what it needs is the caller's to start, one by one) and the others of the file stay
+/// off, so the agent never starts more than it asked for. The project's `agents:` policy applies as for `atlas_up`.
+pub async fn start_service_or_runner(root: &Path, args: &Value, caller: &Caller) -> ToolResult {
+    let Some(service) = opt_str(args, "service")? else {
+        return Err("atlas_start_service: 'service' is required".into());
+    };
+    match control_tool(root, "start_service", args, caller).await {
+        Err(e) if e == NOT_RUNNING => {}
+        other => return other,
+    }
+    if service.starts_with('-') {
+        return Err(format!(
+            "atlas_start_service: {service:?} is not a service name"
+        ));
+    }
+    let started = start_stack(root, caller, &[service.to_string()], true).await?;
+    let mut v = status_json(root);
+    v["started"] = started.into();
+    v["hint"] = format!(
+        "{service} is starting: atlas_wait_ready {{\"service\": \"{service}\"}} waits for it"
+    )
+    .into();
+    Ok(serde_json::to_string_pretty(&v).unwrap_or_default())
+}
+
 /// `atlas_up`: make sure a runner owns this project and report its status.
 ///
 /// A stack that already runs answers on its socket, so its own gate applies the `agents:`
@@ -820,7 +847,7 @@ async fn up_tool(root: &Path, args: &Value, caller: &Caller) -> ToolResult {
     let started = match control::call_as(root, control::UP, json!({}), caller).await {
         Ok(resp) if resp.ok => false,
         Ok(resp) => return Err(resp.error.unwrap_or_else(|| "request failed".into())),
-        Err(e) if e == control::NOT_RUNNING => start_stack(root, caller).await?,
+        Err(e) if e == control::NOT_RUNNING => start_stack(root, caller, &[], false).await?,
         Err(e) => return Err(e),
     };
     let mut v = status_json(root);
@@ -850,7 +877,12 @@ async fn up_tool(root: &Path, args: &Value, caller: &Caller) -> ToolResult {
 
 /// Start the runner for a project nothing runs for. `true` when this call started it, `false`
 /// when another starter won the race and its runner is the one answering now.
-async fn start_stack(root: &Path, caller: &Caller) -> Result<bool, String> {
+async fn start_stack(
+    root: &Path,
+    caller: &Caller,
+    services: &[String],
+    no_deps: bool,
+) -> Result<bool, String> {
     use crate::control::audit::{self, AuditEntry, Outcome};
     let log_dir = crate::runtime::log_dir(root);
     let record = |result, detail: Option<String>| {
@@ -868,7 +900,7 @@ async fn start_stack(root: &Path, caller: &Caller) -> Result<bool, String> {
         record(Outcome::Denied, Some(msg.clone()));
         return Err(msg);
     }
-    let started = match crate::runner::detach_cli(root).await {
+    let started = match crate::runner::detach_cli_with(root, services, no_deps).await {
         Ok(()) => true,
         // Lost the race to another starter: its runner is up (or coming up), nothing to start.
         Err(_) if control::info(root).await.is_some() => false,

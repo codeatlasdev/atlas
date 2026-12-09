@@ -39,6 +39,7 @@
 	"crew_permission_hint_ask": "Asks before every tool call.",
 	"crew_permission_hint_bypass": "Runs every tool call without asking, except protected files and tasks from GitHub or a webhook.",
 	"crew_permission_hint_edits": "Edits files in its work tree without asking; asks before anything else.",
+	"crew_permission_mcp_not_exclusive_warning": "Warning: this server's omp is older than 19.4.3 and cannot be told to load only the Atlas MCP server, so an atlas mcp in the user's own config could add the project tools with no profile deciding what they start. Tasks that are not yours are refused here until omp is updated.",
 	"crew_permission_mode_ask": "Ask",
 	"crew_permission_mode_bypass": "Bypass",
 	"crew_permission_mode_edits": "Accept edits",

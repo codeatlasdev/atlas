@@ -165,6 +165,14 @@ impl Client {
         }
     }
 
+    /// The version of the running helper (an older one answers an error: it does not know the question).
+    pub fn version(&self) -> io::Result<String> {
+        match self.call(&Request::Version)?.0 {
+            Response::Version { version } => Ok(version),
+            other => Err(unexpected(other)),
+        }
+    }
+
     /// Set the cap of every agent, in bytes.
     pub fn set_memory_cap(&self, bytes: u64) -> io::Result<super::cgroup::Status> {
         match self.call(&Request::SetMemoryCap { bytes })?.0 {

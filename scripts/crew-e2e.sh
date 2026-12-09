@@ -12,6 +12,8 @@
 #   3. a hanging task: cancel ends it and its process tree (#290); pause ends it, holds the queue, resume runs
 #      it again; a hostd restart in the middle of a task resumes it (#199), and one after a `gh pr create` started
 #      makes the resumed run check instead of repeating it (#689)
+#   3b. egress per crewmate (SSH denied, a denied host, the default for an automatic trigger) and the capture runner as the
+#       crewmate (its uid, no other crewmate's secrets.json, its own proxy only), #693
 #   4. atlas crew export, then uninstall: refuses without --yes, then leaves no unit, user, group or file
 #
 # Any failed check exits 1. The server's journal, hostd log and state are copied to $CREW_E2E_OUT.
@@ -377,7 +379,7 @@ link_target_untouched() { # NAME PATH-IN-A'S-DIR TARGET
   local t
   t=$(send_task "$CM" "E2E_OK link$RANDOM")
   wait_task "$CM" "$t" failed 60
-  task_json "$CM" "$t" | jq -r .error | grep -q 'is a symbolic link' ||
+  task_json "$CM" "$t" | jq -r .error | grep 'is a symbolic link' >/dev/null ||
     fail "a link at $name did not fail the task with 'is a symbolic link': $(task_json "$CM" "$t" | jq -r .error)"
   after=$(mode_of "$target")
   [[ $before == "$after" ]] || fail "a link at $name changed $target from '$before' to '$after'"
@@ -533,6 +535,173 @@ srv nft delete table inet atlas_crew
 srv systemctl reload nftables
 until_true 30 "the egress unit to load the atlas_crew table again after nftables reloaded" table_loaded
 echo "firewall: a restart and a reload of nftables reloaded the table"
+
+# (11) #693: egress per crewmate. Before, every crewmate had TCP 22, 80 and 443 to any public address, and the rules were the same
+# for all. Two addresses that are public to the rules (TEST-NET-3: not in the private ranges the chains drop) are given to a
+# second network namespace behind a veth pair (`pub`), with a route to each from the server: they are reachable and they are NOT
+# the server's own addresses, so a capture or a CONNECT of them is judged by the crewmate's egress rules, not refused as "this
+# server's" (on `lo` they were local, and every refusal below would have had that other reason). A listener on :22 and :443 of
+# both runs inside the namespace; `prod.crew-e2e.test` is the second one's name (the provisioning service resolves it, through
+# /etc/hosts).
+BUSER=atlas-cm-$SLUGB
+# The capture runtime's stand-in runner (below, step 12 and the egress checks of the proxy): the runtime directory is the crew
+# user's and readable by all, where the helper runs `node <dir>/runner.mjs` as a crewmate.
+srv install -d -m 0755 -o atlas-crew -g atlas-crew /usr/local/lib/atlas-crew/capture
+docker exec -i "$NAME" sh -c 'cat > /usr/local/lib/atlas-crew/capture/runner.mjs && chown atlas-crew:atlas-crew /usr/local/lib/atlas-crew/capture/runner.mjs && chmod 0644 /usr/local/lib/atlas-crew/capture/runner.mjs' <scripts/crew-e2e/fake-runner.mjs
+srv ip netns add pub
+srv ip link add vpub0 type veth peer name vpub1
+srv ip link set vpub1 netns pub
+srv ip addr add 198.51.100.1/30 dev vpub0
+srv ip link set vpub0 up
+srv ip netns exec pub ip addr add 198.51.100.2/30 dev vpub1
+srv ip netns exec pub ip addr add 203.0.113.50/32 dev lo
+srv ip netns exec pub ip addr add 203.0.113.60/32 dev lo
+srv ip netns exec pub ip link set vpub1 up
+srv ip netns exec pub ip link set lo up
+srv ip netns exec pub ip route add default via 198.51.100.1
+srv ip route add 203.0.113.50/32 via 198.51.100.2
+srv ip route add 203.0.113.60/32 via 198.51.100.2
+srv_sh "echo '203.0.113.60 prod.crew-e2e.test' >> /etc/hosts"
+for port in 22 443; do
+  docker exec -d "$NAME" ip netns exec pub node -e "require('net').createServer(c=>c.end('ok')).listen($port,'0.0.0.0')"
+done
+# Not the server's own: a bind to either address fails here, which is what the capture proxy's "is this address mine" test does.
+! srv node -e "require('net').createServer().listen(0,'203.0.113.50').on('listening',()=>process.exit(0)).on('error',()=>process.exit(1))" ||
+  fail "control: 203.0.113.50 is an address of the server itself, so the egress reasons below would be masked"
+reaches() { as_user "$1" timeout 5 bash -c "exec 3<>/dev/tcp/$2/$3" 2>/dev/null; }
+until_true 15 "the stand-in for a public https server" reaches "$BUSER" 203.0.113.60 443
+for u in "$CMUSER" "$BUSER"; do
+  for hp in "203.0.113.50 22" "203.0.113.50 443" "203.0.113.60 443"; do
+    # shellcheck disable=SC2086
+    reaches "$u" $hp || fail "control: $u cannot reach $hp with the default policy, so the checks below prove nothing"
+  done
+done
+
+# A: no ssh, and one host denied by name. B keeps the defaults.
+hostd crew_policy_set "$(jq -nc --arg id "$CM" '{scope: "crewmate", id: $id, rules: [], egress: {ssh: "deny", deny_hosts: ["prod.crew-e2e.test"]}}')" >/dev/null ||
+  fail "crew_policy_set refused A's egress section"
+! reaches "$CMUSER" 203.0.113.50 22 || fail "a crewmate whose policy denies SSH opened TCP 22"
+reaches "$CMUSER" 203.0.113.50 443 || fail "denying SSH closed A's port 443 too"
+! reaches "$CMUSER" 203.0.113.60 443 || fail "A reached the host its policy denies"
+for hp in "203.0.113.50 22" "203.0.113.50 443" "203.0.113.60 443"; do
+  # shellcheck disable=SC2086
+  reaches "$BUSER" $hp || fail "B lost $hp: A's egress rules reached B's chain"
+done
+# The table is read whole before it is searched: `grep -q` leaves at its first match, and under pipefail the SIGPIPE that `nft`
+# then gets fails the pipeline although the line is there (the table below had it; run 48221586181).
+TABLE=$(srv nft list table inet atlas_crew)
+grep 'tcp dport 22 reject with tcp reset' >/dev/null <<<"$TABLE" || fail "the table has no ssh refusal: $TABLE"
+hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "egress_applied"}')" |
+  jq -e '.entries[0] | .ssh == false and .hosts["prod.crew-e2e.test"] == ["203.0.113.60"] and .ports == [80, 443]' >/dev/null ||
+  fail "the audit does not record what was applied for A: $(hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "egress_applied"}')")"
+
+# F1: the capture proxy connects from hostd's uid, which no chain binds, so it must judge a page's connections by A's own rules:
+# a capture of the denied host is refused, and through the proxy A cannot reach the denied host or TCP 22 either.
+T=$(send_task "$CM" "E2E_CAPTURE_DENIED")
+wait_task "$CM" "$T" "done" 90
+DENIED=$(task_json "$CM" "$T" | jq -r '.reply // .result')
+echo "A's captures of denied destinations: $DENIED"
+[[ $DENIED == *"host=["*"denied by this crewmate's egress rules"*"ssh=["*"ssh is denied"* && $DENIED != *"this server's"* ]] ||
+  fail "a capture of the host A's policy denies, or of port 22, was not refused: $DENIED"
+srv rm -f "$DIRA/work/e2e-capture-hold" "$DIRA/work/e2e-capture-go"
+T=$(send_task "$CM" "E2E_CAPTURE_HOLD $CMB")
+until_true 60 "A's runner to be waiting with its proxy open" srv test -s "$DIRA/work/e2e-capture-hold"
+PX=$(srv cat "$DIRA/work/e2e-capture-hold")
+via_proxy() { # via_proxy USER REQUEST-LINE: what the capture proxy answers on A's own port $PX: the status line and, for a refusal, the reason
+  as_user "$1" timeout 10 bash -c 'exec 3<>/dev/tcp/127.0.0.1/'"$PX"'; printf "%s\r\nHost: x\r\n\r\n" "$0" >&3; timeout 3 head -c 2048 <&3' "$2" | tr -d '\r' || true
+}
+R=$(via_proxy "$CMUSER" "CONNECT 203.0.113.50:22 HTTP/1.1")
+[[ $R == "HTTP/1.1 403 Forbidden"* && $R == *"ssh is denied for this crewmate"* && $R != *"this server's"* ]] ||
+  fail "A reached TCP 22 through its own capture proxy (CONNECT) with ssh denied, or was refused for another reason: $R"
+R=$(via_proxy "$CMUSER" "CONNECT 203.0.113.60:443 HTTP/1.1")
+[[ $R == "HTTP/1.1 403 Forbidden"* && $R == *"denied by this crewmate's egress rules"* && $R != *"this server's"* ]] ||
+  fail "A reached the host its policy denies through its own capture proxy, or was refused for another reason: $R"
+R=$(via_proxy "$CMUSER" "CONNECT 203.0.113.50:443 HTTP/1.1")
+[[ $R == "HTTP/1.1 200 Connection Established"* ]] ||
+  fail "control: A cannot reach an allowed host through its capture proxy, so the refusals above prove nothing: $R"
+# F2: hostd holds the proxy ports for good: no crewmate can bind one (a channel between crewmates, or every capture stopped).
+for u in "$CMUSER" "$BUSER"; do
+  for port in 47640 47655 47671; do
+    ! as_user "$u" node -e "require('net').createServer().listen($port,'127.0.0.1').on('listening',()=>process.exit(0)).on('error',()=>process.exit(1))" ||
+      fail "$u bound capture proxy port $port: hostd does not hold the range"
+  done
+done
+srv touch "$DIRA/work/e2e-capture-go"
+wait_task "$CM" "$T" "done" 90
+srv rm -f "$DIRA/work/e2e-capture-hold" "$DIRA/work/e2e-capture-go"
+wait_idle "$CM"
+
+# The capture limit: three captures of one crewmate at once (the runner stand-in takes 3 s each), at most two run together.
+srv rm -f "$DIRA/work/e2e-capture-times"
+T=$(send_task "$CM" "E2E_CAPTURE_PAR $CMB")
+wait_task "$CM" "$T" "done" 120
+srv_sh "cat $DIRA/work/e2e-capture-times" | sort -n | awk 'BEGIN{n=0;m=0;c=0} {if($2=="S"){n++;c++;if(n>m)m=n}else n--} END{print c, m}' >"$WORK/par"
+read -r STARTS PEAK <"$WORK/par"
+[[ $STARTS == 3 && $PEAK == 2 ]] || fail "three parallel captures of A should run 3 times with at most 2 together (the third waits): runs=$STARTS peak=$PEAK"
+srv rm -f "$DIRA/work/e2e-capture-times"
+wait_idle "$CM"
+echo "capture proxy: A's denied host and port 22 refused (as a capture and through the proxy), no crewmate can bind the proxy ports, 3 parallel captures ran with at most 2 together"
+
+# The state outlives the provisioning service: it restarts, and the next provision (B's task) writes the whole table again.
+srv systemctl restart atlas-crew-provision.service
+TB=$(send_task "$CMB" "E2E_OK egress$RANDOM")
+wait_task "$CMB" "$TB" "done" 60
+wait_idle "$CMB"
+! reaches "$CMUSER" 203.0.113.50 22 || fail "A got SSH back after the provisioning service restarted"
+! reaches "$CMUSER" 203.0.113.60 443 || fail "A reached the denied host after the provisioning service restarted"
+
+# Default for a crewmate that something starts by itself: SSH denied, with nothing written in its policy.
+hostd crewmate_triggers_set "$(jq -nc --arg id "$CMB" '{id: $id, triggers: [{id: "t1", kind: {type: "schedule", cron: "0 0 29 2 *"}, enabled: true, prompt: "p"}]}')" >/dev/null
+TB=$(send_task "$CMB" "E2E_OK egress$RANDOM")
+wait_task "$CMB" "$TB" "done" 60
+wait_idle "$CMB"
+! reaches "$BUSER" 203.0.113.50 22 || fail "a crewmate with an automatic trigger kept SSH"
+reaches "$BUSER" 203.0.113.50 443 || fail "B's port 443 closed by the default"
+hostd crewmate_triggers_set "$(jq -nc --arg id "$CMB" '{id: $id, triggers: []}')" >/dev/null
+hostd crew_policy_set "$(jq -nc --arg id "$CM" '{scope: "crewmate", id: $id, rules: [], egress: null}')" >/dev/null
+TB=$(send_task "$CMB" "E2E_OK egress$RANDOM")
+wait_task "$CMB" "$TB" "done" 60
+wait_idle "$CMB"
+for hp in "203.0.113.50 22" "203.0.113.60 443"; do
+  # shellcheck disable=SC2086
+  reaches "$CMUSER" $hp || fail "A did not get $hp back when its egress section was removed"
+  # shellcheck disable=SC2086
+  reaches "$BUSER" $hp || fail "B did not get $hp back with its trigger gone"
+done
+echo "egress: A (ssh denied, prod.crew-e2e.test denied) could not open TCP 22 or reach the denied host while B could; the rules survived a restart of the provisioning service; an automatic trigger denied SSH by default; removing them opened it again"
+
+# (12) #693: the capture runner runs as the crewmate. The server has no Playwright, so scripts/crew-e2e/fake-runner.mjs stands in
+# for runner.mjs in the capture runtime (/usr/local/lib/atlas-crew/capture, owned by the crew user, readable by all) and probes
+# the process hostd started through the helper: its uid, B's secrets.json, its cgroup, and a page of A's own server loaded
+# through the proxy (which needs the chain's exception for the proxy ports and the proxy's check of whose connection it is).
+srv setpriv --reuid=atlas-crew --regid=atlas-crew --init-groups cat "$HOME_DIR/.atlas/crew/$CMB/secrets.json" >/dev/null ||
+  fail "control: the crew user cannot read B's secrets.json either (where the runner ran before), so the check below proves nothing"
+T=$(send_task "$CM" "E2E_CAPTURE_AS $CMB")
+wait_task "$CM" "$T" "done" 90
+PROBE=$(task_json "$CM" "$T" | jq -r '.reply // .result')
+echo "A's capture runner: $PROBE"
+[[ $PROBE == *"P uid=$AUID "* ]] || fail "the capture runner did not run as A's uid ($AUID): $PROBE"
+[[ $PROBE == *"secrets=EACCES"* ]] || fail "the capture runner (A's uid) could read B's secrets.json, or could not even try: $PROBE"
+[[ $PROBE == *"sb=true fw=true"* ]] || fail "the runner was not asked for Chromium's sandbox, or told it is firewalled: $PROBE"
+[[ $PROBE == *"proxied=HTTP/1.1 200 OK"* ]] || fail "a page of A's own server did not load through the capture proxy as A: $PROBE"
+[[ $PROBE == *"direct=timeout"* ]] || fail "the capture runner (A's chain) connected to loopback directly: $PROBE"
+if srv test -d "$LEAF_DIR"; then
+  [[ $PROBE == *"cg=cm-$SLUG "* ]] || fail "the capture runner is not in A's memory leaf cm-$SLUG: $PROBE"
+fi
+
+# Another crewmate that reaches A's proxy port (every chain lets it) is refused: the proxy serves only A's own sockets.
+srv rm -f "$DIRA/work/e2e-capture-hold" "$DIRA/work/e2e-capture-go"
+T=$(send_task "$CM" "E2E_CAPTURE_HOLD $CMB")
+until_true 60 "A's runner to be waiting with its proxy open" srv test -s "$DIRA/work/e2e-capture-hold"
+PX=$(srv cat "$DIRA/work/e2e-capture-hold")
+B_VIA_A=$(as_user "$BUSER" timeout 10 bash -c 'exec 3<>/dev/tcp/127.0.0.1/'"$PX"'; printf "GET http://127.0.0.1:47777/ HTTP/1.1\r\nHost: x\r\n\r\n" >&3; head -n1 <&3' | tr -d '\r') || true
+srv touch "$DIRA/work/e2e-capture-go"
+wait_task "$CM" "$T" "done" 90
+[[ $B_VIA_A == "HTTP/1.1 403 Forbidden" ]] || fail "B used A's capture proxy (answer '$B_VIA_A'), or could not reach it to try"
+srv rm -f "$DIRA/work/e2e-capture-hold" "$DIRA/work/e2e-capture-go"
+wait_idle "$CM"
+[[ -z $(srv ls -A "$DIRA/work/.atlas/capture" 2>/dev/null) ]] || fail "the capture left its files in A's tree: $(srv ls -A "$DIRA/work/.atlas/capture")"
+echo "capture: the runner ran as A (uid $AUID), could not read B's secrets.json, loaded A's own page through the proxy and never loopback directly; B was refused at A's proxy; nothing was left in A's tree"
 
 # (10) the crew user's GitHub login never reaches a process that runs as a crewmate (N2). A fake `gh` stands in for
 # the operator's login; crewmate C has a project and no token of its own, so hostd mirrors the project into
@@ -690,7 +859,7 @@ srv systemctl restart atlas-crew
 until_true 60 "hostd to answer again" hostd info
 T=$(send_task "$CM" "E2E_HANG 31340")
 wait_task "$CM" "$T" failed 30
-task_json "$CM" "$T" | jq -r .error | grep -q 'spawn helper' || fail "a task with the helper gone did not say why: $(task_json "$CM" "$T" | jq -r .error)"
+task_json "$CM" "$T" | jq -r .error | grep 'spawn helper' >/dev/null || fail "a task with the helper gone did not say why: $(task_json "$CM" "$T" | jq -r .error)"
 no_sleeper 31340 || fail "a task ran with the spawn helper gone"
 [[ -z $(srv ps -eo user:30,args | grep -E '^atlas-crew +sleep' || true) ]] || fail "something ran as the crew user"
 srv systemctl start atlas-crew-spawn.socket
@@ -708,7 +877,7 @@ tar -tzf "$WORK/export.tar.gz" | tee "$OUT/export.list"
 grep -q "^crew/$CM/crewmate.json\$" "$OUT/export.list" || fail "the archive does not hold the crewmate"
 grep -q "^crew/$CM/tasks.jsonl\$" "$OUT/export.list" || fail "the archive does not hold the task history"
 grep -q 'secrets.json' "$OUT/export.list" && fail "an export without --with-secrets holds secrets.json"
-tar -xzOf "$WORK/export.tar.gz" "crew/$CM/tasks.jsonl" | grep -q 'fake-claude done' || fail "the archived task history lacks the finished task"
+tar -xzOf "$WORK/export.tar.gz" "crew/$CM/tasks.jsonl" | grep 'fake-claude done' >/dev/null || fail "the archived task history lacks the finished task"
 
 # Uninstall holds no ssh session of the crew user: close the tunnel (the desktop's, here).
 kill "$TUNNEL_PID"
@@ -726,9 +895,12 @@ grep -q 'needs a decision' "$OUT/uninstall-refused.log" || fail "the refusal doe
 [[ $(srv systemctl is-active atlas-crew) == active ]] || fail "a refused uninstall stopped the service"
 srv id atlas-crew >/dev/null || fail "a refused uninstall removed the crew user"
 
+# What the crew home holds, read before it goes: the count below is of the folders under crew/ that hold a crewmate.json
+# (`crew/policy/` is hostd's, not a crewmate's), so when it is off the folders are named here.
+CREW_FOLDERS=$(srv_sh "cd $HOME_DIR/.atlas/crew 2>/dev/null && for d in */; do echo \"\$d: \$(ls -A \"\$d\" | tr '\n' ' ')\"; done" || true)
 atlas crew uninstall "$TARGET" --port "$PORT" --yes 2>&1 | tee "$OUT/uninstall.log"
 grep -q 'Crew server removed from' "$OUT/uninstall.log" || fail "uninstall did not say it removed the crew server"
-grep -q "Deleted $HOME_DIR on $TARGET (2 crewmates)" "$OUT/uninstall.log" || fail "uninstall did not report what it deleted"
+grep -q "Deleted $HOME_DIR on $TARGET (2 crewmates)" "$OUT/uninstall.log" || fail "uninstall did not report what it deleted: $(grep Deleted "$OUT/uninstall.log"); folders under crew/ before it: $CREW_FOLDERS"
 
 say "7b. nothing of the crew server is left"
 left=$(srv_sh "

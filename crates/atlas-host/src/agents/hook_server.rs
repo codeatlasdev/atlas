@@ -348,6 +348,9 @@ async fn route(hub: &AgentHub, can_approve: bool, path: &str, v: &Value) -> (&'s
 /// - `POST /crew/<id>/delegate`      — the delegate tool: hand work to another crewmate (`crew::delegation`)
 /// - `POST /crew/<id>/task_status`   — the task_status tool: how a task the crewmate delegated (or its own) stands
 /// - `POST /crew/<id>/my_tasks`      — the my_tasks tool: what the crewmate delegated
+/// - `POST /crew/<id>/dev`           — may the task's agent call a project tool (`atlas_start_service`...)? Answers with the
+///   work tree to run it in (`crew::devenv`), or the reason it may not
+/// - `POST /crew/<id>/gate`          — the gate tool: the profile's gate, run through the heavy queue (`crew::devenv::gate`)
 /// - `POST /crew/<id>/git_credential` — the git credential helper: an installation token for one git operation
 async fn route_crew(
     hub: &Arc<crate::server::Hub>,
@@ -382,6 +385,8 @@ async fn route_crew(
         "delegate" => tool_reply(crate::crew::delegation::delegate(hub, crewmate_id, &v())),
         "task_status" => tool_reply(crate::crew::delegation::task_status(hub, crewmate_id, &v())),
         "my_tasks" => tool_reply(crate::crew::delegation::my_tasks(hub, crewmate_id, &v())),
+        "dev" => handle_dev(hub, crewmate_id, &v()),
+        "gate" => handle_gate(hub, crewmate_id, &v()).await,
         "git_credential" => {
             crate::crew::github::app::credential_reply(hub, crewmate_id, &v()).await
         }
@@ -436,15 +441,48 @@ async fn handle_capture(
         Err(e) => return e,
     };
     tool_reply(
-        crate::crew::capture::handle(
+        crate::crew::capture::handle_with(
             &hub.crew.dir,
             &hub.crew.store,
             crewmate_id,
             &task_id,
             &v["args"],
+            Some(hub.crew.audit.clone()),
         )
         .await,
     )
+}
+
+/// Handle `POST /crew/<id>/dev`: `{pane_key, tool, args}`. `200 {root, offset}` when the task's profile lets its agent
+/// call `tool` (the root is the task's own work tree, never one the agent names), `422 {"error": reason}` otherwise.
+fn handle_dev(
+    hub: &Arc<crate::server::Hub>,
+    crewmate_id: &str,
+    v: &Value,
+) -> (&'static str, String) {
+    let task_id = match task_of_pane(hub, crewmate_id, v, "dev") {
+        Ok(t) => t,
+        Err(e) => return e,
+    };
+    let tool = v["tool"].as_str().unwrap_or_default();
+    tool_reply(
+        hub.crew
+            .devenv
+            .authorize(hub, crewmate_id, &task_id, tool, &v["args"]),
+    )
+}
+
+/// Handle `POST /crew/<id>/gate`: run the profile's gate for the crewmate's task through the heavy queue.
+async fn handle_gate(
+    hub: &Arc<crate::server::Hub>,
+    crewmate_id: &str,
+    v: &Value,
+) -> (&'static str, String) {
+    let task_id = match task_of_pane(hub, crewmate_id, v, "gate") {
+        Ok(t) => t,
+        Err(e) => return e,
+    };
+    tool_reply(crate::crew::devenv::gate::run(hub, crewmate_id, &task_id).await)
 }
 
 /// Handle `POST /crew/<id>/ui_gate`: plan, capture, rerun failures or register a regression for the
@@ -459,12 +497,13 @@ async fn handle_ui_gate(
         Err(e) => return e,
     };
     tool_reply(
-        crate::crew::uigate::handle(
+        crate::crew::uigate::handle_with(
             &hub.crew.dir,
             &hub.crew.store,
             crewmate_id,
             &task_id,
             &v["args"],
+            Some(hub.crew.audit.clone()),
         )
         .await,
     )
@@ -524,7 +563,14 @@ async fn handle_locate(
                 .to_string(),
         );
     }
-    match crate::crew::locate::handle(&hub.crew.dir, &hub.crew.store, crewmate_id, &v["args"]).await
+    match crate::crew::locate::handle_with(
+        &hub.crew.dir,
+        &hub.crew.store,
+        crewmate_id,
+        &v["args"],
+        Some(hub.crew.audit.clone()),
+    )
+    .await
     {
         Ok(r) => ("200 OK", r.to_string()),
         Err(e) => (

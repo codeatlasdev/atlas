@@ -1,7 +1,7 @@
 //! Crewmate MCP stdio server (`atlas mcp --crewmate <id>`).
 //!
 //! Implements a minimal JSON-RPC 2.0 MCP server over stdin/stdout.
-//! Exposes five tools to the agent running inside the crewmate:
+//! Exposes these tools to the agent running inside the crewmate:
 //!
 //! - **`ask_user`**  — post a question to the mobile/desktop UI and block until
 //!   answered (up to 30 min).
@@ -16,6 +16,10 @@
 //!   `--permission-prompt-tool atlas:approve`).
 //! - **`delegate`**, **`task_status`**, **`my_tasks`** — hand work to another crewmate, read how it went, list what was
 //!   handed over (`crew::delegation`).
+//! - **`atlas_status`, `atlas_start_service`, `atlas_stop_service`, `atlas_logs`, `atlas_logs_search`,
+//!   `atlas_wait_ready`, `atlas_url`** — the project's own tools, scoped to the task's work tree and, for a
+//!   service, to what the repository's profile lists (`crew::devenv`): hostd decides each call, this process runs it.
+//! - **`gate`**      — the profile's gate, run by hostd through the heavy queue; its exit code is recorded.
 //!
 //! Reads from env:
 //!   `ATLAS_HOOK_PORT`, `ATLAS_HOOK_TOKEN`, `ATLAS_CREWMATE_ID`, `ATLAS_PANE_KEY`
@@ -23,6 +27,7 @@
 use std::time::Duration;
 
 use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
+use crate::crew::devenv;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -167,8 +172,99 @@ async fn call_tool(
         "approve" => tool_approve(args, client, env).await,
         // Hostd does the work: these only relay, as capture and locate do.
         "delegate" | "task_status" | "my_tasks" => post_task_tool(name, args, client, env).await,
+        "gate" => post_task_tool("gate", Value::Null, client, env).await,
+        project if devenv::TOOLS.contains(&project) => {
+            tool_project(project, args, client, env).await
+        }
         other => Err(format!("unknown tool: {other}")),
     }
+}
+
+// ─── the project's tools ──────────────────────────────────────────────────────
+
+/// A project tool of the task's own work tree. hostd decides first (`POST /crew/<id>/dev`: the task's profile, the
+/// service it lists, the work tree to use), then this process, which runs as the crewmate's own user, runs the tool
+/// there: the stack it starts is the crewmate's, in its tree, on the port offset hostd gave the task.
+async fn tool_project(
+    name: &str,
+    args: Value,
+    client: &reqwest::Client,
+    env: &Env,
+) -> Result<Value, String> {
+    let path = format!("/crew/{}/dev", env.crewmate_id);
+    let body = json!({ "pane_key": env.pane_key, "tool": name, "args": args });
+    let grant = post_hook(client, env, name, &path, &body).await?;
+    let grant: Value = serde_json::from_str(&grant).map_err(|e| format!("{name}: {e}"))?;
+    let root = grant["root"]
+        .as_str()
+        .ok_or_else(|| format!("{name}: hostd named no work tree"))?;
+    if let Some(offset) = grant["offset"].as_u64() {
+        use_port_offset(offset);
+    }
+    let caller = atlas_tui::control::Caller::agent(
+        Some("atlas-crew".to_string()),
+        Some(env!("CARGO_PKG_VERSION").to_string()),
+    );
+    let root = std::path::Path::new(root);
+    let ran = if name == "atlas_start_service" {
+        atlas_tui::mcp::tools::start_service_or_runner(root, &args, &caller).await
+    } else {
+        atlas_tui::mcp::tools::call_with(root, name, &args, &caller).await
+    };
+    Ok(match ran {
+        Ok(text) => text_result(text),
+        Err(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": true }),
+    })
+}
+
+/// The task's `ATLAS_PORT_OFFSET` for everything this process loads or starts (the runtime reads it from the
+/// environment, and a runner started from here inherits it).
+fn use_port_offset(offset: u64) {
+    // SAFETY: one request at a time is served (`serve` awaits each `dispatch`), and nothing of ours reads the
+    // environment from another thread while a tool runs.
+    unsafe { std::env::set_var(atlas_tui::config::PORT_OFFSET_ENV, offset.to_string()) };
+}
+
+/// The project tools as `tools/list` offers them: the project MCP server's own definitions, with the ones that
+/// depend on the profile worded for a crewmate, and `gate`.
+fn project_tools() -> Vec<Value> {
+    let Value::Array(all) = atlas_tui::mcp::tools::catalogue() else {
+        return vec![];
+    };
+    let mut tools: Vec<Value> = all
+        .into_iter()
+        .filter(|t| t["name"].as_str().is_some_and(|n| devenv::TOOLS.contains(&n)))
+        .map(|mut t| {
+            let worded = match t["name"].as_str() {
+                Some("atlas_start_service") => Some(
+                    "Start one service of this repository's profile (`services` in .atlas/crew.yaml) for THIS task's work \
+                     tree, on ports of its own (the task's ATLAS_PORT_OFFSET: another task's stack never collides with \
+                     it). With no stack running it starts one that runs exactly this service, so start the others one by \
+                     one in the order they need each other, then call atlas_wait_ready. A service the profile does not \
+                     list is refused with the reason (a repository that lists none does not let an agent start its \
+                     stack). What you start stops when the task ends.",
+                ),
+                Some("atlas_stop_service") => Some(
+                    "Stop one service of this repository's profile in this task's stack and mark it disabled (undo with \
+                     atlas_start_service). A service the profile does not list is refused with the reason.",
+                ),
+                _ => None,
+            };
+            let note = " Scope: this task's own work tree only.";
+            t["description"] = match (worded, t["description"].as_str()) {
+                (Some(w), _) => json!(w),
+                (None, Some(d)) => json!(format!("{d}{note}")),
+                _ => t["description"].take(),
+            };
+            t
+        })
+        .collect();
+    tools.push(json!({
+        "name": "gate",
+        "description": "Run this repository's gate (`gate` in .atlas/crew.yaml) for your work: the server runs it in your work tree through its heavy queue (`atlas run --heavy`, shared by every build of the machine, so it may wait for a slot) and answers with the exit code and the end of its output. The exit code is recorded on your task's review. Run it before you call the work done, and report the exit code it gave.",
+        "inputSchema": { "type": "object", "properties": {} }
+    }));
+    tools
 }
 
 // ─── ask_user ─────────────────────────────────────────────────────────────────
@@ -347,6 +443,14 @@ async fn tool_approve(args: Value, client: &reqwest::Client, env: &Env) -> Resul
 // ─── Tool schemas ─────────────────────────────────────────────────────────────
 
 fn tools_list() -> Value {
+    let mut tools = crew_tools();
+    if let Value::Array(list) = &mut tools {
+        list.extend(project_tools());
+    }
+    tools
+}
+
+fn crew_tools() -> Value {
     let mut all = json!([
         {
             "name": "ask_user",
@@ -641,8 +745,16 @@ mod tests {
             [
                 "approve",
                 "ask_user",
+                "atlas_logs",
+                "atlas_logs_search",
+                "atlas_start_service",
+                "atlas_status",
+                "atlas_stop_service",
+                "atlas_url",
+                "atlas_wait_ready",
                 "capture",
                 "delegate",
+                "gate",
                 "locate",
                 "my_tasks",
                 "set_profile",

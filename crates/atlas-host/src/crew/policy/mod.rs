@@ -61,6 +61,7 @@
 pub(crate) mod command;
 pub(crate) mod defaults;
 pub(crate) mod delegation;
+pub(crate) mod egress;
 pub(crate) mod matching;
 pub(crate) mod rule;
 #[cfg(test)]
@@ -212,6 +213,7 @@ impl Hit {
 }
 
 /// A policy file as it is on disk.
+#[allow(clippy::large_enum_variant)] // one value per file read, matched and dropped: boxing the file would touch every reader
 pub(crate) enum Loaded {
     Missing,
     Ok(rule::File),
@@ -303,6 +305,26 @@ impl PolicyStore {
         let data = serde_json::to_vec_pretty(file)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         crate::paths::write_private(&path, &data)
+    }
+
+    /// The `egress` section of crewmate `id`'s own file: `Ok(None)` when it has none (no file, or a file without it), an
+    /// error when the file exists and cannot be used.
+    pub(crate) fn egress_of(&self, id: &str) -> Result<Option<egress::Egress>, String> {
+        match self.load(&Scope::Crewmate(id.to_string())) {
+            Loaded::Missing => Ok(None),
+            Loaded::Ok(f) => Ok(f.egress),
+            Loaded::Unreadable(e) => Err(e),
+        }
+    }
+
+    /// Whether the crew's policy says a capture must run in Chromium's own sandbox. A crew file that cannot be read says
+    /// yes: the owner's wish is unknown and the sandbox is the safe answer.
+    pub(crate) fn capture_sandbox_required(&self) -> bool {
+        match self.load(&Scope::Crew) {
+            Loaded::Missing => false,
+            Loaded::Ok(f) => f.capture_sandbox == Some(rule::CaptureSandbox::Required),
+            Loaded::Unreadable(_) => true,
+        }
     }
 
     /// Who hears what: the `notify` section of the crew's file with its defaults filled in. A file that is missing,

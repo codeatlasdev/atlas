@@ -255,6 +255,11 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
             }
             v["budget"] = budget;
         }
+        // A warning for clients: this crewmate's omp cannot be told to load only hostd's MCP server, so a user-level
+        // `atlas mcp` may add the project tools unscoped (`runner::exclusive`). Absent until its omp was asked.
+        if crate::crew::runner::engine_mcp_not_exclusive(hub, &b) {
+            v["engine_mcp_not_exclusive"] = json!(true);
+        }
         if let Some(project) = &b.project {
             v["project"] = json!(project);
         }
@@ -569,12 +574,18 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
     }
     // The Linux user first, while the definition still exists: a failure leaves a crewmate that can be
     // deleted again, not an orphan account nobody lists.
-    deprovision(hub, &id, true)?;
-    hub.crew
-        .store
-        .delete_crewmate_dir(&id)
-        .map_err(|e| format!("delete: {e}"))?;
-    hub.crew.runners.forget(&id);
+    // Under the crewmate's egress lock: an apply that read the crewmate before this delete finishes first, and none starts
+    // after (it finds the crewmate gone), so nothing writes for it, or makes its Linux user again, once it is deleted.
+    hub.crew.egress.exclusive(&id, || {
+        deprovision(hub, &id, true)?;
+        hub.crew
+            .store
+            .delete_crewmate_dir(&id)
+            .map_err(|e| format!("delete: {e}"))?;
+        hub.crew.runners.forget(&id);
+        hub.crew.egress.forget(&id);
+        Ok::<(), String>(())
+    })?;
     // A rule that names it would wait for whoever comes with the same id.
     match hub.crew.policy.forget_crewmate_in_delegation(&id) {
         Ok(rules) if !rules.is_empty() => hub.crew.audit.record(
@@ -635,7 +646,7 @@ fn deprovision(_hub: &Hub, _id: &str, _purge: bool) -> Result<(), String> {
 
 /// Run blocking `f` from a sync handler: on a multi-thread runtime that parks only this worker.
 #[cfg(unix)]
-fn block<T>(f: impl FnOnce() -> T) -> T {
+pub(super) fn block<T>(f: impl FnOnce() -> T) -> T {
     match tokio::runtime::Handle::try_current() {
         Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
             tokio::task::block_in_place(f)

@@ -97,8 +97,15 @@ pub(super) async fn prepare_task(
         &crewmate.id,
         hub.crew.store.isolated(&crewmate.id).as_ref(),
     )) {
-        "Other tasks of this crewmate run at the same time, each in its own work tree. \
-         Do not start services (atlas dev) for this task: another task may need the same ports.\n"
+        // A repository whose profile lists services gives the task ports of its own (`crew::devenv`).
+        if hub.crew.devenv.env(&task.id).is_empty() {
+            "Other tasks of this crewmate run at the same time, each in its own work tree. \
+             Do not start services (atlas dev) for this task: another task may need the same ports.\n"
+        } else {
+            "Other tasks of this crewmate run at the same time, each in its own work tree. \
+             Your task has ports of its own: start the services it needs only with atlas_start_service, \
+             never with atlas dev or a dev server of your own.\n"
+        }
     } else {
         ""
     };
@@ -157,6 +164,21 @@ async fn prepare_work_dir(
         let resume = resume || own_existed;
         if own_tree {
             work = project::tasks_dir(&hub.crew.dir, &crewmate.id, iso.as_ref()).join(&task.id);
+        }
+        // A crewmate whose network has no SSH cannot clone or push an SSH remote: say so before git waits on a refused connection.
+        if let ProjectRef::Git { url, .. } = proj
+            && iso.is_some()
+            && let Some(why) = crate::crew::egress::ssh_project_refusal(
+                &crewmate.name,
+                url,
+                &crate::crew::egress::spec_for(
+                    hub,
+                    crewmate,
+                    task.origin() != crate::crew::policy::Origin::Owner,
+                ),
+            )
+        {
+            return Err(why);
         }
         if let ProjectRef::Git { url, .. } = proj
             && !crate::crew::spawn::layout::has_checkout(&work)

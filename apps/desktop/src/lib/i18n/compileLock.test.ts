@@ -102,3 +102,24 @@ test("nothing stale: no lock taken, no build", async () => {
 	expect(built).toBe(0);
 	expect(readdirSync(dir)).toEqual([]);
 });
+
+// A fresh checkout has no `.i18n/` (generated, not committed): the lock sits in it, and the first `bun test` died on
+// `mkdir .i18n/compile.lock` with ENOENT in every file.
+test("the folder of the lock is made when it is missing, and the build runs", async () => {
+	const { withCompileLock } = await import(LOCK);
+	const dir = mkdtempSync(join(tmpdir(), "lock-fresh-"));
+	try {
+		let built = 0;
+		await withCompileLock(
+			join(dir, "missing", "compile.lock"),
+			() => built === 0,
+			async () => {
+				built++;
+			},
+		);
+		expect(built).toBe(1);
+		expect(existsSync(join(dir, "missing", "compile.lock"))).toBe(false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

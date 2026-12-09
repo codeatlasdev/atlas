@@ -628,6 +628,80 @@ async fn a_profile_that_cannot_be_used_waits_on_a_card_naming_the_error_and_over
     crate::crew::runner::set_test_agent_bin(None);
 }
 
+// #967: the gate tool runs the gate in the heavy queue itself, so a gate with its own `atlas run` wrapper is refused
+// when the task starts, with the cause and the fix and a stable code; a plain gate starts the task.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gate_with_its_own_atlas_run_wrapper_waits_on_a_card_saying_to_drop_it() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = project(tmp.path());
+    let marker = tmp.path().join("agent-started");
+    use_agent_bin(&marking_agent(tmp.path(), &marker));
+    let h = Hostd {
+        dir: tmp.path().join("hostd"),
+        client: daemon(&tmp.path().join("hostd")).await,
+        tmp,
+    };
+    let id = crewmate_on(&h.client, &proj).await;
+
+    write_profile(&proj, "gate: atlas run --heavy -- bun run check\n");
+    let task = send(&h.client, &id, "go").await;
+    let parked = wait_task_state(&h.client, &id, &task, "waiting_action", HANG).await;
+    let reason = parked["action"]["reasons"][0].as_str().unwrap().to_string();
+    assert!(
+        reason.contains(".atlas/crew.yaml")
+            && reason.contains("atlas run --heavy -- bun run check")
+            && reason.contains("drop `atlas run --heavy --`")
+            && reason.contains("heavy queue"),
+        "{reason}"
+    );
+    assert!(!marker.exists(), "the agent started");
+    let blocked = h.audit(Some(&id), "profile_blocked").await;
+    assert_eq!(blocked[0]["code"], "profile_gate_queued", "{blocked:?}");
+    assert_eq!(blocked[0]["gate"], "atlas run --heavy -- bun run check");
+    h.client
+        .call("crewmate_cancel", json!({"id": id, "task": task}))
+        .await
+        .unwrap();
+    wait_ended(&h, &id, &task).await;
+
+    // The options of `atlas run` change nothing.
+    write_profile(&proj, "gate: atlas run --cache -- bun run check\n");
+    let task = send(&h.client, &id, "go").await;
+    wait_task_state(&h.client, &id, &task, "waiting_action", HANG).await;
+    let blocked = h.audit(Some(&id), "profile_blocked").await;
+    assert_eq!(blocked.len(), 2, "{blocked:?}");
+    h.client
+        .call("crewmate_cancel", json!({"id": id, "task": task}))
+        .await
+        .unwrap();
+    wait_ended(&h, &id, &task).await;
+
+    // A plain gate, and one that only mentions atlas, is a gate.
+    for gate in ["bun run check", "atlas-check run all", "cargo run atlas"] {
+        write_profile(&proj, &format!("gate: {gate}\n"));
+        let task = send(&h.client, &id, "go").await;
+        wait_task_state(&h.client, &id, &task, "done", HANG).await;
+        assert!(marker.exists(), "{gate}: the agent never started");
+        std::fs::remove_file(&marker).unwrap();
+    }
+    assert_eq!(h.audit(Some(&id), "profile_blocked").await.len(), 2);
+
+    // Override: the task runs, with no gate.
+    write_profile(&proj, "gate: atlas run --heavy -- bun run check\n");
+    let task = send(&h.client, &id, "go").await;
+    wait_task_state(&h.client, &id, &task, "waiting_action", HANG).await;
+    answer(&h, &id, &task, "override").await;
+    wait_task_state(&h.client, &id, &task, "done", HANG).await;
+    assert!(marker.exists());
+    let overridden = h.audit(Some(&id), "profile_overridden").await;
+    assert_eq!(
+        overridden[0]["code"], "profile_gate_queued",
+        "{overridden:?}"
+    );
+    crate::crew::runner::set_test_agent_bin(None);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_prompt_of_a_task_carries_the_project_section_of_its_repository() {
     let _bin = lock_agent_bin().await;

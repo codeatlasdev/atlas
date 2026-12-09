@@ -2,7 +2,7 @@
 // Contract (#642): the desktop reads permission modes from the payloads hostd's own serializer wrote
 // (UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::permissions), never from a hand-written mock.
 import { describe, expect, test } from "bun:test";
-import fx from "../../__fixtures__/crew_permission_modes.json" with { type: "json" };
+import fx from "../../../../../testdata/crew/crew_permission_modes.json" with { type: "json" };
 import { render } from "../hostMessages.ts";
 import { inLocale } from "../../../test/locale.ts";
 import {

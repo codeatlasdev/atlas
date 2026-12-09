@@ -5,7 +5,7 @@
 // naming its server; a server with no groups looks as it does today; a build from before groups keeps showing the
 // crewmates.
 import { describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/crew_groups.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/crew_groups.json" with { type: "json" };
 import {
 	GROUP_CONFIG_CAP,
 	GROUP_STATUS_CAP,

@@ -7,7 +7,9 @@
 //!   the file was fixed); `override` runs the task without the check that failed (without the profile at all when
 //!   the file is invalid: the owner's policy files still apply, the repository's rules and prompt do not). The
 //!   machine-readable reason is the audit line `profile_blocked`: `task_id`, `code` (`profile_invalid`,
-//!   `toolchain_missing`) and the `error` or the `tools`.
+//!   `toolchain_missing`, `profile_gate_queued`) and the `error`, the `tools` or the `gate`. A `gate` that starts with
+//!   `atlas run` is refused the same way: the `gate` tool already runs it through the heavy queue. `override` runs the
+//!   task with no gate.
 //! * A profile that passes puts its deny and hold rules in force for this task ([`PolicyStore::set_repo_rules`],
 //!   dropped when the task ends), audits each `allow` it tried as `profile_rule_ignored`, and gives the prompt its
 //!   project section.
@@ -37,6 +39,8 @@ enum Blocked {
     Invalid(String),
     /// Programs of the `toolchain` that are not installed.
     Tools(Vec<Missing>),
+    /// The `gate` carries its own `atlas run` wrapper, which the `gate` tool already adds.
+    Gate(String),
 }
 
 impl Blocked {
@@ -44,6 +48,7 @@ impl Blocked {
         match self {
             Blocked::Invalid(_) => "profile_invalid",
             Blocked::Tools(_) => "toolchain_missing",
+            Blocked::Gate(_) => "profile_gate_queued",
         }
     }
 
@@ -66,6 +71,11 @@ impl Blocked {
                     )
                 })
                 .collect(),
+            Blocked::Gate(gate) => vec![atlas_i18n::t!(
+                "cmd_hostd_profile_gate_queued",
+                path = profile::PATH,
+                gate = gate.as_str()
+            )],
         }
     }
 
@@ -76,6 +86,7 @@ impl Blocked {
                 "code": self.code(),
                 "tools": tools.iter().map(|m| json!({"tool": m.tool, "command": m.command})).collect::<Vec<_>>(),
             }),
+            Blocked::Gate(gate) => json!({"code": self.code(), "gate": gate}),
         }
     }
 }
@@ -120,7 +131,11 @@ pub(super) async fn start(
             Err(e) => Some(Blocked::Invalid(e.clone())),
             Ok(Some(p)) => {
                 let missing = p.missing_tools(&path);
-                (!missing.is_empty()).then_some(Blocked::Tools(missing))
+                if !missing.is_empty() {
+                    Some(Blocked::Tools(missing))
+                } else {
+                    p.queued_gate().map(|g| Blocked::Gate(g.to_string()))
+                }
             }
             Ok(None) => None,
         };
@@ -143,9 +158,11 @@ pub(super) async fn start(
                     "profile_overridden",
                     with_task(task, json!({"code": blocked.code()})),
                 );
-                // Without the toolchain check; the file's rules and prompt stay when the file itself is fine.
+                // Without the toolchain check, or without the gate; the file's rules and prompt stay when the file
+                // itself is fine.
                 let profile = match blocked {
                     Blocked::Tools(_) => read.ok().flatten(),
+                    Blocked::Gate(_) => read.ok().flatten().map(|p| Profile { gate: None, ..p }),
                     Blocked::Invalid(_) => None,
                 };
                 return Some(adopt(hub, crewmate, task, profile, work_dir));

@@ -45,6 +45,7 @@ async fn listed(client: &HostClient, id: &str) -> Value {
 }
 
 /// Stop the daemon, change what it left on disk with `between`, start another on the same directory.
+/// Stop the daemon, change what it left on disk with `between`, start another on the same directory.
 /// What the phone reads (`test/permission_modes_contract_test.dart`): the fields the warning is made of, from a real list.
 fn fixture(name: &str, live: &Value) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -152,7 +153,7 @@ async fn a_codex_home_the_helper_cannot_make_is_named_by_the_list_and_info_and_h
         payload[k] = c[k].clone();
     }
     payload["id"] = json!("crewmate-fixture");
-    fixture("crewmate_unsealed.json", &payload);
+    super::contract::check("crewmate_unsealed.json", &payload);
     let info = client.call("info", json!({})).await.unwrap();
     assert_eq!(info["engine_unsealed"], json!([id]), "{info}");
     let cm = hub.crew.store.load_crewmate(&id).unwrap();

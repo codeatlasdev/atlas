@@ -7,9 +7,9 @@ import { tauriMock } from "../../../../test/tauri.ts";
 
 // The card of a task a restart cut short in the middle of calls that act outside its work tree (D2 of the crew
 // roadmap): the real `TaskActionCard` and `chat.svelte.ts`, with only the Tauri boundary stubbed to record the
-// commands. The action is the real Rust `TaskAction` (`apps/mobile/test/fixtures/task_actions.json`).
+// commands. The action is the real Rust `TaskAction` (`testdata/crew/task_actions.json`).
 const actions = JSON.parse(
-	readFileSync(join(import.meta.dir, "../../../../../mobile/test/fixtures/task_actions.json"), "utf8"),
+	readFileSync(join(import.meta.dir, "../../../../../../testdata/crew/task_actions.json"), "utf8"),
 );
 const action = actions.find((a) => a.kind === "uncertain_call");
 

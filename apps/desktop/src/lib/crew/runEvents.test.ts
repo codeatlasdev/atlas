@@ -9,10 +9,12 @@ import { applyRun, applySince, hasRunEvents, parseRunLine, RUN_EVENTS_CAP, toolR
 import { ageMs, parseAttention, parseAttentionPush } from "./attention.ts";
 
 const fixture = (name) =>
-	JSON.parse(readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures", name), "utf8"));
+	JSON.parse(readFileSync(join(import.meta.dir, "../../../../../testdata/crew", name), "utf8"));
 const headless = fixture("crew_run_headless.json");
 const terminal = fixture("crew_run_terminal.json");
 const approval = fixture("crew_run_approval.json");
+// What hostd pushes after a restart that found the task's events file full (#984): numbers below what clients hold, `gen` set.
+const restarted = fixture("crew_run_generation.json");
 
 /** Every line of `lines` applied in order to a fresh task. */
 function run(lines) {
@@ -222,5 +224,44 @@ describe("the attention list", () => {
 	test("the push carries the count the list will have", () => {
 		expect(parseAttentionPush(fixture("crew_attention_event.json"))).toBe(3);
 		expect(parseAttentionPush({ ev: "crew_paused", paused: true })).toBeNull();
+	});
+});
+
+describe("the numbering that started over (#984)", () => {
+	const held = (extra = {}) => ({ seq: 300, gen: 0, rows: [], held: {}, phase: "running", ...extra });
+
+	test("the fixture is hostd's: a run with a gen and numbers below the 300 a client holds", () => {
+		expect(restarted.map((e) => e.seq)).toEqual([101, 102, 103]);
+		expect(restarted.every((e) => e.gen === 1_700_000_000_000)).toBe(true);
+	});
+
+	test("a client that held seq 300 follows the new run instead of ignoring it for ever", () => {
+		let state = held({ rows: [{ callId: "old", tool: "Bash", status: "running", startedAt: 1 }] });
+		for (const raw of restarted) {
+			const out = applyRun(state, parseRunLine(raw));
+			expect(out.gap).toBe(false);
+			state = out.state;
+		}
+		expect(state.seq).toBe(103);
+		expect(state.gen).toBe(1_700_000_000_000);
+		expect(state.phase).toBe("running");
+		// The call that may have ended in the lost stretch does not stay "running".
+		expect(toolRows(state)).toHaveLength(0);
+	});
+
+	test("the same generation again, or an older one, changes nothing", () => {
+		const first = applyRun(held(), parseRunLine(restarted[0])).state;
+		expect(applyRun(first, parseRunLine(restarted[0])).state).toBe(first);
+		expect(applyRun(first, parseRunLine({ ...restarted[0], gen: undefined, seq: 50 })).state).toBe(first);
+	});
+
+	test("a client that was behind the restart reads the stored events first and follows on, without losing them", () => {
+		const since = fixture("crew_run_since.json");
+		const state = applySince(undefined, since); // seq 2, gen 0
+		const next = applyRun(state, { ...parseRunLine(restarted[0]), seq: 3 });
+		expect(next.gap).toBe(false);
+		expect(next.state.gen).toBe(1_700_000_000_000);
+		expect(next.state.seq).toBe(3);
+		expect(toolRows(next.state)).toHaveLength(1);
 	});
 });

@@ -164,6 +164,7 @@ pub fn spawn_capped(
         Becoming {
             identity: identity_for(ids)?,
             netns,
+            daemon: false,
             leaf,
             tty: matches!(req.mode, Mode::Pty),
             cwd: &req.cwd,
@@ -212,6 +213,12 @@ pub(super) struct Becoming<'a> {
     /// before anything of the crewmate's exists in it: from then on its loopback is its own, and nothing it starts can
     /// see the host's network. `None` is the host's namespace (a server not in namespace mode).
     pub netns: Option<RawFd>,
+    /// The crewmate's container daemon. Every other process of a crewmate has `no_new_privs` and an empty bounding set; the
+    /// daemon's tree has neither restriction on `CAP_SETUID` and `CAP_SETGID`, because rootlesskit runs the setuid
+    /// `newuidmap` and `newgidmap` to map the crewmate's subuid range, which `no_new_privs` and a bounding set without
+    /// those two (and `CAP_SYS_PTRACE` and `CAP_DAC_OVERRIDE`, to see and open the process they map) make fail with "write to uid_map failed: Operation not permitted" (found on the real server). The
+    /// daemon is still the crewmate's uid with an empty permitted set: only a setuid binary can use the two capabilities.
+    pub daemon: bool,
     /// The fd of the crewmate's leaf `cgroup.procs` (see `cgroup::Leaf::procs_fd`), `None` without a cap.
     pub leaf: Option<RawFd>,
     /// Take stdin (a pty slave) as the controlling terminal.
@@ -231,6 +238,7 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
     let Becoming {
         identity,
         netns,
+        daemon,
         leaf,
         tty,
         cwd,
@@ -294,7 +302,18 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
                     // `CAP_SETPCAP` (8) is what allows each drop, so it goes last.
                     let mut cap = 0;
                     while cap < 64 {
+                        // The daemon keeps what the setuid-root `newuidmap` and `newgidmap` need: the two id capabilities;
+                        // `CAP_SYS_PTRACE`, without which `/proc/<pid>` of the process they map is hidden from them
+                        // (`ProtectProc=invisible` of the helper's unit: "Could not open proc directory for target"); and
+                        // `CAP_DAC_OVERRIDE`, to open that process's `uid_map` for writing as root (it is the crewmate's file:
+                        // "open of uid_map failed: Permission denied"). Both found on the real server.
+                        let kept = daemon
+                            && matches!(
+                                cap,
+                                CAP_SETUID | CAP_SETGID | CAP_SYS_PTRACE | CAP_DAC_OVERRIDE
+                            );
                         if cap != CAP_SETPCAP
+                            && !kept
                             && libc::prctl(libc::PR_CAPBSET_DROP, cap, 0, 0, 0) != 0
                             && io::Error::last_os_error().raw_os_error() != Some(libc::EINVAL)
                         {
@@ -315,7 +334,7 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
                 }
             }
             #[cfg(target_os = "linux")]
-            if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
+            if !daemon && libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
                 return Err(failed(STEP_NO_NEW_PRIVS));
             }
             // What a crewmate process creates is for its owner and its group (hostd's way in), never for another
@@ -346,6 +365,14 @@ const STEP_FSIZE: u8 = 9;
 /// `CAP_SETPCAP`: the capability that allows dropping from the bounding set.
 #[cfg(target_os = "linux")]
 const CAP_SETPCAP: libc::c_ulong = 8;
+#[cfg(target_os = "linux")]
+const CAP_SETGID: libc::c_ulong = 6;
+#[cfg(target_os = "linux")]
+const CAP_SETUID: libc::c_ulong = 7;
+#[cfg(target_os = "linux")]
+const CAP_SYS_PTRACE: libc::c_ulong = 19;
+#[cfg(target_os = "linux")]
+const CAP_DAC_OVERRIDE: libc::c_ulong = 1;
 #[cfg(target_os = "linux")]
 const STEP_NETNS: u8 = 10;
 

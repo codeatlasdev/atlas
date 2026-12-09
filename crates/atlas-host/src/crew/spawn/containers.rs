@@ -147,6 +147,7 @@ fn start(cfg: &Config, user: &str, dir: &str) -> io::Result<Child> {
         Becoming {
             identity: identity_for(ids)?,
             netns: Some(ns.as_raw_fd()),
+            daemon: true,
             leaf: procs,
             tty: false,
             cwd: &home,

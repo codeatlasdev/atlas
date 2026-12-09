@@ -443,7 +443,13 @@ pub fn setup(opts: &SetupOpts, state_path: &Path) -> Result<Vec<String>, String>
         ));
         Ok(())
     };
-    let routes = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
+    // The crewmates' own veths are routes of this block too (a second install finds them): they are not a conflict.
+    let routes: String = std::fs::read_to_string("/proc/net/route")
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.starts_with(HOST_IF_PREFIX))
+        .map(|l| format!("{l}\n"))
+        .collect();
     if let Some(hit) = route_overlap(&prefix, &routes) {
         let why = format!("{prefix} overlaps a route of this server, {hit}");
         if explicit {

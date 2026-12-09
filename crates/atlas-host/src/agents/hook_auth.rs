@@ -28,6 +28,9 @@ pub(crate) const AGENT_ROUTES: &[&str] = &[
     "knowledge_add",
     "knowledge_search",
     "knowledge_retract",
+    // The project tools and the gate of the task's own work tree (`crew::devenv`): `atlas_start_service`... and `gate`.
+    "dev",
+    "gate",
     // The git credential helper of the agent (`atlas crew git-credential`), not its MCP server.
     "git_credential",
 ];
@@ -146,6 +149,8 @@ mod tests {
                 "ask",
                 "capture",
                 "delegate",
+                "dev",
+                "gate",
                 "git_credential",
                 "knowledge_add",
                 "knowledge_retract",

@@ -212,7 +212,7 @@ pub async fn refresh(r: &Priv<'_>, target: &str) -> Result<bool> {
 /// every tarball against the integrity hash in the lock. No browser download here.
 pub fn npm_ci_script() -> String {
     format!(
-        "{}cd \"$d\" && as env PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund --silent && chmod -R a+rX \"$d/node_modules\"",
+        "{}cd \"$d\" && as env PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund --silent && as chmod -R a+rX \"$d/node_modules\"",
         prelude()
     )
 }
@@ -221,7 +221,7 @@ pub fn npm_ci_script() -> String {
 /// locally installed (locked) Playwright, `--no-install` so npx can never fetch another one.
 pub fn browsers_download_script() -> String {
     format!(
-        "{}cd \"$d\" && as npx --no-install playwright install chromium webkit && chmod -R a+rX \"$d/browsers\"",
+        "{}cd \"$d\" && as npx --no-install playwright install chromium webkit && as chmod -R a+rX \"$d/browsers\"",
         prelude()
     )
 }
@@ -550,15 +550,16 @@ mod tests {
     }
 
     // Browsers live inside the capture runtime, where hostd looks (`PLAYWRIGHT_BROWSERS_PATH` of the runner is
-    // `<capture dir>/browsers`), readable by other users.
+    // `<capture dir>/browsers`), readable by other users. The `chmod` runs as the crew user, who owns the files: as the admin
+    // that ssh signed in as it is refused ("Operation not permitted") and the install fails (found by the real e2e, #948).
     #[test]
     fn browsers_go_to_the_capture_runtime_hostd_uses_and_are_world_readable() {
         let dl = browsers_download_script();
         assert!(dl.contains(&format!("d={CAPTURE_DIR};")));
         assert!(dl.contains("PLAYWRIGHT_BROWSERS_PATH=\"$d/browsers\""));
-        assert!(dl.contains("chmod -R a+rX \"$d/browsers\""));
+        assert!(dl.contains("&& as chmod -R a+rX \"$d/browsers\""));
         // The package is read by the crewmates' browsers too.
-        assert!(npm_ci_script().contains("chmod -R a+rX \"$d/node_modules\""));
+        assert!(npm_ci_script().contains("&& as chmod -R a+rX \"$d/node_modules\""));
     }
 
     // #693: the runner runs as the crewmate, which cannot enter the crew home: the runtime is outside it, owned by the crew

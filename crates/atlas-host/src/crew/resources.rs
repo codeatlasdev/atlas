@@ -315,7 +315,9 @@ pub fn task_usage(
     shared: bool,
 ) -> serde_json::Value {
     let sum = |s: &super::spawn::limits::LeafStats, w: bool| -> u64 {
-        s.io.iter().map(|d| if w { d.wbytes } else { d.rbytes }).sum()
+        s.io.iter()
+            .map(|d| if w { d.wbytes } else { d.rbytes })
+            .sum()
     };
     serde_json::json!({
         "task_id": task_id,
@@ -382,8 +384,14 @@ mod tests {
         let v = task_usage("t1", 90, &before, &after, true);
         assert_eq!(v["cpu_s"], 3.5);
         assert_eq!(v["cpu_throttled_s"], 1.5);
-        assert_eq!((v["io_read"].as_u64(), v["io_write"].as_u64()), (Some(300), Some(4000)));
-        assert_eq!((v["wall_s"].as_u64(), v["memory_peak"].as_u64()), (Some(90), Some(123)));
+        assert_eq!(
+            (v["io_read"].as_u64(), v["io_write"].as_u64()),
+            (Some(300), Some(4000))
+        );
+        assert_eq!(
+            (v["wall_s"].as_u64(), v["memory_peak"].as_u64()),
+            (Some(90), Some(123))
+        );
         assert_eq!(v["shared"], true);
         // A helper that restarted resets nothing in the kernel, but a counter that went down never goes negative.
         let v = task_usage("t1", 1, &after, &before, false);

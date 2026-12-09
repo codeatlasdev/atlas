@@ -161,7 +161,10 @@ pub fn with_concurrent_tasks(message: String, others: &[String]) -> String {
     if others.is_empty() || !message.contains(SHARED_OOM) {
         return message;
     }
-    format!("{message}; tasks running at the same time: {}", others.join(", "))
+    format!(
+        "{message}; tasks running at the same time: {}",
+        others.join(", ")
+    )
 }
 
 /// The cgroup the helper's `/proc/self/cgroup` says it is in (cgroup v2: one line, `0::/path`).
@@ -1296,11 +1299,7 @@ mod tests {
             },
         )
         .unwrap();
-        let (mut s, leaf) = rig.start(
-            &pool,
-            user,
-            "exec sh -c 'while :; do :; done'",
-        );
+        let (mut s, leaf) = rig.start(&pool, user, "exec sh -c 'while :; do :; done'");
         let used = |secs: u64| {
             let u0 = leaf.stats().cpu_usage_us;
             std::thread::sleep(Duration::from_secs(secs));
@@ -1310,7 +1309,9 @@ mod tests {
         let capped = used(5);
         let stats = leaf.stats();
         assert_eq!(
-            std::fs::read_to_string(leaf.node().join("cpu.max")).unwrap().trim(),
+            std::fs::read_to_string(leaf.node().join("cpu.max"))
+                .unwrap()
+                .trim(),
             "50000 100000"
         );
         assert!(
@@ -1323,13 +1324,19 @@ mod tests {
         // Taking the cap off rewrites the file of the leaf that runs.
         pool.set_user_limits(user, Limits::default()).unwrap();
         assert_eq!(
-            std::fs::read_to_string(leaf.node().join("cpu.max")).unwrap().trim(),
+            std::fs::read_to_string(leaf.node().join("cpu.max"))
+                .unwrap()
+                .trim(),
             "max 100000"
         );
         std::thread::sleep(Duration::from_secs(1));
         let free = used(3);
         end(&mut s);
-        assert!(free >= 0.70, "without the cap the loop used {:.0} % of a core", free * 100.0);
+        assert!(
+            free >= 0.70,
+            "without the cap the loop used {:.0} % of a core",
+            free * 100.0
+        );
     }
 
     // A unit installed before #710 delegates `memory pids` only: the memory cap works, CPU and disk say why they do not,
@@ -1355,7 +1362,11 @@ mod tests {
         let c = pool.controllers();
         assert!(!c.cpu.available && !c.io.available, "{c:?}");
         assert!(
-            c.cpu.reason.as_deref().unwrap_or("").contains("cpu controller"),
+            c.cpu
+                .reason
+                .as_deref()
+                .unwrap_or("")
+                .contains("cpu controller"),
             "{c:?}"
         );
         let user = "atlas-cm-aaaaaaaaaaaa";
@@ -1369,7 +1380,9 @@ mod tests {
         .unwrap();
         let leaf = pool.leaf(user).unwrap();
         assert_eq!(
-            std::fs::read_to_string(leaf.node().join("memory.max")).unwrap().trim(),
+            std::fs::read_to_string(leaf.node().join("memory.max"))
+                .unwrap()
+                .trim(),
             (256u64 << 20).to_string()
         );
         assert!(!leaf.node().join("cpu.max").exists());
@@ -1453,16 +1466,26 @@ mod tests {
         );
         let leaf = pool.leaf(user).unwrap();
         let line = std::fs::read_to_string(leaf.node().join("io.max")).unwrap();
-        assert!(line.contains(&disk) && line.contains("rbps=8388608"), "{line}");
+        assert!(
+            line.contains(&disk) && line.contains("rbps=8388608"),
+            "{line}"
+        );
         // 32 MiB at 8 MiB/s is 4 seconds; the kernel lets a little through at the start, so 2.5 s is the floor.
-        assert!(capped_write >= 2.5, "a write cap of 8 MiB/s: 32 MiB took {capped_write:.2} s (free: {free_write:.2} s)");
-        assert!(capped_read >= 2.5, "a read cap of 8 MiB/s: 32 MiB took {capped_read:.2} s (free: {free_read:.2} s)");
+        assert!(
+            capped_write >= 2.5,
+            "a write cap of 8 MiB/s: 32 MiB took {capped_write:.2} s (free: {free_write:.2} s)"
+        );
+        assert!(
+            capped_read >= 2.5,
+            "a read cap of 8 MiB/s: 32 MiB took {capped_read:.2} s (free: {free_read:.2} s)"
+        );
         // The kernel's own rule about partitions: when the files are on a partition, `io.max` is refused for it and
         // only the whole disk takes the cap.
         let (maj, min) = major_minor(std::fs::metadata(dir).unwrap().dev());
         let fs_dev = format!("{maj}:{min}");
         if fs_dev != disk {
-            let refused = std::fs::write(leaf.node().join("io.max"), format!("{fs_dev} wbps=1048576"));
+            let refused =
+                std::fs::write(leaf.node().join("io.max"), format!("{fs_dev} wbps=1048576"));
             assert!(
                 refused.is_err(),
                 "the kernel took io.max for the partition {fs_dev}: decision 4 of the design note needs revising"
@@ -1542,7 +1565,10 @@ mod tests {
             if let Some(st) = hogger.child.try_wait().unwrap() {
                 break st;
             }
-            assert!(t0.elapsed() < atlas_core::scaling::HANG, "the hog was never killed");
+            assert!(
+                t0.elapsed() < atlas_core::scaling::HANG,
+                "the hog was never killed"
+            );
             std::thread::sleep(Duration::from_millis(50));
         };
         assert_eq!(st.signal(), Some(atlas_core::sys::SIGKILL), "{st:?}");
@@ -1568,7 +1594,10 @@ mod tests {
         };
         // Each task leaf counts the kill of its own process, and the node counts both: the attribution of the later step.
         assert!(kills(&d1) >= 1, "the hog's leaf counted no kill");
-        assert!(kills(&d2) >= 1, "the other task leaf counted no kill of its own process");
+        assert!(
+            kills(&d2) >= 1,
+            "the other task leaf counted no kill of its own process"
+        );
         assert!(kills(&node) >= 2, "the node counted {}", kills(&node));
         // The other crewmate's leaf, outside the node, was never touched.
         assert!(other.child.try_wait().unwrap().is_none());
@@ -1620,7 +1649,11 @@ mod tests {
         };
         let holds = |pid: u32| {
             std::fs::read_to_string("/proc/locks")
-                .map(|t| super::super::limits::flocks(&t).iter().any(|l| l.pid == pid))
+                .map(|t| {
+                    super::super::limits::flocks(&t)
+                        .iter()
+                        .any(|l| l.pid == pid)
+                })
                 .unwrap_or(false)
         };
         let wait_until = |what: &str, f: &dyn Fn() -> bool| {
@@ -1637,20 +1670,35 @@ mod tests {
         wait_until("the holder never took the lock", &|| holds(pid));
 
         // Refused, and nothing signalled: a process of another user (root's own sleep holds nothing and is not nobody's)...
-        let mut root_sleep = std::process::Command::new("sleep").arg("600").spawn().unwrap();
+        let mut root_sleep = std::process::Command::new("sleep")
+            .arg("600")
+            .spawn()
+            .unwrap();
         let r = heavy::end(&cfg, user, root_sleep.id(), 0);
-        assert!(matches!(&r, Response::Error { reason } if reason.contains("not a process of that crewmate")), "{r:?}");
+        assert!(
+            matches!(&r, Response::Error { reason } if reason.contains("not a process of that crewmate")),
+            "{r:?}"
+        );
         // ...a crewmate's process that holds no lock...
         let (mut idle, _) = rig.start(&pool, user, "exec sleep 600");
         let r = heavy::end(&cfg, user, idle.child.id(), 0);
-        assert!(matches!(&r, Response::Error { reason } if reason.contains("does not hold the lock")), "{r:?}");
+        assert!(
+            matches!(&r, Response::Error { reason } if reason.contains("does not hold the lock")),
+            "{r:?}"
+        );
         // ...the holder asked for the wrong slot, and pid 1.
         let r = heavy::end(&cfg, user, pid, 1);
         assert!(matches!(r, Response::Error { .. }), "{r:?}");
         let r = heavy::end(&cfg, user, 1, 0);
-        assert!(matches!(&r, Response::Error { reason } if reason.contains("refusing pid 1")), "{r:?}");
+        assert!(
+            matches!(&r, Response::Error { reason } if reason.contains("refusing pid 1")),
+            "{r:?}"
+        );
         for c in [&mut root_sleep, &mut idle.child, &mut holder.child] {
-            assert!(c.try_wait().unwrap().is_none(), "a refused request signalled a process");
+            assert!(
+                c.try_wait().unwrap().is_none(),
+                "a refused request signalled a process"
+            );
         }
         idle.child.kill().ok();
         idle.child.wait().ok();
@@ -1675,13 +1723,21 @@ mod tests {
         );
         let pid = stubborn.child.id();
         wait_until("the stubborn holder never took the lock", &|| holds(pid));
-        let proved = heavy::prove(Path::new("/proc"), &Path::new(&rig.root).join("heavy"), rig.nobody.uid, pid, 0).unwrap();
+        let proved = heavy::prove(
+            Path::new("/proc"),
+            &Path::new(&rig.root).join("heavy"),
+            rig.nobody.uid,
+            pid,
+            0,
+        )
+        .unwrap();
         let tree = heavy::tree_of(Path::new("/proc"), pid);
         assert!(!tree.is_empty(), "the holder's child was not found");
         heavy::end_with(Path::new("/proc"), proved, Duration::from_millis(500));
-        wait_until("the stubborn holder was not killed after the grace", &|| {
-            stubborn.child.try_wait().unwrap().is_some()
-        });
+        wait_until(
+            "the stubborn holder was not killed after the grace",
+            &|| stubborn.child.try_wait().unwrap().is_some(),
+        );
         for h in &tree {
             wait_until("a child of the holder survived", &|| {
                 !Path::new(&format!("/proc/{}", h.pid)).exists()

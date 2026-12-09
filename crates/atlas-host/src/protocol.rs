@@ -1141,7 +1141,9 @@ pub enum HostCmd {
     },
     /// What one crewmate may use and has used (cap `crew_resources`, #710): `{limits, now, applies}`.
     #[serde(rename = "crewmate_resources")]
-    CrewmateResources { id: String },
+    CrewmateResources {
+        id: String,
+    },
     /// What needs a person across every crewmate (cap `crew_run_events`, #696): `{entries: [{id, kind, crewmate_id,
     /// crewmate_name, task_id, since, age_s, answer, ...}]}`, oldest first (`kind`: `approval`, `question`, `card`,
     /// `budget`, `failed`). An entry never carries what a held call is for. Read-only: an entry is gone once its

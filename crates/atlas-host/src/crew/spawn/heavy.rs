@@ -85,7 +85,8 @@ pub fn prove(proc: &Path, queue: &Path, uid: u32, pid: u32, slot: u32) -> Result
     {
         return Err(format!("pid {pid} does not hold the lock of slot {slot}"));
     }
-    let stat = std::fs::read_to_string(dir.join("stat")).map_err(|_| format!("pid {pid} is gone"))?;
+    let stat =
+        std::fs::read_to_string(dir.join("stat")).map_err(|_| format!("pid {pid} is gone"))?;
     let (_, started) = stat_of(&stat).ok_or("cannot read the process's start time")?;
     Ok(Holder { pid, started })
 }
@@ -195,7 +196,10 @@ mod tests {
 
     fn lock_line(pid: u32, m: &std::fs::Metadata) -> String {
         let (maj, min) = major_minor(m.dev());
-        format!("1: FLOCK  ADVISORY  WRITE {pid} {maj:02x}:{min:02x}:{} 0 EOF\n", m.ino())
+        format!(
+            "1: FLOCK  ADVISORY  WRITE {pid} {maj:02x}:{min:02x}:{} 0 EOF\n",
+            m.ino()
+        )
     }
 
     fn me() -> u32 {
@@ -208,7 +212,13 @@ mod tests {
         let (q, m) = queue(t.path());
         let p = proc(t.path(), 4242, 1, &lock_line(4242, &m));
         let h = prove(&p, &q, me(), 4242, 0).unwrap();
-        assert_eq!(h, Holder { pid: 4242, started: 777 });
+        assert_eq!(
+            h,
+            Holder {
+                pid: 4242,
+                started: 777
+            }
+        );
     }
 
     // The helper is root: a wrong pid is a root signal at the wrong process. Each refusal below names a way hostd's word
@@ -223,29 +233,51 @@ mod tests {
             assert!(e.contains(why), "{e}");
         };
         // Not the crewmate's process: another uid owns the pid.
-        refused(prove(&p, &q, me() + 1, 4242, 0), "not a process of that crewmate");
+        refused(
+            prove(&p, &q, me() + 1, 4242, 0),
+            "not a process of that crewmate",
+        );
         // Not running.
         refused(prove(&p, &q, me(), 9999, 0), "not running");
         // Holds no lock: another pid holds the slot, or none does.
         std::fs::write(p.join("locks"), lock_line(5000, &m)).unwrap();
-        refused(prove(&p, &q, me(), 4242, 0), "does not hold the lock of slot 0");
+        refused(
+            prove(&p, &q, me(), 4242, 0),
+            "does not hold the lock of slot 0",
+        );
         std::fs::write(p.join("locks"), "").unwrap();
-        refused(prove(&p, &q, me(), 4242, 0), "does not hold the lock of slot 0");
+        refused(
+            prove(&p, &q, me(), 4242, 0),
+            "does not hold the lock of slot 0",
+        );
         // The right pid holds a lock, but on another file (another inode).
         std::fs::write(q.join("slot-1.lock"), "").unwrap();
         let other = std::fs::metadata(q.join("slot-1.lock")).unwrap();
         std::fs::write(p.join("locks"), lock_line(4242, &other)).unwrap();
-        refused(prove(&p, &q, me(), 4242, 0), "does not hold the lock of slot 0");
+        refused(
+            prove(&p, &q, me(), 4242, 0),
+            "does not hold the lock of slot 0",
+        );
         // A waiter is not a holder.
         std::fs::write(
             p.join("locks"),
             lock_line(4242, &m).replace("1: FLOCK", "1: -> FLOCK"),
         )
         .unwrap();
-        refused(prove(&p, &q, me(), 4242, 0), "does not hold the lock of slot 0");
+        refused(
+            prove(&p, &q, me(), 4242, 0),
+            "does not hold the lock of slot 0",
+        );
         // A POSIX lock on the same inode is not a flock.
-        std::fs::write(p.join("locks"), lock_line(4242, &m).replace("FLOCK", "POSIX")).unwrap();
-        refused(prove(&p, &q, me(), 4242, 0), "does not hold the lock of slot 0");
+        std::fs::write(
+            p.join("locks"),
+            lock_line(4242, &m).replace("FLOCK", "POSIX"),
+        )
+        .unwrap();
+        refused(
+            prove(&p, &q, me(), 4242, 0),
+            "does not hold the lock of slot 0",
+        );
         // Pid 1 and 0, and a slot that is not one.
         refused(prove(&p, &q, me(), 1, 0), "refusing pid 1");
         refused(prove(&p, &q, me(), 0, 0), "refusing pid 0");
@@ -303,31 +335,55 @@ mod tests {
         // The shell has to have started its child before the tree is read.
         let t = Instant::now();
         while tree_of(proc, pid).is_empty() {
-            assert!(t.elapsed() < Duration::from_secs(10), "the shell never started its child");
+            assert!(
+                t.elapsed() < Duration::from_secs(10),
+                "the shell never started its child"
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
         let kids: Vec<u32> = tree_of(proc, pid).iter().map(|h| h.pid).collect();
-        let started = stat_of(&std::fs::read_to_string(proc.join(pid.to_string()).join("stat")).unwrap())
-            .unwrap()
-            .1;
+        let started =
+            stat_of(&std::fs::read_to_string(proc.join(pid.to_string()).join("stat")).unwrap())
+                .unwrap()
+                .1;
         // A holder whose recorded start time is not the process's (a recycled pid) is not signalled.
-        end_with(proc, Holder { pid, started: started + 1 }, Duration::from_millis(100));
+        end_with(
+            proc,
+            Holder {
+                pid,
+                started: started + 1,
+            },
+            Duration::from_millis(100),
+        );
         std::thread::sleep(Duration::from_millis(500));
-        assert!(holder.try_wait().unwrap().is_none(), "a process with another start time was killed");
+        assert!(
+            holder.try_wait().unwrap().is_none(),
+            "a process with another start time was killed"
+        );
         end_with(proc, Holder { pid, started }, Duration::from_millis(300));
         let t = Instant::now();
         let st = loop {
             if let Some(st) = holder.try_wait().unwrap() {
                 break st;
             }
-            assert!(t.elapsed() < Duration::from_secs(10), "the holder survived its grace");
+            assert!(
+                t.elapsed() < Duration::from_secs(10),
+                "the holder survived its grace"
+            );
             std::thread::sleep(Duration::from_millis(20));
         };
         use std::os::unix::process::ExitStatusExt;
-        assert_eq!(st.signal(), Some(9), "ignoring SIGTERM, it ends by SIGKILL: {st:?}");
+        assert_eq!(
+            st.signal(),
+            Some(9),
+            "ignoring SIGTERM, it ends by SIGKILL: {st:?}"
+        );
         let t = Instant::now();
         while kids.iter().any(|k| proc.join(k.to_string()).exists()) {
-            assert!(t.elapsed() < Duration::from_secs(10), "a child of the holder survived");
+            assert!(
+                t.elapsed() < Duration::from_secs(10),
+                "a child of the holder survived"
+            );
             std::thread::sleep(Duration::from_millis(20));
         }
     }

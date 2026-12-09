@@ -509,7 +509,12 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     run_one(&hub, &crewmate, task).await;
                     let shared = take_overlap(&hub, &crewmate.id, &task_id);
                     crate::crew::resources::task_ended(
-                        &hub, &crewmate.id, &task_id, before, began, shared,
+                        &hub,
+                        &crewmate.id,
+                        &task_id,
+                        before,
+                        began,
+                        shared,
                     )
                     .await;
                     // The rules the task's repository added end with it.

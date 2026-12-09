@@ -199,15 +199,14 @@ pub fn crewmate_lines(v: &Value) -> Vec<String> {
     let pct = |n: u64| t!("cmd_crew_resources_percent", pct = n);
     let rate = |n: u64| t!("cmd_crew_resources_per_second", size = human(n));
     let mut out = vec![];
-    let cpu = unavailable(&v["applies"], "cpu")
-        .unwrap_or_else(|| cap_value(l.get("cpu_max_pct"), pct));
+    let cpu =
+        unavailable(&v["applies"], "cpu").unwrap_or_else(|| cap_value(l.get("cpu_max_pct"), pct));
     out.push(format!("{}: {cpu}", t!("cmd_crew_resources_cpu")));
     for (label, key) in [
         (t!("cmd_crew_resources_io_read"), "io_read_bps_max"),
         (t!("cmd_crew_resources_io_write"), "io_write_bps_max"),
     ] {
-        let value = unavailable(&v["applies"], "io")
-            .unwrap_or_else(|| cap_value(l.get(key), rate));
+        let value = unavailable(&v["applies"], "io").unwrap_or_else(|| cap_value(l.get(key), rate));
         out.push(format!("{label}: {value}"));
     }
     let hold = &l["heavy_hold_minutes"];
@@ -239,18 +238,17 @@ pub fn crewmate_lines(v: &Value) -> Vec<String> {
         out.push(t!(
             "cmd_crew_resources_used",
             cpu = format!("{:.1}", n["cpu_usage_s"].as_f64().unwrap_or(0.0)),
-            slowed = format!("{:.0}", n["throttled_share"].as_f64().unwrap_or(0.0) * 100.0),
-            peak = human(n["memory_peak"].as_u64().unwrap_or(0)),
-            read = human(
-                n["io"]
-                    .as_array()
-                    .map_or(0, |d| d.iter().filter_map(|x| x["read_bytes"].as_u64()).sum())
+            slowed = format!(
+                "{:.0}",
+                n["throttled_share"].as_f64().unwrap_or(0.0) * 100.0
             ),
-            written = human(
-                n["io"]
-                    .as_array()
-                    .map_or(0, |d| d.iter().filter_map(|x| x["write_bytes"].as_u64()).sum())
-            )
+            peak = human(n["memory_peak"].as_u64().unwrap_or(0)),
+            read = human(n["io"].as_array().map_or(0, |d| {
+                d.iter().filter_map(|x| x["read_bytes"].as_u64()).sum()
+            })),
+            written = human(n["io"].as_array().map_or(0, |d| {
+                d.iter().filter_map(|x| x["write_bytes"].as_u64()).sum()
+            }))
         ));
     }
     out
@@ -280,12 +278,14 @@ pub fn server_lines(v: &Value) -> Vec<String> {
     ] {
         out.push(match unavailable(&v["applies"], "io") {
             Some(why) => format!("{label}: {why}"),
-            None => one(label, key, &|n| t!("cmd_crew_resources_per_second", size = human(n))),
+            None => one(label, key, &|n| {
+                t!("cmd_crew_resources_per_second", size = human(n))
+            }),
         });
     }
-    let hold = d["agent_heavy_hold_minutes"].as_u64().unwrap_or(
-        v["heavy_hold_minutes"]["value"].as_u64().unwrap_or(60),
-    );
+    let hold = d["agent_heavy_hold_minutes"]
+        .as_u64()
+        .unwrap_or(v["heavy_hold_minutes"]["value"].as_u64().unwrap_or(60));
     out.push(format!(
         "{}: {}",
         t!("cmd_crew_resources_heavy"),

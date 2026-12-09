@@ -546,7 +546,10 @@ fn a_job_with_a_hold_is_stopped_when_it_passes_and_the_slot_frees_for_the_next()
         "{}",
         String::from_utf8_lossy(&first.stderr)
     );
-    assert!(started.elapsed() < Duration::from_secs(20), "the job was not stopped at its hold");
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "the job was not stopped at its hold"
+    );
     assert!(second.status.success(), "{second:?}");
     assert!(marker.exists(), "the slot did not go to the next job");
 }
@@ -594,7 +597,8 @@ fn a_job_ends_at_its_deadline_when_that_comes_before_its_hold() {
 #[test]
 fn a_run_with_neither_variable_is_never_limited() {
     let f = fixture();
-    let out = run(&f.dir, 1, "person", "sleep 2; exit 7").output().unwrap();
+    let out = run(&f.dir, 1, "person", "sleep 2; exit 7")
+        .output()
+        .unwrap();
     assert_eq!(out.status.code(), Some(7), "{out:?}");
 }
-

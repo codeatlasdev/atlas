@@ -250,7 +250,13 @@ pub(super) fn finish_task(
                                 .0
                                 .lock()
                                 .get(&crewmate.id)
-                                .map(|r| r.running.iter().filter(|t| **t != task.id).cloned().collect())
+                                .map(|r| {
+                                    r.running
+                                        .iter()
+                                        .filter(|t| **t != task.id)
+                                        .cloned()
+                                        .collect()
+                                })
                                 .unwrap_or_default();
                             crate::crew::spawn::cgroup::with_concurrent_tasks(e, &others)
                         }

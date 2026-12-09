@@ -191,7 +191,10 @@ async fn a_limit_no_agent_could_run_under_is_refused_and_nothing_is_stored() {
     .await
     .unwrap_err();
     let r = resources(&c, &id).await;
-    assert_eq!(r["limits"]["heavy_hold_minutes"]["source"], "built_in", "{r}");
+    assert_eq!(
+        r["limits"]["heavy_hold_minutes"]["source"], "built_in",
+        "{r}"
+    );
     c.call("shutdown", json!({})).await.ok();
 }
 
@@ -206,7 +209,9 @@ async fn without_a_helper_cpu_and_disk_say_why_not_and_the_heavy_limit_still_app
     for kind in ["cpu", "io"] {
         assert_eq!(got["applies"][kind]["available"], false, "{got}");
         assert!(
-            got["applies"][kind]["reason"].as_str().is_some_and(|r| !r.is_empty()),
+            got["applies"][kind]["reason"]
+                .as_str()
+                .is_some_and(|r| !r.is_empty()),
             "{got}"
         );
     }
@@ -282,7 +287,11 @@ async fn an_older_hostd_keeps_the_new_keys_when_it_rewrites_limits_and_the_group
     std::fs::write(&path, serde_json::to_vec_pretty(&old).unwrap()).unwrap();
     let after = store.crewmate_limits(&cid);
     assert_eq!(
-        (after.cpu_max_pct, after.io_read_bps_max, after.heavy_hold_minutes),
+        (
+            after.cpu_max_pct,
+            after.io_read_bps_max,
+            after.heavy_hold_minutes
+        ),
         (Some(200), Some(8 * MIB), Some(0))
     );
 

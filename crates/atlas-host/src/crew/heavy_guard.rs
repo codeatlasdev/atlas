@@ -200,11 +200,20 @@ fn ground(hub: &Hub) -> Option<Ground> {
 }
 
 fn pid_owner(pid: u32) -> Option<u32> {
-    std::fs::metadata(format!("/proc/{pid}")).ok().map(|m| m.uid())
+    std::fs::metadata(format!("/proc/{pid}"))
+        .ok()
+        .map(|m| m.uid())
 }
 
 /// The audit line of an ended holder.
-fn audit_stop(hub: &Hub, crewmate_id: &str, h: &Held, held_s: u64, limit: Limit, task: Option<&str>) {
+fn audit_stop(
+    hub: &Hub,
+    crewmate_id: &str,
+    h: &Held,
+    held_s: u64,
+    limit: Limit,
+    task: Option<&str>,
+) {
     let mut v = json!({
         "pid": h.pid, "slot": h.slot, "held_s": held_s, "limit": limit.name(), "by": "hostd",
     });
@@ -232,12 +241,7 @@ fn task_of(hub: &Hub, crewmate_id: &str, cwd: Option<&str>) -> Option<String> {
 }
 
 /// One look at the queue: end every crewmate's holder past its hold. Blocking (files, one socket call per ended holder).
-fn tick_blocking(
-    hub: &Hub,
-    now_s: u64,
-    mem: &mut Memory,
-    only: Option<(&str, Limit)>,
-) -> usize {
+fn tick_blocking(hub: &Hub, now_s: u64, mem: &mut Memory, only: Option<(&str, Limit)>) -> usize {
     let Some(g) = ground(hub) else {
         return 0;
     };
@@ -251,9 +255,10 @@ fn tick_blocking(
         };
         seen.push(h.pid);
         // How long it has held its slot: its record's start, else since hostd first saw it.
-        let started_s = h
-            .started_ms
-            .map_or_else(|| *mem.first_seen.entry(h.pid).or_insert(now_s), |ms| ms / 1000);
+        let started_s = h.started_ms.map_or_else(
+            || *mem.first_seen.entry(h.pid).or_insert(now_s),
+            |ms| ms / 1000,
+        );
         let limit = match only {
             // The task's wall time ended: everything of that crewmate's task that holds a slot goes.
             Some((cm, l)) if cm == crewmate_id => Some(l),
@@ -280,7 +285,14 @@ fn tick_blocking(
             Ok(()) => {
                 ended += 1;
                 let task = task_of(hub, crewmate_id, h.cwd.as_deref());
-                audit_stop(hub, crewmate_id, &h, now_s.saturating_sub(started_s), limit, task.as_deref());
+                audit_stop(
+                    hub,
+                    crewmate_id,
+                    &h,
+                    now_s.saturating_sub(started_s),
+                    limit,
+                    task.as_deref(),
+                );
             }
             // The helper refused (it could not prove the holder): nothing was signalled; said in the log.
             Err(e) => {
@@ -385,8 +397,15 @@ mod tests {
         record(&q, "1-4242", 4242, "atlas-cm-someoneelse", 5_000);
         let h = holders(&q, &lock_line(4242, &m), &|_| Some(me() + 1));
         assert_eq!(h.len(), 1, "{h:?}");
-        assert_eq!(h[0].uid, me(), "the record file is ours; the process owner and the claim are not used");
-        assert_eq!((h[0].slot, h[0].pid, h[0].started_ms), (0, 4242, Some(5_000)));
+        assert_eq!(
+            h[0].uid,
+            me(),
+            "the record file is ours; the process owner and the claim are not used"
+        );
+        assert_eq!(
+            (h[0].slot, h[0].pid, h[0].started_ms),
+            (0, 4242, Some(5_000))
+        );
         assert_eq!(h[0].label.as_deref(), Some("cargo"));
     }
 
@@ -435,8 +454,15 @@ mod tests {
         std::fs::create_dir_all(&q).unwrap();
         std::fs::write(q.join("slot-0.lock"), "mine").unwrap();
         ensure_slot_files(&q, 3);
-        assert_eq!(std::fs::read_to_string(q.join("slot-0.lock")).unwrap(), "mine");
-        let mode = std::fs::metadata(q.join("slot-2.lock")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(
+            std::fs::read_to_string(q.join("slot-0.lock")).unwrap(),
+            "mine"
+        );
+        let mode = std::fs::metadata(q.join("slot-2.lock"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
         assert_eq!(mode, 0o644);
         assert!(!q.join("slot-3.lock").exists());
     }

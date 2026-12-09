@@ -173,7 +173,10 @@ pub(super) async fn run_job(
     let bounds = Bounds::from_env();
     let mut ticket = None;
     if queue.is_some() && bounds.over(now_unix()) {
-        eprintln!("{}", t!("cmd_misc_heavy_not_started_deadline", label = &label));
+        eprintln!(
+            "{}",
+            t!("cmd_misc_heavy_not_started_deadline", label = &label)
+        );
         return Ok(EXIT_LIMIT);
     }
     if let Some(dir) = queue {
@@ -201,7 +204,10 @@ pub(super) async fn run_job(
             }
             // The task that started it ended while it waited: it never starts.
             if bounds.over(now_unix()) {
-                eprintln!("{}", t!("cmd_misc_heavy_not_started_deadline", label = &label));
+                eprintln!(
+                    "{}",
+                    t!("cmd_misc_heavy_not_started_deadline", label = &label)
+                );
                 return Ok(EXIT_LIMIT);
             }
         }
@@ -672,12 +678,27 @@ mod tests {
         let b = |deadline, max_run| Bounds { deadline, max_run };
         // No variable: a person's own run, never limited.
         assert_eq!(b(None, None).allowance(1000), None);
-        assert_eq!(b(None, Some(3600)).allowance(1000), Some((Duration::from_secs(3600), Why::Hold)));
-        assert_eq!(b(Some(1500), None).allowance(1000), Some((Duration::from_secs(500), Why::Deadline)));
+        assert_eq!(
+            b(None, Some(3600)).allowance(1000),
+            Some((Duration::from_secs(3600), Why::Hold))
+        );
+        assert_eq!(
+            b(Some(1500), None).allowance(1000),
+            Some((Duration::from_secs(500), Why::Deadline))
+        );
         // Both: the earlier wins, and a tie is the hold (the limit the owner set on the slot).
-        assert_eq!(b(Some(1500), Some(3600)).allowance(1000), Some((Duration::from_secs(500), Why::Deadline)));
-        assert_eq!(b(Some(9000), Some(3600)).allowance(1000), Some((Duration::from_secs(3600), Why::Hold)));
-        assert_eq!(b(Some(4600), Some(3600)).allowance(1000), Some((Duration::from_secs(3600), Why::Hold)));
+        assert_eq!(
+            b(Some(1500), Some(3600)).allowance(1000),
+            Some((Duration::from_secs(500), Why::Deadline))
+        );
+        assert_eq!(
+            b(Some(9000), Some(3600)).allowance(1000),
+            Some((Duration::from_secs(3600), Why::Hold))
+        );
+        assert_eq!(
+            b(Some(4600), Some(3600)).allowance(1000),
+            Some((Duration::from_secs(3600), Why::Hold))
+        );
         assert!(b(Some(1000), None).over(1000));
         assert!(!b(None, Some(1)).over(u64::MAX));
     }

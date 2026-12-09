@@ -280,7 +280,8 @@ mod tests {
     #[test]
     fn the_leaf_report_reads_what_the_kernel_counts() {
         let cpu = "usage_usec 5000000\nuser_usec 4000000\nsystem_usec 1000000\nnr_periods 120\nnr_throttled 30\nthrottled_usec 2500000\n";
-        let io = "8:0 rbytes=1024 wbytes=4096 rios=3 wios=9 dbytes=0 dios=0\n259:0 rbytes=7 wbytes=8\n";
+        let io =
+            "8:0 rbytes=1024 wbytes=4096 rios=3 wios=9 dbytes=0 dios=0\n259:0 rbytes=7 wbytes=8\n";
         let s = LeafStats::parse(
             cpu,
             "1048576\n",
@@ -362,7 +363,11 @@ mod tests {
         let block = t.join("devices/block");
         let dev_block = t.join("dev/block");
         std::fs::create_dir_all(&dev_block).unwrap();
-        for (disk, part) in [("sda", Some("sda1")), ("nvme0n1", Some("nvme0n1p2")), ("dm-0", None)] {
+        for (disk, part) in [
+            ("sda", Some("sda1")),
+            ("nvme0n1", Some("nvme0n1p2")),
+            ("dm-0", None),
+        ] {
             let d = block.join(disk);
             std::fs::create_dir_all(&d).unwrap();
             let (maj, min) = match disk {

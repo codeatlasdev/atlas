@@ -187,13 +187,13 @@ mod prove_ui;
 #[cfg(unix)]
 mod push;
 #[cfg(unix)]
+mod resource_limits;
+#[cfg(unix)]
 mod restart;
 #[cfg(unix)]
 mod run_events;
 #[cfg(unix)]
 mod run_record;
-#[cfg(unix)]
-mod resource_limits;
 #[cfg(unix)]
 mod slot_limits;
 #[cfg(unix)]

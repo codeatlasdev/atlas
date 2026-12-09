@@ -1450,9 +1450,7 @@ mod tests {
         let cap = 64u64 << 20;
         let r = rig_with(Memory::Verdict(cap));
         let kill = |r: &Rig, session: u64| {
-            r.client
-                .signal(session, atlas_core::sys::SIGKILL)
-                .unwrap();
+            r.client.signal(session, atlas_core::sys::SIGKILL).unwrap();
             r.client.wait_exit(session);
             // The reaper collects the exit within 100 ms; `wait_oom` answers `exited` once it has.
             for _ in 0..50 {
@@ -1463,7 +1461,11 @@ mod tests {
             }
             panic!("the exit was never collected");
         };
-        let sleeper = |r: &Rig| r.client.spawn(&req(r, Mode::Pipe, "/bin/sleep 30")).unwrap();
+        let sleeper = |r: &Rig| {
+            r.client
+                .spawn(&req(r, Mode::Pipe, "/bin/sleep 30"))
+                .unwrap()
+        };
         // Alone: exact.
         let (alone, _fd) = sleeper(&r);
         let oom = kill(&r, alone.session).expect("a SIGKILL under a verdict is an OOM kill");
@@ -1493,7 +1495,10 @@ mod tests {
         assert_eq!(r.client.set_user_limits(USER, limits).unwrap(), c);
         // Never a path: only a crewmate's user.
         let e = r.client.set_user_limits("root", limits).unwrap_err();
-        assert!(e.to_string().contains("not a provisioned crewmate user"), "{e}");
+        assert!(
+            e.to_string().contains("not a provisioned crewmate user"),
+            "{e}"
+        );
         let e = r.client.leaf_stats(USER).unwrap_err();
         assert!(e.to_string().contains("cgroups"), "{e}");
     }
@@ -1503,7 +1508,10 @@ mod tests {
     #[test]
     fn end_heavy_signals_nothing_it_cannot_prove() {
         let r = new_rig();
-        let (sp, _fd) = r.client.spawn(&req(&r, Mode::Pipe, "/bin/sleep 30")).unwrap();
+        let (sp, _fd) = r
+            .client
+            .spawn(&req(&r, Mode::Pipe, "/bin/sleep 30"))
+            .unwrap();
         let e = r.client.end_heavy(USER, sp.pid, 0).unwrap_err();
         assert!(e.to_string().contains("refusing"), "{e}");
         assert_eq!(r.client.wait(sp.session).unwrap(), (false, None));

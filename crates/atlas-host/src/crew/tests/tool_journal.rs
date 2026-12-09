@@ -550,8 +550,8 @@ async fn a_headless_engine_task_resumes_with_the_same_check() {
             started = started.display()
         ),
     );
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-        Some(("claude".into(), first.to_string_lossy().into_owned()));
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("claude".into(), first.to_string_lossy().into_owned())));
     let client = daemon(&dir).await;
     let v = client
         .call(
@@ -579,8 +579,8 @@ async fn a_headless_engine_task_resumes_with_the_same_check() {
             p = tmp.path().join("prompt.txt").display()
         ),
     );
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-        Some(("claude".into(), second.to_string_lossy().into_owned()));
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("claude".into(), second.to_string_lossy().into_owned())));
     let client = daemon(&dir).await;
     wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
 
@@ -597,7 +597,7 @@ async fn a_headless_engine_task_resumes_with_the_same_check() {
         journal[0].call_id, "toolu_pr",
         "the engine's own id is the call's"
     );
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
     client.call("shutdown", json!({})).await.ok();
 }
 

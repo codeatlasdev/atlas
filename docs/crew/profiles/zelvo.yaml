@@ -1,0 +1,30 @@
+# .atlas/crew.yaml for codeatlasdev/zelvo: what a crewmate must know to work on this repository.
+# Written from AGENTS.md ("Comandos", "Antes de commitar") and docs/deploy.md. The authority half (no deploy,
+# no db:reset, no SSH to awesome) is hostd's policy template, zelvo.policy.json beside this file; the two deny
+# rules below repeat the ones that protect production, so they hold on a server whose owner never installed it.
+version: 1
+gate: bun run check-types && bun run test && bun run check
+checks_changed: bun run check-types
+done:
+  - bun run check-types, bun run test and bun run check are clean
+  - docs updated in the same commit when behavior, env or a port changes
+  - visible text through the i18n catalog (pt-BR is the source), checked at 390 px and on desktop
+  - a pull request or a branch pushed; bun run deploy stays with a person
+services: [redis, server, web, worker]
+toolchain:
+  - git --version
+  - bun --version
+  - docker --version
+  - gh --version
+branch_prefix: [feat/, fix/]
+changelog: docs/
+language: pt-BR
+deny:
+  - id: repo.no-deploy
+    label: No deploy
+    match: { argv_prefix: [bun, run, deploy] }
+    reason: bun run deploy publishes HEAD to production and asks for a person
+  - id: repo.no-db-reset
+    label: No db:reset
+    match: { argv_prefix: [bun, run, "db:reset"] }
+    reason: it wipes the dev database

@@ -11,14 +11,15 @@ pub(crate) static TEST_BIN_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> =
     std::sync::OnceLock::new();
 
 /// Absolute path to a fake agent binary, overrides the agent def's bin.
-pub(super) static TEST_AGENT_BIN: parking_lot::Mutex<Option<String>> =
-    parking_lot::Mutex::new(None);
+/// Belongs to the hostd of the test that set it (`test_scope`), not to the process.
+pub(super) static TEST_AGENT_BIN: crate::crew::test_scope::PerRuntime<String> =
+    crate::crew::test_scope::PerRuntime::new();
 
 /// Set (or clear) the per-test agent binary override.  Always acquire
 /// `TEST_BIN_LOCK` first to prevent concurrent tests from racing.
 #[cfg(unix)]
 pub(crate) fn set_test_agent_bin(bin: Option<&str>) {
-    *TEST_AGENT_BIN.lock() = bin.map(str::to_string);
+    TEST_AGENT_BIN.set(bin.map(str::to_string));
 }
 
 /// A pause right after the agent is spawned, so a test can make the agent finish
@@ -28,16 +29,17 @@ pub(crate) static TEST_PAUSE_AFTER_SPAWN: parking_lot::Mutex<Option<Duration>> =
 
 /// A pause after the task is stored `running` and before its agent is spawned (after the store check that
 /// precedes the spawn), the window in which a cancel finds no session to kill.
-pub(crate) static TEST_PAUSE_BEFORE_SPAWN: parking_lot::Mutex<Option<Duration>> =
-    parking_lot::Mutex::new(None);
+/// Belongs to the hostd of the test that set it (`test_scope`).
+pub(crate) static TEST_PAUSE_BEFORE_SPAWN: crate::crew::test_scope::PerRuntime<Duration> =
+    crate::crew::test_scope::PerRuntime::new();
 
 /// If set, forces the GitHub auth pre-check to return Some(reason).
-pub(crate) static TEST_FORCE_GITHUB_AUTH: parking_lot::Mutex<Option<String>> =
-    parking_lot::Mutex::new(None);
+pub(crate) static TEST_FORCE_GITHUB_AUTH: crate::crew::test_scope::PerRuntime<String> =
+    crate::crew::test_scope::PerRuntime::new();
 
 /// Override the result of is_github_logged_in().
-pub(crate) static TEST_GITHUB_LOGGED_IN: parking_lot::Mutex<Option<bool>> =
-    parking_lot::Mutex::new(None);
+pub(crate) static TEST_GITHUB_LOGGED_IN: crate::crew::test_scope::PerRuntime<bool> =
+    crate::crew::test_scope::PerRuntime::new();
 
 /// Absolute path to a fake `gh` the login check runs in place of the real one.
 pub(super) static TEST_GH_PROGRAM: parking_lot::Mutex<Option<String>> =

@@ -408,10 +408,18 @@ class _EngineSignin extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 info,
-                if (signIn != null) ...[const SizedBox(height: Space.sm), signIn],
+                if (signIn != null) ...[
+                  const SizedBox(height: Space.sm),
+                  signIn,
+                ],
               ],
             )
-          : Row(children: [Expanded(child: info), ?signIn]),
+          : Row(
+              children: [
+                Expanded(child: info),
+                ?signIn,
+              ],
+            ),
     );
   }
 }

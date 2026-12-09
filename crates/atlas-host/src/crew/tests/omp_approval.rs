@@ -29,7 +29,7 @@ fn have_node() -> bool {
 }
 
 /// The fake omp as a program: `node fake_omp.mjs` on a virtual clock of `scale`.
-fn fake_omp(dir: &Path, scale: f64) -> PathBuf {
+pub(super) fn fake_omp(dir: &Path, scale: f64) -> PathBuf {
     let mjs = dir.join("fake_omp.mjs");
     std::fs::write(&mjs, include_str!("fake_omp.mjs")).unwrap();
     fake_agent(
@@ -79,8 +79,8 @@ async fn answered_after(secs: f64, allow: bool) -> (Value, Vec<Value>) {
     let tmp = tempfile::tempdir().unwrap();
     let bin = fake_omp(tmp.path(), SCALE);
     let _lock = lock_agent_bin().await;
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() =
-        Some(("omp".into(), bin.to_string_lossy().into_owned()));
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("omp".into(), bin.to_string_lossy().into_owned())));
     let client = daemon(&tmp.path().join("hostd")).await;
     let id = omp_crewmate(&client).await;
     let v = client
@@ -109,7 +109,7 @@ async fn answered_after(secs: f64, allow: bool) -> (Value, Vec<Value>) {
         )
         .await
         .unwrap();
-    *crate::crew::engine::TEST_ENGINE_PROGRAM.lock() = None;
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
     client.call("shutdown", json!({})).await.ok();
     (done, audit["entries"].as_array().unwrap().clone())
 }

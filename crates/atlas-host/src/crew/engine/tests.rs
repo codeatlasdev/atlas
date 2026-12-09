@@ -107,7 +107,7 @@ async fn run_kind_on(kind: &str, secrets: &[(&str, &str)], at: Where) -> Seen {
             Exec::isolated(r.client.clone(), crate::crew::spawn::testing::USER.into())
         }
         None => {
-            *TEST_ENGINE_PROGRAM.lock() = Some((kind.into(), bin.to_string_lossy().into_owned()));
+            TEST_ENGINE_PROGRAM.set(Some((kind.into(), bin.to_string_lossy().into_owned())));
             Exec::local()
         }
     };
@@ -143,7 +143,7 @@ async fn run_kind_on(kind: &str, secrets: &[(&str, &str)], at: Where) -> Seen {
         exec: &exec,
     })
     .await;
-    *TEST_ENGINE_PROGRAM.lock() = None;
+    TEST_ENGINE_PROGRAM.set(None);
     out.unwrap_or_else(|e| panic!("{kind}: the turn failed: {e}"));
     let env = std::fs::read_to_string(tmp.path().join("env.txt"))
         .unwrap()
@@ -641,7 +641,7 @@ async fn replay(kind: &str, stream: &str) -> (super::TurnResult, Vec<Call>) {
         .get_or_init(|| tokio::sync::Mutex::new(()))
         .lock()
         .await;
-    *TEST_ENGINE_PROGRAM.lock() = Some((kind.into(), bin.to_string_lossy().into_owned()));
+    TEST_ENGINE_PROGRAM.set(Some((kind.into(), bin.to_string_lossy().into_owned())));
     let calls = parking_lot::Mutex::new(Vec::<Call>::new());
     let sink = |ev: ToolEvent<'_>| {
         if let ToolEvent::Finished {
@@ -681,7 +681,7 @@ async fn replay(kind: &str, stream: &str) -> (super::TurnResult, Vec<Call>) {
         exec: &Exec::local(),
     })
     .await;
-    *TEST_ENGINE_PROGRAM.lock() = None;
+    TEST_ENGINE_PROGRAM.set(None);
     let out = out.unwrap_or_else(|e| panic!("{kind}: the turn failed: {e}"));
     (out, calls.into_inner())
 }

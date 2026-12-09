@@ -330,6 +330,28 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
           ),
         ],
       ),
+      'unattended_engine' => _unattended(action, busy),
+      // An automatic start was dropped: nothing to decide, the owner reads it and dismisses it.
+      'dropped' => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.l10n.mobile_crew_dropped_title,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: Space.xs),
+          Text(
+            context.l10n.mobile_crew_dropped_detail(action.dropped, action.cap),
+            style: Theme.of(context).textTheme.bodyMedium!
+                .copyWith(color: AtlasColors.of(context).muted),
+          ),
+          const SizedBox(height: Space.sm),
+          OutlinePillButton(
+            label: context.l10n.mobile_crew_dropped_dismiss,
+            onPressed: busy ? null : () => _submit('dismiss'),
+          ),
+        ],
+      ),
       // A card a newer crew server added: nothing to answer here, the task can still be cancelled.
       _ => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -341,7 +363,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
           ),
           const SizedBox(height: Space.sm),
           OutlinePillButton(
-            label: 'Cancel task',
+            label: context.l10n.mobile_crew_uncertain_cancel_task,
             onPressed: busy ? null : _cancel,
           ),
         ],
@@ -381,6 +403,30 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         : null,
     buttons: _buttons('Submit', busy ? null : _submitText),
   );
+
+  /// The task did not start: its engine cannot ask and it is not the owner's. Retry once the crew policy allows it.
+  Widget _unattended(TaskAction action, bool busy) {
+    final l = context.l10n;
+    final engine = action.engine ?? '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ActionTitle(l.mobile_crew_unattended_title(engine)),
+        const SizedBox(height: Space.xs),
+        Text(
+          l.mobile_crew_unattended_hint(engine),
+          style: Theme.of(context).textTheme.bodySmall!
+              .copyWith(color: AtlasColors.of(context).muted),
+        ),
+        const SizedBox(height: Space.md),
+        _buttons(
+          'Retry',
+          busy ? null : () => _submit('retry'),
+          cancel: context.l10n.mobile_crew_uncertain_cancel_task,
+        ),
+      ],
+    );
+  }
 
   Widget _retry(
     bool busy, {

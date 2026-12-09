@@ -139,6 +139,10 @@ const groupStatusCap = 'group_status';
 /// The `info.caps` entry of a crew server whose groups carry instructions, secrets and defaults (#805).
 const groupConfigCap = 'group_config';
 
+/// The capability a crew server reports when an automation can carry limits (`cooldown_s`, ...) and routines are
+/// schedule automations (#690).
+const startGateCap = 'start_gate';
+
 class CrewmateEntry {
   const CrewmateEntry({
     required this.id,
@@ -149,6 +153,7 @@ class CrewmateEntry {
     required this.state,
     this.status = 'active',
     this.approvalSupported = true,
+    this.unattendedEngine = false,
     this.runningTask,
     this.queued = 0,
     this.last,
@@ -209,6 +214,10 @@ class CrewmateEntry {
   /// False for an engine with no approval channel (codex, opencode): it always runs unattended, `mode` is Bypass and
   /// cannot change.
   final bool approvalSupported;
+
+  /// Its engine cannot ask and the crew lets tasks that are not the owner's run on it anyway
+  /// (`allow_unattended_engines`): a warning is shown.
+  final bool unattendedEngine;
   final CrewmateRunningTask? runningTask;
   final int queued;
   final CrewmateLast? last;
@@ -233,6 +242,7 @@ class CrewmateEntry {
     state: j['state'] as String? ?? 'idle',
     status: j['status'] as String? ?? 'active',
     approvalSupported: j['approval_supported'] as bool? ?? true,
+    unattendedEngine: j['unattended_engine'] as bool? ?? false,
     runningTask: j['running_task'] == null
         ? null
         : CrewmateRunningTask.fromJson((j['running_task'] as Map).cast()),

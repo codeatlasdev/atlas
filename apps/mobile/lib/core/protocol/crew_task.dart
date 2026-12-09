@@ -22,6 +22,8 @@ class TaskAction {
     'refused',
     'prove_ui',
     'uncertain_call',
+    'unattended_engine',
+    'dropped',
   };
 
   bool get known => knownKinds.contains(kind);
@@ -34,6 +36,10 @@ class TaskAction {
   List<String> get options =>
       (data['options'] as List?)?.cast<String>() ?? const [];
   String? get engine => data['engine'] as String?;
+
+  /// For `dropped` actions: the queue cap that was reached and how many automatic starts were dropped.
+  int get cap => (data['cap'] as num?)?.toInt() ?? 0;
+  int get dropped => (data['dropped'] as num?)?.toInt() ?? 0;
 
   /// For `refused` actions: why Atlas's guards refused the work.
   List<String> get reasons =>

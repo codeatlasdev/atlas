@@ -165,6 +165,27 @@
 		<div class="action-btns">
 			<Button variant="ghost" size="sm" onclick={cancel}>{m.common_action_cancel()}</Button>
 		</div>
+	{:else if action.kind === "unattended_engine"}
+		<div class="action-title">{m.crew_chat_task_action_card_unattended_title({ engine: action.engine })}</div>
+		<div class="action-reason">{m.crew_chat_task_action_card_unattended_hint({ engine: action.engine })}</div>
+		<div class="action-btns">
+			<Button size="sm" disabled={submitting} onclick={() => answer("retry")}>
+				{m.common_action_retry()}
+			</Button>
+			<Button variant="ghost" size="sm" disabled={submitting} onclick={cancel}>
+				{m.crew_chat_task_action_card_cancel_task()}
+			</Button>
+		</div>
+	{:else if action.kind === "dropped"}
+		<div class="action-title">{m.crew_chat_task_action_card_dropped_title({ crewmateName })}</div>
+		<div class="action-reason">
+			{m.crew_chat_task_action_card_dropped_detail({ dropped: action.dropped, cap: action.cap })}
+		</div>
+		<div class="action-btns">
+			<Button size="sm" disabled={submitting} onclick={() => answer("dismiss")}>
+				{m.crew_chat_task_action_card_dismiss()}
+			</Button>
+		</div>
 	{:else if action.kind === "refused" || action.kind === "prove_ui"}
 		<div class="action-title">
 			{action.kind === "prove_ui"

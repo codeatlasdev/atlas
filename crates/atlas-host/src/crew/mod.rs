@@ -15,10 +15,11 @@
 //! | `capture`   | the `capture` tool: Playwright screenshots of a URL, widths x themes x engines |
 //! | `locate`    | the `locate` tool: which route, component and selector draw a region of a screenshot |
 //! | `uigate`    | the `ui_gate` tool: plan per change, rerun only failures, regression replay |
-//! | `schedule`  | cron routines                                                               |
+//! | `schedule`  | cron parsing and time zones: the one reading of a schedule                  |
 //! | `events`    | the push events broadcast to clients                                        |
 //! | `pane`      | the `crew:<crewmate>:<task>` pane key                                       |
 //! | `project`   | Git/path project checkout                                                   |
+//! | `profile`   | project profiles: `.atlas/crew.yaml`, policy templates, toolchain check     |
 //! | `mirror`    | hostd's bare mirror of a project, so a crewmate never holds the GitHub login  |
 //! | `spawn`     | the root helper protocol that starts each crewmate as its own Linux user    |
 //! | `telegram`, `push` | delivery channels                                                    |
@@ -30,6 +31,7 @@ pub(crate) mod approval;
 pub(crate) mod attachments;
 pub(crate) mod audit;
 pub mod capture;
+pub(crate) mod claims;
 pub(crate) mod engine;
 pub(crate) mod engine_login;
 pub(crate) mod events;
@@ -47,6 +49,7 @@ pub(crate) mod mirror;
 pub(crate) mod pane;
 pub(crate) mod policy;
 pub(crate) mod proc;
+pub(crate) mod profile;
 pub(crate) mod project;
 pub(crate) mod push;
 pub mod relay;
@@ -56,6 +59,8 @@ pub(crate) mod schedule;
 pub mod spawn;
 pub(crate) mod store;
 pub(crate) mod telegram;
+#[cfg(test)]
+pub(crate) mod test_scope;
 #[cfg(test)]
 mod tests;
 pub(crate) mod triggers;
@@ -141,18 +146,22 @@ pub(crate) async fn handle_coded(
             },
         ),
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
-        HostCmd::CrewPolicySet { scope, id, rules } => {
-            handlers::policy::set(hub, scope, id, rules, origin)
-        }
+        HostCmd::CrewPolicySet {
+            scope,
+            id,
+            rules,
+            allow_unattended_engines,
+        } => handlers::policy::set(hub, scope, id, rules, allow_unattended_engines, origin),
         HostCmd::CrewmateLimitsSet {
             id,
             memory_max,
             concurrency,
+            max_queued,
         } => {
             if origin.starts_with("crewmate:") {
                 return Err("only the owner can change a crewmate's limits".into());
             }
-            s::set_limits(hub, &id, memory_max, concurrency).await
+            s::set_limits(hub, &id, memory_max, concurrency, max_queued).await
         }
         HostCmd::CrewSettingsSet {
             short_replies,

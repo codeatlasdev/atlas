@@ -336,8 +336,10 @@ fn a_task_from_github_or_a_webhook_runs_with_the_bypass_flags_only_if_allow_auto
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_webhook_task_is_marked_no_auto_unless_the_trigger_allows_auto() {
+    let _bin_lock = lock_agent_bin().await;
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("hostd");
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
     let client = daemon(&dir).await;
     let id = super::fixture::create_crewmate(&client, "Hooked").await;
     client
@@ -350,13 +352,12 @@ async fn a_webhook_task_is_marked_no_auto_unless_the_trigger_allows_auto() {
         )
         .await
         .unwrap();
-    // Stop the crewmate from starting them: the stored task is what we read.
-    client.call("crew_pause", json!({})).await.unwrap();
-    client.call("crew_resume", json!({})).await.unwrap();
     for (token, body) in [("t-plain", "plain body"), ("t-auto", "auto body")] {
         let r = post_webhook(&dir, &id, token, body).await;
         assert!(r.contains("204"), "{r}");
     }
+    // The tasks start immediately (no hang file, the fake agent exits at once): wait for both to finish,
+    // then read their no_auto flag from the log.
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
     let tasks = loop {
         let v = client
@@ -364,10 +365,18 @@ async fn a_webhook_task_is_marked_no_auto_unless_the_trigger_allows_auto() {
             .await
             .unwrap();
         let t = v["tasks"].as_array().unwrap().clone();
-        if t.len() == 2 {
+        // Both tasks must be done: `no_auto` is stored the moment the task is queued, so we do not need to
+        // stop the agent; we just wait until both have finished so they are in the log.
+        if t.len() == 2
+            && t.iter()
+                .all(|t| matches!(t["state"].as_str(), Some("done" | "failed" | "cancelled")))
+        {
             break t;
         }
-        assert!(std::time::Instant::now() < deadline, "webhooks never fired");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "webhooks never finished"
+        );
         tokio::time::sleep(Duration::from_millis(200)).await;
     };
     let find = |needle: &str| {
@@ -462,7 +471,8 @@ async fn a_webhook_task_on_an_engine_that_cannot_ask_is_refused_not_run_auto() {
         "the engine must not have been started"
     );
 
-    // With `allow_auto: true` the owner opted in: the same webhook runs the engine.
+    // With `allow_auto: true` the trigger is opted in, but the crew still has to allow unattended engines (#687): the
+    // task waits on a card that says so, and runs once the crew policy allows it and the card is answered.
     client
         .call(
             "crewmate_triggers_set",
@@ -474,10 +484,42 @@ async fn a_webhook_task_on_an_engine_that_cannot_ask_is_refused_not_run_auto() {
         .unwrap();
     post_webhook(&dir, &id, "t-oc", "opted-in-webhook-7f3").await;
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    let parked = loop {
+        let v = client
+            .call("crewmate_tasks", json!({"id": id, "limit": 10}))
+            .await
+            .unwrap();
+        if let Some(t) = v["tasks"].as_array().unwrap().first()
+            && t["state"] == "waiting_action"
+        {
+            break t.clone();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the task never waited: {v}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    assert_eq!(parked["action"]["kind"], "unattended_engine", "{parked}");
+    assert!(!ran("opted-in-webhook-7f3"));
+    client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crew", "rules": [], "allow_unattended_engines": true}),
+        )
+        .await
+        .unwrap();
+    client
+        .call(
+            "crewmate_action_answer",
+            json!({"id": id, "task": parked["id"], "value": "retry"}),
+        )
+        .await
+        .unwrap();
     while !ran("opted-in-webhook-7f3") {
         assert!(
             std::time::Instant::now() < deadline,
-            "allow_auto must run the engine"
+            "allow_auto and the crew opt-in must run the engine"
         );
         tokio::time::sleep(Duration::from_millis(200)).await;
     }

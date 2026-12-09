@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 #[cfg(unix)]
 use super::super::spawn::provision::ProvClient;
 use super::super::store::{CrewmateLook, EngineConfig, Mode, ProjectRef, TaskState, TriggerKind};
-use super::super::{Crewmate, events, now_s, pane, project, runner, schedule, triggers};
+use super::super::{Crewmate, events, now_s, pane, profile, project, runner, schedule, triggers};
 use crate::paths;
 use crate::protocol::Failure;
 use crate::server::Hub;
@@ -220,7 +220,10 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         }
         // What this crewmate may use on its own (`limits.json`, #807); absent while it has no limit of its own.
         let limits = hub.crew.store.crewmate_limits(&b.id);
-        if limits.memory_max.is_some() || limits.concurrency.is_some() {
+        if limits.memory_max.is_some()
+            || limits.concurrency.is_some()
+            || limits.max_queued.is_some()
+        {
             let mut l = json!({});
             if let Some(m) = limits.memory_max {
                 l["memory_max"] = json!(m);
@@ -228,12 +231,20 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
             if let Some(n) = limits.concurrency {
                 l["concurrency"] = json!(n);
             }
+            if let Some(n) = limits.max_queued {
+                l["max_queued"] = json!(n);
+            }
             v["limits"] = l;
         }
         if let Some(engine) = &b.engine {
             let approval_supported = crate::crew::engine::can_ask(&engine.kind);
             v["engine"] = json!({"kind": engine.kind});
             v["approval_supported"] = json!(approval_supported);
+        }
+        // A warning for clients: this crewmate's engine cannot ask and the crew lets tasks that are not the owner's
+        // run on it anyway (`allow_unattended_engines`, #687). Absent otherwise.
+        if crate::crew::runner::unattended::warns(hub, &b) {
+            v["unattended_engine"] = json!(true);
         }
         if let Some(project) = &b.project {
             v["project"] = json!(project);
@@ -266,19 +277,8 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         } else {
             v["triggers"] = json!([]);
         }
-        // The cron routines, so a client can edit them (`crewmate_routine_set` replaces the whole list).
-        v["routines"] = b
-            .routines
-            .iter()
-            .map(|r| {
-                let mut rv = json!(r);
-                if let Err(why) = schedule::validate_cron(&r.cron) {
-                    rv["invalid"] = json!(why);
-                }
-                rv
-            })
-            .collect::<Vec<_>>()
-            .into();
+        // Routines are schedule triggers now (`triggers::migrate_routines`); the key stays for a client that reads it.
+        v["routines"] = json!([]);
         v
     }
 }
@@ -407,6 +407,10 @@ pub(crate) fn create(
     if let Some(g) = &group {
         hub.broadcast(events::group_changed(g));
     }
+    // The first crewmate on a repository Atlas ships a starting profile for gets its policy (#686).
+    if let Some(p) = &crewmate.project {
+        profile::templates::apply(hub, &crewmate.id, p);
+    }
     warm_checkout(hub, &crewmate);
     let mut v = crewmate_value(&crewmate)?;
     if let Some(g) = group {
@@ -437,6 +441,7 @@ pub(crate) fn update(
         .load_crewmate(&id)
         .map_err(|_| format!("crewmate {id} not found"))?;
     let before = crewmate.clone();
+    let project_given = project.is_some();
     if let Some(n) = name {
         crewmate.name = valid_name(&n)?;
     }
@@ -492,6 +497,10 @@ pub(crate) fn update(
         .save_crewmate(&crewmate)
         .map_err(|e| format!("save_crewmate: {e}"))?;
     audit_changes(hub, &before, &crewmate);
+    // Sending the project again is how a crewmate given its repository before profiles gets its starting policy.
+    if project_given && let Some(p) = &crewmate.project {
+        profile::templates::apply(hub, &crewmate.id, p);
+    }
     if before.mode != crewmate.mode {
         super::super::approval::mode_changed(hub, &crewmate, before.mode, "owner");
     }

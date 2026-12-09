@@ -587,7 +587,7 @@ async fn resuming_the_crew_does_not_resume_a_paused_crewmate() {
 // A queued task (`runner::enqueue`, which `crewmate_task`, Telegram and a restart's recovery end in) is
 // `pausing_one_crewmate_…` and `the_status_is_its_own_file_…` above.
 
-// A routine (`schedule::tick`): a due routine of a held crewmate is skipped, not queued for later.
+// A routine (a schedule trigger since #690, `triggers::tick_schedule`): a due routine of a held crewmate is skipped, not queued for later.
 #[tokio::test(flavor = "multi_thread")]
 async fn start_path_routine() {
     let r = Rig::new().await;
@@ -602,7 +602,7 @@ async fn start_path_routine() {
             .unwrap();
     }
     r.pause_held().await;
-    crate::crew::schedule::tick(&r.hub, crate::crew::now_s());
+    crate::crew::triggers::tick_schedule(&r.hub, crate::crew::now_s());
     r.only_free_started(1).await;
     r.client.call("shutdown", json!({})).await.ok();
 }

@@ -42,13 +42,14 @@ pub(crate) static TEST_TURN_TIMEOUT: parking_lot::Mutex<Option<Duration>> =
 /// Test-only: the program an engine module runs in place of its CLI (`claude`, `codex`, `opencode`,
 /// `omp`), by engine kind. Unlike `TEST_ENGINE_BIN` the engine module itself still runs.
 #[cfg(test)]
-pub(crate) static TEST_ENGINE_PROGRAM: parking_lot::Mutex<Option<(String, String)>> =
-    parking_lot::Mutex::new(None);
+/// Belongs to the hostd of the test that set it (`test_scope`), not to the process.
+pub(crate) static TEST_ENGINE_PROGRAM: crate::crew::test_scope::PerRuntime<(String, String)> =
+    crate::crew::test_scope::PerRuntime::new();
 
 /// The program `kind`'s module starts: its CLI name, or the test override.
 pub(super) fn program(kind: &str) -> String {
     #[cfg(test)]
-    if let Some((k, bin)) = TEST_ENGINE_PROGRAM.lock().clone()
+    if let Some((k, bin)) = TEST_ENGINE_PROGRAM.get()
         && k == kind
     {
         return bin;
@@ -272,7 +273,7 @@ pub async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // In tests, a fake binary overrides all engine dispatch.
     // Clone out of the lock before awaiting so the guard is not held across an await point.
     #[cfg(test)]
-    let test_bin = TEST_ENGINE_BIN.lock().clone();
+    let test_bin = TEST_ENGINE_BIN.get();
     #[cfg(test)]
     if let Some(bin) = test_bin {
         return run_fake(&bin, ctx).await;
@@ -313,13 +314,14 @@ pub(crate) type ToolSink<'a> = dyn Fn(ToolEvent<'_>) + Send + Sync + 'a;
 /// Test-only: override all engine dispatching with a fake binary.
 /// Acquire `runner::TEST_BIN_LOCK` before setting to serialise tests.
 #[cfg(test)]
-pub(crate) static TEST_ENGINE_BIN: parking_lot::Mutex<Option<String>> =
-    parking_lot::Mutex::new(None);
+/// Belongs to the hostd of the test that set it (`test_scope`), not to the process.
+pub(crate) static TEST_ENGINE_BIN: crate::crew::test_scope::PerRuntime<String> =
+    crate::crew::test_scope::PerRuntime::new();
 
 /// Set (or clear) the fake engine binary used in tests.
 #[cfg(all(test, unix))]
 pub(crate) fn set_test_engine_bin(bin: Option<&str>) {
-    *TEST_ENGINE_BIN.lock() = bin.map(str::to_string);
+    TEST_ENGINE_BIN.set(bin.map(str::to_string));
 }
 
 /// Run a fake binary in place of the real engine CLI. The binary receives the

@@ -418,16 +418,17 @@ impl TelegramBridge {
     }
 
     /// Tell every linked chat that a task waits on a card (`Refused` by the guards, `ProveUi` without
-    /// captures): the agent's images of the task first, as one media group (at most
-    /// [`MEDIA_GROUP_MAX`]), then the message with the reasons and the Override / Retry buttons
-    /// (`r:<task>:<o|r>`, answered in `handle_callback` like the card on the apps). Sent in this order
-    /// from one task, so the buttons never arrive before the pictures they are about.
+    /// captures, `UnattendedEngine` on an engine that cannot ask): the agent's images of the task first, as one media
+    /// group (at most [`MEDIA_GROUP_MAX`]), then `body` with its `buttons` (`r:<task>:<o|r|u>`, answered in
+    /// `handle_callback` like the card on the apps). Sent in this order from one task, so the buttons never arrive
+    /// before the pictures they are about.
     pub(crate) fn send_card(
         &self,
         crewmate_name: &str,
         crewmate_id: &str,
         task_id: &str,
-        reasons: &[String],
+        body: CardBody<'_>,
+        buttons: CardButtons,
     ) {
         let token = self.config.lock().token.clone();
         if token.is_empty() {
@@ -438,23 +439,37 @@ impl TelegramBridge {
             .hub()
             .map(|hub| card_images_of(&hub.crew.store, crewmate_id, task_id));
         let lang = self.lang();
-        let text = t_in!(
-            lang,
-            "crew_telegram_card_needs_you",
-            name = crewmate_name,
-            reasons = reasons
-                .iter()
-                .map(|r| format!("- {r}"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        )
+        let text = match body {
+            CardBody::Reasons(reasons) => t_in!(
+                lang,
+                "crew_telegram_card_needs_you",
+                name = crewmate_name,
+                reasons = reasons
+                    .iter()
+                    .map(|r| format!("- {r}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ),
+            CardBody::Unattended { engine } => t_in!(
+                lang,
+                "crew_telegram_card_unattended",
+                name = crewmate_name,
+                engine = engine,
+                command = r#"crew_policy_set {"scope": "crew", "allow_unattended_engines": true}"#
+            ),
+        }
         .chars()
         .take(4000)
         .collect::<String>();
-        let keyboard = json!({"inline_keyboard": [[
-            {"text": t_in!(lang, "crew_telegram_button_override"), "callback_data": format!("r:{task_id}:o")},
-            {"text": t_in!(lang, "crew_telegram_button_retry"), "callback_data": format!("r:{task_id}:r")}
-        ]]});
+        let keyboard = json!({"inline_keyboard": [match buttons {
+            CardButtons::OverrideRetry => vec![
+                json!({"text": t_in!(lang, "crew_telegram_button_override"), "callback_data": format!("r:{task_id}:o")}),
+                json!({"text": t_in!(lang, "crew_telegram_button_retry"), "callback_data": format!("r:{task_id}:r")}),
+            ],
+            CardButtons::RetryOnly => vec![
+                json!({"text": t_in!(lang, "common_action_retry"), "callback_data": format!("r:{task_id}:u")}),
+            ],
+        }]});
         let base = self.api_base.clone();
         tokio::spawn(async move {
             let Some(client) = crate::crew::push::HTTP.as_ref() else {
@@ -589,9 +604,10 @@ impl TelegramBridge {
                 .await;
             return;
         }
-        // Format: "r:{task}:{o|r}", the answer to a refusal (`send_refusal`).
+        // Format: "r:{task}:{o|r|u}", the answer to a card (`send_card`): override, retry with the reasons, or retry
+        // a task that waited for the crew to allow unattended engines.
         if parts.len() == 3 && parts[0] == "r" {
-            self.answer_refusal(chat_id, msg_id, parts[1], parts[2] == "o")
+            self.answer_refusal(chat_id, msg_id, parts[1], parts[2])
                 .await;
             return;
         }
@@ -643,7 +659,8 @@ impl TelegramBridge {
 
     /// A tap on a refusal's button: answer the parked task `override` or `retry`, and edit the
     /// message to say what was chosen (or that the task no longer waits).
-    async fn answer_refusal(&self, chat_id: i64, msg_id: i64, task_id: &str, override_it: bool) {
+    async fn answer_refusal(&self, chat_id: i64, msg_id: i64, task_id: &str, tap: &str) {
+        let override_it = tap == "o";
         let answer = if override_it {
             crate::crew::runner::REFUSAL_OVERRIDE
         } else {
@@ -652,7 +669,7 @@ impl TelegramBridge {
         let delivered = self
             .hub()
             .is_some_and(|hub| hub.crew.answer_action(task_id, answer.to_string()));
-        let text = refusal_text(self.lang(), delivered, override_it);
+        let text = tap_text(self.lang(), tap, delivered);
         let token = self.config.lock().token.clone();
         if token.is_empty() {
             return;
@@ -1176,6 +1193,31 @@ fn telegram_command_id(chat_id: i64, msg: &Value) -> Option<String> {
         .map(|m| format!("telegram:{chat_id}:{m}"))
 }
 
+/// What the card message becomes after the tap `tap` (`o`, `r` or `u`, see `handle_callback`).
+fn tap_text(lang: &str, tap: &str, delivered: bool) -> String {
+    if tap == "u" && delivered {
+        t_in!(lang, "crew_telegram_unattended_retrying")
+    } else {
+        refusal_text(lang, delivered, tap == "o")
+    }
+}
+
+/// What a card says on Telegram.
+pub(crate) enum CardBody<'a> {
+    /// A refusal or a missing proof: the reasons, as the guards wrote them.
+    Reasons(&'a [String]),
+    /// A task that did not start because its engine cannot ask and it is not the owner's.
+    Unattended { engine: &'a str },
+}
+
+/// The buttons under a card: the guards' cards offer Override and Retry; a task waiting for the crew's opt-in only
+/// Retry (accepting work that never ran makes no sense: the way out is the policy).
+#[derive(Clone, Copy)]
+pub(crate) enum CardButtons {
+    OverrideRetry,
+    RetryOnly,
+}
+
 /// What the card message of a refused task becomes after a tap: the answer taken, or that nothing waits.
 fn refusal_text(lang: &str, delivered: bool, override_it: bool) -> String {
     match (delivered, override_it) {
@@ -1617,7 +1659,13 @@ mod tests {
             ),
         ] {
             let (b, api, _tmp) = bridge_speaking(lang).await;
-            b.send_card("Ana", "crewmate-id", "t1", &reasons);
+            b.send_card(
+                "Ana",
+                "crewmate-id",
+                "t1",
+                super::CardBody::Reasons(&reasons),
+                super::CardButtons::OverrideRetry,
+            );
             let (_, body) = telegram_call(&api).await;
             assert_eq!(body["text"], text, "{lang}");
             let row = &body["reply_markup"]["inline_keyboard"][0];
@@ -1625,6 +1673,56 @@ mod tests {
             assert_eq!(row[1]["text"], retry, "{lang}");
             assert_eq!(row[0]["callback_data"], "r:t1:o");
             assert_eq!(row[1]["callback_data"], "r:t1:r");
+        }
+    }
+
+    // The card of a task that waited for the crew's opt-in (#687): the engine and the exact step in the message,
+    // Retry the only button, and the tap edits the message in the server language.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_unattended_card_names_the_engine_and_the_opt_in_and_offers_only_retry() {
+        let command = r#"crew_policy_set {"scope": "crew", "allow_unattended_engines": true}"#;
+        for (lang, text, retry, retrying) in [
+            (
+                "en",
+                format!(
+                    "Ana: a task did not start\n\ncodex cannot ask for approval, so nothing in the crew's policy can hold what it does, and this task is not yours (a schedule, another crewmate or an outside event started it). To let such tasks run, turn on allow_unattended_engines in the crew policy: {command}. Then tap Retry."
+                ),
+                "Retry",
+                "Retrying: the task runs if the crew policy allows unattended engines now.",
+            ),
+            (
+                "pt-BR",
+                format!(
+                    "Ana: uma tarefa não começou\n\nO codex não consegue pedir aprovação, então nada na política do crew pode conter o que ele faz, e esta tarefa não é sua (um agendamento, outro crewmate ou um evento externo a iniciou). Para permitir essas tarefas, ative allow_unattended_engines na política do crew: {command}. Depois, toque em Tentar novamente."
+                ),
+                "Tentar novamente",
+                "Tentando de novo: a tarefa roda se a política do crew já permitir engines sem aprovação.",
+            ),
+        ] {
+            let (b, api, _tmp) = bridge_speaking(lang).await;
+            b.send_card(
+                "Ana",
+                "crewmate-id",
+                "t1",
+                super::CardBody::Unattended { engine: "codex" },
+                super::CardButtons::RetryOnly,
+            );
+            let (_, body) = telegram_call(&api).await;
+            assert_eq!(body["text"], text.as_str(), "{lang}");
+            let row = body["reply_markup"]["inline_keyboard"][0]
+                .as_array()
+                .unwrap();
+            assert_eq!(row.len(), 1, "{lang}: no Override here: {row:?}");
+            assert_eq!(row[0]["text"], retry, "{lang}");
+            assert_eq!(row[0]["callback_data"], "r:t1:u");
+
+            assert_eq!(super::tap_text(lang, "u", true), retrying, "{lang}");
+            // A task that no longer waits says so, whatever was tapped.
+            assert_eq!(
+                super::tap_text(lang, "u", false),
+                super::refusal_text(lang, false, false),
+                "{lang}"
+            );
         }
     }
 

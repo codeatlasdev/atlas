@@ -20,6 +20,7 @@ use super::outcome::persist;
 use crate::crew::attachments::{PROOF_IMAGES, SOURCE_AGENT};
 use crate::crew::project;
 use crate::crew::store::{Crewmate, Task, TaskAction, TaskState};
+use crate::crew::telegram::{CardBody, CardButtons};
 use crate::server::Hub;
 
 /// What the runner does next with a result that passed (or was overridden).
@@ -135,6 +136,8 @@ pub(super) async fn gate_success(
     if !verdict.removed.is_empty() {
         kept.push_str(&guard::removal_note(&verdict.removed));
     }
+    // A change to the project's own profile is the one thing a reviewer must not miss: the result says it.
+    super::profile::note_changes(hub, crewmate, task, &git, dir, &mut kept).await;
     if verdict.refused() {
         hub.crew.audit.record(
             Some(&crewmate.id),
@@ -196,9 +199,13 @@ async fn park_and_wait(
     task.result = Some(super::action::visible_reply(kept)).filter(|s| !s.is_empty());
     park_task(hub, crewmate, task, action);
     refresh_from_store(hub, crewmate, task);
-    hub.crew
-        .telegram
-        .send_card(&crewmate.name, &crewmate.id, &task.id, &card.reasons());
+    hub.crew.telegram.send_card(
+        &crewmate.name,
+        &crewmate.id,
+        &task.id,
+        CardBody::Reasons(&card.reasons()),
+        CardButtons::OverrideRetry,
+    );
     answer_card(hub, crewmate, task, kept.to_string(), card).await
 }
 

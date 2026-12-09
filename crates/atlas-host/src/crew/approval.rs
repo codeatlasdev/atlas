@@ -675,7 +675,7 @@ pub(crate) fn project_key_of(c: &Crewmate) -> Option<String> {
 /// Who a policy rule judges a call of `task` for.
 pub(crate) fn who_of<'a>(
     c: &'a Crewmate,
-    task: Option<&Task>,
+    task: Option<&'a Task>,
     project: Option<&'a str>,
 ) -> Who<'a> {
     Who {
@@ -686,6 +686,7 @@ pub(crate) fn who_of<'a>(
             .map_or(c.agent.as_str(), |e| e.kind.as_str()),
         crewmate: &c.id,
         project,
+        task: task.map(|t| t.id.as_str()),
     }
 }
 

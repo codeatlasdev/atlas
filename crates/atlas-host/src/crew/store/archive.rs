@@ -670,8 +670,10 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
         }
     }
     let mut imported = Vec::new();
-    for (old_id, c) in definitions {
+    for (old_id, mut c) in definitions {
         let new_id = c.id.clone();
+        // Routines are schedule triggers since #690; an archive from a server before that still carries them.
+        crate::crew::triggers::absorb_routines(&mut c);
         store.save_crewmate(&c)?;
         let dir = store.crewmate_dir(&new_id);
         // Every file the archive holds for it: `classify` let in only allowed names (rotated usage included).

@@ -244,7 +244,6 @@ async fn pausing_one_group_leaves_the_other_groups_tasks_and_automations_running
         let t = task(&r.client, id, "unaffected").await;
         r.wait(id, &t, "done").await;
     }
-    crate::crew::schedule::tick(&r.hub, crate::crew::now_s());
     crate::crew::triggers::tick_schedule(&r.hub, crate::crew::now_s() + 7200);
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
     // b1: its task and its routine; d1: its task and its interval trigger.

@@ -1,0 +1,5 @@
+{
+	"mobile_crew_unattended_hint": "Body of that card: why it waits and how to opt in. {engine} is the engine's name; allow_unattended_engines is the crew policy setting, keep it as it is.",
+	"mobile_crew_unattended_title": "Title of the card of a task that did not start because its engine cannot ask for approval and the task is not the owner's. {engine} is the engine's name.",
+	"mobile_crew_unattended_warning": "Reason shown under a crewmate's fixed permission mode when its engine cannot ask and the crew policy lets tasks that are not the owner's run on it anyway. allow_unattended_engines is the crew policy setting, keep it as it is."
+}

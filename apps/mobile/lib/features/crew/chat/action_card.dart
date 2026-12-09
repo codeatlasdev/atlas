@@ -281,6 +281,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         title: 'Could not prove this UI work',
         reasons: [if (action.reason != null) action.reason!],
       ),
+      'unattended_engine' => _unattended(action, busy),
       // An automatic start was dropped: nothing to decide, the owner reads it and dismisses it.
       'dropped' => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -353,6 +354,30 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         : null,
     buttons: _buttons('Submit', busy ? null : _submitText),
   );
+
+  /// The task did not start: its engine cannot ask and it is not the owner's. Retry once the crew policy allows it.
+  Widget _unattended(TaskAction action, bool busy) {
+    final l = context.l10n;
+    final engine = action.engine ?? '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ActionTitle(l.mobile_crew_unattended_title(engine)),
+        const SizedBox(height: Space.xs),
+        Text(
+          l.mobile_crew_unattended_hint(engine),
+          style: Theme.of(context).textTheme.bodySmall!
+              .copyWith(color: AtlasColors.of(context).muted),
+        ),
+        const SizedBox(height: Space.md),
+        _buttons(
+          'Retry',
+          busy ? null : () => _submit('retry'),
+          cancel: 'Cancel task',
+        ),
+      ],
+    );
+  }
 
   Widget _retry(
     bool busy, {

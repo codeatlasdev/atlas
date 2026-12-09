@@ -46,6 +46,7 @@ use serde_json::Value;
 
 use self::state::{Out, State};
 use crate::crew::store::{Outcome, Task, TaskAction, TaskState};
+use crate::crew::telegram::{CardBody, CardButtons};
 use crate::server::Hub;
 
 /// How often [`start`]'s loop looks for windows that ended and quiet hours that are over.
@@ -339,17 +340,27 @@ fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
             req,
             pane,
         } => tg.send_approval(&r.crewmate, tool, input, req, pane),
-        Body::Card(TaskAction::Refused { reasons }) => {
-            tg.send_card(&r.crewmate, &r.crewmate_id, &r.task_id, reasons);
-        }
-        Body::Card(TaskAction::ProveUi { reason }) => {
-            tg.send_card(
-                &r.crewmate,
-                &r.crewmate_id,
-                &r.task_id,
-                std::slice::from_ref(reason),
-            );
-        }
+        Body::Card(TaskAction::Refused { reasons }) => tg.send_card(
+            &r.crewmate,
+            &r.crewmate_id,
+            &r.task_id,
+            CardBody::Reasons(reasons),
+            CardButtons::OverrideRetry,
+        ),
+        Body::Card(TaskAction::ProveUi { reason }) => tg.send_card(
+            &r.crewmate,
+            &r.crewmate_id,
+            &r.task_id,
+            CardBody::Reasons(std::slice::from_ref(reason)),
+            CardButtons::OverrideRetry,
+        ),
+        Body::Card(TaskAction::UnattendedEngine { engine, .. }) => tg.send_card(
+            &r.crewmate,
+            &r.crewmate_id,
+            &r.task_id,
+            CardBody::Unattended { engine },
+            CardButtons::RetryOnly,
+        ),
         _ => {
             if let Some(t) = text::single(tg.lang(), r) {
                 tg.send_message(&t);

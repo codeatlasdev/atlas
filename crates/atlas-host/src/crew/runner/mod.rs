@@ -13,6 +13,7 @@
 //! | `conversation` | a task of a crewmate with an engine                               |
 //! | `pty`          | a task whose agent runs in a terminal                             |
 //! | `prompt`       | working directory, instructions, agent env files, hook endpoint   |
+//! | `profile`      | the project's `.atlas/crew.yaml`: toolchain check, rules, prompt  |
 //! | `action`       | `ATLAS_ACTION` lines: parse, park, wait for the answer            |
 //! | `github`       | GitHub login a project needs                                      |
 //! | `reporting`    | a GitHub task's reply comment: posted, edited, finished           |
@@ -30,6 +31,7 @@ mod github;
 mod guard;
 pub(crate) mod isolation;
 mod outcome;
+mod profile;
 mod prompt;
 mod pty;
 mod recover;
@@ -51,6 +53,7 @@ mod tree;
 pub(crate) use tree::tasks_at_once_of;
 #[cfg(test)]
 mod testing;
+pub(crate) mod unattended;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -429,6 +432,8 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     let _running = guard;
                     let task_id = task.id.clone();
                     run_one(&hub, &crewmate, task).await;
+                    // The rules the task's repository added end with it.
+                    hub.crew.policy.forget_repo_rules(&task_id);
                     // The worktree a task of its own had goes with it, before the next one may take its place.
                     tree::release(&hub, &crewmate, &task_id).await;
                 });
@@ -445,6 +450,9 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
     if let Some(why) = hub.crew.store.isolation_fault() {
         outcome::finish_task(hub, crewmate, &mut task, Err(why.to_string()), vec![]);
         crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return;
+    }
+    if !unattended::admit(hub, crewmate, &mut task).await {
         return;
     }
     if let Some(engine_cfg) = &crewmate.engine {

@@ -135,6 +135,8 @@ pub(super) async fn gate_success(
     if !verdict.removed.is_empty() {
         kept.push_str(&guard::removal_note(&verdict.removed));
     }
+    // A change to the project's own profile is the one thing a reviewer must not miss: the result says it.
+    super::profile::note_changes(hub, crewmate, task, &git, dir, &mut kept).await;
     if verdict.refused() {
         hub.crew.audit.record(
             Some(&crewmate.id),

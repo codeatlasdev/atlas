@@ -307,11 +307,41 @@ async fn a_restart_resumes_each_task_in_its_own_worktree() {
     running(&client, &id, &second).await;
     let tasks_dir = dir.join("crew").join(&id).join("tasks");
     assert_eq!(entries(&tasks_dir), 2, "one worktree per running task");
+    // `running` is the stored state, written before the agent is spawned: shutting down between the two leaves an agent
+    // that starts after the daemon killed the ones it knew of, and nothing ends it. Wait for both agents to be alive.
+    let stopped = super::fixture::hub_of(&dir).await;
+    let start = std::time::Instant::now();
+    while stopped
+        .sessions
+        .lock()
+        .values()
+        .filter(|s| s.exited().is_none())
+        .count()
+        < 2
+    {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "both agents never started"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     client.call("shutdown", json!({})).await.ok();
     drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    // The state a killed daemon leaves: both last recorded as running, their worktrees still there. (This daemon was
-    // stopped in process, so its tasks ended and took their trees along: a killed one never gets to; put them back.)
+    // This daemon was stopped in process, so its tasks end and take their trees along (a killed one never gets to), and
+    // that goes on in the background: wait until its runner has nothing running (a task is running until its tree is
+    // released). A fixed sleep let the removal still run while the trees were put back and the next daemon resumed in
+    // them: the resumed task found its tree half removed (`fatal: not a git repository`) or gone, and ran in the
+    // crewmate's own tree instead.
+    let start = std::time::Instant::now();
+    while !stopped.crew.runners.running_tasks(&id).is_empty() {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "the stopped daemon's tasks never ended"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(entries(&tasks_dir), 0, "their trees went with them");
+    // The state a killed daemon leaves: both last recorded as running, their worktrees still there. Put them back.
     let store = CrewStore::new(&dir);
     for t in [&first, &second] {
         let tree = tasks_dir.join(t);

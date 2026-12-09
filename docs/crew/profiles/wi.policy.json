@@ -1,0 +1,218 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "wi.no-push-main",
+      "label": "No push to main or release branches, no force push",
+      "match": {
+        "builtin": [
+          "protected_push"
+        ]
+      },
+      "effect": "deny",
+      "reason": "main and the release branches change only by pull request and a person's merge: push your branch and open a pull request"
+    },
+    {
+      "id": "wi.pr-merge",
+      "label": "Merging a pull request is the owner's",
+      "match": {
+        "builtin": [
+          "pr_merge"
+        ]
+      },
+      "effect": "hold",
+      "reason": "merging a pull request is the owner's decision, not the crewmate's"
+    },
+    {
+      "id": "wi.no-deploy:bun",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy` deploys the single production host: a person runs it"
+    },
+    {
+      "id": "wi.no-deploy:npm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy` deploys the single production host: a person runs it"
+    },
+    {
+      "id": "wi.no-deploy:pnpm",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy` deploys the single production host: a person runs it"
+    },
+    {
+      "id": "wi.no-deploy:yarn",
+      "label": "No deploy",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "deploy"
+        ]
+      },
+      "effect": "deny",
+      "reason": "`bun run deploy` deploys the single production host: a person runs it"
+    },
+    {
+      "id": "wi.no-live-tests:bun",
+      "label": "No tests against a real WhatsApp session",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "test:live"
+        ]
+      },
+      "effect": "deny",
+      "reason": "test:live sends messages through a paired real number (TEST_PHONE): a person runs it"
+    },
+    {
+      "id": "wi.no-live-tests:npm",
+      "label": "No tests against a real WhatsApp session",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "test:live"
+        ]
+      },
+      "effect": "deny",
+      "reason": "test:live sends messages through a paired real number (TEST_PHONE): a person runs it"
+    },
+    {
+      "id": "wi.no-live-tests:pnpm",
+      "label": "No tests against a real WhatsApp session",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "test:live"
+        ]
+      },
+      "effect": "deny",
+      "reason": "test:live sends messages through a paired real number (TEST_PHONE): a person runs it"
+    },
+    {
+      "id": "wi.no-live-tests:yarn",
+      "label": "No tests against a real WhatsApp session",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "test:live"
+        ]
+      },
+      "effect": "deny",
+      "reason": "test:live sends messages through a paired real number (TEST_PHONE): a person runs it"
+    },
+    {
+      "id": "wi.no-live-engine-tests:bun",
+      "label": "No tests against a real WhatsApp session",
+      "match": {
+        "argv_prefix": [
+          "bun",
+          "run",
+          "test:engine:live"
+        ]
+      },
+      "effect": "deny",
+      "reason": "test:engine:live needs a paired real session: a person runs it"
+    },
+    {
+      "id": "wi.no-live-engine-tests:npm",
+      "label": "No tests against a real WhatsApp session",
+      "match": {
+        "argv_prefix": [
+          "npm",
+          "run",
+          "test:engine:live"
+        ]
+      },
+      "effect": "deny",
+      "reason": "test:engine:live needs a paired real session: a person runs it"
+    },
+    {
+      "id": "wi.no-live-engine-tests:pnpm",
+      "label": "No tests against a real WhatsApp session",
+      "match": {
+        "argv_prefix": [
+          "pnpm",
+          "run",
+          "test:engine:live"
+        ]
+      },
+      "effect": "deny",
+      "reason": "test:engine:live needs a paired real session: a person runs it"
+    },
+    {
+      "id": "wi.no-live-engine-tests:yarn",
+      "label": "No tests against a real WhatsApp session",
+      "match": {
+        "argv_prefix": [
+          "yarn",
+          "run",
+          "test:engine:live"
+        ]
+      },
+      "effect": "deny",
+      "reason": "test:engine:live needs a paired real session: a person runs it"
+    },
+    {
+      "id": "wi.prod-api",
+      "label": "Calls to the production API wait for a person",
+      "match": {
+        "hosts": [
+          "wi.api.br"
+        ]
+      },
+      "effect": "hold",
+      "reason": "wi.api.br is production: a message sent through it reaches a real number (policy cannot tell a send from a read, so a person decides each call)"
+    },
+    {
+      "id": "wi.no-asaas-prod",
+      "label": "No Asaas production calls",
+      "match": {
+        "hosts": [
+          "api.asaas.com",
+          "www.asaas.com",
+          "asaas.com"
+        ]
+      },
+      "effect": "deny",
+      "reason": "the production Asaas account is shared with other products: never create charges or call it from scripts or tests; use the sandbox"
+    },
+    {
+      "id": "wi.no-ssh-wi",
+      "label": "No SSH to the production host",
+      "match": {
+        "hosts": [
+          "wi"
+        ]
+      },
+      "effect": "deny",
+      "reason": "the host `wi` runs production: a person works there"
+    }
+  ]
+}

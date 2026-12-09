@@ -56,6 +56,8 @@ export function actionLabel(card: BoardCard): string {
 			return m.crew_workspace_board_add_trigger();
 		case "refused":
 			return m.crew_workspace_board_work_refused();
+		case "unattended_engine":
+			return m.crew_chat_task_action_card_unattended_title({ engine: a.engine });
 		case "unknown":
 			return m.crew_unknown_update();
 		default:

@@ -59,7 +59,7 @@ pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
 }
 
 /// The message of a card that has no buttons: what the task waits for. `None` for the two cards the bridge sends with
-/// Override and Retry (`Refused`, `ProveUi`).
+/// Override and Retry (`Refused`, `ProveUi`, `UnattendedEngine`).
 fn parked(lang: &'static str, r: &Report, action: &TaskAction) -> Option<String> {
     let name = r.crewmate.as_str();
     Some(match action {
@@ -112,7 +112,9 @@ fn parked(lang: &'static str, r: &Report, action: &TaskAction) -> Option<String>
             name = name,
             trigger = trigger_id.as_str()
         ),
-        TaskAction::Refused { .. } | TaskAction::ProveUi { .. } => return None,
+        TaskAction::Refused { .. }
+        | TaskAction::ProveUi { .. }
+        | TaskAction::UnattendedEngine { .. } => return None,
     })
 }
 

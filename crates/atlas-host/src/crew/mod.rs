@@ -18,6 +18,7 @@
 //! | `events`    | the push events broadcast to clients                                        |
 //! | `pane`      | the `crew:<crewmate>:<task>` pane key                                       |
 //! | `project`   | Git/path project checkout                                                   |
+//! | `profile`   | project profiles: `.atlas/crew.yaml`, policy templates, toolchain check     |
 //! | `mirror`    | hostd's bare mirror of a project, so a crewmate never holds the GitHub login  |
 //! | `spawn`     | the root helper protocol that starts each crewmate as its own Linux user    |
 //! | `notify`    | the one path every message to the owner takes, and its policy (N1)          |
@@ -48,6 +49,7 @@ pub(crate) mod notify;
 pub(crate) mod pane;
 pub(crate) mod policy;
 pub(crate) mod proc;
+pub(crate) mod profile;
 pub(crate) mod project;
 pub(crate) mod push;
 pub mod relay;
@@ -149,7 +151,16 @@ pub(crate) async fn handle_coded(
             id,
             rules,
             notify,
-        } => handlers::policy::set(hub, scope, id, rules, notify, origin),
+            allow_unattended_engines,
+        } => handlers::policy::set(
+            hub,
+            scope,
+            id,
+            rules,
+            notify,
+            allow_unattended_engines,
+            origin,
+        ),
         HostCmd::CrewmateLimitsSet {
             id,
             memory_max,

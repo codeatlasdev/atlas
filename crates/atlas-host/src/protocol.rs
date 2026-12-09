@@ -105,6 +105,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // hears which category of report, quiet hours, the burst window and the rate per crewmate; `task_failed`,
         // `budget` and `digest` push kinds (#691).
         v.push("crew_notify");
+        // Tasks that are not the owner's wait on an `unattended_engine` card for an engine that cannot ask until the
+        // crew policy allows it (`allow_unattended_engines` of `crew_policy_set`), and a listed crewmate on such an
+        // engine says `unattended_engine: true` when it does (#687).
+        v.push("unattended_engines");
         // `command_id` on `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` and
         // `agent_approve` (a crewmate's prompt): a repeat answers with the first result (#682).
         v.push("command_ids");
@@ -1059,13 +1063,22 @@ pub enum HostCmd {
     /// `notify` (cap `crew_notify`, crew scope only: `hostd.invalid_argument` for another scope) is the section of the
     /// crew's file that says who hears what (`crew::notify::policy`); left out, it stays as it is, `{}` goes back to
     /// the defaults. `crew_policy_get` replies with it as `notify` (`{}` when the file has none).
+    ///
+    /// `allow_unattended_engines` (cap `unattended_engines`, crew scope only: `hostd.invalid_argument` for another
+    /// scope) says whether tasks that are not the owner's may run on an engine that cannot ask; left out, it stays as
+    /// it is. `crew_policy_get` replies with it as `allow_unattended_engines` (`false` for the other scopes). With only
+    /// that argument or `notify` (no `rules`) the file keeps its rules.
     CrewPolicySet {
         scope: String,
         #[serde(default)]
         id: Option<String>,
-        rules: Vec<serde_json::Value>,
+        /// Left out (with `notify` or `allow_unattended_engines` given), the file keeps the rules it has.
+        #[serde(default)]
+        rules: Option<Vec<serde_json::Value>>,
         #[serde(default)]
         notify: Option<serde_json::Value>,
+        #[serde(default)]
+        allow_unattended_engines: Option<bool>,
     },
     /// Write crew-level reply-summary settings.
     #[serde(rename = "crew_settings_set")]

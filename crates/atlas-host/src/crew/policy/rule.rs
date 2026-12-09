@@ -22,6 +22,8 @@
 //!   docs of [`super`]), so a newer file never runs under a hostd that would misread it.
 //! * `notify`: who hears what, read from the crew's file only (`crew.json`); the section is described in
 //!   [`crate::crew::notify::policy`]. Left out, every default applies.
+//! * `allow_unattended_engines`: `true` or left out (`false`). Read from the crew's file only: tasks that are not the
+//!   owner's may run on an engine that cannot ask (`crew::runner::unattended`). `crew_policy_set` writes it.
 //! * `id`: 1 to 64 characters of `A-Z a-z 0-9 . _ : -`, unique in its file. `default.` and `policy.` are
 //!   hostd's own: shipped rules ([`super::defaults`]) and the rule that holds calls while a file is unreadable.
 //! * `label`: a short name a person reads (optional). `reason`: what the agent is told when the rule denies a
@@ -99,7 +101,6 @@ pub enum Origin {
 }
 
 impl Origin {
-    #[allow(dead_code)]
     pub(crate) fn name(self) -> &'static str {
         match self {
             Origin::Owner => "owner",
@@ -206,7 +207,7 @@ pub(crate) struct Rule {
     pub reason: String,
 }
 
-/// A policy file: `{version, rules, notify?}`.
+/// A policy file: `{version, rules, notify?, allow_unattended_engines?}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct File {
@@ -217,6 +218,11 @@ pub(crate) struct File {
     /// Who hears what (`crew::notify`): read from the crew's file only. Absent: the defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify: Option<crate::crew::notify::policy::Policy>,
+    /// Only read from the crew's file (`crew.json`): automatic, delegated and stranger tasks may run on an engine that
+    /// cannot ask (`can_ask` false: its tool calls never reach the rules). Off when left out. See
+    /// [`crate::crew::runner::unattended`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_unattended_engines: bool,
 }
 
 /// The format [`File::version`] this hostd reads and writes.
@@ -239,6 +245,7 @@ impl File {
             version: VERSION,
             rules,
             notify: None,
+            allow_unattended_engines: false,
         }
     }
 

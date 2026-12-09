@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 #[cfg(unix)]
 use super::super::spawn::provision::ProvClient;
 use super::super::store::{CrewmateLook, EngineConfig, Mode, ProjectRef, TaskState, TriggerKind};
-use super::super::{Crewmate, events, now_s, pane, project, runner, schedule, triggers};
+use super::super::{Crewmate, events, now_s, pane, profile, project, runner, schedule, triggers};
 use crate::paths;
 use crate::protocol::Failure;
 use crate::server::Hub;
@@ -241,6 +241,11 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
             v["engine"] = json!({"kind": engine.kind});
             v["approval_supported"] = json!(approval_supported);
         }
+        // A warning for clients: this crewmate's engine cannot ask and the crew lets tasks that are not the owner's
+        // run on it anyway (`allow_unattended_engines`, #687). Absent otherwise.
+        if crate::crew::runner::unattended::warns(hub, &b) {
+            v["unattended_engine"] = json!(true);
+        }
         if let Some(project) = &b.project {
             v["project"] = json!(project);
         }
@@ -402,6 +407,10 @@ pub(crate) fn create(
     if let Some(g) = &group {
         hub.broadcast(events::group_changed(g));
     }
+    // The first crewmate on a repository Atlas ships a starting profile for gets its policy (#686).
+    if let Some(p) = &crewmate.project {
+        profile::templates::apply(hub, &crewmate.id, p);
+    }
     warm_checkout(hub, &crewmate);
     let mut v = crewmate_value(&crewmate)?;
     if let Some(g) = group {
@@ -432,6 +441,7 @@ pub(crate) fn update(
         .load_crewmate(&id)
         .map_err(|_| format!("crewmate {id} not found"))?;
     let before = crewmate.clone();
+    let project_given = project.is_some();
     if let Some(n) = name {
         crewmate.name = valid_name(&n)?;
     }
@@ -487,6 +497,10 @@ pub(crate) fn update(
         .save_crewmate(&crewmate)
         .map_err(|e| format!("save_crewmate: {e}"))?;
     audit_changes(hub, &before, &crewmate);
+    // Sending the project again is how a crewmate given its repository before profiles gets its starting policy.
+    if project_given && let Some(p) = &crewmate.project {
+        profile::templates::apply(hub, &crewmate.id, p);
+    }
     if before.mode != crewmate.mode {
         super::super::approval::mode_changed(hub, &crewmate, before.mode, "owner");
     }

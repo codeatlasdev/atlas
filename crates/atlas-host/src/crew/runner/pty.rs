@@ -40,6 +40,14 @@ pub(crate) fn launch_argv(
     argv
 }
 
+/// The outcome of a run that never started its agent because the daemon was stopping: not an end of the task, which stays
+/// as it was stored (`running`) and is resumed by the next daemon (`runner::recover`).
+const SHUTTING_DOWN: &str = "hostd is stopping";
+
+fn stopped_by_shutdown(outcome: &Result<String, String>) -> bool {
+    matches!(outcome, Err(e) if e == SHUTTING_DOWN)
+}
+
 pub(super) async fn run_one_pty(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
     let pane_key = pane::key(&crewmate.id, &task.id);
     let Some(Prepared {
@@ -68,6 +76,9 @@ pub(super) async fn run_one_pty(hub: &Hub, crewmate: &Crewmate, mut task: Task) 
     } else {
         run_pty_inner(hub, crewmate, &mut task, &full_prompt, &pane_key, &work_dir).await
     };
+    if stopped_by_shutdown(&outcome) {
+        return;
+    }
     let rewaiting = recovered_wait(&task).then(|| task.action.clone()).flatten();
     // Check for ATLAS_ACTION in a successful result (or the card the task was waiting on).
     if let Ok(result_text) = &outcome
@@ -86,6 +97,9 @@ pub(super) async fn run_one_pty(hub: &Hub, crewmate: &Crewmate, mut task: Task) 
                 let next = continuation_prompt(&full_prompt, result_text, &answer);
                 let (outcome2, steps2) =
                     run_pty_inner(hub, crewmate, &mut task, &next, &pane_key, &work_dir).await;
+                if stopped_by_shutdown(&outcome2) {
+                    return;
+                }
                 finish_summarized(
                     hub, crewmate, &mut task, outcome2, steps2, &agent_env, &work_dir,
                 )
@@ -242,12 +256,16 @@ async fn run_pty_inner(
         return (Err("cancelled before the agent started".into()), vec![]);
     }
     #[cfg(test)]
-    let pause = *TEST_PAUSE_BEFORE_SPAWN.lock();
+    let pause = TEST_PAUSE_BEFORE_SPAWN.get();
     #[cfg(test)]
     if let Some(pause) = pause {
         tokio::time::sleep(pause).await;
     }
 
+    // The daemon is stopping: start nothing. The task stays `running` as stored and the next daemon resumes it.
+    if hub.is_closing() {
+        return (Err(SHUTTING_DOWN.into()), vec![]);
+    }
     // Spawn the pty.
     let scroll = paths::scrollback_dir(&hub.dir);
     #[cfg(unix)]
@@ -260,7 +278,12 @@ async fn run_pty_inner(
     };
 
     let pty_id = session.id.clone();
-    hub.sessions.lock().insert(pty_id.clone(), session.clone());
+    // Registered unless the daemon began stopping while the agent was starting: nothing would kill it then (`kill_all`
+    // already took the sessions it knows), so it is ended here and the task is left `running` for the next daemon.
+    if !hub.register_session(pty_id.clone(), session.clone()) {
+        session.kill().await;
+        return (Err(SHUTTING_DOWN.into()), vec![]);
+    }
     #[cfg(test)]
     let pause = *TEST_PAUSE_AFTER_SPAWN.lock();
     #[cfg(test)]

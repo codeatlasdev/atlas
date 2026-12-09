@@ -83,7 +83,11 @@ class _CrewmateModeControlState extends ConsumerState<CrewmateModeControl> {
           value: crewmate.mode,
           allowBypass: allowBypass,
           onChanged: onPick,
-          reason: fixed ? l.mobile_crew_mode_no_channel : null,
+          reason: !fixed
+              ? null
+              : crewmate.unattendedEngine
+              ? l.mobile_crew_unattended_warning
+              : l.mobile_crew_mode_no_channel,
         ),
         if (_error != null)
           Semantics(

@@ -83,6 +83,8 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "files": files,
         // Only the crew's file carries it: `{}` when it holds no section, the defaults then apply (`crew::notify`).
         "notify": notify,
+        // Only the crew's file carries it (`policy::rule::File::allow_unattended_engines`).
+        "allow_unattended_engines": matches!(scope, Scope::Crew) && hub.crew.policy.allow_unattended_engines(),
     })
 }
 
@@ -108,8 +110,9 @@ pub(crate) fn set(
     hub: &Hub,
     scope: String,
     id: Option<String>,
-    rules: Vec<Value>,
+    rules: Option<Vec<Value>>,
     notify: Option<Value>,
+    allow_unattended_engines: Option<bool>,
     origin: &str,
 ) -> Result<Value, Failure> {
     refuse_crewmate(origin)?;
@@ -122,25 +125,60 @@ pub(crate) fn set(
         )
         .into());
     }
+    if allow_unattended_engines.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "allow_unattended_engines",
+            "unexpected",
+            "only the crew's policy carries allow_unattended_engines".to_string(),
+        )
+        .into());
+    }
     let invalid = |text: String| Failure::from(invalid_argument("rules", "invalid_rule", text));
-    let new = rules
-        .into_iter()
-        .enumerate()
-        .map(|(i, v)| {
-            serde_json::from_value::<Rule>(v).map_err(|e| invalid(format!("rule {}: {e}", i + 1)))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let new = match rules {
+        Some(rules) => rules
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| {
+                serde_json::from_value::<Rule>(v)
+                    .map_err(|e| invalid(format!("rule {}: {e}", i + 1)))
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        // Only the flag changes: the rules stay as they are.
+        None if allow_unattended_engines.is_some() || notify.is_some() => {
+            match hub.crew.policy.load(&scope) {
+                policy::Loaded::Ok(f) => f.rules,
+                policy::Loaded::Missing => vec![],
+                policy::Loaded::Unreadable(e) => {
+                    return Err(invalid_argument(
+                        "rules",
+                        "unreadable",
+                        format!("the file cannot be read ({e}): send its rules to replace it"),
+                    )
+                    .into());
+                }
+            }
+        }
+        None => {
+            return Err(invalid_argument(
+                "rules",
+                "missing",
+                "send rules, notify, allow_unattended_engines, or any of them".to_string(),
+            )
+            .into());
+        }
+    };
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
     let mut file = rule::File::new(new);
-    let (old, was) = match hub.crew.policy.load(&scope) {
-        policy::Loaded::Ok(f) => (f.rules, f.notify),
+    let (old, was, was_notify) = match hub.crew.policy.load(&scope) {
+        policy::Loaded::Ok(f) => (f.rules, f.allow_unattended_engines, f.notify),
         // Missing, or unreadable and about to be replaced.
-        _ => (vec![], None),
+        _ => (vec![], false, None),
     };
-    // Left out, the section stays as it was: a client that edits rules does not reset it. An empty one goes back to
-    // the defaults.
+    // Left out, the flag stays as it was: a client that edits rules does not switch it off.
+    file.allow_unattended_engines = allow_unattended_engines.unwrap_or(was);
+    // Likewise the notify section; `{}` goes back to the defaults.
     file.notify = match notify {
-        None => was.clone(),
+        None => was_notify.clone(),
         Some(v) => Some(
             serde_json::from_value::<Policy>(v)
                 .map_err(|e| Failure::from(invalid_argument("notify", "invalid", e.to_string())))?,
@@ -167,13 +205,7 @@ pub(crate) fn set(
         .filter(|r| old.iter().any(|o| o.id == r.id && o != *r))
         .map(|r| &r.id)
         .collect();
-    hub.crew.audit.record(
-        match &scope {
-            Scope::Crewmate(id) => Some(id.as_str()),
-            _ => None,
-        },
-        "config_changed",
-        json!({
+    let mut details = json!({
             "field": "policy",
             "scope": scope.name(),
             "id": scope.id(),
@@ -181,9 +213,19 @@ pub(crate) fn set(
             "added": added,
             "removed": removed,
             "changed": changed,
-            "notify_changed": file.notify != was,
+            "notify_changed": file.notify != was_notify,
             "by": origin,
-        }),
+    });
+    if matches!(scope, Scope::Crew) {
+        details["allow_unattended_engines"] = json!(file.allow_unattended_engines);
+    }
+    hub.crew.audit.record(
+        match &scope {
+            Scope::Crewmate(id) => Some(id.as_str()),
+            _ => None,
+        },
+        "config_changed",
+        details,
     );
     // A call waiting for a person is decided again under the new rules.
     hub.crew.approvals.bump(origin);

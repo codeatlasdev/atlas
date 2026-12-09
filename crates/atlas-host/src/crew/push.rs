@@ -273,6 +273,16 @@ mod tests {
         assert_eq!(expired, vec!["fcm-1".to_string()]);
     }
 
+    // Rollout: a relay older than the notification policy answers 400 "unknown kind" for `task_failed`, `budget` and
+    // `digest`, before it looks at the grant. The token is fine: it must be kept, or one failure push would drop
+    // every phone from a crew server until it registers again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_400_from_an_old_relay_keeps_the_token() {
+        let (base, _rx) = fake_relay(400).await;
+        let expired = notify_via(&client(), &base, &[tok("fcm-1", "g")], "task_failed").await;
+        assert!(expired.is_empty(), "a 400 must not drop the token");
+    }
+
     // Edge: a transient relay failure (502, quota) must keep the token.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_502_or_429_keeps_the_token() {

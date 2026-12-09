@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "b52260e070defaa2713f9047e2de9153cf3eefee"
+source_sha: "75781c38abd97f74d57a1b60ddd37594ea8619f5"
 translation: machine
 ---
 
@@ -688,7 +688,7 @@ Quando uma tarefa termina ou falha, ou um crewmate precisa de uma decisão sua, 
 
 - **Ainda não está ativo:** o relay de push não foi publicado e o app é compilado sem Firebase, então nenhum celular recebe push hoje; o código abaixo é o que roda quando eles existirem (estado e passos para ativar: [Atlas Mobile → Notificações push](mobile.md#notificações-push)).
 - Depois do pareamento, com um build que tem a configuração de push, o registro é automático: o app obtém do relay um **grant** para o seu token FCM (`POST /v1/register`) e registra `{token, grant}` em cada crew server (`push_register`, `push_unregister`). Isso acontece a cada abertura e conexão e sempre que o FCM renova o token.
-- O relay em `push.codeatlas.com.br` recebe o token, o grant e o tipo do evento (`task_done`, `task_failed`, `needs_you`, `budget` ou `digest`), nunca o conteúdo: sem título, sem prompt, sem resposta, sem pane. Um crewmate envia um tipo de push no máximo a cada 30 segundos. Celulares conectados naquele momento são ignorados.
+- O relay em `push.codeatlas.com.br` recebe o token, o grant e o tipo do evento (`task_done`, `task_failed`, `needs_you`, `budget` ou `digest`), nunca o conteúdo: sem título, sem prompt, sem resposta, sem pane. Um crewmate envia um tipo de push no máximo a cada 30 segundos. Até o relay ser atualizado para conhecer `task_failed`, `budget` e `digest`, esses pushes são recusados (ele responde 400) e nada mais muda: os celulares continuam registrados e os outros tipos continuam chegando. Celulares conectados naquele momento são ignorados.
 - O relay só notifica quem tem o grant do token, então saber um token não basta para enviar um push a um celular. O crew server descarta um token que o relay recusa (`403`) ou que o FCM não tem mais (`410`).
 - **Atualização de uma alpha anterior:** um token registrado antes de existirem os grants não tem grant. O crew server o mantém, mas não envia nada para ele; abra o app atualizado uma vez e ele se registra de novo com um grant. Até lá, esse celular não recebe push.
 - Para desativar: defina `Environment=ATLAS_PUSH_RELAY=off` na unit e rode `sudo systemctl daemon-reload && sudo systemctl restart atlas-crew`. Ou aponte para um relay próprio (`services/push-relay/`, veja o README dele para `RELAY_GRANT_KEY`); compile o app com `--dart-define=ATLAS_PUSH_RELAY=<url>` para combinar.

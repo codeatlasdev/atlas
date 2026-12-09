@@ -10,7 +10,7 @@ use super::Task;
 /// A task's lineage and state of mind. `Default` is the empty record.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Run {
-    /// The task this one was derived from (a chain trigger today, a delegation later).
+    /// The task this one was derived from: a chain trigger or a delegation (`crew::delegation`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<RunParent>,
     /// How many derivations lie between this task and the one a person or an event started: 0 for that one.
@@ -24,9 +24,35 @@ pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_on: Option<WaitingOn>,
     /// What the task may spend. `wall_minutes` is enforced (the stricter of it and the crew's `wall_minutes_per_task`,
-    /// `crew::budget`); `tokens` is where W2's carve of a parent's budget will be kept, and nothing enforces it yet.
+    /// `crew::budget`); a delegated task's `tokens` and `usd` are its carve of the parent's day (`crew::delegation`),
+    /// checked before each further turn and charged to the parent's day as the task spends it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<Budget>,
+    /// A delegated task's copy of what bound its ancestors when it was made (`crew::delegation::lineage`): it is bound by
+    /// this, not by what the ancestors' records and files say later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherited: Option<Inherited>,
+}
+
+/// The restrictions a delegated task inherits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Inherited {
+    /// The narrowest permission mode of the lineage (the crew's `allow_bypass` applied).
+    pub(crate) mode: super::Mode,
+    /// The `deny` and `hold` rules of each ancestor's files, nearest last, with the origin and engine they were judged for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) levels: Vec<Level>,
+    /// Set when an ancestor's files could not be read: every call waits for a person, and the mode is `ask`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) unreadable: Option<String>,
+}
+
+/// One ancestor's rules.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Level {
+    pub(crate) origin: crate::crew::policy::Origin,
+    pub(crate) engine: String,
+    pub(crate) rules: Vec<crate::crew::policy::Rule>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -52,6 +78,7 @@ impl Run {
             taint: parent_task.taint(),
             waiting_on: None,
             budget: None,
+            inherited: None,
         }
     }
 }
@@ -101,6 +128,9 @@ pub enum WaitKind {
     Approval,
     /// The agent asked a question (`ask_user`) and waits for `crewmate_answer`.
     Input,
+    /// The task delegated work with `wait` and takes its next turn when that task ends (`ref` is the child's task id).
+    /// Unlike the others it is hostd's own record, not the agent process's: the child exists on its own, so it survives
+    /// a restart (`runner::recover`).
     Child,
     Budget,
 }
@@ -127,6 +157,14 @@ impl WaitingOn {
             reference: limit.to_string(),
         }
     }
+
+    /// Waiting for the delegated task `task_id` to end (`crew::delegation`).
+    pub fn child(task_id: &str) -> WaitingOn {
+        WaitingOn {
+            kind: WaitKind::Child,
+            reference: task_id.to_string(),
+        }
+    }
 }
 
 /// What a run may spend. A field left out is no limit on that.
@@ -136,6 +174,9 @@ pub struct Budget {
     pub tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wall_minutes: Option<u32>,
+    /// US dollars, for the engines that report a cost (`crew::budget::reports_usd`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usd: Option<f64>,
 }
 
 impl Task {
@@ -146,5 +187,12 @@ impl Task {
             .taint
             .clone()
             .or_else(|| self.no_auto.then(|| Taint::no_auto("unknown")))
+    }
+
+    /// Whether anything in this task's prompt came from text a stranger can write, here or upstream: the taint of the
+    /// run record, or `no_auto`. **The one question the rail, the unattended admission and the conversational runner
+    /// ask** (a task derived through a chain trigger or a delegation is tainted and may not have `no_auto`).
+    pub fn untrusted(&self) -> bool {
+        self.no_auto || self.run.taint.is_some()
     }
 }

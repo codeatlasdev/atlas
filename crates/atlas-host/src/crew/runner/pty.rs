@@ -210,17 +210,19 @@ async fn run_pty_inner(
         "{}{full_prompt}{note}",
         crate::crew::approval::prelude(hub, &crewmate.id, pane_key)
     );
+    // The bypass flags of an agent that cannot ask follow the narrowest mode of the lineage a delegated task came down.
+    let mode = crate::crew::delegation::lineage::narrow_mode(crewmate.mode, Some(&*task));
     // In tests a fake binary can be injected; production always uses the agent def.
     #[cfg(test)]
     let argv = match TEST_AGENT_BIN.get().filter(|_| ctx.isolated().is_none()) {
         // An isolated agent is an engine by name, found by the helper in its own directories. The fake gets the prompt
         // as its argument, as the real agent does, so a test can read what the agent was told.
         Some(bin) => vec![bin, prompt.clone()],
-        None => launch_argv(agent_def, crewmate.mode, task, &prompt),
+        None => launch_argv(agent_def, mode, task, &prompt),
     };
     #[cfg(not(test))]
     let argv = {
-        let mut argv = launch_argv(agent_def, crewmate.mode, task, &prompt);
+        let mut argv = launch_argv(agent_def, mode, task, &prompt);
         if crewmate.agent == "omp" {
             let overlay =
                 crate::crew::engine::omp::overlay_args(&ctx.runtime_dir(hub, &crewmate.id));

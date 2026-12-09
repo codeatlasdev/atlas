@@ -50,6 +50,12 @@ pub(super) fn scrub(v: &mut Value, secrets: &[(String, String)], hook_token: &st
 }
 
 fn scrub_str(s: &str, secrets: &[(String, String)], hook_token: &str) -> String {
+    cap(replace_secrets(s, secrets, hook_token))
+}
+
+/// `s` with the secrets and the hook token replaced and nothing cut: for text that crosses to another agent, where a cut
+/// would be a lie about what was said (the audit's own strings are cut by [`cap`]).
+pub(super) fn replace_secrets(s: &str, secrets: &[(String, String)], hook_token: &str) -> String {
     let mut out = s.to_string();
     for (name, value) in secrets {
         if value.len() >= MIN_SECRET_LEN && out.contains(value.as_str()) {
@@ -59,7 +65,7 @@ fn scrub_str(s: &str, secrets: &[(String, String)], hook_token: &str) -> String 
     if hook_token.len() >= MIN_SECRET_LEN && out.contains(hook_token) {
         out = out.replace(hook_token, "[secret:hook_token]");
     }
-    cap(out)
+    out
 }
 
 /// Cut `s` to [`MAX_STRING`] bytes on a character boundary and say how much there was.

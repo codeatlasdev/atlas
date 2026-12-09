@@ -78,6 +78,7 @@
 	"cmd_hostd_crew_resumed": "crew resumed",
 	"cmd_hostd_ctx_handoff": "handoff",
 	"cmd_hostd_current": "Terminal host {version} is current.",
+	"cmd_hostd_delegation_refused": "The owner refused this delegation.",
 	"cmd_hostd_disconnected": "hostd disconnected",
 	"cmd_hostd_exported": [
 		{

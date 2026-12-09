@@ -8,7 +8,6 @@ use super::super::store::receipts::Done;
 use super::super::store::{AskAnswer, Task, TaskAction, TaskState, Trigger, WaitingOn};
 use super::super::{events, now_s, runner, triggers};
 use super::status;
-use crate::crew::policy::Origin;
 use crate::paths;
 use crate::protocol::Failure;
 use crate::server::Hub;
@@ -24,8 +23,6 @@ pub(crate) struct Marks<'a> {
     pub ui: bool,
     /// The prompt was (partly) dictated: the agent is told to expect homophones (`voice::NOTE`).
     pub dictated: bool,
-    /// Who sent it (`Hub::origin_of`): a `crewmate:<id>` connection is a crewmate delegating (`policy::Origin`).
-    pub delegated: bool,
     pub command_id: Option<&'a str>,
 }
 
@@ -97,7 +94,6 @@ fn queue_task(
     task.tz = tz;
     task.ui = marks.ui;
     task.dictated = marks.dictated;
-    task.started_by = marks.delegated.then_some(Origin::Delegated);
     let incoming = match attachments::resolve(store, id, images) {
         Ok(v) => v,
         Err(e) => return refuse(e.into()),
@@ -347,6 +343,11 @@ fn answer_action_card(
             .ok_or_else(|| NOT_WAITING.to_string())?;
         hub.broadcast(events::task(id, Some(&ended)));
         return Ok(());
+    }
+    // The card of a delegation has no runner behind it either: the owner's answer queues the task or ends it.
+    if let Some(TaskAction::Delegation { .. }) = &task.action {
+        attachments::discard_uploads(&hub.crew.store, id, images);
+        return crate::crew::delegation::answer(hub, id, &task, &value, origin);
     }
     // Images only mean something on a card that can be retried.
     if !images.is_empty()

@@ -31,6 +31,7 @@
 		"distinct": "name of a step in an error chain, not a button"
 	},
 	"cmd_hostd_current": "Output of `atlas hostd --check` and `--reconcile` when the running terminal host matches this Atlas version.",
+	"cmd_hostd_delegation_refused": "Error of a delegated task the owner denied (hostd)",
 	"cmd_hostd_disconnected": "Error of `atlas term wait` when the connection to hostd drops while waiting for a terminal. Lowercase: the CLI puts `error:` before it.",
 	"cmd_hostd_exported": "Summary line of `atlas hostd --crew-export` on stderr (stdout carries the archive); {count} is the number of crewmates in the archive.",
 	"cmd_hostd_feature_agents": "What is off while the terminal host is old: the state of coding agents (working, waiting) in terminal tabs. Capability `agents` of hostd.",

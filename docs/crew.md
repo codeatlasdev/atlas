@@ -247,11 +247,11 @@ Besides its prompt, state and steps, a task carries a `run` object that names wh
 
 | Field | Meaning |
 |---|---|
-| `parent` | `{crewmate, task}`: the task this one was derived from. Set today on a task a crewmate-chain trigger starts (it also lists the crewmates in `chain`) |
+| `parent` | `{crewmate, task}`: the task this one was derived from. Set on a task a crewmate-chain trigger starts (it also lists the crewmates in `chain`) and on a [delegated task](#delegation) |
 | `depth` | how many derivations lie between this task and the one a person or an event started; absent for 0 |
 | `taint` | `{source, reason}`: set when the task descends from text a stranger can write. `source` is `github` or `webhook`, `reason` is `no_auto` (the trigger did not opt in to `allow_auto`). Every task derived from a tainted one carries the same taint |
-| `waiting_on` | `{kind, ref}` while the task is blocked: `approval` with the request id of a tool call held for a person (cleared by the allow, the deny, the timeout, a cancel or the end of the task), `input` with the id of an `ask_user` question (cleared by `crewmate_answer`), `budget` with the limit that parked it (cleared by the answer of its card, [Budgets](#budgets)). `child` is reserved for delegation |
-| `budget` | `{tokens?, wall_minutes?}`: what the task may spend. `wall_minutes` is the limit it runs under ([Budgets](#budgets)); `tokens` is reserved for the carve of a delegated task and nothing enforces it yet |
+| `waiting_on` | `{kind, ref}` while the task is blocked: `approval` with the request id of a tool call held for a person (cleared by the allow, the deny, the timeout, a cancel or the end of the task), `input` with the id of an `ask_user` question (cleared by `crewmate_answer`), `budget` with the limit that parked it (cleared by the answer of its card, [Budgets](#budgets)). `child` with the id of the task this one delegated to and waits for ([Delegation](#delegation)); it is cleared when that task ends |
+| `budget` | `{tokens?, usd?, wall_minutes?}`: what the task may spend. `wall_minutes` is the limit it runs under ([Budgets](#budgets)); `tokens` and `usd` are the carve of a delegated task ([Delegation](#delegation)); hostd checks them before every further turn |
 
 `run` is written with the task, so it survives a restart; `waiting_on` does not (the prompt or the question belonged to the agent that is gone, see [What survives a restart](#what-survives-a-restart)); the lineage and the taint do. An older hostd (after `atlas crew update --rollback`) that compacts `tasks.jsonl` drops `run`: the tasks stay, the record does not.
 
@@ -411,7 +411,7 @@ Telegram counts as the owner's: only the chat linked by `crew_telegram_link` can
 
 `bun`, `npm`, `pnpm` and `yarn` (`run <script>`, or the bare script name) resolve the script body from `package.json` in the work tree (or `--cwd`), so a rule that names `ssh` matches a deploy script that runs it.
 
-**Commands.** `crew_policy_get {scope?, id?}` reads a file (scope: `crew` (default), `project`, `crewmate`; `id` names the project key or the crewmate id); the reply also carries `defaults` (the shipped rules) and `files` (the files that exist). `crew_policy_set {scope, id?, rules?, notify?, budget?, allow_unattended_engines?, grant_ttl_minutes?}` replaces the file atomically (`notify`, crew file only, is the [notification policy](#notification-policy); `budget`, the crew's and a crewmate's file, is [Budgets](#budgets); `grant_ttl_minutes`, crew file only, is how long [Allow for this task](#approval-records) lasts, 30 by default; each field left out keeps what the file has, and `crew_policy_get` reports it); a refused set leaves the old file unchanged (`hostd.invalid_argument {field: "rules"}`). Both are refused for `crewmate:<id>` connections. Mobile may read (`scope: read`) but not write (not available on mobile). Both are gated on cap `crew_policy`. `crew_policy_set` also takes `egress` for a crewmate's file ([Egress per crewmate](#egress-per-crewmate), cap `crew_egress`) and `capture_sandbox` for the crew's ([Where the capture runs](#where-the-capture-runs)). Each change is audited: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
+**Commands.** `crew_policy_get {scope?, id?}` reads a file (scope: `crew` (default), `project`, `crewmate`; `id` names the project key or the crewmate id); the reply also carries `defaults` (the shipped rules) and `files` (the files that exist). `crew_policy_set {scope, id?, rules?, notify?, budget?, delegation?, allow_unattended_engines?, grant_ttl_minutes?}` replaces the file atomically (`notify`, crew file only, is the [notification policy](#notification-policy); `budget`, the crew's and a crewmate's file, is [Budgets](#budgets); `delegation`, crew file only (cap `crew_delegation`; `{}` goes back to holding every delegation), is [Delegation](#delegation) and is reported by `crew_policy_get` as `delegation`; `grant_ttl_minutes`, crew file only, is how long [Allow for this task](#approval-records) lasts, 30 by default; each field left out keeps what the file has, and `crew_policy_get` reports it); a refused set leaves the old file unchanged (`hostd.invalid_argument {field: "rules"}`). Both are refused for `crewmate:<id>` connections. Mobile may read (`scope: read`) but not write (not available on mobile). Both are gated on cap `crew_policy`. `crew_policy_set` also takes `egress` for a crewmate's file ([Egress per crewmate](#egress-per-crewmate), cap `crew_egress`) and `capture_sandbox` for the crew's ([Where the capture runs](#where-the-capture-runs)). Each change is audited: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
 
 **Fail closed.** A file that exists but cannot be used (not JSON, unknown field or version, a rule that does not validate, larger than 256 KiB) holds every call it would have allowed, under the rule id `policy.unreadable`. `crew_policy_get` reports the error. A valid `crew_policy_set` repairs it.
 
@@ -515,6 +515,50 @@ A field left out is no limit; `0`, a negative number and a day longer than 24 ho
 **Terminal agents.** A crewmate without an engine runs its agent in a terminal and records no usage: `wall_minutes_per_task` and `tasks_per_day` apply, `tokens_per_day` and `usd_per_day` never stop it.
 
 **Delegation.** A delegated task will spend from a carve of its parent's budget (W2, #694, not built yet). The run record's `budget` (`{tokens?, wall_minutes?}`) is where the carve is kept: hostd already stamps the wall limit a task runs under there (the stricter of the policy's and what is already on the record), and nothing enforces `run.budget.tokens` yet.
+
+### Delegation
+
+A crewmate hands work to another through hostd, never around it. The `atlas` MCP server of a crewmate that has an engine has three tools:
+
+| Tool | Use |
+|---|---|
+| `delegate {to, objective, context?, paths?, wait?, budget?}` | make a task of crewmate `to`: address it by its **id**. A name works only while exactly one crewmate has it and it has not changed in the last day (an agent can rename itself to a name another had: the refusal says to use the id). Answers `{task, to: {id, name}, state: queued\|held, held, depth, wait, budget, next}` at once; asking again for the same work from the same task (same recipient, objective, context and paths) returns the child that exists with `duplicate: true`, and records the wait if the first call never got to it. `wait: true` ends the caller's turn: hostd resumes it with a second turn that says how the child ended (`done`, `failed`, `cancelled` or `refused`) and quotes its reply. One waited delegation per turn, and `wait` needs an engine (a terminal agent has no MCP tools and cannot wait; it can still be the recipient). Backed by `POST /crew/<id>/delegate` |
+| `task_status {task}` | the state, `held`, `outcome` and, once over, the reply of a task the caller delegated or its own. Anything else is answered as not found |
+| `my_tasks {limit?}` | the caller's delegations, newest first. After a restart the [journal](#the-tool-call-journal) tells the agent to call it (or `task_status`) before it delegates the same thing again: `delegate` is an external action |
+
+A delegation is a **task** of the recipient, not a message: it has a record, a queue slot, an audit trail and a card on the board like any other. Its `run` says where it comes from: `parent` (the delegating task), `depth` (parent + 1), `taint` (the parent's), `budget` (the carve below) and `chain` (every crewmate before it). Its `started_by` is `delegated`, so the [origin](#policy) rules of A1 apply.
+
+**Who may delegate to whom.** The owner decides, in the `delegation` section of the crew's policy file (the crew file only; `crew_policy_set {scope: "crew", delegation: {...}}`):
+
+```json
+{"delegation": {"rules": [
+   {"id": "builder-to-reviewer", "from": "k3j9x2", "to": "p8q1w5", "effect": "allow"},
+   {"id": "nobody-asks-ops", "from": "*", "to": "m4n7b6", "effect": "deny", "reason": "ops takes work from people"}],
+ "max_per_hour": 20}}
+```
+
+`from` and `to` are crewmate **ids** or `*`, never names: an agent can rename itself with `set_profile`, and a rule it can make itself match is no rule (a client shows the name, the file holds the id). `effect` is `allow`, `hold` or `deny`; the most restrictive matching rule wins. A pair no rule names is **held**: the delegation is a card on the board (and on the phone, and in Telegram with Allow and Deny buttons) and nothing runs until the owner answers; Deny ends it as `cancelled` with `error_code: crew.delegation.refused`, and the delegating agent reads `refused`. `max_per_hour` (20 by default, at most 1000) bounds the delegations one crewmate makes in an hour, held ones included, so a prompt-injected agent cannot fill the owner's inbox. A crew file that cannot be used holds every delegation, like the rules do.
+
+**What a delegation can never do.**
+
+- **Go deeper than 3.** A task three delegations deep cannot delegate (`delegation_refused {reason: "depth"}`).
+- **Come back.** A crewmate already in the chain, or the delegating crewmate itself, is refused (`reason: "cycle"`): A to B to A stops after one round.
+- **Shed taint.** A task derived from text a stranger can write is tainted, and so is every delegation it makes; a tainted child runs under the `no_auto` rail (every call held for a person).
+- **Escape policy or mode.** The child runs under the stricter of its own policy and its ancestors': their `deny` and `hold` rules bind it, an `allow` of theirs grants it nothing, and it takes the narrowest permission mode of the lineage (a builder in `ask` cannot get a `bypass` run by delegating to a crewmate in `bypass`). What binds the child is a **copy** hostd makes when it makes the child (`run.inherited`: the mode and the `deny` and `hold` rules of each ancestor's crew, project and crewmate files and repository profile): the parent's task ending, its crewmate being deleted or the owner editing a file afterwards loosen nothing, and a delegated task with no such record asks for every call. The same goes for what the reply teaches: when a child descends from a stranger's text, the task that reads its reply (the second turn of a waiting parent, or a `task_status` call) is tainted from then on and runs under the `no_auto` rail. Hostd can only apply this to calls it sees. An engine that cannot ask (codex, opencode) always runs unattended, so work for it from a parent that is narrower than that (a mode below `bypass`, or rules its own files lack) is **held** for the owner, with a card that says why (also when the pair was held by default: the card carries both reasons); Allow runs it anyway.
+- **Borrow a sibling's standing.** Every task of a crewmate runs under one token and one Linux user, so the pane key in a request does not prove which task is asking. What a delegation inherits (depth, chain, taint, restrictions) is the worst of the crewmate's running tasks, whichever the request names: each running sibling adds one copied level of its restrictions, judged for the origin it was started with and with its repository's rules. This does not stop a process an earlier task left behind: it still holds the crewmate's token and can post as a task that has ended (a per-task token revoked at task end is tracked in #951).
+- **Outspend the parent.** The child's tokens, cost and wall time are a **carve**: what the parent has left of its day minus the carves of its other running children, capped by the `budget` the agent passed. The child's spend counts against the parent's day. The carve is checked before each further turn; a turn is never cut short. With nothing left: `reason: "budget"`.
+- **Be a way to a closed network.** The child uses the **recipient's** network access, not the delegating crewmate's: a delegation does not carry the parent's [egress](#policy) rules, and does not narrow the recipient's. If a crewmate must not reach what another can, deny the pair. Rules by crewmate id mean something where crewmates run as their own Linux users (isolation): without it every crewmate holds the same token and one can call hostd as another.
+- **Carry instructions or secrets.** The objective, the context, the paths and the child's reply are text an agent wrote: they reach the other agent as quoted data marked untrusted, never as instructions to hostd, and never raise anyone's authority. Every line break a reader may see (CR, U+0085, U+2028) is a line break of the quote, and hostd's own sentences name a crewmate by id with its name only as a quoted label. Text that crosses from one crewmate to another (the objective and context going out, the reply, the status and a chain trigger's `{{result}}` coming back) has the **author's** secrets replaced by `[secret:NAME]` first (nothing is cut by it: a reply goes up to 16 000 characters). Say it plainly: this is an exact-value match against the crewmate's `secrets.json` and the hook token. It stops an accidental leak, not an author that is trying: a secret that is split, encoded or paraphrased passes. What is not in `secrets.json` is not scrubbed at all: an engine's sign-in in the crewmate's own home, the git credential tokens, and the output of the `gh` shim.
+
+One delegating crewmate makes one `delegate` call at a time (calls started together are checked one after the other), so the cap, the one wait per turn and the carve hold however many the agent starts at once; the cap counts the delegator's own children, not a window of the recipient's newest tasks. The held card shows the objective, the start of the context (2000 characters, and its whole length) and every path: the owner approves what the recipient will read. Other refusals: `rate` (over `max_per_hour`), `queue_full` (the recipient's queue cap), `waiting` (the task already waits for a child), `no_engine`, `policy` (a `deny` rule; the agent is told not to retry). Every one is audited and the agent reads the reason in the tool's answer.
+
+Deleting a crewmate removes the delegation rules that name it (audit `delegation_rules_removed`). A terminal agent that is the recipient records no usage, so only its wall time is limited and nothing it spends is charged to the parent; the first turn of any child runs before its carve is checked.
+
+A restart does not lose a wait: the child is a task of its own, the parent keeps `run.waiting_on = {kind: "child", ref}` and is resumed when the child ends. A task held as a card survives a restart too.
+
+**A change to `crewmate_task`.** `crewmate_task` from a `crewmate:<id>` connection (an `atlas` command run inside an agent) is refused: it carried none of the checks above. Agents use `delegate`; `crewmate_task` is for the owner.
+
+A [chain trigger](#automations) prompt may use `{{result}}` (what the finished task said, quoted as an agent's text) and `{{task_id}}`. A task a chain trigger starts from a task that descends from a stranger's text is itself under the `no_auto` rail, whatever its trigger says: the taint travels with the reply.
 
 ### Project profiles
 
@@ -646,6 +690,7 @@ The `start` is written when the call is about to run and the `end` when it ended
 | `git_push` | `git push` | safe to repeat; the agent compares with the remote |
 | `gh_pr_create` | `gh pr create` | the agent lists the pull requests of its branch and uses the one that exists |
 | `gh_pr_merge`, `gh_pr_comment`, `gh_issue_create`, `gh_release_create` | `gh pr merge`, `gh pr comment` and `review`, `gh issue comment` and `create`, `gh release create` | the agent views the pull request, comments, issue or release first |
+| `delegate` | the `delegate` tool of the atlas MCP server | the agent calls `my_tasks` or `task_status` before it delegates again |
 | `http_put` | `gh api` or `curl` with `PUT` or `DELETE` | safe to repeat |
 | `gh_api_write`, `http_write` | `gh api` with a method that is not GET (explicit, or implied by a field or `--input`); `curl`, `wget`, `http` and `xh` with a method that is not GET, or with a body | no known check: the owner decides |
 | `ssh`, `deploy` | `ssh` to a host; a program or script named `deploy` (`./deploy.sh`, `bun run deploy:prod`, `make deploy`) | no known check: the owner decides |
@@ -1043,6 +1088,7 @@ A headless engine gets the same server, described once (`crew/engine/launch.rs`)
 | `gate` | run the profile's gate through the heavy queue and record its exit code. Backed by `POST /crew/<id>/gate` |
 
 | `ui_gate` | the fast UI gate: capture only what a change needs, rerun only failures, replay past bugs ([UI gate](#ui-gate)). Backed by `POST /crew/<id>/ui_gate` |
+| `delegate`, `task_status`, `my_tasks` | hand work to another crewmate, read how it stands, list what was delegated ([Delegation](#delegation)). Backed by `POST /crew/<id>/delegate`, `task_status` and `my_tasks` |
 | `approve` | answer a Claude permission prompt (`--permission-prompt-tool atlas:approve`) |
 
 The hook routes live on the same local HTTP server as the agent hooks and need its token.
@@ -1296,11 +1342,15 @@ What a crewmate did and who decided what, kept on the crew server in `<crewmate 
 | `approval_decision` | **every** decision on a call of a crewmate that can ask, whoever made it | `task_id`, `req` (held calls), `tool`, `tool_input`, `decision` (`allow`/`deny`), `source` (`mode`, `grant`, `person`, `rail`, `policy`, `timeout`), `actor` ([who decided](#who-decided)), `device`, `wait_ms`, `rail`, `rule` (the policy rule that decided or held the call), `hash_bound` (a person's answer: `true` when it named the call it was given for, `false` when it did not, so an unbound answer is visible), `comment` |
 | `approval_mode_changed` | a crewmate's mode was switched (or Bypass taken off the crew) | `from`, `to`, `device`, `actor` |
 | `task_queued`, `task_started`, `task_finished` | task lifecycle | `task_id`, `source`, `prompt`; `state`, `error` and, for a quiet end, `outcome` at the end |
-| `config_changed` | mode, engine, project, agent, name, role length, short replies, triggers, routines | `field`, `from`, `to` (webhook tokens are left out) |
+| `config_changed` | mode, engine, project, agent, name, role length, short replies, triggers, routines (a policy change also says `delegation_changed`) | `field`, `from`, `to` (webhook tokens are left out) |
 | `task_refused` | the guards refused a finished task | `task_id`, `reasons` |
 | `trigger_skipped` | the gate did not start a task for an event ([One gate in front of every start](#one-gate-in-front-of-every-start)) | `trigger_id`, `reason` (`duplicate`, `cooldown`, `rate`, `missed`, `cap`, `repo_outside_group`), and what decided it |
 | `task_dropped` | an automatic start was dropped because the crewmate's queue was full | `trigger_id`, `source` (`schedule`, `interval`, `webhook`, `github`, `file`, `service`, `chain`), `cap`, `queued` |
 | `chain_refused` | an after-crewmate automation was not fired because its crewmate was already in the chain | `trigger_id`, `from_crewmate`, `from_task`, `chain` |
+| `delegation` | a crewmate delegated work ([Delegation](#delegation)) | `task_id` (the child), `from_task`, `to_crewmate`, `depth`, `wait`, `held`, `rule`, `tainted`, `budget` |
+| `delegation_refused` | a delegation was refused, on the delegating crewmate | `from_task`, `to`, `reason` (`depth`, `cycle`, `policy`, `rate`, `budget`, `queue_full`, `waiting`, `no_engine`) and the numbers of that reason |
+| `delegation_rules_removed` | a crewmate was deleted and the delegation rules naming it went (crew audit) | `crewmate`, `rules` (their ids) |
+| `delegation_decided` | the owner answered a held delegation, on the recipient | `task_id`, `from_crewmate`, `decision` (`allow`, `deny`), `by`, `actor` |
 | `refusal_overridden` | the owner accepted refused work | `task_id` |
 | `capture_sandbox` | a capture's Chromium started without its own sandbox | `chromium_sandbox` (`false`), `reason`, `required` (the crew policy) |
 | `egress_applied` | a crewmate's [egress rules](#egress-per-crewmate) were written and the set differs from the one before (policy change, task start, refresh) | `ssh`, `hosts` (`{name: [addresses]}`), `ports`, `unresolved` (names that did not resolve this time), `why` (`policy`, `task`, `refresh`) |

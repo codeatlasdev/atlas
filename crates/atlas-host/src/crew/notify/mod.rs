@@ -414,6 +414,18 @@ fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
             CardBody::Unattended { engine },
             CardButtons::RetryOnly,
         ),
+        // A delegation the policy holds: the request, and Allow and Deny.
+        Body::Card(TaskAction::Delegation { .. }) => {
+            if let Some(t) = text::single(tg.lang(), r) {
+                tg.send_card(
+                    &r.crewmate,
+                    &r.crewmate_id,
+                    &r.task_id,
+                    CardBody::Text(&t),
+                    CardButtons::Delegation,
+                );
+            }
+        }
         _ => {
             if let Some(t) = text::single(tg.lang(), r) {
                 tg.send_message(&t);

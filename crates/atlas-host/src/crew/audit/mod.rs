@@ -124,6 +124,14 @@ impl Audit {
         }
     }
 
+    /// `text` with the crewmate's secrets and the hook token replaced, **not cut**: what one agent writes for another
+    /// (`crew::delegation`, a chain trigger's `{{result}}`). Exact values only: a secret split, encoded or paraphrased
+    /// passes, and so does anything that is not in the crewmate's `secrets.json`.
+    pub(crate) fn scrubbed_full(&self, crewmate: &str, text: &str) -> String {
+        let secrets = redact::secrets_of(&self.store, crewmate);
+        redact::replace_secrets(text, &secrets, &redact::hook_token(&self.base))
+    }
+
     /// `text` as the audit would store it: the crewmate's secrets and the hook token replaced, capped.
     pub(crate) fn scrubbed(&self, crewmate: &str, text: &str) -> String {
         let mut v = Value::String(text.to_string());

@@ -61,6 +61,20 @@
     "reason": "the daily budget (tokens_per_day) is used up: 2150000 of 2000000 tokens on 2026-03-02. Raise it for today to go on, or stop the task."
   },
   {
+    "kind": "delegation",
+    "from_crewmate": "crewmate-1",
+    "from_name": "Builder",
+    "from_task": "task-builder",
+    "objective": "review PR 7",
+    "context": "the branch is feat/x; the failing test is in crew/tests",
+    "context_chars": 54,
+    "paths": [
+      "crates/atlas-host/src/crew"
+    ],
+    "code": "crew.delegation.hold",
+    "reason": "no delegation rule names this pair: the owner approves each delegation"
+  },
+  {
     "kind": "uncertain_call",
     "reason": "outcome_unknown",
     "calls": [

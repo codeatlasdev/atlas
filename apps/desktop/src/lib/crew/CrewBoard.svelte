@@ -15,6 +15,7 @@
 	import BoardToolbar from "#lib/crew/board/BoardToolbar.svelte";
 	import BoardCard from "#lib/crew/board/BoardCard.svelte";
 	import type { BoardCard as Card } from "#lib/crew/board.ts";
+	import { lookupOf } from "#lib/crew/delegation.ts";
 	import { m } from "#lib/i18n/m.ts";
 
 	// ─── clock ────────────────────────────────────────────────────────────────
@@ -36,6 +37,8 @@
 	$effect(() => filters.save());
 
 	const allCols = $derived(boardColumns(crew.boardEntries, now, filters.options));
+	/** The crewmates and tasks a delegated card names (its parent, what it waits for). */
+	const lookup = $derived(lookupOf(crew.boardEntries));
 	const columns = $derived(filters.showDone ? allCols : allCols.filter((c) => c.id !== "done"));
 	const showGlobalEmpty = $derived(columns.every((c) => c.cards.length === 0) && filters.hasActive);
 
@@ -92,7 +95,7 @@
 
 					{#each col.cards as card (card.task.id)}
 						<div animate:flip={{ duration: FLIP_MS }}>
-							<BoardCard {card} column={col.id} {now} onopen={() => openCard(card)} />
+							<BoardCard {card} column={col.id} {now} {lookup} onopen={() => openCard(card)} />
 						</div>
 					{/each}
 				</div>

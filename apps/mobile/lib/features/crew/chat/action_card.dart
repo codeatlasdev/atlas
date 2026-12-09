@@ -59,6 +59,9 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
   final _images = <PendingImage>[];
   String? _error;
 
+  /// The context and the paths of a delegation card are shown (the owner tapped the count).
+  bool _detailsOpen = false;
+
   @override
   void dispose() {
     _controller.dispose();
@@ -333,6 +336,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
       ),
       'unattended_engine' => _unattended(action, busy),
       'budget' => _budget(action, busy),
+      'delegation' => _delegation(action, busy),
       // An automatic start was dropped: nothing to decide, the owner reads it and dismisses it.
       'dropped' => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -405,6 +409,114 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         : null,
     buttons: _buttons('Submit', busy ? null : _submitText),
   );
+
+  /// Another crewmate asked this one to do something and the policy holds it: allow it or deny it. What it asked is the
+  /// other agent's text, shown quoted.
+  Widget _delegation(TaskAction action, bool busy) {
+    final l = context.l10n;
+    final c = AtlasColors.of(context);
+    final name =
+        ref
+            .watch(crewProvider(widget.device))
+            .value
+            ?.crewmates
+            .where((b) => b.id == widget.crewmateId)
+            .firstOrNull
+            ?.name ??
+        '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ActionTitle(l.mobile_crew_delegation_card_title(action.fromName, name)),
+        const SizedBox(height: Space.xs),
+        Text(
+          l.mobile_crew_delegation_card_hint,
+          style: Theme.of(context).textTheme.bodySmall!
+              .copyWith(color: c.muted),
+        ),
+        const SizedBox(height: Space.sm),
+        Container(
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: c.muted, width: 2)),
+          ),
+          padding: const EdgeInsets.only(left: Space.sm),
+          child: SelectableText(
+            action.objective,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ),
+        // The rest of what the recipient will read: the owner approves all of it, not only the objective.
+        if (action.delegationContext.isNotEmpty ||
+            action.delegationPaths.isNotEmpty)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _detailsOpen = !_detailsOpen),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.xs),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l.mobile_crew_delegation_details(
+                        action.delegationContextChars,
+                        action.delegationPaths.length,
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall!
+                          .copyWith(color: c.muted),
+                    ),
+                  ),
+                  Icon(
+                    _detailsOpen
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    color: c.faint,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (_detailsOpen) ...[
+          if (action.delegationContext.isNotEmpty)
+            SelectableText(
+              action.delegationContext,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          if (action.delegationContextChars >
+              action.delegationContext.characters.length)
+            Text(
+              l.mobile_crew_delegation_cut(
+                action.delegationContextChars -
+                    action.delegationContext.characters.length,
+              ),
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: c.muted),
+            ),
+          for (final p in action.delegationPaths)
+            SelectableText(
+              p,
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(fontFamily: 'monospace'),
+            ),
+        ],
+        const SizedBox(height: Space.md),
+        Wrap(
+          spacing: Space.sm,
+          runSpacing: Space.sm,
+          children: [
+            WarnPillButton(
+              label: l.mobile_crew_delegation_allow,
+              onPressed: busy ? null : () => _submit('allow'),
+            ),
+            OutlinePillButton(
+              label: l.mobile_crew_delegation_deny,
+              onPressed: busy ? null : () => _submit('deny'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 
   /// A daily limit is used up: raise it for today and the task goes on, or stop the task.
   Widget _budget(TaskAction action, bool busy) {

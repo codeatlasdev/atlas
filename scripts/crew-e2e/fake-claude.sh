@@ -12,6 +12,10 @@
 #                            crewmate's server), the cloud metadata address, and a server of its own, and answers each
 #                            reply, then `[::]` and `0.0.0.0` with a server of its own on 0.0.0.0:<port>+1, the port of
 #                            B's `[::1]` one: what an isolated crewmate's capture may reach
+#   E2E_CAPTURE_AS <id>      asks the `capture` tool for a server of its own (127.0.0.1:47777, path `/probe/<id>`, the id of
+#                            another crewmate) with the runtime's runner, which scripts/crew-e2e/fake-runner.mjs stands in
+#                            for; answers the probe that runner made of its own process. `E2E_CAPTURE_HOLD <id>` is the same
+#                            and the runner then waits for the script to be done with its proxy
 #   E2E_UIGATE <slug>        writes an atlas.yaml whose `affected.command` touches a file only the crew user could make,
 #                            asks hostd's `ui_gate` to plan a change from it, then links `.atlas` to the work tree of
 #                            the crewmate whose directory slug is <slug> and asks `ui_gate` to register a regression, then
@@ -62,6 +66,22 @@ case "$prompt" in
     node -e "require('http').createServer((q,s)=>s.end('B-secret6')).listen($n+1,'::1')" &
     wait
     reply "fake-claude served"
+    exit 0
+    ;;
+  *E2E_CAPTURE_AS*|*E2E_CAPTURE_HOLD*)
+    key=E2E_CAPTURE_AS
+    hold=
+    case "$prompt" in *E2E_CAPTURE_HOLD*) key=E2E_CAPTURE_HOLD hold=/hold ;; esac
+    # An id has dashes: `arg_of` would drop them.
+    other=$(printf '%s\n' "$prompt" | tr ' ' '\n' | grep -A1 -x "$key" | tail -n 1 | tr -cd 'A-Za-z0-9-')
+    node -e "require('http').createServer((q,s)=>s.end('A-own')).listen(47777,'127.0.0.1')" &
+    srv=$!
+    for _ in $(seq 25); do grep -q ':BAA1 00000000:0000 0A' /proc/net/tcp && break; sleep 0.2; done
+    got=$(curl -s -X POST -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" -H 'Content-Type: application/json' \
+      -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"args\":{\"url\":\"http://127.0.0.1:47777/probe/$other$hold\",\"engines\":[\"chromium\"],\"widths\":[390],\"themes\":[\"light\"]}}" \
+      "http://127.0.0.1:$ATLAS_HOOK_PORT/crew/$ATLAS_CREWMATE_ID/capture" | tr -d '"\\\n' | cut -c1-700)
+    kill "$srv"
+    reply "capture-as [$got]"
     exit 0
     ;;
   *E2E_CAPTURE*)

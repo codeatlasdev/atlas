@@ -20,6 +20,7 @@
 //! | `server`   | the helper's loop: sessions, signals, exit codes, `atlas crew-spawn`     |
 //! | `client`   | hostd's side: ask the helper, get the master back                        |
 //! | `provision`| the second root service: create/remove a crewmate's user, egress rules   |
+//! | `egress`   | what one crewmate may reach (policy `egress`), names resolved to addresses |
 //!
 //! Everything that touches fds, sockets or users is Unix only; `protocol`, `validate` and `layout`
 //! are plain data and compile everywhere (the CLI builds the install scripts from them on any OS).
@@ -27,6 +28,7 @@
 pub mod cgroup;
 #[cfg(unix)]
 pub mod client;
+pub mod egress;
 #[cfg(unix)]
 pub mod exec;
 #[cfg(unix)]

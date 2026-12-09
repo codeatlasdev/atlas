@@ -101,6 +101,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("group_config");
         // `crew_policy_get`, `crew_policy_set`, `rule` on an `agent_approval`, `started_by` on a task (#681).
         v.push("crew_policy");
+        // `egress` on `crew_policy_set` and its reply, and on `crew_policy_get` (crewmate scope): what a crewmate may
+        // reach on the network (#693).
+        v.push("crew_egress");
         // `command_id` on `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` and
         // `agent_approve` (a crewmate's prompt): a repeat answers with the first result (#682).
         v.push("command_ids");
@@ -1056,6 +1059,15 @@ pub enum HostCmd {
         #[serde(default)]
         id: Option<String>,
         rules: Vec<serde_json::Value>,
+        /// What a crewmate may reach on the network (cap `crew_egress`, `scope: "crewmate"` only: `hostd.invalid_argument`
+        /// for another): `{ssh?: "deny" | "allow", deny_hosts?: [name | address | cidr], allow_ports?: [port]}`. Left
+        /// out, the file keeps the section it has; `null` removes it. Hostd applies it at once and records
+        /// `egress_applied {ssh, hosts: {name: [addresses]}, ports, unresolved, why}` in the audit; the reply adds
+        /// `egress` (the stored section or `null`), `egress_effective` (what is applied for this crewmate, the default
+        /// for `ssh` filled in: denied while the crewmate has an enabled automatic trigger) and `egress_applied`
+        /// (what the server's firewall took) or `egress_error`. `crew_policy_get` replies with the first two.
+        #[serde(default, deserialize_with = "present")]
+        egress: Option<Option<serde_json::Value>>,
     },
     /// Write crew-level reply-summary settings.
     #[serde(rename = "crew_settings_set")]

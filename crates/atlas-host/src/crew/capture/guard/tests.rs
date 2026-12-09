@@ -504,7 +504,7 @@ async fn a_request_the_proxy_cannot_read_is_a_400_and_a_dead_target_a_502() {
 // `Reach::check_url` is the first line: the URL is refused before any browser starts, with the same words.
 #[tokio::test]
 async fn check_url_refuses_what_the_proxy_would() {
-    let r = Reach { uid: u32::MAX - 7 };
+    let r = Reach::of_uid(u32::MAX - 7);
     let why = r
         .check_url("http://169.254.169.254/latest/meta-data/")
         .await
@@ -520,12 +520,118 @@ async fn check_url_refuses_what_the_proxy_would() {
     assert!(why.contains("no server of yours"), "{why}");
     #[cfg(target_os = "linux")]
     {
-        let me = Reach {
-            uid: atlas_core::sys::euid(),
-        };
+        let me = Reach::of_uid(atlas_core::sys::euid());
         assert_eq!(
             me.check_url(&format!("http://127.0.0.1:{port}/")).await,
             Ok(())
         );
     }
+}
+
+// ── whose connection it is (#693) ────────────────────────────────────────────────────────────────────────────────
+
+/// The row of `/proc/net/tcp` that the client end of a loopback connection has: its own port, the proxy's as remote,
+/// ESTABLISHED, owned by `uid`.
+fn established(client_port: u16, proxy_port: u16, uid: u32) -> String {
+    format!(
+        "  7: 0100007F:{client_port:04X} 0100007F:{proxy_port:04X} 01 00000000:00000000 00:00000000 00000000  {uid}        0 777 1 0\n"
+    )
+}
+
+/// The status of a GET of `ME`'s own server through a proxy that serves only connections `ME`'s sockets made, from a
+/// client socket whose owner the table says is `owner` (`None`: the table has no row for it). The client binds its port
+/// before it connects, so the table can name it.
+async fn status_through_an_own_connections_proxy(owner: Option<u32>) -> u16 {
+    let (origin_port, _) = origin(ok_reply("A's own page")).await;
+    let client = tokio::net::TcpSocket::new_v4().unwrap();
+    client.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let client_port = client.local_addr().unwrap().port();
+    let proxy_port = Arc::new(std::sync::atomic::AtomicU16::new(0));
+    let (pp, listeners) = (proxy_port.clone(), tcp(&[("127.0.0.1", origin_port, ME)]));
+    let g = Guard::bind(
+        ME,
+        Arc::new(move || {
+            let row = owner.map(|uid| established(client_port, pp.load(Ordering::SeqCst), uid));
+            format!("{listeners}{}", row.unwrap_or_default())
+        }),
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(
+        GUARD_PORTS.contains(&g.port),
+        "{} is not one of the ports every chain lets through",
+        g.port
+    );
+    proxy_port.store(g.port, Ordering::SeqCst);
+    let mut c = client
+        .connect(([127, 0, 0, 1], g.port).into())
+        .await
+        .unwrap();
+    c.write_all(
+        format!("GET http://127.0.0.1:{origin_port}/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .as_bytes(),
+    )
+    .await
+    .unwrap();
+    let mut raw = Vec::new();
+    c.read_to_end(&mut raw).await.unwrap();
+    String::from_utf8_lossy(&raw)
+        .split(' ')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+// A crewmate's capture proxy listens where every crewmate's chain lets a connection through, and what it lets a page load
+// is that crewmate's own servers: another crewmate that connects to the port is refused, and so is a connection the table
+// has no row for. Only a socket of the crewmate the proxy was started for is served.
+#[tokio::test]
+async fn a_proxy_on_the_shared_ports_serves_only_connections_of_the_crewmate_it_was_started_for() {
+    assert_eq!(
+        status_through_an_own_connections_proxy(Some(ME)).await,
+        200,
+        "the crewmate's own browser"
+    );
+    assert_eq!(
+        status_through_an_own_connections_proxy(Some(OTHER)).await,
+        403,
+        "another crewmate on the same port"
+    );
+    assert_eq!(
+        status_through_an_own_connections_proxy(None).await,
+        403,
+        "a connection the kernel has no row for"
+    );
+}
+
+#[test]
+fn the_owner_of_a_connection_is_the_established_socket_whose_remote_is_the_proxy() {
+    let (peer, local): (SocketAddr, SocketAddr) = (
+        ([127, 0, 0, 1], 40001).into(),
+        ([127, 0, 0, 1], 47640).into(),
+    );
+    let row = |state: &str, a: u16, b: u16, uid: u32| {
+        format!(
+            "  1: 0100007F:{a:04X} 0100007F:{b:04X} {state} 00000000:00000000 00:00000000 00000000  {uid}        0 5 1 0\n"
+        )
+    };
+    // The proxy's own end of the same connection (local and remote swapped) is hostd's: never taken for the client's.
+    let table = format!(
+        "{}{}",
+        row("01", 47640, 40001, 999),
+        row("01", 40001, 47640, 1004)
+    );
+    assert_eq!(client_uid(&table, peer, local), Some(1004));
+    // Not established, or the right port on the wrong remote.
+    assert_eq!(
+        client_uid(&row("06", 40001, 47640, 1004), peer, local),
+        None
+    );
+    assert_eq!(
+        client_uid(&row("01", 40001, 47641, 1004), peer, local),
+        None
+    );
+    assert_eq!(client_uid("garbage\n", peer, local), None);
 }

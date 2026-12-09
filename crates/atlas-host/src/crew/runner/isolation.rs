@@ -118,6 +118,8 @@ impl Ctx {
                     std::io::Error::other(format!("creating the Linux user {}: {e}", iso.user))
                 })?;
         }
+        // Its network is what its policy says now (a trigger added since the last task takes SSH away).
+        crate::crew::egress::sync(hub, id, "task").map_err(std::io::Error::other)?;
         adopt_memory(
             &hub.crew.store.crewmate_dir(id).join("memory.md"),
             &iso.memory(),
@@ -242,6 +244,7 @@ mod tests {
             provision_socket: t.path().join("p.sock"),
             root: t.path().join("cm").to_string_lossy().into_owned(),
             hook_port: 0,
+            capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
         };
         let store = crate::crew::store::CrewStore::new(t.path()).with_isolation(Some(setup));
         let c = Ctx::from_store(&store, "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b");
@@ -264,6 +267,7 @@ mod tests {
             provision_socket: t.path().join("p.sock"),
             root: t.path().join("cm").to_string_lossy().into_owned(),
             hook_port: 0,
+            capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
         };
         let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
         let isolated = crate::crew::store::CrewStore::new(t.path()).with_isolation(Some(setup));

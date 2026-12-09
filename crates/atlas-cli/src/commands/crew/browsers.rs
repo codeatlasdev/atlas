@@ -1,8 +1,11 @@
 //! `atlas crew browsers install|status <ssh-target>`: the browsers behind a crewmate's `capture` tool.
 //!
 //! Playwright's own chromium and webkit (not the distro's), pinned to one exact version
-//! (`atlas_host::crew::capture::PLAYWRIGHT_VERSION`), live under `<crew home>/.atlas/capture/` next
-//! to the runner script hostd runs.
+//! (`atlas_host::crew::capture::PLAYWRIGHT_VERSION`), live in `/usr/local/lib/atlas-crew/capture/`
+//! (`layout::CAPTURE_DIR`) next to the runner script hostd runs **as the crewmate** it captures for: a
+//! crewmate cannot enter the crew home, so the runtime is owned by the crew user and readable by everyone
+//! (#693). A server that has it in the crew home (`<crew home>/.atlas/capture/`, before #693) is moved by
+//! `install`.
 //!
 //! **No npm code runs as root.** Everything that touches Playwright runs as the crew user: `npm ci`
 //! from an embedded lockfile (npm verifies every tarball against its integrity hash), the browser
@@ -15,6 +18,7 @@ use anyhow::{Result, bail};
 use atlas_host::crew::capture::{
     DETECTORS_MJS, PACKAGE_LOCK, PLAYWRIGHT_VERSION, RUNNER_MJS, package_json,
 };
+use atlas_host::crew::spawn::layout::CAPTURE_DIR;
 use atlas_i18n::t;
 use clap::{Args, Subcommand};
 
@@ -94,12 +98,12 @@ impl AtlasCommand for BrowsersArgs {
     }
 }
 
-/// Shell prelude of every script: `u` is the crew user, `d` the capture dir (hostd's
-/// `<hostd dir>/capture`, the hostd dir being `<crew home>/.atlas`), `as` runs a command as the
-/// crew user with the browsers in the capture dir (the same environment hostd gives the runner).
+/// Shell prelude of every script: `u` is the crew user, `d` the capture runtime
+/// ([`CAPTURE_DIR`]), `as` runs a command as the crew user with the browsers in the capture dir (the same
+/// environment hostd gives the runner).
 fn prelude() -> String {
     format!(
-        "u=$({WHICH_USER}); d=/var/lib/$u/.atlas/capture; \
+        "u=$({WHICH_USER}); d={CAPTURE_DIR}; \
          as() {{ sudo -u \"$u\" env PLAYWRIGHT_BROWSERS_PATH=\"$d/browsers\" \"$@\"; }}; "
     )
 }
@@ -118,6 +122,19 @@ pub fn node_check_script() -> String {
          else echo 'node: missing (install Node.js >= {MIN_NODE_MAJOR}, for example from nodesource)'; bad=1; fi; \
          command -v npm >/dev/null 2>&1 || {{ echo 'npm: missing (it ships with Node.js from nodesource; or apt install npm)'; bad=1; }}; \
          exit $bad"
+    )
+}
+
+/// As root, the one thing here that is not the crew user's: the capture runtime's directory, owned by the crew user and
+/// readable by every crewmate (`install -d`, which also creates `/usr/local/lib/atlas-crew` on a server that has none
+/// yet), and, on a server that has the runtime in the crew home from before #693, that tree moved here. Copied, then the
+/// old one removed: the copy keeps owners and modes, and a failure between the two leaves both. No npm code runs.
+pub fn capture_root_script() -> String {
+    format!(
+        "u=$({WHICH_USER}); d={CAPTURE_DIR}; old=/var/lib/$u/.atlas/capture; \
+         sudo install -d -m 0755 -o \"$u\" -g \"$u\" \"$d\" && \
+         if [ -f \"$old/runner.mjs\" ] && [ ! -e \"$d/runner.mjs\" ]; then \
+           sudo cp -a \"$old/.\" \"$d/\" && sudo rm -rf \"$old\"; fi"
     )
 }
 
@@ -193,7 +210,7 @@ pub async fn refresh(r: &Priv<'_>, target: &str) -> Result<bool> {
 /// every tarball against the integrity hash in the lock. No browser download here.
 pub fn npm_ci_script() -> String {
     format!(
-        "{}cd \"$d\" && as env PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund --silent",
+        "{}cd \"$d\" && as env PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund --silent && chmod -R a+rX \"$d/node_modules\"",
         prelude()
     )
 }
@@ -305,6 +322,10 @@ pub async fn install(r: &Priv<'_>, target: &str) -> Result<()> {
     }
 
     step(&t!("cmd_crew_browsers_step_dir"));
+    let o = r.exec(&capture_root_script()).await?;
+    if o.code != 0 {
+        return Err(fail(Failed::CaptureDir, target, &o));
+    }
     let o = r.exec(&mkdir_script()).await?;
     if o.code != 0 {
         return Err(fail(Failed::CaptureDir, target, &o));
@@ -526,21 +547,43 @@ mod tests {
         }
     }
 
-    // Browsers live inside the capture dir, where hostd looks (`PLAYWRIGHT_BROWSERS_PATH` of the
-    // runner is `<capture dir>/browsers`), readable by other users.
+    // Browsers live inside the capture runtime, where hostd looks (`PLAYWRIGHT_BROWSERS_PATH` of the runner is
+    // `<capture dir>/browsers`), readable by other users.
     #[test]
-    fn browsers_go_to_the_capture_dir_hostd_uses_and_are_world_readable() {
+    fn browsers_go_to_the_capture_runtime_hostd_uses_and_are_world_readable() {
         let dl = browsers_download_script();
-        assert!(dl.contains("d=/var/lib/$u/.atlas/capture"));
+        assert!(dl.contains(&format!("d={CAPTURE_DIR};")));
         assert!(dl.contains("PLAYWRIGHT_BROWSERS_PATH=\"$d/browsers\""));
         assert!(dl.contains("chmod -R a+rX \"$d/browsers\""));
-        let hostd = atlas_host::crew::capture::capture_dir(std::path::Path::new(
-            "/var/lib/atlas-crew/.atlas",
-        ));
-        assert_eq!(
-            hostd,
-            std::path::Path::new("/var/lib/atlas-crew/.atlas/capture")
+        // The package is read by the crewmates' browsers too.
+        assert!(npm_ci_script().contains("chmod -R a+rX \"$d/node_modules\""));
+    }
+
+    // #693: the runner runs as the crewmate, which cannot enter the crew home: the runtime is outside it, owned by the crew
+    // user (who installs and updates it) and readable by all. The one root step is `install -d`, and a runtime from before
+    // is copied over before the old one is removed, only when the new place has no runner yet.
+    #[test]
+    fn the_capture_runtime_is_outside_the_crew_home_and_a_runtime_in_it_is_moved_not_lost() {
+        assert!(!CAPTURE_DIR.starts_with("/var/lib/"), "{CAPTURE_DIR}");
+        let sh = capture_root_script();
+        assert!(
+            sh.contains("install -d -m 0755 -o \"$u\" -g \"$u\" \"$d\""),
+            "{sh}"
         );
+        let cp = sh.find("cp -a \"$old/.\" \"$d/\"").expect(&sh);
+        let rm = sh.find("rm -rf \"$old\"").expect(&sh);
+        assert!(
+            cp < rm && sh[cp..rm].contains("&&"),
+            "the old tree goes only after the copy worked: {sh}"
+        );
+        assert!(
+            sh.contains("[ ! -e \"$d/runner.mjs\" ]"),
+            "never over a runtime that is there: {sh}"
+        );
+        // Nothing of npm or Playwright runs as root here.
+        for prog in ["npm", "npx", "node", "playwright"] {
+            assert!(!sh.contains(prog), "{prog} in {sh}");
+        }
     }
 
     // The crew user is asked of the host (a server installed as atlas-bot keeps that user), never
@@ -683,7 +726,7 @@ mod tests {
         );
         let sh = |script: &str, stdin: Option<&str>| {
             use std::io::Write;
-            let script = script.replace("/var/lib/$u/.atlas/capture", &cap.to_string_lossy());
+            let script = script.replace(CAPTURE_DIR, &cap.to_string_lossy());
             let mut c = std::process::Command::new("/bin/sh")
                 .args(["-c", &script])
                 .env("PATH", &path)
@@ -831,10 +874,8 @@ mod tests {
         stub("id", "exit 0");
         stub("node", "echo v18.19.1");
         stub("npm", "echo 10.0.0");
-        let script = status_script().replace(
-            "/var/lib/$u/.atlas/capture",
-            &tmp.path().join("none").to_string_lossy(),
-        );
+        let script =
+            status_script().replace(CAPTURE_DIR, &tmp.path().join("none").to_string_lossy());
         let out = std::process::Command::new("/bin/sh")
             .arg("-c")
             .arg(&script)
@@ -964,7 +1005,7 @@ mod tests {
         );
         let sh = |script: &str, stdin: Option<&str>| {
             use std::io::Write;
-            let script = script.replace("/var/lib/$u/.atlas/capture", &cap.to_string_lossy());
+            let script = script.replace(CAPTURE_DIR, &cap.to_string_lossy());
             let mut c = std::process::Command::new("/bin/sh")
                 .args(["-c", &script])
                 .env("PATH", &path)

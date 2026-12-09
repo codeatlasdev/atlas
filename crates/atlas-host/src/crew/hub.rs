@@ -81,6 +81,8 @@ pub(crate) struct CrewHub {
     pub(crate) approvals: super::approval::State,
     /// The rules hostd enforces in front of the permission mode (`policy`): files it owns under `crew/policy/`.
     pub(crate) policy: super::policy::PolicyStore,
+    /// What each isolated crewmate's egress last came to, and when (`egress`).
+    pub(crate) egress: super::egress::Last,
 }
 
 impl CrewHub {
@@ -121,6 +123,7 @@ impl CrewHub {
             engine_auth_seen: Mutex::new(std::collections::HashMap::new()),
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),
+            egress: super::egress::Last::default(),
         })
     }
 
@@ -199,6 +202,7 @@ impl CrewHub {
         triggers::migrate_routines(&self.store, &self.audit);
         triggers::start(hub.clone());
         audit::observe(hub.clone());
+        super::egress::start(hub.clone());
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {

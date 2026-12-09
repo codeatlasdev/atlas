@@ -1,11 +1,15 @@
 // Atlas Crew capture runner. Embedded in atlas (`crew/capture/mod.rs`) and written next to the pinned
 // `playwright` package on the crew server by `atlas crew browsers install`.
 //
-// stdin : one JSON spec {url, widths[], themes[], engines[], slow_network, full_page, steps[], dom?, checks?, proxy?, out_dir}
+// stdin : one JSON spec {url, widths[], themes[], engines[], slow_network, full_page, steps[], dom?, checks?, proxy?, sandbox?, firewalled?, out_dir}
 // With `proxy` (an isolated crewmate's capture) the browsers connect ONLY through that proxy, which refuses private
 // networks and other crewmates' servers for every request of the page and every hop of a redirect (`crew/capture/guard.rs`).
 // Each engine first proves it really sends loopback through it (`proxyIsUsed`); one that does not is not used.
-// stdout: one JSON report {shots: [{engine, width, theme, path, dom?, findings?} | {engine, width, theme, error}]}
+// With `sandbox` (the runner runs as the crewmate, `crew/capture/runas.rs`) Chromium is launched with its own sandbox on; when
+// the kernel does not let this user start one (user namespaces off or restricted) it is launched without, and the report
+// says so: `sandbox: {chromium: true|false}`.
+// stdout: one JSON report {shots: [{engine, width, theme, path, dom?, findings?} | {engine, width, theme, error}], sandbox: {...}}
+// on a line of its own, the last: through the spawn helper stderr is merged into stdout, and Playwright warns there.
 // With `dom: true` every cell also writes `<engine>-<width>px-<theme>.dom.json` next to the PNG: the
 // element boxes of the page (see `collectDom`), which the `locate` tool ranks.
 // With `checks: true` every cell also writes `<engine>-<width>px-<theme>.findings.json`: the UI
@@ -254,17 +258,38 @@ async function shot(browser, spec, engine, width, theme) {
 	}
 }
 
+/**
+ * Start `engine`. With `spec.sandbox`, Chromium's sandbox is asked for; a launch that fails because this user cannot start
+ * one (no user namespaces, or an AppArmor profile that restricts them: Ubuntu 24.04's default) is made again without it,
+ * and `sandboxed.chromium` says which it got. Any other failure is the launch's own and is not retried.
+ */
+async function launch(engine, spec, sandboxed) {
+	// `<-loopback>`: Chromium never sends loopback through a proxy otherwise.
+	const options = spec.proxy ? { proxy: { server: spec.proxy, bypass: "<-loopback>" } } : {};
+	if (engine !== "chromium" || !spec.sandbox) return playwright[engine].launch(options);
+	try {
+		const browser = await playwright.chromium.launch({ ...options, chromiumSandbox: true });
+		sandboxed.chromium = true;
+		return browser;
+	} catch (e) {
+		if (!/sandbox|namespace|Operation not permitted/i.test(String(e && e.message ? e.message : e))) throw e;
+		sandboxed.chromium = false;
+		return playwright.chromium.launch({ ...options, chromiumSandbox: false });
+	}
+}
+
 const spec = JSON.parse(await readStdin());
 mkdirSync(spec.out_dir, { recursive: true });
 const shots = [];
+const sandboxed = {};
 for (const engine of spec.engines) {
 	let browser;
 	try {
-		browser = await playwright[engine].launch(
-			// `<-loopback>`: Chromium never sends loopback through a proxy otherwise.
-			spec.proxy ? { proxy: { server: spec.proxy, bypass: "<-loopback>" } } : {},
-		);
-		if (spec.proxy && !(await proxyIsUsed(browser))) {
+		browser = await launch(engine, spec, sandboxed);
+		// Run as the crewmate (`firewalled`), the crewmate's own chain drops every direct connection to loopback and to the
+		// private ranges, so a browser that bypassed the proxy reaches nothing the proxy would have refused; and the canary
+		// below is this crewmate's own server (the proxy would let it through), so it proves nothing there.
+		if (spec.proxy && !spec.firewalled && !(await proxyIsUsed(browser))) {
 			await browser.close().catch(() => {});
 			throw new Error(`${engine} does not send loopback addresses through the network guard, so nothing it loads can be checked`);
 		}
@@ -279,4 +304,4 @@ for (const engine of spec.engines) {
 			shots.push(await shot(browser, spec, engine, width, theme));
 	await browser.close().catch(() => {});
 }
-process.stdout.write(JSON.stringify({ shots }));
+process.stdout.write(`\n${JSON.stringify({ shots, sandbox: sandboxed })}\n`);

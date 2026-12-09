@@ -867,7 +867,7 @@ async fn a_real_browser_behind_the_guard_loads_the_askers_page_and_never_reaches
             "widths": [390], "themes": ["light"], "full_page": false,
         }))
         .unwrap();
-        s.reach = Some(Reach { uid: A });
+        s.reach = Some(Reach::of_uid(A));
         s
     };
     let out = tmp.path().join("out");

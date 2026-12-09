@@ -24,6 +24,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::spec::Reach;
+use crate::crew::spawn::layout::GUARD_PORTS;
 use crate::crew::spawn::provision::{NEVER, NEVER6};
 
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -65,9 +66,17 @@ impl Reach {
             return Ok(None);
         };
         let home = iso.home();
+        let runner = store
+            .isolation()
+            .map(|setup| super::runas::AsCrewmate::of(setup, &iso));
         // tree-access: the kernel's /proc tables, and an lstat (no link followed) of the crewmate's home for its uid
         std::fs::symlink_metadata(&home)
-            .map(|m| Some(Self { uid: m.uid() }))
+            .map(|m| {
+                Some(Self {
+                    uid: m.uid(),
+                    runner,
+                })
+            })
             .map_err(|e| {
                 format!(
                     "capture: cannot tell which user crewmate {id} runs as ({}: {e})",
@@ -240,6 +249,23 @@ fn listeners(text: &str) -> Vec<Listener> {
         .collect()
 }
 
+/// The uid of the socket that made the connection `peer` -> `local`: the established (`01`) socket of
+/// `/proc/net/tcp{,6}` whose own address is `peer` and whose remote address is `local`. The kernel reports the owner,
+/// so nothing the other end sends can change it. `None` when there is no such socket (the table has no line for it).
+fn client_uid(tables: &str, peer: SocketAddr, local: SocketAddr) -> Option<u32> {
+    let want = |text: &str, a: SocketAddr| -> bool {
+        text.split_once(':').is_some_and(|(ip, port)| {
+            parse_hex_ip(ip) == Some(a.ip()) && u16::from_str_radix(port, 16) == Ok(a.port())
+        })
+    };
+    tables.lines().find_map(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        (f.len() >= 8 && f[3] == "01" && want(f[1], peer) && want(f[2], local))
+            .then(|| f[7].parse().ok())
+            .flatten()
+    })
+}
+
 /// An address as the kernel prints it: IPv4 as one little-endian word, IPv6 as four of them. An IPv4-mapped IPv6
 /// address (a dual-stack socket's) is the IPv4 one.
 fn parse_hex_ip(s: &str) -> Option<IpAddr> {
@@ -273,22 +299,62 @@ impl Drop for Guard {
 }
 
 impl Guard {
+    /// A proxy for `reach`. When the runner runs as the crewmate (`reach.runner`) the browser is inside the crewmate's
+    /// firewall chain, which lets it reach the proxy only on one of [`GUARD_PORTS`], and the proxy serves only a
+    /// connection that a socket of that crewmate's uid made: another crewmate can reach the port (every chain lets it)
+    /// and is refused, because what the proxy lets a page load is *this* crewmate's own servers. Otherwise it listens
+    /// on any free port and serves the runner that started it.
     pub async fn start(reach: &Reach) -> std::io::Result<Self> {
-        Self::start_with(reach.uid, Arc::new(proc_tables)).await
+        if reach.runner.is_some() {
+            Self::bind(reach.uid, Arc::new(proc_tables), true).await
+        } else {
+            Self::start_with(reach.uid, Arc::new(proc_tables)).await
+        }
     }
 
     async fn start_with(uid: u32, tables: Tables) -> std::io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-        let port = listener.local_addr()?.port();
+        Ok(Self::serving(listener, uid, tables, false))
+    }
+
+    /// [`Guard::start`] for the runner that runs as the crewmate, on a port of `GUARD_PORTS`.
+    async fn bind(uid: u32, tables: Tables, own_connections_only: bool) -> std::io::Result<Self> {
+        let mut listener = None;
+        for port in GUARD_PORTS {
+            match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+                Ok(l) => {
+                    listener = Some(l);
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let listener = listener.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::AddrInUse,
+                "every capture proxy port is in use: too many captures are running at once",
+            )
+        })?;
+        Ok(Self::serving(listener, uid, tables, own_connections_only))
+    }
+
+    fn serving(
+        listener: TcpListener,
+        uid: u32,
+        tables: Tables,
+        own_connections_only: bool,
+    ) -> Self {
+        let port = listener.local_addr().map_or(0, |a| a.port());
         let task = tokio::spawn(async move {
             while let Ok((conn, _)) = listener.accept().await {
                 let tables = tables.clone();
                 tokio::spawn(async move {
-                    let _ = serve(conn, uid, tables).await;
+                    let _ = serve(conn, uid, tables, own_connections_only).await;
                 });
             }
         });
-        Ok(Self { port, task })
+        Self { port, task }
     }
 
     /// What the browser is started with (`proxy.server`).
@@ -300,7 +366,12 @@ impl Guard {
 /// One proxied connection. HTTPS and WebSockets arrive as `CONNECT host:port` and are tunnelled; plain HTTP arrives in
 /// absolute form and is sent on as one request per connection (`Connection: close`), so each request, and each hop of
 /// a redirect, is decided on its own.
-async fn serve(mut c: TcpStream, uid: u32, tables: Tables) -> std::io::Result<()> {
+async fn serve(
+    mut c: TcpStream,
+    uid: u32,
+    tables: Tables,
+    own_connections_only: bool,
+) -> std::io::Result<()> {
     let mut buf = Vec::with_capacity(4096);
     let end = loop {
         if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -316,6 +387,19 @@ async fn serve(mut c: TcpStream, uid: u32, tables: Tables) -> std::io::Result<()
         }
         buf.extend_from_slice(&chunk[..n]);
     };
+    // Whose connection it is, once the request is read (a refusal that leaves the request unread resets the connection
+    // and the browser never sees the answer).
+    if own_connections_only {
+        let (peer, local) = (c.peer_addr()?, c.local_addr()?);
+        if client_uid(&tables(), peer, local) != Some(uid) {
+            return refuse(
+                &mut c,
+                "403 Forbidden",
+                "this proxy serves the crewmate whose capture started it, and the connection is not that crewmate's",
+            )
+            .await;
+        }
+    }
     let head = String::from_utf8_lossy(&buf[..end]).into_owned();
     let mut lines = head.split("\r\n");
     let first = lines.next().unwrap_or_default();

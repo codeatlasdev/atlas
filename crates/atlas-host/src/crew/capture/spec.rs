@@ -85,9 +85,21 @@ pub struct Spec {
 
 /// The Linux user a capture is made for: an isolated crewmate's. `uid` is the one whose listening sockets on this
 /// machine the page may load; every other port of this machine and every private network is out of reach.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reach {
     pub uid: u32,
+    /// Run the runner as that crewmate through the spawn helper (`runas`). Always set for a crewmate of a real server;
+    /// a test that only exercises the proxy leaves it out.
+    #[cfg(unix)]
+    pub runner: Option<super::runas::AsCrewmate>,
+}
+
+#[cfg(all(test, unix))]
+impl Reach {
+    /// A reach for `uid` whose runner runs as hostd's own user (a fake runner program of a test).
+    pub(crate) fn of_uid(uid: u32) -> Self {
+        Self { uid, runner: None }
+    }
 }
 
 /// One (engine, width, theme) cell of the matrix.
@@ -257,15 +269,31 @@ pub struct Cell {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Report {
     pub shots: Vec<Shot>,
+    /// Whether each engine's own sandbox was on, for the engines that have one (`chromium`): the runner turns Chromium's
+    /// on when it runs as the crewmate and the kernel lets a user start it (`runas`). Absent from an older runner.
+    #[serde(default)]
+    pub sandbox: std::collections::BTreeMap<String, bool>,
 }
 
-/// Parse the runner's stdout. The runner prints one JSON document; anything else is an error that
-/// quotes what came out.
+/// Parse the runner's output. The runner prints one JSON document; where it ran through the spawn helper its stderr is
+/// merged into the same stream (Playwright warns there), so a report that is not the whole output is the last line that
+/// is one. Anything else is an error that quotes what came out.
 pub fn parse_report(stdout: &str) -> Result<Report, String> {
-    serde_json::from_str(stdout.trim()).map_err(|e| {
-        let head: String = stdout.chars().take(300).collect();
-        format!("capture: the runner's report is not valid ({e}); it printed: {head}")
-    })
+    let whole = serde_json::from_str(stdout.trim());
+    let last_line = || {
+        stdout
+            .lines()
+            .rev()
+            .find(|l| l.trim_start().starts_with('{'))
+            .and_then(|l| serde_json::from_str(l.trim()).ok())
+    };
+    match whole {
+        Ok(r) => Ok(r),
+        Err(e) => last_line().ok_or_else(|| {
+            let head: String = stdout.chars().take(300).collect();
+            format!("capture: the runner's report is not valid ({e}); it printed: {head}")
+        }),
+    }
 }
 
 /// The rule of the tool: every requested combination is in the report with a PNG. A missing

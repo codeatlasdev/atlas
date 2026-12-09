@@ -181,6 +181,7 @@
     },
     "crew_policy_set": {
       "optional": [
+        "egress",
         "id"
       ],
       "required": [

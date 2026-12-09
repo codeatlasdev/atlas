@@ -542,6 +542,7 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         .delete_crewmate_dir(&id)
         .map_err(|e| format!("delete: {e}"))?;
     hub.crew.runners.forget(&id);
+    hub.crew.egress.forget(&id);
     // The crewmate's own log goes with its directory; the crew-level one keeps that it existed and who it was.
     hub.crew
         .audit

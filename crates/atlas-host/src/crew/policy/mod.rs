@@ -58,6 +58,7 @@
 
 pub(crate) mod command;
 pub(crate) mod defaults;
+pub(crate) mod egress;
 pub(crate) mod matching;
 pub(crate) mod rule;
 #[cfg(test)]
@@ -243,14 +244,24 @@ impl PolicyStore {
 
     /// Replace a file with `rules` (already checked by the caller), owner-only, atomically. The folders are made
     /// 0700 on Unix: a crewmate's user cannot read or write the policy that binds it.
-    pub(crate) fn save(&self, scope: &Scope, rules: Vec<Rule>) -> std::io::Result<()> {
+    pub(crate) fn save(&self, scope: &Scope, file: &rule::File) -> std::io::Result<()> {
         let path = self.path(scope);
         if let Some(dir) = path.parent() {
             private_dir(dir)?;
         }
-        let data = serde_json::to_vec_pretty(&rule::File::new(rules))
+        let data = serde_json::to_vec_pretty(file)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         crate::paths::write_private(&path, &data)
+    }
+
+    /// The `egress` section of crewmate `id`'s own file: `Ok(None)` when it has none (no file, or a file without it), an
+    /// error when the file exists and cannot be used.
+    pub(crate) fn egress_of(&self, id: &str) -> Result<Option<egress::Egress>, String> {
+        match self.load(&Scope::Crewmate(id.to_string())) {
+            Loaded::Missing => Ok(None),
+            Loaded::Ok(f) => Ok(f.egress),
+            Loaded::Unreadable(e) => Err(e),
+        }
     }
 
     /// The files that exist, with what is wrong with each one that cannot be read.

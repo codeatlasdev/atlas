@@ -19,6 +19,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
+use super::egress::{self, Applied, Resolver, Spec};
 use super::peer;
 use super::validate::{CM_ROOT, Refused, USER_PREFIX, slug_of};
 use super::wire;
@@ -31,13 +32,26 @@ pub enum ProvRequest {
     Provision { user: String },
     /// Remove the user, its processes and its group. `purge` also deletes its directory.
     Deprovision { user: String, purge: bool },
+    /// Set what the user may reach (#693): the ports it may use and the hosts it may not. The service resolves the
+    /// names now, writes the user's chain and answers with what it applied. Idempotent, and asked again every few
+    /// minutes (the addresses of a name change).
+    SetEgress { user: String, spec: Spec },
+    /// The version of this service, so `atlas crew status` can say a helper is older than hostd.
+    Version,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum ProvResponse {
     Done,
-    Error { reason: String },
+    /// Answer to `SetEgress`: the set the rules were written from.
+    Applied(Applied),
+    Version {
+        version: String,
+    },
+    Error {
+        reason: String,
+    },
 }
 
 /// Who owns a path: a crewmate user, or the crew user that runs hostd.
@@ -175,6 +189,8 @@ pub trait Host {
     fn kill_user(&self, user: &str) -> io::Result<()>;
     fn remove_tree(&self, path: &Path) -> io::Result<()>;
     fn egress(&self) -> io::Result<()>;
+    /// Remember what `user` may reach, resolve its hosts, rewrite the rules; what was applied.
+    fn set_egress(&self, user: &str, spec: &Spec) -> io::Result<Applied>;
 }
 
 /// Run `steps` in order; the first failure stops the plan and is returned with the step named.
@@ -248,7 +264,7 @@ fn describe(step: &Step) -> String {
 
 // ---- egress -----------------------------------------------------------------------------------
 
-pub use super::layout::{EGRESS_FILE, HOOK_PORT};
+pub use super::layout::{EGRESS_FILE, EGRESS_STATE_FILE, GUARD_PORTS, HOOK_PORT};
 
 /// What one crewmate's processes may reach.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,6 +273,12 @@ pub struct Policy {
     pub tcp_ports: Vec<u16>,
     /// Extra destinations (`10.1.2.3`, `10.0.5.0/24`) allowed on top, e.g. a private model gateway.
     pub allow: Vec<String>,
+    /// Destinations that are refused first of all (the owner's `deny_hosts`, resolved), IPv4 and IPv6 apart, none
+    /// inside another (`egress::deny_sets`).
+    pub deny4: Vec<String>,
+    pub deny6: Vec<String>,
+    /// Refuse a connection to TCP 22 at once (`ssh` denied), instead of letting it wait for a timeout.
+    pub reject_ssh: bool,
 }
 
 impl Default for Policy {
@@ -264,6 +286,23 @@ impl Default for Policy {
         Self {
             tcp_ports: vec![22, 80, 443],
             allow: vec![],
+            deny4: vec![],
+            deny6: vec![],
+            reject_ssh: false,
+        }
+    }
+}
+
+impl Policy {
+    /// The chain of a crewmate whose [`Spec`] came to `applied`.
+    pub fn of(applied: &Applied) -> Self {
+        let (deny4, deny6) = egress::deny_sets(applied);
+        Self {
+            tcp_ports: applied.ports.clone(),
+            allow: vec![],
+            deny4,
+            deny6,
+            reject_ssh: !applied.ssh,
         }
     }
 }
@@ -286,10 +325,11 @@ pub(crate) const NEVER6: [&str; 4] = ["fc00::/7", "fe80::/10", "64:ff9b::/96", "
 /// The nftables ruleset: a table that is replaced as a whole (atomic: `nft -f` applies the file or
 /// none of it) with one chain per crewmate user, selected by `meta skuid`.
 ///
-/// Per user, in order: replies to what it started, DNS (resolvers may be private), the hook port on
-/// loopback, its own `allow` list, a drop for loopback and every private range, then its open ports,
-/// then drop. Users the rule names must exist when it loads, so [`System::egress`] builds it from
-/// the passwd database, never from a stale list.
+/// Per user, in order: the hosts the owner denied and TCP 22 when ssh is denied (refused at once, an established
+/// connection included), replies to what it started, DNS (resolvers may be private), the hook port and the capture
+/// proxies' ports on loopback, its own `allow` list, a drop for loopback and every private range, then its open
+/// ports, then drop. Users the rule names must exist when it loads, so [`System::egress`] builds it from the
+/// passwd database, never from a stale list.
 pub fn egress_ruleset(users: &[(String, Policy)]) -> String {
     let mut out = String::from(
         "table inet atlas_crew\ndelete table inet atlas_crew\ntable inet atlas_crew {\n",
@@ -297,10 +337,26 @@ pub fn egress_ruleset(users: &[(String, Policy)]) -> String {
     for (user, policy) in users {
         let chain = chain_name(user);
         out.push_str(&format!("  chain {chain} {{\n"));
+        for (family, set) in [("ip", &policy.deny4), ("ip6", &policy.deny6)] {
+            if !set.is_empty() {
+                out.push_str(&format!(
+                    "    {family} daddr {{ {} }} reject\n",
+                    set.join(", ")
+                ));
+            }
+        }
+        if policy.reject_ssh {
+            out.push_str("    tcp dport 22 reject with tcp reset\n");
+        }
         out.push_str("    ct state established,related accept\n");
         out.push_str("    udp dport 53 accept\n    tcp dport 53 accept\n");
         out.push_str(&format!(
             "    ip daddr 127.0.0.1 tcp dport {HOOK_PORT} accept\n"
+        ));
+        out.push_str(&format!(
+            "    ip daddr 127.0.0.1 tcp dport {}-{} accept\n",
+            GUARD_PORTS.start(),
+            GUARD_PORTS.end()
         ));
         for dest in &policy.allow {
             let fam = if dest.contains(':') { "ip6" } else { "ip" };
@@ -341,6 +397,14 @@ pub struct System {
     pub cfg: PlanCfg,
     /// Where `useradd` and friends are looked up (root's `PATH` is not trusted).
     pub sbin: Vec<String>,
+    /// [`EGRESS_STATE_FILE`]; a test keeps its own.
+    pub state: PathBuf,
+    /// [`EGRESS_FILE`], the rules the boot-time unit replays.
+    pub rules: PathBuf,
+    /// `/etc/passwd`: the crewmate users that exist, which the rules are built from.
+    pub passwd: PathBuf,
+    /// Where the names of `deny_hosts` get their addresses.
+    pub resolver: Box<dyn Resolver>,
 }
 
 impl System {
@@ -353,6 +417,10 @@ impl System {
                 "/usr/bin".into(),
                 "/bin".into(),
             ],
+            state: PathBuf::from(EGRESS_STATE_FILE),
+            rules: PathBuf::from(EGRESS_FILE),
+            passwd: PathBuf::from("/etc/passwd"),
+            resolver: Box::new(egress::SystemResolver),
         }
     }
 
@@ -362,6 +430,79 @@ impl System {
             .map(|d| format!("{d}/{name}"))
             .find(|p| Path::new(p).is_file())
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{name} not found")))
+    }
+}
+
+/// What the service remembers of one crewmate's egress.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Entry {
+    pub spec: Spec,
+    pub applied: Applied,
+}
+
+/// [`EGRESS_STATE_FILE`]: the egress of every crewmate that has a policy of its own. A crewmate that is not in it has
+/// [`Policy::default`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct State {
+    pub version: u32,
+    pub users: std::collections::BTreeMap<String, Entry>,
+}
+
+impl State {
+    const VERSION: u32 = 1;
+
+    /// The file at `path`: no file is an empty state; a file that cannot be used is an error, never an empty state
+    /// (an unreadable record must not quietly lift every owner's rules the next time the table is written).
+    pub fn load(path: &Path) -> io::Result<Self> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(e),
+        };
+        let state: Self = serde_json::from_str(&text).map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "{}: {e} (remove the file to start from the defaults)",
+                    path.display()
+                ),
+            )
+        })?;
+        if state.version != Self::VERSION {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "{}: version {} is not one this service reads",
+                    path.display(),
+                    state.version
+                ),
+            ));
+        }
+        Ok(state)
+    }
+
+    fn save(&self, path: &Path) -> io::Result<()> {
+        let mut data = serde_json::to_vec_pretty(&Self {
+            version: Self::VERSION,
+            users: self.users.clone(),
+        })
+        .map_err(io::Error::other)?;
+        data.push(b'\n');
+        atlas_core::fs::write_atomic(path, &data, atlas_core::fs::Mode::Default)
+    }
+
+    /// The chain of each of `users`, in the order given.
+    pub fn policies(&self, users: &[String]) -> Vec<(String, Policy)> {
+        users
+            .iter()
+            .map(|u| {
+                let p = self
+                    .users
+                    .get(u)
+                    .map_or_else(Policy::default, |e| Policy::of(&e.applied));
+                (u.clone(), p)
+            })
+            .collect()
     }
 }
 
@@ -413,23 +554,61 @@ impl Host for System {
     }
 
     fn egress(&self) -> io::Result<()> {
-        let users = crewmate_users(&self.cfg)?;
-        let rules = egress_ruleset(
-            &users
-                .into_iter()
-                .map(|u| (u, Policy::default()))
-                .collect::<Vec<_>>(),
+        let users = self.users()?;
+        let mut state = State::load(&self.state)?;
+        // A crewmate that is gone takes its record with it, so a new user that gets the name does not inherit it.
+        let before = state.users.len();
+        state.users.retain(|u, _| users.contains(u));
+        if state.users.len() != before {
+            state.save(&self.state)?;
+        }
+        self.install(&egress_ruleset(&state.policies(&users)))
+    }
+
+    fn set_egress(&self, user: &str, spec: &Spec) -> io::Result<Applied> {
+        slug_of(user).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+        spec.check()
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        if !self.users()?.iter().any(|u| u == user) {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{user} does not exist"),
+            ));
+        }
+        let mut state = State::load(&self.state)?;
+        let applied = egress::resolve(
+            spec,
+            self.resolver.as_ref(),
+            state.users.get(user).map(|e| &e.applied),
         );
-        atlas_core::fs::write_atomic(
-            Path::new(EGRESS_FILE),
-            rules.as_bytes(),
-            atlas_core::fs::Mode::Default,
-        )?;
+        state.users.insert(
+            user.to_string(),
+            Entry {
+                spec: spec.clone(),
+                applied: applied.clone(),
+            },
+        );
+        state.save(&self.state)?;
+        self.egress()?;
+        Ok(applied)
+    }
+}
+
+impl System {
+    /// The crewmate users that exist now, from the passwd database.
+    fn users(&self) -> io::Result<Vec<String>> {
+        Ok(crewmate_users_in(&std::fs::read_to_string(&self.passwd)?))
+    }
+
+    /// Write `rules` where the boot-time unit replays them and load them into the kernel.
+    fn install(&self, rules: &str) -> io::Result<()> {
+        atlas_core::fs::write_atomic(&self.rules, rules.as_bytes(), atlas_core::fs::Mode::Default)?;
         // `nft -c` first: a broken file must not replace working rules.
         let nft = self.bin("nft")?;
-        let check: &[&str] = &["-c", "-f", EGRESS_FILE];
-        let apply: &[&str] = &["-f", EGRESS_FILE];
-        for args in [check, apply] {
+        let file = self.rules.to_string_lossy();
+        let check = ["-c", "-f", &file];
+        let apply = ["-f", &file];
+        for args in [&check[..], &apply[..]] {
             let out = std::process::Command::new(&nft)
                 .args(args)
                 .stdin(std::process::Stdio::null())
@@ -592,12 +771,6 @@ fn open_dir(path: &Path) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-/// The crewmate users that exist, from the passwd database.
-fn crewmate_users(_cfg: &PlanCfg) -> io::Result<Vec<String>> {
-    let passwd = std::fs::read_to_string("/etc/passwd")?;
-    Ok(crewmate_users_in(&passwd))
-}
-
 /// `atlas-cm-<12 hex>` account names in the text of a passwd file, sorted.
 pub fn crewmate_users_in(passwd: &str) -> Vec<String> {
     let mut v: Vec<String> = passwd
@@ -668,7 +841,19 @@ impl Service {
 
     pub fn handle(&self, req: ProvRequest) -> ProvResponse {
         let _one_at_a_time = self.serial.lock();
+        let error = |reason: String| ProvResponse::Error { reason };
         let (user, plan) = match &req {
+            ProvRequest::Version => {
+                return ProvResponse::Version {
+                    version: env!("CARGO_PKG_VERSION").to_string(),
+                };
+            }
+            ProvRequest::SetEgress { user, spec } => {
+                return match self.host.set_egress(user, spec) {
+                    Ok(applied) => ProvResponse::Applied(applied),
+                    Err(e) => error(e.to_string()),
+                };
+            }
             ProvRequest::Provision { user } => (user, provision_plan(&self.cfg, user)),
             ProvRequest::Deprovision { user, purge } => {
                 (user, deprovision_plan(&self.cfg, user, *purge))
@@ -676,17 +861,11 @@ impl Service {
         };
         let steps = match plan {
             Ok(s) => s,
-            Err(r) => {
-                return ProvResponse::Error {
-                    reason: r.to_string(),
-                };
-            }
+            Err(r) => return error(r.to_string()),
         };
         match execute(self.host.as_ref(), &self.cfg, user, &steps) {
             Ok(()) => ProvResponse::Done,
-            Err(e) => ProvResponse::Error {
-                reason: e.to_string(),
-            },
+            Err(e) => error(e.to_string()),
         }
     }
 }
@@ -702,7 +881,7 @@ impl ProvClient {
         Self { path: path.into() }
     }
 
-    fn call(&self, req: &ProvRequest) -> io::Result<()> {
+    fn request(&self, req: &ProvRequest) -> io::Result<ProvResponse> {
         let conn = UnixStream::connect(&self.path)?;
         // `useradd` and `nft` are quick; a minute is a hung service.
         let t = Some(std::time::Duration::from_secs(60));
@@ -710,14 +889,18 @@ impl ProvClient {
         wire::send(&conn, req, &[])?;
         match wire::recv::<ProvResponse>(&conn)? {
             Some(f) => match f.msg {
-                ProvResponse::Done => Ok(()),
                 ProvResponse::Error { reason } => Err(io::Error::other(reason)),
+                ok => Ok(ok),
             },
             None => Err(io::Error::new(
                 io::ErrorKind::ConnectionAborted,
                 "the provisioning service closed the connection (is this user allowed to use it?)",
             )),
         }
+    }
+
+    fn call(&self, req: &ProvRequest) -> io::Result<()> {
+        self.request(req).map(|_| ())
     }
 
     pub fn provision(&self, user: &str) -> io::Result<()> {
@@ -731,6 +914,29 @@ impl ProvClient {
             user: user.to_string(),
             purge,
         })
+    }
+
+    /// Set what `user` may reach and learn what came of it. Blocking: the service resolves names.
+    pub fn set_egress(&self, user: &str, spec: &Spec) -> io::Result<Applied> {
+        match self.request(&ProvRequest::SetEgress {
+            user: user.to_string(),
+            spec: spec.clone(),
+        })? {
+            ProvResponse::Applied(a) => Ok(a),
+            other => Err(io::Error::other(format!(
+                "the provisioning service answered {other:?} to an egress request"
+            ))),
+        }
+    }
+
+    /// The version of the running service (an older one answers with an error: it does not know the question).
+    pub fn version(&self) -> io::Result<String> {
+        match self.request(&ProvRequest::Version)? {
+            ProvResponse::Version { version } => Ok(version),
+            other => Err(io::Error::other(format!(
+                "the provisioning service answered {other:?} to a version request"
+            ))),
+        }
     }
 }
 
@@ -870,6 +1076,14 @@ mod tests {
         fn egress(&self) -> io::Result<()> {
             self.log.lock().push("egress".into());
             Ok(())
+        }
+        fn set_egress(&self, user: &str, spec: &Spec) -> io::Result<Applied> {
+            self.log.lock().push(format!("set_egress {user}"));
+            Ok(egress::resolve(
+                spec,
+                &egress::tests::FakeResolver::default(),
+                None,
+            ))
         }
     }
 
@@ -1086,6 +1300,7 @@ mod tests {
             Policy {
                 tcp_ports: vec![443],
                 allow: vec!["10.1.2.3".into(), "10.9.0.0/24".into(), "fd00::5".into()],
+                ..Policy::default()
             },
         )]);
         let allow = r.find("ip daddr 10.1.2.3 accept").unwrap();
@@ -1114,6 +1329,384 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         assert_eq!(
             crewmate_users_in(passwd),
             ["atlas-cm-aaaaaaaaaaaa", "atlas-cm-bbbbbbbbbbbb"]
+        );
+    }
+
+    // ---- per-crewmate egress (#693) ---------------------------------------------------------------
+
+    use super::egress::tests::FakeResolver;
+
+    const A: &str = "atlas-cm-aaaaaaaaaaaa";
+    const B: &str = "atlas-cm-bbbbbbbbbbbb";
+
+    fn spec(ssh: bool, hosts: &[&str], ports: &[u16]) -> Spec {
+        Spec {
+            ssh,
+            deny_hosts: hosts.iter().map(|s| s.to_string()).collect(),
+            allow_ports: ports.to_vec(),
+        }
+    }
+
+    /// The policy of `spec` once its names resolve through `r`.
+    fn policy_of(spec: &Spec, r: &FakeResolver) -> Policy {
+        Policy::of(&egress::resolve(spec, r, None))
+    }
+
+    /// The text of one user's chain.
+    fn chain(rules: &str, user: &str) -> String {
+        let name = chain_name(user);
+        let start = rules
+            .find(&format!("  chain {name} {{"))
+            .unwrap_or_else(|| panic!("no chain {name}\n{rules}"));
+        let end = rules[start..].find("\n  }\n").unwrap();
+        rules[start..start + end].to_string()
+    }
+
+    #[test]
+    fn ssh_denied_refuses_port_22_at_once_and_does_not_open_it() {
+        let p = policy_of(&spec(false, &[], &[]), &FakeResolver::default());
+        let r = egress_ruleset(&[(A.into(), p)]);
+        let c = chain(&r, A);
+        assert!(c.contains("tcp dport 22 reject with tcp reset"), "{c}");
+        assert!(
+            c.contains("tcp dport { 80, 443 } accept"),
+            "22 is not an open port: {c}"
+        );
+        // Refused first: before anything accepts, so an established connection to port 22 ends too.
+        assert!(
+            c.find("tcp dport 22 reject").unwrap() < c.find("ct state established").unwrap(),
+            "{c}"
+        );
+    }
+
+    #[test]
+    fn ssh_allowed_is_what_every_crewmate_had_before() {
+        let p = policy_of(&spec(true, &[], &[]), &FakeResolver::default());
+        assert_eq!(p.tcp_ports, Policy::default().tcp_ports);
+        let c = chain(&egress_ruleset(&[(A.into(), p)]), A);
+        assert!(c.contains("tcp dport { 22, 80, 443 } accept"), "{c}");
+        assert!(!c.contains("reject"), "{c}");
+    }
+
+    #[test]
+    fn extra_ports_are_opened_to_public_addresses_only_after_the_private_drops() {
+        let p = policy_of(&spec(true, &[], &[8443, 3000]), &FakeResolver::default());
+        let c = chain(&egress_ruleset(&[(A.into(), p)]), A);
+        assert!(
+            c.contains("tcp dport { 22, 80, 443, 3000, 8443 } accept"),
+            "{c}"
+        );
+        assert!(
+            c.find("10.0.0.0/8").unwrap() < c.find("tcp dport { 22").unwrap(),
+            "{c}"
+        );
+    }
+
+    #[test]
+    fn denied_hosts_are_refused_by_every_address_their_names_resolve_to_before_anything_is_accepted()
+     {
+        let r = FakeResolver::with(&[(
+            "prod.example.com",
+            &["203.0.113.7", "203.0.113.9", "2001:db8::7"],
+        )]);
+        let p = policy_of(
+            &spec(true, &["prod.example.com", "198.51.100.0/24"], &[]),
+            &r,
+        );
+        let c = chain(&egress_ruleset(&[(A.into(), p)]), A);
+        assert!(
+            c.contains("ip daddr { 198.51.100.0/24, 203.0.113.7, 203.0.113.9 } reject"),
+            "{c}"
+        );
+        assert!(c.contains("ip6 daddr { 2001:db8::7 } reject"), "{c}");
+        let deny = c.find("203.0.113.7").unwrap();
+        for later in [
+            "ct state established",
+            "udp dport 53 accept",
+            "ip daddr 127.0.0.1 tcp dport",
+            "tcp dport { 22",
+        ] {
+            assert!(
+                deny < c.find(later).unwrap(),
+                "{later} comes after the denied hosts: {c}"
+            );
+        }
+    }
+
+    // One crewmate's rules never reach another's chain: the policy is per user.
+    #[test]
+    fn each_users_chain_holds_only_its_own_policy() {
+        let r = FakeResolver::with(&[("prod.example.com", &["203.0.113.7"])]);
+        let strict = policy_of(&spec(false, &["prod.example.com"], &[9000]), &r);
+        let rules = egress_ruleset(&[(A.into(), strict), (B.into(), Policy::default())]);
+        let (a, b) = (chain(&rules, A), chain(&rules, B));
+        assert!(
+            a.contains("203.0.113.7") && a.contains("tcp dport 22 reject") && a.contains("9000"),
+            "{a}"
+        );
+        assert!(
+            !b.contains("203.0.113.7") && !b.contains("reject") && !b.contains("9000"),
+            "{b}"
+        );
+        assert!(b.contains("tcp dport { 22, 80, 443 } accept"), "{b}");
+    }
+
+    // The capture proxy of a crewmate's own captures is on loopback; the chain drops loopback, so it has an exception, for
+    // the proxy's ports and nothing else, before the drop.
+    #[test]
+    fn every_chain_lets_a_capture_browser_reach_the_proxy_ports_and_no_other_loopback_port() {
+        let rules = egress_ruleset(&[(A.into(), Policy::default()), (B.into(), Policy::default())]);
+        for user in [A, B] {
+            let c = chain(&rules, user);
+            let guard = format!(
+                "ip daddr 127.0.0.1 tcp dport {}-{} accept",
+                GUARD_PORTS.start(),
+                GUARD_PORTS.end()
+            );
+            assert!(c.contains(&guard), "{c}");
+            assert!(
+                c.find(&guard).unwrap() < c.find("ip daddr 127.0.0.0/8 drop").unwrap(),
+                "{c}"
+            );
+            assert_eq!(
+                c.matches("ip daddr 127.0.0.1 tcp dport").count(),
+                2,
+                "the hook port and the proxy ports: {c}"
+            );
+        }
+    }
+
+    // A deny list is a set nft loads or refuses whole: overlapping elements make `nft -c` fail and no rule is replaced.
+    #[test]
+    fn a_denied_range_and_an_address_inside_it_make_one_loadable_set() {
+        let r = FakeResolver::with(&[("db.example.com", &["203.0.113.5"])]);
+        let p = policy_of(&spec(true, &["db.example.com", "203.0.113.0/24"], &[]), &r);
+        assert_eq!(p.deny4, ["203.0.113.0/24"]);
+    }
+
+    /// A System over temp files: passwd, state, rules, and an `nft` that records what it is asked.
+    struct Sandbox {
+        _dir: tempfile::TempDir,
+        system: System,
+        nft_log: PathBuf,
+        resolver: Arc<FakeResolver>,
+    }
+
+    struct Shared(Arc<FakeResolver>);
+    impl Resolver for Shared {
+        fn lookup(&self, name: &str) -> io::Result<Vec<std::net::IpAddr>> {
+            self.0.lookup(name)
+        }
+    }
+
+    fn sandbox(users: &[&str]) -> Sandbox {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("sbin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let nft_log = dir.path().join("nft.log");
+        let nft = bin.join("nft");
+        std::fs::write(
+            &nft,
+            format!("#!/bin/sh\necho \"$*\" >> {}\n", nft_log.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&nft, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let passwd = dir.path().join("passwd");
+        let text: String = users
+            .iter()
+            .map(|u| format!("{u}:x:999:999::/x:/usr/sbin/nologin\n"))
+            .collect();
+        std::fs::write(&passwd, format!("root:x:0:0::/root:/bin/bash\n{text}")).unwrap();
+        let resolver = Arc::new(FakeResolver::default());
+        let mut system = System::new(cfg());
+        system.sbin = vec![bin.to_string_lossy().into_owned()];
+        system.state = dir.path().join("egress-state.json");
+        system.rules = dir.path().join("egress.nft");
+        system.passwd = passwd;
+        system.resolver = Box::new(Shared(resolver.clone()));
+        Sandbox {
+            _dir: dir,
+            system,
+            nft_log,
+            resolver,
+        }
+    }
+
+    impl Sandbox {
+        fn rules(&self) -> String {
+            std::fs::read_to_string(&self.system.rules).unwrap()
+        }
+        fn nft_calls(&self) -> Vec<String> {
+            std::fs::read_to_string(&self.nft_log)
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_string)
+                .collect()
+        }
+    }
+
+    // What the service does for one request: resolves, remembers, writes the file and loads it (checked first).
+    #[test]
+    fn setting_a_users_egress_resolves_remembers_writes_and_loads_the_rules() {
+        let sb = sandbox(&[A, B]);
+        sb.resolver.set("prod.example.com", &["203.0.113.7"]);
+        let applied = sb
+            .system
+            .set_egress(A, &spec(false, &["prod.example.com"], &[8080]))
+            .unwrap();
+        assert!(!applied.ssh);
+        assert_eq!(applied.hosts["prod.example.com"], ["203.0.113.7"]);
+        assert_eq!(applied.ports, [80, 443, 8080]);
+        let rules = sb.rules();
+        assert!(
+            chain(&rules, A).contains("ip daddr { 203.0.113.7 } reject"),
+            "{rules}"
+        );
+        assert!(chain(&rules, A).contains("tcp dport 22 reject"), "{rules}");
+        // B has none of it.
+        assert!(!chain(&rules, B).contains("203.0.113.7"), "{rules}");
+        let file = sb.system.rules.to_string_lossy().into_owned();
+        assert_eq!(
+            sb.nft_calls(),
+            [format!("-c -f {file}"), format!("-f {file}")],
+            "checked, then loaded"
+        );
+    }
+
+    // The rules of every other user survive the next change: they are rebuilt from the state file, not from what one
+    // request carried (which is also what a restart of the service and the next `useradd` do).
+    #[test]
+    fn another_users_change_and_a_new_user_keep_what_was_set_for_the_first() {
+        let sb = sandbox(&[A, B]);
+        sb.resolver.set("prod.example.com", &["203.0.113.7"]);
+        sb.system
+            .set_egress(A, &spec(false, &["prod.example.com"], &[]))
+            .unwrap();
+        sb.system.set_egress(B, &spec(true, &[], &[9000])).unwrap();
+        // A fresh service over the same files (a restart), asked to rewrite the rules the way a provision does.
+        let mut again = System::new(cfg());
+        again.sbin = sb.system.sbin.clone();
+        again.state = sb.system.state.clone();
+        again.rules = sb.system.rules.clone();
+        again.passwd = sb.system.passwd.clone();
+        again.egress().unwrap();
+        let rules = sb.rules();
+        assert!(
+            chain(&rules, A).contains("203.0.113.7")
+                && chain(&rules, A).contains("tcp dport 22 reject"),
+            "{rules}"
+        );
+        assert!(
+            chain(&rules, B).contains("tcp dport { 22, 80, 443, 9000 } accept"),
+            "{rules}"
+        );
+    }
+
+    // A deleted crewmate takes its record with it: the next user that gets the name starts from the defaults.
+    #[test]
+    fn a_user_that_is_gone_loses_its_record_and_its_chain() {
+        let sb = sandbox(&[A]);
+        sb.system.set_egress(A, &spec(false, &[], &[])).unwrap();
+        std::fs::write(&sb.system.passwd, "root:x:0:0::/root:/bin/bash\n").unwrap();
+        sb.system.egress().unwrap();
+        assert!(!sb.rules().contains("chain cm_"), "{}", sb.rules());
+        assert!(State::load(&sb.system.state).unwrap().users.is_empty());
+    }
+
+    // The resolver is down for this refresh: the addresses seen last stay denied.
+    #[test]
+    fn a_refresh_while_the_resolver_fails_keeps_the_denied_addresses() {
+        let sb = sandbox(&[A]);
+        sb.resolver.set("prod.example.com", &["203.0.113.7"]);
+        let s = spec(true, &["prod.example.com"], &[]);
+        sb.system.set_egress(A, &s).unwrap();
+        sb.resolver.forget("prod.example.com");
+        let again = sb.system.set_egress(A, &s).unwrap();
+        assert_eq!(again.hosts["prod.example.com"], ["203.0.113.7"]);
+        assert_eq!(again.unresolved, ["prod.example.com"]);
+        assert!(chain(&sb.rules(), A).contains("203.0.113.7"));
+        // Its address moved: the new one replaces the old.
+        sb.resolver.set("prod.example.com", &["203.0.113.8"]);
+        sb.system.set_egress(A, &s).unwrap();
+        let c = chain(&sb.rules(), A);
+        assert!(
+            c.contains("203.0.113.8") && !c.contains("203.0.113.7"),
+            "{c}"
+        );
+    }
+
+    #[test]
+    fn a_request_that_cannot_be_applied_changes_nothing() {
+        let sb = sandbox(&[A]);
+        // Not a crewmate user, a user that does not exist, a spec that does not check.
+        assert!(sb.system.set_egress("root", &Spec::default()).is_err());
+        assert!(
+            sb.system
+                .set_egress(B, &Spec::default())
+                .unwrap_err()
+                .to_string()
+                .contains("does not exist")
+        );
+        assert!(sb.system.set_egress(A, &spec(false, &[], &[22])).is_err());
+        assert!(
+            sb.system
+                .set_egress(A, &spec(true, &["https://prod"], &[]))
+                .is_err()
+        );
+        assert!(
+            !sb.system.state.exists() && !sb.system.rules.exists() && sb.nft_calls().is_empty()
+        );
+    }
+
+    // A state file that cannot be read is an error, never an empty state: rewriting the table from nothing would lift
+    // every owner's rules.
+    #[test]
+    fn an_unreadable_state_file_stops_the_rules_from_being_rewritten() {
+        let sb = sandbox(&[A]);
+        std::fs::write(&sb.system.state, "{ not json").unwrap();
+        let e = sb
+            .system
+            .set_egress(A, &Spec::default())
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("remove the file"), "{e}");
+        assert!(sb.system.egress().is_err());
+        assert!(!sb.system.rules.exists() && sb.nft_calls().is_empty());
+        std::fs::write(&sb.system.state, r#"{"version": 9, "users": {}}"#).unwrap();
+        assert!(
+            sb.system
+                .egress()
+                .unwrap_err()
+                .to_string()
+                .contains("version 9")
+        );
+    }
+
+    // The wire: a request the service answers over its socket, the way hostd asks.
+    #[test]
+    fn the_service_answers_an_egress_request_with_what_it_applied_and_a_version() {
+        let host = super::super::testing::TreeHost::for_egress_test(&[A]);
+        host.resolver.set("prod.example.com", &["203.0.113.7"]);
+        let svc = Service::new(cfg(), atlas_core::sys::euid(), Box::new(host));
+        let ProvResponse::Applied(a) = svc.handle(ProvRequest::SetEgress {
+            user: A.into(),
+            spec: spec(false, &["prod.example.com"], &[]),
+        }) else {
+            panic!("no Applied")
+        };
+        assert_eq!(a.hosts["prod.example.com"], ["203.0.113.7"]);
+        assert!(matches!(
+            svc.handle(ProvRequest::SetEgress {
+                user: "root".into(),
+                spec: Spec::default()
+            }),
+            ProvResponse::Error { .. }
+        ));
+        assert_eq!(
+            svc.handle(ProvRequest::Version),
+            ProvResponse::Version {
+                version: env!("CARGO_PKG_VERSION").to_string()
+            }
         );
     }
 
@@ -1263,6 +1856,9 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
             }
             fn egress(&self) -> io::Result<()> {
                 Ok(())
+            }
+            fn set_egress(&self, _: &str, _: &Spec) -> io::Result<Applied> {
+                Ok(Applied::default())
             }
         }
         let host = NoNft(System::new(cfg.clone()));

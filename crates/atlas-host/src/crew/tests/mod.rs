@@ -100,6 +100,8 @@ mod crewmate_status;
 #[cfg(unix)]
 mod crewmates;
 #[cfg(unix)]
+mod egress;
+#[cfg(unix)]
 mod engine_login;
 #[cfg(unix)]
 mod engine_steps;

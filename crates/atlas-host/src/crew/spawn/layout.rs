@@ -128,10 +128,32 @@ pub fn active_at(_sock: &Path) -> bool {
 /// here, not in the Unix-only `provision`, so every platform's build can name it.
 pub const HOOK_PORT: u16 = 47631;
 
+/// The loopback ports a crewmate's capture proxy (`capture::guard`) may listen on, which every crewmate's firewall chain
+/// lets it reach: a capture's browser runs as the crewmate, inside its chain, and loads pages only through that proxy.
+/// A range, not one port, because several captures (of different crewmates, or of one) run at once and each has a
+/// proxy of its own. What a connection to one of them may do does not rest on the port: the proxy serves only a
+/// connection that a socket of the crewmate it was started for made (`capture::guard`).
+pub const GUARD_PORTS: std::ops::RangeInclusive<u16> = 47640..=47671;
+
+/// Where the capture runtime of a crew server lives: the runner script, the pinned Playwright and its browsers. Not in
+/// the crew user's home, which crewmates cannot enter: the capture's browser runs as the crewmate (`crew::capture`), so
+/// it must read these. Owned by the crew user (`atlas crew browsers install` writes it), readable by everyone, so a
+/// crewmate can run what is in it and never change it. Here, in the platform-neutral file, because the CLI writes it.
+pub const CAPTURE_DIR: &str = "/usr/local/lib/atlas-crew/capture";
+
+/// Where, in a crewmate's checkout, the capture runner (which runs as the crewmate) writes the files of one run
+/// (`<work>/.atlas/capture/<run>/`): hostd copies out what it reports and removes the folder.
+pub const CAPTURE_RUNS: &str = ".atlas/capture";
+
 /// Where the egress rules live so a reboot restores them (`atlas-crew-egress.service` loads this
 /// file). Here for the same reason as [`HOOK_PORT`]: the CLI writes install scripts naming it on
 /// every platform.
 pub const EGRESS_FILE: &str = "/etc/atlas-crew/egress.nft";
+
+/// What each crewmate's egress came to (its [`super::egress::Spec`] and the addresses its names had), so the rules of
+/// every other crewmate survive a restart of the provisioning service and the next `useradd`. Next to
+/// [`EGRESS_FILE`], which is generated from it and from the passwd database.
+pub const EGRESS_STATE_FILE: &str = "/etc/atlas-crew/egress-state.json";
 
 /// Where isolation lives on this machine, decided once when hostd starts: `Some` exactly when the
 /// helper's socket exists. hostd keeps it (in the crew store) instead of looking at the filesystem on
@@ -148,6 +170,8 @@ pub struct Setup {
     /// The loopback port hostd's hook server listens on, which the firewall lets crewmates reach
     /// (`HOOK_PORT`). 0 asks for any free port (tests, where many daemons share a machine).
     pub hook_port: u16,
+    /// Where the capture runtime is installed ([`CAPTURE_DIR`]); a test gives its own.
+    pub capture_dir: PathBuf,
 }
 
 /// What this machine says about isolation.
@@ -179,6 +203,7 @@ impl Setup {
                 provision_socket: provision_socket_path(),
                 root: root.to_string(),
                 hook_port: HOOK_PORT,
+                capture_dir: PathBuf::from(CAPTURE_DIR),
             });
         }
         let has_users = passwd
@@ -805,6 +830,7 @@ mod tests {
             provision_socket: "/p".into(),
             root: "/r".into(),
             hook_port: 0,
+            capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
         };
         assert_eq!(s.of(ID).unwrap().dir(), PathBuf::from("/r/3f2a9c1e5b7d"));
         assert!(s.of("../x").is_none());
@@ -884,6 +910,7 @@ mod tests {
             provision_socket: "/p".into(),
             root: "/r".into(),
             hook_port: 0,
+            capture_dir: std::path::PathBuf::from("/nonexistent/capture"),
         };
         let want = s.of(ID).unwrap();
         for inside in [

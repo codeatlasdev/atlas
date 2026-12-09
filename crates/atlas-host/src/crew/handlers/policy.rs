@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use crate::crew::policy::{self, Rule, Scope, defaults, rule};
+use crate::crew::policy::{self, Rule, Scope, defaults, egress::Egress, rule};
 use crate::crew::store::groups::valid_id;
 use crate::protocol::{Failure, invalid_argument};
 use crate::server::Hub;
@@ -71,7 +71,7 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         .into_iter()
         .map(|f| json!({"scope": f.scope.name(), "id": f.scope.id(), "error": f.error}))
         .collect();
-    json!({
+    let mut reply = json!({
         "scope": scope.name(),
         "id": scope.id(),
         "version": rule::VERSION,
@@ -79,7 +79,20 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "defaults": &*defaults::DEFAULTS,
         "error": error,
         "files": files,
-    })
+    });
+    if let Scope::Crewmate(id) = scope {
+        reply["egress"] = json!(hub.crew.policy.egress_of(id).ok().flatten());
+        // What is applied to it: the section with `ssh` filled in from the crewmate's triggers.
+        if let Ok(c) = hub.crew.store.load_crewmate(id) {
+            let spec = crate::crew::egress::spec_for(hub, &c);
+            reply["egress_effective"] = json!({
+                "ssh": if spec.ssh { "allow" } else { "deny" },
+                "deny_hosts": spec.deny_hosts,
+                "allow_ports": spec.allow_ports,
+            });
+        }
+    }
+    reply
 }
 
 /// `CrewPolicyGet`
@@ -105,10 +118,19 @@ pub(crate) fn set(
     scope: String,
     id: Option<String>,
     rules: Vec<Value>,
+    egress: Option<Option<Value>>,
     origin: &str,
 ) -> Result<Value, Failure> {
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
+    if egress.as_ref().is_some_and(Option::is_some) && !matches!(scope, Scope::Crewmate(_)) {
+        return Err(invalid_argument(
+            "egress",
+            "unexpected",
+            "only a crewmate's own policy carries egress".to_string(),
+        )
+        .into());
+    }
     let invalid = |text: String| Failure::from(invalid_argument("rules", "invalid_rule", text));
     let new = rules
         .into_iter()
@@ -118,16 +140,36 @@ pub(crate) fn set(
         })
         .collect::<Result<Vec<_>, _>>()?;
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
-    let file = rule::File::new(new);
-    file.check(false).map_err(invalid)?;
-    let old = match hub.crew.policy.load(&scope) {
-        policy::Loaded::Ok(f) => f.rules,
+    let mut file = rule::File::new(new);
+    let (old, old_egress) = match hub.crew.policy.load(&scope) {
+        policy::Loaded::Ok(f) => (f.rules, f.egress),
         // Missing, or unreadable and about to be replaced.
-        _ => vec![],
+        _ => (vec![], None),
     };
+    // Left out, the section stays as it was: a client that edits rules does not lift the owner's network rules.
+    file.egress = match egress {
+        None => old_egress.clone(),
+        Some(None) => None,
+        Some(Some(v)) => Some(serde_json::from_value::<Egress>(v).map_err(|e| {
+            Failure::from(invalid_argument("egress", "invalid_egress", e.to_string()))
+        })?),
+    };
+    file.check(false).map_err(|e| {
+        let field = if e.starts_with("egress") {
+            "egress"
+        } else {
+            "rules"
+        };
+        let reason = if field == "egress" {
+            "invalid_egress"
+        } else {
+            "invalid_rule"
+        };
+        Failure::from(invalid_argument(field, reason, e))
+    })?;
     hub.crew
         .policy
-        .save(&scope, file.rules.clone())
+        .save(&scope, &file)
         .map_err(|e| format!("policy: {e}"))?;
 
     let ids = |rules: &[Rule]| rules.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
@@ -140,24 +182,37 @@ pub(crate) fn set(
         .filter(|r| old.iter().any(|o| o.id == r.id && o != *r))
         .map(|r| &r.id)
         .collect();
+    let mut details = json!({
+        "field": "policy",
+        "scope": scope.name(),
+        "id": scope.id(),
+        "rule_ids": after,
+        "added": added,
+        "removed": removed,
+        "changed": changed,
+        "by": origin,
+    });
+    if matches!(scope, Scope::Crewmate(_)) && file.egress != old_egress {
+        details["egress"] = json!(file.egress);
+    }
     hub.crew.audit.record(
         match &scope {
             Scope::Crewmate(id) => Some(id.as_str()),
             _ => None,
         },
         "config_changed",
-        json!({
-            "field": "policy",
-            "scope": scope.name(),
-            "id": scope.id(),
-            "rule_ids": after,
-            "added": added,
-            "removed": removed,
-            "changed": changed,
-            "by": origin,
-        }),
+        details,
     );
     // A call waiting for a person is decided again under the new rules.
     hub.crew.approvals.bump(origin);
-    Ok(reply(hub, &scope))
+    let mut out = reply(hub, &scope);
+    // The crewmate's network follows its file at once. The file is saved either way: a failure here is reported, and
+    // the next task or refresh applies it again.
+    if let Scope::Crewmate(id) = &scope {
+        match crate::crew::egress::sync(hub, id, "policy") {
+            Ok(applied) => out["egress_applied"] = json!(applied),
+            Err(e) => out["egress_error"] = json!(e),
+        }
+    }
+    Ok(out)
 }

@@ -18,6 +18,7 @@
 mod apt;
 mod binary;
 mod browsers;
+mod helpers;
 pub mod install;
 #[cfg(all(test, unix))]
 mod install_tests;
@@ -420,6 +421,9 @@ pub struct StatusArgs {
     pub ssh_target: String,
     #[command(flatten)]
     pub ssh: SshPort,
+    /// Print the status as one JSON object (service, hostd, versions, helpers, and the commands that fix what is behind)
+    #[arg(long)]
+    pub json: bool,
 }
 
 impl AtlasCommand for StatusArgs {
@@ -428,10 +432,8 @@ impl AtlasCommand for StatusArgs {
 
         // systemd status
         let o = r.exec(&layout::status_script()).await?;
-        print!("{}", o.stdout);
-        if !o.stderr.is_empty() {
-            eprint!("{}", o.stderr);
-        }
+        let service = o.stdout;
+        let service_err = o.stderr;
 
         // hostd status (as the crew user; non-fatal if not reachable). The data dir is the user's home.
         let o2 = r
@@ -442,17 +444,58 @@ impl AtlasCommand for StatusArgs {
             ))
             .await?;
         let hostd_out = o2.stdout.trim();
+        // The server's atlas against this CLI's: the cue to run `atlas crew update`.
+        let server = binary::version_from_status(hostd_out);
+        // The helpers against hostd: the cue to run `atlas crew install` again.
+        let helpers = helpers::parse(&r.exec(&helpers::script()).await?.stdout);
+        let fix = helpers::fix_command(&self.ssh_target, self.ssh.port);
+
+        if self.json {
+            let cli = env!("CARGO_PKG_VERSION");
+            let behind = helpers
+                .iter()
+                .any(|h| helpers::state(h, server.as_deref()) == helpers::State::Behind);
+            let report = serde_json::json!({
+                "target": self.ssh_target,
+                "service": {
+                    "active": service.lines().next().unwrap_or_default().trim(),
+                    "output": service,
+                },
+                "hostd": serde_json::from_str::<serde_json::Value>(hostd_out).ok(),
+                "atlas": {
+                    "server": server,
+                    "cli": cli,
+                    "freshness": match binary::freshness(server.as_deref(), cli) {
+                        binary::Freshness::Current => "current",
+                        binary::Freshness::Behind => "behind",
+                        binary::Freshness::Ahead => "ahead",
+                        binary::Freshness::Unknown => "unknown",
+                    },
+                },
+                "helpers": helpers::json(&helpers, server.as_deref()),
+                // What to run to bring what is behind up to date; empty when nothing is.
+                "fix": if behind { vec![fix] } else { vec![] },
+            });
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
+
+        print!("{service}");
+        if !service_err.is_empty() {
+            eprint!("{service_err}");
+        }
         if !hostd_out.is_empty() {
             // i18n-ignore: a label that is the program's own name
             println!("\nhostd:");
             println!("{hostd_out}");
         }
-        // The server's atlas against this CLI's: the cue to run `atlas crew update`.
-        let server = binary::version_from_status(hostd_out);
         println!(
             "\n{}",
             binary::version_line(server.as_deref(), env!("CARGO_PKG_VERSION"))
         );
+        for line in helpers::lines(&helpers, server.as_deref(), &fix) {
+            println!("{line}");
+        }
         Ok(())
     }
 }

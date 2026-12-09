@@ -20,6 +20,8 @@
 //!
 //! * `version`: `1`. A file with any other version is unreadable to this hostd (it fails closed, see the module
 //!   docs of [`super`]), so a newer file never runs under a hostd that would misread it.
+//! * `egress`: a crewmate's file only: what its processes may reach on the network (`ssh`, `deny_hosts`, `allow_ports`),
+//!   documented in [`super::egress`].
 //! * `id`: 1 to 64 characters of `A-Z a-z 0-9 . _ : -`, unique in its file. `default.` and `policy.` are
 //!   hostd's own: shipped rules ([`super::defaults`]) and the rule that holds calls while a file is unreadable.
 //! * `label`: a short name a person reads (optional). `reason`: what the agent is told when the rule denies a
@@ -204,7 +206,7 @@ pub(crate) struct Rule {
     pub reason: String,
 }
 
-/// A policy file: `{version, rules}`.
+/// A policy file: `{version, rules, egress?}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct File {
@@ -212,6 +214,9 @@ pub(crate) struct File {
     pub version: u32,
     #[serde(default)]
     pub rules: Vec<Rule>,
+    /// What the crewmate may reach on the network (a crewmate's own file only, see [`super::egress`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub egress: Option<super::egress::Egress>,
 }
 
 /// The format [`File::version`] this hostd reads and writes.
@@ -233,6 +238,7 @@ impl File {
         Self {
             version: VERSION,
             rules,
+            egress: None,
         }
     }
 
@@ -253,6 +259,9 @@ impl File {
         }
         if self.rules.len() > MAX_RULES {
             return Err(format!("a file holds at most {MAX_RULES} rules"));
+        }
+        if let Some(e) = &self.egress {
+            e.check()?;
         }
         let mut seen = std::collections::HashSet::new();
         for (i, r) in self.rules.iter().enumerate() {

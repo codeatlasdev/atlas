@@ -51,7 +51,7 @@ impl Capturer for Playwright<'_> {
     async fn capture(&self, spec: &Spec, out_dir: &Path) -> Result<Captured, String> {
         // Whatever scenario a project file names, the page is the asking crewmate's to reach, not the server's.
         let mut spec = spec.clone();
-        spec.reach = self.1;
+        spec.reach = self.1.clone();
         capture::run(self.0, &spec, out_dir).await
     }
 }

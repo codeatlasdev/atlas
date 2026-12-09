@@ -399,7 +399,7 @@ async fn output_isolated(
     name: &str,
     on_line: Option<&mut LineSink<'_>>,
 ) -> Result<Output, String> {
-    let (mut session, mut s) = spawn_isolated(client, user, cmd, name).await?;
+    let (session, mut s) = spawn_isolated(client, user, cmd, name).await?;
     let mut buf = Vec::new();
     // The child's stdin is the same socket: nothing to send, and it must not wait for EOF on it
     // (headless engines do not read stdin), so only the read side matters.
@@ -418,24 +418,7 @@ async fn output_isolated(
             {
                 return Err(format!("{name}: read failed: {e}"));
             }
-            let (c, sid) = (session.client.clone(), session.session);
-            let code = tokio::task::spawn_blocking(move || c.wait_exit(sid))
-                .await
-                .map_err(|e| e.to_string())?;
-            // The kernel killed the engine for memory: whatever it printed before is a partial turn, and
-            // "exited 137" does not say which setting to raise (#296).
-            let c = session.client.clone();
-            if let Ok(Ok((_, _, Some(oom)))) =
-                tokio::task::spawn_blocking(move || c.wait_oom(sid)).await
-            {
-                session.end();
-                return Err(format!(
-                    "{name}: {}",
-                    crate::crew::spawn::cgroup::oom_reason(oom)
-                ));
-            }
-            // The CLI is done, but a tool it left behind must not outlive the turn.
-            session.end();
+            let code = finish_isolated(session, name).await?;
             Ok(Output {
                 code,
                 stdout: String::from_utf8_lossy(&buf).into_owned(),
@@ -443,6 +426,67 @@ async fn output_isolated(
             })
         }
     }
+}
+
+/// The exit of a session whose output has ended: its code, or the memory cap the kernel killed it under (what it printed
+/// before is a partial turn, and "exited 137" does not say which setting to raise, #296). Its tree goes either way: a tool
+/// the CLI left behind must not outlive the turn.
+#[cfg(unix)]
+async fn finish_isolated(mut session: Session, name: &str) -> Result<Option<i32>, String> {
+    let (c, sid) = (session.client.clone(), session.session);
+    let code = tokio::task::spawn_blocking(move || c.wait_exit(sid))
+        .await
+        .map_err(|e| e.to_string())?;
+    let c = session.client.clone();
+    if let Ok(Ok((_, _, Some(oom)))) = tokio::task::spawn_blocking(move || c.wait_oom(sid)).await {
+        session.end();
+        return Err(format!(
+            "{name}: {}",
+            crate::crew::spawn::cgroup::oom_reason(oom)
+        ));
+    }
+    session.end();
+    Ok(code)
+}
+
+/// Run `cmd` as the crewmate through the helper with `input` on its stdin (closed after it, so a program that reads to the
+/// end gets its EOF) and return what it printed, stdout and stderr merged, at most `max` bytes. Not an engine turn: no
+/// cancel handle and its own `timeout`. Dropping the future ends the process tree, like [`output`]. What `capture` runs
+/// its runner with (`crew::capture`), which is a script that takes a JSON document on stdin and prints a report.
+#[cfg(unix)]
+pub(crate) async fn output_with_input(
+    client: &Client,
+    user: &str,
+    cmd: &Cmd,
+    input: &[u8],
+    timeout: std::time::Duration,
+    max: u64,
+    name: &str,
+) -> Result<Output, String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (session, mut s) = spawn_isolated(client, user, cmd, name).await?;
+    let io = async {
+        // The runner reads all of stdin before it prints; a write error means it already died, which its exit reports.
+        let _ = s.write_all(input).await;
+        let _ = s.shutdown().await;
+        let mut out = Vec::new();
+        let r = (&mut s).take(max).read_to_end(&mut out).await;
+        (r, out)
+    };
+    let (r, out) = tokio::time::timeout(timeout, io)
+        .await
+        .map_err(|_| format!("{name}: timed out after {} s", timeout.as_secs()))?;
+    if let Err(e) = r
+        && e.kind() != std::io::ErrorKind::ConnectionReset
+    {
+        return Err(format!("{name}: read failed: {e}"));
+    }
+    let code = finish_isolated(session, name).await?;
+    Ok(Output {
+        code,
+        stdout: String::from_utf8_lossy(&out).into_owned(),
+        stderr: String::new(),
+    })
 }
 
 /// The cap (and its setting) session `sid` was OOM-killed under, once the helper has collected its exit (it does that every

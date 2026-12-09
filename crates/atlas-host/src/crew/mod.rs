@@ -30,6 +30,7 @@ pub(crate) mod attachments;
 pub(crate) mod audit;
 pub mod capture;
 pub(crate) mod claims;
+pub(crate) mod egress;
 pub(crate) mod engine;
 pub(crate) mod engine_login;
 pub(crate) mod events;
@@ -142,9 +143,12 @@ pub(crate) async fn handle_coded(
             },
         ),
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
-        HostCmd::CrewPolicySet { scope, id, rules } => {
-            handlers::policy::set(hub, scope, id, rules, origin)
-        }
+        HostCmd::CrewPolicySet {
+            scope,
+            id,
+            rules,
+            egress,
+        } => handlers::policy::set(hub, scope, id, rules, egress, origin),
         HostCmd::CrewmateLimitsSet {
             id,
             memory_max,

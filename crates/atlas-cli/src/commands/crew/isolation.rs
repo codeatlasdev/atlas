@@ -132,7 +132,9 @@ pub fn cgroup_path() -> String {
 ///   `ProtectSystem=strict`, not `full`: `full` keeps `/etc` read-only and a `ReadWritePaths=/etc` does not
 ///   open it again, so `useradd` could not lock `/etc/passwd`. `strict` makes everything read-only but the listed paths.
 /// - No `RestrictSUIDSGID=`: its seccomp filter would make the `chmod 2770` of a crewmate's `work/` fail.
-/// - `AF_NETLINK` is for `nft`; there is no network family beyond that and unix sockets.
+/// - `AF_NETLINK` is for `nft`. `AF_INET` and `AF_INET6` are for the host names of a crewmate's `deny_hosts` (#693): the
+///   service resolves them to addresses with the system's resolver (a UDP query) whenever it writes the rules. It
+///   opens no listening socket and no connection of its own; the crewmates' chains do not apply to root.
 pub fn provision_service_unit() -> String {
     format!(
         "[Unit]\n\
@@ -154,7 +156,7 @@ PrivateTmp=yes\n\
 ProtectKernelTunables=yes\n\
 ProtectKernelModules=yes\n\
 ProtectControlGroups=yes\n\
-RestrictAddressFamilies=AF_UNIX AF_NETLINK\n\
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n\
 LockPersonality=yes\n\
 MemoryDenyWriteExecute=yes\n"
     )
@@ -249,6 +251,12 @@ pub fn start_steps() -> Vec<String> {
     // its old unit: no cgroup delegation, no memory cap, #296). `try-restart` is a no-op for a service that
     // is not running (a fresh install: the socket starts it on the first connection); agents survive it.
     v.push(format!("sudo systemctl try-restart {SPAWN_UNIT}.service"));
+    // The same for the provisioning service, which also holds code hostd depends on (the egress rules, #693): a
+    // re-install over a running one would keep the old process until it died, and hostd would ask it for what it
+    // does not know. Nothing of a crewmate runs in it.
+    v.push(format!(
+        "sudo systemctl try-restart {PROVISION_UNIT}.service"
+    ));
     v
 }
 
@@ -828,6 +836,16 @@ mod tests {
             socket < service,
             "the socket first: the new helper inherits it"
         );
+        // #693: the provisioning service too, or hostd asks an old one for egress rules it has never heard of.
+        let prov_socket = steps
+            .iter()
+            .position(|s| s.ends_with("restart atlas-crew-provision.socket"))
+            .unwrap();
+        let prov = steps
+            .iter()
+            .position(|s| s.ends_with("try-restart atlas-crew-provision.service"))
+            .expect("a running provisioning service must pick up the new binary");
+        assert!(prov_socket < prov);
         // Everything is enabled before anything is restarted.
         let last_enable = steps.iter().rposition(|s| s.contains(" enable ")).unwrap();
         let first_restart = steps.iter().position(|s| s.contains(" restart ")).unwrap();
@@ -872,7 +890,7 @@ mod tests {
             "ProtectSystem=strict\n",
             "ReadWritePaths=/etc /var/lib/atlas-cm /var/log /run\n",
             "ProtectHome=yes\n",
-            "RestrictAddressFamilies=AF_UNIX AF_NETLINK\n",
+            "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n",
             "NoNewPrivileges=yes\n",
         ] {
             assert!(u.contains(want), "missing {want:?}");

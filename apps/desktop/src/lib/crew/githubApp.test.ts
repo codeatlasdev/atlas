@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import fixture from "../__fixtures__/crew-github-app.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/crew_github_app.json" with { type: "json" };
 import {
 	clock,
 	installationsSignature,

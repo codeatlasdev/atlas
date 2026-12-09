@@ -3,7 +3,7 @@
 // The fixture is written by the Rust serializer (UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::audit_chain),
 // never by hand.
 import { describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/crew-audit-chain.json" with { type: "json" };
+import fixture from "../../../../../../testdata/crew/crew_audit_chain.json" with { type: "json" };
 import {
 	acceptHistory,
 	applyHead,

@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart';
 
 Map<String, dynamic> _fixture() =>
-    jsonDecode(File('test/fixtures/crew_audit_chain.json').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/crew_audit_chain.json').readAsStringSync())
         as Map<String, dynamic>;
 
 Map<String, dynamic> _answer(

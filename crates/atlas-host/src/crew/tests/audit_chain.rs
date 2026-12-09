@@ -2,11 +2,8 @@
 //! pins a client keeps, `crew_audit_key`, the capability, the phone scopes and the agent's refusal. The chain itself
 //! is tested at the writer (`crew::audit::chain_tests`) and in `atlas_core::audit_chain`.
 //!
-//! Contract with the clients: the real replies are the fixtures `apps/desktop/src/lib/__fixtures__/crew-audit-chain.json`
-//! and `apps/mobile/test/fixtures/crew_audit_chain.json`. Regenerate:
+//! Contract with the clients: the real replies are the fixture `testdata/crew/crew_audit_chain.json`. Regenerate:
 //! `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::audit_chain`.
-
-use std::path::Path;
 
 use atlas_core::audit_chain as ac;
 use serde_json::{Value, json};
@@ -49,22 +46,6 @@ fn pin_values(v: &mut Value, id: &str) {
             }
         }
         _ => {}
-    }
-}
-
-fn write_fixture(live: &Value, paths: &[&str]) {
-    for rel in paths {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../")
-            .join(rel);
-        if std::env::var_os("UPDATE_FIXTURES").is_some() {
-            std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-        }
-        let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-            panic!("{rel} missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::audit_chain")
-        }))
-        .unwrap();
-        assert_eq!(&stored, live, "{rel} changed: rerun with UPDATE_FIXTURES=1");
     }
 }
 
@@ -198,13 +179,7 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
     // Contract: the clients read these replies.
     let mut fixture = json!({"verify": one, "head": head, "key": key});
     pin_values(&mut fixture, &id);
-    write_fixture(
-        &fixture,
-        &[
-            "apps/desktop/src/lib/__fixtures__/crew-audit-chain.json",
-            "apps/mobile/test/fixtures/crew_audit_chain.json",
-        ],
-    );
+    super::contract::check("crew_audit_chain.json", &fixture);
 
     // An agent's own connection reads, verifies and discloses nothing about the record of itself.
     let own = HostClient::connect_dir(&dir, &format!("crewmate:{id}"))

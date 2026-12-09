@@ -1553,13 +1553,25 @@ async fn a_stranger_task_naming_the_owners_pane_is_still_denied() {
 async fn a_tainted_task_naming_the_owners_pane_waits_for_the_owner() {
     let rig = rig("claude", "bypass").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
-    let owners = task(&rig, "t-owner", |_| {}).await;
+    let owners = task(&rig, "t-owner", |t| {
+        t.started_by = Some(crate::crew::policy::Origin::Owner)
+    })
+    .await;
     task(&rig, "t-tainted", |t| {
         t.started_by = Some(crate::crew::policy::Origin::Automatic);
         t.run.taint = Some(crate::crew::store::Taint::no_auto("issue"));
     })
     .await;
     let hub = hub(&rig).await;
+    let auto = crate::crew::approval::classify_pane(
+        &hub,
+        &owners,
+        &json!({"tool_name": "secret.read", "tool_input": {"path": "NPM_TOKEN"}}),
+    );
+    assert!(
+        matches!(auto, crate::crew::approval::Auto::Hold(_)),
+        "{auto:?}"
+    );
     let held = issue_in_background(&hub, &rig.id, &owners, "NPM_TOKEN");
     let ev = rig.wait_pending().await;
     rig.answer(&ev, false, Some("no"), None).await;

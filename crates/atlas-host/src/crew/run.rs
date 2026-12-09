@@ -3,8 +3,8 @@
 //! when it is made and clears it when it is dropped, however the wait ended (an answer, a timeout, a cancel, the
 //! request going away), so no path can leave a task waiting on something that is over.
 
+use super::pane;
 use super::store::{WaitKind, WaitingOn};
-use super::{events, pane};
 use crate::server::Hub;
 
 pub(crate) struct Held<'a> {
@@ -60,6 +60,6 @@ fn write(hub: &Hub, crewmate_id: &str, task_id: &str, f: impl FnOnce(&mut super:
         Ok(())
     });
     if let Ok(Some((t, ()))) = stored {
-        hub.broadcast(events::task(crewmate_id, Some(&t)));
+        hub.broadcast_task(crewmate_id, &t);
     }
 }

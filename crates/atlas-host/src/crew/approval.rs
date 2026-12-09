@@ -43,6 +43,7 @@ use tokio::sync::watch;
 use super::actor::Actor;
 use super::approval_records;
 use super::policy::{self, Effect, Hit, Who};
+use super::run_events::RunEvent;
 use super::store::{Crewmate, Mode, ProjectRef, Task, now_s};
 use super::{events, pane, project};
 use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
@@ -970,6 +971,16 @@ pub(crate) async fn decide(
                 &task_id,
                 crate::crew::store::WaitingOn::approval(&req),
             );
+            hub.crew.runs.emit_for_task(
+                hub,
+                &crewmate_id,
+                &task_id,
+                RunEvent::ApprovalHeld {
+                    req: req.clone(),
+                    tool: tool.clone(),
+                    expires_at,
+                },
+            );
             let wait = hub.agents.wait(prompt, CREWMATE_DECISION_WAIT);
             tokio::pin!(wait);
             // The rule that decided a waiting call by itself when the policy changed under it.
@@ -1073,6 +1084,16 @@ pub(crate) async fn decide(
                         &Actor::of_decision(a.source, Some(&a.by), named),
                         (a.source == "person").then_some(a.hash_bound),
                     );
+                    hub.crew.runs.emit_for_task(
+                        hub,
+                        &crewmate_id,
+                        &task_id,
+                        RunEvent::ApprovalResolved {
+                            req: req.clone(),
+                            decision: if a.allow { "allow" } else { "deny" }.to_string(),
+                            source: a.source.to_string(),
+                        },
+                    );
                     reply = if a.allow {
                         Reply {
                             allow: Some(true),
@@ -1105,6 +1126,16 @@ pub(crate) async fn decide(
                         None,
                     );
                     approval_records::expired(&hub.crew.store, &crewmate_id, &held, "timeout");
+                    hub.crew.runs.emit_for_task(
+                        hub,
+                        &crewmate_id,
+                        &task_id,
+                        RunEvent::ApprovalResolved {
+                            req: req.clone(),
+                            decision: "timeout".to_string(),
+                            source: "none".to_string(),
+                        },
+                    );
                     notify_unanswered(hub, &crewmate_id, &task_id, &tool);
                     reply = Reply::unanswered(
                         "nobody answered the approval request in time (the owner was told). Do not retry the same call: ask the user, or find another way.".into(),

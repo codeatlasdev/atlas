@@ -96,6 +96,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::FsWatch { .. }
         | C::FsUnwatch { .. }
         | C::Info {}
+        | C::PushWants { .. }
         | C::AtlasUpdateCheck {}
         | C::AgentTree { .. }
         | C::AgentHistory { .. }
@@ -139,6 +140,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewServers {}
         | C::CrewCall { .. } => Route::Local,
         C::CrewmateList {}
+        | C::CrewAttention {}
+        | C::CrewRunSince { .. }
         | C::CrewmateCreate { .. }
         | C::CrewmateUpdate { .. }
         | C::CrewmateDelete { .. }

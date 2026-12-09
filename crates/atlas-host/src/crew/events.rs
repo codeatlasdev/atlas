@@ -10,9 +10,10 @@
 //! omission that caused #674 (`crew_paused`, `crew_engine_auth` missing from `push_scope`) cannot
 //! recur.
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::crew::Task;
+use crate::crew::run_events::RunEvent;
 use crate::mobile::Scope;
 
 /// Every event name a crew server broadcasts.
@@ -29,6 +30,10 @@ pub(crate) enum CrewEvent {
     CrewmateApprovalUnanswered,
     /// An engine's sign-in expired (`engine_login::note_task_failure`).
     CrewEngineAuth,
+    /// A typed event of a task's run (`crew::run_events`); pushed only to a connection that asked (`push_wants`).
+    CrewRun,
+    /// What needs a person changed (`crew::attention`); pushed only to a connection that asked.
+    CrewAttention,
 }
 
 impl CrewEvent {
@@ -41,6 +46,8 @@ impl CrewEvent {
             Self::CrewPaused => "crew_paused",
             Self::CrewmateApprovalUnanswered => "crewmate_approval_unanswered",
             Self::CrewEngineAuth => "crew_engine_auth",
+            Self::CrewRun => "crew_run",
+            Self::CrewAttention => "crew_attention",
         }
     }
 
@@ -53,6 +60,8 @@ impl CrewEvent {
             "crew_paused" => Self::CrewPaused,
             "crewmate_approval_unanswered" => Self::CrewmateApprovalUnanswered,
             "crew_engine_auth" => Self::CrewEngineAuth,
+            "crew_run" => Self::CrewRun,
+            "crew_attention" => Self::CrewAttention,
             _ => return None,
         })
     }
@@ -74,6 +83,11 @@ pub(crate) fn crew_event_scope(ev: CrewEvent) -> Option<Scope> {
         CrewEvent::CrewmateApprovalUnanswered => Some(Scope::Read),
         // An engine's sign-in is gone: state only, no tool input. A phone's engine settings row updates.
         CrewEvent::CrewEngineAuth => Some(Scope::Read),
+        // A tool call's start and end, the phase, the final reply: what `crewmate_task` carries at `read`. A held call
+        // is announced by its request id and tool name only: what it is for is `agent_approval`'s, and needs `approve`.
+        CrewEvent::CrewRun => Some(Scope::Read),
+        // A count: the list itself is read with `crew_attention`, which never carries a held call's content either.
+        CrewEvent::CrewAttention => Some(Scope::Read),
     }
 }
 
@@ -131,6 +145,60 @@ pub(crate) fn engine_auth_needs_signin(engine: &str, crewmate: Option<&str>) -> 
     .to_string()
 }
 
+/// The capability a connection must have asked for (`push_wants`) to be pushed `ev`, or `None` when every client gets
+/// it. **Exhaustive**, like [`crew_event_scope`]: a new event is decided here too.
+pub(crate) fn crew_event_cap(ev: CrewEvent) -> Option<&'static str> {
+    match ev {
+        CrewEvent::CrewRun | CrewEvent::CrewAttention => Some(crate::protocol::PUSH_RUN_EVENTS),
+        CrewEvent::CrewmateTask
+        | CrewEvent::CrewmateUpdated
+        | CrewEvent::GroupChanged
+        | CrewEvent::CrewPaused
+        | CrewEvent::CrewmateApprovalUnanswered
+        | CrewEvent::CrewEngineAuth => None,
+    }
+}
+
+/// [`crew_event_cap`] of a push by its wire name.
+pub(crate) fn push_cap(ev: &str) -> Option<&'static str> {
+    CrewEvent::from_name(ev).and_then(crew_event_cap)
+}
+
+/// `{"ev":"crew_run","crewmate_id":…,"task_id":…,"seq":n,"ts":secs,"event":{"type":…}}`: one typed event of a task's
+/// run (`crew::run_events`). `seq` counts the task's events from 1, with no gap; `ts` is unix seconds. Pushed only to
+/// a connection that asked for `crew_run_events`; `crew_run_since` returns the same objects.
+pub(crate) fn run(crewmate_id: &str, task_id: &str, seq: u64, ts: u64, event: &RunEvent) -> Value {
+    json!({
+        "ev": CrewEvent::CrewRun.name(),
+        "crewmate_id": crewmate_id,
+        "task_id": task_id,
+        "seq": seq,
+        "ts": ts,
+        "event": event,
+    })
+}
+
+/// `{"ev":"crew_attention","count":n}`: what needs a person changed, and `n` things do now. Clients read
+/// `crew_attention`. Pushed only to a connection that asked for `crew_run_events`.
+pub(crate) fn attention(count: usize) -> String {
+    json!({"ev": CrewEvent::CrewAttention.name(), "count": count}).to_string()
+}
+
+/// What a push line must say for the attention list to be worth reading again: a task changed (a card parked or
+/// answered, a failure), a held call came or went, a crewmate changed (a budget raised). A substring test on the
+/// compact JSON every builder here and `agents` writes, so the hot path of [`crate::server::Hub::broadcast`] parses
+/// nothing; the test below keeps the patterns equal to what the builders write.
+const MOVES_ATTENTION: [&str; 4] = [
+    r#""ev":"crewmate_task""#,
+    r#""ev":"crewmate_updated""#,
+    r#""ev":"agent_approval""#,
+    r#""ev":"agent_approval_done""#,
+];
+
+pub(crate) fn moves_attention(line: &str) -> bool {
+    MOVES_ATTENTION.iter().any(|p| line.contains(p))
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::Value;
@@ -176,8 +244,76 @@ mod tests {
             CrewEvent::CrewPaused,
             CrewEvent::CrewmateApprovalUnanswered,
             CrewEvent::CrewEngineAuth,
+            CrewEvent::CrewRun,
+            CrewEvent::CrewAttention,
         ] {
             assert_eq!(CrewEvent::from_name(ev.name()), Some(ev), "{ev:?}");
         }
+    }
+
+    /// N2 (#696): both new pushes are read-scoped and gated by the one capability, and a client that never asked
+    /// for it can tell neither of them from a line it has always ignored.
+    #[test]
+    fn run_and_attention_pushes_are_read_scoped_behind_the_run_events_cap() {
+        use super::{crew_event_cap, push_cap};
+        for ev in [CrewEvent::CrewRun, CrewEvent::CrewAttention] {
+            assert_eq!(crew_event_scope(ev), Some(Scope::Read), "{ev:?}");
+            assert_eq!(
+                crew_event_cap(ev),
+                Some(crate::protocol::PUSH_RUN_EVENTS),
+                "{ev:?}"
+            );
+            assert_eq!(push_cap(ev.name()), crew_event_cap(ev));
+            assert_eq!(crate::mobile::push_scope(ev.name()), Some(Scope::Read));
+        }
+        // What every client always got stays uncapped.
+        for ev in [
+            CrewEvent::CrewmateTask,
+            CrewEvent::CrewmateUpdated,
+            CrewEvent::GroupChanged,
+            CrewEvent::CrewPaused,
+            CrewEvent::CrewmateApprovalUnanswered,
+            CrewEvent::CrewEngineAuth,
+        ] {
+            assert_eq!(crew_event_cap(ev), None, "{ev:?}");
+        }
+        // A `crew_run` line has an `event` of its own: it is not a wrapped push, and its scope is the line's. A phone
+        // dropped it as unreadable when `line_scope` expected every `event` to carry an `ev`.
+        let line = super::run(
+            "c1",
+            "t1",
+            1,
+            0,
+            &crate::crew::run_events::RunEvent::Phase { phase: "running" },
+        )
+        .to_string();
+        assert_eq!(crate::mobile::line_scope(&line), Some(Scope::Read));
+        // A phone's relay wraps a crew server's push: the scope of the push inside decides.
+        let wrapped = serde_json::json!({"ev": "crew_event", "server": "h", "event": serde_json::from_str::<Value>(&super::attention(2)).unwrap()});
+        assert_eq!(
+            crate::mobile::line_scope(&wrapped.to_string()),
+            Some(Scope::Read)
+        );
+    }
+
+    /// The substring patterns of [`super::moves_attention`] are what the builders and the agent hub write.
+    #[test]
+    fn moves_attention_matches_what_the_builders_write() {
+        use super::moves_attention;
+        assert!(moves_attention(&super::task("c1", None)));
+        assert!(moves_attention(&super::crewmate_updated("c1")));
+        assert!(moves_attention(
+            &serde_json::json!({"ev": "agent_approval", "pane_key": "crew:c1:t1"}).to_string()
+        ));
+        assert!(moves_attention(
+            &serde_json::json!({"ev": "agent_approval_done", "req": "r"}).to_string()
+        ));
+        assert!(!moves_attention(&super::crew_paused(true)));
+        assert!(!moves_attention(&super::attention(1)));
+        // A prompt that quotes the pattern is escaped in the JSON, so it never matches.
+        let task = crate::crew::Task::new("t", r#"{"ev":"crewmate_task"}"#);
+        assert!(!moves_attention(
+            &serde_json::json!({"ev": "group_changed", "note": task.prompt}).to_string()
+        ));
     }
 }

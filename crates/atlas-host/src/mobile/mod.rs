@@ -482,11 +482,13 @@ pub fn line_scope(line: &str) -> Option<Scope> {
     struct Ev<'a> {
         #[serde(borrow)]
         ev: std::borrow::Cow<'a, str>,
+        // Only a `crew_event` wraps a push in it; `crew_run` has an `event` of its own (a typed run event).
         #[serde(default)]
         event: Option<Inner>,
     }
     #[derive(serde::Deserialize)]
     struct Inner {
+        #[serde(default)]
         ev: String,
     }
     let e = serde_json::from_str::<Ev>(line).ok()?;
@@ -540,6 +542,11 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::PtyWrite { .. } | C::PtySignal { .. } => Scope::TermWrite,
         C::CrewmateList {}
         | C::CrewmateTasks { .. }
+        // The attention list names a held call by request id and tool, never what it is for; the run events of a task
+        // are what `crewmate_task` carries, and `push_wants` only chooses which pushes this connection gets (#696).
+        | C::CrewAttention {}
+        | C::CrewRunSince { .. }
+        | C::PushWants { .. }
         | C::CrewmateMemory { .. }
         // The bytes of an image sent with a task: reading what the thread shows.
         | C::CrewmateAttachment { .. } => Scope::Read,

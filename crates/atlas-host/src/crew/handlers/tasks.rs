@@ -345,7 +345,7 @@ fn answer_action_card(
                 Ok(())
             })?
             .ok_or_else(|| NOT_WAITING.to_string())?;
-        hub.broadcast(events::task(id, Some(&ended)));
+        hub.broadcast_task(id, &ended);
         return Ok(());
     }
     // Images only mean something on a card that can be retried.

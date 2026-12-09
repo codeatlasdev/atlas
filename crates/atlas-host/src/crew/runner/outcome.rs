@@ -7,8 +7,8 @@ use std::time::Duration;
 use super::TASK_TIMEOUT;
 use super::action::visible_reply;
 use super::reporting;
+use crate::crew::now_s;
 use crate::crew::store::{CrewStore, Crewmate, Outcome, Step, Task, TaskState};
-use crate::crew::{events, now_s};
 use crate::pty::Session;
 use crate::server::Hub;
 
@@ -339,7 +339,7 @@ fn cancelled_in_store(hub: &Hub, crewmate_id: &str, task_id: &str) -> Option<Tas
 }
 
 pub(super) fn broadcast_task(hub: &Hub, crewmate_id: &str, task: &Task) {
-    hub.broadcast(events::task(crewmate_id, Some(task)));
+    hub.broadcast_task(crewmate_id, task);
 }
 
 pub(super) fn update_task(

@@ -17,6 +17,8 @@
 //! | `uigate`    | the `ui_gate` tool: plan per change, rerun only failures, regression replay |
 //! | `schedule`  | cron parsing and time zones: the one reading of a schedule                  |
 //! | `events`    | the push events broadcast to clients                                        |
+//! | `run_events` | typed events of a task's run (tool calls, approvals, phase, reply), numbered, stored, behind a capability (N2) |
+//! | `attention` | `crew_attention`: what needs a person across every crewmate, oldest first    |
 //! | `pane`      | the `crew:<crewmate>:<task>` pane key                                       |
 //! | `project`   | Git/path project checkout                                                   |
 //! | `profile`   | project profiles: `.atlas/crew.yaml`, policy templates, toolchain check     |
@@ -33,6 +35,7 @@ pub(crate) mod actor;
 pub(crate) mod approval;
 pub(crate) mod approval_records;
 pub(crate) mod attachments;
+pub(crate) mod attention;
 pub(crate) mod audit;
 pub(crate) mod budget;
 pub mod capture;
@@ -62,6 +65,7 @@ pub(crate) mod project;
 pub(crate) mod push;
 pub mod relay;
 pub(crate) mod run;
+pub(crate) mod run_events;
 pub(crate) mod runner;
 pub(crate) mod schedule;
 pub mod spawn;
@@ -324,6 +328,13 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             limit,
         } => t::attachment(hub, id, task, name, offset, limit),
         HostCmd::CrewmateTasks { id, limit } => t::tasks(hub, id, limit),
+        HostCmd::CrewAttention {} => Ok(attention::read(hub)),
+        HostCmd::CrewRunSince {
+            id,
+            task,
+            seq,
+            limit,
+        } => run_events::since(hub, &id, &task, seq, limit),
         HostCmd::CrewmateCancel {
             id,
             task,

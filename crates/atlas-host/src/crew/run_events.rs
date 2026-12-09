@@ -1,0 +1,329 @@
+//! Typed events of a task's run (N2 of the crew roadmap, #696): what `crewmate_task` could only say by sending the whole
+//! task again, one event at a time, each with a number.
+//!
+//! ```text
+//! {"ev":"crew_run","crewmate_id":"c1","task_id":"t1","seq":3,"ts":1700000000,
+//!  "event":{"type":"tool_started","call_id":"toolu_01","tool":"Bash","summary":"cargo test -p atlas-host"}}
+//! ```
+//!
+//! | `event.type`        | fields                                                       | when                               |
+//! |---------------------|--------------------------------------------------------------|------------------------------------|
+//! | `tool_started`      | `call_id`, `tool`, `summary`                                 | a call is about to run             |
+//! | `tool_ended`        | `call_id`, `tool`, `ok`, `duration_ms`, `summary`           | it ended                           |
+//! | `approval_held`     | `req`, `tool`, `expires_at`                                  | a call waits for a person          |
+//! | `approval_resolved` | `req`, `decision` (`allow`, `deny`, `timeout`), `source`     | it was answered, or nobody did     |
+//! | `phase`             | `phase`: `queued`, `running`, `waiting`, `done`, `failed`, `cancelled` | the task's phase changed |
+//! | `text`              | `text`                                                       | the final reply, once, as it settles |
+//!
+//! * **One feed.** A tool call arrives from [`journal::feed`](crate::crew::journal::feed), the one place a terminal
+//!   agent's hooks and a headless engine's stream both pass, and so reads the same for every engine: `call_id` is the
+//!   engine's own (hostd makes one for a stream that has none), `ok` is `null` when the engine does not say how a call
+//!   ended (a hook that reports only that it ended), `duration_ms` is `null` for a call first heard of at its end. A
+//!   phase or a reply comes from the task itself, at the one place a task's change is broadcast
+//!   ([`Hub::broadcast_task`](crate::server::Hub::broadcast_task)).
+//! * **Never the call itself.** `summary` is one line of at most 80 characters (the command, the path), the crewmate's
+//!   secrets scrubbed first; the call's input never travels, and a held call is named by its request id and its tool
+//!   only. What a held call is for is `agent_approval`, which needs the `approve` scope.
+//! * **`seq`** counts a task's events from 1 with no gap, across a restart of hostd. A client that sees a number it
+//!   does not expect reads `crew_run_since {id, task, seq}`: the events after `seq` as they were pushed, at most 500
+//!   (`more` says there are others), from `runs/<task>.events.jsonl`, which stops growing at 512 KiB: past it events are
+//!   still pushed and `crew_run_since` says `truncated`, and a client reads the task (`crewmate_tasks`) instead.
+//! * **Behind a capability.** Only a connection that asked with `push_wants {caps: ["crew_run_events"]}` is pushed
+//!   them: a client from before this existed sees exactly the pushes it always did.
+
+use std::collections::HashMap;
+
+use parking_lot::Mutex;
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use super::events;
+use super::store::{Task, TaskState, now_s};
+use crate::protocol::PUSH_RUN_EVENTS;
+use crate::server::Hub;
+
+/// The longest a `summary` is, in characters.
+pub(crate) const MAX_SUMMARY: usize = 80;
+/// The longest final reply an event carries, in characters.
+pub(crate) const MAX_TEXT: usize = 2000;
+/// How many events `crew_run_since` returns when the client names no limit.
+const DEFAULT_PAGE: usize = 200;
+/// The most events one `crew_run_since` returns.
+const MAX_PAGE: usize = 500;
+/// How many tasks the in-memory counters hold before the settled ones are dropped (they are read back from the file).
+const KEEP: usize = 4096;
+
+/// One event of a task's run. Serialized as `{"type": ..., ...}`: the `event` of a `crew_run` push.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum RunEvent {
+    ToolStarted {
+        call_id: String,
+        tool: String,
+        summary: Option<String>,
+    },
+    ToolEnded {
+        call_id: String,
+        tool: String,
+        /// `null`: the engine did not say how the call ended.
+        ok: Option<bool>,
+        /// `null`: the start was not seen.
+        duration_ms: Option<u64>,
+        summary: Option<String>,
+    },
+    ApprovalHeld {
+        req: String,
+        tool: String,
+        /// Unix seconds: when a call nobody answered is denied.
+        expires_at: u64,
+    },
+    ApprovalResolved {
+        req: String,
+        /// `allow`, `deny` or `timeout`.
+        decision: String,
+        /// Who decided: `person`, `policy`, `mode`, `grant` (the audit's `source`); `none` for a timeout.
+        source: String,
+    },
+    Phase {
+        phase: &'static str,
+    },
+    Text {
+        text: String,
+    },
+}
+
+/// The phases of a task that are over.
+fn settled(phase: &str) -> bool {
+    matches!(phase, "done" | "failed" | "cancelled")
+}
+
+/// The phase a task is in: what a client shows beside it. `waiting`: parked on a card, or held on a call or a question.
+pub(crate) fn phase_of(t: &Task) -> &'static str {
+    match t.state {
+        TaskState::Queued => "queued",
+        TaskState::Running if t.run.waiting_on.is_some() => "waiting",
+        TaskState::Running => "running",
+        TaskState::WaitingAction => "waiting",
+        TaskState::Done => "done",
+        TaskState::Failed => "failed",
+        TaskState::Cancelled => "cancelled",
+    }
+}
+
+#[derive(Default)]
+struct State {
+    /// The newest `seq` of each task that has events in this process.
+    seq: HashMap<String, u64>,
+    /// The last phase pushed for each task.
+    phase: HashMap<String, &'static str>,
+}
+
+/// The writer: numbers a task's events, stores each, and pushes it to the connections that asked.
+#[derive(Default)]
+pub(crate) struct RunLog {
+    state: Mutex<State>,
+}
+
+impl RunLog {
+    /// Push and store `event` of `task` as its next. The task is one `crewmate_id` has: a caller checks it (a pane key
+    /// is the agent's own word).
+    pub(crate) fn emit(&self, hub: &Hub, crewmate_id: &str, task_id: &str, event: RunEvent) {
+        // Under the lock from the number to the push: two events of a task never swap on the wire.
+        let mut st = self.state.lock();
+        if st.seq.len() > KEEP {
+            // The numbers of tasks that ended are in their files; a task that still runs is read back on its next event.
+            let phases = std::mem::take(&mut st.phase);
+            st.phase = phases.into_iter().filter(|(_, p)| !settled(p)).collect();
+            st.seq.clear();
+        }
+        let last = match st.seq.get(task_id) {
+            Some(n) => *n,
+            None => last_stored(hub, crewmate_id, task_id),
+        };
+        let seq = last + 1;
+        let line = events::run(crewmate_id, task_id, seq, now_s(), &event).to_string();
+        if let Err(e) = hub.crew.store.append_run_event(crewmate_id, task_id, &line) {
+            // The history must not stop the work it describes, but it must not fail silently either.
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: crewmate {crewmate_id} task {task_id}: cannot store a run event: {e}"
+            );
+        }
+        st.seq.insert(task_id.to_string(), seq);
+        hub.broadcast_cap(PUSH_RUN_EVENTS, line);
+    }
+
+    /// [`emit`](Self::emit) for a task named by a pane key, which is the agent's own word: only a task `crewmate_id`
+    /// has gets events.
+    pub(crate) fn emit_for_task(
+        &self,
+        hub: &Hub,
+        crewmate_id: &str,
+        task_id: &str,
+        event: RunEvent,
+    ) {
+        if hub.crew.store.task(crewmate_id, task_id).is_some() {
+            self.emit(hub, crewmate_id, task_id, event);
+        }
+    }
+
+    /// A task of `crewmate_id` was broadcast: push its phase when it changed, and its final reply when it just ended.
+    pub(crate) fn observe(&self, hub: &Hub, crewmate_id: &str, task: &Task) {
+        let phase = phase_of(task);
+        {
+            let mut st = self.state.lock();
+            if st.phase.get(task.id.as_str()) == Some(&phase) {
+                return;
+            }
+            st.phase.insert(task.id.clone(), phase);
+        }
+        // The reply before the end it belongs to: a client that sees `done` has the whole run.
+        if task.state == TaskState::Done
+            && let Some(reply) = task
+                .reply
+                .as_deref()
+                .or(task.result.as_deref())
+                .filter(|r| !r.trim().is_empty())
+        {
+            let text: String = reply.chars().take(MAX_TEXT).collect();
+            self.emit(hub, crewmate_id, &task.id, RunEvent::Text { text });
+        }
+        self.emit(hub, crewmate_id, &task.id, RunEvent::Phase { phase });
+    }
+
+    /// The newest number a task has, stored or not yet.
+    fn newest(&self, hub: &Hub, crewmate_id: &str, task_id: &str) -> u64 {
+        match self.state.lock().seq.get(task_id) {
+            Some(n) => *n,
+            None => last_stored(hub, crewmate_id, task_id),
+        }
+    }
+}
+
+/// The newest `seq` in a task's file; 0 for a task with none.
+fn last_stored(hub: &Hub, crewmate_id: &str, task_id: &str) -> u64 {
+    hub.crew
+        .store
+        .read_run_events(crewmate_id, task_id)
+        .0
+        .iter()
+        .rev()
+        .find_map(|l| serde_json::from_str::<Value>(l).ok()?["seq"].as_u64())
+        .unwrap_or(0)
+}
+
+/// `CrewRunSince`: the events of a task after `seq`, as they were pushed.
+pub(crate) fn since(
+    hub: &Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    seq: u64,
+    limit: Option<usize>,
+) -> Result<Value, String> {
+    if hub.crew.store.task(crewmate_id, task_id).is_none() {
+        return Err(format!("task {task_id} not found"));
+    }
+    let limit = limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
+    let (lines, full) = hub.crew.store.read_run_events(crewmate_id, task_id);
+    let mut events = vec![];
+    let mut more = false;
+    for v in lines
+        .iter()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+    {
+        if v["seq"].as_u64().is_none_or(|s| s <= seq) {
+            continue;
+        }
+        if events.len() < limit {
+            events.push(v);
+        } else {
+            more = true;
+            break;
+        }
+    }
+    Ok(json!({
+        "events": events,
+        "last_seq": hub.crew.runs.newest(hub, crewmate_id, task_id),
+        "more": more,
+        "truncated": full,
+    }))
+}
+
+/// What a call is for, in a line a person reads: its command or its path, never the call. The first string of the
+/// input that names the target (`command`, `file_path`, ...), else the first string it has.
+pub(crate) fn target_of(input: &Value) -> Option<String> {
+    const KEYS: [&str; 7] = [
+        "command",
+        "cmd",
+        "file_path",
+        "path",
+        "pattern",
+        "url",
+        "query",
+    ];
+    let m = input.as_object()?;
+    KEYS.iter()
+        .find_map(|k| m.get(*k).and_then(Value::as_str))
+        .or_else(|| m.values().find_map(Value::as_str))
+        .map(str::to_string)
+}
+
+/// The `summary` of a call: [`target_of`], the crewmate's secrets scrubbed from all of it before it is cut (a secret
+/// cut at the limit would no longer match what is scrubbed), one line, at most [`MAX_SUMMARY`] characters.
+pub(crate) fn summary(hub: &Hub, crewmate_id: &str, input: &Value) -> Option<String> {
+    let target = target_of(input)?;
+    let scrubbed = hub.crew.audit.scrubbed(crewmate_id, &target);
+    let one: String = scrubbed
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let one: String = one.trim().chars().take(MAX_SUMMARY).collect();
+    (!one.is_empty()).then_some(one)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn the_target_is_the_command_or_the_path_before_any_other_string() {
+        // Alphabetical or insertion order: the same answer.
+        let call = json!({"description": "List files", "command": "ls -1"});
+        assert_eq!(target_of(&call).as_deref(), Some("ls -1"));
+        let edit = json!({"new_string": "fn main() {}", "file_path": "src/lib.rs"});
+        assert_eq!(target_of(&edit).as_deref(), Some("src/lib.rs"));
+        // No known key: the first string; none at all: nothing.
+        assert_eq!(
+            target_of(&json!({"service": "api", "n": 3})).as_deref(),
+            Some("api")
+        );
+        assert_eq!(target_of(&json!({"n": 3})), None);
+        assert_eq!(target_of(&Value::Null), None);
+    }
+
+    #[test]
+    fn a_phase_is_waiting_while_a_task_holds_on_a_card_a_call_or_a_question() {
+        use crate::crew::store::WaitingOn;
+        let mut t = Task::new("test", "p");
+        assert_eq!(phase_of(&t), "queued");
+        t.state = TaskState::Running;
+        assert_eq!(phase_of(&t), "running");
+        t.run.waiting_on = Some(WaitingOn::approval("r1"));
+        assert_eq!(phase_of(&t), "waiting");
+        t.run.waiting_on = None;
+        t.state = TaskState::WaitingAction;
+        assert_eq!(phase_of(&t), "waiting");
+        for (state, phase) in [
+            (TaskState::Done, "done"),
+            (TaskState::Failed, "failed"),
+            (TaskState::Cancelled, "cancelled"),
+        ] {
+            t.state = state;
+            assert_eq!(phase_of(&t), phase);
+            assert!(settled(phase));
+        }
+        assert!(!settled("running") && !settled("waiting") && !settled("queued"));
+    }
+}

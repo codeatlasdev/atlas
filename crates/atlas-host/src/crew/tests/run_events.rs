@@ -84,6 +84,54 @@ fn seqs(evs: &[Value]) -> Vec<u64> {
     evs.iter().map(|e| e["seq"].as_u64().unwrap()).collect()
 }
 
+/// `live` as the clients' fixture holds it: what changes from run to run (ids, the clock, how long a call took) is
+/// pinned, the shape is what the producer wrote. `UPDATE_FIXTURES=1` rewrites the file; the files are read by the
+/// desktop's and the phone's contract tests (`apps/mobile/test/fixtures/`).
+fn fixture(name: &str, live: &Value, ids: &[(&str, &str)]) {
+    let mut text = live.to_string();
+    for (real, pinned) in ids {
+        text = text.replace(real, pinned);
+    }
+    let mut live: Value = serde_json::from_str(&text).unwrap();
+    pin_numbers(&mut live);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/mobile/test/fixtures")
+        .join(name);
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::write(&path, serde_json::to_string_pretty(&live).unwrap() + "\n").unwrap();
+    }
+    let stored: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
+            panic!(
+                "{name} missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::run_events"
+            )
+        }))
+        .unwrap();
+    assert_eq!(
+        &stored, &live,
+        "{name} changed: rerun with UPDATE_FIXTURES=1"
+    );
+}
+
+/// The clock and the durations of a run: the numbers a fixture cannot keep.
+fn pin_numbers(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            for (k, x) in m.iter_mut() {
+                match (k.as_str(), &*x) {
+                    ("ts" | "since", Value::Number(_)) => *x = json!(1_700_000_000u64),
+                    ("duration_ms", Value::Number(_)) => *x = json!(1250),
+                    ("age_s", Value::Number(_)) => *x = json!(42),
+                    ("expires_at", Value::Number(_)) => *x = json!(1_700_001_800u64),
+                    _ => pin_numbers(x),
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(pin_numbers),
+        _ => {}
+    }
+}
+
 // Incident #696: a client was told of a tool call only through `steps` of `crewmate_task`: the whole task again for
 // every step, 80 characters, no id, no status, nothing for a call that failed. A headless claude task now pushes a
 // `tool_started` and a `tool_ended` per call, paired by claude's own id, while it works.
@@ -161,6 +209,11 @@ async fn a_headless_claude_task_pushes_a_typed_event_per_tool_call_while_it_work
     let wire = serde_json::to_string(&all).unwrap();
     assert!(!wire.contains("List a nonexistent directory"), "{wire}");
     assert!(!wire.contains("tool_input"), "{wire}");
+    fixture(
+        "crew_run_headless.json",
+        &json!(all),
+        &[(&id, "crewmate-1"), (&task, "task-1")],
+    );
     crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
     client.call("shutdown", json!({})).await.ok();
 }
@@ -251,6 +304,11 @@ async fn a_terminal_task_pushes_the_same_events_from_its_hooks() {
     );
     let texts: Vec<&Value> = evs.iter().filter(|e| kind(e) == "text").collect();
     assert_eq!(texts[0]["event"]["text"], "all green");
+    fixture(
+        "crew_run_terminal.json",
+        &json!(evs),
+        &[(&ran.id, "crewmate-1"), (&ran.task, "task-1")],
+    );
     ran.client.call("shutdown", json!({})).await.ok();
 }
 
@@ -282,6 +340,11 @@ async fn crew_run_since_returns_what_a_client_missed_bounded_and_across_a_restar
     assert_eq!(page["more"], true);
     assert_eq!(page["last_seq"], all.len(), "the newest, not the page's");
 
+    fixture(
+        "crew_run_since.json",
+        &page,
+        &[(id, "crewmate-1"), (task, "task-1")],
+    );
     let nothing = since(all.len() as u64, None).await.unwrap();
     assert_eq!(nothing["events"], json!([]));
     assert_eq!(nothing["last_seq"], all.len());
@@ -289,7 +352,10 @@ async fn crew_run_since_returns_what_a_client_missed_bounded_and_across_a_restar
     // A task this crewmate does not have is an error, never an empty history.
     let err = ran
         .client
-        .call("crew_run_since", json!({"id": id, "task": "nope", "seq": 0}))
+        .call(
+            "crew_run_since",
+            json!({"id": id, "task": "nope", "seq": 0}),
+        )
         .await;
     assert!(err.is_err(), "{err:?}");
 
@@ -359,9 +425,15 @@ async fn a_client_that_did_not_ask_gets_the_pushes_it_always_got() {
     assert!(!tasks(&old_all).is_empty(), "{old_all:#?}");
     assert_eq!(tasks(&old_all), tasks(&new_all), "the same task pushes");
     for e in tasks(&old_all) {
-        let mut keys: Vec<&str> = e.as_object().unwrap().keys().map(String::as_str).collect();
-        keys.sort_unstable();
-        assert_eq!(keys, ["crewmate_id", "ev", "task"], "{e}");
+        // The task itself, or none when the client is to read `crewmate_tasks`: never a key of this change.
+        let extra: Vec<&str> = e
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .filter(|k| !["crewmate_id", "ev", "task"].contains(k))
+            .collect();
+        assert!(extra.is_empty(), "{e}");
     }
     crate::crew::runner::set_test_agent_bin(None);
     new.call("shutdown", json!({})).await.ok();
@@ -382,6 +454,7 @@ async fn a_held_call_pushes_approval_held_and_resolved_with_no_content() {
     let (call, ev) = rig
         .held("t1", "Bash", bash("cargo test --no-fail-fast SECRET-ARG"))
         .await;
+    let req1 = ev["req"].as_str().unwrap().to_string();
     let held = run_events(&mut events, "t1", |e| kind(e) == "approval_held").await;
     let held = held.last().unwrap();
     assert_eq!(held["crewmate_id"], rig.id.as_str());
@@ -402,7 +475,10 @@ async fn a_held_call_pushes_approval_held_and_resolved_with_no_content() {
     );
     for e in [held, resolved] {
         let wire = e.to_string();
-        assert!(!wire.contains("SECRET-ARG") && !wire.contains("cargo test"), "{wire}");
+        assert!(
+            !wire.contains("SECRET-ARG") && !wire.contains("cargo test"),
+            "{wire}"
+        );
     }
 
     // The same call denied.
@@ -414,6 +490,22 @@ async fn a_held_call_pushes_approval_held_and_resolved_with_no_content() {
     })
     .await;
     assert_eq!(done.last().unwrap()["event"]["decision"], "deny");
+    let req2 = ev["req"].as_str().unwrap().to_string();
+    let all: Vec<Value> = [held, resolved]
+        .into_iter()
+        .chain(done.iter())
+        .cloned()
+        .collect();
+    fixture(
+        "crew_run_approval.json",
+        &json!(all),
+        &[
+            (&rig.id, "crewmate-1"),
+            ("\"t1\"", "\"task-1\""),
+            (&req1, "req-1"),
+            (&req2, "req-2"),
+        ],
+    );
 }
 
 /// A phone paired with `client`'s daemon, limited to `scopes`.
@@ -447,9 +539,7 @@ async fn a_read_phone_gets_run_events_once_it_asks_and_never_the_held_call() {
     let mut phone = phone_with(&rig.client, &["read"]).await;
 
     // Not asked: a held call pushes it nothing of the new events.
-    let (call, ev) = rig
-        .held("t1", "Bash", bash("cargo test SECRET-ARG"))
-        .await;
+    let (call, ev) = rig.held("t1", "Bash", bash("cargo test SECRET-ARG")).await;
     let before = phone.pushes(500).await;
     assert!(
         before.iter().all(|p| p["ev"] != "crew_run"),
@@ -465,7 +555,9 @@ async fn a_read_phone_gets_run_events_once_it_asks_and_never_the_held_call() {
     assert_eq!(r["ok"], true, "{r}");
     let (call, ev) = rig.held("t1", "Bash", bash("cargo build SECRET-ARG")).await;
     let pushed = phone
-        .pushes_until(10_000, |p| p["ev"] == "crew_run" && kind(p) == "approval_held")
+        .pushes_until(10_000, |p| {
+            p["ev"] == "crew_run" && kind(p) == "approval_held"
+        })
         .await;
     let held = pushed.last().unwrap();
     assert_eq!(held["ev"], "crew_run", "{pushed:#?}");
@@ -475,7 +567,9 @@ async fn a_read_phone_gets_run_events_once_it_asks_and_never_the_held_call() {
         "a phone that may not approve is never pushed the call: {pushed:#?}"
     );
     assert!(
-        !serde_json::to_string(&pushed).unwrap().contains("SECRET-ARG"),
+        !serde_json::to_string(&pushed)
+            .unwrap()
+            .contains("SECRET-ARG"),
         "{pushed:#?}"
     );
     rig.answer(&ev, true, None, None).await;
@@ -598,7 +692,9 @@ async fn the_attention_list_is_oldest_first_across_crewmates_and_clears_when_ans
     let card_task = v["task"]["id"].as_str().unwrap().to_string();
     let list = attention_of(&rig.client, 2).await;
     assert_eq!(
-        list.iter().map(|e| e["kind"].as_str().unwrap()).collect::<Vec<_>>(),
+        list.iter()
+            .map(|e| e["kind"].as_str().unwrap())
+            .collect::<Vec<_>>(),
         ["approval", "card"],
         "the call has waited longer: {list:#?}"
     );
@@ -613,6 +709,17 @@ async fn the_attention_list_is_oldest_first_across_crewmates_and_clears_when_ans
         json!({"via": "crewmate_action_answer", "values": ["A", "B"]})
     );
     attention_push(&mut events, 2).await;
+    fixture(
+        "crew_attention_mixed.json",
+        &json!({"entries": list}),
+        &[
+            (&rig.id, "crewmate-1"),
+            (&other, "crewmate-2"),
+            (&card_task, "task-2"),
+            ("\"t1\"", "\"task-1\""),
+            (ev["req"].as_str().unwrap(), "req-1"),
+        ],
+    );
 
     // Answered: it is gone, and the push says how many are left.
     rig.answer(&ev, true, None, None).await;
@@ -716,10 +823,16 @@ async fn every_card_kind_is_listed_with_what_answering_it_means() {
     };
     let act = |values: Value| json!({"via": "crewmate_action_answer", "values": values});
     let input = |i: &str| json!({"via": "crewmate_action_answer", "input": i});
-    assert_eq!(by("connect_github")["answer"], json!({"via": "crew_github_connect_resume"}));
+    assert_eq!(
+        by("connect_github")["answer"],
+        json!({"via": "crew_github_connect_resume"})
+    );
     assert_eq!(by("provide_secret")["answer"], input("secret"));
     assert_eq!(by("input")["answer"], input("text"));
-    assert_eq!(by("choose")["answer"], act(json!(["staging", "production"])));
+    assert_eq!(
+        by("choose")["answer"],
+        act(json!(["staging", "production"]))
+    );
     assert_eq!(by("sign_in_engine")["answer"], act(json!(["done"])));
     assert_eq!(by("add_trigger")["answer"], act(json!(["add", "skip"])));
     assert_eq!(by("refused")["answer"], act(json!(["retry", "override"])));
@@ -737,6 +850,23 @@ async fn every_card_kind_is_listed_with_what_answering_it_means() {
         assert_eq!(e["kind"], "card", "{e}");
         assert_eq!(e["crewmate_name"], "Pat");
     }
+    // Task ids are random and the cards began in the same moment: the fixture is in the order of the kinds, its ids
+    // pinned in that order.
+    let mut list = list;
+    list.sort_by(|a, b| a["action_kind"].as_str().cmp(&b["action_kind"].as_str()));
+    let tasks: Vec<String> = list
+        .iter()
+        .map(|e| e["task_id"].as_str().unwrap().to_string())
+        .collect();
+    let mut ids: Vec<(String, String)> = vec![(id.clone(), "crewmate-1".into())];
+    ids.extend(
+        tasks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t.clone(), format!("task-{}", i + 1))),
+    );
+    let ids: Vec<(&str, &str)> = ids.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    fixture("crew_attention_cards.json", &json!({"entries": list}), &ids);
     client.call("shutdown", json!({})).await.ok();
 }
 
@@ -773,6 +903,11 @@ async fn a_failed_task_is_listed_until_the_crewmate_gets_a_newer_one() {
     assert_eq!(list[0]["task_id"], failed.as_str());
     assert_eq!(list[0]["answer"], json!({"via": "crewmate_task"}));
     attention_push(&mut events, 1).await;
+    fixture(
+        "crew_attention_failed.json",
+        &json!({"entries": list}),
+        &[(&id, "crewmate-1"), (&failed, "task-1")],
+    );
 
     use_agent_bin(&fake_agent(
         tmp.path(),
@@ -785,4 +920,12 @@ async fn a_failed_task_is_listed_until_the_crewmate_gets_a_newer_one() {
     assert_eq!(attention(&client).await, Vec::<Value>::new());
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
+}
+
+// The push that says the list changed is one line the clients read: `{"ev":"crew_attention","count":n}`.
+#[test]
+fn the_attention_push_is_the_line_the_clients_read() {
+    let line: Value = serde_json::from_str(&crate::crew::events::attention(3)).unwrap();
+    assert_eq!(line, json!({"ev": "crew_attention", "count": 3}));
+    fixture("crew_attention_event.json", &line, &[]);
 }

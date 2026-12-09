@@ -93,6 +93,10 @@
       "optional": [],
       "required": []
     },
+    "crew_attention": {
+      "optional": [],
+      "required": []
+    },
     "crew_audit": {
       "optional": [
         "kind",
@@ -198,6 +202,16 @@
     "crew_resume": {
       "optional": [],
       "required": []
+    },
+    "crew_run_since": {
+      "optional": [
+        "limit",
+        "seq"
+      ],
+      "required": [
+        "id",
+        "task"
+      ]
     },
     "crew_servers": {
       "optional": [],
@@ -1023,6 +1037,12 @@
       "required": [
         "token"
       ]
+    },
+    "push_wants": {
+      "optional": [
+        "caps"
+      ],
+      "required": []
     },
     "shutdown": {
       "optional": [],

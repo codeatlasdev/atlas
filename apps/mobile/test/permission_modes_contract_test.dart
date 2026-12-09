@@ -61,7 +61,7 @@ void main() {
       expect(by['crewmate-working']!.mode, PermissionMode.ask);
       expect(by['crewmate-done']!.mode, PermissionMode.bypass);
       expect(by['crewmate-opencode']!.mode, PermissionMode.bypass);
-      expect(by['crewmate-opencode']!.approvalSupported, isFalse);
+      expect(by['crewmate-opencode']!.approvalSupported, isTrue);
     });
 
     test(

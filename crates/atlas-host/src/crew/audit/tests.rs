@@ -16,6 +16,10 @@ fn fx() -> Fx {
     let t = tempfile::tempdir().unwrap();
     let base = t.path().to_path_buf();
     let store = CrewStore::new(&base);
+    // The audit writes under crewmates the crew has, and never makes one's folder.
+    for id in ["c0", "c1", "c2", "c3"] {
+        std::fs::create_dir_all(store.crewmate_dir(id)).unwrap();
+    }
     Fx { _t: t, base, store }
 }
 
@@ -679,6 +683,27 @@ fn the_audit_file_is_owner_only() {
         "mode {:o}",
         m.permissions().mode()
     );
+}
+
+// A pane key is the agent's own word: an audit line for a crewmate the crew does not have, or whose id is a path,
+// makes no folder and leaves nothing behind.
+#[test]
+fn the_audit_never_makes_a_folder_for_an_unknown_crewmate() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    for id in ["nosuchcrewmate", "../escape", "a/b", ""] {
+        a.record(Some(id), "tool_call", json!({"task_id": "t1"}));
+    }
+    let made: Vec<_> = std::fs::read_dir(f.base.join("crew"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(
+        made.len(),
+        4,
+        "only the crewmates the fixture has: {made:?}"
+    );
+    assert!(!f.base.join("escape").exists());
 }
 
 // Memory is traced to the task that changed it, across a restart of hostd: what hostd last saw is on disk, so a

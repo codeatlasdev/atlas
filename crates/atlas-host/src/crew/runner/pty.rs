@@ -73,6 +73,13 @@ pub(super) async fn run_one_pty(hub: &Hub, crewmate: &Crewmate, mut task: Task) 
     // `result` stored with the card, and the answer starts the next run as it would have before.
     let (outcome, steps) = if recovered_wait(&task) {
         (Ok(task.result.clone().unwrap_or_default()), vec![])
+    } else if super::uncertain::before_run(hub, crewmate, &mut task)
+        .await
+        .is_none()
+    {
+        // The calls a restart cut short were not answered (cancelled, or nobody came): the task has ended.
+        triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return;
     } else {
         run_pty_inner(hub, crewmate, &mut task, &full_prompt, &pane_key, &work_dir).await
     };
@@ -184,15 +191,26 @@ async fn run_pty_inner(
     };
     // The agent is told its permission mode first (`crew::approval::fragment`); a terminal agent has no other
     // channel than its prompt, so a mode changed later reaches it with the next task.
+    // A terminal agent starts from the prompt each run and remembers nothing: what the journal says about the external
+    // calls of earlier runs goes after it (`runner::uncertain`), but only on the first run of a resumed task.
+    // A continuation after a card (a second `run_pty_inner`) has no open calls to report and must not mark
+    // calls `checked` on every ATLAS_ACTION card turn.
+    hub.crew.journal.forget(&task.id);
+    let note = if task.resumed {
+        super::uncertain::note_for(hub, crewmate, task, true, &Default::default())
+    } else {
+        String::new()
+    };
     let prompt = format!(
-        "{}{full_prompt}",
+        "{}{full_prompt}{note}",
         crate::crew::approval::prelude(hub, &crewmate.id, pane_key)
     );
     // In tests a fake binary can be injected; production always uses the agent def.
     #[cfg(test)]
     let argv = match TEST_AGENT_BIN.get().filter(|_| ctx.isolated().is_none()) {
-        // An isolated agent is an engine by name, found by the helper in its own directories.
-        Some(bin) => vec![bin],
+        // An isolated agent is an engine by name, found by the helper in its own directories. The fake gets the prompt
+        // as its argument, as the real agent does, so a test can read what the agent was told.
+        Some(bin) => vec![bin, prompt.clone()],
         None => launch_argv(agent_def, crewmate.mode, task, &prompt),
     };
     #[cfg(not(test))]

@@ -124,6 +124,17 @@ impl Audit {
         }
     }
 
+    /// `text` as the audit would store it: the crewmate's secrets and the hook token replaced, capped.
+    pub(crate) fn scrubbed(&self, crewmate: &str, text: &str) -> String {
+        let mut v = Value::String(text.to_string());
+        let secrets = redact::secrets_of(&self.store, crewmate);
+        redact::scrub(&mut v, &secrets, &redact::hook_token(&self.base));
+        match v {
+            Value::String(s) => s,
+            _ => String::new(),
+        }
+    }
+
     /// How many archives a log keeps (the newest); a test makes it small.
     #[cfg(test)]
     pub(crate) fn with_archive_cap(mut self, cap: usize) -> Self {
@@ -177,15 +188,26 @@ impl Audit {
     /// records, but it must not fail silently either.
     pub(crate) fn record(&self, crewmate: Option<&str>, kind: &str, fields: Value) {
         if let Err(e) = self.try_record(crewmate, kind, fields) {
+            // The id is the agent's word when it came from a pane key: shown escaped and capped.
+            let who = crewmate.map_or("the crew".to_string(), |id| {
+                format!("{:?}", id.chars().take(64).collect::<String>())
+            });
             // i18n-ignore: log
-            eprintln!(
-                "atlas crew: audit: cannot record {kind} for {}: {e}",
-                crewmate.unwrap_or("the crew")
-            );
+            eprintln!("atlas crew: audit: cannot record {kind} for {who}: {e}");
         }
     }
 
     fn try_record(&self, crewmate: Option<&str>, kind: &str, fields: Value) -> std::io::Result<()> {
+        // The audit never makes a crewmate's folder: an id that is not one of this crew's crewmates (the pane key
+        // that named it is untrusted) has no entry, and no memory of one is kept either.
+        if let Some(id) = crewmate
+            && !(crate::crew::store::groups::valid_id(id) && self.store.crewmate_dir(id).is_dir())
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "not a crewmate of this crew",
+            ));
+        }
         let path = self.path(crewmate);
         let mut entry = Map::new();
         entry.insert("ts".into(), now_s().into());

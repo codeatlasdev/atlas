@@ -251,20 +251,20 @@ fn protected_push(cmd: &Cmd) -> bool {
 
 /// What `gh api` is asked, read from its words.
 #[derive(Default)]
-struct GhApi {
+pub(crate) struct GhApi {
     /// `-X`, `--method`: the method as written, upper case.
-    method: Option<String>,
+    pub(crate) method: Option<String>,
     /// `-f`, `-F`, `--field`, `--raw-field` (separate, attached, or `=`): `key=value`.
     params: Vec<String>,
     /// `--input`: the body is a file or stdin.
-    input: bool,
+    pub(crate) input: bool,
     /// The endpoint words, query string and fragment cut, with no scheme or host.
     paths: Vec<String>,
-    graphql: bool,
+    pub(crate) graphql: bool,
 }
 
 impl GhApi {
-    fn read(args: &[&str]) -> Self {
+    pub(crate) fn read(args: &[&str]) -> Self {
         let mut api = GhApi {
             graphql: args.first() == Some(&"graphql"),
             ..Self::default()
@@ -302,7 +302,7 @@ impl GhApi {
     }
 
     /// gh sends POST as soon as it has a body, and GET otherwise; an explicit method wins.
-    fn sends(&self) -> bool {
+    pub(crate) fn sends(&self) -> bool {
         match &self.method {
             Some(m) => m != "GET",
             None => self.input || !self.params.is_empty() || self.graphql,
@@ -310,7 +310,7 @@ impl GhApi {
     }
 
     /// The query of a GraphQL call, when it is given inline.
-    fn query(&self) -> Option<&str> {
+    pub(crate) fn query(&self) -> Option<&str> {
         self.params.iter().find_map(|p| p.strip_prefix("query="))
     }
 }
@@ -376,6 +376,28 @@ pub(crate) fn best<'r>(
         let compiled = Compiled::new(rule)?;
         if compiled.applies(ctx) && compiled.matches(&subject) {
             best = Some((scope, rule));
+        }
+    }
+    Ok(best)
+}
+
+/// The class the rules of `rules` that apply and match give the call (`Rule::class`): the highest. `None` when no
+/// rule labels it.
+pub(crate) fn labelled<'r>(
+    rules: impl IntoIterator<Item = &'r Rule>,
+    ctx: &Context,
+    call: &Call,
+) -> Result<Option<crate::crew::journal::Class>, String> {
+    let subject = Subject::new(call);
+    let mut best = None;
+    for rule in rules {
+        let Some(class) = rule.class else { continue };
+        if best.is_some_and(|b| b >= class) {
+            continue;
+        }
+        let compiled = Compiled::new(rule)?;
+        if compiled.applies(ctx) && compiled.matches(&subject) {
+            best = Some(class);
         }
     }
     Ok(best)

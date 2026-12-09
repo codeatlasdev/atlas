@@ -8,6 +8,7 @@ use std::time::Duration;
 use super::TASK_TIMEOUT;
 use super::github::{WaitResult, wait_for_github_connect};
 use super::outcome::{broadcast_task, finish_task, persist, was_cancelled};
+use crate::crew::journal;
 use crate::crew::store::{Crewmate, Task, TaskAction, TaskState, Trigger};
 use crate::crew::triggers;
 use crate::server::Hub;
@@ -60,11 +61,13 @@ pub(crate) fn parse_atlas_action_for(
     }
     if let Ok(action) = serde_json::from_value::<TaskAction>(raw.clone()) {
         // A refusal, or a missing proof, is Atlas's own verdict (`gate`); an agent cannot raise one, least
-        // of all to park itself past the guards or the captures a UI task owes.
+        // of all to park itself past the guards or the captures a UI task owes. Nor the question of what a restart
+        // cut short, which is the journal's (an agent could answer it for itself by asking it).
         if matches!(
             action,
             TaskAction::Refused { .. }
                 | TaskAction::ProveUi { .. }
+                | TaskAction::UncertainCall { .. }
                 | TaskAction::Dropped { .. }
                 | TaskAction::UnattendedEngine { .. }
         ) {
@@ -247,6 +250,39 @@ pub(super) async fn resolve_action(
         }
         // Decided by `unattended::admit`, which waits for it itself.
         TaskAction::UnattendedEngine { .. } => None,
+        // The owner says whether the calls a restart cut short took effect: recorded in the journal, so it is
+        // asked once, and said to the agent.
+        TaskAction::UncertainCall { calls, .. } => {
+            match wait_for_action_answer(hub, crewmate_id, task_id).await {
+                AnswerResult::Answer(a) if a == journal::HAPPENED || a == journal::NOT_HAPPENED => {
+                    let ids: Vec<&str> = calls.iter().map(|c| c.call_id.as_str()).collect();
+                    hub.crew.journal.settle(
+                        &hub.crew.store,
+                        journal::Of {
+                            crewmate: crewmate_id,
+                            task: task_id,
+                        },
+                        &ids,
+                        &a,
+                    );
+                    let list = calls
+                        .iter()
+                        .map(|c| format!("- `{}`", c.summary))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    Some(if a == journal::HAPPENED {
+                        format!(
+                            "The owner confirmed that these calls did take effect; do not repeat them:\n{list}\nContinue."
+                        )
+                    } else {
+                        format!(
+                            "The owner confirmed that these calls did not take effect; you may do them again:\n{list}\nContinue."
+                        )
+                    })
+                }
+                _ => None,
+            }
+        }
         TaskAction::AddTrigger { trigger, .. } => {
             // Validate the trigger before waiting; if invalid, resolve immediately so
             // the agent can correct and retry (no user card is shown for a bad proposal).

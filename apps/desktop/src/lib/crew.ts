@@ -60,6 +60,8 @@ export type TaskAction =
 	| { kind: "add_trigger"; trigger: Trigger["kind"]; prompt: string; reason: string }
 	| { kind: "refused"; reasons: string[] }
 	| { kind: "prove_ui"; reason: string }
+	/** A restart cut short calls that act outside the work tree and nothing can check; the owner answers `happened` or `not_happened`. */
+	| { kind: "uncertain_call"; reason: string; calls: { call_id: string; tool: string; summary: string }[] }
 	/** The task did not start: its engine cannot ask and it is not the owner's (`code` is the stable reason; `reason` English). */
 	| { kind: "unattended_engine"; engine: string; origin: string; code: string; reason: string }
 	/** An automatic start was dropped because the crewmate's queue was full (#690); answered `dismiss`. */

@@ -13,6 +13,7 @@ pub(crate) mod limits;
 mod mode;
 use crate::paths::{self, Loaded};
 
+pub(crate) mod journal;
 pub(crate) mod jsonl;
 mod origin;
 pub(crate) mod receipts;
@@ -360,6 +361,13 @@ pub enum TaskAction {
     ProveUi {
         reason: String,
     },
+    /// A restart stopped the agent inside calls that act outside the work tree and that nothing can check
+    /// (`crew::journal`): the owner says whether they took effect (`happened` or `not_happened`) before the task
+    /// runs again. `reason` is a machine word ([`UNCERTAIN_REASON`]); clients write the sentence.
+    UncertainCall {
+        reason: String,
+        calls: Vec<UncertainCall>,
+    },
     /// The task is not the owner's (`origin`) and its engine cannot ask, so nothing in the policy could hold what it
     /// does (`runner::unattended`, #687). It has not started. The owner allows it with `allow_unattended_engines`
     /// (`crew_policy_set`) and answers `retry`, or cancels the task. `code` is the stable reason clients word
@@ -370,6 +378,17 @@ pub enum TaskAction {
         code: String,
         reason: String,
     },
+}
+
+/// The `reason` of a [`TaskAction::UncertainCall`]: the outcome of an external call is unknown.
+pub const UNCERTAIN_REASON: &str = "outcome_unknown";
+
+/// A call a [`TaskAction::UncertainCall`] asks about: the journal's id for it, the tool, and its command on one line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UncertainCall {
+    pub call_id: String,
+    pub tool: String,
+    pub summary: String,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -730,6 +749,13 @@ impl CrewStore {
             usage_max: USAGE_MAX_BYTES,
             usage_keep: USAGE_KEEP_ROTATED,
         }
+    }
+
+    /// A store whose task log is compacted from `bytes` on (tests: the default is 4 MiB).
+    #[cfg(test)]
+    pub(crate) fn with_compact_min(mut self, bytes: u64) -> Self {
+        self.compact_min = bytes;
+        self
     }
 
     /// This store with isolation set up (`None` leaves every crewmate where it always was).

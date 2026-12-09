@@ -95,7 +95,7 @@ impl fmt::Display for Refused {
                 f.write_str("a task label is 1 to 64 letters, digits, `-`, `_` or `.`")
             }
             Self::BadPeer => {
-                f.write_str("a hook connection is between two IPv4 loopback addresses")
+                f.write_str("a hook connection is between IPv4 loopback or 198.18.0.0/15 addresses")
             }
             Self::TooLarge => f.write_str("message too large"),
         }
@@ -162,17 +162,25 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
             slug_of(user).map(|_| ())
         }
         Request::Git(g) => check_git_in(root, g),
-        Request::PeerTask { peer, local } => (peer.ip().is_loopback()
-            && peer.is_ipv4()
-            && local.ip().is_loopback()
-            && local.is_ipv4())
-        .then_some(())
-        .ok_or(Refused::BadPeer),
+        Request::PeerTask { peer, local } => (hook_address(peer.ip()) && hook_address(local.ip()))
+            .then_some(())
+            .ok_or(Refused::BadPeer),
         Request::Wait { .. }
         | Request::Cwd { .. }
         | Request::MemoryCap
         | Request::Version
         | Request::SetMemoryCap { .. } => Ok(()),
+    }
+}
+
+/// An address a hook connection is between: IPv4 loopback, or an address of the crewmates' own network (`198.18.0.0/15`,
+/// the veth of a crewmate in a network namespace of its own, #980: its agent reaches hostd at the host end of the pair).
+fn hook_address(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback() || (v4.octets()[0] == 198 && matches!(v4.octets()[1], 18 | 19))
+        }
+        std::net::IpAddr::V6(_) => false,
     }
 }
 
@@ -933,6 +941,32 @@ mod tests {
             check(&Request::Reap { user: USER.into() }, MAX_MESSAGE + 1),
             Err(Refused::TooLarge)
         );
+    }
+
+    // #951 with #980: a hook connection is between loopback addresses, or between a crewmate in a network namespace of its
+    // own (`198.18.0.0/15`) and the host end of its pair; nothing else is looked up.
+    #[test]
+    fn a_peer_lookup_is_for_loopback_and_the_crewmate_network_only() {
+        let q = |p: &str, l: &str| Request::PeerTask {
+            peer: p.parse().unwrap(),
+            local: l.parse().unwrap(),
+        };
+        for (p, l) in [
+            ("127.0.0.1:50000", "127.0.0.1:47631"),
+            ("198.18.4.2:50000", "198.18.4.1:47631"),
+            ("198.19.255.2:50000", "198.19.255.1:47631"),
+        ] {
+            assert_eq!(check(&q(p, l), 1), Ok(()), "{p} {l}");
+        }
+        for (p, l) in [
+            ("198.20.0.2:5", "198.18.0.1:47631"),
+            ("198.17.0.2:5", "198.18.0.1:47631"),
+            ("10.0.0.2:5", "198.18.0.1:47631"),
+            ("198.18.0.2:5", "8.8.8.8:47631"),
+            ("[::1]:5", "127.0.0.1:47631"),
+        ] {
+            assert_eq!(check(&q(p, l), 1), Err(Refused::BadPeer), "{p} {l}");
+        }
     }
 
     #[test]

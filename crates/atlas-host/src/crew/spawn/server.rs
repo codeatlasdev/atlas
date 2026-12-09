@@ -1716,18 +1716,23 @@ mod tests {
 
     // A connection that is not between two IPv4 loopback addresses is refused before it is looked up.
     #[test]
-    fn a_hook_connection_must_be_between_ipv4_loopback_addresses() {
+    fn a_hook_connection_must_be_between_loopback_or_crewmate_network_addresses() {
         let r = rig();
         for (peer, local) in [
             ("10.0.0.1:5000", "127.0.0.1:47631"),
             ("127.0.0.1:5000", "192.168.1.2:47631"),
             ("[::1]:5000", "127.0.0.1:47631"),
+            ("198.20.0.2:5000", "198.18.0.1:47631"),
+            ("198.18.0.2:5000", "8.8.8.8:47631"),
         ] {
             let e = r
                 .client
                 .peer_task(peer.parse().unwrap(), local.parse().unwrap())
                 .unwrap_err();
-            assert!(e.to_string().contains("loopback"), "{peer} {local}: {e}");
+            assert!(
+                e.to_string().contains("198.18.0.0/15"),
+                "{peer} {local}: {e}"
+            );
         }
     }
 }

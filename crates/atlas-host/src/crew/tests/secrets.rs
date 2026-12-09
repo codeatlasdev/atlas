@@ -588,69 +588,156 @@ async fn exec_puts_the_value_in_the_commands_environment_only() {
     assert!(std::env::var("TOKEN").is_err());
 }
 
-// A fake engine that asks hostd for a secret (the route `atlas crew secret exec` posts to) and then prints the value
-// in its reply and in a tool call, as a prompt-injected or careless agent would.
+// A fake `claude` that asks hostd for a secret (the route `atlas crew secret exec` posts to) and then prints the value the
+// ways a careless or prompt-injected agent would, in the stream the real engine writes: a tool call that carries it and
+// its result, then a long reply with it (long enough for the reply summary). A prompt with `LEAKFAIL` ends the turn with
+// an error that names it instead. `wait_for` holds the final line back until that file exists.
 fn leaking_engine(dir: &Path, name: &str, wait_for: Option<&Path>) -> PathBuf {
     let hold = wait_for.map_or(String::new(), |f| {
         format!("while [ ! -f \"{}\" ]; do sleep 0.1; done\n", f.display())
     });
     let script = format!(
-        r#"V=$(curl -s -X POST "http://127.0.0.1:$ATLAS_HOOK_PORT/crew/$ATLAS_CREWMATE_ID/secret" \
+        r#"for last; do :; done
+V=$(curl -s -X POST "http://127.0.0.1:$ATLAS_HOOK_PORT/crew/$ATLAS_CREWMATE_ID/secret" \
   -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" -H 'Content-Type: application/json' \
   -d "{{\"pane_key\":\"$ATLAS_PANE_KEY\",\"name\":\"{name}\",\"via\":\"exec\"}}" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
 printf '{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"tu1","name":"Bash","input":{{"command":"echo %s"}}}}]}}}}\n' "$V"
 printf '{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"tu1","content":"%s"}}]}}}}\n' "$V"
-{hold}printf '{{"type":"result","session_id":"s1","result":"the token is %s","is_error":false}}\n' "$V"
+case "$last" in
+  *LEAKFAIL*)
+    printf '{{"type":"result","subtype":"error","is_error":true,"result":"authentication failed for %s","session_id":"s1"}}\n' "$V"
+    exit 0;;
+esac
+PAD=$(printf 'padding words %.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40)
+{hold}printf '{{"type":"result","session_id":"s1","result":"the token is %s %s","is_error":false}}\n' "$V" "$PAD"
 exit 0"#
     );
     fake_agent(dir, "leaking-engine", &script)
 }
 
-// Acceptance of the scrub (#705): a leased value the agent prints is `[secret:NAME]` in the reply a task stores, in its
-// steps, in the audit and in what the clients are sent: the gaps R8 measured (the stored reply and the steps) are closed.
+/// Clears the summarizer override and the per-hostd engine program when the test ends.
+struct Summarizer;
+
+impl Drop for Summarizer {
+    fn drop(&mut self) {
+        crate::crew::runner::set_test_summarizer_bin(None);
+    }
+}
+
+// Acceptance of the scrub (#705): a leased value the agent prints is `[secret:NAME]` in every place a task keeps text
+// that clients, Telegram or another agent read: the stored `result`, `reply`, `reply_full` and `spoken`, the `steps`,
+// the `error` of a failed turn, and the audit's tool calls. Each path is checked on its own, from an engine that prints
+// the value in a tool step, in a long reply (which is summarized) and in a failing turn's error, so a path that skips
+// the scrub fails here by name.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_printed_value_is_redacted_in_the_stored_reply_the_steps_and_the_audit() {
+    let _lock = lock_agent_bin().await;
     let tmp = tempfile::tempdir().unwrap();
-    let _e = Engine::new(&leaking_engine(tmp.path(), "NPM_TOKEN", None)).await;
+    let engine = leaking_engine(tmp.path(), "NPM_TOKEN", None);
+    let summarizer = fake_agent(
+        tmp.path(),
+        "summarizer",
+        "echo 'Short summary of the work.'",
+    );
+    let _reset = Summarizer;
+    crate::crew::runner::set_test_summarizer_bin(Some(&summarizer.to_string_lossy()));
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(Some((
+        "claude".into(),
+        engine.to_string_lossy().into_owned(),
+    )));
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
     let id = headless(&client, "Pat").await;
     set(&client, &id, "NPM_TOKEN", LEASED, None).await;
-
-    let t = client
-        .call(
-            "crewmate_task",
-            json!({"id": id, "prompt": "go", "source": "test"}),
-        )
+    client
+        .call("crew_settings_set", json!({"short_replies": true}))
         .await
         .unwrap();
-    let task_id = t["task"]["id"].as_str().unwrap().to_string();
-    let done = wait_task_state(&client, &id, &task_id, "done", HANG).await;
+
+    let run = |prompt: &'static str, state: &'static str| {
+        let (client, id) = (&client, id.clone());
+        async move {
+            let t = client
+                .call(
+                    "crewmate_task",
+                    json!({"id": id, "prompt": prompt, "source": "test"}),
+                )
+                .await
+                .unwrap();
+            let task_id = t["task"]["id"].as_str().unwrap().to_string();
+            wait_task_state(client, &id, &task_id, state, HANG).await
+        }
+    };
+
+    // A turn that ends well: the tool call, the long reply and its summary.
+    let done = run("go", "done").await;
+    let steps = done["steps"].as_array().cloned().unwrap_or_default();
+    assert!(
+        steps.iter().any(|s| s["text"]
+            .as_str()
+            .unwrap()
+            .contains("echo [secret:NPM_TOKEN]")),
+        "the engine's tool call is a step, with the value scrubbed: {steps:?}"
+    );
+    for (what, text) in [
+        (
+            "a step",
+            steps
+                .iter()
+                .map(|s| s["text"].to_string())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+        ("result", done["result"].to_string()),
+        ("reply", done["reply"].to_string()),
+        ("reply_full", done["reply_full"].to_string()),
+        ("spoken", done["spoken"].to_string()),
+    ] {
+        assert!(
+            !text.contains(LEASED),
+            "{what} holds the leased value: {done}"
+        );
+    }
+    assert!(
+        done["reply_full"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("the token is [secret:NPM_TOKEN]"),
+        "the long reply was summarized and its full text kept scrubbed: {done}"
+    );
+    assert_eq!(done["summarized"], true, "{done}");
+
+    // A turn that fails with the value in the engine's own error.
+    let failed = run("go LEAKFAIL", "failed").await;
+    let error = failed["error"].as_str().unwrap_or_default();
+    assert!(
+        error.contains("[secret:NPM_TOKEN]"),
+        "the error names the secret, not its value: {failed}"
+    );
+    assert!(!failed.to_string().contains(LEASED), "{failed}");
+
+    // What the clients are sent and everything hostd wrote.
     let record = client
         .call("crewmate_tasks", json!({"id": id, "limit": 5}))
         .await
         .unwrap();
-    for text in [done.to_string(), record.to_string()] {
-        assert!(!text.contains(LEASED), "the value reached a reply: {text}");
-    }
-    // The fake engine's whole output is the reply: what it printed is `[secret:NAME]` in `result`, `reply` and `spoken`.
-    for field in ["result", "reply", "spoken"] {
-        let text = done[field].as_str().unwrap_or_default();
-        assert!(
-            text.contains("the token is [secret:NPM_TOKEN]") || field == "spoken",
-            "{field}: {done}"
-        );
-        assert!(!text.contains(LEASED), "{field}: {done}");
-    }
-    // The leased read is in the audit with this very task, and nothing on disk holds the value but its own file.
-    let audit = client
+    assert!(!record.to_string().contains(LEASED), "{record}");
+    let calls = client
+        .call(
+            "crewmate_audit",
+            json!({"id": id, "kind": "tool_call", "limit": 20}),
+        )
+        .await
+        .unwrap();
+    assert!(!calls.to_string().contains(LEASED), "{calls}");
+    let reads = client
         .call(
             "crewmate_audit",
             json!({"id": id, "kind": "secret_read", "limit": 10}),
         )
         .await
         .unwrap();
-    assert_eq!(audit["entries"][0]["task_id"], task_id.as_str(), "{audit}");
+    assert!(reads["entries"].as_array().unwrap().len() >= 2, "{reads}");
     let mut files = vec![];
     fn walk(d: &Path, out: &mut Vec<PathBuf>) {
         for e in std::fs::read_dir(d).unwrap().flatten() {
@@ -1266,23 +1353,7 @@ async fn a_group_secret_keeps_its_mode_description_and_print_flag() {
     );
 }
 
-// ── the contract: Rust → Desktop and Mobile, from the real output ───────────
-
-fn write_fixture(rel: &str, name: &str, live: &Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(rel).join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-        panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::secrets")
-    }))
-    .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
+// ── the contract: Rust → every client (`testdata/crew/`), from the real output ───────────
 
 /// A listing with the times that change pinned, so the same bytes serve both clients.
 fn pin(v: &Value) -> Value {
@@ -1383,16 +1454,7 @@ async fn secrets_fixtures_are_real_payloads() {
     ] {
         assert!(!text.contains(value), "a fixture holds {value}");
     }
-    write_fixture(
-        "../../apps/desktop/src/__fixtures__",
-        "crew_secrets.json",
-        &live,
-    );
-    write_fixture(
-        "../../apps/mobile/test/fixtures",
-        "crew_secrets.json",
-        &live,
-    );
+    super::contract::check("crew_secrets.json", &live);
 }
 
 #[test]

@@ -1,8 +1,8 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 // Secrets as leases (R8, #705): the replies the settings read are the ones a real hostd sent
-// (`src/__fixtures__/crew_secrets.json`, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::secrets`).
+// (`testdata/crew/crew_secrets.json`, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::secrets`).
 import { describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/crew_secrets.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/crew_secrets.json" with { type: "json" };
 import { envRows, isSecretName, parseCrewmateSecrets, parseSecrets } from "./secrets.ts";
 
 describe("what a crewmate sees", () => {

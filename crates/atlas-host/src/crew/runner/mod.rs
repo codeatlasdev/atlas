@@ -49,7 +49,7 @@ pub(crate) use reporting::Live as ReportingLive;
 #[cfg(test)]
 pub(crate) use reporting::branch_to_report;
 pub(crate) use slots::AgentSlots;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 pub(crate) use slots::BUSY as SERVER_BUSY;
 // Only the unix-only crew tests (tests/prepare.rs) set it: a plain cfg(test) re-export is unused on Windows.
 #[cfg(all(test, unix))]
@@ -98,7 +98,7 @@ pub(crate) use action::parse_atlas_action;
 #[cfg(all(test, unix))]
 pub(crate) use testing::{
     TEST_BIN_LOCK, TEST_FORCE_GITHUB_AUTH, TEST_GITHUB_LOGGED_IN, TEST_PAUSE_AFTER_SPAWN,
-    TEST_PAUSE_BEFORE_SPAWN, set_test_agent_bin,
+    TEST_PAUSE_BEFORE_SPAWN, set_test_agent_bin, set_test_summarizer_bin,
 };
 
 /// 2-hour hard timeout per task.

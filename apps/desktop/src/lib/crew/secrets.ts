@@ -2,7 +2,7 @@
  * Secrets as leases (R8, #705), as the settings call them: a secret is `lease` (an agent reads it one operation at a time,
  * audited with its task) or `env` (in the agent's environment, as every secret was before). Hostd sends names and state,
  * never a value; a server from before this change answers `group_secrets` with `names` only and has no
- * `crewmate_secrets`, and the controls then stay hidden. The wire shapes are `apps/desktop/src/__fixtures__/crew_secrets.json`,
+ * `crewmate_secrets`, and the controls then stay hidden. The wire shapes are `testdata/crew/crew_secrets.json`,
  * written by a real hostd (`UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::secrets`).
  */
 import { hostCall } from "#lib/host.ts";

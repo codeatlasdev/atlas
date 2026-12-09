@@ -2,8 +2,8 @@
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
-import voiceFixture from "../../__fixtures__/crew-voice.json" with { type: "json" };
-import fx from "../../__fixtures__/crew-voice-answers.json" with { type: "json" };
+import voiceFixture from "../../../../../../testdata/crew/crew_voice.json" with { type: "json" };
+import fx from "../../../../../../testdata/crew/crew_voice_answers.json" with { type: "json" };
 
 // Voice answers on the real cards (#648). Rule under test: the card only sends the TRANSCRIPT (`agent_approve_voice`,
 // `crewmate_action_answer_voice`); it never calls `agent_approve` / `crewmate_action_answer` on its own from words, and

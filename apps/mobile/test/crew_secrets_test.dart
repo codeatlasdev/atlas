@@ -1,6 +1,6 @@
 // Secrets as leases (R8, #705) on the phone: the lists carry each secret's delivery and state, never a value; the phone can
 // revoke (a group's from the group sheet) and a server from before leases keeps working with names only. The replies are the
-// ones the Rust serializer wrote (test/fixtures/crew_secrets.json, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::secrets`).
+// ones the Rust serializer wrote (testdata/crew/crew_secrets.json, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::secrets`).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -25,11 +25,11 @@ import 'support/fake_permissions.dart';
 const _mac = MacDevice(nodeId: 'demo', name: 'Demo MacBook');
 
 Map<String, dynamic> _fixture() =>
-    jsonDecode(File('test/fixtures/crew_secrets.json').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/crew_secrets.json').readAsStringSync())
         as Map<String, dynamic>;
 
 Map<String, dynamic> _groups() =>
-    jsonDecode(File('test/fixtures/crew_groups.json').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/crew_groups.json').readAsStringSync())
         as Map<String, dynamic>;
 
 /// A crew server that lists the fixture's group secrets and remembers every command it is sent.

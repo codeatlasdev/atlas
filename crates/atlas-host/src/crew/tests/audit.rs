@@ -589,19 +589,7 @@ async fn crewmate_audit_fixture_is_real_payload() {
         e["seq"] = json!(n - i as u64);
         e["ts"] = json!(1_700_000_000 + n - i as u64);
     }
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/desktop/src/__fixtures__/crewmate_audit.json");
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(&path, serde_json::to_string_pretty(&live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
-        "fixture missing — run: UPDATE_FIXTURES=1 cargo test -p atlas-host crewmate_audit_fixture_is_real_payload",
-    ))
-    .unwrap();
-    assert_eq!(
-        stored, live,
-        "crewmate_audit.json changed: rerun with UPDATE_FIXTURES=1"
-    );
+    super::contract::check("crewmate_audit_kinds.json", &live);
 
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();

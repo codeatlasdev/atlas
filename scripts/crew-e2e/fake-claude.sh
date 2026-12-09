@@ -16,6 +16,8 @@
 #                            another crewmate) with the runtime's runner, which scripts/crew-e2e/fake-runner.mjs stands in
 #                            for; answers the probe that runner made of its own process. `E2E_CAPTURE_HOLD <id>` is the same
 #                            and the runner then waits for the script to be done with its proxy
+#   E2E_CAPTURE_REAL <id> <slug> hold|nohold   the same with the REAL runner and Playwright's Chromium, on a page that tries to read
+#                            the other crewmate's secrets.json (scripts/crew-e2e/real-page.mjs); answers the tool's result
 #   E2E_CAPTURE_DENIED       asks `capture` for the host the crewmate's policy denies and for port 22, answers both refusals
 #   E2E_CAPTURE_PAR <id>     three `capture` calls at once for the runner stand-in's `/slow` page (3 s each)
 #   E2E_UIGATE <slug>        writes an atlas.yaml whose `affected.command` touches a file only the crew user could make,
@@ -112,6 +114,23 @@ case "$prompt" in
     wait $pids
     kill "$srv"
     reply "capture-par done"
+    exit 0
+    ;;
+  *E2E_CAPTURE_REAL*)
+    # The REAL capture runner (Playwright's Chromium, installed by `atlas crew browsers install`) on a page of this agent's own
+    # server (real-page.mjs). `E2E_CAPTURE_REAL <other crewmate's id> <its directory slug> hold|nohold`: with `hold` the page keeps
+    # the browser busy until the script has looked at its processes. Answers what the tool returned (its JSON without quotes: `visited:1`, `sandbox:{chromium:true}`, or the error).
+    set -- $(printf '%s\n' "$prompt" | tr ' ' '\n' | grep -A3 -x E2E_CAPTURE_REAL | tail -n +2)
+    rm -f "$HOME/e2e-real-held" "$HOME/e2e-real-go" "$HOME/e2e-real-report.json"
+    node /usr/local/lib/atlas-crew/e2e-real-page.mjs 47777 "$1" "$2" "$3" &
+    srv=$!
+    for _ in $(seq 25); do grep -q ':BAA1 00000000:0000 0A' /proc/net/tcp && break; sleep 0.2; done
+    got=$(curl -s -m 280 -X POST -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" -H 'Content-Type: application/json' \
+      -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"args\":{\"url\":\"http://127.0.0.1:47777/\",\"engines\":[\"chromium\"],\"widths\":[390],\"themes\":[\"light\"]}}" \
+      "http://127.0.0.1:$ATLAS_HOOK_PORT/crew/$ATLAS_CREWMATE_ID/capture" |
+      tr -d '"\\\n' | cut -c1-900)
+    kill "$srv"
+    reply "capture-real $got"
     exit 0
     ;;
   *E2E_CAPTURE_AS*|*E2E_CAPTURE_HOLD*)

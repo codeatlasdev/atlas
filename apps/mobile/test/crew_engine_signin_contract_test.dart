@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 
 Map<String, dynamic> _fixture(String name) =>
-    jsonDecode(File('test/fixtures/$name').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
         as Map<String, dynamic>;
 
 void main() {

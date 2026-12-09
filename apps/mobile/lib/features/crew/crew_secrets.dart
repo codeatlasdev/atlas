@@ -1,6 +1,6 @@
 /// Secrets as leases (R8, #705) on the phone: a crewmate's or a group's secrets with how an agent gets each (a lease it
 /// reads one command at a time, or the environment) and whether the owner revoked it. The server sends names and state,
-/// never a value (`test/fixtures/crew_secrets.json`, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::secrets`).
+/// never a value (`testdata/crew/crew_secrets.json`, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::secrets`).
 /// The phone may revoke (`Act`); restoring and moving a secret to the environment are the owner's, at the computer.
 library;
 

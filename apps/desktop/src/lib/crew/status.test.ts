@@ -8,7 +8,7 @@ import { normalizeCrewmate } from "./wire.ts";
 // The real `crewmate_list` reply, written by hostd's own test (UPDATE_FIXTURES=1 cargo test -p atlas-host
 // crewmate_list_json_contract): one crewmate paused, one archived, the rest active.
 const real = JSON.parse(
-	readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures/crewmate_list.json"), "utf8"),
+	readFileSync(join(import.meta.dir, "../../../../../testdata/crew/crewmate_list.json"), "utf8"),
 );
 
 const base = { id: "c1", name: "Nami", role: "", agent: "omp", approval: "ask", state: "idle", queued: 0 };

@@ -11,7 +11,7 @@ import 'package:atlas_mobile/features/crew/chat/action_card.dart';
 import 'support/demo_harness.dart';
 
 // The card of a task a restart cut short in the middle of calls that act outside its work tree (D2 of the crew
-// roadmap). The action is the real Rust `TaskAction` (test/fixtures/task_actions.json).
+// roadmap). The action is the real Rust `TaskAction` (testdata/crew/task_actions.json).
 void main() {
   const mac = MacDevice(nodeId: 'demo', name: 'Demo MacBook');
 
@@ -19,7 +19,7 @@ void main() {
     'the card lists each command and offers both answers and a cancel',
     (t) async {
       final all = jsonDecode(
-        File('test/fixtures/task_actions.json').readAsStringSync(),
+        File('../../testdata/crew/task_actions.json').readAsStringSync(),
       ) as List;
       final action = (all.firstWhere(
         (e) => e['kind'] == 'uncertain_call',

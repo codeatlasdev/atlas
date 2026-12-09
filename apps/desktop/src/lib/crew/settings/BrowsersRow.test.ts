@@ -2,7 +2,7 @@
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
-import fixture from "../../../__fixtures__/crew_browsers_status.json" with { type: "json" };
+import fixture from "../../../../../../testdata/crew/crew_browsers_status.json" with { type: "json" };
 
 // A crew server's settings row for the capture browsers, against the real `BrowsersRow` and `CrewBrowsers`. Only the
 // Tauri boundary is stubbed: `crew_browsers_status` answers what the Rust command serialized for the REAL output of

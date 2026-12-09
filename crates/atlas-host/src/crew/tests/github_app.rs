@@ -419,3 +419,34 @@ exit 0"#,
     );
     assert!(!audit.contains("ghs_"));
 }
+
+// Contract with both apps (`testdata/crew/crew_github_status.json`): what `crew_github_status` answers over the wire for a
+// server with no `gh`, a `gh` that is logged out and one logged in as `alice`. The desktop (`githubCrew`) and the phone
+// (`CrewGithubStatus`) read the same file.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_github_status_over_the_wire_and_its_fixture() {
+    let _lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let gh = |script: &str| fake_agent(tmp.path(), "gh", script).display().to_string();
+    let status = || async { client.call("crew_github_status", json!({})).await.unwrap() };
+
+    *crate::crew::proc::TEST_GH_PROGRAM.lock() =
+        Some(tmp.path().join("no-gh").display().to_string());
+    let not_installed = status().await;
+    *crate::crew::proc::TEST_GH_PROGRAM.lock() = Some(gh("[ \"$1\" = auth ] && exit 1\nexit 0"));
+    let logged_out = status().await;
+    *crate::crew::proc::TEST_GH_PROGRAM.lock() = Some(gh(
+        "[ \"$1\" = auth ] && echo '  ✓ Logged in to github.com account alice (keyring)'\nexit 0",
+    ));
+    let logged_in = status().await;
+    *crate::crew::proc::TEST_GH_PROGRAM.lock() = None;
+
+    assert_eq!(not_installed, json!({"installed": false, "login": null}));
+    assert_eq!(logged_out, json!({"installed": true, "login": null}));
+    assert_eq!(logged_in, json!({"installed": true, "login": "alice"}));
+    super::contract::check(
+        "crew_github_status.json",
+        &json!({"logged_in": logged_in, "logged_out": logged_out, "not_installed": not_installed}),
+    );
+}

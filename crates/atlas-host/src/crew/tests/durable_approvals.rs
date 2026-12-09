@@ -30,8 +30,8 @@ echo "$last" > "$LOG/prompt-$who-$(ls "$LOG" | wc -l | tr -d ' ')"
 echo '{"type":"system","subtype":"init","session_id":"sess-'$who'"}'
 result() { printf '{"type":"result","subtype":"success","is_error":false,"session_id":"sess-%s","result":"%s"}\n' "$who" "$1"; }
 if [ "$who" = a ]; then
-  cmd="echo r15 > out-a.txt"
-  [ -f "$LOG/change" ] && [ -n "$SID" ] && cmd="echo changed > out-a.txt"
+  cmd="echo r15 >> README.md"
+  [ -f "$LOG/change" ] && [ -n "$SID" ] && cmd="echo changed >> README.md"
   r=$(curl -s -X POST -H "x-atlas-hook-token: $ATLAS_HOOK_TOKEN" \
     -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"payload\":{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$cmd\"}}}" \
     "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/claude/decision")
@@ -251,8 +251,8 @@ async fn an_approval_answered_a_day_later_resumes_the_task_and_nothing_runs_mean
     let runs = rig.runs();
     let resumed = runs.iter().filter(|r| r[0] == "a").nth(1).expect("task a ran again");
     assert_eq!(resumed[2], "sess-a", "the pinned session continues: {runs:?}");
-    let out = std::fs::read_to_string(Path::new(&resumed[3]).join("out-a.txt")).unwrap();
-    assert_eq!(out.trim(), "r15", "the allowed call ran");
+    let out = std::fs::read_to_string(Path::new(&resumed[3]).join("README.md")).unwrap();
+    assert!(out.contains("r15"), "the allowed call ran: {out}");
     let prompt = std::fs::read_to_string(
         std::fs::read_dir(&rig.log)
             .unwrap()
@@ -289,12 +289,10 @@ async fn the_answer_covers_only_the_call_that_was_shown() {
 
     // The resumed turn asks to run another command: it is a new question, suspended again.
     let second = rig.suspended(&a, Some(&req)).await;
-    assert_eq!(second["action"]["tool_input"]["command"], "echo changed > out-a.txt", "{second}");
+    assert_eq!(second["action"]["tool_input"]["command"], "echo changed >> README.md", "{second}");
     let runs = rig.runs();
-    assert!(
-        !Path::new(&runs[0][3]).join("out-a.txt").exists(),
-        "nothing ran on the old answer"
-    );
+    let readme = std::fs::read_to_string(Path::new(&runs[0][3]).join("README.md")).unwrap();
+    assert!(!readme.contains("r15") && !readme.contains("changed"), "nothing ran on the old answer: {readme}");
     assert_eq!(rig.audit("approval_ticket_used").await.len(), 0);
     let unused = rig.audit("approval_ticket_unused").await;
     assert_eq!(unused.len(), 1, "{unused:?}");
@@ -335,10 +333,8 @@ async fn a_deny_rule_written_while_suspended_denies_the_call_and_names_the_rule(
         .unwrap();
     wait_task_state(&rig.client, &rig.crewmate, &a, "done", atlas_core::scaling::HANG).await;
     let runs = rig.runs();
-    assert!(
-        !Path::new(&runs[0][3]).join("out-a.txt").exists(),
-        "the denied call did not run"
-    );
+    let readme = std::fs::read_to_string(Path::new(&runs[0][3]).join("README.md")).unwrap();
+    assert!(!readme.contains("r15"), "the denied call did not run: {readme}");
     let d = rig.audit("approval_decision").await;
     let e = d.iter().find(|e| e["suspended"] == true).expect("audited");
     assert_eq!((e["decision"].as_str(), e["source"].as_str(), e["rule"].as_str()), (Some("deny"), Some("policy"), Some("no-echo")), "{e}");

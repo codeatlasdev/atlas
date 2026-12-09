@@ -252,12 +252,27 @@ pub(super) fn after_turn(
         reason: "A tool call waits for the owner's answer and nothing runs meanwhile; the task continues when it is answered."
             .to_string(),
     };
+    let wait = WaitingOn::approval(&call.req);
     task.state = TaskState::WaitingAction;
     task.action = Some(action.clone());
     task.waiting_for = None;
-    task.run.waiting_on = Some(WaitingOn::approval(&call.req));
-    let _ = persist(hub, &crewmate.id, task);
-    broadcast_task(hub, &crewmate.id, task);
+    task.run.waiting_on = Some(wait.clone());
+    // The state, the card and what it waits on are one write, so no client sees a parked task that waits on nothing (the
+    // runner's own copy of the task does not carry `waiting_on`: the hook route wrote it).
+    let stored = hub.crew.store.update_task(&crewmate.id, &task.id, |t| {
+        t.state = TaskState::WaitingAction;
+        t.action = Some(action.clone());
+        t.waiting_for = None;
+        t.run.waiting_on = Some(wait);
+        Ok(())
+    });
+    match stored {
+        Ok(Some((t, ()))) => hub.broadcast_task(&crewmate.id, &t),
+        _ => {
+            let _ = persist(hub, &crewmate.id, task);
+            broadcast_task(hub, &crewmate.id, task);
+        }
+    }
     if holds_queue {
         super::hold_queue(hub, &crewmate.id, &task.id);
     }

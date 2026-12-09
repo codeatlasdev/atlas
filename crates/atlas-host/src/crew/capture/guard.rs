@@ -47,6 +47,8 @@ pub(crate) fn fixed(a: Arc<Applied>) -> Rules {
 /// Connections one proxy serves at once: a browser holds a few dozen at the most, and any other user of the port is held to
 /// this, so it cannot spend hostd's descriptors.
 const MAX_CONNECTIONS: usize = 64;
+/// Connections taken from the listener at once, for one read of the kernel's table.
+const MAX_BURST: usize = 64;
 /// How long a client may take to send its request head.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest a tunnel lives: a capture is over by then (`capture::TIMEOUT`), and a tunnel opened under rules that have since
@@ -61,33 +63,6 @@ const RECHECK: Duration = if cfg!(test) {
 };
 /// How long the addresses a denied name resolves to now are kept before it is looked up again.
 const NAMES_FRESH: Duration = Duration::from_secs(5);
-/// Connections one crewmate's captures hold at once across every proxy (a few captures of 64).
-const MAX_PER_UID: usize = 256;
-
-/// Connections held now, by the uid they belong to (see [`MAX_PER_UID`]).
-static BUSY: parking_lot::Mutex<Option<HashMap<u32, usize>>> = parking_lot::Mutex::new(None);
-
-struct Permit(u32);
-
-impl Permit {
-    fn take(uid: u32) -> Option<Self> {
-        let mut all = BUSY.lock();
-        let n = all.get_or_insert_with(HashMap::new).entry(uid).or_insert(0);
-        (*n < MAX_PER_UID).then(|| {
-            *n += 1;
-            Self(uid)
-        })
-    }
-}
-
-impl Drop for Permit {
-    fn drop(&mut self) {
-        if let Some(n) = BUSY.lock().as_mut().and_then(|m| m.get_mut(&self.0)) {
-            *n = n.saturating_sub(1);
-        }
-    }
-}
-
 type Lookup = Arc<dyn Fn(&str) -> Vec<IpAddr> + Send + Sync>;
 
 /// The addresses of the names in a crewmate's `deny_hosts`, looked up **now** (and kept [`NAMES_FRESH`]): the set hostd
@@ -560,6 +535,8 @@ struct Slot {
     retry_at: Instant,
     /// A user who is not a crewmate holds it (found at the last try): never touched, said once in the audit.
     foreign: Option<u32>,
+    /// Someone is taking it now (outside the lock: it may reap and wait).
+    busy: bool,
 }
 
 /// A port of the pool in use; free again when dropped.
@@ -661,8 +638,19 @@ impl PortPool {
         holders: Arc<dyn PortHolders>,
         audit: Option<Arc<crate::crew::audit::Audit>>,
     ) -> Arc<Self> {
+        let pool = Self::unbound(ports, holders, audit);
+        pool.recover(Instant::now());
+        pool
+    }
+
+    /// The pool with every port still to be taken (`recover` does it).
+    fn unbound(
+        ports: impl IntoIterator<Item = u16>,
+        holders: Arc<dyn PortHolders>,
+        audit: Option<Arc<crate::crew::audit::Audit>>,
+    ) -> Arc<Self> {
         let now = Instant::now();
-        let pool = Arc::new(Self {
+        Arc::new(Self {
             slots: parking_lot::Mutex::new(
                 ports
                     .into_iter()
@@ -673,100 +661,129 @@ impl PortPool {
                         tries: 0,
                         retry_at: now,
                         foreign: None,
+                        busy: false,
                     })
                     .collect(),
             ),
             holders,
             audit,
-        });
-        pool.recover(now);
-        pool
+        })
     }
 
-    /// Try again every port that is not bound and whose time has come.
-    fn recover(&self, now: Instant) {
-        let mut slots = self.slots.lock();
-        for slot in slots.iter_mut() {
-            if slot.listener.is_none() && now >= slot.retry_at {
-                self.try_take(slot, now);
+    /// Try again every port that is not bound and whose time has come (the egress tick calls this too, so a port whose
+    /// holder is gone is taken back without waiting for a capture to ask). The slots are locked only to pick the ports and
+    /// to record what came of each: reaping through the helper and waiting for the port happen outside the lock.
+    pub(crate) fn recover(&self, now: Instant) {
+        let due: Vec<(u16, Option<u32>)> = {
+            let mut slots = self.slots.lock();
+            slots
+                .iter_mut()
+                .filter(|s| s.listener.is_none() && !s.busy && now >= s.retry_at)
+                .map(|s| {
+                    s.busy = true;
+                    (s.port, s.foreign)
+                })
+                .collect()
+        };
+        for (port, was_foreign) in due {
+            let outcome = self.try_take(port, was_foreign);
+            let mut slots = self.slots.lock();
+            let Some(slot) = slots.iter_mut().find(|s| s.port == port) else {
+                continue;
+            };
+            slot.busy = false;
+            match outcome {
+                Ok(l) => {
+                    slot.listener = Some(l);
+                    slot.foreign = None;
+                    slot.tries = 0;
+                }
+                Err(foreign) => {
+                    slot.foreign = foreign;
+                    slot.tries = slot.tries.saturating_add(1);
+                    let wait = RETRY_FIRST * 2u32.saturating_pow(slot.tries - 1).min(30);
+                    slot.retry_at = now + wait.min(RETRY_MAX);
+                }
             }
         }
     }
 
-    /// Bind `slot`'s port. When it is held, the owner's uid is read from `/proc/net/tcp` (**only read: no pid of that table
-    /// is ever signalled**), and
+    /// Bind `port`. When it is held, the owner's uid is read from `/proc/net/tcp` (**only read: no pid of that table is
+    /// ever signalled**), and
     /// - a crewmate's user (`atlas-cm-<12 hex>`) has its processes ended the way stopping that crewmate does, through the
     ///   helper's `Reap`, and the bind is tried again;
     /// - anyone else (root, hostd's own user, an unknown uid) is left alone: `capture_port_taken {port, uid}` goes to the
     ///   audit once, and the port is not used until it is free (the other ports serve the captures meanwhile);
     /// - nobody found (a socket bound and never listening is not in the table, a connection may just have closed): tried
     ///   again later, 1 s, 2 s, ... at most 30 s apart.
-    fn try_take(&self, slot: &mut Slot, now: Instant) {
-        let port = slot.port;
-        let mut bound = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port));
-        if bound.is_err() {
-            let owners = holders_of(&self.holders.tables(), port);
-            let users: Vec<Option<String>> = owners
-                .iter()
-                .map(|uid| {
-                    self.holders
-                        .user_name(*uid)
-                        .filter(|n| crate::crew::spawn::validate::slug_of(n).is_ok())
-                })
-                .collect();
-            if !owners.is_empty() && users.iter().all(Option::is_some) {
-                slot.foreign = None;
-                for user in users.iter().flatten() {
-                    if let Err(e) = self.holders.reap(user) {
-                        // i18n-ignore: log
-                        eprintln!(
-                            "atlas crew: cannot end the processes of {user} holding capture proxy port {port}: {e}"
-                        );
-                    }
-                }
-                // The processes die asynchronously: the port is free a moment after the helper answers.
-                for _ in 0..10 {
-                    bound = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port));
-                    if bound.is_ok() {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-            } else if let Some(uid) = owners
-                .iter()
-                .zip(&users)
-                .find_map(|(uid, user)| user.is_none().then_some(*uid))
-            {
-                if slot.foreign != Some(uid) {
-                    if let Some(audit) = &self.audit {
-                        audit.record(
-                            None,
-                            "capture_port_taken",
-                            serde_json::json!({ "port": port, "uid": uid }),
-                        );
-                    }
+    ///
+    /// `Err` holds the uid of a holder that is not a crewmate, when there is one. Takes no lock.
+    fn try_take(
+        &self,
+        port: u16,
+        was_foreign: Option<u32>,
+    ) -> Result<std::net::TcpListener, Option<u32>> {
+        let bind = || std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port));
+        if let Ok(l) = bind() {
+            return Ok(l);
+        }
+        let owners = holders_of(&self.holders.tables(), port);
+        let users: Vec<Option<String>> = owners
+            .iter()
+            .map(|uid| {
+                self.holders
+                    .user_name(*uid)
+                    .filter(|n| crate::crew::spawn::validate::slug_of(n).is_ok())
+            })
+            .collect();
+        if !owners.is_empty() && users.iter().all(Option::is_some) {
+            for user in users.iter().flatten() {
+                if let Err(e) = self.holders.reap(user) {
                     // i18n-ignore: log
                     eprintln!(
-                        "atlas crew: capture proxy port {port} is held by uid {uid}, which is not a crewmate: it is not used until that is gone"
+                        "atlas crew: cannot end the processes of {user} holding capture proxy port {port}: {e}"
                     );
                 }
-                slot.foreign = Some(uid);
-            } else {
-                slot.foreign = None;
             }
+            // The processes die asynchronously: the port is free a moment after the helper answers.
+            for _ in 0..10 {
+                if let Ok(l) = bind() {
+                    return Ok(l);
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            return Err(None);
         }
-        match bound {
-            Ok(l) => {
-                slot.listener = Some(l);
-                slot.foreign = None;
-                slot.tries = 0;
+        let foreign = owners
+            .iter()
+            .zip(&users)
+            .find_map(|(uid, user)| user.is_none().then_some(*uid));
+        if let Some(uid) = foreign
+            && was_foreign != Some(uid)
+        {
+            if let Some(audit) = &self.audit {
+                audit.record(
+                    None,
+                    "capture_port_taken",
+                    serde_json::json!({ "port": port, "uid": uid }),
+                );
             }
-            Err(_) => {
-                slot.tries = slot.tries.saturating_add(1);
-                let wait = RETRY_FIRST * 2u32.saturating_pow(slot.tries - 1).min(30);
-                slot.retry_at = now + wait.min(RETRY_MAX);
-            }
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: capture proxy port {port} is held by uid {uid}, which is not a crewmate: it is not used until that is gone"
+            );
         }
+        Err(foreign)
+    }
+
+    /// How many ports the pool holds now.
+    #[cfg(test)]
+    pub(crate) fn slots_bound(&self) -> usize {
+        self.slots
+            .lock()
+            .iter()
+            .filter(|s| s.listener.is_some())
+            .count()
     }
 
     /// Ports of the range held by someone who is not a crewmate, with the uid, as of the last try.
@@ -815,6 +832,27 @@ impl PortPool {
 
 static POOL: std::sync::OnceLock<Arc<PortPool>> = std::sync::OnceLock::new();
 
+/// Test seam: the pool of the hostd of one test (the process-wide one is made once, by a real server's hostd).
+#[cfg(test)]
+pub(crate) static TEST_POOL: crate::crew::test_scope::PerRuntime<Arc<PortPool>> =
+    crate::crew::test_scope::PerRuntime::new();
+
+fn pool() -> Option<Arc<PortPool>> {
+    #[cfg(test)]
+    if let Some(p) = TEST_POOL.get() {
+        return Some(p);
+    }
+    POOL.get().cloned()
+}
+
+/// Take back, at `now`, every port of the pool that is not bound and is due (the egress tick calls this every 30 s: a socket
+/// that was bound and never listening is invisible in the table, and its holder may be gone long before a capture asks).
+pub(crate) fn recover_ports(now: Instant) {
+    if let Some(pool) = pool() {
+        pool.recover(now);
+    }
+}
+
 /// Bind and hold [`GUARD_PORTS`] for the life of this process (hostd of a server with isolation, at its start). Once.
 #[cfg(not(test))]
 pub(crate) fn reserve_ports(
@@ -835,10 +873,9 @@ impl Guard {
         if reach.runner.is_none() {
             return Self::start_with(reach.uid, Arc::new(proc_tables), rules, names).await;
         }
-        match POOL.get() {
+        match pool() {
             Some(pool) => {
                 // Taking a port may end a crewmate's old process through the helper: off the async workers.
-                let pool = pool.clone();
                 let (l, lease) = tokio::task::spawn_blocking(move || pool.lease())
                     .await
                     .map_err(std::io::Error::other)??;
@@ -921,36 +958,47 @@ impl Guard {
         let task = tokio::spawn(async move {
             let mut conns = tokio::task::JoinSet::new();
             loop {
-                let conn = tokio::select! {
+                let first = tokio::select! {
                     accepted = listener.accept() => match accepted {
                         Ok((conn, _)) => conn,
                         Err(_) => return,
                     },
                     Some(_) = conns.join_next(), if !conns.is_empty() => continue,
                 };
-                // Whose connection it is, here, before it takes a slot: another user's connection to this port is told no
-                // with one write and closed, so it never holds a slot, a task or a wait (the ports are open to every
-                // crewmate's chain, and a flood from one must leave the capture that owns the proxy its slots).
-                if own_connections_only && !is_mine(&conn, uid, &tables) {
-                    let _ = conn.try_write(&refusal(
-                        "403 Forbidden",
-                        "this proxy serves the crewmate whose capture started it, and the connection is not that crewmate's",
-                    ));
-                    // What the client already sent is read, so closing does not reset the connection under the answer.
-                    let _ = conn.try_read(&mut [0u8; 4096]);
-                    continue;
+                // Every connection that is waiting now is taken together, so the table of the kernel's sockets is read
+                // once for the burst, not once for each connection.
+                let mut burst = vec![first];
+                while burst.len() < MAX_BURST
+                    && let Ok(Ok((conn, _))) =
+                        tokio::time::timeout(Duration::ZERO, listener.accept()).await
+                {
+                    burst.push(conn);
                 }
-                let Some(permit) = Permit::take(uid) else {
-                    continue;
+                // Whose connection each is, here, before it takes a slot: another user's connection to this port is told
+                // no with one write and closed (reset, so hostd's side keeps no TIME_WAIT socket for it), and never holds
+                // a slot, a task or a wait. The ports are open to every crewmate's chain, and a flood from one must leave
+                // the capture that owns the proxy its slots.
+                let table = if own_connections_only {
+                    let tables = tables.clone();
+                    tokio::task::spawn_blocking(move || tables())
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    String::new()
                 };
-                if conns.len() >= MAX_CONNECTIONS {
-                    continue; // dropped: closed at once
+                for conn in burst {
+                    if own_connections_only && !is_mine(&conn, uid, &table) {
+                        turn_away(&conn);
+                        continue;
+                    }
+                    if conns.len() >= MAX_CONNECTIONS {
+                        continue; // dropped: closed at once
+                    }
+                    let (tables, rules, names) = (tables.clone(), rules.clone(), names.clone());
+                    conns.spawn(async move {
+                        let _ = serve(conn, uid, tables, rules, names).await;
+                    });
                 }
-                let (tables, rules, names) = (tables.clone(), rules.clone(), names.clone());
-                conns.spawn(async move {
-                    let _permit = permit;
-                    let _ = serve(conn, uid, tables, rules, names).await;
-                });
             }
         });
         Self {
@@ -966,12 +1014,24 @@ impl Guard {
     }
 }
 
-/// Whether the kernel says the client end of `conn` is a socket of `uid` (one read of `/proc/net/tcp`).
-fn is_mine(conn: &TcpStream, uid: u32, tables: &Tables) -> bool {
+/// Whether `table` (the kernel's TCP sockets) says the client end of `conn` is a socket of `uid`.
+fn is_mine(conn: &TcpStream, uid: u32, table: &str) -> bool {
     let (Ok(peer), Ok(local)) = (conn.peer_addr(), conn.local_addr()) else {
         return false;
     };
-    client_uid(&tables(), peer, local) == Some(uid)
+    client_uid(table, peer, local) == Some(uid)
+}
+
+/// Another user's connection: one short answer, then closed with a reset (`SO_LINGER` 0), so nothing of it stays on hostd's
+/// side (a TIME_WAIT socket per refused connection would fill the table that every other lookup reads). One write and one
+/// read, neither waits.
+fn turn_away(conn: &TcpStream) {
+    let _ = conn.set_zero_linger();
+    let _ = conn.try_write(&refusal(
+        "403 Forbidden",
+        "this proxy serves the crewmate whose capture started it, and the connection is not that crewmate's",
+    ));
+    let _ = conn.try_read(&mut [0u8; 4096]);
 }
 
 /// One proxied connection. HTTPS and WebSockets arrive as `CONNECT host:port` and are tunnelled; plain HTTP arrives in

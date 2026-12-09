@@ -66,6 +66,8 @@ impl World {
             "etc/systemd/system",
             // Where the install writes the reserved proxy ports (`sysctl.d`); a real server has it from systemd.
             "etc/sysctl.d",
+            // The kernel's reserved ports (`sysctl -w` of the fake `sysctl` writes here).
+            "proc/sys/net/ipv4",
             "var/lib",
             "log",
             "run/systemd/system",
@@ -120,6 +122,15 @@ impl World {
         }
         w.fake("uname", "echo 'Linux x86_64'");
         w.fake("sudo", FAKE_SUDO);
+        // `sysctl -w net.ipv4.ip_local_reserved_ports=<ports>`: the one setting the install touches, kept in the file
+        // the real kernel shows it in (the script's paths are rewritten under $ROOT).
+        w.fake(
+            "sysctl",
+            r#"[ "$1" = -w ] || exit 0
+case "$2" in
+  net.ipv4.ip_local_reserved_ports=*) printf '%s\n' "${2#*=}" > "$ROOT/proc/sys/net/ipv4/ip_local_reserved_ports"; echo "sysctl $2" >> "$ROOT/log/sysctl";;
+esac"#,
+        );
         // The unit "runs" the installed binary: restart succeeds, hostd answers when the binary says so.
         // A unit whose file is a symlink to /dev/null is masked, as in systemd: `is-enabled` says so, `unmask` removes
         // the link (unless the test sets $ROOT/unmask-fails).
@@ -170,6 +181,11 @@ if [ -n "$dir" ]; then for d in $files; do mkdir -p "$d"; done
 else set -- $files; cp "$1" "$2"; fi"#,
         );
         // `usermod -aG GROUP USER` for the crew user: both must exist (the group is the crewmate user's).
+        // `userdel [-r] USER`: the user's directory under $ROOT/var/lib is its home (what `useradd` made).
+        w.fake(
+            "userdel",
+            r#"u=; for a; do u=$a; done; echo "userdel $*" >> "$ROOT/log/userdel"; rm -rf "$ROOT/var/lib/$u" "$ROOT/users/$u""#,
+        );
         w.fake(
             "usermod",
             r#"u=; for a; do u=$a; done; [ -d "$ROOT/var/lib/$u" ] || [ -f "$ROOT/users/$u" ] || { echo "usermod: user '$u' does not exist" >&2; exit 6; }; echo "usermod $*" >> "$ROOT/log/usermod""#,
@@ -190,7 +206,7 @@ else set -- $files; cp "$1" "$2"; fi"#,
         // The fake ssh: run the last argument (`bash -c '<script>'`) on the simulated server.
         w.write_exec(
             "bin-ssh/ssh",
-                "#!/bin/sh\n[ \"$1\" = -G ] && { if [ -f \"$ROOT/identity\" ]; then echo \"identityfile $(cat \"$ROOT/identity\")\"; else echo 'identityfile ~/.ssh/id_ed25519'; fi; exit 0; }\nfor a; do last=$a; done\n[ -f \"$ROOT/ssh-down\" ] && { echo 'ssh: connect refused' >&2; exit 255; }\nR=\"$ROOT\"\nexport PATH=\"$R/bin\"\nscript=$(printf '%s' \"$last\" | sed -e \"s#/usr/local/lib/atlas-crew#$R/lib/atlas-crew#g\" -e \"s#/usr/local/lib/atlas-bot#$R/lib/atlas-bot#g\" -e \"s#/etc/systemd/system#$R/etc/systemd/system#g\" -e \"s#/etc/atlas-crew#$R/etc/atlas-crew#g\" -e \"s#/etc/sysctl.d#$R/etc/sysctl.d#g\" -e \"s#/run/atlas-crew#$R/run/atlas-crew#g\" -e \"s#/run/systemd/system#$R/run/systemd/system#g\" -e \"s#/var/lib#$R/var/lib#g\")\nif [ -f \"$R/ssh-drop-after\" ] && printf '%s' \"$script\" | grep -q \"$(cat \"$R/ssh-drop-after\")\"; then\n  /bin/sh -c \"$script\"; echo run >> \"$R/log/dropped-runs\"; echo 'ssh: connection reset' >&2; exit 255\nfi\nexec /bin/sh -c \"$script\"\n"
+                "#!/bin/sh\n[ \"$1\" = -G ] && { if [ -f \"$ROOT/identity\" ]; then echo \"identityfile $(cat \"$ROOT/identity\")\"; else echo 'identityfile ~/.ssh/id_ed25519'; fi; exit 0; }\nfor a; do last=$a; done\n[ -f \"$ROOT/ssh-down\" ] && { echo 'ssh: connect refused' >&2; exit 255; }\nR=\"$ROOT\"\nexport PATH=\"$R/bin\"\nscript=$(printf '%s' \"$last\" | sed -e \"s#/usr/local/lib/atlas-crew#$R/lib/atlas-crew#g\" -e \"s#/usr/local/lib/atlas-bot#$R/lib/atlas-bot#g\" -e \"s#/etc/systemd/system#$R/etc/systemd/system#g\" -e \"s#/etc/atlas-crew#$R/etc/atlas-crew#g\" -e \"s#/etc/sysctl.d#$R/etc/sysctl.d#g\" -e \"s#/proc/sys#$R/proc/sys#g\" -e \"s#/run/atlas-crew#$R/run/atlas-crew#g\" -e \"s#/run/systemd/system#$R/run/systemd/system#g\" -e \"s#/var/lib#$R/var/lib#g\")\nif [ -f \"$R/ssh-drop-after\" ] && printf '%s' \"$script\" | grep -q \"$(cat \"$R/ssh-drop-after\")\"; then\n  /bin/sh -c \"$script\"; echo run >> \"$R/log/dropped-runs\"; echo 'ssh: connection reset' >&2; exit 255\nfi\nexec /bin/sh -c \"$script\"\n"
         );
         w
     }
@@ -734,6 +750,61 @@ fn a_wrong_sudo_password_stops_the_install_before_any_change() {
     assert!(!o.status.success(), "{t}");
     assert!(t.contains("Wrong sudo password"), "{t}");
     assert!(!w.exists("lib/atlas-crew/atlas"));
+}
+
+// Before: the install wrote `ip_local_reserved_ports` as the proxy's range alone, so a server that reserves ports for other
+// software lost every one of them (and a later install of that software would have undone ours). Now the install adds to
+// what the kernel reserves, a second install changes nothing, and uninstall gives back only the proxy's range.
+#[test]
+fn install_keeps_the_ports_the_server_already_reserves_and_uninstall_gives_back_only_its_own() {
+    let w = World::new();
+    let proc = "proc/sys/net/ipv4/ip_local_reserved_ports";
+    std::fs::write(w.root().join(proc), "8000-8010,9000,47650\n").unwrap();
+    let bin = w.atlas_file("9.9.9", true);
+    let install = || {
+        let o = w.atlas(
+            &["install", "me@srv", "--binary", bin.to_str().unwrap()],
+            "",
+        );
+        assert!(o.status.success(), "{}", text(&o));
+    };
+    install();
+    // Theirs stay, ours is added, 47650 (inside our range) is merged into it, and the file a reboot reads says the same.
+    let want = "8000-8010,9000,47640-47671";
+    assert_eq!(w.read(proc).trim(), want);
+    let file = w.read("etc/sysctl.d/60-atlas-crew-ports.conf");
+    assert!(
+        file.contains(&format!("net.ipv4.ip_local_reserved_ports = {want}\n")),
+        "{file}"
+    );
+    // A second install is the same value, applied again.
+    install();
+    assert_eq!(w.read(proc).trim(), want);
+    assert!(
+        w.read("etc/sysctl.d/60-atlas-crew-ports.conf")
+            .contains(want)
+    );
+    // Uninstall: the file goes, and what the server reserved stays (47650 was theirs too: it is inside our range, and the
+    // range is given back whole).
+    let o = w.atlas(&["uninstall", "me@srv", "--yes"], "");
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(w.read(proc).trim(), "8000-8010,9000");
+    assert!(!w.exists("etc/sysctl.d/60-atlas-crew-ports.conf"));
+}
+
+// An empty reservation (the default) gives the proxy's range alone.
+#[test]
+fn install_on_a_server_that_reserves_nothing_reserves_the_proxy_ports() {
+    let w = World::new();
+    let proc = "proc/sys/net/ipv4/ip_local_reserved_ports";
+    std::fs::write(w.root().join(proc), "\n").unwrap();
+    let bin = w.atlas_file("9.9.9", true);
+    let o = w.atlas(
+        &["install", "me@srv", "--binary", bin.to_str().unwrap()],
+        "",
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(w.read(proc).trim(), "47640-47671");
 }
 
 // Gap 13: uninstall removes nothing while the crew user is busy.

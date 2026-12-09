@@ -165,25 +165,47 @@ MemoryDenyWriteExecute=yes\n"
 /// Where the kernel is told not to hand the capture proxy's ports out as ephemeral ones.
 pub const PORTS_SYSCTL_FILE: &str = "/etc/sysctl.d/60-atlas-crew-ports.conf";
 
-/// The capture proxy's ports as `ip_local_reserved_ports` takes them. They sit inside Linux's ephemeral range (32768 to
-/// 60999): without this a loopback connection of any process can be given one of them as its own port, and hostd cannot
-/// bind it. A reserved port is never chosen by the kernel for a connection or a `bind(0)`; a program that asks for it by
-/// number still gets it (which hostd does).
-fn reserved_ports() -> String {
-    format!(
-        "{}-{}",
+// The proxy's ports sit inside Linux's ephemeral range (32768 to 60999): without a reservation a loopback connection of any
+// process can be given one of them as its own port, and hostd cannot bind it. A reserved port is never chosen by the kernel
+// for a connection or a `bind(0)`; a program that asks for it by number still gets it (which hostd does).
+
+/// Where the kernel keeps the ports it never hands out as ephemeral ones.
+const RESERVED_PROC: &str = "/proc/sys/net/ipv4/ip_local_reserved_ports";
+
+/// `awk` that reads a `ip_local_reserved_ports` value (`8000-8010,9000`) and prints it with the range `lo`-`hi` added
+/// (`op=add`) or taken out (`op=remove`): every other port is kept, the result is deduplicated and its ranges merged.
+const RESERVED_AWK: &str = r#"{ n = split($0, parts, ","); for (i = 1; i <= n; i++) { p = parts[i]; gsub(/[ \t\r\n]/, "", p); if (p == "") continue; if (index(p, "-")) { split(p, r, "-"); a = r[1] + 0; b = r[2] + 0 } else { a = p + 0; b = a } for (k = a; k <= b; k++) s[k] = 1 } } END { for (k = lo; k <= hi; k++) { if (op == "add") s[k] = 1; else delete s[k] } out = ""; k = 0; while (k <= 65535) { if (k in s) { st = k; while ((k + 1) in s) k++; out = out (out == "" ? "" : ",") (st == k ? st : st "-" k) } k++ } print out }"#;
+
+/// Shell that sets `cur` to the ports the server reserves now and `new` to them with the capture proxy's range added or
+/// taken out (`op`): a server that reserves ports for other software keeps every one of them.
+fn reserved_union(op: &str) -> String {
+    let (lo, hi) = (
         atlas_host::crew::spawn::layout::GUARD_PORTS.start(),
-        atlas_host::crew::spawn::layout::GUARD_PORTS.end()
+        atlas_host::crew::spawn::layout::GUARD_PORTS.end(),
+    );
+    format!(
+        "cur=$(cat {RESERVED_PROC} 2>/dev/null || true); new=$(printf '%s\\n' \"$cur\" | awk -v op={op} -v lo={lo} -v hi={hi} '{RESERVED_AWK}')"
     )
 }
 
-/// Shell that keeps the capture proxy's ports out of the ephemeral range, now and after a reboot. The file is written
-/// first; applying it is best effort (a container cannot write the kernel's settings) and says so when it fails.
+/// Shell that keeps the capture proxy's ports out of the ephemeral range, now and after a reboot, **without dropping the
+/// ports the server already reserves**: the file holds what the kernel reserves now plus the proxy's range (deduplicated,
+/// ranges merged), and the same value is applied at once. Applying is best effort (a container cannot write the kernel's
+/// settings) and says so when it fails.
 pub fn reserve_ports_step() -> String {
-    let range = reserved_ports();
+    let union = reserved_union("add");
     format!(
-        "sudo install -d -m 0755 /etc/sysctl.d && printf '%s\\n' '# Atlas Crew: the capture proxy listens on these loopback ports (hostd holds them), so the kernel must not give them to connections.' 'net.ipv4.ip_local_reserved_ports = {range}' | sudo tee {PORTS_SYSCTL_FILE} >/dev/null \\
-&& {{ sudo sysctl -p {PORTS_SYSCTL_FILE} >/dev/null || echo 'could not apply net.ipv4.ip_local_reserved_ports now: it applies at the next boot' >&2; }}"
+        "{union}; sudo install -d -m 0755 /etc/sysctl.d && printf '%s\\n' '# Atlas Crew: the capture proxy listens on these loopback ports (hostd holds them), so the kernel must not give them to connections. The ports the server reserved for other software are kept here too.' \"net.ipv4.ip_local_reserved_ports = $new\" | sudo tee {PORTS_SYSCTL_FILE} >/dev/null \\
+&& {{ sudo sysctl -w \"net.ipv4.ip_local_reserved_ports=$new\" >/dev/null || echo 'could not apply net.ipv4.ip_local_reserved_ports now: it applies at the next boot' >&2; }}"
+    )
+}
+
+/// What `atlas crew uninstall` runs to give the proxy's range back to the kernel: the ports reserved now, without ours,
+/// are applied again (every other one stays), and the file that held them is removed by the caller.
+fn release_ports_step() -> String {
+    let union = reserved_union("remove");
+    format!(
+        "{union}; sudo sysctl -w \"net.ipv4.ip_local_reserved_ports=$new\" >/dev/null 2>&1 || true"
     )
 }
 
@@ -307,12 +329,14 @@ sudo {INSTALL_DIR}/atlas crew-spawn --provision-user {user} {crew} \
 /// the crew user is deleted. `KillMode=process` means stopping the helper leaves the agents it
 /// started alive, so every `atlas-cm-*` user's processes are killed explicitly first.
 pub fn uninstall_script() -> String {
+    let release = release_ports_step();
     format!(
         "for u in $(getent passwd | cut -d: -f1 | grep -E '^{USER_PREFIX}[0-9a-f]{{12}}$'); do \
 sudo pkill -KILL -u \"$u\" 2>/dev/null || true; sudo userdel \"$u\" 2>/dev/null || true; done; \
 sudo systemctl stop {SPAWN_UNIT}.socket {SPAWN_UNIT}.service {PROVISION_UNIT}.socket {PROVISION_UNIT}.service {EGRESS_UNIT}.service 2>/dev/null || true; \
 sudo systemctl disable {SPAWN_UNIT}.socket {PROVISION_UNIT}.socket {EGRESS_UNIT}.service 2>/dev/null || true; \
 sudo nft delete table inet atlas_crew 2>/dev/null || true; \
+{release}; \
 sudo rm -f /etc/systemd/system/{SPAWN_UNIT}.socket /etc/systemd/system/{SPAWN_UNIT}.service \
 /etc/systemd/system/{PROVISION_UNIT}.socket /etc/systemd/system/{PROVISION_UNIT}.service \
 /etc/systemd/system/{EGRESS_UNIT}.service {EGRESS_FILE} {PORTS_SYSCTL_FILE}; \
@@ -1231,7 +1255,7 @@ mod tests {
         let acts = install_actions(&acct(), &[], &[]);
         let at = acts
             .iter()
-            .position(|a| matches!(a, Action::Run(s) if s.contains("ip_local_reserved_ports = 47640-47671")))
+            .position(|a| matches!(a, Action::Run(s) if s.contains("-v lo=47640 -v hi=47671")))
             .expect("no step reserves the proxy ports");
         let Action::Run(sh) = &acts[at] else {
             unreachable!()
@@ -1241,8 +1265,13 @@ mod tests {
             "{sh}"
         );
         assert!(
-            sh.contains("sudo sysctl -p /etc/sysctl.d/60-atlas-crew-ports.conf"),
+            sh.contains("sudo sysctl -w \"net.ipv4.ip_local_reserved_ports=$new\""),
             "applied at once: {sh}"
+        );
+        // What the server reserves already is read first and kept: the step adds to it, never replaces it.
+        assert!(
+            sh.contains("cat /proc/sys/net/ipv4/ip_local_reserved_ports") && sh.contains("op=add"),
+            "{sh}"
         );
         let restart = acts
             .iter()

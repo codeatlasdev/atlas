@@ -511,3 +511,34 @@ async fn a_slow_refresh_cannot_finish_after_a_task_that_started_and_reopen_ssh()
         "the record a capture judges by ended with ssh allowed"
     );
 }
+
+// Before: a port that could not be taken at start (a socket bound and never listening is in no table) was tried again only
+// when a capture asked for a port, so a stray socket that was long gone kept a port out of the pool until then. The egress
+// tick takes it back.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_egress_tick_takes_back_a_proxy_port_whose_holder_is_gone() {
+    use crate::crew::capture::guard::tests::Held;
+    use crate::crew::capture::guard::{PortPool, TEST_POOL};
+    let w = world().await;
+    let hub = hub_of(&w.hostd).await;
+    // Held by a socket no table lists; it goes away before the tick.
+    let held = std::sync::Arc::new(Held::new(1005, Some("atlas-cm-3f2a9c1e5b7d")).hidden());
+    let pool = PortPool::bind([held.port], held.clone(), None);
+    assert!(pool.slots_bound() == 0, "control: the port is held");
+    TEST_POOL.set(Some(pool.clone()));
+    held.socket.lock().take();
+    let t0 = Instant::now();
+    // Not due yet (first retry after a second): nothing changes.
+    let h = hub.clone();
+    tokio::task::spawn_blocking(move || tick(&h, t0))
+        .await
+        .unwrap();
+    assert_eq!(pool.slots_bound(), 0, "not due");
+    // Due, and the holder is gone: the tick binds it, with no capture asking.
+    let h = hub.clone();
+    tokio::task::spawn_blocking(move || tick(&h, t0 + Duration::from_secs(40)))
+        .await
+        .unwrap();
+    assert_eq!(pool.slots_bound(), 1, "the tick did not take the port back");
+    TEST_POOL.set(None);
+}

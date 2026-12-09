@@ -317,7 +317,7 @@ pub(crate) use super::egress::{NEVER, NEVER6};
 /// The nftables ruleset: a table that is replaced as a whole (atomic: `nft -f` applies the file or
 /// none of it) with one chain per crewmate user, selected by `meta skuid`.
 ///
-/// Per user, in order: the hosts the owner denied and TCP 22 when ssh is denied (refused at once, an established
+/// Per user, in order: anything sent from one of the capture proxies' ports (hostd's, never a crewmate's), the hosts the owner denied and TCP 22 when ssh is denied (refused at once, an established
 /// connection included), replies to what it started, DNS (resolvers may be private), the hook port and the capture
 /// proxies' ports on loopback, its own `allow` list, a drop for loopback and every private range, then its open
 /// ports, then drop. Users the rule names must exist when it loads, so [`System::egress`] builds it from the
@@ -329,6 +329,14 @@ pub fn egress_ruleset(users: &[(String, Policy)]) -> String {
     for (user, policy) in users {
         let chain = chain_name(user);
         out.push_str(&format!("  chain {chain} {{\n"));
+        // hostd holds every one of the capture proxy's ports, and a crewmate has no reason to send from one: a process of
+        // its own that bound one (a bind with no listen is invisible to hostd's table) would be a channel to the others,
+        // whose chains let a connection to these ports through. `tcp` of an `inet` table is IPv4 and IPv6.
+        out.push_str(&format!(
+            "    tcp sport {}-{} drop\n",
+            GUARD_PORTS.start(),
+            GUARD_PORTS.end()
+        ));
         for (family, set) in [("ip", &policy.deny4), ("ip6", &policy.deny6)] {
             if !set.is_empty() {
                 out.push_str(&format!(
@@ -1516,6 +1524,28 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
                 2,
                 "the hook port and the proxy ports: {c}"
             );
+        }
+    }
+
+    // Before: a crewmate that bound a proxy port without listening (invisible in `/proc/net/tcp`) could send from it, and the
+    // other crewmates' chains, which let a connection to these ports through, were the way in. Now the first rule of every
+    // chain drops what leaves from them.
+    #[test]
+    fn every_chain_starts_by_dropping_what_is_sent_from_a_proxy_port() {
+        let rules = egress_ruleset(&[(A.into(), Policy::default()), (B.into(), Policy::default())]);
+        let drop = format!(
+            "tcp sport {}-{} drop",
+            GUARD_PORTS.start(),
+            GUARD_PORTS.end()
+        );
+        for user in [A, B] {
+            let c = chain(&rules, user);
+            assert_eq!(c.matches(&drop).count(), 1, "{c}");
+            let first = c
+                .lines()
+                .find(|l| !l.trim().is_empty() && !l.contains("chain "))
+                .unwrap();
+            assert_eq!(first.trim(), drop, "it is the first rule: {c}");
         }
     }
 

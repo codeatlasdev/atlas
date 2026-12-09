@@ -891,12 +891,12 @@ async fn another_users_silent_connection_is_answered_and_closed_without_waiting_
     let g = own_connections_guard(tcp(&[]));
     let mut c = TcpStream::connect(("127.0.0.1", g.port)).await.unwrap();
     let mut raw = Vec::new();
-    tokio::time::timeout(Duration::from_secs(3), c.read_to_end(&mut raw))
+    // Closed with a reset: the answer may or may not survive it, but the connection ends at once and nothing is served.
+    let _ = tokio::time::timeout(Duration::from_secs(3), c.read_to_end(&mut raw))
         .await
-        .expect("a silent foreign connection was kept waiting")
-        .unwrap();
+        .expect("a silent foreign connection was kept waiting");
     assert!(
-        String::from_utf8_lossy(&raw).starts_with("HTTP/1.1 403"),
+        raw.is_empty() || String::from_utf8_lossy(&raw).starts_with("HTTP/1.1 403"),
         "{}",
         String::from_utf8_lossy(&raw)
     );
@@ -1014,18 +1014,18 @@ impl PortHolders for NoHolders {
 /// `port` held by uid `uid` whose name is `name`, in `state` of `/proc/net/tcp` (`0A` a listener, `01` a connection whose
 /// local port it is, `06` TIME_WAIT); `reap` records the user and, like the helper ending the crewmate's processes, lets
 /// go of the port. `visible: false`: the socket is held but the table does not list it (bound and never listening).
-struct Held {
+pub(crate) struct Held {
     uid: u32,
     name: Option<&'static str>,
     state: &'static str,
     visible: bool,
-    socket: parking_lot::Mutex<Option<std::net::TcpListener>>,
-    port: u16,
+    pub(crate) socket: parking_lot::Mutex<Option<std::net::TcpListener>>,
+    pub(crate) port: u16,
     reaped: parking_lot::Mutex<Vec<String>>,
 }
 
 impl Held {
-    fn new(uid: u32, name: Option<&'static str>) -> Self {
+    pub(crate) fn new(uid: u32, name: Option<&'static str>) -> Self {
         let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = socket.local_addr().unwrap().port();
         Self {
@@ -1044,7 +1044,7 @@ impl Held {
         self
     }
 
-    fn hidden(mut self) -> Self {
+    pub(crate) fn hidden(mut self) -> Self {
         self.visible = false;
         self
     }
@@ -1364,4 +1364,101 @@ async fn a_destination_a_denied_name_resolves_to_now_is_refused_even_when_the_re
             .await
             .is_ok()
     );
+}
+
+// Before: refused connections were closed the ordinary way, so hostd's side of each stayed as a TIME_WAIT socket, and the
+// table that every other lookup reads (once per connection) grew with the flood.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn refused_connections_leave_no_time_wait_socket_on_hostds_side() {
+    let g = own_connections_guard(tcp(&[]));
+    for _ in 0..40 {
+        let mut c = TcpStream::connect(("127.0.0.1", g.port)).await.unwrap();
+        let _ = c.write_all(b"GET / HTTP/1.1\r\n\r\n").await;
+        let mut b = [0u8; 256];
+        let _ = tokio::time::timeout(Duration::from_secs(2), c.read(&mut b)).await;
+    }
+    // Everything has been answered; whatever the kernel kept is in its table now.
+    let table = proc_tables();
+    let waiting = table
+        .lines()
+        .filter(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            f.len() > 3
+                && f[3] == "06"
+                && (f[1].ends_with(&format!(":{:04X}", g.port))
+                    || f[2].ends_with(&format!(":{:04X}", g.port)))
+        })
+        .count();
+    assert_eq!(
+        waiting, 0,
+        "TIME_WAIT sockets of refused connections: {waiting}"
+    );
+}
+
+// Before: `recover` reaped through the helper and waited for the port with the pool's lock held, so a slow reap froze every
+// capture (a lease, the drop of a lease) for as long as it took.
+#[test]
+fn a_slow_reap_does_not_hold_the_pools_lock() {
+    use std::sync::mpsc;
+    struct SlowReap {
+        port: u16,
+        arrived: parking_lot::Mutex<Option<mpsc::Sender<()>>>,
+        release: parking_lot::Mutex<mpsc::Receiver<()>>,
+    }
+    impl PortHolders for SlowReap {
+        fn tables(&self) -> String {
+            tcp(&[("127.0.0.1", self.port, 1005)])
+        }
+        fn user_name(&self, _: u32) -> Option<String> {
+            Some("atlas-cm-3f2a9c1e5b7d".into())
+        }
+        fn reap(&self, _: &str) -> std::io::Result<()> {
+            if let Some(tx) = self.arrived.lock().take() {
+                let _ = tx.send(());
+            }
+            let _ = self.release.lock().recv();
+            Ok(())
+        }
+    }
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let held_port = held.local_addr().unwrap().port();
+    let free = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let (arrived_tx, arrived_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let pool = PortPool::unbound(
+        [free, held_port],
+        Arc::new(SlowReap {
+            port: held_port,
+            arrived: parking_lot::Mutex::new(Some(arrived_tx)),
+            release: parking_lot::Mutex::new(release_rx),
+        }),
+        None,
+    );
+    let p2 = pool.clone();
+    let recovering = std::thread::spawn(move || p2.recover(Instant::now()));
+    arrived_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the reap never started");
+    // The reap is in progress: the pool answers (taken, a lease of the port that is free, the end of that lease).
+    let (done_tx, done_rx) = mpsc::channel();
+    let p3 = pool.clone();
+    std::thread::spawn(move || {
+        let _ = p3.taken();
+        let got = p3.lease_at(Instant::now());
+        let ok = got.is_ok();
+        drop(got);
+        let _ = done_tx.send(ok);
+    });
+    let served = done_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the pool was locked while the helper reaped");
+    assert!(served, "the free port was not leased");
+    drop(held);
+    release_tx.send(()).unwrap();
+    recovering.join().unwrap();
 }

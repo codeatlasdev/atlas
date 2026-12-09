@@ -234,6 +234,10 @@ pub(crate) fn tick(hub: &Hub, now: Instant) {
     if hub.crew.store.isolation().is_none() {
         return;
     }
+    // A proxy port that could not be taken (a socket of a crewmate that is bound and never listening is not in any table)
+    // is tried again on every tick, not only when a capture asks for a port.
+    #[cfg(unix)]
+    crate::crew::capture::guard::recover_ports(now);
     for c in hub.crew.store.list_crewmates() {
         if hub.crew.egress.due(&c.id, now)
             && let Err(e) = sync_at(hub, &c.id, "refresh", false, now)

@@ -561,10 +561,40 @@ async fn a_task_on_a_server_without_a_toolchain_tool_waits_on_a_card_naming_it_b
 }
 
 /// What a rustup home writes for a toolchain of this machine's channel `1.100.0`: its directory and `components` file.
-fn install_toolchain(home: &Path, components: &[&str]) {
+pub(super) fn install_toolchain(home: &Path, components: &[&str]) {
     let dir = home.join("toolchains/1.100.0-x86_64-unknown-linux-gnu");
     std::fs::create_dir_all(dir.join("lib/rustlib")).unwrap();
     std::fs::write(dir.join("lib/rustlib/components"), components.join("\n")).unwrap();
+}
+
+/// A crewmate of the rig whose project is its own `work/` folder, which the helper lets an agent start in (a path outside the
+/// crewmate's directory is refused), and that folder.
+async fn crewmate_in_its_tree(
+    client: &HostClient,
+    r: &crate::crew::spawn::testing::Rig,
+) -> (String, PathBuf) {
+    let id = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Builder", "role": "r", "agent": "claude", "approval": "auto"}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let user = crate::crew::spawn::validate::user_for(&id).unwrap();
+    let tree = PathBuf::from(r.setup().root)
+        .join(user.trim_start_matches("atlas-cm-"))
+        .join("work");
+    client
+        .call(
+            "crewmate_update",
+            json!({"id": id, "project": {"kind": "path", "path": tree.to_string_lossy()}}),
+        )
+        .await
+        .unwrap();
+    (id, tree)
 }
 
 async fn reasons_of(h: &Hostd, id: &str, task: &str) -> Vec<String> {
@@ -587,18 +617,11 @@ async fn an_isolated_crewmate_whose_project_pins_rust_the_shared_home_lacks_is_p
     let _bin = lock_agent_bin().await;
     let r = rig();
     let tmp = tempfile::tempdir().unwrap();
-    let proj = project(tmp.path());
-    write_profile(&proj, "toolchain:\n  - cargo --version\n");
-    std::fs::write(
-        proj.join("rust-toolchain.toml"),
-        "[toolchain]\nchannel = \"1.100.0\"\ncomponents = [\"rustfmt\", \"clippy\"]\ntargets = [\"aarch64-apple-darwin\"]\n",
-    )
-    .unwrap();
     let marker = tmp.path().join("agent-started");
     r.engine(
         "claude",
         &format!(
-            ": > '{}'; {}",
+            "CURL=/usr/bin/curl; : > '{}'; {}",
             marker.display(),
             Hooks::new().done("ok").script()
         ),
@@ -608,7 +631,13 @@ async fn an_isolated_crewmate_whose_project_pins_rust_the_shared_home_lacks_is_p
         client: daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await,
         tmp,
     };
-    let id = crewmate_on(&h.client, &proj).await;
+    let (id, proj) = crewmate_in_its_tree(&h.client, &r).await;
+    write_profile(&proj, "toolchain:\n  - cargo --version\n");
+    std::fs::write(
+        proj.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.100.0\"\ncomponents = [\"rustfmt\", \"clippy\"]\ntargets = [\"aarch64-apple-darwin\"]\n",
+    )
+    .unwrap();
     let task = send(&h.client, &id, "fix it").await;
 
     // Nothing installed: the card names the channel and the whole fix, and the agent has not started.
@@ -655,7 +684,7 @@ async fn an_isolated_crewmate_whose_project_pins_rust_the_shared_home_lacks_is_p
         "only what is missing is named: {reasons:?}"
     );
     let blocked = h.audit(Some(&id), "profile_blocked").await;
-    let last = blocked.last().unwrap();
+    let last = blocked.iter().max_by_key(|e| e["seq"].as_u64()).unwrap();
     assert_eq!(last["rust"]["toolchain"], false, "{last}");
     assert_eq!(last["rust"]["components"], json!(["clippy"]));
     assert_eq!(last["rust"]["targets"], json!(["aarch64-apple-darwin"]));
@@ -689,12 +718,11 @@ async fn a_pin_is_checked_only_for_a_profile_that_asks_for_rust_and_a_project_wi
     let _bin = lock_agent_bin().await;
     let r = rig();
     let tmp = tempfile::tempdir().unwrap();
-    let proj = project(tmp.path());
     let marker = tmp.path().join("agent-started");
     r.engine(
         "claude",
         &format!(
-            ": > '{}'; {}",
+            "CURL=/usr/bin/curl; : > '{}'; {}",
             marker.display(),
             Hooks::new().done("ok").script()
         ),
@@ -704,7 +732,7 @@ async fn a_pin_is_checked_only_for_a_profile_that_asks_for_rust_and_a_project_wi
         client: daemon_with(&tmp.path().join("hostd"), Some(r.setup())).await,
         tmp,
     };
-    let id = crewmate_on(&h.client, &proj).await;
+    let (id, proj) = crewmate_in_its_tree(&h.client, &r).await;
     // A pin nothing in the profile asks for.
     std::fs::write(
         proj.join("rust-toolchain.toml"),

@@ -754,6 +754,8 @@ mod tests {
             )),
             "{out}"
         );
+        // The fake engine leaves files in its tree: the second run gets a tree of its own.
+        let f = fixture();
         let mut r = req(&f, Mode::Pipe);
         for (k, v) in [
             ("RUSTUP_HOME", "/home/x/.rustup"),

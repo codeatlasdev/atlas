@@ -1,0 +1,15 @@
+{
+	"crew_settings_toolchain_row_address_hint": "Instalar exige sudo no servidor: use o endereço com o qual você instalou, como na linha das capturas de tela. O Atlas guarda apenas este endereço.",
+	"crew_settings_toolchain_row_admin_ssh_address": "Endereço SSH de administrador",
+	"crew_settings_toolchain_row_description": "Uma toolchain do Rust para todos os crewmates deste servidor, instalada uma vez. Os crewmates podem usá-la e não podem alterá-la.",
+	"crew_settings_toolchain_row_install": "Instalar o {channel}",
+	"crew_settings_toolchain_row_install_log": "Log da instalação",
+	"crew_settings_toolchain_row_installed": "Instalado: {names}",
+	"crew_settings_toolchain_row_installing": "Instalando…",
+	"crew_settings_toolchain_row_label": "Toolchain do Rust",
+	"crew_settings_toolchain_row_lacks_channel": "O Rust {channel} não está instalado",
+	"crew_settings_toolchain_row_lacks_parts": "O Rust {channel} não tem {parts}",
+	"crew_settings_toolchain_row_met": "O Rust {channel} está pronto para os crewmates",
+	"crew_settings_toolchain_row_none": "Nada instalado ainda",
+	"crew_settings_toolchain_row_sudo_password": "Senha do sudo"
+}

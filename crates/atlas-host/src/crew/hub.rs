@@ -89,6 +89,8 @@ pub(crate) struct CrewHub {
     pub(crate) budget: super::budget::Ledger,
     /// The wake-up of each task that waits for a task it delegated (`delegation`, `runner::delegated`).
     pub(crate) delegations: super::delegation::Wakes,
+    /// Who delegated what, and the lock that makes one delegator's calls take turns.
+    pub(crate) delegation_book: super::delegation::Book,
 }
 
 impl CrewHub {
@@ -133,6 +135,7 @@ impl CrewHub {
             notifier: Default::default(),
             budget: Default::default(),
             delegations: Default::default(),
+            delegation_book: Default::default(),
         })
     }
 

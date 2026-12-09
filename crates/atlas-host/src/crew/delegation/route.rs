@@ -79,6 +79,9 @@ fn recipient(hub: &Hub, to: &str) -> Result<Crewmate, Refusal> {
 }
 
 fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Result<Value, Refusal> {
+    // One call of this delegator at a time, from the first check to the last write: the cap, the one wait per turn and the
+    // carve are read from what the other calls made.
+    let _turn = hub.crew.delegation_book.turn(&from.id);
     let store = &hub.crew.store;
     let to = recipient(hub, &req.to)?;
 
@@ -193,6 +196,9 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
     let child_id = child.id.clone();
 
     crate::crew::triggers::gate::gate_delegation(hub, &to.id, now, child)?;
+    hub.crew
+        .delegation_book
+        .add(store, &from.id, &to.id, &child_id);
 
     if req.wait {
         // Recorded where the runner reads it when the turn ends; a restart keeps it (`runner::recover`).

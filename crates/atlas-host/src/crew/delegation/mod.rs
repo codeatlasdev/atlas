@@ -45,6 +45,7 @@
 //! * `crewmate_task` from a `crewmate:<id>` connection (an `atlas` run inside an agent) is refused: it carried none of
 //!   the checks above.
 
+mod book;
 pub(crate) mod carve;
 mod decide;
 pub(crate) mod lineage;
@@ -54,6 +55,7 @@ pub(crate) mod text;
 mod tools;
 mod wakes;
 
+pub(crate) use book::Book;
 pub(crate) use decide::{ALLOW, DENY, answer, cancel_card};
 pub(crate) use route::{child_ended, delegate, my_tasks, task_status};
 pub(crate) use tools::tool_schemas;
@@ -96,25 +98,16 @@ pub(crate) fn find_task(hub: &Hub, id: &str) -> Option<(String, Task)> {
         .find_map(|c| hub.crew.store.task(&c.id, id).map(|t| (c.id, t)))
 }
 
-/// A task a delegation made, by the task that made it.
+/// The tasks a delegation of `crewmate_id` made (any state), newest first: read from the delegator's index
+/// ([`Book::children`]), so a busy recipient's older tasks are not missed.
 pub(crate) fn children_of(hub: &Hub, crewmate_id: &str) -> Vec<(String, Task)> {
     let store = &hub.crew.store;
-    let mut out: Vec<(String, Task)> = store
-        .list_crewmates()
+    let mut out: Vec<(String, Task)> = hub
+        .crew
+        .delegation_book
+        .children(store, crewmate_id)
         .into_iter()
-        .flat_map(|c| {
-            store
-                .read_tasks(&c.id, crate::crew::store::default_task_limit())
-                .into_iter()
-                .map(move |t| (c.id.clone(), t))
-        })
-        .filter(|(_, t)| {
-            t.source == SOURCE
-                && t.run
-                    .parent
-                    .as_ref()
-                    .is_some_and(|p| p.crewmate == crewmate_id)
-        })
+        .filter_map(|(owner, id)| store.task(&owner, &id).map(|t| (owner, t)))
         .collect();
     out.sort_by_key(|(_, t)| std::cmp::Reverse(t.ts));
     out

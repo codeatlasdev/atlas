@@ -1511,3 +1511,169 @@ async fn work_for_an_engine_that_cannot_ask_is_held_when_the_parent_is_narrower_
         .unwrap();
     assert_eq!(told["held"], false, "{told}");
 }
+
+impl Rig {
+    /// [`Rig::tool`], started now and answered when joined: calls that run at the same time.
+    fn tool_now(
+        &self,
+        id: &str,
+        task: &str,
+        tool: &str,
+        args: Value,
+    ) -> tokio::task::JoinHandle<Result<Value, String>> {
+        let (dir, id, task, tool) = (
+            self.dir.clone(),
+            id.to_string(),
+            task.to_string(),
+            tool.to_string(),
+        );
+        tokio::spawn(async move {
+            let r = crate::crew::mcp::call_for_test(
+                &dir,
+                &id,
+                &format!("crew:{id}:{task}"),
+                &tool,
+                args,
+            )
+            .await?;
+            Ok(serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap())
+        })
+    }
+}
+
+async fn all(
+    handles: Vec<tokio::task::JoinHandle<Result<Value, String>>>,
+) -> Vec<Result<Value, String>> {
+    let mut out = vec![];
+    for h in handles {
+        out.push(h.await.unwrap());
+    }
+    out
+}
+
+// F5. Calls that run at the same time are checked one after the other: the hourly cap, the one wait per turn and the
+// budget carve hold however many of them an agent starts together (claude issues parallel tool calls).
+#[tokio::test(flavor = "multi_thread")]
+async fn delegations_made_at_the_same_time_cannot_pass_the_rate_the_wait_or_the_carve() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    r.policy(
+        json!({"max_per_hour": 3, "rules": [{"id": "r", "from": &a, "to": &b, "effect": "allow"}]}),
+    )
+    .await;
+    r.client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crew", "budget": {"tokens_per_day": 1000}}),
+        )
+        .await
+        .unwrap();
+    r.plan(&b, "hold never\nreply '\"ok\"'");
+    let parent = r.running(&a, |_| {});
+
+    // Eight at once: three get through, five are told the rate. Each child is carved at most 400 tokens of the 1000, and
+    // the carves together are never more than the day has left.
+    let calls = (0..8)
+        .map(|i| {
+            r.tool_now(
+                &a,
+                &parent,
+                "delegate",
+                json!({"to": &b, "objective": format!("job {i}"), "budget": {"tokens": 400}}),
+            )
+        })
+        .collect();
+    let got = all(calls).await;
+    let made: Vec<&Value> = got.iter().filter_map(|g| g.as_ref().ok()).collect();
+    assert_eq!(made.len(), 3, "{got:?}");
+    assert!(
+        got.iter()
+            .filter_map(|g| g.as_ref().err())
+            .all(|e| e.contains("(rate)") || e.contains("(budget)")),
+        "{got:?}"
+    );
+    let carved: u64 = made
+        .iter()
+        .map(|m| m["budget"]["tokens"].as_u64().unwrap())
+        .sum();
+    assert!(carved <= 1000, "{carved} tokens carved of 1000: {got:?}");
+    let own = r
+        .tasks(&b)
+        .await
+        .iter()
+        .filter(|t| t["source"] == "delegation")
+        .count();
+    assert_eq!(own, 3);
+
+    // Two waited delegations at once from another turn: one is made, the other is told the turn already waits.
+    let c = r.crewmate("Planner", "bypass").await;
+    let waiter = r.running(&c, |_| {});
+    r.allow(&[(&c, &b)]).await;
+    let both = (0..2)
+        .map(|i| {
+            r.tool_now(
+                &c,
+                &waiter,
+                "delegate",
+                json!({"to": &b, "objective": format!("wait {i}"), "wait": true}),
+            )
+        })
+        .collect();
+    let got = all(both).await;
+    assert_eq!(got.iter().filter(|g| g.is_ok()).count(), 1, "{got:?}");
+    assert!(
+        got.iter()
+            .filter_map(|g| g.as_ref().err())
+            .all(|e| e.contains("(waiting)")),
+        "{got:?}"
+    );
+}
+
+// F5. The count behind the hourly cap is the delegator's own children, not what is left in a window of its recipient's
+// newest tasks: a recipient that is busy cannot push earlier delegations out of the count.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_busy_recipient_does_not_hide_earlier_delegations_from_the_hourly_cap() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    r.policy(
+        json!({"max_per_hour": 2, "rules": [{"id": "r", "from": &a, "to": &b, "effect": "allow"}]}),
+    )
+    .await;
+    r.plan(&b, "hold never\nreply '\"ok\"'");
+    let parent = r.running(&a, |_| {});
+    r.tool(
+        &a,
+        &parent,
+        "delegate",
+        json!({"to": &b, "objective": "one"}),
+    )
+    .await
+    .unwrap();
+    for _ in 0..(crate::crew::store::default_task_limit() + 10) {
+        r.running(&b, |_| {});
+    }
+    r.tool(
+        &a,
+        &parent,
+        "delegate",
+        json!({"to": &b, "objective": "two"}),
+    )
+    .await
+    .unwrap();
+    let e = r
+        .tool(
+            &a,
+            &parent,
+            "delegate",
+            json!({"to": &b, "objective": "three"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.contains("(rate)"), "{e}");
+}

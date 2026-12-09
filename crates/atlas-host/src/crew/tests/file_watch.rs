@@ -563,3 +563,218 @@ async fn a_firing_never_undoes_a_concurrent_edit_of_the_trigger() {
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// The replay of an edit restart must never reach files that were there before the watcher: a new trigger starts at
+// "now" (not at the folder's oldest file), and so does a trigger that an edit moved to another folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_trigger_fires_nothing_for_files_that_already_exist() {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    let tmp = tempfile::tempdir().unwrap();
+    let (watched, other) = (tmp.path().join("watched"), tmp.path().join("other"));
+    for dir in [&watched, &other] {
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        touch(dir, "old.md");
+        touch(&dir.join("sub"), "older.md");
+    }
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "NewMate").await;
+
+    set_and_watch(
+        &client,
+        &id,
+        &watched.display().to_string(),
+        Some("*.md"),
+        "p: {{event}}",
+    )
+    .await;
+    quiet(1).await;
+    assert_eq!(
+        fired(&client, &id).await.len(),
+        0,
+        "a new trigger judges only what changes after it"
+    );
+
+    // Moved to another folder: its files are another folder's, they never were this trigger's changes.
+    set_and_watch(
+        &client,
+        &id,
+        &other.display().to_string(),
+        Some("*.md"),
+        "p: {{event}}",
+    )
+    .await;
+    quiet(1).await;
+    assert_eq!(
+        fired(&client, &id).await.len(),
+        0,
+        "a trigger moved to another folder starts at now too"
+    );
+
+    let ts = touch_once_until_fired(&client, &id, &other, "fresh.md", 1).await;
+    quiet(1).await;
+    let all = fired(&client, &id).await;
+    assert!(
+        naming(&ts, "fresh.md") == 1 && all.len() == 1,
+        "only the new file fires: {all:?}"
+    );
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+/// A hostd on its own runtime, which a test ends with `shutdown_background` to stop it and everything it started
+/// (`daemon` lives on the test runtime and, after a `shutdown`, its watchers still run).
+async fn daemon_in_own_runtime(dir: &Path) -> (tokio::runtime::Runtime, HostClient) {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let d = dir.to_path_buf();
+    rt.spawn(async move {
+        let _ = crate::server::serve_with(
+            &d,
+            crate::server::ServeOpts {
+                crew_host: true,
+                mobile_loopback: true,
+                ..Default::default()
+            },
+        )
+        .await;
+    });
+    for _ in 0..1200 {
+        if let Ok(c) = HostClient::connect_dir(dir, "test").await {
+            return (rt, c);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("hostd did not start");
+}
+
+// A hostd that was down while files changed starts its watchers at "now": the first start of a watcher is not a
+// restart for an edit, so nothing replays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hostd_started_with_the_trigger_in_place_fires_nothing_for_files_written_while_it_was_down()
+ {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    let tmp = tempfile::tempdir().unwrap();
+    let (hostd, watched) = (tmp.path().join("hostd"), tmp.path().join("watched"));
+    std::fs::create_dir_all(&watched).unwrap();
+    touch(&watched, "old.md");
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
+    let (first_hostd, client) = daemon_in_own_runtime(&hostd).await;
+    let id = create_crewmate(&client, "RestartMate").await;
+    set_and_watch(
+        &client,
+        &id,
+        &watched.display().to_string(),
+        Some("*.md"),
+        "p: {{event}}",
+    )
+    .await;
+    // The first hostd goes down with its runtime: its watchers are gone, as in a process that ended.
+    drop(client);
+    first_hostd.shutdown_background();
+    until("the first hostd's watchers are gone", || {
+        watching(&id).1 == 0
+    })
+    .await;
+    touch(&watched, "while_down.md");
+    // A file system backend may still report what changed in the last moments before a stream starts; a hostd that
+    // was down was down for longer than that.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let before = watching(&id).0;
+    let client = daemon(&hostd).await;
+    until("the new hostd watches the folder", || {
+        watching(&id).0 > before
+    })
+    .await;
+    quiet(1).await;
+    let got = fired(&client, &id).await;
+    assert!(
+        got.is_empty(),
+        "nothing fires for files that were there at the start: {got:?}"
+    );
+
+    let ts = touch_once_until_fired(&client, &id, &watched, "fresh.md", 1).await;
+    quiet(1).await;
+    let all = fired(&client, &id).await;
+    assert!(
+        naming(&ts, "fresh.md") == 1 && all.len() == 1,
+        "only the new file fires: {all:?}"
+    );
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+/// The `file_watch_replay_truncated` lines of the crewmate's audit.
+async fn truncations(client: &HostClient, id: &str) -> Vec<Value> {
+    client
+        .call("crewmate_audit", json!({"id": id, "limit": 500}))
+        .await
+        .unwrap()["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "file_watch_replay_truncated")
+        .cloned()
+        .collect()
+}
+
+// A replay that stops at its cap is not silent: one audit line says which trigger, which path and how many entries
+// it read. A replay that reads the whole folder writes none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replay_that_stops_at_its_cap_says_so_in_the_audit() {
+    struct Cap;
+    impl Drop for Cap {
+        fn drop(&mut self) {
+            *crate::crew::triggers::TEST_FILE_REPLAY_CAP.lock() = None;
+        }
+    }
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    let tmp = tempfile::tempdir().unwrap();
+    let watched = tmp.path().join("watched");
+    std::fs::create_dir_all(&watched).unwrap();
+    for i in 0..5 {
+        touch(&watched, &format!("f{i}.md"));
+    }
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "CapMate").await;
+    let path = watched.display().to_string();
+    set_and_watch(&client, &id, &path, Some("*.md"), "p1: {{event}}").await;
+
+    // The whole folder fits: no line.
+    set_and_watch(&client, &id, &path, Some("*.md"), "p2: {{event}}").await;
+    assert!(
+        truncations(&client, &id).await.is_empty(),
+        "a complete replay is not reported"
+    );
+
+    let _cap = Cap;
+    *crate::crew::triggers::TEST_FILE_REPLAY_CAP.lock() = Some(2);
+    set_and_watch(&client, &id, &path, Some("*.md"), "p3: {{event}}").await;
+    let lines = truncations(&client, &id).await;
+    assert_eq!(
+        lines.len(),
+        1,
+        "one line for the one truncated replay: {lines:?}"
+    );
+    assert_eq!(
+        (
+            lines[0]["trigger_id"].as_str(),
+            lines[0]["path"].as_str(),
+            lines[0]["scanned"].as_u64()
+        ),
+        (Some("f1"), Some(path.as_str()), Some(2)),
+        "{lines:?}"
+    );
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}

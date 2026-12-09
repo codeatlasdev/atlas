@@ -18,7 +18,7 @@ void main() {
 
   setUpAll(() {
     fixture = jsonDecode(
-      File('test/fixtures/crew_groups.json').readAsStringSync(),
+      File('../../testdata/crew/crew_groups.json').readAsStringSync(),
     ) as Map<String, dynamic>;
   });
 

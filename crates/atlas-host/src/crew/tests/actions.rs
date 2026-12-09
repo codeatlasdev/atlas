@@ -155,28 +155,9 @@ fn task_action_fixture_is_real_payload() {
             }],
         },
     ];
-    let json = serde_json::to_string_pretty(&actions).expect("serialize actions");
-    // The file the phone's contract test reads; a cwd-relative path made cargo (cwd = this crate) write and
-    // check a stray copy under crates/atlas-host/apps, so the two could drift unseen.
-    let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/task_actions.json");
-    let fixture_path = fixture_path.as_path();
-    if std::env::var("UPDATE_FIXTURES").is_ok() {
-        std::fs::create_dir_all(fixture_path.parent().unwrap()).ok();
-        std::fs::write(fixture_path, &json).expect("write fixture");
-        return;
-    }
-    if !fixture_path.exists() {
-        panic!(
-            "fixture missing — run UPDATE_FIXTURES=1 cargo test -p atlas-host task_action_fixture_is_real_payload to generate it"
-        );
-    }
-    let stored = std::fs::read_to_string(fixture_path).expect("read fixture");
-    let stored_v: serde_json::Value = serde_json::from_str(&stored).expect("parse stored");
-    let live_v: serde_json::Value = serde_json::from_str(&json).expect("parse live");
-    assert_eq!(
-        stored_v, live_v,
-        "fixture is out of date — run UPDATE_FIXTURES=1 cargo test -p atlas-host task_action_fixture_is_real_payload"
+    super::contract::check(
+        "task_actions.json",
+        &serde_json::to_value(&actions).expect("serialize actions"),
     );
 }
 

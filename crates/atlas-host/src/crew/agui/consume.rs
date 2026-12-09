@@ -295,7 +295,7 @@ impl Stream {
         }
         for k in unknown_keys(&raw) {
             self.warnings
-                .push(format!("stripped an unknown property `{k}` of {ty}"));
+                .push(format!("stripped an unknown property at /{k} of {ty}"));
         }
         let mut event: Event = serde_json::from_value(raw)
             .map_err(|e| violation("malformed", format!("a malformed {ty} event: {e}")))?;
@@ -1000,7 +1000,9 @@ impl Stream {
     pub(crate) fn assistant_text(&self) -> String {
         self.messages
             .iter()
-            .filter(|m| m.role == "assistant" && m.subagent_run_id.is_none() && !self.known.contains(&m.id))
+            .filter(|m| {
+                m.role == "assistant" && m.subagent_run_id.is_none() && !self.known.contains(&m.id)
+            })
             .filter_map(|m| match &m.content {
                 Content::Text(t) if !t.trim().is_empty() => Some(t.trim().to_string()),
                 _ => None,

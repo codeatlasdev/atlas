@@ -73,6 +73,7 @@ void main() {
   ) async {
     await t.binding.setSurfaceSize(const Size(393, 852));
     addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(const SizedBox()); // a fresh app per call
     await t.pumpWidget(
       ProviderScope(
         overrides: overrides,

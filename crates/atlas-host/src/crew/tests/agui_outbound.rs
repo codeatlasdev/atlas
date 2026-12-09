@@ -235,8 +235,7 @@ async fn the_endpoint_is_off_by_default_and_every_request_needs_a_live_token_tha
         assert_eq!(r.status, 401, "{t:?}: {}", r.body);
         assert!(r.frames.is_empty());
     }
-    // A token for another crewmate: the crewmate does not exist for it.
-    let (_, other) = rig.token(&["act"], &["someone-else"], true).await;
+    // A token cannot be made for a crewmate that does not exist.
     assert!(
         rig.client
             .call(
@@ -246,7 +245,6 @@ async fn the_endpoint_is_off_by_default_and_every_request_needs_a_live_token_tha
             .await
             .is_err()
     );
-    let _ = other;
     let (tok, secret) = rig.token(&["act"], &[&rig.id], true).await;
     // The phone reads this reply (`apps/mobile/test/crew_agui_contract_test.dart`): ids, instants and the port are
     // random, so the fixture blanks them and pins the shape.
@@ -701,7 +699,8 @@ async fn a_phone_reads_and_revokes_but_never_mints_or_aims_the_endpoint() {
 async fn the_official_ag_ui_client_runs_a_crewmate_end_to_end() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     assert!(
-        root.join("scripts/agui/node_modules/@ag-ui/client").exists(),
+        root.join("scripts/agui/node_modules/@ag-ui/client")
+            .exists(),
         "run `bun run agui:install` first"
     );
     let rig = Rig::new().await;
@@ -715,8 +714,13 @@ async fn the_official_ag_ui_client_runs_a_crewmate_end_to_end() {
         .output()
         .await
         .expect("bun runs");
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let seen: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let seen: Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)));
     for k in ["first", "second", "watch", "reconnect"] {
         assert!(seen[k].get("error").is_none(), "{k}: {}", seen[k]);
     }
@@ -724,7 +728,13 @@ async fn the_official_ag_ui_client_runs_a_crewmate_end_to_end() {
     let task = seen["first"]["runIds"][0].as_str().unwrap().to_string();
     assert_ne!(task, "client-minted", "hostd mints the run id");
     assert_eq!(seen["second"]["runIds"][0], format!("{task}.2"));
-    assert!(seen["second"]["text"].as_str().unwrap().contains("Sent it."), "{seen}");
+    assert!(
+        seen["second"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Sent it."),
+        "{seen}"
+    );
     assert_eq!(seen["second"]["outcome"]["type"], "success");
     assert_eq!(seen["watch"]["types"][0], "RUN_STARTED");
     assert_eq!(seen["reconnect"]["types"][0], "RUN_STARTED");

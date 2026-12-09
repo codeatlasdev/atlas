@@ -1,0 +1,29 @@
+{
+  "listener": {
+    "addr": "127.0.0.1:4780",
+    "bind": "127.0.0.1",
+    "cors_origins": [],
+    "enabled": true,
+    "error": null,
+    "port": 4780,
+    "running": true
+  },
+  "tokens": [
+    {
+      "created_at": 1700000000,
+      "crewmates": [
+        "crewmate-fixture"
+      ],
+      "expires_at": null,
+      "id": "token-fixture",
+      "last_used": null,
+      "name": "dash",
+      "prefix": "atlas_agui_ab12cd",
+      "revoked": false,
+      "scopes": [
+        "act"
+      ],
+      "trusted": true
+    }
+  ]
+}

@@ -694,9 +694,14 @@ mod tests {
             std::fs::write(&path, &rendered).unwrap();
         }
         let stored = std::fs::read_to_string(&path).unwrap_or_else(|_| {
-            panic!("{name} is missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::agui::project")
+            panic!(
+                "{name} is missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::agui::project"
+            )
         });
-        assert_eq!(stored, rendered, "{name}: the projection changed; regenerate with UPDATE_FIXTURES=1");
+        assert_eq!(
+            stored, rendered,
+            "{name}: the projection changed; regenerate with UPDATE_FIXTURES=1"
+        );
     }
 
     #[test]
@@ -786,7 +791,12 @@ mod tests {
                 options: vec!["DANFE".into(), "Pix".into()],
             }),
         );
-        golden("input", &parked(Card::Input { label: "What is the invoice number?".into() }));
+        golden(
+            "input",
+            &parked(Card::Input {
+                label: "What is the invoice number?".into(),
+            }),
+        );
         golden("owner_action", &parked(Card::Owner));
     }
 }

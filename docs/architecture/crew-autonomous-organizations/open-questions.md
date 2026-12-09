@@ -48,6 +48,18 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q20 | Should a crewmate thread accept client-sent history (AG-UI's model), or only the newest message? | Only the newest message; hostd owns the session. | R10 |
 | Q21 | Should the desktop crew tests keep reading `apps/mobile/test/fixtures`, or should fixtures move to a shared `testdata/` folder? | Move to `testdata/crew/` so every client reads one place. | B6 |
 
+## Network and containers
+
+Design: [crew-network-and-containers.md](crew-network-and-containers.md) (#968, #969).
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q50 | Which container runtime for an isolated crewmate: rootless Docker or rootless Podman? | Rootless Docker, opt-in and started on demand: it ran a compose file with `healthcheck` + `service_healthy` unchanged; Podman's compose path hung on it in the same setup (cause unproven). Podman is cheaper idle (~50 MB while serving vs ~160 MB PSS). | #969 |
+| Q51 | May the spawn helper and the provisioning service gain `CAP_SYS_ADMIN` (to create and `setns` into a network namespace per crewmate)? | Yes: used in one `pre_exec` step before `setuid`; both are already root-equivalent for files. The alternative is the shared-loopback port range, which does not fix hardcoded ports or docker. | #968 |
+| Q52 | Which address range for the crewmates' veths? | `198.18.0.0/15` (RFC 2544), a `/30` each, `--net-prefix` to move it. | #968 |
+| Q53 | Are containers on for every crewmate or opt-in per crewmate/group? | Opt-in (`containers: true`), lazy start, stop after 10 idle minutes, at most 2 daemons at once. | #969 |
+| Q54 | Do IPv6-only crew servers get the namespace mode? | No: the install self-test keeps them on the current mode (a v6 namespace with ULA + NAT66 is a later change). | #968 |
+
 ## Questions the audits could not answer from code
 
 These need a run on a real crew server and are part of E1's checklist:

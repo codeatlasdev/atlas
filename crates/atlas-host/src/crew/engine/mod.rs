@@ -66,25 +66,50 @@ pub(crate) fn can_ask(kind: &str) -> bool {
     atlas_core::agents::get(kind).is_some_and(|a| a.can_ask)
 }
 
+/// Whether a headless crewmate of engine `kind` can end its run at a held tool call and continue the same session after the
+/// answer (`suspend` in `data/agents.json`). An unknown kind cannot.
+pub(crate) fn suspends(kind: &str) -> bool {
+    atlas_core::agents::get(kind).is_some_and(|a| a.suspend)
+}
+
 /// A turn's cancel handle: whoever holds a clone can end the turn (`fire`), and the turn sees it
-/// (`fired`). One per running task, kept in `CrewHub::turn_cancels` while the turn runs.
+/// (`fired`). One per running task, kept in `CrewHub::turn_cancels` while the turn runs. `stop` asks the engine to end
+/// the turn itself, which flushes its session (`stop_asked`: a held call was suspended, `crew::suspend`); `fire` is the
+/// backstop that kills it.
 #[derive(Clone)]
-pub(crate) struct TurnCancel(tokio::sync::watch::Sender<bool>);
+pub(crate) struct TurnCancel {
+    kill: tokio::sync::watch::Sender<bool>,
+    stop: tokio::sync::watch::Sender<bool>,
+}
 
 impl TurnCancel {
     pub(crate) fn new() -> Self {
-        Self(tokio::sync::watch::channel(false).0)
+        Self {
+            kill: tokio::sync::watch::channel(false).0,
+            stop: tokio::sync::watch::channel(false).0,
+        }
     }
 
     /// End the turn: its process tree is killed.
     pub(crate) fn fire(&self) {
-        self.0.send_replace(true);
+        self.kill.send_replace(true);
+    }
+
+    /// Ask the engine to end the turn by itself (an engine that cannot is killed by [`fire`](Self::fire) after a grace).
+    pub(crate) fn stop(&self) {
+        self.stop.send_replace(true);
     }
 
     /// Resolves once [`fire`](Self::fire) was called (also when it was before this call).
     pub(super) async fn fired(&self) {
-        let mut rx = self.0.subscribe();
+        let mut rx = self.kill.subscribe();
         let _ = rx.wait_for(|fired| *fired).await;
+    }
+
+    /// Resolves once [`stop`](Self::stop) was called.
+    pub(super) async fn stop_asked(&self) {
+        let mut rx = self.stop.subscribe();
+        let _ = rx.wait_for(|asked| *asked).await;
     }
 }
 

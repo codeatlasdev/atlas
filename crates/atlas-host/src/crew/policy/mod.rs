@@ -456,6 +456,24 @@ impl PolicyStore {
         std::time::Duration::from_secs(u64::from(minutes) * 60)
     }
 
+    /// How a held call waits, from the crew's file (`approvals`): the defaults when it says nothing or cannot be read (a
+    /// call that cannot be suspended keeps its live wait, which is the safe side).
+    pub(crate) fn approvals(&self) -> rule::ApprovalsCfg {
+        let a = match self.load(&Scope::Crew) {
+            Loaded::Ok(f) => f.approvals.unwrap_or_default(),
+            _ => Default::default(),
+        };
+        rule::ApprovalsCfg {
+            suspend: a.hold != Some(rule::Hold::Live),
+            after: std::time::Duration::from_secs(u64::from(
+                a.suspend_after_s.unwrap_or(rule::SUSPEND_AFTER_DEFAULT),
+            )),
+            expires: std::time::Duration::from_secs(
+                u64::from(a.expires_hours.unwrap_or(rule::EXPIRES_DEFAULT)) * 3600,
+            ),
+        }
+    }
+
     /// The files that apply to `who`, and what is wrong with the ones that cannot be used.
     fn files_for(&self, who: &Who) -> (Vec<(&'static str, rule::File)>, Vec<String>) {
         let mut scopes = vec![(Scope::Crew, "crew")];

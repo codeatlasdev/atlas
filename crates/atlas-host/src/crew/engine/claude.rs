@@ -71,7 +71,10 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         .unwrap_or("")
         .to_string();
 
-    if is_error {
+    // The permission tool answered `interrupt` (a held call that suspends the run, `runner::suspend`): claude ended the turn
+    // itself and its session is whole. That is not an error; the runner knows why it ended.
+    let interrupted = result_val.get("terminal_reason").and_then(|v| v.as_str()) == Some("aborted_streaming");
+    if is_error && !interrupted {
         return Err(format!("claude: agent error: {reply}"));
     }
 

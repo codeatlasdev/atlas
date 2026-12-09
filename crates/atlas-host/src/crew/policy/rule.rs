@@ -258,6 +258,71 @@ pub(crate) struct File {
     /// delegation is held for the owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegation: Option<super::delegation::Delegation>,
+    /// How a held call waits (`crew::suspend`): read from the crew's file only. Absent: the defaults of [`Approvals`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approvals: Option<Approvals>,
+}
+
+/// `approvals` of the crew's policy file: whether a held call may end the run and wait with nothing running, after how
+/// long, and how long it waits at most.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Approvals {
+    /// `suspend` (the default) or `live`: the old wait of at most 30 minutes with the agent running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<Hold>,
+    /// Seconds a held call waits with the agent running before the run ends (0 to [`SUSPEND_AFTER_MAX`]). Default
+    /// [`SUSPEND_AFTER_DEFAULT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suspend_after_s: Option<u32>,
+    /// Hours an unanswered suspended call waits before its task ends ([`EXPIRES_MIN`] to [`EXPIRES_MAX`]). Default
+    /// [`EXPIRES_DEFAULT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_hours: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Hold {
+    Suspend,
+    Live,
+}
+
+pub(crate) const SUSPEND_AFTER_DEFAULT: u32 = 120;
+pub(crate) const SUSPEND_AFTER_MAX: u32 = 1800;
+pub(crate) const EXPIRES_DEFAULT: u32 = 72;
+pub(crate) const EXPIRES_MIN: u32 = 1;
+pub(crate) const EXPIRES_MAX: u32 = 336;
+
+impl Approvals {
+    pub(crate) fn check(&self) -> Result<(), String> {
+        if let Some(n) = self.suspend_after_s
+            && n > SUSPEND_AFTER_MAX
+        {
+            return Err(format!(
+                "suspend_after_s is {n}: it is 0 to {SUSPEND_AFTER_MAX}"
+            ));
+        }
+        if let Some(n) = self.expires_hours
+            && !(EXPIRES_MIN..=EXPIRES_MAX).contains(&n)
+        {
+            return Err(format!(
+                "expires_hours is {n}: it is {EXPIRES_MIN} to {EXPIRES_MAX}"
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// What `approvals` of the crew's policy file says, with the defaults filled in (`PolicyStore::approvals`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ApprovalsCfg {
+    /// A held call may end the run.
+    pub suspend: bool,
+    /// How long it waits with the agent running first.
+    pub after: std::time::Duration,
+    /// How long it waits at most once suspended.
+    pub expires: std::time::Duration,
 }
 
 /// `capture_sandbox` of the crew's policy file.
@@ -298,6 +363,7 @@ impl File {
             allow_unattended_engines: false,
             grant_ttl_minutes: None,
             delegation: None,
+            approvals: None,
         }
     }
 
@@ -345,6 +411,9 @@ impl File {
         }
         if let Some(d) = &self.delegation {
             d.check().map_err(|e| format!("delegation: {e}"))?;
+        }
+        if let Some(a) = &self.approvals {
+            a.check().map_err(|e| format!("approvals: {e}"))?;
         }
         Ok(())
     }

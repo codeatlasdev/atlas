@@ -43,6 +43,11 @@ pub struct AgentDef {
     pub key_env: String,
     /// Whether a headless crewmate of this agent can pause a tool call for the user's approval.
     pub can_ask: bool,
+    /// Whether a headless crewmate of this agent can end its run at a held tool call and continue the same session
+    /// after the answer, possibly days later (`crew::runner::suspend`): it asks (`can_ask`) and its CLI resumes a
+    /// session non-interactively (`resume`). A crewmate of an agent that cannot suspend keeps the live wait.
+    #[serde(default)]
+    pub suspend: bool,
     /// Whether a headless crewmate of this agent records the cost of its turns in US dollars (`usd_per_day` of a crew
     /// budget counts only these). Every engine reports tokens; a terminal agent reports nothing.
     pub reports_usd: bool,

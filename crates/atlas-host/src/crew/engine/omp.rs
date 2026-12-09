@@ -112,7 +112,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     } = launch::rpc(ctx.exec, cmd, "omp").await?;
 
     let end = tokio::select! {
-        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools) => End::Rpc(r),
+        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.cancel) => End::Rpc(r),
         () = ctx.cancel.fired() => End::Stopped("cancelled"),
         () = tokio::time::sleep(turn_timeout()) => End::Stopped("timed out after 2 h"),
     };
@@ -155,6 +155,7 @@ async fn drive_rpc(
     stdout: impl tokio::io::AsyncRead + Unpin,
     prompt: &str,
     tools: Option<&super::ToolSink<'_>>,
+    cancel: &super::TurnCancel,
 ) -> Result<(String, Option<String>, Option<UsageRecord>), String> {
     let mut lines = BufReader::new(stdout).lines();
     // Arguments of the tool calls that started, by call id: the end event carries the output only.
@@ -186,8 +187,22 @@ async fn drive_rpc(
         duration_ms: None,
     };
     let mut prompt_done = false;
+    // The turn was asked to stop (a held call suspends the run, `runner::suspend`): omp is told to abort, and the session is
+    // read once it has ended what it was doing, so the file holds the call.
+    let mut aborted = false;
 
-    while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+    loop {
+        let next = tokio::select! {
+            l = lines.next_line() => l.map_err(|e| e.to_string())?,
+            () = cancel.stop_asked(), if !aborted => {
+                aborted = true;
+                let abort = serde_json::json!({"id": "a", "type": "abort"}).to_string();
+                let _ = stdin.write_all(format!("{abort}\n").as_bytes()).await;
+                let _ = stdin.flush().await;
+                continue;
+            }
+        };
+        let Some(line) = next else { break };
         let Ok(val) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -229,6 +244,13 @@ async fn drive_rpc(
                             break;
                         }
                     }
+                }
+                // Aborted, and the agent ended: nothing more comes, the session is complete now.
+                if aborted && !prompt_done {
+                    prompt_done = true;
+                    let get_state = serde_json::json!({"id": "g", "type": "get_state"}).to_string();
+                    let _ = stdin.write_all(format!("{get_state}\n").as_bytes()).await;
+                    let _ = stdin.flush().await;
                 }
             }
             // The usage of a model call is on the assistant's message (`message.usage`, recorded in
@@ -500,7 +522,7 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        let (reply, session_file, _) = drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink))
+        let (reply, session_file, _) = drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), &super::TurnCancel::new())
             .await
             .unwrap();
         assert_eq!(reply, "Done. All tests pass.");
@@ -533,7 +555,7 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink))
+        drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), &super::TurnCancel::new())
             .await
             .unwrap();
         let ran = tape.of("t1");

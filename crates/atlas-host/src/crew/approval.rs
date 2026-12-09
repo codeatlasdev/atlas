@@ -525,7 +525,7 @@ pub(crate) fn can_ask(c: &Crewmate) -> bool {
 #[derive(Clone, Default)]
 pub(crate) struct Change {
     generation: u64,
-    device: String,
+    pub(crate) device: String,
 }
 
 /// The approval state of a crew server (in memory: a restart asks again, which is the safe side).
@@ -543,6 +543,13 @@ pub(crate) struct State {
     notes: Mutex<HashMap<String, Vec<String>>>,
     /// Bumped when a mode, the crew's settings or a grant changed: every waiting call decides again.
     changed: watch::Sender<Change>,
+    /// Tasks whose held call was just suspended and whose turn has not ended yet (`crew::suspend`): every other call of
+    /// the task is refused at once, and the runner takes the entry when the turn ends.
+    suspending: Mutex<std::collections::HashSet<String>>,
+    /// The engine session of the turn each task runs now, as far as it is known (by task id): the pin a suspension keeps.
+    pins: Mutex<HashMap<String, super::store::SessionPin>>,
+    /// One-shot tickets of the resumed turn of a task (by pane key): the call the owner allowed while it was suspended.
+    tickets: Mutex<HashMap<String, Vec<Ticket>>>,
 }
 
 impl Default for State {
@@ -554,13 +561,16 @@ impl Default for State {
             announced: Mutex::default(),
             notes: Mutex::default(),
             changed: watch::channel(Change::default()).0,
+            suspending: Mutex::default(),
+            pins: Mutex::default(),
+            tickets: Mutex::default(),
         }
     }
 }
 
 impl State {
     /// The clock the grants run on (unix seconds).
-    fn now(&self) -> u64 {
+    pub(crate) fn now(&self) -> u64 {
         now_s() + self.skew_s.load(std::sync::atomic::Ordering::Relaxed)
     }
 
@@ -585,6 +595,13 @@ impl State {
         *self.interrupted.lock() = found;
     }
 
+    /// A receiver that sees every change from here on (`bump`): a waiting call decides again on each.
+    pub(crate) fn subscribe(&self) -> watch::Receiver<Change> {
+        let mut rx = self.changed.subscribe();
+        rx.borrow_and_update();
+        rx
+    }
+
     pub(crate) fn bump(&self, device: &str) {
         self.changed.send_modify(|c| {
             c.generation += 1;
@@ -598,10 +615,77 @@ impl State {
         self.announced.lock().remove(pane);
     }
 
+    /// The call of `task` that was just suspended is the only one that asks: from here its other calls are refused.
+    /// `false`: the task already was suspending (a parallel call of the same turn).
+    pub(crate) fn begin_suspending(&self, task: &str) -> bool {
+        self.suspending.lock().insert(task.to_string())
+    }
+
+    pub(crate) fn is_suspending(&self, task: &str) -> bool {
+        self.suspending.lock().contains(task)
+    }
+
+    /// The turn of `task` ended: whether it ended because its call was suspended.
+    pub(crate) fn take_suspending(&self, task: &str) -> bool {
+        self.suspending.lock().remove(task)
+    }
+
+    /// Remember the engine session of the turn `task` runs (a later call replaces it).
+    pub(crate) fn set_pin(&self, task: &str, pin: super::store::SessionPin) {
+        self.pins.lock().insert(task.to_string(), pin);
+    }
+
+    pub(crate) fn pin(&self, task: &str) -> Option<super::store::SessionPin> {
+        self.pins.lock().get(task).cloned()
+    }
+
+    pub(crate) fn forget_pin(&self, task: &str) {
+        self.pins.lock().remove(task);
+    }
+
+    /// Give the resumed turn of `pane` the ticket of the call the owner allowed.
+    pub(crate) fn give_ticket(&self, pane: &str, ticket: Ticket) {
+        self.tickets.lock().entry(pane.to_string()).or_default().push(ticket);
+    }
+
+    /// Use the ticket of `pane` that covers this call: the same tool and `action_hash`, held by the same rail or rule it
+    /// was allowed under. One use.
+    pub(crate) fn take_ticket(&self, pane: &str, tool: &str, hash: &str, rail: Option<&str>, rule: Option<&str>) -> Option<Ticket> {
+        let mut all = self.tickets.lock();
+        let list = all.get_mut(pane)?;
+        let i = list.iter().position(|t| {
+            t.tool == tool && t.action_hash == hash && t.rail.as_deref() == rail && t.rule.as_deref() == rule
+        })?;
+        Some(list.remove(i))
+    }
+
+    /// The turn of `pane` ended: the tickets it did not use.
+    pub(crate) fn drop_tickets(&self, pane: &str) -> Vec<Ticket> {
+        self.tickets.lock().remove(pane).unwrap_or_default()
+    }
+
+    /// Wake the waits that look at the clock (a test moved it).
+    #[cfg(all(test, unix))]
+    pub(crate) fn skew_wake(&self) {
+        self.bump("test");
+    }
+
     /// Hand over (and clear) what an allow's comment left for the crewmate's next turn.
     fn take_notes(&self, crewmate_id: &str) -> Vec<String> {
         self.notes.lock().remove(crewmate_id).unwrap_or_default()
     }
+}
+
+/// The call an owner allowed while its task was suspended, good for one use in the resumed turn (`crew::suspend`).
+#[derive(Debug, Clone)]
+pub(crate) struct Ticket {
+    pub req: String,
+    pub tool: String,
+    pub action_hash: String,
+    /// What held the call when the owner saw it: the same hold covers it again, another one does not.
+    pub rail: Option<String>,
+    pub rule: Option<String>,
+    pub by: String,
 }
 
 /// The text to put before a turn's prompt: the [`fragment`] when the agent was not told the current mode yet,
@@ -648,7 +732,7 @@ fn notice(hub: &Hub, pane: &str, mode: Mode) -> Option<String> {
     .then(|| fragment(mode, task_of(hub, pane).is_some_and(|t| t.untrusted())))
 }
 
-fn task_of(hub: &Hub, pane: &str) -> Option<Task> {
+pub(crate) fn task_of(hub: &Hub, pane: &str) -> Option<Task> {
     let id = pane::crewmate_id(pane)?;
     hub.crew.store.task(id, pane::task_id(pane, id)?)
 }
@@ -663,6 +747,9 @@ pub(crate) struct Reply {
     pub message: Option<String>,
     /// Text the agent should read as a steering message after an allow (omp's extension injects it).
     pub steer: Option<String>,
+    /// The call is held and the run ends here (`runner::suspend`): the engine's own channel stops the turn (claude's
+    /// `interrupt`), and the call is neither allowed nor decided by anyone.
+    pub suspended: bool,
 }
 
 impl Reply {
@@ -675,6 +762,9 @@ impl Reply {
         if let Some(s) = &self.steer {
             v["steer"] = json!(s);
         }
+        if self.suspended {
+            v["suspended"] = json!(true);
+        }
         v.to_string()
     }
 
@@ -683,6 +773,15 @@ impl Reply {
             allow: Some(false),
             message: Some(message),
             steer: None,
+            suspended: false,
+        }
+    }
+
+    /// The call is held and the run ends here: a deny to the engine, which then ends the turn.
+    pub(crate) fn suspended(message: String) -> Self {
+        Self {
+            suspended: true,
+            ..Self::deny(message)
         }
     }
 
@@ -693,6 +792,7 @@ impl Reply {
             allow: None,
             message: Some(message),
             steer: None,
+            suspended: false,
         }
     }
 }
@@ -739,7 +839,7 @@ pub(crate) fn who_of<'a>(
 
 /// [`classify_under`] for a call of `pane`: the crewmate's current mode and work tree, the task's marks and grants,
 /// and the policy of the task's origin, the crewmate's engine and project.
-fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
+pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
     let crewmate = pane::crewmate_id(pane).and_then(|id| hub.crew.store.load_crewmate(id).ok());
     let work = crewmate
         .as_ref()
@@ -794,6 +894,10 @@ pub(crate) async fn decide(
         .to_string();
     let crewmate_id = pane::crewmate_id(pane).unwrap_or_default().to_string();
     let task_id = pane.splitn(3, ':').nth(2).unwrap_or_default().to_string();
+    // Another call of a turn that is ending at a held call: only the first asks, the rest are made again after the resume.
+    if hub.crew.approvals.is_suspending(&task_id) {
+        return Reply::suspended(super::runner::suspend::PAUSED_MESSAGE.to_string());
+    }
     let record = |allow: bool,
                   source: &str,
                   device: Option<&str>,
@@ -849,14 +953,46 @@ pub(crate) async fn decide(
             .record(Some(&crewmate_id), "approval_decision", Value::Object(f));
     };
 
+    let auto = classify_pane(hub, pane, payload);
+    // The call the owner allowed while the task was suspended, made again by the resumed turn: one use.
+    if let Some(t) = ticket_for(hub, pane, &tool, payload, &auto) {
+        record(
+            true,
+            "ticket",
+            Some(&t.by),
+            t.rail.as_deref(),
+            None,
+            Some(&t.req),
+            None,
+            t.rule.as_deref(),
+            None,
+        );
+        hub.crew.audit.record(
+            Some(&crewmate_id),
+            "approval_ticket_used",
+            json!({"task_id": task_id, "req": t.req, "tool": tool, "action_hash": t.action_hash}),
+        );
+        return finish(
+            hub,
+            agent,
+            pane,
+            Reply {
+                allow: Some(true),
+                message: None,
+                steer: None,
+                suspended: false,
+            },
+        );
+    }
     let mut reply;
-    match classify_pane(hub, pane, payload) {
+    match auto {
         Auto::Allow(source) => {
             record(true, source, None, None, None, None, None, None, None);
             reply = Reply {
                 allow: Some(true),
                 message: None,
                 steer: None,
+                suspended: false,
             };
         }
         Auto::Rule(hit) if hit.effect == Effect::Allow => {
@@ -875,6 +1011,7 @@ pub(crate) async fn decide(
                 allow: Some(true),
                 message: None,
                 steer: None,
+                suspended: false,
             };
         }
         Auto::Rule(hit) if hit.effect == Effect::Deny => {
@@ -902,7 +1039,18 @@ pub(crate) async fn decide(
             // The call as it is shown: an answer is bound to it (`agent_approve {action_hash}`).
             let hash = action_hash_of(hub, pane, &tool, &payload["tool_input"]);
             let created_at = now_s();
-            let expires_at = created_at + CREWMATE_DECISION_WAIT.as_secs();
+            // A call of an engine turn may end the run and wait with nothing running (`runner::suspend`).
+            let cfg = hub.crew.policy.approvals();
+            let suspendable = cfg.suspend
+                && super::runner::suspend::can_suspend(hub, agent, pane, payload);
+            // Nobody can answer now: the run ends at once instead of the call being denied.
+            let nobody = suspendable && !can_approve && !hub.agents.crewmate_can_answer(pane);
+            let expires_at = created_at
+                + if suspendable {
+                    cfg.expires.as_secs()
+                } else {
+                    CREWMATE_DECISION_WAIT.as_secs()
+                };
             // The same call a restart interrupted, if there was one: this ask is that one again.
             let key = (
                 crewmate_id.clone(),
@@ -911,18 +1059,21 @@ pub(crate) async fn decide(
                 hash.clone(),
             );
             let reasked = hub.crew.approvals.interrupted.lock().get(&key).cloned();
-            let Some(prompt) = hub.agents.open(
+            let Some(mut prompt) = hub.agents.open(
                 pane,
                 agent,
                 payload,
-                can_approve,
+                can_approve || suspendable,
                 rail,
                 rule.as_ref().map(Hit::event),
-                Some(approval_records::event_fields(
-                    &hash,
+                Some(approval_records::event_fields(&approval_records::EventFields {
+                    action_hash: &hash,
                     expires_at,
-                    reasked.as_deref(),
-                )),
+                    created_at,
+                    reasked_of: reasked.as_deref(),
+                    suspendable,
+                    suspended: false,
+                })),
             ) else {
                 // Nobody is there to ask. A rail or a rule refused it on its own; otherwise nobody answered.
                 let source = match (rail, &rule) {
@@ -986,19 +1137,54 @@ pub(crate) async fn decide(
                     expires_at,
                 },
             );
-            let wait = hub.agents.wait(prompt, CREWMATE_DECISION_WAIT);
-            tokio::pin!(wait);
+            // The live wait. A call that may be suspended ends it at `suspend_after` (at once when nobody can answer), the
+            // others after `CREWMATE_DECISION_WAIT`.
+            let live = tokio::time::sleep(CREWMATE_DECISION_WAIT);
+            let to_suspend = tokio::time::sleep(if nobody {
+                std::time::Duration::ZERO
+            } else {
+                cfg.after.min(CREWMATE_DECISION_WAIT)
+            });
+            tokio::pin!(live, to_suspend);
             // The rule that decided a waiting call by itself when the policy changed under it.
             let mut woken: Option<Hit> = None;
             let answer = loop {
+                enum Wake {
+                    Answer(Option<Answer>),
+                    Timeout,
+                    Suspend,
+                    Changed(bool),
+                }
                 let woke = tokio::select! {
-                    a = &mut wait => Ok(a),
-                    changed = changes.changed() => Err(changed),
+                    a = prompt.answer() => Wake::Answer(a),
+                    () = &mut live, if !suspendable => Wake::Timeout,
+                    () = &mut to_suspend, if suspendable => Wake::Suspend,
+                    changed = changes.changed() => Wake::Changed(changed.is_ok()),
                 };
                 match woke {
-                    Ok(a) => break a,
-                    Err(Err(_)) => break wait.await,
-                    Err(Ok(())) => {
+                    Wake::Answer(a) => break a,
+                    Wake::Timeout | Wake::Changed(false) => break None,
+                    Wake::Suspend => {
+                        return super::runner::suspend::begin(
+                            hub,
+                            super::runner::suspend::Call {
+                                crewmate_id: crewmate_id.clone(),
+                                task_id: task_id.clone(),
+                                agent: agent.to_string(),
+                                payload: payload.clone(),
+                                req: req.clone(),
+                                action_hash: hash.clone(),
+                                rail: rail.map(str::to_string),
+                                rule: rule.as_ref().map(Hit::event),
+                                rule_id: rule_id.clone(),
+                                created_at,
+                                expires_at,
+                                nobody,
+                            },
+                            prompt,
+                        );
+                    }
+                    Wake::Changed(true) => {
                         let device = changes.borrow_and_update().device.clone();
                         // The mode, the crew's settings, the policy or a grant moved: the call may run, or end, now.
                         let (allow, source) = match classify_pane(hub, pane, payload) {
@@ -1030,6 +1216,7 @@ pub(crate) async fn decide(
                     }
                 }
             };
+            hub.agents.finish(&prompt, &answer);
             match answer {
                 Some(a) => {
                     let comment = a
@@ -1051,23 +1238,7 @@ pub(crate) async fn decide(
                     // A rule is not a grant's to skip: the same call asks again.
                     if a.allow && a.scope == ApproveScope::Task && rail.is_none() && rule.is_none()
                     {
-                        hub.crew
-                            .approvals
-                            .grants
-                            .lock()
-                            .entry(pane.to_string())
-                            .or_default()
-                            .push((
-                                grant_key(&Call {
-                                    tool: &tool,
-                                    input: &payload["tool_input"],
-                                    work_dir: crewmate_work(hub, &crewmate_id).as_deref(),
-                                    no_auto: false,
-                                }),
-                                hub.crew.approvals.now(),
-                            ));
-                        // Other calls of this task that wait now are covered too.
-                        hub.crew.approvals.bump(&a.by);
+                        install_grant(hub, pane, &crewmate_id, &tool, &payload["tool_input"], &a.by);
                     }
                     record(
                         a.allow,
@@ -1105,6 +1276,7 @@ pub(crate) async fn decide(
                             message: None,
                             steer: comment
                                 .map(|c| format!("[Atlas] The owner allowed {tool} and said: {c}")),
+                            suspended: false,
                         }
                     } else if let Some(hit) = decided_by {
                         Reply::deny(hit.feedback())
@@ -1163,6 +1335,39 @@ pub(crate) async fn decide(
             .push(s);
     }
     finish(hub, agent, pane, reply)
+}
+
+/// The ticket of the resumed turn of `pane` that covers this call, taken: the call is held by the same rail or rule it was
+/// allowed under, with the same tool and `action_hash`. Only a hold is covered: whatever else the call meets decides it.
+fn ticket_for(hub: &Hub, pane: &str, tool: &str, payload: &Value, auto: &Auto) -> Option<Ticket> {
+    let (rail, rule) = match auto {
+        Auto::Hold(rail) => (*rail, None),
+        Auto::Rule(hit) if hit.effect == Effect::Hold => (None, Some(hit.id.as_str())),
+        _ => return None,
+    };
+    let hash = action_hash_of(hub, pane, tool, &payload["tool_input"]);
+    hub.crew.approvals.take_ticket(pane, tool, &hash, rail, rule)
+}
+
+/// "Allow for this task": the same kind of call is covered for the rest of the task, for the grant's time to live.
+pub(crate) fn install_grant(hub: &Hub, pane: &str, crewmate_id: &str, tool: &str, input: &Value, device: &str) {
+    hub.crew
+        .approvals
+        .grants
+        .lock()
+        .entry(pane.to_string())
+        .or_default()
+        .push((
+            grant_key(&Call {
+                tool,
+                input,
+                work_dir: crewmate_work(hub, crewmate_id).as_deref(),
+                no_auto: false,
+            }),
+            hub.crew.approvals.now(),
+        ));
+    // Other calls of this task that wait now are covered too.
+    hub.crew.approvals.bump(device);
 }
 
 /// The [`approval_records::action_hash`] of a call of `pane`, relative paths taken against its work tree.

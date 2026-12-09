@@ -134,6 +134,14 @@ pub struct Prompt {
     rx: oneshot::Receiver<Answer>,
 }
 
+impl Prompt {
+    /// The answer, or `None` when the prompt went away unanswered (`forget`, or the hub itself). Cancel safe: the
+    /// prompt can be asked again.
+    pub async fn answer(&mut self) -> Option<Answer> {
+        (&mut self.rx).await.ok()
+    }
+}
+
 type CrewmateAnswerFn = Box<dyn Fn(&str) -> bool + Send>;
 
 pub struct AgentHub {
@@ -444,6 +452,23 @@ impl AgentHub {
         rule: Option<Value>,
         extra: Option<Value>,
     ) -> Option<Prompt> {
+        self.open_as(None, pane, agent, payload, someone_can_answer, rail, rule, extra)
+    }
+
+    /// [`open`](Self::open) under the request id `req`: a prompt that was open before a restart, announced again with
+    /// the id every client and every Telegram button already knows (`crew::suspend`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_as(
+        &self,
+        req: Option<&str>,
+        pane: &str,
+        agent: &str,
+        payload: &Value,
+        someone_can_answer: bool,
+        rail: Option<&str>,
+        rule: Option<Value>,
+        extra: Option<Value>,
+    ) -> Option<Prompt> {
         let is_crewmate = crate::crew::pane::is_crewmate_pane(pane);
         let crewmate_can = is_crewmate
             && self
@@ -454,7 +479,10 @@ impl AgentHub {
         if !someone_can_answer && !crewmate_can {
             return None;
         }
-        let req = crate::paths::random_hex(6).ok()?;
+        let req = match req {
+            Some(r) => r.to_string(),
+            None => crate::paths::random_hex(6).ok()?,
+        };
         let (otx, orx) = oneshot::channel();
         let mut event = json!({
             "ev": "agent_approval",
@@ -489,15 +517,17 @@ impl AgentHub {
 
     /// Wait up to `wait` for the answer to `prompt` and announce how it ended (`agent_approval_done`). `None`:
     /// nobody answered in time.
-    pub async fn wait(&self, prompt: Prompt, wait: Duration) -> Option<Answer> {
-        let Prompt { req, pane, rx } = prompt;
-        let res = tokio::time::timeout(wait, rx)
-            .await
-            .ok()
-            .and_then(Result::ok);
-        self.pending.lock().remove(&req);
-        // How it ended and who answered, for the audit (`decision`: allow|deny|timeout; `by`: `none` for a timeout).
-        let (decision, by, source) = match &res {
+    pub async fn wait(&self, mut prompt: Prompt, wait: Duration) -> Option<Answer> {
+        let res = tokio::time::timeout(wait, prompt.answer()).await.ok().flatten();
+        self.finish(&prompt, &res);
+        res
+    }
+
+    /// The wait on `prompt` is over, with `res`: it is not pending any more and clients are told how it ended
+    /// (`agent_approval_done`: `decision` is allow, deny or timeout; `by` is `none` for a timeout).
+    pub fn finish(&self, prompt: &Prompt, res: &Option<Answer>) {
+        self.pending.lock().remove(&prompt.req);
+        let (decision, by, source) = match res {
             Some(a) => (
                 if a.allow { "allow" } else { "deny" },
                 a.by.as_str(),
@@ -506,10 +536,42 @@ impl AgentHub {
             None => ("timeout", "none", "timeout"),
         };
         let _ = self.tx.send(json!({
-            "ev": "agent_approval_done", "req": req, "pane_key": pane, "decision": decision, "by": by,
+            "ev": "agent_approval_done", "req": prompt.req, "pane_key": prompt.pane, "decision": decision, "by": by,
             "source": source,
         }));
-        res
+    }
+
+    /// Whether a person can answer a prompt of crewmate pane `pane` right now through a channel that is not a client
+    /// connection (a linked Telegram chat, a phone that can receive it).
+    pub fn crewmate_can_answer(&self, pane: &str) -> bool {
+        crate::crew::pane::is_crewmate_pane(pane)
+            && self
+                .crewmate_pane_can_answer
+                .lock()
+                .as_deref()
+                .is_some_and(|f| f(pane))
+    }
+
+    /// The prompt `req` now waits with nothing running (`crew::runner::suspend`): its event says so, and is announced again
+    /// so every client shows it as it is.
+    pub fn mark_suspended(&self, req: &str) {
+        let mut p = self.pending.lock();
+        let Some((_, ev, _)) = p.get_mut(req) else {
+            return;
+        };
+        ev["suspended"] = json!(true);
+        let _ = self.tx.send(ev.clone());
+    }
+
+    /// Take `req` away without an answer (its task was cancelled): its waiter sees the prompt go, clients are told it ended.
+    pub fn forget(&self, req: &str) {
+        let Some((pane, _, _)) = self.pending.lock().remove(req) else {
+            return;
+        };
+        let _ = self.tx.send(json!({
+            "ev": "agent_approval_done", "req": req, "pane_key": pane, "decision": "deny", "by": "none",
+            "source": "cancelled",
+        }));
     }
 
     /// Answer a pending prompt from the desktop (or any client that is not named). A `req` that is

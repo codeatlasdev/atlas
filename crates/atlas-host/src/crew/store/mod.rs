@@ -422,6 +422,80 @@ pub enum TaskAction {
         code: String,
         reason: String,
     },
+    /// A tool call is held for the owner and **nothing runs while it waits** (`crew::suspend`, #712): the turn that made it
+    /// ended, its engine session is pinned in `session`, and the task is this card. `req` is the request id of the held
+    /// call (`agent_approval`, answered with `agent_approve`, which is also how this card is answered); `tool_input` is the
+    /// call as the engine made it, `action_hash` the hash an answer binds to (`crew::approval_records`); `rail` and `rule`
+    /// say what held it. `expires_at` is when an unanswered call ends the task. `decision` is set once the owner (or the
+    /// policy) decided and the task waits in the queue to continue: the next turn tells the agent. `code` is the stable
+    /// reason clients word themselves; `reason` is the English sentence for logs and old clients.
+    Approval {
+        req: String,
+        tool: String,
+        tool_input: serde_json::Value,
+        action_hash: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rail: Option<String>,
+        /// The policy rule that held it, as the `agent_approval` event carries it (`{id, label, reason, scope}`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rule: Option<serde_json::Value>,
+        created_at: u64,
+        suspended_at: u64,
+        expires_at: u64,
+        session: SessionPin,
+        /// Whether the crewmate's other tasks wait for this one: a crewmate with no Git project has one tree.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        holds_queue: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        decision: Option<ApprovalDecision>,
+        code: String,
+        reason: String,
+    },
+}
+
+/// The engine session of a suspended turn: what the next turn resumes (`engine` is the engine kind; `id` for claude,
+/// codex and opencode, `file` for omp).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionPin {
+    pub engine: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
+impl SessionPin {
+    /// The pin is the session in `s` (a crewmate's stored session).
+    pub fn is(&self, s: &CrewmateSession) -> bool {
+        (self.id.is_some() && self.id == s.session_id)
+            || (self.file.is_some() && self.file == s.session_file)
+    }
+
+    /// This pin as a crewmate session.
+    pub fn as_session(&self, created_at: u64) -> CrewmateSession {
+        CrewmateSession {
+            session_id: self.id.clone(),
+            session_file: self.file.clone(),
+            created_at,
+        }
+    }
+}
+
+/// How a held call ended while its task was suspended: who decided and what they said.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalDecision {
+    pub allow: bool,
+    /// `person`, `mode`, `grant` or `policy`: what decided (`Answer::source`).
+    pub source: String,
+    /// Who answered (`desktop`, `phone:<node>`, `telegram:<chat>`), or the empty string.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+    /// The policy rule that decided it, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    pub at: u64,
 }
 
 /// The `reason` of a [`TaskAction::UncertainCall`]: the outcome of an external call is unknown.

@@ -425,6 +425,13 @@ async fn tool_approve(args: Value, client: &reqwest::Client, env: &Env) -> Resul
     // A deny carries what hostd says (why, and the person's comment): it is the message claude shows the model.
     let result = match decision {
         Some("allow") => json!({ "behavior": "allow" }),
+        // The call is held for the owner and the run ends here (`runner::suspend`): `interrupt` makes claude end the turn
+        // itself, with its session whole, so it resumes when the owner has answered.
+        Some(_) if reply["suspended"].as_bool() == Some(true) => json!({
+            "behavior": "deny",
+            "message": message.unwrap_or("Suspended: the owner has not answered yet."),
+            "interrupt": true
+        }),
         Some(_) => json!({
             "behavior": "deny",
             "message": message.unwrap_or("Permission denied by the user.")

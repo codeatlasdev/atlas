@@ -278,6 +278,7 @@ impl AtlasCommand for HostdArgs {
         }
         if let Some(cmd) = &self.crew_call {
             if !CREW_CALLS.contains(&cmd.as_str()) {
+                // i18n-ignore: a hidden flag that `atlas crew resources` fills, never typed by a person
                 return Err(anyhow!("--crew-call: {cmd} is not a command this runs"));
             }
             let args: Value = match &self.crew_args {

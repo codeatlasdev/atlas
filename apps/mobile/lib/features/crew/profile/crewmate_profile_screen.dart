@@ -25,6 +25,7 @@ import 'package:atlas_mobile/features/crew/crew_provider.dart';
 import 'package:atlas_mobile/features/crew/crew_status.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_audit_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
+import 'package:atlas_mobile/features/crew/ops/crew_resources_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/crewmate_usage_screen.dart';
 import 'package:atlas_mobile/features/crew/ops/routines_section.dart';
 import 'package:atlas_mobile/features/crew/permissions/crewmate_mode_control.dart';
@@ -518,6 +519,22 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                             ),
                           ),
                         ),
+                        if (ref
+                                .watch(hostInfoProvider(widget.device))
+                                .value
+                                ?.hasResources ??
+                            false)
+                          ProfileRow(
+                            icon: Icons.speed_rounded,
+                            label: context.l10n.mobile_crew_resources_title,
+                            onTap: () => _open(
+                              CrewResourcesScreen(
+                                device: widget.device,
+                                crewmateId: widget.crewmateId,
+                                name: crewmate.name,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
 

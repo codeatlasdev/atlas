@@ -156,6 +156,9 @@ const groupStatusCap = 'group_status';
 /// The `info.caps` entry of a crew server whose groups carry instructions, secrets and defaults (#805).
 const groupConfigCap = 'group_config';
 
+/// The `info.caps` entry of a crew server with CPU, disk and heavy-job limits (`crew_resources`, #710).
+const resourcesCap = 'crew_resources';
+
 /// The capability a crew server reports when crewmates have budgets (`budget` and `over_budget` on a listed crewmate, the
 /// `budget` card, `crewmate_budget_raise`, #692).
 const crewBudgetCap = 'crew_budget';

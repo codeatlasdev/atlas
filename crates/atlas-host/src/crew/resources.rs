@@ -196,6 +196,89 @@ pub(crate) fn heavy_env(
     )
 }
 
+/// What a task is allowed, for the agent: `my_limits` and the note in its prompt. Only what is set, so a crewmate with no
+/// limit is told nothing. `remaining_s` is the wall time the task still has when it is asked.
+pub(crate) fn limits_for_agent(
+    hub: &crate::server::Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    wall_minutes: Option<u32>,
+) -> serde_json::Value {
+    let e = effective_of(&hub.crew.store, crewmate_id);
+    let mut v = serde_json::json!({});
+    if let Some(m) = wall_minutes {
+        v["wall_minutes_per_task"] = m.into();
+        if let Some(d) = super::budget::wall::deadline(hub, task_id, wall_minutes) {
+            v["remaining_s"] = d.saturating_sub(super::budget::now()).into();
+        }
+    }
+    v["heavy_hold_minutes"] = e.heavy_hold_minutes.value.into();
+    if let Some(c) = e.cpu_max_pct {
+        v["cpu_max_pct"] = c.value.into();
+    }
+    if let Some(c) = e.io_read_bps_max {
+        v["io_read_bps_max"] = c.value.into();
+    }
+    if let Some(c) = e.io_write_bps_max {
+        v["io_write_bps_max"] = c.value.into();
+    }
+    v
+}
+
+/// `my_limits`: what the caller's task may use (the hook route behind the MCP tool of the same name).
+pub(crate) fn my_limits(
+    hub: &crate::server::Hub,
+    crewmate_id: &str,
+    v: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let task = v["pane_key"]
+        .as_str()
+        .and_then(|p| super::pane::task_id(p, crewmate_id))
+        .and_then(|t| hub.crew.store.task(crewmate_id, t))
+        .ok_or("my_limits: only a crewmate's task can call it (no task pane)")?;
+    let wall = task.run.budget.as_ref().and_then(|b| b.wall_minutes);
+    Ok(limits_for_agent(hub, crewmate_id, &task.id, wall))
+}
+
+/// The MCP tool schema of [`my_limits`].
+pub(crate) fn tool_schemas() -> Vec<serde_json::Value> {
+    vec![serde_json::json!({
+        "name": "my_limits",
+        "description": "What this task may use: `wall_minutes_per_task` and `remaining_s` (the time left before it is stopped), `heavy_hold_minutes` (0 is no limit: how long one build or test run through `atlas run --heavy` may hold the machine's shared queue before it is stopped) and, when set, `cpu_max_pct` (percent of one core) and `io_read_bps_max` / `io_write_bps_max` (bytes per second). Plan long builds against them: a job that passes its limit is stopped, not paused.",
+        "inputSchema": { "type": "object", "properties": {} }
+    })]
+}
+
+/// A line for the task's prompt when a limit applies to its heavy jobs or its time, so a model plans a build against it.
+pub(crate) fn prompt_note(
+    hub: &crate::server::Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    wall_minutes: Option<u32>,
+) -> String {
+    let v = limits_for_agent(hub, crewmate_id, task_id, wall_minutes);
+    let hold = v["heavy_hold_minutes"].as_u64().unwrap_or(0);
+    if wall_minutes.is_none() && hold == 0 && v.get("cpu_max_pct").is_none() {
+        return String::new();
+    }
+    let mut parts = Vec::new();
+    if let Some(m) = wall_minutes {
+        parts.push(format!("this task is stopped after {m} minutes of running"));
+    }
+    if hold > 0 {
+        parts.push(format!(
+            "a build or test run through `atlas run --heavy` is stopped after {hold} minutes on the shared queue"
+        ));
+    }
+    if let Some(c) = v["cpu_max_pct"].as_u64() {
+        parts.push(format!("your CPU is capped at {c}% of one core"));
+    }
+    format!(
+        "Limits: {}. The `my_limits` tool says how much is left.\n",
+        parts.join("; ")
+    )
+}
+
 /// What `user`'s leaf has used right now: `None` for a crewmate that does not run in a cgroup (not isolated, no helper, an
 /// older helper) or when the helper does not answer. One socket call, off the async runtime.
 pub(crate) async fn snapshot(

@@ -67,7 +67,7 @@ pub enum Scope {
 pub fn parse_percent(text: &str) -> Result<u32> {
     let t = text.trim().trim_end_matches('%');
     t.parse::<u32>()
-        .with_context(|| format!("{text:?} is not a percentage of one core (200 is two cores)"))
+        .with_context(|| t!("cmd_crew_resources_bad_percent", text = text))
 }
 
 /// `50M`, `1G`, `512K` or a plain number of bytes per second.
@@ -83,7 +83,7 @@ pub fn parse_size(text: &str) -> Result<u64> {
         .parse::<u64>()
         .ok()
         .and_then(|n| n.checked_mul(mult))
-        .with_context(|| format!("{text:?} is not a size (50M, 1G, 512K or bytes)"))
+        .with_context(|| t!("cmd_crew_resources_bad_size", text = text))
 }
 
 /// `none` is no limit (0), a number of minutes otherwise.
@@ -95,7 +95,7 @@ pub fn parse_minutes(text: &str) -> Result<i64> {
         .parse::<i64>()
         .ok()
         .filter(|m| *m >= 1)
-        .with_context(|| format!("{text:?} is not minutes (1 to 1440) or none"))
+        .with_context(|| t!("cmd_crew_resources_bad_minutes", text = text))
 }
 
 /// The hostd command and its arguments for a change at `scope`. `Err` for nothing to change.
@@ -133,7 +133,7 @@ pub fn set_call(scope: &Scope, a: &SetArgs) -> Result<(&'static str, Value)> {
             "io-read" => put("io_read_bps_max", json!(0)),
             "io-write" => put("io_write_bps_max", json!(0)),
             "heavy" => put("heavy_hold_minutes", json!(-1)),
-            other => bail!("--off {other}: cpu, io-read, io-write or heavy"),
+            other => bail!("{}", t!("cmd_crew_resources_bad_off", what = other)),
         }
     }
     let changes = v.keys().filter(|k| *k != "id").count();

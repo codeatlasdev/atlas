@@ -368,7 +368,7 @@ async fn post(
     let mut dec = Decoder::default();
     let mut stream = Stream::new();
     let idle = Duration::from_secs(cfg.idle_secs);
-    let mut announced = 0usize;
+    let mut reported = Reported::default();
     loop {
         let chunk = tokio::select! {
             c = tokio::time::timeout(idle, resp.chunk()) => match c {
@@ -393,7 +393,7 @@ async fn post(
             stream
                 .feed(raw)
                 .map_err(|v| fail("protocol", format!("{} ({})", v.message, v.rule)))?;
-            report_calls(ctx, &stream, tools, &mut announced);
+            report_calls(ctx, &stream, tools, &mut reported);
         }
         if chunk.is_none() {
             break;
@@ -423,28 +423,32 @@ fn short(s: &str) -> String {
     one.chars().take(300).collect()
 }
 
+/// What was already told to the runner.
+#[derive(Default)]
+struct Reported {
+    started: std::collections::HashSet<String>,
+    finished: std::collections::HashSet<String>,
+}
+
 /// Tell the runner about the calls the stream made, as they are known: a backend call at its end (its arguments are
 /// complete then, and not before), its result at the result. The calls hostd runs itself report at their own run.
-fn report_calls(ctx: &TurnCtx<'_>, s: &Stream, tools: &[Tool], announced: &mut usize) {
+fn report_calls(ctx: &TurnCtx<'_>, s: &Stream, tools: &[Tool], done: &mut Reported) {
     let Some(sink) = ctx.tools else {
         return;
     };
     let offered = |n: &str| tools.iter().any(|t| t.name == n);
-    for c in s.calls.iter().skip(*announced) {
-        if !c.ended {
-            break;
-        }
-        *announced += 1;
-        if offered(&c.name) {
-            continue;
-        }
+    for c in s.calls.iter().filter(|c| c.ended && !offered(&c.name)) {
         let input: Value = serde_json::from_str(&c.args).unwrap_or(Value::String(c.args.clone()));
-        sink(ToolEvent::Started {
-            id: &c.id,
-            tool: &c.name,
-            input: &input,
-        });
-        if let Some(result) = &c.result {
+        if done.started.insert(c.id.clone()) {
+            sink(ToolEvent::Started {
+                id: &c.id,
+                tool: &c.name,
+                input: &input,
+            });
+        }
+        if let Some(result) = &c.result
+            && done.finished.insert(c.id.clone())
+        {
             sink(ToolEvent::Finished {
                 id: &c.id,
                 tool: &c.name,

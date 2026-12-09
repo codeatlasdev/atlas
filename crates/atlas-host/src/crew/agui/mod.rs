@@ -6,7 +6,10 @@ pub(crate) mod config;
 pub(crate) mod consume;
 pub(crate) mod engine;
 pub(crate) mod patch;
+pub(crate) mod project;
+pub(crate) mod serve;
 pub(crate) mod sse;
+pub(crate) mod tokens;
 pub(crate) mod types;
 
 #[cfg(test)]

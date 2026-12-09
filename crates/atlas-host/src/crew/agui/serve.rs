@@ -1,0 +1,1009 @@
+//! The outbound AG-UI endpoint (R10, #707): `POST /agui/crewmates/<id>` on a listener of its own, off until the owner
+//! turns it on, loopback by default (the operator's HTTPS proxy goes in front of it, as for the GitHub webhook). Not
+//! the hook server: crewmates reach that port by design, and this stream is the owner's.
+//!
+//! One endpoint, three uses, all answered with the SSE binding of AG-UI 1.0 (`project`):
+//!
+//! * **start a run** (`act`): the newest user message of `messages` becomes a task of the crewmate; `runId` and the
+//!   client's history, `state`, `tools` and `context` are not used (hostd owns the session);
+//! * **answer a card** (`act`): `resume` with `card:<task>` resolves a parked `choose` or `input` card and the stream
+//!   carries the continuation run;
+//! * **watch** (`read`): `forwardedProps["dev.atlas"].attach` is a task id or `"latest"`; nothing is made, the run in
+//!   progress (or the last one) is replayed from its start and followed. With `Last-Event-ID: <n>` (the `id:` of an
+//!   event already received) the replay starts at `RUN_STARTED` and carries only what came after `n`: every event
+//!   hostd projects is complete in itself, so a partial replay is a valid stream.
+//!
+//! Every request needs a token (`tokens`); a refusal before the stream opens is an HTTP status and no stream (401 no
+//! or unknown token, 403 scope, 404 a crewmate the token does not reach, 413, 422 invalid input, 429 limits, 503 the
+//! crew is held). Per token: 4 open streams, 30 run starts an hour, 256 KiB of body.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+use super::project::{Card, Projector, Settled, Source};
+use super::tokens::{Refused, Scope, Token, Tokens};
+use super::types::{Body, Event, Message, RunAgentInput};
+use crate::crew::policy::Origin;
+use crate::crew::store::{Task, TaskAction, TaskState};
+use crate::paths;
+use crate::server::Hub;
+
+const MAX_BODY: usize = 256 * 1024;
+const MAX_HEAD: usize = 16 * 1024;
+const READ_DEADLINE: Duration = Duration::from_secs(10);
+const KEEP_ALIVE: Duration = Duration::from_secs(15);
+const MAX_STREAMS: usize = 4;
+const STARTS_PER_HOUR: usize = 30;
+/// Where the listener is when the owner turns it on and names no port.
+pub(crate) const DEFAULT_PORT: u16 = 4780;
+
+/// `<crew>/agui/listener.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ListenerConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_bind")]
+    pub bind: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+    /// Browser origins that may call the endpoint (CORS); none by default.
+    #[serde(default)]
+    pub cors_origins: Vec<String>,
+}
+
+fn default_bind() -> String {
+    "127.0.0.1".into()
+}
+fn default_port() -> u16 {
+    DEFAULT_PORT
+}
+
+impl Default for ListenerConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            bind: default_bind(),
+            port: DEFAULT_PORT,
+            cors_origins: vec![],
+        }
+    }
+}
+
+impl ListenerConfig {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        self.bind
+            .parse::<std::net::IpAddr>()
+            .map_err(|_| "bind must be an IP address".to_string())?;
+        if self.cors_origins.len() > 16
+            || self.cors_origins.iter().any(|o| {
+                !(o.starts_with("http://") || o.starts_with("https://")) || o.ends_with('/')
+            })
+        {
+            return Err("cors_origins are at most 16 origins like https://app.example.com".into());
+        }
+        Ok(())
+    }
+}
+
+/// Whether the listener is up.
+#[derive(Debug, Clone, Default, Serialize)]
+pub(crate) struct ListenerStatus {
+    pub running: bool,
+    pub addr: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+struct Usage {
+    streams: usize,
+    starts: VecDeque<Instant>,
+}
+
+/// The endpoint's state on a crew server: its tokens, its listener and what each token is using.
+pub(crate) struct Agui {
+    pub(crate) tokens: Tokens,
+    dir: std::path::PathBuf,
+    config: Mutex<ListenerConfig>,
+    status: Mutex<ListenerStatus>,
+    usage: Mutex<HashMap<String, Usage>>,
+    stop: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    hub: std::sync::OnceLock<std::sync::Weak<Hub>>,
+}
+
+impl Agui {
+    pub(crate) fn new(crew_dir: &std::path::Path) -> Self {
+        let dir = crew_dir.join("crew").join("agui");
+        let config = std::fs::read(dir.join("listener.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        Self {
+            tokens: Tokens::load(&dir),
+            dir,
+            config: Mutex::new(config),
+            status: Mutex::default(),
+            usage: Mutex::default(),
+            stop: Mutex::default(),
+            hub: std::sync::OnceLock::new(),
+        }
+    }
+
+    pub(crate) fn config(&self) -> ListenerConfig {
+        self.config.lock().clone()
+    }
+
+    pub(crate) fn status(&self) -> ListenerStatus {
+        self.status.lock().clone()
+    }
+
+    /// Start what the stored config says (hostd's start).
+    pub(crate) fn start(self: &Arc<Self>, hub: std::sync::Weak<Hub>) {
+        let _ = self.hub.set(hub);
+        self.apply();
+    }
+
+    /// Store a new config and make the listener match it.
+    pub(crate) fn set_config(self: &Arc<Self>, c: ListenerConfig) -> Result<(), String> {
+        c.validate()?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let data = serde_json::to_vec_pretty(&c).map_err(|e| e.to_string())?;
+        paths::write_private(&self.dir.join("listener.json"), &data)
+            .map_err(|e| format!("listener.json: {e}"))?;
+        *self.config.lock() = c;
+        self.apply();
+        Ok(())
+    }
+
+    /// Stop the listener there is and start the one the config asks for. A bind that fails is the status's error,
+    /// not a failure of whoever changed the config.
+    fn apply(self: &Arc<Self>) {
+        if let Some(stop) = self.stop.lock().take() {
+            let _ = stop.send(());
+        }
+        *self.status.lock() = ListenerStatus::default();
+        let c = self.config();
+        if !c.enabled {
+            return;
+        }
+        let Some(hub) = self.hub.get().cloned() else {
+            return;
+        };
+        let me = self.clone();
+        let (tx, mut rx) = tokio::sync::oneshot::channel::<()>();
+        *self.stop.lock() = Some(tx);
+        // Bound before this returns: a caller that reads the status right after sees where it is.
+        let addr = format!("{}:{}", c.bind, c.port);
+        let bound = std::net::TcpListener::bind(&addr).and_then(|l| {
+            l.set_nonblocking(true)?;
+            Ok(l)
+        });
+        let listener = match bound.and_then(TcpListener::from_std) {
+            Ok(l) => l,
+            Err(e) => {
+                *self.status.lock() = ListenerStatus {
+                    running: false,
+                    addr: None,
+                    error: Some(format!("cannot bind {addr}: {e}")),
+                };
+                return;
+            }
+        };
+        *self.status.lock() = ListenerStatus {
+            running: true,
+            addr: listener.local_addr().ok().map(|a| a.to_string()),
+            error: None,
+        };
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = &mut rx => return,
+                    accepted = listener.accept() => {
+                        let Ok((sock, _)) = accepted else { continue };
+                        let (me, hub, cfg) = (me.clone(), hub.clone(), me.config());
+                        tokio::spawn(async move {
+                            if let Some(hub) = hub.upgrade() {
+                                let _ = connection(&me, &hub, &cfg, sock).await;
+                            }
+                        });
+                    }
+                }
+            }
+        });
+    }
+}
+
+// ── http ─────────────────────────────────────────────────────────────────────
+
+struct Request {
+    method: String,
+    path: String,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+enum ReadErr {
+    Closed,
+    TooLarge,
+    Bad,
+}
+
+async fn read_request(sock: &mut TcpStream) -> Result<Request, ReadErr> {
+    let mut buf = Vec::new();
+    let mut tmp = [0u8; 4096];
+    let head_end = loop {
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i + 4;
+        }
+        if buf.len() > MAX_HEAD {
+            return Err(ReadErr::TooLarge);
+        }
+        let n = tokio::time::timeout(READ_DEADLINE, sock.read(&mut tmp))
+            .await
+            .map_err(|_| ReadErr::Closed)?
+            .map_err(|_| ReadErr::Closed)?;
+        if n == 0 {
+            return Err(ReadErr::Closed);
+        }
+        buf.extend_from_slice(&tmp[..n]);
+    };
+    let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+    let mut lines = head.split("\r\n");
+    let first = lines.next().ok_or(ReadErr::Bad)?;
+    let mut parts = first.split_whitespace();
+    let method = parts.next().ok_or(ReadErr::Bad)?.to_string();
+    let path = parts
+        .next()
+        .ok_or(ReadErr::Bad)?
+        .split('?')
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    let headers: HashMap<String, String> = lines
+        .filter_map(|l| l.split_once(':'))
+        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+        .collect();
+    let len: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    if len > MAX_BODY {
+        return Err(ReadErr::TooLarge);
+    }
+    let mut body = buf[head_end..].to_vec();
+    while body.len() < len {
+        let n = tokio::time::timeout(READ_DEADLINE, sock.read(&mut tmp))
+            .await
+            .map_err(|_| ReadErr::Closed)?
+            .map_err(|_| ReadErr::Closed)?;
+        if n == 0 {
+            return Err(ReadErr::Closed);
+        }
+        body.extend_from_slice(&tmp[..n]);
+    }
+    body.truncate(len);
+    Ok(Request {
+        method,
+        path,
+        headers,
+        body,
+    })
+}
+
+fn cors(cfg: &ListenerConfig, req: &Request) -> String {
+    match req.headers.get("origin") {
+        Some(o) if cfg.cors_origins.iter().any(|a| a == o) => format!(
+            "Access-Control-Allow-Origin: {o}\r\nVary: Origin\r\nAccess-Control-Allow-Headers: authorization, content-type, accept, last-event-id\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Expose-Headers: content-type\r\n"
+        ),
+        _ => String::new(),
+    }
+}
+
+async fn respond(sock: &mut TcpStream, status: &str, extra: &str, body: &str) {
+    let resp = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n{extra}\r\n{body}",
+        body.len()
+    );
+    let _ = sock.write_all(resp.as_bytes()).await;
+    let _ = sock.shutdown().await;
+}
+
+async fn refuse(sock: &mut TcpStream, status: &str, code: &str, message: &str, extra: &str) {
+    respond(
+        sock,
+        status,
+        extra,
+        &json!({"error": {"code": code, "message": message}}).to_string(),
+    )
+    .await;
+}
+
+// ── the connection ───────────────────────────────────────────────────────────
+
+fn crewmate_of(path: &str) -> Option<&str> {
+    let id = path.strip_prefix("/agui/crewmates/")?;
+    (!id.is_empty() && !id.contains('/')).then_some(id)
+}
+
+async fn connection(
+    agui: &Arc<Agui>,
+    hub: &Arc<Hub>,
+    cfg: &ListenerConfig,
+    mut sock: TcpStream,
+) -> std::io::Result<()> {
+    let req = match read_request(&mut sock).await {
+        Ok(r) => r,
+        Err(ReadErr::TooLarge) => {
+            refuse(
+                &mut sock,
+                "413 Payload Too Large",
+                "too_large",
+                "the request is too large",
+                "",
+            )
+            .await;
+            return Ok(());
+        }
+        Err(ReadErr::Bad) => {
+            refuse(
+                &mut sock,
+                "400 Bad Request",
+                "bad_request",
+                "not an HTTP request",
+                "",
+            )
+            .await;
+            return Ok(());
+        }
+        Err(ReadErr::Closed) => return Ok(()),
+    };
+    let cors = cors(cfg, &req);
+    if req.method == "OPTIONS" {
+        respond_empty(&mut sock, &cors).await;
+        return Ok(());
+    }
+    let Some(crewmate_id) = crewmate_of(&req.path).map(str::to_string) else {
+        refuse(
+            &mut sock,
+            "404 Not Found",
+            "not_found",
+            "no such route",
+            &cors,
+        )
+        .await;
+        return Ok(());
+    };
+    if req.method != "POST" {
+        refuse(
+            &mut sock,
+            "405 Method Not Allowed",
+            "method",
+            "POST only",
+            &cors,
+        )
+        .await;
+        return Ok(());
+    }
+    let now = crate::crew::now_s();
+    // Authenticate before anything else is read of the request.
+    let presented = req
+        .headers
+        .get("authorization")
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let token = match agui.tokens.authenticate(&presented, now) {
+        Ok(t) => t,
+        Err(why) => {
+            hub.crew.audit.record(
+                None,
+                "agui_request_refused",
+                json!({"reason": match why { Refused::Unknown => "token", Refused::Revoked => "revoked", Refused::Expired => "expired" }}),
+            );
+            refuse(
+                &mut sock,
+                "401 Unauthorized",
+                "unauthorized",
+                "a valid token is required (Authorization: Bearer)",
+                &cors,
+            )
+            .await;
+            return Ok(());
+        }
+    };
+    // A crewmate the token does not reach does not exist for it.
+    if !token.reaches(&crewmate_id) || hub.crew.store.load_crewmate(&crewmate_id).is_err() {
+        refuse(
+            &mut sock,
+            "404 Not Found",
+            "not_found",
+            "no such crewmate",
+            &cors,
+        )
+        .await;
+        return Ok(());
+    }
+    let input: RunAgentInput = match serde_json::from_slice(&req.body) {
+        Ok(i) => i,
+        Err(e) => {
+            refuse(
+                &mut sock,
+                "422 Unprocessable Entity",
+                "invalid_input",
+                &format!("not a RunAgentInput: {e}"),
+                &cors,
+            )
+            .await;
+            return Ok(());
+        }
+    };
+    let dev = input
+        .forwarded_props
+        .as_ref()
+        .and_then(|p| p.get("dev.atlas"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let last_event = req
+        .headers
+        .get("last-event-id")
+        .and_then(|v| v.trim().parse::<u64>().ok());
+
+    let ctx = Ctx {
+        agui,
+        hub,
+        token: &token,
+        crewmate_id: &crewmate_id,
+        cors: &cors,
+    };
+    // What the request asks for.
+    let plan = match plan(&ctx, &input, &dev, last_event) {
+        Ok(p) => p,
+        Err(f) => {
+            f.send(&mut sock, &cors).await;
+            return Ok(());
+        }
+    };
+    if plan.needs_act() && !token.allows(Scope::Act) || !token.allows(Scope::Read) {
+        hub.crew.audit.record(
+            Some(&crewmate_id),
+            "agui_request_refused",
+            json!({"token": token.prefix, "reason": "scope"}),
+        );
+        refuse(
+            &mut sock,
+            "403 Forbidden",
+            "forbidden",
+            "this token does not allow that (scope act)",
+            &cors,
+        )
+        .await;
+        return Ok(());
+    }
+    // Limits: open streams, and run starts an hour.
+    let slot = match agui.take_slot(&token, plan.needs_act()) {
+        Ok(s) => s,
+        Err((code, retry)) => {
+            refuse(
+                &mut sock,
+                "429 Too Many Requests",
+                code,
+                "limit reached for this token",
+                &format!("{cors}Retry-After: {retry}\r\n"),
+            )
+            .await;
+            return Ok(());
+        }
+    };
+    let _slot = slot;
+
+    let (task_id, after_seq) = match execute(&ctx, plan).await {
+        Ok(v) => v,
+        Err(f) => {
+            f.send(&mut sock, &cors).await;
+            return Ok(());
+        }
+    };
+    stream_task(&ctx, sock, &task_id, after_seq, last_event).await;
+    Ok(())
+}
+
+async fn respond_empty(sock: &mut TcpStream, extra: &str) {
+    let resp = format!("HTTP/1.1 204 No Content\r\nConnection: close\r\n{extra}\r\n");
+    let _ = sock.write_all(resp.as_bytes()).await;
+    let _ = sock.shutdown().await;
+}
+
+struct Ctx<'a> {
+    agui: &'a Arc<Agui>,
+    hub: &'a Arc<Hub>,
+    token: &'a Token,
+    crewmate_id: &'a str,
+    cors: &'a str,
+}
+
+/// A refusal before the stream opens.
+struct Fail {
+    status: &'static str,
+    code: &'static str,
+    message: String,
+}
+
+impl Fail {
+    fn new(status: &'static str, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+        }
+    }
+
+    async fn send(self, sock: &mut TcpStream, cors: &str) {
+        refuse(sock, self.status, self.code, &self.message, cors).await;
+    }
+}
+
+enum Plan {
+    Start { prompt: String },
+    Answer { task: String, value: String },
+    Watch { task: String },
+}
+
+impl Plan {
+    fn needs_act(&self) -> bool {
+        !matches!(self, Plan::Watch { .. })
+    }
+}
+
+/// Decide what the request is, and check it can be: nothing is changed here.
+fn plan(
+    ctx: &Ctx<'_>,
+    input: &RunAgentInput,
+    dev: &Value,
+    _last: Option<u64>,
+) -> Result<Plan, Fail> {
+    let store = &ctx.hub.crew.store;
+    if let Some(attach) = dev["attach"].as_str() {
+        let task = if attach == "latest" {
+            store
+                .read_tasks(ctx.crewmate_id, 1)
+                .last()
+                .map(|t| t.id.clone())
+                .ok_or_else(|| {
+                    Fail::new("404 Not Found", "not_found", "this crewmate has no task")
+                })?
+        } else {
+            attach.to_string()
+        };
+        if store.task(ctx.crewmate_id, &task).is_none() {
+            return Err(Fail::new("404 Not Found", "not_found", "no such task"));
+        }
+        return Ok(Plan::Watch { task });
+    }
+    if let Some(resume) = input.resume.as_ref().filter(|r| !r.is_empty()) {
+        return plan_answer(ctx, resume);
+    }
+    let prompt = input
+        .messages
+        .iter()
+        .rev()
+        .find_map(|m| match m {
+            Message::User { content, .. } => Some(content.text()),
+            _ => None,
+        })
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| {
+            Fail::new(
+                "422 Unprocessable Entity",
+                "invalid_input",
+                "no user message to run",
+            )
+        })?;
+    if prompt.chars().count() > crate::crew::handlers::tasks::MAX_PROMPT_CHARS {
+        return Err(Fail::new(
+            "422 Unprocessable Entity",
+            "invalid_input",
+            "the message is too long",
+        ));
+    }
+    Ok(Plan::Start { prompt })
+}
+
+fn plan_answer(ctx: &Ctx<'_>, resume: &[super::types::ResumeEntry]) -> Result<Plan, Fail> {
+    let bad = |m: &str| Fail::new("422 Unprocessable Entity", "resume_not_applicable", m);
+    let [entry] = resume else {
+        return Err(bad(
+            "hostd raises one interrupt per run: resume answers exactly that one",
+        ));
+    };
+    let task_id = entry
+        .interrupt_id
+        .strip_prefix("card:")
+        .ok_or_else(|| bad("no interrupt of that id is open"))?;
+    let task = ctx
+        .hub
+        .crew
+        .store
+        .task(ctx.crewmate_id, task_id)
+        .filter(|t| t.state == TaskState::WaitingAction)
+        .ok_or_else(|| bad("no interrupt of that id is open"))?;
+    let (options, kind) = match &task.action {
+        Some(TaskAction::Choose { options, .. }) => (Some(options.clone()), "choose"),
+        Some(TaskAction::Input { .. }) => (None, "input"),
+        _ => {
+            return Err(bad(
+                "that interrupt can only be answered by the owner in Atlas",
+            ));
+        }
+    };
+    if entry.status != super::types::ResumeStatus::Resolved {
+        return Err(bad(
+            "an interrupt is abandoned by ending its task, not by a resume entry",
+        ));
+    }
+    let value = match &entry.payload {
+        Some(Value::String(s)) if !s.trim().is_empty() => s.clone(),
+        _ => return Err(bad("the answer is a non-empty string")),
+    };
+    if value.chars().count() > crate::crew::handlers::tasks::MAX_PROMPT_CHARS {
+        return Err(bad("the answer is too long"));
+    }
+    if let Some(o) = options
+        && !o.contains(&value)
+    {
+        return Err(bad(&format!(
+            "the answer to a {kind} card is one of its options"
+        )));
+    }
+    Ok(Plan::Answer {
+        task: task_id.to_string(),
+        value,
+    })
+}
+
+/// Do it: make the task, answer the card, or just name the task to watch. Returns the task and the number after
+/// which events are the request's own (an old event is never a start's or an answer's).
+async fn execute(ctx: &Ctx<'_>, plan: Plan) -> Result<(String, u64), Fail> {
+    let hub = ctx.hub;
+    let audit = |mode: &str, task: &str| {
+        hub.crew.audit.record(
+            Some(ctx.crewmate_id),
+            "agui_run_started",
+            json!({"token": ctx.token.prefix, "mode": mode, "task_id": task, "trusted": ctx.token.trusted}),
+        );
+    };
+    match plan {
+        Plan::Watch { task } => {
+            hub.crew.audit.record(
+                Some(ctx.crewmate_id),
+                "agui_watch",
+                json!({"token": ctx.token.prefix, "task_id": task}),
+            );
+            Ok((task, 0))
+        }
+        Plan::Start { prompt } => {
+            let store = &hub.crew.store;
+            if let Err(hold) = hub.crew.may_start(ctx.crewmate_id) {
+                return Err(Fail::new(
+                    "503 Service Unavailable",
+                    "held",
+                    format!("the crewmate cannot start work now: {hold:?}"),
+                ));
+            }
+            let cap = store.crewmate_limits(ctx.crewmate_id).queue_cap();
+            if hub.crew.runners.queue_len(ctx.crewmate_id) >= cap {
+                return Err(Fail::new(
+                    "429 Too Many Requests",
+                    "queue_full",
+                    "the crewmate's queue is full",
+                ));
+            }
+            let crewmate = store
+                .load_crewmate(ctx.crewmate_id)
+                .map_err(|_| Fail::new("404 Not Found", "not_found", "no such crewmate"))?;
+            let mut task = Task::new("agui", prompt);
+            if ctx.token.trusted {
+                task.started_by = Some(Origin::Automatic);
+            } else {
+                // Text from outside: every call is held, as for a stranger's.
+                task.no_auto = true;
+            }
+            let id = task.id.clone();
+            store.append_task(ctx.crewmate_id, &task).map_err(|e| {
+                Fail::new(
+                    "500 Internal Server Error",
+                    "internal",
+                    format!("append_task: {e}"),
+                )
+            })?;
+            crate::crew::runner::enqueue(hub, store, &crewmate, task);
+            hub.broadcast(crate::crew::events::task(ctx.crewmate_id, None));
+            audit("start", &id);
+            Ok((id, 0))
+        }
+        Plan::Answer { task, value } => {
+            let after = last_seq(hub, ctx.crewmate_id, &task);
+            crate::crew::handlers::tasks::action_answer(
+                hub,
+                ctx.crewmate_id.to_string(),
+                task.clone(),
+                value,
+                vec![],
+                None,
+                &format!("agui:{}", ctx.token.prefix),
+            )
+            .map_err(|e| Fail::new("409 Conflict", "conflict", e))?;
+            audit("answer", &task);
+            Ok((task, after))
+        }
+    }
+}
+
+fn last_seq(hub: &Hub, crewmate: &str, task: &str) -> u64 {
+    hub.crew
+        .store
+        .read_run_events(crewmate, task)
+        .0
+        .iter()
+        .rev()
+        .find_map(|l| serde_json::from_str::<Value>(l).ok()?["seq"].as_u64())
+        .unwrap_or(0)
+}
+
+impl Agui {
+    /// Take one of the token's open-stream slots (and, for a run start, one of its hour's starts). The slot is given
+    /// back when the guard drops.
+    fn take_slot(
+        self: &Arc<Self>,
+        token: &Token,
+        start: bool,
+    ) -> Result<Slot, (&'static str, u64)> {
+        let mut usage = self.usage.lock();
+        let u = usage.entry(token.id.clone()).or_default();
+        if u.streams >= MAX_STREAMS {
+            return Err(("too_many_streams", 5));
+        }
+        if start {
+            let hour = Duration::from_secs(3600);
+            while u.starts.front().is_some_and(|t| t.elapsed() > hour) {
+                u.starts.pop_front();
+            }
+            if u.starts.len() >= STARTS_PER_HOUR {
+                let wait = hour.saturating_sub(u.starts.front().map_or(hour, Instant::elapsed));
+                return Err(("too_many_runs", wait.as_secs().max(1)));
+            }
+            u.starts.push_back(Instant::now());
+        }
+        u.streams += 1;
+        Ok(Slot {
+            agui: self.clone(),
+            token: token.id.clone(),
+        })
+    }
+}
+
+struct Slot {
+    agui: Arc<Agui>,
+    token: String,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if let Some(u) = self.agui.usage.lock().get_mut(&self.token) {
+            u.streams = u.streams.saturating_sub(1);
+        }
+    }
+}
+
+// ── the stream ───────────────────────────────────────────────────────────────
+
+/// What the projection reads of the task, from the store.
+struct TaskSource<'a> {
+    hub: &'a Hub,
+    crewmate: &'a str,
+    task: &'a str,
+}
+
+impl Source for TaskSource<'_> {
+    fn parent_run(&self) -> Option<String> {
+        self.hub
+            .crew
+            .store
+            .task(self.crewmate, self.task)?
+            .run
+            .parent
+            .map(|p| p.task)
+    }
+
+    fn settled(&self) -> Settled {
+        let Some(t) = self.hub.crew.store.task(self.crewmate, self.task) else {
+            return Settled::default();
+        };
+        let card = match &t.action {
+            Some(TaskAction::Choose { question, options }) => Some(Card::Choose {
+                question: question.clone(),
+                options: options.clone(),
+            }),
+            Some(TaskAction::Input { label, .. }) => Some(Card::Input {
+                label: label.clone(),
+            }),
+            Some(_) => Some(Card::Owner),
+            None => (t.state == TaskState::WaitingAction).then_some(Card::Owner),
+        };
+        Settled {
+            usage: t.usage.clone(),
+            error: t.error.clone(),
+            error_code: t.error_code.clone(),
+            card,
+        }
+    }
+
+    fn scrub(&self, text: &str) -> String {
+        self.hub.crew.audit.scrubbed(self.crewmate, text)
+    }
+}
+
+/// One SSE frame: the event, numbered with the `crew_run` event it came from.
+fn frame(seq: u64, e: &Event) -> String {
+    format!(
+        "id: {seq}\ndata: {}\n\n",
+        serde_json::to_string(e).unwrap_or_default()
+    )
+}
+
+fn terminal(e: &Event) -> bool {
+    matches!(e.body, Body::RunFinished { .. } | Body::RunError { .. })
+}
+
+async fn stream_task(
+    ctx: &Ctx<'_>,
+    mut sock: TcpStream,
+    task_id: &str,
+    after_seq: u64,
+    last_event: Option<u64>,
+) {
+    let hub = ctx.hub;
+    // Subscribed before the stored events are read: nothing falls between the two.
+    let mut rx = hub.crew.runs.subscribe();
+    let stored: Vec<(u64, Value)> = hub
+        .crew
+        .store
+        .read_run_events(ctx.crewmate_id, task_id)
+        .0
+        .iter()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|v| Some((v["seq"].as_u64()?, v["event"].clone())))
+        .collect();
+    let src = TaskSource {
+        hub,
+        crewmate: ctx.crewmate_id,
+        task: task_id,
+    };
+    let mut proj = Projector::new(ctx.crewmate_id, task_id);
+    let mut batches: Vec<(u64, Vec<Event>)> = vec![];
+    let mut seen = 0u64;
+    for (seq, ev) in &stored {
+        batches.push((*seq, proj.push(*seq, ev, &src)));
+        seen = seen.max(*seq);
+    }
+    // What goes out of the replay: an own request's events (after `after_seq`); else the current run, from its start
+    // or, with `Last-Event-ID`, from RUN_STARTED and what came after that id.
+    let run_start = batches.iter().rposition(|(_, evs)| {
+        evs.iter()
+            .any(|e| matches!(e.body, Body::RunStarted { .. }))
+    });
+    let mut out: Vec<(u64, Event)> = vec![];
+    if after_seq > 0 {
+        for (seq, evs) in &batches {
+            if *seq > after_seq {
+                out.extend(evs.iter().cloned().map(|e| (*seq, e)));
+            }
+        }
+    } else if let Some(start) = run_start {
+        let from = &batches[start..];
+        let skip_to = last_event.unwrap_or(0);
+        if skip_to > 0 && skip_to >= from[0].0 {
+            // The run is already known to the client up to `skip_to`: say which run, then what is new.
+            let marker = from[0]
+                .1
+                .iter()
+                .find(|e| matches!(e.body, Body::RunStarted { .. }))
+                .cloned();
+            if let Some(m) = marker {
+                out.push((skip_to, m));
+            }
+            for (seq, evs) in from {
+                if *seq > skip_to {
+                    out.extend(
+                        evs.iter()
+                            .filter(|e| !matches!(e.body, Body::RunStarted { .. }))
+                            .cloned()
+                            .map(|e| (*seq, e)),
+                    );
+                }
+            }
+        } else {
+            for (seq, evs) in from {
+                out.extend(evs.iter().cloned().map(|e| (*seq, e)));
+            }
+        }
+    }
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\nConnection: close\r\n{}\r\n",
+        ctx.cors
+    );
+    if sock.write_all(head.as_bytes()).await.is_err() {
+        return;
+    }
+    let mut ended = false;
+    for (seq, e) in &out {
+        if sock.write_all(frame(*seq, e).as_bytes()).await.is_err() {
+            return;
+        }
+        ended = terminal(e);
+    }
+    // The run in the replay is over, and the request is not one that waits for the next (an answer or a start asks
+    // for the run that follows what it did; a watch of an ended run is complete).
+    if ended {
+        let _ = sock.shutdown().await;
+        return;
+    }
+    let mut tick = tokio::time::interval(KEEP_ALIVE);
+    tick.tick().await;
+    loop {
+        tokio::select! {
+            fed = rx.recv() => {
+                let fed = match fed {
+                    Ok(f) => f,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                        // Too slow: the stream ends with no terminal event (a truncation, honestly), and says why.
+                        hub.crew.audit.record(
+                            Some(ctx.crewmate_id),
+                            "agui_stream_dropped",
+                            json!({"token": ctx.token.prefix, "task_id": task_id, "reason": "slow", "missed": n}),
+                        );
+                        return;
+                    }
+                    Err(_) => return,
+                };
+                if fed.task_id != task_id || fed.seq <= seen.max(after_seq) {
+                    continue;
+                }
+                seen = fed.seq;
+                let evs = proj.push(fed.seq, &fed.event, &src);
+                for e in &evs {
+                    if sock.write_all(frame(fed.seq, e).as_bytes()).await.is_err() {
+                        return;
+                    }
+                    if terminal(e) {
+                        let _ = sock.shutdown().await;
+                        return;
+                    }
+                }
+                if !ctx.agui.tokens.live(&ctx.token.id, crate::crew::now_s()) {
+                    return;
+                }
+            }
+            _ = tick.tick() => {
+                if !ctx.agui.tokens.live(&ctx.token.id, crate::crew::now_s()) {
+                    hub.crew.audit.record(
+                        Some(ctx.crewmate_id),
+                        "agui_stream_dropped",
+                        json!({"token": ctx.token.prefix, "task_id": task_id, "reason": "token"}),
+                    );
+                    return;
+                }
+                if sock.write_all(b": keep-alive\n\n").await.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}

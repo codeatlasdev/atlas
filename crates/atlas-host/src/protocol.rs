@@ -1142,6 +1142,43 @@ pub enum HostCmd {
         #[serde(default)]
         idle_secs: Option<u64>,
     },
+    /// The outbound AG-UI endpoint (cap `agui`, #707): `{listener: {enabled, bind, port, cors_origins, running, addr?,
+    /// error?}, tokens: [{id, name, prefix, scopes, crewmates, trusted, created_at, expires_at?, last_used?, revoked}]}`.
+    /// Never a token's secret or its hash.
+    #[serde(rename = "crew_agui_get")]
+    CrewAguiGet {},
+    /// Turn the endpoint on or off and say where it listens (cap `agui`, #707): `enabled`, `bind` (an IP address, default
+    /// `127.0.0.1`), `port` (default 4780), `cors_origins`. Left out, a field stays. The owner's computer only. Replies
+    /// as `crew_agui_get`.
+    #[serde(rename = "crew_agui_set")]
+    CrewAguiSet {
+        #[serde(default)]
+        enabled: Option<bool>,
+        #[serde(default)]
+        bind: Option<String>,
+        #[serde(default)]
+        port: Option<u16>,
+        #[serde(default)]
+        cors_origins: Option<Vec<String>>,
+    },
+    /// Mint a token for the endpoint (cap `agui`, #707): `{token: {...}, secret}`. The secret is shown once and never
+    /// stored. `scopes`: `read`, `act`; `crewmates`: ids or `["*"]`; `trusted`: its runs are the owner's own automation
+    /// (else every call of a run it starts is held). The owner's computer only.
+    #[serde(rename = "crew_agui_token_create")]
+    CrewAguiTokenCreate {
+        name: String,
+        scopes: Vec<String>,
+        crewmates: Vec<String>,
+        #[serde(default)]
+        trusted: bool,
+        #[serde(default)]
+        expires_in_days: Option<u64>,
+    },
+    /// Revoke a token (cap `agui`, #707): its open streams end at once. `{revoked: bool}`.
+    #[serde(rename = "crew_agui_token_revoke")]
+    CrewAguiTokenRevoke {
+        id: String,
+    },
     /// The pushes this connection wants besides what every client gets (cap `crew_run_events`, #696): `caps` lists
     /// them (`crew_run_events`); a name this hostd does not know is left out of the reply `{caps}`.
     #[serde(rename = "push_wants")]

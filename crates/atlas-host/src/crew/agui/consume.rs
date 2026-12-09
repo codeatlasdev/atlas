@@ -266,6 +266,29 @@ impl Stream {
                 });
             }
         }
+        // A content part of a type 1.0 does not define is stripped from its list.
+        if ty == "MESSAGES_SNAPSHOT"
+            && let Some(Value::Array(msgs)) = raw.get_mut("messages")
+        {
+            for (i, m) in msgs.iter_mut().enumerate() {
+                if let Some(Value::Array(parts)) = m.get_mut("content") {
+                    let mut j = 0;
+                    parts.retain(|p| {
+                        let ok = matches!(
+                            p["type"].as_str(),
+                            Some("text" | "image" | "audio" | "video" | "document")
+                        );
+                        if !ok {
+                            self.warnings.push(format!(
+                                "stripped an unrecognised content part at /messages/{i}/content/{j}"
+                            ));
+                        }
+                        j += 1;
+                        ok
+                    });
+                }
+            }
+        }
         for k in unknown_keys(&raw) {
             self.warnings
                 .push(format!("stripped an unknown property `{k}` of {ty}"));

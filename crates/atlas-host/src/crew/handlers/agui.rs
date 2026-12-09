@@ -104,3 +104,115 @@ pub(crate) fn engine_set(hub: &Hub, a: EngineSet, origin: &str) -> Result<Value,
     );
     engine_get(hub, &a.id)
 }
+
+// ── the outbound endpoint (R10, #707) ────────────────────────────────────────
+
+use crate::crew::agui::serve::ListenerConfig;
+use crate::crew::agui::tokens::Scope;
+
+fn owner_only(origin: &str) -> Result<(), String> {
+    if origin.starts_with("crewmate:") {
+        return Err("an agent cannot manage the AG-UI endpoint".into());
+    }
+    Ok(())
+}
+
+/// `CrewAguiGet`
+pub(crate) fn get(hub: &Hub) -> Value {
+    let a = &hub.crew.agui;
+    let c = a.config();
+    let s = a.status();
+    json!({
+        "listener": {
+            "enabled": c.enabled, "bind": c.bind, "port": c.port, "cors_origins": c.cors_origins,
+            "running": s.running, "addr": s.addr, "error": s.error,
+        },
+        "tokens": a.tokens.public(),
+    })
+}
+
+/// `CrewAguiSet`
+pub(crate) fn set(
+    hub: &Hub,
+    enabled: Option<bool>,
+    bind: Option<String>,
+    port: Option<u16>,
+    cors_origins: Option<Vec<String>>,
+    origin: &str,
+) -> Result<Value, String> {
+    owner_only(origin)?;
+    let mut c: ListenerConfig = hub.crew.agui.config();
+    if let Some(v) = enabled {
+        c.enabled = v;
+    }
+    if let Some(v) = bind {
+        c.bind = v;
+    }
+    if let Some(v) = port {
+        c.port = v;
+    }
+    if let Some(v) = cors_origins {
+        c.cors_origins = v;
+    }
+    hub.crew.agui.set_config(c.clone())?;
+    hub.crew.audit.record(
+        None,
+        "agui_listener_set",
+        json!({"enabled": c.enabled, "bind": c.bind, "port": c.port, "device": origin}),
+    );
+    Ok(get(hub))
+}
+
+/// `CrewAguiTokenCreate`
+pub(crate) fn token_create(
+    hub: &Hub,
+    name: String,
+    scopes: Vec<String>,
+    crewmates: Vec<String>,
+    trusted: bool,
+    expires_in_days: Option<u64>,
+    origin: &str,
+) -> Result<Value, String> {
+    owner_only(origin)?;
+    let scopes = scopes
+        .iter()
+        .map(|s| match s.as_str() {
+            "read" => Ok(Scope::Read),
+            "act" => Ok(Scope::Act),
+            other => Err(format!("unknown scope {other}: read or act")),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    for id in crewmates.iter().filter(|c| *c != "*") {
+        if hub.crew.store.load_crewmate(id).is_err() {
+            return Err(format!("crewmate {id} not found"));
+        }
+    }
+    let now = crate::crew::now_s();
+    let expires = expires_in_days.map(|d| now + d.clamp(1, 3650) * 86_400);
+    let (token, secret) = hub
+        .crew
+        .agui
+        .tokens
+        .create(&name, scopes, crewmates, trusted, expires, now)?;
+    hub.crew.audit.record(
+        None,
+        "agui_token_created",
+        json!({"token": token.prefix, "name": token.name, "scopes": token.scopes,
+               "crewmates": token.crewmates, "trusted": token.trusted, "device": origin}),
+    );
+    Ok(json!({"token": token.public(), "secret": secret}))
+}
+
+/// `CrewAguiTokenRevoke`
+pub(crate) fn token_revoke(hub: &Hub, id: &str, origin: &str) -> Result<Value, String> {
+    owner_only(origin)?;
+    let revoked = hub.crew.agui.tokens.revoke(id)?;
+    if revoked {
+        hub.crew.audit.record(
+            None,
+            "agui_token_revoked",
+            json!({"token_id": id, "device": origin}),
+        );
+    }
+    Ok(json!({"revoked": revoked}))
+}

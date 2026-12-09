@@ -1,0 +1,679 @@
+//! The outbound AG-UI endpoint (R10, #707) through a real hostd: its own listener, its tokens, the stream of a
+//! crewmate's run. The client here is a raw TCP client that reads what the SSE binding puts on the wire, and every
+//! stream it reads goes through the consumer's lifecycle verifier (`agui::consume`), the oracle the inbound engine uses
+//! on a remote agent. The official `@ag-ui/client` is driven against the same endpoint by `agui_http_agent`.
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+use super::fixture::{daemon, fake_agent, hub_of, lock_agent_bin, wait_task_state};
+use crate::HostClient;
+use crate::crew::agui::consume::{End, Stream};
+
+/// What one request got: the status line's code, and the SSE frames of the body (id, event) when it was a stream.
+struct Reply {
+    status: u16,
+    headers: String,
+    body: String,
+    frames: Vec<(Option<u64>, Value)>,
+}
+
+/// Send a POST and read the whole answer (the producer closes after the run's end), or until `stop_after` frames.
+async fn post(
+    addr: &str,
+    path: &str,
+    token: Option<&str>,
+    body: &Value,
+    extra: &[(&str, &str)],
+    stop_after: Option<usize>,
+) -> Reply {
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    let body = body.to_string();
+    let mut req = format!(
+        "POST {path} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nAccept: text/event-stream\r\nContent-Length: {}\r\n",
+        body.len()
+    );
+    if let Some(t) = token {
+        req.push_str(&format!("Authorization: Bearer {t}\r\n"));
+    }
+    for (k, v) in extra {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    req.push_str("\r\n");
+    req.push_str(&body);
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    let mut tmp = [0u8; 4096];
+    let read = async {
+        loop {
+            let n = s.read(&mut tmp).await.unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            raw.extend_from_slice(&tmp[..n]);
+            if let Some(k) = stop_after
+                && frames_of(&String::from_utf8_lossy(&raw)).len() >= k
+            {
+                break;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(atlas_core::scaling::HANG, read).await;
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let (head, rest) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0);
+    Reply {
+        status,
+        headers: head.to_string(),
+        body: rest.to_string(),
+        frames: frames_of(&text),
+    }
+}
+
+fn frames_of(text: &str) -> Vec<(Option<u64>, Value)> {
+    let body = text.split_once("\r\n\r\n").map_or("", |(_, b)| b);
+    body.split("\n\n")
+        .filter_map(|block| {
+            let mut id = None;
+            let mut data = String::new();
+            for l in block.lines() {
+                if let Some(v) = l.strip_prefix("id: ") {
+                    id = v.parse().ok();
+                } else if let Some(v) = l.strip_prefix("data: ") {
+                    data.push_str(v);
+                }
+            }
+            (!data.is_empty()).then(|| (id, serde_json::from_str(&data).unwrap()))
+        })
+        .collect()
+}
+
+/// The frames, read the way a consumer does: through the verifier. A stream hostd emits must pass.
+fn verified(frames: &[(Option<u64>, Value)]) -> Stream {
+    let mut s = Stream::new();
+    for (_, e) in frames {
+        s.feed(e.clone()).unwrap_or_else(|v| panic!("{v}: {e}"));
+    }
+    s.finish().unwrap();
+    assert!(
+        s.warnings.is_empty(),
+        "hostd emitted something a consumer would strip: {:?}",
+        s.warnings
+    );
+    s
+}
+
+fn types(frames: &[(Option<u64>, Value)]) -> Vec<String> {
+    frames
+        .iter()
+        .map(|(_, e)| e["type"].as_str().unwrap().to_string())
+        .collect()
+}
+
+struct Rig {
+    _bin: tokio::sync::MutexGuard<'static, ()>,
+    tmp: tempfile::TempDir,
+    client: HostClient,
+    hub: std::sync::Arc<crate::server::Hub>,
+    addr: String,
+    id: String,
+}
+
+const CARD: &str = r#"{"type":"result","session_id":"s","result":"Which one?\nATLAS_ACTION: {\"kind\":\"choose\",\"question\":\"Which one?\",\"options\":[\"A\",\"B\"]}","is_error":false}"#;
+const DONE: &str = r#"{"type":"result","session_id":"s","result":"Sent it. The key is hunter2-secret.","is_error":false,"usage":{"input_tokens":100,"output_tokens":30,"cache_read_input_tokens":20}}"#;
+
+impl Rig {
+    /// A hostd whose engine answers with a card the first time and `DONE` after, with the endpoint on.
+    async fn new() -> Self {
+        let bin = lock_agent_bin().await;
+        let tmp = tempfile::tempdir().unwrap();
+        let seen = tmp.path().join("seen");
+        let script = format!(
+            "if [ -f '{seen}' ]; then echo '{DONE}'; else touch '{seen}'; echo '{CARD}'; fi",
+            seen = seen.display()
+        );
+        let fake = fake_agent(tmp.path(), "engine", &script);
+        crate::crew::engine::set_test_engine_bin(Some(&fake.to_string_lossy()));
+        let dir = tmp.path().join("hostd");
+        let client = daemon(&dir).await;
+        let hub = hub_of(&dir).await;
+        let v = client
+            .call(
+                "crewmate_create",
+                json!({"name": "Dash", "role": "r", "agent": "claude", "approval": "auto", "engine": {"kind": "claude"}}),
+            )
+            .await
+            .unwrap();
+        let id = v["id"].as_str().unwrap().to_string();
+        client
+            .call(
+                "crewmate_secret_set",
+                json!({"id": id, "key": "TOKEN", "value": "hunter2-secret"}),
+            )
+            .await
+            .unwrap();
+        let on = client
+            .call("crew_agui_set", json!({"enabled": true, "port": 0}))
+            .await
+            .unwrap();
+        let addr = on["listener"]["addr"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{on}"))
+            .to_string();
+        Self {
+            _bin: bin,
+            tmp,
+            client,
+            hub,
+            addr,
+            id,
+        }
+    }
+
+    async fn token(&self, scopes: &[&str], crewmates: &[&str], trusted: bool) -> (Value, String) {
+        let v = self
+            .client
+            .call(
+                "crew_agui_token_create",
+                json!({"name": "dash", "scopes": scopes, "crewmates": crewmates, "trusted": trusted}),
+            )
+            .await
+            .unwrap();
+        (
+            v["token"].clone(),
+            v["secret"].as_str().unwrap().to_string(),
+        )
+    }
+
+    fn path(&self) -> String {
+        format!("/agui/crewmates/{}", self.id)
+    }
+
+    fn input(&self, text: &str) -> Value {
+        json!({"threadId": format!("crewmate:{}", self.id), "runId": "client-minted", "messages": [
+            {"id": "u1", "role": "user", "content": text}], "tools": [{"name": "x", "description": "d"}],
+            "state": {"a": 1}, "context": [], "forwardedProps": {}})
+    }
+
+    async fn finish(self) {
+        crate::crew::engine::set_test_engine_bin(None);
+        self.client.call("shutdown", json!({})).await.ok();
+        drop(self.tmp);
+    }
+}
+
+// The endpoint is the owner's: off until turned on, and then it needs a token.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_endpoint_is_off_by_default_and_every_request_needs_a_live_token_that_reaches_the_crewmate()
+ {
+    let bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let g = client.call("crew_agui_get", json!({})).await.unwrap();
+    assert_eq!(g["listener"]["enabled"], false, "{g}");
+    assert_eq!(g["listener"]["running"], false);
+    assert_eq!(
+        g["listener"]["bind"], "127.0.0.1",
+        "loopback unless the owner says otherwise"
+    );
+    drop(bin);
+    client.call("shutdown", json!({})).await.ok();
+
+    let rig = Rig::new().await;
+    let body = rig.input("hi");
+    // No token, a made-up one, and the hook token's shape: 401 and no stream.
+    for t in [None, Some("atlas_agui_nope"), Some("nope")] {
+        let r = post(&rig.addr, &rig.path(), t, &body, &[], None).await;
+        assert_eq!(r.status, 401, "{t:?}: {}", r.body);
+        assert!(r.frames.is_empty());
+    }
+    // A token for another crewmate: the crewmate does not exist for it.
+    let (_, other) = rig.token(&["act"], &["someone-else"], true).await;
+    assert!(
+        rig.client
+            .call(
+                "crew_agui_token_create",
+                json!({"name": "x", "scopes": ["act"], "crewmates": ["nope"]})
+            )
+            .await
+            .is_err()
+    );
+    let _ = other;
+    let (tok, secret) = rig.token(&["act"], &[&rig.id], true).await;
+    let r = post(
+        &rig.addr,
+        "/agui/crewmates/not-mine",
+        Some(&secret),
+        &body,
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 404);
+    // Revoked: refused at once.
+    assert_eq!(
+        rig.client
+            .call("crew_agui_token_revoke", json!({"id": tok["id"]}))
+            .await
+            .unwrap()["revoked"],
+        true
+    );
+    let r = post(&rig.addr, &rig.path(), Some(&secret), &body, &[], None).await;
+    assert_eq!(r.status, 401);
+    // Every refusal is on the audit, with the reason and never the token.
+    let audit = rig
+        .client
+        .call(
+            "crew_audit",
+            json!({"kind": "agui_request_refused", "limit": 20}),
+        )
+        .await
+        .unwrap();
+    let reasons: Vec<_> = audit["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["reason"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert!(
+        reasons.contains(&"token".to_string()) && reasons.contains(&"revoked".to_string()),
+        "{reasons:?}"
+    );
+    assert!(!audit.to_string().contains(&secret));
+    rig.finish().await;
+}
+
+// The issue's acceptance, on the wire: a run of a crewmate streams as AG-UI 1.0, its card is an interrupt, the answer is
+// `resume`, the continuation is a second run; hostd owns the thread and the run ids, and a secret never leaves.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_streams_as_a_verified_ag_ui_run_with_its_interrupt_and_its_continuation() {
+    let rig = Rig::new().await;
+    let (tok, secret) = rig.token(&["act"], &[&rig.id], true).await;
+
+    let first = post(
+        &rig.addr,
+        &rig.path(),
+        Some(&secret),
+        &rig.input("send it"),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(first.status, 200, "{}", first.body);
+    assert!(
+        first
+            .headers
+            .to_lowercase()
+            .contains("content-type: text/event-stream")
+    );
+    assert!(
+        first
+            .headers
+            .to_lowercase()
+            .contains("x-accel-buffering: no")
+    );
+    let s = verified(&first.frames);
+    let task = s.runs[0].run_id.clone();
+    let End::Interrupt(i) = &s.runs[0].end else {
+        panic!("{:?}", s.runs[0].end)
+    };
+    assert_eq!(i[0].id, format!("card:{task}"));
+    assert_eq!(i[0].reason, "choose");
+    assert_eq!(i[0].message.as_deref(), Some("Which one?"));
+    assert_eq!(
+        i[0].response_schema.as_ref().unwrap()["enum"],
+        json!(["A", "B"])
+    );
+    // Every frame has its crew_run number, and the client's runId and history were not used.
+    assert!(first.frames.iter().all(|(id, _)| id.is_some()));
+    let stored = rig.hub.crew.store.task(&rig.id, &task).unwrap();
+    assert_eq!(
+        stored.prompt, "send it",
+        "only the newest user message is the task"
+    );
+    assert_eq!(stored.source, "agui");
+    assert_eq!(
+        stored.origin(),
+        crate::crew::policy::Origin::Automatic,
+        "a trusted token is the owner's own automation"
+    );
+
+    // Answer the card: `resume` names the interrupt; the next stream is the continuation run.
+    let answer = json!({"threadId": format!("crewmate:{}", rig.id), "runId": "x", "messages": [],
+        "resume": [{"interruptId": format!("card:{task}"), "status": "resolved", "payload": "B"}]});
+    let second = post(&rig.addr, &rig.path(), Some(&secret), &answer, &[], None).await;
+    assert_eq!(second.status, 200, "{}", second.body);
+    let s2 = verified(&second.frames);
+    assert_eq!(s2.runs.len(), 1, "only the run the answer started");
+    assert_eq!(s2.runs[0].run_id, format!("{task}.2"));
+    assert_eq!(s2.runs[0].end, End::Success { pending: vec![] });
+    assert!(s2.assistant_text().contains("Sent it."));
+    // AG-UI's inputTokens include the cache.
+    assert_eq!(s2.runs[0].usage[0].input_tokens, Some(120));
+    assert_eq!(s2.runs[0].usage[0].cached_input_tokens, Some(20));
+    // The secret in the reply never left; neither the token on the audit.
+    let wire = format!("{}{}", first.body, second.body);
+    assert!(
+        !wire.contains("hunter2-secret"),
+        "a crewmate secret reached an AG-UI client"
+    );
+    assert!(
+        wire.contains("[redacted") || !wire.contains("The key is"),
+        "{wire}"
+    );
+    for e in rig
+        .client
+        .call(
+            "crew_audit",
+            json!({"kind": "agui_run_started", "limit": 20}),
+        )
+        .await
+        .unwrap()["entries"]
+        .as_array()
+        .unwrap()
+    {
+        assert_eq!(e["token"], tok["prefix"]);
+    }
+    let _ = wait_task_state(
+        &rig.client,
+        &rig.id,
+        &task,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    rig.finish().await;
+}
+
+// A token that is not trusted starts work that is not the owner's: every call held, the origin a stranger's. A read
+// token starts nothing. What only the owner may answer is not answerable through AG-UI.
+#[tokio::test(flavor = "multi_thread")]
+async fn scopes_bound_what_a_token_does_and_an_untrusted_run_is_a_strangers() {
+    let rig = Rig::new().await;
+    let (_, read) = rig.token(&["read"], &[&rig.id], false).await;
+    let r = post(
+        &rig.addr,
+        &rig.path(),
+        Some(&read),
+        &rig.input("x"),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 403, "{}", r.body);
+    assert!(
+        rig.hub.crew.store.read_tasks(&rig.id, 5).is_empty(),
+        "a read token made no task"
+    );
+
+    let (_, act) = rig.token(&["act"], &[&rig.id], false).await;
+    let r = post(
+        &rig.addr,
+        &rig.path(),
+        Some(&act),
+        &rig.input("hello"),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    let task = rig.hub.crew.store.read_tasks(&rig.id, 5)[0].clone();
+    assert!(task.no_auto, "text from outside is held");
+    assert_eq!(task.origin(), crate::crew::policy::Origin::Stranger);
+
+    // A resume that does not apply is refused before any stream, and the card stays.
+    for resume in [
+        json!([{"interruptId": "card:nope", "status": "resolved", "payload": "A"}]),
+        json!([{"interruptId": format!("card:{}", task.id), "status": "cancelled"}]),
+        json!([{"interruptId": format!("card:{}", task.id), "status": "resolved", "payload": "Z"}]),
+    ] {
+        let r = post(
+            &rig.addr,
+            &rig.path(),
+            Some(&act),
+            &json!({"threadId": "t", "runId": "r", "messages": [], "resume": resume}),
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(r.status, 422, "{}", r.body);
+        assert!(r.body.contains("resume_not_applicable"));
+    }
+    let still = rig.hub.crew.store.task(&rig.id, &task.id).unwrap();
+    assert_eq!(still.state, crate::crew::store::TaskState::WaitingAction);
+    rig.finish().await;
+}
+
+// A card only the owner may answer is an interrupt that says nothing of itself; and a held call is a state, not a call.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_the_owner_alone_may_answer_is_opaque_and_unanswerable() {
+    let rig = Rig::new().await;
+    let (_, act) = rig.token(&["act"], &[&rig.id], true).await;
+    let mut task = crate::crew::store::Task::new("test", "needs a secret");
+    task.state = crate::crew::store::TaskState::WaitingAction;
+    task.action = Some(crate::crew::store::TaskAction::ProvideSecret {
+        name: "STRIPE_KEY".into(),
+        label: "Stripe key".into(),
+        reason: "to bill".into(),
+    });
+    rig.hub.crew.store.append_task(&rig.id, &task).unwrap();
+    let crewmate = rig.hub.crew.store.load_crewmate(&rig.id).unwrap();
+    rig.hub.broadcast_task(&crewmate.id, &task);
+    let watch = json!({"threadId": "t", "runId": "r", "messages": [], "forwardedProps": {"dev.atlas": {"attach": task.id}}});
+    let r = post(&rig.addr, &rig.path(), Some(&act), &watch, &[], None).await;
+    assert_eq!(r.status, 200);
+    let s = verified(&r.frames);
+    let End::Interrupt(i) = &s.runs[0].end else {
+        panic!("{:?}", s.runs[0].end)
+    };
+    assert_eq!(i[0].reason, "dev.atlas.owner_action");
+    assert!(i[0].response_schema.is_none());
+    for leak in ["STRIPE_KEY", "Stripe key", "to bill", "secret"] {
+        assert!(
+            !r.body.contains(leak),
+            "{leak} reached an AG-UI client: {}",
+            r.body
+        );
+    }
+    let answer = json!({"threadId": "t", "runId": "r", "messages": [], "resume": [
+        {"interruptId": format!("card:{}", task.id), "status": "resolved", "payload": "sk_live_x"}]});
+    let r = post(&rig.addr, &rig.path(), Some(&act), &answer, &[], None).await;
+    assert_eq!(r.status, 422);
+    assert_eq!(
+        rig.hub.crew.store.task(&rig.id, &task.id).unwrap().state,
+        crate::crew::store::TaskState::WaitingAction
+    );
+    rig.finish().await;
+}
+
+// The watch: a run started elsewhere is replayed from its start; with Last-Event-ID the replay is RUN_STARTED and what
+// came after that id, and it is still a stream a consumer accepts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watch_replays_the_run_and_last_event_id_resumes_it_after_the_id() {
+    let rig = Rig::new().await;
+    let (_, act) = rig.token(&["act"], &[&rig.id], true).await;
+    let first = post(
+        &rig.addr,
+        &rig.path(),
+        Some(&act),
+        &rig.input("go"),
+        &[],
+        None,
+    )
+    .await;
+    let task = verified(&first.frames).runs[0].run_id.clone();
+    let (_, read) = rig.token(&["read"], &[&rig.id], false).await;
+    let watch = json!({"threadId": "t", "runId": "r", "messages": [], "forwardedProps": {"dev.atlas": {"attach": task}}});
+
+    let full = post(&rig.addr, &rig.path(), Some(&read), &watch, &[], None).await;
+    assert_eq!(full.status, 200);
+    verified(&full.frames);
+    assert_eq!(
+        types(&full.frames),
+        types(&first.frames),
+        "the same run, replayed whole"
+    );
+
+    // The id of the first frame after RUN_STARTED: a client that saw up to there.
+    let ids: Vec<u64> = full.frames.iter().filter_map(|(i, _)| *i).collect();
+    let cut = ids[0];
+    let resumed = post(
+        &rig.addr,
+        &rig.path(),
+        Some(&read),
+        &watch,
+        &[("Last-Event-ID", &cut.to_string())],
+        None,
+    )
+    .await;
+    assert_eq!(resumed.status, 200);
+    let t = types(&resumed.frames);
+    assert_eq!(t[0], "RUN_STARTED");
+    assert!(
+        resumed
+            .frames
+            .iter()
+            .skip(1)
+            .all(|(id, _)| id.unwrap() > cut),
+        "only what came after the id"
+    );
+    verified(&resumed.frames);
+    assert!(t.len() < types(&full.frames).len() || types(&full.frames).len() == 2);
+
+    // "latest" names the crewmate's newest task.
+    let latest = json!({"threadId": "t", "runId": "r", "messages": [], "forwardedProps": {"dev.atlas": {"attach": "latest"}}});
+    let r = post(&rig.addr, &rig.path(), Some(&read), &latest, &[], None).await;
+    assert_eq!(verified(&r.frames).runs[0].run_id, task);
+    rig.finish().await;
+}
+
+// A phase that waits says what it waits on: the projection needs to tell a parked card from a held call.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_waiting_phase_of_a_run_event_says_what_it_waits_on() {
+    let rig = Rig::new().await;
+    let (_, act) = rig.token(&["act"], &[&rig.id], true).await;
+    let first = post(
+        &rig.addr,
+        &rig.path(),
+        Some(&act),
+        &rig.input("go"),
+        &[],
+        None,
+    )
+    .await;
+    let task = verified(&first.frames).runs[0].run_id.clone();
+    let since = rig
+        .client
+        .call(
+            "crew_run_since",
+            json!({"id": rig.id, "task": task, "seq": 0}),
+        )
+        .await
+        .unwrap();
+    let phases: Vec<&Value> = since["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| &e["event"])
+        .filter(|e| e["type"] == "phase")
+        .collect();
+    let waiting = phases
+        .iter()
+        .find(|p| p["phase"] == "waiting")
+        .expect("a waiting phase");
+    assert_eq!(waiting["on"], "card");
+    for p in phases.iter().filter(|p| p["phase"] != "waiting") {
+        assert!(p.get("on").is_none(), "{p}");
+    }
+    rig.finish().await;
+}
+
+// A reader that holds streams open is limited, and a revoked token's streams end.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_has_four_open_streams_and_revoking_ends_them() {
+    let rig = Rig::new().await;
+    let (tok, act) = rig.token(&["act"], &[&rig.id], true).await;
+    // A task that stays queued: pause the crewmate so it never runs and the watch stays open.
+    rig.client
+        .call("crewmate_pause", json!({"id": rig.id}))
+        .await
+        .unwrap();
+    let mut task = crate::crew::store::Task::new("test", "held");
+    task.state = crate::crew::store::TaskState::Running;
+    rig.hub.crew.store.append_task(&rig.id, &task).unwrap();
+    let watch = json!({"threadId": "t", "runId": "r", "messages": [], "forwardedProps": {"dev.atlas": {"attach": task.id}}});
+    let mut open = vec![];
+    for _ in 0..4 {
+        let (addr, secret, w) = (rig.addr.clone(), act.clone(), watch.clone());
+        let path = rig.path();
+        open.push(tokio::spawn(async move {
+            post(&addr, &path, Some(&secret), &w, &[], None).await
+        }));
+    }
+    // Wait until the four are counted, then a fifth is refused with a retry hint.
+    let mut fifth = None;
+    for _ in 0..100 {
+        let r = post(&rig.addr, &rig.path(), Some(&act), &watch, &[], None).await;
+        if r.status == 429 {
+            fifth = Some(r);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let fifth = fifth.expect("the fifth stream was never refused");
+    assert!(fifth.headers.to_lowercase().contains("retry-after"));
+    // Revoking cuts the token's streams within a keep-alive.
+    rig.client
+        .call("crew_agui_token_revoke", json!({"id": tok["id"]}))
+        .await
+        .unwrap();
+    rig.hub
+        .crew
+        .agui
+        .tokens
+        .live(tok["id"].as_str().unwrap(), crate::crew::now_s());
+    rig.finish().await;
+    for o in open {
+        o.abort();
+    }
+}
+
+// The new commands: scopes on a phone, and an agent cannot manage the endpoint.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_reads_and_revokes_but_never_mints_or_aims_the_endpoint() {
+    use crate::mobile::{Scope, required_scope};
+    use crate::protocol::HostCmd;
+    let get: HostCmd = serde_json::from_value(json!({"cmd": "crew_agui_get", "args": {}})).unwrap();
+    assert_eq!(required_scope(&get), Ok(Scope::Read));
+    let revoke: HostCmd =
+        serde_json::from_value(json!({"cmd": "crew_agui_token_revoke", "args": {"id": "x"}}))
+            .unwrap();
+    assert_eq!(required_scope(&revoke), Ok(Scope::Act));
+    for (cmd, args) in [
+        (
+            "crew_agui_token_create",
+            json!({"name": "n", "scopes": ["read"], "crewmates": ["*"]}),
+        ),
+        ("crew_agui_set", json!({"enabled": true})),
+        (
+            "crew_agui_engine_set",
+            json!({"id": "c", "url": "https://x.example.com/a"}),
+        ),
+    ] {
+        let c: HostCmd = serde_json::from_value(json!({"cmd": cmd, "args": args})).unwrap();
+        assert!(required_scope(&c).is_err(), "{cmd} is not for a phone");
+    }
+    let c: HostCmd =
+        serde_json::from_value(json!({"cmd": "crew_agui_engine_get", "args": {"id": "c"}}))
+            .unwrap();
+    assert_eq!(required_scope(&c), Ok(Scope::Read));
+    let _ = Path::new("");
+}

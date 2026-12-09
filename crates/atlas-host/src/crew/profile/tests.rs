@@ -697,3 +697,32 @@ fn the_note_names_the_file_the_fields_and_what_it_steers() {
     );
     assert!(note.contains("review that diff first"), "{note}");
 }
+
+// The gate tool puts the gate in the heavy queue itself: only a gate whose first two words are `atlas run` carries a wrapper.
+#[test]
+fn only_a_gate_that_starts_with_atlas_run_is_a_queued_gate() {
+    let queued = |gate: &str| {
+        parse(&format!("gate: {gate}\n"))
+            .unwrap()
+            .queued_gate()
+            .map(str::to_string)
+    };
+    for gate in [
+        "atlas run --heavy -- bun run check",
+        "atlas run -- bun run check",
+        "atlas   run --cache --heavy -- x",
+        "atlas run",
+    ] {
+        assert_eq!(queued(gate).as_deref(), Some(gate), "{gate}");
+    }
+    for gate in [
+        "bun run check",
+        "atlas-check run",
+        "atlas dev",
+        "cargo run atlas",
+        "echo atlas run",
+    ] {
+        assert_eq!(queued(gate), None, "{gate}");
+    }
+    assert_eq!(parse("services: []\n").unwrap().queued_gate(), None);
+}

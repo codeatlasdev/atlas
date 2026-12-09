@@ -3,7 +3,7 @@ import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
 import hostsFixture from "../../__fixtures__/ssh-hosts.json";
-import keyFixture from "../../__fixtures__/crew-key-lookup.json";
+import keyFixture from "../../../../../../testdata/crew/crew_key_lookup.json";
 
 // "Add a crew server" offers the servers already in ~/.ssh/config (#502). Against the real `Onboarding`, the real
 // `ConnectStep`, the real picker and the kit's real Combobox; only the Tauri boundary is stubbed, and what

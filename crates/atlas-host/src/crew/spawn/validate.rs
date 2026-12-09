@@ -14,10 +14,28 @@ use super::protocol::{GitReq, MAX_MESSAGE, Request, SpawnReq};
 pub const USER_PREFIX: &str = "atlas-cm-";
 /// Parent of every crewmate's directory (`<CM_ROOT>/<slug>/{home,work,crew-runtime}`).
 pub const CM_ROOT: &str = "/var/lib/atlas-cm";
-/// Whether `bin` is one of the only binaries a crewmate can be started as: a built-in agent's, by bare name
+/// Whether `bin` is one of the binaries a crewmate can be started as by bare name: a built-in agent's, by bare name
 /// (`data/agents.json`, compiled into this binary, so the root helper's allowlist is fixed at build time).
 pub fn is_engine_binary(bin: &str) -> bool {
     atlas_core::agents::by_bin(bin).is_some()
+}
+/// Whether `argv` is the line of the `gate` tool (`devenv::gate::command_line`): the server's own `atlas`
+/// ([`ATLAS_BIN`](super::layout::ATLAS_BIN)) as `run --heavy --label <label> -- sh -c <gate>`, and nothing else. `atlas`
+/// is a general program (`down`, `dev`, `crew ...`), so no other subcommand, option, program after `--` or path is
+/// accepted; the label is one word that is not an option; the gate is the text `sh` reads, as the agent's own shell would.
+pub fn is_gate_run(argv: &[String]) -> bool {
+    matches!(
+        argv,
+        [bin, run, heavy, label_flag, label, dashes, sh, c, _gate]
+            if bin == super::layout::ATLAS_BIN
+                && run == "run"
+                && heavy == "--heavy"
+                && label_flag == "--label"
+                && !label.starts_with('-')
+                && dashes == "--"
+                && sh == "sh"
+                && c == "-c"
+    )
 }
 /// The only git subcommands hostd may run as a crewmate: what the guards, the checkout and the GitHub
 /// reply read from the tree (`diff`, `ls-files`, `log`, `status`, `rev-parse`, `symbolic-ref`,
@@ -291,7 +309,7 @@ fn check_runner_env(s: &SpawnReq, capture: &str) -> Result<(), Refused> {
 
 fn check_argv(argv: &[String], capture: &str) -> Result<(), Refused> {
     let bin = argv.first().ok_or(Refused::BadArg("empty"))?;
-    if !is_engine_binary(bin) && !is_capture_runner(argv, capture) {
+    if !is_engine_binary(bin) && !is_capture_runner(argv, capture) && !is_gate_run(argv) {
         return Err(Refused::BadBinary(clip(bin)));
     }
     if argv.len() > MAX_ARGS {
@@ -696,6 +714,65 @@ mod tests {
         s.argv = vec!["node".into(), "/srv/capture/runner.mjs".into()];
         assert_eq!(check_spawn_in(CM_ROOT, "/srv/capture", &s), Ok(()));
         assert!(check_spawn_in(CM_ROOT, "/usr/local/lib/atlas-crew/capture", &s).is_err());
+    }
+
+    // #967: the `gate` tool runs `atlas run --heavy -- sh -c <gate>` as the crewmate. The helper starts the server's own
+    // `atlas` for that form and no other: not another subcommand, not another flag, not another path.
+    #[test]
+    fn the_gates_command_line_is_accepted_and_no_other_atlas_is() {
+        use crate::crew::devenv::gate::command_line;
+        use crate::crew::spawn::layout::ATLAS_BIN;
+        let ask = |argv: &[&str]| {
+            let mut s = spawn();
+            s.argv = argv.iter().map(|a| a.to_string()).collect();
+            check(&Request::Spawn(s), 100)
+        };
+        // The very line hostd builds, with the program it resolves for itself on a server.
+        let (_, args) = command_line("bun run check && echo 'a b'", "crew x t1");
+        let mut gate = vec![ATLAS_BIN.to_string()];
+        gate.extend(args);
+        let gate: Vec<&str> = gate.iter().map(String::as_str).collect();
+        assert_eq!(ask(&gate), Ok(()), "{gate:?}");
+        let with = |i: usize, v: &'static str| {
+            let mut a = gate.clone();
+            a[i] = v;
+            a
+        };
+        let mut shorter = gate.clone();
+        shorter.truncate(gate.len() - 1);
+        let mut longer = gate.clone();
+        longer.push("extra");
+        for bad in [
+            // Another path, even one named atlas.
+            with(0, "atlas"),
+            with(0, "/tmp/atlas"),
+            with(0, "/usr/local/bin/atlas"),
+            with(0, "/usr/local/lib/atlas-crew/atlas.new"),
+            with(0, "/usr/local/lib/atlas-crew/../atlas-crew/atlas"),
+            // Another subcommand, another option, another program after `--`, another shape.
+            with(1, "down"),
+            with(1, "dev"),
+            with(2, "--cache"),
+            with(3, "--dir"),
+            with(4, "--cache"),
+            with(4, "-x"),
+            with(5, "--cache"),
+            with(6, "bash"),
+            with(6, "rm"),
+            with(7, "-lc"),
+            shorter,
+            longer,
+            vec![ATLAS_BIN],
+            vec![ATLAS_BIN, "down", "--dir", "/"],
+            vec![ATLAS_BIN, "run", "--heavy", "--", "sh", "-c", "id"],
+            vec![ATLAS_BIN, "run", "--", "sh", "-c", "id"],
+        ] {
+            assert!(
+                matches!(ask(&bad), Err(Refused::BadBinary(_))),
+                "{bad:?}: {:?}",
+                ask(&bad)
+            );
+        }
     }
 
     // F5: the runner may have PLAYWRIGHT_BROWSERS_PATH, equal to <capture>/browsers, and no other variable; an engine keeps

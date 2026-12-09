@@ -235,6 +235,9 @@ impl CrewHub {
         self.approvals
             .set_interrupted(super::approval_records::sweep_at_start(self));
         audit::observe(hub.clone());
+        // The interval's first tick is at once and is the start apply of every isolated crewmate; a test's hostd would apply
+        // one behind the test's back (an extra `egress_applied`, rules nobody set), so tests call `egress::tick` themselves.
+        #[cfg(not(test))]
         super::egress::start(hub.clone());
         // A server with isolation holds the capture proxy's ports for as long as hostd runs: no crewmate can bind one
         // (tests run many hostds in one machine and bind on demand instead).

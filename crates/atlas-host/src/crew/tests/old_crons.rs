@@ -180,23 +180,7 @@ async fn automations_an_older_parser_accepted_load_list_and_run_without_hurting_
         }
     }
     let fixture = json!({ "crewmates": [fix], "paused": false });
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/crewmate_list_invalid_cron.json");
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(
-            &path,
-            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
-        "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host automations_an_older_parser_accepted",
-    ))
-    .unwrap();
-    assert_eq!(
-        stored, fixture,
-        "the fixture of apps/mobile is stale: regenerate it"
-    );
+    super::contract::check("crewmate_list_invalid_cron.json", &fixture);
 
     // The scheduler ran at start: the parsable routines, never run, fired (`last_fired` set), the refused one never
     // does. The triggers were saved as just run, so they are not due.

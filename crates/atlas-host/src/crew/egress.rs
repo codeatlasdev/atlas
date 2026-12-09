@@ -379,7 +379,8 @@ pub(crate) fn capture_sandbox_required(store: &crate::crew::store::CrewStore, id
         })
 }
 
-/// Keep the rules of every isolated crewmate fresh while hostd runs.
+/// Keep the rules of every isolated crewmate fresh while hostd runs. Tests do not run it (`CrewHub::start`): they call [`tick`].
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn start(hub: std::sync::Weak<Hub>) {
     tokio::spawn(async move {
         let mut every = tokio::time::interval(TICK_EVERY);

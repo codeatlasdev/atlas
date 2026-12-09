@@ -3,7 +3,7 @@
 // The fixture is written by the Rust test `telegram_is_set_up_linked_and_cleared_without_the_token_ever_coming_back`
 // (UPDATE_FIXTURES=1 cargo test -p atlas-host telegram_is_set_up_linked).
 import { describe, expect, test } from "bun:test";
-import fixture from "../../../__fixtures__/crew_telegram_status.json" with { type: "json" };
+import fixture from "../../../../../../testdata/crew/crew_telegram_status.json" with { type: "json" };
 import { parseTelegramStatus } from "./telegram.ts";
 
 describe("parseTelegramStatus", () => {

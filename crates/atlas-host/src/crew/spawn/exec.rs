@@ -48,8 +48,12 @@ fn pinned_path(dirs: &[&str]) -> String {
     dirs.join(":")
 }
 
-/// `argv[0]` found in `dirs` (an allowed bare name, checked by `validate`).
+/// `argv[0]` found in `dirs` (an allowed bare name, checked by `validate`); the server's `atlas`, which `validate` only
+/// lets through as the gate's line, is the path it names.
 fn resolve(dirs: &[&str], bin: &str) -> io::Result<String> {
+    if bin == super::layout::ATLAS_BIN {
+        return Ok(bin.to_string());
+    }
     dirs.iter()
         .map(|d| format!("{d}/{bin}"))
         .find(|p| std::path::Path::new(p).is_file())
@@ -549,6 +553,19 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::os::unix::fs::PermissionsExt;
+
+    // #967: the gate's `atlas` is the server's own path, found where it is and not under an engine directory; a bare
+    // `atlas` is still looked up only in the pinned directories (where the helper has none).
+    #[test]
+    fn the_servers_atlas_is_started_by_its_path_and_a_bare_name_by_the_pinned_directories() {
+        let dirs = ["/nonexistent/engines"];
+        assert_eq!(
+            resolve(&dirs, crate::crew::spawn::layout::ATLAS_BIN).unwrap(),
+            crate::crew::spawn::layout::ATLAS_BIN
+        );
+        assert!(resolve(&dirs, "atlas").is_err());
+        assert!(resolve(&dirs, "/usr/local/bin/atlas").is_err());
+    }
 
     const USER: &str = "atlas-cm-3f2a9c1e5b7d";
 

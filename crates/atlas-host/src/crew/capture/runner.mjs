@@ -260,8 +260,8 @@ async function shot(browser, spec, engine, width, theme) {
 
 /**
  * Start `engine`. With `spec.sandbox`, Chromium's sandbox is asked for; a launch that fails because this user cannot start
- * one (no user namespaces, or an AppArmor profile that restricts them: Ubuntu 24.04's default) is made again without it,
- * and `sandboxed.chromium` says which it got. Any other failure is the launch's own and is not retried.
+ * one (no user namespaces, or an AppArmor profile that restricts them: Ubuntu 24.04's default) is made again without it
+ * (not under `sandbox_required`: it fails), and `sandboxed.chromium` says which it got. Any other failure is the launch's own and is not retried.
  */
 async function launch(engine, spec, sandboxed, reasons) {
 	// `<-loopback>`: Chromium never sends loopback through a proxy otherwise. In the crewmate's own network namespace
@@ -274,10 +274,12 @@ async function launch(engine, spec, sandboxed, reasons) {
 		return browser;
 	} catch (e) {
 		const message = String(e && e.message ? e.message : e);
-		// `sandbox_required` (the crew policy): no fallback, the launch's own error is the cell's.
-		if (spec.sandbox_required || !/sandbox|namespace|Operation not permitted/i.test(message)) throw e;
+		if (!/sandbox|namespace|Operation not permitted/i.test(message)) throw e;
 		sandboxed.chromium = false;
 		reasons.chromium = message.split("\n").find((l) => /sandbox|namespace|permitted/i.test(l))?.trim().slice(0, 300) ?? "the launch with the sandbox failed";
+		// `sandbox_required` (the crew policy): no fallback, the launch's own error is the cell's. The report still says why the
+		// sandbox is off, so hostd audits it and answers with the policy's message (`runas.rs`), not Playwright's raw text.
+		if (spec.sandbox_required) throw e;
 		return playwright.chromium.launch({ ...options, chromiumSandbox: false });
 	}
 }

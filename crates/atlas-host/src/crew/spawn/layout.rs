@@ -141,6 +141,11 @@ pub const GUARD_PORTS: std::ops::RangeInclusive<u16> = 47640..=47671;
 /// crewmate can run what is in it and never change it. Here, in the platform-neutral file, because the CLI writes it.
 pub const CAPTURE_DIR: &str = "/usr/local/lib/atlas-crew/capture";
 
+/// The `atlas` of a crew server: where `atlas crew install` puts it and what hostd (and the helper) run as. The one
+/// thing the helper starts as a crewmate by absolute path, and only as the `gate` tool's `run --heavy --` form
+/// ([`super::validate::is_gate_run`]).
+pub const ATLAS_BIN: &str = "/usr/local/lib/atlas-crew/atlas";
+
 /// Where, in a crewmate's checkout, the capture runner (which runs as the crewmate) writes the files of one run
 /// (`<work>/.atlas/capture/<run>/`): hostd copies out what it reports and removes the folder.
 pub const CAPTURE_RUNS: &str = ".atlas/capture";

@@ -295,6 +295,13 @@ async fn a_private_repository_reaches_a_crewmate_through_hostds_mirror_and_the_t
     );
     assert_eq!(git(&work, &["config", "remote.origin.pushurl"]), remote.url);
     assert_eq!(git(&work, &["rev-list", "--count", "HEAD"]), "1");
+    // The clone is partial (`--filter=blob:none`): the checkout and every later read of a blob is a fetch git makes
+    // by itself from the promisor remote, which knows nothing of the `--upload-pack` given to `clone`. On git < 2.45
+    // (Ubuntu 24.04) that fetch is refused as "dubious ownership" unless the checkout's own config names the command.
+    assert_eq!(
+        git(&work, &["config", "remote.origin.uploadpack"]),
+        mirror.upload_pack()
+    );
 
     // A commit on GitHub reaches the checkout through hostd's refresh, again with nothing for the crewmate.
     commit(&src, "two");

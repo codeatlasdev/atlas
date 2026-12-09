@@ -7,6 +7,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_capabilities.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -34,12 +35,14 @@ class ToolsSection extends ConsumerWidget {
     final l = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await callCrew(ref, device, 'crewmate_capability_set', args);
+      final mux = await requireMuxOf(ref, device);
+      final resp = await mux.call('crewmate_capability_set', args);
+      if (resp['ok'] != true) {
+        throw StateError(resp['error'] as String? ?? 'the server refused');
+      }
     } on Object catch (e) {
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(l.mobile_crew_capabilities_failed(_reason(e))),
-        ),
+        SnackBar(content: Text(l.mobile_crew_capabilities_failed(_reason(e)))),
       );
     }
     ref.invalidate(
@@ -47,8 +50,7 @@ class ToolsSection extends ConsumerWidget {
     );
   }
 
-  static String _reason(Object e) =>
-      e is StateError ? e.message : e.toString();
+  static String _reason(Object e) => e is StateError ? e.message : e.toString();
 
   /// Whose grants refuse it, in words.
   static String _refusedBy(AppLocalizations l, GrantScope? scope) =>
@@ -90,17 +92,15 @@ class ToolsSection extends ConsumerWidget {
                 children: [
                   Text(
                     label,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodyLarge!.copyWith(color: c.text),
+                    style: Theme.of(context).textTheme.bodyLarge!
+                        .copyWith(color: c.text),
                   ),
                   if (hint != null)
                     Text(
                       hint,
                       key: Key('tools-hint-$name'),
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall!.copyWith(color: c.muted),
+                      style: Theme.of(context).textTheme.bodySmall!
+                          .copyWith(color: c.muted),
                     ),
                 ],
               ),
@@ -151,9 +151,8 @@ class ToolsSection extends ConsumerWidget {
           padding: const EdgeInsets.all(Space.md),
           child: Text(
             l.mobile_crew_capabilities_intro(crewmateName),
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall!.copyWith(color: c.muted),
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: c.muted),
           ),
         ),
         for (final t in caps.tools)
@@ -179,10 +178,8 @@ class ToolsSection extends ConsumerWidget {
           ),
           child: Text(
             l.mobile_crew_capabilities_servers_title,
-            style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-              fontWeight: FontWeight.w600,
-              color: c.muted,
-            ),
+            style: Theme.of(context).textTheme.bodyMedium!
+                .copyWith(fontWeight: FontWeight.w600, color: c.muted),
           ),
         ),
         if (caps.servers.isEmpty)
@@ -190,9 +187,8 @@ class ToolsSection extends ConsumerWidget {
             padding: const EdgeInsets.all(Space.md),
             child: Text(
               l.mobile_crew_capabilities_servers_empty,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall!.copyWith(color: c.muted),
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: c.muted),
             ),
           ),
         for (final s in caps.servers)

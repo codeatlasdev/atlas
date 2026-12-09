@@ -212,5 +212,5 @@ Every item names its test (Rust tests are in `crew::tests::capabilities` and the
 2. `engine/launch.rs`: `McpServer.name`, `mcp_servers()`, the four renderers over a slice; `engine/omp.rs` (`--only-mcp` list); `claude.rs` reads `mcp_servers` from `init`.
 3. `approval.rs`: the capability step in `classify_pane`, `protected_name` gains five names; `journal/feed.rs` and `journal/classify.rs`: `class_of` and action `mcp`.
 4. `agents/hook_auth.rs`, `agents/hook_server.rs`: `capabilities` route, the guard at the top of `route_crew`; `crew/mcp.rs`: filtered `tools/list`, `my_capabilities`.
-5. `crew/handlers/capability.rs`, `protocol.rs`, `mobile/mod.rs`, `testdata/hostd/*`, `commands.json`, `info.json`; `atlas hostd --capabilities` and `atlas crew capabilities`.
+5. `crew/handlers/capability.rs`, `protocol.rs`, `mobile/mod.rs`, `testdata/hostd/*`, `commands.json`, `info.json`; `atlas hostd --crew-capabilities` and `atlas crew capabilities`.
 6. Clients, catalogues, docs, CHANGELOG.

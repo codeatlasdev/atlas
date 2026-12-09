@@ -8,7 +8,8 @@ import 'package:atlas_mobile/core/protocol/crew_models.dart'
         groupConfigCap,
         groupStatusCap,
         startGateCap;
-import 'package:atlas_mobile/core/protocol/crew_capabilities.dart' show capabilitiesCap;
+import 'package:atlas_mobile/core/protocol/crew_capabilities.dart'
+    show capabilitiesCap;
 import 'package:atlas_mobile/core/protocol/crew_run.dart' show runEventsCap;
 import 'package:atlas_mobile/core/protocol/models.dart';
 

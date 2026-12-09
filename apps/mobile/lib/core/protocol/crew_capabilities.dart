@@ -35,7 +35,9 @@ class ToolView {
 
   /// A switch cannot turn it on here: core, unreadable, or refused by a scope wider than the crewmate's own.
   bool get locked =>
-      core || code == 'unreadable' || (!granted && scope != null && scope != 'crewmate');
+      core ||
+      code == 'unreadable' ||
+      (!granted && scope != null && scope != 'crewmate');
 
   factory ToolView.fromJson(Map<String, dynamic> j) => ToolView(
     name: j['name'] as String? ?? '',
@@ -79,7 +81,8 @@ class ServerView {
   final List<ExternalTool> tools;
 
   bool get locked =>
-      code == 'unreadable' || (!granted && scope != null && scope != 'crewmate');
+      code == 'unreadable' ||
+      (!granted && scope != null && scope != 'crewmate');
 
   factory ServerView.fromJson(Map<String, dynamic> j) => ServerView(
     name: j['name'] as String? ?? '',
@@ -155,14 +158,15 @@ Map<String, dynamic> toolEdit(String id, String tool, {required bool on}) => {
 };
 
 /// The arguments for a switch of one external server: on is an allow entry (and drops the deny), off the other way.
-Map<String, dynamic> serverEdit(String id, String server, {required bool on}) => {
-  'id': id,
-  'set': [
+Map<String, dynamic> serverEdit(String id, String server, {required bool on}) =>
     {
-      'id': on ? 'allow:$server' : 'deny:$server',
-      'effect': on ? 'allow' : 'deny',
-      'server': server,
-    },
-  ],
-  'remove': [on ? 'deny:$server' : 'allow:$server'],
-};
+      'id': id,
+      'set': [
+        {
+          'id': on ? 'allow:$server' : 'deny:$server',
+          'effect': on ? 'allow' : 'deny',
+          'server': server,
+        },
+      ],
+      'remove': [on ? 'deny:$server' : 'allow:$server'],
+    };

@@ -42,10 +42,18 @@ class _Server implements Transport {
     final req = jsonDecode(line) as Map<String, dynamic>;
     switch (req['cmd']) {
       case 'capability_list':
-        _lines.add(jsonEncode({'id': req['id'], 'ok': true, 'data': _fixture()}));
+        _lines.add(
+          jsonEncode({'id': req['id'], 'ok': true, 'data': _fixture()}),
+        );
       case 'crewmate_capability_set':
         writes.add((req['args'] as Map).cast<String, dynamic>());
-        _lines.add(jsonEncode({'id': req['id'], 'ok': true, 'data': <String, dynamic>{}}));
+        _lines.add(
+          jsonEncode({
+            'id': req['id'],
+            'ok': true,
+            'data': <String, dynamic>{},
+          }),
+        );
       default:
         await _inner.sendLine(line);
     }
@@ -94,27 +102,30 @@ void main() {
   final caps = CrewmateCapabilities.fromList(_fixture())!;
   ToolView tool(String n) => caps.tools.firstWhere((t) => t.name == n);
 
-  test('the real capability_list says what the crewmate lost and who decided', () {
-    expect(tool('capture').granted, isFalse);
-    expect(tool('capture').scope, 'crewmate');
-    expect(tool('capture').locked, isFalse);
-    // Refused by the crew's own file: a phone cannot switch it back on.
-    expect(tool('set_ui').scope, 'crew');
-    expect(tool('set_ui').locked, isTrue);
-    expect(tool('set_ui').reason, 'no UI work here');
-    expect(tool('locate').granted, isTrue);
-    for (final core in ['approve', 'ask_user', 'my_capabilities']) {
-      expect(tool(core).core, isTrue, reason: core);
-      expect(tool(core).locked, isTrue, reason: core);
-    }
-    final lin = caps.servers.firstWhere((s) => s.name == 'my-lin');
-    expect(lin.granted, isTrue);
-    expect(lin.rendered, isTrue);
-    expect(
-      [for (final t in lin.tools) (t.name, t.readOnly)],
-      [('create_issue', false), ('get_issue', true)],
-    );
-  });
+  test(
+    'the real capability_list says what the crewmate lost and who decided',
+    () {
+      expect(tool('capture').granted, isFalse);
+      expect(tool('capture').scope, 'crewmate');
+      expect(tool('capture').locked, isFalse);
+      // Refused by the crew's own file: a phone cannot switch it back on.
+      expect(tool('set_ui').scope, 'crew');
+      expect(tool('set_ui').locked, isTrue);
+      expect(tool('set_ui').reason, 'no UI work here');
+      expect(tool('locate').granted, isTrue);
+      for (final core in ['approve', 'ask_user', 'my_capabilities']) {
+        expect(tool(core).core, isTrue, reason: core);
+        expect(tool(core).locked, isTrue, reason: core);
+      }
+      final lin = caps.servers.firstWhere((s) => s.name == 'my-lin');
+      expect(lin.granted, isTrue);
+      expect(lin.rendered, isTrue);
+      expect(
+        [for (final t in lin.tools) (t.name, t.readOnly)],
+        [('create_issue', false), ('get_issue', true)],
+      );
+    },
+  );
 
   test('a reply with no effective view is no capabilities', () {
     expect(CrewmateCapabilities.fromList({'servers': []}), isNull);
@@ -124,7 +135,11 @@ void main() {
     expect(toolEdit('c1', 'locate', on: false), {
       'id': 'c1',
       'set': [
-        {'id': 'tool:locate', 'effect': 'deny', 'tools': ['locate']},
+        {
+          'id': 'tool:locate',
+          'effect': 'deny',
+          'tools': ['locate'],
+        },
       ],
     });
     expect(toolEdit('c1', 'locate', on: true), {
@@ -141,7 +156,9 @@ void main() {
     expect(serverEdit('c1', 'docs', on: false)['remove'], ['allow:docs']);
   });
 
-  testWidgets('switching a tool off sends one deny entry for that tool', (t) async {
+  testWidgets('switching a tool off sends one deny entry for that tool', (
+    t,
+  ) async {
     final server = await _open(t);
     await t.tap(find.byKey(const Key('tools-switch-locate')));
     await settle(t);
@@ -155,14 +172,19 @@ void main() {
     expect(server.writes, [toolEdit('c1', 'capture', on: true)]);
   });
 
-  testWidgets('what the crew refuses stays off, says so, and sends nothing', (t) async {
+  testWidgets('what the crew refuses stays off, says so, and sends nothing', (
+    t,
+  ) async {
     final server = await _open(t);
     final sw = t.widget<Switch>(find.byKey(const Key('tools-switch-set_ui')));
     expect(sw.value, isFalse);
     expect(sw.onChanged, isNull);
     expect(find.byKey(const Key('tools-hint-set_ui')), findsOneWidget);
     expect(find.textContaining('no UI work here'), findsOneWidget);
-    await t.tap(find.byKey(const Key('tools-switch-set_ui')), warnIfMissed: false);
+    await t.tap(
+      find.byKey(const Key('tools-switch-set_ui')),
+      warnIfMissed: false,
+    );
     expect(server.writes, isEmpty);
   });
 
@@ -175,7 +197,9 @@ void main() {
     }
   });
 
-  testWidgets('a server is a switch too, with what each of its tools does', (t) async {
+  testWidgets('a server is a switch too, with what each of its tools does', (
+    t,
+  ) async {
     final server = await _open(t);
     expect(find.textContaining('get_issue (reads)'), findsOneWidget);
     expect(find.textContaining('create_issue (acts outside)'), findsOneWidget);

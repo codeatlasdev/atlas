@@ -457,7 +457,9 @@ mod linux {
             let made = std::fs::write(dir.join("memory.oom.group"), "1").and_then(|()| {
                 // Not every pool has the pids controller (the scratch cgroup of a test).
                 let _ = std::fs::write(dir.join("pids.max"), PIDS_MAX.to_string());
-                OpenOptions::new().write(true).open(dir.join("cgroup.procs"))
+                OpenOptions::new()
+                    .write(true)
+                    .open(dir.join("cgroup.procs"))
             });
             match made {
                 Ok(procs) => Ok(std::sync::Arc::new(Leaf {
@@ -1181,10 +1183,18 @@ mod tests {
         // The kill was the gate's: the crewmate's agent leaf has none, and its memory.max is the agent's cap.
         assert_eq!(agent_leaf.oom_kills(), 0);
         let read = |p: &Path| std::fs::read_to_string(p).unwrap().trim().to_string();
-        assert_eq!(read(&agent_leaf.dir.join("memory.max")), (64u64 << 20).to_string());
+        assert_eq!(
+            read(&agent_leaf.dir.join("memory.max")),
+            (64u64 << 20).to_string()
+        );
         assert_eq!(read(&node.join("memory.max")), (256u64 << 20).to_string());
         // A leaf is the job's: it goes with it, and its name says whose it was.
-        let name = over_leaf.dir.file_name().unwrap().to_string_lossy().into_owned();
+        let name = over_leaf
+            .dir
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         assert!(name.starts_with("aaaaaaaaaaaa-"), "{name}");
         let (dir_fits, dir_over) = (fits_leaf.dir.clone(), over_leaf.dir.clone());
         drop((fits_leaf, over_leaf));

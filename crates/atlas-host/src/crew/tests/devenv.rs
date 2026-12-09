@@ -837,7 +837,10 @@ async fn a_gate_that_outlives_the_tool_call_wait_is_recorded_after_the_turn_ends
     assert_eq!(done["review"]["gate"]["running"], true, "{done}");
     assert_eq!(done["review"]["gate"]["command"], json!(gate));
     assert!(done["review"]["gate"]["exit_code"].is_null(), "{done}");
-    fixture("crewmate_task_review_gate_running.json", &pinned_task(&done));
+    fixture(
+        "crewmate_task_review_gate_running.json",
+        &pinned_task(&done),
+    );
     assert!(audit_of(&client, &id, "gate_run").await.is_empty());
     let status = |wait: bool| {
         let (dir, id, pane, run_id) = (dir.clone(), id.clone(), pane.clone(), run_id.clone());
@@ -856,7 +859,10 @@ async fn a_gate_that_outlives_the_tool_call_wait_is_recorded_after_the_turn_ends
         }
     };
     let still = status(false).await;
-    assert_eq!((still["state"].as_str(), still["run_id"].as_str()), (Some("running"), Some(run_id.as_str())));
+    assert_eq!(
+        (still["state"].as_str(), still["run_id"].as_str()),
+        (Some("running"), Some(run_id.as_str()))
+    );
     // Waiting holds the call only up to the bound, then says it still runs: the agent is never held past its own limit.
     let t = std::time::Instant::now();
     assert_eq!(status(true).await["state"], "running");
@@ -874,7 +880,12 @@ async fn a_gate_that_outlives_the_tool_call_wait_is_recorded_after_the_turn_ends
     assert_eq!(result["state"], "finished", "{result}");
     assert_eq!(result["exit_code"], 3);
     assert_eq!(result["passed"], false);
-    assert!(result["output"].as_str().unwrap().contains("the-late-gate-says-no"));
+    assert!(
+        result["output"]
+            .as_str()
+            .unwrap()
+            .contains("the-late-gate-says-no")
+    );
     let recorded = audit_of(&client, &id, "gate_run").await;
     assert_eq!(recorded.len(), 1, "{recorded:?}");
     assert_eq!(recorded[0]["run_id"], json!(run_id));
@@ -885,18 +896,30 @@ async fn a_gate_that_outlives_the_tool_call_wait_is_recorded_after_the_turn_ends
     assert_eq!(gate_after["exit_code"], 3, "{after}");
     assert!(gate_after.get("running").is_none(), "{after}");
     assert_eq!(gate_after["heavy"], true);
-    fixture("crewmate_task_review_gate_filled.json", &pinned_task(&after));
+    fixture(
+        "crewmate_task_review_gate_filled.json",
+        &pinned_task(&after),
+    );
     // Asking again once it ended answers the same result, and with no run_id the task's latest.
     let again = tool_json(
         &crate::crew::mcp::call_for_test(&dir, &id, &pane, "gate_status", json!({}))
             .await
             .unwrap(),
     );
-    assert_eq!((again["state"].as_str(), again["run_id"].as_str()), (Some("finished"), Some(run_id.as_str())));
+    assert_eq!(
+        (again["state"].as_str(), again["run_id"].as_str()),
+        (Some("finished"), Some(run_id.as_str()))
+    );
     // A run id of nobody's is refused, not made up.
-    let err = crate::crew::mcp::call_for_test(&dir, &id, &pane, "gate_status", json!({"run_id": "g-nope"}))
-        .await
-        .unwrap_err();
+    let err = crate::crew::mcp::call_for_test(
+        &dir,
+        &id,
+        &pane,
+        "gate_status",
+        json!({"run_id": "g-nope"}),
+    )
+    .await
+    .unwrap_err();
     assert!(err.contains("no gate run g-nope"), "{err}");
     client.call("shutdown", json!({})).await.ok();
     crate::crew::runner::set_test_agent_bin(None);
@@ -921,7 +944,10 @@ async fn cancelling_a_task_ends_its_gate_run_and_records_it_as_failed() {
             .await
             .unwrap(),
     );
-    assert_eq!(started["state"], "running", "wait false answers at once: {started}");
+    assert_eq!(
+        started["state"], "running",
+        "wait false answers at once: {started}"
+    );
     let run_id = started["run_id"].as_str().unwrap().to_string();
     // A second call while it goes on joins it instead of starting another.
     let joined = tool_json(
@@ -951,7 +977,10 @@ async fn cancelling_a_task_ends_its_gate_run_and_records_it_as_failed() {
     }
     assert_eq!(result["state"], "finished", "{result}");
     assert_eq!(result["passed"], false);
-    assert!(result["error"].is_string(), "a run that did not finish says why: {result}");
+    assert!(
+        result["error"].is_string(),
+        "a run that did not finish says why: {result}"
+    );
     let recorded = audit_of(&r.client, &r.id, "gate_run").await;
     assert_eq!(recorded.len(), 1, "one run, never two: {recorded:?}");
     assert!(recorded[0]["error"].is_string(), "{recorded:?}");
@@ -974,14 +1003,28 @@ async fn a_review_left_running_by_a_hostd_that_stopped_is_failed_at_the_next_sta
     t.id = "task-stale".into();
     t.state = crate::crew::store::TaskState::Done;
     t.review = Some(crate::crew::store::review::Review {
-        gate: Some(crate::crew::store::review::ReviewGate::running("bun run check".into(), 5)),
+        gate: Some(crate::crew::store::review::ReviewGate::running(
+            "bun run check".into(),
+            5,
+        )),
         ..Default::default()
     });
     hub.crew.store.append_task(&id, &t).unwrap();
     devenv::gate::recover(&hub);
-    let gate = hub.crew.store.task(&id, "task-stale").unwrap().review.unwrap().gate.unwrap();
+    let gate = hub
+        .crew
+        .store
+        .task(&id, "task-stale")
+        .unwrap()
+        .review
+        .unwrap()
+        .gate
+        .unwrap();
     assert!(!gate.running && !gate.passed(), "{gate:?}");
-    assert_eq!(gate.error.as_deref(), Some("hostd restarted before the gate ended"));
+    assert_eq!(
+        gate.error.as_deref(),
+        Some("hostd restarted before the gate ended")
+    );
     assert_eq!(gate.command, "bun run check");
     client.call("shutdown", json!({})).await.ok();
 }

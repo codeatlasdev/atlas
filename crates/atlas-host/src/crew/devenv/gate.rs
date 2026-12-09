@@ -355,9 +355,7 @@ fn start(hub: &Arc<Hub>, crewmate_id: &str, task_id: &str) -> Result<String, Str
 
 /// A run ended: the task's entry, the audit (`gate_run`) and the review of the task, whether it ended meanwhile or not.
 fn finish(hub: &Hub, crewmate_id: &str, task_id: &str, run_id: &str, gate: &ReviewGate) {
-    hub.crew
-        .devenv
-        .set_gate_run(hub, task_id, gate.clone());
+    hub.crew.devenv.set_gate_run(hub, task_id, gate.clone());
     hub.crew.audit.record(
         Some(crewmate_id),
         "gate_run",
@@ -390,7 +388,11 @@ fn fill_review(hub: &Hub, crewmate_id: &str, task_id: &str, gate: &ReviewGate) {
         return;
     }
     let stored = hub.crew.store.update_task(crewmate_id, task_id, |t| {
-        match t.review.as_mut().filter(|r| r.gate.as_ref().is_some_and(|g| g.running)) {
+        match t
+            .review
+            .as_mut()
+            .filter(|r| r.gate.as_ref().is_some_and(|g| g.running))
+        {
             Some(review) => {
                 review.gate = Some(gate.clone());
                 Ok(true)
@@ -543,7 +545,10 @@ mod tests {
             Some("the gate ran out of memory (cap 5 GiB); raise heavy_memory_max")
         );
         assert!(!d.gate.passed());
-        assert_eq!((d.gate.exit_code, d.gate.ran_at, d.gate.running), (Some(137), 7, false));
+        assert_eq!(
+            (d.gate.exit_code, d.gate.ran_at, d.gate.running),
+            (Some(137), 7, false)
+        );
         // Even a kill that left exit 0 (an `sh -c` that swallowed it) is no pass.
         assert!(!conclude("x", Ok(out(Some(0), Some(oom))), 7).gate.passed());
     }
@@ -599,8 +604,17 @@ mod tests {
         let fixed = runs.reconciled(&waiting).expect("the run ended");
         assert_eq!(fixed.review.unwrap().gate, Some(passed));
         // The review of a gate that is not running is not touched, nor is another task's.
-        assert!(runs.reconciled(&task_saying("t1", ReviewGate::run("x".into(), Some(1), 2, true))).is_none());
-        assert!(runs.reconciled(&task_saying("t2", ReviewGate::running("x".into(), 1))).is_none());
+        assert!(
+            runs.reconciled(&task_saying(
+                "t1",
+                ReviewGate::run("x".into(), Some(1), 2, true)
+            ))
+            .is_none()
+        );
+        assert!(
+            runs.reconciled(&task_saying("t2", ReviewGate::running("x".into(), 1)))
+                .is_none()
+        );
         // A newer run that goes on is the task's gate now: the old result is not put over it.
         let (going, _tx_b) = run_of("t1", 0, None);
         runs.insert("g-b".into(), going);
@@ -628,11 +642,15 @@ mod tests {
             .await
             .expect("the running run of the task is cancelled");
         assert!(
-            tokio::time::timeout(Duration::from_millis(100), other_cancel.fired()).await.is_err(),
+            tokio::time::timeout(Duration::from_millis(100), other_cancel.fired())
+                .await
+                .is_err(),
             "another task's run is not"
         );
         assert!(
-            tokio::time::timeout(Duration::from_millis(100), ended_cancel.fired()).await.is_err(),
+            tokio::time::timeout(Duration::from_millis(100), ended_cancel.fired())
+                .await
+                .is_err(),
             "nor is one that ended"
         );
         let (orphan, tx) = run_of("t3", 0, None);

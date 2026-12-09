@@ -390,7 +390,9 @@ impl Server {
             failed => {
                 if let Some(Err(e)) = failed {
                     // i18n-ignore: log
-                    eprintln!("atlas crew-spawn: no heavy cgroup for a gate ({e}); it runs in the crewmate's own leaf");
+                    eprintln!(
+                        "atlas crew-spawn: no heavy cgroup for a gate ({e}); it runs in the crewmate's own leaf"
+                    );
                 }
                 (self.cfg.memory.leaf(&s.user)?, false)
             }

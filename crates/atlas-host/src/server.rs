@@ -1348,6 +1348,10 @@ pub(crate) async fn answer(
         // Settings and limits that can be over what the server has (`crew.group.slots_over_server`).
         cmd @ (HostCmd::CrewSettingsSet { .. }
         | HostCmd::CrewmateLimitsSet { .. }
+        | HostCmd::CrewValue { .. }
+        | HostCmd::CrewDigestGet {}
+        | HostCmd::CrewDigestSet { .. }
+        | HostCmd::CrewDigestList { .. }
         | HostCmd::CrewPolicyGet { .. }
         | HostCmd::CrewPolicySet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
@@ -1735,6 +1739,10 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
         | HostCmd::CrewSettingsSet { .. }
+        | HostCmd::CrewValue { .. }
+        | HostCmd::CrewDigestGet {}
+        | HostCmd::CrewDigestSet { .. }
+        | HostCmd::CrewDigestList { .. }
         | HostCmd::CrewPolicyGet { .. }
         | HostCmd::CrewPolicySet { .. }
         | HostCmd::CrewmateLimitsSet { .. }

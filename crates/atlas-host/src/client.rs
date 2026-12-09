@@ -132,6 +132,9 @@ const QUICK: &[&str] = &[
     "agent_status_all",
     "crew_attention",
     "crew_audit",
+    "crew_digest_get",
+    "crew_digest_list",
+    "crew_digest_set",
     "crew_github_app_manifest",
     "crew_github_connect_resume",
     "crew_pause",
@@ -247,6 +250,8 @@ const LONG: &[&str] = &[
     "crew_github_logout",
     "crew_engine_status",
     "crew_engine_login",
+    // Reads every task log of the scope, and asks GitHub about the pull requests the tasks opened.
+    "crew_value",
     "crewmate_delete",
     // Runs the speech engine over up to five minutes of audio, or waits for a hosted endpoint.
     "crewmate_transcribe",

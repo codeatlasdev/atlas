@@ -20,6 +20,7 @@
 //! | `events`    | the push events broadcast to clients                                        |
 //! | `run_events` | typed events of a task's run (tool calls, approvals, phase, reply), numbered, stored, behind a capability (N2) |
 //! | `attention` | `crew_attention`: what needs a person across every crewmate, oldest first    |
+//! | `digest`    | digests and value reports from measured data: `crew_value`, the digest job, its Telegram text (R4) |
 //! | `pane`      | the `crew:<crewmate>:<task>` pane key                                       |
 //! | `project`   | Git/path project checkout                                                   |
 //! | `profile`   | project profiles: `.atlas/crew.yaml`, policy templates, toolchain check     |
@@ -43,6 +44,7 @@ pub mod capture;
 pub(crate) mod claims;
 pub(crate) mod delegation;
 pub(crate) mod devenv;
+pub(crate) mod digest;
 pub(crate) mod egress;
 pub(crate) mod engine;
 pub(crate) mod engine_login;
@@ -183,6 +185,20 @@ pub(crate) async fn handle_coded(
         .map_err(Into::into),
         HostCmd::CrewmateBudgetRaise { id, command_id } => {
             t::budget_raise(hub, id, command_id.as_deref(), origin).map_err(Into::into)
+        }
+        HostCmd::CrewValue {
+            since,
+            until,
+            scope,
+            id,
+            lookup,
+        } => digest::handlers::value(hub, since, until, scope, id, lookup, origin).await,
+        HostCmd::CrewDigestGet {} => digest::handlers::get(hub, origin),
+        HostCmd::CrewDigestSet { digests, lookup } => {
+            digest::handlers::set(hub, digests, lookup, origin)
+        }
+        HostCmd::CrewDigestList { limit, before } => {
+            digest::handlers::list(hub, limit, before, origin)
         }
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
         HostCmd::CrewPolicySet {

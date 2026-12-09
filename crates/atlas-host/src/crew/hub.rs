@@ -244,6 +244,7 @@ impl CrewHub {
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
+        super::digest::job::start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {
             // The stacks a previous hostd left running are stopped before any task comes back: a resumed one starts
             // its services again, on ports the old stack would still hold.

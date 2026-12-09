@@ -1,0 +1,21 @@
+{
+	"crew_budget_card_detail_tasks": "Detail of the budget card for the tasks-per-day limit: {used} and {max} are numbers of tasks",
+	"crew_budget_card_detail_tokens": "Detail of the budget card for the token limit: {used} and {max} are formatted numbers",
+	"crew_budget_card_detail_usd": "Detail of the budget card for the cost limit: {used} and {max} are amounts in US dollars",
+	"crew_budget_card_raise": "Button of the budget card: gives the limit that stopped the task one more allowance until the day ends",
+	"crew_budget_card_stop": "Button of the budget card: ends the waiting task",
+	"crew_budget_card_title_tasks": "Title of the card of a task that waits because the crewmate started as many tasks today as its daily limit allows",
+	"crew_budget_card_title_tokens": "Title of the card of a task that waits because the crewmate used up its daily token limit; {crewmateName} is the crewmate",
+	"crew_budget_card_title_usd": "Title of the card of a task that waits because the crewmate used up its daily cost limit in US dollars",
+	"crew_budget_over": "Small tag on a crewmate that used up a daily limit of its budget",
+	"crew_budget_row_over": "Hint under the budget rows of a crewmate that used up a daily limit",
+	"crew_budget_row_tasks": "Budget row: tasks started today of the daily limit",
+	"crew_budget_row_title": "Title of the budget block of a crewmate's usage settings",
+	"crew_budget_row_tokens": "Budget row: tokens used today of the daily limit",
+	"crew_budget_row_usd": "Budget row: cost in US dollars used today of the daily limit",
+	"crew_budget_row_wall": "Budget row: the longest an agent may run for one task. i18n-allow pt-zero: a wall limit is at least 1 minute (budget::Limits::check); BudgetRows and taskError only show it when set",
+	"crew_budget_task_stopped": "Note on a task the owner stopped on its budget card",
+	"crew_budget_task_wall_time": "Text of a task that failed because its agent ran for the wall-time limit of the budget; {minutes} is the limit. i18n-allow pt-zero: a wall limit is at least 1 minute (budget::Limits::check); BudgetRows and taskError only show it when set",
+	"crew_budget_usd_engines": "Explains which engines report a cost; {engines} is a list of engine names",
+	"crew_budget_usd_not_reported": "Warning on a crewmate whose engine reports no cost but has a dollar limit"
+}

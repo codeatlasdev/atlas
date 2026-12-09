@@ -21,6 +21,7 @@ const READS: Record<string, string[]> = {
 	prove_ui: ["reason"],
 	unattended_engine: ["engine", "origin", "code", "reason"],
 	dropped: ["trigger_id", "cap", "dropped"],
+	budget: ["limit", "used", "max", "day", "code", "reason"],
 };
 
 describe("TaskAction wire shape", () => {

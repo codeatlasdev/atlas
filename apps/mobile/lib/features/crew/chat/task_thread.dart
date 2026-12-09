@@ -4,6 +4,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/features/crew/crew_budget.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
@@ -225,14 +226,16 @@ class _CrewmateBubble extends StatelessWidget {
 
       case 'failed':
         content = Text(
-          task.error ?? 'Task failed',
+          taskErrorText(context.l10n, task) ?? 'Task failed',
           style: Theme.of(context).textTheme.bodyLarge!
               .copyWith(color: c.error),
         );
 
       case 'cancelled':
         content = Text(
-          'Cancelled',
+          task.errorCode == stoppedCode
+              ? taskErrorText(context.l10n, task)!
+              : 'Cancelled',
           style: Theme.of(context).textTheme.bodyLarge!
               .copyWith(color: c.muted),
         );

@@ -4,6 +4,23 @@
 	"crew_telegram_approval_prompt": "*{name}* wants to run `{tool}`\n```\n{input}\n```",
 	"crew_telegram_approval_stale": "This approval no longer matches the call that is waiting. Open the app to answer it.",
 	"crew_telegram_ask": "{name} asks: {question}\n\nAnswer in the Atlas app.",
+	"crew_telegram_budget_tasks": [
+		{
+			"declarations": [
+				"input max",
+				"local maxPlural = max: plural"
+			],
+			"selectors": [
+				"maxPlural"
+			],
+			"match": {
+				"maxPlural=one": "{name} reached its limit of {max} task a day ({used} started). New work waits until you raise it for today in Atlas, or until tomorrow.",
+				"maxPlural=*": "{name} reached its limit of {max} tasks a day ({used} started). New work waits until you raise it for today in Atlas, or until tomorrow."
+			}
+		}
+	],
+	"crew_telegram_budget_tokens": "{name} reached its daily token limit ({used} of {max} tokens). New work waits until you raise it for today in Atlas, or until tomorrow.",
+	"crew_telegram_budget_usd": "{name} reached its daily cost limit (${used} of ${max}). New work waits until you raise it for today in Atlas, or until tomorrow.",
 	"crew_telegram_burst_done": [
 		{
 			"declarations": [

@@ -71,6 +71,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "the crew store's export and import, ids checked by valid_id",
     ),
     (
+        "crew/store/budget_day.rs",
+        "a crewmate's budget-day.json in the crew store, ids checked by the store's own writable_dir",
+    ),
+    (
         "crew/store/group_config.rs",
         "a group's instructions, secrets and defaults under groups/<id>/, ids checked by valid_id; a crewmate's defaults.json through writable_dir",
     ),

@@ -18,6 +18,22 @@
 			}
 		}
 	],
+	"cmd_hostd_budget_stopped": "Interrompida no cartão de orçamento: o orçamento do dia foi usado.",
+	"cmd_hostd_budget_wall_time": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "Interrompida: a tarefa rodou até o limite de {minutes} minuto (wall_minutes_per_task).",
+				"minutesPlural=*": "Interrompida: a tarefa rodou até o limite de {minutes} minutos (wall_minutes_per_task)."
+			}
+		}
+	],
 	"cmd_hostd_check_fix": "Como corrigir:",
 	"cmd_hostd_check_fix_asks": "pede confirmação",
 	"cmd_hostd_check_fix_asks_ends": "pergunta antes; encerra os terminais acima",

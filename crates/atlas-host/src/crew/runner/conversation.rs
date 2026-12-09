@@ -252,6 +252,13 @@ impl Turn<'_> {
             "{}{prompt}",
             crate::crew::approval::prelude(hub, &crewmate.id, self.pane_key)
         );
+        // The agent runs from here: `wall_minutes_per_task` watches it (`budget::wall`), time on a card is not run time.
+        let wall = crate::crew::budget::wall::guard(
+            hub,
+            &crewmate.id,
+            &task_id,
+            task.run.budget.as_ref().and_then(|b| b.wall_minutes),
+        );
         let turn = engine::run_turn(engine::TurnCtx {
             engine: self.engine_cfg,
             session,
@@ -268,6 +275,7 @@ impl Turn<'_> {
             exec: &exec,
         })
         .await;
+        drop(wall);
         // The steps of a turn that failed are the task's too (the engine ran before it failed).
         task.steps = live.into_inner().steps;
         let turn = turn?;
@@ -279,17 +287,26 @@ impl Turn<'_> {
                 crewmate.id, self.pane_key
             );
         }
-        if let Some(u) = &turn.usage
-            && let Err(e) =
-                hub.crew
-                    .store
-                    .append_usage(&crewmate.id, &self.engine_cfg.kind, now_s(), u)
-        {
-            // i18n-ignore: log
-            eprintln!(
-                "atlas crew: crewmate {} ({}): cannot record usage: {e}",
-                crewmate.id, self.pane_key
-            );
+        if let Some(u) = &turn.usage {
+            // The counters of the day take the turn first, so a record that cannot be written still counts as spent. The
+            // turn that uses a limit up is told (audit, one notice a day); it is never cut short, and the task goes on to
+            // its end: the limit holds what comes next (`runner::budget`).
+            let now = crate::crew::budget::now();
+            if let Some(stop) = crate::crew::budget::record_usage(hub, &crewmate.id, now, u) {
+                crate::crew::budget::audit_reached(hub, &crewmate.id, &task_id, &stop, false);
+                crate::crew::budget::announce(hub, crewmate, &task_id, &stop, now);
+            }
+            if let Err(e) = hub
+                .crew
+                .store
+                .append_usage(&crewmate.id, &self.engine_cfg.kind, now, u)
+            {
+                // i18n-ignore: log
+                eprintln!(
+                    "atlas crew: crewmate {} ({}): cannot record usage: {e}",
+                    crewmate.id, self.pane_key
+                );
+            }
         }
         Ok((turn.reply, turn.usage, env))
     }
@@ -310,6 +327,11 @@ async fn answer_action_turn(
             // The action stays on the task: with `answer` it lets the chat show what was asked and what the user
             // picked. The task is running from this moment, for every client (#524).
             answer_accepted(hub, crewmate, task, action, &follow_up);
+            // The answer starts another turn: a daily budget used up meanwhile (this task's own turn, or another's) holds
+            // it on a card first, and a stop there ends the task.
+            if !super::budget::before_turn(hub, crewmate, task).await {
+                return;
+            }
             // The env is read again: it may include secrets written while waiting. The answer starts an agent
             // again, so it needs a slot again (the wait for the person held none).
             let Some(_slot) = super::slots::take(hub, crewmate, task).await else {

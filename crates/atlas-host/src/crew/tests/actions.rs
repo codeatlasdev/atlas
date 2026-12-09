@@ -126,6 +126,14 @@ fn task_action_fixture_is_real_payload() {
             cap: 20,
             dropped: 3,
         },
+        // Built by the producer's own constructor, not typed field by field.
+        crate::crew::budget::Stop {
+            limit: crate::crew::budget::Limit::TokensPerDay,
+            used: 2_150_000.0,
+            max: 2_000_000.0,
+            day: "2026-03-02".to_string(),
+        }
+        .card(),
     ];
     let json = serde_json::to_string_pretty(&actions).expect("serialize actions");
     // The file the phone's contract test reads; a cwd-relative path made cargo (cwd = this crate) write and

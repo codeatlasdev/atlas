@@ -1,0 +1,29 @@
+{
+	"mobile_crew_budget_detail_tasks": "Tasks started today: {used} of {max}. Nothing runs until you raise the limit for today or stop the task.",
+	"mobile_crew_budget_detail_tokens": "{used} of {max} tokens today. Nothing runs until you raise the limit for today or stop the task.",
+	"mobile_crew_budget_detail_usd": "{used} of {max} today. Nothing runs until you raise the limit for today or stop the task.",
+	"mobile_crew_budget_over": "Over budget",
+	"mobile_crew_budget_over_hint": "A daily limit is used up: new tasks wait for you.",
+	"mobile_crew_budget_raise": "Raise for today",
+	"mobile_crew_budget_stop": "Stop task",
+	"mobile_crew_budget_task_stopped": "Stopped from its budget card.",
+	"mobile_crew_budget_task_wall_time": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "Stopped: this task ran for its limit of {minutes} minute.",
+				"minutesPlural=*": "Stopped: this task ran for its limit of {minutes} minutes."
+			}
+		}
+	],
+	"mobile_crew_budget_title_tasks": "All the tasks allowed today have started",
+	"mobile_crew_budget_title_tokens": "The daily tokens are used up",
+	"mobile_crew_budget_title_usd": "The daily dollar budget is used up",
+	"mobile_crew_budget_usd_not_reported": "This crewmate records no cost, so its dollar limit never stops it."
+}

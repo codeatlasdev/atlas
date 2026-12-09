@@ -1,0 +1,29 @@
+{
+	"mobile_crew_budget_detail_tasks": "Tarefas iniciadas hoje: {used} de {max}. Nada roda até você aumentar o limite de hoje ou interromper a tarefa.",
+	"mobile_crew_budget_detail_tokens": "{used} de {max} tokens hoje. Nada roda até você aumentar o limite de hoje ou interromper a tarefa.",
+	"mobile_crew_budget_detail_usd": "{used} de {max} hoje. Nada roda até você aumentar o limite de hoje ou interromper a tarefa.",
+	"mobile_crew_budget_over": "Acima do orçamento",
+	"mobile_crew_budget_over_hint": "Um limite diário foi usado: as tarefas novas esperam por você.",
+	"mobile_crew_budget_raise": "Aumentar por hoje",
+	"mobile_crew_budget_stop": "Interromper tarefa",
+	"mobile_crew_budget_task_stopped": "Interrompida no cartão de orçamento.",
+	"mobile_crew_budget_task_wall_time": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "Interrompida: esta tarefa rodou até o limite de {minutes} minuto.",
+				"minutesPlural=*": "Interrompida: esta tarefa rodou até o limite de {minutes} minutos."
+			}
+		}
+	],
+	"mobile_crew_budget_title_tasks": "Todas as tarefas permitidas hoje já começaram",
+	"mobile_crew_budget_title_tokens": "Os tokens do dia acabaram",
+	"mobile_crew_budget_title_usd": "O orçamento do dia em dólares acabou",
+	"mobile_crew_budget_usd_not_reported": "Este crewmate não registra custo, então o limite em dólar nunca o interrompe."
+}

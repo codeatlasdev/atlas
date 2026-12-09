@@ -67,6 +67,7 @@ pub(crate) fn parse_atlas_action_for(
                 | TaskAction::ProveUi { .. }
                 | TaskAction::Dropped { .. }
                 | TaskAction::UnattendedEngine { .. }
+                | TaskAction::Budget { .. }
         ) {
             return None;
         }
@@ -123,6 +124,18 @@ pub(super) async fn wait_for_action_answer(
     task_id: &str,
 ) -> AnswerResult {
     let rx = hub.crew.wait_action(task_id.to_string());
+    wait_on(hub, crewmate_id, task_id, rx).await
+}
+
+/// [`wait_for_action_answer`] on a waiter registered earlier (`CrewHub::wait_action`): a card that is shown before it
+/// is awaited registers first, so an answer that arrives the moment a client sees the card is taken, not refused as
+/// "not waiting".
+pub(super) async fn wait_on(
+    hub: &Arc<Hub>,
+    crewmate_id: &str,
+    task_id: &str,
+    rx: tokio::sync::oneshot::Receiver<String>,
+) -> AnswerResult {
     let deadline = tokio::time::sleep(TASK_TIMEOUT);
     tokio::pin!(deadline);
     tokio::pin!(rx);
@@ -247,6 +260,8 @@ pub(super) async fn resolve_action(
         }
         // Decided by `unattended::admit`, which waits for it itself.
         TaskAction::UnattendedEngine { .. } => None,
+        // Decided by `budget::admit` and `budget::before_turn`, which wait for it themselves.
+        TaskAction::Budget { .. } => None,
         TaskAction::AddTrigger { trigger, .. } => {
             // Validate the trigger before waiting; if invalid, resolve immediately so
             // the agent can correct and retry (no user card is shown for a bad proposal).

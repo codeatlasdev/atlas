@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+pub(crate) mod budget_day;
 pub(crate) mod limits;
 mod mode;
 use crate::paths::{self, Loaded};
@@ -370,6 +371,19 @@ pub enum TaskAction {
         code: String,
         reason: String,
     },
+    /// A daily budget of the crewmate is used up (`crew::budget`, #692): the task waits, not started or between two
+    /// turns, and the owner answers `raise` (the limit that stopped it grows by one allowance for the rest of the day)
+    /// or `stop` (the task ends). `limit` is `tokens_per_day`, `usd_per_day` or `tasks_per_day`; `used` and `max` are
+    /// in that limit's unit (tokens, US dollars, tasks); `day` is the budget day (`YYYY-MM-DD`). `code` is the stable
+    /// reason clients word themselves; `reason` is the English sentence for logs, Telegram and old clients.
+    Budget {
+        limit: String,
+        used: f64,
+        max: f64,
+        day: String,
+        code: String,
+        reason: String,
+    },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -404,6 +418,11 @@ pub struct Task {
     pub result: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The stable name of the error when hostd ended the task itself for a reason a client words in its own
+    /// language (`crew.budget.wall_time`, `crew.budget.stopped`): `error` is the English sentence. Absent for every
+    /// other ending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -528,6 +547,7 @@ impl Task {
             pane: None,
             result: None,
             error: None,
+            error_code: None,
             finished_at: None,
             started_at: None,
             steps: vec![],

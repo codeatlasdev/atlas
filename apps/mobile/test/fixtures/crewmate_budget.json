@@ -1,0 +1,33 @@
+{
+  "crewmate": {
+    "budget": {
+      "day": "2026-03-02",
+      "limits": {
+        "tasks_per_day": 1,
+        "tokens_per_day": 2000000,
+        "tz": null,
+        "usd_per_day": 5.0,
+        "wall_minutes_per_task": 60
+      },
+      "over": [
+        "tasks_per_day"
+      ],
+      "raised": {
+        "tasks": 0,
+        "tokens": 0,
+        "usd": 0.0
+      },
+      "usd_reported": true,
+      "used": {
+        "tasks": 1,
+        "tokens": 0,
+        "usd": 0.0
+      }
+    },
+    "over_budget": true
+  },
+  "stopped_task": {
+    "error_code": "crew.budget.stopped",
+    "state": "cancelled"
+  }
+}

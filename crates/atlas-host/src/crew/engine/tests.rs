@@ -735,6 +735,27 @@ async fn omp_reports_each_tool_call_from_the_rpc_stream() {
     assert!(!out.reply.is_empty());
 }
 
+// Incident (#692): omp's turns recorded no usage. It is on the assistant message of each model call (`message.usage`
+// of a `message_end`), not on the event: the recorded turn made two calls (a tool call, then the answer), and the
+// turn's usage is the two added up, cost included (omp reports `cost.total` in US dollars).
+#[tokio::test]
+async fn omp_records_the_tokens_and_cost_of_every_model_call_of_the_turn() {
+    let (out, _) = replay("omp", OMP_STREAM).await;
+    let u = out.usage.expect("usage from the assistant messages");
+    assert_eq!(
+        (u.input_tokens, u.output_tokens, u.cache_read, u.cache_write),
+        (
+            Some(4 + 2),
+            Some(83 + 17),
+            Some(17_826 + 27_865),
+            Some(10_039 + 100)
+        )
+    );
+    let cost = u.cost_usd.expect("omp reports the cost");
+    assert!((cost - (0.0855532 + 0.006721)).abs() < 1e-9, "{cost}");
+    assert_eq!(u.model.as_deref(), Some("cc/claude-opus-5-5"));
+}
+
 #[tokio::test]
 async fn codex_reports_commands_patches_and_mcp_calls_and_not_messages() {
     let (out, calls) = replay("codex", CODEX_STREAM).await;

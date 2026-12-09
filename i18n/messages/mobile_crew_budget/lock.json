@@ -1,0 +1,17 @@
+{
+  "pt-BR": {
+    "mobile_crew_budget_detail_tasks": "f6d1504de05a",
+    "mobile_crew_budget_detail_tokens": "e03726358cb1",
+    "mobile_crew_budget_detail_usd": "1893afc6ba99",
+    "mobile_crew_budget_over": "69f120217a3b",
+    "mobile_crew_budget_over_hint": "74e5da7bb089",
+    "mobile_crew_budget_raise": "70be5f9a0666",
+    "mobile_crew_budget_stop": "642c3655e930",
+    "mobile_crew_budget_task_stopped": "c631a0e6b541",
+    "mobile_crew_budget_task_wall_time": "a42f6f5fc3df",
+    "mobile_crew_budget_title_tasks": "c6bc2f4c0a36",
+    "mobile_crew_budget_title_tokens": "4ad5814e19b6",
+    "mobile_crew_budget_title_usd": "e9e900340c94",
+    "mobile_crew_budget_usd_not_reported": "6271fb98dad7"
+  }
+}

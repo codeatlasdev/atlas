@@ -8,6 +8,7 @@
 	import type { TaskAction } from "#lib/crew.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
 	import { describeTrigger } from "#lib/crew/automations.ts";
+	import { budgetDetail, budgetTitle } from "#lib/crew/budget.ts";
 	import GithubDeviceFlow from "#lib/crew/GithubDeviceFlow.svelte";
 	import ActionTextAnswer from "./ActionTextAnswer.svelte";
 	import ChoiceOther from "./ChoiceOther.svelte";
@@ -174,6 +175,17 @@
 			</Button>
 			<Button variant="ghost" size="sm" disabled={submitting} onclick={cancel}>
 				{m.crew_chat_task_action_card_cancel_task()}
+			</Button>
+		</div>
+	{:else if action.kind === "budget"}
+		<div class="action-title">{budgetTitle(action.limit, crewmateName)}</div>
+		<div class="action-reason">{budgetDetail(action.limit, action.used, action.max)}</div>
+		<div class="action-btns">
+			<Button size="sm" disabled={submitting} onclick={() => answer("raise")}>
+				{m.crew_budget_card_raise()}
+			</Button>
+			<Button variant="ghost" size="sm" disabled={submitting} onclick={() => answer("stop")}>
+				{m.crew_budget_card_stop()}
 			</Button>
 		</div>
 	{:else if action.kind === "dropped"}

@@ -32,6 +32,7 @@ pub(crate) mod approval;
 pub(crate) mod approval_records;
 pub(crate) mod attachments;
 pub(crate) mod audit;
+pub(crate) mod budget;
 pub mod capture;
 pub(crate) mod claims;
 pub(crate) mod engine;
@@ -147,12 +148,32 @@ pub(crate) async fn handle_coded(
                 command_id: command_id.as_deref(),
             },
         ),
+        HostCmd::CrewmateActionAnswer {
+            id,
+            task,
+            value,
+            attachments,
+            command_id,
+        } => t::action_answer(
+            hub,
+            id,
+            task,
+            value,
+            attachments,
+            command_id.as_deref(),
+            origin,
+        )
+        .map_err(Into::into),
+        HostCmd::CrewmateBudgetRaise { id, command_id } => {
+            t::budget_raise(hub, id, command_id.as_deref(), origin).map_err(Into::into)
+        }
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
         HostCmd::CrewPolicySet {
             scope,
             id,
             rules,
             notify,
+            budget,
             allow_unattended_engines,
             grant_ttl_minutes,
         } => handlers::policy::set(
@@ -162,6 +183,7 @@ pub(crate) async fn handle_coded(
             handlers::policy::Changes {
                 rules,
                 notify,
+                budget,
                 allow_unattended_engines,
                 grant_ttl_minutes,
             },
@@ -305,13 +327,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             text,
             command_id,
         } => t::answer(hub, id, ask_id, key, text, command_id.as_deref()),
-        HostCmd::CrewmateActionAnswer {
-            id,
-            task,
-            value,
-            attachments,
-            command_id,
-        } => t::action_answer(hub, id, task, value, attachments, command_id.as_deref()),
         HostCmd::CrewmateUsage { id, since } => t::usage(hub, id, since),
         HostCmd::CrewmateAudit {
             id,

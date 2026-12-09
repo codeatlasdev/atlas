@@ -3,6 +3,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/features/crew/crew_budget.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/inset_row.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
@@ -77,6 +78,10 @@ class CrewmateRow extends StatelessWidget {
                   ),
                 ),
               ),
+              if (crewmate.overBudget) ...[
+                const SizedBox(width: Space.sm),
+                const OverBudgetBadge(),
+              ],
               if (crewmate.statusLabel(context.l10n) != null) ...[
                 const SizedBox(width: Space.sm),
                 CrewmateStatusBadge(crewmate: crewmate),

@@ -9,6 +9,7 @@ class BuiltinAgent {
     required this.bin,
     required this.setup,
     required this.canAsk,
+    required this.reportsUsd,
     required this.writesCommits,
   });
 
@@ -24,6 +25,9 @@ class BuiltinAgent {
   /// Whether a headless crewmate of this agent can pause a tool call for approval.
   final bool canAsk;
 
+  /// Whether a headless crewmate of this agent records the cost of its turns in US dollars (a budget's `usd_per_day`).
+  final bool reportsUsd;
+
   /// Whether it can write an AI commit message (a verified one-shot run).
   final bool writesCommits;
 }
@@ -36,6 +40,7 @@ const builtinAgents = <BuiltinAgent>[
     bin: 'omp',
     setup: 'omp',
     canAsk: true,
+    reportsUsd: true,
     writesCommits: true,
   ),
   BuiltinAgent(
@@ -44,6 +49,7 @@ const builtinAgents = <BuiltinAgent>[
     bin: 'claude',
     setup: 'claude-code',
     canAsk: true,
+    reportsUsd: true,
     writesCommits: true,
   ),
   BuiltinAgent(
@@ -52,6 +58,7 @@ const builtinAgents = <BuiltinAgent>[
     bin: 'codex',
     setup: 'codex',
     canAsk: false,
+    reportsUsd: false,
     writesCommits: true,
   ),
   BuiltinAgent(
@@ -60,6 +67,7 @@ const builtinAgents = <BuiltinAgent>[
     bin: 'opencode',
     setup: 'opencode',
     canAsk: false,
+    reportsUsd: true,
     writesCommits: false,
   ),
 ];

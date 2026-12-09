@@ -13,7 +13,7 @@
 //! | `quiet`     | a task ended `done` with nothing to report (`outcome: quiet`, W1)    | nobody             |
 //! | `failed`    | a task ended `failed`; a tool call denied because nobody answered    | Telegram, push     |
 //! | `needs_you` | a decision: a held tool call, a parked card, an `ask_user`           | Telegram, push     |
-//! | `budget`    | a budget stop                                                        | Telegram, push     |
+//! | `budget`    | a crewmate used up a daily limit (`crew::budget`), once per crewmate per day | Telegram, push |
 //! | `digest`    | a periodic summary                                                   | Telegram           |
 //!
 //! # What [`State`] does with a report
@@ -112,8 +112,10 @@ pub(crate) enum Body {
     Unanswered { tool: String },
     /// The agent asked the owner a question (`ask_user`).
     Ask { question: String },
-    /// Nothing typed: the report's `title` is the text. What a budget stop and a digest carry; nothing builds one yet
-    /// outside the tests (the notifier takes them so those producers add no second path).
+    /// A crewmate used up a daily limit (`crew::budget`): the limit, with what was used and allowed in its unit.
+    Budget { limit: String, used: f64, max: f64 },
+    /// Nothing typed: the report's `title` is the text. What a digest carries; nothing builds one yet outside the
+    /// tests (the notifier takes it so that producer adds no second path).
     #[allow(dead_code)]
     None,
 }
@@ -223,6 +225,30 @@ impl Report {
                 req: call.req.to_string(),
                 pane: call.pane.to_string(),
                 action_hash: call.action_hash.to_string(),
+            },
+        }
+    }
+
+    /// `crewmate_id` is at `stop`, one of its daily limits: a decision (raise it, or leave it), so it is never held by
+    /// quiet hours. One piece of news per crewmate per day.
+    pub(crate) fn budget(
+        crewmate_id: &str,
+        crewmate: &str,
+        task_id: &str,
+        stop: &crate::crew::budget::Stop,
+    ) -> Self {
+        Self {
+            category: Category::Budget,
+            task_id: task_id.to_string(),
+            crewmate_id: crewmate_id.to_string(),
+            crewmate: crewmate.to_string(),
+            title: String::new(),
+            decision_required: true,
+            key: format!("budget:{crewmate_id}:{}", stop.day),
+            body: Body::Budget {
+                limit: stop.limit.name().to_string(),
+                used: stop.used,
+                max: stop.max,
             },
         }
     }

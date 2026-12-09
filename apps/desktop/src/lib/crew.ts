@@ -49,6 +49,30 @@ export type ApprovalRail = "protected_path" | "no_auto";
 export type TaskState = "queued" | "running" | "done" | "failed" | "cancelled" | "waiting_action" | "unknown";
 export type TaskSource = "mobile" | "desktop" | "telegram" | "routine" | "trigger";
 
+/** A limit of a crew or crewmate budget (`crew_policy_set`, `budget`). */
+export type BudgetLimit = "tokens_per_day" | "usd_per_day" | "wall_minutes_per_task" | "tasks_per_day";
+
+/** What a listed crewmate may spend and used today (`crewmate_list`, cap `crew_budget`); absent when nothing limits it. */
+export interface CrewmateBudget {
+	/** The budget day, `YYYY-MM-DD` on the clock of the crew's budget time zone. */
+	day: string;
+	/** The limits that bind it: the narrower of the crew's and its own. */
+	limits: {
+		tokens_per_day?: number;
+		usd_per_day?: number;
+		wall_minutes_per_task?: number;
+		tasks_per_day?: number;
+		tz?: string | null;
+	};
+	used: { tokens: number; usd: number; tasks: number };
+	/** What "raise for today" added to today's limits. */
+	raised: { tokens: number; usd: number; tasks: number };
+	/** The daily limits that are used up. */
+	over: BudgetLimit[];
+	/** Whether this crewmate records a cost in US dollars (its engine's `reports_usd`): without one, `usd_per_day` never stops it. */
+	usd_reported: boolean;
+}
+
 // ─── Task actions ─────────────────────────────────────────────────────────────
 
 export type TaskAction =
@@ -64,6 +88,16 @@ export type TaskAction =
 	| { kind: "unattended_engine"; engine: string; origin: string; code: string; reason: string }
 	/** An automatic start was dropped because the crewmate's queue was full (#690); answered `dismiss`. */
 	| { kind: "dropped"; trigger_id: string; cap: number; dropped: number }
+	/** A daily limit of the crewmate is used up (#692); answered `raise` (one more allowance for today) or `stop`. `used` and `max` are in the limit's unit. */
+	| {
+			kind: "budget";
+			limit: BudgetLimit;
+			used: number;
+			max: number;
+			day: string;
+			code: string;
+			reason: string;
+	  }
 	/** A card kind a newer crew server sent that this build does not know (`wire.ts` maps it). */
 	| { kind: "unknown" };
 
@@ -228,6 +262,10 @@ export interface Crewmate {
 	approval_supported?: boolean;
 	/** Tasks that are not the owner's run on this engine, which cannot ask, because the crew policy allows it (warn). Absent otherwise. */
 	unattended_engine?: boolean;
+	/** A daily limit of its budget is used up: new tasks wait on a card. Absent otherwise (#692). */
+	over_budget?: boolean;
+	/** Its budget and what it used today; absent while nothing limits it (#692). */
+	budget?: CrewmateBudget;
 	/**
 	 * Current setup conversation step. Present while the crewmate hasn't finished its
 	 * initial setup chat; cleared (absent) once setup completes.
@@ -271,6 +309,10 @@ export interface CrewmateTask {
 	reply?: string;
 	result?: string;
 	error?: string;
+	/** The stable name of `error` when hostd ended the task itself (`crew.budget.wall_time`, `crew.budget.stopped`): word it with `taskError`. */
+	error_code?: string;
+	/** The task's run record: the limits it ran under. */
+	run?: { budget?: { wall_minutes?: number } };
 	started_at?: number;
 	finished_at?: number;
 	steps?: CrewmateStep[];

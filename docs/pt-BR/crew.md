@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "30e022188f287a00036d35e38e746c32cf6cf452"
+source_sha: "6918d7973a26d53857a125696ccef0025b48317c"
 translation: machine
 ---
 
@@ -252,8 +252,8 @@ Além do prompt, do estado e dos passos, uma tarefa leva um objeto `run` que diz
 | `parent` | `{crewmate, task}`: a tarefa da qual esta foi derivada. Hoje é definido na tarefa que um gatilho de cadeia de crewmates inicia (que também lista os crewmates em `chain`) |
 | `depth` | quantas derivações há entre esta tarefa e a que uma pessoa ou um evento iniciou; ausente quando é 0 |
 | `taint` | `{source, reason}`: definido quando a tarefa descende de um texto que estranhos podem escrever. `source` é `github` ou `webhook`, `reason` é `no_auto` (o gatilho não ativou `allow_auto`). Toda tarefa derivada de uma tarefa contaminada leva a mesma contaminação |
-| `waiting_on` | `{kind, ref}` enquanto a tarefa está bloqueada: `approval` com o id do pedido de uma chamada de ferramenta retida para uma pessoa (limpo pelo allow, pelo deny, pelo tempo esgotado, por um cancelamento ou pelo fim da tarefa), `input` com o id de uma pergunta `ask_user` (limpo por `crewmate_answer`). `child` e `budget` são reservados para delegação e orçamentos |
-| `budget` | `{tokens?, wall_minutes?}`: reservado; nada o aplica ainda |
+| `waiting_on` | `{kind, ref}` enquanto a tarefa está bloqueada: `approval` com o id do pedido de uma chamada de ferramenta retida para uma pessoa (limpo pelo allow, pelo deny, pelo tempo esgotado, por um cancelamento ou pelo fim da tarefa), `input` com o id de uma pergunta `ask_user` (limpo por `crewmate_answer`). `budget` com o limite que a parou (limpo pela resposta do card, [Orçamentos](#orçamentos)). `child` é reservado para delegação |
+| `budget` | `{tokens?, wall_minutes?}`: quanto a tarefa pode gastar. `wall_minutes` é o limite sob o qual ela roda ([Orçamentos](#orçamentos)); `tokens` é reservado para a fatia de uma tarefa delegada e nada o aplica ainda |
 
 `run` é gravado com a tarefa, então sobrevive a um reinício; `waiting_on` não (o prompt ou a pergunta pertencia ao agente que se foi, veja [O que sobrevive a um reinício](#o-que-sobrevive-a-um-reinício)); a linhagem e a contaminação sobrevivem. Um hostd mais antigo (após `atlas crew update --rollback`) que compacte `tasks.jsonl` perde `run`: as tarefas ficam, o registro não.
 
@@ -371,7 +371,7 @@ A regra mais restritiva vence entre os três arquivos e os padrões enviados com
 
 **Formato da regra** (`{version: 1, rules: [...]}`): `id` (1 a 64 caracteres), `effect` (`deny`, `hold`, `allow`), `match` (campos `tool`, `argv_prefix`, `command_words`, `paths`, `hosts`, `builtin`), `applies_to` (`origin`, `engines`), `reason` (texto que o agente recebe numa negação). `bun run <script>` e `npm run <script>` resolvem o corpo do script em `package.json`.
 
-**Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules?, notify?, allow_unattended_engines?, grant_ttl_minutes?}` substitui o arquivo atomicamente (`notify`, só no arquivo do crew, é a [política de notificações](#política-de-notificações); `grant_ttl_minutes`, só no arquivo do crew, é quanto dura o [Permitir nesta tarefa](#registros-de-aprovacao), 30 por padrão; cada campo omitido mantém o que o arquivo tem, e o `crew_policy_get` o informa); uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. Cada mudança é auditada: `config_changed {field: "policy", ...}`.
+**Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules?, notify?, budget?, allow_unattended_engines?, grant_ttl_minutes?}` substitui o arquivo atomicamente (`notify`, só no arquivo do crew, é a [política de notificações](#política-de-notificações); `budget`, no arquivo do crew e no de um crewmate, são os [Orçamentos](#orçamentos); `grant_ttl_minutes`, só no arquivo do crew, é quanto dura o [Permitir nesta tarefa](#registros-de-aprovacao), 30 por padrão; cada campo omitido mantém o que o arquivo tem, e o `crew_policy_get` o informa); uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. Cada mudança é auditada: `config_changed {field: "policy", ...}`.
 
 **Falha fechada.** Um arquivo que existe mas não pode ser usado (JSON inválido, campo ou versão desconhecida, regra inválida, maior que 256 KiB) retém toda chamada que teria permitido, sob o id `policy.unreadable`. `crew_policy_get` informa o erro. Um `crew_policy_set` válido repara.
 
@@ -381,6 +381,50 @@ A regra mais restritiva vence entre os três arquivos e os padrões enviados com
 - Com isso, a tarefa roda, a auditoria registra `unattended_engine {task_id, engine, origin}` a cada início, e o `crewmate_list` traz `unattended_engine: true` para esse crewmate (o Desktop e o Mobile mostram um aviso sob o modo de permissão dele).
 
 Ative com `crew_policy_set {scope: "crew", allow_unattended_engines: true}` (cap `unattended_engines`; sem `rules` o arquivo mantém as regras, e uma edição só de regras que omite o campo mantém o flag; qualquer outro scope recusa o campo). `crew_policy_get` responde com `allow_unattended_engines` (`false` nos outros scopes), e a auditoria `config_changed` de uma mudança do crew o traz. Um arquivo do crew que não pode ser lido não permite. Tarefas do dono, e toda tarefa em `claude` e `omp`, nunca são seguradas por essa checagem. Uma tarefa de GitHub ou webhook cuja automação não tem `allow_auto` continua falhando nesse engine, qualquer que seja a política (veja [Automações](#automações)). Agendamentos que rodavam em um crewmate `codex` ficam esperando no card até você ativar.
+
+### Orçamentos
+
+Um crewmate pode ter um orçamento: quanto pode gastar por dia e por tarefa. O hostd para o trabalho no limite, em vez de deixar o crew rodando a noite toda numa conta que ninguém lê. Os limites são a seção `budget` de um arquivo de política (cap `crew_budget`):
+
+```json
+{ "version": 1, "rules": [],
+  "budget": { "tokens_per_day": 2000000, "usd_per_day": 5, "wall_minutes_per_task": 60, "tasks_per_day": 20,
+              "tz": "America/Sao_Paulo" } }
+```
+
+| Campo | Conta |
+|---|---|
+| `tokens_per_day` | tokens de entrada mais saída dos turnos do crewmate, como o engine os informa. Leituras e gravações de cache não contam; o codex informa o input em cache dentro de `input_tokens`, então um turno do codex o conta |
+| `usd_per_day` | o custo em dólares que o engine informa para os turnos. Só contam os engines que informam custo (`reports_usd` em `data/agents.json`: omp, claude e opencode; o codex imprime tokens e nenhum custo). Em qualquer outro nunca interrompe nada, e o Desktop e o Mobile avisam |
+| `wall_minutes_per_task` | minutos que um agente roda para uma tarefa. O tempo em que a tarefa fica parada num card esperando uma pessoa não é tempo de execução |
+| `tasks_per_day` | tarefas que começam em um dia. Uma tarefa conta uma vez, quando começa, não importa quantos turnos leve |
+| `tz` | a zona IANA cuja meia-noite encerra o dia (só no arquivo do crew; UTC se omitido) |
+
+Um campo omitido é sem limite; `0`, número negativo e mais de 24 horas de tempo de execução são recusados. Um servidor não tem fuso próprio: como o `tz` de uma automação e o horário silencioso, o dia é a zona que você escreve, e um dia numa zona com mudança de relógio tem 23 ou 25 horas. Defina uma seção com `crew_policy_set {scope: "crew"|"crewmate", id?, budget}` (`{}` tira os limites; os outros campos do arquivo ficam como estão; o arquivo de um projeto não aceita nenhum, e `tz` é do crew; o celular lê a política e nunca a escreve). A linha `config_changed` da auditoria traz o orçamento antes e depois.
+
+**Crew e crewmate: vale o mais estreito.** A seção do crew vale para todo crewmate. A seção própria de um crewmate só pode ser mais estrita: para cada campo vale o menor dos dois, então um crewmate não afrouxa o que o crew definiu. Para um crewmate gastar mais que os outros, aumente o limite do crew e aperte o dos outros; para um dia, use "aumentar por hoje".
+
+**Onde é verificado.**
+
+- **Antes de um início automático (o portão).** Um início de um crewmate que já usou um limite diário é **descartado**, não parado: nada é gravado nem enfileirado (um intervalo empilharia um card por minuto), a auditoria diz `trigger_skipped {trigger_id, reason: "budget", limit, used, max, day}`, e o dono é avisado uma vez (abaixo). Um aumento deixa passar a próxima ocorrência.
+- **Quando uma tarefa começa**, quem quer que a tenha iniciado (o dono inclusive), e **antes de cada novo turno** de uma tarefa que perguntou algo ao dono. A tarefa fica parada num card `budget`, `waiting_action` com `run.waiting_on = {kind: "budget", ref: <limite>}`, sem agente rodando e sem vaga ocupada. A auditoria diz `budget_reached {task_id, limit, used, max, day, parked: true}` e o `crewmate_list` traz `over_budget: true`.
+- **Depois de cada turno.** Os contadores recebem o uso do turno. Um turno nunca é cortado por um limite de tokens ou de dólares (o uso só é conhecido quando ele termina): o turno que esgota um limite termina, a auditoria diz `budget_reached {…, parked: false}`, e o limite segura o que vem depois.
+- **Enquanto um agente roda**, um vigia compara o tempo de execução da tarefa com `wall_minutes_per_task` (lê o relógio uma vez por segundo). No limite o hostd encerra o agente pelo próprio caminho de encerramento do runner: o grupo de processos do turno do engine, ou a sessão de terminal do pane da tarefa (nunca por porta ou nome), então os processos filhos que ele iniciou vão junto. A tarefa termina `failed` com `error_code: "crew.budget.wall_time"`, uma frase em `error` no idioma do servidor e o limite no registro (`run.budget.wall_minutes`); os clientes redigem o código no seu idioma. A auditoria diz `budget_reached {limit: "wall_minutes_per_task", used, max}` em minutos.
+
+**O card.** `{"kind": "budget", limit, used, max, day, code: "crew.budget.reached", reason}` (`limit` é `tokens_per_day`, `usd_per_day` ou `tasks_per_day`; `used` e `max` estão na unidade dele: tokens, dólares, tarefas; `max` inclui os aumentos de hoje; `reason` é a frase em inglês). Responda com `crewmate_action_answer {value}`:
+
+- `raise`: **aumentar por hoje.** Cada limite diário esgotado passa a permitir o que já foi usado mais mais uma cota do seu próprio valor, até o dia acabar (o `budget-day.json` na pasta do crewmate guarda isso entre reinícios; no dia seguinte o limite volta a ser o do arquivo). Auditado como `budget_raised {limits: [{limit, from, to}], day, by, actor}` com a pessoa e o canal que aumentou. Toda tarefa do crewmate parada num card de orçamento continua e confere de novo, então uma que ainda encontre um limite esgotado para outra vez.
+- `stop`: a tarefa termina `cancelled` com `error_code: "crew.budget.stopped"`; ninguém é avisado de falha.
+
+`crewmate_budget_raise {id, command_id?}` faz o mesmo sem card (o crewmate aparece como `over_budget` e o Desktop e o Mobile oferecem o botão, que é o caminho para um início automático descartado); responde `{raised: [{limit, from, to}]}` (`[]` quando nenhum limite está esgotado). Uma tarefa parada num card também continua quando a política aumenta o limite dela. Um card espera como qualquer outro: uma tarefa que ninguém responde por duas horas termina `failed`.
+
+**Um aviso por dia.** O dono ouve que um crewmate está no limite uma vez por crewmate por dia, pela [política de notificações](#política-de-notificações) (categoria `budget`, uma decisão, nunca retida pelo horário silencioso; texto no Telegram, push do tipo `budget`): a primeira parada do dia de um crewmate, seja um início descartado, uma tarefa parada ou o turno que esgotou o limite. O card de orçamento não é anunciado também como card parado. Paradas seguintes no mesmo dia, depois de um aumento, não dizem mais nada.
+
+**Os contadores.** Os tokens e o custo de hoje são reconstruídos do `usage.jsonl` (e as tarefas do log de tarefas) na primeira vez que um crewmate é consultado depois que o hostd sobe e quando o dia muda, e depois atualizados a cada turno, então um reinício não esquece nada. O `crewmate_list` traz `budget` para um crewmate com algum limite: `{day, limits, used: {tokens, usd, tasks}, raised: {tokens, usd, tasks}, over: [limit], usd_reported}` (`usd_reported`: o engine informa custo, então `usd_per_day` pode pará-lo).
+
+**Agentes de terminal.** Um crewmate sem engine roda o agente num terminal e não registra uso: `wall_minutes_per_task` e `tasks_per_day` valem, `tokens_per_day` e `usd_per_day` nunca o interrompem.
+
+**Delegação.** Uma tarefa delegada vai gastar de uma fatia do orçamento da tarefa pai (W2, #694, ainda não existe). O `budget` do registro de execução (`{tokens?, wall_minutes?}`) é onde a fatia fica: o hostd já grava ali o limite de tempo sob o qual a tarefa roda (o mais estrito entre o da política e o que já estiver no registro), e nada aplica `run.budget.tokens` ainda.
 
 ### Perfis de projeto
 
@@ -510,9 +554,10 @@ Toda forma de uma tarefa começar sozinha (um agendamento, um intervalo, um webh
 2. **Duplicado.** Um evento que tem chave (o id de entrega de um webhook, o id de um evento do GitHub, um commit cujas verificações passaram) é registrado uma vez por automação, em disco, antes de qualquer coisa começar. A mesma chave duas vezes é uma tarefa. A chave é registrada mesmo quando um passo seguinte ignora o evento: um evento é decidido uma vez. Os registros são uma só implementação (`<pasta do crewmate>/<id da automação>_seen.jsonl`, a mesma que as entregas do GitHub usam), limitada e mantida após um reinício.
 3. **Repositório.** Um evento do GitHub de um repositório fora do grupo do crewmate ([Grupos](#grupos)).
 4. **Cooldown** e **taxa.** `cooldown_s` é o menor tempo entre duas tarefas que a automação inicia; `max_per_hour`, o máximo que ela inicia em qualquer hora. Os dois são lidos do log de tarefas do crewmate, então um reinício não os zera.
-5. **Limite da fila.** O crewmate já tem o limite de tarefas esperando (sem contar as que rodam). O limite é 20, ou `max_queued` de `crewmate_limits_set {id, max_queued}` (de 1 a 1000, `0` volta a 20; guardado em `crew/<id>/limits.json`, listado em `limits`).
+5. **Orçamento.** O crewmate já usou um limite diário ([Orçamentos](#orçamentos)): o início é descartado, com `trigger_skipped {reason: "budget"}`.
+6. **Limite da fila.** O crewmate já tem o limite de tarefas esperando (sem contar as que rodam). O limite é 20, ou `max_queued` de `crewmate_limits_set {id, max_queued}` (de 1 a 1000, `0` volta a 20; guardado em `crew/<id>/limits.json`, listado em `limits`).
 
-Cada descarte é uma linha de auditoria, `trigger_skipped {trigger_id, reason}` com `reason` entre `duplicate`, `cooldown`, `rate`, `missed`, `cap` ou `repo_outside_group`, mais o que decidiu (`cooldown_s`, `max_per_hour`, `cap`, `queued`). Um agendamento ou intervalo cuja ocorrência foi descartada conta essa ocorrência como tratada: a seguinte é pedida no horário dela, e um intervalo de 60 segundos acima do limite por hora não audita duas vezes por minuto.
+Cada descarte é uma linha de auditoria, `trigger_skipped {trigger_id, reason}` com `reason` entre `duplicate`, `cooldown`, `rate`, `missed`, `budget`, `cap` ou `repo_outside_group`, mais o que decidiu (`cooldown_s`, `max_per_hour`, `limit`, `used`, `max`, `cap`, `queued`). Um agendamento ou intervalo cuja ocorrência foi descartada conta essa ocorrência como tratada: a seguinte é pedida no horário dela, e um intervalo de 60 segundos acima do limite por hora não audita duas vezes por minuto.
 
 **Campos opcionais de uma automação** (novos, todos ausentes até serem definidos, enviados e devolvidos como campos da automação; o hostd os guarda em `crew/<id>/trigger-gates.json`, não em `crewmate.json`):
 
@@ -770,7 +815,7 @@ Tudo o que o crew conta a você passa por um único caminho, `notify(Report)` (`
 | `quiet` | uma tarefa terminou `done` sem nada a relatar (`outcome: quiet`) | ninguém |
 | `failed` | uma tarefa terminou `failed`; uma chamada de ferramenta foi negada porque ninguém respondeu | Telegram, push |
 | `needs_you` | uma decisão: uma chamada de ferramenta esperando aprovação, um card em que a tarefa parou (`choose`, `input`, `provide_secret`, `connect_github`, `sign_in_engine`, `add_trigger`, `refused`, `prove_ui`, `dropped`), uma pergunta de `ask_user` | Telegram, push |
-| `budget` | uma parada por orçamento | Telegram, push |
+| `budget` | um crewmate esgotou um limite diário ([Orçamentos](#orçamentos)), uma vez por crewmate por dia | Telegram, push |
 | `digest` | um resumo periódico | Telegram |
 
 Isso é o que o hostd já fazia, mais duas coisas: **falhas enviam push**, e **cards e perguntas de `ask_user` notificam** (antes não avisavam ninguém, e um crew que trabalha sozinho podia esperar horas por você). Um card que precisa de resposta no app diz isso na mensagem do Telegram; `refused` e `prove_ui` mantêm os botões Aceitar mesmo assim e Tentar novamente.
@@ -1086,7 +1131,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `task_queued`, `task_started`, `task_finished` | ciclo de vida da tarefa | `task_id`, `source`, `prompt`; `state`, `error` e, em um fim silencioso, `outcome` no fim |
 | `config_changed` | modo, engine, projeto, agente, nome, tamanho do role, respostas curtas, triggers, rotinas | `field`, `from`, `to` (os tokens de webhook ficam de fora) |
 | `task_refused` | as proteções recusaram uma tarefa concluída | `task_id`, `reasons` |
-| `trigger_skipped` | o portão não iniciou uma tarefa para um evento ([Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)) | `trigger_id`, `reason` (`duplicate`, `cooldown`, `rate`, `missed`, `cap`, `repo_outside_group`) e o que decidiu |
+| `trigger_skipped` | o portão não iniciou uma tarefa para um evento ([Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)) | `trigger_id`, `reason` (`duplicate`, `cooldown`, `rate`, `missed`, `budget`, `cap`, `repo_outside_group`) e o que decidiu |
 | `task_dropped` | um início automático foi descartado porque a fila do crewmate estava cheia | `trigger_id`, `source` (`schedule`, `interval`, `webhook`, `github`, `file`, `service`, `chain`), `cap`, `queued` |
 | `chain_refused` | uma automação "Após o crewmate" não foi disparada porque o crewmate dela já estava na cadeia | `trigger_id`, `from_crewmate`, `from_task`, `chain` |
 | `refusal_overridden` | o dono do crew server aceitou o trabalho recusado | `task_id` |
@@ -1333,6 +1378,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crewmate_attachment` | `{id, task, name, offset?, limit?}` | `{name, mime, bytes_len, offset, data_b64, last}`; um pedaço (no máximo 512 KiB brutos) de uma imagem armazenada, sendo `name` um dos `attachments` da tarefa. Escopo `read` do Mobile |
 | `crewmate_tasks` | `{id, limit?}` | `{tasks:[…]}` da mais nova para a mais antiga, padrão 50 |
 | `crewmate_cancel` | `{id, task}` | `{}` |
+| `crewmate_budget_raise` | `{id, command_id?}` | `{raised: [{limit, from, to}]}`; "aumentar por hoje" sem card, veja [Orçamentos](#orçamentos). Cap `crew_budget`, escopo `act` no Mobile |
 | `crewmate_answer` | `{id, ask_id, key?, text?}` | responde a uma pergunta de `ask_user` |
 | `crewmate_action_answer` | `{id, task, value, attachments?}` | responde a uma ação em espera: um segredo, um texto, uma escolha, `add`/`skip`, `override`/`retry` para uma recusa; `attachments` (até 4 imagens, como as de uma tarefa) só com `retry` em um card `refused` ou `prove_ui` |
 | `crewmate_memory`, `crewmate_memory_set` | `{id}`, `{id, text}` | `{text}`, `{}` (64 KiB no máximo) |
@@ -1407,6 +1453,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 ```
 
 - `source`: `mobile`, `desktop`, `telegram` ou `trigger` (`routine` em tarefas gravadas antes de as rotinas virarem automações).
+- `error_code` (ausente se não definido): o nome estável de `error` quando o hostd encerrou a tarefa por conta própria: `crew.budget.wall_time` (o limite sob o qual rodou está em `run.budget.wall_minutes`) ou `crew.budget.stopped` ([Orçamentos](#orçamentos)); os clientes o redigem no seu idioma.
 - `outcome` (ausente se não definido): `quiet`, uma tarefa `done` de uma automação com `quiet_ok` cujo agente não tinha nada a relatar; ninguém foi notificado ([Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)).
 - `state`: `queued`, `running`, `waiting_action`, `done`, `failed` ou `cancelled`.
 - `steps` pode estar vazio; `started_at` e `finished_at` ficam ausentes até serem atingidos. Outros campos opcionais: `reply`, `reply_full`, `summarized`, `title`, `preparing`, `ask`, `action`, `answer`, `usage`, `trigger_id`, `tz`, `resumed` (um reinício a interrompeu e ela começou de novo) e `restarts` (quantos).

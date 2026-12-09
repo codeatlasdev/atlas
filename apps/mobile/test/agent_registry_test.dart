@@ -26,6 +26,7 @@ void main() {
       expect(a.bin, j['bin']);
       expect(a.setup, j['setup']);
       expect(a.canAsk, j['can_ask']);
+      expect(a.reportsUsd, j['reports_usd']);
       expect(a.writesCommits, j['one_shot'] != null);
     }
   });

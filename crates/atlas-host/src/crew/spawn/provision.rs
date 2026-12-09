@@ -533,7 +533,7 @@ impl System {
             net_rules: PathBuf::from(netns::NET_RULES_FILE),
             resolved: PathBuf::from("/run/systemd/resolve/resolv.conf"),
             subids: true,
-            nets: netns::Namespaces::default(),
+            nets: Default::default(),
         }
     }
 

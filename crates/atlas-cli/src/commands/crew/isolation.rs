@@ -15,8 +15,10 @@
 //! The installer runs the same steps with sudo for the first install and for crewmates that already
 //! exist ([`provision_script`], [`migrate_script`]).
 //!
-use atlas_host::crew::spawn::layout::{EGRESS_FILE, PROVISION_SOCKET_PATH, SOCKET_PATH};
-use atlas_host::crew::spawn::netns::{FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_RULES_FILE, NET_STATE_FILE, NET_TABLE};
+use atlas_host::crew::spawn::layout::{
+    EGRESS_FILE, FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_RULES_FILE, NET_STATE_FILE,
+    NET_TABLE, PROVISION_SOCKET_PATH, SOCKET_PATH,
+};
 use atlas_host::crew::spawn::validate::{CM_ROOT, USER_PREFIX, slug_of};
 
 use super::layout::{Account, INSTALL_DIR};
@@ -88,6 +90,7 @@ pub fn provision_socket_unit(a: &Account) -> String {
 ///   `MemoryDenyWriteExecute=`: under it Node's V8 cannot make its JIT code executable and aborts at start (npm, vite,
 ///   tsc and the playwright of a project are Node); checked with Node 26 and `systemd-run -p MemoryDenyWriteExecute=yes`,
 ///   while Bun and the native engines start. The address families are the ones an agent needs for git, npm and its API.
+#[cfg(test)]
 pub fn service_unit() -> String {
     service_unit_with(false)
 }
@@ -324,6 +327,7 @@ pub fn install_steps(a: &Account) -> Vec<String> {
 }
 
 /// The writes of the units, as `(file, contents)`; the caller writes each with [`super::layout::write_unit_script`].
+#[cfg(test)]
 pub fn unit_files(a: &Account) -> [(String, String); 6] {
     unit_files_with(a, false)
 }
@@ -333,7 +337,10 @@ pub fn unit_files_with(a: &Account, containers: bool) -> [(String, String); 6] {
     let f = |name: &str, body: String| (format!("/etc/systemd/system/{name}"), body);
     [
         f(&format!("{SPAWN_UNIT}.socket"), socket_unit(a)),
-        f(&format!("{SPAWN_UNIT}.service"), service_unit_with(containers)),
+        f(
+            &format!("{SPAWN_UNIT}.service"),
+            service_unit_with(containers),
+        ),
         f(
             &format!("{PROVISION_UNIT}.socket"),
             provision_socket_unit(a),
@@ -356,7 +363,9 @@ pub fn start_steps() -> Vec<String> {
     for u in [SPAWN_UNIT, PROVISION_UNIT] {
         v.push(format!("sudo systemctl enable {u}.socket"));
     }
-    v.push(format!("sudo systemctl enable {EGRESS_UNIT}.service {NET_UNIT}.service"));
+    v.push(format!(
+        "sudo systemctl enable {EGRESS_UNIT}.service {NET_UNIT}.service"
+    ));
     // `restart` so a re-install over running helpers picks up new units; agents survive it
     // (`KillMode=process`).
     for u in [SPAWN_UNIT, PROVISION_UNIT] {
@@ -565,6 +574,7 @@ pub enum Action {
 /// The order is the contract: the crew home is closed (0700) and the crewmates' parent opened **before**
 /// the helpers exist; the units are written before they are started; existing crewmates get their
 /// users **before** hostd restarts (the caller restarts it last, so it sees the socket and the users).
+#[cfg(test)]
 pub fn install_actions(a: &Account, ids: &[String], engines: &[(&str, &str)]) -> Vec<Action> {
     install_actions_with(a, ids, engines, &NetOpts::default())
 }
@@ -777,7 +787,12 @@ mod tests {
         );
         // CAP_SYS_ADMIN joins a crewmate's network namespace and CAP_SETPCAP empties its bounding set, in one step of the
         // child before `setuid` (`exec::spawn_becoming`); nothing else was added.
-        for bad in ["CAP_FOWNER", "CAP_NET_RAW", "CAP_SYS_MODULE", "CAP_SYS_RAWIO"] {
+        for bad in [
+            "CAP_FOWNER",
+            "CAP_NET_RAW",
+            "CAP_SYS_MODULE",
+            "CAP_SYS_RAWIO",
+        ] {
             assert!(!caps.contains(bad));
         }
         for want in [
@@ -1580,10 +1595,16 @@ mod tests {
     // helper has both and nothing it does not use. The provisioning service makes the namespaces (SYS_ADMIN) and answers DNS
     // in them on port 53 (NET_BIND_SERVICE), and keeps their descriptors across its own restarts.
     #[test]
-    fn the_added_capabilities_are_the_ones_the_namespace_steps_use_and_the_store_keeps_the_namespaces() {
+    fn the_added_capabilities_are_the_ones_the_namespace_steps_use_and_the_store_keeps_the_namespaces()
+     {
         let spawn = service_unit();
         let caps = caps_of(&spawn);
-        for want in ["CAP_SYS_ADMIN", "CAP_SETPCAP", "CAP_SETUID", "CAP_NET_ADMIN"] {
+        for want in [
+            "CAP_SYS_ADMIN",
+            "CAP_SETPCAP",
+            "CAP_SETUID",
+            "CAP_NET_ADMIN",
+        ] {
             assert!(caps.contains(&want), "{want} in {caps:?}");
         }
         let prov = provision_service_unit();
@@ -1591,9 +1612,15 @@ mod tests {
         for want in ["CAP_SYS_ADMIN", "CAP_NET_BIND_SERVICE", "CAP_NET_ADMIN"] {
             assert!(caps.contains(&want), "{want} in {caps:?}");
         }
-        assert!(!caps.contains(&"CAP_SETPCAP"), "the provisioning service never drops a bounding set");
+        assert!(
+            !caps.contains(&"CAP_SETPCAP"),
+            "the provisioning service never drops a bounding set"
+        );
         let s = section(&prov, "Service");
-        assert!(s.contains("FileDescriptorStoreMax=4096\n") && s.contains("NotifyAccess=main\n"), "{s}");
+        assert!(
+            s.contains("FileDescriptorStoreMax=4096\n") && s.contains("NotifyAccess=main\n"),
+            "{s}"
+        );
         // Still hardened as before: no new privileges for the provisioning service, strict filesystem.
         assert!(s.contains("NoNewPrivileges=yes\n") && s.contains("ProtectSystem=strict\n"));
     }
@@ -1603,16 +1630,44 @@ mod tests {
     fn the_net_unit_replays_the_rules_and_extends_dockers_own_chain_once() {
         let u = net_unit();
         let s = section(&u, "Service");
-        assert!(s.contains("ExecStart=/usr/sbin/nft -f /etc/atlas-crew/netns.nft\n"), "{s}");
+        assert!(
+            s.contains("ExecStart=/usr/sbin/nft -f /etc/atlas-crew/netns.nft\n"),
+            "{s}"
+        );
         assert!(section(&u, "Unit").contains("ConditionPathExists=/etc/atlas-crew/netns.nft\n"));
-        assert!(section(&u, "Unit").contains("After=network-pre.target nftables.service docker.service\n"));
+        assert!(
+            section(&u, "Unit")
+                .contains("After=network-pre.target nftables.service docker.service\n")
+        );
         // Both accepts, each checked before it is inserted, only when DOCKER-USER exists, after a start and after a reload.
-        assert_eq!(s.matches("-C DOCKER-USER -i vh-+ -j ACCEPT").count(), 2, "{s}");
-        assert_eq!(s.matches("-C DOCKER-USER -o vh-+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT").count(), 2);
-        assert_eq!(s.matches("iptables -w 5 -S DOCKER-USER >/dev/null 2>&1 || exit 0").count(), 2);
+        assert_eq!(
+            s.matches("-C DOCKER-USER -i vh-+ -j ACCEPT").count(),
+            2,
+            "{s}"
+        );
+        assert_eq!(
+            s.matches(
+                "-C DOCKER-USER -o vh-+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+            )
+            .count(),
+            2
+        );
+        assert_eq!(
+            s.matches("iptables -w 5 -S DOCKER-USER >/dev/null 2>&1 || exit 0")
+                .count(),
+            2
+        );
         assert!(s.contains("ExecStartPost=-/bin/sh -c ") && s.contains("ExecReload=-/bin/sh -c "));
-        assert!(unit_files(&acct()).iter().any(|(f, _)| f.ends_with("atlas-crew-net.service")));
-        assert!(start_steps().iter().any(|c| c.contains("enable") && c.contains("atlas-crew-net.service")));
+        assert!(
+            unit_files(&acct())
+                .iter()
+                .any(|(f, _)| f.ends_with("atlas-crew-net.service"))
+        );
+        assert!(
+            start_steps()
+                .iter()
+                .any(|c| c.contains("enable") && c.contains("atlas-crew-net.service"))
+        );
     }
 
     // Uninstall leaves no namespace, veth, table or accept behind.
@@ -1634,7 +1689,10 @@ mod tests {
         }
         // The veths go after the users' processes end (a namespace is held by them) and before `/etc/atlas-crew` is removed.
         let at = |n: &str| sh.find(n).unwrap_or_else(|| panic!("{n}"));
-        assert!(at("pkill -KILL") < at("ip link del") && at("ip link del") < at("rm -rf /var/lib/atlas-cm"));
+        assert!(
+            at("pkill -KILL") < at("ip link del")
+                && at("ip link del") < at("rm -rf /var/lib/atlas-cm")
+        );
     }
 
     // The mode is decided on the server, after the units exist and before the helpers start and any crewmate is provisioned.
@@ -1657,20 +1715,37 @@ mod tests {
         assert!(setup < run_at("systemctl restart atlas-crew-spawn.socket"));
         assert!(setup < run_at("--provision-user"));
         // The staged binary is the one that decides (the live one may predate the units).
-        let Action::Run(sh) = &acts[setup] else { unreachable!() };
+        let Action::Run(sh) = &acts[setup] else {
+            unreachable!()
+        };
         assert!(sh.contains("atlas.new"), "{sh}");
         // Without the options: no package step, the plain self-test.
         let plain = install_actions(&acct(), &[], &[]);
-        assert!(!plain.iter().any(|a| matches!(a, Action::Run(sh) if sh.contains("uidmap"))));
-        assert!(plain.iter().any(|a| matches!(a, Action::Run(sh) if sh.ends_with("crew-spawn --net-setup"))));
+        assert!(
+            !plain
+                .iter()
+                .any(|a| matches!(a, Action::Run(sh) if sh.contains("uidmap")))
+        );
+        assert!(
+            plain
+                .iter()
+                .any(|a| matches!(a, Action::Run(sh) if sh.ends_with("crew-spawn --net-setup")))
+        );
         // A prefix is one quoted word whatever it contains.
-        let evil = net_setup_step(&NetOpts { prefix: Some("1.2.3.4/8'; rm -rf / #".into()), ..Default::default() });
-        assert!(evil.contains("--net-prefix '1.2.3.4/8; rm -rf / #'"), "{evil}");
+        let evil = net_setup_step(&NetOpts {
+            prefix: Some("1.2.3.4/8'; rm -rf / #".into()),
+            ..Default::default()
+        });
+        assert!(
+            evil.contains("--net-prefix '1.2.3.4/8; rm -rf / #'"),
+            "{evil}"
+        );
     }
 
     // Containers need what Docker's own packages give; Atlas does not add a repository to a server.
     #[test]
-    fn the_containers_step_checks_dockers_rootless_parts_and_lets_rootlesskit_use_user_namespaces() {
+    fn the_containers_step_checks_dockers_rootless_parts_and_lets_rootlesskit_use_user_namespaces()
+    {
         let sh = containers_step();
         for want in [
             "uidmap slirp4netns",
@@ -1682,21 +1757,32 @@ mod tests {
         ] {
             assert!(sh.contains(want), "{want} in {sh}");
         }
-        assert!(!sh.contains("add-apt-repository") && !sh.contains("curl"), "no repository is added: {sh}");
+        assert!(
+            !sh.contains("add-apt-repository") && !sh.contains("curl"),
+            "no repository is added: {sh}"
+        );
     }
 
     // Found one by one on the real server: these are exactly the options rootless Docker cannot run under (a layer with a setgid
     // directory, a new /proc in a container, a container's cgroup in a separate bind mount). A server without containers keeps
     // them all.
     #[test]
-    fn the_unit_of_a_server_with_containers_gives_up_exactly_the_options_rootless_docker_cannot_run_under() {
+    fn the_unit_of_a_server_with_containers_gives_up_exactly_the_options_rootless_docker_cannot_run_under()
+     {
         let (plain, c) = (service_unit(), service_unit_with(true));
-        for gone in ["ProtectKernelTunables=yes\n", "ProtectControlGroups=yes\n", "RestrictSUIDSGID=yes\n"] {
+        for gone in [
+            "ProtectKernelTunables=yes\n",
+            "ProtectControlGroups=yes\n",
+            "RestrictSUIDSGID=yes\n",
+        ] {
             assert!(plain.contains(gone), "{gone}");
             assert!(!c.contains(gone), "{gone} in {c}");
         }
         assert!(plain.contains("ReadWritePaths=/var/lib/atlas-cm -/sys/fs/cgroup/"));
-        assert!(c.contains("ReadWritePaths=/var/lib/atlas-cm /sys/fs/cgroup\n"), "{c}");
+        assert!(
+            c.contains("ReadWritePaths=/var/lib/atlas-cm /sys/fs/cgroup\n"),
+            "{c}"
+        );
         for kept in [
             "ProtectSystem=strict\n",
             "ProtectHome=yes\n",
@@ -1709,19 +1795,32 @@ mod tests {
         ] {
             assert!(c.contains(kept), "{kept}");
         }
-        assert_eq!(caps_of(&plain), caps_of(&c), "the capability set is the same");
+        assert_eq!(
+            caps_of(&plain),
+            caps_of(&c),
+            "the capability set is the same"
+        );
         // The install writes the one it was asked for.
         let spawn_unit = |net: &NetOpts| {
             install_actions_with(&acct(), &[], &[], net)
                 .into_iter()
                 .find_map(|a| match a {
-                    Action::Write { file, contents } if file.ends_with("atlas-crew-spawn.service") => Some(contents),
+                    Action::Write { file, contents }
+                        if file.ends_with("atlas-crew-spawn.service") =>
+                    {
+                        Some(contents)
+                    }
                     _ => None,
                 })
                 .unwrap()
         };
-        assert_eq!(spawn_unit(&NetOpts { containers: true, ..Default::default() }), c);
+        assert_eq!(
+            spawn_unit(&NetOpts {
+                containers: true,
+                ..Default::default()
+            }),
+            c
+        );
         assert_eq!(spawn_unit(&NetOpts::default()), plain);
     }
-
 }

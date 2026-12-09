@@ -27,23 +27,9 @@ use super::provision::{
 };
 use super::validate::{Refused, slug_of};
 
-/// `atlas-crew-net.service` replays this file at boot: the forward and input chains of every crewmate's veth, and the NAT.
-pub const NET_RULES_FILE: &str = "/etc/atlas-crew/netns.nft";
-/// Which crewmates have which address, and whether the server runs in namespace mode at all.
-pub const NET_STATE_FILE: &str = "/etc/atlas-crew/netns.json";
-/// The table of the forward and input chains. A table of its own, never `inet atlas_crew`: an older provisioning service
-/// that rewrites that table (a rollback) must not delete these.
-pub const NET_TABLE: &str = "atlas_crew_net";
-/// The table that translates the crewmates' addresses on their way out.
-pub const NAT_TABLE: &str = "atlas_crew_nat";
-/// Where the install makes new interfaces forward packets (`net.ipv4.conf.default.forwarding`): a crewmate's veth is made later by
-/// the provisioning service, which cannot write `/proc/sys` (`ProtectKernelTunables`), and takes the value from `default` when
-/// it is created. Only new interfaces: the server's global `ip_forward` is left as it was.
-pub const FORWARD_SYSCTL_FILE: &str = "/etc/sysctl.d/62-atlas-crew-forward.conf";
+pub use super::layout::{FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_RULES_FILE, NET_STATE_FILE, NET_TABLE};
 /// RFC 2544's benchmark range: never routed on the internet, in none of [`NEVER`], not used by a cloud's own network.
 pub const DEFAULT_PREFIX: &str = "198.18.0.0/15";
-/// Host side of a crewmate's veth: `vh-` and the 12 hex digits of its user, 15 characters, the most Linux allows.
-pub const HOST_IF_PREFIX: &str = "vh-";
 /// The crewmate's side of its veth, inside its namespace.
 pub const PEER_IF: &str = "vc";
 /// First uid of the ranges rootless containers map (`/etc/subuid`), one 65 536-wide block per slot.
@@ -1199,7 +1185,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("netns.json");
         assert_eq!(NetState::load(&path).unwrap(), NetState::default(), "no file: namespaces off");
-        assert_eq!(enabled_in(&path).unwrap(), false);
+        assert!(!enabled_in(&path).unwrap());
         let mut s = NetState {
             enabled: true,
             ..Default::default()
@@ -1309,11 +1295,11 @@ mod tests {
             eth0\t00000000\t010FA8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n\
             eth0\t000FA8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n\
             docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n";
-        assert_eq!(route_overlap(&Prefix::parse(DEFAULT_PREFIX).unwrap(), &table), None);
-        let hit = route_overlap(&Prefix::parse("192.168.0.0/16").unwrap(), &table).unwrap();
+        assert_eq!(route_overlap(&Prefix::parse(DEFAULT_PREFIX).unwrap(), table), None);
+        let hit = route_overlap(&Prefix::parse("192.168.0.0/16").unwrap(), table).unwrap();
         assert_eq!(hit, "192.168.15.0/24 on eth0");
         // A block that holds a route is as bad as one inside it.
-        let hit = route_overlap(&Prefix::parse("172.0.0.0/8").unwrap(), &table).unwrap();
+        let hit = route_overlap(&Prefix::parse("172.0.0.0/8").unwrap(), table).unwrap();
         assert!(hit.starts_with("172.17.0.0/16"), "{hit}");
         // /proc/net/route is little-endian hex: 198.18.0.0/15 is 0000_12C6 with mask 0000_FEFF.
         let ours = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n\

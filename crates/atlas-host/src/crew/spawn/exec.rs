@@ -236,6 +236,7 @@ pub(super) struct Becoming<'a> {
 /// `umask(007)`, `chdir`. The helper's unit cannot have `NoNewPrivileges=` (it takes the helper's own `CAP_SETUID` away on
 /// systemd 255), so what that option gave every crewmate process is set here, as the crewmate.
 pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<Child> {
+    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
     let Becoming {
         identity,
         netns,

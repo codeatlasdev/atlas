@@ -119,6 +119,7 @@ static ACCEPT: parking_lot::Mutex<Option<Accept>> = parking_lot::Mutex::new(None
 
 /// Serve a connection that came in on another listener (a crewmate's gateway address) as the hook server does its own.
 /// Dropped when the hook server has not started: a crewmate cannot report to a hostd that is not listening yet.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn accept_extra(stream: TcpStream) {
     let handle = ACCEPT.lock().clone();
     if let Some(h) = handle {

@@ -76,17 +76,13 @@ pub(crate) struct DenyNames {
 }
 
 impl DenyNames {
+    #[cfg(test)]
     pub(crate) fn new(lookup: impl Fn(&str) -> Vec<IpAddr> + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Self {
             lookup: Arc::new(lookup),
             seen: Default::default(),
             extra: vec![],
         })
-    }
-
-    /// The system's resolver.
-    pub(crate) fn system() -> Arc<Self> {
-        Self::system_with(vec![])
     }
 
     /// The system's resolver, and `extra` ranges that are refused as if the owner had denied them.
@@ -1039,6 +1035,7 @@ impl Guard {
         ))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn serving(
         listener: TcpListener,
         uid: u32,

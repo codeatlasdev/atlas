@@ -19,6 +19,7 @@ use tokio::net::{TcpListener, TcpSocket};
 use crate::crew::spawn::layout::HOOK_PORT;
 
 /// A listener on `addr:port` that exists before the address does (Linux `IP_FREEBIND`).
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn freebind(addr: Ipv4Addr, port: u16) -> io::Result<TcpListener> {
     let sock = TcpSocket::new_v4()?;
     sock.set_reuseaddr(true)?;
@@ -61,6 +62,7 @@ impl Gateways {
 
     /// Remember `user`'s gateway and listen on it for hooks. Idempotent; a failure to bind is returned (that crewmate cannot
     /// report, the others are not affected).
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) fn ensure(&self, user: &str, gateway: Ipv4Addr) -> io::Result<()> {
         self.addrs.lock().insert(user.to_string(), gateway);
         let mut bound = self.bound.lock();
@@ -80,7 +82,7 @@ impl Gateways {
     /// Listen for every crewmate that runs in a namespace, as hostd starts: an agent that outlived the restart (or a capture)
     /// reports to a hostd that is listening again, not only after its crewmate's next task. A crewmate the provisioning
     /// service does not place in a namespace (or an older service that does not know the question) is skipped.
-    #[cfg(unix)]
+    #[cfg(all(unix, not(test)))]
     pub(crate) fn restore(&self, store: &crate::crew::store::CrewStore) {
         let Some(setup) = store.isolation() else {
             return;

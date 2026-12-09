@@ -111,6 +111,7 @@ mod tests {
         assert!(!invoked_as(None));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_real_docker_is_the_first_one_that_is_not_this_binary() {
         let t = tempfile::tempdir().unwrap();

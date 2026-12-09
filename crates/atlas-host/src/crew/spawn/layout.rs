@@ -772,6 +772,22 @@ mod beneath_tests {
     }
 }
 
+/// `atlas-crew-net.service` replays this file at boot: the forward and input chains of every crewmate's veth, and the NAT.
+pub const NET_RULES_FILE: &str = "/etc/atlas-crew/netns.nft";
+/// Which crewmates have which address, and whether the server runs in namespace mode at all.
+pub const NET_STATE_FILE: &str = "/etc/atlas-crew/netns.json";
+/// The table of the forward and input chains. A table of its own, never `inet atlas_crew`: an older provisioning service
+/// that rewrites that table (a rollback) must not delete these.
+pub const NET_TABLE: &str = "atlas_crew_net";
+/// The table that translates the crewmates' addresses on their way out.
+pub const NAT_TABLE: &str = "atlas_crew_nat";
+/// Where the install makes new interfaces forward packets (`net.ipv4.conf.default.forwarding`): a crewmate's veth is made later by
+/// the provisioning service, which cannot write `/proc/sys` (`ProtectKernelTunables`), and takes the value from `default` when
+/// it is created. Only new interfaces: the server's global `ip_forward` is left as it was.
+pub const FORWARD_SYSCTL_FILE: &str = "/etc/sysctl.d/62-atlas-crew-forward.conf";
+/// Host side of a crewmate's veth: `vh-` and the 12 hex digits of its user, 15 characters, the most Linux allows.
+pub const HOST_IF_PREFIX: &str = "vh-";
+
 #[cfg(test)]
 mod tests {
     use super::*;

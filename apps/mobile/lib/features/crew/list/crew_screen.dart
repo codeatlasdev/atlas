@@ -313,17 +313,9 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                       SliverToBoxAdapter(
                         child: TabTitle(
                           'Crew',
-                          actions: [
-                            // Groups, teams and who reports to whom (#698): the page is there on any crew server, and
-                            // says what to do when none has a team yet.
-                            IconButton(
-                              tooltip: context.l10n.mobile_crew_org_title,
-                              icon: const Icon(Icons.account_tree_outlined),
-                              onPressed: () => context.push('/crew/org'),
-                            ),
-                            if (pausable.length == 1)
-                              ..._serverControls(pausable.single, false),
-                          ],
+                          actions: pausable.length == 1
+                              ? _serverControls(pausable.single, false)
+                              : const [],
                         ),
                       ),
                       SliverToBoxAdapter(
@@ -672,15 +664,22 @@ class _CrewOpsMenu extends StatelessWidget {
       key: const Key('crew-ops-menu'),
       tooltip: showServer ? 'Crew options · $serverName' : 'Crew options',
       icon: Icon(Icons.tune_rounded, size: 20, color: c.muted),
-      onSelected: (v) => pushScreen<void>(
-        context,
-        v == 'settings'
-            ? CrewSettingsScreen(device: device)
-            : CrewAuditScreen(device: device, title: serverName),
-      ),
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'settings', child: Text('Crew settings')),
-        PopupMenuItem(value: 'audit', child: Text('Crew audit')),
+      onSelected: (v) => v == 'org'
+          // Groups, teams and who reports to whom (#698).
+          ? context.push('/crew/org')
+          : pushScreen<void>(
+              context,
+              v == 'settings'
+                  ? CrewSettingsScreen(device: device)
+                  : CrewAuditScreen(device: device, title: serverName),
+            ),
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: 'settings', child: Text('Crew settings')),
+        const PopupMenuItem(value: 'audit', child: Text('Crew audit')),
+        PopupMenuItem(
+          value: 'org',
+          child: Text(context.l10n.mobile_crew_org_title),
+        ),
       ],
     );
   }

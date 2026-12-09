@@ -121,6 +121,27 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
             depth: parent.run.depth,
         });
     }
+
+    // What the sender wrote goes to another agent without the sender's secrets in it.
+    let scrub = |s: &str| hub.crew.audit.scrubbed(&from.id, s);
+    let objective = scrub(&req.objective);
+    let context = req.context.as_deref().map(scrub);
+    let paths: Vec<String> = req.paths.iter().map(|p| scrub(p)).collect();
+    let prompt = text::child_prompt(&from.name, &from.id, &objective, context.as_deref(), &paths);
+
+    // The same work asked again by the same task (a turn resumed after a crash between the child's record and the wait):
+    // the child that exists, not a second one.
+    let existing = super::children_of(hub, &from.id)
+        .into_iter()
+        .find(|(owner, t)| {
+            *owner == to.id
+                && t.prompt == prompt
+                && t.run.parent.as_ref().is_some_and(|p| p.task == parent.id)
+        });
+    if let Some((_, child)) = existing {
+        return repeat(hub, from, parent, &to, &child, req.wait);
+    }
+
     if req.wait {
         if from.engine.is_none() {
             return Err(Refusal::NoEngine);
@@ -183,15 +204,7 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
     let carve = carve::of(hub, from, parent, &req.budget)?;
 
     let held = decision.effect == Effect::Hold;
-    // What the sender wrote goes to another agent without the sender's secrets in it.
-    let scrub = |s: &str| hub.crew.audit.scrubbed(&from.id, s);
-    let objective = scrub(&req.objective);
-    let context = req.context.as_deref().map(scrub);
-    let paths: Vec<String> = req.paths.iter().map(|p| scrub(p)).collect();
-    let mut child = Task::new(
-        SOURCE,
-        text::child_prompt(&from.name, &from.id, &objective, context.as_deref(), &paths),
-    );
+    let mut child = Task::new(SOURCE, prompt);
     child.ts = now;
     child.tz = parent.tz.clone();
     child.started_by = Some(crate::crew::policy::Origin::Delegated);
@@ -233,22 +246,7 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
         .add(store, &from.id, &to.id, &child_id);
 
     if req.wait {
-        // Recorded where the runner reads it when the turn ends; a restart keeps it (`runner::recover`).
-        let marked = store.update_task(&from.id, &parent.id, |t| {
-            t.run.waiting_on = Some(WaitingOn::child(&child_id));
-            Ok(())
-        });
-        match marked {
-            Ok(Some((t, ()))) => hub.broadcast(crate::crew::events::task(&from.id, Some(&t))),
-            _ => {
-                // The delegating task is gone (cancelled and cleaned up): there is nobody to wait.
-                // i18n-ignore: log
-                eprintln!(
-                    "atlas crew: crewmate {} task {}: cannot record the wait for {child_id}",
-                    from.id, parent.id
-                );
-            }
-        }
+        record_wait(hub, from, parent, &child_id);
     }
     hub.crew.audit.record(
         Some(&from.id),
@@ -269,6 +267,82 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
         "budget": carve,
         "next": next_step(req.wait, held, &to.name, &child_id),
     }))
+}
+
+/// The delegating task waits for `child_id`: recorded where the runner reads it when the turn ends; a restart keeps it
+/// (`runner::recover`).
+fn record_wait(hub: &Hub, from: &Crewmate, parent: &Task, child_id: &str) {
+    let marked = hub.crew.store.update_task(&from.id, &parent.id, |t| {
+        t.run.waiting_on = Some(WaitingOn::child(child_id));
+        Ok(())
+    });
+    match marked {
+        Ok(Some((t, ()))) => hub.broadcast(crate::crew::events::task(&from.id, Some(&t))),
+        _ => {
+            // The delegating task is gone (cancelled and cleaned up): there is nobody to wait.
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: crewmate {} task {}: cannot record the wait for {child_id}",
+                from.id, parent.id
+            );
+        }
+    }
+}
+
+/// The answer to a delegation this task already made: the same child, and its wait recorded if `wait` was asked and the
+/// earlier call did not get to it.
+fn repeat(
+    hub: &Hub,
+    from: &Crewmate,
+    parent: &Task,
+    to: &Crewmate,
+    child: &Task,
+    wait: bool,
+) -> Result<Value, Refusal> {
+    if wait {
+        if from.engine.is_none() {
+            return Err(Refusal::NoEngine);
+        }
+        match hub
+            .crew
+            .store
+            .task(&from.id, &parent.id)
+            .and_then(|t| t.run.waiting_on)
+        {
+            Some(WaitingOn {
+                kind: WaitKind::Child,
+                reference,
+            }) if reference != child.id => {
+                return Err(Refusal::AlreadyWaiting { child: reference });
+            }
+            Some(_) => {}
+            None => record_wait(hub, from, parent, &child.id),
+        }
+    }
+    let held = matches!(child.action, Some(TaskAction::Delegation { .. }))
+        && child.state == TaskState::WaitingAction;
+    Ok(json!({
+        "task": child.id,
+        "to": {"id": to.id, "name": text::clean_name(&to.name)},
+        "state": if held { "held" } else { state_name(child.state) },
+        "held": held,
+        "depth": child.run.depth,
+        "wait": wait,
+        "budget": child.run.budget,
+        "duplicate": true,
+        "next": next_step(wait, held, &to.name, &child.id),
+    }))
+}
+
+fn state_name(state: TaskState) -> &'static str {
+    match state {
+        TaskState::Queued => "queued",
+        TaskState::Running => "running",
+        TaskState::WaitingAction => "waiting_action",
+        TaskState::Done => "done",
+        TaskState::Failed => "failed",
+        TaskState::Cancelled => "cancelled",
+    }
 }
 
 /// What the agent is told to do next.

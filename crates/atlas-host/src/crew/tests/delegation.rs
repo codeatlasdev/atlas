@@ -871,13 +871,18 @@ async fn a_crewmate_delegates_at_most_max_per_hour() {
     )
     .await;
     let parent = r.running(&a, |_| {});
-    for _ in 0..2 {
-        r.tool(&a, &parent, "delegate", json!({"to": &b, "objective": "x"}))
-            .await
-            .unwrap();
+    for i in 0..2 {
+        r.tool(
+            &a,
+            &parent,
+            "delegate",
+            json!({"to": &b, "objective": format!("x{i}")}),
+        )
+        .await
+        .unwrap();
     }
     let e = r
-        .tool(&a, &parent, "delegate", json!({"to": &b, "objective": "x"}))
+        .tool(&a, &parent, "delegate", json!({"to": &b, "objective": "y"}))
         .await
         .unwrap_err();
     assert!(e.contains("rate"), "{e}");
@@ -946,7 +951,7 @@ async fn the_child_is_carved_from_the_parents_remaining_day_and_what_it_spends_c
             &a,
             &parent,
             "delegate",
-            json!({"to": &b, "objective": "x", "budget": {"tokens": 50}}),
+            json!({"to": &b, "objective": "x small", "budget": {"tokens": 50}}),
         )
         .await
         .unwrap();
@@ -954,7 +959,12 @@ async fn the_child_is_carved_from_the_parents_remaining_day_and_what_it_spends_c
 
     crate::crew::budget::record_usage(&r.hub, &a, crate::crew::budget::now(), &spent(400));
     let e = r
-        .tool(&a, &parent, "delegate", json!({"to": &b, "objective": "x"}))
+        .tool(
+            &a,
+            &parent,
+            "delegate",
+            json!({"to": &b, "objective": "x last"}),
+        )
         .await
         .unwrap_err();
     assert!(e.contains("budget"), "{e}");
@@ -1893,4 +1903,64 @@ async fn a_name_that_was_just_taken_is_not_an_address_and_the_answer_carries_the
         .await
         .unwrap();
     assert_eq!(told["to"]["id"], c.as_str(), "{told}");
+}
+
+// F10. A resumed turn that asks for the same work again (a crash between the child's record and the parent's wait) is given
+// the child it already made, not a second one; and its wait is recorded if the crash lost it.
+#[tokio::test(flavor = "multi_thread")]
+async fn asking_again_for_the_same_work_returns_the_child_that_exists() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    r.allow(&[(&a, &b)]).await;
+    r.plan(&b, "hold never\nreply '\"ok\"'");
+    let parent = r.running(&a, |_| {});
+    let first = r
+        .tool(
+            &a,
+            &parent,
+            "delegate",
+            json!({"to": &b, "objective": "review PR 7"}),
+        )
+        .await
+        .unwrap();
+    let again = r
+        .tool(
+            &a,
+            &parent,
+            "delegate",
+            json!({"to": &b, "objective": "review PR 7", "wait": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(again["task"], first["task"], "{again}");
+    assert_eq!(again["duplicate"], true, "{again}");
+    let children: Vec<_> = r
+        .tasks(&b)
+        .await
+        .into_iter()
+        .filter(|t| t["source"] == "delegation")
+        .collect();
+    assert_eq!(children.len(), 1, "{children:?}");
+    assert_eq!(r.audit(&a, "delegation").await.len(), 1);
+    // The wait the first call never recorded is recorded now.
+    let waiting = r.task(&a, &parent).await;
+    assert_eq!(
+        waiting["run"]["waiting_on"]["ref"], first["task"],
+        "{waiting}"
+    );
+
+    // Other work, or the same work for another recipient or from another task, is new.
+    let other = r
+        .tool(
+            &a,
+            &parent,
+            "delegate",
+            json!({"to": &b, "objective": "review PR 8"}),
+        )
+        .await
+        .unwrap();
+    assert_ne!(other["task"], first["task"]);
 }

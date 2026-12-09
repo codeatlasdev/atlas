@@ -1,6 +1,6 @@
 // A stand-in for the capture runner (`crates/atlas-host/src/crew/capture/runner.mjs`) in scripts/crew-e2e.sh. The server has
-// no Playwright, so this is what hostd starts as the crewmate (`node <capture runtime>/runner.mjs`, through the spawn helper)
-// and what it learns of that process. It reads the spec on stdin like the real runner and reports one failed cell whose error
+// no Playwright until step 12b of the script installs it (and replaces this file with the real runner), so this is what hostd
+// starts as the crewmate (`node <capture runtime>/runner.mjs`, through the spawn helper) and what it learns of that process. It reads the spec on stdin like the real runner and reports one failed cell whose error
 // is a probe of itself, short enough for the agent's reply: the uid it runs as, whether it can read another crewmate's
 // `secrets.json` (the path is the url's, `/probe/<crewmate id>`), the memory cgroup it is in, what the spec asked for
 // (`sandbox`, `firewalled`, the proxy's port), a page of its own server fetched through the proxy (the way the browser loads

@@ -20,6 +20,7 @@
 	import TaskActionCard from "./TaskActionCard.svelte";
 	import TaskImages from "./TaskImages.svelte";
 	import TaskReply from "./TaskReply.svelte";
+	import TaskReview from "./TaskReview.svelte";
 	import { cardView, fmtElapsed } from "./taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -142,6 +143,7 @@
 						align="start"
 					/>
 				{/if}
+				{#if t.review}<TaskReview review={t.review} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "failed"}
@@ -149,6 +151,7 @@
 			<div class="msg-in-body">
 				<TaskWork steps={t.steps ?? []} title={t.title} running={false} />
 				<div class="bubble in error ca-selectable">{taskError(t) ?? m.crew_chat_task_message_failed()}</div>
+				{#if t.review}<TaskReview review={t.review} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "cancelled"}
@@ -159,6 +162,7 @@
 					<X size={12} aria-hidden="true" />
 					{t.error_code === STOPPED ? taskError(t) : m.crew_chat_task_message_cancelled()}
 				</div>
+				{#if t.review}<TaskReview review={t.review} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "unknown"}

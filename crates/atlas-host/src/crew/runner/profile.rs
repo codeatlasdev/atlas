@@ -125,7 +125,7 @@ pub(super) async fn start(
             Ok(None) => None,
         };
         let Some(blocked) = blocked else {
-            return Some(adopt(hub, crewmate, task, read.ok().flatten()));
+            return Some(adopt(hub, crewmate, task, read.ok().flatten(), work_dir));
         };
         hub.crew.audit.record(
             Some(&crewmate.id),
@@ -133,7 +133,7 @@ pub(super) async fn start(
             with_task(task, blocked.audit()),
         );
         if on_other_card {
-            return Some(adopt(hub, crewmate, task, None));
+            return Some(adopt(hub, crewmate, task, None, work_dir));
         }
         match ask(hub, crewmate, task, &blocked).await {
             Answer::Retry => continue,
@@ -148,7 +148,7 @@ pub(super) async fn start(
                     Blocked::Tools(_) => read.ok().flatten(),
                     Blocked::Invalid(_) => None,
                 };
-                return Some(adopt(hub, crewmate, task, profile));
+                return Some(adopt(hub, crewmate, task, profile, work_dir));
             }
             Answer::Ended => return None,
         }
@@ -168,7 +168,17 @@ fn on_profile_card(task: &Task) -> bool {
 }
 
 /// Put the profile's rules in force for the task and answer with its prompt section. The task is running again.
-fn adopt(hub: &Hub, crewmate: &Crewmate, task: &mut Task, profile: Option<Profile>) -> String {
+fn adopt(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    task: &mut Task,
+    profile: Option<Profile>,
+    work_dir: &str,
+) -> String {
+    // What the agent may do with the project's services and gate: this profile's, as read now (`crew::devenv`).
+    hub.crew
+        .devenv
+        .adopt(hub, &crewmate.id, &task.id, work_dir, profile.as_ref());
     let Some(p) = profile else {
         hub.crew.policy.forget_repo_rules(&task.id);
         clear_card(hub, crewmate, task);

@@ -585,7 +585,7 @@ Or turn `globalStore` off for the project (`[install]` `globalStore = false` in 
 
 ### Port offset
 
-Each worktree gets a port offset (100, 200, …). When `ATLAS_PORT_OFFSET=N` is set, atlas adds `N` to every service `port`, to `tunnel.local_port`, to every service `env` value equal to some service's port, and to `:<port>` in `open_url`/`health`. `port: auto` services keep their own lease and are not shifted. Try it: `ATLAS_PORT_OFFSET=100 atlas config check`. The TUI title shows `ports +N`.
+Each worktree gets a port offset (100, 200, …). When `ATLAS_PORT_OFFSET=N` is set, atlas adds `N` to every service `port`, to `tunnel.local_port`, to every service `env` value equal to some service's port, and to `:<port>` in `open_url`/`health`. `port: auto` services keep their own lease and are not shifted. Try it: `ATLAS_PORT_OFFSET=100 atlas config check`. The TUI title shows `ports +N`. Two worktrees without an offset share a fixed port and the second server cannot bind it; a crew server gives each task whose profile lists services an offset of its own ([A crewmate's own dev environment](crew.md#a-crewmates-own-dev-environment-and-the-review-of-its-task)).
 
 ## affected
 

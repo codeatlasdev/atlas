@@ -84,6 +84,54 @@
 	"crew_chat_task_reply_show_more": "Show more",
 	"crew_chat_task_reply_show_summary": "Show summary",
 	"crew_chat_task_reply_usage_tokens": "{input} in · {output} out",
+	"crew_chat_task_review_branch": "Branch",
+	"crew_chat_task_review_captures": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "No captures",
+				"countExact=*, countPlural=one": "{count} capture",
+				"countExact=*, countPlural=*": "{count} captures"
+			}
+		}
+	],
+	"crew_chat_task_review_files": [
+		{
+			"declarations": [
+				"input count",
+				"local countExact = count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countExact",
+				"countPlural"
+			],
+			"match": {
+				"countExact=0, countPlural=*": "No files changed",
+				"countExact=*, countPlural=one": "{count} file changed",
+				"countExact=*, countPlural=*": "{count} files changed"
+			}
+		}
+	],
+	"crew_chat_task_review_files_more": "and {count} more",
+	"crew_chat_task_review_gate_ended": "Gate ended without an exit code",
+	"crew_chat_task_review_gate_failed": "Gate failed (exit {code})",
+	"crew_chat_task_review_gate_not_run": "Gate not run",
+	"crew_chat_task_review_gate_passed": "Gate passed",
+	"crew_chat_task_review_profile_added": "Adds .atlas/crew.yaml",
+	"crew_chat_task_review_profile_changed": "Changes .atlas/crew.yaml",
+	"crew_chat_task_review_profile_deleted": "Deletes .atlas/crew.yaml",
+	"crew_chat_task_review_profile_note": "It steers the next task on this repository: review that change first.",
+	"crew_chat_task_review_pull_request": "Pull request",
+	"crew_chat_task_review_title": "Review",
 	"crew_chat_thread_empty": "No tasks yet. Send one below.",
 	"crew_chat_thread_jump_to_present": "Jump to present",
 	"crew_chat_thread_new": "NEW",

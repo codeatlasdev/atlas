@@ -14,6 +14,7 @@
 //! | `pty`          | a task whose agent runs in a terminal                             |
 //! | `prompt`       | working directory, instructions, agent env files, hook endpoint   |
 //! | `profile`      | the project's `.atlas/crew.yaml`: toolchain check, rules, prompt  |
+//! | `review`       | the review of a task: branch, PR, files, gate, captures           |
 //! | `action`       | `ATLAS_ACTION` lines: parse, park, wait for the answer            |
 //! | `budget`       | a daily limit used up: park on the budget card, wait, resume or stop |
 //! | `github`       | GitHub login a project needs                                      |
@@ -28,6 +29,7 @@
 mod action;
 mod budget;
 mod conversation;
+mod exclusive;
 mod gate;
 mod github;
 mod guard;
@@ -38,6 +40,7 @@ mod prompt;
 mod pty;
 mod recover;
 mod reporting;
+mod review;
 mod slots;
 pub(crate) mod spoken;
 pub(crate) use reporting::Live as ReportingLive;
@@ -56,6 +59,7 @@ mod uncertain;
 pub(crate) use tree::tasks_at_once_of;
 #[cfg(test)]
 mod testing;
+pub(crate) use exclusive::warns as engine_mcp_not_exclusive;
 pub(crate) mod unattended;
 
 use std::collections::{HashMap, VecDeque};
@@ -458,6 +462,8 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     run_one(&hub, &crewmate, task).await;
                     // The rules the task's repository added end with it.
                     hub.crew.policy.forget_repo_rules(&task_id);
+                    // What it started in its work tree stops first (any end), then the tree itself goes.
+                    crate::crew::devenv::release(&hub, &task_id).await;
                     // The worktree a task of its own had goes with it, before the next one may take its place.
                     tree::release(&hub, &crewmate, &task_id).await;
                 });
@@ -506,6 +512,12 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
     }
     // A daily budget that is used up holds the task before it starts (`budget`); every origin, the owner's included.
     if !budget::admit(hub, crewmate, &mut task).await {
+        return;
+    }
+    // The last gate before the engine starts: an omp that cannot be told to load only hostd's MCP server (`exclusive`). After the
+    // admission, the network and the budget, so a task they park or refuse never asks the binary, and before the checkout and the
+    // turn, which are what it protects.
+    if !exclusive::admit(hub, crewmate, &mut task).await {
         return;
     }
     if let Some(engine_cfg) = &crewmate.engine {

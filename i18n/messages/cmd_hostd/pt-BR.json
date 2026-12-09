@@ -132,6 +132,7 @@
 	"cmd_hostd_not_running": "O host de terminais não está rodando.",
 	"cmd_hostd_not_running_desktop": "o hostd não está rodando; abra o Atlas Desktop",
 	"cmd_hostd_not_running_in": "o hostd não está rodando ({dir})",
+	"cmd_hostd_omp_mcp_old": "O omp {version} não consegue carregar só o servidor MCP do Atlas (--only-mcp, a partir do omp {minimum}); por isso um atlas mcp na configuração do próprio usuário poderia somar as ferramentas do projeto sem perfil decidindo o que elas iniciam. Esta tarefa não veio de você ({origin}), então ela não roda nele. Atualize o omp para a versão {minimum} ou mais nova neste servidor e tente novamente, ou escolha Aceitar mesmo assim para rodá-la.",
 	"cmd_hostd_pair_no_address": "o endpoint de pareamento não tem nenhum endereço que um celular consiga acessar (sem relay e sem endereço na rede local): esta máquina está online?",
 	"cmd_hostd_profile_invalid": "{path} não pode ser usado: {error}. Corrija o arquivo e tente de novo, ou escolha Aceitar mesmo assim para rodar sem ele.",
 	"cmd_hostd_profile_tool_missing": "{path} precisa de {tool} (de \"{command}\"), que não está instalado para este crewmate neste servidor. Instale e tente de novo, ou escolha Aceitar mesmo assim para rodar sem ele.",

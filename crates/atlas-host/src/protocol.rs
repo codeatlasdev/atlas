@@ -123,6 +123,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `crewmate_limits_set`, `outcome` on a task, the `dropped` card, `trigger_skipped` and `task_dropped` in the
         // audit (#690). Routines are schedule triggers: `routines` of `crewmate_list` is always empty.
         v.push("start_gate");
+        // `review` on a task that ended: branch, pull request, files, gate exit code, captures, a change to the profile
+        // (`store::review`); the project tools and `gate` of a crewmate's agent, and `devenv_*` and `gate_run` in the
+        // audit (#695). A client reads `review` when a task has one and needs nothing else.
+        v.push("crew_review");
         // The `budget` section of the crew and crewmate policy (`crew_policy_get`, `crew_policy_set`), `budget` and
         // `over_budget` on a listed crewmate, the `budget` card (`waiting_task.action.kind`) answered `raise` or `stop`,
         // `crewmate_budget_raise`, `error_code` on a task, `budget_reached` and `budget_raised` in the audit (#692).

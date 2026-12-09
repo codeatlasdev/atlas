@@ -87,6 +87,8 @@ pub(crate) struct CrewHub {
     pub(crate) egress: super::egress::Last,
     /// What the notifier holds, counts and has pushed (`notify`).
     pub(crate) notifier: super::notify::Notifier,
+    /// The dev environment of each running task whose repository has a profile (`devenv`).
+    pub(crate) devenv: super::devenv::Devenv,
     /// The counters of today per crewmate and the wall time of running tasks (`budget`).
     pub(crate) budget: super::budget::Ledger,
 }
@@ -132,6 +134,7 @@ impl CrewHub {
             policy: super::policy::PolicyStore::new(dir),
             egress: super::egress::Last::default(),
             notifier: Default::default(),
+            devenv: Default::default(),
             budget: Default::default(),
         })
     }
@@ -230,7 +233,16 @@ impl CrewHub {
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {
-            runner::recover(&hub_arc);
+            // The stacks a previous hostd left running are stopped before any task comes back: a resumed one starts
+            // its services again, on ports the old stack would still hold.
+            if super::devenv::has_leftovers(&hub_arc) {
+                tokio::spawn(async move {
+                    super::devenv::sweep(&hub_arc).await;
+                    runner::recover(&hub_arc);
+                });
+            } else {
+                runner::recover(&hub_arc);
+            }
         }
     }
 

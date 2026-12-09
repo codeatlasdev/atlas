@@ -51,6 +51,7 @@
 	"crew_permission_hint_ask": "One line under the Ask mode in the mode menu",
 	"crew_permission_hint_bypass": "One line under the Bypass mode in the mode menu",
 	"crew_permission_hint_edits": "One line under the Accept edits mode in the mode menu",
+	"crew_permission_mcp_not_exclusive_warning": "Warning under the permission mode row of a crewmate on omp, when the server's omp has no --only-mcp",
 	"crew_permission_mode_ask": "Name of the crewmate permission mode where every tool call waits for an answer",
 	"crew_permission_mode_bypass": "Name of the permission mode that lets a crewmate run every tool call without asking (shown in amber)",
 	"crew_permission_mode_edits": "Name of the permission mode that lets a crewmate edit files in its work tree without asking",

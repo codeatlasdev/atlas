@@ -7,6 +7,7 @@ mod agents;
 mod cli;
 mod common;
 mod crew;
+mod devenv;
 mod idle;
 mod lab;
 mod pty;

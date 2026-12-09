@@ -111,6 +111,97 @@ class TaskAttachment {
   );
 }
 
+/// One file of a task's review: the lines it added and removed since the base the work is measured against.
+class ReviewFile {
+  const ReviewFile({
+    required this.path,
+    required this.additions,
+    required this.deletions,
+  });
+  final String path;
+  final int additions;
+  final int deletions;
+
+  factory ReviewFile.fromJson(Map<String, dynamic> j) => ReviewFile(
+    path: j['path'] as String? ?? '',
+    additions: (j['additions'] as num?)?.toInt() ?? 0,
+    deletions: (j['deletions'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// What a person looks at before trusting a finished task (hostd `Review`, built when the task ends).
+class TaskReview {
+  const TaskReview({
+    this.branch,
+    this.prUrl,
+    this.files = const [],
+    this.filesTotal = 0,
+    this.additions = 0,
+    this.deletions = 0,
+    this.gateCommand,
+    this.gateRan = true,
+    this.gateExitCode,
+    this.captures = 0,
+    this.profileStatus,
+    this.profileFields = const [],
+  });
+
+  final String? branch;
+
+  /// The pull request the task opened.
+  final String? prUrl;
+
+  /// Most changed first, at most 100; [filesTotal] counts them all.
+  final List<ReviewFile> files;
+  final int filesTotal;
+  final int additions;
+  final int deletions;
+
+  /// The profile's gate: its command, whether the agent ran it (through the server's heavy queue) and its exit code
+  /// (null when a signal ended it, or it did not run). No command: the profile has no gate.
+  final String? gateCommand;
+  final bool gateRan;
+  final int? gateExitCode;
+
+  /// How many images the agent captured.
+  final int captures;
+
+  /// `added`, `changed` or `deleted` when the task changed `.atlas/crew.yaml`; null otherwise.
+  final String? profileStatus;
+  final List<String> profileFields;
+
+  bool get hasGate => gateCommand != null;
+  bool get gatePassed => hasGate && gateRan && gateExitCode == 0;
+
+  /// Files the list leaves out.
+  int get hiddenFiles => (filesTotal - files.length).clamp(0, filesTotal);
+
+  factory TaskReview.fromJson(Map<String, dynamic> j) {
+    final gate = (j['gate'] as Map?)?.cast<String, dynamic>();
+    final profile = (j['profile'] as Map?)?.cast<String, dynamic>();
+    return TaskReview(
+      branch: j['branch'] as String?,
+      prUrl: j['pr_url'] as String?,
+      files: [
+        for (final f in (j['files'] as List<dynamic>?) ?? const [])
+          ReviewFile.fromJson((f as Map).cast<String, dynamic>()),
+      ],
+      filesTotal: (j['files_total'] as num?)?.toInt() ?? 0,
+      additions: (j['additions'] as num?)?.toInt() ?? 0,
+      deletions: (j['deletions'] as num?)?.toInt() ?? 0,
+      gateCommand: gate?['command'] as String?,
+      gateRan: gate?['ran'] as bool? ?? true,
+      gateExitCode: (gate?['exit_code'] as num?)?.toInt(),
+      captures: ((j['captures'] as List<dynamic>?) ?? const []).length,
+      profileStatus: profile?['status'] as String?,
+      profileFields: [
+        for (final f in (profile?['fields'] as List<dynamic>?) ?? const [])
+          '$f',
+      ],
+    );
+  }
+}
+
 /// A task enqueued or completed on a crewmate.
 class CrewmateTask {
   final String id;
@@ -171,6 +262,10 @@ class CrewmateTask {
   /// Empty: nothing is said. An older hostd sends nothing, which is the same.
   final String spoken;
 
+  /// Branch, pull request, files, gate and captures of a task that ended; null when it left nothing to review (an
+  /// older crew server sends none).
+  final TaskReview? review;
+
   const CrewmateTask({
     required this.id,
     required this.ts,
@@ -199,6 +294,7 @@ class CrewmateTask {
     this.ui = false,
     this.ask,
     this.spoken = '',
+    this.review,
   });
 
   /// The states this build knows; any other is one a newer crew server added ("Update Atlas to see this").
@@ -270,6 +366,9 @@ class CrewmateTask {
         ? null
         : AskRequest.fromJson((j['ask'] as Map).cast<String, dynamic>()),
     spoken: j['spoken'] as String? ?? '',
+    review: j['review'] == null
+        ? null
+        : TaskReview.fromJson((j['review'] as Map).cast<String, dynamic>()),
   );
 }
 

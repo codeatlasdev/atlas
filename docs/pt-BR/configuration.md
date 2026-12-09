@@ -1,7 +1,7 @@
 ---
 title: "Configuração"
 source: configuration.md
-source_sha: "aacbf559389485f83ddcb0c33b5c65e84ebb66b6"
+source_sha: "08ceab26124b08200ee98ed927c71f373668effe"
 translation: machine
 ---
 
@@ -587,7 +587,7 @@ Ou desligue o `globalStore` no projeto (`[install]` `globalStore = false` no `bu
 
 ### Offset de porta
 
-Cada worktree recebe um offset de porta (100, 200, …). Quando `ATLAS_PORT_OFFSET=N` está definido, o atlas soma `N` à `port` de todo serviço, a `tunnel.local_port`, a todo valor de `env` de serviço igual à porta de algum serviço e ao `:<port>` em `open_url`/`health`. Serviços com `port: auto` mantêm a própria reserva e não são deslocados. Experimente: `ATLAS_PORT_OFFSET=100 atlas config check`. O título da TUI mostra `ports +N`.
+Cada worktree recebe um offset de porta (100, 200, …). Quando `ATLAS_PORT_OFFSET=N` está definido, o atlas soma `N` à `port` de todo serviço, a `tunnel.local_port`, a todo valor de `env` de serviço igual à porta de algum serviço e ao `:<port>` em `open_url`/`health`. Serviços com `port: auto` mantêm a própria reserva e não são deslocados. Experimente: `ATLAS_PORT_OFFSET=100 atlas config check`. O título da TUI mostra `ports +N`. Duas worktrees sem offset compartilham uma porta fixa e o segundo servidor não consegue usá-la; um servidor crew dá a cada tarefa cujo perfil lista serviços um offset próprio ([O ambiente de desenvolvimento de um crewmate e a revisão da tarefa](crew.md#o-ambiente-de-desenvolvimento-de-um-crewmate-e-a-revisão-da-tarefa)).
 
 ## affected
 

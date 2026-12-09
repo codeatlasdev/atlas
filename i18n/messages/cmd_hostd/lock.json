@@ -36,6 +36,7 @@
     "cmd_hostd_not_running": "dce17cb0a6d4",
     "cmd_hostd_not_running_desktop": "69ac085d70b2",
     "cmd_hostd_not_running_in": "05b9289debc7",
+    "cmd_hostd_omp_mcp_old": "3dfaed77ba5a",
     "cmd_hostd_pair_no_address": "4ca84347e9ee",
     "cmd_hostd_profile_invalid": "e27ce3fb56fd",
     "cmd_hostd_profile_tool_missing": "00260c46e5fc",

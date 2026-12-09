@@ -1,0 +1,754 @@
+//! A crewmate's own dev environment and the review of its task (W4, #695), through a real hostd: the project tools its
+//! agent is offered (decided by the repository's profile, run in its own work tree, on ports of its own), the services
+//! it started stopping when its task ends however it ends, the gate through the heavy queue, and the `review` a
+//! finished task carries. The services themselves run for real in `crates/atlas-cli/tests/hostd/devenv.rs`, which
+//! has the real `atlas` binary; here `atlas` is a script that records what hostd asked of it.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use super::fixture::{
+    Hooks, daemon, fake_agent, hub_of, lock_agent_bin, use_agent_bin, wait_task_state,
+};
+use super::guards::{crewmate_on, project, send, task_of};
+use crate::HostClient;
+use crate::crew::capture::tests::{fake_runner, full_report};
+use crate::crew::capture::{self, TEST_RUNNER};
+use crate::crew::devenv::{self, TEST_ATLAS};
+
+const HANG: Duration = atlas_core::scaling::HANG;
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@t")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}");
+}
+
+/// The shared fixture repository with `profile` as its `.atlas/crew.yaml`, part of the base a task starts from.
+fn repo_with_profile(root: &Path, profile: &str) -> PathBuf {
+    let proj = project(root);
+    std::fs::create_dir_all(proj.join(".atlas")).unwrap();
+    std::fs::write(proj.join(".atlas/crew.yaml"), profile).unwrap();
+    git(&proj, &["add", "-A"]);
+    git(&proj, &["commit", "-q", "-m", "profile"]);
+    git(&proj, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    proj
+}
+
+const ZELVO: &str = "gate: echo the-gate-says-no; exit 3\nservices: [redis, server, web]\n";
+
+/// An `atlas` that records its arguments (one line per call) and runs what follows `--` for `atlas run`, like the
+/// real one once it has a slot in the heavy queue.
+fn fake_atlas(root: &Path) -> (PathBuf, PathBuf) {
+    let log = root.join("atlas-calls.log");
+    let script = format!(
+        "echo \"$@\" >> '{}'\ncase \"$1\" in\n  run) while [ \"$1\" != \"--\" ]; do shift; done; shift; exec \"$@\" ;;\nesac\nexit 0",
+        log.display()
+    );
+    let bin = fake_agent(root, "atlas", &script);
+    TEST_ATLAS.set(Some(bin.to_string_lossy().into_owned()));
+    (bin, log)
+}
+
+fn calls(log: &Path) -> Vec<String> {
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// `POST /crew/<id>/dev`, as the MCP server posts it: the answer hostd gives the agent's call of `tool`.
+async fn dev(dir: &Path, id: &str, pane: &str, tool: &str, args: Value) -> Result<Value, String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let endpoint = std::fs::read_to_string(crate::paths::hook_endpoint(dir)).unwrap();
+    let get = |k: &str| {
+        endpoint
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{k}=")))
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+    let resp = reqwest::Client::new()
+        .post(format!(
+            "http://127.0.0.1:{}/crew/{id}/dev",
+            get("ATLAS_HOOK_PORT")
+        ))
+        .header("X-Atlas-Hook-Token", get("ATLAS_HOOK_TOKEN"))
+        .json(&json!({"pane_key": pane, "tool": tool, "args": args}))
+        .send()
+        .await
+        .unwrap();
+    let ok = resp.status().is_success();
+    let body: Value = serde_json::from_str(&resp.text().await.unwrap()).unwrap();
+    if ok {
+        Ok(body)
+    } else {
+        Err(body["error"].as_str().unwrap().to_string())
+    }
+}
+
+/// The agent's shell step that asks hostd to start `redis` (what its MCP server posts for `atlas_start_service`).
+fn start_redis() -> String {
+    "CID=$(printf '%s' \"$ATLAS_PANE_KEY\" | cut -d: -f2)\n\
+     curl -s -X POST \"http://127.0.0.1:${ATLAS_HOOK_PORT}/crew/$CID/dev\" \
+     -H \"X-Atlas-Hook-Token: ${ATLAS_HOOK_TOKEN}\" -H 'Content-Type: application/json' \
+     -d \"{\\\"pane_key\\\":\\\"${ATLAS_PANE_KEY}\\\",\\\"tool\\\":\\\"atlas_start_service\\\",\\\"args\\\":{\\\"service\\\":\\\"redis\\\"}}\" >/dev/null"
+        .to_string()
+}
+
+/// A hostd with a crewmate on `proj` running one task whose agent is `script`; the running task as hostd stores it.
+struct Running {
+    client: HostClient,
+    dir: PathBuf,
+    id: String,
+    task: String,
+    pane: String,
+}
+
+async fn running(tmp: &Path, proj: &Path, script: &str) -> Running {
+    use_agent_bin(&fake_agent(tmp, "claude", script));
+    let dir = tmp.join("hostd");
+    let client = daemon(&dir).await;
+    let id = crewmate_on(&client, proj).await;
+    let task = send(&client, &id, "work").await;
+    let t = wait_task_state(&client, &id, &task, "running", HANG).await;
+    let pane = t["pane"].as_str().unwrap().to_string();
+    Running {
+        client,
+        dir,
+        id,
+        task,
+        pane,
+    }
+}
+
+async fn audit(r: &Running, kind: &str) -> Vec<Value> {
+    r.client
+        .call(
+            "crewmate_audit",
+            json!({"id": r.id, "kind": kind, "limit": 50}),
+        )
+        .await
+        .unwrap()["entries"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+// ── acceptance: the profile decides what the agent may start ─────────────────────────────────
+
+// ac's profile lists no services: its stack is a person's. The agent's `atlas_start_service` is refused through the
+// whole path (the MCP tool, the hook route, hostd's profile) with the reason, and the refusal is audited; the read
+// tools of its own work tree still work.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ac_like_crewmates_start_service_is_denied_by_its_profile_with_the_reason() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = repo_with_profile(tmp.path(), "gate: bun run check\nservices: []\n");
+    let r = running(tmp.path(), &proj, "sleep 600\nexit 0").await;
+
+    let err = crate::crew::mcp::call_for_test(
+        &r.dir,
+        &r.id,
+        &r.pane,
+        "atlas_start_service",
+        json!({"service": "server"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.contains("lists no services") && err.contains(".atlas/crew.yaml"),
+        "the agent is told why: {err}"
+    );
+    let denied = audit(&r, "devenv_denied").await;
+    assert_eq!(denied.len(), 1, "{denied:?}");
+    assert_eq!(denied[0]["task_id"], json!(r.task));
+    assert_eq!(denied[0]["tool"], "atlas_start_service");
+    assert_eq!(denied[0]["reason"], json!(err));
+
+    // Looking is not starting: the status of its own tree answers (nothing runs there).
+    let status = crate::crew::mcp::call_for_test(&r.dir, &r.id, &r.pane, "atlas_status", json!({}))
+        .await
+        .unwrap();
+    let text = status["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("\"running\": false"), "{text}");
+    r.client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+}
+
+// A service the profile does not list is refused naming the ones it does; one it lists is granted the task's own
+// work tree. Neither stop nor start takes another root: the answer never carries one the agent wrote.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_service_the_profile_lists_is_granted_and_the_root_is_the_tasks_own_tree() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = repo_with_profile(tmp.path(), ZELVO);
+    let r = running(tmp.path(), &proj, "sleep 600\nexit 0").await;
+
+    let err = dev(
+        &r.dir,
+        &r.id,
+        &r.pane,
+        "atlas_start_service",
+        json!({"service": "worker", "dir": "/etc"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.contains("worker is not a service") && err.contains("redis, server, web"),
+        "{err}"
+    );
+    for tool in ["atlas_start_service", "atlas_stop_service"] {
+        let ok = dev(
+            &r.dir,
+            &r.id,
+            &r.pane,
+            tool,
+            json!({"service": "server", "dir": "/etc"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::canonicalize(ok["root"].as_str().unwrap()).unwrap(),
+            std::fs::canonicalize(&proj).unwrap(),
+            "{tool}: the task's own work tree"
+        );
+    }
+    // A tool the agent is not offered is not run, and a task that is not the crewmate's has no environment.
+    let up = dev(&r.dir, &r.id, &r.pane, "atlas_up", json!({})).await;
+    assert!(
+        up.unwrap_err().contains("not a tool"),
+        "atlas_up is the owner's"
+    );
+    let other = dev(
+        &r.dir,
+        &r.id,
+        "crew:nobody:nothing",
+        "atlas_status",
+        json!({}),
+    )
+    .await;
+    assert!(other.is_err());
+    assert_eq!(audit(&r, "devenv_call").await.len(), 2);
+    r.client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+}
+
+// Two tasks of one server never share a port offset, and the offset a task is granted is the one its agent runs with.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_running_task_has_a_port_offset_of_its_own_in_its_agents_environment() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = repo_with_profile(tmp.path(), ZELVO);
+    let out = tmp.path().join("offsets");
+    std::fs::create_dir_all(&out).unwrap();
+    let agent = format!(
+        "echo \"$ATLAS_PORT_OFFSET\" > '{}/'\"${{ATLAS_PANE_KEY##*:}}\"\nsleep 600\nexit 0",
+        out.display()
+    );
+    use_agent_bin(&fake_agent(tmp.path(), "claude", &agent));
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let mut seen = vec![];
+    for name in ["a", "b"] {
+        let id = crewmate_on(&client, &proj).await;
+        let task = send(&client, &id, name).await;
+        let t = wait_task_state(&client, &id, &task, "running", HANG).await;
+        let pane = t["pane"].as_str().unwrap().to_string();
+        let granted = dev(
+            &dir,
+            &id,
+            &pane,
+            "atlas_start_service",
+            json!({"service": "redis"}),
+        )
+        .await
+        .unwrap()["offset"]
+            .as_u64()
+            .unwrap();
+        // The agent wrote its environment's offset as it started.
+        let file = out.join(&task);
+        let start = std::time::Instant::now();
+        let env = loop {
+            match std::fs::read_to_string(&file) {
+                Ok(t) if !t.trim().is_empty() => break t.trim().parse::<u64>().unwrap(),
+                _ => {
+                    assert!(start.elapsed() < HANG, "the agent never wrote its offset");
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }
+        };
+        assert_eq!(
+            env, granted,
+            "the agent runs with the offset it was granted"
+        );
+        seen.push(granted);
+    }
+    assert_eq!(seen[0] % 100, 0);
+    assert_ne!(seen[0], seen[1], "two live tasks, two offsets: {seen:?}");
+    assert!(seen.iter().all(|n| *n >= 100));
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+}
+
+// ── acceptance: what a task started stops when the task ends, whatever the end ────────────────
+
+/// Run a task whose agent starts a service and then does `tail`; wait until the task is over; the calls hostd made
+/// to `atlas`, and the work tree.
+async fn calls_after(tail: &str, cancel: bool) -> (Vec<String>, String) {
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = repo_with_profile(tmp.path(), ZELVO);
+    let (_, log) = fake_atlas(tmp.path());
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().shell(&start_redis()).shell(tail).script(),
+    ));
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = crewmate_on(&client, &proj).await;
+    let task = send(&client, &id, "work").await;
+    let hub = hub_of(&dir).await;
+    let audit_calls = || async {
+        client
+            .call(
+                "crewmate_audit",
+                json!({"id": id, "kind": "devenv_call", "limit": 5}),
+            )
+            .await
+            .unwrap()["entries"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    if cancel {
+        // The agent is asleep inside `tail`: wait until it has asked for the service.
+        let start = std::time::Instant::now();
+        while audit_calls().await == 0 {
+            assert!(start.elapsed() < HANG, "the agent never started a service");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        client
+            .call("crewmate_cancel", json!({"id": id, "task": task}))
+            .await
+            .unwrap();
+    }
+    // A task is running until its run is over: after its services were stopped and its tree released.
+    let start = std::time::Instant::now();
+    loop {
+        let t = task_of(&client, &id, &task).await;
+        if matches!(t["state"].as_str(), Some("done" | "failed" | "cancelled"))
+            && hub.crew.runners.running_tasks(&id).is_empty()
+        {
+            break;
+        }
+        assert!(start.elapsed() < HANG, "the task never ended: {t}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+    TEST_ATLAS.set(None);
+    (calls(&log), proj.to_string_lossy().into_owned())
+}
+
+/// How many times hostd asked `atlas` to stop the stack of `work`.
+fn downs(calls: &[String], work: &str) -> usize {
+    calls
+        .iter()
+        .filter(|c| **c == format!("down --dir {work}"))
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_services_stop_when_the_task_is_done() {
+    let _bin = lock_agent_bin().await;
+    let (calls, work) = calls_after(&Hooks::new().done("Done.").script(), false).await;
+    assert_eq!(downs(&calls, &work), 1, "{calls:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_services_stop_when_the_task_fails() {
+    let _bin = lock_agent_bin().await;
+    let (calls, work) = calls_after("exit 1", false).await;
+    assert_eq!(downs(&calls, &work), 1, "{calls:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_services_stop_when_the_task_is_cancelled() {
+    let _bin = lock_agent_bin().await;
+    let (calls, work) = calls_after("sleep 600", true).await;
+    assert_eq!(downs(&calls, &work), 1, "{calls:?}");
+}
+
+// A task that never started anything has nothing to stop: hostd does not run `atlas down` for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_started_no_service_stops_nothing() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = repo_with_profile(tmp.path(), ZELVO);
+    let (_, log) = fake_atlas(tmp.path());
+    let script = Hooks::new().done("Read only.").script();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", &script));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = crewmate_on(&client, &proj).await;
+    let task = send(&client, &id, "look").await;
+    wait_task_state(&client, &id, &task, "done", HANG).await;
+    let hub = hub_of(&tmp.path().join("hostd")).await;
+    while !hub.crew.runners.running_tasks(&id).is_empty() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(calls(&log), Vec::<String>::new());
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+    TEST_ATLAS.set(None);
+}
+
+// A hostd that stopped with a task's services running (the process died before the task ended) leaves a record; the
+// next one stops the stack before any task comes back, and removes the record.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restarted_hostd_stops_the_stacks_the_last_one_left() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, log) = fake_atlas(tmp.path());
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = super::fixture::create_crewmate(&client, "Left").await;
+    let work = tmp.path().join("left-work");
+    std::fs::create_dir_all(&work).unwrap();
+    let record = dir
+        .join("crew")
+        .join(&id)
+        .join("devenv")
+        .join("task-old.json");
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    std::fs::write(
+        &record,
+        json!({"crewmate_id": id, "task_id": "task-old", "work": work, "services": ["redis"],
+               "gate": null, "offset": 100, "used": true, "gate_run": null})
+        .to_string(),
+    )
+    .unwrap();
+    let hub = hub_of(&dir).await;
+    assert!(devenv::has_leftovers(&hub));
+    devenv::sweep(&hub).await;
+    let done = calls(&log);
+    assert_eq!(done.len(), 1, "{done:?}");
+    assert!(
+        done[0].starts_with("down --dir ")
+            && done[0].ends_with(&work.to_string_lossy().into_owned()),
+        "{done:?}"
+    );
+    assert!(!record.exists(), "the record is gone with the stack");
+    assert!(!devenv::has_leftovers(&hub));
+    client.call("shutdown", json!({})).await.ok();
+    TEST_ATLAS.set(None);
+}
+
+// ── acceptance: a finished task carries its review ────────────────────────────────────────────
+
+/// `volatile` values pinned so the stored fixture is the same on every run.
+fn pin(review: &mut Value) {
+    review["branch"] = json!("main");
+    if review["gate"]["ran_at"].is_u64() {
+        review["gate"]["ran_at"] = json!(1700000100);
+    }
+    for c in review["captures"].as_array_mut().into_iter().flatten() {
+        c["path"] = json!(format!(
+            ".atlas/attachments/task-review-1/{}",
+            c["name"].as_str().unwrap()
+        ));
+    }
+}
+
+/// `task` as the serializer writes it with what changes from run to run pinned: what the clients' fixture holds.
+fn pinned_task(task: &Value) -> Value {
+    let mut task: crate::crew::store::Task = serde_json::from_value(task.clone()).unwrap();
+    task.id = "task-review-1".into();
+    task.ts = 1700000000;
+    task.started_at = Some(1700000005);
+    task.finished_at = Some(1700000200);
+    task.pane = Some("crew:crewmate-review:task-review-1".into());
+    task.steps.clear();
+    task.usage = None;
+    for a in &mut task.attachments {
+        a.path = format!(".atlas/attachments/task-review-1/{}", a.name);
+    }
+    let mut live = serde_json::to_value(&task).unwrap();
+    pin(&mut live["review"]);
+    live
+}
+
+fn fixture(name: &str, live: &Value) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/mobile/test/fixtures")
+        .join(name);
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
+    }
+    let stored: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
+            panic!(
+                "{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::devenv"
+            )
+        }))
+        .unwrap();
+    assert_eq!(
+        &stored, live,
+        "{name} changed: rerun with UPDATE_FIXTURES=1"
+    );
+}
+
+// The whole review of one task, made by a real run: the agent edits the profile, writes a file, runs the gate through
+// hostd, captures, opens a pull request and says it is done. The review names the branch, the pull request the
+// command printed, the files and their lines (the one the agent did not add included), the gate's exit code and that
+// it went through the heavy queue, the captures, and the change to `.atlas/crew.yaml` (the open item of #686).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_task_has_a_review_with_the_gate_exit_code_the_pr_url_and_a_changed_profile() {
+    let _bin = lock_agent_bin().await;
+    let _capture = capture::TEST_LOCK.lock().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = repo_with_profile(tmp.path(), ZELVO);
+    let (_, atlas_log) = fake_atlas(tmp.path());
+    *TEST_RUNNER.lock() = Some((fake_runner(tmp.path(), &full_report(&[])), HANG));
+    let post = |tool: &str, body: &str| {
+        format!(
+            "CID=$(printf '%s' \"$ATLAS_PANE_KEY\" | cut -d: -f2)\n\
+             curl -s -X POST \"http://127.0.0.1:${{ATLAS_HOOK_PORT}}/crew/$CID/{tool}\" \
+             -H \"X-Atlas-Hook-Token: ${{ATLAS_HOOK_TOKEN}}\" -H 'Content-Type: application/json' \
+             -d \"{{\\\"pane_key\\\":\\\"${{ATLAS_PANE_KEY}}\\\",{body}}}\" > \"$PWD/../{tool}.json\""
+        )
+    };
+    let edit = "printf 'pub fn a() {}\\n' > src/new.rs\n\
+                printf '#[test]\\nfn adds() {\\n    assert_eq!(1 + 1, 2);\\n    assert!(true);\\n    assert!(2 > 1);\\n}\\n' > src/tests.rs\n\
+                printf 'gate: true\\nservices: [redis, server, web]\\n' > .atlas/crew.yaml\n";
+    let gh = "gh pr create --fill";
+    let script = Hooks::new()
+        .shell(edit)
+        .shell(&post("gate", "\\\"args\\\":{}"))
+        .shell(&post(
+            "capture",
+            "\\\"args\\\":{\\\"url\\\":\\\"http://localhost:3000/\\\",\\\"widths\\\":[390],\\\"themes\\\":[\\\"dark\\\"]}",
+        ))
+        .post(json!({"event": "pre_tool_use", "tool_name": "Bash", "tool_input": {"command": gh}}))
+        .post(json!({"event": "post_tool_use", "tool_name": "Bash", "tool_input": {"command": gh},
+                     "tool_response": {"stdout": "https://github.com/codeatlasdev/demo/pull/42\n"}}))
+        .done("Opened the pull request.")
+        .script();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", &script));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = crewmate_on(&client, &proj).await;
+    let task = send(&client, &id, "rework the tests").await;
+    let done = wait_task_state(&client, &id, &task, "done", HANG).await;
+
+    let review = &done["review"];
+    assert!(review.is_object(), "a finished task has a review: {done}");
+    // The gate: hostd ran it, through the heavy queue, and its exit code is the one the gate gave.
+    assert_eq!(review["gate"]["exit_code"], 3, "{review}");
+    assert_eq!(review["gate"]["command"], "echo the-gate-says-no; exit 3");
+    assert_eq!(review["gate"]["heavy"], true);
+    let heavy = calls(&atlas_log);
+    assert!(
+        heavy.len() == 1
+            && heavy[0].starts_with("run --heavy --label crew ")
+            && heavy[0].ends_with("-- sh -c echo the-gate-says-no; exit 3"),
+        "the gate went through `atlas run --heavy`: {heavy:?}"
+    );
+    // The pull request is the URL `gh pr create` printed.
+    assert_eq!(
+        review["pr_url"],
+        "https://github.com/codeatlasdev/demo/pull/42"
+    );
+    // The files: the tracked one the agent rewrote, the one it made and did not add, and the profile.
+    let files: Vec<(&str, u64, u64)> = review["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["path"].as_str().unwrap(),
+                f["additions"].as_u64().unwrap(),
+                f["deletions"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        files,
+        [
+            (".atlas/crew.yaml", 1, 1),
+            ("src/new.rs", 1, 0),
+            ("src/tests.rs", 1, 0)
+        ],
+        "most changed first, then by path"
+    );
+    assert_eq!(
+        (
+            review["files_total"].as_u64(),
+            review["additions"].as_u64(),
+            review["deletions"].as_u64()
+        ),
+        (Some(3), Some(3), Some(1))
+    );
+    // The change to the profile the task made in its own work (#686): the gate was loosened.
+    assert_eq!(
+        review["profile"],
+        json!({"status": "changed", "fields": ["gate"]})
+    );
+    // The captures the agent took (the fake runner makes every cell; the task asked for 390 px, dark).
+    let captures = review["captures"].as_array().unwrap();
+    assert_eq!(captures.len(), 2, "{review}");
+    assert!(captures.iter().all(|c| c["mime"] == "image/png"));
+    assert!(review["branch"].as_str().is_some_and(|b| !b.is_empty()));
+
+    // The task as the serializer writes it, the volatile values pinned, is what the clients' fixture holds.
+    let live = pinned_task(&done);
+    fixture("crewmate_task_review.json", &live);
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+    *TEST_RUNNER.lock() = None;
+    TEST_ATLAS.set(None);
+}
+
+// A restart loses the command tape, never the journal: with no URL printed that hostd could read, the pull request is
+// the open one whose head is the branch, asked of GitHub because the journal says the task ran `gh pr create`.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_pull_request_is_asked_of_github_when_the_tape_has_no_url() {
+    use super::github_fake::FakeGithub;
+    use crate::crew::github::{PullRequest, TEST_GITHUB_API};
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = repo_with_profile(tmp.path(), ZELVO);
+    git(
+        &proj,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/codeatlasdev/demo.git",
+        ],
+    );
+    let api = std::sync::Arc::new(FakeGithub::new("crew"));
+    api.prs.lock().insert(
+        "main".into(),
+        PullRequest {
+            number: 7,
+            url: "https://github.com/codeatlasdev/demo/pull/7".into(),
+        },
+    );
+    *TEST_GITHUB_API.lock() = Some(api);
+    crate::crew::runner::TEST_GITHUB_LOGGED_IN.set(Some(true));
+    let gh = "gh pr create --fill";
+    let script = Hooks::new()
+        .post(json!({"event": "pre_tool_use", "tool_name": "Bash", "tool_input": {"command": gh}}))
+        .post(json!({"event": "post_tool_use", "tool_name": "Bash", "tool_input": {"command": gh}}))
+        .done("Opened it.")
+        .script();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", &script));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = crewmate_on(&client, &proj).await;
+    let task = send(&client, &id, "open a pr").await;
+    let done = wait_task_state(&client, &id, &task, "done", HANG).await;
+    assert_eq!(
+        done["review"]["pr_url"], "https://github.com/codeatlasdev/demo/pull/7",
+        "{done}"
+    );
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+    crate::crew::runner::TEST_GITHUB_LOGGED_IN.set(None);
+    *TEST_GITHUB_API.lock() = None;
+}
+
+// A task that was cancelled still leaves a tree to look at: its review lists what it changed, and says nothing about a
+// gate or a pull request it never made. A task with nothing to show has no `review` key at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_task_reviews_what_it_left_and_a_task_with_nothing_has_no_review() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = repo_with_profile(tmp.path(), ZELVO);
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        "printf 'x\\n' > src/half.rs\nexit 1",
+    ));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = crewmate_on(&client, &proj).await;
+    let task = send(&client, &id, "half").await;
+    let start = std::time::Instant::now();
+    let failed = loop {
+        let t = task_of(&client, &id, &task).await;
+        if t["state"] == "failed" {
+            break t;
+        }
+        assert!(start.elapsed() < HANG, "{t}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let review = &failed["review"];
+    assert_eq!(review["files"][0]["path"], "src/half.rs", "{failed}");
+    // The profile names a gate and the agent never ran it: the review says so, never an absence.
+    assert_eq!(
+        review["gate"],
+        json!({"ran": false, "command": "echo the-gate-says-no; exit 3"}),
+        "{review}"
+    );
+    assert!(review["pr_url"].is_null(), "{review}");
+    fixture(
+        "crewmate_task_review_gate_not_run.json",
+        &pinned_task(&failed),
+    );
+    client.call("shutdown", json!({})).await.ok();
+
+    // Nothing changed, nothing asked, nothing captured: no review.
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().done("Nothing to do.").script(),
+    ));
+    git(&proj, &["clean", "-fdq"]);
+    let client = daemon(&tmp.path().join("hostd2")).await;
+    let id = crewmate_on(&client, &proj).await;
+    let task = send(&client, &id, "nothing").await;
+    let done = wait_task_state(&client, &id, &task, "done", HANG).await;
+    assert!(done.get("review").is_none(), "{done}");
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::runner::set_test_agent_bin(None);
+}
+
+// A repository whose profile has no gate has no gate entry in a review; one whose profile has a gate the agent never
+// called shows "not run" on a task that finished normally too (the failed one above is the other end).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gate_is_said_not_run_only_when_the_profile_has_one() {
+    let _bin = lock_agent_bin().await;
+    for (profile, expected) in [
+        (
+            ZELVO,
+            json!({"ran": false, "command": "echo the-gate-says-no; exit 3"}),
+        ),
+        ("services: [redis]\n", Value::Null),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = repo_with_profile(tmp.path(), profile);
+        let script = Hooks::new()
+            .shell("printf 'pub fn b() {}\\n' > src/b.rs")
+            .done("Added b.")
+            .script();
+        use_agent_bin(&fake_agent(tmp.path(), "claude", &script));
+        let client = daemon(&tmp.path().join("hostd")).await;
+        let id = crewmate_on(&client, &proj).await;
+        let task = send(&client, &id, "add b").await;
+        let done = wait_task_state(&client, &id, &task, "done", HANG).await;
+        assert_eq!(done["review"]["files"][0]["path"], "src/b.rs", "{done}");
+        assert_eq!(done["review"]["gate"], expected, "{profile}: {done}");
+        client.call("shutdown", json!({})).await.ok();
+        crate::crew::runner::set_test_agent_bin(None);
+    }
+}

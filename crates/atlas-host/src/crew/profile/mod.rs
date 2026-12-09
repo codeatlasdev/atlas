@@ -325,7 +325,10 @@ impl Profile {
         if let Some(g) = &self.gate {
             add(
                 "Gate",
-                format!("`{g}`. Run it before you call the work done and report its exit code"),
+                format!(
+                    "`{g}`. Run it with the `gate` tool before you call the work done (the server runs it through its \
+                     heavy queue and records the exit code on your task's review), and report its exit code"
+                ),
             );
         }
         if let Some(c) = &self.checks_changed {
@@ -336,7 +339,8 @@ impl Profile {
         }
         if !self.services.is_empty() {
             add(
-                "Services the work needs (names in atlas.yaml)",
+                "Services the work needs (names in atlas.yaml; you may start only these, with atlas_start_service, \
+                 on ports of your task's own)",
                 ticks(&self.services),
             );
         }

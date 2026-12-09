@@ -353,11 +353,15 @@ fn task_prompt(
     let tz_line = tz_line(tz, now_s() as i64);
     // The group's instructions come before the role, whole: they are not part of the role's 2000 characters. After them,
     // where the crewmate sits in the organization (#698).
-    let role = [group_instructions.map(str::trim_end), org, Some(crewmate.role.as_str())]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join("\n\n");
+    let role = [
+        group_instructions.map(str::trim_end),
+        org,
+        Some(crewmate.role.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("\n\n");
     format!(
         "You are {name}. {role}\n\
          You run on your own server, not on the user's computer. You cannot see the user's machine, its files or \

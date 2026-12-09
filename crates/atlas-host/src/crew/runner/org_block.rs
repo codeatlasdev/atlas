@@ -7,7 +7,7 @@
 //! prompt is byte for byte what it was.
 
 use crate::crew::delegation::text::clean_name;
-use crate::crew::store::{Crewmate, CrewStore};
+use crate::crew::store::{CrewStore, Crewmate};
 
 /// Reports named in the block; the rest are counted.
 const MAX_REPORTS: usize = 5;

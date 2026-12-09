@@ -155,9 +155,12 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
             name,
             mission,
         } => team_create(hub, &group, &name, mission.as_deref()),
-        HostCmd::TeamUpdate { id, name, mission } => {
-            team_update(hub, &id, name.as_deref(), mission.as_ref().map(Option::as_deref))
-        }
+        HostCmd::TeamUpdate { id, name, mission } => team_update(
+            hub,
+            &id,
+            name.as_deref(),
+            mission.as_ref().map(Option::as_deref),
+        ),
         HostCmd::TeamDelete { id } => team_delete(hub, &id),
         HostCmd::CrewmateOrgSet {
             id,
@@ -349,9 +352,13 @@ fn allow_delegation(hub: &Hub, id: &str, to: &str, origin: &str) -> Result<Value
     if written.is_empty() {
         return Ok(json!({"rules": written, "kept": kept}));
     }
-    section
-        .check()
-        .map_err(|e| Failure::from(invalid_argument("delegation", "invalid", format!("delegation: {e}"))))?;
+    section.check().map_err(|e| {
+        Failure::from(invalid_argument(
+            "delegation",
+            "invalid",
+            format!("delegation: {e}"),
+        ))
+    })?;
     file.delegation = Some(section);
     file.check(false)
         .map_err(|e| Failure::from(invalid_argument("delegation", "invalid", e)))?;

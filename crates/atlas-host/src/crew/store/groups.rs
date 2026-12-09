@@ -359,7 +359,11 @@ impl CrewStore {
     ) -> Result<(Group, Group), GroupError> {
         let name = name.map(valid_name).transpose()?;
         let projects = projects.map(projects_of).transpose()?;
-        let mission = limits.mission.clone().map(super::org::valid_mission).transpose()?;
+        let mission = limits
+            .mission
+            .clone()
+            .map(super::org::valid_mission)
+            .transpose()?;
         if limits.max_agents == Some(Some(0)) {
             return Err(GroupError::Invalid {
                 field: "max_agents",

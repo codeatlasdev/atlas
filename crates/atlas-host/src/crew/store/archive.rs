@@ -415,10 +415,16 @@ pub fn export(
                 true,
             )?;
         }
-        let files = ["memory.md", "tasks.jsonl", "usage.jsonl", "secrets.json", ORG]
-            .map(String::from)
-            .into_iter()
-            .chain(super::usage::rotated_names(&dir));
+        let files = [
+            "memory.md",
+            "tasks.jsonl",
+            "usage.jsonl",
+            "secrets.json",
+            ORG,
+        ]
+        .map(String::from)
+        .into_iter()
+        .chain(super::usage::rotated_names(&dir));
         for file in files {
             if !is_exported(&file, with_secrets) {
                 continue;
@@ -712,7 +718,11 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
                 t.id
             )));
         }
-        let new = if rename { paths::new_id() } else { old_team.clone() };
+        let new = if rename {
+            paths::new_id()
+        } else {
+            old_team.clone()
+        };
         if store.find_team(&new).is_some() {
             return Err(ImportError::BadEntry(format!(
                 "team {new} is already on this server"
@@ -804,10 +814,7 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
             .range((old_id.clone(), String::new())..)
             .take_while(|((id, _), _)| *id == old_id);
         for ((_, file), data) in own {
-            if file != DEFINITION
-                && file != super::LEGACY_FILE
-                && file != MEMBERSHIP
-                && file != ORG
+            if file != DEFINITION && file != super::LEGACY_FILE && file != MEMBERSHIP && file != ORG
             {
                 paths::write_private(&dir.join(file), data)?;
             }

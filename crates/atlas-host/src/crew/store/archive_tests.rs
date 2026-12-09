@@ -5,8 +5,8 @@ use super::archive::{
     self, FORMAT_GROUPS, FORMAT_ORG, FORMAT_VERSION, ImportError, MANIFEST, Manifest, is_exported,
     plan_ids, remap_crewmate,
 };
-use super::org::OrgChange;
 use super::groups::Group;
+use super::org::OrgChange;
 use super::*;
 
 fn crewmate(id: &str, name: &str) -> Crewmate {
@@ -1043,13 +1043,14 @@ fn is_exported_lets_the_membership_file_in() {
     assert!(is_exported("group.json", false));
 }
 
-
 // ── organization (#698): teams, charters and edges move with their group ─────
 
 /// `grouped()` with a team in Alpha, `bbb` in it reporting to `aaa`, a charter on `aaa`, and a policy file for the team.
 fn organized() -> (tempfile::TempDir, CrewStore, Group, String) {
     let (t, s, alpha, _beta) = grouped();
-    let team = s.create_team(&alpha.id, "Builders", Some("Build.")).unwrap();
+    let team = s
+        .create_team(&alpha.id, "Builders", Some("Build."))
+        .unwrap();
     s.set_org(
         "aaa",
         OrgChange {
@@ -1073,7 +1074,11 @@ fn organized() -> (tempfile::TempDir, CrewStore, Group, String) {
     .unwrap();
     let policy = t.path().join("crew/policy/teams");
     std::fs::create_dir_all(&policy).unwrap();
-    std::fs::write(policy.join(format!("{}.json", team.id)), r#"{"version":1,"rules":[]}"#).unwrap();
+    std::fs::write(
+        policy.join(format!("{}.json", team.id)),
+        r#"{"version":1,"rules":[]}"#,
+    )
+    .unwrap();
     (t, s, alpha, team.id)
 }
 
@@ -1081,7 +1086,10 @@ fn organized() -> (tempfile::TempDir, CrewStore, Group, String) {
 fn a_group_with_teams_charters_and_edges_arrives_whole_and_without_the_team_policy() {
     let (_t, src, alpha, team) = organized();
     let bytes = export_groups(&src, &[], &[&alpha.id], false);
-    assert_eq!(archive::read_manifest(&bytes[..]).unwrap().format, FORMAT_ORG);
+    assert_eq!(
+        archive::read_manifest(&bytes[..]).unwrap().format,
+        FORMAT_ORG
+    );
     let names = entry_names(&bytes);
     for want in [
         format!("groups/{}/teams/{team}.json", alpha.id),
@@ -1134,7 +1142,7 @@ fn rename_remaps_teams_and_edges_and_the_graph_is_the_same() {
     assert_ne!(team2, team);
     assert_eq!(dst.team_of(&b2), Some(team2.clone()));
     assert_eq!(dst.org_of(&b2).reports_to, Some(a2.clone()));
-    assert_eq!(dst.manager_chain(&b2), [a2.clone()]);
+    assert_eq!(dst.manager_chain(&b2), std::slice::from_ref(&a2));
     assert_eq!(
         dst.org_of(&a2).charter,
         src.org_of("aaa").charter,
@@ -1153,7 +1161,10 @@ fn an_edge_to_a_crewmate_outside_the_archive_is_dropped_on_import() {
     let t2 = tempfile::tempdir().unwrap();
     let dst = CrewStore::new(t2.path());
     archive::import(&dst, &bytes[..], false).unwrap();
-    assert!(dst.org_of("bbb").is_empty(), "no team (its group stayed), no manager");
+    assert!(
+        dst.org_of("bbb").is_empty(),
+        "no team (its group stayed), no manager"
+    );
     let _ = alpha;
 }
 
@@ -1163,10 +1174,15 @@ fn an_edge_to_a_crewmate_outside_the_archive_is_dropped_on_import() {
 fn only_an_archive_with_an_organization_is_format_3_and_format_3_needs_the_files_it_says() {
     let (_t, src, alpha, _beta) = grouped();
     let plain = export_groups(&src, &[], &[&alpha.id], false);
-    assert_eq!(archive::read_manifest(&plain[..]).unwrap().format, FORMAT_GROUPS);
+    assert_eq!(
+        archive::read_manifest(&plain[..]).unwrap().format,
+        FORMAT_GROUPS
+    );
     let (_t, src) = populated();
     assert_eq!(
-        archive::read_manifest(&export_bytes(&src, &[], false)[..]).unwrap().format,
+        archive::read_manifest(&export_bytes(&src, &[], false)[..])
+            .unwrap()
+            .format,
         FORMAT_VERSION
     );
     // A team in a format 2 archive is not one an exporter wrote.

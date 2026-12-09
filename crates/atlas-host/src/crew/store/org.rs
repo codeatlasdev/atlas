@@ -189,18 +189,12 @@ impl Charter {
             .transpose()?
             .flatten();
         if self.owns.len() > MAX_OWNS {
-            return Err(invalid(
-                "charter.owns",
-                format!("at most {MAX_OWNS} paths"),
-            ));
+            return Err(invalid("charter.owns", format!("at most {MAX_OWNS} paths")));
         }
         let mut owns = vec![];
         for o in &self.owns {
             let o = o.trim();
-            if o.is_empty()
-                || o.chars().count() > MAX_OWN
-                || o.chars().any(char::is_control)
-            {
+            if o.is_empty() || o.chars().count() > MAX_OWN || o.chars().any(char::is_control) {
                 return Err(invalid(
                     "charter.owns",
                     format!("a path is 1 to {MAX_OWN} characters on one line"),
@@ -415,7 +409,8 @@ impl CrewStore {
     }
 
     fn team_path(&self, group: &str, team: &str) -> Option<PathBuf> {
-        (valid_id(group) && valid_id(team)).then(|| self.teams_dir(group).join(format!("{team}.json")))
+        (valid_id(group) && valid_id(team))
+            .then(|| self.teams_dir(group).join(format!("{team}.json")))
     }
 
     /// `<crew dir>/crew/<crewmate id>/org.json`
@@ -536,7 +531,10 @@ impl CrewStore {
         mission: Option<&str>,
     ) -> Result<Team, OrgError> {
         let name = Self::team_name(name)?;
-        let mission = mission.map(|m| text("mission", m, MAX_MISSION)).transpose()?.flatten();
+        let mission = mission
+            .map(|m| text("mission", m, MAX_MISSION))
+            .transpose()?
+            .flatten();
         let _changes = CHANGES.lock();
         self.load_group(group)?;
         self.team_name_free(group, &name, None)?;
@@ -567,7 +565,11 @@ impl CrewStore {
     ) -> Result<(String, Team, Team), OrgError> {
         let name = name.map(Self::team_name).transpose()?;
         let mission = mission
-            .map(|m| m.map(|m| text("mission", m, MAX_MISSION)).transpose().map(Option::flatten))
+            .map(|m| {
+                m.map(|m| text("mission", m, MAX_MISSION))
+                    .transpose()
+                    .map(Option::flatten)
+            })
             .transpose()?;
         let _changes = CHANGES.lock();
         let (group, before) = self
@@ -670,9 +672,10 @@ impl CrewStore {
         }
         for g in live {
             // A group's teams are read only when somebody names one.
-            if raw.iter().any(|(c, f)| {
-                f.team.is_some() && snap.groups.get(c).is_some_and(|cg| *cg == g)
-            }) {
+            if raw
+                .iter()
+                .any(|(c, f)| f.team.is_some() && snap.groups.get(c).is_some_and(|cg| *cg == g))
+            {
                 snap.teams.insert(g.clone(), self.list_teams(&g));
             }
         }
@@ -704,7 +707,9 @@ impl CrewStore {
         for (id, f) in &raw {
             let team = f.team.clone().filter(|t| {
                 snap.groups.get(id).is_some_and(|g| {
-                    snap.teams.get(g).is_some_and(|ts| ts.iter().any(|x| &x.id == t))
+                    snap.teams
+                        .get(g)
+                        .is_some_and(|ts| ts.iter().any(|x| &x.id == t))
                 })
             });
             let reports_to = candidate

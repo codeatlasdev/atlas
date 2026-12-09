@@ -229,6 +229,9 @@ impl CrewHub {
         self.approvals
             .set_interrupted(super::approval_records::sweep_at_start(self));
         audit::observe(hub.clone());
+        // The interval's first tick is at once and is the start apply of every isolated crewmate; a test's hostd would apply
+        // one behind the test's back (an extra `egress_applied`, rules nobody set), so tests call `egress::tick` themselves.
+        #[cfg(not(test))]
         super::egress::start(hub.clone());
         // No crewmate holds a slot of the machine's heavy queue past its limit (#710).
         #[cfg(all(unix, not(test)))]

@@ -1,5 +1,5 @@
 // Contract: `crew_voice_status` and `crewmate_task.dictated` as hostd really sends and expects them
-// (test/fixtures/crew_voice.json is written by hostd's serializer: UPDATE_FIXTURES=1 cargo test -p atlas-host
+// (testdata/crew/crew_voice.json is written by hostd's serializer: UPDATE_FIXTURES=1 cargo test -p atlas-host
 // --lib crew::tests::voice, never by hand). The phone recognises speech itself and reads one field, `enabled`.
 import 'dart:async';
 import 'dart:convert';
@@ -22,7 +22,7 @@ import 'support/fake_dictation.dart';
 import 'support/fake_permissions.dart';
 
 final _fixture = jsonDecode(
-  File('test/fixtures/crew_voice.json').readAsStringSync(),
+  File('../../testdata/crew/crew_voice.json').readAsStringSync(),
 ) as Map<String, dynamic>;
 
 Map<String, dynamic> _status(String key) =>

@@ -7,7 +7,7 @@ import 'package:atlas_mobile/core/transport/transport.dart';
 
 /// hostd's real replies for #648 (`crew_voice_answers.json`, written by its serializer).
 final voiceAnswers = jsonDecode(
-  File('test/fixtures/crew_voice_answers.json').readAsStringSync(),
+  File('../../testdata/crew/crew_voice_answers.json').readAsStringSync(),
 ) as Map<String, dynamic>;
 
 Map<String, dynamic> voiceVerdict(String group, String key) =>

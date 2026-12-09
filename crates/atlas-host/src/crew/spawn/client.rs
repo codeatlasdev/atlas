@@ -3,13 +3,14 @@
 //! across a helper restart, and every caller is already on a blocking thread or can use one.
 
 use std::io;
+use std::net::SocketAddr;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::cgroup::Oom;
-use super::protocol::{GitReq, Request, Response, SpawnReq};
+use super::protocol::{GitReq, Request, Response, SpawnReq, TaskRef};
 use super::wire;
 
 /// A reply is not expected to take long (the helper only forks); a helper that does not answer in
@@ -25,6 +26,22 @@ pub struct GitOut {
     /// The end of stderr.
     pub stderr: String,
     pub timed_out: bool,
+}
+
+/// What the helper says about itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    pub version: String,
+    pub caps: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+/// What the helper found out about the process on the other end of a hook connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerTask {
+    pub user: Option<String>,
+    pub holders: usize,
+    pub tasks: Vec<TaskRef>,
 }
 
 /// What the helper reported about a spawned process.
@@ -167,8 +184,38 @@ impl Client {
 
     /// The version of the running helper (an older one answers an error: it does not know the question).
     pub fn version(&self) -> io::Result<String> {
+        self.about().map(|a| a.version)
+    }
+
+    /// The helper's version, what it can do and what it wants hostd to audit.
+    pub fn about(&self) -> io::Result<About> {
         match self.call(&Request::Version)?.0 {
-            Response::Version { version } => Ok(version),
+            Response::Version {
+                version,
+                caps,
+                warnings,
+            } => Ok(About {
+                version,
+                caps,
+                warnings,
+            }),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Which tasks hold the loopback connection `peer` made to `local` (#951). Only for a helper whose
+    /// [`About::caps`] has `peer_task`: an older one closes the connection on a request it does not know.
+    pub fn peer_task(&self, peer: SocketAddr, local: SocketAddr) -> io::Result<PeerTask> {
+        match self.call(&Request::PeerTask { peer, local })?.0 {
+            Response::PeerTask {
+                user,
+                holders,
+                tasks,
+            } => Ok(PeerTask {
+                user,
+                holders,
+                tasks,
+            }),
             other => Err(unexpected(other)),
         }
     }

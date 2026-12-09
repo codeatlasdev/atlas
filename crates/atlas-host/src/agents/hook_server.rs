@@ -96,11 +96,11 @@ pub(crate) async fn start(
     *hub.port.lock() = port;
     write_endpoint(dir, port, &token)?;
     tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
+        while let Ok((stream, peer)) = listener.accept().await {
             let (token, hub, mobile, bh) =
                 (token.clone(), hub.clone(), mobile.clone(), crew_hub.clone());
             tokio::spawn(async move {
-                let _ = serve(stream, &hub, &mobile, &token, bh).await;
+                let _ = serve(stream, peer, &hub, &mobile, &token, bh).await;
             });
         }
     });
@@ -109,11 +109,13 @@ pub(crate) async fn start(
 
 async fn serve(
     stream: TcpStream,
+    peer: std::net::SocketAddr,
     hub: &AgentHub,
     mobile: &crate::mobile::Mobile,
     token: &str,
     crew_hub: Option<std::sync::Weak<crate::server::Hub>>,
 ) -> std::io::Result<()> {
+    let local = stream.local_addr()?;
     let (r, mut w) = stream.into_split();
     let mut r = BufReader::new(r);
     let mut line = String::new();
@@ -178,6 +180,17 @@ async fn serve(
             .as_ref()
             .map_or(Verdict::Forbidden, |c| authorize(c, &path, &parsed));
         if verdict == Verdict::Forbidden {
+            ("403 Forbidden", String::new())
+        } else if unbound(
+            caller.as_ref(),
+            crew_hub.as_ref(),
+            &path,
+            &parsed,
+            peer,
+            local,
+        )
+        .await
+        {
             ("403 Forbidden", String::new())
         } else if path.starts_with("/crew/")
             || path.starts_with(crate::crew::triggers::webhook::LEGACY_PREFIX)
@@ -262,6 +275,50 @@ async fn github_webhook(
         &raw,
     )
     .await)
+}
+
+/// Whether a request of an isolated crewmate's token is refused because the process that made it is not the live task its
+/// pane key names (#951): see `crew::hook_binding`. The refusal is audited with its reason. The global token is never
+/// bound (hostd's own agents, the desktop's, a terminal's `atlas hook`).
+async fn unbound(
+    caller: Option<&Caller>,
+    crew_hub: Option<&std::sync::Weak<crate::server::Hub>>,
+    path: &str,
+    body: &Value,
+    peer: std::net::SocketAddr,
+    local: std::net::SocketAddr,
+) -> bool {
+    let Some(Caller::Crewmate(id)) = caller else {
+        return false;
+    };
+    let Some(hub) = crew_hub.and_then(|w| w.upgrade()) else {
+        return false;
+    };
+    let claim = super::hook_auth::claim_of(id, body);
+    match hub
+        .crew
+        .hook_binding
+        .check(&hub, id, claim, peer, local)
+        .await
+    {
+        crate::crew::hook_binding::Verdict::Serve => false,
+        crate::crew::hook_binding::Verdict::Refuse(why) => {
+            hub.crew.audit.record(
+                Some(id),
+                "hook_refused",
+                serde_json::json!({
+                    "code": crate::crew::hook_binding::CODE_REFUSED,
+                    "reason": why,
+                    "route": path,
+                    "claimed": match claim {
+                        super::hook_auth::Claim::Task(t) => Value::String(t.to_string()),
+                        _ => Value::Null,
+                    },
+                }),
+            );
+            true
+        }
+    }
 }
 
 /// Who a presented token is: the global one, a crewmate's own, or nobody (`None`: 401). Compared without
@@ -406,7 +463,12 @@ fn task_of_pane(
     v["pane_key"]
         .as_str()
         .and_then(|p| crate::crew::pane::task_id(p, crewmate_id))
-        .filter(|t| hub.crew.store.task(crewmate_id, t).is_some())
+        .filter(|t| {
+            hub.crew
+                .store
+                .task(crewmate_id, t)
+                .is_some_and(|t| is_live(t.state))
+        })
         .map(str::to_string)
         .ok_or_else(|| {
             (
@@ -415,6 +477,13 @@ fn task_of_pane(
                     .to_string(),
             )
         })
+}
+
+/// Whether a task in `state` may call the agent's tools: its agent runs or waits for an answer. An ended task has none,
+/// so a pane key that names one is a leftover's (#951), on every platform.
+pub(crate) fn is_live(state: crate::crew::store::TaskState) -> bool {
+    use crate::crew::store::TaskState::{Running, WaitingAction};
+    matches!(state, Running | WaitingAction)
 }
 
 /// `200` with the tool's answer, or `422 {"error": …}` with what the agent must read.

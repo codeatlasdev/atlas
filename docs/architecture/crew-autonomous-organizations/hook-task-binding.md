@@ -4,9 +4,9 @@ Design note for [#951](https://github.com/codeatlasdev/atlas/issues/951), follow
 
 ## Decision
 
-- **The caller is identified by the kernel, not by a secret.** For an isolated crewmate, hostd asks the spawn helper which task the process on the other end of a hook connection works for. The helper knows: it started that process, in a session it numbered and labelled with the task (`SpawnReq.task`). A hook request is served only when the pane key in its body names that task.
+- **The caller is identified by the kernel, not by a secret.** For an isolated crewmate, hostd asks the spawn helper which task the process on the other end of a hook connection works for. The helper knows: it started that task's agent and labelled it (`SpawnReq.task`); a process belongs to the task whose live agent it **descends from** (its parent chain reaches that agent). A hook request is served only when the pane key in its body names that task.
 - **No new token, no new transport.** The hook port, the crewmate's token, `ATLAS_PANE_KEY`, `hook-endpoint.env`, the omp approval extension, the MCP server and `atlas hook` stay as they are. Nothing in an engine's hook configuration changes, so nothing has to be migrated or re-registered.
-- **An ended task has no live session**, so what it left behind is refused without any revocation step, whether the leftover keeps the old pane key or forges a sibling's.
+- **An ended task has no live agent**, so what it left behind (its parent died, init adopted it) descends from nothing and is refused without any revocation step, whether the leftover keeps the old pane key or forges a sibling's.
 - **Everywhere, hostd also refuses a pane whose task is not live** (`Running` or `WaitingAction`). That part needs no kernel and holds on every platform.
 - **Honest limit.** A same-user sibling that can `ptrace` another task's process *is* that process. The binding relies on Yama `ptrace_scope >= 1` (Ubuntu 24.04's default; VM 110 reports `1`); `atlas crew status` reports the value and says when it is `0`. The real wall between tasks is one Linux user per task, which this note rejects as too costly (below).
 
@@ -52,13 +52,13 @@ What the attacker has, same uid as the victim: the token of the crewmate (it is 
 
 ## Chosen design
 
-### The helper learns a task per session
+### The helper learns a task per agent
 
-`SpawnReq` gains `task: Option<String>` (`#[serde(default)]`, absent from an older hostd). The helper validates it (one plain name, `[A-Za-z0-9._-]{1,64}`; it is never a path) and keeps it in the session's `Entry`. `launch::wire_req` and `pty::spawn_isolated` fill it from the pane key (`pane::task_id`). Spawns that belong to no task (an engine's login terminal, a summary turn without a task, `Git`) carry none and can never hold a bound call.
+`SpawnReq` gains `task: Option<String>` (`#[serde(default)]`, absent from an older hostd). The helper validates it (one plain name, `[A-Za-z0-9._-]{1,64}`; it is never a path) and records `{pid, start time, user, task}` of the process it spawned. `launch::wire_req` and `pty::spawn_isolated` fill it from `ATLAS_PANE_KEY` of the spawn's environment (`pane::task_of_env`). Spawns that belong to no task (an engine's login terminal, `Git`) carry none and can never hold a bound call.
 
 ### The helper answers who is on a connection
 
-`Request::PeerTask { peer: SocketAddr, local: SocketAddr }` (the two ends of the accepted TCP connection as hostd sees it) and `Response::PeerTask { user: Option<String>, tasks: Vec<String> }`:
+`Request::PeerTask { peer, local }` (the two ends of the accepted TCP connection as hostd sees it) and `Response::PeerTask { user, holders, tasks }`. hostd sends it only to a helper whose `Version` reply lists `peer_task` in `caps`:
 
 1. Take the row of the TCP table whose local address is `peer` and remote address `local`. It gives the **uid** and the socket **inode**. The table is read through `/proc/<pid>/net/tcp{,6}` of a live session of that uid, not through the helper's own `/proc/net/tcp`: today that is the same table, and if the crewmate gets a network namespace (#968) it is the right one.
 2. Name the user of the uid; refuse (`user: None`) a uid that is not a provisioned `atlas-cm-*` user.

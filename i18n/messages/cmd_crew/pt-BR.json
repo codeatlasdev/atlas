@@ -101,6 +101,7 @@
 	"cmd_crew_helper_behind": "{helper} {version} (mais antigo que o hostd {hostd}: rode `{command}` para atualizar)",
 	"cmd_crew_helper_old": "{helper} é mais antigo que o hostd {hostd} e não informa a versão (rode `{command}` para atualizar)",
 	"cmd_crew_helpers_current": "helper de spawn e serviço de provisionamento {version} (atualizados)",
+	"cmd_crew_hook_binding_ptrace": "kernel.yama.ptrace_scope é 0 neste servidor: uma tarefa pode se anexar a outra tarefa do mesmo crewmate, então as chamadas de hook só ficam presas à sua tarefa até onde o kernel as separa. Defina como 1 (sysctl kernel.yama.ptrace_scope=1).",
 	"cmd_crew_host_download_failed": "O host não conseguiu baixar o atlas {version} ({reason}); baixando aqui e enviando por SSH",
 	"cmd_crew_hostd_version_mismatch": "O hostd responde como {got}, não como {want}: um processo anterior à atualização ainda pode estar com o socket aberto",
 	"cmd_crew_import_failed": "Não foi possível importar em {target}: {reason}",

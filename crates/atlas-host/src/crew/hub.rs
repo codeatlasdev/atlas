@@ -93,6 +93,8 @@ pub(crate) struct CrewHub {
     pub(crate) notifier: super::notify::Notifier,
     /// The dev environment of each running task whose repository has a profile (`devenv`).
     pub(crate) devenv: super::devenv::Devenv,
+    /// Whether the spawn helper can say which task a hook connection belongs to (`hook_binding`, #951).
+    pub(crate) hook_binding: super::hook_binding::Binder,
     /// The counters of today per crewmate and the wall time of running tasks (`budget`).
     pub(crate) budget: super::budget::Ledger,
     /// The wake-up of each task that waits for a task it delegated (`delegation`, `runner::delegated`).
@@ -145,6 +147,7 @@ impl CrewHub {
             egress: super::egress::Last::default(),
             notifier: Default::default(),
             devenv: Default::default(),
+            hook_binding: Default::default(),
             budget: Default::default(),
             delegations: Default::default(),
             delegation_book: Default::default(),

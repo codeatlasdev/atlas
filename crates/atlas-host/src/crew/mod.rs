@@ -50,6 +50,7 @@ pub(crate) mod events;
 pub(crate) mod github;
 pub(crate) mod gitrun;
 pub(crate) mod handlers;
+pub(crate) mod hook_binding;
 pub(crate) mod journal;
 pub(crate) mod leftovers;
 pub(crate) use handlers::groups;

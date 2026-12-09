@@ -611,6 +611,7 @@ mod tests {
             mode,
             cols: 100,
             rows: 30,
+            task: None,
         }
     }
 

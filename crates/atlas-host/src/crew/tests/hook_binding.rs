@@ -1,0 +1,428 @@
+//! A hook call is the task that makes it (issue #951), over a real hook server, a real spawn helper and real processes
+//! (`spawn::testing`): the calls of an isolated crewmate's token are served only for the live task that holds the
+//! connection. The kernel's table is Linux's, so the tests that need it are `cfg(target_os = "linux")`; the ones about a
+//! helper that cannot say run everywhere.
+
+use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use super::fixture::daemon_with;
+use super::isolation::{create, post};
+#[cfg(target_os = "linux")]
+use super::isolation::{slug_dir, user_of};
+#[cfg(target_os = "linux")]
+use crate::crew::spawn::protocol::{Mode, SpawnReq};
+use crate::crew::spawn::testing::Rig;
+
+/// What an agent's tool does: POST `$BODY` to `$URL` of the hook server on `$PORT` with `$TOKEN`, and say the status.
+#[cfg(target_os = "linux")]
+const POST: &str = r#"import os,socket
+b=os.environ["BODY"].encode()
+s=socket.create_connection(("127.0.0.1",int(os.environ["PORT"])))
+s.sendall(("POST %s HTTP/1.1\r\nX-Atlas-Hook-Token: %s\r\nContent-Length: %d\r\n\r\n"%(os.environ["URL"],os.environ["TOKEN"],len(b))).encode()+b)
+r=b""
+while True:
+    c=s.recv(4096)
+    if not c: break
+    r+=c
+"#;
+
+#[cfg(target_os = "linux")]
+fn spawn_req(r: &Rig, id: &str, task: &str, env: &[(&str, &str)]) -> SpawnReq {
+    SpawnReq {
+        user: user_of(id),
+        argv: vec!["claude".into()],
+        env: env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        cwd: slug_dir(r, id).join("work").to_string_lossy().into_owned(),
+        mode: Mode::Pipe,
+        cols: 80,
+        rows: 24,
+        task: Some(task.into()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn call_env<'a>(
+    port: &'a str,
+    token: &'a str,
+    path: &'a str,
+    body: &'a str,
+) -> [(&'static str, &'a str); 4] {
+    [
+        ("PORT", port),
+        ("TOKEN", token),
+        ("URL", path),
+        ("BODY", body),
+    ]
+}
+
+/// POST as a process of task `task` of crewmate `id`, started through the helper with that label as an agent of the
+/// task is; the status line's code.
+#[cfg(target_os = "linux")]
+async fn post_as_task(
+    r: &Rig,
+    id: &str,
+    task: &str,
+    (port, token): (&str, &str),
+    path: &str,
+    body: &Value,
+) -> u16 {
+    let py = python3().expect("these tests start their agents with python3");
+    r.engine(
+        "claude",
+        &format!("exec {py} -c '{POST}print(r.split()[1].decode())'"),
+    );
+    let body = body.to_string();
+    let q = spawn_req(r, id, task, &call_env(port, token, path, &body));
+    let c = r.client.clone();
+    tokio::task::spawn_blocking(move || {
+        use std::io::Read;
+        let (sp, fd) = c.spawn(&q).unwrap();
+        let mut out = String::new();
+        std::fs::File::from(fd).read_to_string(&mut out).ok();
+        c.wait_exit(sp.session);
+        out.trim()
+            .parse()
+            .unwrap_or_else(|_| panic!("no status: {out:?}"))
+    })
+    .await
+    .unwrap()
+}
+
+/// A call the crewmate's own token is accepted for, made as its agent makes it: from a live task of the crewmate. On
+/// Linux the process is started through the helper with the task's label; elsewhere the helper cannot bind and a call
+/// from anywhere is the same.
+pub(super) async fn post_from_task(
+    r: &Rig,
+    id: &str,
+    task: &str,
+    (port, token): (&str, &str),
+    path: &str,
+    body: &Value,
+) -> u16 {
+    #[cfg(target_os = "linux")]
+    {
+        post_as_task(r, id, task, (port, token), path, body).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (r, id, task);
+        post(port, token, path, body).await
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn python3() -> Option<String> {
+    crate::crew::spawn::testing::tool("python3")
+}
+
+async fn hook_of(hostd: &Path, id: &str) -> (String, String) {
+    let store = crate::crew::store::CrewStore::new(hostd);
+    let token = store.ensure_hook_token(id).unwrap();
+    let endpoint = std::fs::read_to_string(hostd.join("desktop/hook-endpoint.env")).unwrap();
+    let port = endpoint
+        .lines()
+        .find_map(|l| l.strip_prefix("ATLAS_HOOK_PORT="))
+        .unwrap()
+        .to_string();
+    (port, token)
+}
+
+async fn audit(client: &crate::HostClient, id: Option<&str>, kind: &str) -> Vec<Value> {
+    let (method, params) = match id {
+        Some(id) => (
+            "crewmate_audit",
+            json!({"id": id, "kind": kind, "limit": 100}),
+        ),
+        None => ("crew_audit", json!({"kind": kind, "limit": 100})),
+    };
+    let v = client.call(method, params).await.unwrap();
+    v["entries"].as_array().unwrap().clone()
+}
+
+fn reasons(entries: &[Value]) -> Vec<String> {
+    entries
+        .iter()
+        .filter_map(|e| e["reason"].as_str().map(str::to_string))
+        .collect()
+}
+
+// The sibling case. Two live tasks of one crewmate share its user and its token; a request that names the other's
+// pane is refused, the same process naming its own is served, and a process that is no task's is refused.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_cannot_act_as_its_sibling_and_its_own_calls_are_served() {
+    if python3().is_none() {
+        return;
+    }
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(r.setup())).await;
+    let (a, b) = (create(&client, "A").await, create(&client, "B").await);
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let tok = (port.as_str(), ta.as_str());
+    let ev = |t: &str| json!({"pane_key": format!("crew:{a}:{t}"), "payload": {"event": "agent_end", "text": "x"}});
+
+    // Legit: each task as itself, on the hook route and on a route with no pane.
+    assert_eq!(
+        post_as_task(&r, &a, "t1", tok, "/hook/claude", &ev("t1")).await,
+        204
+    );
+    assert_eq!(
+        post_as_task(&r, &a, "t2", tok, "/hook/claude", &ev("t2")).await,
+        204
+    );
+    assert_eq!(
+        post_as_task(
+            &r,
+            &a,
+            "t1",
+            tok,
+            &format!("/crew/{a}/set_profile"),
+            &json!({"name": "Ana"})
+        )
+        .await,
+        204
+    );
+    // The sibling: t2 names t1's pane, on the event route and on the approval route.
+    assert_eq!(
+        post_as_task(&r, &a, "t2", tok, "/hook/claude", &ev("t1")).await,
+        403
+    );
+    assert_eq!(
+        post_as_task(&r, &a, "t2", tok, "/hook/omp/decision", &ev("t1")).await,
+        403
+    );
+    // A pane that names no plain task is refused too, even from a live task.
+    let odd = json!({"pane_key": format!("crew:{a}:../x"), "payload": {}});
+    assert_eq!(
+        post_as_task(&r, &a, "t1", tok, "/hook/claude", &odd).await,
+        403
+    );
+    // A process that is no task's: this test's own, holding a connection to the hook port.
+    assert_eq!(post(&port, &ta, "/hook/claude", &ev("t1")).await, 403);
+    // Another crewmate's process holding A's token is not A's task.
+    assert_eq!(
+        post_as_task(&r, &b, "t1", tok, "/hook/claude", &ev("t1")).await,
+        403
+    );
+
+    let refused = reasons(&audit(&client, Some(&a), "hook_refused").await);
+    for code in [
+        "other_task",
+        "malformed_claim",
+        "no_live_task",
+        "other_crewmate",
+    ] {
+        assert!(
+            refused.iter().any(|c| c == code),
+            "{code} not in {refused:?}"
+        );
+    }
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// The leftover case. A job a task started in a session of its own survives the end of the task and still holds the
+// crewmate's token: once the task's agent is gone it is refused, with the task's own pane key.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn what_an_ended_task_left_behind_is_refused_with_its_own_pane_key() {
+    let (Some(py), Some(setsid)) = (python3(), crate::crew::spawn::testing::tool("setsid")) else {
+        return;
+    };
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(r.setup())).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let (ready, go, out) = (
+        tmp.path().join("ready"),
+        tmp.path().join("go"),
+        tmp.path().join("out"),
+    );
+    // The leftover waits for `go`, then posts as task t1 and writes the status.
+    let wait_then_post = format!(
+        "import os,time\nopen(os.environ[\"READY\"],\"w\").write(\"1\")\nwhile not os.path.exists(os.environ[\"GO\"]): time.sleep(0.05)\n{POST}open(os.environ[\"OUT\"],\"w\").write(r.split()[1].decode())"
+    );
+    r.engine(
+        "claude",
+        &format!("{setsid} {py} -c '{wait_then_post}' &\nwait"),
+    );
+    let body =
+        json!({"pane_key": format!("crew:{a}:t1"), "payload": {"event": "agent_end", "text": "x"}})
+            .to_string();
+    let (ready_s, go_s, out_s) = (
+        ready.to_string_lossy().into_owned(),
+        go.to_string_lossy().into_owned(),
+        out.to_string_lossy().into_owned(),
+    );
+    let mut env = call_env(&port, &ta, "/hook/claude", &body).to_vec();
+    env.extend([
+        ("READY", ready_s.as_str()),
+        ("GO", go_s.as_str()),
+        ("OUT", out_s.as_str()),
+    ]);
+    let (sp, _fd) = r.client.spawn(&spawn_req(&r, &a, "t1", &env)).unwrap();
+    let start = Instant::now();
+    while !ready.exists() {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "the job never started"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // The task ends: its process group is killed, the detached job is not in it.
+    r.client
+        .signal(sp.session, atlas_core::sys::SIGKILL)
+        .unwrap();
+    let c = r.client.clone();
+    tokio::task::spawn_blocking(move || c.wait_exit(sp.session))
+        .await
+        .unwrap();
+    std::fs::write(&go, "go").unwrap();
+    let start = Instant::now();
+    let status = loop {
+        if let Ok(s) = std::fs::read_to_string(&out) {
+            break s;
+        }
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "the leftover never answered"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(status, "403");
+    assert_eq!(
+        reasons(&audit(&client, Some(&a), "hook_refused").await),
+        ["no_live_task"]
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+/// A spawn helper on `socket` that answers `Version` with no capabilities and counts every other request.
+fn helper_without_peer_task(socket: &Path) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+    use crate::crew::spawn::protocol::{Request, Response};
+    use crate::crew::spawn::wire;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let others = std::sync::Arc::new(AtomicUsize::new(0));
+    let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+    let n = others.clone();
+    std::thread::spawn(move || {
+        for conn in listener.incoming().flatten() {
+            let n = n.clone();
+            std::thread::spawn(move || {
+                while let Ok(Some(f)) = wire::recv::<Request>(&conn) {
+                    match f.msg {
+                        Request::Version => {
+                            let v = Response::Version {
+                                version: "1.5.0-alpha.28".into(),
+                                caps: vec![],
+                                warnings: vec!["ignoring the session file".into()],
+                            };
+                            if wire::send(&conn, &v, &[]).is_err() {
+                                return;
+                            }
+                        }
+                        // An older helper closes the connection on a request it does not know.
+                        _ => {
+                            n.fetch_add(1, Ordering::SeqCst);
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+    });
+    others
+}
+
+// The upgrade path: a hostd newer than its helper (the helper was not restarted after the update) serves hook calls as
+// before, never sends it a request it does not know, and says so once in the crew audit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_helper_that_does_not_advertise_peer_task_is_served_as_before_and_audited_once() {
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let mut setup = r.setup();
+    setup.socket = tmp.path().join("old-helper.sock");
+    let others = helper_without_peer_task(&setup.socket);
+    let client = daemon_with(&hostd, Some(setup)).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    for _ in 0..2 {
+        // From this test's own process, which is no task's: served, as before the binding existed.
+        assert_eq!(
+            post(
+                &port,
+                &ta,
+                &format!("/crew/{a}/set_profile"),
+                &json!({"name": "Ana"})
+            )
+            .await,
+            204
+        );
+    }
+    assert_eq!(
+        others.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "PeerTask was sent to a helper that lacks it"
+    );
+    let off = audit(&client, None, "hook_binding_off").await;
+    assert_eq!(off.len(), 1, "{off:?}");
+    assert_eq!(off[0]["code"], "crew.hook_binding.off");
+    assert_eq!(off[0]["helper_version"], "1.5.0-alpha.28");
+    // What the helper asked hostd to say about itself is on record too.
+    assert!(
+        !audit(&client, None, "hook_binding_warning")
+            .await
+            .is_empty()
+    );
+    assert!(audit(&client, Some(&a), "hook_refused").await.is_empty());
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// Fail closed: any other failure to ask (the helper is down) refuses the request, with the reason on record. Nothing is
+// served on the strength of a pane key alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_helper_that_cannot_be_asked_refuses_the_call_and_says_why() {
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let mut setup = r.setup();
+    setup.socket = tmp.path().join("nobody-listens.sock");
+    let client = daemon_with(&hostd, Some(setup)).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    assert_eq!(
+        post(
+            &port,
+            &ta,
+            &format!("/crew/{a}/set_profile"),
+            &json!({"name": "Ana"})
+        )
+        .await,
+        403
+    );
+    let refused = reasons(&audit(&client, Some(&a), "hook_refused").await);
+    assert!(
+        refused.iter().all(|c| c.starts_with("helper_error")) && !refused.is_empty(),
+        "{refused:?}"
+    );
+    // The global token is never bound: hostd's own agents and the desktop's keep working.
+    let endpoint = std::fs::read_to_string(hostd.join("desktop/hook-endpoint.env")).unwrap();
+    let global = endpoint
+        .lines()
+        .find_map(|l| l.strip_prefix("ATLAS_HOOK_TOKEN="))
+        .unwrap();
+    let ev = json!({"pane_key": "p1", "payload": {"event": "agent_end", "text": "x"}});
+    assert_eq!(post(&port, global, "/hook/claude", &ev).await, 204);
+    client.call("shutdown", json!({})).await.ok();
+}

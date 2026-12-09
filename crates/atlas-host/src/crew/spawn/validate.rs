@@ -75,6 +75,8 @@ pub enum Refused {
     BadEnv(String),
     BadSignal(i32),
     BadSize,
+    BadTask,
+    BadPeer,
     TooLarge,
 }
 
@@ -89,6 +91,12 @@ impl fmt::Display for Refused {
             Self::BadEnv(k) => write!(f, "environment variable not allowed: {k:?}"),
             Self::BadSignal(s) => write!(f, "signal not allowed: {s}"),
             Self::BadSize => f.write_str("terminal size out of range"),
+            Self::BadTask => {
+                f.write_str("a task label is 1 to 64 letters, digits, `-`, `_` or `.`")
+            }
+            Self::BadPeer => {
+                f.write_str("a hook connection is between two IPv4 loopback addresses")
+            }
             Self::TooLarge => f.write_str("message too large"),
         }
     }
@@ -154,12 +162,26 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
             slug_of(user).map(|_| ())
         }
         Request::Git(g) => check_git_in(root, g),
+        Request::PeerTask { peer, local } => (peer.ip().is_loopback()
+            && peer.is_ipv4()
+            && local.ip().is_loopback()
+            && local.is_ipv4())
+        .then_some(())
+        .ok_or(Refused::BadPeer),
         Request::Wait { .. }
         | Request::Cwd { .. }
         | Request::MemoryCap
         | Request::Version
         | Request::SetMemoryCap { .. } => Ok(()),
     }
+}
+
+/// A task id as the helper takes it: it is only ever a label (kept in memory and in a JSON file, never a path), but it
+/// is bounded and plain all the same.
+pub fn is_task_label(t: &str) -> bool {
+    (1..=64).contains(&t.len())
+        && t.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 /// The rules for one spawn request (also what [`check`] runs for `Request::Spawn`).
@@ -174,6 +196,11 @@ pub fn check_spawn_in(root: &str, capture: &str, s: &SpawnReq) -> Result<(), Ref
     check_runner_env(s, capture)?;
     check_cwd(&s.cwd, &dir)?;
     check_env(s)?;
+    if let Some(t) = &s.task
+        && !is_task_label(t)
+    {
+        return Err(Refused::BadTask);
+    }
     if s.cols == 0 || s.rows == 0 || s.cols > MAX_DIM || s.rows > MAX_DIM {
         return Err(Refused::BadSize);
     }
@@ -369,6 +396,7 @@ mod tests {
             mode: Mode::Pty,
             cols: 120,
             rows: 40,
+            task: None,
         }
     }
 

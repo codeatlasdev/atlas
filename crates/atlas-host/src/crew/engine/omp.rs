@@ -93,6 +93,16 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // `ask_user`), as claude, codex and opencode get it.
     let package = write_package(ctx.crewmate_dir, &ctx.mcp_server())?;
     cmd.arg("--extension").arg(&package);
+    // The atlas MCP server stays a child of this omp (#951): omp hosts MCP servers in a per-user daemon, shared by
+    // every omp of the user, which outlives the task and has no task above it. hostd binds a hook call to the task its
+    // process descends from, so a daemon's server would be refused (and, shared, would carry another task's pane key).
+    let overlay = write_overlay(ctx.crewmate_dir)?;
+    let files = match cmd.env.get(OVERLAY_ENV) {
+        Some(own) => std::env::join_paths(std::env::split_paths(own).chain([overlay]))
+            .map_err(|e| format!("omp config overlay: {e}"))?,
+        None => overlay.into_os_string(),
+    };
+    cmd.env(OVERLAY_ENV, files.to_string_lossy());
     // Only the server of that package: omp discovers the user's and the project's MCP servers too, and `atlas setup`
     // writes `atlas mcp` there, the project tools no profile decides. An omp older than the flag runs without it (the
     // runner decided before the turn whether this task may: `runner::exclusive`).
@@ -315,6 +325,19 @@ fn write_package(
     Ok(dir)
 }
 
+/// The env var of omp that names extra `config.yml`-style files overlaid on its settings for one run.
+const OVERLAY_ENV: &str = "PI_CONFIG_FILES";
+
+/// `<crewmate_dir>/omp-overlay.yml`: the settings of a task's omp that hostd decides ([`write_package`]'s sibling).
+/// `mcp.shared: false` keeps the MCP servers private to this omp, not hosted by its per-user daemon.
+fn write_overlay(crewmate_dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let path = crewmate_dir.join("omp-overlay.yml");
+    // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
+    std::fs::write(&path, "mcp:\n  shared: false\n")
+        .map_err(|e| format!("omp config overlay: {e}"))?;
+    Ok(path)
+}
+
 /// The folder of the extension package inside the crewmate's dir.
 const PACKAGE: &str = "omp-atlas";
 
@@ -481,6 +504,17 @@ mod tests {
         r#"{"type":"response","id":"g","data":{"sessionFile":"/s.jsonl"}}"#,
         "\n",
     );
+
+    // #951: hostd binds a hook call to the task its process descends from. omp hosts MCP servers in a per-user daemon
+    // (shared by default), outside any task: the overlay keeps `atlas mcp` a child of the task's own omp.
+    #[test]
+    fn the_overlay_keeps_the_mcp_servers_private_to_the_task_omp() {
+        let d = tempfile::tempdir().unwrap();
+        let path = write_overlay(d.path()).unwrap();
+        let yml: serde_json::Value =
+            serde_norway::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(yml["mcp"]["shared"], false, "{yml}");
+    }
 
     #[tokio::test]
     async fn the_rpc_stream_reports_every_finished_tool_with_its_output() {

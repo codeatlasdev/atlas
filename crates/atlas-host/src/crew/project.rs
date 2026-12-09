@@ -350,28 +350,9 @@ pub async fn start_task(
     let prefix = format!("crew/{}/leftover-", t.crewmate_id);
     let wanted = format!("{prefix}{}", ref_part(t.previous.unwrap_or(t.task_id)));
     let mut kept = vec![];
-    let dirty = !g.out(&["status", "--porcelain"], false).await?.is_empty();
-    if dirty || g.has_unpushed("HEAD", None).await {
-        let name = g.free_branch(&wanted).await?;
-        g.out(&["checkout", "-q", "-b", &name], false).await?;
-        if dirty {
-            g.out(&["add", "-A"], false).await?;
-            g.out(
-                &[
-                    "commit",
-                    "-q",
-                    "--no-verify",
-                    "--no-gpg-sign",
-                    "-m",
-                    // i18n-ignore: git commit message, machine output
-                    "Atlas crew: what the previous task left in the work tree",
-                ],
-                false,
-            )
-            .await?;
-        }
-        kept.push(name);
-    }
+    // i18n-ignore: git commit message, machine output
+    let msg = "Atlas crew: what the previous task left in the work tree";
+    kept.extend(g.keep_what_is_left(&wanted, msg).await?);
     let local_ref = format!("refs/heads/{local}");
     if g.has_ref(&local_ref).await && g.has_unpushed(&local_ref, Some(&prefix)).await {
         let name = g.free_branch(&wanted).await?;
@@ -444,34 +425,11 @@ pub async fn remove_task_tree(
     let lock = checkout_lock(main);
     let _one_at_a_time = lock.lock().await;
     let g = Tree { git, work: tree };
-    let mut kept = None;
-    let dirty = !g.out(&["status", "--porcelain"], false).await?.is_empty();
-    if dirty || g.has_unpushed("HEAD", None).await {
-        let name = g
-            .free_branch(&format!(
-                "crew/{crewmate_id}/leftover-{}",
-                ref_part(task_id)
-            ))
-            .await?;
-        g.out(&["checkout", "-q", "-b", &name], false).await?;
-        if dirty {
-            g.out(&["add", "-A"], false).await?;
-            g.out(
-                &[
-                    "commit",
-                    "-q",
-                    "--no-verify",
-                    "--no-gpg-sign",
-                    "-m",
-                    // i18n-ignore: git commit message, machine output
-                    "Atlas crew: what the task left in its work tree",
-                ],
-                false,
-            )
-            .await?;
-        }
-        kept = Some(name);
-    }
+    let wanted = format!("crew/{crewmate_id}/leftover-{}", ref_part(task_id));
+    // i18n-ignore: git commit message, machine output
+    let kept = g
+        .keep_what_is_left(&wanted, "Atlas crew: what the task left in its work tree")
+        .await?;
     let tree_str = tree.to_string_lossy().into_owned();
     git_out(
         git,
@@ -539,6 +497,49 @@ impl Tree<'_> {
         self.out(&args, false)
             .await
             .is_ok_and(|out| !out.is_empty())
+    }
+
+    /// What the tree holds that no remote has: edits and new files, and commits. Each goes on a new branch `wanted` (or
+    /// `wanted-2`, ...) first, the files in one commit by `message`; the branch's name is returned. Nothing to keep (a
+    /// tree whose `status` lists entries that `add -A` resolves to no change, as a freshly cloned one can) makes no
+    /// branch and no commit: a commit with nothing staged fails and would fail the task that is starting.
+    async fn keep_what_is_left(
+        &self,
+        wanted: &str,
+        message: &str,
+    ) -> Result<Option<String>, String> {
+        let dirty = !self
+            .out(&["status", "--porcelain"], false)
+            .await?
+            .is_empty();
+        if dirty {
+            self.out(&["add", "-A"], false).await?;
+        }
+        let staged = dirty
+            && !self
+                .out(&["diff", "--cached", "--name-only"], false)
+                .await?
+                .is_empty();
+        if !staged && !self.has_unpushed("HEAD", None).await {
+            return Ok(None);
+        }
+        let name = self.free_branch(wanted).await?;
+        self.out(&["checkout", "-q", "-b", &name], false).await?;
+        if staged {
+            self.out(
+                &[
+                    "commit",
+                    "-q",
+                    "--no-verify",
+                    "--no-gpg-sign",
+                    "-m",
+                    message,
+                ],
+                false,
+            )
+            .await?;
+        }
+        Ok(Some(name))
     }
 
     /// `wanted`, or `wanted-2`, `wanted-3`, ... : the first local branch name that is free.
@@ -1221,6 +1222,110 @@ mod tests {
         // A tree that is already clean and on its base keeps nothing.
         let again = start_task(&w, &git, None, &start).await.unwrap();
         assert!(again.is_empty(), "{again:?}");
+    }
+
+    // #973: the first task of an isolated crewmate failed with "nothing to commit": `status` listed an entry (here an
+    // index entry for a file that is gone: what a clone whose checkout did not finish leaves), `add -A` resolved it to
+    // no change, and the commit of the leftover branch failed. Nothing to keep makes no branch and the task starts.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_status_entry_that_is_no_change_makes_no_leftover_branch_and_the_task_starts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6c";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "first",
+            previous: None,
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: None,
+        };
+        // A crewmate that never ran a task (a delegation's first task) starts as it is.
+        assert!(start_task(&w, &git, None, &start).await.unwrap().is_empty());
+
+        std::fs::write(w.join("ghost.txt"), "x\n").unwrap();
+        sh(&w, &["add", "-N", "ghost.txt"]);
+        std::fs::remove_file(w.join("ghost.txt")).unwrap();
+        assert_ne!(git_out(&w, &["status", "--porcelain"]).trim(), "");
+
+        let kept = start_task(&w, &git, None, &start).await.unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
+        assert_eq!(
+            git_out(&w, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+            "main"
+        );
+        assert_eq!(git_out(&w, &["status", "--porcelain"]).trim(), "");
+        assert_eq!(
+            git_out(&w, &["branch", "--list", "crew/*"]).trim(),
+            "",
+            "no leftover branch"
+        );
+    }
+
+    // #973: a commit no remote has is kept on a leftover branch, which is that commit: no empty commit on top of it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_unpushed_commit_alone_is_kept_on_a_leftover_branch_without_a_commit_of_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let url = remote_repo(tmp.path());
+        let rig = crate::crew::spawn::testing::rig();
+        let setup = rig.setup();
+        let id = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6d";
+        let iso = setup.of(id).unwrap();
+        let git = Git::crewmate(&setup.socket, iso.user.clone());
+        let p = ProjectRef::Git {
+            url,
+            branch: Some("main".into()),
+        };
+        let w = prepare(&p, id, &tmp.path().join("hostd"), Some(iso.clone()), &git)
+            .await
+            .unwrap();
+        std::fs::write(w.join("done.txt"), "x\n").unwrap();
+        sh(&w, &["add", "done.txt"]);
+        sh(
+            &w,
+            &[
+                "-c",
+                "user.name=a",
+                "-c",
+                "user.email=a@a",
+                "commit",
+                "-q",
+                "-m",
+                "agent's own commit",
+            ],
+        );
+        let tip = git_out(&w, &["rev-parse", "HEAD"]).trim().to_string();
+        let start = TaskStart {
+            crewmate_id: id,
+            task_id: "second",
+            previous: Some("first"),
+            branch: Some("main"),
+            pr_branch: None,
+            resume: false,
+            task_branch: None,
+        };
+        let kept = start_task(&w, &git, None, &start).await.unwrap();
+        let leftover = format!("crew/{id}/leftover-first");
+        assert_eq!(kept, vec![leftover.clone()]);
+        assert_eq!(git_out(&w, &["rev-parse", &leftover]).trim(), tip);
+        assert_eq!(
+            git_out(&w, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
+            "main"
+        );
     }
 
     // #835: the task's own branch (`atlas/<id>/task-<task>/<base>`) is deleted when its worktree is released, also for a

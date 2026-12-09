@@ -325,7 +325,7 @@ impl Hub {
     /// Queue `line` on connection `id`. A connection that asked for `crew_sync` and is refused (over its cap) is
     /// remembered; once it has room it is told to read again (`crew_resync`), before anything else it is sent.
     fn push_to(&self, id: u64, tx: &Out, line: &str, synced: bool) {
-        if synced && tx.pending() < crate::pty::OUT_CAP / 4 && self.lost.lock().remove(&id) {
+        if synced && tx.pending() < tx.cap() / 4 && self.lost.lock().remove(&id) {
             let _ = tx.force(crate::crew::events::resync("slow_client", None));
         }
         if tx.send(line.to_string()).is_err() && synced && self.lost.lock().insert(id) {
@@ -345,7 +345,7 @@ impl Hub {
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                 let tx = hub.subscribers.lock().get(&id).cloned();
                 let Some(tx) = tx else { return };
-                if tx.pending() < crate::pty::OUT_CAP / 4 {
+                if tx.pending() < tx.cap() / 4 {
                     if hub.lost.lock().remove(&id) {
                         let _ = tx.force(crate::crew::events::resync("slow_client", None));
                     }
@@ -372,9 +372,7 @@ impl Hub {
     pub(crate) fn broadcast_text(&self, cap: &str, line: String) {
         let wants = self.wants.lock();
         for (id, tx) in self.subscribers.lock().iter() {
-            if wants.get(id).is_some_and(|w| w.contains(cap))
-                && tx.pending() < crate::pty::OUT_CAP / 2
-            {
+            if wants.get(id).is_some_and(|w| w.contains(cap)) && tx.pending() < tx.cap() / 2 {
                 let _ = tx.send(line.clone());
             }
         }

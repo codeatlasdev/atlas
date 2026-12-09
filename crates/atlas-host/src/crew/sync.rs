@@ -31,6 +31,8 @@ const MAX_PAGE: usize = 500;
 const MAX_TASKS: usize = 100;
 /// A page stops growing at about this many bytes.
 const PAGE_BYTES: usize = 256 * 1024;
+/// How many of the newest tasks of a watched crewmate come whole when a task was made and the push did not name it.
+const NEWEST: usize = 5;
 /// How many crewmates' tasks a client may ask to have carried whole.
 const MAX_WATCH: usize = 8;
 
@@ -225,6 +227,7 @@ pub(crate) fn read(
     let mut crewmates: BTreeSet<String> = BTreeSet::new();
     let mut tasks: BTreeSet<(String, String)> = BTreeSet::new();
     let mut changed: BTreeSet<String> = BTreeSet::new();
+    let mut newest: BTreeSet<String> = BTreeSet::new();
     let mut groups: BTreeSet<String> = BTreeSet::new();
     let mut crew = false;
     let mut last = from;
@@ -248,6 +251,11 @@ pub(crate) fn read(
             Key::Task(c, t) if watched.contains(c.as_str()) && tasks.len() < MAX_TASKS => {
                 tasks.insert((c.clone(), t.clone()));
             }
+            // A task was made or queued and the push did not name it: it is among the newest, which a watched crewmate
+            // gets whole.
+            Key::Tasks(c) if watched.contains(c.as_str()) => {
+                newest.insert(c.clone());
+            }
             Key::Task(c, _) | Key::Tasks(c) => {
                 changed.insert(c.clone());
             }
@@ -259,6 +267,13 @@ pub(crate) fn read(
         last = *rev;
     }
 
+    for c in &newest {
+        for t in hub.crew.store.read_tasks(c, NEWEST) {
+            if tasks.len() < MAX_TASKS {
+                tasks.insert((c.clone(), t.id));
+            }
+        }
+    }
     let mut rows = vec![];
     let mut removed = vec![];
     for id in &crewmates {

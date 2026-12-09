@@ -55,13 +55,6 @@ async fn headless_claude(dir: &Path, head: usize) -> (HostClient, String) {
     (client, id)
 }
 
-fn texts(evs: &[Value], task: &str) -> Vec<Value> {
-    evs.iter()
-        .filter(|e| e["ev"] == "crew_text" && e["task_id"] == task)
-        .cloned()
-        .collect()
-}
-
 /// Every `crew_text` of `task` that arrives, until one ends its message.
 async fn chunks_until_end(events: &mut Receiver<HostEvent>, task: &str) -> Vec<Value> {
     let mut out = vec![];
@@ -105,6 +98,7 @@ fn assert_contiguous(chunks: &[Value]) {
 async fn a_reply_streams_chunk_by_chunk_to_the_clients_that_asked() {
     let _bin_lock = lock_agent_bin().await;
     let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("release"), "").unwrap();
     let (client, id) = headless_claude(tmp.path(), 1 << 20).await;
     let old = HostClient::connect_dir(&tmp.path().join("hostd"), "test")
         .await
@@ -188,7 +182,7 @@ async fn a_secret_the_engine_writes_never_reaches_a_chunk_however_its_deltas_spl
     client
         .call(
             "crewmate_secret_set",
-            json!({"id": id, "name": "COUNT_KEY", "value": SECRET}),
+            json!({"id": id, "key": "COUNT_KEY", "value": SECRET}),
         )
         .await
         .unwrap();
@@ -381,7 +375,8 @@ async fn crew_sync_answers_snapshot_unchanged_or_only_what_changed() {
         "only the crewmate that changed, not {idle}: {delta}"
     );
     assert_eq!(delta["crewmates"][0]["last"]["state"], "done");
-    assert_eq!(delta["tasks"].as_array().unwrap().len(), 1);
+    // The task that was queued (a push that named none) and the one that ended are one task, whole.
+    assert_eq!(delta["tasks"].as_array().unwrap().len(), 1, "{delta}");
     assert_eq!(delta["tasks"][0]["task"]["id"], task);
     assert_eq!(delta["tasks"][0]["task"]["state"], "done");
     assert_eq!(delta["tasks_changed"], json!([]));
@@ -641,4 +636,156 @@ fn the_text_push_the_clients_read() {
     assert_eq!("ol\u{e1} \u{2713}".chars().count(), 5);
     assert!(lines[3]["end"] == true && lines[0].get("end").is_none());
     fixture("crew_text_chunks.json", &lines, &[]);
+}
+
+// The point of R12 in bytes, on the real wire: what each kind of client receives for one run of 50 tool calls on a
+// crewmate that has 60 finished tasks of its own (30 steps and a long reply each). The clients before this change read
+// the whole task in every push and, on every push, `crewmate_tasks` and `crewmate_list` again (the phone asks for 50
+// tasks, the desktop for 100); a client that asked for `crew_sync` is pushed a slim task and asks what changed. Sizes are
+// the JSON of what arrived (events) and of the `data` of each reply, which is what the NDJSON wire carries. The numbers
+// are printed (`--nocapture`) and go in the pull request.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fifty_call_run_moves_a_fraction_of_the_bytes_to_a_client_that_asked_for_crew_sync() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let script = r#"i=1
+while [ $i -le 50 ]; do
+  printf '{"type":"assistant","message":{"id":"msg_%s","role":"assistant","content":[{"type":"tool_use","id":"toolu_%s","name":"Bash","input":{"command":"cargo test -p atlas-host --lib crew::runner step %s"}}]}}\n' $i $i $i
+  printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_%s","content":"ok","is_error":false}]}}\n' $i
+  sleep 0.03
+  i=$((i+1))
+done
+printf '{"type":"result","subtype":"success","is_error":false,"result":"all fifty passed","session_id":"s1"}\n'"#;
+    let bin = fake_agent(tmp.path(), "claude", script);
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("claude".into(), bin.to_string_lossy().into())));
+    let client = daemon(&dir).await;
+    let id = super::engine_steps::new_crewmate(&client, "claude").await;
+    let hub = hub_of(&dir).await;
+    // The crewmate's history: 60 finished tasks, 30 steps each, a summarized reply.
+    for n in 0..60u64 {
+        let mut t = crate::crew::Task::new(
+            "desktop",
+            format!("task number {n}: review the change and report"),
+        );
+        t.ts = 1_700_000_000 + n;
+        t.state = crate::crew::store::TaskState::Done;
+        t.started_at = Some(t.ts + 1);
+        t.finished_at = Some(t.ts + 90);
+        t.steps = (0..30)
+            .map(|i| crate::crew::store::Step {
+                ts: t.ts + i,
+                text: format!("Bash cargo test -p atlas-host --lib crew::runner step {i}"),
+                group: None,
+            })
+            .collect();
+        t.result = Some("r".repeat(600));
+        t.reply = t.result.clone();
+        t.reply_full = Some("R".repeat(6000));
+        t.summarized = true;
+        hub.crew.store.append_task(&id, &t).unwrap();
+    }
+    let size = |v: &Value| v.to_string().len();
+
+    // Three clients on the same server: a phone and a desktop as they are today, and one that asked for the cursor.
+    let phone = HostClient::connect_dir(&dir, "test").await.unwrap();
+    let desktop = HostClient::connect_dir(&dir, "test").await.unwrap();
+    let synced = HostClient::connect_dir(&dir, "test").await.unwrap();
+    want(&synced, &["crew_sync"]).await;
+    let first = synced.call("crew_sync", json!({})).await.unwrap();
+    let mut cursor = first["cursor"].as_str().unwrap().to_string();
+
+    let (mut phone_ev, mut desktop_ev, mut synced_ev) =
+        (phone.events(), desktop.events(), synced.events());
+    let v = client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "run the tests", "source": "test"}),
+        )
+        .await
+        .unwrap();
+    let task = v["task"]["id"].as_str().unwrap().to_string();
+
+    // The old client: for every push of the task, the whole push, then the two lists again.
+    let old = |client: HostClient,
+               mut ev: Receiver<HostEvent>,
+               limit: u64,
+               id: String,
+               task: String| async move {
+        let (mut bytes, mut pushes) = (0usize, 0usize);
+        let end = tokio::time::timeout(HANG, async {
+            loop {
+                let e = ev.recv().await.expect("events");
+                if e["ev"] != "crewmate_task" || e["crewmate_id"] != id.as_str() {
+                    continue;
+                }
+                pushes += 1;
+                bytes += e.to_string().len();
+                let tasks = client
+                    .call("crewmate_tasks", json!({"id": id, "limit": limit}))
+                    .await
+                    .unwrap();
+                let list = client.call("crewmate_list", json!({})).await.unwrap();
+                bytes += tasks.to_string().len() + list.to_string().len();
+                if e["task"]["id"] == task.as_str() && e["task"]["state"] == "done" {
+                    return;
+                }
+            }
+        })
+        .await;
+        assert!(end.is_ok(), "the run never ended for a client");
+        (bytes, pushes)
+    };
+    let phone_run = tokio::spawn(old(phone.clone(), phone_ev, 50, id.clone(), task.clone()));
+    let desktop_run = tokio::spawn(old(
+        desktop.clone(),
+        desktop_ev,
+        100,
+        id.clone(),
+        task.clone(),
+    ));
+
+    // The new client: a slim push, then what changed after its cursor, the open crewmate's tasks whole.
+    let (mut new_bytes, mut new_pushes) = (size(&first), 0usize);
+    let end = tokio::time::timeout(HANG, async {
+        loop {
+            let e = synced_ev.recv().await.expect("events");
+            if e["ev"] != "crewmate_task" || e["crewmate_id"] != id.as_str() {
+                continue;
+            }
+            new_pushes += 1;
+            new_bytes += e.to_string().len();
+            let d = synced
+                .call("crew_sync", json!({"since": cursor, "watch": [id]}))
+                .await
+                .unwrap();
+            new_bytes += size(&d);
+            cursor = d["cursor"].as_str().unwrap().to_string();
+            if e["task"]["id"] == task.as_str() && e["task"]["state"] == "done" {
+                return;
+            }
+        }
+    })
+    .await;
+    assert!(end.is_ok(), "the run never ended for the synced client");
+    let ((phone_bytes, phone_pushes), (desktop_bytes, desktop_pushes)) =
+        (phone_run.await.unwrap(), desktop_run.await.unwrap());
+
+    // One more `crew_sync` brings the synced client to the end state: nothing is missing.
+    let tail = synced
+        .call("crew_sync", json!({"since": cursor, "watch": [id]}))
+        .await
+        .unwrap();
+    assert_ne!(tail["state"], "snapshot", "{tail}");
+
+    println!(
+        "R12 bench, 50 tool calls, 60 finished tasks of 30 steps:\n  phone before   {phone_bytes:>10} bytes over {phone_pushes} pushes\n  desktop before {desktop_bytes:>10} bytes over {desktop_pushes} pushes\n  crew_sync      {new_bytes:>10} bytes over {new_pushes} pushes"
+    );
+    assert!(
+        new_bytes * 20 < phone_bytes && new_bytes * 20 < desktop_bytes,
+        "the cursor must move at least twenty times fewer bytes: phone {phone_bytes}, desktop {desktop_bytes}, sync {new_bytes}"
+    );
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
+    client.call("shutdown", json!({})).await.ok();
 }

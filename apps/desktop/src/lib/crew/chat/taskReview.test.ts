@@ -23,13 +23,13 @@ const notRun = JSON.parse(
 // (the Rust serializer's: `crew::tests::devenv`).
 const gateRunning = JSON.parse(
 	readFileSync(
-		join(import.meta.dir, "../../../../../mobile/test/fixtures/crewmate_task_review_gate_running.json"),
+		join(import.meta.dir, "../../../../../../testdata/crew/crewmate_task_review_gate_running.json"),
 		"utf8",
 	),
 );
 const gateFilled = JSON.parse(
 	readFileSync(
-		join(import.meta.dir, "../../../../../mobile/test/fixtures/crewmate_task_review_gate_filled.json"),
+		join(import.meta.dir, "../../../../../../testdata/crew/crewmate_task_review_gate_filled.json"),
 		"utf8",
 	),
 );

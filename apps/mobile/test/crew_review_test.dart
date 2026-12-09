@@ -114,7 +114,7 @@ void main() {
     t,
   ) async {
     CrewmateTask load(String name) => CrewmateTask.fromJson(
-      jsonDecode(File('test/fixtures/$name').readAsStringSync())
+      jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
           as Map<String, dynamic>,
     );
     final running = load('crewmate_task_review_gate_running.json').review!;

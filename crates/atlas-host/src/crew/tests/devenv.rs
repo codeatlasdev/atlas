@@ -817,7 +817,7 @@ async fn a_gate_that_outlives_the_tool_call_wait_is_recorded_after_the_turn_ends
     assert_eq!(done["review"]["gate"]["running"], true, "{done}");
     assert_eq!(done["review"]["gate"]["command"], json!(gate));
     assert!(done["review"]["gate"]["exit_code"].is_null(), "{done}");
-    fixture(
+    super::contract::check(
         "crewmate_task_review_gate_running.json",
         &pinned_task(&done),
     );
@@ -876,7 +876,7 @@ async fn a_gate_that_outlives_the_tool_call_wait_is_recorded_after_the_turn_ends
     assert_eq!(gate_after["exit_code"], 3, "{after}");
     assert!(gate_after.get("running").is_none(), "{after}");
     assert_eq!(gate_after["heavy"], true);
-    fixture(
+    super::contract::check(
         "crewmate_task_review_gate_filled.json",
         &pinned_task(&after),
     );

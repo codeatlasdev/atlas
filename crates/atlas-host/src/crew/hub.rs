@@ -218,7 +218,7 @@ impl CrewHub {
                     .isolation()
                     .map(|s| super::spawn::client::Client::at(&s.socket)),
             );
-            super::capture::guard::reserve_ports(&holders, Some(&self.audit));
+            super::capture::guard::reserve_ports(Arc::new(holders), Some(self.audit.clone()));
         }
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());

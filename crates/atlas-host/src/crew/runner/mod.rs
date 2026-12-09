@@ -474,14 +474,15 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
     // Its network is what its policy says now, and what this task is: applied before anything of the task runs (the checkout
     // included), from the triggers as they are and the origin of this task (not the owner's: nobody at the keyboard).
     let not_the_owners = task.origin() != crate::crew::policy::Origin::Owner;
-    let applied = match crate::crew::egress::sync(hub, &crewmate.id, "task", not_the_owners) {
-        Ok(applied) => applied,
-        Err(why) => {
-            outcome::finish_task(hub, crewmate, &mut task, Err(why), vec![]);
-            crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
-            return;
-        }
-    };
+    let applied =
+        match crate::crew::egress::sync_blocking(hub, &crewmate.id, "task", not_the_owners) {
+            Ok(applied) => applied,
+            Err(why) => {
+                outcome::finish_task(hub, crewmate, &mut task, Err(why), vec![]);
+                crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+                return;
+            }
+        };
     // This task's own apply denied ssh: the record a capture reads must still say so before anything of the task runs (a
     // concurrent apply may not have re-opened it). An owner's `ssh: allow` applied allowed, and is not checked.
     if applied.is_some_and(|a| !a.ssh)

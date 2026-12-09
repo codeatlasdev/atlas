@@ -162,6 +162,31 @@ MemoryDenyWriteExecute=yes\n"
     )
 }
 
+/// Where the kernel is told not to hand the capture proxy's ports out as ephemeral ones.
+pub const PORTS_SYSCTL_FILE: &str = "/etc/sysctl.d/60-atlas-crew-ports.conf";
+
+/// The capture proxy's ports as `ip_local_reserved_ports` takes them. They sit inside Linux's ephemeral range (32768 to
+/// 60999): without this a loopback connection of any process can be given one of them as its own port, and hostd cannot
+/// bind it. A reserved port is never chosen by the kernel for a connection or a `bind(0)`; a program that asks for it by
+/// number still gets it (which hostd does).
+fn reserved_ports() -> String {
+    format!(
+        "{}-{}",
+        atlas_host::crew::spawn::layout::GUARD_PORTS.start(),
+        atlas_host::crew::spawn::layout::GUARD_PORTS.end()
+    )
+}
+
+/// Shell that keeps the capture proxy's ports out of the ephemeral range, now and after a reboot. The file is written
+/// first; applying it is best effort (a container cannot write the kernel's settings) and says so when it fails.
+pub fn reserve_ports_step() -> String {
+    let range = reserved_ports();
+    format!(
+        "sudo install -d -m 0755 /etc/sysctl.d && printf '%s\\n' '# Atlas Crew: the capture proxy listens on these loopback ports (hostd holds them), so the kernel must not give them to connections.' 'net.ipv4.ip_local_reserved_ports = {range}' | sudo tee {PORTS_SYSCTL_FILE} >/dev/null \\
+&& {{ sudo sysctl -p {PORTS_SYSCTL_FILE} >/dev/null || echo 'could not apply net.ipv4.ip_local_reserved_ports now: it applies at the next boot' >&2; }}"
+    )
+}
+
 /// `atlas-crew-egress.service`: loads the egress rules at boot, before anything can start a crewmate.
 /// The provisioning service rewrites [`EGRESS_FILE`] whenever a user comes or goes; this only replays it.
 /// `PartOf=`/`After=nftables.service`: a restart of nftables (Debian's `/etc/nftables.conf` begins with
@@ -290,7 +315,7 @@ sudo systemctl disable {SPAWN_UNIT}.socket {PROVISION_UNIT}.socket {EGRESS_UNIT}
 sudo nft delete table inet atlas_crew 2>/dev/null || true; \
 sudo rm -f /etc/systemd/system/{SPAWN_UNIT}.socket /etc/systemd/system/{SPAWN_UNIT}.service \
 /etc/systemd/system/{PROVISION_UNIT}.socket /etc/systemd/system/{PROVISION_UNIT}.service \
-/etc/systemd/system/{EGRESS_UNIT}.service {EGRESS_FILE}; \
+/etc/systemd/system/{EGRESS_UNIT}.service {EGRESS_FILE} {PORTS_SYSCTL_FILE}; \
 sudo rm -rf {CM_ROOT} /etc/atlas-crew /run/atlas-crew; \
 sudo systemctl daemon-reload 2>/dev/null || true"
     )
@@ -414,6 +439,8 @@ pub fn install_actions(a: &Account, ids: &[String], engines: &[(&str, &str)]) ->
     for (file, contents) in unit_files(a) {
         v.push(Action::Write { file, contents });
     }
+    // Before hostd starts: the capture proxy's ports are not handed out as ephemeral ones from here on.
+    v.push(Action::Run(reserve_ports_step()));
     // The firewall's directory exists before the provisioning service's first rules file.
     v.push(Action::Run(format!(
         "sudo install -d -m 0755 -o root -g root {}",
@@ -776,6 +803,7 @@ mod tests {
             "/etc/systemd/system/atlas-crew-provision.service",
             "/etc/systemd/system/atlas-crew-egress.service /etc/atlas-crew/egress.nft",
             "rm -rf /var/lib/atlas-cm",
+            "/etc/atlas-crew/egress.nft /etc/sysctl.d/60-atlas-crew-ports.conf",
         ] {
             assert!(sh.contains(want), "missing {want:?}");
         }
@@ -1194,6 +1222,35 @@ mod tests {
         );
         // The rules directory exists before the provisioning service's first write.
         assert!(pos(&run("install -d -m 0755 -o root -g root /etc/atlas-crew")) < reload);
+    }
+
+    // Before: 47640-47671 sat inside the kernel's ephemeral range, so any loopback connection could be handed one of the
+    // capture proxy's ports as its own, and hostd could not bind it (every capture then failed until a restart).
+    #[test]
+    fn the_install_keeps_the_proxy_ports_out_of_the_ephemeral_range_before_hostd_starts() {
+        let acts = install_actions(&acct(), &[], &[]);
+        let at = acts
+            .iter()
+            .position(|a| matches!(a, Action::Run(s) if s.contains("ip_local_reserved_ports = 47640-47671")))
+            .expect("no step reserves the proxy ports");
+        let Action::Run(sh) = &acts[at] else {
+            unreachable!()
+        };
+        assert!(
+            sh.contains("sudo tee /etc/sysctl.d/60-atlas-crew-ports.conf"),
+            "{sh}"
+        );
+        assert!(
+            sh.contains("sudo sysctl -p /etc/sysctl.d/60-atlas-crew-ports.conf"),
+            "applied at once: {sh}"
+        );
+        let restart = acts
+            .iter()
+            .position(
+                |a| matches!(a, Action::Run(s) if s.ends_with("restart atlas-crew-spawn.socket")),
+            )
+            .unwrap();
+        assert!(at < restart);
     }
 
     #[test]

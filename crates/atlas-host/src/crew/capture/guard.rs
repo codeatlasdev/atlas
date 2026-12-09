@@ -16,9 +16,11 @@
 //! this machine's own addresses (loopback, and any interface's) are reachable only on a port whose listening socket
 //! belongs to the asking crewmate's uid (`/proc/net/tcp{,6}`); everything else (the public internet) is allowed.
 
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -50,6 +52,120 @@ const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest a tunnel lives: a capture is over by then (`capture::TIMEOUT`), and a tunnel opened under rules that have since
 /// changed must not outlive them for ever.
 const TUNNEL_MAX: Duration = Duration::from_secs(300);
+/// How often a live connection is judged again by the rules as they are now: a tunnel opened under looser rules ends
+/// within this after the owner tightens them (a new request is judged by the new rules at once).
+const RECHECK: Duration = if cfg!(test) {
+    Duration::from_millis(100)
+} else {
+    Duration::from_secs(2)
+};
+/// How long the addresses a denied name resolves to now are kept before it is looked up again.
+const NAMES_FRESH: Duration = Duration::from_secs(5);
+/// Connections one crewmate's captures hold at once across every proxy (a few captures of 64).
+const MAX_PER_UID: usize = 256;
+
+/// Connections held now, by the uid they belong to (see [`MAX_PER_UID`]).
+static BUSY: parking_lot::Mutex<Option<HashMap<u32, usize>>> = parking_lot::Mutex::new(None);
+
+struct Permit(u32);
+
+impl Permit {
+    fn take(uid: u32) -> Option<Self> {
+        let mut all = BUSY.lock();
+        let n = all.get_or_insert_with(HashMap::new).entry(uid).or_insert(0);
+        (*n < MAX_PER_UID).then(|| {
+            *n += 1;
+            Self(uid)
+        })
+    }
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        if let Some(n) = BUSY.lock().as_mut().and_then(|m| m.get_mut(&self.0)) {
+            *n = n.saturating_sub(1);
+        }
+    }
+}
+
+type Lookup = Arc<dyn Fn(&str) -> Vec<IpAddr> + Send + Sync>;
+
+/// The addresses of the names in a crewmate's `deny_hosts`, looked up **now** (and kept [`NAMES_FRESH`]): the set hostd
+/// recorded is as old as its last refresh, and a name that is a CNAME of a denied host, or a denied name that moved, must
+/// not get through in that time.
+pub(crate) struct DenyNames {
+    lookup: Lookup,
+    seen: parking_lot::Mutex<HashMap<String, (Instant, Vec<IpAddr>)>>,
+}
+
+impl DenyNames {
+    pub(crate) fn new(lookup: impl Fn(&str) -> Vec<IpAddr> + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self {
+            lookup: Arc::new(lookup),
+            seen: Default::default(),
+        })
+    }
+
+    /// The system's resolver.
+    pub(crate) fn system() -> Arc<Self> {
+        use std::net::ToSocketAddrs;
+        Self::new(|name| {
+            (name, 0)
+                .to_socket_addrs()
+                .map(|a| a.map(|a| a.ip()).collect())
+                .unwrap_or_default()
+        })
+    }
+
+    /// `egress` with the addresses that its denied names resolve to now added.
+    async fn merged<'a>(&self, egress: &'a Applied) -> Cow<'a, Applied> {
+        self.merged_at(egress, Instant::now()).await
+    }
+
+    async fn merged_at<'a>(&self, egress: &'a Applied, now: Instant) -> Cow<'a, Applied> {
+        let names: Vec<&String> = egress
+            .hosts
+            .keys()
+            .filter(|n| !n.contains('/') && n.parse::<IpAddr>().is_err())
+            .collect();
+        if names.is_empty() {
+            return Cow::Borrowed(egress);
+        }
+        let mut out = egress.clone();
+        for name in names {
+            let cached = self.seen.lock().get(name).cloned();
+            let addrs = match cached {
+                Some((at, a)) if now.saturating_duration_since(at) < NAMES_FRESH => a,
+                old => {
+                    let (lookup, n) = (self.lookup.clone(), name.clone());
+                    let fresh = tokio::time::timeout(
+                        RESOLVE_TIMEOUT,
+                        tokio::task::spawn_blocking(move || lookup(&n)),
+                    )
+                    .await
+                    .ok()
+                    .and_then(Result::ok);
+                    match fresh {
+                        Some(a) => {
+                            self.seen.lock().insert(name.clone(), (now, a.clone()));
+                            a
+                        }
+                        // The lookup failed this time: what it gave before stands.
+                        None => old.map(|(_, a)| a).unwrap_or_default(),
+                    }
+                }
+            };
+            let entry = out.hosts.entry(name.clone()).or_default();
+            for ip in addrs {
+                let ip = ip.to_string();
+                if !entry.contains(&ip) {
+                    entry.push(ip);
+                }
+            }
+        }
+        Cow::Owned(out)
+    }
+}
 
 /// The listening sockets of this machine, as `/proc/net/tcp` and `/proc/net/tcp6` print them (concatenated).
 type Tables = Arc<dyn Fn() -> String + Send + Sync>;
@@ -143,6 +259,7 @@ impl Reach {
             self.uid,
             &(Arc::new(proc_tables) as Tables),
             &self.egress,
+            &DenyNames::system(),
         )
         .await
         .map(|_| ())
@@ -188,6 +305,7 @@ async fn decide(
     uid: u32,
     tables: &Tables,
     egress: &Applied,
+    names: &DenyNames,
 ) -> Result<SocketAddr, String> {
     let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
         Ok(ip) => vec![SocketAddr::new(ip, port)],
@@ -206,6 +324,7 @@ async fn decide(
         .first()
         .ok_or_else(|| format!("capture: {host} has no address"))?;
     let table = tables();
+    let egress = &*names.merged(egress).await;
     for a in &addrs {
         judge(
             host,
@@ -421,16 +540,51 @@ impl Drop for Guard {
 /// long as it runs**, so no crewmate can bind one: it could otherwise use them as a channel to another crewmate through the
 /// chains' exception, or take them all and stop every capture. A capture borrows one (a clone of the listening socket) and
 /// gives it back; the original stays bound and listening in between.
+///
+/// A port that could not be bound is not lost: it is tried again (1 s, 2 s, ... at most 30 s apart) each time a capture asks
+/// for one, so a stray socket that is gone a moment later does not cost the server a port until the next restart, and one
+/// port held by someone cannot stop the captures that the other ports serve.
 pub struct PortPool {
-    slots: parking_lot::Mutex<Vec<(u16, std::net::TcpListener, bool)>>,
-    /// Ports of the range that a user who is not a crewmate holds (`(port, uid)`), found when hostd started: a capture is
-    /// refused while there are any (see [`PortPool::bind`]).
-    taken: Vec<(u16, u32)>,
+    slots: parking_lot::Mutex<Vec<Slot>>,
+    holders: Arc<dyn PortHolders>,
+    audit: Option<Arc<crate::crew::audit::Audit>>,
 }
 
-/// What [`PortPool::bind`] needs to know about the machine when a port of the range is already held (hostd restarted
-/// and a crewmate's process kept it, or someone else took it). The real one reads `/proc/net/tcp`, the user database and
-/// the spawn helper; a test gives its own.
+struct Slot {
+    port: u16,
+    /// Bound and listening; `None` while the port is held by someone.
+    listener: Option<std::net::TcpListener>,
+    leased: bool,
+    /// How many times in a row the bind failed, and when the next try is due.
+    tries: u32,
+    retry_at: Instant,
+    /// A user who is not a crewmate holds it (found at the last try): never touched, said once in the audit.
+    foreign: Option<u32>,
+}
+
+/// A port of the pool in use; free again when dropped.
+pub struct Lease {
+    pool: Arc<PortPool>,
+    port: u16,
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        if let Some(slot) = self
+            .pool
+            .slots
+            .lock()
+            .iter_mut()
+            .find(|s| s.port == self.port)
+        {
+            slot.leased = false;
+        }
+    }
+}
+
+/// What [`PortPool`] needs to know about the machine when a port of the range is already held (hostd restarted and a
+/// crewmate's process kept it, a stray socket, or someone else took it). The real one reads `/proc/net/tcp`, the user
+/// database and the spawn helper; a test gives its own.
 pub trait PortHolders: Send + Sync {
     /// `/proc/net/tcp` and `tcp6` as text.
     fn tables(&self) -> String;
@@ -473,131 +627,189 @@ impl PortHolders for SystemHolders {
     }
 }
 
-/// A port of the pool in use; free again when dropped.
-pub struct Lease {
-    pool: Arc<PortPool>,
-    port: u16,
+/// The uids of the sockets that hold `port` on loopback, in **any** state: a listener, an established connection whose
+/// local port it is (the kernel hands out these ports as ephemeral ones unless they are reserved), a half-closed one. A
+/// socket in TIME_WAIT or SYN_RECV belongs to no process (uid 0 in the table) and frees itself: it is not a holder.
+fn holders_of(tables: &str, port: u16) -> Vec<u32> {
+    tables
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            if f.len() < 8 || matches!(f[3], "06" | "03") {
+                return None;
+            }
+            let (addr, p) = f[1].split_once(':')?;
+            let ip = parse_hex_ip(addr)?;
+            if u16::from_str_radix(p, 16).ok()? != port
+                || !(ip == IpAddr::V4(Ipv4Addr::LOCALHOST) || ip.is_unspecified())
+            {
+                return None;
+            }
+            f[7].parse().ok()
+        })
+        .collect()
 }
 
-impl Drop for Lease {
-    fn drop(&mut self) {
-        if let Some(slot) = self.pool.slots.lock().iter_mut().find(|s| s.0 == self.port) {
-            slot.2 = false;
-        }
-    }
-}
+const RETRY_FIRST: Duration = Duration::from_secs(1);
+const RETRY_MAX: Duration = Duration::from_secs(30);
 
 impl PortPool {
-    /// Bind `ports` on loopback. A port that is already held (hostd restarted and the one before it left a process of a
-    /// crewmate on it, or another user took it) is looked at once: the owner's uid is read from `/proc/net/tcp` (**only
-    /// read: no pid of that table is ever signalled**), and
-    /// - a crewmate's user (`atlas-cm-<12 hex>`) has its processes ended the way stopping that crewmate does, through the
-    ///   helper's `Reap`, and the port is bound again;
-    /// - anyone else (root, hostd's own user, an unknown uid) is left alone: the port is recorded as taken, `capture_port_taken
-    ///   {port, uid}` goes to the audit, and every capture is refused (a held port of the range is a channel between
-    ///   crewmates' chains) until hostd is restarted with the port free.
+    /// Bind `ports` on loopback. A port that is already held is looked at (see [`PortPool::try_take`]); one that stays held
+    /// is tried again on later leases.
     pub(crate) fn bind(
         ports: impl IntoIterator<Item = u16>,
-        holders: &dyn PortHolders,
-        audit: Option<&crate::crew::audit::Audit>,
+        holders: Arc<dyn PortHolders>,
+        audit: Option<Arc<crate::crew::audit::Audit>>,
     ) -> Arc<Self> {
-        let (mut slots, mut taken) = (Vec::new(), Vec::new());
-        for p in ports {
-            let mut result = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, p));
-            if result.is_err() {
-                let owners: Vec<u32> = listeners(&holders.tables())
+        let now = Instant::now();
+        let pool = Arc::new(Self {
+            slots: parking_lot::Mutex::new(
+                ports
                     .into_iter()
-                    .filter(|l| l.port == p && l.covers(IpAddr::V4(Ipv4Addr::LOCALHOST)))
-                    .map(|l| l.uid)
-                    .collect();
-                let crewmates: Vec<Option<String>> = owners
-                    .iter()
-                    .map(|uid| {
-                        holders
-                            .user_name(*uid)
-                            .filter(|n| crate::crew::spawn::validate::slug_of(n).is_ok())
+                    .map(|port| Slot {
+                        port,
+                        listener: None,
+                        leased: false,
+                        tries: 0,
+                        retry_at: now,
+                        foreign: None,
                     })
-                    .collect();
-                if !owners.is_empty() && crewmates.iter().all(Option::is_some) {
-                    for user in crewmates.iter().flatten() {
-                        if let Err(e) = holders.reap(user) {
-                            // i18n-ignore: log
-                            eprintln!(
-                                "atlas crew: cannot end the processes of {user} holding capture proxy port {p}: {e}"
-                            );
-                        }
+                    .collect(),
+            ),
+            holders,
+            audit,
+        });
+        pool.recover(now);
+        pool
+    }
+
+    /// Try again every port that is not bound and whose time has come.
+    fn recover(&self, now: Instant) {
+        let mut slots = self.slots.lock();
+        for slot in slots.iter_mut() {
+            if slot.listener.is_none() && now >= slot.retry_at {
+                self.try_take(slot, now);
+            }
+        }
+    }
+
+    /// Bind `slot`'s port. When it is held, the owner's uid is read from `/proc/net/tcp` (**only read: no pid of that table
+    /// is ever signalled**), and
+    /// - a crewmate's user (`atlas-cm-<12 hex>`) has its processes ended the way stopping that crewmate does, through the
+    ///   helper's `Reap`, and the bind is tried again;
+    /// - anyone else (root, hostd's own user, an unknown uid) is left alone: `capture_port_taken {port, uid}` goes to the
+    ///   audit once, and the port is not used until it is free (the other ports serve the captures meanwhile);
+    /// - nobody found (a socket bound and never listening is not in the table, a connection may just have closed): tried
+    ///   again later, 1 s, 2 s, ... at most 30 s apart.
+    fn try_take(&self, slot: &mut Slot, now: Instant) {
+        let port = slot.port;
+        let mut bound = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port));
+        if bound.is_err() {
+            let owners = holders_of(&self.holders.tables(), port);
+            let users: Vec<Option<String>> = owners
+                .iter()
+                .map(|uid| {
+                    self.holders
+                        .user_name(*uid)
+                        .filter(|n| crate::crew::spawn::validate::slug_of(n).is_ok())
+                })
+                .collect();
+            if !owners.is_empty() && users.iter().all(Option::is_some) {
+                slot.foreign = None;
+                for user in users.iter().flatten() {
+                    if let Err(e) = self.holders.reap(user) {
+                        // i18n-ignore: log
+                        eprintln!(
+                            "atlas crew: cannot end the processes of {user} holding capture proxy port {port}: {e}"
+                        );
                     }
-                    // The processes die asynchronously: the port is free a moment after the helper answers.
-                    for _ in 0..50 {
-                        result = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, p));
-                        if result.is_ok() {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(100));
+                }
+                // The processes die asynchronously: the port is free a moment after the helper answers.
+                for _ in 0..10 {
+                    bound = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port));
+                    if bound.is_ok() {
+                        break;
                     }
-                } else {
-                    // Held by anyone else: nothing is touched. The first owner is named (the audit line is one per port).
-                    let uid = owners.first().copied().unwrap_or(u32::MAX);
-                    if let Some(audit) = audit {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            } else if let Some(uid) = owners
+                .iter()
+                .zip(&users)
+                .find_map(|(uid, user)| user.is_none().then_some(*uid))
+            {
+                if slot.foreign != Some(uid) {
+                    if let Some(audit) = &self.audit {
                         audit.record(
                             None,
                             "capture_port_taken",
-                            serde_json::json!({ "port": p, "uid": uid }),
+                            serde_json::json!({ "port": port, "uid": uid }),
                         );
                     }
-                    taken.push((p, uid));
                     // i18n-ignore: log
                     eprintln!(
-                        "atlas crew: capture proxy port {p} is held by uid {uid}, which is not a crewmate: captures are refused until it is free"
+                        "atlas crew: capture proxy port {port} is held by uid {uid}, which is not a crewmate: it is not used until that is gone"
                     );
-                    continue;
                 }
-            }
-            match result {
-                Ok(l) => slots.push((p, l, false)),
-                Err(e) => {
-                    // i18n-ignore: log
-                    eprintln!("atlas crew: capture proxy port {p} is not available: {e}");
-                }
+                slot.foreign = Some(uid);
+            } else {
+                slot.foreign = None;
             }
         }
-        Arc::new(Self {
-            slots: parking_lot::Mutex::new(slots),
-            taken,
-        })
+        match bound {
+            Ok(l) => {
+                slot.listener = Some(l);
+                slot.foreign = None;
+                slot.tries = 0;
+            }
+            Err(_) => {
+                slot.tries = slot.tries.saturating_add(1);
+                let wait = RETRY_FIRST * 2u32.saturating_pow(slot.tries - 1).min(30);
+                slot.retry_at = now + wait.min(RETRY_MAX);
+            }
+        }
     }
 
-    /// Ports of the range held by someone who is not a crewmate, with the uid.
-    pub fn taken(&self) -> &[(u16, u32)] {
-        &self.taken
+    /// Ports of the range held by someone who is not a crewmate, with the uid, as of the last try.
+    pub fn taken(&self) -> Vec<(u16, u32)> {
+        self.slots
+            .lock()
+            .iter()
+            .filter_map(|s| s.foreign.map(|u| (s.port, u)))
+            .collect()
     }
 
     /// A free port of the pool: a clone of its socket, and the lease that frees it.
-    fn lease(self: &Arc<Self>) -> std::io::Result<(std::net::TcpListener, Lease)> {
-        if let Some((port, uid)) = self.taken.first() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AddrInUse,
-                format!(
-                    "capture: port {port} of the capture proxy's range is held by uid {uid}, which is not a crewmate, so no capture runs (stop that process and restart hostd; audit: capture_port_taken)"
-                ),
+    pub(crate) fn lease(self: &Arc<Self>) -> std::io::Result<(std::net::TcpListener, Lease)> {
+        self.lease_at(Instant::now())
+    }
+
+    fn lease_at(self: &Arc<Self>, now: Instant) -> std::io::Result<(std::net::TcpListener, Lease)> {
+        self.recover(now);
+        let mut slots = self.slots.lock();
+        if let Some(slot) = slots.iter_mut().find(|s| s.listener.is_some() && !s.leased) {
+            let listener = slot.listener.as_ref().expect("checked").try_clone()?;
+            slot.leased = true;
+            return Ok((
+                listener,
+                Lease {
+                    pool: self.clone(),
+                    port: slot.port,
+                },
             ));
         }
-        let mut slots = self.slots.lock();
-        let Some(slot) = slots.iter_mut().find(|s| !s.2) else {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AddrInUse,
-                "every capture proxy port is in use: too many captures are running at once",
-            ));
+        let why = if let Some(s) = slots.iter().find(|s| s.foreign.is_some()) {
+            format!(
+                "capture: port {} of the capture proxy's range is held by uid {}, which is not a crewmate, and no other port is free (stop that process; audit: capture_port_taken)",
+                s.port,
+                s.foreign.unwrap_or_default()
+            )
+        } else if slots.iter().any(|s| s.listener.is_none()) {
+            "capture: the capture proxy's ports are held by something and hostd is trying to take them again, try in a moment"
+                .to_string()
+        } else {
+            "every capture proxy port is in use: too many captures are running at once".to_string()
         };
-        let listener = slot.1.try_clone()?;
-        slot.2 = true;
-        Ok((
-            listener,
-            Lease {
-                pool: self.clone(),
-                port: slot.0,
-            },
-        ))
+        Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, why))
     }
 }
 
@@ -605,7 +817,10 @@ static POOL: std::sync::OnceLock<Arc<PortPool>> = std::sync::OnceLock::new();
 
 /// Bind and hold [`GUARD_PORTS`] for the life of this process (hostd of a server with isolation, at its start). Once.
 #[cfg(not(test))]
-pub(crate) fn reserve_ports(holders: &dyn PortHolders, audit: Option<&crate::crew::audit::Audit>) {
+pub(crate) fn reserve_ports(
+    holders: Arc<dyn PortHolders>,
+    audit: Option<Arc<crate::crew::audit::Audit>>,
+) {
     POOL.get_or_init(|| PortPool::bind(GUARD_PORTS, holders, audit));
 }
 
@@ -616,30 +831,43 @@ impl Guard {
     /// Otherwise it listens on any free port and serves the runner that started it.
     pub async fn start(reach: &Reach) -> std::io::Result<Self> {
         let rules = reach.rules();
+        let names = DenyNames::system();
         if reach.runner.is_none() {
-            return Self::start_with(reach.uid, Arc::new(proc_tables), rules).await;
+            return Self::start_with(reach.uid, Arc::new(proc_tables), rules, names).await;
         }
         match POOL.get() {
             Some(pool) => {
-                let (l, lease) = pool.lease()?;
+                // Taking a port may end a crewmate's old process through the helper: off the async workers.
+                let pool = pool.clone();
+                let (l, lease) = tokio::task::spawn_blocking(move || pool.lease())
+                    .await
+                    .map_err(std::io::Error::other)??;
                 l.set_nonblocking(true)?;
                 Ok(Self::serving(
                     TcpListener::from_std(l)?,
                     reach.uid,
                     Arc::new(proc_tables),
                     rules,
+                    names,
                     true,
                     Some(lease),
                 ))
             }
             // No pool (a developer's machine, a test): the first free port of the range, held only while this lives.
-            None => Self::bind(reach.uid, Arc::new(proc_tables), rules, true).await,
+            None => Self::bind(reach.uid, Arc::new(proc_tables), rules, names, true).await,
         }
     }
 
-    async fn start_with(uid: u32, tables: Tables, rules: Rules) -> std::io::Result<Self> {
+    async fn start_with(
+        uid: u32,
+        tables: Tables,
+        rules: Rules,
+        names: Arc<DenyNames>,
+    ) -> std::io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-        Ok(Self::serving(listener, uid, tables, rules, false, None))
+        Ok(Self::serving(
+            listener, uid, tables, rules, names, false, None,
+        ))
     }
 
     /// [`Guard::start`] for the runner that runs as the crewmate, on a port of `GUARD_PORTS` nothing holds.
@@ -647,6 +875,7 @@ impl Guard {
         uid: u32,
         tables: Tables,
         rules: Rules,
+        names: Arc<DenyNames>,
         own_connections_only: bool,
     ) -> std::io::Result<Self> {
         let mut listener = None;
@@ -671,6 +900,7 @@ impl Guard {
             uid,
             tables,
             rules,
+            names,
             own_connections_only,
             None,
         ))
@@ -681,6 +911,7 @@ impl Guard {
         uid: u32,
         tables: Tables,
         rules: Rules,
+        names: Arc<DenyNames>,
         own_connections_only: bool,
         lease: Option<Lease>,
     ) -> Self {
@@ -697,12 +928,28 @@ impl Guard {
                     },
                     Some(_) = conns.join_next(), if !conns.is_empty() => continue,
                 };
+                // Whose connection it is, here, before it takes a slot: another user's connection to this port is told no
+                // with one write and closed, so it never holds a slot, a task or a wait (the ports are open to every
+                // crewmate's chain, and a flood from one must leave the capture that owns the proxy its slots).
+                if own_connections_only && !is_mine(&conn, uid, &tables) {
+                    let _ = conn.try_write(&refusal(
+                        "403 Forbidden",
+                        "this proxy serves the crewmate whose capture started it, and the connection is not that crewmate's",
+                    ));
+                    // What the client already sent is read, so closing does not reset the connection under the answer.
+                    let _ = conn.try_read(&mut [0u8; 4096]);
+                    continue;
+                }
+                let Some(permit) = Permit::take(uid) else {
+                    continue;
+                };
                 if conns.len() >= MAX_CONNECTIONS {
                     continue; // dropped: closed at once
                 }
-                let (tables, rules) = (tables.clone(), rules.clone());
+                let (tables, rules, names) = (tables.clone(), rules.clone(), names.clone());
                 conns.spawn(async move {
-                    let _ = serve(conn, uid, tables, rules, own_connections_only).await;
+                    let _permit = permit;
+                    let _ = serve(conn, uid, tables, rules, names).await;
                 });
             }
         });
@@ -719,6 +966,14 @@ impl Guard {
     }
 }
 
+/// Whether the kernel says the client end of `conn` is a socket of `uid` (one read of `/proc/net/tcp`).
+fn is_mine(conn: &TcpStream, uid: u32, tables: &Tables) -> bool {
+    let (Ok(peer), Ok(local)) = (conn.peer_addr(), conn.local_addr()) else {
+        return false;
+    };
+    client_uid(&tables(), peer, local) == Some(uid)
+}
+
 /// One proxied connection. HTTPS and WebSockets arrive as `CONNECT host:port` and are tunnelled; plain HTTP arrives in
 /// absolute form and is sent on as one request per connection (`Connection: close`), so each request, and each hop of
 /// a redirect, is decided on its own.
@@ -727,25 +982,8 @@ async fn serve(
     uid: u32,
     tables: Tables,
     rules: Rules,
-    own_connections_only: bool,
+    names: Arc<DenyNames>,
 ) -> std::io::Result<()> {
-    // Whose connection it is, before a byte of it is read: another user's connection to this port gets the refusal and no
-    // wait on its request (a silent one would otherwise hold a slot for the whole head timeout).
-    if own_connections_only {
-        let (peer, local) = (c.peer_addr()?, c.local_addr()?);
-        if client_uid(&tables(), peer, local) != Some(uid) {
-            refuse(
-                &mut c,
-                "403 Forbidden",
-                "this proxy serves the crewmate whose capture started it, and the connection is not that crewmate's",
-            )
-            .await?;
-            // Read what the client already sent, so closing does not reset the connection under the answer.
-            let mut sink = [0u8; 4096];
-            let _ = tokio::time::timeout(Duration::from_millis(500), c.read(&mut sink)).await;
-            return Ok(());
-        }
-    }
     let mut buf = Vec::with_capacity(4096);
     let read_head = async {
         loop {
@@ -799,7 +1037,7 @@ async fn serve(
         )
         .await;
     }
-    let addr = match decide(&host, port, uid, &tables, &egress).await {
+    let addr = match decide(&host, port, uid, &tables, &egress, &names).await {
         Ok(a) => a,
         Err(why) => return refuse(&mut c, "403 Forbidden", &why).await,
     };
@@ -846,17 +1084,58 @@ async fn serve(
     }
     // What came after the head belongs to the upstream (a request body, a tunnel's first bytes).
     up.write_all(&buf[end..]).await?;
-    // A tunnel does not outlive the capture that opened it, nor the rules it was judged by.
-    let _ = tokio::time::timeout(TUNNEL_MAX, tokio::io::copy_bidirectional(&mut c, &mut up)).await;
+    // A tunnel does not outlive the capture that opened it (its guard aborts it), [`TUNNEL_MAX`], nor the rules it was
+    // judged by: every [`RECHECK`] its destination is judged again by the rules as they are now.
+    let copy = tokio::io::copy_bidirectional(&mut c, &mut up);
+    tokio::pin!(copy);
+    let end = tokio::time::sleep(TUNNEL_MAX);
+    tokio::pin!(end);
+    let mut tick = tokio::time::interval(RECHECK);
+    tick.tick().await;
+    loop {
+        tokio::select! {
+            _ = &mut copy => break,
+            _ = &mut end => break,
+            _ = tick.tick() => {
+                if recheck(&host, addr, uid, &tables, &rules(), &names).await.is_err() {
+                    break;
+                }
+            }
+        }
+    }
     Ok(())
 }
 
-async fn refuse(c: &mut TcpStream, status: &str, why: &str) -> std::io::Result<()> {
-    let resp = format!(
+/// A destination already connected to, judged again by `egress` as it is now.
+async fn recheck(
+    host: &str,
+    addr: SocketAddr,
+    uid: u32,
+    tables: &Tables,
+    egress: &Applied,
+    names: &DenyNames,
+) -> Result<(), String> {
+    if denied_by_name(host, egress) {
+        return Err(format!(
+            "capture: {host} is denied by this crewmate's egress rules"
+        ));
+    }
+    let local = is_local(addr.ip());
+    let table = if local { tables() } else { String::new() };
+    let egress = names.merged(egress).await;
+    judge(host, addr.ip(), addr.port(), uid, &table, local, &egress)
+}
+
+fn refusal(status: &str, why: &str) -> Vec<u8> {
+    format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{why}",
         why.len()
-    );
-    c.write_all(resp.as_bytes()).await?;
+    )
+    .into_bytes()
+}
+
+async fn refuse(c: &mut TcpStream, status: &str, why: &str) -> std::io::Result<()> {
+    c.write_all(&refusal(status, why)).await?;
     c.shutdown().await
 }
 

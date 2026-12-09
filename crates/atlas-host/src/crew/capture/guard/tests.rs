@@ -4,6 +4,11 @@ use super::*;
 use crate::crew::capture::spec::open_egress;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// The lookup of denied names a test gives: none resolve to anything (the system's resolver is never asked in a test).
+fn no_names() -> Arc<DenyNames> {
+    DenyNames::new(|_| vec![])
+}
+
 const ME: u32 = 1001;
 const OTHER: u32 = 1002;
 
@@ -270,6 +275,7 @@ async fn check(url: &str, table: &str) -> Result<(), String> {
         ME,
         &(Arc::new(move || t.clone()) as Tables),
         &open_egress(),
+        &DenyNames::new(|_| vec![]),
     )
     .await
     .map(|_| ())
@@ -368,6 +374,7 @@ async fn guard(table: String) -> Guard {
         ME,
         Arc::new(move || table.clone()),
         fixed(Arc::new(open_egress())),
+        no_names(),
     )
     .await
     .unwrap()
@@ -491,6 +498,7 @@ async fn the_proxy_reads_who_listens_at_every_request() {
         ME,
         Arc::new(move || t2.lock().clone()),
         fixed(Arc::new(open_egress())),
+        no_names(),
     )
     .await
     .unwrap();
@@ -578,6 +586,7 @@ async fn status_through_an_own_connections_proxy(owner: Option<u32>) -> u16 {
             format!("{listeners}{}", row.unwrap_or_default())
         }),
         fixed(Arc::new(open_egress())),
+        no_names(),
         true,
     )
     .await
@@ -592,14 +601,19 @@ async fn status_through_an_own_connections_proxy(owner: Option<u32>) -> u16 {
         .connect(([127, 0, 0, 1], g.port).into())
         .await
         .unwrap();
-    c.write_all(
-        format!("GET http://127.0.0.1:{origin_port}/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-            .as_bytes(),
-    )
-    .await
-    .unwrap();
+    let _ = c
+        .write_all(
+            format!("GET http://127.0.0.1:{origin_port}/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                .as_bytes(),
+        )
+        .await;
+    // A connection that is not the crewmate's is answered with a short 403 and closed without reading the request: a client
+    // that was still writing may see the connection reset instead of the answer. Either way nothing was served.
     let mut raw = Vec::new();
-    c.read_to_end(&mut raw).await.unwrap();
+    let read = c.read_to_end(&mut raw).await;
+    if owner != Some(ME) && (read.is_err() || raw.is_empty()) {
+        return 403;
+    }
     String::from_utf8_lossy(&raw)
         .split(' ')
         .nth(1)
@@ -742,7 +756,7 @@ async fn the_proxy_refuses_ssh_and_a_denied_host_when_the_crewmates_rules_say_so
         &[("prod.example.com", &["127.0.0.2"])],
         &[80, 443],
     ));
-    let g = Guard::start_with(ME, Arc::new(String::new), fixed(strict))
+    let g = Guard::start_with(ME, Arc::new(String::new), fixed(strict), no_names())
         .await
         .unwrap();
     assert!(
@@ -770,7 +784,7 @@ fn a_pooled_port_cannot_be_bound_by_anyone_else_and_is_handed_out_once_at_a_time
                 .port()
         })
         .collect();
-    let pool = PortPool::bind(free.clone(), &NoHolders, None);
+    let pool = PortPool::bind(free.clone(), Arc::new(NoHolders), None);
     for p in &free {
         let e = std::net::TcpListener::bind(("127.0.0.1", *p)).unwrap_err();
         assert_eq!(
@@ -804,7 +818,7 @@ async fn a_leased_port_serves_through_a_clone_of_the_held_socket() {
         .local_addr()
         .unwrap()
         .port();
-    let pool = PortPool::bind([free], &NoHolders, None);
+    let pool = PortPool::bind([free], Arc::new(NoHolders), None);
     let (l, lease) = pool.lease().unwrap();
     l.set_nonblocking(true).unwrap();
     let g = Guard::serving(
@@ -812,6 +826,7 @@ async fn a_leased_port_serves_through_a_clone_of_the_held_socket() {
         ME,
         Arc::new(|| tcp(&[])),
         fixed(Arc::new(open_egress())),
+        no_names(),
         false,
         Some(lease),
     );
@@ -834,6 +849,7 @@ fn own_connections_guard(table: String) -> Guard {
         ME,
         Arc::new(move || table.clone()),
         fixed(Arc::new(open_egress())),
+        no_names(),
         true,
         None,
     )
@@ -940,7 +956,9 @@ async fn a_denied_name_is_refused_as_a_name_even_with_no_address_recorded() {
     let rules = egress_of(true, &[("prod.example.com", &[])], &[80, 443]);
     let tables: Tables = Arc::new(String::new);
     for host in ["prod.example.com", "PROD.Example.COM.", "prod.example.com."] {
-        let e = decide(host, 443, ME, &tables, &rules).await.unwrap_err();
+        let e = decide(host, 443, ME, &tables, &rules, &DenyNames::new(|_| vec![]))
+            .await
+            .unwrap_err();
         assert!(
             e.contains("denied by this crewmate's egress rules"),
             "{host}: {e}"
@@ -957,6 +975,7 @@ async fn the_proxy_follows_the_rules_as_they_are_at_each_request() {
         ME,
         Arc::new(String::new),
         Arc::new(move || n2.lock().clone()),
+        no_names(),
     )
     .await
     .unwrap();
@@ -992,11 +1011,14 @@ impl PortHolders for NoHolders {
     }
 }
 
-/// `port` held by uid `uid` whose name is `name`; `reap` records the user and, like the helper ending the crewmate's
-/// processes, lets go of the port.
+/// `port` held by uid `uid` whose name is `name`, in `state` of `/proc/net/tcp` (`0A` a listener, `01` a connection whose
+/// local port it is, `06` TIME_WAIT); `reap` records the user and, like the helper ending the crewmate's processes, lets
+/// go of the port. `visible: false`: the socket is held but the table does not list it (bound and never listening).
 struct Held {
     uid: u32,
     name: Option<&'static str>,
+    state: &'static str,
+    visible: bool,
     socket: parking_lot::Mutex<Option<std::net::TcpListener>>,
     port: u16,
     reaped: parking_lot::Mutex<Vec<String>>,
@@ -1009,16 +1031,31 @@ impl Held {
         Self {
             uid,
             name,
+            state: "0A",
+            visible: true,
             socket: parking_lot::Mutex::new(Some(socket)),
             port,
             reaped: Default::default(),
         }
     }
+
+    fn in_state(mut self, state: &'static str) -> Self {
+        self.state = state;
+        self
+    }
+
+    fn hidden(mut self) -> Self {
+        self.visible = false;
+        self
+    }
 }
 
 impl PortHolders for Held {
     fn tables(&self) -> String {
-        tcp(&[("127.0.0.1", self.port, self.uid)])
+        if !self.visible {
+            return tcp(&[]);
+        }
+        tcp(&[("127.0.0.1", self.port, self.uid)]).replace(" 0A ", &format!(" {} ", self.state))
     }
     fn user_name(&self, uid: u32) -> Option<String> {
         (uid == self.uid).then(|| self.name.map(str::to_string))?
@@ -1034,8 +1071,8 @@ impl PortHolders for Held {
 // restart of hostd left the crewmate's old process on it for good: every capture after it failed for want of a port).
 #[test]
 fn a_port_a_crewmates_process_kept_across_a_restart_is_freed_through_the_helpers_reap_and_bound() {
-    let held = Held::new(1005, Some("atlas-cm-3f2a9c1e5b7d"));
-    let pool = PortPool::bind([held.port], &held, None);
+    let held = Arc::new(Held::new(1005, Some("atlas-cm-3f2a9c1e5b7d")));
+    let pool = PortPool::bind([held.port], held.clone(), None);
     assert_eq!(
         *held.reaped.lock(),
         ["atlas-cm-3f2a9c1e5b7d"],
@@ -1061,10 +1098,10 @@ fn a_port_held_by_anyone_else_is_left_alone_audited_and_refuses_captures() {
         (1007, Some("atlas-cm-3F2A9C1E5B7D")),
         (1008, Some("atlas-cm-3f2a9c1e5b7d/../x")),
     ] {
-        let held = Held::new(uid, name);
+        let held = Arc::new(Held::new(uid, name));
         let dir = tempfile::tempdir().unwrap();
-        let audit = crate::crew::audit::Audit::new(dir.path());
-        let pool = PortPool::bind([held.port], &held, Some(&audit));
+        let audit = Arc::new(crate::crew::audit::Audit::new(dir.path()));
+        let pool = PortPool::bind([held.port], held.clone(), Some(audit.clone()));
         assert!(
             held.reaped.lock().is_empty(),
             "uid {uid} ({name:?}) was reaped"
@@ -1081,4 +1118,250 @@ fn a_port_held_by_anyone_else_is_left_alone_audited_and_refuses_captures() {
         assert!(log.contains(&format!("\"uid\":{uid}")), "{log}");
         assert!(log.contains(&format!("\"port\":{}", held.port)), "{log}");
     }
+}
+
+// Before: the table was read for sockets in LISTEN only, so a port a crewmate held by an open connection (its local port is
+// one of ours: the kernel hands these out as ephemeral ports) had no holder found, was taken for someone else's, and every
+// capture of every crewmate was refused until hostd restarted.
+#[test]
+fn a_crewmates_connection_on_a_proxy_port_is_found_in_any_state_and_reaped() {
+    let held = Arc::new(Held::new(1005, Some("atlas-cm-3f2a9c1e5b7d")).in_state("01"));
+    let pool = PortPool::bind([held.port], held.clone(), None);
+    assert_eq!(*held.reaped.lock(), ["atlas-cm-3f2a9c1e5b7d"]);
+    assert!(pool.taken().is_empty());
+    assert!(pool.lease().is_ok());
+}
+
+// Before: a port nobody could be found for (a socket bound and never listening is not in the table; a connection that has
+// just closed) was refused for good. Now it is tried again, 1 s then 2 s ..., and the captures run once it is free.
+#[test]
+fn a_port_with_no_holder_found_is_tried_again_and_serves_captures_once_it_is_free() {
+    let held = Arc::new(Held::new(1005, Some("atlas-cm-3f2a9c1e5b7d")).hidden());
+    let t0 = Instant::now();
+    let pool = PortPool::bind([held.port], held.clone(), None);
+    assert!(
+        held.reaped.lock().is_empty(),
+        "nobody was found: nobody is reaped"
+    );
+    assert!(pool.taken().is_empty(), "not someone else's either");
+    let e = pool.lease_at(t0).err().expect("the port is held");
+    assert!(e.to_string().contains("try in a moment"), "{e}");
+    // Still held a second later (the retry is due after the first second, and finds it held again: the wait doubles).
+    assert!(pool.lease_at(t0 + Duration::from_millis(1500)).is_err());
+    // The holder goes; the next try is due 2 s after that one.
+    held.socket.lock().take();
+    assert!(
+        pool.lease_at(t0 + Duration::from_millis(2000)).is_err(),
+        "not due yet"
+    );
+    assert!(
+        pool.lease_at(t0 + Duration::from_secs(4)).is_ok(),
+        "free and due"
+    );
+}
+
+// A socket in TIME_WAIT belongs to nobody (uid 0 in the table) and is gone in a minute: not a holder, never reaped, not
+// "someone else's".
+#[test]
+fn a_time_wait_row_is_not_a_holder() {
+    let held = Arc::new(Held::new(0, Some("root")).in_state("06"));
+    let pool = PortPool::bind([held.port], held.clone(), None);
+    assert!(held.reaped.lock().is_empty());
+    assert!(pool.taken().is_empty(), "{:?}", pool.taken());
+}
+
+// A port held by someone else costs the captures that port and no more: the other ports serve.
+#[test]
+fn one_port_held_by_someone_else_leaves_the_other_ports_to_the_captures() {
+    let foreign = Arc::new(Held::new(0, Some("root")));
+    let free = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let pool = PortPool::bind([foreign.port, free], foreign.clone(), None);
+    assert_eq!(pool.taken(), [(foreign.port, 0)]);
+    let (_l, lease) = pool.lease().expect("the free port serves");
+    assert_eq!(lease.port, free);
+}
+
+// ── another user's flood (review round 3) ───────────────────────────────────────────────────────────────────────
+
+// Before: a connection of another uid took a slot of the guard (and up to half a second of its task), so one that
+// reconnected a hundred times a second kept every slot of the crewmate's own proxy full and its captures failed.
+#[tokio::test]
+async fn a_flood_of_another_users_connections_leaves_the_crewmates_own_capture_its_slots() {
+    let (origin_port, _) = origin(ok_reply("A's own page")).await;
+    let client = tokio::net::TcpSocket::new_v4().unwrap();
+    client.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let client_port = client.local_addr().unwrap().port();
+    let proxy_port = Arc::new(std::sync::atomic::AtomicU16::new(0));
+    let (pp, listeners) = (proxy_port.clone(), tcp(&[("127.0.0.1", origin_port, ME)]));
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    l.set_nonblocking(true).unwrap();
+    let g = Guard::serving(
+        TcpListener::from_std(l).unwrap(),
+        ME,
+        // Only the one socket of A's is A's; any other connection has no row (not A's).
+        Arc::new(move || {
+            format!(
+                "{listeners}{}",
+                established(client_port, pp.load(Ordering::SeqCst), ME)
+            )
+        }),
+        fixed(Arc::new(open_egress())),
+        no_names(),
+        true,
+        None,
+    );
+    proxy_port.store(g.port, Ordering::SeqCst);
+    // Three times the guard's cap of silent connections of someone else, all open at once.
+    let mut flood = Vec::new();
+    for _ in 0..3 * MAX_CONNECTIONS {
+        flood.push(TcpStream::connect(("127.0.0.1", g.port)).await.unwrap());
+    }
+    let mut c = client
+        .connect(([127, 0, 0, 1], g.port).into())
+        .await
+        .unwrap();
+    c.write_all(
+        format!("GET http://127.0.0.1:{origin_port}/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .as_bytes(),
+    )
+    .await
+    .unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), c.read_to_end(&mut raw))
+        .await
+        .expect("the crewmate's capture waited behind the flood")
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&raw).starts_with("HTTP/1.1 200"),
+        "{}",
+        String::from_utf8_lossy(&raw)
+    );
+}
+
+// ── a tunnel follows the rules (review round 3) ─────────────────────────────────────────────────────────────────
+
+// Before: a tunnel was judged once when it opened and lived up to five minutes under the rules of that moment.
+#[tokio::test]
+async fn a_tunnel_ends_when_its_destination_stops_being_allowed() {
+    let hold = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hold_port = hold.local_addr().unwrap().port();
+    let _held = tokio::spawn(async move {
+        let mut keep = Vec::new();
+        while let Ok((c, _)) = hold.accept().await {
+            keep.push(c);
+        }
+    });
+    // The crewmate's own server now; another crewmate's a moment later.
+    let table = Arc::new(parking_lot::Mutex::new(tcp(&[(
+        "127.0.0.1",
+        hold_port,
+        ME,
+    )])));
+    let t2 = table.clone();
+    let g = Guard::start_with(
+        ME,
+        Arc::new(move || t2.lock().clone()),
+        fixed(Arc::new(open_egress())),
+        no_names(),
+    )
+    .await
+    .unwrap();
+    let mut c = TcpStream::connect(("127.0.0.1", g.port)).await.unwrap();
+    let target = format!("127.0.0.1:{hold_port}");
+    c.write_all(format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
+    let mut b = [0u8; 64];
+    let n = c.read(&mut b).await.unwrap();
+    assert!(b[..n].starts_with(b"HTTP/1.1 200"));
+    *table.lock() = tcp(&[("127.0.0.1", hold_port, OTHER)]);
+    let end = tokio::time::timeout(Duration::from_secs(5), c.read(&mut b))
+        .await
+        .expect("the tunnel outlived the rules that allowed it");
+    assert!(matches!(end, Ok(0) | Err(_)), "{end:?}");
+}
+
+// A tunnel to a public address is judged again by the rules as they are now (the connect itself needs a real address, so
+// this is the judgement the tunnel's timer makes).
+#[tokio::test]
+async fn a_public_destination_that_the_rules_now_deny_fails_the_recheck() {
+    let addr: SocketAddr = "203.0.113.7:443".parse().unwrap();
+    let tables: Tables = Arc::new(String::new);
+    let open = egress_of(true, &[], &[80, 443]);
+    assert_eq!(
+        recheck("a.example.com", addr, ME, &tables, &open, &no_names()).await,
+        Ok(())
+    );
+    let closed_port = egress_of(true, &[], &[80]);
+    assert!(
+        recheck(
+            "a.example.com",
+            addr,
+            ME,
+            &tables,
+            &closed_port,
+            &no_names()
+        )
+        .await
+        .is_err()
+    );
+    let denied = egress_of(true, &[("203.0.113.7", &["203.0.113.7"])], &[80, 443]);
+    assert!(
+        recheck("a.example.com", addr, ME, &tables, &denied, &no_names())
+            .await
+            .is_err()
+    );
+    let by_name = egress_of(true, &[("a.example.com", &[])], &[80, 443]);
+    assert!(
+        recheck("A.Example.com.", addr, ME, &tables, &by_name, &no_names())
+            .await
+            .is_err()
+    );
+}
+
+// ── a name that is an alias of a denied host (review round 3) ───────────────────────────────────────────────────
+
+// Before: only the addresses hostd recorded at its last refresh were denied, so an alias (a CNAME) of a denied host, or a
+// denied name that had moved since, loaded while those were stale or empty.
+#[tokio::test]
+async fn a_destination_a_denied_name_resolves_to_now_is_refused_even_when_the_recorded_addresses_are_stale()
+ {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let c2 = calls.clone();
+    let names = DenyNames::new(move |n| {
+        c2.fetch_add(1, Ordering::SeqCst);
+        if n == "prod.example.com" {
+            vec!["203.0.113.7".parse().unwrap()]
+        } else {
+            vec![]
+        }
+    });
+    let tables: Tables = Arc::new(String::new);
+    // Recorded: nothing (the last lookup failed), or the old address.
+    for recorded in [&[][..], &["203.0.113.99"][..]] {
+        let rules = egress_of(true, &[("prod.example.com", recorded)], &[80, 443]);
+        // The alias resolves to the host's current address.
+        let e = decide("203.0.113.7", 443, ME, &tables, &rules, &names)
+            .await
+            .unwrap_err();
+        assert!(e.contains("denied by this crewmate's egress rules"), "{e}");
+    }
+    // Looked up once and kept for a few seconds, then again.
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let rules = egress_of(true, &[("prod.example.com", &[])], &[80, 443]);
+    let t0 = Instant::now();
+    names
+        .merged_at(&rules, t0 + NAMES_FRESH + Duration::from_secs(1))
+        .await;
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    // An address that is not the denied host's is not affected.
+    assert!(
+        decide("203.0.113.8", 443, ME, &tables, &rules, &names)
+            .await
+            .is_ok()
+    );
 }

@@ -89,6 +89,8 @@ mod actions;
 mod answers;
 #[cfg(unix)]
 mod approval_records;
+#[cfg(all(test, unix))]
+mod durable_approvals;
 #[cfg(unix)]
 pub(crate) mod approvals;
 #[cfg(unix)]

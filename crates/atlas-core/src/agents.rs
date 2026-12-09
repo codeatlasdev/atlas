@@ -146,6 +146,8 @@ mod tests {
                     .chars()
                     .all(|c| c.is_ascii_uppercase() || c == '_')
             );
+            // A run can only end at a held call that the agent asked about, and continues through its own `resume`.
+            assert!(!a.suspend || a.can_ask, "{}: suspend needs can_ask", a.id);
             if let Some(one_shot) = &a.one_shot {
                 assert_eq!(
                     one_shot[0], a.bin,

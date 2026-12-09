@@ -406,3 +406,37 @@ fn only_a_tasks_creator_decides_its_origin() {
     auto.started_by = Some(Origin::Automatic);
     assert_eq!(auto.origin(), Origin::Automatic);
 }
+
+// `approvals` of the crew's file says how a held call waits: the defaults when it says nothing or the file cannot be read
+// (the live wait is the safe side), and what it says, checked.
+#[test]
+fn approvals_defaults_and_what_the_crews_file_says() {
+    use super::rule::{self, Approvals, File, Hold};
+    let tmp = tempfile::tempdir().unwrap();
+    let store = PolicyStore::new(tmp.path());
+    let d = store.approvals();
+    assert!(d.suspend);
+    assert_eq!(d.after.as_secs(), 120);
+    assert_eq!(d.expires.as_secs(), 72 * 3600);
+
+    let mut f = File::new(vec![]);
+    f.approvals = Some(Approvals {
+        hold: Some(Hold::Live),
+        suspend_after_s: Some(0),
+        expires_hours: Some(5),
+    });
+    store.save(&super::Scope::Crew, &f).unwrap();
+    let a = store.approvals();
+    assert!(!a.suspend);
+    assert_eq!((a.after.as_secs(), a.expires.as_secs()), (0, 5 * 3600));
+
+    for bad in [
+        Approvals { suspend_after_s: Some(rule::SUSPEND_AFTER_MAX + 1), ..Default::default() },
+        Approvals { expires_hours: Some(0), ..Default::default() },
+        Approvals { expires_hours: Some(rule::EXPIRES_MAX + 1), ..Default::default() },
+    ] {
+        let mut f = File::new(vec![]);
+        f.approvals = Some(bad);
+        assert!(f.check(false).unwrap_err().starts_with("approvals:"));
+    }
+}

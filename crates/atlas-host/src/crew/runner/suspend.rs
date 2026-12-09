@@ -55,7 +55,6 @@ pub(crate) const CODE_NO_SESSION: &str = "crew.approval.session_gone";
 pub(crate) struct Call {
     pub crewmate_id: String,
     pub task_id: String,
-    pub agent: String,
     pub payload: Value,
     pub req: String,
     pub action_hash: String,

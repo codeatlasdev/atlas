@@ -1163,7 +1163,6 @@ pub(crate) async fn decide(
                             super::runner::suspend::Call {
                                 crewmate_id: crewmate_id.clone(),
                                 task_id: task_id.clone(),
-                                agent: agent.to_string(),
                                 payload: payload.clone(),
                                 req: req.clone(),
                                 action_hash: hash.clone(),

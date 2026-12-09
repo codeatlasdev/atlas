@@ -132,6 +132,8 @@ const QUICK: &[&str] = &[
     "agent_status_all",
     "crew_attention",
     "crew_audit",
+    "crew_audit_head",
+    "crew_audit_key",
     "crew_github_app_manifest",
     "crew_github_connect_resume",
     "crew_pause",

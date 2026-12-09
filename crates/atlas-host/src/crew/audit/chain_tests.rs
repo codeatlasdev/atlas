@@ -427,6 +427,8 @@ fn seeded(f: &Fx) -> Audit {
     let a = Audit::new(&f.base);
     enroll(f, "c1", "builder");
     a.record(None, "crewmate_created", json!({"id": "c1", "name": "builder"}));
+    a.record(None, "paused", json!({}));
+    a.record(None, "resumed", json!({}));
     for i in 0..12 {
         a.record(
             Some("c1"),
@@ -557,4 +559,29 @@ fn the_signing_key_is_owner_only_and_is_in_no_reply_or_export() {
     let file = std::fs::read_to_string(&keyfile).unwrap();
     assert!(!file.contains(&seed), "the retired seed is gone");
     assert_eq!(ac::verify_export(&export, &old).unwrap().exit_code(), 0);
+}
+
+// The export a person verifies by hand (`scripts/audit-export.test.ts` runs the documented `ssh-keygen` and
+// `sha256sum` commands on it). Written by the real exporter from a fixed key: `UPDATE_FIXTURES=1 cargo test -p
+// atlas-host crew::audit::chain_tests::the_export_fixture`. The stored file must always verify with its key.
+#[test]
+fn the_export_fixture_is_the_real_exporters_and_verifies() {
+    let f = fx();
+    super::key::install_seeded(&f.base, [7u8; 32]).unwrap();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/audit");
+    let (file, signers) = (dir.join("export.atlas-audit"), dir.join("allowed_signers"));
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        let a = seeded(&f);
+        let text = a.export(&ExportOpts { with_content: true, ..opts() }).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&file, text).unwrap();
+        let pk = a.public_keys().unwrap().public;
+        let blob: Vec<&str> = pk.split_whitespace().take(2).collect();
+        std::fs::write(&signers, format!("atlas-crew namespaces=\"atlas-audit\" {}\n", blob.join(" "))).unwrap();
+    }
+    let text = std::fs::read_to_string(&file).expect("fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::audit::chain_tests");
+    let key = Audit::new(&f.base).public_keys().unwrap().public;
+    let r = ac::verify_export(&text, &[atlas_core::sshsig::blob_of_line(&key).unwrap()]).unwrap();
+    assert_eq!(r.exit_code(), 0, "{r:?}");
+    assert!(std::fs::read_to_string(&signers).unwrap().contains(key.split_whitespace().nth(1).unwrap()));
 }

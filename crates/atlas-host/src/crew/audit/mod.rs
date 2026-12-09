@@ -50,6 +50,7 @@ use serde_json::{Map, Value};
 
 pub(crate) use changes::{digest, output_digest};
 pub(crate) use observe::observe;
+pub(crate) use export::head_payload;
 pub(crate) use verify::LogInfo;
 
 use super::store::{CrewStore, jsonl, now_s};

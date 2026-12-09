@@ -101,6 +101,10 @@ fn fresh() -> std::io::Result<Entry> {
     SystemRandom::new()
         .fill(&mut seed)
         .map_err(|_| std::io::Error::other("no randomness for the audit key"))?;
+    entry_of(seed)
+}
+
+fn entry_of(seed: [u8; 32]) -> std::io::Result<Entry> {
     let public = sshsig::public_of(&seed).map_err(std::io::Error::other)?;
     let blob = sshsig::key_blob(&public);
     Ok(Entry {
@@ -210,4 +214,14 @@ impl Audit {
         );
         self.public_keys()
     }
+}
+
+/// A key made from a given seed, for the fixtures an offline verifier reads (never a real server's).
+#[cfg(test)]
+pub(crate) fn install_seeded(base: &Path, seed: [u8; 32]) -> std::io::Result<()> {
+    let rec = Record {
+        v: 1,
+        keys: vec![entry_of(seed)?],
+    };
+    paths::write_private(&path(base), &serde_json::to_vec_pretty(&rec)?)
 }

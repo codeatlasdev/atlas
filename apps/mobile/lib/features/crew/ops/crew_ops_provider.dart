@@ -4,9 +4,12 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
+import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/crew_voice.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
@@ -148,3 +151,66 @@ Future<void> saveRoutines(
   }
   ref.invalidate(crewProvider(device));
 }
+
+/// Where this phone keeps the heads it saw of [device]'s audit logs.
+String _pinsKey(MacDevice device) =>
+    'audit-pins:${device.nodeId}|${device.crewServer ?? ''}';
+
+SharedPreferencesAsync? _prefs() {
+  try {
+    return SharedPreferencesAsync();
+  } on StateError {
+    return null; // no platform (tests): the pins are an extra, never a reason to fail a read
+  }
+}
+
+/// The owner-side pins of the audit (R14): ask the server for the head of the crew log and of the crewmate's, give
+/// back the heads this phone remembers, keep what it says. The changes are the logs whose pinned line the server no
+/// longer holds: its history was cut or rewritten since this phone saw it.
+final auditChainProvider = FutureProvider.autoDispose
+    .family<List<ChainChange>, AuditScope>((ref, scope) async {
+      final info = await ref.watch(hostInfoProvider(scope.device).future);
+      if (!info.hasAuditChain) return const [];
+      final prefs = _prefs();
+      final key = _pinsKey(scope.device);
+      final held = decodePins(await prefs?.getString(key));
+      final logs = ['crew', if (scope.crewmateId != null) 'crewmate:${scope.crewmateId}'];
+      final reply = await callCrew(
+        ref,
+        scope.device,
+        'crew_audit_head',
+        headArgs(logs, held),
+      );
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final r = applyHead(reply, held, now);
+      await prefs?.setString(key, encodePins(r.pins));
+      return r.changes;
+    });
+
+/// The person accepted a changed history: forget the failed pins; the next read pins the current heads.
+Future<void> acceptAuditHistory(
+  WidgetRef ref,
+  AuditScope scope,
+  List<ChainChange> changes,
+) async {
+  final prefs = _prefs();
+  final key = _pinsKey(scope.device);
+  final held = decodePins(await prefs?.getString(key));
+  await prefs?.setString(
+    key,
+    encodePins(acceptHistory(held, [for (final c in changes) c.log])),
+  );
+  ref.invalidate(auditChainProvider(scope));
+}
+
+/// `crew_audit_verify` for [scope] (a crewmate's log, or every log with no id): read when the person asks.
+final auditVerifyProvider = FutureProvider.autoDispose
+    .family<({List<ChainReport> logs, bool keysExposed}), AuditScope>((
+      ref,
+      scope,
+    ) async {
+      final id = scope.crewmateId;
+      return parseVerify(
+        await callCrew(ref, scope.device, 'crew_audit_verify', {'id': ?id}),
+      );
+    });

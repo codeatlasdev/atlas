@@ -9,12 +9,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 
 class CrewAuditScreen extends ConsumerStatefulWidget {
@@ -71,6 +73,7 @@ class _CrewAuditScreenState extends ConsumerState<CrewAuditScreen> {
               Space.xxl,
             ),
             children: [
+              _ChainBanner(scope: scope),
               Text(
                 widget.crewmateId == null
                     ? '${widget.title}: every change to the crew.'
@@ -241,6 +244,105 @@ class _EntrySheet extends StatelessWidget {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The chain of the audit (R14): a loud banner when the server no longer holds a line this phone pinned (its history
+/// was cut or rewritten), and a Verify button that asks the server to check the hash chain of this log.
+class _ChainBanner extends ConsumerStatefulWidget {
+  const _ChainBanner({required this.scope});
+  final AuditScope scope;
+
+  @override
+  ConsumerState<_ChainBanner> createState() => _ChainBannerState();
+}
+
+class _ChainBannerState extends ConsumerState<_ChainBanner> {
+  bool _verify = false;
+
+  String _summary(ChainReport r) {
+    final l = context.l10n;
+    return switch (r.status) {
+      ChainStatus.ok =>
+        r.completeFromStart
+            ? l.mobile_crew_audit_chain_ok_from_start
+            : l.mobile_crew_audit_chain_ok,
+      ChainStatus.partial => l.mobile_crew_audit_chain_partial(
+        r.unchainedFrom ?? 0,
+        r.unchainedTo ?? 0,
+      ),
+      ChainStatus.broken => l.mobile_crew_audit_chain_broken(r.firstBreak ?? 0),
+      ChainStatus.empty => l.mobile_crew_audit_chain_empty,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AtlasColors.of(context);
+    final scope = widget.scope;
+    final info = ref.watch(hostInfoProvider(scope.device)).value;
+    if (info == null || !info.hasAuditChain) return const SizedBox.shrink();
+    final changes = ref.watch(auditChainProvider(scope)).value ?? const [];
+    final result = _verify ? ref.watch(auditVerifyProvider(scope)) : null;
+    final reports = result?.value?.logs ?? const <ChainReport>[];
+    final shown = reports.isEmpty
+        ? null
+        : reports.firstWhere(
+            (r) => r.status == ChainStatus.broken,
+            orElse: () => reports.first,
+          );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (changes.isNotEmpty)
+            AtlasCard(
+              margin: const EdgeInsets.only(bottom: Space.sm),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.l10n.mobile_crew_audit_chain_changed(
+                      _time(changes.map((x) => x.since).reduce((a, b) => a < b ? a : b)),
+                    ),
+                    style: TextStyle(color: c.error, fontWeight: FontWeight.w600),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        acceptAuditHistory(ref, scope, changes),
+                    child: Text(context.l10n.mobile_crew_audit_chain_accept),
+                  ),
+                ],
+              ),
+            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  shown == null ? '' : _summary(shown),
+                  style: TextStyle(
+                    color: shown?.status == ChainStatus.broken ? c.error : c.muted,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  setState(() => _verify = true);
+                  ref.invalidate(auditVerifyProvider(scope));
+                },
+                child: Text(context.l10n.mobile_crew_audit_chain_verify),
+              ),
+            ],
+          ),
+          if (result?.value?.keysExposed ?? false)
+            Text(
+              context.l10n.mobile_crew_audit_chain_exposed,
+              style: TextStyle(color: c.muted),
+            ),
         ],
       ),
     );

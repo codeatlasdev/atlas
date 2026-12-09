@@ -96,6 +96,8 @@ mod attachments;
 #[cfg(unix)]
 mod audit;
 #[cfg(unix)]
+mod audit_chain;
+#[cfg(unix)]
 mod audit_fields;
 #[cfg(unix)]
 mod automations;

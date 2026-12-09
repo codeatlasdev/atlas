@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const actions = JSON.parse(
-	readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures/task_actions.json"), "utf8"),
+	readFileSync(join(import.meta.dir, "../../../../../testdata/crew/task_actions.json"), "utf8"),
 );
 
 /** Keys CrewmateView reads for each kind (CrewmateTask.action in lib/crew.ts). */

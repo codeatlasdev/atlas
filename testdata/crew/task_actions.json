@@ -5,27 +5,27 @@
   },
   {
     "kind": "provide_secret",
-    "name": "API_KEY",
     "label": "API Key",
+    "name": "API_KEY",
     "reason": "needed for the API"
   },
   {
     "kind": "input",
     "label": "Enter value",
-    "reason": "configuration needed",
-    "placeholder": "e.g. my-value"
+    "placeholder": "e.g. my-value",
+    "reason": "configuration needed"
   },
   {
     "kind": "choose",
-    "question": "Which deployment target?",
     "options": [
       "staging",
       "production"
-    ]
+    ],
+    "question": "Which deployment target?"
   },
   {
-    "kind": "sign_in_engine",
-    "engine": "omp"
+    "engine": "omp",
+    "kind": "sign_in_engine"
   },
   {
     "kind": "refused",
@@ -39,50 +39,50 @@
     "reason": "Could not prove it: this is a UI task and the agent attached 1 of 2 captures."
   },
   {
-    "kind": "unattended_engine",
-    "engine": "codex",
-    "origin": "automatic",
     "code": "crew.unattended_engine.refused",
+    "engine": "codex",
+    "kind": "unattended_engine",
+    "origin": "automatic",
     "reason": "codex cannot ask for approval, so nothing in the crew's policy can hold what this automatic task does on it."
   },
   {
-    "kind": "dropped",
-    "trigger_id": "t-interval",
     "cap": 20,
-    "dropped": 3
+    "dropped": 3,
+    "kind": "dropped",
+    "trigger_id": "t-interval"
   },
   {
+    "code": "crew.budget.reached",
+    "day": "2026-03-02",
     "kind": "budget",
     "limit": "tokens_per_day",
-    "used": 2150000.0,
     "max": 2000000.0,
-    "day": "2026-03-02",
-    "code": "crew.budget.reached",
-    "reason": "the daily budget (tokens_per_day) is used up: 2150000 of 2000000 tokens on 2026-03-02. Raise it for today to go on, or stop the task."
+    "reason": "the daily budget (tokens_per_day) is used up: 2150000 of 2000000 tokens on 2026-03-02. Raise it for today to go on, or stop the task.",
+    "used": 2150000.0
   },
   {
-    "kind": "delegation",
+    "code": "crew.delegation.hold",
+    "context": "the branch is feat/x; the failing test is in crew/tests",
+    "context_chars": 54,
     "from_crewmate": "crewmate-1",
     "from_name": "Builder",
     "from_task": "task-builder",
+    "kind": "delegation",
     "objective": "review PR 7",
-    "context": "the branch is feat/x; the failing test is in crew/tests",
-    "context_chars": 54,
     "paths": [
       "crates/atlas-host/src/crew"
     ],
-    "code": "crew.delegation.hold",
     "reason": "no delegation rule names this pair: the owner approves each delegation"
   },
   {
-    "kind": "uncertain_call",
-    "reason": "outcome_unknown",
     "calls": [
       {
         "call_id": "toolu_01",
-        "tool": "Bash",
-        "summary": "gh api -X POST repos/o/r/issues -f title=Bug"
+        "summary": "gh api -X POST repos/o/r/issues -f title=Bug",
+        "tool": "Bash"
       }
-    ]
+    ],
+    "kind": "uncertain_call",
+    "reason": "outcome_unknown"
   }
 ]

@@ -22,7 +22,7 @@ final _png = base64.decode(
 );
 
 Map<String, dynamic> _fixture() => jsonDecode(
-  File('test/fixtures/crewmate_task_prove_ui.json').readAsStringSync(),
+  File('../../testdata/crew/crewmate_task_prove_ui.json').readAsStringSync(),
 ) as Map<String, dynamic>;
 
 /// One request/reply with the demo computer, the way the app's mux does it.
@@ -74,7 +74,7 @@ void main() {
 
     test('the action fixture carries prove_ui with a reason', () {
       final all = jsonDecode(
-        File('test/fixtures/task_actions.json').readAsStringSync(),
+        File('../../testdata/crew/task_actions.json').readAsStringSync(),
       ) as List;
       final a = TaskAction.fromJson(
         (all.firstWhere((e) => e['kind'] == 'prove_ui') as Map)

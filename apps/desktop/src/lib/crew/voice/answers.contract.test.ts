@@ -1,7 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { describe, expect, test } from "bun:test";
-import fx from "../../__fixtures__/crew-voice-answers.json" with { type: "json" };
+import fx from "../../../../../../testdata/crew/crew_voice_answers.json" with { type: "json" };
 
 // The wire of #648 as hostd's own serializer wrote it (`crew-voice-answers.json`, regenerated with UPDATE_FIXTURES=1 on
 // the hostd side, never by hand). Every verdict reply goes through the client's parser and renderer; the client

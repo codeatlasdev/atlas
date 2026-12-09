@@ -569,32 +569,7 @@ fn group_commands_have_phone_scopes_and_the_push_reaches_a_phone() {
     assert_eq!(line_scope(&wrapped), Some(Scope::Read));
 }
 
-// ── the contract: Rust → Desktop and Mobile, from the real output ───────────
-
-fn write_fixture(rel: &str, name: &str, live: &Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(rel).join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-            panic!(
-                "{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::groups"
-            )
-        }))
-        .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
-
-/// The same bytes to both clients.
-fn fixture(name: &str, live: &Value) {
-    write_fixture("../../apps/desktop/src/__fixtures__", name, live);
-    write_fixture("../../apps/mobile/test/fixtures", name, live);
-}
+// ── the contract: Rust → every client (`testdata/crew/`), from the real output ───────────
 
 #[tokio::test(flavor = "multi_thread")]
 async fn group_fixtures_are_real_payloads() {
@@ -723,7 +698,7 @@ async fn group_fixtures_are_real_payloads() {
         };
         pin(&c)
     };
-    fixture(
+    super::contract::check(
         "crew_groups.json",
         &json!({
             "group_list": list,

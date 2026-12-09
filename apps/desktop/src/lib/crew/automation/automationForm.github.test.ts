@@ -8,7 +8,7 @@ import { AutomationForm } from "./automationForm.svelte.ts";
 // hostd's real serializer wrote this file (crates/atlas-host/src/crew/tests/payloads.rs,
 // UPDATE_FIXTURES=1): a task from GitHub and a GitHub automation with every field it can carry.
 const fixture = JSON.parse(
-	readFileSync(join(import.meta.dir, "../../../../../mobile/test/fixtures/github_origin.json"), "utf8"),
+	readFileSync(join(import.meta.dir, "../../../../../../testdata/crew/github_origin.json"), "utf8"),
 );
 
 describe("a task that came from GitHub", () => {

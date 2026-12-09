@@ -15,7 +15,7 @@ import 'package:atlas_mobile/features/crew/chat/ask_card.dart';
 import 'support/demo_harness.dart';
 
 // `ask_user` on the phone (PhoneCrewAudit gap 3): the agent is blocked on a question; the phone renders
-// it from the real task (fixtures/crewmate_task_ask.json) and answers with `crewmate_answer`, Act scope.
+// it from the real task (testdata/crew/crewmate_task_ask.json) and answers with `crewmate_answer`, Act scope.
 
 class _Recording implements Transport {
   _Recording(this.inner);
@@ -42,7 +42,7 @@ const _mac = MacDevice(nodeId: 'demo', name: 'Demo MacBook');
 
 CrewmateTask _task({bool allowText = true}) {
   final fixture = jsonDecode(
-    File('test/fixtures/crewmate_task_ask.json').readAsStringSync(),
+    File('../../testdata/crew/crewmate_task_ask.json').readAsStringSync(),
   ) as Map<String, dynamic>;
   final raw = ((fixture['tasks'] as List).first as Map).cast<String, dynamic>();
   raw['ask'] = {

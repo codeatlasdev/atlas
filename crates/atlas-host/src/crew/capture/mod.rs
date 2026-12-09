@@ -8,16 +8,24 @@
 //! | `runner.mjs` | the Playwright script (embedded; `atlas crew browsers install` writes it next to the package) |
 //! | `detectors.mjs` | TEMPORARY UI detectors the runner imports (ui#1290 stand-in), with `fixtures/`; `detectors.rs` reads their findings |
 //! | `package-lock.json` | the lock `npm ci` installs the pinned Playwright from (embedded) |
+//! | `runas.rs`   | the runner as the crewmate, through the spawn helper (a server with isolation) |
+//! | `limit.rs`   | how many captures one crewmate runs at once                                    |
+//! | `guard.rs`   | the proxy the browser loads every page through                                 |
 //! | this file    | running the runner (timeout, killed on cancel), the files, [`attach_captures`] |
 //!
-//! Where it runs: on the crew server, under `<hostd dir>/capture/` (`package.json`,
-//! `package-lock.json`, `runner.mjs`, `node_modules/playwright`, `browsers/`). Nothing here
-//! installs anything: that is `atlas crew browsers install`, which runs every npm command as the
-//! crew user and uses root only for an `apt-get install` of validated package names.
+//! Where it runs: on a server where crewmates are their own Linux users, as the crewmate (`runas`), from the runtime in
+//! `layout::CAPTURE_DIR`; anywhere else (a developer's machine) as the crew user, under `<hostd dir>/capture/`.
+//! Either way the directory holds `package.json`, `package-lock.json`, `runner.mjs`, `node_modules/playwright` and
+//! `browsers/`. Nothing here installs anything: that is `atlas crew browsers install`, which runs every npm command as
+//! the crew user and uses root only for an `apt-get install` of validated package names.
 
 pub mod detectors;
 #[cfg(unix)]
 pub mod guard;
+#[cfg(unix)]
+pub mod limit;
+#[cfg(unix)]
+pub mod runas;
 pub mod spec;
 
 use std::path::{Path, PathBuf};
@@ -28,6 +36,8 @@ use serde_json::json;
 use tokio::io::AsyncWriteExt;
 
 use super::store::CrewStore;
+#[cfg(unix)]
+pub use runas::AsCrewmate;
 pub use spec::{Combo, Reach, Spec};
 
 /// The one place the Playwright version is written in Rust. The browsers it downloads match this
@@ -80,17 +90,35 @@ fn runner_command(dir: &Path) -> Result<(tokio::process::Command, Duration), Str
     let script = dir.join("runner.mjs");
     // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
     if !script.is_file() {
-        return Err(format!(
-            "capture: the browsers are not installed on this server ({} is missing). \
-             Run `atlas crew browsers install <ssh-target>` from your computer; \
-             `atlas crew browsers status <ssh-target>` says what else is missing",
-            script.display()
-        ));
+        return Err(not_installed(&script));
     }
     // tree-access: the capture runner (node, hostd's own script); no tree input
     let mut c = tokio::process::Command::new("node");
     c.arg(script);
     Ok((c, TIMEOUT))
+}
+
+/// The answer of a capture on a server whose runner is not there.
+fn not_installed(script: &Path) -> String {
+    format!(
+        "capture: the browsers are not installed on this server ({} is missing). \
+         Run `atlas crew browsers install <ssh-target>` from your computer; \
+         `atlas crew browsers status <ssh-target>` says what else is missing",
+        script.display()
+    )
+}
+
+/// The end of a failed runner's output, for the error the agent reads.
+fn tail(output: &str) -> String {
+    let t: String = output
+        .chars()
+        .rev()
+        .take(600)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    t.trim().to_string()
 }
 
 /// `<hostd dir>/capture`.
@@ -108,12 +136,21 @@ pub struct Captured {
     /// The detectors' findings of each combination, when the spec asked for `checks`, in the same
     /// order: a JSON list of [`detectors::Finding`].
     pub findings: Vec<(Combo, PathBuf)>,
+    /// Whether each engine's own sandbox was on (`chromium`), when the runner says (`spec::Report::sandbox`).
+    pub sandbox: std::collections::BTreeMap<String, bool>,
 }
 
 /// Run the runner for `spec`, writing PNGs under `out_dir`, and check the report covers every
 /// combination. The child is killed when this future is dropped (a cancelled task) or when the
 /// timeout passes.
 pub async fn run(hostd_dir: &Path, spec: &Spec, out_dir: &Path) -> Result<Captured, String> {
+    // A crewmate with a Linux user of its own: its runner runs as it (`runas`).
+    #[cfg(unix)]
+    if let Some(reach) = &spec.reach
+        && let Some(runner) = &reach.runner
+    {
+        return runas::run(runner, reach, spec, out_dir).await;
+    }
     let dir = capture_dir(hostd_dir);
     // For an isolated crewmate: the URL first (before any browser starts), then a proxy the browser is started with
     // that decides every connection the page makes, each hop of a redirect included (`guard`).
@@ -164,21 +201,19 @@ pub async fn run(hostd_dir: &Path, spec: &Spec, out_dir: &Path) -> Result<Captur
     };
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        let tail: String = err
-            .chars()
-            .rev()
-            .take(600)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
         return Err(format!(
             "capture: the runner exited with {}: {}",
             out.status,
-            tail.trim()
+            tail(&err)
         ));
     }
     let report = spec::parse_report(&String::from_utf8_lossy(&out.stdout))?;
+    collect(spec, report)
+}
+
+/// The files of a report that covers every combination of `spec`: the checks every capture passes, whoever ran it.
+fn collect(spec: &Spec, report: spec::Report) -> Result<Captured, String> {
+    let sandbox = report.sandbox.clone();
     let cells = spec::check_report(spec, &report)?;
     let mut files = vec![];
     let mut doms = vec![];
@@ -209,6 +244,7 @@ pub async fn run(hostd_dir: &Path, spec: &Spec, out_dir: &Path) -> Result<Captur
         files,
         doms,
         findings,
+        sandbox,
     })
 }
 
@@ -217,6 +253,10 @@ pub async fn run(hostd_dir: &Path, spec: &Spec, out_dir: &Path) -> Result<Captur
 impl Reach {
     pub fn of(_: &CrewStore, _: &str) -> Result<Option<Self>, String> {
         Ok(None)
+    }
+
+    pub(crate) fn audited(self, _: Option<std::sync::Arc<crate::crew::audit::Audit>>) -> Self {
+        self
     }
 }
 
@@ -275,6 +315,7 @@ pub(crate) fn scratch_dir(hostd_dir: &Path) -> PathBuf {
 
 /// What the `capture` hook route does: validate, run, attach, and answer with the combinations
 /// visited. `Err` is the message the agent sees as the tool's error.
+#[cfg(all(test, unix))]
 pub async fn handle(
     hostd_dir: &Path,
     store: &CrewStore,
@@ -282,9 +323,21 @@ pub async fn handle(
     task_id: &str,
     args: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
+    handle_with(hostd_dir, store, crewmate_id, task_id, args, None).await
+}
+
+/// [`handle`], recording what a capture learns about its browser in `audit`.
+pub(crate) async fn handle_with(
+    hostd_dir: &Path,
+    store: &CrewStore,
+    crewmate_id: &str,
+    task_id: &str,
+    args: &serde_json::Value,
+    audit: Option<std::sync::Arc<crate::crew::audit::Audit>>,
+) -> Result<serde_json::Value, String> {
     let dom_dir = task_dom_dir(store, crewmate_id, task_id)?;
     let mut spec = Spec::from_args(args)?;
-    spec.reach = Reach::of(store, crewmate_id)?;
+    spec.reach = Reach::of(store, crewmate_id)?.map(|r| r.audited(audit));
     // The runner writes into a scratch dir that is removed whatever happens; what is kept is the copy
     // `attach_captures` stores with the task.
     let scratch = scratch_dir(hostd_dir);
@@ -300,6 +353,11 @@ pub async fn handle(
     // folder (the scratch dir goes away with this call), never as attachments.
     let mut kept: std::collections::BTreeMap<PathBuf, String> = Default::default();
     if !captured.doms.is_empty() || !captured.findings.is_empty() {
+        // Never makes `crew/<id>/` itself: a crewmate deleted while its capture ran has no folder to put them in.
+        // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
+        if !store.crewmate_dir(crewmate_id).is_dir() {
+            return Err(format!("capture: crewmate {crewmate_id} is gone"));
+        }
         // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
         std::fs::create_dir_all(&dom_dir)
             .map_err(|e| format!("capture: cannot make {}: {e}", dom_dir.display()))?;
@@ -342,8 +400,15 @@ pub async fn handle(
             shot
         })
         .collect();
-    Ok(json!({"url": spec.url, "visited": shots.len(), "shots": shots}))
+    let mut out = json!({"url": spec.url, "visited": shots.len(), "shots": shots});
+    // Whether Chromium ran in its own sandbox (only a runner that ran as the crewmate says).
+    if !captured.sandbox.is_empty() {
+        out["sandbox"] = json!(captured.sandbox);
+    }
+    Ok(out)
 }
 
+#[cfg(all(test, unix))]
+mod runas_tests;
 #[cfg(all(test, unix))]
 pub(crate) mod tests;

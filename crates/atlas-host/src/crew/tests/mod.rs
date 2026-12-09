@@ -117,6 +117,8 @@ mod crewmates;
 #[cfg(unix)]
 mod devenv;
 #[cfg(unix)]
+mod egress;
+#[cfg(unix)]
 mod engine_login;
 #[cfg(unix)]
 mod engine_mcp;

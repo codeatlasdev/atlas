@@ -587,6 +587,7 @@ fn a_crewmate_uid_clones_the_mirror_of_another_uid_and_cannot_write_it() {
     let cfg = Config {
         crew_uid: 0,
         cm_root: root.to_string_lossy().into_owned(),
+        capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
         engines: vec![],
         resolve: crate::crew::spawn::exec::lookup,
         memory: Arc::new(Memory::Off("test".into())),

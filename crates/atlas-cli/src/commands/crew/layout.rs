@@ -279,6 +279,7 @@ ProtectControlGroups=true\n\
 RestrictSUIDSGID=true\n\
 MemoryMax=80%\n\
 TasksMax=4096\n\
+LimitNOFILE=65536\n\
 [Install]\n\
 WantedBy=multi-user.target\n",
         user = a.user,
@@ -449,6 +450,8 @@ mod tests {
                 "ProtectHome=read-only\n",
                 "MemoryMax=80%\n",
                 "TasksMax=4096\n",
+                // A flood of connections to the capture proxy's ports must find descriptors left for the rest of hostd.
+                "LimitNOFILE=65536\n",
                 "ProtectKernelTunables=true\n",
                 "ProtectControlGroups=true\n",
                 "RestrictSUIDSGID=true\n",

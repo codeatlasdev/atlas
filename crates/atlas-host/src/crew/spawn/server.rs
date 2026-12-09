@@ -39,6 +39,9 @@ pub struct Config {
     pub crew_uid: u32,
     /// Parent of the crewmates' directories.
     pub cm_root: String,
+    /// Where the capture runtime is installed: `node <capture_dir>/runner.mjs` is the one thing besides an engine that
+    /// the helper starts as a crewmate (`validate::check_spawn_in`).
+    pub capture_dir: String,
     /// Directories engines are looked up in, in order.
     pub engines: Vec<String>,
     /// How a user name becomes uid/gid. Production asks the passwd database; tests, where the
@@ -150,6 +153,7 @@ impl Config {
         Self {
             crew_uid,
             cm_root: CM_ROOT.to_string(),
+            capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
             engines: ENGINE_DIRS.iter().map(|s| s.to_string()).collect(),
             resolve: exec::lookup,
             memory: Arc::new(Memory::detect()),
@@ -284,7 +288,7 @@ impl Server {
         len: usize,
         req: Request,
     ) -> (Response, Option<std::os::fd::OwnedFd>) {
-        if let Err(r) = validate::check_in(&self.cfg.cm_root, &req, len) {
+        if let Err(r) = validate::check_in(&self.cfg.cm_root, &self.cfg.capture_dir, &req, len) {
             return (err(r), None);
         }
         // What a crewmate runs (an agent, or the hooks of its git) starts only with its egress rules loaded.
@@ -320,6 +324,12 @@ impl Server {
             } => (self.set_user_memory_cap(&user, bytes, source), None),
             Request::MemoryCap => (Response::MemoryCap(self.cfg.memory.status()), None),
             Request::Git(g) => git::run(&self.cfg, &g),
+            Request::Version => (
+                Response::Version {
+                    version: env!("CARGO_PKG_VERSION").to_string(),
+                },
+                None,
+            ),
         }
     }
 
@@ -331,6 +341,7 @@ impl Server {
         let w = Where {
             engines: &engines,
             cm_root: &self.cfg.cm_root,
+            capture: &self.cfg.capture_dir,
         };
         // The crewmate's own cap (its limit, or its group's), when hostd gave it one.
         #[cfg(any(target_os = "linux", test))]

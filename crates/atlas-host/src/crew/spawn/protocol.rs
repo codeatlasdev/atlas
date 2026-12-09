@@ -115,6 +115,9 @@ pub enum Request {
     MemoryCap,
     /// Run git as a crewmate; the reply carries what it wrote to stdout as an fd.
     Git(GitReq),
+    /// The version of this helper: `atlas crew status` compares it with hostd's, because a helper that was not
+    /// restarted after an update keeps running the old code (#693).
+    Version,
 }
 
 /// The helper's answer. A successful `Spawn` carries one fd next to this message.
@@ -148,6 +151,10 @@ pub enum Response {
         code: Option<i32>,
         stderr: String,
         timed_out: bool,
+    },
+    /// Answer to `Version`.
+    Version {
+        version: String,
     },
     /// The request was refused or failed; `reason` is for humans and logs.
     Error {

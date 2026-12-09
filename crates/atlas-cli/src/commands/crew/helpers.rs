@@ -1,0 +1,287 @@
+//! The two root helpers of a crew server against hostd (#693): `atlas-crew-spawn` and `atlas-crew-provision`.
+//!
+//! They are `atlas crew-spawn`, socket-activated, and a running one keeps the code it started with: an update of the
+//! binary restarts hostd, and a helper that was not restarted with it is older than the hostd that asks it for things
+//! (the egress rules, a capture's runner). `atlas crew install` restarts both; `atlas crew status` says when one is older
+//! and the command that fixes it. Each helper answers a `Version` request with its own version; one that predates the
+//! request answers nothing useful, which is itself the answer: it is older than any hostd that asks.
+//!
+//! Pure functions, like the rest of this folder: what the server said goes in, lines and JSON come out.
+
+use atlas_i18n::t;
+use serde_json::{Value, json};
+
+use super::binary::{Freshness, freshness};
+use super::layout::{INSTALL_DIR, WHICH_USER};
+
+/// `(key in the report, systemd unit)` of each helper.
+pub const HELPERS: [(&str, &str); 2] = [
+    ("spawn", "atlas-crew-spawn"),
+    ("provision", "atlas-crew-provision"),
+];
+
+/// Shell, on the server: ask both helpers for their version as the crew user (the only user their sockets let in).
+/// Prints one JSON object (`atlas crew-spawn --versions`); a server without the helpers, or an `atlas` that does not
+/// know the flag, prints nothing.
+pub fn script() -> String {
+    format!(
+        "u=$({WHICH_USER}); sudo -u \"$u\" {INSTALL_DIR}/atlas crew-spawn --versions 2>/dev/null || true"
+    )
+}
+
+/// What one helper answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Helper {
+    pub name: &'static str,
+    pub unit: &'static str,
+    /// Its socket accepted a connection.
+    pub reachable: bool,
+    /// Its version, when it answered the question.
+    pub version: Option<String>,
+}
+
+/// Where a helper stands against hostd.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Current,
+    Behind,
+    /// Nothing to compare: not reachable (no isolation on this server, or the socket is stopped), or hostd's version is
+    /// not known.
+    Unknown,
+}
+
+impl State {
+    pub fn name(self) -> &'static str {
+        match self {
+            State::Current => "current",
+            State::Behind => "behind",
+            State::Unknown => "unknown",
+        }
+    }
+}
+
+/// The helpers in `text` (the output of [`script`]); empty when it is not the report.
+pub fn parse(text: &str) -> Vec<Helper> {
+    let Ok(v) = serde_json::from_str::<Value>(text.trim()) else {
+        return vec![];
+    };
+    HELPERS
+        .iter()
+        .filter_map(|(name, unit)| {
+            let h = v.get(name)?;
+            Some(Helper {
+                name,
+                unit,
+                reachable: h["reachable"].as_bool().unwrap_or(false),
+                version: h["version"].as_str().map(str::to_owned),
+            })
+        })
+        .collect()
+}
+
+/// A helper against hostd's version. One that answers but reports no version predates the question: behind.
+pub fn state(h: &Helper, hostd: Option<&str>) -> State {
+    let Some(hostd) = hostd else {
+        return State::Unknown;
+    };
+    if !h.reachable {
+        return State::Unknown;
+    }
+    match h.version.as_deref() {
+        None => State::Behind,
+        // The helper is `server`, hostd the version it is compared with.
+        Some(v) => match freshness(Some(v), hostd) {
+            Freshness::Behind => State::Behind,
+            Freshness::Current | Freshness::Ahead => State::Current,
+            Freshness::Unknown => State::Unknown,
+        },
+    }
+}
+
+/// The command that brings the helpers up to date: `atlas crew install` again (it rewrites their units and restarts them,
+/// the agents they started keep running).
+pub fn fix_command(target: &str, port: u16) -> String {
+    if port == 22 {
+        format!("atlas crew install {target}")
+    } else {
+        format!("atlas crew install {target} --port {port}")
+    }
+}
+
+/// The lines `status` prints for a person: one per helper that is behind, with the command; one line when every helper
+/// is current; none when nothing can be said.
+pub fn lines(helpers: &[Helper], hostd: Option<&str>, fix: &str) -> Vec<String> {
+    let mut out = vec![];
+    for h in helpers {
+        if state(h, hostd) != State::Behind {
+            continue;
+        }
+        let hostd = hostd.unwrap_or_default();
+        out.push(match &h.version {
+            Some(v) => t!(
+                "cmd_crew_helper_behind",
+                helper = h.unit,
+                version = v.as_str(),
+                hostd = hostd,
+                command = fix
+            ),
+            None => t!(
+                "cmd_crew_helper_old",
+                helper = h.unit,
+                hostd = hostd,
+                command = fix
+            ),
+        });
+    }
+    if out.is_empty()
+        && let (Some(hostd), true) = (
+            hostd,
+            !helpers.is_empty() && helpers.iter().all(|h| state(h, hostd) == State::Current),
+        )
+    {
+        out.push(t!("cmd_crew_helpers_current", version = hostd));
+    }
+    out
+}
+
+/// The helpers in `atlas crew status --json`: machine output, never translated.
+pub fn json(helpers: &[Helper], hostd: Option<&str>) -> Value {
+    Value::Array(
+        helpers
+            .iter()
+            .map(|h| {
+                json!({
+                    "name": h.name,
+                    "unit": h.unit,
+                    "reachable": h.reachable,
+                    "version": h.version,
+                    "state": state(h, hostd).name(),
+                })
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn helper(name: &'static str, reachable: bool, version: Option<&str>) -> Helper {
+        let unit = HELPERS.iter().find(|(n, _)| *n == name).unwrap().1;
+        Helper {
+            name,
+            unit,
+            reachable,
+            version: version.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn the_report_of_crew_spawn_versions_is_read_for_both_helpers() {
+        let text = r#"{"spawn":{"reachable":true,"version":"1.5.0-alpha.28"},"provision":{"reachable":true,"version":null}}"#;
+        assert_eq!(
+            parse(text),
+            [
+                helper("spawn", true, Some("1.5.0-alpha.28")),
+                helper("provision", true, None)
+            ]
+        );
+        // Nothing, or something that is not the report (an `atlas` that predates the flag): no helpers, no claim.
+        assert!(parse("").is_empty());
+        assert!(parse("error: unexpected argument '--versions'").is_empty());
+    }
+
+    // The helper is the older party: behind when its version is below hostd's, when it is a prerelease of it, and when it
+    // does not report one at all; level or ahead is current.
+    #[test]
+    fn a_helper_is_behind_when_it_is_older_than_hostd_or_cannot_say() {
+        let hostd = Some("1.5.0-alpha.29");
+        assert_eq!(
+            state(&helper("spawn", true, Some("1.5.0-alpha.28")), hostd),
+            State::Behind
+        );
+        assert_eq!(
+            state(&helper("spawn", true, Some("1.4.9")), hostd),
+            State::Behind
+        );
+        assert_eq!(state(&helper("spawn", true, None), hostd), State::Behind);
+        assert_eq!(
+            state(&helper("spawn", true, Some("1.5.0-alpha.29")), hostd),
+            State::Current
+        );
+        assert_eq!(
+            state(&helper("spawn", true, Some("1.5.0")), hostd),
+            State::Current
+        );
+        // Nothing to say: no hostd version, a helper that is not there, a version that is no version.
+        assert_eq!(
+            state(&helper("spawn", true, Some("1.0.0")), None),
+            State::Unknown
+        );
+        assert_eq!(state(&helper("spawn", false, None), hostd), State::Unknown);
+        assert_eq!(
+            state(&helper("spawn", true, Some("nonsense")), hostd),
+            State::Unknown
+        );
+    }
+
+    #[test]
+    fn a_helper_that_is_behind_gets_a_line_with_the_command_that_fixes_it() {
+        let fix = fix_command("deploy@10.0.0.5", 22);
+        assert_eq!(fix, "atlas crew install deploy@10.0.0.5");
+        assert_eq!(
+            fix_command("deploy@10.0.0.5", 2222),
+            "atlas crew install deploy@10.0.0.5 --port 2222"
+        );
+        let helpers = [
+            helper("spawn", true, Some("1.5.0-alpha.28")),
+            helper("provision", true, None),
+        ];
+        let lines = lines(&helpers, Some("1.5.0-alpha.29"), &fix);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(
+            lines[0].contains("atlas-crew-spawn")
+                && lines[0].contains("1.5.0-alpha.28")
+                && lines[0].contains("1.5.0-alpha.29")
+                && lines[0].contains(&fix),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[1].contains("atlas-crew-provision") && lines[1].contains(&fix),
+            "{}",
+            lines[1]
+        );
+    }
+
+    #[test]
+    fn current_helpers_say_so_once_and_unknown_ones_say_nothing() {
+        let current = [
+            helper("spawn", true, Some("1.5.0")),
+            helper("provision", true, Some("1.5.0")),
+        ];
+        assert_eq!(
+            lines(&current, Some("1.5.0"), "x"),
+            ["spawn helper and provisioning service 1.5.0 (up to date)"]
+        );
+        assert!(lines(&[helper("spawn", false, None)], Some("1.5.0"), "x").is_empty());
+        assert!(lines(&current, None, "x").is_empty());
+        assert!(lines(&[], Some("1.5.0"), "x").is_empty());
+    }
+
+    #[test]
+    fn the_json_names_each_helper_its_version_and_where_it_stands() {
+        let v = json(
+            &[
+                helper("spawn", true, Some("1.4.0")),
+                helper("provision", false, None),
+            ],
+            Some("1.5.0"),
+        );
+        assert_eq!(
+            v[0],
+            serde_json::json!({"name": "spawn", "unit": "atlas-crew-spawn", "reachable": true, "version": "1.4.0", "state": "behind"})
+        );
+        assert_eq!(v[1]["state"], "unknown");
+    }
+}

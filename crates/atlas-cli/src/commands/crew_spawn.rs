@@ -35,6 +35,13 @@ pub struct CrewSpawnArgs {
         conflicts_with_all = ["provision", "socket", "crew_user"]
     )]
     pub provision_user: Option<Vec<String>>,
+    /// Ask the two running helpers for their versions, print them as JSON and exit. Not for root: the crew user may ask
+    /// (their sockets let only it in). What `atlas crew status` runs to tell a helper that is older than hostd
+    #[arg(
+        long,
+        conflicts_with_all = ["provision", "socket", "crew_user", "provision_user"]
+    )]
+    pub versions: bool,
 }
 
 impl AtlasCommand for CrewSpawnArgs {
@@ -42,6 +49,10 @@ impl AtlasCommand for CrewSpawnArgs {
     async fn run(self) -> Result<()> {
         use atlas_host::crew::spawn::{exec, provision, server};
 
+        if self.versions {
+            println!("{}", helper_versions());
+            return Ok(());
+        }
         if atlas_core::sys::euid() != 0 {
             // i18n-ignore: output of a systemd unit, read in the journal by an administrator
             bail!(
@@ -53,8 +64,8 @@ impl AtlasCommand for CrewSpawnArgs {
             return match provision::Service::production(crew, exec::lookup(crew)?.uid)
                 .handle(provision::ProvRequest::Provision { user: user.clone() })
             {
-                provision::ProvResponse::Done => Ok(()),
                 provision::ProvResponse::Error { reason } => bail!("{reason}"),
+                _ => Ok(()),
             };
         }
         let (listener, user, uid) = match (&self.socket, &self.crew_user) {
@@ -97,6 +108,26 @@ impl AtlasCommand for CrewSpawnArgs {
         // i18n-ignore: output of a systemd unit, read in the journal by an administrator
         bail!("atlas crew-spawn needs Linux")
     }
+}
+
+/// `{"spawn": {"reachable", "version"}, "provision": {...}}`: whether each helper's socket takes a connection and what
+/// version it answers (`null` for one that does not know the question, which predates it).
+#[cfg(unix)]
+fn helper_versions() -> serde_json::Value {
+    use atlas_host::crew::spawn::{client::Client, layout, provision::ProvClient};
+    let spawn = layout::socket_path();
+    let provision = layout::provision_socket_path();
+    let reachable = |p: &std::path::Path| std::os::unix::net::UnixStream::connect(p).is_ok();
+    serde_json::json!({
+        "spawn": {
+            "reachable": reachable(&spawn),
+            "version": Client::at(&spawn).version().ok(),
+        },
+        "provision": {
+            "reachable": reachable(&provision),
+            "version": ProvClient::at(&provision).version().ok(),
+        },
+    })
 }
 
 #[cfg(test)]
@@ -163,6 +194,7 @@ mod tests {
             socket: None,
             crew_user: None,
             provision_user: None,
+            versions: false,
         }
         .run()
         .await

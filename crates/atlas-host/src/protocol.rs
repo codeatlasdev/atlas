@@ -129,6 +129,10 @@ pub struct Hello {
 #[derive(Debug, Deserialize)]
 pub struct Request {
     pub id: u64,
+    /// Whose command this is when the connection is the Mac's relay to a crew server: `phone:<node id>`, the phone
+    /// the Mac forwards for. Believed only on a connection that is no crewmate's and no phone's (`Hub::origin_of`).
+    #[serde(default)]
+    pub via: Option<String>,
     #[serde(flatten)]
     pub cmd: HostCmd,
 }

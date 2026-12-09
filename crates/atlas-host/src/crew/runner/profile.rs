@@ -23,6 +23,7 @@ use super::action::{
 };
 use super::guard::{self, OVERRIDE, RETRY};
 use super::outcome::finish_task;
+use crate::crew::actor::Actor;
 use crate::crew::gitrun::Git;
 use crate::crew::profile::toolchain::{Missing, agent_path};
 use crate::crew::profile::{self, Profile};
@@ -91,7 +92,7 @@ enum Answer {
 /// The starting policy of the crewmate's repository, when it has none yet (`profile::templates`).
 pub(super) fn template(hub: &Hub, crewmate: &Crewmate) {
     if let Some(project) = &crewmate.project {
-        profile::templates::apply(hub, &crewmate.id, project);
+        profile::templates::apply(hub, &crewmate.id, project, &Actor::system("profile", None));
     }
 }
 

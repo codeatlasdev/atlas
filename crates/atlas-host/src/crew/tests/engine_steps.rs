@@ -164,6 +164,11 @@ async fn engine_task_records_its_tool_calls(kind: &str, stream: &str, steps: &[&
         let tool = c["tool_name"].as_str().unwrap();
         assert!(step.starts_with(tool), "{kind}: {step} / {c}");
         assert!(c["tool_input"].is_object(), "{kind}: {c}");
+        // What the call printed is in the line as a digest (#683): a SHA-256, never the output itself.
+        assert!(
+            c["result_digest"].as_str().is_some_and(|d| d.len() == 64),
+            "{kind}: {c}"
+        );
     }
     let v = client
         .call("crewmate_audit", json!({"id": id, "limit": 500}))

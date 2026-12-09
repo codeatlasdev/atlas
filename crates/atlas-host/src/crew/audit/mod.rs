@@ -10,12 +10,22 @@
 //! - Redaction runs on every write: the values of the crewmate's secrets and the hook token (both read
 //!   at write time, so a secret set a minute ago is covered) become `[secret:NAME]`; a string over
 //!   [`MAX_STRING`] is cut with a marker saying how much was dropped.
-//! - Bounded: a file over `max_bytes` rotates to `audit.jsonl.1` …, keeping `keep` files in all.
+//! - Bounded: a file over `max_bytes` rotates to `audit.jsonl.1` …, keeping `keep` files in all. The oldest one
+//!   is not deleted: a thread compresses it into a gzip of its own, `audit.jsonl.<first seq>.gz`, written under a
+//!   temporary name and renamed (a crash leaves a whole archive or none, and a bad one costs only itself). The
+//!   newest [`ARCHIVES_KEPT`] archives are kept. At most one rotated file waits for its archive (and its temporary
+//!   copy): a rotation that finds the previous archive unfinished waits for it, so the files on disk are `keep`
+//!   live ones, that one, and the archives. A failing archive is logged and retried at the next rotation; it
+//!   never stops the audit. Queries read the live files; the archives are for `zcat`.
+//! - Durable: approval lines (`approval_*`) and policy changes are flushed to disk before `record` returns, with no
+//!   lock held: one lock per log numbers the lines and rotates, the write and the fsync happen after it is released
+//!   (`O_APPEND` keeps each line whole), so approvals of different tasks do not queue behind each other's disk.
 //! - Owner-only (0600): it holds tool inputs.
 //!
 //! The recorders live where the facts are: [`observe`] watches the agent hub for tool calls and
 //! approvals, the runner records task lifecycle, the handlers record changes.
 
+mod changes;
 mod observe;
 mod redact;
 #[cfg(test)]
@@ -23,10 +33,12 @@ mod tests;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use parking_lot::Mutex;
 use serde_json::{Map, Value};
 
+pub(crate) use changes::{digest, output_digest};
 pub(crate) use observe::observe;
 
 use super::store::{CrewStore, jsonl, now_s};
@@ -39,6 +51,8 @@ const CREW_FILE: &str = "crew-audit.jsonl";
 const MAX_BYTES: u64 = 1024 * 1024;
 /// Files kept per log (the live one and the rotated ones): about 5 MiB at most.
 const KEEP: usize = 5;
+/// Archives kept per log (each is one rotated file, compressed): about 100 MiB of log, a tenth of that on disk.
+pub(crate) const ARCHIVES_KEPT: usize = 100;
 /// The longest string stored (bytes); a longer one is cut and says so.
 pub(crate) const MAX_STRING: usize = 8 * 1024;
 /// How many entries `crewmate_audit` returns when the client gives no limit.
@@ -62,8 +76,21 @@ pub(crate) struct Audit {
     base: PathBuf,
     max_bytes: u64,
     keep: usize,
-    /// One writer: the lock covers the sequence number, the rotation and the append, per log path.
-    seq: Mutex<HashMap<PathBuf, u64>>,
+    archives_kept: usize,
+    /// One lock per log path, holding its last sequence number (unknown until first needed): numbering and rotation
+    /// happen under it, the write does not. `read` takes it too, so it never sees a rotation half done.
+    logs: Mutex<HashMap<PathBuf, Arc<Mutex<Option<u64>>>>>,
+    /// The threads compressing rotated files, and the lock that makes them one at a time.
+    archiving: Mutex<Vec<std::thread::JoinHandle<()>>>,
+    archiver: Arc<Mutex<()>>,
+    /// The digest of each crewmate's `memory.md` as hostd last saw it (`changes`).
+    memory_seen: Mutex<HashMap<String, String>>,
+    /// Test seam: how long a write takes (a slow disk's fsync), in milliseconds.
+    #[cfg(test)]
+    write_delay_ms: std::sync::atomic::AtomicU64,
+    /// Test seam: how long the archive thread takes before it starts (a slow disk or a busy machine), in ms.
+    #[cfg(test)]
+    archive_delay_ms: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Audit {
@@ -77,8 +104,58 @@ impl Audit {
             base: base.to_path_buf(),
             max_bytes,
             keep: keep.max(1),
-            seq: Mutex::new(HashMap::new()),
+            archives_kept: ARCHIVES_KEPT,
+            logs: Mutex::new(HashMap::new()),
+            archiving: Mutex::new(Vec::new()),
+            archiver: Arc::new(Mutex::new(())),
+            memory_seen: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            write_delay_ms: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(test)]
+            archive_delay_ms: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
+    }
+
+    /// How many archives a log keeps (the newest); a test makes it small.
+    #[cfg(test)]
+    pub(crate) fn with_archive_cap(mut self, cap: usize) -> Self {
+        self.archives_kept = cap;
+        self
+    }
+
+    /// Wait for the archives being written (a rotation hands them to a thread).
+    fn wait_archives(&self) {
+        let handles: Vec<_> = self.archiving.lock().drain(..).collect();
+        handles.into_iter().for_each(|h| {
+            let _ = h.join();
+        });
+    }
+
+    /// [`wait_archives`](Self::wait_archives) for a test that counts the files.
+    #[cfg(test)]
+    pub(crate) fn flush_archives(&self) {
+        self.wait_archives();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_archive_delay(&self, d: std::time::Duration) {
+        self.archive_delay_ms
+            .store(d.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_write_delay(&self, d: std::time::Duration) {
+        self.write_delay_ms
+            .store(d.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The lock of the log at `path`.
+    fn log(&self, path: &Path) -> Arc<Mutex<Option<u64>>> {
+        self.logs
+            .lock()
+            .entry(path.to_path_buf())
+            .or_default()
+            .clone()
     }
 
     fn path(&self, crewmate: Option<&str>) -> PathBuf {
@@ -118,48 +195,104 @@ impl Audit {
             .unwrap_or_default();
         redact::scrub(&mut entry, &secrets, &redact::hook_token(&self.base));
 
-        let mut seqs = self.seq.lock();
-        let seq = match seqs.get(&path) {
-            Some(n) => n + 1,
-            None => last_seq(&path, self.keep) + 1,
+        let log = self.log(&path);
+        let line = {
+            let mut last = log.lock();
+            let seq = match *last {
+                Some(n) => n + 1,
+                None => last_seq(&path, self.keep) + 1,
+            };
+            *last = Some(seq);
+            entry["seq"] = seq.into();
+            let line = entry.to_string();
+            if let Some(d) = path.parent() {
+                std::fs::create_dir_all(d)?;
+            }
+            if std::fs::metadata(&path).is_ok_and(|m| m.len() + line.len() as u64 > self.max_bytes)
+            {
+                self.rotate(&path);
+            }
+            line
         };
-        seqs.insert(path.clone(), seq);
-        entry["seq"] = seq.into();
-        let line = entry.to_string();
-
-        if let Some(d) = path.parent() {
-            std::fs::create_dir_all(d)?;
-        }
-        if std::fs::metadata(&path).is_ok_and(|m| m.len() + line.len() as u64 > self.max_bytes) {
-            self.rotate(&path)?;
-        }
-        jsonl::append_line(&path, &line, false).map(|_| ())
+        // What decides who may do what is on disk before the decision takes effect: written and flushed with no
+        // lock held.
+        let durable = kind.starts_with("approval_") || entry["field"] == "policy";
+        #[cfg(test)]
+        std::thread::sleep(std::time::Duration::from_millis(
+            self.write_delay_ms
+                .load(std::sync::atomic::Ordering::Relaxed),
+        ));
+        jsonl::append_line(&path, &line, durable).map(|_| ())
     }
 
-    /// `audit.jsonl` → `.1` → `.2` …, the oldest dropped so at most `keep` files remain.
-    fn rotate(&self, path: &Path) -> std::io::Result<()> {
+    /// `audit.jsonl` → `.1` → `.2` …; the oldest of the `keep` files is handed to a thread that archives it. A step
+    /// that fails is logged and the rotation goes on: the audit must not stop because a file would not move.
+    /// Called with the log's lock held.
+    fn rotate(&self, path: &Path) {
         let nth = |n: usize| {
             let mut s = path.as_os_str().to_owned();
             s.push(format!(".{n}"));
             PathBuf::from(s)
         };
-        let _ = std::fs::remove_file(nth(self.keep - 1));
-        for n in (1..self.keep - 1).rev() {
-            if nth(n).exists() {
-                std::fs::rename(nth(n), nth(n + 1))?;
+        let oldest = if self.keep > 1 {
+            nth(self.keep - 1)
+        } else {
+            path.to_path_buf()
+        };
+        if oldest.exists() {
+            // At most one rotated file waits for the archive: a log that rotates faster than the disk compresses
+            // would pile them up. The wait is the previous archive finishing (about a millisecond per 100 KiB), and
+            // it only happens when the log rotated twice inside it.
+            self.wait_archives();
+            // Under a name nothing else touches, so the shift below cannot overwrite it while it is compressed.
+            let pending = pending_name(path, first_seq(&oldest));
+            if let Err(e) = std::fs::rename(&oldest, &pending) {
+                // i18n-ignore: log
+                eprintln!(
+                    "atlas crew: audit: cannot set {} aside to archive: {e}",
+                    oldest.display()
+                );
+                let _ = std::fs::remove_file(&oldest);
             }
         }
-        if self.keep > 1 {
-            std::fs::rename(path, nth(1))
-        } else {
-            std::fs::remove_file(path)
+        for n in (1..self.keep.saturating_sub(1)).rev() {
+            if nth(n).exists()
+                && let Err(e) = std::fs::rename(nth(n), nth(n + 1))
+            {
+                // i18n-ignore: log
+                eprintln!("atlas crew: audit: cannot rotate {}: {e}", nth(n).display());
+            }
         }
+        if self.keep > 1
+            && let Err(e) = std::fs::rename(path, nth(1))
+        {
+            // i18n-ignore: log
+            eprintln!("atlas crew: audit: cannot rotate {}: {e}", path.display());
+        }
+        let (log, cap, gate) = (
+            path.to_path_buf(),
+            self.archives_kept,
+            self.archiver.clone(),
+        );
+        #[cfg(test)]
+        let delay = self.archive_delay_ms.clone();
+        let mut running = self.archiving.lock();
+        running.retain(|h| !h.is_finished());
+        running.push(std::thread::spawn(move || {
+            let _one_at_a_time = gate.lock();
+            #[cfg(test)]
+            std::thread::sleep(std::time::Duration::from_millis(
+                delay.load(std::sync::atomic::Ordering::Relaxed),
+            ));
+            archive_pending(&log, cap);
+        }));
     }
 
     /// Entries matching `q`, newest first. A line that does not parse (a torn write) is skipped.
     pub(crate) fn read(&self, crewmate: Option<&str>, q: &Query) -> Vec<Value> {
         let path = self.path(crewmate);
-        let _writer = self.seq.lock(); // not mid-rotation
+        let log = self.log(&path);
+        let _writer = log.lock(); // not mid-rotation
         let mut out: Vec<Value> = vec![];
         for p in files_newest_first(&path, self.keep) {
             let Ok(f) = std::fs::File::open(&p) else {
@@ -178,6 +311,110 @@ impl Audit {
         out.truncate(q.limit);
         out
     }
+}
+
+/// `<log>.<first seq>.archiving`: a rotated file waiting to be compressed.
+fn pending_name(log: &Path, first_seq: u64) -> PathBuf {
+    let mut s = log.as_os_str().to_owned();
+    s.push(format!(".{first_seq}.archiving"));
+    PathBuf::from(s)
+}
+
+/// The `seq` of the first line of `file` (0 when it has none).
+fn first_seq(file: &Path) -> u64 {
+    let Ok(f) = std::fs::File::open(file) else {
+        return 0;
+    };
+    jsonl::lines(std::io::BufReader::new(f))
+        .find_map(|l| serde_json::from_str::<Value>(&l.text).ok()?["seq"].as_u64())
+        .unwrap_or(0)
+}
+
+/// Where a file of a log's archive is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Archive {
+    /// `<log>.<n>.gz`: compressed.
+    Done,
+    /// `<log>.<n>.archiving`: a rotated file waiting to be compressed.
+    Waiting,
+    /// `<log>.<n>.tmp`: an archive a crash left half written.
+    Torn,
+}
+
+/// The files of `log`'s archive, `(first seq, path, state)`, oldest first.
+fn archive_files(log: &Path) -> Vec<(u64, PathBuf, Archive)> {
+    let (Some(dir), Some(name)) = (log.parent(), log.file_name().and_then(|n| n.to_str())) else {
+        return vec![];
+    };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return vec![];
+    };
+    let mut out: Vec<(u64, PathBuf, Archive)> = rd
+        .filter_map(|e| {
+            let file = e.ok()?.file_name().into_string().ok()?;
+            let rest = file.strip_prefix(name)?.strip_prefix('.')?;
+            let (n, kind) = rest.split_once('.')?;
+            let state = match kind {
+                "gz" => Archive::Done,
+                "archiving" => Archive::Waiting,
+                "tmp" => Archive::Torn,
+                _ => return None,
+            };
+            Some((n.parse().ok()?, dir.join(&file), state))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Compress every rotated file of `log` that waits, then keep the newest `cap` archives. Each archive is written
+/// under a temporary name, flushed and renamed, then its source goes: a crash leaves a whole archive or none, and a
+/// file that fails stays for the next rotation to try again (and is logged).
+fn archive_pending(log: &Path, cap: usize) {
+    for (_, file, state) in archive_files(log) {
+        match state {
+            Archive::Done => continue,
+            // Only one archiver runs at a time, so a temporary file nobody is writing is a crash's.
+            Archive::Torn => {
+                let _ = std::fs::remove_file(&file);
+                continue;
+            }
+            Archive::Waiting => {}
+        }
+        if let Err(e) = archive_one(&file) {
+            // i18n-ignore: log
+            eprintln!("atlas crew: audit: cannot archive {}: {e}", file.display());
+        }
+    }
+    let all = archive_files(log);
+    for (_, file, _) in all.iter().take(all.len().saturating_sub(cap)) {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+fn archive_one(file: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    let target = file.with_extension("gz");
+    if target.exists() {
+        // Archived already (a crash between the rename and the removal): the copy is all that is left to drop.
+        return std::fs::remove_file(file);
+    }
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&std::fs::read(file)?)?;
+    let member = gz.finish()?;
+    let tmp = file.with_extension("tmp");
+    let mut f = atlas_core::sys::owner_only(
+        std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true),
+    )
+    .open(&tmp)?;
+    f.write_all(&member)?;
+    f.sync_data()?;
+    drop(f);
+    std::fs::rename(&tmp, &target)?;
+    std::fs::remove_file(file)
 }
 
 fn entry_matches(e: &Value, q: &Query) -> bool {

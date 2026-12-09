@@ -737,6 +737,13 @@ mod tests {
     /// is the layout `Pool::detect` must handle by moving itself down.
     #[cfg(target_os = "linux")]
     fn in_delegated_unit(inside: &str) -> Result<String, String> {
+        // What the production unit asks for (`isolation::service_unit`).
+        in_unit_delegating(inside, "memory pids cpu io")
+    }
+
+    /// [`in_delegated_unit`] with the controllers the unit delegates given (a unit installed before #710 has `memory pids`).
+    #[cfg(target_os = "linux")]
+    fn in_unit_delegating(inside: &str, delegate: &str) -> Result<String, String> {
         if atlas_core::sys::euid() != 0 || !Path::new("/run/systemd/system").is_dir() {
             return Err("needs root and systemd as PID 1".into());
         }
@@ -750,7 +757,7 @@ mod tests {
             .arg(format!("--unit={unit}"))
             .args([
                 "-p",
-                "Delegate=memory pids",
+                &format!("Delegate={delegate}"),
                 "-p",
                 "ProtectControlGroups=yes",
             ])
@@ -1102,5 +1109,590 @@ mod tests {
         assert_eq!(sibling_leaf.oom_kills(), 0);
         sibling.child.kill().ok();
         sibling.child.wait().ok();
+    }
+
+    // ---- CPU and disk limits (#710): the kernel half, in a real delegated unit ----
+
+    /// A scratch crew tree and the helper's own spawn path: agents start as `nobody`, as root would drop them for a
+    /// crewmate, in the leaf of the user they are given.
+    #[cfg(target_os = "linux")]
+    struct Rig {
+        _dir: tempfile::TempDir,
+        engines: String,
+        root: String,
+        nobody: super::super::exec::Ids,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Rig {
+        fn new(slugs: &[&str]) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let nobody = super::super::exec::lookup("nobody").expect("user nobody");
+            let t = tempfile::tempdir().unwrap();
+            for slug in slugs {
+                std::fs::create_dir_all(t.path().join(format!("cm/{slug}/work"))).unwrap();
+            }
+            // The crew's heavy queue (#970): the directory and one slot file.
+            std::fs::create_dir_all(t.path().join("cm/heavy")).unwrap();
+            std::fs::write(t.path().join("cm/heavy/slot-0.lock"), "").unwrap();
+            let engines = t.path().join("engines");
+            std::fs::create_dir_all(&engines).unwrap();
+            let bin = engines.join("claude");
+            std::fs::write(&bin, "#!/bin/sh\neval \"$FAKE\"\n").unwrap();
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // The temp tree is root's 0700: open it to `nobody`.
+            assert!(
+                std::process::Command::new("chmod")
+                    .args(["-R", "a+rwX"])
+                    .arg(t.path())
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            Self {
+                engines: engines.to_string_lossy().into_owned(),
+                root: t.path().join("cm").to_string_lossy().into_owned(),
+                _dir: t,
+                nobody,
+            }
+        }
+
+        /// Start `fake` (a shell line) as `user`, joining `procs` (an open `cgroup.procs`).
+        fn start_in(
+            &self,
+            procs: std::os::fd::RawFd,
+            user: &str,
+            fake: &str,
+        ) -> super::super::exec::Started {
+            use super::super::protocol::{Mode, SpawnReq};
+            let slug = &user["atlas-cm-".len()..];
+            // The child's PATH is exactly these directories (`exec::pinned_path`): the engine's, then the system's,
+            // which is where `sh`, `taskset`, `dd` and `flock` live.
+            let w = super::super::exec::Where {
+                engines: &[self.engines.as_str(), "/usr/bin", "/bin"],
+                cm_root: &self.root,
+                capture: crate::crew::spawn::layout::CAPTURE_DIR,
+            };
+            let req = SpawnReq {
+                user: user.into(),
+                argv: vec!["claude".into()],
+                env: [("FAKE".to_string(), fake.to_string())].into(),
+                cwd: format!("{}/{slug}/work", self.root),
+                mode: Mode::Pipe,
+                cols: 80,
+                rows: 24,
+            };
+            super::super::exec::spawn_capped(&w, &req, self.nobody, "/tmp", Some(procs)).unwrap()
+        }
+
+        /// Start `fake` as `user` in its leaf of `pool`.
+        fn start(
+            &self,
+            pool: &Pool,
+            user: &str,
+            fake: &str,
+        ) -> (super::super::exec::Started, std::sync::Arc<Leaf>) {
+            let leaf = pool.leaf(user).unwrap();
+            (self.start_in(leaf.procs_fd(), user, fake), leaf)
+        }
+    }
+
+    /// `n` busy loops of a shell, all pinned to CPU 0 with `taskset`, so that two leaves compete for one core whatever
+    /// the machine has.
+    #[cfg(target_os = "linux")]
+    fn busy_on_one_core(n: u32) -> String {
+        format!(
+            "exec taskset -c 0 sh -c 'i=0; while [ $i -lt {n} ]; do (while :; do :; done) & i=$((i+1)); done; wait'"
+        )
+    }
+
+    /// End everything a session started (its own process group), and wait for the leader.
+    #[cfg(target_os = "linux")]
+    fn end(s: &mut super::super::exec::Started) {
+        atlas_core::sys::kill_group(s.child.id(), atlas_core::sys::SIGKILL).ok();
+        s.child.kill().ok();
+        s.child.wait().ok();
+    }
+
+    // The issue's acceptance, on a real kernel: a crewmate with eight busy threads cannot take the CPU from one with a
+    // single thread. Both are pinned to one core, so the contention is the same on a 2-core runner and a 64-core
+    // server. Before #710 the leaves had no `cpu` controller, every thread competed on its own and the lone one got
+    // about 1/9; with the controller on and the kernel's default weight each leaf gets about half. The tolerance is
+    // 35 % to 65 % of the CPU the two used together, measured from `cpu.stat` over 5 seconds.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
+    fn a_crewmate_with_many_busy_threads_cannot_starve_one_with_one() {
+        if let Err(why) = in_delegated_unit("inside_cpu_fairness") {
+            eprintln!("skipped: {why}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a systemd unit by a_crewmate_with_many_busy_threads_cannot_starve_one_with_one"]
+    fn inside_cpu_fairness() {
+        use std::time::Duration;
+        if !inside("inside_cpu_fairness") {
+            return;
+        }
+        let pool = Pool::detect(1 << 30).expect("the unit's settings must give a usable cgroup");
+        assert!(
+            pool.controllers().cpu.available,
+            "the cpu controller must be enabled below the helper's cgroup: {:?}",
+            pool.controllers()
+        );
+        let rig = Rig::new(&["aaaaaaaaaaaa", "bbbbbbbbbbbb"]);
+        let (mut many, leaf_a) = rig.start(&pool, "atlas-cm-aaaaaaaaaaaa", &busy_on_one_core(8));
+        let (mut one, leaf_b) = rig.start(&pool, "atlas-cm-bbbbbbbbbbbb", &busy_on_one_core(1));
+        std::thread::sleep(Duration::from_secs(1));
+        let (a0, b0) = (leaf_a.stats().cpu_usage_us, leaf_b.stats().cpu_usage_us);
+        std::thread::sleep(Duration::from_secs(5));
+        let (a1, b1) = (leaf_a.stats().cpu_usage_us, leaf_b.stats().cpu_usage_us);
+        // The leaves' own processes joined the join target of each leaf.
+        let procs = std::fs::read_to_string(leaf_b.join_dir().join("cgroup.procs")).unwrap();
+        end(&mut many);
+        end(&mut one);
+        assert!(!procs.trim().is_empty(), "nothing joined the leaf");
+        let (da, db) = ((a1 - a0) as f64, (b1 - b0) as f64);
+        let share = db / (da + db);
+        assert!(
+            (0.35..=0.65).contains(&share),
+            "the lone busy thread got {:.0} % of the CPU the two crewmates used (8 threads: {da} us, 1 thread: {db} us); \
+             fair weights give each about half",
+            share * 100.0
+        );
+    }
+
+    // A hard cap: 50 % of one core holds a busy loop to half a core on an idle machine, `cpu.stat` counts the throttling,
+    // and taking the cap off lets it run again.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
+    fn a_cpu_cap_holds_the_leaf_at_its_share_and_counts_the_throttling() {
+        if let Err(why) = in_delegated_unit("inside_cpu_cap") {
+            eprintln!("skipped: {why}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a systemd unit by a_cpu_cap_holds_the_leaf_at_its_share_and_counts_the_throttling"]
+    fn inside_cpu_cap() {
+        use super::super::limits::Limits;
+        use std::time::Duration;
+        if !inside("inside_cpu_cap") {
+            return;
+        }
+        let pool = Pool::detect(1 << 30).expect("the unit's settings must give a usable cgroup");
+        let user = "atlas-cm-aaaaaaaaaaaa";
+        let rig = Rig::new(&["aaaaaaaaaaaa"]);
+        // A limit set before the leaf exists is the leaf's first one.
+        pool.set_user_limits(
+            user,
+            Limits {
+                cpu_max_pct: Some(50),
+                ..Limits::default()
+            },
+        )
+        .unwrap();
+        let (mut s, leaf) = rig.start(
+            &pool,
+            user,
+            "exec sh -c 'while :; do :; done'",
+        );
+        let used = |secs: u64| {
+            let u0 = leaf.stats().cpu_usage_us;
+            std::thread::sleep(Duration::from_secs(secs));
+            (leaf.stats().cpu_usage_us - u0) as f64 / 1e6 / secs as f64
+        };
+        std::thread::sleep(Duration::from_secs(1));
+        let capped = used(5);
+        let stats = leaf.stats();
+        assert_eq!(
+            std::fs::read_to_string(leaf.node().join("cpu.max")).unwrap().trim(),
+            "50000 100000"
+        );
+        assert!(
+            (0.30..=0.60).contains(&capped),
+            "a 50 % cap let the loop use {:.0} % of a core",
+            capped * 100.0
+        );
+        assert!(stats.cpu_nr_throttled > 0, "{stats:?}");
+        assert!(stats.cpu_throttled_us > 0, "{stats:?}");
+        // Taking the cap off rewrites the file of the leaf that runs.
+        pool.set_user_limits(user, Limits::default()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(leaf.node().join("cpu.max")).unwrap().trim(),
+            "max 100000"
+        );
+        std::thread::sleep(Duration::from_secs(1));
+        let free = used(3);
+        end(&mut s);
+        assert!(free >= 0.70, "without the cap the loop used {:.0} % of a core", free * 100.0);
+    }
+
+    // A unit installed before #710 delegates `memory pids` only: the memory cap works, CPU and disk say why they do not,
+    // and a limit asked for is not an error that stops an agent from starting.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
+    fn a_unit_that_does_not_delegate_cpu_reports_it_and_keeps_the_memory_cap() {
+        if let Err(why) = in_unit_delegating("inside_no_cpu", "memory pids") {
+            eprintln!("skipped: {why}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a systemd unit by a_unit_that_does_not_delegate_cpu_reports_it_and_keeps_the_memory_cap"]
+    fn inside_no_cpu() {
+        use super::super::limits::Limits;
+        if !inside("inside_no_cpu") {
+            return;
+        }
+        let pool = Pool::detect(256 << 20).expect("memory and pids are delegated");
+        let c = pool.controllers();
+        assert!(!c.cpu.available && !c.io.available, "{c:?}");
+        assert!(
+            c.cpu.reason.as_deref().unwrap_or("").contains("cpu controller"),
+            "{c:?}"
+        );
+        let user = "atlas-cm-aaaaaaaaaaaa";
+        pool.set_user_limits(
+            user,
+            Limits {
+                cpu_max_pct: Some(50),
+                ..Limits::default()
+            },
+        )
+        .unwrap();
+        let leaf = pool.leaf(user).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(leaf.node().join("memory.max")).unwrap().trim(),
+            (256u64 << 20).to_string()
+        );
+        assert!(!leaf.node().join("cpu.max").exists());
+    }
+
+    // `io.max` goes to one block device. On this machine: the disk the filesystem of the crew's files is on is found, a
+    // cap written for it holds a direct write and a direct read of the leaf's agent, and the kernel's own refusal to
+    // limit a partition (decision 4 of the design note) is observed, not assumed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
+    fn an_io_cap_throttles_reads_and_writes_of_the_leaf_on_the_whole_disk() {
+        if let Err(why) = in_delegated_unit("inside_io_cap") {
+            eprintln!("skipped: {why}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a systemd unit by an_io_cap_throttles_reads_and_writes_of_the_leaf_on_the_whole_disk"]
+    fn inside_io_cap() {
+        use super::super::limits::{Limits, io_device_for_path, major_minor};
+        use std::os::unix::fs::MetadataExt;
+        use std::time::Instant;
+        if !inside("inside_io_cap") {
+            return;
+        }
+        let dir = Path::new("/var/tmp/atlas-io-cap-test");
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o777)).unwrap();
+        let _cleanup = scopeguard_remove(dir);
+        let disk = match io_device_for_path(dir) {
+            Ok(d) => d,
+            Err(why) => {
+                eprintln!("skipped: {why}");
+                return;
+            }
+        };
+        let pool = Pool::detect(1 << 30)
+            .expect("the unit's settings must give a usable cgroup")
+            .with_io_device(Ok(disk.clone()));
+        assert_eq!(
+            pool.controllers().io.device.as_deref(),
+            Some(disk.as_str()),
+            "{:?}",
+            pool.controllers()
+        );
+        let user = "atlas-cm-aaaaaaaaaaaa";
+        let rig = Rig::new(&["aaaaaaaaaaaa"]);
+        let file = dir.join("f");
+        let write = format!(
+            "dd if=/dev/zero of={} bs=1M count=32 oflag=direct 2>/dev/null",
+            file.display()
+        );
+        let read = format!(
+            "dd if={} of=/dev/null bs=1M iflag=direct 2>/dev/null",
+            file.display()
+        );
+        let run = |limits: Limits, fake: &str| -> f64 {
+            pool.set_user_limits(user, limits).unwrap();
+            let (mut s, _) = rig.start(&pool, user, &format!("exec sh -c '{fake}'"));
+            let t = Instant::now();
+            s.child.wait().unwrap();
+            t.elapsed().as_secs_f64()
+        };
+        let free_write = run(Limits::default(), &write);
+        let capped_write = run(
+            Limits {
+                io_write_bps_max: Some(8 << 20),
+                ..Limits::default()
+            },
+            &write,
+        );
+        let free_read = run(Limits::default(), &read);
+        let capped_read = run(
+            Limits {
+                io_read_bps_max: Some(8 << 20),
+                ..Limits::default()
+            },
+            &read,
+        );
+        let leaf = pool.leaf(user).unwrap();
+        let line = std::fs::read_to_string(leaf.node().join("io.max")).unwrap();
+        assert!(line.contains(&disk) && line.contains("rbps=8388608"), "{line}");
+        // 32 MiB at 8 MiB/s is 4 seconds; the kernel lets a little through at the start, so 2.5 s is the floor.
+        assert!(capped_write >= 2.5, "a write cap of 8 MiB/s: 32 MiB took {capped_write:.2} s (free: {free_write:.2} s)");
+        assert!(capped_read >= 2.5, "a read cap of 8 MiB/s: 32 MiB took {capped_read:.2} s (free: {free_read:.2} s)");
+        // The kernel's own rule about partitions: when the files are on a partition, `io.max` is refused for it and
+        // only the whole disk takes the cap.
+        let (maj, min) = major_minor(std::fs::metadata(dir).unwrap().dev());
+        let fs_dev = format!("{maj}:{min}");
+        if fs_dev != disk {
+            let refused = std::fs::write(leaf.node().join("io.max"), format!("{fs_dev} wbps=1048576"));
+            assert!(
+                refused.is_err(),
+                "the kernel took io.max for the partition {fs_dev}: decision 4 of the design note needs revising"
+            );
+        }
+    }
+
+    /// Remove `dir` when dropped.
+    #[cfg(target_os = "linux")]
+    fn scopeguard_remove(dir: &Path) -> impl Drop {
+        struct Rm(std::path::PathBuf);
+        impl Drop for Rm {
+            fn drop(&mut self) {
+                std::fs::remove_dir_all(&self.0).ok();
+            }
+        }
+        Rm(dir.to_path_buf())
+    }
+
+    // The two claims of the design note about a leaf per task, observed on this kernel: a cgroup with processes cannot
+    // enable controllers for children (so a leaf that runs cannot be turned into an inner node in place), and with
+    // `memory.oom.group` and the cap on the inner node, a task leaf below it that goes over the cap takes every other
+    // task leaf of the node down with it while a crewmate outside the node lives.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
+    fn an_inner_node_at_its_cap_kills_every_task_leaf_and_each_session_names_the_cap() {
+        if let Err(why) = in_delegated_unit("inside_inner_node") {
+            eprintln!("skipped: {why}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a systemd unit by an_inner_node_at_its_cap_kills_every_task_leaf_and_each_session_names_the_cap"]
+    fn inside_inner_node() {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::process::ExitStatusExt;
+        use std::time::{Duration, Instant};
+        if !inside("inside_inner_node") {
+            return;
+        }
+        let pool = Pool::detect(64 << 20).expect("the unit's settings must give a usable cgroup");
+        let rig = Rig::new(&["aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc"]);
+        let (node_user, other_user, running_user) = (
+            "atlas-cm-aaaaaaaaaaaa",
+            "atlas-cm-bbbbbbbbbbbb",
+            "atlas-cm-cccccccccccc",
+        );
+        // 1. A leaf that runs cannot get children with controllers.
+        let (mut sleeper, running) = rig.start(&pool, running_user, "exec sleep 600");
+        let refused = std::fs::write(running.node().join("cgroup.subtree_control"), "+memory");
+        end(&mut sleeper);
+        assert!(
+            refused.is_err(),
+            "a cgroup with processes took +memory for its children: a leaf cannot become an inner node in place is not true here"
+        );
+        // 2. The crewmate's node, empty, with two task leaves below it.
+        let node = pool.leaf(node_user).unwrap().node().to_path_buf();
+        std::fs::write(node.join("cgroup.subtree_control"), "+memory").unwrap();
+        let task = |name: &str| {
+            let d = node.join(name);
+            std::fs::create_dir(&d).unwrap();
+            let procs = std::fs::OpenOptions::new()
+                .write(true)
+                .open(d.join("cgroup.procs"))
+                .unwrap();
+            (d, procs)
+        };
+        let (d1, d1_procs) = task("t-1");
+        let (d2, d2_procs) = task("t-2");
+        let mut hogger = rig.start_in(d1_procs.as_raw_fd(), node_user, &hog(256));
+        let mut bystander = rig.start_in(d2_procs.as_raw_fd(), node_user, "exec sleep 600");
+        let (mut other, other_leaf) = rig.start(&pool, other_user, "exec sleep 600");
+        let t0 = Instant::now();
+        let st = loop {
+            if let Some(st) = hogger.child.try_wait().unwrap() {
+                break st;
+            }
+            assert!(t0.elapsed() < atlas_core::scaling::HANG, "the hog was never killed");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(st.signal(), Some(atlas_core::sys::SIGKILL), "{st:?}");
+        // The node's `memory.oom.group` ended the other task leaf's process too.
+        let waited = Instant::now();
+        let st2 = loop {
+            if let Some(st) = bystander.child.try_wait().unwrap() {
+                break st;
+            }
+            assert!(
+                waited.elapsed() < Duration::from_secs(10),
+                "the other task leaf was not killed with the node's group"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(st2.signal(), Some(atlas_core::sys::SIGKILL), "{st2:?}");
+        let kills = |d: &Path| {
+            counter(
+                &std::fs::read_to_string(d.join("memory.events")).unwrap(),
+                "oom_kill",
+            )
+            .unwrap_or(0)
+        };
+        // Each task leaf counts the kill of its own process, and the node counts both: the attribution of the later step.
+        assert!(kills(&d1) >= 1, "the hog's leaf counted no kill");
+        assert!(kills(&d2) >= 1, "the other task leaf counted no kill of its own process");
+        assert!(kills(&node) >= 2, "the node counted {}", kills(&node));
+        // The other crewmate's leaf, outside the node, was never touched.
+        assert!(other.child.try_wait().unwrap().is_none());
+        assert_eq!(other_leaf.oom_kills(), 0);
+        end(&mut other);
+    }
+
+    // `EndHeavy` against the real kernel (#710): a crewmate's holder of a slot of the heavy queue is ended, a pid that is
+    // not provably that crewmate's holder is refused and left alone, and a holder that ignores SIGTERM is killed with what
+    // it started once the grace is over, which frees the slot.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs root and systemd as PID 1 (see docs/contributing.md)"]
+    fn hostd_ends_a_heavy_holder_past_its_hold_and_the_slot_frees() {
+        if let Err(why) = in_delegated_unit("inside_end_heavy") {
+            eprintln!("skipped: {why}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "run inside a systemd unit by hostd_ends_a_heavy_holder_past_its_hold_and_the_slot_frees"]
+    fn inside_end_heavy() {
+        use super::super::exec::{Ids, lookup};
+        use super::super::heavy;
+        use super::super::protocol::Response;
+        use super::super::server::{Config, Memory};
+        use std::os::unix::process::ExitStatusExt;
+        use std::time::{Duration, Instant};
+
+        fn as_nobody(_: &str) -> std::io::Result<Ids> {
+            lookup("nobody")
+        }
+        if !inside("inside_end_heavy") {
+            return;
+        }
+        let pool = Pool::detect(1 << 30).expect("the unit's settings must give a usable cgroup");
+        let user = "atlas-cm-aaaaaaaaaaaa";
+        let rig = Rig::new(&["aaaaaaaaaaaa"]);
+        let slot = format!("{}/heavy/slot-0.lock", rig.root);
+        let cfg = Config {
+            crew_uid: 0,
+            cm_root: rig.root.clone(),
+            capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
+            engines: vec![],
+            resolve: as_nobody,
+            memory: std::sync::Arc::new(Memory::Off("not under test".into())),
+            egress: || Ok(()),
+        };
+        let holds = |pid: u32| {
+            std::fs::read_to_string("/proc/locks")
+                .map(|t| super::super::limits::flocks(&t).iter().any(|l| l.pid == pid))
+                .unwrap_or(false)
+        };
+        let wait_until = |what: &str, f: &dyn Fn() -> bool| {
+            let t = Instant::now();
+            while !f() {
+                assert!(t.elapsed() < Duration::from_secs(10), "{what}");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+
+        // A holder that takes the slot with its own code: flock(1) takes it and runs `sleep`, the same pid.
+        let (mut holder, _) = rig.start(&pool, user, &format!("exec flock {slot} sleep 600"));
+        let pid = holder.child.id();
+        wait_until("the holder never took the lock", &|| holds(pid));
+
+        // Refused, and nothing signalled: a process of another user (root's own sleep holds nothing and is not nobody's)...
+        let mut root_sleep = std::process::Command::new("sleep").arg("600").spawn().unwrap();
+        let r = heavy::end(&cfg, user, root_sleep.id(), 0);
+        assert!(matches!(&r, Response::Error { reason } if reason.contains("not a process of that crewmate")), "{r:?}");
+        // ...a crewmate's process that holds no lock...
+        let (mut idle, _) = rig.start(&pool, user, "exec sleep 600");
+        let r = heavy::end(&cfg, user, idle.child.id(), 0);
+        assert!(matches!(&r, Response::Error { reason } if reason.contains("does not hold the lock")), "{r:?}");
+        // ...the holder asked for the wrong slot, and pid 1.
+        let r = heavy::end(&cfg, user, pid, 1);
+        assert!(matches!(r, Response::Error { .. }), "{r:?}");
+        let r = heavy::end(&cfg, user, 1, 0);
+        assert!(matches!(&r, Response::Error { reason } if reason.contains("refusing pid 1")), "{r:?}");
+        for c in [&mut root_sleep, &mut idle.child, &mut holder.child] {
+            assert!(c.try_wait().unwrap().is_none(), "a refused request signalled a process");
+        }
+        idle.child.kill().ok();
+        idle.child.wait().ok();
+        root_sleep.kill().ok();
+        root_sleep.wait().ok();
+
+        // Proved: SIGTERM ends it, and the lock goes with it.
+        assert!(matches!(heavy::end(&cfg, user, pid, 0), Response::Done));
+        let st = loop {
+            if let Some(st) = holder.child.try_wait().unwrap() {
+                break st;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(st.signal(), Some(atlas_core::sys::SIGTERM), "{st:?}");
+
+        // A holder that ignores SIGTERM, with a child: killed after the grace, the child with it, the slot free.
+        let (mut stubborn, _) = rig.start(
+            &pool,
+            user,
+            &format!("exec flock {slot} sh -c 'trap \"\" TERM; sleep 600 & wait'"),
+        );
+        let pid = stubborn.child.id();
+        wait_until("the stubborn holder never took the lock", &|| holds(pid));
+        let proved = heavy::prove(Path::new("/proc"), &Path::new(&rig.root).join("heavy"), rig.nobody.uid, pid, 0).unwrap();
+        let tree = heavy::tree_of(Path::new("/proc"), pid);
+        assert!(!tree.is_empty(), "the holder's child was not found");
+        heavy::end_with(Path::new("/proc"), proved, Duration::from_millis(500));
+        wait_until("the stubborn holder was not killed after the grace", &|| {
+            stubborn.child.try_wait().unwrap().is_some()
+        });
+        for h in &tree {
+            wait_until("a child of the holder survived", &|| {
+                !Path::new(&format!("/proc/{}", h.pid)).exists()
+            });
+        }
+        // The slot is free: a non-blocking flock by root on the same file takes it.
+        let free = std::process::Command::new("flock")
+            .args(["-n", &slot, "true"])
+            .status()
+            .unwrap();
+        assert!(free.success(), "the slot is still held");
+        let _ = (user, &pool);
     }
 }

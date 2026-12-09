@@ -287,4 +287,48 @@ mod tests {
         );
         assert_eq!(stat_of("garbage"), None);
     }
+
+    // The end of a holder that ignores SIGTERM: killed after the grace with what it started, and a process whose pid was
+    // recycled (another start time) is left alone. Real processes and the real `/proc`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_holder_that_ignores_sigterm_is_killed_after_the_grace_with_its_children() {
+        use std::time::{Duration, Instant};
+        let mut holder = std::process::Command::new("sh")
+            .args(["-c", "trap '' TERM; sleep 600 & wait"])
+            .spawn()
+            .unwrap();
+        let pid = holder.id();
+        let proc = Path::new("/proc");
+        // The shell has to have started its child before the tree is read.
+        let t = Instant::now();
+        while tree_of(proc, pid).is_empty() {
+            assert!(t.elapsed() < Duration::from_secs(10), "the shell never started its child");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let kids: Vec<u32> = tree_of(proc, pid).iter().map(|h| h.pid).collect();
+        let started = stat_of(&std::fs::read_to_string(proc.join(pid.to_string()).join("stat")).unwrap())
+            .unwrap()
+            .1;
+        // A holder whose recorded start time is not the process's (a recycled pid) is not signalled.
+        end_with(proc, Holder { pid, started: started + 1 }, Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(holder.try_wait().unwrap().is_none(), "a process with another start time was killed");
+        end_with(proc, Holder { pid, started }, Duration::from_millis(300));
+        let t = Instant::now();
+        let st = loop {
+            if let Some(st) = holder.try_wait().unwrap() {
+                break st;
+            }
+            assert!(t.elapsed() < Duration::from_secs(10), "the holder survived its grace");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(st.signal(), Some(9), "ignoring SIGTERM, it ends by SIGKILL: {st:?}");
+        let t = Instant::now();
+        while kids.iter().any(|k| proc.join(k.to_string()).exists()) {
+            assert!(t.elapsed() < Duration::from_secs(10), "a child of the holder survived");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }

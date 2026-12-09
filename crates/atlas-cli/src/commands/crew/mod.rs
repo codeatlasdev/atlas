@@ -10,6 +10,7 @@
 //! - `logs`      stream journalctl output
 //! - `pause`     stop every crewmate's work and hold the queues; `resume` starts them again
 //! - `login`     open an interactive agent sign-in session as the crew user
+//! - `resources` show or change CPU, disk and heavy-job limits, and what a crewmate used
 //! - `voice`     install the speech engine behind dictation (whisper.cpp, pinned and verified)
 //! - `pair`      pair a phone directly with a crew server (QR + code, no desktop or Mac needed)
 //!
@@ -26,6 +27,7 @@ mod isolation;
 mod layout;
 mod pair;
 mod privileged;
+mod resources;
 #[cfg(all(test, unix))]
 mod server_sim;
 mod transfer;
@@ -75,6 +77,8 @@ pub enum CrewCommands {
     Pair(pair::PairArgs),
     /// Install or check the browsers behind the crewmates' `capture` tool (Playwright chromium + webkit)
     Browsers(browsers::BrowsersArgs),
+    /// Show or change the CPU, disk and heavy-job limits of a server, a group or a crewmate, and what a crewmate used
+    Resources(resources::ResourcesArgs),
     /// Install or check dictation's speech engine (pinned whisper.cpp built on the server, and its model)
     Voice(voice::VoiceArgs),
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
@@ -111,6 +115,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Login(a) => a.run().await,
             CrewCommands::Pair(a) => a.run().await,
             CrewCommands::Browsers(a) => a.run().await,
+            CrewCommands::Resources(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
         }

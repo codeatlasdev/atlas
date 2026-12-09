@@ -1,0 +1,20 @@
+{
+	"mobile_crew_capabilities_core": "Always on: it is how {name} reaches you.",
+	"mobile_crew_capabilities_definition": "Its definition cannot be read, so it is not started.",
+	"mobile_crew_capabilities_engine": "{engine} cannot use external servers yet: its calls are not checked by the server.",
+	"mobile_crew_capabilities_failed": "Could not change this: {error}",
+	"mobile_crew_capabilities_intro": "What {name} can use. A tool switched off is refused by the server.",
+	"mobile_crew_capabilities_not_granted": "Not given to {name}. Switch it on to let {name} use it.",
+	"mobile_crew_capabilities_refused_crew": "Switched off for the whole crew. Change it on the computer.",
+	"mobile_crew_capabilities_refused_crewmate": "Switched off for this crewmate.",
+	"mobile_crew_capabilities_refused_project": "Switched off for this repository. Change it on the computer.",
+	"mobile_crew_capabilities_refused_team": "Switched off for this team. Change it on the computer.",
+	"mobile_crew_capabilities_server_switch": "Let {name} use {server}",
+	"mobile_crew_capabilities_servers_empty": "None yet. The owner adds them on the computer.",
+	"mobile_crew_capabilities_servers_title": "External tool servers",
+	"mobile_crew_capabilities_title": "Tools",
+	"mobile_crew_capabilities_tool_external": "acts outside",
+	"mobile_crew_capabilities_tool_reads": "reads",
+	"mobile_crew_capabilities_tool_switch": "Let {name} use {tool}",
+	"mobile_crew_capabilities_unreadable": "A capability file cannot be read, so this stays off until the owner repairs it."
+}

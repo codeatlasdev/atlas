@@ -1,0 +1,22 @@
+{
+  "pt-BR": {
+    "mobile_crew_capabilities_core": "2f15fa6ad2e5",
+    "mobile_crew_capabilities_definition": "ae395ceaa3a7",
+    "mobile_crew_capabilities_engine": "074c0c170b5f",
+    "mobile_crew_capabilities_failed": "a0a62394f604",
+    "mobile_crew_capabilities_intro": "af452a81d258",
+    "mobile_crew_capabilities_not_granted": "868a77bbb7cd",
+    "mobile_crew_capabilities_refused_crew": "f7ff4d44469f",
+    "mobile_crew_capabilities_refused_crewmate": "94b1836bd661",
+    "mobile_crew_capabilities_refused_project": "16a976f6b5d3",
+    "mobile_crew_capabilities_refused_team": "26f7860b686c",
+    "mobile_crew_capabilities_server_switch": "d1bb1f15da66",
+    "mobile_crew_capabilities_servers_empty": "50f41191cae0",
+    "mobile_crew_capabilities_servers_title": "0f14e543cedd",
+    "mobile_crew_capabilities_title": "98fb1c874b1e",
+    "mobile_crew_capabilities_tool_external": "e8c79d4b69a5",
+    "mobile_crew_capabilities_tool_reads": "abf10a0d6474",
+    "mobile_crew_capabilities_tool_switch": "27872314fb3f",
+    "mobile_crew_capabilities_unreadable": "f6a363bb13bf"
+  }
+}

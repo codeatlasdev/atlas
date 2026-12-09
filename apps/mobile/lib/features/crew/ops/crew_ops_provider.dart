@@ -6,6 +6,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/protocol/crew_capabilities.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_voice.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
@@ -148,3 +149,16 @@ Future<void> saveRoutines(
   }
   ref.invalidate(crewProvider(device));
 }
+
+/// What one crewmate has (`capability_list` for it): hostd's own tools and the registered external MCP servers, with
+/// what decided each. `null` from a reply with no `effective`.
+final capabilitiesProvider = FutureProvider.autoDispose
+    .family<CrewmateCapabilities?, ({MacDevice device, String crewmateId})>((
+      ref,
+      key,
+    ) async {
+      final data = await callCrew(ref, key.device, 'capability_list', {
+        'crewmate': key.crewmateId,
+      });
+      return CrewmateCapabilities.fromList(data);
+    });

@@ -16,6 +16,20 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+/// Destinations a crewmate never reaches: the machine's own network, the cloud metadata service and every private range
+/// (another server in the VPC is exactly what a prompt-injected agent would try).
+pub const NEVER: [&str; 5] = [
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "169.254.0.0/16",
+    "100.64.0.0/10",
+];
+/// `64:ff9b::/96` is NAT64: on an IPv6-only network (DNS64) `64:ff9b::a00:1` reaches `10.0.0.1`, so it is as private as the
+/// IPv4 ranges it carries (security review 5). `64:ff9b:1::/48` is the local-use NAT64 prefix (RFC 8215). A crewmate on such
+/// a network cannot reach IPv4-only hosts.
+pub const NEVER6: [&str; 4] = ["fc00::/7", "fe80::/10", "64:ff9b::/96", "64:ff9b:1::/48"];
+
 /// Most entries of `deny_hosts`, and of `allow_ports`: the policy file is read for every task.
 pub const MAX_HOSTS: usize = 64;
 pub const MAX_PORTS: usize = 32;
@@ -80,6 +94,20 @@ impl Target {
                     "{t:?}: a prefix of {bits} bits is longer than {max}"
                 ));
             }
+            // `::ffff:a.b.c.d/n` is an IPv4 range: its prefix counts the 96 bits of the mapping, and one shorter than that
+            // is a range of IPv6 addresses that merely contains the mapped ones.
+            let (ip, bits) = match ip {
+                IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+                    Some(v4) if bits >= 96 => (IpAddr::V4(v4), bits - 96),
+                    Some(_) => {
+                        return Err(format!(
+                            "{t:?}: an IPv4-mapped range needs a prefix of 96 or more (it is written as a.b.c.d/n)"
+                        ));
+                    }
+                    None => (ip, bits),
+                },
+                v4 => (v4, bits),
+            };
             return Self::Cidr(ip, bits).checked(t);
         }
         if let Ok(ip) = t.parse::<IpAddr>() {
@@ -104,26 +132,73 @@ impl Target {
         Ok(Self::Name(name))
     }
 
-    /// An address or range that cannot be denied: the machine's own (the crewmate reaches hostd there) or one that is
-    /// no destination.
+    /// An address or range that cannot be denied. The whole range is judged, not its first address: one that covers this
+    /// machine's own loopback would cut the crewmate off from hostd (the deny comes first in its chain), and one that covers a
+    /// private range is already closed to every crewmate and may hold the DNS resolver, which the deny would reject too.
     fn checked(self, text: &str) -> Result<Self, String> {
-        let ip = match &self {
-            Self::Ip(ip) | Self::Cidr(ip, _) => *ip,
+        let (ip, bits) = match &self {
+            Self::Ip(ip) => (
+                unmap(*ip),
+                if ip.is_ipv4() || unmap(*ip).is_ipv4() {
+                    32
+                } else {
+                    128
+                },
+            ),
+            Self::Cidr(ip, bits) => (*ip, *bits),
             Self::Name(_) => return Ok(self),
         };
-        if undeniable(ip) {
+        if OWN.iter().any(|n| overlaps((ip, bits), n)) {
             return Err(format!(
-                "{text:?} is this machine's own address: crewmates reach hostd there, and every other loopback port is already closed to them"
+                "{text:?} is or covers this machine's own address: crewmates reach hostd there, and every other loopback port is already closed to them"
+            ));
+        }
+        if private_ranges().any(|n| overlaps((ip, bits), &n)) {
+            return Err(format!(
+                "{text:?} is or covers a private range: those are already closed to every crewmate, and the DNS resolver may be in one (denying it would cut name lookups)"
             ));
         }
         Ok(self)
     }
 }
 
-/// Loopback and "this host": a rule for them would cut a crewmate off from hostd, and they are closed already.
-fn undeniable(ip: IpAddr) -> bool {
+/// This machine and "this host": `127.0.0.0/8`, `0.0.0.0/8`, `::1`, `::`.
+const OWN: [(IpAddr, u8); 4] = [
+    (IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 0)), 8),
+    (IpAddr::V4(std::net::Ipv4Addr::new(0, 0, 0, 0)), 8),
+    (IpAddr::V6(std::net::Ipv6Addr::LOCALHOST), 128),
+    (IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED), 128),
+];
+
+/// [`NEVER`] and [`NEVER6`] as `(address, prefix)`.
+fn private_ranges() -> impl Iterator<Item = (IpAddr, u8)> {
+    NEVER.iter().chain(NEVER6.iter()).filter_map(|c| {
+        let (a, b) = c.split_once('/')?;
+        Some((a.parse().ok()?, b.parse().ok()?))
+    })
+}
+
+/// Whether two ranges of one family share an address: the shorter prefix contains the other's base. Ranges of different
+/// families never do (an IPv4-mapped IPv6 address is turned into IPv4 before it gets here).
+fn overlaps(a: (IpAddr, u8), b: &(IpAddr, u8)) -> bool {
+    let (bits_a, bits_b) = (a.1, b.1);
+    let (x, y, width) = match (a.0, b.0) {
+        (IpAddr::V4(x), IpAddr::V4(y)) => {
+            (u128::from(u32::from(x)), u128::from(u32::from(y)), 32u32)
+        }
+        (IpAddr::V6(x), IpAddr::V6(y)) => (u128::from(x), u128::from(y), 128u32),
+        _ => return false,
+    };
+    let keep = u32::from(bits_a.min(bits_b)).min(width);
+    let shift = width - keep;
+    shift == width || x >> shift == y >> shift
+}
+
+/// Whether `ip` is in a private range or is this machine's own.
+fn is_private_or_own(ip: IpAddr) -> bool {
     let ip = unmap(ip);
-    ip.is_loopback() || ip.is_unspecified()
+    let host = (ip, if ip.is_ipv4() { 32 } else { 128 });
+    OWN.iter().any(|n| overlaps(host, n)) || private_ranges().any(|n| overlaps(host, &n))
 }
 
 /// `::ffff:a.b.c.d` is `a.b.c.d`.
@@ -214,22 +289,78 @@ pub const BASE_PORTS: [u16; 2] = [80, 443];
 /// Resolve `spec`. A name whose lookup fails, or answers with nothing, keeps what it had in `previous`: a resolver
 /// that is down for a minute must not lift a rule. `Spec::check` has passed (a bad entry is skipped here, not applied).
 pub fn resolve(spec: &Spec, resolver: &dyn Resolver, previous: Option<&Applied>) -> Applied {
+    resolve_with(spec, resolver, previous, &[])
+}
+
+/// [`resolve`] that never denies one of `protected` (the machine's DNS resolvers: a deny is refused first in the chain,
+/// and one on the resolver would cut every name lookup of the crewmate). The names are looked up together, so the time is
+/// the slowest lookup's (`LOOKUP_TIMEOUT` for the system's resolver), not the sum of 64.
+pub fn resolve_with(
+    spec: &Spec,
+    resolver: &dyn Resolver,
+    previous: Option<&Applied>,
+    protected: &[IpAddr],
+) -> Applied {
+    let targets: Vec<(String, Target)> = spec
+        .deny_hosts
+        .iter()
+        .filter_map(|e| Some((e.trim().to_string(), Target::parse(e).ok()?)))
+        .collect();
+    let answers: Vec<Option<io::Result<Vec<IpAddr>>>> = std::thread::scope(|scope| {
+        let jobs: Vec<_> = targets
+            .iter()
+            .map(|(_, t)| match t {
+                Target::Name(name) => Some(scope.spawn(move || resolver.lookup(name))),
+                _ => None,
+            })
+            .collect();
+        jobs.into_iter()
+            .map(|j| {
+                j.map(|j| {
+                    j.join()
+                        .unwrap_or_else(|_| Err(io::Error::other("the lookup panicked")))
+                })
+            })
+            .collect()
+    });
+    let hit = |ip: IpAddr| protected.iter().any(|p| unmap(*p) == unmap(ip));
     let mut hosts = BTreeMap::new();
     let mut unresolved = vec![];
-    for entry in &spec.deny_hosts {
-        let Ok(target) = Target::parse(entry) else {
-            continue;
-        };
+    for ((entry, target), answer) in targets.into_iter().zip(answers) {
         let (key, addrs) = match target {
-            Target::Ip(ip) => (entry.trim().to_string(), vec![unmap(ip).to_string()]),
-            Target::Cidr(ip, bits) => (entry.trim().to_string(), vec![format!("{ip}/{bits}")]),
+            Target::Ip(ip) => {
+                let ip = unmap(ip);
+                (
+                    entry,
+                    if hit(ip) {
+                        vec![]
+                    } else {
+                        vec![ip.to_string()]
+                    },
+                )
+            }
+            Target::Cidr(ip, bits) => {
+                let covers = protected.iter().any(|p| {
+                    overlaps((unmap(*p), if p.is_ipv4() { 32 } else { 128 }), &(ip, bits))
+                });
+                (
+                    entry,
+                    if covers {
+                        vec![]
+                    } else {
+                        vec![format!("{ip}/{bits}")]
+                    },
+                )
+            }
             Target::Name(name) => {
-                let found = match resolver.lookup(&name) {
-                    Ok(v) => {
+                let found = match answer {
+                    Some(Ok(v)) => {
                         let mut v: Vec<String> = v
                             .into_iter()
                             .map(unmap)
-                            .filter(|ip| !undeniable(*ip))
+                            // What is private, this machine's or the resolver's is never denied through a name: a name
+                            // that points there (a hostile zone, a split-horizon answer) must not reject hostd or DNS.
+                            .filter(|ip| !is_private_or_own(*ip) && !hit(*ip))
                             .map(|ip| ip.to_string())
                             .collect();
                         v.sort();
@@ -237,7 +368,7 @@ pub fn resolve(spec: &Spec, resolver: &dyn Resolver, previous: Option<&Applied>)
                         v.truncate(MAX_ADDRS_PER_HOST);
                         v
                     }
-                    Err(_) => vec![],
+                    _ => vec![],
                 };
                 let addrs = if found.is_empty() {
                     unresolved.push(name.clone());
@@ -280,7 +411,7 @@ pub fn deny_sets(applied: &Applied) -> (Vec<String>, Vec<String>) {
             continue;
         };
         let ip = unmap(ip);
-        if undeniable(ip) {
+        if is_private_or_own(ip) {
             continue;
         }
         match ip {
@@ -422,6 +553,111 @@ pub(crate) mod tests {
         }
     }
 
+    // The whole range is judged: a prefix that merely starts somewhere harmless but covers the loopback, a private range
+    // (where the DNS resolver is) or both is refused; a mapped IPv6 range is an IPv4 one by its last 32 bits.
+    #[test]
+    fn a_range_that_covers_this_machine_or_a_private_range_is_refused_and_mapped_ranges_count_from_96()
+     {
+        for wide in [
+            "1.0.0.0/1",
+            "0.0.0.0/0",
+            "8.0.0.0/4",
+            "192.0.0.0/2",
+            "::/0",
+            "fe00::/7",
+            "::ffff:8.0.0.0/100",
+        ] {
+            // 1.0.0.0/1 is 0.0.0.0/1: it contains 10/8 and 127/8.
+            let r = Target::parse(wide);
+            assert!(r.is_err(), "{wide} must be refused: {r:?}");
+        }
+        for private in [
+            "10.0.0.0/8",
+            "10.1.2.3",
+            "192.168.1.0/24",
+            "172.20.0.0/16",
+            "169.254.169.254",
+            "100.64.0.0/10",
+            "fd00::1",
+            "fe80::/10",
+        ] {
+            let e = Target::parse(private).unwrap_err();
+            assert!(e.contains("private"), "{private}: {e}");
+        }
+        // Mapped: under 96 bits is no IPv4 range; at 96 and above it is the IPv4 range with the prefix minus 96.
+        assert!(
+            Target::parse("::ffff:203.0.113.0/64")
+                .unwrap_err()
+                .contains("96")
+        );
+        assert_eq!(
+            Target::parse("::ffff:203.0.113.0/120").unwrap(),
+            Target::Cidr("203.0.113.0".parse().unwrap(), 24)
+        );
+        // A public range of any size that holds neither is fine.
+        assert!(Target::parse("203.0.113.0/24").is_ok() && Target::parse("2001:db8::/32").is_ok());
+        assert!(
+            Target::parse("11.0.0.0/8").is_ok(),
+            "next to 10/8, not in it"
+        );
+    }
+
+    // A name that points at this machine, a private address or the DNS resolver must not reject any of them for the crewmate.
+    #[test]
+    fn a_name_never_denies_private_loopback_or_resolver_addresses() {
+        let r = FakeResolver::with(&[(
+            "evil.example.com",
+            &[
+                "10.0.0.7",
+                "127.0.0.1",
+                "192.0.2.53",
+                "203.0.113.9",
+                "fd00::2",
+            ],
+        )]);
+        let resolver: IpAddr = "192.0.2.53".parse().unwrap();
+        let a = resolve_with(
+            &spec(
+                true,
+                &["evil.example.com", "192.0.2.53", "192.0.2.0/24"],
+                &[],
+            ),
+            &r,
+            None,
+            &[resolver],
+        );
+        assert_eq!(a.hosts["evil.example.com"], ["203.0.113.9"], "{a:?}");
+        assert!(
+            a.hosts["192.0.2.53"].is_empty() && a.hosts["192.0.2.0/24"].is_empty(),
+            "{a:?}"
+        );
+    }
+
+    // 64 names with a slow resolver cost one lookup's time, not 64 of them.
+    #[test]
+    fn the_names_are_looked_up_together() {
+        struct Slow;
+        impl Resolver for Slow {
+            fn lookup(&self, _: &str) -> io::Result<Vec<IpAddr>> {
+                std::thread::sleep(Duration::from_millis(300));
+                Ok(vec!["203.0.113.1".parse().unwrap()])
+            }
+        }
+        let names: Vec<String> = (0..MAX_HOSTS)
+            .map(|i| format!("h{i}.example.com"))
+            .collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let t = std::time::Instant::now();
+        let a = resolve(&spec(true, &refs, &[]), &Slow, None);
+        assert_eq!(a.hosts.len(), MAX_HOSTS);
+        assert!(
+            t.elapsed() < Duration::from_secs(5),
+            "{:?}: sequential would take {} s",
+            t.elapsed(),
+            MAX_HOSTS as u64 * 3 / 10
+        );
+    }
+
     #[test]
     fn a_spec_is_checked_for_size_ports_and_a_port_22_that_ssh_denies() {
         assert!(
@@ -547,14 +783,14 @@ pub(crate) mod tests {
             hosts: BTreeMap::from([(
                 "x".to_string(),
                 vec![
-                    "10.1.2.3".into(),
-                    "10.1.0.0/16".into(),
-                    "10.0.0.0/8".into(),
+                    "11.1.2.3".into(),
+                    "11.1.0.0/16".into(),
+                    "11.0.0.0/8".into(),
                     "192.0.2.77".into(),
                 ],
             )]),
             ..Default::default()
         };
-        assert_eq!(deny_sets(&a).0, ["10.0.0.0/8", "192.0.2.77"]);
+        assert_eq!(deny_sets(&a).0, ["11.0.0.0/8", "192.0.2.77"]);
     }
 }

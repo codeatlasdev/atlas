@@ -193,7 +193,7 @@ function collectDom([maxElements, textMax]) {
  * `127.0.0.2` are loopback that a rule written for `127.0.0.1` alone does not cover (security review 5, S-3). The
  * canary listens on every address (`::`, dual-stack, or `0.0.0.0` where the machine has no IPv6) to see all four.
  */
-async function proxyIsUsed(browser) {
+async function proxyIsUsed(browser, firewalled) {
 	let hits = 0;
 	const canary = createServer((_req, res) => {
 		hits++;
@@ -211,7 +211,7 @@ async function proxyIsUsed(browser) {
 		await context.close().catch(() => {});
 		await new Promise((resolve) => canary.close(resolve));
 	}
-	return hits === 0;
+	return firewalled ? hits > 0 : hits === 0;
 }
 
 async function shot(browser, spec, engine, width, theme) {
@@ -263,7 +263,7 @@ async function shot(browser, spec, engine, width, theme) {
  * one (no user namespaces, or an AppArmor profile that restricts them: Ubuntu 24.04's default) is made again without it,
  * and `sandboxed.chromium` says which it got. Any other failure is the launch's own and is not retried.
  */
-async function launch(engine, spec, sandboxed) {
+async function launch(engine, spec, sandboxed, reasons) {
 	// `<-loopback>`: Chromium never sends loopback through a proxy otherwise.
 	const options = spec.proxy ? { proxy: { server: spec.proxy, bypass: "<-loopback>" } } : {};
 	if (engine !== "chromium" || !spec.sandbox) return playwright[engine].launch(options);
@@ -272,8 +272,11 @@ async function launch(engine, spec, sandboxed) {
 		sandboxed.chromium = true;
 		return browser;
 	} catch (e) {
-		if (!/sandbox|namespace|Operation not permitted/i.test(String(e && e.message ? e.message : e))) throw e;
+		const message = String(e && e.message ? e.message : e);
+		// `sandbox_required` (the crew policy): no fallback, the launch's own error is the cell's.
+		if (spec.sandbox_required || !/sandbox|namespace|Operation not permitted/i.test(message)) throw e;
 		sandboxed.chromium = false;
+		reasons.chromium = message.split("\n").find((l) => /sandbox|namespace|permitted/i.test(l))?.trim().slice(0, 300) ?? "the launch with the sandbox failed";
 		return playwright.chromium.launch({ ...options, chromiumSandbox: false });
 	}
 }
@@ -282,14 +285,16 @@ const spec = JSON.parse(await readStdin());
 mkdirSync(spec.out_dir, { recursive: true });
 const shots = [];
 const sandboxed = {};
+const reasons = {};
 for (const engine of spec.engines) {
 	let browser;
 	try {
-		browser = await launch(engine, spec, sandboxed);
-		// Run as the crewmate (`firewalled`), the crewmate's own chain drops every direct connection to loopback and to the
-		// private ranges, so a browser that bypassed the proxy reaches nothing the proxy would have refused; and the canary
-		// below is this crewmate's own server (the proxy would let it through), so it proves nothing there.
-		if (spec.proxy && !spec.firewalled && !(await proxyIsUsed(browser))) {
+		browser = await launch(engine, spec, sandboxed, reasons);
+		// The canary is a server of this process. Run as the crew user (not `firewalled`) the proxy refuses it, so a request
+		// that arrives proves a bypass. Run as the crewmate it is the crewmate's own server and the proxy serves it, while the
+		// crewmate's chain drops a direct connection to loopback: so a request that arrives proves the browser used the proxy,
+		// and none arriving means it did not (or the proxy refused it).
+		if (spec.proxy && !(await proxyIsUsed(browser, !!spec.firewalled))) {
 			await browser.close().catch(() => {});
 			throw new Error(`${engine} does not send loopback addresses through the network guard, so nothing it loads can be checked`);
 		}
@@ -304,4 +309,4 @@ for (const engine of spec.engines) {
 			shots.push(await shot(browser, spec, engine, width, theme));
 	await browser.close().catch(() => {});
 }
-process.stdout.write(`\n${JSON.stringify({ shots, sandbox: sandboxed })}\n`);
+process.stdout.write(`\n${JSON.stringify({ shots, sandbox: sandboxed, sandbox_reason: reasons })}\n`);

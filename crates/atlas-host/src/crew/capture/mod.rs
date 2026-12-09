@@ -22,6 +22,7 @@
 pub mod detectors;
 #[cfg(unix)]
 pub mod guard;
+#[cfg(unix)]
 pub mod limit;
 #[cfg(unix)]
 pub mod runas;
@@ -253,6 +254,10 @@ impl Reach {
     pub fn of(_: &CrewStore, _: &str) -> Result<Option<Self>, String> {
         Ok(None)
     }
+
+    pub(crate) fn audited(self, _: Option<std::sync::Arc<crate::crew::audit::Audit>>) -> Self {
+        self
+    }
 }
 
 /// The runner runs in the capture dir (Node finds `node_modules` from the script, not the cwd, but a
@@ -310,6 +315,7 @@ pub(crate) fn scratch_dir(hostd_dir: &Path) -> PathBuf {
 
 /// What the `capture` hook route does: validate, run, attach, and answer with the combinations
 /// visited. `Err` is the message the agent sees as the tool's error.
+#[cfg(all(test, unix))]
 pub async fn handle(
     hostd_dir: &Path,
     store: &CrewStore,
@@ -317,9 +323,21 @@ pub async fn handle(
     task_id: &str,
     args: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
+    handle_with(hostd_dir, store, crewmate_id, task_id, args, None).await
+}
+
+/// [`handle`], recording what a capture learns about its browser in `audit`.
+pub(crate) async fn handle_with(
+    hostd_dir: &Path,
+    store: &CrewStore,
+    crewmate_id: &str,
+    task_id: &str,
+    args: &serde_json::Value,
+    audit: Option<std::sync::Arc<crate::crew::audit::Audit>>,
+) -> Result<serde_json::Value, String> {
     let dom_dir = task_dom_dir(store, crewmate_id, task_id)?;
     let mut spec = Spec::from_args(args)?;
-    spec.reach = Reach::of(store, crewmate_id)?;
+    spec.reach = Reach::of(store, crewmate_id)?.map(|r| r.audited(audit));
     // The runner writes into a scratch dir that is removed whatever happens; what is kept is the copy
     // `attach_captures` stores with the task.
     let scratch = scratch_dir(hostd_dir);

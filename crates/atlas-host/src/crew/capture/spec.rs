@@ -85,20 +85,73 @@ pub struct Spec {
 
 /// The Linux user a capture is made for: an isolated crewmate's. `uid` is the one whose listening sockets on this
 /// machine the page may load; every other port of this machine and every private network is out of reach.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Reach {
     pub uid: u32,
+    /// The crewmate's id (what a `capture_sandbox` audit line is about).
+    pub crewmate: String,
+    /// What the crewmate's firewall chain holds, as hostd last applied it: the proxy refuses what the chain would (a denied
+    /// host, a closed port, port 22 with ssh denied), because it connects from hostd's uid, which no chain binds.
+    pub egress: std::sync::Arc<crate::crew::spawn::egress::Applied>,
+    /// The crew policy's `capture_sandbox: required`: a Chromium that could not start in its own sandbox is an error, not a
+    /// fallback.
+    pub sandbox_required: bool,
+    /// Where `capture_sandbox` is recorded.
+    #[cfg(unix)]
+    pub(crate) audit: Option<std::sync::Arc<crate::crew::audit::Audit>>,
     /// Run the runner as that crewmate through the spawn helper (`runas`). Always set for a crewmate of a real server;
     /// a test that only exercises the proxy leaves it out.
     #[cfg(unix)]
     pub runner: Option<super::runas::AsCrewmate>,
 }
 
+impl std::fmt::Debug for Reach {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reach")
+            .field("uid", &self.uid)
+            .field("crewmate", &self.crewmate)
+            .field("egress", &self.egress)
+            .field("sandbox_required", &self.sandbox_required)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Two reaches are the same when they judge the same way (the audit handle and the runner's socket are not part of it).
+impl PartialEq for Reach {
+    fn eq(&self, o: &Self) -> bool {
+        (
+            self.uid,
+            &self.crewmate,
+            &self.egress,
+            self.sandbox_required,
+        ) == (o.uid, &o.crewmate, &o.egress, o.sandbox_required)
+    }
+}
+impl Eq for Reach {}
+
 #[cfg(all(test, unix))]
 impl Reach {
-    /// A reach for `uid` whose runner runs as hostd's own user (a fake runner program of a test).
+    /// A reach for `uid` whose runner runs as hostd's own user (a fake runner program of a test), on a network that
+    /// allows what the tests load.
     pub(crate) fn of_uid(uid: u32) -> Self {
-        Self { uid, runner: None }
+        Self {
+            uid,
+            crewmate: "c".into(),
+            egress: std::sync::Arc::new(open_egress()),
+            sandbox_required: false,
+            audit: None,
+            runner: None,
+        }
+    }
+}
+
+/// What a crewmate that was never restricted has: ssh, web and a few more ports, no denied host.
+#[cfg(all(test, unix))]
+pub(crate) fn open_egress() -> crate::crew::spawn::egress::Applied {
+    crate::crew::spawn::egress::Applied {
+        ssh: true,
+        ports: vec![22, 80, 443, 3000, 3001],
+        ..Default::default()
     }
 }
 
@@ -273,6 +326,9 @@ pub struct Report {
     /// on when it runs as the crewmate and the kernel lets a user start it (`runas`). Absent from an older runner.
     #[serde(default)]
     pub sandbox: std::collections::BTreeMap<String, bool>,
+    /// Why an engine's sandbox is off, when it is (the launch error's first line).
+    #[serde(default)]
+    pub sandbox_reason: std::collections::BTreeMap<String, String>,
 }
 
 /// Parse the runner's output. The runner prints one JSON document; where it ran through the spawn helper its stderr is

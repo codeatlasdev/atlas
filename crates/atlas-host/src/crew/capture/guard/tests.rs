@@ -1,6 +1,7 @@
 //! The decision (ranges, listener ownership from a `/proc/net/tcp` text, names) and the proxy with real sockets.
 
 use super::*;
+use crate::crew::capture::spec::open_egress;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const ME: u32 = 1001;
@@ -38,7 +39,15 @@ fn hex_ip(ip: &str) -> String {
 }
 
 fn judged(ip: &str, port: u16, table: &str, local: bool) -> Result<(), String> {
-    judge(ip, ip.parse().unwrap(), port, ME, table, local)
+    judge(
+        ip,
+        ip.parse().unwrap(),
+        port,
+        ME,
+        table,
+        local,
+        &open_egress(),
+    )
 }
 
 // Security review 4, C1: the metadata service and every private range a crewmate's firewall chain drops were open
@@ -255,9 +264,15 @@ fn an_address_of_this_machine_is_told_from_a_remote_one() {
 async fn check(url: &str, table: &str) -> Result<(), String> {
     let t = table.to_string();
     let (host, port) = authority(url).unwrap();
-    decide(&host, port, ME, &(Arc::new(move || t.clone()) as Tables))
-        .await
-        .map(|_| ())
+    decide(
+        &host,
+        port,
+        ME,
+        &(Arc::new(move || t.clone()) as Tables),
+        &open_egress(),
+    )
+    .await
+    .map(|_| ())
 }
 
 // A hostname is judged by what it resolves to: `localhost` is this machine whatever the URL's spelling.
@@ -349,7 +364,7 @@ async fn connect_via(proxy: &Guard, target: &str) -> String {
 }
 
 async fn guard(table: String) -> Guard {
-    Guard::start_with(ME, Arc::new(move || table.clone()))
+    Guard::start_with(ME, Arc::new(move || table.clone()), Arc::new(open_egress()))
         .await
         .unwrap()
 }
@@ -468,9 +483,13 @@ async fn the_proxy_reads_who_listens_at_every_request() {
     let (port, _) = origin(ok_reply("hi")).await;
     let t = Arc::new(parking_lot::Mutex::new(tcp(&[("127.0.0.1", port, ME)])));
     let t2 = t.clone();
-    let g = Guard::start_with(ME, Arc::new(move || t2.lock().clone()))
-        .await
-        .unwrap();
+    let g = Guard::start_with(
+        ME,
+        Arc::new(move || t2.lock().clone()),
+        Arc::new(open_egress()),
+    )
+    .await
+    .unwrap();
     let url = format!("http://127.0.0.1:{port}/");
     assert_eq!(get_via(&g, &url).await.0, 200);
     *t.lock() = tcp(&[("127.0.0.1", port, OTHER)]);
@@ -554,6 +573,7 @@ async fn status_through_an_own_connections_proxy(owner: Option<u32>) -> u16 {
             let row = owner.map(|uid| established(client_port, pp.load(Ordering::SeqCst), uid));
             format!("{listeners}{}", row.unwrap_or_default())
         }),
+        Arc::new(open_egress()),
         true,
     )
     .await
@@ -634,4 +654,167 @@ fn the_owner_of_a_connection_is_the_established_socket_whose_remote_is_the_proxy
         None
     );
     assert_eq!(client_uid("garbage\n", peer, local), None);
+}
+
+// ── the crewmate's own egress rules, in the proxy (F1) ───────────────────────────────────────────────────────────
+
+fn egress_of(ssh: bool, hosts: &[(&str, &[&str])], ports: &[u16]) -> Applied {
+    Applied {
+        ssh,
+        hosts: hosts
+            .iter()
+            .map(|(n, a)| (n.to_string(), a.iter().map(|s| s.to_string()).collect()))
+            .collect(),
+        ports: ports.to_vec(),
+        unresolved: vec![],
+    }
+}
+
+// Before: any public address on any port was allowed, and the proxy's sockets are hostd's (no chain), so a capture, or
+// `curl -x 127.0.0.1:<port>` during one, reached a denied host and TCP 22 (CONNECT :22) that the crewmate's chain refuses.
+#[test]
+fn a_public_destination_is_judged_by_the_crewmates_own_egress_rules() {
+    let judge_with = |e: &Applied, ip: &str, port: u16| {
+        judge(ip, ip.parse().unwrap(), port, ME, &tcp(&[]), false, e)
+    };
+    let strict = egress_of(
+        false,
+        &[
+            ("prod.example.com", &["203.0.113.7"]),
+            ("198.51.100.0/24", &["198.51.100.0/24"]),
+        ],
+        &[80, 443],
+    );
+    // A denied host, by an address of its name and by a range.
+    for ip in ["203.0.113.7", "198.51.100.9"] {
+        let why = judge_with(&strict, ip, 443).unwrap_err();
+        assert!(
+            why.contains("denied by this crewmate's egress rules"),
+            "{ip}: {why}"
+        );
+    }
+    // Port 22 with ssh denied (CONNECT :22 through the proxy is an ssh connection), and a port the policy did not open.
+    let why = judge_with(&strict, "203.0.113.50", 22).unwrap_err();
+    assert!(why.contains("ssh is denied"), "{why}");
+    assert!(
+        judge_with(&strict, "203.0.113.50", 8080)
+            .unwrap_err()
+            .contains("not open")
+    );
+    // What is open is open: web ports to an address that is not denied, and 22 or an extra port once the policy allows them.
+    assert_eq!(judge_with(&strict, "203.0.113.50", 443), Ok(()));
+    let open = egress_of(true, &[], &[22, 80, 443, 8080]);
+    assert_eq!(
+        (
+            judge_with(&open, "203.0.113.50", 22),
+            judge_with(&open, "203.0.113.50", 8080)
+        ),
+        (Ok(()), Ok(()))
+    );
+    // Nothing applied (an empty set) fails closed: no public destination at all.
+    assert!(judge_with(&Applied::default(), "203.0.113.50", 443).is_err());
+    // The crewmate's own server on this machine is not a destination of its chain: the listener rule decides it, as before.
+    let table = tcp(&[("127.0.0.1", 5173, ME)]);
+    assert_eq!(
+        judge(
+            "127.0.0.1",
+            "127.0.0.1".parse().unwrap(),
+            5173,
+            ME,
+            &table,
+            true,
+            &strict
+        ),
+        Ok(())
+    );
+}
+
+// The same through the real proxy: a CONNECT to :22 and a request to a denied host are refused with the reason, and the
+// origin never sees them.
+#[tokio::test]
+async fn the_proxy_refuses_ssh_and_a_denied_host_when_the_crewmates_rules_say_so() {
+    let strict = Arc::new(egress_of(
+        false,
+        &[("prod.example.com", &["127.0.0.2"])],
+        &[80, 443],
+    ));
+    let g = Guard::start_with(ME, Arc::new(String::new), strict)
+        .await
+        .unwrap();
+    assert!(
+        connect_via(&g, "203.0.113.50:22")
+            .await
+            .starts_with("HTTP/1.1 403"),
+        "ssh over CONNECT"
+    );
+    let (status, _, body) = get_via(&g, "http://203.0.113.50:8080/").await;
+    assert_eq!(status, 403, "{body}");
+    assert!(body.contains("not open"), "{body}");
+}
+
+// ── the ports are held by hostd (F2) ─────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn a_pooled_port_cannot_be_bound_by_anyone_else_and_is_handed_out_once_at_a_time() {
+    // Three free ports, found by binding and letting go.
+    let free: Vec<u16> = (0..3)
+        .map(|_| {
+            std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port()
+        })
+        .collect();
+    let pool = PortPool::bind(free.clone());
+    for p in &free {
+        let e = std::net::TcpListener::bind(("127.0.0.1", *p)).unwrap_err();
+        assert_eq!(
+            e.kind(),
+            std::io::ErrorKind::AddrInUse,
+            "a crewmate must not be able to take {p}"
+        );
+    }
+    let leases: Vec<_> = (0..3).map(|_| pool.lease().unwrap()).collect();
+    let mut ports: Vec<u16> = leases.iter().map(|(_, l)| l.port).collect();
+    ports.sort_unstable();
+    let mut want = free.clone();
+    want.sort_unstable();
+    assert_eq!(ports, want, "each lease is another port");
+    assert!(pool.lease().is_err(), "a fourth capture finds no port");
+    // A lease that ends gives its port back, and the port stays bound in between.
+    let (l, lease) = leases.into_iter().next().unwrap();
+    let given = lease.port;
+    drop((l, lease));
+    assert!(std::net::TcpListener::bind(("127.0.0.1", given)).is_err());
+    assert_eq!(pool.lease().unwrap().1.port, given);
+}
+
+// A client that connects to a pooled port and has no capture behind it is not served: the proxy accepts on a clone of the
+// held socket, so a connection that arrives while no proxy runs just waits and is closed with the pool, never answered by
+// another crewmate's capture.
+#[tokio::test]
+async fn a_leased_port_serves_through_a_clone_of_the_held_socket() {
+    let free = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let pool = PortPool::bind([free]);
+    let (l, lease) = pool.lease().unwrap();
+    l.set_nonblocking(true).unwrap();
+    let g = Guard::serving(
+        TcpListener::from_std(l).unwrap(),
+        ME,
+        Arc::new(|| tcp(&[])),
+        Arc::new(open_egress()),
+        false,
+        Some(lease),
+    );
+    assert_eq!(g.port, free);
+    assert!(
+        connect_via(&g, "10.0.0.7:443")
+            .await
+            .starts_with("HTTP/1.1 403")
+    );
 }

@@ -127,14 +127,16 @@ pub fn node_check_script() -> String {
 
 /// As root, the one thing here that is not the crew user's: the capture runtime's directory, owned by the crew user and
 /// readable by every crewmate (`install -d`, which also creates `/usr/local/lib/atlas-crew` on a server that has none
-/// yet), and, on a server that has the runtime in the crew home from before #693, that tree moved here. Copied, then the
-/// old one removed: the copy keeps owners and modes, and a failure between the two leaves both. No npm code runs.
+/// yet). On a server that has the runtime in the crew home from before #693 that tree is moved here **as the crew user**
+/// (`cp -a` and `rm -rf` are `sudo -u`): it is the crew user's own tree and the new directory is its own, so root copies and
+/// removes nothing a link in them could point elsewhere. Copied, then the old one removed; a failure between the two leaves
+/// both. No npm code runs.
 pub fn capture_root_script() -> String {
     format!(
         "u=$({WHICH_USER}); d={CAPTURE_DIR}; old=/var/lib/$u/.atlas/capture; \
          sudo install -d -m 0755 -o \"$u\" -g \"$u\" \"$d\" && \
          if [ -f \"$old/runner.mjs\" ] && [ ! -e \"$d/runner.mjs\" ]; then \
-           sudo cp -a \"$old/.\" \"$d/\" && sudo rm -rf \"$old\"; fi"
+           sudo -u \"$u\" cp -a \"$old/.\" \"$d/\" && sudo -u \"$u\" rm -rf \"$old\"; fi"
     )
 }
 
@@ -570,8 +572,16 @@ mod tests {
             sh.contains("install -d -m 0755 -o \"$u\" -g \"$u\" \"$d\""),
             "{sh}"
         );
-        let cp = sh.find("cp -a \"$old/.\" \"$d/\"").expect(&sh);
-        let rm = sh.find("rm -rf \"$old\"").expect(&sh);
+        let cp = sh
+            .find("sudo -u \"$u\" cp -a \"$old/.\" \"$d/\"")
+            .expect(&sh);
+        let rm = sh.find("sudo -u \"$u\" rm -rf \"$old\"").expect(&sh);
+        // Root runs `install -d` and nothing else: every other sudo of the script is `sudo -u`.
+        assert_eq!(
+            sh.matches("sudo ").count(),
+            sh.matches("sudo -u \"$u\" ").count() + 1,
+            "{sh}"
+        );
         assert!(
             cp < rm && sh[cp..rm].contains("&&"),
             "the old tree goes only after the copy worked: {sh}"

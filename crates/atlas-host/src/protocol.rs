@@ -1068,6 +1068,11 @@ pub enum HostCmd {
         /// (what the server's firewall took) or `egress_error`. `crew_policy_get` replies with the first two.
         #[serde(default, deserialize_with = "present")]
         egress: Option<Option<serde_json::Value>>,
+        /// `required` | `preferred` (crew scope only; cap `crew_egress`): `required` refuses a `capture`/`locate`/`ui_gate`
+        /// whose Chromium could not start in its own sandbox; `preferred` (the default) lets it run without and audits
+        /// `capture_sandbox`. Left out, it stays as it is; `crew_policy_get` replies with it for the crew scope.
+        #[serde(default)]
+        capture_sandbox: Option<String>,
     },
     /// Write crew-level reply-summary settings.
     #[serde(rename = "crew_settings_set")]

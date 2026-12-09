@@ -130,11 +130,6 @@ fn helper_versions() -> serde_json::Value {
     })
 }
 
-#[cfg(not(unix))]
-fn helper_versions() -> serde_json::Value {
-    serde_json::json!({})
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

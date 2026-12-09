@@ -264,6 +264,16 @@ impl PolicyStore {
         }
     }
 
+    /// Whether the crew's policy says a capture must run in Chromium's own sandbox. A crew file that cannot be read says
+    /// yes: the owner's wish is unknown and the sandbox is the safe answer.
+    pub(crate) fn capture_sandbox_required(&self) -> bool {
+        match self.load(&Scope::Crew) {
+            Loaded::Missing => false,
+            Loaded::Ok(f) => f.capture_sandbox == Some(rule::CaptureSandbox::Required),
+            Loaded::Unreadable(_) => true,
+        }
+    }
+
     /// The files that exist, with what is wrong with each one that cannot be read.
     pub(crate) fn list(&self) -> Vec<Listed> {
         let mut out = vec![];

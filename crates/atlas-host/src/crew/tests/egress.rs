@@ -425,3 +425,49 @@ async fn the_apply_before_a_task_reads_the_triggers_as_they_are_now() {
         "the task started with SSH still allowed"
     );
 }
+
+// F8: SSH is denied for a task the owner did not start, whatever triggers the crewmate has. A crewmate with no trigger runs
+// a task another crewmate delegated to it: its chain denies SSH while that task runs, and the owner's next task has it back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_the_owner_did_not_start_runs_with_ssh_denied_on_a_crewmate_with_no_trigger() {
+    let _bin_lock = lock_agent_bin().await;
+    let w = world().await;
+    w.rig.engine(
+        "claude",
+        &format!("CURL=/usr/bin/curl; {}", Hooks::new().done("ok").script()),
+    );
+    // The owner's task: ssh stays what it was.
+    w.run_task().await;
+    assert!(
+        w.applied().unwrap().0.ssh,
+        "control: an owner's task on a crewmate with no trigger keeps ssh"
+    );
+    // A `crewmate:<id>` connection is another crewmate delegating: the task is `delegated`.
+    let other = HostClient::connect_dir(&w.hostd, "crewmate:someone-else")
+        .await
+        .unwrap();
+    let v = other
+        .call(
+            "crewmate_task",
+            json!({"id": w.id, "prompt": "hi", "source": "crewmate"}),
+        )
+        .await
+        .unwrap();
+    let task = v["task"]["id"].as_str().unwrap().to_string();
+    wait_task_state(&w.client, &w.id, &task, "done", atlas_core::scaling::HANG).await;
+    assert_eq!(
+        w.get().await["egress_effective"]["ssh"],
+        "allow",
+        "nothing is running now"
+    );
+    let audit = w.audit("egress_applied").await;
+    assert!(
+        audit
+            .iter()
+            .any(|e| e["why"] == "task" && e["ssh"] == false),
+        "the delegated task started with ssh still allowed: {audit:?}"
+    );
+    // The owner's next task has ssh back.
+    w.run_task().await;
+    assert!(w.applied().unwrap().0.ssh, "the owner's next task");
+}

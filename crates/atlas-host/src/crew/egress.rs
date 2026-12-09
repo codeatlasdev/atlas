@@ -21,8 +21,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use serde_json::json;
 
+use crate::crew::policy::Origin;
 use crate::crew::policy::egress::spec_of;
 use crate::crew::spawn::egress::{Applied, Spec};
 use crate::crew::store::Crewmate;
@@ -36,26 +36,46 @@ const TICK_EVERY: Duration = Duration::from_secs(30);
 /// What hostd last applied for each crewmate, and when: what decides whether a new set is worth an audit line and
 /// whether a crewmate is due.
 #[derive(Default)]
-pub(crate) struct Last(Mutex<HashMap<String, (Applied, Instant)>>);
+pub(crate) struct Last {
+    applied: Mutex<HashMap<String, (Applied, Instant)>>,
+    /// Crewmates whose last apply failed: how many times in a row, and when [`tick`] may try again.
+    failing: Mutex<HashMap<String, (u32, Instant)>>,
+}
 
 impl Last {
     fn due(&self, id: &str, now: Instant) -> bool {
-        self.0
+        if let Some((_, retry_at)) = self.failing.lock().get(id) {
+            return now >= *retry_at;
+        }
+        self.applied
             .lock()
             .get(id)
             .is_none_or(|(_, at)| now.saturating_duration_since(*at) >= REFRESH_EVERY)
     }
 
+    /// An apply failed at `now`: the next try is later each time (30 s, 60 s, ... at most [`REFRESH_EVERY`]), so a crewmate
+    /// the service cannot take (a name that never resolves is not a failure, but a refused spec or a service that is down
+    /// is) does not send a request every tick, for ever.
+    fn fail(&self, id: &str, now: Instant) {
+        let mut all = self.failing.lock();
+        let n = all.get(id).map_or(0, |(n, _)| *n) + 1;
+        let wait = (TICK_EVERY * 2u32.saturating_pow(n - 1)).min(REFRESH_EVERY);
+        all.insert(id.to_string(), (n, now + wait));
+    }
+
     /// Remember `applied` as of `now`; whether it differs from the one before (the first is always new).
+    #[cfg(unix)]
     fn set(&self, id: &str, applied: &Applied, now: Instant) -> bool {
-        let mut all = self.0.lock();
+        self.failing.lock().remove(id);
+        let mut all = self.applied.lock();
         let changed = all.get(id).is_none_or(|(a, _)| a != applied);
         all.insert(id.to_string(), (applied.clone(), now));
         changed
     }
 
     pub(crate) fn forget(&self, id: &str) {
-        self.0.lock().remove(id);
+        self.applied.lock().remove(id);
+        self.failing.lock().remove(id);
     }
 }
 
@@ -65,11 +85,29 @@ pub(crate) fn automatic(c: &Crewmate) -> bool {
     c.triggers.iter().any(|t| t.enabled)
 }
 
-/// What `c` may reach: its policy file's `egress` and, for what it leaves out, the default. A policy file that cannot
-/// be read denies SSH (the owner's intent is unknown, and an unreadable file fails closed everywhere else too).
-pub(crate) fn spec_for(hub: &Hub, c: &Crewmate) -> Spec {
+/// Whether a task of `id` that is running now was not started by the owner (a schedule, a webhook, another crewmate,
+/// a stranger's text): such a task has nobody at the keyboard whatever triggers the crewmate has.
+fn running_unattended(hub: &Hub, id: &str) -> bool {
+    let running = hub.crew.runners.running_tasks(id);
+    !running.is_empty()
+        && hub
+            .crew
+            .store
+            .read_tasks(id, 50)
+            .iter()
+            .any(|t| running.contains(&t.id) && t.origin() != Origin::Owner)
+}
+
+/// What `c` may reach: its policy file's `egress` and, for what it leaves out, the default: SSH is denied for a crewmate that
+/// is *unattended now*, that is with an enabled trigger, or a task running that the owner did not start, or the task that is
+/// about to start (`unattended`: its origin is not the owner's). A policy file that cannot be read denies SSH (the owner's
+/// intent is unknown, and an unreadable file fails closed everywhere else too).
+pub(crate) fn spec_for(hub: &Hub, c: &Crewmate, unattended: bool) -> Spec {
     match hub.crew.policy.egress_of(&c.id) {
-        Ok(e) => spec_of(e.as_ref(), automatic(c)),
+        Ok(e) => spec_of(
+            e.as_ref(),
+            unattended || automatic(c) || running_unattended(hub, &c.id),
+        ),
         Err(_) => Spec {
             ssh: false,
             ..Spec::default()
@@ -79,14 +117,36 @@ pub(crate) fn spec_for(hub: &Hub, c: &Crewmate) -> Spec {
 
 /// Apply `c`'s egress now and, when it differs from what was applied before, record it. Blocking: the provisioning
 /// service resolves names and loads the table. `Ok(None)`: this server has no per-crewmate chains.
-pub(crate) fn sync(hub: &Hub, id: &str, why: &str) -> Result<Option<Applied>, String> {
-    sync_at(hub, id, why, Instant::now())
+pub(crate) fn sync(
+    hub: &Hub,
+    id: &str,
+    why: &str,
+    unattended: bool,
+) -> Result<Option<Applied>, String> {
+    sync_at(hub, id, why, unattended, Instant::now())
+}
+
+/// [`sync`] from a handler that is not on a blocking thread: on a multi-thread runtime it parks only this worker (the
+/// service resolves names and loads the table, which takes a moment).
+pub(crate) fn sync_blocking(
+    hub: &Hub,
+    id: &str,
+    why: &str,
+    unattended: bool,
+) -> Result<Option<Applied>, String> {
+    match tokio::runtime::Handle::try_current() {
+        Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(|| sync(hub, id, why, unattended))
+        }
+        _ => sync(hub, id, why, unattended),
+    }
 }
 
 pub(crate) fn sync_at(
     hub: &Hub,
     id: &str,
     why: &str,
+    unattended: bool,
     now: Instant,
 ) -> Result<Option<Applied>, String> {
     #[cfg(unix)]
@@ -100,11 +160,27 @@ pub(crate) fn sync_at(
             .store
             .load_crewmate(id)
             .map_err(|e| format!("cannot read crewmate {id}: {e}"))?;
-        let spec = spec_for(hub, &crewmate);
-        let applied = ProvClient::at(&setup.provision_socket)
-            .set_egress(&iso.user, &spec)
-            .map_err(|e| explain(&iso.user, &e))?;
+        let spec = spec_for(hub, &crewmate, unattended);
+        let prov = ProvClient::at(&setup.provision_socket);
+        let applied = match prov.set_egress(&iso.user, &spec) {
+            // A crewmate made before the helper existed, or imported, has no user until its first task creates it
+            // (idempotent): create it here, the apply is the first thing a task does.
+            Err(e)
+                if e.kind() == std::io::ErrorKind::Other
+                    && e.to_string().contains("does not exist") =>
+            {
+                prov.provision(&iso.user)
+                    .map_err(|e| format!("creating the Linux user {}: {e}", iso.user))?;
+                prov.set_egress(&iso.user, &spec)
+            }
+            r => r,
+        }
+        .map_err(|e| explain(&iso.user, &e))?;
+        // The proxy of a capture judges a page's connections by what was applied, read from here (it is hostd's, never
+        // the crewmate's: the crewmate cannot enter its crew directory).
+        write_applied(&hub.crew.store, id, &applied);
         if hub.crew.egress.set(id, &applied, now) {
+            use serde_json::json;
             hub.crew.audit.record(
                 Some(id),
                 "egress_applied",
@@ -121,7 +197,7 @@ pub(crate) fn sync_at(
     }
     #[cfg(not(unix))]
     {
-        let _ = (hub, id, why, now);
+        let _ = (hub, id, why, unattended, now);
         Ok(None)
     }
 }
@@ -153,12 +229,49 @@ pub(crate) fn tick(hub: &Hub, now: Instant) {
     }
     for c in hub.crew.store.list_crewmates() {
         if hub.crew.egress.due(&c.id, now)
-            && let Err(e) = sync_at(hub, &c.id, "refresh", now)
+            && let Err(e) = sync_at(hub, &c.id, "refresh", false, now)
         {
+            hub.crew.egress.fail(&c.id, now);
             // i18n-ignore: log
             eprintln!("atlas crew: egress: {e}");
         }
     }
+}
+
+#[cfg(unix)]
+const APPLIED_FILE: &str = "egress-applied.json";
+
+/// Remember what was applied for `id` where the capture proxy reads it. A failure is logged: the capture then finds none
+/// and refuses (it never loads on a guess).
+#[cfg(unix)]
+fn write_applied(store: &crate::crew::store::CrewStore, id: &str, applied: &Applied) {
+    let path = store.crewmate_dir(id).join(APPLIED_FILE);
+    let data = serde_json::to_vec(applied).unwrap_or_default();
+    // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
+    if let Err(e) = atlas_core::fs::write_atomic(&path, &data, atlas_core::fs::Mode::OwnerOnly) {
+        // i18n-ignore: log
+        eprintln!("atlas crew: egress: cannot record the applied set of {id}: {e}");
+    }
+}
+
+/// What was last applied for `id`, or `None` (nothing was, or the record cannot be read).
+#[cfg(unix)]
+pub(crate) fn read_applied(store: &crate::crew::store::CrewStore, id: &str) -> Option<Applied> {
+    // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
+    let bytes = std::fs::read(store.crewmate_dir(id).join(APPLIED_FILE)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// The crew policy's `capture_sandbox: required` (see `policy::rule::CaptureSandbox`).
+#[cfg(unix)]
+pub(crate) fn capture_sandbox_required(store: &crate::crew::store::CrewStore, id: &str) -> bool {
+    store
+        .crewmate_dir(id)
+        .parent()
+        .and_then(std::path::Path::parent)
+        .is_some_and(|hostd_dir| {
+            crate::crew::policy::PolicyStore::new(hostd_dir).capture_sandbox_required()
+        })
 }
 
 /// Keep the rules of every isolated crewmate fresh while hostd runs.
@@ -195,7 +308,7 @@ pub(crate) fn ssh_project_refusal(name: &str, url: &str, spec: &Spec) -> Option<
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -240,6 +353,35 @@ mod tests {
             ssh_project_refusal("Nina", "https://gitlab.example.com/o/r.git", &denied).is_none()
         );
         assert!(ssh_project_refusal("Nina", "git@github.com:o/r.git", &denied).is_none());
+    }
+
+    // F12: a crewmate the service cannot take is not asked every tick for ever: the wait doubles, up to the refresh period,
+    // and a success starts over.
+    #[test]
+    fn a_failing_crewmate_backs_off_and_a_success_resets_it() {
+        let last = Last::default();
+        let t0 = Instant::now();
+        let mut waits = vec![];
+        let mut now = t0;
+        for _ in 0..6 {
+            last.fail("c", now);
+            let retry = (0u64..=REFRESH_EVERY.as_secs())
+                .find(|s| last.due("c", now + Duration::from_secs(*s)))
+                .unwrap();
+            waits.push(retry);
+            now += Duration::from_secs(retry);
+        }
+        assert_eq!(waits, [30, 60, 120, 240, 300, 300], "{waits:?}");
+        last.fail("c", now);
+        assert!(
+            !last.due("c", now + Duration::from_secs(1)),
+            "after a failure it waits"
+        );
+        last.set("c", &Applied::default(), now);
+        assert!(!last.due("c", now + Duration::from_secs(1)));
+        assert!(last.due("c", now + REFRESH_EVERY));
+        last.fail("c", now);
+        assert!(last.due("c", now + TICK_EVERY), "the count started over");
     }
 
     #[test]

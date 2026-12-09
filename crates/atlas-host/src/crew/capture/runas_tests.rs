@@ -23,6 +23,10 @@ fn world(script: &str) -> (Rig, Reach) {
     let uid = atlas_core::sys::euid();
     let reach = Reach {
         uid,
+        crewmate: "c".into(),
+        egress: std::sync::Arc::new(spec::open_egress()),
+        sandbox_required: false,
+        audit: None,
         runner: Some(AsCrewmate {
             client: r.client.clone(),
             user: USER.into(),
@@ -318,4 +322,94 @@ async fn captures_of_one_crewmate_run_at_most_the_limit_at_once_and_the_rest_wai
     );
     drop(r);
     *guard::TEST_TABLES.lock() = None;
+}
+
+/// A runner that reports its Chromium started without its own sandbox, and why.
+const NO_SANDBOX: &str = r#"
+printf '\211PNG\r\n\032\nshot' > "$OUT/chromium-390px-light.png"
+printf '%s' "$SPEC" > "$OUT/chromium-390px-light.dom.json"
+printf '{"shots":[{"engine":"chromium","width":390,"theme":"light","path":"%s/chromium-390px-light.png","dom":"%s/chromium-390px-light.dom.json"}],"sandbox":{"chromium":false},"sandbox_reason":{"chromium":"No usable sandbox! apparmor_restrict_unprivileged_userns"}}\n' "$OUT" "$OUT"
+"#;
+
+// F3: a Chromium that fell back to `--no-sandbox` is in the audit with why, and the crew policy `capture_sandbox: required`
+// turns the fallback into an error (the runner is told not to fall back, and a report that says it did is refused).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_without_its_sandbox_is_audited_and_refused_when_the_policy_requires_it() {
+    let _lock = TEST_LOCK.lock().await;
+    *TEST_RUNNER.lock() = None;
+    let base = tempfile::tempdir().unwrap();
+    let audit = std::sync::Arc::new(crate::crew::audit::Audit::new(base.path()));
+    for required in [false, true] {
+        let (_r, mut reach) = world(NO_SANDBOX);
+        reach.sandbox_required = required;
+        reach.audit = Some(audit.clone());
+        let tmp = tempfile::tempdir().unwrap();
+        own_server(5173, &reach);
+        let got = run(tmp.path(), &spec_for(5173, &reach), tmp.path()).await;
+        if required {
+            let e = got.unwrap_err();
+            assert!(
+                e.contains("capture_sandbox: required")
+                    && e.contains("apparmor_restrict_unprivileged_userns"),
+                "{e}"
+            );
+        } else {
+            assert!(
+                !got.unwrap().sandbox["chromium"],
+                "preferred: it runs, and says so"
+            );
+        }
+    }
+    let log = std::fs::read_to_string(base.path().join("crew/c/audit.jsonl")).unwrap();
+    let lines: Vec<Value> = log
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let fell: Vec<_> = lines
+        .iter()
+        .filter(|l| l["kind"] == "capture_sandbox")
+        .collect();
+    assert_eq!(fell.len(), 2, "{lines:?}");
+    assert_eq!(fell[0]["chromium_sandbox"], false);
+    assert!(
+        fell[0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("No usable sandbox"),
+        "{fell:?}"
+    );
+    assert_eq!(
+        (fell[0]["required"].clone(), fell[1]["required"].clone()),
+        (json!(false), json!(true))
+    );
+    assert_eq!(fell[0]["crewmate_id"], "c");
+    *guard::TEST_TABLES.lock() = None;
+}
+
+// F1 through the whole run: a page of a denied host is refused before any browser starts, whatever the proxy would do.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_capture_of_a_host_the_crewmates_rules_deny_is_refused_before_the_runner_starts() {
+    let _lock = TEST_LOCK.lock().await;
+    *TEST_RUNNER.lock() = None;
+    let (_r, mut reach) = world(WRITES_A_PAGE);
+    reach.egress = std::sync::Arc::new(crate::crew::spawn::egress::Applied {
+        ssh: false,
+        hosts: [("prod".to_string(), vec!["203.0.113.7".to_string()])].into(),
+        ports: vec![80, 443],
+        unresolved: vec![],
+    });
+    let tmp = tempfile::tempdir().unwrap();
+    for (url, why) in [
+        (
+            "http://203.0.113.7/",
+            "denied by this crewmate's egress rules",
+        ),
+        ("http://203.0.113.50:22/", "ssh is denied"),
+        ("http://203.0.113.50:8080/", "not open to this crewmate"),
+    ] {
+        let mut s = spec_for(5173, &reach);
+        s.url = url.into();
+        let e = run(tmp.path(), &s, tmp.path()).await.unwrap_err();
+        assert!(e.contains(why), "{url}: {e}");
+    }
 }

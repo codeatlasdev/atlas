@@ -118,8 +118,6 @@ impl Ctx {
                     std::io::Error::other(format!("creating the Linux user {}: {e}", iso.user))
                 })?;
         }
-        // Its network is what its policy says now (a trigger added since the last task takes SSH away).
-        crate::crew::egress::sync(hub, id, "task").map_err(std::io::Error::other)?;
         adopt_memory(
             &hub.crew.store.crewmate_dir(id).join("memory.md"),
             &iso.memory(),

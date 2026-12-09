@@ -63,6 +63,15 @@ if (url.pathname.endsWith("/hold") || url.pathname.includes("/hold")) {
 	for (let i = 0; i < 100 && !existsSync(`${dir}/e2e-capture-go`); i++) await new Promise((r) => setTimeout(r, 200));
 }
 
+if (url.pathname.endsWith("/slow")) {
+	// The capture limit's check: when this runner started and ended, in the crewmate's work folder.
+	const { appendFileSync } = await import("node:fs");
+	const dir = spec.out_dir.replace(/\/\.atlas\/capture\/[^/]*$/, "");
+	appendFileSync(`${dir}/e2e-capture-times`, `${Date.now()} S\n`);
+	await new Promise((r) => setTimeout(r, 3000));
+	appendFileSync(`${dir}/e2e-capture-times`, `${Date.now()} E\n`);
+}
+
 const error = "P " + Object.entries(probe).map(([k, v]) => `${k}=${v}`).join(" ");
 process.stderr.write("a browser's warning, on stderr: the helper merges it into the output\n");
 process.stdout.write(

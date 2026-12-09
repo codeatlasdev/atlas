@@ -160,7 +160,11 @@ async fn prepare_work_dir(
             && let Some(why) = crate::crew::egress::ssh_project_refusal(
                 &crewmate.name,
                 url,
-                &crate::crew::egress::spec_for(hub, crewmate),
+                &crate::crew::egress::spec_for(
+                    hub,
+                    crewmate,
+                    task.origin() != crate::crew::policy::Origin::Owner,
+                ),
             )
         {
             return Err(why);

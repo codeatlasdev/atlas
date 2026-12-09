@@ -521,6 +521,10 @@ echo "firewall: a restart and a reload of nftables reloaded the table"
 # the server's own loopback interface, so this one machine is "the internet": sshd answers on :22 of both, a listener on :443
 # of both; `prod.crew-e2e.test` is the second one's name (the provisioning service resolves it, through /etc/hosts).
 BUSER=atlas-cm-$SLUGB
+# The capture runtime's stand-in runner (below, step 12 and the egress checks of the proxy): the runtime directory is the crew
+# user's and readable by all, where the helper runs `node <dir>/runner.mjs` as a crewmate.
+srv install -d -m 0755 -o atlas-crew -g atlas-crew /usr/local/lib/atlas-crew/capture
+docker exec -i "$NAME" sh -c 'cat > /usr/local/lib/atlas-crew/capture/runner.mjs && chown atlas-crew:atlas-crew /usr/local/lib/atlas-crew/capture/runner.mjs && chmod 0644 /usr/local/lib/atlas-crew/capture/runner.mjs' <scripts/crew-e2e/fake-runner.mjs
 srv ip addr add 203.0.113.50/32 dev lo
 srv ip addr add 203.0.113.60/32 dev lo
 srv_sh "echo '203.0.113.60 prod.crew-e2e.test' >> /etc/hosts"
@@ -548,6 +552,47 @@ srv nft list table inet atlas_crew | grep -q 'tcp dport 22 reject with tcp reset
 hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "egress_applied"}')" |
   jq -e '.entries[0] | .ssh == false and .hosts["prod.crew-e2e.test"] == ["203.0.113.60"] and .ports == [80, 443]' >/dev/null ||
   fail "the audit does not record what was applied for A: $(hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "egress_applied"}')")"
+
+# F1: the capture proxy connects from hostd's uid, which no chain binds, so it must judge a page's connections by A's own rules:
+# a capture of the denied host is refused, and through the proxy A cannot reach the denied host or TCP 22 either.
+T=$(send_task "$CM" "E2E_CAPTURE_DENIED")
+wait_task "$CM" "$T" "done" 90
+DENIED=$(task_json "$CM" "$T" | jq -r '.reply // .result')
+echo "A's captures of denied destinations: $DENIED"
+[[ $DENIED == *"host=["*"denied by this crewmate's egress rules"*"ssh=["*"ssh is denied"* ]] ||
+  fail "a capture of the host A's policy denies, or of port 22, was not refused: $DENIED"
+srv rm -f "$DIRA/work/e2e-capture-hold" "$DIRA/work/e2e-capture-go"
+T=$(send_task "$CM" "E2E_CAPTURE_HOLD $CMB")
+until_true 60 "A's runner to be waiting with its proxy open" srv test -s "$DIRA/work/e2e-capture-hold"
+PX=$(srv cat "$DIRA/work/e2e-capture-hold")
+via_proxy() { # via_proxy USER REQUEST-LINE: the first line the capture proxy answers (A's own proxy, on port $PX)
+  as_user "$1" timeout 10 bash -c 'exec 3<>/dev/tcp/127.0.0.1/'"$PX"'; printf "%s\r\nHost: x\r\n\r\n" "$0" >&3; head -n1 <&3' "$2" | tr -d '\r' || true
+}
+[[ $(via_proxy "$CMUSER" "CONNECT 203.0.113.50:22 HTTP/1.1") == "HTTP/1.1 403 Forbidden" ]] || fail "A reached TCP 22 through its own capture proxy (CONNECT) with ssh denied"
+[[ $(via_proxy "$CMUSER" "CONNECT 203.0.113.60:443 HTTP/1.1") == "HTTP/1.1 403 Forbidden" ]] || fail "A reached the host its policy denies through its own capture proxy"
+[[ $(via_proxy "$CMUSER" "CONNECT 203.0.113.50:443 HTTP/1.1") == "HTTP/1.1 200 Connection Established" ]] || fail "control: A cannot reach an allowed host through its capture proxy, so the refusals above prove nothing"
+# F2: hostd holds the proxy ports for good: no crewmate can bind one (a channel between crewmates, or every capture stopped).
+for u in "$CMUSER" "$BUSER"; do
+  for port in 47640 47655 47671; do
+    ! as_user "$u" node -e "require('net').createServer().listen($port,'127.0.0.1').on('listening',()=>process.exit(0)).on('error',()=>process.exit(1))" ||
+      fail "$u bound capture proxy port $port: hostd does not hold the range"
+  done
+done
+srv touch "$DIRA/work/e2e-capture-go"
+wait_task "$CM" "$T" "done" 90
+srv rm -f "$DIRA/work/e2e-capture-hold" "$DIRA/work/e2e-capture-go"
+wait_idle "$CM"
+
+# The capture limit: three captures of one crewmate at once (the runner stand-in takes 3 s each), at most two run together.
+srv rm -f "$DIRA/work/e2e-capture-times"
+T=$(send_task "$CM" "E2E_CAPTURE_PAR $CMB")
+wait_task "$CM" "$T" "done" 120
+srv_sh "cat $DIRA/work/e2e-capture-times" | sort -n | awk 'BEGIN{n=0;m=0;c=0} {if($2=="S"){n++;c++;if(n>m)m=n}else n--} END{print c, m}' >"$WORK/par"
+read -r STARTS PEAK <"$WORK/par"
+[[ $STARTS == 3 && $PEAK == 2 ]] || fail "three parallel captures of A should run 3 times with at most 2 together (the third waits): runs=$STARTS peak=$PEAK"
+srv rm -f "$DIRA/work/e2e-capture-times"
+wait_idle "$CM"
+echo "capture proxy: A's denied host and port 22 refused (as a capture and through the proxy), no crewmate can bind the proxy ports, 3 parallel captures ran with at most 2 together"
 
 # The state outlives the provisioning service: it restarts, and the next provision (B's task) writes the whole table again.
 srv systemctl restart atlas-crew-provision.service
@@ -581,8 +626,6 @@ echo "egress: A (ssh denied, prod.crew-e2e.test denied) could not open TCP 22 or
 # for runner.mjs in the capture runtime (/usr/local/lib/atlas-crew/capture, owned by the crew user, readable by all) and probes
 # the process hostd started through the helper: its uid, B's secrets.json, its cgroup, and a page of A's own server loaded
 # through the proxy (which needs the chain's exception for the proxy ports and the proxy's check of whose connection it is).
-srv install -d -m 0755 -o atlas-crew -g atlas-crew /usr/local/lib/atlas-crew/capture
-docker exec -i "$NAME" sh -c 'cat > /usr/local/lib/atlas-crew/capture/runner.mjs && chown atlas-crew:atlas-crew /usr/local/lib/atlas-crew/capture/runner.mjs && chmod 0644 /usr/local/lib/atlas-crew/capture/runner.mjs' <scripts/crew-e2e/fake-runner.mjs
 srv setpriv --reuid=atlas-crew --regid=atlas-crew --init-groups cat "$HOME_DIR/.atlas/crew/$CMB/secrets.json" >/dev/null ||
   fail "control: the crew user cannot read B's secrets.json either (where the runner ran before), so the check below proves nothing"
 T=$(send_task "$CM" "E2E_CAPTURE_AS $CMB")

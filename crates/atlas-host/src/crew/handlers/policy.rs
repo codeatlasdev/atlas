@@ -80,11 +80,15 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "error": error,
         "files": files,
     });
+    if matches!(scope, Scope::Crew) {
+        let required = hub.crew.policy.capture_sandbox_required();
+        reply["capture_sandbox"] = json!(if required { "required" } else { "preferred" });
+    }
     if let Scope::Crewmate(id) = scope {
         reply["egress"] = json!(hub.crew.policy.egress_of(id).ok().flatten());
         // What is applied to it: the section with `ssh` filled in from the crewmate's triggers.
         if let Ok(c) = hub.crew.store.load_crewmate(id) {
-            let spec = crate::crew::egress::spec_for(hub, &c);
+            let spec = crate::crew::egress::spec_for(hub, &c, false);
             reply["egress_effective"] = json!({
                 "ssh": if spec.ssh { "allow" } else { "deny" },
                 "deny_hosts": spec.deny_hosts,
@@ -119,10 +123,32 @@ pub(crate) fn set(
     id: Option<String>,
     rules: Vec<Value>,
     egress: Option<Option<Value>>,
+    capture_sandbox: Option<String>,
     origin: &str,
 ) -> Result<Value, Failure> {
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
+    if capture_sandbox.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "capture_sandbox",
+            "unexpected",
+            "only the crew's policy carries capture_sandbox".to_string(),
+        )
+        .into());
+    }
+    let capture_sandbox = match capture_sandbox.as_deref() {
+        None => None,
+        Some("required") => Some(rule::CaptureSandbox::Required),
+        Some("preferred") => Some(rule::CaptureSandbox::Preferred),
+        Some(other) => {
+            return Err(invalid_argument(
+                "capture_sandbox",
+                "invalid",
+                format!("capture_sandbox is required or preferred, not {other:?}"),
+            )
+            .into());
+        }
+    };
     if egress.as_ref().is_some_and(Option::is_some) && !matches!(scope, Scope::Crewmate(_)) {
         return Err(invalid_argument(
             "egress",
@@ -141,11 +167,13 @@ pub(crate) fn set(
         .collect::<Result<Vec<_>, _>>()?;
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
     let mut file = rule::File::new(new);
-    let (old, old_egress) = match hub.crew.policy.load(&scope) {
-        policy::Loaded::Ok(f) => (f.rules, f.egress),
+    let (old, old_egress, old_sandbox) = match hub.crew.policy.load(&scope) {
+        policy::Loaded::Ok(f) => (f.rules, f.egress, f.capture_sandbox),
         // Missing, or unreadable and about to be replaced.
-        _ => (vec![], None),
+        _ => (vec![], None, None),
     };
+    // Left out, it stays as it was: a client that edits rules does not loosen the browser's sandbox.
+    file.capture_sandbox = capture_sandbox.or(old_sandbox);
     // Left out, the section stays as it was: a client that edits rules does not lift the owner's network rules.
     file.egress = match egress {
         None => old_egress.clone(),
@@ -195,6 +223,9 @@ pub(crate) fn set(
     if matches!(scope, Scope::Crewmate(_)) && file.egress != old_egress {
         details["egress"] = json!(file.egress);
     }
+    if matches!(scope, Scope::Crew) && file.capture_sandbox != old_sandbox {
+        details["capture_sandbox"] = json!(file.capture_sandbox);
+    }
     hub.crew.audit.record(
         match &scope {
             Scope::Crewmate(id) => Some(id.as_str()),
@@ -209,7 +240,8 @@ pub(crate) fn set(
     // The crewmate's network follows its file at once. The file is saved either way: a failure here is reported, and
     // the next task or refresh applies it again.
     if let Scope::Crewmate(id) = &scope {
-        match crate::crew::egress::sync(hub, id, "policy") {
+        // Names are looked up and the table loaded: off the async worker's other work, like the provisioning calls.
+        match crate::crew::egress::sync_blocking(hub, id, "policy", false) {
             Ok(applied) => out["egress_applied"] = json!(applied),
             Err(e) => out["egress_error"] = json!(e),
         }

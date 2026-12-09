@@ -447,6 +447,18 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
         crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return;
     }
+    // Its network is what its policy says now, and what this task is: applied before anything of the task runs (the checkout
+    // included), from the triggers as they are and the origin of this task (not the owner's: nobody at the keyboard).
+    if let Err(why) = crate::crew::egress::sync(
+        hub,
+        &crewmate.id,
+        "task",
+        task.origin() != crate::crew::policy::Origin::Owner,
+    ) {
+        outcome::finish_task(hub, crewmate, &mut task, Err(why), vec![]);
+        crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return;
+    }
     if let Some(engine_cfg) = &crewmate.engine {
         run_one_conversational(hub, crewmate, engine_cfg, task).await;
     } else {

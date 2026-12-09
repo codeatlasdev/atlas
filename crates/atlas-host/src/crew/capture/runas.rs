@@ -97,6 +97,7 @@ pub(super) async fn run(
     input["proxy"] = json!(guard.url());
     input["sandbox"] = json!(true);
     input["firewalled"] = json!(true);
+    input["sandbox_required"] = json!(reach.sandbox_required);
     let mut cmd = Cmd::new("node", &r.home.to_string_lossy());
     cmd.arg(&script).env(
         "PLAYWRIGHT_BROWSERS_PATH",
@@ -132,6 +133,26 @@ pub(super) async fn run(
         ));
     }
     let mut report = spec::parse_report(&out.stdout)?;
+    // A browser that could not start in its own sandbox: said in the audit, and an error when the policy requires it.
+    if report.sandbox.get("chromium") == Some(&false) {
+        let reason = report
+            .sandbox_reason
+            .get("chromium")
+            .cloned()
+            .unwrap_or_else(|| "the launch with the sandbox failed".into());
+        if let Some(audit) = &reach.audit {
+            audit.record(
+                Some(&reach.crewmate),
+                "capture_sandbox",
+                json!({"chromium_sandbox": false, "reason": reason, "required": reach.sandbox_required}),
+            );
+        }
+        if reach.sandbox_required {
+            return Err(format!(
+                "capture: Chromium could not start in its own sandbox ({reason}) and this server's policy requires it (capture_sandbox: required). On Ubuntu 24.04 allow it with `sysctl kernel.apparmor_restrict_unprivileged_userns=0` or an AppArmor profile for Playwright's Chromium (docs/crew.md, \"Where the capture runs\")"
+            ));
+        }
+    }
     bring_home(r, &rel, &theirs, &mut report, out_dir).await?;
     collect(spec, report)
 }

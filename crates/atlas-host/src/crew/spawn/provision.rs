@@ -279,6 +279,9 @@ pub struct Policy {
     pub deny6: Vec<String>,
     /// Refuse a connection to TCP 22 at once (`ssh` denied), instead of letting it wait for a timeout.
     pub reject_ssh: bool,
+    /// The machine's DNS resolvers: name lookups (port 53) are accepted to these and no other address. Empty: any
+    /// address, as before (a machine whose resolvers cannot be read must not lose DNS).
+    pub dns: Vec<String>,
 }
 
 impl Default for Policy {
@@ -289,6 +292,7 @@ impl Default for Policy {
             deny4: vec![],
             deny6: vec![],
             reject_ssh: false,
+            dns: vec![],
         }
     }
 }
@@ -303,24 +307,12 @@ impl Policy {
             deny4,
             deny6,
             reject_ssh: !applied.ssh,
+            dns: vec![],
         }
     }
 }
 
-/// Destinations a crewmate never reaches: the machine's own network, the cloud metadata service and
-/// every private range (another server in the VPC is exactly what a prompt-injected agent would try).
-pub(crate) const NEVER: [&str; 5] = [
-    "10.0.0.0/8",
-    "172.16.0.0/12",
-    "192.168.0.0/16",
-    "169.254.0.0/16",
-    "100.64.0.0/10",
-];
-/// `64:ff9b::/96` is NAT64: on an IPv6-only network (DNS64) `64:ff9b::a00:1` reaches `10.0.0.1`, so it is as private as
-/// the IPv4 ranges it carries (security review 5). `64:ff9b:1::/48` is the local-use NAT64 prefix (RFC 8215): a
-/// network may translate any IPv4 address through it too (review 6). A crewmate on such a network cannot reach
-/// IPv4-only hosts.
-pub(crate) const NEVER6: [&str; 4] = ["fc00::/7", "fe80::/10", "64:ff9b::/96", "64:ff9b:1::/48"];
+pub(crate) use super::egress::{NEVER, NEVER6};
 
 /// The nftables ruleset: a table that is replaced as a whole (atomic: `nft -f` applies the file or
 /// none of it) with one chain per crewmate user, selected by `meta skuid`.
@@ -349,7 +341,26 @@ pub fn egress_ruleset(users: &[(String, Policy)]) -> String {
             out.push_str("    tcp dport 22 reject with tcp reset\n");
         }
         out.push_str("    ct state established,related accept\n");
-        out.push_str("    udp dport 53 accept\n    tcp dport 53 accept\n");
+        if policy.dns.is_empty() {
+            out.push_str("    udp dport 53 accept\n    tcp dport 53 accept\n");
+        } else {
+            // Name lookups go to the machine's resolvers only: port 53 to any other address (a DNS tunnel, an internal DNS
+            // server the private drop below is meant to hide) is not a lookup.
+            for (family, v6) in [("ip", false), ("ip6", true)] {
+                let set: Vec<&str> = policy
+                    .dns
+                    .iter()
+                    .filter(|a| a.contains(':') == v6)
+                    .map(String::as_str)
+                    .collect();
+                if !set.is_empty() {
+                    out.push_str(&format!(
+                        "    {family} daddr {{ {} }} meta l4proto {{ udp, tcp }} th dport 53 accept\n",
+                        set.join(", ")
+                    ));
+                }
+            }
+        }
         out.push_str(&format!(
             "    ip daddr 127.0.0.1 tcp dport {HOOK_PORT} accept\n"
         ));
@@ -403,6 +414,8 @@ pub struct System {
     pub rules: PathBuf,
     /// `/etc/passwd`: the crewmate users that exist, which the rules are built from.
     pub passwd: PathBuf,
+    /// `/etc/resolv.conf`: where the machine's DNS resolvers are read from.
+    pub resolv: PathBuf,
     /// Where the names of `deny_hosts` get their addresses.
     pub resolver: Box<dyn Resolver>,
 }
@@ -420,6 +433,7 @@ impl System {
             state: PathBuf::from(EGRESS_STATE_FILE),
             rules: PathBuf::from(EGRESS_FILE),
             passwd: PathBuf::from("/etc/passwd"),
+            resolv: PathBuf::from("/etc/resolv.conf"),
             resolver: Box::new(egress::SystemResolver),
         }
     }
@@ -488,18 +502,19 @@ impl State {
         })
         .map_err(io::Error::other)?;
         data.push(b'\n');
-        atlas_core::fs::write_atomic(path, &data, atlas_core::fs::Mode::Default)
+        atlas_core::fs::write_atomic(path, &data, atlas_core::fs::Mode::OwnerOnly)
     }
 
     /// The chain of each of `users`, in the order given.
-    pub fn policies(&self, users: &[String]) -> Vec<(String, Policy)> {
+    pub fn policies(&self, users: &[String], dns: &[String]) -> Vec<(String, Policy)> {
         users
             .iter()
             .map(|u| {
-                let p = self
+                let mut p = self
                     .users
                     .get(u)
                     .map_or_else(Policy::default, |e| Policy::of(&e.applied));
+                p.dns = dns.to_vec();
                 (u.clone(), p)
             })
             .collect()
@@ -562,7 +577,8 @@ impl Host for System {
         if state.users.len() != before {
             state.save(&self.state)?;
         }
-        self.install(&egress_ruleset(&state.policies(&users)))
+        let dns: Vec<String> = self.resolvers().iter().map(|ip| ip.to_string()).collect();
+        self.install(&egress_ruleset(&state.policies(&users, &dns)))
     }
 
     fn set_egress(&self, user: &str, spec: &Spec) -> io::Result<Applied> {
@@ -576,10 +592,11 @@ impl Host for System {
             ));
         }
         let mut state = State::load(&self.state)?;
-        let applied = egress::resolve(
+        let applied = egress::resolve_with(
             spec,
             self.resolver.as_ref(),
             state.users.get(user).map(|e| &e.applied),
+            &self.resolvers(),
         );
         state.users.insert(
             user.to_string(),
@@ -600,28 +617,54 @@ impl System {
         Ok(crewmate_users_in(&std::fs::read_to_string(&self.passwd)?))
     }
 
-    /// Write `rules` where the boot-time unit replays them and load them into the kernel.
+    /// The `nameserver` addresses of the machine's resolver configuration.
+    fn resolvers(&self) -> Vec<std::net::IpAddr> {
+        let text = std::fs::read_to_string(&self.resolv).unwrap_or_default();
+        let mut v: Vec<std::net::IpAddr> = text
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("nameserver"))
+            .filter_map(|a| a.trim().split('%').next()?.parse().ok())
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// Write `rules` where the boot-time unit replays them and load them into the kernel. The new text is written next to
+    /// the rules file and checked there (`nft -c`); only a text that passed replaces the file the boot-time unit replays, so
+    /// a broken one never does.
     fn install(&self, rules: &str) -> io::Result<()> {
-        atlas_core::fs::write_atomic(&self.rules, rules.as_bytes(), atlas_core::fs::Mode::Default)?;
-        // `nft -c` first: a broken file must not replace working rules.
+        let mut name = self.rules.as_os_str().to_owned();
+        name.push(".new");
+        let new = PathBuf::from(name);
+        atlas_core::fs::write_atomic(&new, rules.as_bytes(), atlas_core::fs::Mode::Default)?;
         let nft = self.bin("nft")?;
-        let file = self.rules.to_string_lossy();
-        let check = ["-c", "-f", &file];
-        let apply = ["-f", &file];
-        for args in [&check[..], &apply[..]] {
-            let out = std::process::Command::new(&nft)
-                .args(args)
+        let run = |file: &Path, check: bool| -> io::Result<()> {
+            let mut c = std::process::Command::new(&nft);
+            if check {
+                c.arg("-c");
+            }
+            let out = c
+                .arg("-f")
+                .arg(file)
                 .stdin(std::process::Stdio::null())
                 .output()?;
-            if !out.status.success() {
-                return Err(io::Error::other(format!(
-                    "nft {}: {}",
-                    args.join(" "),
-                    String::from_utf8_lossy(&out.stderr).trim()
-                )));
+            if out.status.success() {
+                return Ok(());
             }
+            Err(io::Error::other(format!(
+                "nft {}-f {}: {}",
+                if check { "-c " } else { "" },
+                file.display(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            )))
+        };
+        if let Err(e) = run(&new, true) {
+            let _ = std::fs::remove_file(&new);
+            return Err(e);
         }
-        Ok(())
+        std::fs::rename(&new, &self.rules)?;
+        run(&self.rules, false)
     }
 }
 
@@ -1507,7 +1550,11 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         let nft = bin.join("nft");
         std::fs::write(
             &nft,
-            format!("#!/bin/sh\necho \"$*\" >> {}\n", nft_log.display()),
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {log}\n[ \"$1\" = -c ] && [ -e {fail} ] && {{ echo 'syntax error' >&2; exit 1; }}\nexit 0\n",
+                log = nft_log.display(),
+                fail = dir.path().join("nft-fails").display()
+            ),
         )
         .unwrap();
         std::fs::set_permissions(&nft, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -1523,6 +1570,7 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         system.state = dir.path().join("egress-state.json");
         system.rules = dir.path().join("egress.nft");
         system.passwd = passwd;
+        system.resolv = dir.path().join("resolv.conf");
         system.resolver = Box::new(Shared(resolver.clone()));
         Sandbox {
             _dir: dir,
@@ -1568,9 +1616,10 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         let file = sb.system.rules.to_string_lossy().into_owned();
         assert_eq!(
             sb.nft_calls(),
-            [format!("-c -f {file}"), format!("-f {file}")],
-            "checked, then loaded"
+            [format!("-c -f {file}.new"), format!("-f {file}")],
+            "the new text checked beside the file, then the file loaded"
         );
+        assert!(!sb.system.rules.with_extension("nft.new").exists());
     }
 
     // The rules of every other user survive the next change: they are rebuilt from the state file, not from what one
@@ -1589,6 +1638,7 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         again.state = sb.system.state.clone();
         again.rules = sb.system.rules.clone();
         again.passwd = sb.system.passwd.clone();
+        again.resolv = sb.system.resolv.clone();
         again.egress().unwrap();
         let rules = sb.rules();
         assert!(
@@ -1656,6 +1706,82 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         assert!(
             !sb.system.state.exists() && !sb.system.rules.exists() && sb.nft_calls().is_empty()
         );
+    }
+
+    // F11: a text nft refuses never replaces the rules file the boot-time unit replays, and the kernel keeps what it had.
+    #[test]
+    fn a_ruleset_that_fails_the_check_never_replaces_the_good_file() {
+        let sb = sandbox(&[A]);
+        sb.system.set_egress(A, &spec(true, &[], &[])).unwrap();
+        let good = sb.rules();
+        std::fs::write(sb._dir.path().join("nft-fails"), "").unwrap();
+        let e = sb
+            .system
+            .set_egress(A, &spec(false, &[], &[9000]))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("syntax error"), "{e}");
+        assert_eq!(
+            sb.rules(),
+            good,
+            "the file the unit replays is the old, good one"
+        );
+        assert!(
+            !sb.system.rules.with_extension("nft.new").exists(),
+            "no temp file is left"
+        );
+        assert_eq!(
+            sb.nft_calls()
+                .iter()
+                .filter(|c| !c.starts_with("-c"))
+                .count(),
+            1,
+            "only the first set was loaded: {:?}",
+            sb.nft_calls()
+        );
+    }
+
+    // F10: what each crewmate may reach is the owner's business; the state file is root's alone.
+    #[test]
+    fn the_state_file_is_owner_only() {
+        let sb = sandbox(&[A]);
+        sb.system
+            .set_egress(A, &spec(true, &["203.0.113.0/24"], &[]))
+            .unwrap();
+        assert_eq!(mode_of(&sb.system.state), 0o600);
+    }
+
+    // F9: name lookups go to the machine's own resolvers; port 53 to any other address is not a lookup.
+    #[test]
+    fn dns_is_accepted_only_to_the_resolvers_the_machine_is_configured_with() {
+        let sb = sandbox(&[A]);
+        std::fs::write(
+            &sb.system.resolv,
+            "# c\nnameserver 127.0.0.53\nnameserver 2001:db8::53\nsearch x\n",
+        )
+        .unwrap();
+        sb.system.set_egress(A, &spec(true, &[], &[])).unwrap();
+        let c = chain(&sb.rules(), A);
+        assert!(
+            c.contains("ip daddr { 127.0.0.53 } meta l4proto { udp, tcp } th dport 53 accept"),
+            "{c}"
+        );
+        assert!(
+            c.contains("ip6 daddr { 2001:db8::53 } meta l4proto { udp, tcp } th dport 53 accept"),
+            "{c}"
+        );
+        assert!(
+            !c.contains("    udp dport 53 accept"),
+            "no lookup to any address: {c}"
+        );
+        assert!(
+            c.find("th dport 53").unwrap() < c.find("ip daddr 127.0.0.0/8 drop").unwrap(),
+            "{c}"
+        );
+        // No readable resolver configuration: lookups keep working, as before.
+        std::fs::remove_file(&sb.system.resolv).unwrap();
+        sb.system.set_egress(A, &spec(true, &[], &[])).unwrap();
+        assert!(chain(&sb.rules(), A).contains("udp dport 53 accept"));
     }
 
     // A state file that cannot be read is an error, never an empty state: rewriting the table from nothing would lift

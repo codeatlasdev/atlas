@@ -203,6 +203,12 @@ impl CrewHub {
         triggers::start(hub.clone());
         audit::observe(hub.clone());
         super::egress::start(hub.clone());
+        // A server with isolation holds the capture proxy's ports for as long as hostd runs: no crewmate can bind one
+        // (tests run many hostds in one machine and bind on demand instead).
+        #[cfg(all(unix, not(test)))]
+        if self.store.isolation().is_some() {
+            super::capture::guard::reserve_ports();
+        }
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {

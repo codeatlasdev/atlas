@@ -22,6 +22,7 @@
 //!   docs of [`super`]), so a newer file never runs under a hostd that would misread it.
 //! * `egress`: a crewmate's file only: what its processes may reach on the network (`ssh`, `deny_hosts`, `allow_ports`),
 //!   documented in [`super::egress`].
+//! * `capture_sandbox`: the crew's file only: `required` or `preferred` (the default). See [`CaptureSandbox`].
 //! * `id`: 1 to 64 characters of `A-Z a-z 0-9 . _ : -`, unique in its file. `default.` and `policy.` are
 //!   hostd's own: shipped rules ([`super::defaults`]) and the rule that holds calls while a file is unreadable.
 //! * `label`: a short name a person reads (optional). `reason`: what the agent is told when the rule denies a
@@ -217,6 +218,18 @@ pub(crate) struct File {
     /// What the crewmate may reach on the network (a crewmate's own file only, see [`super::egress`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub egress: Option<super::egress::Egress>,
+    /// The crew's file only: `required` refuses a capture whose Chromium could not start in its own sandbox; `preferred`
+    /// (or left out) lets it run without and says so in the audit (`capture_sandbox`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture_sandbox: Option<CaptureSandbox>,
+}
+
+/// `capture_sandbox` of the crew's policy file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CaptureSandbox {
+    Required,
+    Preferred,
 }
 
 /// The format [`File::version`] this hostd reads and writes.
@@ -239,6 +252,7 @@ impl File {
             version: VERSION,
             rules,
             egress: None,
+            capture_sandbox: None,
         }
     }
 

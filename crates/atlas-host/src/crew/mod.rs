@@ -148,7 +148,8 @@ pub(crate) async fn handle_coded(
             id,
             rules,
             egress,
-        } => handlers::policy::set(hub, scope, id, rules, egress, origin),
+            capture_sandbox,
+        } => handlers::policy::set(hub, scope, id, rules, egress, capture_sandbox, origin),
         HostCmd::CrewmateLimitsSet {
             id,
             memory_max,

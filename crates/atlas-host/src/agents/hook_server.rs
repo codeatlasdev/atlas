@@ -423,12 +423,13 @@ async fn handle_capture(
         Err(e) => return e,
     };
     tool_reply(
-        crate::crew::capture::handle(
+        crate::crew::capture::handle_with(
             &hub.crew.dir,
             &hub.crew.store,
             crewmate_id,
             &task_id,
             &v["args"],
+            Some(hub.crew.audit.clone()),
         )
         .await,
     )
@@ -446,12 +447,13 @@ async fn handle_ui_gate(
         Err(e) => return e,
     };
     tool_reply(
-        crate::crew::uigate::handle(
+        crate::crew::uigate::handle_with(
             &hub.crew.dir,
             &hub.crew.store,
             crewmate_id,
             &task_id,
             &v["args"],
+            Some(hub.crew.audit.clone()),
         )
         .await,
     )
@@ -511,7 +513,14 @@ async fn handle_locate(
                 .to_string(),
         );
     }
-    match crate::crew::locate::handle(&hub.crew.dir, &hub.crew.store, crewmate_id, &v["args"]).await
+    match crate::crew::locate::handle_with(
+        &hub.crew.dir,
+        &hub.crew.store,
+        crewmate_id,
+        &v["args"],
+        Some(hub.crew.audit.clone()),
+    )
+    .await
     {
         Ok(r) => ("200 OK", r.to_string()),
         Err(e) => (

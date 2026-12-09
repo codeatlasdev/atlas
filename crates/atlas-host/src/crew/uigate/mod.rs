@@ -488,12 +488,25 @@ fn root_of(hostd_dir: &Path, store: &CrewStore, crewmate: &Crewmate, task_id: &s
 }
 
 /// What the `ui_gate` hook route does: `Err` is the message the agent sees as the tool's error.
+#[cfg(all(test, unix))]
 pub async fn handle(
     hostd_dir: &Path,
     store: &CrewStore,
     crewmate_id: &str,
     task_id: &str,
     args: &Value,
+) -> Result<Value, String> {
+    handle_with(hostd_dir, store, crewmate_id, task_id, args, None).await
+}
+
+/// [`handle`], recording what a capture learns about its browser in `audit`.
+pub(crate) async fn handle_with(
+    hostd_dir: &Path,
+    store: &CrewStore,
+    crewmate_id: &str,
+    task_id: &str,
+    args: &Value,
+    audit: Option<std::sync::Arc<crate::crew::audit::Audit>>,
 ) -> Result<Value, String> {
     let action = Action::from_args(args)?;
     let crewmate = store
@@ -517,7 +530,10 @@ pub async fn handle(
     let _cleanup = RemoveOnDrop(scratch.clone());
     let cache = cache();
     let checks = check::registered();
-    let capturer = Playwright(hostd_dir, capture::Reach::of(store, crewmate_id)?);
+    let capturer = Playwright(
+        hostd_dir,
+        capture::Reach::of(store, crewmate_id)?.map(|r| r.audited(audit)),
+    );
     // An isolated crewmate's tree is the crewmate's: git runs as it, and no file of it is opened through a link.
     let tree = match store.isolated(crewmate_id) {
         Some(_) => Tree::Isolated(store.git_for_checkout(crewmate_id, &root)),

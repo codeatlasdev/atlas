@@ -181,6 +181,7 @@
     },
     "crew_policy_set": {
       "optional": [
+        "capture_sandbox",
         "egress",
         "id"
       ],

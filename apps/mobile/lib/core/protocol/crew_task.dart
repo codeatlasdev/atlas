@@ -25,6 +25,7 @@ class TaskAction {
     'unattended_engine',
     'dropped',
     'budget',
+    'delegation',
   };
 
   bool get known => knownKinds.contains(kind);
@@ -47,6 +48,20 @@ class TaskAction {
   String get limit => data['limit'] as String? ?? '';
   double get used => (data['used'] as num?)?.toDouble() ?? 0;
   double get max => (data['max'] as num?)?.toDouble() ?? 0;
+
+  /// For `delegation` actions: the crewmate that asked (its id and the name it had), and what it wrote: agent text, shown
+  /// as quoted data and never as an instruction.
+  String get fromCrewmate => data['from_crewmate'] as String? ?? '';
+  String get fromName => data['from_name'] as String? ?? '';
+  String get objective => data['objective'] as String? ?? '';
+
+  /// The start of the context it gave (cut at 2000 characters), its whole length, and the paths it named: more agent
+  /// text, shown as data.
+  String get delegationContext => data['context'] as String? ?? '';
+  int get delegationContextChars =>
+      (data['context_chars'] as num?)?.toInt() ?? 0;
+  List<String> get delegationPaths =>
+      (data['paths'] as List?)?.cast<String>() ?? const [];
 
   /// For `refused` actions: why Atlas's guards refused the work.
   List<String> get reasons =>
@@ -109,6 +124,22 @@ class TaskAttachment {
     path: j['path'] as String? ?? '',
     source: j['source'] as String? ?? '',
   );
+}
+
+Map? _runBudget(Map<String, dynamic> j) =>
+    (j['run'] as Map?)?['budget'] as Map?;
+
+/// The crewmate that delegated the task (`run.parent`), only for a task a delegation made.
+String? _delegatedFrom(Map<String, dynamic> j) {
+  if (j['source'] != 'delegation') return null;
+  final parent = (j['run'] as Map?)?['parent'] as Map?;
+  return parent?['crewmate'] as String?;
+}
+
+/// The task a task waits for because it delegated with `wait` (`run.waiting_on`, kind `child`).
+String? _waitingOnChild(Map<String, dynamic> j) {
+  final w = (j['run'] as Map?)?['waiting_on'] as Map?;
+  return w?['kind'] == 'child' ? w!['ref'] as String? : null;
 }
 
 /// One file of a task's review: the lines it added and removed since the base the work is measured against.
@@ -219,6 +250,17 @@ class CrewmateTask {
 
   /// The wall-time limit the task ran under (`run.budget.wall_minutes`), for the sentence of `crew.budget.wall_time`.
   final int? wallMinutes;
+
+  /// The crewmate whose task handed this one over (`run.parent.crewmate`), for a task a delegation made (`source:
+  /// delegation`); `null` for any other.
+  final String? delegatedFrom;
+
+  /// The task this one waits for because it delegated with `wait` (`run.waiting_on` of kind `child`, its `ref`).
+  final String? waitingOnChild;
+
+  /// What a delegated task may spend (`run.budget`): tokens and US dollars; `null` when nothing was carved.
+  final int? budgetTokens;
+  final double? budgetUsd;
   final int? startedAt;
   final int? finishedAt;
   final List<CrewmateStep> steps;
@@ -277,6 +319,10 @@ class CrewmateTask {
     this.error,
     this.errorCode,
     this.wallMinutes,
+    this.delegatedFrom,
+    this.waitingOnChild,
+    this.budgetTokens,
+    this.budgetUsd,
     this.startedAt,
     this.finishedAt,
     this.steps = const [],
@@ -337,6 +383,14 @@ class CrewmateTask {
     errorCode: j['error_code'] as String?,
     wallMinutes:
         ((j['run'] as Map?)?['budget'] as Map?)?['wall_minutes'] as int?,
+    delegatedFrom: _delegatedFrom(j),
+    waitingOnChild: _waitingOnChild(j),
+    budgetTokens: _runBudget(j)?['tokens'] is num
+        ? (_runBudget(j)!['tokens'] as num).toInt()
+        : null,
+    budgetUsd: _runBudget(j)?['usd'] is num
+        ? (_runBudget(j)!['usd'] as num).toDouble()
+        : null,
     startedAt: (j['started_at'] as num?)?.toInt(),
     finishedAt: (j['finished_at'] as num?)?.toInt(),
     steps: [

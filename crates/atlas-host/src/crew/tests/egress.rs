@@ -442,18 +442,43 @@ async fn a_task_the_owner_did_not_start_runs_with_ssh_denied_on_a_crewmate_with_
         w.applied().unwrap().0.ssh,
         "control: an owner's task on a crewmate with no trigger keeps ssh"
     );
-    // A `crewmate:<id>` connection is another crewmate delegating: the task is `delegated`.
-    let other = HostClient::connect_dir(&w.hostd, "crewmate:someone-else")
-        .await
-        .unwrap();
-    let v = other
+    // Another crewmate delegating (`delegate`, `crew::delegation`): the task is `delegated`.
+    let parent = w
+        .client
         .call(
-            "crewmate_task",
-            json!({"id": w.id, "prompt": "hi", "source": "crewmate"}),
+            "crewmate_create",
+            json!({"name": "Planner", "role": "r", "agent": "claude", "mode": "bypass", "engine": {"kind": "claude"}}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    w.client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crew", "delegation": {"rules": [
+                {"id": "planner-to-ana", "from": &parent, "to": &w.id, "effect": "allow"}]}}),
         )
         .await
         .unwrap();
-    let task = v["task"]["id"].as_str().unwrap().to_string();
+    let mut running = crate::crew::store::Task::new("test", "plan");
+    running.state = crate::crew::store::TaskState::Running;
+    running.started_at = Some(crate::crew::now_s());
+    crate::crew::store::CrewStore::new(&w.hostd)
+        .append_task(&parent, &running)
+        .unwrap();
+    let told = crate::crew::mcp::call_for_test(
+        &w.hostd,
+        &parent,
+        &format!("crew:{parent}:{}", running.id),
+        "delegate",
+        json!({"to": &w.id, "objective": "hi"}),
+    )
+    .await
+    .unwrap();
+    let v: Value = serde_json::from_str(told["content"][0]["text"].as_str().unwrap()).unwrap();
+    let task = v["task"].as_str().unwrap().to_string();
     wait_task_state(&w.client, &w.id, &task, "done", atlas_core::scaling::HANG).await;
     assert_eq!(
         w.get().await["egress_effective"]["ssh"],

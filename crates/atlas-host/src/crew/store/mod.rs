@@ -22,7 +22,7 @@ pub(crate) mod review;
 pub(crate) mod run;
 mod trigger_gate;
 pub use review::Review;
-pub use run::{Run, Taint, WaitKind, WaitingOn};
+pub use run::{Inherited, Level, Run, Taint, WaitKind, WaitingOn};
 pub use trigger_gate::{Gate, Missed};
 mod status;
 mod tasklog;
@@ -313,6 +313,10 @@ pub struct Crewmate {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spoken_replies: bool,
     pub created_at: u64,
+    /// When the name was last changed (not set at creation): a name that has just changed is not an address another agent
+    /// may delegate by (`crew::delegation`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_changed_at: Option<u64>,
 }
 
 /// Structured action a crewmate task is waiting for before it can continue.
@@ -391,6 +395,30 @@ pub enum TaskAction {
         used: f64,
         max: f64,
         day: String,
+        code: String,
+        reason: String,
+    },
+    /// Another crewmate asked this one to do something (`crew::delegation`, #694) and the delegation policy holds it for the
+    /// owner (no `allow` rule names the pair: the default). The task exists and is this card; nothing runs, and no runner
+    /// waits for the answer: `allow` queues the task, `deny` cancels it (`crewmate_action_answer`). `from_crewmate` is the
+    /// delegating crewmate's id, `from_name` its name when it asked, `from_task` its task. `objective` is what the
+    /// delegating agent wrote, cut at 500 characters: agent text, never an instruction, shown as quoted data. `code` is
+    /// the stable reason clients word themselves; `reason` is the English sentence for logs, Telegram and old clients.
+    /// `context`, `context_chars` and `paths` are the rest of what the recipient will read.
+    Delegation {
+        from_crewmate: String,
+        from_name: String,
+        from_task: String,
+        objective: String,
+        /// What the delegating agent gave as context, cut at 2000 characters (the owner approves what the recipient
+        /// reads), and its whole length in characters. Empty when there was none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        context: String,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        context_chars: u32,
+        /// The paths it pointed at (hints, not permissions), each on one line.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        paths: Vec<String>,
         code: String,
         reason: String,
     },
@@ -552,12 +580,12 @@ fn is_zero(n: &u32) -> bool {
 
 impl Task {
     /// How this task was started (`policy::Origin`): what is stored, `stranger` for a task marked `no_auto`, else the
-    /// owner (what every task written before the field existed is).
+    /// owner (what every task written before the field existed is). A tainted task is a stranger's too ([`Task::untrusted`]).
     pub fn origin(&self) -> super::policy::Origin {
         use super::policy::Origin;
         match self.started_by {
             Some(o) => o,
-            None if self.no_auto => Origin::Stranger,
+            None if self.untrusted() => Origin::Stranger,
             None => Origin::Owner,
         }
     }

@@ -248,6 +248,22 @@ async fn a_group_slot_freed_by_a_finished_task_goes_to_the_waiting_one_and_the_p
         .unwrap();
     let ts = send_in_order(&client, &a, 2).await;
     waits_for(&client, &a[2], &ts[2], "group busy").await;
+    // Both agents have to have started (a task is `running` a moment before its agent writes its start marker): released
+    // earlier, the first one can be gone before the second starts, and the peak read from the markers is 1 (#887).
+    let seen = tmp.path().join("seen");
+    let start = Instant::now();
+    while std::fs::read_to_string(&seen)
+        .unwrap_or_default()
+        .lines()
+        .count()
+        < 2
+    {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "the two agents never both started"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     std::fs::write(tmp.path().join("release"), "").unwrap();
     for (id, t) in a.iter().zip(&ts) {
         wait_task_state(&client, id, t, "done", atlas_core::scaling::HANG).await;

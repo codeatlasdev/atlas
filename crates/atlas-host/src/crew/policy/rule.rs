@@ -29,6 +29,8 @@
 //!   field wins); the section is described in [`crate::crew::budget`]. Left out, nothing is limited.
 //! * `allow_unattended_engines`: `true` or left out (`false`). Read from the crew's file only: tasks that are not the
 //!   owner's may run on an engine that cannot ask (`crew::runner::unattended`). `crew_policy_set` writes it.
+//! * `delegation`: who may delegate to whom, read from the crew's file only; the section is described in
+//!   [`super::delegation`]. Left out, every delegation waits for the owner.
 //! * `id`: 1 to 64 characters of `A-Z a-z 0-9 . _ : -`, unique in its file. `default.` and `policy.` are
 //!   hostd's own: shipped rules ([`super::defaults`]) and the rule that holds calls while a file is unreadable.
 //! * `label`: a short name a person reads (optional). `reason`: what the agent is told when the rule denies a
@@ -221,7 +223,7 @@ pub(crate) struct Rule {
     pub class: Option<crate::crew::journal::Class>,
 }
 
-/// A policy file: `{version, rules, egress?, capture_sandbox?, notify?, budget?, allow_unattended_engines?, grant_ttl_minutes?}`.
+/// A policy file: `{version, rules, egress?, capture_sandbox?, notify?, budget?, allow_unattended_engines?, grant_ttl_minutes?, delegation?}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct File {
@@ -252,6 +254,10 @@ pub(crate) struct File {
     /// file only. Absent: [`crate::crew::approval_records::TTL_DEFAULT_MIN`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grant_ttl_minutes: Option<u32>,
+    /// Who may delegate to whom (`crew::delegation`, [`super::delegation`]): read from the crew's file only. Absent: every
+    /// delegation is held for the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegation: Option<super::delegation::Delegation>,
 }
 
 /// `capture_sandbox` of the crew's policy file.
@@ -291,6 +297,7 @@ impl File {
             budget: None,
             allow_unattended_engines: false,
             grant_ttl_minutes: None,
+            delegation: None,
         }
     }
 
@@ -335,6 +342,9 @@ impl File {
         }
         if let Some(b) = &self.budget {
             b.check().map_err(|e| format!("budget: {e}"))?;
+        }
+        if let Some(d) = &self.delegation {
+            d.check().map_err(|e| format!("delegation: {e}"))?;
         }
         Ok(())
     }

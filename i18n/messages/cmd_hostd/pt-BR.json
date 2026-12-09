@@ -81,6 +81,7 @@
 	"cmd_hostd_crew_resumed": "crew retomado",
 	"cmd_hostd_ctx_handoff": "repasse dos terminais",
 	"cmd_hostd_current": "O host de terminais {version} está atualizado.",
+	"cmd_hostd_delegation_refused": "O dono recusou esta delegação.",
 	"cmd_hostd_disconnected": "a conexão com o hostd caiu",
 	"cmd_hostd_exported": [
 		{

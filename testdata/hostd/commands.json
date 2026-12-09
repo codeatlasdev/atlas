@@ -185,6 +185,7 @@
         "allow_unattended_engines",
         "budget",
         "capture_sandbox",
+        "delegation",
         "egress",
         "grant_ttl_minutes",
         "id",

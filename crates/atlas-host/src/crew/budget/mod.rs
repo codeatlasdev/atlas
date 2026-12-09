@@ -55,11 +55,12 @@
 //! Time is an argument of the functions here; production reads [`now`], a test sets [`TEST_CLOCK`] for its own
 //! runtime.
 //!
-//! # For W2 (delegation)
+//! # Delegation (W2)
 //!
 //! A delegated task spends from a carve of its parent's budget: the run record's `budget` (`store::run::Budget`) is
-//! where the carve is kept, and [`wall`] and the tasks that read `run.budget.wall_minutes` already honour a smaller
-//! number there. Carving the parent's tokens is W2's; nothing enforces `run.budget.tokens` yet.
+//! where the carve is kept, [`wall`] honours a smaller `wall_minutes`, and `crew::delegation::carve` takes the carve
+//! (tokens, cost, wall time) off what the parent has left today and checks it before each further turn. What the
+//! child spends is charged to the parent's day too ([`charge`]).
 
 mod ledger;
 pub(crate) mod wall;
@@ -348,6 +349,46 @@ pub(crate) fn record_usage(
     hub.crew
         .budget
         .record(hub, crewmate_id, &limits, now, usage)
+}
+
+/// A task `crewmate_id` delegated spent `usage` (`crew::delegation::carve`): charged to this crewmate's day, whatever
+/// crewmate ran it. The first limit it uses up, if it used one up.
+pub(crate) fn charge(
+    hub: &Hub,
+    crewmate_id: &str,
+    now: u64,
+    usage: &crate::crew::store::UsageRecord,
+) -> Option<Stop> {
+    let limits = limits(hub, crewmate_id);
+    hub.crew
+        .budget
+        .charge(hub, crewmate_id, &limits, now, usage)
+}
+
+/// What today still allows `crewmate_id` of tokens and cost (with the raises of the day): `None` for a limit that is
+/// not set. What it already handed to tasks it delegated is for [`crate::crew::delegation::carve`] to take off.
+pub(crate) fn remaining(hub: &Hub, crewmate_id: &str, now: u64) -> (Option<u64>, Option<f64>) {
+    let limits = limits(hub, crewmate_id);
+    if limits.tokens_per_day.is_none() && limits.usd_per_day.is_none() {
+        return (None, None);
+    }
+    hub.crew
+        .budget
+        .with(hub, crewmate_id, &limits, now, |d| d.remaining(&limits))
+}
+
+/// A delegated `task` spent `usage` (tokens and cost, as the engine reports them): its carve is checked against it.
+pub(crate) fn note_spent(hub: &Hub, task_id: &str, usage: &crate::crew::store::UsageRecord) {
+    hub.crew.budget.add_spent(
+        task_id,
+        ledger::tokens_of(usage),
+        usage.cost_usd.unwrap_or(0.0),
+    );
+}
+
+/// What a delegated `task` spent so far: tokens and US dollars.
+pub(crate) fn task_spent(hub: &Hub, task_id: &str) -> (u64, f64) {
+    hub.crew.budget.task_spent(task_id)
 }
 
 /// What a raise gave: the limit and what it allowed before and after, in its unit.

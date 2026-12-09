@@ -301,6 +301,76 @@ async fn a_change_pending_when_the_trigger_is_edited_still_becomes_a_task() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// A backend that delivers late (a loaded runner) or not at all (the gap between the aborted watcher and the stream
+// of the next one, which starts from "now") must not lose a change the owner made before editing the trigger: the
+// restarted watcher looks at what changed under the path since the old one was last caught up. Blind: the watcher
+// sees nothing of the write.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_the_backend_never_delivered_before_an_edit_still_becomes_a_task() {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    let tmp = tempfile::tempdir().unwrap();
+    let watched = tmp.path().join("watched");
+    std::fs::create_dir_all(watched.join("sub")).unwrap();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "BlindMate").await;
+    let path = watched.display().to_string();
+
+    set_and_watch(&client, &id, &path, Some("*.md"), "old: {{event}}").await;
+    let before = watching(&id).0;
+    crate::crew::triggers::TEST_FILE_BLIND.store(true, std::sync::atomic::Ordering::SeqCst);
+    touch(&watched.join("sub"), "lost.md");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    crate::crew::triggers::TEST_FILE_BLIND.store(false, std::sync::atomic::Ordering::SeqCst);
+    set_file(&client, &id, &path, Some("*.md"), "new: {{event}}", true).await;
+    until("the edited watcher runs", || {
+        let (started, alive) = watching(&id);
+        started > before && alive == 1
+    })
+    .await;
+    let ts = wait_tasks(&client, &id, 1).await;
+    assert!(
+        ts[0]["prompt"].as_str().unwrap().starts_with("new: ") && naming(&ts, "lost.md") == 1,
+        "the change nobody saw is fired once, under the edited trigger: {ts:?}"
+    );
+    quiet(2).await;
+    assert_eq!(fired(&client, &id).await.len(), 1, "once");
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// What was already fired is not fired again by the restart that an edit causes.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_does_not_fire_a_change_that_already_fired() {
+    let _bin_lock = lock_agent_bin().await;
+    fast_cadence();
+    let tmp = tempfile::tempdir().unwrap();
+    let watched = tmp.path().join("watched");
+    std::fs::create_dir_all(&watched).unwrap();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "OnceEditMate").await;
+    let path = watched.display().to_string();
+
+    set_and_watch(&client, &id, &path, None, "one: {{event}}").await;
+    touch_once_until_fired(&client, &id, &watched, "done.txt", 1).await;
+    // Let the debounce settle and the fire finish, so the old watcher is caught up past the write.
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    set_and_watch(&client, &id, &path, None, "two: {{event}}").await;
+    quiet(2).await;
+    let ts = fired(&client, &id).await;
+    assert_eq!(
+        ts.len(),
+        1,
+        "the edit replayed a change that had fired: {ts:?}"
+    );
+
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // Same class: disabling a trigger left its watcher firing until hostd restarted.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_disabled_trigger_creates_no_task() {

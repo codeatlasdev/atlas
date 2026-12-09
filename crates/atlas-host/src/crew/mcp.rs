@@ -14,6 +14,8 @@
 //!   failed ones, register a fixed bug as a permanent regression (`crew::uigate`).
 //! - **`approve`**   — answer a Claude permission-prompt (used with
 //!   `--permission-prompt-tool atlas:approve`).
+//! - **`delegate`**, **`task_status`**, **`my_tasks`** — hand work to another crewmate, read how it went, list what was
+//!   handed over (`crew::delegation`).
 //! - **`atlas_status`, `atlas_start_service`, `atlas_stop_service`, `atlas_logs`, `atlas_logs_search`,
 //!   `atlas_wait_ready`, `atlas_url`** — the project's own tools, scoped to the task's work tree and, for a
 //!   service, to what the repository's profile lists (`crew::devenv`): hostd decides each call, this process runs it.
@@ -168,6 +170,8 @@ async fn call_tool(
         "ui_gate" => tool_ui_gate(args, client, env).await,
         "set_ui" => tool_set_ui(client, env).await,
         "approve" => tool_approve(args, client, env).await,
+        // Hostd does the work: these only relay, as capture and locate do.
+        "delegate" | "task_status" | "my_tasks" => post_task_tool(name, args, client, env).await,
         "gate" => post_task_tool("gate", Value::Null, client, env).await,
         project if devenv::TOOLS.contains(&project) => {
             tool_project(project, args, client, env).await
@@ -447,7 +451,7 @@ fn tools_list() -> Value {
 }
 
 fn crew_tools() -> Value {
-    json!([
+    let mut all = json!([
         {
             "name": "ask_user",
             "description": "Ask the user a question and block until they answer (up to 30 min).",
@@ -565,7 +569,12 @@ fn crew_tools() -> Value {
                 "required": ["tool_name", "tool_input"]
             }
         }
-    ])
+    ]);
+    // The delegation tools (`crew::delegation`), each backed by a hook route of the same name.
+    if let Some(list) = all.as_array_mut() {
+        list.extend(crate::crew::delegation::tool_schemas());
+    }
+    all
 }
 
 /// What the agent's MCP client does for one `tools/call`, against the hostd whose hook endpoint is
@@ -744,10 +753,13 @@ mod tests {
                 "atlas_url",
                 "atlas_wait_ready",
                 "capture",
+                "delegate",
                 "gate",
                 "locate",
+                "my_tasks",
                 "set_profile",
                 "set_ui",
+                "task_status",
                 "ui_gate"
             ]
         );

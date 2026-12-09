@@ -1449,6 +1449,7 @@ mod tests {
         use super::super::testing::rig_with;
         let cap = 64u64 << 20;
         let r = rig_with(Memory::Verdict(cap));
+        r.engine("claude", "echo started pid=$$\neval \"$FAKE\"");
         let kill = |r: &Rig, session: u64| {
             r.client.signal(session, atlas_core::sys::SIGKILL).unwrap();
             r.client.wait_exit(session);
@@ -1483,7 +1484,7 @@ mod tests {
 
     #[test]
     fn the_helper_says_what_it_can_apply_and_takes_limits_only_for_a_crewmate() {
-        let r = new_rig();
+        let r = rig();
         let c = r.client.controllers().unwrap();
         assert!(!c.cpu.available && !c.io.available, "{c:?}");
         assert!(c.cpu.reason.is_some());
@@ -1507,7 +1508,7 @@ mod tests {
     // never a crewmate), and the process that was named is left running.
     #[test]
     fn end_heavy_signals_nothing_it_cannot_prove() {
-        let r = new_rig();
+        let r = rig();
         let (sp, _fd) = r
             .client
             .spawn(&req(&r, Mode::Pipe, "/bin/sleep 30"))

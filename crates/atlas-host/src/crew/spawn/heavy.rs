@@ -327,7 +327,11 @@ mod tests {
     fn a_holder_that_ignores_sigterm_is_killed_after_the_grace_with_its_children() {
         use std::time::{Duration, Instant};
         let mut holder = std::process::Command::new("sh")
-            .args(["-c", "trap '' TERM; sleep 600 & wait"])
+            // The loop keeps the shell alive when its child is killed (the recycled-pid step kills only the child).
+            .args([
+                "-c",
+                "trap '' TERM; sleep 600 & while :; do wait; sleep 0.1; done",
+            ])
             .spawn()
             .unwrap();
         let pid = holder.id();

@@ -336,6 +336,12 @@ async fn spawn_and_wait(
         cmd.stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
     }
+    // A job with a limit leads its own group, so the limit ends what the job started and not only its first process (a
+    // limited job is a crewmate's: no terminal to lose).
+    #[cfg(unix)]
+    if limit.is_some() {
+        cmd.process_group(0);
+    }
     let mut child = cmd
         .spawn()
         .with_context(|| t!("cmd_misc_heavy_ctx_spawn", command = command.join(" ")))?;
@@ -371,14 +377,14 @@ async fn spawn_and_wait(
                     }
                 }
                 if let Some(pid) = pid {
-                    atlas_core::sys::terminate(pid);
+                    end_job(pid, false);
                 }
                 kill_at = Some(tokio::time::Instant::now() + GRACE);
             }
             () = async { tokio::time::sleep_until(kill_at.unwrap_or_else(tokio::time::Instant::now)).await }, if kill_at.is_some() => {
                 kill_at = None;
                 if let Some(pid) = pid {
-                    atlas_core::sys::force_kill(pid);
+                    end_job(pid, true);
                 }
             }
         }
@@ -392,6 +398,25 @@ async fn spawn_and_wait(
         }
     }
     Ok(code)
+}
+
+/// End a limited job: its whole group on Unix (it leads one, see `spawn_and_wait`), the process on Windows.
+fn end_job(pid: u32, now: bool) {
+    #[cfg(unix)]
+    {
+        let sig = if now {
+            atlas_core::sys::SIGKILL
+        } else {
+            atlas_core::sys::SIGTERM
+        };
+        let _ = atlas_core::sys::kill_group(pid, sig);
+    }
+    #[cfg(not(unix))]
+    if now {
+        atlas_core::sys::force_kill(pid);
+    } else {
+        atlas_core::sys::terminate(pid);
+    }
 }
 
 /// Copy a child's pipe to our own stdout/stderr as it arrives, and hand each chunk over for the

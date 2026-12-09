@@ -257,7 +257,16 @@ pub(crate) fn prompt_note(
     wall_minutes: Option<u32>,
 ) -> String {
     let v = limits_for_agent(hub, crewmate_id, task_id, wall_minutes);
-    let hold = v["heavy_hold_minutes"].as_u64().unwrap_or(0);
+    // The built-in hold is in the docs and behind `my_limits`; the prompt of a crewmate nobody limited stays as it was.
+    let hold = if effective_of(&hub.crew.store, crewmate_id)
+        .heavy_hold_minutes
+        .source
+        == Source::BuiltIn
+    {
+        0
+    } else {
+        v["heavy_hold_minutes"].as_u64().unwrap_or(0)
+    };
     if wall_minutes.is_none() && hold == 0 && v.get("cpu_max_pct").is_none() {
         return String::new();
     }

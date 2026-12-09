@@ -25,6 +25,11 @@ use std::path::{Path, PathBuf};
 /// settings), never a path a crewmate names or a file in a crewmate's tree (relative to `src/`).
 const STORE_ONLY: &[(&str, &str)] = &[
     (
+        "crew/heavy_guard.rs",
+        "the machine's heavy queue directory (a path of the server's own, never one a crewmate names) and /proc; a crewmate's \
+         job records in it are read only as non-symlink regular files, and the helper proves a holder before it signals",
+    ),
+    (
         "crew/audit/mod.rs",
         "hostd's own audit log under the hostd dir",
     ),

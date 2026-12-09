@@ -1360,15 +1360,21 @@ mod tests {
         }
         let pool = Pool::detect(256 << 20).expect("memory and pids are delegated");
         let c = pool.controllers();
-        assert!(!c.cpu.available && !c.io.available, "{c:?}");
-        assert!(
-            c.cpu
-                .reason
-                .as_deref()
-                .unwrap_or("")
-                .contains("cpu controller"),
-            "{c:?}"
-        );
+        // What the unit really delegates is up to systemd (a newer one may enable cpu for a unit that did not ask for
+        // it): what the controllers report must be what the kernel then allows below the helper's cgroup.
+        for control in [&c.cpu, &c.io] {
+            assert_eq!(control.available, control.reason.is_none(), "{c:?}");
+        }
+        if !c.cpu.available {
+            assert!(
+                c.cpu
+                    .reason
+                    .as_deref()
+                    .unwrap_or("")
+                    .contains("cpu controller"),
+                "{c:?}"
+            );
+        }
         let user = "atlas-cm-aaaaaaaaaaaa";
         pool.set_user_limits(
             user,
@@ -1385,7 +1391,8 @@ mod tests {
                 .trim(),
             (256u64 << 20).to_string()
         );
-        assert!(!leaf.node().join("cpu.max").exists());
+        // A cap on a controller that is not there is not written (and is not an error that stops the agent).
+        assert_eq!(leaf.node().join("cpu.max").exists(), c.cpu.available);
     }
 
     // `io.max` goes to one block device. On this machine: the disk the filesystem of the crew's files is on is found, a

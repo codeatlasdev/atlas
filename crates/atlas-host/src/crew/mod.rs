@@ -21,6 +21,7 @@
 //! | `profile`   | project profiles: `.atlas/crew.yaml`, policy templates, toolchain check     |
 //! | `mirror`    | hostd's bare mirror of a project, so a crewmate never holds the GitHub login  |
 //! | `spawn`     | the root helper protocol that starts each crewmate as its own Linux user    |
+//! | `notify`    | the one path every message to the owner takes, and its policy (N1)          |
 //! | `telegram`, `push` | delivery channels                                                    |
 //! | `mcp`       | the MCP server an engine's agent talks to (`atlas mcp --crewmate <id>`)     |
 //! | `relay`     | the Mac's relay to crew servers, for Atlas Mobile (runs on the Mac)         |
@@ -46,6 +47,7 @@ pub mod locate;
 pub mod mcp;
 pub(crate) mod memory_cap;
 pub(crate) mod mirror;
+pub(crate) mod notify;
 pub(crate) mod pane;
 pub(crate) mod policy;
 pub(crate) mod proc;
@@ -150,15 +152,19 @@ pub(crate) async fn handle_coded(
             scope,
             id,
             rules,
+            notify,
             allow_unattended_engines,
             grant_ttl_minutes,
         } => handlers::policy::set(
             hub,
             scope,
             id,
-            rules,
-            allow_unattended_engines,
-            grant_ttl_minutes,
+            handlers::policy::Changes {
+                rules,
+                notify,
+                allow_unattended_engines,
+                grant_ttl_minutes,
+            },
             origin,
         ),
         HostCmd::CrewmateLimitsSet {

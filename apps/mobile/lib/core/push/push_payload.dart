@@ -8,6 +8,15 @@ enum PushKind {
   /// A crewmate needs you.
   needsYou('needs_you'),
 
+  /// A crewmate's task failed.
+  taskFailed('task_failed'),
+
+  /// A crewmate hit its budget.
+  budget('budget'),
+
+  /// A periodic summary of the crew.
+  digest('digest'),
+
   /// A plain agent (omp, Claude Code, Codex) finished.
   agentDone('agent_done'),
 

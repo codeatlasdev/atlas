@@ -39,6 +39,9 @@ void main() {
     for (final (kind, want) in [
       ('task_done', PushKind.taskDone),
       ('needs_you', PushKind.needsYou),
+      ('task_failed', PushKind.taskFailed),
+      ('budget', PushKind.budget),
+      ('digest', PushKind.digest),
     ]) {
       final p = PushPayload.fromData({'kind': kind});
       expect(p!.kind, want);

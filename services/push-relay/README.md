@@ -1,6 +1,6 @@
 # push-relay
 
-The relay Atlas Crew servers and Macs notify through (`push.codeatlas.com.br`): it holds the Firebase credentials, so a crew server or a Mac needs none. It forwards **the event kind** to the FCM token (`task_done` or `needs_you` from a crewmate; `agent_done` or `agent_needs_you` from a plain agent on a Mac) and, for the agent kinds only, the agent's **pane key and a title** (`<agent> · <project folder>`, at most 60 characters, control characters dropped) so the phone can open that agent's chat. Never transcript text, never a prompt. It has no accounts and no database. A crew kind carries neither pane nor title even if a caller sends them.
+The relay Atlas Crew servers and Macs notify through (`push.codeatlas.com.br`): it holds the Firebase credentials, so a crew server or a Mac needs none. It forwards **the event kind** to the FCM token (`task_done`, `task_failed`, `needs_you`, `budget` or `digest` from a crewmate; `agent_done` or `agent_needs_you` from a plain agent on a Mac) and, for the agent kinds only, the agent's **pane key and a title** (`<agent> · <project folder>`, at most 60 characters, control characters dropped) so the phone can open that agent's chat. Never transcript text, never a prompt. It has no accounts and no database. A crew kind carries neither pane nor title even if a caller sends them.
 
 ## API
 

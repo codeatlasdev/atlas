@@ -292,7 +292,8 @@ async fn ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_age
     let mut open = Value::Null;
     for _ in 0..1200 {
         open = task_of(&client, &id, &task).await;
-        if open["ask"].is_object() {
+        // The question lands on the task first and the wait it holds a moment later: the fixture shows both.
+        if open["ask"].is_object() && open["run"]["waiting_on"].is_object() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;

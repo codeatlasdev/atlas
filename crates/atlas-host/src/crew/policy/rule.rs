@@ -20,6 +20,8 @@
 //!
 //! * `version`: `1`. A file with any other version is unreadable to this hostd (it fails closed, see the module
 //!   docs of [`super`]), so a newer file never runs under a hostd that would misread it.
+//! * `notify`: who hears what, read from the crew's file only (`crew.json`); the section is described in
+//!   [`crate::crew::notify::policy`]. Left out, every default applies.
 //! * `allow_unattended_engines`: `true` or left out (`false`). Read from the crew's file only: tasks that are not the
 //!   owner's may run on an engine that cannot ask (`crew::runner::unattended`). `crew_policy_set` writes it.
 //! * `id`: 1 to 64 characters of `A-Z a-z 0-9 . _ : -`, unique in its file. `default.` and `policy.` are
@@ -205,7 +207,7 @@ pub(crate) struct Rule {
     pub reason: String,
 }
 
-/// A policy file: `{version, rules, allow_unattended_engines?, grant_ttl_minutes?}`.
+/// A policy file: `{version, rules, notify?, allow_unattended_engines?, grant_ttl_minutes?}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct File {
@@ -213,6 +215,9 @@ pub(crate) struct File {
     pub version: u32,
     #[serde(default)]
     pub rules: Vec<Rule>,
+    /// Who hears what (`crew::notify`): read from the crew's file only. Absent: the defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify: Option<crate::crew::notify::policy::Policy>,
     /// Only read from the crew's file (`crew.json`): automatic, delegated and stranger tasks may run on an engine that
     /// cannot ask (`can_ask` false: its tool calls never reach the rules). Off when left out. See
     /// [`crate::crew::runner::unattended`].
@@ -247,6 +252,7 @@ impl File {
         Self {
             version: VERSION,
             rules,
+            notify: None,
             allow_unattended_engines: false,
             grant_ttl_minutes: None,
         }
@@ -284,6 +290,9 @@ impl File {
             if !seen.insert(r.id.as_str()) {
                 return Err(format!("rule {}: the id {:?} is used twice", i + 1, r.id));
             }
+        }
+        if let Some(n) = &self.notify {
+            n.check().map_err(|e| format!("notify: {e}"))?;
         }
         Ok(())
     }

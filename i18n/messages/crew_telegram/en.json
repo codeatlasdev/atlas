@@ -3,6 +3,37 @@
 	"crew_telegram_approval_denied": "Denied",
 	"crew_telegram_approval_prompt": "*{name}* wants to run `{tool}`\n```\n{input}\n```",
 	"crew_telegram_approval_stale": "This approval no longer matches the call that is waiting. Open the app to answer it.",
+	"crew_telegram_ask": "{name} asks: {question}\n\nAnswer in the Atlas app.",
+	"crew_telegram_burst_done": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "{name}: {count} tasks done in the last minute",
+				"minutesPlural=*": "{name}: {count} tasks done in the last {minutes} minutes"
+			}
+		}
+	],
+	"crew_telegram_burst_failed": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "{name}: failed {count} times in the last minute",
+				"minutesPlural=*": "{name}: failed {count} times in the last {minutes} minutes"
+			}
+		}
+	],
 	"crew_telegram_button_allow": "Allow",
 	"crew_telegram_button_deny": "Deny",
 	"crew_telegram_button_override": "Override",
@@ -14,8 +45,31 @@
 	"crew_telegram_link_code_invalid": "Code not accepted: it is wrong or has expired.",
 	"crew_telegram_link_code_missing": "Send your link code: /start <code>",
 	"crew_telegram_linked": "Linked to {hostname}.",
+	"crew_telegram_more_held": "{text}\n\n+{others} more of the same were held for the quiet hours.",
+	"crew_telegram_more_in_window": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "{text}\n\n+{others} more of the same in the last minute.",
+				"minutesPlural=*": "{text}\n\n+{others} more of the same in the last {minutes} minutes."
+			}
+		}
+	],
 	"crew_telegram_no_crewmates": "No crewmates configured.",
 	"crew_telegram_not_queued": "Not queued: {reason}",
+	"crew_telegram_parked_add_trigger": "{name} proposes an automation: {reason}\n\nAdd it or dismiss it in the Atlas app.",
+	"crew_telegram_parked_choose": "{name} needs a choice: {question}\n\n{options}\n\nAnswer in the Atlas app.",
+	"crew_telegram_parked_connect_github": "{name} needs GitHub connected: {reason}\n\nConnect it in the Atlas app.",
+	"crew_telegram_parked_dropped": "{name}: the queue is full, so automatic starts of {trigger} are dropped.\n\nSee it in the Atlas app.",
+	"crew_telegram_parked_input": "{name} needs an answer: {label}\n\n{reason}\n\nAnswer in the Atlas app.",
+	"crew_telegram_parked_secret": "{name} needs the secret {label}: {reason}\n\nSet it in the Atlas app.",
+	"crew_telegram_parked_sign_in": "{name} needs you to sign in to {engine}.\n\nDo it in the Atlas app.",
 	"crew_telegram_photo_fetch_failed": "Not queued: the photo could not be fetched ({reason})",
 	"crew_telegram_prompt_too_long": "The prompt is over {max} characters.",
 	"crew_telegram_refusal_gone": "This task is no longer waiting.",

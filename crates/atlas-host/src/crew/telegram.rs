@@ -17,7 +17,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::crew::store::receipts::Done;
-use crate::crew::store::{Task, TaskState};
 use crate::paths::Loaded;
 use crate::server::Hub;
 
@@ -248,7 +247,7 @@ impl TelegramBridge {
     /// Settings → Language writes `~/.atlas/language`, which `atlas_i18n::t!` (its language is read once
     /// per process) would not follow until a restart. The texts go to the crew owner, who is whoever
     /// owns this machine, never to the language of the chat or of the engine's reply.
-    fn lang(&self) -> &'static str {
+    pub(crate) fn lang(&self) -> &'static str {
         self.lang.unwrap_or_else(atlas_core::lang::resolve)
     }
 
@@ -337,42 +336,6 @@ impl TelegramBridge {
                 let _ = client.post(&url).json(&body).send().await;
             }
         });
-    }
-
-    /// Tell every linked chat that a call of `tool` by `crewmate_name` waited for an answer nobody gave and was
-    /// denied.
-    pub(crate) fn send_unanswered(&self, crewmate_name: &str, tool: &str) {
-        self.send_message(&t_in!(
-            self.lang(),
-            "cmd_hostd_approval_unanswered",
-            crewmate = crewmate_name,
-            tool = tool
-        ));
-    }
-
-    /// Tell every linked chat how `task` of `crewmate_name` ended: `done` with what the engine answered, or
-    /// `failed` with why. Any other ending is not announced. What the engine said is passed as it is.
-    pub(crate) fn send_outcome(&self, crewmate_name: &str, task: &Task) {
-        let lang = self.lang();
-        let text = match task.state {
-            TaskState::Done => t_in!(
-                lang,
-                "crew_telegram_task_done",
-                name = crewmate_name,
-                result = task.result.as_deref().unwrap_or("")
-            ),
-            TaskState::Failed => t_in!(
-                lang,
-                "crew_telegram_task_failed",
-                name = crewmate_name,
-                error = task
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| t_in!(lang, "crew_telegram_error_unknown"))
-            ),
-            _ => return,
-        };
-        self.send_message(&text.chars().take(4000).collect::<String>());
     }
 
     /// Send an approval request with Allow / Deny inline keyboard to all linked chats.
@@ -1261,7 +1224,6 @@ fn refusal_text(lang: &str, delivered: bool, override_it: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::TelegramBridge;
-    use crate::crew::store::{Task, TaskState};
     use serde_json::{Value, json};
     use std::time::Duration;
 
@@ -1533,51 +1495,6 @@ mod tests {
         (b, api, tmp)
     }
 
-    // The crew owner reads `done` / `failed` in the language of the machine running hostd; the words the engine
-    // wrote (the result, the error) reach the chat exactly as they came, in whatever language they are.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn done_and_failed_are_sent_in_the_server_language_and_the_engines_text_is_untouched() {
-        let result = "Tudo verde: 12 tests ✅ <b>ok</b> {name}";
-        let error = "exit status 1: {error} não compilou";
-        let cases = [
-            ("en", TaskState::Done, format!("Ana: done\n\n{result}")),
-            ("en", TaskState::Failed, format!("Ana: failed: {error}")),
-            (
-                "pt-BR",
-                TaskState::Done,
-                format!("Ana: tarefa concluída\n\n{result}"),
-            ),
-            (
-                "pt-BR",
-                TaskState::Failed,
-                format!("Ana: tarefa com falha: {error}"),
-            ),
-        ];
-        for (lang, state, want) in cases {
-            let (b, api, _tmp) = bridge_speaking(lang).await;
-            let mut task = Task::new("test", "x");
-            task.state = state;
-            task.result = Some(result.to_string());
-            task.error = Some(error.to_string());
-            b.send_outcome("Ana", &task);
-            let (line, body) = telegram_call(&api).await;
-            assert_eq!(line, "POST /bot123:abc/sendMessage HTTP/1.1");
-            assert_eq!(body["text"], want.as_str(), "{lang} {:?}", task.state);
-        }
-
-        // No error text at all: the missing reason is said in the same language.
-        for (lang, want) in [
-            ("en", "Ana: failed: unknown"),
-            ("pt-BR", "Ana: tarefa com falha: desconhecido"),
-        ] {
-            let (b, api, _tmp) = bridge_speaking(lang).await;
-            let mut task = Task::new("test", "x");
-            task.state = TaskState::Failed;
-            b.send_outcome("Ana", &task);
-            assert_eq!(telegram_call(&api).await.1["text"], want, "{lang}");
-        }
-    }
-
     // The three endings of a refused task's card, in each language of the catalog.
     #[test]
     fn the_card_message_after_a_tap_speaks_the_server_language() {
@@ -1600,43 +1517,6 @@ mod tests {
             assert_eq!(refusal_text(lang, false, false), gone, "{lang}");
             assert_eq!(refusal_text(lang, true, true), overridden, "{lang}");
             assert_eq!(refusal_text(lang, true, false), retrying, "{lang}");
-        }
-    }
-
-    // A call nobody answered is told in the server language; the tool id and the crewmate's name go in as they are.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn an_unanswered_call_is_told_in_the_server_language() {
-        for (lang, want) in [
-            (
-                "en",
-                "Ana waited for approval to run Bash, but nobody answered. The call was denied.",
-            ),
-            (
-                "pt-BR",
-                "Ana aguardou aprovação para executar Bash, mas ninguém respondeu. A chamada foi negada.",
-            ),
-        ] {
-            let (b, api, _tmp) = bridge_speaking(lang).await;
-            b.send_unanswered("Ana", "Bash");
-            assert_eq!(telegram_call(&api).await.1["text"], want, "{lang}");
-        }
-    }
-
-    // A task that is still running (or was cancelled) is not announced: no call reaches Telegram.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn only_done_and_failed_are_announced() {
-        for state in [
-            TaskState::Queued,
-            TaskState::Running,
-            TaskState::Cancelled,
-            TaskState::WaitingAction,
-        ] {
-            let (b, api, _tmp) = bridge_speaking("pt-BR").await;
-            let mut task = Task::new("test", "x");
-            task.state = state;
-            b.send_outcome("Ana", &task);
-            let call = tokio::time::timeout(Duration::from_millis(300), api.accept()).await;
-            assert!(call.is_err(), "{state:?} must not be sent to Telegram");
         }
     }
 

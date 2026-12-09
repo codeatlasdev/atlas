@@ -20,7 +20,6 @@ use super::outcome::persist;
 use crate::crew::attachments::{PROOF_IMAGES, SOURCE_AGENT};
 use crate::crew::project;
 use crate::crew::store::{Crewmate, Task, TaskAction, TaskState};
-use crate::crew::telegram::{CardBody, CardButtons};
 use crate::server::Hub;
 
 /// What the runner does next with a result that passed (or was overridden).
@@ -185,8 +184,7 @@ async fn prove_ui(hub: &Arc<Hub>, crewmate: &Crewmate, task: &mut Task, kept: St
     park_and_wait(hub, crewmate, task, &kept, action, Card::ProveUi(reason)).await
 }
 
-/// Park the task on `action`, tell Telegram (the agent's images, then the buttons) and wait for the
-/// owner's answer.
+/// Park the task on `action`, which tells the owner, and wait for the owner's answer.
 async fn park_and_wait(
     hub: &Arc<Hub>,
     crewmate: &Crewmate,
@@ -197,15 +195,9 @@ async fn park_and_wait(
 ) -> Gate {
     // What the agent said stays above the card.
     task.result = Some(super::action::visible_reply(kept)).filter(|s| !s.is_empty());
+    // Parking tells the owner: Telegram gets the agent's images, then the buttons (`notify`).
     park_task(hub, crewmate, task, action);
     refresh_from_store(hub, crewmate, task);
-    hub.crew.telegram.send_card(
-        &crewmate.name,
-        &crewmate.id,
-        &task.id,
-        CardBody::Reasons(&card.reasons()),
-        CardButtons::OverrideRetry,
-    );
     answer_card(hub, crewmate, task, kept.to_string(), card).await
 }
 

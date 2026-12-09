@@ -8,6 +8,7 @@ pub(super) mod crewmates;
 pub(super) mod group_config;
 pub(crate) mod groups;
 pub(crate) mod policy;
+pub(super) mod resources;
 pub(super) mod settings;
 pub(crate) mod status;
 pub(super) mod tasks;

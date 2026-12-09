@@ -66,6 +66,7 @@ pub(crate) mod profile;
 pub(crate) mod project;
 pub(crate) mod push;
 pub mod relay;
+pub(crate) mod resources;
 pub(crate) mod run;
 pub(crate) mod run_events;
 pub(crate) mod runner;
@@ -217,11 +218,46 @@ pub(crate) async fn handle_coded(
             memory_max,
             concurrency,
             max_queued,
+            cpu_max_pct,
+            io_read_bps_max,
+            io_write_bps_max,
+            heavy_hold_minutes,
         } => {
             if origin.starts_with("crewmate:") {
                 return Err("only the owner can change a crewmate's limits".into());
             }
-            s::set_limits(hub, &id, memory_max, concurrency, max_queued).await
+            s::set_limits(
+                hub,
+                &id,
+                memory_max,
+                concurrency,
+                max_queued,
+                handlers::resources::RatesIn {
+                    cpu_max_pct,
+                    io_read_bps_max,
+                    io_write_bps_max,
+                    heavy_hold_minutes,
+                },
+            )
+            .await
+        }
+        HostCmd::CrewResourcesSet {
+            agent_cpu_max_pct,
+            agent_io_read_bps_max,
+            agent_io_write_bps_max,
+            agent_heavy_hold_minutes,
+        } => {
+            handlers::resources::set(
+                hub,
+                handlers::resources::RatesIn {
+                    cpu_max_pct: agent_cpu_max_pct,
+                    io_read_bps_max: agent_io_read_bps_max,
+                    io_write_bps_max: agent_io_write_bps_max,
+                    heavy_hold_minutes: agent_heavy_hold_minutes,
+                },
+                origin,
+            )
+            .await
         }
         HostCmd::CrewSettingsSet {
             short_replies,
@@ -373,6 +409,8 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         HostCmd::CrewTelegramLink {} => s::telegram_link(hub),
         HostCmd::CrewTelegramStatus {} => s::telegram_status(hub),
         HostCmd::CrewSettingsGet {} => s::get(hub),
+        HostCmd::CrewResourcesGet {} => handlers::resources::get(hub).await,
+        HostCmd::CrewmateResources { id } => handlers::resources::crewmate(hub, &id).await,
         HostCmd::CrewPause {} => hub.crew.set_paused(hub, true).map(|()| json!({})),
         HostCmd::CrewResume {} => hub.crew.set_paused(hub, false).map(|()| json!({})),
         HostCmd::EngineLimits {} => s::engine_limits(),

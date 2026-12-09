@@ -1,0 +1,323 @@
+//! CPU, disk and heavy-job limits of a crewmate (#710, R13): which number applies and where it came from, what is
+//! checked before it is stored, what the spawn helper is told, and the two environment variables that bound a heavy-queue
+//! job from the agent's side.
+//!
+//! The numbers live in files that are never `crew.json` or `crewmate.json` (a rolled-back hostd rewrites those and drops
+//! the keys it does not know): the crewmate's `limits.json`, its group's file and the server's `resources.json`
+//! (`store::limits`). The one that applies is **the crewmate's, else its group's, else the server's**, the order of the
+//! memory cap (`memory_cap::own_cap`).
+//!
+//! Every crewmate keeps the kernel's default CPU weight, so under contention each gets the same share with no setting at
+//! all; a cap is the owner's choice. CPU and disk caps are cgroup files, so they exist on a Linux server with isolation and
+//! nowhere else (`spawn::limits::Controllers` says which); the heavy-job hold is enforced by `atlas run --heavy` and
+//! by hostd (`heavy_guard`) and applies everywhere.
+
+use serde::Serialize;
+
+use super::spawn::limits::{Limits, MIN_CPU_PCT, MIN_IO_BPS};
+use super::store::CrewStore;
+use super::store::limits::Rates;
+
+/// Minutes a heavy-queue job may hold a slot when no setting says otherwise: three times the longest of 870 runs seen
+/// on a developer machine.
+pub const DEFAULT_HEAVY_HOLD_MINUTES: u32 = 60;
+/// The longest hold a setting may name: a day, like `wall_minutes_per_task`.
+pub const MAX_HEAVY_HOLD_MINUTES: u32 = 24 * 60;
+
+/// Which setting a limit came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    Crewmate,
+    Group,
+    Server,
+    BuiltIn,
+}
+
+/// A value and the setting it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Sourced<T> {
+    pub value: T,
+    pub source: Source,
+}
+
+/// What applies to one crewmate: `None` is no cap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Effective {
+    pub cpu_max_pct: Option<Sourced<u32>>,
+    pub io_read_bps_max: Option<Sourced<u64>>,
+    pub io_write_bps_max: Option<Sourced<u64>>,
+    /// Minutes a heavy-queue job may hold a slot; `0` is no limit (and the setting that said so is kept: the clients
+    /// show where it came from).
+    pub heavy_hold_minutes: Sourced<u32>,
+}
+
+impl Default for Sourced<u32> {
+    fn default() -> Self {
+        Self {
+            value: DEFAULT_HEAVY_HOLD_MINUTES,
+            source: Source::BuiltIn,
+        }
+    }
+}
+
+fn pick<T: Copy>(own: Option<T>, group: Option<T>, server: Option<T>) -> Option<Sourced<T>> {
+    own.map(|value| Sourced {
+        value,
+        source: Source::Crewmate,
+    })
+    .or(group.map(|value| Sourced {
+        value,
+        source: Source::Group,
+    }))
+    .or(server.map(|value| Sourced {
+        value,
+        source: Source::Server,
+    }))
+}
+
+/// The settings that apply to a crewmate with these three scopes' numbers. The hold is 60 minutes when no scope says
+/// anything, and `0` anywhere is "no limit" (the nearest scope that says something wins, even to say that).
+pub fn effective(own: Rates, group: Rates, server: Rates) -> Effective {
+    let hold = pick(
+        own.heavy_hold_minutes,
+        group.heavy_hold_minutes,
+        server.heavy_hold_minutes,
+    )
+    .unwrap_or_default();
+    Effective {
+        cpu_max_pct: pick(own.cpu_max_pct, group.cpu_max_pct, server.cpu_max_pct),
+        io_read_bps_max: pick(
+            own.io_read_bps_max,
+            group.io_read_bps_max,
+            server.io_read_bps_max,
+        ),
+        io_write_bps_max: pick(
+            own.io_write_bps_max,
+            group.io_write_bps_max,
+            server.io_write_bps_max,
+        ),
+        heavy_hold_minutes: hold,
+    }
+}
+
+/// [`effective`] for crewmate `id` of `store`.
+pub fn effective_of(store: &CrewStore, id: &str) -> Effective {
+    let group = store
+        .group_of(id)
+        .and_then(|g| store.load_group(&g).ok())
+        .map(|g| g.rates())
+        .unwrap_or_default();
+    effective(
+        store.crewmate_limits(id).rates(),
+        group,
+        store.server_resources().rates(),
+    )
+}
+
+impl Effective {
+    /// What the spawn helper writes in the crewmate's cgroup.
+    pub fn for_helper(&self) -> Limits {
+        Limits {
+            cpu_max_pct: self.cpu_max_pct.map(|s| s.value),
+            io_read_bps_max: self.io_read_bps_max.map(|s| s.value),
+            io_write_bps_max: self.io_write_bps_max.map(|s| s.value),
+        }
+    }
+}
+
+/// A CPU cap from the wire: `0` takes it off (the next scope applies), below [`MIN_CPU_PCT`] no agent could start its CLI.
+pub fn parse_cpu(field: &str, pct: u32) -> Result<Option<u32>, String> {
+    match pct {
+        0 => Ok(None),
+        p if p < MIN_CPU_PCT => Err(format!(
+            "{field} must be at least {MIN_CPU_PCT} (percent of one core), or 0 to take it off"
+        )),
+        p => Ok(Some(p)),
+    }
+}
+
+/// A disk cap from the wire, bytes per second: `0` takes it off, below [`MIN_IO_BPS`] `git` could not check anything out.
+pub fn parse_io(field: &str, bps: u64) -> Result<Option<u64>, String> {
+    match bps {
+        0 => Ok(None),
+        b if b < MIN_IO_BPS => Err(format!(
+            "{field} must be at least 1 MiB per second (1048576), or 0 to take it off"
+        )),
+        b => Ok(Some(b)),
+    }
+}
+
+/// A hold from the wire, minutes: `-1` takes the setting off (the next scope applies), `0` is no limit at all, 1 to
+/// [`MAX_HEAVY_HOLD_MINUTES`] a limit. The result is what is stored (`None`: no setting here).
+pub fn parse_hold(field: &str, minutes: i64) -> Result<Option<u32>, String> {
+    match minutes {
+        -1 => Ok(None),
+        0 => Ok(Some(0)),
+        m if (1..=i64::from(MAX_HEAVY_HOLD_MINUTES)).contains(&m) => Ok(Some(m as u32)),
+        _ => Err(format!(
+            "{field} is 1 to {MAX_HEAVY_HOLD_MINUTES} minutes, 0 for no limit, or -1 to take the setting off"
+        )),
+    }
+}
+
+/// The environment variables that bound a heavy-queue job of a crewmate's agent: `ATLAS_HEAVY_DEADLINE` (unix seconds,
+/// when the task's wall limit ends) and `ATLAS_HEAVY_MAX_RUN` (seconds a job may hold a slot). None for a limit that is
+/// not set; a task with neither gets nothing and its jobs run as a person's do.
+pub fn heavy_vars(hold_minutes: Option<u32>, deadline: Option<u64>) -> Vec<(String, String)> {
+    let mut v = Vec::new();
+    if let Some(d) = deadline {
+        v.push((atlas_core::heavy::ENV_DEADLINE.to_string(), d.to_string()));
+    }
+    if let Some(m) = hold_minutes {
+        v.push((
+            atlas_core::heavy::ENV_MAX_RUN.to_string(),
+            (u64::from(m) * 60).to_string(),
+        ));
+    }
+    v
+}
+
+/// [`heavy_vars`] for `task_id` of crewmate `crewmate_id`, as its agent is about to run: the hold that applies, and the
+/// end of what `wall_minutes` (the task's own limit, see `budget::wall`) still allows after the runs it already had.
+pub(crate) fn heavy_env(
+    hub: &crate::server::Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    wall_minutes: Option<u32>,
+) -> Vec<(String, String)> {
+    let hold = effective_of(&hub.crew.store, crewmate_id)
+        .heavy_hold_minutes
+        .value;
+    let hold = (hold > 0).then_some(hold);
+    heavy_vars(
+        hold,
+        super::budget::wall::deadline(hub, task_id, wall_minutes),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rates(cpu: Option<u32>, hold: Option<u32>) -> Rates {
+        Rates {
+            cpu_max_pct: cpu,
+            heavy_hold_minutes: hold,
+            ..Rates::default()
+        }
+    }
+
+    fn at(e: Option<Sourced<u32>>) -> Option<(u32, Source)> {
+        e.map(|s| (s.value, s.source))
+    }
+
+    #[test]
+    fn the_crewmates_setting_beats_its_groups_beats_the_servers() {
+        let e = effective(
+            rates(Some(200), None),
+            rates(Some(400), None),
+            rates(Some(800), None),
+        );
+        assert_eq!(at(e.cpu_max_pct), Some((200, Source::Crewmate)));
+        let e = effective(
+            rates(None, None),
+            rates(Some(400), None),
+            rates(Some(800), None),
+        );
+        assert_eq!(at(e.cpu_max_pct), Some((400, Source::Group)));
+        let e = effective(rates(None, None), rates(None, None), rates(Some(800), None));
+        assert_eq!(at(e.cpu_max_pct), Some((800, Source::Server)));
+        // Nothing anywhere is no cap (fair weights only), never a default number.
+        let none = Rates::default();
+        assert_eq!(effective(none, none, none).cpu_max_pct, None);
+    }
+
+    #[test]
+    fn the_hold_is_sixty_minutes_unless_a_scope_says_otherwise_and_zero_is_no_limit() {
+        let none = Rates::default();
+        let h = |e: Effective| (e.heavy_hold_minutes.value, e.heavy_hold_minutes.source);
+        assert_eq!(h(effective(none, none, none)), (60, Source::BuiltIn));
+        // A server default of 30 applies to everyone below it.
+        assert_eq!(
+            h(effective(none, none, rates(None, Some(30)))),
+            (30, Source::Server)
+        );
+        // A crewmate that says 0 has no limit, even when its group and the server say 45: the nearest scope that says
+        // something wins, and "no limit" is something.
+        assert_eq!(
+            h(effective(
+                rates(None, Some(0)),
+                rates(None, Some(45)),
+                rates(None, Some(45))
+            )),
+            (0, Source::Crewmate)
+        );
+        // ...and the group's 0 does the same for its members that say nothing.
+        assert_eq!(
+            h(effective(none, rates(None, Some(0)), none)),
+            (0, Source::Group)
+        );
+    }
+
+    #[test]
+    fn what_the_wire_may_say_is_what_an_agent_can_run_under() {
+        assert_eq!(parse_cpu("cpu_max_pct", 0), Ok(None));
+        assert_eq!(parse_cpu("cpu_max_pct", 10), Ok(Some(10)));
+        assert!(
+            parse_cpu("cpu_max_pct", 9)
+                .unwrap_err()
+                .contains("at least 10")
+        );
+        assert_eq!(parse_io("io_read_bps_max", 0), Ok(None));
+        assert_eq!(parse_io("io_read_bps_max", 1 << 20), Ok(Some(1 << 20)));
+        assert!(
+            parse_io("io_read_bps_max", (1 << 20) - 1)
+                .unwrap_err()
+                .contains("1 MiB")
+        );
+        assert_eq!(parse_hold("h", -1), Ok(None));
+        assert_eq!(parse_hold("h", 0), Ok(Some(0)));
+        assert_eq!(parse_hold("h", 1440), Ok(Some(1440)));
+        assert!(parse_hold("h", 1441).is_err());
+        assert!(parse_hold("h", -2).is_err());
+    }
+
+    #[test]
+    fn the_helper_is_told_only_the_caps_that_are_set() {
+        let e = Effective {
+            cpu_max_pct: Some(Sourced {
+                value: 150,
+                source: Source::Group,
+            }),
+            io_write_bps_max: Some(Sourced {
+                value: 8 << 20,
+                source: Source::Server,
+            }),
+            ..Effective::default()
+        };
+        assert_eq!(
+            e.for_helper(),
+            Limits {
+                cpu_max_pct: Some(150),
+                io_read_bps_max: None,
+                io_write_bps_max: Some(8 << 20)
+            }
+        );
+    }
+
+    #[test]
+    fn a_job_of_a_crewmate_gets_the_tasks_deadline_and_its_hold_in_seconds() {
+        let v = heavy_vars(Some(45), Some(1_700_000_000));
+        assert_eq!(
+            v,
+            vec![
+                ("ATLAS_HEAVY_DEADLINE".to_string(), "1700000000".to_string()),
+                ("ATLAS_HEAVY_MAX_RUN".to_string(), "2700".to_string()),
+            ]
+        );
+        // A task with no wall limit and a crewmate with no hold: its jobs run as a person's do.
+        assert!(heavy_vars(None, None).is_empty());
+        assert_eq!(heavy_vars(None, Some(5)).len(), 1);
+    }
+}

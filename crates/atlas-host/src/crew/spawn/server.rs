@@ -111,7 +111,9 @@ impl Memory {
                 .and_then(|t| cgroup::mem_total_of(&t))
                 .unwrap_or(0);
             let cap = cgroup::compute_cap(None, total, crate::crew::store::DEFAULT_MAX_AGENTS);
-            match cgroup::Pool::detect(cap) {
+            // The disk `io.max` is written for: the one `/var/lib/atlas-cm` is on.
+            let disk = super::limits::io_device_for_path(std::path::Path::new(CM_ROOT));
+            match cgroup::Pool::detect(cap).map(|p| p.with_io_device(disk)) {
                 Ok(p) => Self::On(p),
                 Err(why) => {
                     // i18n-ignore: log
@@ -146,6 +148,17 @@ impl Memory {
             Self::Verdict(cap) => cgroup::Status::on(*cap),
         }
     }
+
+    /// What CPU and disk limits can be applied here.
+    fn controllers(&self) -> super::limits::Controllers {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::On(p) => p.controllers(),
+            Self::Off(why) => super::limits::Controllers::off(why.clone()),
+            #[cfg(test)]
+            Self::Verdict(_) => super::limits::Controllers::off("a test without a cgroup"),
+        }
+    }
 }
 
 impl Config {
@@ -175,7 +188,11 @@ enum State {
 
 struct Entry {
     pid: u32,
+    user: String,
     state: State,
+    /// Another session of the same crewmate ran while this one did: the leaf's `oom_kill` counter is one for all of
+    /// them, so a kill during the overlap may not have been this session's process.
+    shared: bool,
     /// What the memory cap needs to tell, at the exit, whether the kernel killed this session.
     #[cfg(target_os = "linux")]
     watch: Option<OomWatch>,
@@ -312,6 +329,12 @@ impl Server {
                     None,
                 ),
             },
+            Request::SetUserLimits { user, limits } => (self.set_user_limits(&user, limits), None),
+            Request::Controllers => (Response::Controllers(self.cfg.memory.controllers()), None),
+            Request::LeafStats { user } => (self.leaf_stats(&user), None),
+            Request::EndHeavy { user, pid, slot } => {
+                (super::heavy::end(&self.cfg, &user, pid, slot), None)
+            }
             Request::Signal { session, sig } => (self.signal(session, sig), None),
             Request::Wait { session } => (self.wait(session), None),
             Request::Cwd { session } => (self.cwd(session), None),
@@ -374,11 +397,22 @@ impl Server {
         let started = exec::spawn_in(&w, s, ids, &format!("{dir}/home"))?;
         let pid = started.child.id();
         let session = self.next.fetch_add(1, Ordering::Relaxed);
-        self.sessions.lock().insert(
+        let mut sessions = self.sessions.lock();
+        // Sessions of this crewmate that run now share its leaf (and so its `oom_kill` counter) with the new one.
+        let mut shared = false;
+        for e in sessions.values_mut() {
+            if e.user == s.user && matches!(e.state, State::Running(_)) {
+                e.shared = true;
+                shared = true;
+            }
+        }
+        sessions.insert(
             session,
             Entry {
                 pid,
+                user: s.user.clone(),
                 state: State::Running(started.child),
+                shared,
                 #[cfg(target_os = "linux")]
                 watch,
                 #[cfg(test)]
@@ -386,11 +420,13 @@ impl Server {
                     Memory::Verdict(c) => Some(cgroup::Oom {
                         cap: own.map_or(*c, |o| o.0),
                         source: own.map_or(cgroup::CapSource::Server, |o| o.1),
+                        shared: false,
                     }),
                     _ => None,
                 },
             },
         );
+        drop(sessions);
         Ok((Response::Spawned { session, pid }, started.fd))
     }
 
@@ -431,6 +467,7 @@ impl Server {
                 code: None,
                 oom_cap: None,
                 oom_source: None,
+                oom_shared: false,
             },
             Some(Entry {
                 state: State::Exited { code, oom, .. },
@@ -440,6 +477,7 @@ impl Server {
                 code: *code,
                 oom_cap: oom.map(|o| o.cap),
                 oom_source: oom.map(|o| o.source),
+                oom_shared: oom.is_some_and(|o| o.shared),
             },
         }
     }
@@ -485,6 +523,39 @@ impl Server {
             None => caps.remove(user),
         };
         Response::MemoryCap(self.cfg.memory.status())
+    }
+
+    /// CPU and disk caps for one crewmate's leaf (#710); answers what can be applied on this machine.
+    fn set_user_limits(&self, user: &str, limits: super::limits::Limits) -> Response {
+        #[cfg(target_os = "linux")]
+        if let Memory::On(pool) = &*self.cfg.memory
+            && let Err(e) = pool.set_user_limits(user, limits)
+        {
+            return Response::Error {
+                reason: format!("cannot change cpu.max or io.max: {e}"),
+            };
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (user, limits);
+        Response::Controllers(self.cfg.memory.controllers())
+    }
+
+    /// What a crewmate's leaf has used.
+    fn leaf_stats(&self, user: &str) -> Response {
+        #[cfg(target_os = "linux")]
+        if let Memory::On(pool) = &*self.cfg.memory {
+            return match pool.leaf(user) {
+                Ok(leaf) => Response::LeafStats(leaf.stats()),
+                Err(e) => Response::Error {
+                    reason: e.to_string(),
+                },
+            };
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = user;
+        Response::Error {
+            reason: "agents do not run in cgroups here".into(),
+        }
     }
 
     fn cwd(&self, session: u64) -> Response {
@@ -540,22 +611,34 @@ impl Entry {
             self.state = State::Exited {
                 code,
                 at: now,
-                oom: fake.or_else(|| self.oom()),
+                oom: fake
+                    .map(|o| cgroup::Oom {
+                        shared: self.shared,
+                        ..o
+                    })
+                    .or_else(|| self.oom(code)),
             };
         }
     }
 
-    fn oom(&self) -> Option<cgroup::Oom> {
+    /// `code` is how this session ended: with another session in the leaf the kill is this one's only when the kernel's
+    /// group kill ended it too (SIGKILL, or no code); one that exited by itself was not a victim, whatever a sibling did.
+    fn oom(&self, code: Option<i32>) -> Option<cgroup::Oom> {
         #[cfg(target_os = "linux")]
         {
             let w = self.watch.as_ref()?;
+            if self.shared && !matches!(code, Some(137) | None) {
+                return None;
+            }
             (w.leaf.oom_kills() > w.before).then_some(cgroup::Oom {
                 cap: w.cap,
                 source: w.source,
+                shared: self.shared,
             })
         }
         #[cfg(not(target_os = "linux"))]
         {
+            let _ = code;
             None
         }
     }

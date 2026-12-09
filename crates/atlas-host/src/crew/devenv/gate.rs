@@ -76,6 +76,15 @@ pub(crate) async fn run(hub: &Hub, crewmate_id: &str, task_id: &str) -> Result<V
     for (k, v) in hub.crew.devenv.env(task_id) {
         cmd.env(k, v);
     }
+    // A gate is a heavy job of the task: bounded like the agent's own (#710).
+    let wall_minutes = hub
+        .crew
+        .store
+        .task(crewmate_id, task_id)
+        .and_then(|t| t.run.budget.and_then(|b| b.wall_minutes));
+    for (k, v) in crate::crew::resources::heavy_env(hub, crewmate_id, task_id, wall_minutes) {
+        cmd.env(k, v);
+    }
     let cancel = hub
         .crew
         .turn_cancels

@@ -26,6 +26,13 @@ pub(crate) struct Guard {
     watcher: Option<tokio::task::JoinHandle<()>>,
 }
 
+/// Unix seconds when what the task's limit still allows ends, if its agent ran from now on: the limit minus the runs it
+/// already had. `None` without a limit. A heavy-queue job of the agent is stopped by then (`atlas run --heavy`).
+pub(crate) fn deadline(hub: &Hub, task_id: &str, minutes: Option<u32>) -> Option<u64> {
+    let left = (u64::from(minutes?) * 60).saturating_sub(hub.crew.budget.wall_spent(task_id));
+    Some(now() + left)
+}
+
 /// Watch the run of `task_id` starting now. `minutes`: the task's limit (`run.budget.wall_minutes`, the stricter of the
 /// policy's and a carve's); `None` watches nothing and adds nothing.
 pub(crate) fn guard(

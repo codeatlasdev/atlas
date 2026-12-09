@@ -124,21 +124,44 @@ pub enum CapSource {
     Crewmate,
 }
 
-/// A memory kill: the cap the agent ran under and the setting that set it.
+/// A memory kill: the cap the agent ran under and the setting that set it. `shared`: another session of the same
+/// crewmate ran at the same time, so the kill (the leaf's `oom_kill` counter is one for every session in it) may not
+/// have been a process of this session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Oom {
     pub cap: u64,
     pub source: CapSource,
+    pub shared: bool,
 }
 
-/// What a task says when the kernel killed its agent for memory: the cap and the setting to raise.
+/// How a task's error begins when the kernel killed a process of its crewmate while other tasks of that crewmate ran:
+/// what is known (a process of the leaf died of memory during this run), never that it was this task's.
+pub const SHARED_OOM: &str = "a process of this crewmate was killed for memory during this run";
+
+/// What a task says when the kernel killed its agent for memory: the cap and the setting to raise. With another session
+/// in the leaf it says only what the kernel counted ([`SHARED_OOM`]); alone it is exact.
 pub fn oom_reason(oom: Oom) -> String {
     let raise = match oom.source {
         CapSource::Server => "agent_memory_max",
         CapSource::Group => "the group's agent_memory_max",
         CapSource::Crewmate => "the crewmate's memory_max",
     };
+    if oom.shared {
+        return format!(
+            "{SHARED_OOM} (cap {} for all its tasks together); raise {raise}",
+            human(oom.cap)
+        );
+    }
     format!("ran out of memory (cap {}); raise {raise}", human(oom.cap))
+}
+
+/// `message` (an error a task ends with) with the tasks that ran at the same time named, when it is a [`SHARED_OOM`]
+/// report: the reader then knows which siblings to look at. Anything else is returned as it is.
+pub fn with_concurrent_tasks(message: String, others: &[String]) -> String {
+    if others.is_empty() || !message.contains(SHARED_OOM) {
+        return message;
+    }
+    format!("{message}; tasks running at the same time: {}", others.join(", "))
 }
 
 /// The cgroup the helper's `/proc/self/cgroup` says it is in (cgroup v2: one line, `0::/path`).
@@ -173,29 +196,56 @@ mod linux {
 
     use parking_lot::Mutex;
 
+    use super::super::limits::{Control, Controllers, LeafStats, Limits, not_delegated};
     use super::{
         CGROUP_MOUNT, HELPER_SUBGROUP, PIDS_MAX, Status, counter, delegated_root_of, leaf_name,
         own_cgroup_of,
     };
 
-    /// One crewmate's leaf: the directory and the open `cgroup.procs` the child joins through.
+    /// One crewmate's leaf: its node (where the limits are written and the counters read) and the directory a session
+    /// joins through the open `cgroup.procs`. Today they are the same directory; they are two names so that giving each
+    /// task its own cgroup below the node later (docs/architecture/crew-autonomous-organizations/resource-limits.md,
+    /// "A leaf per task") changes only which directory a session joins, never where a limit lives.
     pub struct Leaf {
-        pub dir: PathBuf,
+        node: PathBuf,
+        join_dir: PathBuf,
         procs: File,
     }
 
     impl Leaf {
+        /// The crewmate's cgroup: `memory.max`, `cpu.max`, `io.max`, `pids.max` and the counters are here.
+        pub fn node(&self) -> &Path {
+            &self.node
+        }
+
+        /// The cgroup a session joins.
+        pub fn join_dir(&self) -> &Path {
+            &self.join_dir
+        }
+
         /// The fd a child writes `0` to (its own pid) to join the leaf. Prepared before `fork`.
         pub fn procs_fd(&self) -> RawFd {
             self.procs.as_raw_fd()
         }
 
+        fn read(&self, file: &str) -> String {
+            std::fs::read_to_string(self.node.join(file)).unwrap_or_default()
+        }
+
         /// How many processes the kernel killed in this leaf for memory, ever.
         pub fn oom_kills(&self) -> u64 {
-            std::fs::read_to_string(self.dir.join("memory.events"))
-                .ok()
-                .and_then(|t| counter(&t, "oom_kill"))
-                .unwrap_or(0)
+            counter(&self.read("memory.events"), "oom_kill").unwrap_or(0)
+        }
+
+        /// What the leaf has used since it was made.
+        pub fn stats(&self) -> LeafStats {
+            LeafStats::parse(
+                &self.read("cpu.stat"),
+                &self.read("memory.current"),
+                &self.read("memory.peak"),
+                &self.read("memory.events"),
+                &self.read("io.stat"),
+            )
         }
     }
 
@@ -205,7 +255,13 @@ mod linux {
         cap: Mutex<u64>,
         /// A leaf with a cap of its own (a crewmate's or its group's limit, #807), by leaf name.
         overrides: Mutex<HashMap<String, u64>>,
+        /// A leaf with CPU or disk caps (#710), by leaf name.
+        rates: Mutex<HashMap<String, Limits>>,
         leaves: Mutex<HashMap<String, std::sync::Arc<Leaf>>>,
+        cpu: Control,
+        io: Control,
+        /// The `io` controller is enabled below the root; the disk it applies to is [`Pool::with_io_device`]'s.
+        io_enabled: bool,
     }
 
     impl Pool {
@@ -242,7 +298,8 @@ mod linux {
             };
             let controllers = std::fs::read_to_string(root.join("cgroup.controllers"))
                 .map_err(|e| format!("cannot read {}: {e}", root.display()))?;
-            if !controllers.split_whitespace().any(|c| c == "memory") {
+            let offered = |c: &str| controllers.split_whitespace().any(|x| x == c);
+            if !offered("memory") {
                 return Err(format!(
                     "the memory controller is not delegated to {} (Delegate=memory pids)",
                     root.display()
@@ -251,10 +308,11 @@ mod linux {
             // Delegation only makes controllers available; the leaves need them enabled.
             let sub = root.join("cgroup.subtree_control");
             let have = std::fs::read_to_string(&sub).unwrap_or_default();
+            let has = |c: &str| have.split_whitespace().any(|x| x == c);
             let want: Vec<&str> = ["memory", "pids"]
                 .into_iter()
-                .filter(|c| controllers.split_whitespace().any(|x| x == *c))
-                .filter(|c| !have.split_whitespace().any(|x| x == *c))
+                .filter(|c| offered(c))
+                .filter(|c| !has(c))
                 .collect();
             if !want.is_empty() {
                 let line = want
@@ -264,6 +322,13 @@ mod linux {
                     .join(" ");
                 std::fs::write(&sub, line)
                     .map_err(|e| format!("cannot enable controllers in {}: {e}", root.display()))?;
+            }
+            // CPU and disk limits are an extra: one that cannot be enabled is reported by `controllers()` and the
+            // memory cap keeps working (a unit installed before #710 delegates `memory pids` only).
+            for c in ["cpu", "io"] {
+                if offered(c) && !has(c) {
+                    let _ = std::fs::write(&sub, format!("+{c}"));
+                }
             }
             Self::over(root, cap).map_err(|e| e.to_string())
         }
@@ -277,12 +342,50 @@ mod linux {
                     format!("{} is not a cgroup", root.display()),
                 ));
             }
+            let enabled =
+                std::fs::read_to_string(root.join("cgroup.subtree_control")).unwrap_or_default();
+            let has = |c: &str| enabled.split_whitespace().any(|x| x == c);
+            let cpu = if has("cpu") {
+                Control::on(None)
+            } else {
+                Control::off(not_delegated("cpu"))
+            };
+            let io_enabled = has("io");
+            let io = if io_enabled {
+                Control::off("the disk of the crew's files is not known")
+            } else {
+                Control::off(not_delegated("io"))
+            };
             Ok(Self {
                 root,
                 cap: Mutex::new(cap),
                 overrides: Mutex::new(HashMap::new()),
+                rates: Mutex::new(HashMap::new()),
                 leaves: Mutex::new(HashMap::new()),
+                cpu,
+                io,
+                io_enabled,
             })
+        }
+
+        /// Say which disk `io.max` is written for (see [`super::super::limits::io_device_of`]), or why there is none. Only
+        /// matters when the `io` controller is enabled.
+        pub fn with_io_device(mut self, device: Result<String, String>) -> Self {
+            if self.io_enabled {
+                self.io = match device {
+                    Ok(d) => Control::on(Some(d)),
+                    Err(why) => Control::off(why),
+                };
+            }
+            self
+        }
+
+        /// What CPU and disk limits can be applied here.
+        pub fn controllers(&self) -> Controllers {
+            Controllers {
+                cpu: self.cpu.clone(),
+                io: self.io.clone(),
+            }
         }
 
         /// The cap new and existing leaves run under.
@@ -296,7 +399,7 @@ mod linux {
             *self.cap.lock() = bytes;
             let overrides = self.overrides.lock();
             for (name, leaf) in self.leaves.lock().iter() {
-                write_limits(&leaf.dir, overrides.get(name).copied().unwrap_or(bytes))?;
+                write_limits(leaf.node(), overrides.get(name).copied().unwrap_or(bytes))?;
             }
             Ok(())
         }
@@ -316,7 +419,21 @@ mod linux {
                 bytes.unwrap_or_else(|| self.cap())
             };
             if let Some(leaf) = self.leaves.lock().get(&name) {
-                write_limits(&leaf.dir, cap)?;
+                write_limits(leaf.node(), cap)?;
+            }
+            Ok(())
+        }
+
+        /// Give `user`'s leaf its CPU and disk caps (`Limits::default()` takes them all off); a leaf that exists is
+        /// rewritten at once, one made later starts with them. A name that is not a crewmate's user is refused. A
+        /// controller that is not available here writes nothing (see [`Pool::controllers`]).
+        pub fn set_user_limits(&self, user: &str, limits: Limits) -> io::Result<()> {
+            let name = leaf_name(user).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "not a crewmate user")
+            })?;
+            self.rates.lock().insert(name.clone(), limits);
+            if let Some(leaf) = self.leaves.lock().get(&name) {
+                self.write_rates(leaf.node(), &limits)?;
             }
             Ok(())
         }
@@ -330,6 +447,19 @@ mod linux {
 
         pub fn status(&self) -> Status {
             Status::on(self.cap())
+        }
+
+        /// `cpu.max` and `io.max` of one leaf, for the controllers that are available.
+        fn write_rates(&self, dir: &Path, limits: &Limits) -> io::Result<()> {
+            if self.cpu.available {
+                std::fs::write(dir.join("cpu.max"), limits.cpu_max_line())?;
+            }
+            if self.io.available
+                && let Some(dev) = &self.io.device
+            {
+                std::fs::write(dir.join("io.max"), limits.io_max_line(dev))?;
+            }
+            Ok(())
         }
 
         /// The leaf of `user`, created on first use (idempotent); `None` for a name that is not a
@@ -352,10 +482,21 @@ mod linux {
                     .copied()
                     .unwrap_or_else(|| self.cap()),
             )?;
+            // The memory cap is what keeps one agent from the others; CPU and disk are extras that never keep an
+            // agent from starting.
+            let rates = self.rates.lock().get(&name).copied().unwrap_or_default();
+            if let Err(e) = self.write_rates(&dir, &rates) {
+                // i18n-ignore: log
+                eprintln!("atlas crew-spawn: cannot set the CPU or disk limit of {name}: {e}");
+            }
             let procs = OpenOptions::new()
                 .write(true)
                 .open(dir.join("cgroup.procs"))?;
-            let leaf = std::sync::Arc::new(Leaf { dir, procs });
+            let leaf = std::sync::Arc::new(Leaf {
+                join_dir: dir.clone(),
+                node: dir,
+                procs,
+            });
             leaves.insert(name, leaf.clone());
             Ok(leaf)
         }
@@ -478,6 +619,7 @@ mod tests {
         let oom = |source| Oom {
             cap: 64 << 20,
             source,
+            shared: false,
         };
         assert_eq!(
             oom_reason(oom(CapSource::Server)),
@@ -490,6 +632,34 @@ mod tests {
         assert_eq!(
             oom_reason(oom(CapSource::Crewmate)),
             "ran out of memory (cap 64 MiB); raise the crewmate's memory_max"
+        );
+    }
+
+    // Shipped bug (#710): the leaf's `oom_kill` counter is one for every session of a crewmate, so with `concurrency`
+    // above 1 the report said "ran out of memory" for a session that may never have used the memory. Alone it is exact;
+    // with another session in the leaf it says only what the kernel counted and names the siblings.
+    #[test]
+    fn with_another_session_in_the_leaf_the_report_never_claims_this_one() {
+        let shared = Oom {
+            cap: 3 << 30,
+            source: CapSource::Crewmate,
+            shared: true,
+        };
+        let msg = oom_reason(shared);
+        assert_eq!(
+            msg,
+            "a process of this crewmate was killed for memory during this run (cap 3 GiB for all its tasks together); raise the crewmate's memory_max"
+        );
+        assert!(!msg.contains("ran out of memory"), "{msg}");
+        assert_eq!(
+            with_concurrent_tasks(msg.clone(), &["t-2".into(), "t-3".into()]),
+            format!("{msg}; tasks running at the same time: t-2, t-3")
+        );
+        // Alone, or any other error, is returned as it is.
+        assert_eq!(with_concurrent_tasks(msg.clone(), &[]), msg);
+        assert_eq!(
+            with_concurrent_tasks("agent exited (code 1)".into(), &["t-2".into()]),
+            "agent exited (code 1)"
         );
     }
 
@@ -642,12 +812,12 @@ mod tests {
         let pool = Pool::detect(256 << 20).expect("the unit's settings must give a usable cgroup");
         let user = "atlas-cm-3f2a9c1e5b7d";
         let leaf = pool.leaf(user).unwrap();
-        let read = |f: &str| std::fs::read_to_string(leaf.dir.join(f)).unwrap();
+        let read = |f: &str| std::fs::read_to_string(leaf.node().join(f)).unwrap();
         assert_eq!(read("memory.max").trim(), (256u64 << 20).to_string());
         assert_eq!(read("memory.oom.group").trim(), "1");
         assert_eq!(read("pids.max").trim(), PIDS_MAX.to_string());
         // Created once: the same leaf comes back.
-        assert_eq!(pool.leaf(user).unwrap().dir, leaf.dir);
+        assert_eq!(pool.leaf(user).unwrap().node(), leaf.node());
         // The setting changed: the leaf that exists is rewritten, not only new ones.
         pool.set_cap(128 << 20).unwrap();
         assert_eq!(read("memory.max").trim(), (128u64 << 20).to_string());
@@ -681,7 +851,7 @@ mod tests {
         let pool = Pool::detect(256 << 20).expect("the unit's settings must give a usable cgroup");
         let (small, plain) = ("atlas-cm-aaaaaaaaaaaa", "atlas-cm-bbbbbbbbbbbb");
         let read = |user: &str| {
-            std::fs::read_to_string(pool.leaf(user).unwrap().dir.join("memory.max"))
+            std::fs::read_to_string(pool.leaf(user).unwrap().node().join("memory.max"))
                 .unwrap()
                 .trim()
                 .to_string()
@@ -736,7 +906,7 @@ mod tests {
         }
         let pool = Pool::detect(256 << 20).expect("the unit's settings must give a usable cgroup");
         let user = "atlas-cm-aaaaaaaaaaaa";
-        let leaf_dir = pool.leaf(user).unwrap().dir.clone();
+        let leaf_dir = pool.leaf(user).unwrap().node().to_path_buf();
         let nobody = lookup("nobody").expect("user nobody");
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("cm");

@@ -108,6 +108,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `group_update` setting them, `crewmate_limits_set`, `limits` on a listed crewmate, `memory_budget` in
         // `crew_settings_get`, `waiting_for: "group busy"`.
         v.push("crew_limits");
+        // CPU, disk and heavy-job limits (#710): `cpu_max_pct`, `io_read_bps_max`, `io_write_bps_max` and
+        // `heavy_hold_minutes` on `crewmate_limits_set`, their `agent_` forms on `group_update`, the same keys in
+        // `limits` of a listed crewmate, `crew_resources_get`, `crew_resources_set` and `crewmate_resources`.
+        v.push("crew_resources");
         // `group_instructions*`, `group_secret*`, `group_defaults_set`, `group` on `crewmate_create` (#805).
         v.push("group_config");
         // `crew_policy_get`, `crew_policy_set`, `rule` on an `agent_approval`, `started_by` on a task (#681).
@@ -752,6 +756,17 @@ pub enum HostCmd {
         /// Bytes one agent of the group may use (at least 64 MiB; `0` takes it off, the server's cap applies).
         #[serde(default)]
         agent_memory_max: Option<u64>,
+        /// Percent of one core a member's agents may use (cap `crew_resources`, #710; at least 10, `0` takes it off).
+        #[serde(default)]
+        agent_cpu_max_pct: Option<u32>,
+        /// Bytes per second a member may read and write on the crew's disk (at least 1 MiB/s, `0` takes it off).
+        #[serde(default)]
+        agent_io_read_bps_max: Option<u64>,
+        #[serde(default)]
+        agent_io_write_bps_max: Option<u64>,
+        /// Minutes a member's heavy-queue job may hold a slot: 1 to 1440, `0` is no limit, `-1` takes the setting off.
+        #[serde(default)]
+        agent_heavy_hold_minutes: Option<i64>,
     },
     /// Delete a group that has no members (`crew.group.not_empty` otherwise).
     GroupDelete {
@@ -784,6 +799,18 @@ pub enum HostCmd {
         /// takes it off (back to 20).
         #[serde(default)]
         max_queued: Option<usize>,
+        /// Percent of one core its agents may use together (cap `crew_resources`, #710): at least 10, `0` takes it off
+        /// (its group's, then the server's, applies).
+        #[serde(default)]
+        cpu_max_pct: Option<u32>,
+        /// Bytes per second it may read and write on the crew's disk: at least 1 MiB/s, `0` takes it off.
+        #[serde(default)]
+        io_read_bps_max: Option<u64>,
+        #[serde(default)]
+        io_write_bps_max: Option<u64>,
+        /// Minutes one of its heavy-queue jobs may hold a slot: 1 to 1440, `0` is no limit, `-1` takes the setting off.
+        #[serde(default)]
+        heavy_hold_minutes: Option<i64>,
     },
     /// Put a crewmate in `group`, or back in the default group when `group` is absent or `null`. Replies with the
     /// crewmate as `crewmate_list` shows it.
@@ -1095,6 +1122,26 @@ pub enum HostCmd {
     /// Read crew-level reply-summary settings.
     #[serde(rename = "crew_settings_get")]
     CrewSettingsGet {},
+    /// The server's CPU, disk and heavy-job defaults and what this machine can apply (cap `crew_resources`, #710):
+    /// `{defaults, applies: {cpu, io, heavy}, heavy_hold_minutes}`.
+    #[serde(rename = "crew_resources_get")]
+    CrewResourcesGet {},
+    /// Change the server's defaults (same values as `crewmate_limits_set`, with the `agent_` names); replies like
+    /// `crew_resources_get`. Not for a `crewmate:<id>` connection.
+    #[serde(rename = "crew_resources_set")]
+    CrewResourcesSet {
+        #[serde(default)]
+        agent_cpu_max_pct: Option<u32>,
+        #[serde(default)]
+        agent_io_read_bps_max: Option<u64>,
+        #[serde(default)]
+        agent_io_write_bps_max: Option<u64>,
+        #[serde(default)]
+        agent_heavy_hold_minutes: Option<i64>,
+    },
+    /// What one crewmate may use and has used (cap `crew_resources`, #710): `{limits, now, applies}`.
+    #[serde(rename = "crewmate_resources")]
+    CrewmateResources { id: String },
     /// What needs a person across every crewmate (cap `crew_run_events`, #696): `{entries: [{id, kind, crewmate_id,
     /// crewmate_name, task_id, since, age_s, answer, ...}]}`, oldest first (`kind`: `approval`, `question`, `card`,
     /// `budget`, `failed`). An entry never carries what a held call is for. Read-only: an entry is gone once its

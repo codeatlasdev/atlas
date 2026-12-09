@@ -145,12 +145,14 @@ impl Client {
                 code,
                 oom_cap,
                 oom_source,
+                oom_shared,
             } => Ok((
                 exited,
                 code,
                 oom_cap.map(|cap| Oom {
                     cap,
                     source: oom_source.unwrap_or_default(),
+                    shared: oom_shared,
                 }),
             )),
             other => Err(unexpected(other)),
@@ -198,6 +200,62 @@ impl Client {
             .0
         {
             Response::MemoryCap(s) => Ok(s),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Give `user`'s leaf its CPU and disk caps (`Limits::default()` takes them all off) and learn what this machine can
+    /// apply (#710). An older helper answers an error: it does not know the request.
+    pub fn set_user_limits(
+        &self,
+        user: &str,
+        limits: super::limits::Limits,
+    ) -> io::Result<super::limits::Controllers> {
+        match self
+            .call(&Request::SetUserLimits {
+                user: user.to_string(),
+                limits,
+            })?
+            .0
+        {
+            Response::Controllers(c) => Ok(c),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// What CPU and disk limits the helper can apply on this machine.
+    pub fn controllers(&self) -> io::Result<super::limits::Controllers> {
+        match self.call(&Request::Controllers)?.0 {
+            Response::Controllers(c) => Ok(c),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// What `user`'s leaf has used: CPU, memory, disk.
+    pub fn leaf_stats(&self, user: &str) -> io::Result<super::limits::LeafStats> {
+        match self
+            .call(&Request::LeafStats {
+                user: user.to_string(),
+            })?
+            .0
+        {
+            Response::LeafStats(s) => Ok(s),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Ask the helper to end `pid`, a process of `user` that holds slot `slot` of the heavy queue past its limit. The
+    /// helper proves it; a pid it cannot prove is an error and nothing is signalled.
+    pub fn end_heavy(&self, user: &str, pid: u32, slot: u32) -> io::Result<()> {
+        match self
+            .call(&Request::EndHeavy {
+                user: user.to_string(),
+                pid,
+                slot,
+            })?
+            .0
+        {
+            Response::Done => Ok(()),
             other => Err(unexpected(other)),
         }
     }

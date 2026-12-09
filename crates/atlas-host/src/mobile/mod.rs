@@ -571,7 +571,8 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::GroupSecretSet { .. }
         | C::GroupSecretDelete { .. }
         | C::GroupDefaultsSet { .. }
-        | C::CrewmateLimitsSet { .. } => Scope::Act,
+        | C::CrewmateLimitsSet { .. }
+        | C::CrewResourcesSet { .. } => Scope::Act,
         C::CrewmateCreate { .. }
         | C::CrewmateUpdate { .. }
         | C::CrewmateDelete { .. }
@@ -613,7 +614,7 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // limits is the owner's, on the computer (`crew_policy_set`).
         C::CrewmateBudgetRaise { .. } => Scope::Act,
         C::CrewPause {} | C::CrewResume {} => Scope::Act,
-        C::CrewSettingsGet {} => Scope::Read,
+        C::CrewSettingsGet {} | C::CrewResourcesGet {} | C::CrewmateResources { .. } => Scope::Read,
         // Rules are read on a phone and written on the owner's computer: a phone that could write policy could lift
         // what the owner put on a crewmate (#681).
         C::CrewPolicyGet { .. } => Scope::Read,

@@ -224,6 +224,7 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         if limits.memory_max.is_some()
             || limits.concurrency.is_some()
             || limits.max_queued.is_some()
+            || limits.rates() != Default::default()
         {
             let mut l = json!({});
             if let Some(m) = limits.memory_max {
@@ -234,6 +235,19 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
             }
             if let Some(n) = limits.max_queued {
                 l["max_queued"] = json!(n);
+            }
+            // CPU, disk and heavy-job limits of its own (cap `crew_resources`, #710).
+            if let Some(n) = limits.cpu_max_pct {
+                l["cpu_max_pct"] = json!(n);
+            }
+            if let Some(n) = limits.io_read_bps_max {
+                l["io_read_bps_max"] = json!(n);
+            }
+            if let Some(n) = limits.io_write_bps_max {
+                l["io_write_bps_max"] = json!(n);
+            }
+            if let Some(n) = limits.heavy_hold_minutes {
+                l["heavy_hold_minutes"] = json!(n);
             }
             v["limits"] = l;
         }

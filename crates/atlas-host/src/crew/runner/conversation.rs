@@ -239,6 +239,14 @@ impl Turn<'_> {
         env.extend(crate::crew::github::app::agent_env(hub, &crewmate.id, self.pane_key).await);
         // The task's port offset, when its repository lists services: whatever the agent starts is on ports of its own.
         env.extend(hub.crew.devenv.env(&task.id));
+        // What bounds a heavy-queue job of this agent: the end of the task's wall time and the hold a slot may have
+        // (`atlas run --heavy`, #710).
+        env.extend(crate::crew::resources::heavy_env(
+            hub,
+            &crewmate.id,
+            &task.id,
+            task.run.budget.as_ref().and_then(|b| b.wall_minutes),
+        ));
         // What the engine's stream says the agent ran, for the guards (`runner::tape`).
         let task_id = self
             .pane_key

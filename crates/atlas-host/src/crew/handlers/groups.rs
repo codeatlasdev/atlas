@@ -126,6 +126,10 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
             projects,
             max_agents,
             agent_memory_max,
+            agent_cpu_max_pct,
+            agent_io_read_bps_max,
+            agent_io_write_bps_max,
+            agent_heavy_hold_minutes,
         } => update(
             hub,
             &id,
@@ -133,6 +137,12 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
             projects.as_deref(),
             max_agents,
             agent_memory_max,
+            super::resources::RatesIn {
+                cpu_max_pct: agent_cpu_max_pct,
+                io_read_bps_max: agent_io_read_bps_max,
+                io_write_bps_max: agent_io_write_bps_max,
+                heavy_hold_minutes: agent_heavy_hold_minutes,
+            },
         ),
         HostCmd::GroupDelete { id } => delete(hub, &id),
         HostCmd::GroupPause { id } => change_status(hub, &id, Status::Paused, origin),
@@ -185,9 +195,15 @@ fn update(
     projects: Option<&[String]>,
     max_agents: Option<usize>,
     agent_memory_max: Option<u64>,
+    rates: super::resources::RatesIn,
 ) -> Result<Value, Failure> {
+    let rates = rates.check("agent_")?;
     // `0` takes a limit off, like `agent_memory_max` of the crew settings.
     let limits = GroupLimits {
+        agent_cpu_max_pct: rates.cpu_max_pct,
+        agent_io_read_bps_max: rates.io_read_bps_max,
+        agent_io_write_bps_max: rates.io_write_bps_max,
+        agent_heavy_hold_minutes: rates.heavy_hold_minutes,
         max_agents: max_agents.map(|n| (n > 0).then_some(n)),
         agent_memory_max: agent_memory_max
             .map(super::super::memory_cap::parse_setting)
@@ -216,10 +232,34 @@ fn update(
         json!(before.agent_memory_max),
         json!(g.agent_memory_max),
     );
-    // The group's share of the slots, and of the memory its agents may use, change for the tasks that wait and
-    // for the agents that run.
+    for (field, from, to) in [
+        (
+            "agent_cpu_max_pct",
+            json!(before.agent_cpu_max_pct),
+            json!(g.agent_cpu_max_pct),
+        ),
+        (
+            "agent_io_read_bps_max",
+            json!(before.agent_io_read_bps_max),
+            json!(g.agent_io_read_bps_max),
+        ),
+        (
+            "agent_io_write_bps_max",
+            json!(before.agent_io_write_bps_max),
+            json!(g.agent_io_write_bps_max),
+        ),
+        (
+            "agent_heavy_hold_minutes",
+            json!(before.agent_heavy_hold_minutes),
+            json!(g.agent_heavy_hold_minutes),
+        ),
+    ] {
+        changed(field, from, to);
+    }
+    // The group's share of the slots, and of the memory, CPU and disk its agents may use, change for the tasks that
+    // wait and for the agents that run.
     hub.crew.agent_slots.wake();
-    if before.agent_memory_max != g.agent_memory_max {
+    if before.agent_memory_max != g.agent_memory_max || before.rates() != g.rates() {
         super::super::memory_cap::apply(hub);
     }
     hub.broadcast(events::group_changed(&g.id));

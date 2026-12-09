@@ -73,8 +73,14 @@ pub(crate) async fn apply_async(hub: &Hub, only: Option<&str>) -> Status {
         .unwrap_or_else(|e| Status::off(format!("memory cap check failed: {e}")))
 }
 
-/// One crewmate's user, its own cap (with the setting it came from) and how many tasks it runs at once.
-type UserCap = (String, Option<(u64, CapSource)>, usize);
+/// One crewmate's user, its own cap (with the setting it came from), how many tasks it runs at once and its CPU and
+/// disk caps (#710).
+type UserCap = (
+    String,
+    Option<(u64, CapSource)>,
+    usize,
+    super::spawn::limits::Limits,
+);
 
 /// What to tell the helper: the common cap and each crewmate's own (`None`: back to the common one, so removing
 /// a limit takes effect on a leaf that already exists).
@@ -103,6 +109,7 @@ fn plan(hub: &Hub, only: Option<&str>) -> Plan {
                 user,
                 own_cap(store, id),
                 crate::crew::runner::tasks_at_once_of(store, id),
+                super::resources::effective_of(store, id).for_helper(),
             )
         })
         .collect();
@@ -131,7 +138,7 @@ impl Plan {
                 }
             };
             let server_cap = cap_for(&self.settings, mem_total());
-            for (user, own, at_once) in &self.users {
+            for (user, own, at_once, rates) in &self.users {
                 let cap = leaf_cap(*own, server_cap, *at_once);
                 // An older helper does not know this request: the common cap stays, as it always was.
                 let _ = client.set_user_memory_cap(
@@ -139,6 +146,9 @@ impl Plan {
                     cap.map(|o| o.0),
                     cap.map_or(CapSource::Server, |o| o.1),
                 );
+                // The CPU and disk caps (#710): an older helper does not know them either, and a leaf is never
+                // refused its agent for them; `crew_resources_get` reports what could not be applied.
+                let _ = client.set_user_limits(user, *rates);
             }
             status
         }

@@ -503,6 +503,10 @@ fn a_group_id_that_is_not_a_plain_name_never_reaches_another_path() {
             created_at: 1,
             max_agents: None,
             agent_memory_max: None,
+            agent_cpu_max_pct: None,
+            agent_io_read_bps_max: None,
+            agent_io_write_bps_max: None,
+            agent_heavy_hold_minutes: None,
             extra: Default::default(),
         };
         assert!(s.save_group(&g).is_err(), "{id:?}");

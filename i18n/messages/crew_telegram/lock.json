@@ -9,6 +9,7 @@
     "crew_telegram_button_override": "4464271e43df",
     "crew_telegram_button_retry": "643260a86532",
     "crew_telegram_card_needs_you": "9fc3cfb54197",
+    "crew_telegram_card_unattended": "5ea95da59e0d",
     "crew_telegram_crewmate_not_found": "2b75c1eac75f",
     "crew_telegram_error_unknown": "eb8bf0d80db3",
     "crew_telegram_link_code_invalid": "5052cfd7dddb",
@@ -27,6 +28,7 @@
     "crew_telegram_task_queued": "0e19770860fe",
     "crew_telegram_task_usage": "9d48c95bfa54",
     "crew_telegram_ui_usage": "be3765b70731",
+    "crew_telegram_unattended_retrying": "3ff19171ea65",
     "crew_telegram_which_crewmate": "4c408cff66ad",
     "crew_telegram_which_crewmate_photo": "14ec74368529"
   }

@@ -182,11 +182,12 @@
     },
     "crew_policy_set": {
       "optional": [
+        "allow_unattended_engines",
         "grant_ttl_minutes",
-        "id"
+        "id",
+        "rules"
       ],
       "required": [
-        "rules",
         "scope"
       ]
     },

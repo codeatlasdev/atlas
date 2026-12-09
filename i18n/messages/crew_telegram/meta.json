@@ -8,6 +8,7 @@
 	"crew_telegram_button_override": "Inline button under the Telegram message of a refused task: accept the work despite the guards (the same as the card in the apps).",
 	"crew_telegram_button_retry": "Inline button under the Telegram message of a refused task: run the task again with the guards' reasons added to its prompt.",
 	"crew_telegram_card_needs_you": "Telegram message when a crewmate's finished task is parked on a card (the guards refused it, or a UI task has no captures): {reasons} is the guards' bullet list, one '- reason' per line, untranslated.",
+	"crew_telegram_card_unattended": "Telegram message under which Retry is the only button: a task did not start because its engine cannot ask and it is not the owner's. {name} is the crewmate, {engine} the engine, {command} the exact command that allows it (keep it, and allow_unattended_engines, as they are).",
 	"crew_telegram_crewmate_not_found": "Telegram reply when /task names a crewmate the server does not have.",
 	"crew_telegram_error_unknown": "What {error} of a failed task reads in the Telegram failure message when the task kept no error text. i18n-distinct: it qualifies an error (masculine, \"desconhecido\"), not a deploy phase.",
 	"crew_telegram_link_code_invalid": "Telegram reply to /start with a wrong or expired link code.",
@@ -26,6 +27,7 @@
 	"crew_telegram_task_queued": "Telegram reply when a task was created and is in the crewmate's queue; {id} is the task id.",
 	"crew_telegram_task_usage": "Telegram reply to /task without a prompt. /task is the command the user types.",
 	"crew_telegram_ui_usage": "Telegram reply to a bare /ui with no message: how to use it. The command names (/ui, /task) are what the user types and stay as they are.",
+	"crew_telegram_unattended_retrying": "What the Telegram card of a task that waited for allow_unattended_engines becomes after Retry is tapped.",
 	"crew_telegram_which_crewmate": "Telegram reply to plain text when the server has several crewmates and none was named.",
 	"crew_telegram_which_crewmate_photo": "Telegram reply to a photo when the server has several crewmates and the caption names none."
 }

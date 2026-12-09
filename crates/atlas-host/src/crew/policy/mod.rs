@@ -272,19 +272,9 @@ impl PolicyStore {
         }
     }
 
-    /// Replace a file with `rules` (already checked by the caller), owner-only, atomically, keeping the time to live
-    /// of grants the file has. The folders are made 0700 on Unix: a crewmate's user cannot read or write the policy
-    /// that binds it.
-    pub(crate) fn save(&self, scope: &Scope, rules: Vec<Rule>) -> std::io::Result<()> {
-        let mut file = rule::File::new(rules);
-        if let Loaded::Ok(old) = self.load(scope) {
-            file.grant_ttl_minutes = old.grant_ttl_minutes;
-        }
-        self.save_file(scope, &file)
-    }
-
-    /// [`save`](Self::save) for a whole file (already checked by the caller).
-    pub(crate) fn save_file(&self, scope: &Scope, file: &rule::File) -> std::io::Result<()> {
+    /// Replace a file with `file` (already checked by the caller), owner-only, atomically. The folders are made
+    /// 0700 on Unix: a crewmate's user cannot read or write the policy that binds it.
+    pub(crate) fn save(&self, scope: &Scope, file: &rule::File) -> std::io::Result<()> {
         let path = self.path(scope);
         if let Some(dir) = path.parent() {
             private_dir(dir)?;
@@ -292,6 +282,12 @@ impl PolicyStore {
         let data = serde_json::to_vec_pretty(file)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         crate::paths::write_private(&path, &data)
+    }
+
+    /// Whether the crew's file lets tasks that are not the owner's run on an engine that cannot ask
+    /// (`allow_unattended_engines`). A file that cannot be read says no: the refusal is the closed side.
+    pub(crate) fn allow_unattended_engines(&self) -> bool {
+        matches!(self.load(&Scope::Crew), Loaded::Ok(f) if f.allow_unattended_engines)
     }
 
     /// The files that exist, with what is wrong with each one that cannot be read.

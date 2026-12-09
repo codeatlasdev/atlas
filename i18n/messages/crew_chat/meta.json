@@ -50,6 +50,8 @@
 	"crew_chat_task_action_card_retry_with_these_reasons": "Button of a refused-work card: sends the task back to the crewmate with the listed reasons.",
 	"crew_chat_task_action_card_sign_in_hint": "Body of the engine sign-in card. Done is the button of the same card.",
 	"crew_chat_task_action_card_sign_in_to_engine": "Title of the card shown when a task waits for an engine sign-in; {engine} is the engine name.",
+	"crew_chat_task_action_card_unattended_hint": "Body of that card: why it waits and how to opt in. {engine} is the engine's name; allow_unattended_engines is the crew policy setting, keep it as it is.",
+	"crew_chat_task_action_card_unattended_title": "Title of the card of a task that did not start because its engine cannot ask for approval and the task is not the owner's. {engine} is the engine's name.",
 	"crew_chat_task_action_card_wants_to_add_automation": "Title of the card where a crewmate proposes an automation; {crewmateName} is the crewmate.",
 	"crew_chat_task_action_card_work_refused": "Title of the card shown when the checks refuse a crewmate's work; {crewmateName} is the crewmate's name.",
 	"crew_chat_task_message_cancelled": "Note under a cancelled task.",

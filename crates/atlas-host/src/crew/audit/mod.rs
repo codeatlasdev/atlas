@@ -13,7 +13,9 @@
 //! - Bounded: a file over `max_bytes` rotates to `audit.jsonl.1` …, keeping `keep` files in all. The oldest one
 //!   is not deleted: a thread compresses it into a gzip of its own, `audit.jsonl.<first seq>.gz`, written under a
 //!   temporary name and renamed (a crash leaves a whole archive or none, and a bad one costs only itself). The
-//!   newest [`ARCHIVES_KEPT`] archives are kept. A failing archive is logged and retried at the next rotation; it
+//!   newest [`ARCHIVES_KEPT`] archives are kept. At most one rotated file waits for its archive (and its temporary
+//!   copy): a rotation that finds the previous archive unfinished waits for it, so the files on disk are `keep`
+//!   live ones, that one, and the archives. A failing archive is logged and retried at the next rotation; it
 //!   never stops the audit. Queries read the live files; the archives are for `zcat`.
 //! - Durable: approval lines (`approval_*`) and policy changes are flushed to disk before `record` returns, with no
 //!   lock held: one lock per log numbers the lines and rotates, the write and the fsync happen after it is released
@@ -86,6 +88,9 @@ pub(crate) struct Audit {
     /// Test seam: how long a write takes (a slow disk's fsync), in milliseconds.
     #[cfg(test)]
     write_delay_ms: std::sync::atomic::AtomicU64,
+    /// Test seam: how long the archive thread takes before it starts (a slow disk or a busy machine), in ms.
+    #[cfg(test)]
+    archive_delay_ms: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Audit {
@@ -106,6 +111,8 @@ impl Audit {
             memory_seen: Mutex::new(HashMap::new()),
             #[cfg(test)]
             write_delay_ms: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(test)]
+            archive_delay_ms: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
     }
 
@@ -117,12 +124,23 @@ impl Audit {
     }
 
     /// Wait for the archives being written (a rotation hands them to a thread).
-    #[cfg(test)]
-    pub(crate) fn flush_archives(&self) {
+    fn wait_archives(&self) {
         let handles: Vec<_> = self.archiving.lock().drain(..).collect();
         handles.into_iter().for_each(|h| {
             let _ = h.join();
         });
+    }
+
+    /// [`wait_archives`](Self::wait_archives) for a test that counts the files.
+    #[cfg(test)]
+    pub(crate) fn flush_archives(&self) {
+        self.wait_archives();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_archive_delay(&self, d: std::time::Duration) {
+        self.archive_delay_ms
+            .store(d.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
     }
 
     #[cfg(test)]
@@ -222,6 +240,10 @@ impl Audit {
             path.to_path_buf()
         };
         if oldest.exists() {
+            // At most one rotated file waits for the archive: a log that rotates faster than the disk compresses
+            // would pile them up. The wait is the previous archive finishing (about a millisecond per 100 KiB), and
+            // it only happens when the log rotated twice inside it.
+            self.wait_archives();
             // Under a name nothing else touches, so the shift below cannot overwrite it while it is compressed.
             let pending = pending_name(path, first_seq(&oldest));
             if let Err(e) = std::fs::rename(&oldest, &pending) {
@@ -252,10 +274,16 @@ impl Audit {
             self.archives_kept,
             self.archiver.clone(),
         );
+        #[cfg(test)]
+        let delay = self.archive_delay_ms.clone();
         let mut running = self.archiving.lock();
         running.retain(|h| !h.is_finished());
         running.push(std::thread::spawn(move || {
             let _one_at_a_time = gate.lock();
+            #[cfg(test)]
+            std::thread::sleep(std::time::Duration::from_millis(
+                delay.load(std::sync::atomic::Ordering::Relaxed),
+            ));
             archive_pending(&log, cap);
         }));
     }

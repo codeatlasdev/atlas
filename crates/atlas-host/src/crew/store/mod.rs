@@ -360,6 +360,16 @@ pub enum TaskAction {
     ProveUi {
         reason: String,
     },
+    /// The task is not the owner's (`origin`) and its engine cannot ask, so nothing in the policy could hold what it
+    /// does (`runner::unattended`, #687). It has not started. The owner allows it with `allow_unattended_engines`
+    /// (`crew_policy_set`) and answers `retry`, or cancels the task. `code` is the stable reason clients word
+    /// themselves; `reason` is the English sentence for logs, Telegram and clients that do not know the card.
+    UnattendedEngine {
+        engine: String,
+        origin: super::policy::Origin,
+        code: String,
+        reason: String,
+    },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

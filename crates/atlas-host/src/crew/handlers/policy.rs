@@ -77,10 +77,13 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "id": scope.id(),
         "version": rule::VERSION,
         "rules": rules,
+        // How long "allow for this task" lasts, as the crew's file says it (null: the default, 30).
         "grant_ttl_minutes": grant_ttl,
         "defaults": &*defaults::DEFAULTS,
         "error": error,
         "files": files,
+        // Only the crew's file carries it (`policy::rule::File::allow_unattended_engines`).
+        "allow_unattended_engines": matches!(scope, Scope::Crew) && hub.crew.policy.allow_unattended_engines(),
     })
 }
 
@@ -106,13 +109,14 @@ pub(crate) fn set(
     hub: &Hub,
     scope: String,
     id: Option<String>,
-    rules: Vec<Value>,
+    rules: Option<Vec<Value>>,
+    allow_unattended_engines: Option<bool>,
     grant_ttl_minutes: Option<u32>,
     origin: &str,
 ) -> Result<Value, Failure> {
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
-    if grant_ttl_minutes.is_some() && scope != Scope::Crew {
+    if grant_ttl_minutes.is_some() && !matches!(scope, Scope::Crew) {
         return Err(invalid_argument(
             "grant_ttl_minutes",
             "unexpected",
@@ -120,36 +124,70 @@ pub(crate) fn set(
         )
         .into());
     }
+    if allow_unattended_engines.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "allow_unattended_engines",
+            "unexpected",
+            "only the crew's policy carries allow_unattended_engines".to_string(),
+        )
+        .into());
+    }
     let invalid = |text: String| Failure::from(invalid_argument("rules", "invalid_rule", text));
-    let new = rules
-        .into_iter()
-        .enumerate()
-        .map(|(i, v)| {
-            serde_json::from_value::<Rule>(v).map_err(|e| invalid(format!("rule {}: {e}", i + 1)))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let new = match rules {
+        Some(rules) => rules
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| {
+                serde_json::from_value::<Rule>(v)
+                    .map_err(|e| invalid(format!("rule {}: {e}", i + 1)))
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        // Only the flag changes: the rules stay as they are.
+        None if allow_unattended_engines.is_some() || grant_ttl_minutes.is_some() => {
+            match hub.crew.policy.load(&scope) {
+                policy::Loaded::Ok(f) => f.rules,
+                policy::Loaded::Missing => vec![],
+                policy::Loaded::Unreadable(e) => {
+                    return Err(invalid_argument(
+                        "rules",
+                        "unreadable",
+                        format!("the file cannot be read ({e}): send its rules to replace it"),
+                    )
+                    .into());
+                }
+            }
+        }
+        None => {
+            return Err(invalid_argument(
+                "rules",
+                "missing",
+                "send rules, allow_unattended_engines, grant_ttl_minutes, or several of them"
+                    .to_string(),
+            )
+            .into());
+        }
+    };
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
     let mut file = rule::File::new(new);
-    let (old, old_ttl) = match hub.crew.policy.load(&scope) {
-        policy::Loaded::Ok(f) => (f.rules, f.grant_ttl_minutes),
+    let (old, was, was_ttl) = match hub.crew.policy.load(&scope) {
+        policy::Loaded::Ok(f) => (f.rules, f.allow_unattended_engines, f.grant_ttl_minutes),
         // Missing, or unreadable and about to be replaced.
-        _ => (vec![], None),
+        _ => (vec![], false, None),
     };
-    file.grant_ttl_minutes = grant_ttl_minutes.or(old_ttl);
+    // Left out, the flag and the time to live stay as they were: a client that edits rules does not reset them.
+    file.allow_unattended_engines = allow_unattended_engines.unwrap_or(was);
+    file.grant_ttl_minutes = grant_ttl_minutes.or(was_ttl);
     file.check(false).map_err(|e| {
-        if grant_ttl_minutes.is_some() && e.starts_with("grant_ttl_minutes") {
+        if e.starts_with("grant_ttl_minutes") {
             Failure::from(invalid_argument("grant_ttl_minutes", "invalid", e))
         } else {
             invalid(e)
         }
     })?;
-    // Rules alone keep the file's time to live (`save`); a new one writes the whole file.
-    let saved = if grant_ttl_minutes.is_some() {
-        hub.crew.policy.save_file(&scope, &file)
-    } else {
-        hub.crew.policy.save(&scope, file.rules.clone())
-    };
-    saved.map_err(|e| format!("policy: {e}"))?;
+    hub.crew
+        .policy
+        .save(&scope, &file)
+        .map_err(|e| format!("policy: {e}"))?;
 
     let ids = |rules: &[Rule]| rules.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
     let (before, after) = (ids(&old), ids(&file.rules));
@@ -161,13 +199,7 @@ pub(crate) fn set(
         .filter(|r| old.iter().any(|o| o.id == r.id && o != *r))
         .map(|r| &r.id)
         .collect();
-    hub.crew.audit.record(
-        match &scope {
-            Scope::Crewmate(id) => Some(id.as_str()),
-            _ => None,
-        },
-        "config_changed",
-        json!({
+    let mut details = json!({
             "field": "policy",
             "scope": scope.name(),
             "id": scope.id(),
@@ -175,10 +207,20 @@ pub(crate) fn set(
             "added": added,
             "removed": removed,
             "changed": changed,
-            "grant_ttl_minutes": file.grant_ttl_minutes,
             "by": origin,
             "actor": Actor::from_origin(origin).to_value(),
-        }),
+    });
+    if matches!(scope, Scope::Crew) {
+        details["allow_unattended_engines"] = json!(file.allow_unattended_engines);
+        details["grant_ttl_minutes"] = json!(file.grant_ttl_minutes);
+    }
+    hub.crew.audit.record(
+        match &scope {
+            Scope::Crewmate(id) => Some(id.as_str()),
+            _ => None,
+        },
+        "config_changed",
+        details,
     );
     // A call waiting for a person is decided again under the new rules.
     hub.crew.approvals.bump(origin);

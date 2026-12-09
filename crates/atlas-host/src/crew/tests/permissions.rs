@@ -1046,7 +1046,7 @@ async fn omp_is_never_launched_with_auto_approve_and_always_with_the_extension()
         .iter()
         .position(|a| *a == "--extension")
         .unwrap_or_else(|| panic!("{argv:?}"));
-    assert!(argv[ext + 1].ends_with("omp-approval.ts"), "{argv:?}");
+    assert!(argv[ext + 1].ends_with("omp-atlas"), "{argv:?}");
 }
 
 // ── Telegram ────────────────────────────────────────────────────────────────

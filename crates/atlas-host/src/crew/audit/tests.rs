@@ -202,21 +202,22 @@ fn rotation_bounds_the_total_size_and_keeps_the_newest() {
             json!({"tool_name": "T", "n": i, "pad": "p".repeat(100)}),
         );
     }
+    // The archive thread may still be compressing the last rotated file: wait for it, then count by name, never by a
+    // timing. What a query reads is bounded by `keep`; the directory listing is in the message for the next failure.
+    a.flush_archives();
     let dir = f.store.crewmate_dir("c1");
-    let files: Vec<_> = std::fs::read_dir(&dir)
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .filter(|e| {
-            let n = e.file_name().to_string_lossy().into_owned();
-            n.starts_with("audit.jsonl") && !n.ends_with(".gz")
-        })
+    let names = listing(&dir);
+    let files: Vec<_> = names
+        .iter()
+        .filter(|n| is_live(n))
+        .map(|n| std::fs::metadata(dir.join(n)).unwrap())
         .collect();
     assert!(
         files.len() <= 3,
-        "keeps at most 3 files, has {}",
+        "keeps at most 3 files, has {}: {names:?}",
         files.len()
     );
-    let total: u64 = files.iter().map(|e| e.metadata().unwrap().len()).sum();
+    let total: u64 = files.iter().map(|m| m.len()).sum();
     assert!(total <= 3 * 4 * 1024 + 1024, "bounded, is {total}");
     let got = a.read(Some("c1"), &all());
     assert_eq!(got[0]["n"], 399, "newest first, and the newest survived");
@@ -394,6 +395,75 @@ fn concurrent_approval_lines_do_not_queue_behind_each_others_write() {
             assert_eq!(seqs, (1..=(8 / logs) as u64).collect::<Vec<_>>(), "c{c}");
         }
     }
+}
+
+/// The files of crewmate `c1`'s log directory, sorted, for a message that says which ones.
+fn listing(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.starts_with("audit.jsonl"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// `audit.jsonl` and `audit.jsonl.<n>`: what a query reads. Anything else of the log that is not a finished
+/// `.gz` is on its way to the archive (`.archiving`, `.tmp`).
+fn is_live(name: &str) -> bool {
+    name == "audit.jsonl"
+        || name
+            .strip_prefix("audit.jsonl.")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+// Rotated files wait for the archive thread under their own name. However slow it is, they do not pile up: at most
+// one waits (and its temporary copy), because a rotation that finds the previous one unfinished waits for it. The
+// disk the audit takes is bounded by `keep` files plus that one, not by how fast the log rotates.
+#[test]
+fn files_waiting_for_the_archive_never_pile_up_behind_a_slow_archiver() {
+    let f = fx();
+    let a = Audit::with_limits(&f.base, 2 * 1024, 3);
+    a.set_archive_delay(std::time::Duration::from_millis(40));
+    let dir = f.store.crewmate_dir("c1");
+    let mut worst: Vec<String> = vec![];
+    for i in 0..300 {
+        a.record(
+            Some("c1"),
+            "tool_call",
+            json!({"n": i, "pad": "p".repeat(100)}),
+        );
+        let names = listing(&dir);
+        let live = names.iter().filter(|n| is_live(n)).count();
+        let bound = names
+            .iter()
+            .filter(|n| !is_live(n) && !n.ends_with(".gz"))
+            .count();
+        assert!(live <= 3, "live files past keep: {names:?}");
+        if bound
+            > worst
+                .iter()
+                .filter(|n| !is_live(n) && !n.ends_with(".gz"))
+                .count()
+        {
+            worst = names;
+        }
+    }
+    a.flush_archives();
+    let waiting = worst
+        .iter()
+        .filter(|n| !is_live(n) && !n.ends_with(".gz"))
+        .count();
+    assert!(
+        waiting <= 2,
+        "{waiting} files were waiting for the archive at once (one source and its temporary copy at most): {worst:?}"
+    );
+    // Once the archive has caught up, only the live files and finished archives are left.
+    let done = listing(&dir);
+    assert!(
+        done.iter().all(|n| is_live(n) || n.ends_with(".gz")),
+        "{done:?}"
+    );
 }
 
 // Entries are on disk when written: a new Audit (a restarted hostd) reads them, and numbering continues.

@@ -9,6 +9,7 @@
  */
 import type { Crewmate } from "#lib/crew.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
+import { hasOrg, parseTeams, type CrewTeam } from "#lib/crew/org.ts";
 import { groupSections, type Entry, type Section } from "#lib/crew/sidebar.ts";
 
 /** One crew group of one crew server, as `group_list` says it. */
@@ -23,6 +24,10 @@ export interface CrewGroup {
 	status: GroupStatus;
 	/** What a crewmate created in the group starts from (`group_defaults_set`, #805); empty: the crew's own rules. */
 	defaults: GroupDefaults;
+	/** What the group is for (#698); absent: none. */
+	mission?: string;
+	/** Its teams (#698), each with its members; none on a server without them. */
+	teams: CrewTeam[];
 }
 
 /** What `crewmate_create` takes from a group for what the request leaves out; a missing key is no default. */
@@ -96,6 +101,8 @@ export function parseGroups(reply: unknown): CrewGroup[] {
 			members: names(o.members),
 			status,
 			defaults: parseDefaults(o.defaults),
+			...(typeof o.mission === "string" && o.mission !== "" ? { mission: o.mission } : {}),
+			teams: parseTeams(o.teams),
 		});
 	}
 	return out;
@@ -127,6 +134,7 @@ export class GroupsReader {
 	#cap: boolean | undefined;
 	#statusCap = false;
 	#configCap = false;
+	#orgCap = false;
 	#latest = 0;
 
 	/** Whether the server the last read answered can pause a group (`group_status`); false until one has answered. */
@@ -139,11 +147,17 @@ export class GroupsReader {
 		return this.#configCap;
 	}
 
+	/** Whether the server the last read answered has teams, charters and `reports_to` (`crew_org`, #698). */
+	get orgCap(): boolean {
+		return this.#orgCap;
+	}
+
 	/** Forget what the server reported: the next read asks `info` again. */
 	reset(): void {
 		this.#cap = undefined;
 		this.#statusCap = false;
 		this.#configCap = false;
+		this.#orgCap = false;
 	}
 
 	/** The groups, `[]` on a server without them, or `null` when a newer read started meanwhile. Throws what a call throws. */
@@ -152,16 +166,19 @@ export class GroupsReader {
 		let cap = this.#cap;
 		let statusCap = this.#statusCap;
 		let configCap = this.#configCap;
+		let orgCap = this.#orgCap;
 		if (cap === undefined) {
 			const reply = await info();
 			cap = hasGroups(reply);
 			statusCap = hasGroupStatus(reply);
 			configCap = hasGroupConfig(reply);
+			orgCap = hasOrg(reply);
 		}
 		if (mine !== this.#latest) return null;
 		this.#cap = cap;
 		this.#statusCap = statusCap;
 		this.#configCap = configCap;
+		this.#orgCap = orgCap;
 		const groups = cap ? parseGroups(await list()) : [];
 		return mine === this.#latest ? groups : null;
 	}

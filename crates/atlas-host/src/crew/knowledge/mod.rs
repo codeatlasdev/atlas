@@ -113,7 +113,7 @@ static TEST_AFTER_LISTING: crate::crew::test_scope::PerRuntime<Hook> =
     crate::crew::test_scope::PerRuntime::new();
 
 /// Run `f` between the listing of a writer's records and their rewriting (`None` stops).
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn set_test_after_listing(f: Option<impl Fn() + Send + Sync + 'static>) {
     TEST_AFTER_LISTING.set(f.map(|f| -> Hook { std::sync::Arc::new(f) }));
 }

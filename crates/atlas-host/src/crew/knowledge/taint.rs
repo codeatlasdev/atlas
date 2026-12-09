@@ -27,7 +27,7 @@ static TEST_REAP: crate::crew::test_scope::PerRuntime<TestReap> =
     crate::crew::test_scope::PerRuntime::new();
 
 /// The helper ends the processes (`Some(true)`), cannot (`Some(false)`), or is the real one (`None`).
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn set_test_reap(works: Option<bool>) {
     TEST_REAP.set(works.map(|ok| -> TestReap {
         std::sync::Arc::new(move || {
@@ -41,7 +41,7 @@ pub(crate) fn set_test_reap(works: Option<bool>) {
 }
 
 /// The helper runs `during` while it ends the processes, then succeeds: a tainted task that starts in that time.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn set_test_reap_during(during: impl Fn() + Send + Sync + 'static) {
     TEST_REAP.set(Some(std::sync::Arc::new(move || {
         during();

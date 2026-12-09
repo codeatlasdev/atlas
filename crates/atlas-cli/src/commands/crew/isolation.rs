@@ -132,7 +132,9 @@ pub fn cgroup_path() -> String {
 ///   `ProtectSystem=strict`, not `full`: `full` keeps `/etc` read-only and a `ReadWritePaths=/etc` does not
 ///   open it again, so `useradd` could not lock `/etc/passwd`. `strict` makes everything read-only but the listed paths.
 /// - No `RestrictSUIDSGID=`: its seccomp filter would make the `chmod 2770` of a crewmate's `work/` fail.
-/// - `AF_NETLINK` is for `nft`; there is no network family beyond that and unix sockets.
+/// - `AF_NETLINK` is for `nft`. `AF_INET` and `AF_INET6` are for the host names of a crewmate's `deny_hosts` (#693): the
+///   service resolves them to addresses with the system's resolver (a UDP query) whenever it writes the rules. It
+///   opens no listening socket and no connection of its own; the crewmates' chains do not apply to root.
 pub fn provision_service_unit() -> String {
     format!(
         "[Unit]\n\
@@ -154,9 +156,56 @@ PrivateTmp=yes\n\
 ProtectKernelTunables=yes\n\
 ProtectKernelModules=yes\n\
 ProtectControlGroups=yes\n\
-RestrictAddressFamilies=AF_UNIX AF_NETLINK\n\
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n\
 LockPersonality=yes\n\
 MemoryDenyWriteExecute=yes\n"
+    )
+}
+
+/// Where the kernel is told not to hand the capture proxy's ports out as ephemeral ones.
+pub const PORTS_SYSCTL_FILE: &str = "/etc/sysctl.d/60-atlas-crew-ports.conf";
+
+// The proxy's ports sit inside Linux's ephemeral range (32768 to 60999): without a reservation a loopback connection of any
+// process can be given one of them as its own port, and hostd cannot bind it. A reserved port is never chosen by the kernel
+// for a connection or a `bind(0)`; a program that asks for it by number still gets it (which hostd does).
+
+/// Where the kernel keeps the ports it never hands out as ephemeral ones.
+const RESERVED_PROC: &str = "/proc/sys/net/ipv4/ip_local_reserved_ports";
+
+/// `awk` that reads a `ip_local_reserved_ports` value (`8000-8010,9000`) and prints it with the range `lo`-`hi` added
+/// (`op=add`) or taken out (`op=remove`): every other port is kept, the result is deduplicated and its ranges merged.
+const RESERVED_AWK: &str = r#"{ n = split($0, parts, ","); for (i = 1; i <= n; i++) { p = parts[i]; gsub(/[ \t\r\n]/, "", p); if (p == "") continue; if (index(p, "-")) { split(p, r, "-"); a = r[1] + 0; b = r[2] + 0 } else { a = p + 0; b = a } for (k = a; k <= b; k++) s[k] = 1 } } END { for (k = lo; k <= hi; k++) { if (op == "add") s[k] = 1; else delete s[k] } out = ""; k = 0; while (k <= 65535) { if (k in s) { st = k; while ((k + 1) in s) k++; out = out (out == "" ? "" : ",") (st == k ? st : st "-" k) } k++ } print out }"#;
+
+/// Shell that sets `cur` to the ports the server reserves now and `new` to them with the capture proxy's range added or
+/// taken out (`op`): a server that reserves ports for other software keeps every one of them.
+fn reserved_union(op: &str) -> String {
+    let (lo, hi) = (
+        atlas_host::crew::spawn::layout::GUARD_PORTS.start(),
+        atlas_host::crew::spawn::layout::GUARD_PORTS.end(),
+    );
+    format!(
+        "cur=$(cat {RESERVED_PROC} 2>/dev/null || true); new=$(printf '%s\\n' \"$cur\" | awk -v op={op} -v lo={lo} -v hi={hi} '{RESERVED_AWK}')"
+    )
+}
+
+/// Shell that keeps the capture proxy's ports out of the ephemeral range, now and after a reboot, **without dropping the
+/// ports the server already reserves**: the file holds what the kernel reserves now plus the proxy's range (deduplicated,
+/// ranges merged), and the same value is applied at once. Applying is best effort (a container cannot write the kernel's
+/// settings) and says so when it fails.
+pub fn reserve_ports_step() -> String {
+    let union = reserved_union("add");
+    format!(
+        "{union}; sudo install -d -m 0755 /etc/sysctl.d && printf '%s\\n' '# Atlas Crew: the capture proxy listens on these loopback ports (hostd holds them), so the kernel must not give them to connections. The ports the server reserved for other software are kept here too.' \"net.ipv4.ip_local_reserved_ports = $new\" | sudo tee {PORTS_SYSCTL_FILE} >/dev/null \\
+&& {{ sudo sysctl -w \"net.ipv4.ip_local_reserved_ports=$new\" >/dev/null || echo 'could not apply net.ipv4.ip_local_reserved_ports now: it applies at the next boot' >&2; }}"
+    )
+}
+
+/// What `atlas crew uninstall` runs to give the proxy's range back to the kernel: the ports reserved now, without ours,
+/// are applied again (every other one stays), and the file that held them is removed by the caller.
+fn release_ports_step() -> String {
+    let union = reserved_union("remove");
+    format!(
+        "{union}; sudo sysctl -w \"net.ipv4.ip_local_reserved_ports=$new\" >/dev/null 2>&1 || true"
     )
 }
 
@@ -249,6 +298,12 @@ pub fn start_steps() -> Vec<String> {
     // its old unit: no cgroup delegation, no memory cap, #296). `try-restart` is a no-op for a service that
     // is not running (a fresh install: the socket starts it on the first connection); agents survive it.
     v.push(format!("sudo systemctl try-restart {SPAWN_UNIT}.service"));
+    // The same for the provisioning service, which also holds code hostd depends on (the egress rules, #693): a
+    // re-install over a running one would keep the old process until it died, and hostd would ask it for what it
+    // does not know. Nothing of a crewmate runs in it.
+    v.push(format!(
+        "sudo systemctl try-restart {PROVISION_UNIT}.service"
+    ));
     v
 }
 
@@ -274,15 +329,17 @@ sudo {INSTALL_DIR}/atlas crew-spawn --provision-user {user} {crew} \
 /// the crew user is deleted. `KillMode=process` means stopping the helper leaves the agents it
 /// started alive, so every `atlas-cm-*` user's processes are killed explicitly first.
 pub fn uninstall_script() -> String {
+    let release = release_ports_step();
     format!(
         "for u in $(getent passwd | cut -d: -f1 | grep -E '^{USER_PREFIX}[0-9a-f]{{12}}$'); do \
 sudo pkill -KILL -u \"$u\" 2>/dev/null || true; sudo userdel \"$u\" 2>/dev/null || true; done; \
 sudo systemctl stop {SPAWN_UNIT}.socket {SPAWN_UNIT}.service {PROVISION_UNIT}.socket {PROVISION_UNIT}.service {EGRESS_UNIT}.service 2>/dev/null || true; \
 sudo systemctl disable {SPAWN_UNIT}.socket {PROVISION_UNIT}.socket {EGRESS_UNIT}.service 2>/dev/null || true; \
 sudo nft delete table inet atlas_crew 2>/dev/null || true; \
+{release}; \
 sudo rm -f /etc/systemd/system/{SPAWN_UNIT}.socket /etc/systemd/system/{SPAWN_UNIT}.service \
 /etc/systemd/system/{PROVISION_UNIT}.socket /etc/systemd/system/{PROVISION_UNIT}.service \
-/etc/systemd/system/{EGRESS_UNIT}.service {EGRESS_FILE}; \
+/etc/systemd/system/{EGRESS_UNIT}.service {EGRESS_FILE} {PORTS_SYSCTL_FILE}; \
 sudo rm -rf {CM_ROOT} /etc/atlas-crew /run/atlas-crew; \
 sudo systemctl daemon-reload 2>/dev/null || true"
     )
@@ -345,14 +402,33 @@ sudo chmod -R a+rX {ENGINE_HOME}",
     ))
 }
 
-/// Shell that prints the id of every crewmate the crew user has (one per line): directories of
-/// `<home>/.atlas/crew/` (or the pre-rename `bots/`) whose name is a lowercase UUID, which is the only
-/// shape [`atlas_host::crew::spawn::validate::user_for`] accepts.
-pub fn list_crewmates_script(a: &Account) -> String {
+/// The one rule for "a crewmate of this server", used by the install (which crewmates to bring under isolation) and by
+/// uninstall (how many it is about to delete): a directory of `<home>/.atlas/crew/` (or the pre-rename `bots/`) that holds a
+/// `crewmate.json`. Not every directory there is one: the store keeps hostd's policy files in `crew/policy/`, which exists
+/// as soon as one crewmate's policy is written. Free of quotes, so it runs inside `sh -c '...'`; a name with a space is not a
+/// crewmate's (ids are UUIDs) and falls out of the test.
+fn crewmate_dirs_loop(home: &str) -> String {
     format!(
-        "for d in {h}/.atlas/crew/*/ {h}/.atlas/bots/*/; do [ -d \"$d\" ] && basename \"$d\"; done 2>/dev/null \
-| grep -E '^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$' || true",
-        h = a.home
+        "for d in {home}/.atlas/crew/*/ {home}/.atlas/bots/*/; do [ -f $d/crewmate.json ] && basename $d; done 2>/dev/null"
+    )
+}
+
+/// The only shape [`atlas_host::crew::spawn::validate::user_for`] accepts for a crewmate's id.
+const UUID_FILTER: &str =
+    "grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'";
+
+/// Shell that prints the id of every crewmate the crew user has (one per line): [`crewmate_dirs_loop`] whose name is a
+/// lowercase UUID.
+pub fn list_crewmates_script(a: &Account) -> String {
+    format!("{} | {UUID_FILTER} || true", crewmate_dirs_loop(&a.home))
+}
+
+/// Shell that prints how many crewmates the crew home `$h` holds (the same rule as [`list_crewmates_script`]). Through sudo:
+/// the crew home is private to the crew user once crewmates are isolated.
+pub fn count_crewmates_script() -> String {
+    format!(
+        "sudo -n env H=$h sh -c '{}' | {UUID_FILTER} | wc -l | tr -d ' '",
+        crewmate_dirs_loop("$H")
     )
 }
 
@@ -406,6 +482,8 @@ pub fn install_actions(a: &Account, ids: &[String], engines: &[(&str, &str)]) ->
     for (file, contents) in unit_files(a) {
         v.push(Action::Write { file, contents });
     }
+    // Before hostd starts: the capture proxy's ports are not handed out as ephemeral ones from here on.
+    v.push(Action::Run(reserve_ports_step()));
     // The firewall's directory exists before the provisioning service's first rules file.
     v.push(Action::Run(format!(
         "sudo install -d -m 0755 -o root -g root {}",
@@ -768,6 +846,7 @@ mod tests {
             "/etc/systemd/system/atlas-crew-provision.service",
             "/etc/systemd/system/atlas-crew-egress.service /etc/atlas-crew/egress.nft",
             "rm -rf /var/lib/atlas-cm",
+            "/etc/atlas-crew/egress.nft /etc/sysctl.d/60-atlas-crew-ports.conf",
         ] {
             assert!(sh.contains(want), "missing {want:?}");
         }
@@ -828,6 +907,16 @@ mod tests {
             socket < service,
             "the socket first: the new helper inherits it"
         );
+        // #693: the provisioning service too, or hostd asks an old one for egress rules it has never heard of.
+        let prov_socket = steps
+            .iter()
+            .position(|s| s.ends_with("restart atlas-crew-provision.socket"))
+            .unwrap();
+        let prov = steps
+            .iter()
+            .position(|s| s.ends_with("try-restart atlas-crew-provision.service"))
+            .expect("a running provisioning service must pick up the new binary");
+        assert!(prov_socket < prov);
         // Everything is enabled before anything is restarted.
         let last_enable = steps.iter().rposition(|s| s.contains(" enable ")).unwrap();
         let first_restart = steps.iter().position(|s| s.contains(" restart ")).unwrap();
@@ -872,7 +961,7 @@ mod tests {
             "ProtectSystem=strict\n",
             "ReadWritePaths=/etc /var/lib/atlas-cm /var/log /run\n",
             "ProtectHome=yes\n",
-            "RestrictAddressFamilies=AF_UNIX AF_NETLINK\n",
+            "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n",
             "NoNewPrivileges=yes\n",
         ] {
             assert!(u.contains(want), "missing {want:?}");
@@ -1095,6 +1184,78 @@ mod tests {
         assert!(list_crewmates_script(&old).contains("/var/lib/atlas-bot/.atlas/crew/*/"));
     }
 
+    /// A crew home with two crewmates and the store's `policy/` folder (hostd's policy files: it exists once a crewmate's
+    /// policy is written), a pre-rename `bots/` crewmate, a folder that is not a crewmate's and a crewmate directory without
+    /// its definition.
+    #[cfg(unix)]
+    fn crew_home() -> tempfile::TempDir {
+        let home = tempfile::tempdir().unwrap();
+        let crew = home.path().join(".atlas/crew");
+        for id in [ID, "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"] {
+            std::fs::create_dir_all(crew.join(id)).unwrap();
+            std::fs::write(crew.join(id).join("crewmate.json"), "{}").unwrap();
+        }
+        std::fs::create_dir_all(crew.join("policy/crewmates")).unwrap();
+        std::fs::write(
+            crew.join("policy/crewmates").join(format!("{ID}.json")),
+            "{}",
+        )
+        .unwrap();
+        std::fs::create_dir_all(crew.join("not-a-crewmate")).unwrap();
+        std::fs::write(crew.join("not-a-crewmate/crewmate.json"), "{}").unwrap();
+        std::fs::create_dir_all(crew.join("11111111-2222-4333-8444-555555555555")).unwrap();
+        home
+    }
+
+    // Before: uninstall counted every directory of `crew/`, so a server whose crewmates had a policy written told the person
+    // "3 crewmates" about two (the `policy/` folder is hostd's, not a crewmate's), while the install listed two.
+    #[cfg(unix)]
+    #[test]
+    fn the_crewmates_of_a_home_are_the_directories_that_hold_a_definition_not_the_stores_policy_folder()
+     {
+        let home = crew_home();
+        let mut a = acct();
+        a.home = home.path().display().to_string();
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(list_crewmates_script(&a))
+            .output()
+            .unwrap();
+        let mut ids: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        ids.sort();
+        assert_eq!(ids, ["0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", ID], "{ids:?}");
+    }
+
+    // The same rule counts for uninstall (the inventory), through sudo: a `sudo` that only runs its command stands in.
+    #[cfg(unix)]
+    #[test]
+    fn uninstall_counts_the_same_crewmates_the_install_lists() {
+        let home = crew_home();
+        let bin = tempfile::tempdir().unwrap();
+        let sudo = bin.path().join("sudo");
+        std::fs::write(&sudo, "#!/bin/sh\nshift\nexec \"$@\"\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let path = format!(
+            "{}:{}",
+            bin.path().display(),
+            std::env::var("PATH").unwrap()
+        );
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(count_crewmates_script())
+            .env("h", home.path())
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "2");
+    }
+
     const ID: &str = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";
 
     // Nothing is deleted by a migration: the old checkout is renamed, memory is moved by hostd. `mv -T`: the target
@@ -1176,6 +1337,40 @@ mod tests {
         );
         // The rules directory exists before the provisioning service's first write.
         assert!(pos(&run("install -d -m 0755 -o root -g root /etc/atlas-crew")) < reload);
+    }
+
+    // Before: 47640-47671 sat inside the kernel's ephemeral range, so any loopback connection could be handed one of the
+    // capture proxy's ports as its own, and hostd could not bind it (every capture then failed until a restart).
+    #[test]
+    fn the_install_keeps_the_proxy_ports_out_of_the_ephemeral_range_before_hostd_starts() {
+        let acts = install_actions(&acct(), &[], &[]);
+        let at = acts
+            .iter()
+            .position(|a| matches!(a, Action::Run(s) if s.contains("-v lo=47640 -v hi=47671")))
+            .expect("no step reserves the proxy ports");
+        let Action::Run(sh) = &acts[at] else {
+            unreachable!()
+        };
+        assert!(
+            sh.contains("sudo tee /etc/sysctl.d/60-atlas-crew-ports.conf"),
+            "{sh}"
+        );
+        assert!(
+            sh.contains("sudo sysctl -w \"net.ipv4.ip_local_reserved_ports=$new\""),
+            "applied at once: {sh}"
+        );
+        // What the server reserves already is read first and kept: the step adds to it, never replaces it.
+        assert!(
+            sh.contains("cat /proc/sys/net/ipv4/ip_local_reserved_ports") && sh.contains("op=add"),
+            "{sh}"
+        );
+        let restart = acts
+            .iter()
+            .position(
+                |a| matches!(a, Action::Run(s) if s.ends_with("restart atlas-crew-spawn.socket")),
+            )
+            .unwrap();
+        assert!(at < restart);
     }
 
     #[test]

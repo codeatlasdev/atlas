@@ -36,6 +36,7 @@ pub(crate) mod audit;
 pub(crate) mod budget;
 pub mod capture;
 pub(crate) mod claims;
+pub(crate) mod egress;
 pub(crate) mod engine;
 pub(crate) mod engine_login;
 pub(crate) mod events;
@@ -178,6 +179,8 @@ pub(crate) async fn handle_coded(
             budget,
             allow_unattended_engines,
             grant_ttl_minutes,
+            egress,
+            capture_sandbox,
         } => handlers::policy::set(
             hub,
             scope,
@@ -188,6 +191,8 @@ pub(crate) async fn handle_coded(
                 budget,
                 allow_unattended_engines,
                 grant_ttl_minutes,
+                egress,
+                capture_sandbox,
             },
             origin,
         ),

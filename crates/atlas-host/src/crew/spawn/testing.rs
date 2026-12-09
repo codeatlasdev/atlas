@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::client::Client;
+use super::egress::{self, Applied, Spec, tests::FakeResolver};
 use super::exec::Ids;
 use super::layout::Setup;
 use super::provision::{Host, PlanCfg, Service, Who};
@@ -33,6 +34,31 @@ pub struct TreeHost {
     users: parking_lot::Mutex<std::collections::BTreeSet<String>>,
     /// Make the next `useradd` fail with this text (a full uid range, say).
     pub fail_useradd: Arc<parking_lot::Mutex<Option<String>>>,
+    /// Where the names of `deny_hosts` get their addresses: the test sets them (and takes them away).
+    pub resolver: Arc<FakeResolver>,
+    /// What each user's egress last came to, as the real service keeps it.
+    pub applied: Arc<parking_lot::Mutex<std::collections::BTreeMap<String, (Spec, Applied)>>>,
+    /// The next `set_egress` says it arrived (`.0`) and waits for a message on `.1` before it applies: a slow service, held
+    /// at a barrier a test controls.
+    pub hold_set_egress: Hold,
+}
+
+/// See [`TreeHost::hold_set_egress`].
+pub type Hold =
+    Arc<parking_lot::Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>>;
+
+impl TreeHost {
+    /// A host whose `users` exist, for a test of the service's egress requests.
+    pub fn for_egress_test(users: &[&str]) -> Self {
+        Self {
+            log: Default::default(),
+            users: parking_lot::Mutex::new(users.iter().map(|u| u.to_string()).collect()),
+            fail_useradd: Default::default(),
+            resolver: Default::default(),
+            applied: Default::default(),
+            hold_set_egress: Default::default(),
+        }
+    }
 }
 
 impl Host for TreeHost {
@@ -79,6 +105,26 @@ impl Host for TreeHost {
     fn egress(&self) -> io::Result<()> {
         self.log.lock().push("egress".into());
         Ok(())
+    }
+    fn set_egress(&self, user: &str, spec: &Spec) -> io::Result<Applied> {
+        spec.check()
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        if !self.user_exists(user) {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{user} does not exist"),
+            ));
+        }
+        let hold = self.hold_set_egress.lock().take();
+        if let Some((arrived, release)) = hold {
+            let _ = arrived.send(());
+            let _ = release.recv();
+        }
+        self.log.lock().push(format!("set_egress {user}"));
+        let mut all = self.applied.lock();
+        let applied = egress::resolve(spec, &*self.resolver, all.get(user).map(|(_, a)| a));
+        all.insert(user.to_string(), (spec.clone(), applied.clone()));
+        Ok(applied)
     }
 }
 
@@ -141,12 +187,24 @@ pub struct Rig {
     /// What the provisioning service ran.
     pub prov_log: Arc<parking_lot::Mutex<Vec<String>>>,
     pub fail_useradd: Arc<parking_lot::Mutex<Option<String>>>,
+    /// The names the provisioning service resolves for `deny_hosts`.
+    pub resolver: Arc<FakeResolver>,
+    /// What each crewmate's egress last came to.
+    pub egress: Arc<parking_lot::Mutex<std::collections::BTreeMap<String, (Spec, Applied)>>>,
+    /// Holds the provisioning service's next egress request (see [`TreeHost::hold_set_egress`]).
+    pub hold_set_egress: Hold,
     root: String,
+    capture: String,
     spawn_sock: PathBuf,
     prov_sock: PathBuf,
 }
 
 impl Rig {
+    /// Where the rig's capture runtime lives (the helper lets `node` run `runner.mjs` from here only).
+    pub fn capture_dir(&self) -> PathBuf {
+        PathBuf::from(&self.capture)
+    }
+
     /// The checkout of the fixed crewmate [`ID`] (exists after [`Rig::provision`]).
     pub fn work(&self) -> PathBuf {
         self.cm.join("work")
@@ -166,6 +224,7 @@ impl Rig {
             provision_socket: self.prov_sock.clone(),
             root: self.root.clone(),
             hook_port: 0,
+            capture_dir: self.capture_dir(),
         }
     }
 
@@ -199,9 +258,11 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
     let engines = dir.path().join("engines");
     let cm = dir.path().join("cm/3f2a9c1e5b7d");
     std::fs::create_dir_all(&engines).unwrap();
+    let capture = dir.path().join("capture").to_string_lossy().into_owned();
     let server = Server::new(Config {
         crew_uid: atlas_core::sys::euid(),
         cm_root: dir.path().join("cm").to_string_lossy().into(),
+        capture_dir: capture.clone(),
         engines: vec![engines.to_string_lossy().into()],
         resolve: me,
         memory: Arc::new(memory),
@@ -217,10 +278,16 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
     // The provisioning service: the real service loop over a tree host.
     let log = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let fail_useradd = Arc::new(parking_lot::Mutex::new(None));
+    let resolver = Arc::new(FakeResolver::default());
+    let applied = Arc::new(parking_lot::Mutex::new(Default::default()));
+    let hold_set_egress = Hold::default();
     let host = TreeHost {
         log: log.clone(),
         users: Default::default(),
         fail_useradd: fail_useradd.clone(),
+        resolver: resolver.clone(),
+        applied: applied.clone(),
+        hold_set_egress: hold_set_egress.clone(),
     };
     let prov = Service::new(
         PlanCfg {
@@ -242,7 +309,11 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
         engines,
         prov_log: log,
         fail_useradd,
+        resolver,
+        egress: applied,
+        hold_set_egress,
         root,
+        capture: capture.clone(),
         spawn_sock: sock,
         prov_sock,
         _dir: dir,

@@ -184,6 +184,8 @@
       "optional": [
         "allow_unattended_engines",
         "budget",
+        "capture_sandbox",
+        "egress",
         "grant_ttl_minutes",
         "id",
         "notify",

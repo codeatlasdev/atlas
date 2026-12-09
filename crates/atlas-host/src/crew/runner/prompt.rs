@@ -158,6 +158,21 @@ async fn prepare_work_dir(
         if own_tree {
             work = project::tasks_dir(&hub.crew.dir, &crewmate.id, iso.as_ref()).join(&task.id);
         }
+        // A crewmate whose network has no SSH cannot clone or push an SSH remote: say so before git waits on a refused connection.
+        if let ProjectRef::Git { url, .. } = proj
+            && iso.is_some()
+            && let Some(why) = crate::crew::egress::ssh_project_refusal(
+                &crewmate.name,
+                url,
+                &crate::crew::egress::spec_for(
+                    hub,
+                    crewmate,
+                    task.origin() != crate::crew::policy::Origin::Owner,
+                ),
+            )
+        {
+            return Err(why);
+        }
         if let ProjectRef::Git { url, .. } = proj
             && !crate::crew::spawn::layout::has_checkout(&work)
         {

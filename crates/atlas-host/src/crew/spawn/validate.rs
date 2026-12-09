@@ -135,17 +135,17 @@ fn clip(s: &str) -> String {
 
 /// Check a whole request. `body_len` is the size of the JSON it arrived in.
 pub fn check(req: &Request, body_len: usize) -> Result<(), Refused> {
-    check_in(CM_ROOT, req, body_len)
+    check_in(CM_ROOT, super::layout::CAPTURE_DIR, req, body_len)
 }
 
-/// [`check`] with the crewmates' parent directory given (the helper validates against the root it
-/// was configured with, the same one `exec` re-checks).
-pub fn check_in(root: &str, req: &Request, body_len: usize) -> Result<(), Refused> {
+/// [`check`] with the crewmates' parent directory and the capture runtime's given (the helper validates against the
+/// ones it was configured with, the same `exec` re-checks).
+pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Result<(), Refused> {
     if body_len > MAX_MESSAGE {
         return Err(Refused::TooLarge);
     }
     match req {
-        Request::Spawn(s) => check_spawn_in(root, s),
+        Request::Spawn(s) => check_spawn_in(root, capture, s),
         Request::Signal { sig, .. } => SIGNALS
             .contains(sig)
             .then_some(())
@@ -157,19 +157,21 @@ pub fn check_in(root: &str, req: &Request, body_len: usize) -> Result<(), Refuse
         Request::Wait { .. }
         | Request::Cwd { .. }
         | Request::MemoryCap
+        | Request::Version
         | Request::SetMemoryCap { .. } => Ok(()),
     }
 }
 
 /// The rules for one spawn request (also what [`check`] runs for `Request::Spawn`).
 pub fn check_spawn(s: &SpawnReq) -> Result<(), Refused> {
-    check_spawn_in(CM_ROOT, s)
+    check_spawn_in(CM_ROOT, super::layout::CAPTURE_DIR, s)
 }
 
-/// [`check_spawn`] with the crewmates' parent directory given.
-pub fn check_spawn_in(root: &str, s: &SpawnReq) -> Result<(), Refused> {
+/// [`check_spawn`] with the crewmates' parent directory and the capture runtime's given.
+pub fn check_spawn_in(root: &str, capture: &str, s: &SpawnReq) -> Result<(), Refused> {
     let dir = dir_in(root, &s.user)?;
-    check_argv(&s.argv)?;
+    check_argv(&s.argv, capture)?;
+    check_runner_env(s, capture)?;
     check_cwd(&s.cwd, &dir)?;
     check_env(s)?;
     if s.cols == 0 || s.rows == 0 || s.cols > MAX_DIM || s.rows > MAX_DIM {
@@ -263,9 +265,32 @@ fn check_branch(user: &str, args: &[String]) -> Result<(), Refused> {
     }
 }
 
-fn check_argv(argv: &[String]) -> Result<(), Refused> {
+/// The argv of a capture: `node` and the runner of the capture runtime, nothing else. Node is a general program, so it
+/// is never accepted with any other script or option: the runner is the one script of a directory the crewmate
+/// cannot change (`layout::CAPTURE_DIR`), and what it does as the crewmate is what its browser does, in the crewmate's
+/// cgroup and chain.
+fn is_capture_runner(argv: &[String], capture: &str) -> bool {
+    matches!(argv, [node, script] if node == "node" && *script == format!("{capture}/runner.mjs"))
+}
+
+/// The capture runner gets one variable from hostd, where the browsers are, and exactly that: `NODE_OPTIONS`, `NODE_PATH`,
+/// `HTTPS_PROXY` and the like change what `node` loads or where it connects, and the request's env is the caller's text.
+fn check_runner_env(s: &SpawnReq, capture: &str) -> Result<(), Refused> {
+    if !is_capture_runner(&s.argv, capture) {
+        return Ok(());
+    }
+    let browsers = format!("{capture}/browsers");
+    for (k, v) in &s.env {
+        if k != "PLAYWRIGHT_BROWSERS_PATH" || *v != browsers {
+            return Err(Refused::BadEnv(clip(k)));
+        }
+    }
+    Ok(())
+}
+
+fn check_argv(argv: &[String], capture: &str) -> Result<(), Refused> {
     let bin = argv.first().ok_or(Refused::BadArg("empty"))?;
-    if !is_engine_binary(bin) {
+    if !is_engine_binary(bin) && !is_capture_runner(argv, capture) {
         return Err(Refused::BadBinary(clip(bin)));
     }
     if argv.len() > MAX_ARGS {
@@ -635,6 +660,81 @@ mod tests {
             );
         }
         assert_eq!(refused(|s| s.argv.clear()), Refused::BadArg("empty"));
+    }
+
+    // #693: the one program besides an engine the helper starts is the capture runner, as exactly `node <runtime>/runner.mjs`:
+    // node alone is a general program, so no other script, no extra argument and no option reaches it.
+    #[test]
+    fn node_runs_the_capture_runner_and_nothing_else() {
+        let ask = |argv: &[&str]| {
+            let mut s = spawn();
+            s.argv = argv.iter().map(|a| a.to_string()).collect();
+            check(&Request::Spawn(s), 100)
+        };
+        let runner = format!("{}/runner.mjs", crate::crew::spawn::layout::CAPTURE_DIR);
+        assert_eq!(ask(&["node", &runner]), Ok(()));
+        for bad in [
+            vec!["node"],
+            vec!["node", "-e", "process.exit(0)"],
+            vec!["node", "/tmp/x.mjs"],
+            vec!["node", "runner.mjs"],
+            vec!["node", "/usr/local/lib/atlas-crew/capture/../runner.mjs"],
+            vec!["node", &runner, "--inspect"],
+            vec!["node", "--eval", "1", &runner],
+            vec!["/usr/bin/node", &runner],
+            vec!["nodejs", &runner],
+        ] {
+            assert!(
+                matches!(ask(&bad), Err(Refused::BadBinary(_))),
+                "{bad:?}: {:?}",
+                ask(&bad)
+            );
+        }
+        // Another runtime directory is another server's: a helper configured for one accepts only that one.
+        let mut s = spawn();
+        s.argv = vec!["node".into(), "/srv/capture/runner.mjs".into()];
+        assert_eq!(check_spawn_in(CM_ROOT, "/srv/capture", &s), Ok(()));
+        assert!(check_spawn_in(CM_ROOT, "/usr/local/lib/atlas-crew/capture", &s).is_err());
+    }
+
+    // F5: the runner may have PLAYWRIGHT_BROWSERS_PATH, equal to <capture>/browsers, and no other variable; an engine keeps
+    // the env it had.
+    #[test]
+    fn the_capture_runner_gets_no_environment_but_the_browsers_path() {
+        let capture = crate::crew::spawn::layout::CAPTURE_DIR;
+        let runner = |env: &[(&str, &str)]| {
+            let mut s = spawn();
+            s.argv = vec!["node".into(), format!("{capture}/runner.mjs")];
+            s.env = env
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            check(&Request::Spawn(s), 100)
+        };
+        let browsers = format!("{capture}/browsers");
+        assert_eq!(runner(&[]), Ok(()));
+        assert_eq!(runner(&[("PLAYWRIGHT_BROWSERS_PATH", &browsers)]), Ok(()));
+        for bad in [
+            vec![("NODE_OPTIONS", "--require /tmp/x.js")],
+            vec![("NODE_PATH", "/tmp")],
+            vec![("HTTPS_PROXY", "http://evil")],
+            vec![("PLAYWRIGHT_BROWSERS_PATH", "/tmp/browsers")],
+            vec![
+                ("PLAYWRIGHT_BROWSERS_PATH", browsers.as_str()),
+                ("NODE_OPTIONS", "x"),
+            ],
+            vec![("PLAYWRIGHT_BROWSERS_PATH", "0")],
+        ] {
+            assert!(
+                matches!(runner(&bad), Err(Refused::BadEnv(_))),
+                "{bad:?}: {:?}",
+                runner(&bad)
+            );
+        }
+        // An engine is not the runner: its env (the crewmate's secrets, hostd's ATLAS_*) is checked as it always was.
+        let mut s = spawn();
+        s.env.insert("NODE_OPTIONS".into(), "x".into());
+        assert_eq!(check(&Request::Spawn(s), 100), Ok(()));
     }
 
     #[test]

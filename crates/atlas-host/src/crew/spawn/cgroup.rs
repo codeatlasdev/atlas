@@ -786,6 +786,7 @@ mod tests {
         let cfg = Config {
             crew_uid: 0,
             cm_root: path(&root),
+            capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
             engines: vec![],
             resolve: as_nobody,
             memory: std::sync::Arc::new(Memory::On(pool)),
@@ -875,6 +876,7 @@ mod tests {
             let w = Where {
                 engines: &[engines_s.as_str(), "/usr/bin", "/bin"],
                 cm_root: &root,
+                capture: crate::crew::spawn::layout::CAPTURE_DIR,
             };
             let req = SpawnReq {
                 user: user.into(),

@@ -20,6 +20,9 @@
 //!
 //! * `version`: `1`. A file with any other version is unreadable to this hostd (it fails closed, see the module
 //!   docs of [`super`]), so a newer file never runs under a hostd that would misread it.
+//! * `egress`: a crewmate's file only: what its processes may reach on the network (`ssh`, `deny_hosts`, `allow_ports`),
+//!   documented in [`super::egress`].
+//! * `capture_sandbox`: the crew's file only: `required` or `preferred` (the default). See [`CaptureSandbox`].
 //! * `notify`: who hears what, read from the crew's file only (`crew.json`); the section is described in
 //!   [`crate::crew::notify::policy`]. Left out, every default applies.
 //! * `budget`: what a crewmate may spend, read from the crew's file and from a crewmate's (the narrower of each
@@ -218,7 +221,7 @@ pub(crate) struct Rule {
     pub class: Option<crate::crew::journal::Class>,
 }
 
-/// A policy file: `{version, rules, notify?, budget?, allow_unattended_engines?, grant_ttl_minutes?}`.
+/// A policy file: `{version, rules, egress?, capture_sandbox?, notify?, budget?, allow_unattended_engines?, grant_ttl_minutes?}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct File {
@@ -226,6 +229,13 @@ pub(crate) struct File {
     pub version: u32,
     #[serde(default)]
     pub rules: Vec<Rule>,
+    /// What the crewmate may reach on the network (a crewmate's own file only, see [`super::egress`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub egress: Option<super::egress::Egress>,
+    /// The crew's file only: `required` refuses a capture whose Chromium could not start in its own sandbox; `preferred`
+    /// (or left out) lets it run without and says so in the audit (`capture_sandbox`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture_sandbox: Option<CaptureSandbox>,
     /// Who hears what (`crew::notify`): read from the crew's file only. Absent: the defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify: Option<crate::crew::notify::policy::Policy>,
@@ -242,6 +252,14 @@ pub(crate) struct File {
     /// file only. Absent: [`crate::crew::approval_records::TTL_DEFAULT_MIN`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grant_ttl_minutes: Option<u32>,
+}
+
+/// `capture_sandbox` of the crew's policy file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CaptureSandbox {
+    Required,
+    Preferred,
 }
 
 /// The shortest and longest time to live of a task grant, in minutes.
@@ -267,6 +285,8 @@ impl File {
         Self {
             version: VERSION,
             rules,
+            egress: None,
+            capture_sandbox: None,
             notify: None,
             budget: None,
             allow_unattended_engines: false,
@@ -298,6 +318,9 @@ impl File {
         }
         if self.rules.len() > MAX_RULES {
             return Err(format!("a file holds at most {MAX_RULES} rules"));
+        }
+        if let Some(e) = &self.egress {
+            e.check()?;
         }
         let mut seen = std::collections::HashSet::new();
         for (i, r) in self.rules.iter().enumerate() {

@@ -234,6 +234,14 @@
       ],
       "required": []
     },
+    "crew_sync": {
+      "optional": [
+        "limit",
+        "since",
+        "watch"
+      ],
+      "required": []
+    },
     "crew_telegram_link": {
       "optional": [],
       "required": []
@@ -247,6 +255,16 @@
     "crew_telegram_status": {
       "optional": [],
       "required": []
+    },
+    "crew_text_since": {
+      "optional": [
+        "message",
+        "offset"
+      ],
+      "required": [
+        "id",
+        "task"
+      ]
     },
     "crew_voice_set": {
       "optional": [

@@ -389,6 +389,25 @@ mod tests {
         )
         .to_string();
         assert_eq!(crate::mobile::line_scope(&line), Some(Scope::Read));
+        // The reply as it is written, the order to read again and the numbered slim task (R12): reads, and the first
+        // two only for a connection that asked.
+        let text = super::text("c1", "t1", "m1", 0, "hello", 1, false, false).to_string();
+        assert_eq!(crate::mobile::line_scope(&text), Some(Scope::Read));
+        assert_eq!(
+            super::push_cap("crew_text"),
+            Some(crate::protocol::PUSH_STREAM)
+        );
+        let resync = super::resync("slow_client", None);
+        assert_eq!(crate::mobile::line_scope(&resync), Some(Scope::Read));
+        assert_eq!(
+            super::push_cap("crew_resync"),
+            Some(crate::protocol::PUSH_SYNC)
+        );
+        let t = crate::crew::Task::new("t", "p");
+        assert_eq!(
+            crate::mobile::line_scope(&super::task_slim("c1", &t, 3)),
+            Some(Scope::Read)
+        );
         // A phone's relay wraps a crew server's push: the scope of the push inside decides.
         let wrapped = serde_json::json!({"ev": "crew_event", "server": "h", "event": serde_json::from_str::<Value>(&super::attention(2)).unwrap()});
         assert_eq!(

@@ -662,6 +662,31 @@ async fn a_read_phone_gets_run_events_once_it_asks_and_never_the_held_call() {
     // `crew_attention` is a read, too, and says only which call waits, never what it is.
     let r = phone.call("crew_attention", json!({})).await.unwrap();
     assert_eq!(r["ok"], true, "{r}");
+
+    // The reply as it is written and the cursor (R12, #709) are reads: a phone that may only read asks for both pushes
+    // and for both commands.
+    let r = phone
+        .call(
+            "push_wants",
+            json!({"caps": [CAP, "crew_stream", "crew_sync", "unknown_cap"]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(
+        r["data"]["caps"],
+        json!(["crew_run_events", "crew_stream", "crew_sync"]),
+        "the ones hostd knows, and no other: {r}"
+    );
+    let r = phone.call("crew_sync", json!({})).await.unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["data"]["state"], "snapshot", "{r}");
+    let r = phone
+        .call("crew_text_since", json!({"id": rig.id, "task": "t1"}))
+        .await
+        .unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["data"]["settled"], false, "{r}");
 }
 
 /// A fake omp that parks its task on a `choose` card when the prompt says "pick one", and, given an answer,

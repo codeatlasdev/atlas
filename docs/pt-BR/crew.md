@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "6918d7973a26d53857a125696ccef0025b48317c"
+source_sha: "0177581e1bf6a6a7239de17659d989fe70761dc7"
 translation: machine
 ---
 
@@ -418,7 +418,7 @@ Um campo omitido é sem limite; `0`, número negativo e mais de 24 horas de temp
 
 `crewmate_budget_raise {id, command_id?}` faz o mesmo sem card (o crewmate aparece como `over_budget` e o Desktop e o Mobile oferecem o botão, que é o caminho para um início automático descartado); responde `{raised: [{limit, from, to}]}` (`[]` quando nenhum limite está esgotado). Uma tarefa parada num card também continua quando a política aumenta o limite dela. Um card espera como qualquer outro: uma tarefa que ninguém responde por duas horas termina `failed`.
 
-**Um aviso por dia.** O dono ouve que um crewmate está no limite uma vez por crewmate por dia, pela [política de notificações](#política-de-notificações) (categoria `budget`, uma decisão, nunca retida pelo horário silencioso; texto no Telegram, push do tipo `budget`): a primeira parada do dia de um crewmate, seja um início descartado, uma tarefa parada ou o turno que esgotou o limite. O card de orçamento não é anunciado também como card parado. Paradas seguintes no mesmo dia, depois de um aumento, não dizem mais nada.
+**Um aviso por dia.** O dono ouve que um crewmate está no limite uma vez por crewmate por dia, pela [política de notificações](#política-de-notificações) (categoria `budget`, uma decisão, nunca retida pelo horário silencioso; texto no Telegram, push do tipo `budget`): a primeira parada do dia de um crewmate, seja um início descartado, uma tarefa parada ou o turno que esgotou o limite. O card de orçamento não é anunciado também como card parado. Paradas seguintes no mesmo dia, depois de um aumento, não dizem mais nada. No Telegram o aviso traz botões: **Aumentar por hoje** e, quando uma tarefa está parada no card, **Interromper tarefa** (callback data `b:<tarefa>:r|s`, ou `c:<crewmate>:r` para um aviso sem tarefa parada). O toque passa pelo mesmo código do card do app (`crewmate_action_answer` / o aumento de `crewmate_budget_raise`) com o chat vinculado como ator (`telegram:<id do chat>` no `device` do `actor` da auditoria); um chat não vinculado não muda nada.
 
 **Os contadores.** Os tokens e o custo de hoje são reconstruídos do `usage.jsonl` (e as tarefas do log de tarefas) na primeira vez que um crewmate é consultado depois que o hostd sobe e quando o dia muda, e depois atualizados a cada turno, então um reinício não esquece nada. O `crewmate_list` traz `budget` para um crewmate com algum limite: `{day, limits, used: {tokens, usd, tasks}, raised: {tokens, usd, tasks}, over: [limit], usd_reported}` (`usd_reported`: o engine informa custo, então `usd_per_day` pode pará-lo).
 

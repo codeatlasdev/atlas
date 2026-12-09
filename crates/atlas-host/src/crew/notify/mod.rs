@@ -391,6 +391,22 @@ fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
             CardBody::Reasons(std::slice::from_ref(reason)),
             CardButtons::OverrideRetry,
         ),
+        // A budget notice carries its answers: Raise for today (and Stop, for a task that is parked).
+        Body::Budget { .. } => {
+            if let Some(t) = text::single(tg.lang(), r) {
+                tg.send_card(
+                    &r.crewmate,
+                    &r.crewmate_id,
+                    &r.task_id,
+                    CardBody::Text(&t),
+                    if r.task_id.is_empty() {
+                        CardButtons::BudgetCrewmate
+                    } else {
+                        CardButtons::BudgetTask
+                    },
+                );
+            }
+        }
         Body::Card(TaskAction::UnattendedEngine { engine, .. }) => tg.send_card(
             &r.crewmate,
             &r.crewmate_id,

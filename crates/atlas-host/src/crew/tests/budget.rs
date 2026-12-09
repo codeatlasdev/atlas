@@ -1145,3 +1145,86 @@ async fn the_budget_payloads_the_clients_read_are_real() {
     }
     r.client.call("shutdown", json!({})).await.ok();
 }
+
+// ── Telegram ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+impl Rig {
+    /// The owner taps `data` under a message of the bot, in the linked chat (42).
+    async fn tap(&self, data: &str) {
+        self.hub
+            .crew
+            .telegram
+            .handle_update(&json!({"callback_query": {
+                "message": {"chat": {"id": 42}, "message_id": 7}, "data": data}}))
+            .await;
+    }
+}
+
+// An owner who lives in Telegram gets the notice; its Raise button must do what the card does in the app: the task
+// goes on, and the audit names the chat that raised.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tap_on_raise_in_telegram_resumes_the_parked_task_and_the_audit_names_the_chat() {
+    let r = Rig::new(ok_engine).await;
+    let id = r.engine_crewmate("claude").await;
+    r.limit(&id, json!({"tasks_per_day": 1})).await;
+    let first = r.task(&id).await;
+    r.done(&id, &first).await;
+    let second = r.task(&id).await;
+    r.parked(&id, &second).await;
+
+    r.tap(&format!("b:{second}:r")).await;
+    r.done(&id, &second).await;
+    let raised = r.audit(&id, "budget_raised").await;
+    assert_eq!(raised.len(), 1, "{raised:?}");
+    assert_eq!(raised[0]["actor"]["kind"], "person");
+    assert_eq!(raised[0]["actor"]["device"], "telegram:42", "{raised:?}");
+    assert_eq!(
+        raised[0]["limits"],
+        json!([{"limit": "tasks_per_day", "from": 1.0, "to": 2.0}])
+    );
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tap_on_stop_in_telegram_stops_the_task_and_a_chat_that_is_not_linked_changes_nothing() {
+    let r = Rig::new(ok_engine).await;
+    let id = r.engine_crewmate("claude").await;
+    r.limit(&id, json!({"tasks_per_day": 1})).await;
+    let first = r.task(&id).await;
+    r.done(&id, &first).await;
+    let second = r.task(&id).await;
+    r.parked(&id, &second).await;
+
+    // A chat nobody linked cannot spend or stop the crew's work.
+    r.hub
+        .crew
+        .telegram
+        .handle_update(&json!({"callback_query": {
+            "message": {"chat": {"id": 999}, "message_id": 7}, "data": format!("b:{second}:s")}}))
+        .await;
+    assert_eq!(r.parked(&id, &second).await["action"]["kind"], "budget");
+
+    r.tap(&format!("b:{second}:s")).await;
+    let t = r.ended(&id, &second).await;
+    assert_eq!(
+        (t["state"].as_str(), t["error_code"].as_str()),
+        (Some("cancelled"), Some("crew.budget.stopped"))
+    );
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// A budget notice that has no task parked (a skipped start) can still be raised from Telegram.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tap_on_raise_for_a_crewmate_with_no_parked_task_raises_its_limits() {
+    let r = Rig::new(ok_engine).await;
+    let id = r.engine_crewmate("claude").await;
+    r.limit(&id, json!({"tasks_per_day": 1})).await;
+    let first = r.task(&id).await;
+    r.done(&id, &first).await;
+    r.tap(&format!("c:{id}:r")).await;
+    let raised = r.audit(&id, "budget_raised").await;
+    assert_eq!(raised[0]["actor"]["device"], "telegram:42", "{raised:?}");
+    let second = r.task(&id).await;
+    r.done(&id, &second).await;
+    r.client.call("shutdown", json!({})).await.ok();
+}

@@ -4,6 +4,9 @@
 	"crew_telegram_approval_prompt": "*{name}* quer executar `{tool}`\n```\n{input}\n```",
 	"crew_telegram_approval_stale": "Esta aprovação não corresponde mais à chamada que está esperando. Abra o app para responder.",
 	"crew_telegram_ask": "{name} pergunta: {question}\n\nResponda no app do Atlas.",
+	"crew_telegram_budget_gone": "Nada mais espera por este orçamento.",
+	"crew_telegram_budget_raised": "Aumentado por hoje: o trabalho continua.",
+	"crew_telegram_budget_stopped": "A tarefa foi interrompida.",
 	"crew_telegram_budget_tasks": [
 		{
 			"declarations": [
@@ -52,6 +55,8 @@
 		}
 	],
 	"crew_telegram_button_allow": "Permitir",
+	"crew_telegram_button_budget_raise": "Aumentar por hoje",
+	"crew_telegram_button_budget_stop": "Interromper tarefa",
 	"crew_telegram_button_deny": "Negar",
 	"crew_telegram_button_override": "Aceitar mesmo assim",
 	"crew_telegram_button_retry": "Tentar novamente com os motivos",

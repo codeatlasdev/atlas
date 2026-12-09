@@ -782,3 +782,27 @@ async fn codex_reports_commands_patches_and_mcp_calls_and_not_messages() {
         (Some(24763), Some(122), Some(24448))
     );
 }
+
+// The sample stream of OpenAI's own documentation of `codex exec --json` (https://developers.openai.com/codex/noninteractive,
+// "Sample JSON stream"), kept verbatim in `testdata/codex-docs-sample.jsonl`. It is the vendor's published output, not a run
+// recorded here (a real `codex exec --json` run on this machine ended at the account's usage limit, `turn.failed`). Its
+// `turn.completed` has no `cache_write_input_tokens`: the tokens still count, and the missing field stays absent.
+#[tokio::test]
+async fn codex_records_the_tokens_of_the_vendors_published_sample() {
+    let (out, _) = replay("codex", include_str!("testdata/codex-docs-sample.jsonl")).await;
+    let u = out.usage.expect("usage from turn.completed");
+    assert_eq!(
+        (
+            u.input_tokens,
+            u.output_tokens,
+            u.cache_read,
+            u.cache_write,
+            u.cost_usd
+        ),
+        (Some(24763), Some(122), Some(24448), None, None)
+    );
+    assert_eq!(
+        out.session.session_id.as_deref(),
+        Some("0199a213-81c0-7800-8aa1-bbab2a035a53")
+    );
+}

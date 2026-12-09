@@ -49,7 +49,7 @@ use parking_lot::Mutex;
 use serde_json::{Map, Value};
 
 pub(crate) use changes::{digest, output_digest};
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use export::head_payload;
 pub(crate) use observe::observe;
 pub(crate) use verify::LogInfo;

@@ -3,7 +3,8 @@
 // serializer (UPDATE_FIXTURES=1 cargo test -p atlas-host crewmate_audit_fixture_is_real_payload), never by hand:
 // a hand-written mock hid a snake_case field that crashed every real build (languageLabels, 1.3.0).
 import { describe, expect, test } from "bun:test";
-import fixture from "../../../__fixtures__/crewmate_audit.json" with { type: "json" };
+import fixture from "../../../../../../testdata/crew/crewmate_audit_kinds.json" with { type: "json" };
+import words from "../../../../../../testdata/crew/crew_task_words.json" with { type: "json" };
 import {
 	AUDIT_KINDS,
 	auditCopyText,
@@ -14,7 +15,6 @@ import {
 	TASK_STATE_MESSAGES,
 	taskStateLabel,
 } from "./audit.ts";
-import { rustEnumValues } from "../../panel/stateLabel.test.ts";
 
 describe("parseAudit: the real crewmate_audit reply", () => {
 	test("reads every entry of the reply, newest first as sent", () => {
@@ -239,7 +239,7 @@ describe("auditCopyText / auditKindLabel", () => {
 
 describe("task states: the values hostd records", () => {
 	test("every TaskState variant has a message, and the fixture's states are among them", () => {
-		const sent = rustEnumValues("crates/atlas-host/src/crew/store/mod.rs", "TaskState");
+		const sent = words.task_states;
 		expect(sent).toContain("waiting_action");
 		for (const s of sent)
 			expect(Object.hasOwn(TASK_STATE_MESSAGES, s), `no message for task state ${s}`).toBe(true);

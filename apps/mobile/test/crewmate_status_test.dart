@@ -2,7 +2,7 @@
 // `crewmate_list` entry and answers `crewmate_pause` / `crewmate_resume` / `crewmate_archive`; one older sends
 // none, and one newer still may send a status this build does not know. The Crew tab, a crewmate's profile and its
 // composer show the status and offer the actions only when the host lists `crewmate_status` in `info.caps`.
-// The inline JSON below stands in until the Rust serializer's fixture (`test/fixtures/crewmate_list.json`) carries
+// The inline JSON below stands in until the Rust serializer's fixture (`testdata/crew/crewmate_list.json`) carries
 // `status`; the fixture test at the end reads it once it does. The screens run against the real demo computer.
 import 'dart:async';
 import 'dart:convert';
@@ -155,7 +155,7 @@ void main() {
 
     test('the fixture the Rust serializer wrote carries a paused and an archived crewmate', () {
       final fixture = jsonDecode(
-        File('test/fixtures/crewmate_list.json').readAsStringSync(),
+        File('../../testdata/crew/crewmate_list.json').readAsStringSync(),
       ) as Map<String, dynamic>;
       final list = parseCrewList(fixture, 'x').crewmates;
       if (list.every(

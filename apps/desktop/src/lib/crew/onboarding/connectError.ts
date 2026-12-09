@@ -1,6 +1,6 @@
 /**
  * What a failure of "Add a crew server" means and what to do next. The Rust side classifies (`ConnectError` in
- * `crates/atlas-desktop/src/crew_ssh.rs`, fixture `__fixtures__/crew-connect-errors.json`); this turns the kind into
+ * `crates/atlas-desktop/src/crew_ssh.rs`, fixture `testdata/crew/crew_connect_errors.json`); this turns the kind into
  * words and into the buttons that fix it. Pure: no Svelte/Tauri, bun-testable.
  */
 import { m } from "#lib/i18n/m.ts";

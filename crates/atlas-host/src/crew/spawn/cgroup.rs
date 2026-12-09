@@ -1734,9 +1734,10 @@ mod tests {
         let tree = heavy::tree_of(Path::new("/proc"), pid);
         assert!(!tree.is_empty(), "the holder's child was not found");
         heavy::end_with(Path::new("/proc"), proved, Duration::from_millis(500));
+        let child = std::cell::RefCell::new(&mut stubborn.child);
         wait_until(
             "the stubborn holder was not killed after the grace",
-            &|| stubborn.child.try_wait().unwrap().is_some(),
+            &|| child.borrow_mut().try_wait().unwrap().is_some(),
         );
         for h in &tree {
             wait_until("a child of the holder survived", &|| {

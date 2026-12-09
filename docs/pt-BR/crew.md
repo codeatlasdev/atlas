@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "73fb502dc1cf003e052fdd03b38e76df4defd981"
+source_sha: "5eb39db29676cd26839d8a0170727788c76c8475"
 translation: machine
 ---
 
@@ -1320,7 +1320,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `delegation_rules_removed` | um crewmate foi excluído e as regras de delegação que o citam saíram (auditoria do crew) | `crewmate`, `rules` (os ids delas) |
 | `delegation_decided` | o dono respondeu a uma delegação retida, no destinatário | `task_id`, `from_crewmate`, `decision` (`allow`, `deny`), `by`, `actor` |
 | `refusal_overridden` | o dono do crew server aceitou o trabalho recusado | `task_id` |
-| `capture_sandbox` | o Chromium de uma captura iniciou sem o sandbox dele | `chromium_sandbox` (`false`), `reason`, `required` (a política do crew) |
+| `capture_sandbox` | o Chromium de uma captura iniciou sem o sandbox dele | `chromium_sandbox` (`false`), `reason`, `required` (a política do crew), `refused` (`true` quando a política exigia o sandbox e a captura foi recusada por isso) |
 | `egress_applied` | as [regras de egress](#egress-por-crewmate) de um crewmate foram gravadas e o conjunto difere do anterior (mudança de política, início de tarefa, renovação) | `ssh`, `hosts` (`{nome: [endereços]}`), `ports`, `unresolved` (nomes que não resolveram desta vez), `why` (`policy`, `task`, `refresh`) |
 | `leftover_saved` | uma tarefa começou e achou mudanças ou commits que a anterior deixou na árvore: foram commitados num branch | `task_id` (a nova tarefa), `branch` (`crew/<id do crewmate>/leftover-<id da tarefa>`), `left_by` (a tarefa que os deixou) |
 | `leftover_pruned` | uma tarefa começou e um branch de sobras não era mais mantido (30 dias e a tarefa terminada, ou além dos 50 mais recentes do crewmate): foi apagado | `task_id` (a tarefa que o deixou), `branch` |
@@ -1439,6 +1439,7 @@ O servidor é um container Ubuntu 24.04 privilegiado, com systemd como PID 1 e s
 | egress por crewmate (só root) | com dois endereços de aparência pública no loopback do servidor, um crewmate cuja política nega SSH não abre TCP 22 nem alcança um host negado (por nome), enquanto outro crewmate alcança os dois; as regras sobrevivem a um reinício do serviço de provisionamento; um gatilho automático nega SSH por padrão |
 | o proxy de captura e seus limites (só root) | uma captura do host negado e da porta 22 é recusada; pelo proxy do próprio A, um `CONNECT :22` e um CONNECT ao host negado recebem `403` enquanto um host permitido conecta; nenhum crewmate abre uma porta do proxy (47640-47671); três capturas paralelas de um crewmate rodam no máximo duas juntas |
 | o runner de captura como o crewmate (só root) | um runner de teste iniciado pelo helper roda com o uid do crewmate, não lê o `secrets.json` de outro crewmate, está na folha de memória dele, carrega a página do próprio crewmate pelo proxy e não conecta direto ao loopback; outro crewmate é recusado nesse proxy; nada fica na árvore do crewmate |
+| um Chromium de verdade (só root) | o `atlas crew browsers install` roda como o produto o roda (Node 22 na imagem, as listas do apt mantidas como em uma VPS, os browsers do Playwright em cache no CI pela versão fixada) e troca o runner de teste pelo `runner.mjs` real; depois, uma captura de uma página do servidor loopback do próprio crewmate cujo script tenta `fetch` e XHR do `secrets.json` de outro crewmate (o do crew store e o de `/var/lib/atlas-cm/<id>/`) e do `memory.md`: todo processo do Chromium roda com o uid do crewmate e a página não lê nada; um Chromium iniciado à mão como o crewmate mostra o próprio arquivo `file://` e recebe `ERR_ACCESS_DENIED` no `secrets.json` do outro. O sandbox é verificado pelo relatório da ferramenta, pelas flags `--no-sandbox` e pelo modo seccomp do renderer e, quando o kernel do Ubuntu 24.04 o recusa, o fallback é auditado uma vez como `capture_sandbox {chromium_sandbox: false}` e uma captura sob `capture_sandbox: required` falha com a mensagem da política e o ajuste do sysctl, sem screenshot e sem browser sobrando, e é auditada uma vez com `refused: true` (#948) |
 | `atlas crew export`, depois `atlas crew uninstall` | o arquivo exportado começa com `manifest.json` e contém o crewmate e o histórico dele, sem `secrets.json`; a desinstalação sem terminal e sem `--yes` recusa e não muda nada; com `--yes` ela informa o que excluiu e não deixa usuário, grupo, unit, arquivo, socket, tabela de firewall nem processo do crew server |
 
 Qualquer verificação que falhe faz o job falhar. O journal do servidor, o `hostd.log`, a lista de processos, o ruleset do `nft` e os arquivos dos crewmates são enviados como o artefato `crew-e2e-server-logs`, inclusive em caso de falha. Localmente você precisa de docker, ssh, jq e python3: `cargo build -p atlas-cli && scripts/crew-e2e.sh` (`CREW_E2E_KEEP=1` deixa o container no ar para você investigar). O teste nunca toca em `~/.ssh/config`: o ssh roda por um shim que adiciona a própria configuração e chave.

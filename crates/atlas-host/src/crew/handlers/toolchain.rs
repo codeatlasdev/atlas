@@ -25,10 +25,9 @@ pub(crate) fn status(hub: &Hub) -> Result<Value, Failure> {
     };
     let installed = toolchain::read_installed(&setup.rustup_home);
     // The shared home is `<rust dir>/rustup` beside `<rust dir>/cargo/bin`, where `sync` puts the proxies.
-    let proxies = setup
-        .rustup_home
-        .parent()
-        .is_some_and(|rust| rust.join("cargo/bin/rustup").is_file());
+    let rust_dir = setup.rustup_home.parent();
+    // tree-access: a stat of the shared Rust home, owned by the crew user; no crewmate can write it
+    let proxies = rust_dir.is_some_and(|r| r.join("cargo/bin/rustup").is_file());
     let mut seen = BTreeSet::new();
     let mut projects = vec![];
     for crewmate in store.list_crewmates() {

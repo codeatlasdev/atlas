@@ -131,3 +131,26 @@ pub(crate) fn narrow_mode(mode: Mode, task: Option<&Task>) -> Mode {
         task.run.inherited.as_ref().map_or(Mode::Ask, |i| i.mode),
     )
 }
+
+/// Whether hostd can make `inherited` bind a task of `to`: its calls go through hostd's approval (`approval::can_ask`),
+/// or the lineage is no narrower than `to` already is (bypass, and no rule that `to`'s own files lack).
+pub(crate) fn binds(hub: &Hub, to: &Crewmate, inherited: &Inherited) -> bool {
+    if approval::can_ask(to) {
+        return true;
+    }
+    if inherited.mode != Mode::Bypass || inherited.unreadable.is_some() {
+        return false;
+    }
+    let project = approval::project_key_of(to);
+    let own = hub
+        .crew
+        .policy
+        .restrictions(&approval::who_of(to, None, project.as_deref()));
+    match own {
+        Ok(own) => inherited
+            .levels
+            .iter()
+            .all(|l| l.rules.iter().all(|r| own.contains(r))),
+        Err(_) => false,
+    }
+}

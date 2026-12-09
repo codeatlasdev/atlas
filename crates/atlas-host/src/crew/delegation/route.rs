@@ -110,9 +110,12 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
         }
     }
 
+    // What will bind the child: what bound its ancestors, as of now (kept with the task, `lineage::snapshot`).
+    let inherited = super::lineage::snapshot(hub, from, parent);
+
     // Who may delegate to whom: the owner's, default hold. A policy file that cannot be read holds it.
     let policy = hub.crew.policy.delegation();
-    let decision = match &policy {
+    let mut decision = match &policy {
         Ok(p) => p.decide(&from.id, &to.id),
         Err(e) => crate::crew::policy::delegation::held(&format!(
             "the crew's policy file cannot be read ({e}): the owner approves each delegation until it is repaired"
@@ -123,6 +126,16 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
             rule: decision.rule,
             reason: decision.reason,
         });
+    }
+    // An engine that cannot ask runs unattended: hostd cannot hold its calls, so the lineage's mode and rules cannot be
+    // applied to it. Only the owner can say that is fine.
+    if decision.effect == Effect::Allow && !super::lineage::binds(hub, &to, &inherited) {
+        decision.effect = Effect::Hold;
+        decision.reason = format!(
+            "{} cannot ask for approval, so hostd cannot apply to it the permission mode or the policy rules of the crewmate that delegated this ({}): it would run unattended. Allow runs it anyway.",
+            crate::crew::runner::unattended::engine_of(&to),
+            text::clean_name(&from.name)
+        );
     }
 
     let now = now_s();
@@ -161,7 +174,7 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
     child.no_auto = tainted;
     child.run = Run {
         budget: carve.clone(),
-        inherited: Some(super::lineage::snapshot(hub, from, parent)),
+        inherited: Some(inherited),
         ..Run::derived_from(&from.id, parent)
     };
     child.chain = chain;

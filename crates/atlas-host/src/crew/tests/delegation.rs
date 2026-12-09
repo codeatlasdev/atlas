@@ -1445,3 +1445,69 @@ async fn a_child_keeps_the_restrictions_of_its_parent_as_they_were_when_it_was_m
     });
     r.held(&b, &orphan, "ls").await;
 }
+
+// F2. An engine that cannot ask (codex, opencode) always runs unattended: hostd cannot hold its calls, so it cannot apply
+// the parent's mode or rules to it. Work from a parent that is narrower than that is held for the owner, who is told why;
+// from a parent that is not narrower it goes as it always did.
+#[tokio::test(flavor = "multi_thread")]
+async fn work_for_an_engine_that_cannot_ask_is_held_when_the_parent_is_narrower_than_it_would_run()
+{
+    let r = Rig::new().await;
+    let (asker, free, plain) = (
+        r.crewmate("Asker", "ask").await,
+        r.crewmate("Free", "bypass").await,
+        r.crewmate("Plain", "bypass").await,
+    );
+    let codex = r
+        .client
+        .call(
+            "crewmate_create",
+            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "codex"}}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    r.allow(&[(&asker, &codex), (&free, &codex), (&free, &plain)])
+        .await;
+
+    let parent = r.running(&asker, |_| {});
+    let told = r
+        .tool(
+            &asker,
+            &parent,
+            "delegate",
+            json!({"to": &codex, "objective": "ship"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(told["held"], true, "{told}");
+    let card = r.task(&codex, told["task"].as_str().unwrap()).await;
+    assert_eq!(card["state"], "waiting_action", "{card}");
+    let why = card["action"]["reason"].as_str().unwrap();
+    assert!(why.contains("cannot ask"), "{why}");
+
+    // A parent that is as free as the engine, and an engine that can ask, are as before.
+    let parent = r.running(&free, |_| {});
+    let told = r
+        .tool(
+            &free,
+            &parent,
+            "delegate",
+            json!({"to": &codex, "objective": "ship"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(told["held"], false, "{told}");
+    let told = r
+        .tool(
+            &free,
+            &parent,
+            "delegate",
+            json!({"to": &plain, "objective": "ship"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(told["held"], false, "{told}");
+}

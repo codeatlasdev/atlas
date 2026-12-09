@@ -723,7 +723,57 @@ async fn crewmate_tasks_json_contract() {
     let held_fix = serde_json::to_value(&held).unwrap();
     assert_eq!(held_fix["run"]["waiting_on"]["kind"], "approval");
 
-    let fixture = json!({ "tasks": [fix, running_fix, busy_fix, held_fix] });
+    // A delegation (#694): the child as the route makes it (its parent, depth, carve and origin), the parent that waits for
+    // it with `waiting_on: child`, and the card of a delegation the owner has not answered.
+    let mut parent = crate::crew::store::Task::new("desktop", "build the feature");
+    parent.id = "task-builder".into();
+    parent.ts = 1761213400;
+    parent.state = crate::crew::store::TaskState::Running;
+    let mut child = crate::crew::store::Task::new(
+        crate::crew::delegation::SOURCE,
+        crate::crew::delegation::text::child_prompt(
+            "Builder",
+            "crewmate-1",
+            "review PR 7",
+            None,
+            &[],
+        ),
+    );
+    child.id = "task-review".into();
+    child.ts = 1761213410;
+    child.state = crate::crew::store::TaskState::Running;
+    child.started_by = Some(crate::crew::policy::Origin::Delegated);
+    child.chain = vec!["crewmate-1".into()];
+    child.run = crate::crew::store::Run::derived_from("crewmate-1", &parent);
+    child.run.budget = Some(crate::crew::store::run::Budget {
+        tokens: Some(400_000),
+        wall_minutes: Some(30),
+        usd: Some(1.5),
+    });
+    parent.run.waiting_on = Some(crate::crew::store::WaitingOn::child(&child.id));
+    let mut card = crate::crew::store::Task::new(crate::crew::delegation::SOURCE, "held");
+    card.id = "task-held-delegation".into();
+    card.ts = 1761213420;
+    card.state = crate::crew::store::TaskState::WaitingAction;
+    card.started_by = Some(crate::crew::policy::Origin::Delegated);
+    card.run = crate::crew::store::Run::derived_from("crewmate-1", &parent);
+    card.action = Some(crate::crew::store::TaskAction::Delegation {
+        from_crewmate: "crewmate-1".into(),
+        from_name: "Builder".into(),
+        from_task: parent.id.clone(),
+        objective: crate::crew::delegation::text::card_objective("review PR 7"),
+        code: crate::crew::delegation::CODE_HOLD.into(),
+        reason: "no delegation rule names this pair: the owner approves each delegation".into(),
+    });
+    let (child_fix, waiting_fix, card_fix) = (
+        serde_json::to_value(&child).unwrap(),
+        serde_json::to_value(&parent).unwrap(),
+        serde_json::to_value(&card).unwrap(),
+    );
+    assert_eq!(waiting_fix["run"]["waiting_on"]["kind"], "child");
+    assert_eq!(child_fix["run"]["parent"]["task"], "task-builder");
+
+    let fixture = json!({ "tasks": [fix, running_fix, busy_fix, held_fix, child_fix, waiting_fix, card_fix] });
 
     let desktop_fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../apps/desktop/src/__fixtures__/crewmate_tasks.json");

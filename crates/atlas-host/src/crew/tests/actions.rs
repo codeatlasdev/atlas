@@ -134,6 +134,15 @@ fn task_action_fixture_is_real_payload() {
             day: "2026-03-02".to_string(),
         }
         .card(),
+        TaskAction::Delegation {
+            from_crewmate: "crewmate-1".to_string(),
+            from_name: "Builder".to_string(),
+            from_task: "task-builder".to_string(),
+            objective: crate::crew::delegation::text::card_objective("review PR 7"),
+            code: crate::crew::delegation::CODE_HOLD.to_string(),
+            reason: "no delegation rule names this pair: the owner approves each delegation"
+                .to_string(),
+        },
         TaskAction::UncertainCall {
             reason: crate::crew::store::UNCERTAIN_REASON.to_string(),
             calls: vec![crate::crew::store::UncertainCall {

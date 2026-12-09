@@ -184,6 +184,7 @@
       "optional": [
         "allow_unattended_engines",
         "budget",
+        "delegation",
         "grant_ttl_minutes",
         "id",
         "notify",

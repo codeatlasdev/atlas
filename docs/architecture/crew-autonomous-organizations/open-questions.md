@@ -52,8 +52,8 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 
 | # | Question | Recommendation if undecided | Waits |
 |---|---|---|---|
-| Q22 | Does `reports_to` imply a delegation allow rule? | **Decided 2026-12-09 ([organization.md](organization.md), #698).** No. Structure is not authority: delegation stays the owner's `delegation` section of the crew file (default hold, Q4). The editor offers one explicit button that writes the pair. | R1, R5, R6 |
-| Q23 | Teams: one per crewmate or several; do they exist in the default group? | **Decided 2026-12-09 ([organization.md](organization.md), #698).** At most one team per crewmate, one level (no team inside a team), and only inside a real group: the default group has no home for a team file. Charters and `reports_to` work there too. | R1, R3, R5 |
+| Q26 | Does `reports_to` imply a delegation allow rule? | **Decided 2026-12-09 ([organization.md](organization.md), #698).** No. Structure is not authority: delegation stays the owner's `delegation` section of the crew file (default hold, Q4). The editor offers one explicit button that writes the pair. | R1, R5, R6 |
+| Q27 | Teams: one per crewmate or several; do they exist in the default group? | **Decided 2026-12-09 ([organization.md](organization.md), #698).** At most one team per crewmate, one level (no team inside a team), and only inside a real group: the default group has no home for a team file. Charters and `reports_to` work there too. | R1, R3, R5 |
 
 ## Questions the audits could not answer from code
 

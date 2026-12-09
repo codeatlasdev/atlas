@@ -791,6 +791,7 @@ mod tests {
             resolve: as_nobody,
             memory: std::sync::Arc::new(Memory::On(pool)),
             egress: || Ok(()),
+            netns: |_| Ok(None),
         };
         let (resp, _) = super::super::git::run(
             &cfg,
@@ -889,7 +890,7 @@ mod tests {
             };
             let leaf = pool.leaf(user).unwrap();
             let before = leaf.oom_kills();
-            let s = spawn_capped(&w, &req, nobody, "/tmp", Some(leaf.procs_fd())).unwrap();
+            let s = spawn_capped(&w, &req, nobody, "/tmp", Some(leaf.procs_fd()), None).unwrap();
             (s, leaf, before)
         };
         let (mut sibling, sibling_leaf, _) = start(user_b, "bbbbbbbbbbbb", "echo alive; sleep 600");

@@ -54,6 +54,10 @@ pub struct Config {
     /// Whether the egress firewall is in place ([`egress_loaded`] in production). A spawn or a git request is refused
     /// while it says no: a crewmate would start with no rules on what it can reach.
     pub egress: fn() -> io::Result<()>,
+    /// The network namespace of a crewmate, when the server runs crewmates in namespaces (`netns.json`): a descriptor the
+    /// child joins before it changes uid. `Ok(None)` is the host's namespace, the mode of every server before #968; an error
+    /// means the crewmate must not start (it would run on the host's loopback).
+    pub netns: fn(&str) -> io::Result<Option<std::os::fd::OwnedFd>>,
 }
 
 /// The table `atlas-crew-provision.service` loads (`provision::egress_ruleset`), checked with `nft list table`: the
@@ -70,13 +74,52 @@ pub fn egress_loaded() -> io::Result<()> {
         .stdin(std::process::Stdio::null())
         .output()?;
     if out.status.success() {
-        return Ok(());
+        return net_table_loaded(&nft);
     }
     Err(io::Error::other(format!(
         "the firewall table atlas_crew is not loaded ({}), so crewmates are not started: they would reach each other and the \
          server's network. `systemctl restart atlas-crew-egress` loads it again",
         String::from_utf8_lossy(&out.stderr).trim()
     )))
+}
+
+/// In namespace mode the forward and input chains of the crewmates' veths are a table of their own, and a crewmate must
+/// not start without it either.
+fn net_table_loaded(nft: &str) -> io::Result<()> {
+    if !matches!(
+        super::netns::enabled_in(std::path::Path::new(super::netns::NET_STATE_FILE)),
+        Ok(true) | Err(_)
+    ) {
+        return Ok(());
+    }
+    let out = std::process::Command::new(nft)
+        .args(["list", "table", "inet", super::netns::NET_TABLE])
+        .stdin(std::process::Stdio::null())
+        .output()?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "the firewall table {} is not loaded ({}), so crewmates are not started: their network is theirs alone and nothing \
+         would judge it. `systemctl restart atlas-crew-net` loads it again",
+        super::netns::NET_TABLE,
+        String::from_utf8_lossy(&out.stderr).trim()
+    )))
+}
+
+/// The helper's own question to the provisioning service, which holds the namespaces: `None` when the server does not run
+/// crewmates in namespaces, so an old provisioning service is never asked (and never refuses) on a server that has not
+/// turned the mode on. A state file that cannot be read is an error: it must not mean "the host's loopback".
+pub fn production_netns(user: &str) -> io::Result<Option<std::os::fd::OwnedFd>> {
+    if !super::netns::enabled_in(std::path::Path::new(super::netns::NET_STATE_FILE))? {
+        return Ok(None);
+    }
+    match super::provision::ProvClient::at(super::layout::provision_socket_path()).netns_fd(user)? {
+        Some(fd) => Ok(Some(fd)),
+        None => Err(io::Error::other(
+            "this server runs crewmates in network namespaces but the provisioning service gave none",
+        )),
+    }
 }
 
 /// Where the memory cap stands.
@@ -158,6 +201,7 @@ impl Config {
             resolve: exec::lookup,
             memory: Arc::new(Memory::detect()),
             egress: egress_loaded,
+            netns: production_netns,
         }
     }
 }
@@ -337,6 +381,9 @@ impl Server {
         let ids = (self.cfg.resolve)(&s.user)?;
         let dir = validate::dir_in(&self.cfg.cm_root, &s.user)
             .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e))?;
+        // Held until the child has joined it.
+        let ns = (self.cfg.netns)(&s.user)?;
+        let ns_fd = ns.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
         let engines: Vec<&str> = self.cfg.engines.iter().map(String::as_str).collect();
         let w = Where {
             engines: &engines,
@@ -367,11 +414,14 @@ impl Server {
                 ids,
                 &format!("{dir}/home"),
                 leaf.as_ref().map(|l| l.procs_fd()),
+                ns_fd,
             )?;
             (started, watch)
         };
         #[cfg(not(target_os = "linux"))]
         let started = exec::spawn_in(&w, s, ids, &format!("{dir}/home"))?;
+        #[cfg(not(target_os = "linux"))]
+        let _ = ns_fd;
         let pid = started.child.id();
         let session = self.next.fetch_add(1, Ordering::Relaxed);
         self.sessions.lock().insert(

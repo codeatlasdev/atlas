@@ -21,6 +21,7 @@
 //! | `client`   | hostd's side: ask the helper, get the master back                        |
 //! | `provision`| the second root service: create/remove a crewmate's user, egress rules   |
 //! | `egress`   | what one crewmate may reach (policy `egress`), names resolved to addresses |
+//! | `netns`    | a network namespace per crewmate: addresses, rules, DNS, descriptors      |
 //!
 //! Everything that touches fds, sockets or users is Unix only; `protocol`, `validate` and `layout`
 //! are plain data and compile everywhere (the CLI builds the install scripts from them on any OS).
@@ -34,6 +35,8 @@ pub mod exec;
 #[cfg(unix)]
 pub mod git;
 pub mod layout;
+#[cfg(unix)]
+pub mod netns;
 #[cfg(unix)]
 pub mod peer;
 pub mod protocol;

@@ -20,6 +20,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use super::egress::{self, Applied, Resolver, Spec};
+use super::netns;
 use super::peer;
 use super::validate::{CM_ROOT, Refused, USER_PREFIX, slug_of};
 use super::wire;
@@ -36,6 +37,12 @@ pub enum ProvRequest {
     /// names now, writes the user's chain and answers with what it applied. Idempotent, and asked again every few
     /// minutes (the addresses of a name change).
     SetEgress { user: String, spec: Spec },
+    /// Where `user` sits in namespace mode (its gateway and its own address), for hostd to listen on and to build the
+    /// crewmate's environment from. `enabled: false` when the server runs crewmates on the host's loopback.
+    NetInfo { user: String },
+    /// A descriptor of `user`'s network namespace (made first if this service holds none), for the spawn helper, which
+    /// joins it in the child it forks. Answered only to root: the helper is the one process that may join.
+    NetnsFd { user: String },
     /// The version of this service, so `atlas crew status` can say a helper is older than hostd.
     Version,
 }
@@ -46,12 +53,26 @@ pub enum ProvResponse {
     Done,
     /// Answer to `SetEgress`: the set the rules were written from.
     Applied(Applied),
+    /// Answer to `NetInfo` and `NetnsFd` (the descriptor rides next to this message).
+    Net(NetInfo),
     Version {
         version: String,
     },
     Error {
         reason: String,
     },
+}
+
+/// Where a crewmate sits when the server runs crewmates in namespaces.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetInfo {
+    pub enabled: bool,
+    /// The host's end of the crewmate's veth: where hostd listens for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway: Option<std::net::Ipv4Addr>,
+    /// The crewmate's own address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer: Option<std::net::Ipv4Addr>,
 }
 
 /// Who owns a path: a crewmate user, or the crew user that runs hostd.
@@ -94,6 +115,11 @@ pub enum Step {
     DeleteUser { user: String },
     /// Delete the crewmate's directory.
     RemoveTree { path: PathBuf },
+    /// Namespace mode: give the user its address (and its subuid range when containers are installed). Does nothing on a
+    /// server that is not in namespace mode.
+    Net { user: String },
+    /// Forget the user's address and delete its namespace and veth.
+    NetRemove { user: String },
     /// Rewrite the egress rules from the users that exist now.
     Egress,
 }
@@ -149,10 +175,18 @@ pub fn provision_plan(cfg: &PlanCfg, user: &str) -> Result<Vec<Step>, Refused> {
             mode: 0o750,
             owner: Who::Crew,
         },
+        Step::Dir {
+            path: dir.join("run"),
+            mode: 0o700,
+            owner: Who::CrewmatePrivate,
+        },
         Step::File {
             path: dir.join("memory.md"),
             mode: 0o660,
             owner: Who::Crewmate,
+        },
+        Step::Net {
+            user: user.to_string(),
         },
         Step::Egress,
     ])
@@ -175,6 +209,9 @@ pub fn deprovision_plan(cfg: &PlanCfg, user: &str, purge: bool) -> Result<Vec<St
             path: Path::new(&cfg.cm_root).join(slug),
         });
     }
+    steps.push(Step::NetRemove {
+        user: user.to_string(),
+    });
     steps.push(Step::Egress);
     Ok(steps)
 }
@@ -191,6 +228,21 @@ pub trait Host {
     fn egress(&self) -> io::Result<()>;
     /// Remember what `user` may reach, resolve its hosts, rewrite the rules; what was applied.
     fn set_egress(&self, user: &str, spec: &Spec) -> io::Result<Applied>;
+    /// Namespace mode: the user's address and subuid range ([`Step::Net`]). Nothing when the mode is off.
+    fn net(&self, _user: &str) -> io::Result<()> {
+        Ok(())
+    }
+    fn net_remove(&self, _user: &str) -> io::Result<()> {
+        Ok(())
+    }
+    /// Where the user sits, `None` when the server is not in namespace mode.
+    fn net_info(&self, _user: &str) -> io::Result<Option<NetInfo>> {
+        Ok(None)
+    }
+    /// A descriptor of the user's namespace, made if needed.
+    fn net_fd(&self, _user: &str) -> io::Result<OwnedFd> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 /// Run `steps` in order; the first failure stops the plan and is returned with the step named.
@@ -247,6 +299,8 @@ fn run_step(host: &dyn Host, cfg: &PlanCfg, crewmate: &str, step: &Step) -> io::
             host.remove_tree(path)
         }
         Step::Egress => host.egress(),
+        Step::Net { user } => host.net(user),
+        Step::NetRemove { user } => host.net_remove(user),
     }
 }
 
@@ -259,6 +313,8 @@ fn describe(step: &Step) -> String {
         Step::DeleteUser { user } => format!("removing user {user}"),
         Step::RemoveTree { path } => format!("deleting {}", path.display()),
         Step::Egress => "updating the egress rules".to_string(),
+        Step::Net { user } => format!("giving {user} its network namespace"),
+        Step::NetRemove { user } => format!("removing the network namespace of {user}"),
     }
 }
 
@@ -337,38 +393,9 @@ pub fn egress_ruleset(users: &[(String, Policy)]) -> String {
             GUARD_PORTS.start(),
             GUARD_PORTS.end()
         ));
-        for (family, set) in [("ip", &policy.deny4), ("ip6", &policy.deny6)] {
-            if !set.is_empty() {
-                out.push_str(&format!(
-                    "    {family} daddr {{ {} }} reject\n",
-                    set.join(", ")
-                ));
-            }
-        }
-        if policy.reject_ssh {
-            out.push_str("    tcp dport 22 reject with tcp reset\n");
-        }
+        out.push_str(&deny_rules(policy));
         out.push_str("    ct state established,related accept\n");
-        if policy.dns.is_empty() {
-            out.push_str("    udp dport 53 accept\n    tcp dport 53 accept\n");
-        } else {
-            // Name lookups go to the machine's resolvers only: port 53 to any other address (a DNS tunnel, an internal DNS
-            // server the private drop below is meant to hide) is not a lookup.
-            for (family, v6) in [("ip", false), ("ip6", true)] {
-                let set: Vec<&str> = policy
-                    .dns
-                    .iter()
-                    .filter(|a| a.contains(':') == v6)
-                    .map(String::as_str)
-                    .collect();
-                if !set.is_empty() {
-                    out.push_str(&format!(
-                        "    {family} daddr {{ {} }} meta l4proto {{ udp, tcp }} th dport 53 accept\n",
-                        set.join(", ")
-                    ));
-                }
-            }
-        }
+        out.push_str(&dns_rules(policy));
         out.push_str(&format!(
             "    ip daddr 127.0.0.1 tcp dport {HOOK_PORT} accept\n"
         ));
@@ -384,13 +411,7 @@ pub fn egress_ruleset(users: &[(String, Policy)]) -> String {
         out.push_str("    ip daddr 127.0.0.0/8 drop\n    ip6 daddr ::1 drop\n");
         out.push_str(&format!("    ip daddr {{ {} }} drop\n", NEVER.join(", ")));
         out.push_str(&format!("    ip6 daddr {{ {} }} drop\n", NEVER6.join(", ")));
-        let ports: Vec<String> = policy.tcp_ports.iter().map(u16::to_string).collect();
-        if !ports.is_empty() {
-            out.push_str(&format!(
-                "    tcp dport {{ {} }} accept\n",
-                ports.join(", ")
-            ));
-        }
+        out.push_str(&port_rules(policy));
         out.push_str("    drop\n  }\n");
     }
     out.push_str("  chain output {\n    type filter hook output priority 0; policy accept;\n");
@@ -403,6 +424,58 @@ pub fn egress_ruleset(users: &[(String, Policy)]) -> String {
     }
     out.push_str("  }\n}\n");
     out
+}
+
+/// What a chain refuses first: the owner's denied hosts (each family apart) and TCP 22 when ssh is denied.
+pub(crate) fn deny_rules(policy: &Policy) -> String {
+    let mut out = String::new();
+    for (family, set) in [("ip", &policy.deny4), ("ip6", &policy.deny6)] {
+        if !set.is_empty() {
+            out.push_str(&format!(
+                "    {family} daddr {{ {} }} reject\n",
+                set.join(", ")
+            ));
+        }
+    }
+    if policy.reject_ssh {
+        out.push_str("    tcp dport 22 reject with tcp reset\n");
+    }
+    out
+}
+
+/// Name lookups: accepted to the machine's resolvers only (or to any address on a machine whose resolvers cannot be read).
+pub(crate) fn dns_rules(policy: &Policy) -> String {
+    let mut out = String::new();
+    if policy.dns.is_empty() {
+        out.push_str("    udp dport 53 accept\n    tcp dport 53 accept\n");
+    } else {
+        // Name lookups go to the machine's resolvers only: port 53 to any other address (a DNS tunnel, an internal DNS
+        // server the private drop below is meant to hide) is not a lookup.
+        for (family, v6) in [("ip", false), ("ip6", true)] {
+            let set: Vec<&str> = policy
+                .dns
+                .iter()
+                .filter(|a| a.contains(':') == v6)
+                .map(String::as_str)
+                .collect();
+            if !set.is_empty() {
+                out.push_str(&format!(
+                    "    {family} daddr {{ {} }} meta l4proto {{ udp, tcp }} th dport 53 accept\n",
+                    set.join(", ")
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// The TCP ports open to public addresses.
+pub(crate) fn port_rules(policy: &Policy) -> String {
+    let ports: Vec<String> = policy.tcp_ports.iter().map(u16::to_string).collect();
+    if ports.is_empty() {
+        return String::new();
+    }
+    format!("    tcp dport {{ {} }} accept\n", ports.join(", "))
 }
 
 fn chain_name(user: &str) -> String {
@@ -426,6 +499,16 @@ pub struct System {
     pub resolv: PathBuf,
     /// Where the names of `deny_hosts` get their addresses.
     pub resolver: Box<dyn Resolver>,
+    /// [`super::netns::NET_STATE_FILE`]; a test keeps its own.
+    pub net_state: PathBuf,
+    /// [`super::netns::NET_RULES_FILE`], the rules `atlas-crew-net.service` replays.
+    pub net_rules: PathBuf,
+    /// systemd-resolved's own list of servers, read when `/etc/resolv.conf` names only a loopback stub.
+    pub resolved: PathBuf,
+    /// `/etc/subuid` and `/etc/subgid` are changed through `usermod`; a test turns that off.
+    pub subids: bool,
+    /// The network namespaces this service holds.
+    pub nets: netns::Namespaces,
 }
 
 impl System {
@@ -443,6 +526,11 @@ impl System {
             passwd: PathBuf::from("/etc/passwd"),
             resolv: PathBuf::from("/etc/resolv.conf"),
             resolver: Box::new(egress::SystemResolver),
+            net_state: PathBuf::from(netns::NET_STATE_FILE),
+            net_rules: PathBuf::from(netns::NET_RULES_FILE),
+            resolved: PathBuf::from("/run/systemd/resolve/resolv.conf"),
+            subids: true,
+            nets: netns::Namespaces::default(),
         }
     }
 
@@ -586,7 +674,8 @@ impl Host for System {
             state.save(&self.state)?;
         }
         let dns: Vec<String> = self.resolvers().iter().map(|ip| ip.to_string()).collect();
-        self.install(&egress_ruleset(&state.policies(&users, &dns)))
+        self.install(&egress_ruleset(&state.policies(&users, &dns)))?;
+        self.apply_net(&state, &users)
     }
 
     fn set_egress(&self, user: &str, spec: &Spec) -> io::Result<Applied> {
@@ -617,6 +706,72 @@ impl Host for System {
         self.egress()?;
         Ok(applied)
     }
+
+    fn net(&self, user: &str) -> io::Result<()> {
+        slug_of(user).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+        let mut net = netns::NetState::load(&self.net_state)?;
+        if !net.enabled {
+            return Ok(());
+        }
+        let had = net.slots.contains_key(user);
+        net.slot_for(user).map_err(io::Error::other)?;
+        if !had {
+            net.save(&self.net_state)?;
+        }
+        if net.containers
+            && self.subids
+            && let Some((start, count)) = net.subids_of(user)
+        {
+            let range = format!("{start}-{}", start + count - 1);
+            // Idempotent for the same range: usermod refuses an overlap with one it already has and says so; both are fine here.
+            let _ = self.run(&[
+                "usermod",
+                "--add-subuids",
+                &range,
+                "--add-subgids",
+                &range,
+                user,
+            ]);
+        }
+        Ok(())
+    }
+
+    fn net_remove(&self, user: &str) -> io::Result<()> {
+        let mut net = netns::NetState::load(&self.net_state)?;
+        let addr = net.addr_of(user);
+        self.nets.remove(user, addr.as_ref())?;
+        if net.slots.remove(user).is_some() {
+            net.save(&self.net_state)?;
+        }
+        Ok(())
+    }
+
+    fn net_info(&self, user: &str) -> io::Result<Option<NetInfo>> {
+        slug_of(user).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+        let mut net = netns::NetState::load(&self.net_state)?;
+        if !net.enabled {
+            return Ok(None);
+        }
+        if !net.slots.contains_key(user) {
+            net.slot_for(user).map_err(io::Error::other)?;
+            net.save(&self.net_state)?;
+        }
+        Ok(net.addr_of(user).map(|a| NetInfo {
+            enabled: true,
+            gateway: Some(a.gateway),
+            peer: Some(a.peer),
+        }))
+    }
+
+    fn net_fd(&self, user: &str) -> io::Result<OwnedFd> {
+        let net = netns::NetState::load(&self.net_state)?;
+        let addr = net.addr_of(user).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "the crewmate has no network address yet")
+        })?;
+        let res = self.resolvers_split();
+        self.nets.ensure(user, &addr, &res)?;
+        self.nets.fd(user)
+    }
 }
 
 impl System {
@@ -642,7 +797,12 @@ impl System {
     /// the rules file and checked there (`nft -c`); only a text that passed replaces the file the boot-time unit replays, so
     /// a broken one never does.
     fn install(&self, rules: &str) -> io::Result<()> {
-        let mut name = self.rules.as_os_str().to_owned();
+        self.install_to(rules, &self.rules)
+    }
+
+    /// [`Self::install`] for the rules file at `target`.
+    fn install_to(&self, rules: &str, target: &Path) -> io::Result<()> {
+        let mut name = target.as_os_str().to_owned();
         name.push(".new");
         let new = PathBuf::from(name);
         atlas_core::fs::write_atomic(&new, rules.as_bytes(), atlas_core::fs::Mode::Default)?;
@@ -671,8 +831,85 @@ impl System {
             let _ = std::fs::remove_file(&new);
             return Err(e);
         }
-        std::fs::rename(&new, &self.rules)?;
-        run(&self.rules, false)
+        std::fs::rename(&new, target)?;
+        run(target, false)
+    }
+
+    /// The machine's resolvers split for a namespace: what a crewmate's `resolv.conf` names on loopback, and where those
+    /// lookups really go.
+    fn resolvers_split(&self) -> netns::Resolvers {
+        let etc = std::fs::read_to_string(&self.resolv).unwrap_or_default();
+        let resolved = std::fs::read_to_string(&self.resolved).ok();
+        netns::resolvers_of(&etc, resolved.as_deref())
+    }
+
+    /// Write and load the namespace mode's table for every crewmate that has an address, and make sure the host's own
+    /// firewall lets their traffic through. A server that is not in namespace mode has no such table.
+    fn apply_net(&self, state: &State, users: &[String]) -> io::Result<()> {
+        let net = netns::NetState::load(&self.net_state)?;
+        if !net.enabled {
+            return Ok(());
+        }
+        let res = self.resolvers_split();
+        self.nets.set_upstream(res.upstream.clone());
+        let dns: Vec<String> = res.upstream.iter().map(|a| a.to_string()).collect();
+        let mut rules = vec![];
+        for u in users {
+            let Some(addr) = net.addr_of(u) else {
+                continue;
+            };
+            let mut policy = state
+                .users
+                .get(u)
+                .map_or_else(Policy::default, |e| Policy::of(&e.applied));
+            policy.dns = dns.clone();
+            rules.push((u.clone(), policy, addr));
+        }
+        let prefix = net.prefix().map_err(io::Error::other)?;
+        self.install_to(&netns::netns_ruleset(&rules, &prefix), &self.net_rules)?;
+        self.docker_user()
+    }
+
+    /// Docker's `FORWARD` policy is drop and a drop in any base chain is final, so what our own table lets through is
+    /// dropped again unless Docker's documented extension chain, `DOCKER-USER`, accepts it. Our table has already refused
+    /// everything it does not allow, at a priority before Docker's. A server without Docker has no such chain.
+    fn docker_user(&self) -> io::Result<()> {
+        let Ok(ipt) = self.bin("iptables") else {
+            return Ok(());
+        };
+        let run = |args: &[&str]| -> io::Result<std::process::Output> {
+            std::process::Command::new(&ipt)
+                .args(["-w", "5"])
+                .args(args)
+                .env_clear()
+                .stdin(std::process::Stdio::null())
+                .output()
+        };
+        // The chain is missing: nothing to extend.
+        if !run(&["-S", "DOCKER-USER"])?.status.success() {
+            return Ok(());
+        }
+        let iface = format!("{}+", netns::HOST_IF_PREFIX);
+        for rule in [
+            vec!["-i", &iface, "-j", "ACCEPT"],
+            vec!["-o", &iface, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"],
+        ] {
+            let mut check = vec!["-C", "DOCKER-USER"];
+            check.extend(&rule);
+            if run(&check)?.status.success() {
+                continue;
+            }
+            let mut add = vec!["-I", "DOCKER-USER", "1"];
+            add.extend(&rule);
+            let out = run(&add)?;
+            if !out.status.success() {
+                return Err(io::Error::other(format!(
+                    "iptables -I DOCKER-USER: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                )));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -884,24 +1121,70 @@ impl Service {
             return Ok(());
         }
         while let Some(f) = wire::recv::<ProvRequest>(&conn)? {
-            let resp = self.handle(f.msg);
-            wire::send(&conn, &resp, &[])?;
+            let (resp, fd) = self.handle_from(who.uid, f.msg);
+            let fds: Vec<_> = fd.iter().map(|f| f.as_raw_fd()).collect();
+            wire::send(&conn, &resp, &fds)?;
         }
         Ok(())
     }
 
+    /// One request from the crew user (hostd). What only root may ask is refused.
     pub fn handle(&self, req: ProvRequest) -> ProvResponse {
+        self.handle_from(self.crew_uid, req).0
+    }
+
+    /// One request from `peer_uid`. A reply may carry a descriptor ([`ProvRequest::NetnsFd`]).
+    pub fn handle_from(&self, peer_uid: u32, req: ProvRequest) -> (ProvResponse, Option<OwnedFd>) {
         let _one_at_a_time = self.serial.lock();
-        let error = |reason: String| ProvResponse::Error { reason };
+        let error = |reason: String| (ProvResponse::Error { reason }, None);
         let (user, plan) = match &req {
             ProvRequest::Version => {
-                return ProvResponse::Version {
-                    version: env!("CARGO_PKG_VERSION").to_string(),
-                };
+                return (
+                    ProvResponse::Version {
+                        version: env!("CARGO_PKG_VERSION").to_string(),
+                    },
+                    None,
+                );
             }
             ProvRequest::SetEgress { user, spec } => {
                 return match self.host.set_egress(user, spec) {
-                    Ok(applied) => ProvResponse::Applied(applied),
+                    Ok(applied) => (ProvResponse::Applied(applied), None),
+                    Err(e) => error(e.to_string()),
+                };
+            }
+            ProvRequest::NetInfo { user } => {
+                return match self.host.net_info(user) {
+                    Ok(info) => (
+                        ProvResponse::Net(info.unwrap_or(NetInfo {
+                            enabled: false,
+                            gateway: None,
+                            peer: None,
+                        })),
+                        None,
+                    ),
+                    Err(e) => error(e.to_string()),
+                };
+            }
+            ProvRequest::NetnsFd { user } => {
+                if peer_uid != 0 {
+                    return error("only the spawn helper may ask for a namespace".to_string());
+                }
+                let info = match self.host.net_info(user) {
+                    Ok(Some(i)) => i,
+                    Ok(None) => {
+                        return (
+                            ProvResponse::Net(NetInfo {
+                                enabled: false,
+                                gateway: None,
+                                peer: None,
+                            }),
+                            None,
+                        );
+                    }
+                    Err(e) => return error(e.to_string()),
+                };
+                return match self.host.net_fd(user) {
+                    Ok(fd) => (ProvResponse::Net(info), Some(fd)),
                     Err(e) => error(e.to_string()),
                 };
             }
@@ -915,7 +1198,7 @@ impl Service {
             Err(r) => return error(r.to_string()),
         };
         match execute(self.host.as_ref(), &self.cfg, user, &steps) {
-            Ok(()) => ProvResponse::Done,
+            Ok(()) => (ProvResponse::Done, None),
             Err(e) => error(e.to_string()),
         }
     }
@@ -986,6 +1269,48 @@ impl ProvClient {
             ProvResponse::Version { version } => Ok(version),
             other => Err(io::Error::other(format!(
                 "the provisioning service answered {other:?} to a version request"
+            ))),
+        }
+    }
+
+    /// Where `user` sits in namespace mode; `enabled: false` when the server is not in it. An older service does not know
+    /// the question and answers with an error (or hangs up): that is "not in namespace mode" for hostd.
+    pub fn net_info(&self, user: &str) -> io::Result<NetInfo> {
+        match self.request(&ProvRequest::NetInfo {
+            user: user.to_string(),
+        })? {
+            ProvResponse::Net(info) => Ok(info),
+            other => Err(io::Error::other(format!(
+                "the provisioning service answered {other:?} to a network request"
+            ))),
+        }
+    }
+
+    /// The spawn helper's call: the namespace of `user`, `None` when the server is not in namespace mode.
+    pub fn netns_fd(&self, user: &str) -> io::Result<Option<OwnedFd>> {
+        let conn = UnixStream::connect(&self.path)?;
+        conn.set_read_timeout(Some(std::time::Duration::from_secs(60)))?;
+        wire::send(
+            &conn,
+            &ProvRequest::NetnsFd {
+                user: user.to_string(),
+            },
+            &[],
+        )?;
+        let Some(frame) = wire::recv::<ProvResponse>(&conn)? else {
+            return Err(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                "the provisioning service closed the connection (is it older than the spawn helper?)",
+            ));
+        };
+        match frame.msg {
+            ProvResponse::Net(info) if !info.enabled => Ok(None),
+            ProvResponse::Net(_) => frame.fds.into_iter().next().map(Some).ok_or_else(|| {
+                io::Error::other("the provisioning service sent no namespace descriptor")
+            }),
+            ProvResponse::Error { reason } => Err(io::Error::other(reason)),
+            other => Err(io::Error::other(format!(
+                "the provisioning service answered {other:?} to a namespace request"
             ))),
         }
     }

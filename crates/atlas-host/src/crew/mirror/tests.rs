@@ -592,6 +592,7 @@ fn a_crewmate_uid_clones_the_mirror_of_another_uid_and_cannot_write_it() {
         resolve: crate::crew::spawn::exec::lookup,
         memory: Arc::new(Memory::Off("test".into())),
         egress: || Ok(()),
+        netns: |_| Ok(None),
     };
     let run = |args: &[&str], cwd: &Path| {
         let (resp, fd) = crate::crew::spawn::git::run(

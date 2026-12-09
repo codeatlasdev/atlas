@@ -267,6 +267,7 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
         resolve: me,
         memory: Arc::new(memory),
         egress,
+        netns: |_| Ok(None),
     });
     let sock = dir.path().join("spawn.sock");
     let listener = server::bind(&sock).unwrap();

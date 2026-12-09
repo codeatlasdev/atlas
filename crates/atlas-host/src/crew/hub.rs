@@ -68,6 +68,10 @@ pub(crate) struct CrewHub {
     pub(crate) tape: runner::Tape,
     /// The tool calls of every task, on disk (`crew::journal`).
     pub(crate) journal: super::journal::Journal,
+    /// The typed events of every task's run: their numbers, their files, the push (`run_events`).
+    pub(crate) runs: super::run_events::RunLog,
+    /// What needs a person across every crewmate, and what was last pushed about it (`attention`).
+    pub(crate) attention: super::attention::Attention,
     /// The cancel handle of each running engine turn, by task id: `runner::cancel_with` fires it, which
     /// kills the turn's process tree (an engine turn has no pty session to kill).
     pub(crate) turn_cancels: Mutex<std::collections::HashMap<String, super::engine::TurnCancel>>,
@@ -129,6 +133,8 @@ impl CrewHub {
             reporters: parking_lot::Mutex::new(std::collections::HashMap::new()),
             tape: runner::Tape::default(),
             journal: Default::default(),
+            runs: Default::default(),
+            attention: Default::default(),
             turn_cancels: Mutex::new(std::collections::HashMap::new()),
             paused: std::sync::atomic::AtomicBool::new(paused),
             agent_slots: runner::AgentSlots::new(max_agents),

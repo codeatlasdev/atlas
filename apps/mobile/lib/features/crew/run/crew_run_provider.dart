@@ -1,0 +1,154 @@
+/// The run events and the attention list of the crew servers, as providers (N2): what each task's tool calls look
+/// like while it runs and after, and what needs a person across every crewmate.
+library;
+
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/protocol/crew_run.dart';
+import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/core/providers/push_events_provider.dart';
+import 'package:atlas_mobile/features/crew/crew_provider.dart';
+
+/// The run state of every task of [device] this phone has seen, by task id. Filled by the `crew_run` pushes (the
+/// connection asks for them with `push_wants`); a number that skips, or a task that ran before the phone opened,
+/// is read back with `crew_run_since`.
+final crewRunProvider = NotifierProvider.autoDispose
+    .family<CrewRunNotifier, Map<String, RunState>, MacDevice>(
+      CrewRunNotifier.new,
+    );
+
+class CrewRunNotifier extends Notifier<Map<String, RunState>> {
+  CrewRunNotifier(this.device);
+  final MacDevice device;
+
+  /// Tasks being read back, and those that missed another push while it ran.
+  final _resyncing = <String>{};
+  final _regap = <String>{};
+
+  @override
+  Map<String, RunState> build() {
+    ref.listen(devicePushEventsProvider(device), (_, ev) {
+      if (!ev.hasValue) return;
+      final line = ev.value!['ev'] == 'crew_run'
+          ? RunLine.tryParse(ev.value)
+          : null;
+      if (line != null) unawaited(_onLine(line));
+    });
+    return const {};
+  }
+
+  Future<void> _onLine(RunLine line) async {
+    final out = (state[line.taskId] ?? const RunState()).apply(line);
+    if (!identical(out.state, state[line.taskId])) {
+      state = {...state, line.taskId: out.state};
+    }
+    if (!out.gap) return;
+    if (_resyncing.contains(line.taskId)) {
+      _regap.add(line.taskId);
+    } else {
+      await resync(line.crewmateId, line.taskId);
+    }
+  }
+
+  /// Read a task's events after what is held until none is left. A crew server without run events (it does not know
+  /// the command) or one that fails leaves the task with the steps it always had.
+  Future<void> resync(String crewmateId, String taskId) async {
+    if (!_resyncing.add(taskId)) return;
+    try {
+      final mux = await requireMux(ref, device);
+      while (ref.mounted) {
+        final held = state[taskId] ?? const RunState();
+        final resp = await mux.call('crew_run_since', {
+          'id': crewmateId,
+          'task': taskId,
+          'seq': held.seq,
+        });
+        if (!ref.mounted) return;
+        if (resp['ok'] != true) {
+          // Remember there is nothing to read: the thread does not ask again for this task.
+          state = {...state, taskId: state[taskId] ?? const RunState()};
+          return;
+        }
+        final next = held.applySince((resp['data'] as Map).cast());
+        state = {...state, taskId: next};
+        if (!next.more && !_regap.remove(taskId)) return;
+      }
+    } on Object {
+      // keep what the pushes gave
+    } finally {
+      _resyncing.remove(taskId);
+      _regap.remove(taskId);
+    }
+  }
+
+  /// Read a task's events when the phone has none of them.
+  void ensure(String crewmateId, String taskId) {
+    if (!state.containsKey(taskId)) unawaited(resync(crewmateId, taskId));
+  }
+}
+
+/// What needs a person on [device] (`crew_attention`, `Read` scope), oldest first, read again on every
+/// `crew_attention` push. A computer that is no crew server, or an older one, has none (an empty list, never an
+/// error); any other failure is an `AsyncError` the screen says and retries.
+final crewAttentionProvider = FutureProvider.autoDispose
+    .family<AttentionRead, MacDevice>(retry: noRetryWhenUnavailable, (
+      ref,
+      device,
+    ) async {
+      ref.listen(devicePushEventsProvider(device), (_, ev) {
+        if (ev.hasValue && attentionPushCount(ev.value!) != null) {
+          ref.invalidateSelf();
+        }
+      });
+      final mux = await requireMux(ref, device);
+      final resp = await mux.call('crew_attention', {});
+      if (resp['ok'] != true) {
+        final error = resp['error'] as String?;
+        if (error == notCrewServerError ||
+            isUnknownCommand(error, 'crew_attention')) {
+          return (entries: const <AttentionEntry>[], readAt: DateTime.now());
+        }
+        throw StateError(error ?? 'the server refused');
+      }
+      final entries = parseAttention(resp['data']);
+      if (entries == null) throw StateError('crew_attention: not a list');
+      return (entries: entries, readAt: DateTime.now());
+    });
+
+/// The entries of one computer and when they were read (their ages count on from then).
+typedef AttentionRead = ({List<AttentionEntry> entries, DateTime readAt});
+
+/// An entry with the computer that holds it, the one to open its crewmate on.
+typedef AttentionItem = ({
+  MacDevice device,
+  AttentionEntry entry,
+  DateTime readAt,
+});
+
+/// What needs a person across every computer that lists it, oldest first. `loading` until every one answered or
+/// failed; `error` names the first failure while the others' entries are still listed.
+final crewAttentionAllProvider =
+    Provider.autoDispose<
+      ({List<AttentionItem> items, bool loading, Object? error})
+    >((ref) {
+      final devices = ref.watch(crewDevicesProvider).value ?? const [];
+      final items = <AttentionItem>[];
+      var loading = ref.watch(crewDevicesProvider).isLoading;
+      Object? error;
+      for (final d in devices) {
+        final a = ref.watch(crewAttentionProvider(d));
+        loading = loading || a.isLoading;
+        if (a.hasError) error ??= a.error;
+        final v = a.value;
+        if (v != null) {
+          items.addAll([
+            for (final e in v.entries) (device: d, entry: e, readAt: v.readAt),
+          ]);
+        }
+      }
+      items.sort((a, b) => a.entry.since.compareTo(b.entry.since));
+      return (items: items, loading: loading, error: error);
+    });

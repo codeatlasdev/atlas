@@ -1,0 +1,212 @@
+{
+  "entries": [
+    {
+      "action_kind": "add_trigger",
+      "age_s": 42,
+      "answer": {
+        "values": [
+          "add",
+          "skip"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-1",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-1"
+    },
+    {
+      "action_kind": "budget",
+      "age_s": 42,
+      "answer": {
+        "values": [
+          "raise",
+          "stop"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-2",
+      "kind": "budget",
+      "since": 1700000000,
+      "task_id": "task-2"
+    },
+    {
+      "action_kind": "choose",
+      "age_s": 42,
+      "answer": {
+        "values": [
+          "staging",
+          "production"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-3",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-3"
+    },
+    {
+      "action_kind": "connect_github",
+      "age_s": 42,
+      "answer": {
+        "via": "crew_github_connect_resume"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-4",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-4"
+    },
+    {
+      "action_kind": "delegation",
+      "age_s": 42,
+      "answer": {
+        "values": [
+          "allow",
+          "deny"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-5",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-5"
+    },
+    {
+      "action_kind": "dropped",
+      "age_s": 42,
+      "answer": {
+        "values": [
+          "dismiss"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-6",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-6"
+    },
+    {
+      "action_kind": "input",
+      "age_s": 42,
+      "answer": {
+        "input": "text",
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-7",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-7"
+    },
+    {
+      "action_kind": "prove_ui",
+      "age_s": 42,
+      "answer": {
+        "values": [
+          "retry",
+          "override"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-8",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-8"
+    },
+    {
+      "action_kind": "provide_secret",
+      "age_s": 42,
+      "answer": {
+        "input": "secret",
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-9",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-9"
+    },
+    {
+      "action_kind": "refused",
+      "age_s": 42,
+      "answer": {
+        "values": [
+          "retry",
+          "override"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-10",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-10"
+    },
+    {
+      "action_kind": "sign_in_engine",
+      "age_s": 42,
+      "answer": {
+        "values": [
+          "done"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-11",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-11"
+    },
+    {
+      "action_kind": "unattended_engine",
+      "age_s": 42,
+      "answer": {
+        "values": [
+          "retry"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-12",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-12"
+    },
+    {
+      "action_kind": "uncertain_call",
+      "age_s": 42,
+      "answer": {
+        "values": [
+          "happened",
+          "not_happened"
+        ],
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-13",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-13"
+    }
+  ]
+}

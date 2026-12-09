@@ -732,6 +732,9 @@ async fn lag_resync(app: &AppHandle, hub: &HostHub, host: &str, c: &HostClient, 
 pub async fn serve_client(app: &AppHandle, host: &str, c: HostClient) {
     let hub = app.state::<Arc<HostHub>>().inner().clone();
     let mut rx = c.events();
+    // The typed run events and the attention list of a crew server (`crew_run`, `crew_attention`): subscribed first,
+    // so none is missed. A hostd that has none refuses, and the Crew screens keep reading what they always read.
+    let _ = c.want(&[atlas_host::protocol::PUSH_RUN_EVENTS]).await;
     hub.set(host, Some(c.clone())).await;
     if !resync(app, &hub, host, &c, true).await {
         hub.set(host, None).await;

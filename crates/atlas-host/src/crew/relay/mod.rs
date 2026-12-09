@@ -380,10 +380,14 @@ async fn keep(crew: Weak<CrewRelay>, host: String, server: Arc<Server>) {
                             let Some(hub) = hub.as_ref().and_then(Weak::upgrade) else {
                                 return;
                             };
-                            hub.broadcast(
-                                json!({"ev": "crew_event", "server": host, "event": *ev})
-                                    .to_string(),
-                            );
+                            let line = json!({"ev": "crew_event", "server": host, "event": *ev})
+                                .to_string();
+                            // A push the crew server sends only to who asked for it (`crew_run`, `crew_attention`)
+                            // reaches only the phones that asked this Mac the same.
+                            match ev["ev"].as_str().and_then(crate::crew::events::push_cap) {
+                                Some(cap) => hub.broadcast_cap(cap, line),
+                                None => hub.broadcast(line),
+                            }
                         }
                     })
                 };
@@ -484,6 +488,9 @@ async fn ssh_link(registry_file: PathBuf, dir: PathBuf, host: String) -> Result<
         tokio::time::sleep(Duration::from_millis(200)).await;
         match HostClient::connect(&sock, token, "crew").await {
             Ok(client) => {
+                // The run events and the attention list this Mac relays to the phones that ask (a crew server from
+                // before them refuses, and sends none).
+                let _ = client.want(&[crate::protocol::PUSH_RUN_EVENTS]).await;
                 return Ok(Link {
                     client,
                     keep: Some(Box::new(Mutex::new(tunnel))),

@@ -1,16 +1,18 @@
 /**
- * Crew view switcher state: 'chat' (default) or 'board'.
+ * Crew view switcher state: 'chat' (default), 'board' or 'attention' (what needs a person, across every crewmate).
  * Persisted in localStorage so the chosen view survives reloads.
  */
 
 const LS_KEY = "atlas.crewView";
 
-type CrewView = "chat" | "board";
+type CrewView = "chat" | "board" | "attention";
+
+const VIEWS: CrewView[] = ["chat", "board", "attention"];
 
 class CrewViewStore {
 	// Only known views: a stale saved value (the removed "office") would render an empty panel.
 	#value = $state<CrewView>(
-		typeof localStorage !== "undefined" && localStorage.getItem(LS_KEY) === "board" ? "board" : "chat",
+		VIEWS.find((v) => typeof localStorage !== "undefined" && localStorage.getItem(LS_KEY) === v) ?? "chat",
 	);
 
 	get value(): CrewView {

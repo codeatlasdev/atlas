@@ -538,7 +538,7 @@ fn handle_set_ui(
         Err(e) => return err(&format!("set_ui: cannot record it: {e}")),
         Ok(Some((task, was))) => {
             if !was {
-                hub.broadcast(crate::crew::events::task(crewmate_id, Some(&task)));
+                hub.broadcast_task(crewmate_id, &task);
             }
         }
     }
@@ -615,7 +615,7 @@ async fn handle_ask(
                 t.ask = Some(ask.clone());
                 Ok(())
             }) {
-                hub.broadcast(crate::crew::events::task(crewmate_id, Some(&t)));
+                hub.broadcast_task(crewmate_id, &t);
             }
         }
     }

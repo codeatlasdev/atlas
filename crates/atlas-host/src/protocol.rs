@@ -75,6 +75,9 @@ where
 /// update state instead of per-command `bad request`: bump `kAppProto` there too. The golden tests
 /// (`protocol_golden.rs`, `testdata/hostd/*.json`) fail when the shape changes without this moving.
 pub const PROTO: u32 = 2;
+/// The capability a client asks for with `push_wants` to be pushed `crew_run` and `crew_attention` (#696), and the one
+/// `info.caps` lists on a crew server that has them.
+pub const PUSH_RUN_EVENTS: &str = "crew_run_events";
 /// Capabilities reported by `info`; the desktop gates features on these. `push`: the daemon takes a
 /// phone's `push_register` and pushes about its plain agents (the phone registers only where it is).
 /// `update`: `atlas_update_check` and `atlas_update` exist, and `info` may carry `update` (see below).
@@ -82,7 +85,15 @@ pub const PROTO: u32 = 2;
 /// master fds, so clients restart the daemon when it has no running terminal (see
 /// `upgrade::decide`).
 pub fn caps(crew_host: bool) -> Vec<&'static str> {
-    let mut v: Vec<&'static str> = vec!["pty_attach_raw", "lsp", "agents", "push", "update"];
+    // `push_wants` (every hostd, #696): a client chooses the pushes it gets beyond what every client always got.
+    let mut v: Vec<&'static str> = vec![
+        "pty_attach_raw",
+        "lsp",
+        "agents",
+        "push",
+        "update",
+        "push_wants",
+    ];
     #[cfg(unix)]
     v.push("upgrade");
     if crew_host {
@@ -136,6 +147,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `run.waiting_on` (`kind: "child"`) on a task with `source: "delegation"`, `usd` in `run.budget`, and `delegation`,
         // `delegation_refused` and `delegation_decided` in the audit.
         v.push("crew_delegation");
+        // `crew_run {crewmate_id, task_id, seq, ts, event}` and `crew_attention {count}` pushes to a client that asked
+        // for them with `push_wants {caps: ["crew_run_events"]}`, and the `crew_run_since` and `crew_attention`
+        // commands (#696). A client that never says `push_wants` is pushed exactly what it always was.
+        v.push(PUSH_RUN_EVENTS);
     }
     v
 }
@@ -1080,6 +1095,31 @@ pub enum HostCmd {
     /// Read crew-level reply-summary settings.
     #[serde(rename = "crew_settings_get")]
     CrewSettingsGet {},
+    /// What needs a person across every crewmate (cap `crew_run_events`, #696): `{entries: [{id, kind, crewmate_id,
+    /// crewmate_name, task_id, since, age_s, answer, ...}]}`, oldest first (`kind`: `approval`, `question`, `card`,
+    /// `budget`, `failed`). An entry never carries what a held call is for. Read-only: an entry is gone once its
+    /// answer was given, and a `crew_attention {count}` push says when the list changed.
+    #[serde(rename = "crew_attention")]
+    CrewAttention {},
+    /// The `crew_run` events of a task after `seq`, as they were pushed (cap `crew_run_events`, #696): `{events,
+    /// last_seq, more}`. At most `limit` (default 200, never more than 500); `more` says there are others after them.
+    /// A task the crewmate does not have is an error.
+    #[serde(rename = "crew_run_since")]
+    CrewRunSince {
+        id: String,
+        task: String,
+        #[serde(default)]
+        seq: u64,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
+    /// The pushes this connection wants besides what every client gets (cap `crew_run_events`, #696): `caps` lists
+    /// them (`crew_run_events`); a name this hostd does not know is left out of the reply `{caps}`.
+    #[serde(rename = "push_wants")]
+    PushWants {
+        #[serde(default)]
+        caps: Vec<String>,
+    },
     /// The policy rules hostd enforces in front of the permission mode (cap `crew_policy`, #681), owner clients only
     /// (a `crewmate:<id>` connection is refused). `scope` is `crew` (the default), `project` (`id`: the project key,
     /// `github.com/<owner>/<repo>`) or `crewmate` (`id`: the crewmate). Replies `{scope, id?, version, rules,

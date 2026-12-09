@@ -1,0 +1,91 @@
+[
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "phase": "running",
+      "type": "phase"
+    },
+    "seq": 1,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_t1",
+      "summary": "cargo test -p atlas-host",
+      "tool": "Bash",
+      "type": "tool_started"
+    },
+    "seq": 2,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_t1",
+      "duration_ms": 1250,
+      "ok": null,
+      "summary": "cargo test -p atlas-host",
+      "tool": "Bash",
+      "type": "tool_ended"
+    },
+    "seq": 3,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_t2",
+      "summary": "src/lib.rs",
+      "tool": "Edit",
+      "type": "tool_started"
+    },
+    "seq": 4,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "call_id": "toolu_t2",
+      "duration_ms": 1250,
+      "ok": false,
+      "summary": "src/lib.rs",
+      "tool": "Edit",
+      "type": "tool_ended"
+    },
+    "seq": 5,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "text": "all green",
+      "type": "text"
+    },
+    "seq": 6,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
+      "phase": "done",
+      "type": "phase"
+    },
+    "seq": 7,
+    "task_id": "task-1",
+    "ts": 1700000000
+  }
+]

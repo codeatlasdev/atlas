@@ -1,0 +1,31 @@
+{
+  "events": [
+    {
+      "crewmate_id": "crewmate-1",
+      "ev": "crew_run",
+      "event": {
+        "phase": "running",
+        "type": "phase"
+      },
+      "seq": 1,
+      "task_id": "task-1",
+      "ts": 1700000000
+    },
+    {
+      "crewmate_id": "crewmate-1",
+      "ev": "crew_run",
+      "event": {
+        "call_id": "toolu_t1",
+        "summary": "cargo test -p atlas-host",
+        "tool": "Bash",
+        "type": "tool_started"
+      },
+      "seq": 2,
+      "task_id": "task-1",
+      "ts": 1700000000
+    }
+  ],
+  "last_seq": 7,
+  "more": true,
+  "truncated": false
+}

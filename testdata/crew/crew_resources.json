@@ -1,0 +1,54 @@
+{
+  "crew_resources_get": {
+    "applies": {
+      "cpu": {
+        "available": false,
+        "reason": "<reason>"
+      },
+      "heavy": {
+        "available": true
+      },
+      "io": {
+        "available": false,
+        "reason": "<reason>"
+      }
+    },
+    "defaults": {
+      "agent_cpu_max_pct": 800,
+      "agent_heavy_hold_minutes": 30
+    },
+    "heavy_hold_minutes": {
+      "source": "built_in",
+      "value": 60
+    }
+  },
+  "crewmate_resources": {
+    "applies": {
+      "cpu": {
+        "available": false,
+        "reason": "<reason>"
+      },
+      "heavy": {
+        "available": true
+      },
+      "io": {
+        "available": false,
+        "reason": "<reason>"
+      }
+    },
+    "limits": {
+      "cpu_max_pct": {
+        "source": "crewmate",
+        "value": 200
+      },
+      "heavy_hold_minutes": {
+        "source": "server",
+        "value": 30
+      },
+      "io_read_bps_max": {
+        "source": "crewmate",
+        "value": 8388608
+      }
+    }
+  }
+}

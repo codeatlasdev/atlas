@@ -8,7 +8,7 @@ import 'package:atlas_mobile/core/protocol/crew_resources.dart';
 // CPU, disk and heavy-job limits (#710). The payload is what the Rust serializer wrote (`crew_resources.json`, from a
 // real hostd: crates/atlas-host/src/crew/tests/resource_limits.rs).
 Map<String, dynamic> _fixture() => (jsonDecode(
-  File('test/fixtures/crew_resources.json').readAsStringSync(),
+  File('../../testdata/crew/crew_resources.json').readAsStringSync(),
 ) as Map).cast<String, dynamic>();
 
 void main() {

@@ -353,20 +353,6 @@ async fn the_replies_clients_read_match_the_fixture_from_the_real_serializer() {
         }
     }
     let fixture = json!({"crewmate_resources": crewmate, "crew_resources_get": server});
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/crew_resources.json");
-    let live = serde_json::to_string_pretty(&fixture).unwrap();
-    if std::env::var("UPDATE_FIXTURES").is_ok() {
-        std::fs::write(&path, &live).unwrap();
-    } else {
-        let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
-            "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::resource_limits",
-        ))
-        .unwrap();
-        assert_eq!(
-            stored, fixture,
-            "the fixture is out of date: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::resource_limits"
-        );
-    }
+    super::contract::check("crew_resources.json", &fixture);
     c.call("shutdown", json!({})).await.ok();
 }

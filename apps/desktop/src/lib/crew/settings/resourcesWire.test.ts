@@ -1,9 +1,8 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { tauriMock } from "../../../../test/tauri.ts";
+import wire from "../../../../../../testdata/crew/crew_resources.json" with { type: "json" };
 import {
 	bpsToMb,
 	loadCrewmateResources,
@@ -14,9 +13,7 @@ import {
 } from "./resources.ts";
 
 // CPU, disk and heavy-job limits (#710) against the payloads the real serializer wrote
-// (`crew_resources.json`, crates/atlas-host/src/crew/tests/resource_limits.rs); only the Tauri boundary is stubbed.
-const path = join(import.meta.dir, "../../../../../mobile/test/fixtures/crew_resources.json");
-const wire = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+// (`testdata/crew/crew_resources.json`, crates/atlas-host/src/crew/tests/resource_limits.rs); only the Tauri boundary is stubbed.
 
 let caps: string[] = [];
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];

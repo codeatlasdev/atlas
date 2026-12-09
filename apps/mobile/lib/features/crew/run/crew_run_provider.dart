@@ -94,7 +94,7 @@ class CrewRunNotifier extends Notifier<Map<String, RunState>> {
 /// `crew_attention` push. A computer that is no crew server, or an older one, has none (an empty list, never an
 /// error); any other failure is an `AsyncError` the screen says and retries.
 final crewAttentionProvider = FutureProvider.autoDispose
-    .family<AttentionList, MacDevice>(retry: noRetryWhenUnavailable, (
+    .family<AttentionRead, MacDevice>(retry: noRetryWhenUnavailable, (
       ref,
       device,
     ) async {
@@ -119,7 +119,7 @@ final crewAttentionProvider = FutureProvider.autoDispose
     });
 
 /// The entries of one computer and when they were read (their ages count on from then).
-typedef AttentionList = ({List<AttentionEntry> entries, DateTime readAt});
+typedef AttentionRead = ({List<AttentionEntry> entries, DateTime readAt});
 
 /// An entry with the computer that holds it, the one to open its crewmate on.
 typedef AttentionItem = ({

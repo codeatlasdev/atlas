@@ -33,8 +33,6 @@
 	"crew_run_attention_unsupported": "Message of the attention list when no crew server reports the capability.",
 	"crew_run_attention_waiting": "How long an entry of the attention list has waited; {age} is a short duration such as 5m.",
 	"crew_run_needs_you_count": "Chip of the working strip that opens the attention list; {count} is how many entries it has.",
-	"crew_run_tool_failed": "Status of a tool call that ended with an error, in the tool list of a task.",
-	"crew_run_tool_ok": "Status of a tool call that ended without an error, in the tool list of a task. Not the common 'Done' button: a call's state.",
 	"crew_run_tool_running": "Status of a tool call that started and has not ended, in the tool list of a task.",
 	"crew_run_tools_earlier": "Button in a task's tool list that opens the calls before the latest ones. i18n-allow pt-zero: shown only when at least one call is hidden.",
 	"crew_run_tools_show_fewer": "Button that folds the tool list of a task back to its latest calls.",

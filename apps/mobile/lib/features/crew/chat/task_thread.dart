@@ -282,24 +282,29 @@ class _CrewmateBubble extends StatelessWidget {
         content = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (groups.isNotEmpty || recent) ...[
+            if (groups.isNotEmpty || recent)
               TaskToolRows(
                 device: device,
                 crewmateId: crewmateId,
                 taskId: task.id,
                 recent: recent,
+                gap: Space.sm,
                 fallback: groups.isEmpty
                     ? const SizedBox.shrink()
-                    : StepGroupsView(
-                        groups: groups,
-                        running: false,
-                        startedAt: task.startedAt,
-                        expanded: expanded,
-                        onToggle: onToggle,
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          StepGroupsView(
+                            groups: groups,
+                            running: false,
+                            startedAt: task.startedAt,
+                            expanded: expanded,
+                            onToggle: onToggle,
+                          ),
+                          const SizedBox(height: Space.sm),
+                        ],
                       ),
               ),
-              const SizedBox(height: Space.sm),
-            ],
             _CrewmateBubbleResult(task: task),
           ],
         );

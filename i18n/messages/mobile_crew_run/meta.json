@@ -38,7 +38,7 @@
 	"mobile_crew_run_retry": "Button of the attention list's error state: reads the list again.",
 	"mobile_crew_run_thinking": "Activity of a working crewmate in the working strip when it is not in the middle of a tool call.",
 	"mobile_crew_run_tool_failed": "Status of a tool call that ended with an error, in the tool list of a task.",
-	"mobile_crew_run_tool_ok": "Status of a tool call that ended without an error, in the tool list of a task. Not the common 'Done' button: a call's state.",
+	"mobile_crew_run_tool_ok": "Status of a tool call that ended without an error, in the tool list of a task. Not the common 'Done' button: a call's state. i18n-distinct: a tool call's status, not the Done button.",
 	"mobile_crew_run_tool_running": "Status of a tool call that started and has not ended, in the tool list of a task.",
 	"mobile_crew_run_tools_earlier": "Line above a task's tool list: how many earlier finished calls are not listed.",
 	"mobile_crew_run_tools_title": "Heading and accessible name of the list of tool calls a task made (a row per call, with its status).",

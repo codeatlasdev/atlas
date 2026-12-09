@@ -33,8 +33,6 @@
 	"crew_run_attention_unsupported": "Este crew server é mais antigo e não lista o que precisa de você. Atualize-o para ver aqui.",
 	"crew_run_attention_waiting": "Esperando há {age}",
 	"crew_run_needs_you_count": "Precisa de você · {count}",
-	"crew_run_tool_failed": "Falhou",
-	"crew_run_tool_ok": "Concluída",
 	"crew_run_tool_running": "Executando",
 	"crew_run_tools_earlier": [
 		{

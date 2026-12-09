@@ -174,6 +174,10 @@ Two things on top of dictation, both on the phone's own engines. The wire is hos
 - **Accessibility.** The switch is announced as a switch (*Read replies aloud*, on/off); the Speaking pill and the verdict line are live regions; Answer by voice says what to say (*Say allow or deny*, *Say the option's number or name*). Every word is in the catalog (`i18n/messages/mobile_voice`).
 - **Tests.** `speech_core_test` (one voice, silence when a microphone opens or the app leaves, which finished tasks are spoken), `crew_voice_answers_test` (against hostd's real `crew_voice_answers.json` and fakes for the recognizer and the speech: every verdict, no allow without hostd's verdict, speech stops on tap, dictation and background, the toggle sets the crewmate flag) and `crew_voice_answers_golden_test`. The synthesizers themselves need a device and are checked by hand on one.
 
+### Tool rows, the working strip and what needs you
+
+The thread shows a task's tool calls as rows with their status (running, done, failed, and how long each took) for every engine, a "Working · N" strip on the Crew tab says who is working and what each is in the middle of, and its "Needs you" chip opens a list of everything that waits for you across your crew servers (held calls, questions, parked cards, budget stops, failed tasks), oldest first, with how long it has waited and what answering means. Tapping an entry opens that crewmate's chat at the task, where you answer. The phone asks for these pushes with `push_wants` when it connects and reads the list with `crew_attention` (scope `read`); a crew server from before them keeps the steps it always had. The review card of a task shows once the task is done, failed or cancelled. See [Run events and what needs you](crew.md#run-events-and-what-needs-you).
+
 ### Audit, usage, routines and crew settings
 
 What the desktop keeps in a crewmate's settings is on the phone too, over commands hostd already had (`apps/mobile/lib/features/crew/ops/`); the demo computer answers every one of them.

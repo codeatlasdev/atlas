@@ -32,8 +32,11 @@ class TaskToolRows extends ConsumerStatefulWidget {
     required this.taskId,
     required this.fallback,
     this.recent = false,
+    this.gap = 0,
   });
 
+  /// Space under the rows (not under the fallback, which has its own).
+  final double gap;
   final MacDevice device;
   final String crewmateId;
   final String taskId;
@@ -68,7 +71,14 @@ class _TaskToolRowsState extends ConsumerState<TaskToolRows> {
             )
             ?.rows ??
         const <ToolRow>[];
-    return rows.isEmpty ? widget.fallback : ToolRowsView(rows: rows);
+    if (rows.isEmpty) return widget.fallback;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ToolRowsView(rows: rows),
+        SizedBox(height: widget.gap),
+      ],
+    );
   }
 }
 

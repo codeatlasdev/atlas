@@ -1,7 +1,7 @@
 ---
 title: "Atlas Mobile"
 source: mobile.md
-source_sha: "576576ce1e40dd66440dc9897f0fe6d9d9d9c4cf"
+source_sha: "6dd089bf9b9e9aaabe454786de65273ecaf00663"
 translation: machine
 ---
 
@@ -175,6 +175,10 @@ Duas coisas a mais sobre o ditado, ambas nos motores do próprio celular. O prot
 - **Responder por voz.** Uma aprovação de ferramenta (o balão do chat e a "Captain's call" da aba Crew) e um cartão `choose` têm **Responder por voz**. Usa o mesmo ditado no aparelho (mesmas permissões, motor sempre nomeado, X para descartar) e o check envia a transcrição: `agent_approve_voice {pane, req, transcript, lang}` ou `crewmate_action_answer_voice {id, task, transcript, lang}` (`lang` é `pt` para português, `en` nos demais). O app **nunca converte palavras em permitir**; mostra o veredito do hostd: **allow** / **deny** / **choice** (o hostd já respondeu; uma snackbar diz o quê), **comment** (as palavras não eram uma resposta simples: nada é decidido, e a folha abre com elas na nota para a pessoa confirmar com um toque), **precisa de toque** (nada decidido, com o motivo: o crewmate está em Bypass, uma proteção segura a chamada, a chamada é destrutiva ou a origem não é confiável) e **unclear**. Um veredito que o app não conhece vale como unclear, nunca como decisão. O botão só existe quando o crew permite voz.
 - **Acessibilidade.** O botão é anunciado como interruptor (*Ler respostas em voz alta*, ligado/desligado); a pílula Falando e a linha do veredito são regiões vivas; Responder por voz diz o que falar (*Diga permitir ou negar*, *Diga o número ou o nome da opção*). Todo texto está no catálogo (`i18n/messages/mobile_voice`).
 - **Testes.** `speech_core_test` (uma voz só, silêncio quando um microfone abre ou o app sai, quais tarefas concluídas são faladas), `crew_voice_answers_test` (contra o `crew_voice_answers.json` real do hostd e falsos para o reconhecedor e a fala: cada veredito, nenhum permitir sem o veredito do hostd, a fala para com toque, ditado e segundo plano, o interruptor define a flag do crewmate) e `crew_voice_answers_golden_test`. Os sintetizadores em si precisam de um aparelho e são verificados à mão em um.
+
+### Linhas de ferramenta, a faixa de trabalho e o que precisa de você
+
+A conversa mostra as chamadas de ferramenta de uma tarefa como linhas com seu status (executando, concluída, falhou e quanto tempo cada uma levou) para todo engine, uma faixa "Trabalhando · N" na aba Crew diz quem está trabalhando e o que cada um está fazendo, e o chip "Precisa de você" abre uma lista de tudo que espera por você nos seus crew servers (chamadas retidas, perguntas, cards parados, paradas por orçamento, tarefas que falharam), da mais antiga para a mais nova, com há quanto tempo espera e o que responder significa. Tocar em uma entrada abre a conversa daquele crewmate na tarefa, onde você responde. O celular pede esses pushes com `push_wants` ao conectar e lê a lista com `crew_attention` (escopo `read`); um crew server anterior a isso mantém os passos de sempre. O card de revisão de uma tarefa aparece quando ela termina (concluída, falhou ou cancelada). Veja [Eventos da execução e o que precisa de você](crew.md#eventos-da-execucao-e-o-que-precisa-de-voce).
 
 ### Audit, uso, rotinas e configurações do crew
 

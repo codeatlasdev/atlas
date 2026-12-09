@@ -22,6 +22,7 @@
 	import MemorySection from "#lib/crew/settings/MemorySection.svelte";
 	import UsageSection from "#lib/crew/settings/UsageSection.svelte";
 	import AuditSection from "#lib/crew/settings/AuditSection.svelte";
+	import SecretsSection from "#lib/crew/settings/SecretsSection.svelte";
 	import "#lib/crew/settings/settings.css";
 	import { m } from "#lib/i18n/m.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
@@ -47,7 +48,7 @@
 
 	// ─── section nav ──────────────────────────────────────────────────────────
 
-	type SectionId = "general" | "automations" | "engine" | "memory" | "usage" | "audit";
+	type SectionId = "general" | "automations" | "engine" | "memory" | "secrets" | "usage" | "audit";
 
 	const sections = $derived([
 		{ id: "general" as SectionId, label: m.crew_settings_crewmate_dialog_general() },
@@ -56,6 +57,7 @@
 			? [{ id: "engine" as SectionId, label: m.crew_settings_crewmate_dialog_engine() }]
 			: []),
 		{ id: "memory" as SectionId, label: m.crew_settings_crewmate_dialog_memory() },
+		{ id: "secrets" as SectionId, label: m.crew_settings_crewmate_dialog_secrets() },
 		{ id: "usage" as SectionId, label: m.crew_settings_crewmate_dialog_usage() },
 		{ id: "audit" as SectionId, label: m.crew_settings_crewmate_dialog_audit() },
 	]);
@@ -159,6 +161,8 @@
 					<EngineSection {crewmate} {agentLabel} {provider} />
 				{:else if activeSection === "memory"}
 					<MemorySection {crewmate} {settings} />
+				{:else if activeSection === "secrets"}
+					<SecretsSection {crewmate} />
 				{:else if activeSection === "audit"}
 					<AuditSection {crewmate} {settings} />
 				{:else}

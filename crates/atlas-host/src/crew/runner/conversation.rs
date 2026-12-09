@@ -485,6 +485,9 @@ async fn settle_reply(
 ) {
     let (hub, crewmate) = (turn.hub, turn.crewmate);
     task.usage = usage;
+    // Every field the reply lands in (`reply`, `reply_full`, `spoken`, `result`) is made from this one text: a value
+    // the agent printed (a leased secret, a minted token) is `[secret:NAME]` in all of them.
+    let reply = hub.crew.audit.scrubbed_full(&crewmate.id, &reply);
     let reply = match hub.crew.hub_arc() {
         Some(hub_arc) => match gate_success(&hub_arc, crewmate, task, reply, turn.work_dir).await {
             Gate::Finish(reply) => reply,

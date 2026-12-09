@@ -275,6 +275,20 @@ async fn a_crewmates_own_connection_changes_no_secret_and_an_unknown_name_is_cod
     ));
 }
 
+/// A crewmate on the headless `claude` engine (the fake one of the test), where the agent's environment is built.
+async fn headless(client: &HostClient, name: &str) -> String {
+    client
+        .call(
+            "crewmate_create",
+            json!({"name": name, "role": "r", "agent": "claude", "approval": "auto", "engine": {"kind": "claude"}}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
 /// A fake engine that records its environment and answers: what a `lease` secret must not be in.
 fn env_engine(dir: &Path) -> PathBuf {
     let script = format!(
@@ -293,7 +307,7 @@ async fn a_new_secret_is_not_in_the_engine_environment() {
     let tmp = tempfile::tempdir().unwrap();
     let _e = Engine::new(&env_engine(tmp.path())).await;
     let client = daemon(&tmp.path().join("hostd")).await;
-    let id = super::fixture::create_crewmate(&client, "Pat").await;
+    let id = headless(&client, "Pat").await;
     set(&client, &id, "NPM_TOKEN", LEASED, None).await;
     set(&client, &id, "LEGACY", ENVY, Some("env")).await;
     let g = client
@@ -484,7 +498,7 @@ async fn a_printed_value_is_redacted_in_the_stored_reply_the_steps_and_the_audit
     let _e = Engine::new(&leaking_engine(tmp.path(), "NPM_TOKEN", None)).await;
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
-    let id = super::fixture::create_crewmate(&client, "Pat").await;
+    let id = headless(&client, "Pat").await;
     set(&client, &id, "NPM_TOKEN", LEASED, None).await;
 
     let t = client
@@ -537,7 +551,7 @@ async fn a_lease_ends_when_its_task_ends_and_expires_at_its_ttl() {
     let _e = Engine::new(&leaking_engine(tmp.path(), "NPM_TOKEN", Some(&release))).await;
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
-    let id = super::fixture::create_crewmate(&client, "Pat").await;
+    let id = headless(&client, "Pat").await;
     set(&client, &id, "NPM_TOKEN", LEASED, None).await;
     let hub = hub_of(&dir).await;
     let live = |hub: &Hub| hub.crew.secrets.count(hub.crew.audit.now(), "crewmate", &id, "NPM_TOKEN");
@@ -678,6 +692,8 @@ async fn a_tainted_task_waits_for_the_owner_unless_a_rule_allows() {
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     set(&rig.client, &rig.id, "OTHER", "other_value_Rt5512", None).await;
     let pane = task(&rig, "t1", |t| {
+        // Started by an automation (a chain trigger), after a task that read an issue: tainted, not a stranger's own.
+        t.started_by = Some(crate::crew::policy::Origin::Automatic);
         t.run.taint = Some(crate::crew::store::Taint::no_auto("issue"));
     });
     let hub = hub(&rig).await;
@@ -813,7 +829,7 @@ async fn a_github_token_request_names_its_task_and_its_token_is_scrubbed() {
     std::fs::create_dir_all(&dir).unwrap();
     fake::install_app(&dir);
     let client = daemon(&dir).await;
-    let id = super::fixture::create_crewmate(&client, "Pat").await;
+    let id = headless(&client, "Pat").await;
     let mut t = Task::new("test", "look");
     t.id = "t1".into();
     CrewStore::new(&dir).append_task(&id, &t).unwrap();
@@ -988,4 +1004,104 @@ async fn a_group_secret_keeps_its_mode_description_and_print_flag() {
         Lookup::Unknown
     ));
     assert!(CrewStore::new(&rig.dir).list_secrets(&Owner::Group(g)).iter().all(|i| i.delivery == Delivery::Lease));
+}
+
+// ── the contract: Rust → Desktop and Mobile, from the real output ───────────
+
+fn write_fixture(rel: &str, name: &str, live: &Value) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(rel).join(name);
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
+    }
+    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::secrets")
+    }))
+    .unwrap();
+    assert_eq!(&stored, live, "{name} changed: rerun with UPDATE_FIXTURES=1");
+}
+
+/// A listing with the times that change pinned, so the same bytes serve both clients.
+fn pin(v: &Value) -> Value {
+    let mut v = v.clone();
+    fn walk(v: &mut Value) {
+        match v {
+            Value::Object(m) => {
+                if m.contains_key("created_at") {
+                    m.insert("created_at".into(), json!(1_700_000_000));
+                }
+                m.values_mut().for_each(walk);
+            }
+            Value::Array(a) => a.iter_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    walk(&mut v);
+    v
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn secrets_fixtures_are_real_payloads() {
+    let rig = rig("claude", "ask").await;
+    let g = rig
+        .client
+        .call("group_create", json!({"name": "Team"}))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    rig.client.call("crewmate_set_group", json!({"id": rig.id, "group": g})).await.unwrap();
+    rig.client
+        .call(
+            "group_secret_set",
+            json!({"id": g, "key": "NPM_TOKEN", "value": "grp_value_Aa0001", "description": "publishes @acme/*", "allow_print": true}),
+        )
+        .await
+        .unwrap();
+    set(&rig.client, &rig.id, "STRIPE_KEY", "sk_live_Bb0002", None).await;
+    set(&rig.client, &rig.id, "LEGACY_API_KEY", "legacy_Cc0003", Some("env")).await;
+    set(&rig.client, &rig.id, "OLD_TOKEN", "old_Dd0004", None).await;
+    rig.client.call("crew_secret_revoke", json!({"crewmate": rig.id, "name": "OLD_TOKEN"})).await.unwrap();
+    let crewmate = rig.client.call("crewmate_secrets", json!({"id": rig.id})).await.unwrap();
+    let group = rig.client.call("group_secrets", json!({"id": g})).await.unwrap();
+    let moved = rig
+        .client
+        .call("crew_secret_mode_set", json!({"crewmate": rig.id, "mode": "lease", "all": true}))
+        .await
+        .unwrap();
+    let unknown = rig
+        .client
+        .call("crew_secret_revoke", json!({"crewmate": rig.id, "name": "NOPE"}))
+        .await
+        .unwrap_err();
+    let live = json!({
+        "crewmate_secrets": pin(&crewmate),
+        "group_secrets": pin(&group),
+        "mode_set_all": moved,
+        "unknown": serde_json::json!({"code": code_of(&unknown)}),
+    });
+    let text = live.to_string();
+    for value in ["grp_value_Aa0001", "sk_live_Bb0002", "legacy_Cc0003", "old_Dd0004"] {
+        assert!(!text.contains(value), "a fixture holds {value}");
+    }
+    write_fixture("../../apps/desktop/src/__fixtures__", "crew_secrets.json", &live);
+    write_fixture("../../apps/mobile/test/fixtures", "crew_secrets.json", &live);
+}
+
+#[test]
+fn secret_commands_have_phone_scopes() {
+    use crate::mobile::{Scope, required_scope};
+    use crate::protocol::HostCmd;
+    let cmd = |c: &str, a: Value| HostCmd::crew_inner("crew_call", &json!({"server": "s", "cmd": c, "args": a})).unwrap();
+    assert_eq!(required_scope(&cmd("crewmate_secrets", json!({"id": "c"}))), Ok(Scope::Read));
+    assert_eq!(required_scope(&cmd("group_secrets", json!({"id": "g"}))), Ok(Scope::Read));
+    assert_eq!(required_scope(&cmd("crew_secret_revoke", json!({"crewmate": "c", "name": "N"}))), Ok(Scope::Act));
+    for (c, a) in [
+        ("crew_secret_restore", json!({"crewmate": "c", "name": "N"})),
+        ("crew_secret_mode_set", json!({"crewmate": "c", "name": "N", "mode": "env"})),
+        ("crewmate_secret_set", json!({"id": "c", "key": "K", "value": "v"})),
+    ] {
+        assert!(required_scope(&cmd(c, a)).is_err(), "{c} is not for the phone");
+    }
 }

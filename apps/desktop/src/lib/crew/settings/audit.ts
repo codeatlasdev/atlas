@@ -18,6 +18,11 @@ export type AuditKind =
 	| "task_finished"
 	| "config_changed"
 	| "secret_set"
+	| "secret_read"
+	| "secret_denied"
+	| "secret_revoked"
+	| "secret_restored"
+	| "secret_mode_changed"
 	| "memory_changed"
 	| "profile_changed";
 
@@ -69,7 +74,7 @@ export interface AuditEntry {
 	[key: string]: unknown;
 }
 
-export type AuditGroup = "tools" | "approvals" | "tasks" | "config";
+export type AuditGroup = "tools" | "approvals" | "tasks" | "config" | "secrets";
 
 /** Every kind hostd writes for a crewmate and the filter group it sits in; its label is `auditKindLabel`. */
 export const AUDIT_KINDS: Array<{ kind: AuditKind; group: AuditGroup }> = [
@@ -85,9 +90,14 @@ export const AUDIT_KINDS: Array<{ kind: AuditKind; group: AuditGroup }> = [
 	{ kind: "secret_set", group: "config" },
 	{ kind: "memory_changed", group: "config" },
 	{ kind: "profile_changed", group: "config" },
+	{ kind: "secret_read", group: "secrets" },
+	{ kind: "secret_denied", group: "secrets" },
+	{ kind: "secret_revoked", group: "secrets" },
+	{ kind: "secret_restored", group: "secrets" },
+	{ kind: "secret_mode_changed", group: "secrets" },
 ];
 
-export const AUDIT_GROUPS: AuditGroup[] = ["tools", "approvals", "tasks", "config"];
+export const AUDIT_GROUPS: AuditGroup[] = ["tools", "approvals", "tasks", "config", "secrets"];
 
 export function auditGroupLabel(group: AuditGroup): string {
 	switch (group) {
@@ -99,6 +109,8 @@ export function auditGroupLabel(group: AuditGroup): string {
 			return m.crew_settings_audit_group_tasks();
 		case "config":
 			return m.crew_settings_audit_group_config();
+		case "secrets":
+			return m.crew_settings_audit_group_secrets();
 	}
 }
 
@@ -138,6 +150,16 @@ export function auditKindLabel(kind: string): string {
 			return m.crew_settings_audit_kind_config_changed();
 		case "secret_set":
 			return m.crew_settings_audit_kind_secret_set();
+		case "secret_read":
+			return m.crew_settings_audit_kind_secret_read();
+		case "secret_denied":
+			return m.crew_settings_audit_kind_secret_denied();
+		case "secret_revoked":
+			return m.crew_settings_audit_kind_secret_revoked();
+		case "secret_restored":
+			return m.crew_settings_audit_kind_secret_restored();
+		case "secret_mode_changed":
+			return m.crew_settings_audit_kind_secret_mode_changed();
 		case "memory_changed":
 			return m.crew_settings_audit_kind_memory_changed();
 		case "profile_changed":
@@ -303,6 +325,28 @@ export function auditSummary(e: AuditEntry): string {
 			);
 		case "secret_set":
 			return m.crew_settings_audit_secret_set({ name: e.name ?? "?" });
+		case "secret_read":
+			return m.crew_settings_audit_secret_read({
+				name: e.name ?? "?",
+				task: String(e.task_id ?? "").slice(0, 8) || "-",
+				via: String(e.via ?? "?"),
+			});
+		case "secret_denied":
+			return m.crew_settings_audit_secret_denied({
+				name: e.name ?? "?",
+				task: String(e.task_id ?? "").slice(0, 8) || "-",
+				reason: String(e.reason ?? "?"),
+			});
+		case "secret_revoked":
+			return m.crew_settings_audit_secret_revoked({ name: e.name ?? "?" });
+		case "secret_restored":
+			return m.crew_settings_audit_secret_restored({ name: e.name ?? "?" });
+		case "secret_mode_changed":
+			return m.crew_settings_audit_secret_mode_changed({
+				name: e.name ?? "?",
+				from: String(e.from ?? "?"),
+				to: String(e.to ?? "?"),
+			});
 		case "memory_changed":
 			return m.crew_settings_audit_memory_changed({ bytes: e.bytes ?? 0, who: actorText(e.actor) });
 		case "profile_changed":

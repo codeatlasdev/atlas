@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "dcf9c794836aa37f73ee7ea17ea28eb31ab49326"
+source_sha: "1a8b096e886773026f1782faec3b7611622f061c"
 translation: machine
 ---
 
@@ -17,7 +17,7 @@ O Atlas Crew roda agentes de IA 24 horas por dia em um servidor Linux seu, sem d
 | **tarefa** | um prompt em que um crewmate trabalha, uma de cada vez por crewmate |
 | **automação** | algo que inicia uma tarefa sozinho: um agendamento, um intervalo, um webhook, um evento do GitHub, uma mudança em arquivo, outro crewmate ou um serviço (`triggers` no protocolo) |
 
-Seções: [Instalar um crew server](#instalar-um-crew-server) · [Fazer backup e mover crewmates](#fazer-backup-e-mover-crewmates) · [Autenticar os agentes](#autenticar-os-agentes) · [Crewmates](#crewmates) · [Tarefas e aprovações](#tarefas-e-aprovações) · [Automações](#automações) · [GitHub](#github) · [Telegram](#telegram) · [Ditado](#ditado) · [Respostas faladas e respostas por voz](#respostas-faladas-e-respostas-por-voz) · [Notificações push](#notificações-push) · [Desktop](#atlas-desktop) · [Mobile](#atlas-mobile) · [Ferramentas MCP](#ferramentas-mcp-para-o-agente) · [Modelo de segurança](#modelo-de-segurança) · [Solução de problemas](#solução-de-problemas) · [Aparência do crewmate](#aparência-do-crewmate) · [Teste end-to-end](#teste-end-to-end-em-systemd-real) · [Mapa do código](#mapa-do-código) · [Referência](#referência)
+Seções: [Instalar um crew server](#instalar-um-crew-server) · [Fazer backup e mover crewmates](#fazer-backup-e-mover-crewmates) · [Autenticar os agentes](#autenticar-os-agentes) · [Crewmates](#crewmates) · [Tarefas e aprovações](#tarefas-e-aprovações) · [Automações](#automações) · [GitHub](#github) · [Telegram](#telegram) · [Ditado](#ditado) · [Respostas faladas e respostas por voz](#respostas-faladas-e-respostas-por-voz) · [Notificações push](#notificações-push) · [Política de notificações](#política-de-notificações) · [Desktop](#atlas-desktop) · [Mobile](#atlas-mobile) · [Ferramentas MCP](#ferramentas-mcp-para-o-agente) · [Modelo de segurança](#modelo-de-segurança) · [Solução de problemas](#solução-de-problemas) · [Aparência do crewmate](#aparência-do-crewmate) · [Teste end-to-end](#teste-end-to-end-em-systemd-real) · [Mapa do código](#mapa-do-código) · [Referência](#referência)
 
 ## Instalar um crew server
 
@@ -371,7 +371,7 @@ A regra mais restritiva vence entre os três arquivos e os padrões enviados com
 
 **Formato da regra** (`{version: 1, rules: [...]}`): `id` (1 a 64 caracteres), `effect` (`deny`, `hold`, `allow`), `match` (campos `tool`, `argv_prefix`, `command_words`, `paths`, `hosts`, `builtin`), `applies_to` (`origin`, `engines`), `reason` (texto que o agente recebe numa negação), `class` (`external`: um rótulo para o [diário de chamadas](#o-diário-de-chamadas), não uma decisão, e vale qualquer que seja o `effect`: uma chamada que a regra reconhece age fora da árvore de trabalho, então depois de uma queda a tarefa é avisada para conferi-la antes de repeti-la; um arquivo com `class` é ilegível para um hostd anterior a este campo, que falha fechado). `bun run <script>` e `npm run <script>` resolvem o corpo do script em `package.json`.
 
-**Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules?, allow_unattended_engines?, grant_ttl_minutes?}` substitui o arquivo atomicamente (`grant_ttl_minutes`, só no arquivo do crew, é quanto dura o [Permitir nesta tarefa](#registros-de-aprovacao), 30 por padrão; cada campo omitido mantém o que o arquivo tem, e o `crew_policy_get` o informa); uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. Cada mudança é auditada: `config_changed {field: "policy", ...}`.
+**Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules?, notify?, allow_unattended_engines?, grant_ttl_minutes?}` substitui o arquivo atomicamente (`notify`, só no arquivo do crew, é a [política de notificações](#política-de-notificações); `grant_ttl_minutes`, só no arquivo do crew, é quanto dura o [Permitir nesta tarefa](#registros-de-aprovacao), 30 por padrão; cada campo omitido mantém o que o arquivo tem, e o `crew_policy_get` o informa); uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. Cada mudança é auditada: `config_changed {field: "policy", ...}`.
 
 **Falha fechada.** Um arquivo que existe mas não pode ser usado (JSON inválido, campo ou versão desconhecida, regra inválida, maior que 256 KiB) retém toda chamada que teria permitido, sob o id `policy.unreadable`. `crew_policy_get` informa o erro. Um `crew_policy_set` válido repara.
 
@@ -788,14 +788,63 @@ Desligadas por padrão. Um botão por aparelho, no chat de um crewmate, liga a l
 
 ## Notificações push
 
-Quando uma tarefa termina ou um crewmate precisa da sua aprovação, o crew server envia um push para o seu celular.
+Quando uma tarefa termina ou falha, ou um crewmate precisa de uma decisão sua, o crew server envia um push para o seu celular (quem ouve o quê é a [política de notificações](#política-de-notificações)).
 
 - **Ainda não está ativo:** o relay de push não foi publicado e o app é compilado sem Firebase, então nenhum celular recebe push hoje; o código abaixo é o que roda quando eles existirem (estado e passos para ativar: [Atlas Mobile → Notificações push](mobile.md#notificações-push)).
 - Depois do pareamento, com um build que tem a configuração de push, o registro é automático: o app obtém do relay um **grant** para o seu token FCM (`POST /v1/register`) e registra `{token, grant}` em cada crew server (`push_register`, `push_unregister`). Isso acontece a cada abertura e conexão e sempre que o FCM renova o token.
-- O relay em `push.codeatlas.com.br` recebe o token, o grant e o tipo do evento (`task_done` ou `needs_you`), nunca o conteúdo. Celulares conectados naquele momento são ignorados.
+- O relay em `push.codeatlas.com.br` recebe o token, o grant e o tipo do evento (`task_done`, `task_failed`, `needs_you`, `budget` ou `digest`), nunca o conteúdo: sem título, sem prompt, sem resposta, sem pane. Um crewmate envia um tipo de push no máximo a cada 30 segundos. Até o relay ser atualizado para conhecer `task_failed`, `budget` e `digest`, esses pushes são recusados (ele responde 400) e nada mais muda: os celulares continuam registrados e os outros tipos continuam chegando. Celulares conectados naquele momento são ignorados.
 - O relay só notifica quem tem o grant do token, então saber um token não basta para enviar um push a um celular. O crew server descarta um token que o relay recusa (`403`) ou que o FCM não tem mais (`410`).
 - **Atualização de uma alpha anterior:** um token registrado antes de existirem os grants não tem grant. O crew server o mantém, mas não envia nada para ele; abra o app atualizado uma vez e ele se registra de novo com um grant. Até lá, esse celular não recebe push.
 - Para desativar: defina `Environment=ATLAS_PUSH_RELAY=off` na unit e rode `sudo systemctl daemon-reload && sudo systemctl restart atlas-crew`. Ou aponte para um relay próprio (`services/push-relay/`, veja o README dele para `RELAY_GRANT_KEY`); compile o app com `--dart-define=ATLAS_PUSH_RELAY=<url>` para combinar.
+
+## Política de notificações
+
+Tudo o que o crew conta a você passa por um único caminho, `notify(Report)` (`crew/notify`), e a política decide quem ouve. Um relatório tem uma categoria, a tarefa e o crewmate de que trata e se pede uma decisão sua:
+
+| categoria | o que é | canais padrão |
+|---|---|---|
+| `done` | uma tarefa terminou `done` | Telegram, push |
+| `quiet` | uma tarefa terminou `done` sem nada a relatar (`outcome: quiet`) | ninguém |
+| `failed` | uma tarefa terminou `failed`; uma chamada de ferramenta foi negada porque ninguém respondeu | Telegram, push |
+| `needs_you` | uma decisão: uma chamada de ferramenta esperando aprovação, um card em que a tarefa parou (`choose`, `input`, `provide_secret`, `connect_github`, `sign_in_engine`, `add_trigger`, `refused`, `prove_ui`, `dropped`), uma pergunta de `ask_user` | Telegram, push |
+| `budget` | uma parada por orçamento | Telegram, push |
+| `digest` | um resumo periódico | Telegram |
+
+Isso é o que o hostd já fazia, mais duas coisas: **falhas enviam push**, e **cards e perguntas de `ask_user` notificam** (antes não avisavam ninguém, e um crew que trabalha sozinho podia esperar horas por você). Um card que precisa de resposta no app diz isso na mensagem do Telegram; `refused` e `prove_ui` mantêm os botões Aceitar mesmo assim e Tentar novamente.
+
+Além dos canais, para todo relatório:
+
+- **Horário silencioso** retém o que a política lista (padrão `done` e `digest`) e entrega uma mensagem por chave quando ele termina. **Uma decisão nunca é retida**: nem `needs_you`, nem qualquer relatório que peça uma.
+- **Duplicatas e rajadas.** O primeiro relatório de uma chave (um crewmate e uma automação, uma tarefa, um pedido ou um card) é avisado na hora e abre uma janela de `window_min` minutos (padrão 1). Os relatórios da mesma chave dentro dela são contados e, quando a janela termina, vem uma mensagem com a contagem: "Nightly: falhou 10 vezes no último minuto". Uma decisão é avisada uma vez por chave e janela e nunca vira contagem.
+- **Limite de frequência.** Um crewmate envia no máximo `max_per_window` mensagens por janela (padrão 10). Os relatórios além disso não se perdem: são avisados quando a janela termina, uma mensagem por chave. Decisões não entram no limite.
+- **Privacidade do push.** Um push leva o tipo e mais nada, seja qual for o relatório. Um crewmate envia um tipo de push no máximo a cada 30 segundos, e um celular que está conectado naquele momento é ignorado.
+- **Idioma.** O que o Telegram mostra vem no idioma da máquina que roda o hostd; as palavras que um agente escreveu (um resultado, um erro, uma pergunta) seguem como estão.
+
+**A política** é a seção `notify` do arquivo de política do crew (`<hostd dir>/crew/policy/crew.json`, ao lado das [regras](#política)); todo campo é opcional e o que falta é o padrão acima:
+
+```json
+{
+  "version": 1,
+  "rules": [],
+  "notify": {
+    "channels": { "done": ["telegram"], "failed": ["telegram", "push"], "digest": [] },
+    "quiet_hours": { "from": "22:00", "to": "07:00", "tz": "America/Sao_Paulo", "hold": ["done", "digest"] },
+    "window_min": 1,
+    "max_per_window": 10
+  }
+}
+```
+
+| campo | significado |
+|---|---|
+| `channels` | por categoria, uma lista de `telegram` e `push`; `[]` não avisa ninguém. `needs_you` e `failed` mantêm pelo menos um canal |
+| `quiet_hours` | `from` e `to` como `HH:MM` no relógio de `tz` (um nome IANA, UTC se omitido), atravessando a meia-noite quando `from` é depois de `to`; `hold` lista as categorias retidas (padrão `done`, `digest`) e não pode citar `needs_you` |
+| `window_min` | a janela de rajada, de 1 a 60 minutos (padrão 1) |
+| `max_per_window` | mensagens por crewmate por janela, de 1 a 1000 (padrão 10) |
+
+**Comandos.** `crew_policy_get` responde com a seção como `notify` (`{}` quando o arquivo não tem uma). `crew_policy_set {scope: "crew", rules, notify}` guarda a seção junto com as regras, verificada por inteiro (`hostd.invalid_argument {field: "notify"}` para uma seção inválida e para qualquer escopo que não seja `crew`); omitida, ela continua como está, e `{}` volta ao padrão. A linha de auditoria `config_changed {field: "policy"}` traz `notify_changed`. Exige o cap `crew_notify`; só clientes do dono, como o resto da política.
+
+As notificações de sistema do Atlas Desktop e as do app do celular são desenhadas pelos próprios apps a partir dos eventos de tarefa que recebem; a política acima é o que o crew server envia ao Telegram e ao relay de push.
 
 ## Atlas Desktop
 

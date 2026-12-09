@@ -101,6 +101,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("group_config");
         // `crew_policy_get`, `crew_policy_set`, `rule` on an `agent_approval`, `started_by` on a task (#681).
         v.push("crew_policy");
+        // The `notify` section of the crew policy (`crew_policy_get` replies with it, `crew_policy_set` takes it): who
+        // hears which category of report, quiet hours, the burst window and the rate per crewmate; `task_failed`,
+        // `budget` and `digest` push kinds (#691).
+        v.push("crew_notify");
         // Tasks that are not the owner's wait on an `unattended_engine` card for an engine that cannot ask until the
         // crew policy allows it (`allow_unattended_engines` of `crew_policy_set`), and a listed crewmate on such an
         // engine says `unattended_engine: true` when it does (#687).
@@ -1069,17 +1073,23 @@ pub enum HostCmd {
     /// calls waiting for a person are decided again at once. A valid write repairs an unreadable file. Replies as
     /// `crew_policy_get` does.
     ///
+    /// `notify` (cap `crew_notify`, crew scope only: `hostd.invalid_argument` for another scope) is the section of the
+    /// crew's file that says who hears what (`crew::notify::policy`); left out, it stays as it is, `{}` goes back to
+    /// the defaults. `crew_policy_get` replies with it as `notify` (`{}` when the file has none).
+    ///
     /// `allow_unattended_engines` (cap `unattended_engines`, crew scope only: `hostd.invalid_argument` for another
     /// scope) says whether tasks that are not the owner's may run on an engine that cannot ask; left out, it stays as
     /// it is. `crew_policy_get` replies with it as `allow_unattended_engines` (`false` for the other scopes). With only
-    /// that argument (no `rules`) the file keeps its rules.
+    /// that argument, `notify` or `grant_ttl_minutes` (no `rules`) the file keeps its rules.
     CrewPolicySet {
         scope: String,
         #[serde(default)]
         id: Option<String>,
-        /// Left out (with `allow_unattended_engines` or `grant_ttl_minutes` given), the file keeps the rules it has.
+        /// Left out (with `notify`, `allow_unattended_engines` or `grant_ttl_minutes` given), the file keeps the rules it has.
         #[serde(default)]
         rules: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        notify: Option<serde_json::Value>,
         #[serde(default)]
         allow_unattended_engines: Option<bool>,
         /// How long "allow for this task" lasts, in minutes (1 to 1440; the crew's file only). Left out, the file keeps

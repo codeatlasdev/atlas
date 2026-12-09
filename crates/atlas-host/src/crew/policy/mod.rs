@@ -284,6 +284,18 @@ impl PolicyStore {
         crate::paths::write_private(&path, &data)
     }
 
+    /// Who hears what: the `notify` section of the crew's file with its defaults filled in. A file that is missing,
+    /// has no section, or cannot be read says the defaults (a notification is never held back by a policy file that
+    /// is broken: `crew_policy_get` reports the error, and calls wait for the owner under `policy.unreadable`).
+    pub(crate) fn notify_settings(&self) -> crate::crew::notify::policy::Settings {
+        match self.load(&Scope::Crew) {
+            Loaded::Ok(f) => {
+                crate::crew::notify::policy::Settings::of(f.notify.unwrap_or_default())
+            }
+            Loaded::Missing | Loaded::Unreadable(_) => Default::default(),
+        }
+    }
+
     /// Whether the crew's file lets tasks that are not the owner's run on an engine that cannot ask
     /// (`allow_unattended_engines`). A file that cannot be read says no: the refusal is the closed side.
     pub(crate) fn allow_unattended_engines(&self) -> bool {

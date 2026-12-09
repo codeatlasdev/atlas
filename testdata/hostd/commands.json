@@ -185,6 +185,7 @@
         "allow_unattended_engines",
         "grant_ttl_minutes",
         "id",
+        "notify",
         "rules"
       ],
       "required": [

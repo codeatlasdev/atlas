@@ -486,7 +486,16 @@ fn drop_for_cap(
                 dropped: 1,
             });
             match store.append_task(crewmate_id, &t) {
-                Ok(()) => Some(t),
+                Ok(()) => {
+                    // A new card is news; the count on one already shown is not (it would be a message a minute).
+                    if let (Some(action), Ok(c)) = (&t.action, store.load_crewmate(crewmate_id)) {
+                        crate::crew::notify::notify(
+                            hub,
+                            crate::crew::notify::Report::parked(crewmate_id, &c.name, &t, action),
+                        );
+                    }
+                    Some(t)
+                }
                 Err(e) => {
                     // i18n-ignore: log
                     eprintln!(

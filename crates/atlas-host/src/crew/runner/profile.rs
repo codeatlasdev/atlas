@@ -28,7 +28,6 @@ use crate::crew::gitrun::Git;
 use crate::crew::profile::toolchain::{Missing, agent_path};
 use crate::crew::profile::{self, Profile};
 use crate::crew::store::{Crewmate, Task, TaskAction, TaskState};
-use crate::crew::telegram::{CardBody, CardButtons};
 use crate::crew::triggers;
 use crate::server::Hub;
 
@@ -202,7 +201,7 @@ fn clear_card(hub: &Hub, crewmate: &Crewmate, task: &mut Task) {
     }
 }
 
-/// Park the task on a card that names why, tell Telegram, and wait for the owner.
+/// Park the task on a card that names why (parking tells the owner, `notify`), and wait for the owner.
 async fn ask(hub: &Hub, crewmate: &Crewmate, task: &mut Task, blocked: &Blocked) -> Answer {
     let reasons = blocked.reasons();
     park_task(
@@ -212,13 +211,6 @@ async fn ask(hub: &Hub, crewmate: &Crewmate, task: &mut Task, blocked: &Blocked)
         TaskAction::Refused {
             reasons: reasons.clone(),
         },
-    );
-    hub.crew.telegram.send_card(
-        &crewmate.name,
-        &crewmate.id,
-        &task.id,
-        CardBody::Reasons(&reasons),
-        CardButtons::OverrideRetry,
     );
     let ended = |hub: &Hub, task: &mut Task| {
         triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);

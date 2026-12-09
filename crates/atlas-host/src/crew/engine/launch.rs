@@ -547,10 +547,20 @@ async fn rpc_isolated(client: &Client, user: &str, cmd: &Cmd, name: &str) -> Res
 
 /// This executable, which is the crew's `atlas`: what starts hostd's MCP server and `crew mcp-exec` for the engine.
 pub(crate) fn atlas_exe() -> String {
+    #[cfg(test)]
+    if let Some(over) = TEST_ATLAS_EXE.get() {
+        return over;
+    }
     std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "atlas".into())
 }
+
+/// Test-only: the program hostd renders for `crew mcp-exec` instead of the current executable (a test binary is not
+/// `atlas`). Per test runtime, like [`TEST_MCP_SERVER`].
+#[cfg(test)]
+pub(crate) static TEST_ATLAS_EXE: crate::crew::test_scope::PerRuntime<String> =
+    crate::crew::test_scope::PerRuntime::new();
 
 /// Test-only: the command and arguments the atlas MCP server is rendered with, instead of `atlas mcp --crewmate <id>`
 /// (the current executable is the test binary there). Per test runtime, like the engine program override.

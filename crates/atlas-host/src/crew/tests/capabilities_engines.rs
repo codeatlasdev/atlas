@@ -250,6 +250,8 @@ async fn omp_calls_the_granted_tool_through_hostd_and_never_starts_the_other_ser
     }
     let tmp = tempfile::tempdir().unwrap();
     let rig = rig("omp", "bypass").await;
+    // The current executable is this test binary, not `atlas`: the engine starts the stand-in for `crew mcp-exec`.
+    launch::TEST_ATLAS_EXE.set(Some(fake_exe(tmp.path())));
     let (mine, other) = register(&rig, tmp.path()).await;
 
     // The name hostd reads for the omp form of the other server's tool is refused by name too.

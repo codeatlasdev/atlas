@@ -831,6 +831,13 @@ async fn claude_loads_only_the_server_hostd_rendered() {
         "right after the config it names: {:?}",
         seen.argv
     );
+    // The resource tools read a server's resources with no `mcp__` name and no prompt; the prompt (last) is not eaten.
+    assert!(
+        seen.argv
+            .contains(&"--disallowedTools=ListMcpResourcesTool,ReadMcpResourceTool".to_string()),
+        "{:?}",
+        seen.argv
+    );
 }
 
 #[tokio::test]

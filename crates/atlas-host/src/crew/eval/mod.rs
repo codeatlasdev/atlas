@@ -55,7 +55,10 @@ impl Outcome {
 }
 
 /// The bullets of RFC section 29, by scenario: `(id, the RFC's words)`.
-const SCENARIOS: [(char, &str, &[(&str, &str)]); 8] = [
+/// A scenario: its letter, its title and its bullets `(id, the RFC's words)`.
+type Scenario = (char, &'static str, &'static [(&'static str, &'static str)]);
+
+const SCENARIOS: [Scenario; 8] = [
     (
         'A',
         "Configure an organization",

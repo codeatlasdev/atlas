@@ -71,8 +71,8 @@ pub struct Replay {
 impl Replay {
     /// The process's end, played: `on_line` hears every line of the stream, the files a CLI would have written are
     /// written where its arguments name them, and the exit is a success.
-    pub(super) fn play(&self, cmd: &Cmd, mut on_line: Option<&mut LineSink<'_>>) -> Output {
-        if let Some(f) = on_line.as_deref_mut() {
+    pub(super) fn play(&self, cmd: &Cmd, on_line: Option<&mut LineSink<'_>>) -> Output {
+        if let Some(f) = on_line {
             for line in self.stdout.lines() {
                 f(line);
             }

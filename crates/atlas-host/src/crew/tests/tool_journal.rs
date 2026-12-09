@@ -550,8 +550,10 @@ async fn a_headless_engine_task_resumes_with_the_same_check() {
             started = started.display()
         ),
     );
-    crate::crew::engine::TEST_ENGINE_PROGRAM
-        .set(Some(("claude".into(), first.to_string_lossy().into_owned())));
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(Some((
+        "claude".into(),
+        first.to_string_lossy().into_owned(),
+    )));
     let client = daemon(&dir).await;
     let v = client
         .call(
@@ -579,8 +581,10 @@ async fn a_headless_engine_task_resumes_with_the_same_check() {
             p = tmp.path().join("prompt.txt").display()
         ),
     );
-    crate::crew::engine::TEST_ENGINE_PROGRAM
-        .set(Some(("claude".into(), second.to_string_lossy().into_owned())));
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(Some((
+        "claude".into(),
+        second.to_string_lossy().into_owned(),
+    )));
     let client = daemon(&dir).await;
     wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
 
@@ -645,6 +649,62 @@ async fn a_hook_that_names_no_task_of_the_crewmate_writes_no_journal() {
     post_agent_hook(&dir, pre("crew:nosuchcrewmate:t1".into())).await;
     assert!(!dir.join("crew").join(&id).join("runs").exists());
     assert!(!dir.join("crew").join("nosuchcrewmate").exists());
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// omp's status extension reports each `tool_call` to hostd, and omp runs the tool as soon as the handler returns: the
+// extension must hand omp the pending POST, or the call is on disk only after it ran, and a stop in between leaves
+// a gh/API call nothing recorded (#936, item 2). The fake omp loads the real `atlas_status.ts` and, when it "runs the
+// tool", writes down what the task's journal holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn omp_runs_a_tool_only_after_its_call_is_in_the_journal() {
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("SKIP: node is not installed, the fake omp cannot run the real extension");
+        return;
+    }
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let (ext, harness, seen) = (
+        tmp.path().join("atlas_status.ts"),
+        tmp.path().join("status_ext.mjs"),
+        tmp.path().join("seen.jsonl"),
+    );
+    std::fs::write(
+        &ext,
+        include_str!("../../../../atlas-cli/src/commands/setup/atlas_status.ts"),
+    )
+    .unwrap();
+    std::fs::write(&harness, include_str!("status_ext.mjs")).unwrap();
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Scribe").await;
+    // the harness reads `<RUNS>/<task>.jsonl`: the journal of this crewmate's task
+    let runs = dir.join("crew").join(&id).join("runs");
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &format!(
+            "export STATUS_EXT='{}' CALL='{CREATE}' SEEN='{}' RUNS='{}'\n\
+             exec node --experimental-strip-types '{}'",
+            ext.display(),
+            seen.display(),
+            runs.display(),
+            harness.display()
+        ),
+    ));
+    let task = send(&client, &id).await;
+    wait_for_file(&seen).await;
+
+    let at_tool_start = std::fs::read_to_string(&seen).unwrap();
+    assert!(
+        at_tool_start.contains("\"c1\"") && at_tool_start.contains("external"),
+        "omp ran the tool before hostd had its call in the journal of {task}: {at_tool_start:?}"
+    );
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }

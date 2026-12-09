@@ -100,7 +100,7 @@ enum Commands {
 
     /// Execution daemon behind Atlas Desktop (terminals, exec, fs); started by the app
     #[command(hide = true)]
-    Hostd(commands::hostd::HostdArgs),
+    Hostd(Box<commands::hostd::HostdArgs>),
 
     /// The root services behind one Linux user per crewmate (spawn helper, provisioning); run by systemd
     #[command(hide = true, name = "crew-spawn")]

@@ -812,7 +812,7 @@ fn group_config_scopes_are_read_for_reading_and_act_for_changing() {
         ("group_instructions_set", json!({"id": "g", "text": "t"})),
         (
             "group_secret_set",
-            json!({"mode": "env", "id": "g", "key": "K", "value": "v"}),
+            json!({"mode": "lease", "id": "g", "key": "K", "value": "v"}),
         ),
         ("group_secret_delete", json!({"id": "g", "key": "K"})),
         ("group_defaults_set", json!({"id": "g", "defaults": {}})),

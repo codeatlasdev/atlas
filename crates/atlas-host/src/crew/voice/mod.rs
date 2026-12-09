@@ -129,7 +129,7 @@ fn find_secret(hub: &Hub, name: &str, prefer: Option<&str>) -> Option<String> {
 }
 
 /// [`find_secret`] for a use of the value: hostd reads it on the owner's behalf, and says so in the crewmate's audit
-/// (`secret_read`, `via: "hostd"`), as the secrets of every other path are.
+/// (`secret_read`, `declared_via: "hostd"`), as the secrets of every other path are.
 fn use_secret(hub: &Hub, name: &str, prefer: Option<&str>) -> Option<String> {
     let (id, value) = find_secret_of(hub, name, prefer)?;
     crate::crew::secrets::audit_hostd(hub, &id, name, "voice");

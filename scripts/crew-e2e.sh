@@ -352,7 +352,7 @@ LEASE_RESULT=$(task_json "$CMB" "$TL" | jq -r .result)
 [[ $LEASE_RESULT == *"[secret:E2E_LEASED]"* ]] || fail "the agent did not get the leased value from hostd, or hostd did not scrub it from the stored reply: $LEASE_RESULT"
 [[ $LEASE_RESULT != *bee-leased-9371* ]] || fail "the leased value is in the stored reply: $LEASE_RESULT"
 hostd crewmate_audit "$(jq -nc --arg id "$CMB" '{id: $id, kind: "secret_read", limit: 5}')" |
-  jq -e --arg t "$TL" '.entries | map(select(.task_id == $t and .name == "E2E_LEASED" and .via == "exec")) | length == 1' >/dev/null ||
+  jq -e --arg t "$TL" '.entries | map(select(.task_id == $t and .name == "E2E_LEASED" and .declared_via == "exec")) | length == 1' >/dev/null ||
   fail "the read of E2E_LEASED is not in the audit with its task"
 hostd crew_secret_revoke "$(jq -nc --arg id "$CMB" '{crewmate: $id, name: "E2E_LEASED"}')" >/dev/null
 TR=$(send_task "$CMB" "E2E_LEASE E2E_LEASED")

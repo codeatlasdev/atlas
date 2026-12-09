@@ -22,7 +22,7 @@
 
 use crate::crew::approval::{self, Call};
 use crate::crew::policy::{self, Hit};
-use crate::crew::store::{Crewmate, Inherited, Level, Mode, Task};
+use crate::crew::store::{Crewmate, Inherited, Level, Mode, Task, TaskState};
 use crate::server::Hub;
 
 use super::SOURCE;
@@ -165,6 +165,21 @@ fn carried(task: &Task) -> Option<Inherited> {
         )),
         (None, false) => None,
     }
+}
+
+/// How many of a crewmate's newest tasks are looked at for the ones that run now.
+const STANDING_WINDOW: usize = 200;
+
+/// [`standing`] over the tasks of `from` that are running now: what a call that names `claimed` (a pane key, the
+/// caller's own word) is judged as, by delegation and by every in-hostd route that reads a secret or a repository token.
+pub(crate) fn standing_of(hub: &Hub, from: &Crewmate, claimed: Task) -> Task {
+    let running = hub
+        .crew
+        .store
+        .read_tasks(&from.id, STANDING_WINDOW)
+        .into_iter()
+        .filter(|t| t.state == TaskState::Running);
+    standing(hub, from, running, claimed)
 }
 
 /// The task a delegation of `claimed`'s crewmate derives from. Every task of a crewmate runs under one token and one

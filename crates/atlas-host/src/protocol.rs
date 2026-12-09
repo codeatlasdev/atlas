@@ -234,6 +234,31 @@ fn default_exec_timeout() -> u64 {
 fn default_lines() -> u32 {
     200
 }
+/// The value of a secret in a command: the string itself on the wire, and `[redacted]` in any `Debug` (a log line, a panic
+/// message, a failed assertion), so a future `{cmd:?}` cannot leak it.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub struct SecretText(pub String);
+
+impl std::fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("[redacted]")
+    }
+}
+
+impl std::ops::Deref for SecretText {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for SecretText {
+    fn from(s: &str) -> Self {
+        Self(s.to_string())
+    }
+}
+
 fn default_log_lines() -> usize {
     80
 }
@@ -820,7 +845,7 @@ pub enum HostCmd {
     GroupSecretSet {
         id: String,
         key: String,
-        value: String,
+        value: SecretText,
         #[serde(default)]
         mode: Option<String>,
         #[serde(default)]
@@ -983,7 +1008,7 @@ pub enum HostCmd {
     CrewmateSecretSet {
         id: String,
         key: String,
-        value: String,
+        value: SecretText,
         #[serde(default)]
         mode: Option<String>,
         #[serde(default)]

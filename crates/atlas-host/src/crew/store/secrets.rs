@@ -114,12 +114,23 @@ pub struct Info {
 }
 
 /// What a write says. `None` keeps what the secret had (a new one starts empty, `lease`).
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Put<'a> {
     pub value: &'a str,
     pub delivery: Option<Delivery>,
     pub description: Option<&'a str>,
     pub allow_print: Option<bool>,
+}
+
+impl std::fmt::Debug for Put<'_> {
+    // Never prints the value.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Put")
+            .field("delivery", &self.delivery)
+            .field("description", &self.description)
+            .field("allow_print", &self.allow_print)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> Put<'a> {

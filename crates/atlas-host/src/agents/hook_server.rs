@@ -393,7 +393,7 @@ async fn route_crew(
             crate::crew::github::app::credential_reply(hub, crewmate_id, &v()).await
         }
         "secret" => crate::crew::secrets::route::reply(hub, crewmate_id, &v()).await,
-        "secrets" => crate::crew::secrets::route::list(hub, crewmate_id),
+        "secrets" => crate::crew::secrets::route::list(hub, crewmate_id, &v()),
         _ => ("404 Not Found", String::new()),
     }
 }

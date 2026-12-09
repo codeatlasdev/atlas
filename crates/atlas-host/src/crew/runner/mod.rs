@@ -144,6 +144,19 @@ impl RunnerMap {
         self.0.lock().get(crewmate_id)?.running.first().cloned()
     }
 
+    /// Test-only: `task_id` runs for `crewmate_id` as if a worker had started it; `false` ends it.
+    #[cfg(all(test, unix))]
+    pub(crate) fn test_set_running(&self, crewmate_id: &str, task_id: &str, on: bool) {
+        let mut map = self.0.lock();
+        let r = map
+            .entry(crewmate_id.to_string())
+            .or_insert_with(CrewmateRunner::new);
+        r.running.retain(|t| t != task_id);
+        if on {
+            r.running.push(task_id.to_string());
+        }
+    }
+
     /// Every task running for `crewmate_id`, oldest first.
     pub fn running_tasks(&self, crewmate_id: &str) -> Vec<String> {
         self.0
@@ -357,6 +370,8 @@ pub(crate) fn cancel_with(
 
     if is_running {
         kill_running(hub, crewmate_id, task_id);
+        // A cancel and a pause end what the task leased at once, not when its process has been reaped.
+        hub.crew.secrets.end_task(task_id);
     }
 
     // Wake any action or github-connect waiter for this task.

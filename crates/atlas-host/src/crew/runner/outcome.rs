@@ -35,18 +35,26 @@ pub(super) fn tool_step(
     tool_input: &serde_json::Value,
     group: Option<String>,
 ) -> Step {
+    // What the chat, the phone and Telegram show: a leased value the command carried never reaches them. Scrubbed whole,
+    // then cut: a value that crossed the cut would no longer match, and its first characters would be shown.
     let target = tool_input
         .as_object()
         .and_then(|m| m.values().find_map(|v| v.as_str()))
-        .map(|s| s.chars().take(80).collect::<String>());
+        .map(|s| {
+            hub.crew
+                .audit
+                .scrubbed_full(crewmate_id, s)
+                .chars()
+                .take(80)
+                .collect::<String>()
+        });
     let text = match target {
         Some(t) => format!("{tool_name} {t}"),
         None => tool_name.to_string(),
     };
     Step {
         ts: now_s(),
-        // What the chat, the phone and Telegram show: a leased value the command carried never reaches them.
-        text: hub.crew.audit.scrubbed_full(crewmate_id, &text),
+        text,
         group,
     }
 }

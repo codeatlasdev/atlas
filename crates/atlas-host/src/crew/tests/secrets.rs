@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::fixture::{daemon, fake_agent, hub_of, lock_agent_bin, wait_task_state};
+use super::fixture::{
+    create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, use_agent_bin, wait_task_state,
+};
 use super::permissions::{Rig, code_of, rig};
 use crate::HostClient;
 use crate::crew::secrets::{self, Via};
@@ -42,11 +44,18 @@ impl Drop for Engine {
 }
 
 /// A task of the crewmate in the store, as the runner would have made it (shaped by `f`), and its pane key.
-fn task(rig: &Rig, id: &str, f: impl FnOnce(&mut Task)) -> String {
+/// It is running, and its runner holds it: the only kind of task a read is for.
+async fn task(rig: &Rig, id: &str, f: impl FnOnce(&mut Task)) -> String {
     let mut t = Task::new("test", "look");
     t.id = id.to_string();
+    t.state = crate::crew::store::TaskState::Running;
     f(&mut t);
     CrewStore::new(&rig.dir).append_task(&rig.id, &t).unwrap();
+    hub_of(&rig.dir)
+        .await
+        .crew
+        .runners
+        .test_set_running(&rig.id, id, true);
     rig.pane(id)
 }
 
@@ -120,7 +129,7 @@ fn pre_r8_env(dir: &Path, id: &str) -> BTreeMap<String, String> {
 async fn a_read_is_audited_with_its_task_before_the_value_leaves() {
     let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
-    let pane = task(&rig, "t1", |_| {});
+    let pane = task(&rig, "t1", |_| {}).await;
 
     let (status, body) = read_secret(&rig, &pane, "NPM_TOKEN", "exec").await;
     assert_eq!(status, 200, "{body}");
@@ -135,7 +144,7 @@ async fn a_read_is_audited_with_its_task_before_the_value_leaves() {
             r["task_id"].as_str(),
             r["name"].as_str(),
             r["scope"].as_str(),
-            r["via"].as_str(),
+            r["declared_via"].as_str(),
             r["delivery"].as_str()
         ),
         (
@@ -191,7 +200,13 @@ async fn only_a_task_of_the_crewmate_can_read() {
         );
         assert!(!body.to_string().contains(LEASED));
     }
-    let (status, body) = read_secret(&rig, &task(&rig, "t1", |_| {}), "NOT_A_SECRET", "exec").await;
+    let (status, body) = read_secret(
+        &rig,
+        &task(&rig, "t1", |_| {}).await,
+        "NOT_A_SECRET",
+        "exec",
+    )
+    .await;
     assert_eq!(
         (status, body["code"].as_str()),
         (404, Some("crew.secret.unknown")),
@@ -206,7 +221,7 @@ async fn a_revoked_secret_is_refused_on_the_next_read_and_after_a_restart() {
     let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     set(&rig.client, &rig.id, "OLD_STYLE", ENVY, Some("env")).await;
-    let pane = task(&rig, "t1", |_| {});
+    let pane = task(&rig, "t1", |_| {}).await;
     assert_eq!(read_secret(&rig, &pane, "NPM_TOKEN", "exec").await.0, 200);
 
     // Before the revoke: the env secret is where a pre-R8 hostd finds it, the leased one is not.
@@ -489,7 +504,7 @@ async fn a_leased_value_is_printed_only_when_the_owner_allowed_it() {
         )
         .await
         .unwrap();
-    let pane = task(&rig, "t1", |_| {});
+    let pane = task(&rig, "t1", |_| {}).await;
     let (status, body) = read_secret(&rig, &pane, "NPM_TOKEN", "get").await;
     assert_eq!(
         (status, body["code"].as_str()),
@@ -506,7 +521,7 @@ async fn a_leased_value_is_printed_only_when_the_owner_allowed_it() {
     assert!(
         reads
             .iter()
-            .any(|r| r["name"] == "PRINTABLE" && r["via"] == "get"),
+            .any(|r| r["name"] == "PRINTABLE" && r["declared_via"] == "get"),
         "{reads:?}"
     );
 
@@ -545,7 +560,7 @@ async fn a_leased_value_is_printed_only_when_the_owner_allowed_it() {
 async fn exec_puts_the_value_in_the_commands_environment_only() {
     let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
-    let pane = task(&rig, "t1", |_| {});
+    let pane = task(&rig, "t1", |_| {}).await;
     let endpoint = std::fs::read_to_string(crate::paths::hook_endpoint(&rig.dir)).unwrap();
     let env: BTreeMap<String, String> = endpoint
         .lines()
@@ -798,8 +813,22 @@ async fn a_lease_ends_when_its_task_ends_and_expires_at_its_ttl() {
     wait_task_state(&client, &id, &task_id, "done", HANG).await;
     assert_eq!(live(&hub), 0, "the task ended, its lease did not");
 
+    // What is left of an ended task reads nothing more: a `nohup` job, a planted git hook, a shell that outlived it.
+    let ended = format!("crew:{id}:{task_id}");
+    let err = secrets::issue(&hub, &id, &ended, "NPM_TOKEN", Via::Exec)
+        .await
+        .err()
+        .expect("a task that ended leased a secret");
+    assert_eq!(err.code, "crew.secret.no_task", "{err:?}");
+    assert_eq!(live(&hub), 0);
+
     // A lease that nobody ends expires: a lease made now, the clock moved past the policy's time to live.
-    let pane = format!("crew:{id}:{task_id}");
+    let mut t = Task::new("test", "look");
+    t.id = "t-live".into();
+    t.state = crate::crew::store::TaskState::Running;
+    CrewStore::new(&dir).append_task(&id, &t).unwrap();
+    hub.crew.runners.test_set_running(&id, "t-live", true);
+    let pane = format!("crew:{id}:t-live");
     secrets::issue(&hub, &id, &pane, "NPM_TOKEN", Via::Exec)
         .await
         .unwrap();
@@ -846,7 +875,7 @@ async fn a_rule_can_deny_or_hold_a_secret_read_by_name() {
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
     set(&rig.client, &rig.id, "DEPLOY_KEY", ENVY, None).await;
     set(&rig.client, &rig.id, "OTHER", "other_value_Rt5512", None).await;
-    let pane = task(&rig, "t1", |_| {});
+    let pane = task(&rig, "t1", |_| {}).await;
     policy(
         &rig,
         json!([
@@ -892,7 +921,7 @@ async fn a_rule_can_deny_or_hold_a_secret_read_by_name() {
 async fn a_secret_read_needs_no_card_in_ask_edits_or_bypass_without_a_rule() {
     let rig = rig("claude", "ask").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
-    let pane = task(&rig, "t1", |_| {});
+    let pane = task(&rig, "t1", |_| {}).await;
     let hub = hub(&rig).await;
     for mode in ["ask", "edits", "bypass"] {
         rig.set_mode(mode).await.unwrap();
@@ -912,7 +941,7 @@ async fn a_secret_read_needs_no_card_in_ask_edits_or_bypass_without_a_rule() {
 async fn a_stranger_origin_task_cannot_read_a_secret() {
     let rig = rig("claude", "bypass").await;
     set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
-    let pane = task(&rig, "t1", |t| t.no_auto = true);
+    let pane = task(&rig, "t1", |t| t.no_auto = true).await;
     let (status, body) = read_secret(&rig, &pane, "NPM_TOKEN", "exec").await;
     assert_eq!(
         (status, body["code"].as_str()),
@@ -934,7 +963,8 @@ async fn a_tainted_task_waits_for_the_owner_unless_a_rule_allows() {
         // Started by an automation (a chain trigger), after a task that read an issue: tainted, not a stranger's own.
         t.started_by = Some(crate::crew::policy::Origin::Automatic);
         t.run.taint = Some(crate::crew::store::Taint::no_auto("issue"));
-    });
+    })
+    .await;
     let hub = hub(&rig).await;
 
     let held = issue_in_background(&hub, &rig.id, &pane, "NPM_TOKEN");
@@ -996,7 +1026,7 @@ async fn own_secret_over_group_secret_and_a_revoked_own_one_does_not_fall_throug
         )
         .await
         .unwrap();
-    let pane = task(&rig, "t1", |_| {});
+    let pane = task(&rig, "t1", |_| {}).await;
     assert_eq!(
         read_secret(&rig, &pane, "NPM_TOKEN", "exec").await.1["value"],
         "group_value_Hh1180"
@@ -1110,9 +1140,11 @@ async fn a_github_token_request_names_its_task_and_its_token_is_scrubbed() {
     let id = headless(&client, "Pat").await;
     let mut t = Task::new("test", "look");
     t.id = "t1".into();
+    t.state = crate::crew::store::TaskState::Running;
     CrewStore::new(&dir).append_task(&id, &t).unwrap();
     let pane = format!("crew:{id}:t1");
     let hub = hub_of(&dir).await;
+    hub.crew.runners.test_set_running(&id, "t1", true);
 
     // The helper's request, over the real route.
     let (status, body) = post(
@@ -1137,7 +1169,7 @@ async fn a_github_token_request_names_its_task_and_its_token_is_scrubbed() {
             line["task_id"].as_str(),
             line["name"].as_str(),
             line["scope"].as_str(),
-            line["via"].as_str()
+            line["declared_via"].as_str()
         ),
         (
             Some("t1"),
@@ -1495,4 +1527,359 @@ fn secret_commands_have_phone_scopes() {
             "{c} is not for the phone"
         );
     }
+}
+
+// A task answers for what it started and what any task of the crewmate running now was started by: the pane key is the
+// agent's own word, so a stranger's task that names the owner's task is still judged as the stranger's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stranger_task_naming_the_owners_pane_is_still_denied() {
+    let rig = rig("claude", "bypass").await;
+    set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
+    let owners = task(&rig, "t-owner", |_| {}).await;
+    let (status, body) = read_secret(&rig, &owners, "NPM_TOKEN", "exec").await;
+    assert_eq!(status, 200, "the owner's task alone reads: {body}");
+    task(&rig, "t-stranger", |t| t.no_auto = true).await;
+    let (status, body) = read_secret(&rig, &owners, "NPM_TOKEN", "exec").await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (403, Some("crew.secret.denied")),
+        "{body}"
+    );
+    assert_eq!(body["args"]["rule"], "default.secret-stranger", "{body}");
+}
+
+// The same for a task that read untrusted content: the owner's pane, named by it, waits for the owner too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tainted_task_naming_the_owners_pane_waits_for_the_owner() {
+    let rig = rig("claude", "bypass").await;
+    set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
+    let owners = task(&rig, "t-owner", |_| {}).await;
+    task(&rig, "t-tainted", |t| {
+        t.started_by = Some(crate::crew::policy::Origin::Automatic);
+        t.run.taint = Some(crate::crew::store::Taint::no_auto("issue"));
+    })
+    .await;
+    let hub = hub(&rig).await;
+    let held = issue_in_background(&hub, &rig.id, &owners, "NPM_TOKEN");
+    let ev = rig.wait_pending().await;
+    rig.answer(&ev, false, Some("no"), None).await;
+    assert!(held.await.unwrap().is_err());
+}
+
+// A task whose record still says running but that its runner does not hold (the worker is gone), one that is queued, and
+// one that finished: none of them leases.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_task_the_runner_holds_reads() {
+    let rig = rig("claude", "bypass").await;
+    set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
+    let hub = hub(&rig).await;
+    let pane = task(&rig, "t1", |_| {}).await;
+    hub.crew.runners.test_set_running(&rig.id, "t1", false);
+    for (what, id, state, held) in [
+        ("running in the record only", "t1", None, false),
+        (
+            "queued",
+            "t2",
+            Some(crate::crew::store::TaskState::Queued),
+            true,
+        ),
+        (
+            "done",
+            "t3",
+            Some(crate::crew::store::TaskState::Done),
+            true,
+        ),
+    ] {
+        let pane = if state.is_none() {
+            pane.clone()
+        } else {
+            task(&rig, id, |t| t.state = state.unwrap()).await
+        };
+        hub.crew.runners.test_set_running(&rig.id, id, held);
+        let (status, body) = read_secret(&rig, &pane, "NPM_TOKEN", "exec").await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (422, Some("crew.secret.no_task")),
+            "{what}: {body}"
+        );
+    }
+    // The secrets list and the git helper go through the same door.
+    let (status, body) = post(&rig.dir, &rig.id, "secrets", json!({"pane_key": pane})).await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (422, Some("crew.secret.no_task")),
+        "{body}"
+    );
+    let (status, body) = post(
+        &rig.dir,
+        &rig.id,
+        "git_credential",
+        json!({"pane_key": pane, "host": "github.com", "path": "acme/web.git"}),
+    )
+    .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (422, Some("crew.secret.no_task")),
+        "{body}"
+    );
+}
+
+// A terminal agent's reply and steps are scrubbed like a headless turn's: the stored `result`, `spoken` and `reply_full`
+// (what the phone, Telegram and speech read) and the step list, including a value that a step's 80-character cut passes
+// through.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_agent_that_prints_a_leased_value_leaves_none_of_it_in_the_task() {
+    let _lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let summarizer = fake_agent(
+        tmp.path(),
+        "summarizer",
+        "echo 'Short summary of the work.'",
+    );
+    let _reset = Summarizer;
+    crate::crew::runner::set_test_summarizer_bin(Some(&summarizer.to_string_lossy()));
+    let script = r#"if [ -f "$ATLAS_HOOK_ENDPOINT" ]; then
+. "$ATLAS_HOOK_ENDPOINT"
+ID=$(echo "$ATLAS_PANE_KEY" | cut -d: -f2)
+V=$(curl -s -X POST "http://127.0.0.1:$ATLAS_HOOK_PORT/crew/$ID/secret" \
+  -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"name\":\"NPM_TOKEN\",\"via\":\"exec\"}" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
+post() {
+  curl -s -X POST "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/claude" \
+    -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" -H 'Content-Type: application/json' \
+    -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"payload\":$1}" || true
+}
+PAD=$(seq 1 80 | sed 's/.*/padding words/' | tr '\n' ' ')
+post "{\"event\":\"pre_tool_use\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo $V\"}}"
+post "{\"event\":\"pre_tool_use\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf 1234567890123456789012345678901234567890123456789012345678901234567890 $V\"}}"
+post "{\"event\":\"agent_end\",\"will_continue\":false,\"text\":\"spoken: the token is $V\\n\\nthe token is $V $PAD\"}"
+fi
+exit 0"#;
+    use_agent_bin(&fake_agent(tmp.path(), "claude", script));
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Pat").await;
+    set(&client, &id, "NPM_TOKEN", LEASED, None).await;
+    client
+        .call("crew_settings_set", json!({"short_replies": true}))
+        .await
+        .unwrap();
+    let t = client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "go", "source": "test"}),
+        )
+        .await
+        .unwrap();
+    let task_id = t["task"]["id"].as_str().unwrap().to_string();
+    let done = wait_task_state(&client, &id, &task_id, "done", HANG).await;
+    let steps = done["steps"].as_array().cloned().unwrap_or_default();
+    assert!(
+        steps
+            .iter()
+            .any(|s| s["text"].as_str().unwrap().contains("[secret:NPM_TOKEN]")),
+        "the tool call is a step, with the value scrubbed: {done}"
+    );
+    for (what, text) in [
+        (
+            "a step",
+            steps
+                .iter()
+                .map(|s| s["text"].to_string())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+        ("result", done["result"].to_string()),
+        ("reply_full", done["reply_full"].to_string()),
+        ("spoken", done["spoken"].to_string()),
+    ] {
+        // Not the value, nor the part of it a cut would leave.
+        assert!(
+            !text.contains("npm_lea"),
+            "{what} holds the leased value: {done}"
+        );
+    }
+    assert!(
+        done["reply_full"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("[secret:NPM_TOKEN]"),
+        "the full reply is kept, scrubbed: {done}"
+    );
+}
+
+// The scrub of a leased value does not forget it for a cap of other values: a busy crew minting hundreds of tokens still
+// hides the first one until it expires.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_minted_value_is_scrubbed_until_it_expires_however_many_others_are_minted() {
+    let rig = rig("claude", "ask").await;
+    let hub = hub(&rig).await;
+    let until = hub.crew.audit.now() + 3600;
+    hub.crew
+        .audit
+        .note_minted(&rig.id, "FIRST", "first_minted_Qw4410Zp", until);
+    for n in 0..600 {
+        hub.crew
+            .audit
+            .note_minted(&rig.id, "OTHER", &format!("other_minted_{n:05}_Xk"), until);
+    }
+    let shown = hub
+        .crew
+        .audit
+        .scrubbed_full(&rig.id, "x first_minted_Qw4410Zp y");
+    assert_eq!(shown, "x [secret:FIRST] y");
+    hub.crew
+        .audit
+        .skew
+        .store(3601, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(
+        hub.crew
+            .audit
+            .scrubbed_full(&rig.id, "x first_minted_Qw4410Zp y"),
+        "x first_minted_Qw4410Zp y",
+        "an expired value is not remembered"
+    );
+}
+
+// A revoke that lands between the last look at the secret and the lease being in the book still takes the value back:
+// the read looks once more after the lease exists, and refuses with no lease and no `secret_read` line.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lease_made_as_its_secret_is_revoked_is_not_handed_out() {
+    let rig = rig("claude", "ask").await;
+    let hub = hub(&rig).await;
+    let now = hub.crew.audit.now();
+    let lease = secrets::Lease {
+        id: String::new(),
+        crewmate: rig.id.clone(),
+        task: "t1".into(),
+        name: "NPM_TOKEN".into(),
+        scope: "crewmate",
+        holder: rig.id.clone(),
+        issued_at: now,
+        expires_at: now + 60,
+    };
+    let err = secrets::record_read(
+        &hub,
+        lease,
+        LEASED,
+        (Via::Exec, Delivery::Lease, None),
+        || false,
+    )
+    .err()
+    .expect("a revoked secret was handed out");
+    assert_eq!(err.code, "crew.secret.revoked");
+    assert_eq!(
+        hub.crew
+            .secrets
+            .count(now, "crewmate", &rig.id, "NPM_TOKEN"),
+        0
+    );
+    let reads = rig
+        .client
+        .call(
+            "crewmate_audit",
+            json!({"id": rig.id, "kind": "secret_read", "limit": 10}),
+        )
+        .await
+        .unwrap();
+    assert!(reads["entries"].as_array().unwrap().is_empty(), "{reads}");
+}
+
+// A crew pause ends the leases of the tasks it cancels at once, not when their processes have been reaped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_ends_the_leases_of_the_tasks_it_cancels() {
+    let tmp = tempfile::tempdir().unwrap();
+    let release = tmp.path().join("release");
+    let _e = Engine::new(&leaking_engine(tmp.path(), "NPM_TOKEN", Some(&release))).await;
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = headless(&client, "Pat").await;
+    set(&client, &id, "NPM_TOKEN", LEASED, None).await;
+    let hub = hub_of(&dir).await;
+    let live = |hub: &Hub| {
+        hub.crew
+            .secrets
+            .count(hub.crew.audit.now(), "crewmate", &id, "NPM_TOKEN")
+    };
+    client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "go", "source": "test"}),
+        )
+        .await
+        .unwrap();
+    let start = std::time::Instant::now();
+    while live(&hub) == 0 {
+        assert!(start.elapsed() < HANG, "the agent never read its secret");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    client.call("crew_pause", json!({})).await.unwrap();
+    assert_eq!(live(&hub), 0, "the pause left the lease live");
+}
+
+// An agent that asks again and again for what it cannot have does not write its own history out of the audit: the first
+// refusals are lines of their own, then one line says the rest are not written.
+#[tokio::test(flavor = "multi_thread")]
+async fn refusals_of_one_task_are_capped_in_the_audit() {
+    let rig = rig("claude", "ask").await;
+    let pane = task(&rig, "t1", |_| {}).await;
+    for n in 0..80 {
+        let (status, _) = read_secret(&rig, &pane, &format!("NOPE{n}"), "exec").await;
+        assert_eq!(status, 404);
+    }
+    let lines = rig
+        .client
+        .call(
+            "crewmate_audit",
+            json!({"id": rig.id, "kind": "secret_denied", "limit": 500}),
+        )
+        .await
+        .unwrap();
+    let n = lines["entries"].as_array().unwrap().len();
+    assert_eq!(n, 51, "{lines}");
+    assert!(lines.to_string().contains("denied_capped"), "{lines}");
+}
+
+// The phone may tighten a group secret, never loosen it: a secret moved into every member's environment, or one an agent
+// may print, is set at the computer.
+#[test]
+fn the_phone_cannot_loosen_a_group_secret() {
+    use crate::mobile::{Scope, required_scope};
+    use crate::protocol::HostCmd;
+    let set = |mode: Option<&str>, allow_print: Option<bool>| HostCmd::GroupSecretSet {
+        id: "g".into(),
+        key: "K".into(),
+        value: "v".into(),
+        mode: mode.map(str::to_string),
+        description: None,
+        allow_print,
+    };
+    assert_eq!(required_scope(&set(None, None)), Ok(Scope::Act));
+    assert_eq!(
+        required_scope(&set(Some("lease"), Some(false))),
+        Ok(Scope::Act)
+    );
+    assert!(required_scope(&set(Some("env"), None)).is_err());
+    assert!(required_scope(&set(None, Some(true))).is_err());
+}
+
+// A command that carries a secret's value never prints it, whatever formats it.
+#[test]
+fn a_secret_set_command_does_not_debug_print_its_value() {
+    use crate::protocol::HostCmd;
+    let cmd = HostCmd::CrewmateSecretSet {
+        id: "x".into(),
+        key: "NPM_TOKEN".into(),
+        value: LEASED.into(),
+        mode: None,
+        description: None,
+        allow_print: None,
+    };
+    let shown = format!("{cmd:?}");
+    assert!(
+        shown.contains("NPM_TOKEN") && !shown.contains(LEASED),
+        "{shown}"
+    );
+    let put = crate::crew::store::secrets::Put::env(LEASED);
+    assert!(!format!("{put:?}").contains(LEASED));
 }

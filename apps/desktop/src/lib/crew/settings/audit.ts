@@ -329,7 +329,7 @@ export function auditSummary(e: AuditEntry): string {
 			return m.crew_settings_audit_secrets_line_read({
 				name: e.name ?? "?",
 				task: String(e.task_id ?? "").slice(0, 8) || "-",
-				via: String(e.via ?? "?"),
+				via: String(e.declared_via ?? "?"),
 			});
 		case "secret_denied":
 			return m.crew_settings_audit_secrets_line_denied({

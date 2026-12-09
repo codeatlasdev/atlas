@@ -82,9 +82,6 @@ struct Minted {
     until: u64,
 }
 
-/// How many minted values the scrub remembers at once.
-const MINTED_MAX: usize = 256;
-
 /// What one log keeps under its lock.
 #[derive(Default)]
 struct LogState {
@@ -161,9 +158,6 @@ impl Audit {
         {
             x.until = x.until.max(until);
             return;
-        }
-        if m.len() >= MINTED_MAX {
-            m.remove(0);
         }
         m.push(Minted {
             crewmate: crewmate.to_string(),

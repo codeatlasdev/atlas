@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 use super::approval::{self, Auto};
 use super::pane;
 use super::policy::Effect;
+use super::store::TaskState;
 use super::store::secrets::{Delivery, Lookup};
 use crate::server::Hub;
 use atlas_core::progress::Coded;
@@ -173,7 +174,12 @@ pub(crate) struct Issued {
 pub(crate) struct Broker {
     leases: Mutex<Vec<Lease>>,
     seq: std::sync::atomic::AtomicU64,
+    /// Refusals audited per task: an agent that asks again and again does not push its own history out of the audit.
+    denied: Mutex<std::collections::HashMap<String, usize>>,
 }
+
+/// How many `secret_denied` lines one task gets; the next one says the rest are not written.
+const MAX_DENIED_LINES: usize = 50;
 
 impl Broker {
     fn add(&self, now: u64, mut lease: Lease) -> Lease {
@@ -183,6 +189,19 @@ impl Broker {
         all.retain(|l| l.expires_at > now);
         all.push(lease.clone());
         lease
+    }
+
+    /// Whether the task's next refusal still gets a line of its own: `Some(true)` it does, `Some(false)` it is the one that
+    /// says the rest are not written, `None` it is not written at all.
+    fn denied_line(&self, task: &str) -> Option<bool> {
+        let mut m = self.denied.lock();
+        let n = m.entry(task.to_string()).or_default();
+        *n += 1;
+        match *n {
+            n if n <= MAX_DENIED_LINES => Some(true),
+            n if n == MAX_DENIED_LINES + 1 => Some(false),
+            _ => None,
+        }
     }
 
     fn drop_lease(&self, id: &str) {
@@ -202,6 +221,7 @@ impl Broker {
 
     /// The task ended (any way): its leases end with it. Returns how many.
     pub(crate) fn end_task(&self, task_id: &str) -> usize {
+        self.denied.lock().remove(task_id);
         self.drop_where(|l| l.task == task_id)
     }
 
@@ -260,20 +280,43 @@ async fn authorize(
     }
 }
 
-/// The task a read is for, from the pane the agent names: one of this crewmate's own tasks.
-fn task_of(hub: &Hub, crewmate_id: &str, pane_key: &str) -> Result<String, Coded> {
+/// The task a read is for, from the pane the agent names: a task of this crewmate that is running now, one its runner
+/// holds. A task that ended has no more reads, whatever process of it is left (a `nohup` job, a planted git hook).
+pub(crate) fn live_task(hub: &Hub, crewmate_id: &str, pane_key: &str) -> Result<String, Coded> {
     pane::task_id(pane_key, crewmate_id)
-        .filter(|t| hub.crew.store.task(crewmate_id, t).is_some())
+        .filter(|t| {
+            hub.crew
+                .store
+                .task(crewmate_id, t)
+                .is_some_and(|t| t.state == TaskState::Running)
+        })
+        .filter(|t| {
+            hub.crew
+                .runners
+                .running_tasks(crewmate_id)
+                .iter()
+                .any(|r| r == t)
+        })
         .map(str::to_string)
         .ok_or_else(no_task)
 }
 
 fn deny_line(hub: &Hub, crewmate_id: &str, task: Option<&str>, name: &str, why: &Coded) {
-    hub.crew.audit.record(
-        Some(crewmate_id),
-        "secret_denied",
-        json!({"task_id": task, "name": name, "reason": why.code, "rule": why.args.get("rule")}),
-    );
+    // A refusal with no task (a leftover process, a made-up pane) counts against the crewmate.
+    let key = task.map_or_else(|| format!("-:{crewmate_id}"), str::to_string);
+    let fields = match hub.crew.secrets.denied_line(&key) {
+        Some(true) => {
+            json!({"task_id": task, "name": name, "reason": why.code, "rule": why.args.get("rule")})
+        }
+        Some(false) => json!({
+            "task_id": task, "name": "*", "reason": "crew.secret.denied_capped",
+            "note": format!("more than {MAX_DENIED_LINES} refusals for this task: the next ones are not written"),
+        }),
+        None => return,
+    };
+    hub.crew
+        .audit
+        .record(Some(crewmate_id), "secret_denied", fields);
 }
 
 /// Hand out the secret `name` to crewmate `crewmate_id`'s task `pane_key` names. Every failure is a coded refusal and
@@ -285,7 +328,7 @@ pub(crate) async fn issue(
     name: &str,
     via: Via,
 ) -> Result<Issued, Coded> {
-    let task = match task_of(hub, crewmate_id, pane_key) {
+    let task = match live_task(hub, crewmate_id, pane_key) {
         Ok(t) => t,
         Err(e) => {
             deny_line(hub, crewmate_id, None, name, &e);
@@ -360,6 +403,14 @@ async fn issue_for(
         },
         &found.value,
         (via, found.delivery, rule.as_deref()),
+        // Looked at again once the lease is in the book: a revoke that lands from here on ends it (`end_secret`), one that
+        // landed before is seen here.
+        || {
+            !matches!(
+                hub.crew.store.lookup_secret(crewmate_id, name),
+                Lookup::Revoked | Lookup::Unknown
+            )
+        },
     )
 }
 
@@ -415,6 +466,7 @@ pub(crate) async fn issue_github(
         },
         &token.value,
         (via, Delivery::Lease, rule.as_deref()),
+        || true,
     )
 }
 
@@ -473,7 +525,7 @@ pub(crate) fn audit_hostd(hub: &Hub, crewmate_id: &str, name: &str, purpose: &st
     hub.crew.audit.record(
         Some(crewmate_id),
         "secret_read",
-        json!({"name": name, "via": "hostd", "purpose": purpose}),
+        json!({"name": name, "declared_via": "hostd", "purpose": purpose}),
     );
 }
 
@@ -491,13 +543,18 @@ pub(crate) fn git_for_checkout(
 }
 
 /// The lease, its line in the audit (on disk before this returns, or the read is refused) and the scrub of its value.
-fn record_read(
+pub(crate) fn record_read(
     hub: &Arc<Hub>,
     lease: Lease,
     value: &str,
     (via, delivery, rule): (Via, Delivery, Option<&str>),
+    still_allowed: impl FnOnce() -> bool,
 ) -> Result<Issued, Coded> {
     let lease = hub.crew.secrets.add(lease.issued_at, lease);
+    if !still_allowed() {
+        hub.crew.secrets.drop_lease(&lease.id);
+        return Err(revoked(&lease.name));
+    }
     // Scrubbed from the moment it exists, before any output can carry it.
     hub.crew.audit.note_minted(
         &lease.crewmate,
@@ -510,7 +567,7 @@ fn record_read(
         "name": lease.name,
         "scope": lease.scope,
         "lease": lease.id,
-        "via": via.as_str(),
+        "declared_via": via.as_str(),
         "delivery": delivery.as_str(),
         "ttl_s": lease.expires_at - lease.issued_at,
     });

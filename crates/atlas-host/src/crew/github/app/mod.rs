@@ -105,16 +105,11 @@ pub(crate) async fn credential_reply(
     v: &Value,
 ) -> (&'static str, String) {
     let refuse = |status: &'static str, why: String| (status, json!({ "error": why }).to_string());
-    let in_task = v["pane_key"]
-        .as_str()
-        .and_then(|p| pane::task_id(p, crewmate_id))
-        .is_some_and(|t| hub.crew.store.task(crewmate_id, t).is_some());
-    if !in_task {
-        return refuse(
-            "422 Unprocessable Entity",
-            "git_credential: only a crewmate's task can ask for a token (no task pane)".into(),
-        );
-    }
+    let pane_key = v["pane_key"].as_str().unwrap_or_default();
+    let task = match crate::crew::secrets::live_task(hub, crewmate_id, pane_key) {
+        Ok(t) => t,
+        Err(c) => return crate::crew::secrets::route::refusal(&c),
+    };
     if !v["host"]
         .as_str()
         .is_some_and(|h| h.eq_ignore_ascii_case("github.com"))
@@ -141,7 +136,6 @@ pub(crate) async fn credential_reply(
         hub.crew.store.lookup_secret(crewmate_id, "GITHUB_TOKEN"),
         crate::crew::store::secrets::Lookup::Unknown
     ) {
-        let pane_key = v["pane_key"].as_str().unwrap_or_default();
         return match crate::crew::secrets::issue(
             hub,
             crewmate_id,
@@ -160,21 +154,11 @@ pub(crate) async fn credential_reply(
         };
     }
     // A lease like any other secret: decided by the policy, audited with its task, scrubbed in every output.
-    let Some(task) = v["pane_key"]
-        .as_str()
-        .and_then(|p| pane::task_id(p, crewmate_id))
-    else {
-        return refuse(
-            "422 Unprocessable Entity",
-            "git_credential: only a crewmate's task can ask for a token (no task pane)".into(),
-        );
-    };
-    let pane_key = v["pane_key"].as_str().unwrap_or_default();
     match crate::crew::secrets::issue_github(
         hub,
         crewmate_id,
         pane_key,
-        task,
+        &task,
         &repo,
         crate::crew::secrets::Via::Helper,
     )

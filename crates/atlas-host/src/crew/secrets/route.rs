@@ -54,7 +54,10 @@ pub(crate) async fn reply(hub: &Arc<Hub>, crewmate_id: &str, v: &Value) -> (&'st
 }
 
 /// `POST /crew/<id>/secrets`: the secrets this crewmate may use, with how each is delivered. Names, never values.
-pub(crate) fn list(hub: &Arc<Hub>, crewmate_id: &str) -> (&'static str, String) {
+pub(crate) fn list(hub: &Arc<Hub>, crewmate_id: &str, v: &Value) -> (&'static str, String) {
+    if let Err(c) = super::live_task(hub, crewmate_id, v["pane_key"].as_str().unwrap_or_default()) {
+        return refusal(&c);
+    }
     let secrets: Vec<Value> = hub
         .crew
         .store

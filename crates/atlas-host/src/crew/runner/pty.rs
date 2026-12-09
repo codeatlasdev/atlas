@@ -135,6 +135,10 @@ async fn finish_summarized(
     agent_env: &BTreeMap<String, String>,
     work_dir: &str,
 ) {
+    // Whatever the agent printed, a leased value in it is `[secret:NAME]` before the guards, the summarizer, the spoken line
+    // and the stored reply see it (`conversation::settle_reply` does the same for a headless turn).
+    let scrub = |s: String| hub.crew.audit.scrubbed_full(&crewmate.id, &s);
+    let outcome = outcome.map(scrub).map_err(scrub);
     // A run that failed or was cancelled still leaves a tree, a branch and maybe a pull request to look at (a run that
     // succeeded gets its review in the gate, before the guards).
     if outcome.is_err() {

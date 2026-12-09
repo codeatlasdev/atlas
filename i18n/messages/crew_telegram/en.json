@@ -2,6 +2,7 @@
 	"crew_telegram_approval_allowed": "Allowed",
 	"crew_telegram_approval_denied": "Denied",
 	"crew_telegram_approval_prompt": "*{name}* wants to run `{tool}`\n```\n{input}\n```",
+	"crew_telegram_approval_stale": "This approval no longer matches the call that is waiting. Open the app to answer it.",
 	"crew_telegram_ask": "{name} asks: {question}\n\nAnswer in the Atlas app.",
 	"crew_telegram_burst_done": [
 		{

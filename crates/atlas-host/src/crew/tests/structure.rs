@@ -29,6 +29,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "hostd's own audit log under the hostd dir",
     ),
     (
+        "crew/audit/changes.rs",
+        "the digest of a crewmate's memory.md kept next to its audit in the crew store, and its memory read through the store",
+    ),
+    (
         "crew/audit/redact.rs",
         "hostd's own hook endpoint file, read to redact the token",
     ),
@@ -52,6 +56,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
     (
         "crew/policy/mod.rs",
         "hostd's own policy files under <hostd dir>/crew/policy/, named from a validated crewmate id or a normalized project key",
+    ),
+    (
+        "crew/approval_records.rs",
+        "the crewmate's approvals.jsonl under the hostd dir, ids from the store",
     ),
     ("crew/push.rs", "the push token file under the hostd dir"),
     (

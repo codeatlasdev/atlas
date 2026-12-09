@@ -1,5 +1,5 @@
-//! Audit entries that come from what the agents report: every tool call (`agent_step`) and every approval asked
-//! (`agent_approval`). How an approval ended is `approval_decision`, recorded where it is decided
+//! Audit entries that come from what the agents report: every tool call (`agent_step`), what a terminal omp says a
+//! tool printed (`agent_tool_output`) and every approval asked (`agent_approval`). How an approval ended is `approval_decision`, recorded where it is decided
 //! (`crew::approval`). One subscriber sees all crewmate panes, so a task in a terminal and
 //! one on a headless engine are audited the same way, and no other code path has to remember to.
 
@@ -52,28 +52,56 @@ fn record_event(crew: &CrewHub, ev: &Value) {
     };
     let task_id = pane_key.rsplit(':').next().unwrap_or_default();
     match ev["ev"].as_str() {
-        Some("agent_step") => crew.audit.record(
-            Some(crewmate_id),
-            "tool_call",
-            json!({
+        Some("agent_step") => {
+            let mut f = json!({
                 "task_id": task_id,
                 "tool_name": ev["tool_name"],
                 "tool_input": ev["tool_input"],
-            }),
-        ),
+            });
+            // A hook that reports what the tool printed (claude's `post_tool_use`): its digest, never the output.
+            if let Some(d) = super::output_digest(&ev["tool_output"]) {
+                f["result_digest"] = d.into();
+            }
+            crew.audit.record(Some(crewmate_id), "tool_call", f);
+        }
         // How a prompt ended is `approval_decision`, recorded by `crew::approval::decide` where the decision is made
         // (a person's answer, the mode, a grant, a rail, a timeout), not here.
-        Some("agent_approval") => crew.audit.record(
-            Some(crewmate_id),
-            "approval_asked",
-            json!({
+        // omp, in a terminal, reports what a tool printed apart from the call: its digest is a line of its own.
+        Some("agent_tool_output") => {
+            if let Some(d) = super::output_digest(&ev["tool_output"]) {
+                crew.audit.record(
+                    Some(crewmate_id),
+                    "tool_result",
+                    json!({
+                        "task_id": task_id,
+                        "tool_name": ev["tool_name"],
+                        "result_digest": d,
+                        "is_error": ev["is_error"],
+                    }),
+                );
+            }
+        }
+        Some("agent_approval") => {
+            let mut f = json!({
                 "task_id": task_id,
                 "req": ev["req"],
                 "tool_name": ev["tool_name"],
                 "tool_input": ev["tool_input"],
                 "rail": ev["rail"],
-            }),
-        ),
+                // What the answer is bound to, when the wait ends, and the policy rule that held the call.
+                "action_hash": ev["action_hash"],
+                "expires_at": ev["expires_at"],
+            });
+            if let Some(rule) = ev["rule"]["id"].as_str() {
+                f["rule"] = rule.into();
+            }
+            // The same call a restart interrupted, asked again: the owner is told it is not a new one.
+            if ev["reasked_after_restart"] == true {
+                f["reasked_after_restart"] = true.into();
+                f["reasked_of"] = ev["reasked_of"].clone();
+            }
+            crew.audit.record(Some(crewmate_id), "approval_asked", f);
+        }
         _ => {}
     }
 }

@@ -2,6 +2,7 @@
 	"crew_telegram_approval_allowed": "What a Telegram approval request is edited to say after the owner tapped Allow (a check mark is put before it in code).",
 	"crew_telegram_approval_denied": "What a Telegram approval request is edited to say after the owner tapped Deny (a cross mark is put before it in code).",
 	"crew_telegram_approval_prompt": "Telegram approval request (Markdown): a crewmate asks to run a tool; {tool} is the tool's id and {input} its JSON input, shown in a code block under the Allow / Deny buttons.",
+	"crew_telegram_approval_stale": "Telegram: the Allow or Deny tap was for a call that has since changed, so nothing was answered",
 	"crew_telegram_ask": "Telegram message when a crewmate's agent asks the owner a question (ask_user) and waits: {question} is the agent's own text, untranslated.",
 	"crew_telegram_burst_done": "Telegram message that replaces several finished-task messages of one automation inside the notification window: {count} is how many tasks, {minutes} the window length in minutes.",
 	"crew_telegram_burst_failed": "Telegram message that replaces several failure messages of one automation inside the notification window: {count} is how many times it failed, {minutes} the window length in minutes.",

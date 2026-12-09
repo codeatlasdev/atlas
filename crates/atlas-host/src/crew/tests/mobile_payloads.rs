@@ -59,6 +59,21 @@ async fn audit_fixtures_are_real_payloads() {
         )
         .await
         .unwrap();
+    // What shapes the next task is on record too: the owner's edit of the memory and of the role.
+    client
+        .call(
+            "crewmate_memory_set",
+            json!({"id": id, "text": "- run the tests before a push\n"}),
+        )
+        .await
+        .unwrap();
+    client
+        .call(
+            "crewmate_update",
+            json!({"id": id, "role": "keeps the tests green"}),
+        )
+        .await
+        .unwrap();
     client
         .call("crewmate_update", json!({"id": id, "approval": "ask"}))
         .await
@@ -101,6 +116,8 @@ async fn audit_fixtures_are_real_payloads() {
                 "task_finished",
                 "config_changed",
                 "secret_set",
+                "memory_changed",
+                "profile_changed",
             ][..],
         ),
         (&crew, &["crewmate_created", "paused", "resumed"][..]),

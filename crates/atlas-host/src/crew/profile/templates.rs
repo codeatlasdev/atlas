@@ -18,6 +18,7 @@
 //! until the owner repairs it. A crewmate given its repository before this existed gets the template when the
 //! owner sends its project again (`crewmate_update`).
 
+use crate::crew::actor::Actor;
 use serde_json::json;
 
 use crate::crew::policy::{Loaded, Scope, project_key, rule};
@@ -62,8 +63,10 @@ pub(crate) fn template_for(key: &str) -> Option<&'static Template> {
 }
 
 /// A crewmate has `project`: write the template of its repository as the project's policy file, unless the project
-/// already has one (or one hostd cannot read). Audited as `policy_template_applied` (`project`, `template`).
-pub(crate) fn apply(hub: &Hub, crewmate_id: &str, project: &ProjectRef) {
+/// already has one (or one hostd cannot read). Audited as `policy_template_applied` (`project`, `template`, `actor`).
+/// `by`: who gave the crewmate its repository: the owner's channel for `crewmate_create` and `crewmate_update`, hostd's
+/// own `profile` (a `system` actor) for a task that finds none.
+pub(crate) fn apply(hub: &Hub, crewmate_id: &str, project: &ProjectRef, by: &Actor) {
     let ProjectRef::Git { url, .. } = project else {
         return;
     };
@@ -99,8 +102,10 @@ pub(crate) fn apply(hub: &Hub, crewmate_id: &str, project: &ProjectRef) {
     hub.crew.audit.record(
         None,
         "policy_template_applied",
-        json!({"project": key, "template": template.name, "crewmate_id": crewmate_id}),
+        json!({"project": key, "template": template.name, "crewmate_id": crewmate_id, "actor": by.to_value()}),
     );
-    // A call waiting for a person is decided again under the new rules.
-    hub.crew.approvals.bump("profile");
+    // A call waiting for a person is decided again under the new rules, by the channel that wrote them.
+    hub.crew
+        .approvals
+        .bump(by.device.as_deref().unwrap_or(&by.id));
 }

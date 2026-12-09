@@ -1,6 +1,10 @@
 {
   "pt-BR": {
     "mobile_crew_audit_a_tool": "0cff9d865736",
+    "mobile_crew_audit_actor_agent": "986255479434",
+    "mobile_crew_audit_actor_owner": "4da2420acdec",
+    "mobile_crew_audit_actor_person": "f2110424ab8a",
+    "mobile_crew_audit_actor_policy": "bdceb7721fec",
     "mobile_crew_audit_answer_by": "18d77e15b5a1",
     "mobile_crew_audit_answer_grant": "34f304d9d45d",
     "mobile_crew_audit_answer_mode": "d4ffd3dff69b",
@@ -8,11 +12,20 @@
     "mobile_crew_audit_answer_phone": "d2204cb72761",
     "mobile_crew_audit_answer_rail": "f86d7ffe4c58",
     "mobile_crew_audit_answer_telegram": "5e5d3c475a46",
+    "mobile_crew_audit_asked_again": "da0912a25000",
     "mobile_crew_audit_decision_allowed": "27d5f54259c1",
     "mobile_crew_audit_decision_decided": "acd43319368e",
     "mobile_crew_audit_decision_denied": "a36d48130b12",
     "mobile_crew_audit_decision_timed_out": "af367cf6c37d",
+    "mobile_crew_audit_device_phone": "8107917df9b8",
+    "mobile_crew_audit_device_telegram": "395bbe9855e7",
+    "mobile_crew_audit_kind_memory_changed": "b673b6f143bc",
     "mobile_crew_audit_kind_mode_changed": "57e98ae72ca0",
-    "mobile_crew_audit_mode_changed": "8c3641120917"
+    "mobile_crew_audit_kind_profile_changed": "8ec4f06d3465",
+    "mobile_crew_audit_kind_tool_result": "dc958470db53",
+    "mobile_crew_audit_memory_changed": "bcda042272a7",
+    "mobile_crew_audit_mode_changed": "8c3641120917",
+    "mobile_crew_audit_profile_changed": "47d1dc3ff6af",
+    "mobile_crew_audit_tool_result": "b54dff64cb25"
   }
 }

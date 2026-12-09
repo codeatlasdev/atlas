@@ -103,6 +103,8 @@ pub(crate) enum Body {
         input: Value,
         req: String,
         pane: String,
+        /// The hash of the call the message shows: a tap answers that call and no other.
+        action_hash: String,
     },
     /// A task parked on a card.
     Card(TaskAction),
@@ -199,6 +201,7 @@ impl Report {
         input: &Value,
         req: &str,
         pane: &str,
+        action_hash: &str,
     ) -> Self {
         Self {
             category: Category::NeedsYou,
@@ -213,6 +216,7 @@ impl Report {
                 input: input.clone(),
                 req: req.to_string(),
                 pane: pane.to_string(),
+                action_hash: action_hash.to_string(),
             },
         }
     }
@@ -339,7 +343,8 @@ fn telegram(hub: &Hub, settings: &policy::Settings, o: &Out) {
             input,
             req,
             pane,
-        } => tg.send_approval(&r.crewmate, tool, input, req, pane),
+            action_hash,
+        } => tg.send_approval(&r.crewmate, tool, input, req, pane, action_hash),
         Body::Card(TaskAction::Refused { reasons }) => tg.send_card(
             &r.crewmate,
             &r.crewmate_id,

@@ -112,6 +112,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `command_id` on `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` and
         // `agent_approve` (a crewmate's prompt): a repeat answers with the first result (#682).
         v.push("command_ids");
+        // `action_hash` on an `agent_approval` and on `agent_approve`, `grant_ttl_minutes` on `crew_policy_set` and
+        // `crew_policy_get`, `reasked_after_restart` on an `agent_approval`, `approvals.jsonl` (#688). A client sends
+        // the hash and the time to live only to a hostd that reports this.
+        v.push("approval_records");
         // The limits of an automation (`cooldown_s`, `max_per_hour`, `missed`, `quiet_ok` on a trigger), `max_queued` on
         // `crewmate_limits_set`, `outcome` on a task, the `dropped` card, `trigger_skipped` and `task_dropped` in the
         // audit (#690). Routines are schedule triggers: `routines` of `crewmate_list` is always empty.
@@ -133,6 +137,10 @@ pub struct Hello {
 #[derive(Debug, Deserialize)]
 pub struct Request {
     pub id: u64,
+    /// Whose command this is when the connection is the Mac's relay to a crew server: `phone:<node id>`, the phone
+    /// the Mac forwards for. Believed only on a connection that is no crewmate's and no phone's (`Hub::origin_of`).
+    #[serde(default)]
+    pub via: Option<String>,
     #[serde(flatten)]
     pub cmd: HostCmd,
 }
@@ -429,6 +437,11 @@ pub enum HostCmd {
         /// answers with the first result and does not act again. A fresh id per user action, the same on a retry.
         #[serde(default)]
         command_id: Option<String>,
+        /// The `action_hash` of the `agent_approval` the client showed. When it is not the one of the call that
+        /// waits, the answer is refused with `crew.approval.stale` and the call keeps waiting. Absent: not checked
+        /// (a client from before the hash).
+        #[serde(default)]
+        action_hash: Option<String>,
     },
     /// Answer a pending permission prompt with what was heard (#648). hostd decides what the words mean
     /// (`crew::voice_card`): `{verdict: allow|deny|comment|needs_tap|unclear, comment?, reason?}`. An allow is
@@ -1067,18 +1080,22 @@ pub enum HostCmd {
     /// `allow_unattended_engines` (cap `unattended_engines`, crew scope only: `hostd.invalid_argument` for another
     /// scope) says whether tasks that are not the owner's may run on an engine that cannot ask; left out, it stays as
     /// it is. `crew_policy_get` replies with it as `allow_unattended_engines` (`false` for the other scopes). With only
-    /// that argument or `notify` (no `rules`) the file keeps its rules.
+    /// that argument, `notify` or `grant_ttl_minutes` (no `rules`) the file keeps its rules.
     CrewPolicySet {
         scope: String,
         #[serde(default)]
         id: Option<String>,
-        /// Left out (with `notify` or `allow_unattended_engines` given), the file keeps the rules it has.
+        /// Left out (with `notify`, `allow_unattended_engines` or `grant_ttl_minutes` given), the file keeps the rules it has.
         #[serde(default)]
         rules: Option<Vec<serde_json::Value>>,
         #[serde(default)]
         notify: Option<serde_json::Value>,
         #[serde(default)]
         allow_unattended_engines: Option<bool>,
+        /// How long "allow for this task" lasts, in minutes (1 to 1440; the crew's file only). Left out, the file keeps
+        /// what it has (30 when it has nothing).
+        #[serde(default)]
+        grant_ttl_minutes: Option<u32>,
     },
     /// Write crew-level reply-summary settings.
     #[serde(rename = "crew_settings_set")]
@@ -1244,6 +1261,7 @@ pub const REPLY_CODES: &[&str] = &[
     APPROVAL_BYPASS_DISABLED,
     APPROVAL_UNSUPPORTED_ENGINE,
     APPROVAL_FORBIDDEN,
+    APPROVAL_STALE,
     crate::crew::CREWMATE_ARCHIVED,
     crate::crew::github::app::EXISTS,
     crate::crew::github::app::CODE_EXPIRED,
@@ -1269,6 +1287,8 @@ pub const EXEC_SPAWN_FAILED: &str = "exec.spawn_failed";
 pub const INVALID_ARGUMENT: &str = "hostd.invalid_argument";
 pub const APPROVAL_BYPASS_DISABLED: &str = "crew.approval.bypass_disabled";
 pub const APPROVAL_UNSUPPORTED_ENGINE: &str = "crew.approval.unsupported_engine";
+/// `crew.approval.stale` (`args: {}`): `agent_approve` carried the `action_hash` of a call that is not the one waiting.
+pub const APPROVAL_STALE: &str = "crew.approval.stale";
 pub const APPROVAL_FORBIDDEN: &str = "crew.approval.forbidden";
 
 /// A request argument hostd cannot use: `field` is the argument, `reason` why (see [`REPLY_CODES`]).
@@ -1311,6 +1331,23 @@ pub(crate) async fn write_lines<W: tokio::io::AsyncWrite + Unpin>(
 
 #[cfg(test)]
 mod tests {
+    // A code listed twice shows twice in the catalog test and the fixture: each is listed once.
+    #[test]
+    fn every_reply_code_is_listed_once() {
+        let mut seen = std::collections::HashSet::new();
+        for code in REPLY_CODES {
+            assert!(seen.insert(*code), "{code} is in REPLY_CODES twice");
+        }
+    }
+
+    // The approval records (#688) are reported so a client sends `action_hash` and `grant_ttl_minutes` only to a
+    // hostd that knows them (an older one would drop them without a word).
+    #[test]
+    fn a_crew_server_reports_the_approval_records_cap_and_no_other_hostd_does() {
+        assert!(caps(true).contains(&"approval_records"));
+        assert!(!caps(false).contains(&"approval_records"));
+    }
+
     use super::*;
 
     #[test]
@@ -1490,6 +1527,7 @@ mod tests {
             crate::crew::approval::bypass_disabled(),
             crate::crew::approval::unsupported_engine("codex", crate::crew::store::Mode::Ask),
             crate::crew::approval::forbidden(),
+            crate::crew::approval::stale(),
             crate::crew::handlers::status::archived("crewmate-1"),
             crate::crew::github::app::exists(),
             crate::crew::github::app::code_expired(),

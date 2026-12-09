@@ -77,6 +77,11 @@ Future<String> setCrewmateStatus(
   return (resp['data'] as Map?)?['status'] as String? ?? '';
 }
 
+/// The `action_hash` an answer to [approval] carries: the hash of the call it was shown, and only for a server that
+/// reports `approval_records` ([info] is null while its capabilities are unknown).
+String? approvalHashToSend(HostInfo? info, CrewmatePendingApproval approval) =>
+    info?.hasApprovalRecords == true ? approval.actionHash : null;
+
 /// Whether [device] is a crew server that has crewmate statuses (`info.caps` lists `crewmate_status`): the
 /// menu offers the actions only then; an older server has neither the commands nor the status.
 final crewmateStatusSupportedProvider = Provider.autoDispose
@@ -106,6 +111,10 @@ Future<void> answerApproval(
   String? comment,
 }) async {
   final mux = await requireMuxOf(ref, device);
+  // The hash of the call that was shown goes along only to a server that reports it knows it.
+  final info = await ref
+      .read(hostInfoProvider(device).future)
+      .then<HostInfo?>((i) => i, onError: (_) => null);
   final resp = await withCommandId(
     'approve:${approval.paneKey}:${approval.req}',
     (commandId) => mux.call('agent_approve', {
@@ -116,6 +125,7 @@ Future<void> answerApproval(
         scope: scope,
         rail: approval.rail,
         comment: comment,
+        actionHash: approvalHashToSend(info, approval),
       ),
       'command_id': commandId,
     }),

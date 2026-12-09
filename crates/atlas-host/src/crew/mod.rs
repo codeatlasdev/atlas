@@ -27,7 +27,9 @@
 //! | `relay`     | the Mac's relay to crew servers, for Atlas Mobile (runs on the Mac)         |
 //! | `voice`     | dictation: whisper.cpp or a hosted endpoint, hints, replacements, audio rules |
 
+pub(crate) mod actor;
 pub(crate) mod approval;
+pub(crate) mod approval_records;
 pub(crate) mod attachments;
 pub(crate) mod audit;
 pub mod capture;
@@ -152,6 +154,7 @@ pub(crate) async fn handle_coded(
             rules,
             notify,
             allow_unattended_engines,
+            grant_ttl_minutes,
         } => handlers::policy::set(
             hub,
             scope,
@@ -159,6 +162,7 @@ pub(crate) async fn handle_coded(
             rules,
             notify,
             allow_unattended_engines,
+            grant_ttl_minutes,
             origin,
         ),
         HostCmd::CrewmateLimitsSet {
@@ -199,6 +203,7 @@ pub(crate) async fn handle_coded(
                     allow_bypass,
                     public_url,
                 },
+                origin,
             )
             .await
         }
@@ -226,6 +231,7 @@ pub(crate) async fn handle_coded(
             project,
             setup_step,
             group,
+            origin,
         ),
         HostCmd::CrewmateUpdate {
             id,
@@ -252,8 +258,10 @@ pub(crate) async fn handle_coded(
             setup_step,
             short_replies,
             spoken_replies,
+            origin,
         ),
         HostCmd::CrewmateTriggersSet { id, triggers } => s::set_triggers(hub, id, triggers),
+        HostCmd::CrewmateMemorySet { id, text } => s::set_memory(hub, id, text, origin),
         _ => Err("not a crew command".into()),
     }
 }
@@ -312,7 +320,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         HostCmd::CrewAudit { since, limit, kind } => a::read(hub, None, since, limit, kind),
 
         HostCmd::CrewmateMemory { id } => s::memory(hub, id),
-        HostCmd::CrewmateMemorySet { id, text } => s::set_memory(hub, id, text),
         HostCmd::CrewmateRoutineSet { id, routines } => s::set_routines(hub, id, routines),
         HostCmd::CrewmateSecretSet { id, key, value } => s::set_secret(hub, id, key, value),
         HostCmd::CrewTelegramSet { token } => s::telegram_set(hub, token),

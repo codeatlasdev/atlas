@@ -89,15 +89,45 @@ export interface ApprovalAnswer {
 	scope: ApprovalScope;
 	/** Free text for the agent; trimmed, and absent when empty. */
 	comment?: string;
+	/** The `action_hash` of the prompt this answer was given for: hostd refuses it when the call changed. */
+	actionHash?: string;
 }
 
 /** An answer with its note trimmed and cut to what hostd takes; a deny never carries a scope other than `once`. */
-export function makeAnswer(allow: boolean, scope: ApprovalScope, note: string): ApprovalAnswer {
+export function makeAnswer(
+	allow: boolean,
+	scope: ApprovalScope,
+	note: string,
+	actionHash?: string,
+): ApprovalAnswer {
 	const comment = note.trim().slice(0, COMMENT_MAX);
-	return { allow, scope: allow ? scope : "once", ...(comment ? { comment } : {}) };
+	return {
+		allow,
+		scope: allow ? scope : "once",
+		...(comment ? { comment } : {}),
+		...(actionHash ? { actionHash } : {}),
+	};
 }
 
-/** The `agent_approve` arguments of an answer (the routing `host` is added by the store). */
-export function approveArgs(pane: string, req: string, a: ApprovalAnswer) {
-	return { pane, req, allow: a.allow, scope: a.scope, ...(a.comment ? { comment: a.comment } : {}) };
+/** The capability a crew server reports in `info.caps` when it binds an answer to the call (`agent_approve {action_hash}`). */
+export const APPROVAL_RECORDS_CAP = "approval_records";
+
+/** Whether `info.caps` lists [APPROVAL_RECORDS_CAP]. An older server would drop the hash without a word. */
+export function hasApprovalRecordsCap(caps: unknown): boolean {
+	return Array.isArray(caps) && caps.includes(APPROVAL_RECORDS_CAP);
+}
+
+/**
+ * The `agent_approve` arguments of an answer (the routing `host` is added by the store). The hash of the call the
+ * answer was given for goes along only to a server that has the capability (`bound`).
+ */
+export function approveArgs(pane: string, req: string, a: ApprovalAnswer, bound: boolean) {
+	return {
+		pane,
+		req,
+		allow: a.allow,
+		scope: a.scope,
+		...(a.comment ? { comment: a.comment } : {}),
+		...(bound && a.actionHash ? { action_hash: a.actionHash } : {}),
+	};
 }

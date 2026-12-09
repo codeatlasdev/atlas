@@ -461,6 +461,21 @@ async fn crewmate_audit_fixture_is_real_payload() {
         )
         .await
         .unwrap();
+    // What shapes the next task is on record too: the owner's edit of the memory and of the role.
+    client
+        .call(
+            "crewmate_memory_set",
+            json!({"id": id, "text": "- run the tests before a push\n"}),
+        )
+        .await
+        .unwrap();
+    client
+        .call(
+            "crewmate_update",
+            json!({"id": id, "role": "keeps the tests green"}),
+        )
+        .await
+        .unwrap();
     client
         .call("crewmate_update", json!({"id": id, "approval": "ask"}))
         .await
@@ -514,6 +529,8 @@ async fn crewmate_audit_fixture_is_real_payload() {
         "approval_decision",
         "config_changed",
         "secret_set",
+        "memory_changed",
+        "profile_changed",
     ] {
         assert!(
             kinds.contains(k),
@@ -541,6 +558,13 @@ async fn crewmate_audit_fixture_is_real_payload() {
         e["ts"] = json!(0);
         if e["wait_ms"].is_number() {
             e["wait_ms"] = json!(0);
+        }
+        // The call's hash and the end of its wait (the clock): fixed shapes.
+        if e["action_hash"].is_string() {
+            e["action_hash"] = json!("0123456789abcdef0123456789abcdef");
+        }
+        if e["expires_at"].is_number() {
+            e["expires_at"] = json!(1_700_001_800);
         }
         e["seq"] = json!(0);
     }

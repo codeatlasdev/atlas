@@ -30,6 +30,8 @@
 //! | `group_repos` | a group's repositories (#806): updates, moves and automations outside them are refused, coded |
 //! | `group_status` | `group_pause` / `group_resume` (#685): one group held, the others running, `may_start` names the group |
 //! | `isolation`   | crewmates as their own Linux users (#200): create/delete, files, hooks, engines |
+//! | `approval_records` | approval records bound to the action (A5, #688): the hash, `crew.approval.stale`, `approvals.jsonl`, grant time to live, a re-ask after a restart |
+//! | `audit_fields` | what an audit line names (O1, #683): task, person, rule, result digest; `memory_changed` and `profile_changed` |
 //! | `hygiene`     | chain loops, GitHub dedupe and baseline, a delete with a turn still running |
 //! | `slot_limits` | agent slots and memory caps per group and per crewmate (#807): group busy, the coded refusal, the caps and their OOM message, the files |
 //! | `concurrency` | several tasks of one crewmate at once, each in its own worktree, removed at its end (#802) |
@@ -82,11 +84,15 @@ mod actions;
 #[cfg(unix)]
 mod answers;
 #[cfg(unix)]
-mod approvals;
+mod approval_records;
+#[cfg(unix)]
+pub(crate) mod approvals;
 #[cfg(unix)]
 mod attachments;
 #[cfg(unix)]
 mod audit;
+#[cfg(unix)]
+mod audit_fields;
 #[cfg(unix)]
 mod automations;
 #[cfg(unix)]

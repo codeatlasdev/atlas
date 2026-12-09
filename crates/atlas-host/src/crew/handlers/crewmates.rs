@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 
+use super::super::actor::Actor;
 #[cfg(unix)]
 use super::super::spawn::provision::ProvClient;
 use super::super::store::{CrewmateLook, EngineConfig, Mode, ProjectRef, TaskState, TriggerKind};
@@ -297,6 +298,7 @@ pub(crate) fn create(
     project: Option<ProjectRef>,
     setup_step: Option<String>,
     group: Option<String>,
+    origin: &str,
 ) -> Result<Value, Failure> {
     let name = valid_name(&name)?;
     check_role(&role)?;
@@ -409,7 +411,7 @@ pub(crate) fn create(
     }
     // The first crewmate on a repository Atlas ships a starting profile for gets its policy (#686).
     if let Some(p) = &crewmate.project {
-        profile::templates::apply(hub, &crewmate.id, p);
+        profile::templates::apply(hub, &crewmate.id, p, &Actor::from_origin(origin));
     }
     warm_checkout(hub, &crewmate);
     let mut v = crewmate_value(&crewmate)?;
@@ -434,6 +436,7 @@ pub(crate) fn update(
     setup_step: Option<Option<String>>,
     short_replies: Option<Option<bool>>,
     spoken_replies: Option<bool>,
+    origin: &str,
 ) -> Result<Value, Failure> {
     let mut crewmate = hub
         .crew
@@ -497,12 +500,15 @@ pub(crate) fn update(
         .save_crewmate(&crewmate)
         .map_err(|e| format!("save_crewmate: {e}"))?;
     audit_changes(hub, &before, &crewmate);
+    hub.crew
+        .audit
+        .profile_changed(&id, &before, &crewmate, &Actor::from_origin(origin));
     // Sending the project again is how a crewmate given its repository before profiles gets its starting policy.
     if project_given && let Some(p) = &crewmate.project {
-        profile::templates::apply(hub, &crewmate.id, p);
+        profile::templates::apply(hub, &crewmate.id, p, &Actor::from_origin(origin));
     }
     if before.mode != crewmate.mode {
-        super::super::approval::mode_changed(hub, &crewmate, before.mode, "owner");
+        super::super::approval::mode_changed(hub, &crewmate, before.mode, origin);
     }
     // Notify connected clients that the crewmate changed.
     hub.broadcast(events::crewmate_updated(&crewmate.id));

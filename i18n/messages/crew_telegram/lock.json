@@ -3,6 +3,7 @@
     "crew_telegram_approval_allowed": "3e811fd5d175",
     "crew_telegram_approval_denied": "4b4a83794e5a",
     "crew_telegram_approval_prompt": "3b667491701a",
+    "crew_telegram_approval_stale": "9f93324b0636",
     "crew_telegram_ask": "22896b5f79c7",
     "crew_telegram_burst_done": "1835a75e3e2f",
     "crew_telegram_burst_failed": "d78f1723590a",

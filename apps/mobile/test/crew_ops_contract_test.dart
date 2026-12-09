@@ -27,6 +27,8 @@ void main() {
         'config_changed',
         'secret_set',
         'approval_mode_changed',
+        'memory_changed',
+        'profile_changed',
       });
       final seqs = entries.map((e) => e.seq).toList();
       expect(seqs, [...seqs]..sort((a, b) => b.compareTo(a)));
@@ -50,18 +52,91 @@ void main() {
       expect(by['tool_call']!.summary, 'Bash: cargo test -p atlas-host');
       expect(by['task_queued']!.summary, startsWith('Task queued (test): '));
       expect(by['task_finished']!.summary, 'Task finished: done');
-      expect(by['config_changed']!.summary, 'Changed mode: "bypass" → "ask"');
+      final modeChange = parseAudit(_fixture('crewmate_audit.json')).firstWhere(
+        (e) => e.kind == 'config_changed' && e.raw['field'] == 'mode',
+      );
+      expect(modeChange.summary, 'Changed mode: "bypass" → "ask"');
       expect(
         by['approval_mode_changed']!.summary,
-        'Mode changed from Bypass to Ask (answered by owner)',
+        'Mode changed from Bypass to Ask (answered by desktop)',
       );
       expect(by['secret_set']!.summary, 'Set secret GITHUB_TOKEN');
+      expect(
+        by['memory_changed']!.summary,
+        'Memory is now 30 bytes (by the owner (desktop))',
+      );
+      expect(
+        by['profile_changed']!.summary,
+        'Changed role (by the owner (desktop))',
+      );
       final crew = {
         for (final e in parseAudit(_fixture('crew_audit.json'))) e.kind: e,
       };
       expect(crew['paused']!.summary, 'Crew paused');
       expect(crew['resumed']!.summary, 'Crew resumed');
       expect(crew['crewmate_created']!.summary, 'Crewmate Fixture created');
+    });
+
+    test('an ask a restart interrupted reads as asked again', () {
+      final e = AuditEntry.fromJson({
+        'seq': 1,
+        'ts': 1,
+        'kind': 'approval_asked',
+        'tool_name': 'Bash',
+        'tool_input': {'command': 'cargo test'},
+        'reasked_after_restart': true,
+      });
+      expect(e.summary, 'Asked again after a restart to run Bash: cargo test');
+    });
+
+    test(
+      'what a terminal omp tool printed reads as a result with its digest',
+      () {
+        final e = AuditEntry.fromJson({
+          'seq': 1,
+          'ts': 1,
+          'kind': 'tool_result',
+          'tool_name': 'bash',
+          'result_digest': '0123456789abcdef0123456789abcdef',
+        });
+        expect(e.summary, 'Result of bash: sha256 0123456789ab…');
+        expect(e.group, AuditGroup.tools);
+      },
+    );
+
+    test('who decided is a rule, a crewmate or a person on a device', () {
+      String line(Map<String, dynamic> j) =>
+          AuditEntry.fromJson({'seq': 1, 'ts': 1, ...j}).summary;
+      expect(
+        line({
+          'kind': 'approval_decision',
+          'tool': 'Bash',
+          'decision': 'deny',
+          'source': 'policy',
+          'rule': 'no-deploy',
+        }),
+        'Denied Bash (by policy rule no-deploy)',
+      );
+      expect(
+        line({
+          'kind': 'memory_changed',
+          'bytes': 12,
+          'actor': {'kind': 'agent', 'id': 'c1'},
+        }),
+        'Memory is now 12 bytes (by the crewmate itself)',
+      );
+      expect(
+        line({
+          'kind': 'profile_changed',
+          'fields': ['name', 'role'],
+          'by': {
+            'kind': 'person',
+            'id': 'owner',
+            'device': 'phone:abcdef1234567890',
+          },
+        }),
+        'Changed name, role (by the owner (phone abcdef12…))',
+      );
     });
 
     test('a secret value never reaches the phone, only its name', () {
@@ -75,14 +150,19 @@ void main() {
         final entries = parseAudit(_fixture('crewmate_audit.json'));
         Set<String> kinds(AuditGroup? g) =>
             filterAudit(entries, g).map((e) => e.kind).toSet();
-        expect(kinds(null), hasLength(7));
+        expect(kinds(null), hasLength(9));
         expect(kinds(AuditGroup.tools), {'tool_call'});
         expect(kinds(AuditGroup.tasks), {
           'task_queued',
           'task_started',
           'task_finished',
         });
-        expect(kinds(AuditGroup.config), {'config_changed', 'secret_set'});
+        expect(kinds(AuditGroup.config), {
+          'config_changed',
+          'secret_set',
+          'memory_changed',
+          'profile_changed',
+        });
         // A mode change sits with the approvals, like on the desktop.
         expect(kinds(AuditGroup.approvals), {'approval_mode_changed'});
       },

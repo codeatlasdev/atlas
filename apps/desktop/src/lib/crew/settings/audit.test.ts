@@ -44,7 +44,8 @@ describe("auditSummary: one line per entry, from the keys hostd really sends", (
 	});
 
 	test("an approval decision says allow/deny, the tool and who answered", () => {
-		expect(auditSummary(by("approval_decision"))).toBe("Allowed Bash (answered by desktop)");
+		// The person, as the actor says it (the owner, on a device), not only the device.
+		expect(auditSummary(by("approval_decision"))).toBe("Allowed Bash (by the owner (desktop))");
 	});
 
 	test("an approval nobody answered says so", () => {
@@ -63,7 +64,7 @@ describe("auditSummary: one line per entry, from the keys hostd really sends", (
 
 	test("a mode switch names both modes and who switched", () => {
 		expect(auditSummary(by("approval_mode_changed"))).toBe(
-			"Mode changed from Bypass to Ask (answered by owner)",
+			"Mode changed from Bypass to Ask (answered by desktop)",
 		);
 	});
 
@@ -83,9 +84,19 @@ describe("auditSummary: one line per entry, from the keys hostd really sends", (
 	});
 
 	test("phone and telegram answerers are named readably", () => {
-		const e = { ...by("approval_decision"), decision: "deny", device: "phone:abcdef1234567890" };
-		expect(auditSummary(e)).toBe("Denied Bash (answered by phone abcdef12…)");
-		expect(auditSummary({ ...e, device: "telegram:42" })).toBe("Denied Bash (answered by Telegram chat 42)");
+		const person = (device) => ({ kind: "person", id: "owner", device });
+		const e = {
+			...by("approval_decision"),
+			decision: "deny",
+			device: "phone:abcdef1234567890",
+			actor: person("phone:abcdef1234567890"),
+		};
+		expect(auditSummary(e)).toBe("Denied Bash (by the owner (phone abcdef12…))");
+		expect(auditSummary({ ...e, device: "telegram:42", actor: person("telegram:42") })).toBe(
+			"Denied Bash (by the owner (Telegram chat 42))",
+		);
+		// A line from a server before `actor` has the device only.
+		expect(auditSummary({ ...e, actor: undefined })).toBe("Denied Bash (answered by phone abcdef12…)");
 	});
 
 	test("a config change shows field, before and after", () => {
@@ -101,6 +112,68 @@ describe("auditSummary: one line per entry, from the keys hostd really sends", (
 		expect(auditSummary(by("task_finished"))).toBe("Task finished: done");
 		expect(auditSummary(by("task_started"))).toContain("Task started");
 		expect(auditSummary(by("task_queued"))).toContain("run the tests");
+	});
+
+	test("an ask a restart interrupted is read as asked again, not as a new question", () => {
+		const e = {
+			seq: 1,
+			ts: 1,
+			kind: "approval_asked",
+			tool_name: "Bash",
+			tool_input: { command: "cargo test" },
+			reasked_after_restart: true,
+		};
+		expect(auditSummary(e)).toBe("Asked again after a restart to run Bash: cargo test");
+	});
+
+	test("a call a policy rule decided names the rule, not nobody", () => {
+		const e = {
+			seq: 1,
+			ts: 1,
+			kind: "approval_decision",
+			tool: "Bash",
+			decision: "deny",
+			source: "policy",
+			rule: "no-deploy",
+			actor: { kind: "policy", id: "no-deploy" },
+		};
+		expect(auditSummary(e)).toBe("Denied Bash (by policy rule no-deploy)");
+	});
+
+	test("what a terminal omp tool printed is a line of its own, with the start of its digest", () => {
+		const e = {
+			seq: 5,
+			ts: 5,
+			kind: "tool_result",
+			tool_name: "bash",
+			result_digest: "0123456789abcdef0123456789abcdef",
+		};
+		expect(auditSummary(e)).toBe("Result of bash: sha256 0123456789ab…");
+		expect(auditKindLabel("tool_result")).toBe("Tool result");
+		expect(filterAudit([e], "tools")).toHaveLength(1);
+	});
+
+	test("a memory change says how big the memory is and who changed it", () => {
+		const e = by("memory_changed");
+		expect(e.sha).toHaveLength(64);
+		expect(auditSummary(e)).toBe(`Memory is now ${e.bytes} bytes (by the owner (desktop))`);
+		const task = { seq: 2, ts: 2, kind: "memory_changed", bytes: 12, actor: { kind: "agent", id: "c1" } };
+		expect(auditSummary(task)).toBe("Memory is now 12 bytes (by the crewmate itself)");
+	});
+
+	test("a profile change names the fields, and the phone or chat that changed them", () => {
+		expect(auditSummary(by("profile_changed"))).toBe("Changed role (by the owner (desktop))");
+		const from = (device) => ({
+			seq: 3,
+			ts: 3,
+			kind: "profile_changed",
+			fields: ["name", "role"],
+			by: { kind: "person", id: "owner", device },
+		});
+		expect(auditSummary(from("phone:abcdef1234567890"))).toBe(
+			"Changed name, role (by the owner (phone abcdef12…))",
+		);
+		expect(auditSummary(from("telegram:42"))).toBe("Changed name, role (by the owner (Telegram chat 42))");
 	});
 
 	test("a kind from a newer server still renders (its name), never throws", () => {
@@ -133,6 +206,12 @@ describe("filterAudit", () => {
 		expect(approvals.every((e) => e.kind.startsWith("approval_"))).toBe(true);
 		const tools = filterAudit(entries, "tools");
 		expect(tools.every((e) => e.kind === "tool_call")).toBe(true);
+	});
+
+	test("a kind this build does not know is listed under Everything, with its name", () => {
+		const unknown = { seq: 9, ts: 9, kind: "something_new" };
+		expect(filterAudit([unknown, ...entries], null)[0]).toBe(unknown);
+		expect(auditKindLabel(unknown.kind)).toBe("something_new");
 	});
 
 	test("every kind belongs to exactly one group", () => {

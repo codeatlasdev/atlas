@@ -249,11 +249,14 @@ impl Hub {
     /// Who is on connection `id`: what [`set_origin`](Self::set_origin) named, else `desktop` (the desktop
     /// app and the CLI both reach hostd over its socket).
     pub(crate) fn origin_of(&self, id: u64) -> String {
-        self.conn_origins
-            .lock()
-            .get(&id)
-            .cloned()
-            .unwrap_or_else(|| "desktop".to_string())
+        let named = self.conn_origins.lock().get(&id).cloned();
+        match named {
+            Some(origin) => origin,
+            // The Mac's relay to this crew server (an unnamed connection) says whose command it forwards.
+            None => VIA
+                .try_with(Clone::clone)
+                .unwrap_or_else(|_| "desktop".to_string()),
+        }
     }
 
     /// Push `line` to every connection. One over its byte cap (it stopped reading) misses this
@@ -1032,11 +1035,15 @@ async fn conn(hub: Arc<Hub>, stream: ipc::Stream) {
                 // Slow commands (exec, kill) must not block this connection's other requests.
                 let hub = hub.clone();
                 let tx = tx.clone();
+                // Only a phone can be named, and only on a connection that names nobody (never a crewmate's).
+                let via = req.via.filter(|v| v.starts_with("phone:"));
                 tokio::spawn(async move {
-                    let _ = tx.force(protocol::reply_failure(
-                        id,
-                        answer(&hub, cmd, conn_id).await,
-                    ));
+                    let work = answer(&hub, cmd, conn_id);
+                    let res = match via {
+                        Some(via) => VIA.scope(via, work).await,
+                        None => work.await,
+                    };
+                    let _ = tx.force(protocol::reply_failure(id, res));
                 });
                 continue;
             }
@@ -1187,6 +1194,11 @@ pub(crate) fn hook_env(hub: &Hub, req: &mut crate::protocol::PtyCreate) {
     }
 }
 
+tokio::task_local! {
+    /// The phone a command is forwarded for (`Request::via`), for the length of that command.
+    static VIA: String;
+}
+
 /// [`handle`] for every command, with the code of a failure that has one: the filesystem and `exec` (see
 /// `protocol::REPLY_CODES`). Every other failure is the text it always was.
 pub(crate) async fn answer(
@@ -1224,6 +1236,47 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::github::app::handle(hub, cmd, &origin).await
         }
+        HostCmd::AgentApprove {
+            pane,
+            req,
+            allow,
+            scope,
+            comment,
+            command_id,
+            action_hash,
+        } => {
+            // An answer for a call that is not the one waiting is refused; the call keeps waiting.
+            hub.agents
+                .check_action_hash(&req, action_hash.as_deref())
+                .map_err(Failure::from)?;
+            let answer = || {
+                hub.agents
+                    .answer(
+                        &pane,
+                        &req,
+                        crate::agents::Answer {
+                            scope,
+                            comment,
+                            hash_bound: action_hash.is_some(),
+                            ..crate::agents::Answer::person(allow, &hub.origin_of(conn_id))
+                        },
+                    )
+                    .map(|()| (json!({}), req.clone()))
+            };
+            // The receipts are a crewmate's: a terminal's prompt has no log to keep one in.
+            match crate::crew::pane::crewmate_id(&pane).filter(|_| command_id.is_some()) {
+                Some(crewmate) => hub
+                    .crew
+                    .store
+                    .once(crewmate, command_id.as_deref(), "agent_approve", answer)
+                    .map(|done| match done {
+                        crate::crew::store::receipts::Done::Acted(v) => v,
+                        crate::crew::store::receipts::Done::Repeat(_) => json!({}),
+                    })
+                    .map_err(Failure::from),
+                None => answer().map(|(v, _)| v).map_err(Failure::from),
+            }
+        }
         HostCmd::CrewmateSetApproval { id, mode } => {
             crate::crew::approval::set_approval(hub, &id, &mode, &hub.origin_of(conn_id))
         }
@@ -1242,6 +1295,7 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateTask { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
+        | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateTriggersSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
@@ -1506,40 +1560,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
             hub.crew.unregister_token(&token);
             Ok(json!({}))
         }
-        HostCmd::AgentApprove {
-            pane,
-            req,
-            allow,
-            scope,
-            comment,
-            command_id,
-        } => {
-            let answer = || {
-                hub.agents
-                    .answer(
-                        &pane,
-                        &req,
-                        crate::agents::Answer {
-                            scope,
-                            comment,
-                            ..crate::agents::Answer::person(allow, &hub.origin_of(conn_id))
-                        },
-                    )
-                    .map(|()| (json!({}), req.clone()))
-            };
-            // The receipts are a crewmate's: a terminal's prompt has no log to keep one in.
-            match crate::crew::pane::crewmate_id(&pane).filter(|_| command_id.is_some()) {
-                Some(crewmate) => hub
-                    .crew
-                    .store
-                    .once(crewmate, command_id.as_deref(), "agent_approve", answer)
-                    .map(|done| match done {
-                        crate::crew::store::receipts::Done::Acted(v) => v,
-                        crate::crew::store::receipts::Done::Repeat(_) => json!({}),
-                    }),
-                None => answer().map(|(v, _)| v),
-            }
-        }
         HostCmd::AgentApproveVoice {
             pane,
             req,
@@ -1588,7 +1608,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateTasks { .. }
         | HostCmd::CrewmateCancel { .. }
         | HostCmd::CrewmateMemory { .. }
-        | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateRoutineSet { .. }
         | HostCmd::CrewmateSecretSet { .. }
         | HostCmd::CrewmateAnswer { .. }
@@ -1617,8 +1636,11 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         }
         HostCmd::CrewServers {} => Ok(hub.crew_relay.servers()),
         HostCmd::CrewCall { server, cmd, args } => {
-            let args = stamp_phone(&hub.origin_of(conn_id), &cmd, args);
-            hub.crew_relay.call(&server, &cmd, args).await
+            let origin = hub.origin_of(conn_id);
+            let args = stamp_phone(&origin, &cmd, args);
+            // The crew server's own audit says who did it: the phone, not this Mac's relay.
+            let via = origin.starts_with("phone:").then_some(origin.as_str());
+            hub.crew_relay.call(&server, &cmd, args, via).await
         }
         HostCmd::MobileInvite { url, name } => {
             hub.mobile.mobile_invite(url, name, hub);
@@ -1671,6 +1693,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
         | HostCmd::CrewmateTriggersSet { .. }
+        | HostCmd::CrewmateMemorySet { .. }
+        | HostCmd::AgentApprove { .. }
         | HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }
         | HostCmd::GroupUpdate { .. }

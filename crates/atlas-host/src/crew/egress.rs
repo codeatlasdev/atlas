@@ -378,14 +378,11 @@ pub(crate) fn capture_sandbox_required(store: &crate::crew::store::CrewStore, id
         })
 }
 
-/// Keep the rules of every isolated crewmate fresh while hostd runs.
+/// Keep the rules of every isolated crewmate fresh while hostd runs. Tests do not run it (`CrewHub::start`): they call [`tick`].
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn start(hub: std::sync::Weak<Hub>) {
     tokio::spawn(async move {
         let mut every = tokio::time::interval(TICK_EVERY);
-        // The first tick of an interval is at once; a test's hostd would apply a crewmate's egress behind the test's back
-        // (an extra `egress_applied` in the audit, a service that heard of rules nobody set): tests call `tick` themselves.
-        #[cfg(test)]
-        every.reset();
         loop {
             every.tick().await;
             let Some(hub) = hub.upgrade() else { return };

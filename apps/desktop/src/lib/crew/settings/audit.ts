@@ -50,6 +50,8 @@ export interface AuditEntry {
 	actor?: AuditActor;
 	/** The policy rule that decided or held a call. */
 	rule?: string;
+	/** `approval_asked`: the same call a restart interrupted, asked again. */
+	reasked_after_restart?: boolean;
 	/** `tool_call` / `tool_result`: SHA-256 of what the tool printed (never the output). */
 	result_digest?: string;
 	/** `memory_changed`: the size and SHA-256 of `memory.md` after the change. */
@@ -233,6 +235,8 @@ export function auditSummary(e: AuditEntry): string {
 		case "approval_asked": {
 			const input = inputText(e.tool_input);
 			const tool = e.tool_name ?? "?";
+			// The same call a restart interrupted: not a new question.
+			if (e.reasked_after_restart) return clip(m.crew_settings_audit_asked_again({ tool, input }));
 			return clip(
 				input
 					? m.crew_settings_audit_asked_to_run_input({ tool, input })
@@ -253,7 +257,9 @@ export function auditSummary(e: AuditEntry): string {
 								? answerer("none")
 								: e.source === "policy" && e.rule
 									? m.crew_settings_audit_actor_policy({ rule: e.rule })
-									: answerer(e.device ?? (typeof e.by === "string" ? e.by : undefined));
+									: e.actor?.kind === "person"
+										? actorText(e.actor)
+										: answerer(e.device ?? (typeof e.by === "string" ? e.by : undefined));
 			if (e.source === "timeout") return m.crew_settings_audit_decision_timed_out({ tool, answer });
 			switch (e.decision) {
 				case "allow":

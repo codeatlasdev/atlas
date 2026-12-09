@@ -69,6 +69,7 @@ Map<String, Object?> approvalAnswerArgs({
   ApprovalScope scope = ApprovalScope.once,
   ApprovalRail? rail,
   String? comment,
+  String? actionHash,
 }) {
   var text = (comment ?? '').trim();
   if (text.length > approvalCommentMax) {
@@ -81,6 +82,8 @@ Map<String, Object?> approvalAnswerArgs({
     if (allow && scope == ApprovalScope.task && rail == null)
       'scope': scope.wire,
     if (text.isNotEmpty) 'comment': text,
+    // The call as it was shown: hostd refuses the answer when the call that waits is another.
+    if (actionHash != null && actionHash.isNotEmpty) 'action_hash': actionHash,
   };
 }
 
@@ -110,6 +113,7 @@ class HostRefusal implements Exception {
 const approvalBypassDisabled = 'crew.approval.bypass_disabled';
 const approvalUnsupportedEngine = 'crew.approval.unsupported_engine';
 const approvalForbidden = 'crew.approval.forbidden';
+const approvalStale = 'crew.approval.stale';
 
 /// `crewmate_task` on an archived crewmate (args `{id}`).
 const crewmateArchived = 'crew.crewmate.archived';

@@ -2,6 +2,7 @@
 	"crew_telegram_approval_allowed": "What a Telegram approval request is edited to say after the owner tapped Allow (a check mark is put before it in code).",
 	"crew_telegram_approval_denied": "What a Telegram approval request is edited to say after the owner tapped Deny (a cross mark is put before it in code).",
 	"crew_telegram_approval_prompt": "Telegram approval request (Markdown): a crewmate asks to run a tool; {tool} is the tool's id and {input} its JSON input, shown in a code block under the Allow / Deny buttons.",
+	"crew_telegram_approval_stale": "Telegram: the Allow or Deny tap was for a call that has since changed, so nothing was answered",
 	"crew_telegram_button_allow": "Inline button under a Telegram approval request: let the crewmate run the tool.",
 	"crew_telegram_button_deny": "Inline button under a Telegram approval request: do not let the crewmate run the tool.",
 	"crew_telegram_button_override": "Inline button under the Telegram message of a refused task: accept the work despite the guards (the same as the card in the apps).",

@@ -4,6 +4,7 @@
 
 use serde_json::{Value, json};
 
+use crate::crew::actor::Actor;
 use crate::crew::policy::{self, Rule, Scope, defaults, rule};
 use crate::crew::store::groups::valid_id;
 use crate::protocol::{Failure, invalid_argument};
@@ -59,10 +60,10 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
 
 /// What both commands reply: the file's rules as stored, the shipped defaults, the files that exist.
 fn reply(hub: &Hub, scope: &Scope) -> Value {
-    let (rules, error) = match hub.crew.policy.load(scope) {
-        policy::Loaded::Missing => (vec![], None),
-        policy::Loaded::Ok(f) => (f.rules, None),
-        policy::Loaded::Unreadable(e) => (vec![], Some(e)),
+    let (rules, grant_ttl, error) = match hub.crew.policy.load(scope) {
+        policy::Loaded::Missing => (vec![], None, None),
+        policy::Loaded::Ok(f) => (f.rules, f.grant_ttl_minutes, None),
+        policy::Loaded::Unreadable(e) => (vec![], None, Some(e)),
     };
     let files: Vec<Value> = hub
         .crew
@@ -76,6 +77,8 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "id": scope.id(),
         "version": rule::VERSION,
         "rules": rules,
+        // How long "allow for this task" lasts, as the crew's file says it (null: the default, 30).
+        "grant_ttl_minutes": grant_ttl,
         "defaults": &*defaults::DEFAULTS,
         "error": error,
         "files": files,
@@ -108,10 +111,19 @@ pub(crate) fn set(
     id: Option<String>,
     rules: Option<Vec<Value>>,
     allow_unattended_engines: Option<bool>,
+    grant_ttl_minutes: Option<u32>,
     origin: &str,
 ) -> Result<Value, Failure> {
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
+    if grant_ttl_minutes.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "grant_ttl_minutes",
+            "unexpected",
+            "the time to live of task grants is set in the crew's policy file",
+        )
+        .into());
+    }
     if allow_unattended_engines.is_some() && !matches!(scope, Scope::Crew) {
         return Err(invalid_argument(
             "allow_unattended_engines",
@@ -131,37 +143,47 @@ pub(crate) fn set(
             })
             .collect::<Result<Vec<_>, _>>()?,
         // Only the flag changes: the rules stay as they are.
-        None if allow_unattended_engines.is_some() => match hub.crew.policy.load(&scope) {
-            policy::Loaded::Ok(f) => f.rules,
-            policy::Loaded::Missing => vec![],
-            policy::Loaded::Unreadable(e) => {
-                return Err(invalid_argument(
-                    "rules",
-                    "unreadable",
-                    format!("the file cannot be read ({e}): send its rules to replace it"),
-                )
-                .into());
+        None if allow_unattended_engines.is_some() || grant_ttl_minutes.is_some() => {
+            match hub.crew.policy.load(&scope) {
+                policy::Loaded::Ok(f) => f.rules,
+                policy::Loaded::Missing => vec![],
+                policy::Loaded::Unreadable(e) => {
+                    return Err(invalid_argument(
+                        "rules",
+                        "unreadable",
+                        format!("the file cannot be read ({e}): send its rules to replace it"),
+                    )
+                    .into());
+                }
             }
-        },
+        }
         None => {
             return Err(invalid_argument(
                 "rules",
                 "missing",
-                "send rules, allow_unattended_engines, or both".to_string(),
+                "send rules, allow_unattended_engines, grant_ttl_minutes, or several of them"
+                    .to_string(),
             )
             .into());
         }
     };
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
     let mut file = rule::File::new(new);
-    file.check(false).map_err(invalid)?;
-    let (old, was) = match hub.crew.policy.load(&scope) {
-        policy::Loaded::Ok(f) => (f.rules, f.allow_unattended_engines),
+    let (old, was, was_ttl) = match hub.crew.policy.load(&scope) {
+        policy::Loaded::Ok(f) => (f.rules, f.allow_unattended_engines, f.grant_ttl_minutes),
         // Missing, or unreadable and about to be replaced.
-        _ => (vec![], false),
+        _ => (vec![], false, None),
     };
-    // Left out, the flag stays as it was: a client that edits rules does not switch it off.
+    // Left out, the flag and the time to live stay as they were: a client that edits rules does not reset them.
     file.allow_unattended_engines = allow_unattended_engines.unwrap_or(was);
+    file.grant_ttl_minutes = grant_ttl_minutes.or(was_ttl);
+    file.check(false).map_err(|e| {
+        if e.starts_with("grant_ttl_minutes") {
+            Failure::from(invalid_argument("grant_ttl_minutes", "invalid", e))
+        } else {
+            invalid(e)
+        }
+    })?;
     hub.crew
         .policy
         .save(&scope, &file)
@@ -186,9 +208,11 @@ pub(crate) fn set(
             "removed": removed,
             "changed": changed,
             "by": origin,
+            "actor": Actor::from_origin(origin).to_value(),
     });
     if matches!(scope, Scope::Crew) {
         details["allow_unattended_engines"] = json!(file.allow_unattended_engines);
+        details["grant_ttl_minutes"] = json!(file.grant_ttl_minutes);
     }
     hub.crew.audit.record(
         match &scope {

@@ -9,6 +9,7 @@
     "crewmate_id": "crewmate-fixture",
     "decision": "allow",
     "device": "desktop",
+    "hash_bound": false,
     "kind": "approval_decision",
     "rail": "protected_path",
     "req": "req-fixture",
@@ -91,8 +92,10 @@
     "triggers": []
   },
   "pending_approval": {
+    "action_hash": "0123456789abcdef0123456789abcdef",
     "agent": "claude",
     "ev": "agent_approval",
+    "expires_at": 1700001800,
     "pane_key": "crew:crewmate-fixture:task-fixture",
     "rail": "protected_path",
     "req": "req-fixture",

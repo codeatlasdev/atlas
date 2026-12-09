@@ -2,7 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_models.dart'
-    show crewmateStatusCap, groupConfigCap, groupStatusCap, startGateCap;
+    show
+        approvalRecordsCap,
+        crewmateStatusCap,
+        groupConfigCap,
+        groupStatusCap,
+        startGateCap;
 import 'package:atlas_mobile/core/protocol/models.dart';
 
 /// What a computer says about its Atlas: the installed version, what it can do, and whether a newer one is
@@ -28,6 +33,9 @@ class HostInfo {
 
   /// This crew server has crewmate statuses (pause, resume, archive).
   bool get hasCrewmateStatus => caps.contains(crewmateStatusCap);
+
+  /// This crew server binds an answer to the call it was given for (`action_hash`).
+  bool get hasApprovalRecords => caps.contains(approvalRecordsCap);
 
   /// This crew server can pause a whole group (`group_pause`, `group_resume`).
   bool get hasGroupStatus => caps.contains(groupStatusCap);

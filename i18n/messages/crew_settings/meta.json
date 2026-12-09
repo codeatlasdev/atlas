@@ -11,6 +11,7 @@
 	"crew_settings_audit_answer_phone": "Parenthetical of an approval row in the Audit list. {node} is the first characters of the phone's node id, cut with an ellipsis.",
 	"crew_settings_audit_answer_rail": "Audit: a rail forced a question and nobody could be asked; inside parentheses after Denied",
 	"crew_settings_audit_answer_telegram": "Parenthetical of an approval row in the Audit list. {chat} is the Telegram chat id.",
+	"crew_settings_audit_asked_again": "Audit section: an approval the server restarted in the middle of, asked again for the same call",
 	"crew_settings_audit_asked_to_run": "Audit row: the crewmate asked for approval to run a tool that has no input. {tool} is the tool name.",
 	"crew_settings_audit_asked_to_run_input": "Audit row: the crewmate asked for approval to run a tool. {tool} is the tool name, {input} its command or path, shown as is.",
 	"crew_settings_audit_changed": "Audit row for a changed setting. {field} is the setting name; {from} and {to} are the old and new values as JSON.",

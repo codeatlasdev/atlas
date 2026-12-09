@@ -186,6 +186,9 @@ class AuditEntry {
       case 'approval_asked':
         final input = _inputText(raw['tool_input']);
         final name = raw['tool_name'] as String? ?? '?';
+        if (raw['reasked_after_restart'] == true) {
+          return _clip(l.mobile_crew_audit_asked_again(name, input));
+        }
         return _clip('Asked to run $name${input.isEmpty ? '' : ': $input'}');
       case 'approval_decision':
         // `source` says what decided; a person's answer (an older server's `by`) names the device.
@@ -200,6 +203,11 @@ class AuditEntry {
           'timeout' => _answerer(l, null),
           'policy' when raw['rule'] is String =>
             l.mobile_crew_audit_actor_policy(raw['rule'] as String),
+          // The person, as the actor says it (the owner, on a device), not only the device.
+          _ when (raw['actor'] as Map?)?['kind'] == 'person' => _actor(
+            l,
+            raw['actor'],
+          ),
           _ => _answerer(l, (raw['device'] ?? raw['by']) as String?),
         };
         if (raw['source'] == 'timeout') {

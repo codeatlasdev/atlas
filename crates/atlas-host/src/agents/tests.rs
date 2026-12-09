@@ -491,3 +491,43 @@ fn the_heartbeat_interval_is_per_pane() {
     hub.apply_at("omp", &ev("b"), 1_001 + super::HEARTBEAT_MS);
     assert_eq!(drain(&mut rx), ["b"], "b is due, a is on its own clock");
 }
+
+/// An answer that names the call it was shown (`action_hash`) is checked against the call that waits.
+#[tokio::test]
+async fn an_answer_naming_another_call_is_stale_and_the_prompt_keeps_waiting() {
+    let hub = std::sync::Arc::new(AgentHub::default());
+    let mut ev = hub.subscribe();
+    let h = hub.clone();
+    let asked = tokio::spawn(async move {
+        let prompt = h
+            .open(
+                "p1",
+                "claude",
+                &json!({"tool_name": "Bash", "tool_input": {"command": "ls"}}),
+                true,
+                None,
+                None,
+                Some(json!({"action_hash": "aaaa"})),
+            )
+            .unwrap();
+        h.wait(prompt, Duration::from_secs(5))
+            .await
+            .map(|a| a.allow)
+    });
+    let pushed = ev.recv().await.unwrap();
+    assert_eq!(
+        pushed["action_hash"], "aaaa",
+        "the event carries what the answer is bound to"
+    );
+    let req = pushed["req"].as_str().unwrap().to_string();
+
+    let stale = hub.check_action_hash(&req, Some("bbbb")).unwrap_err();
+    assert_eq!(stale.code, "crew.approval.stale");
+    assert!(hub.check_action_hash(&req, Some("aaaa")).is_ok());
+    // Not naming one (an older client), or naming one for a request that is not waiting: the answer decides.
+    assert!(hub.check_action_hash(&req, None).is_ok());
+    assert!(hub.check_action_hash("gone", Some("bbbb")).is_ok());
+
+    hub.approve("p1", &req, true).unwrap();
+    assert_eq!(asked.await.unwrap(), Some(true));
+}

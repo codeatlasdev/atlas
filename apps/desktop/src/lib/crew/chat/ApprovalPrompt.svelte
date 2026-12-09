@@ -53,7 +53,7 @@
 		},
 	);
 	const answer = (allow: boolean, scope: "once" | "task" = "once") =>
-		onanswer(pa.pane_key, pa.req, makeAnswer(allow, scope, note));
+		onanswer(pa.pane_key, pa.req, makeAnswer(allow, scope, note, pa.action_hash));
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.defaultPrevented || e.isComposing) return;
@@ -97,6 +97,12 @@
 		<pre class="approval-input">{formatApprovalInput(pa.tool_name ?? "", pa.tool_input)}</pre>
 		{#if pa.rail}
 			<div class="approval-rail">{railText(pa.rail)}</div>
+		{/if}
+		{#if pa.rule}
+			<div class="approval-rail">{m.crew_permission_held_by_rule({ rule: pa.rule.id })}</div>
+		{/if}
+		{#if pa.reasked_after_restart}
+			<div class="approval-rail">{m.crew_permission_reasked()}</div>
 		{/if}
 		<input
 			class="approval-note"

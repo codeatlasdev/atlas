@@ -198,6 +198,9 @@ impl CrewHub {
         // scheduler (`triggers::start`) is the only ticker.
         triggers::migrate_routines(&self.store, &self.audit);
         triggers::start(hub.clone());
+        // A wait the last process left open is over: close its record, remember the call (`approval_records`).
+        self.approvals
+            .set_interrupted(super::approval_records::sweep_at_start(self));
         audit::observe(hub.clone());
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());
@@ -364,6 +367,7 @@ fn forward_approvals(hub_w: std::sync::Weak<Hub>) {
                 &ev["tool_input"],
                 req,
                 &pane,
+                ev["action_hash"].as_str().unwrap_or_default(),
             );
             let tokens: Vec<_> = h.crew.push_tokens.lock().clone();
             let live = h.mobile.live_node_ids();

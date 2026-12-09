@@ -332,6 +332,17 @@ impl PolicyStore {
         out
     }
 
+    /// How long a task grant lasts: `grant_ttl_minutes` of the crew's file, else 30 minutes. A file that cannot be
+    /// read gives the default (its rules fail closed; the time to live is not worth failing a call over).
+    pub(crate) fn grant_ttl(&self) -> std::time::Duration {
+        let minutes = match self.load(&Scope::Crew) {
+            Loaded::Ok(f) => f.grant_ttl_minutes,
+            _ => None,
+        }
+        .unwrap_or(crate::crew::approval_records::TTL_DEFAULT_MIN);
+        std::time::Duration::from_secs(u64::from(minutes) * 60)
+    }
+
     /// The rule that decides `call`, if one does: see the module docs. `None`: no rule has a say, and the
     /// mode, the grants and a person decide as they did before policy.
     pub(crate) fn verdict(&self, who: &Who, call: &Call) -> Option<Hit> {

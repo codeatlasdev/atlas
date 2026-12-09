@@ -81,17 +81,27 @@ fn record_event(crew: &CrewHub, ev: &Value) {
                 );
             }
         }
-        Some("agent_approval") => crew.audit.record(
-            Some(crewmate_id),
-            "approval_asked",
-            json!({
+        Some("agent_approval") => {
+            let mut f = json!({
                 "task_id": task_id,
                 "req": ev["req"],
                 "tool_name": ev["tool_name"],
                 "tool_input": ev["tool_input"],
                 "rail": ev["rail"],
-            }),
-        ),
+                // What the answer is bound to, when the wait ends, and the policy rule that held the call.
+                "action_hash": ev["action_hash"],
+                "expires_at": ev["expires_at"],
+            });
+            if let Some(rule) = ev["rule"]["id"].as_str() {
+                f["rule"] = rule.into();
+            }
+            // The same call a restart interrupted, asked again: the owner is told it is not a new one.
+            if ev["reasked_after_restart"] == true {
+                f["reasked_after_restart"] = true.into();
+                f["reasked_of"] = ev["reasked_of"].clone();
+            }
+            crew.audit.record(Some(crewmate_id), "approval_asked", f);
+        }
         _ => {}
     }
 }

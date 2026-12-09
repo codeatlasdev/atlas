@@ -298,7 +298,7 @@ fn add_usage(usage: &mut UsageRecord, message: &Value) {
 /// approval extension (`../omp-approval.ts`, written by [`write_approval_extension`]) and whose `.mcp.json` is the
 /// MCP servers ([`launch::omp_json`]): hostd's own and the granted external ones. omp reads the MCP servers of an extension package from that file; a
 /// bare extension file brings none. Returns the package directory.
-fn write_package(
+pub(crate) fn write_package(
     crewmate_dir: &std::path::Path,
     mcp: &[super::launch::McpServer],
 ) -> Result<std::path::PathBuf, String> {

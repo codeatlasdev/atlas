@@ -211,10 +211,21 @@ call() {{
 case "$(basename "$PWD")" in
 zelvo)
   echo "$ATLAS_PORT_OFFSET" > "$OUT/zelvo-offset"
-  for s in redis server web; do
-    call atlas_start_service "{{\"service\":\"$s\"}}" > "$OUT/zelvo-start-$s"
-    call atlas_wait_ready "{{\"service\":\"$s\",\"timeout_s\":60}}" > "$OUT/zelvo-ready-$s"
+  # The first start brings the runner up; the other two are started together, and all three are waited for together:
+  # on a loaded runner one listener took 34 s to bind, and one after the other that was a minute and a half.
+  echo "$(date +%s) start" > "$OUT/timing"
+  call atlas_start_service '{{"service":"redis"}}' > "$OUT/zelvo-start-redis"
+  echo "$(date +%s) redis started (the runner is up)" >> "$OUT/timing"
+  for s in server web; do
+    call atlas_start_service "{{\"service\":\"$s\"}}" > "$OUT/zelvo-start-$s" &
   done
+  wait
+  echo "$(date +%s) server and web started" >> "$OUT/timing"
+  for s in redis server web; do
+    call atlas_wait_ready "{{\"service\":\"$s\",\"timeout_s\":{wait_secs}}}" > "$OUT/zelvo-ready-$s" &
+  done
+  wait
+  echo "$(date +%s) all ready" >> "$OUT/timing"
   call atlas_status '{{}}' > "$OUT/zelvo-status"
   # its end-to-end check: a command that hits the services of its own work tree
   if curl -sf "http://127.0.0.1:$(({server} + ATLAS_PORT_OFFSET))/" >/dev/null \
@@ -238,6 +249,9 @@ exit 0
         redis = ports[0],
         server = ports[1],
         web = ports[2],
+        // The ceiling for a service to bind on a loaded runner (a hang detector, not a budget): the three are waited
+        // for at once, so this is the whole wait, and it ends before nextest's own three-minute limit.
+        wait_secs = HANG.as_secs() * 3 / 2,
     );
     let claude = bin.join("claude");
     std::fs::write(&claude, script).unwrap();
@@ -310,7 +324,7 @@ exit 0
                 Some("failed" | "cancelled") => panic!("the task ended badly: {t}"),
                 _ => {}
             }
-            if start.elapsed() >= HANG {
+            if start.elapsed() >= HANG * 2 {
                 let saved: Vec<String> = std::fs::read_dir(&out)
                     .unwrap()
                     .flatten()

@@ -235,7 +235,9 @@ async function update(v: View): Promise<string | null> {
 	const m = await git(
 		wt,
 		"merge",
-		"--no-edit",
+		// The worktree is on a detached head: without -m the subject would say "into HEAD".
+		"-m",
+		`Merge origin/${v.baseRefName} into ${v.headRefName}`,
 		"--signoff",
 		`origin/${v.baseRefName}`,
 	);

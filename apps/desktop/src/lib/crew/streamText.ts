@@ -104,7 +104,13 @@ export function applyChunk(state: TaskText | undefined, chunk: TextChunk): { sta
 	const ended = held.ended || chunk.end;
 	const truncated = held.truncated || chunk.truncated;
 	if (fresh === "" && ended === held.ended && truncated === held.truncated) return { state: s, gap: false };
-	const next: TextMessage = { ...held, text: held.text + fresh, chars: held.chars + chars(fresh), ended, truncated };
+	const next: TextMessage = {
+		...held,
+		text: held.text + fresh,
+		chars: held.chars + chars(fresh),
+		ended,
+		truncated,
+	};
 	return { state: { messages: s.messages.map((m, j) => (j === i ? next : m)) }, gap: false };
 }
 
@@ -160,7 +166,10 @@ export function liveText(state: TaskText | undefined): string | undefined {
 }
 
 /** Where to read from when a chunk left a hole: the message and how many characters of it are held. */
-export function resumePoint(state: TaskText | undefined, messageId: string): { message: string; offset: number } {
+export function resumePoint(
+	state: TaskText | undefined,
+	messageId: string,
+): { message: string; offset: number } {
 	const held = state?.messages.find((m) => m.id === messageId);
 	return { message: messageId, offset: held?.chars ?? 0 };
 }

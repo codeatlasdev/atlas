@@ -26,7 +26,8 @@ export type SyncReply =
 			more: boolean;
 	  };
 
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+const strings = (v: unknown): string[] =>
+	Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
 /** The reply as a typed value, or `null` when it is not one (a newer hostd's state this build does not know). */
 export function parseSync(raw: unknown): SyncReply | null {

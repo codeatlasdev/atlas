@@ -241,7 +241,7 @@ pub(crate) fn text(
 
 /// `{"ev":"crewmate_task","crewmate_id":…,"rev":n,"slim":true,"task":{"id":…,"state":…}}`: the push a client that asked
 /// for `crew_sync` gets in place of [`task`]: what a notification and a refresh decision need (`result`, `error` and
-/// `error_code` only when the task has them), and the number of the change. The rest is `crew_sync` or `crewmate_tasks`.
+/// `error_code` and `outcome` only when the task has them), and the number of the change. The rest is `crew_sync` or `crewmate_tasks`.
 pub(crate) fn task_slim(crewmate_id: &str, task: &Task, rev: u64) -> String {
     let mut t = json!({ "id": task.id, "state": task.state });
     for (key, value) in [
@@ -252,6 +252,10 @@ pub(crate) fn task_slim(crewmate_id: &str, task: &Task, rev: u64) -> String {
         if let Some(v) = value {
             t[key] = json!(v);
         }
+    }
+    // A quiet run notifies nobody: the notification reads it.
+    if let Some(outcome) = task.outcome {
+        t["outcome"] = json!(outcome);
     }
     json!({
         "ev": CrewEvent::CrewmateTask.name(),

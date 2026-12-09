@@ -32,6 +32,8 @@ Design note for [#710](https://github.com/codeatlasdev/atlas/issues/710) (R13), 
 | What ends a task's processes | `kill_running`, `launch::Session` | SIGKILL of the session's process group; **a process that called `setsid` is not reached**; `Request::Reap` (every process of the user) is called only by the capture guard (`capture/guard.rs`) and when a crewmate is deleted, never at the end of a task |
 | CPU or disk limit, any kind | | none (`architecture-gap-analysis.md` §1, `capability-matrix.md` HA03) |
 
+**Fixed in the same pull request:** the second of the two things below was a shipped bug, not only a caveat. With `concurrency` above 1 every session of a crewmate read the leaf's one `oom_kill` counter and reported "ran out of memory (cap ...)", including sessions that exited by themselves. The helper now marks a session `shared` when another session of the same crewmate ran while it did (`Response::Exit.oom_shared`), reports a shared session only when the kernel's group kill ended it too (SIGKILL), and the task's error then reads "a process of this crewmate was killed for memory during this run (cap ... for all its tasks together); raise ...; tasks running at the same time: ..." (`cgroup::oom_reason`, `with_concurrent_tasks`); alone it is exact as before. Tests: `cgroup::tests::with_another_session_in_the_leaf_the_report_never_claims_this_one`, `spawn::server::tests::a_kill_is_exact_for_a_lone_session_and_shared_for_sessions_that_ran_together`.
+
 Two things to know before the tree changes: the OOM counter is the **leaf's**, so with `concurrency` above 1 a kill of the leaf is read as an OOM kill by every session that was running in it (they all died: `oom.group` ends the whole leaf), and the comment of `Entry::collect` ("a crewmate runs one session at a time") has been out of date since #802; and `git` requests carry no task, so they join the crewmate's leaf directly.
 
 **On VM 110** (read-only; 8 vCPU, 7.75 GiB, kernel 6.8.0-147, systemd 255, 5 crewmate leaves, up 2 h 58 min):
@@ -78,7 +80,7 @@ Two things to know before the tree changes: the OOM counter is the **leaf's**, s
 
 `resources.json` is `{"version": 1, "agent_cpu_max_pct"?, "agent_io_read_bps_max"?, "agent_io_write_bps_max"?, "agent_heavy_hold_minutes"?}` and keeps keys it does not know. Like `limits.json`, **a file that cannot be read is no limit, said in the log, never a reason to stop a crewmate**: a limit is a cap on use, not a rule that fails closed (that is the policy file's job). The group's keys follow `agent_memory_max`: a group exported to another server carries none (`store/archive.rs` already drops `agent_memory_max`; the new keys join it), because they are sized to the server that holds them.
 
-Validation (in `handlers/settings.rs`, one place, like `memory_cap::parse_setting`): `cpu_max_pct` 10 or more or `0`; IO caps 1 MiB/s or more or `0`; `heavy_hold_minutes` 1 to 1440 or `0` ("no hold limit"). Refusals are `hostd.invalid_argument` with the field named, as `memory_max` is today.
+Validation (in `handlers/settings.rs`, one place, like `memory_cap::parse_setting`): `cpu_max_pct` 10 or more or `0`; IO caps 1 MiB/s or more or `0`; `heavy_hold_minutes` 1 to 1440, `0` ("no hold limit", stored as 0) or `-1` on the wire (take the setting off: the next scope applies). Refusals are `hostd.invalid_argument` with the field named, as `memory_max` is today.
 
 ## Wire
 

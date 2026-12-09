@@ -2,7 +2,7 @@
 import "../../../test/setup.ts";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
-import fixture from "../../__fixtures__/crew_groups.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/crew_groups.json" with { type: "json" };
 
 // Pausing and resuming a whole group (#685) against the real crew store and `hostCall`. Only the Tauri boundary is a
 // fake crew server: it keeps one group's status, answers `group_list` from it (the entry is the real one hostd's

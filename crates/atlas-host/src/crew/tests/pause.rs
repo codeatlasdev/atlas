@@ -325,23 +325,7 @@ fn crew_paused_event_fixture_is_real_payload() {
     let off: Value = serde_json::from_str(&events::crew_paused(false)).unwrap();
     assert_eq!(off, json!({"ev": "crew_paused", "paused": false}));
 
-    let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/desktop/src/__fixtures__/crew_paused_event.json");
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(
-            &fixture_path,
-            serde_json::to_string_pretty(&on).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&fixture_path).expect(
-        "fixture missing — run: UPDATE_FIXTURES=1 cargo test -p atlas-host crew_paused_event_fixture",
-    ))
-    .unwrap();
-    assert_eq!(
-        stored, on,
-        "crew_paused_event.json changed: rerun with UPDATE_FIXTURES=1"
-    );
+    super::contract::check("crew_paused_event.json", &on);
 }
 
 // Clients learn of the switch by push, so a second client (a phone) sees what the first one did.

@@ -1,6 +1,6 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/crew_unknown_values.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/crew_unknown_values.json" with { type: "json" };
 import { actionLabel } from "./board/boardText.ts";
 import { boardColumns } from "./board.ts";
 import { describeTrigger } from "./automations.ts";

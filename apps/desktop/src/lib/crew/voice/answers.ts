@@ -4,7 +4,7 @@
  * in the cards) turns words into `allow`: a transcript goes to hostd, and the only thing that can close an approval
  * is the verdict hostd reports as already decided.
  *
- * The shape is `apps/desktop/src/lib/__fixtures__/crew-voice-answers.json`, written by hostd's serializer. A verdict
+ * The shape is `testdata/crew/crew_voice_answers.json`, written by hostd's serializer. A verdict
  * this client does not know (a newer hostd) reads as `unclear`: nothing decided, the card stays.
  */
 import { appLocale } from "#lib/i18n/locale.svelte.ts";

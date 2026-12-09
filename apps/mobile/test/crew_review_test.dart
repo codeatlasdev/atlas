@@ -13,13 +13,13 @@ import 'package:atlas_mobile/features/crew/chat/review_card.dart';
 import 'support/demo_harness.dart';
 
 // The review of a finished task (W4 of the crew roadmap): the task is the real Rust `Task` of a finished run
-// (test/fixtures/crewmate_task_review.json, written by `crew::tests::devenv`, never by hand).
+// (testdata/crew/crewmate_task_review.json, written by `crew::tests::devenv`, never by hand).
 void main() {
   late Map<String, dynamic> fixture;
 
   setUpAll(() {
     fixture = jsonDecode(
-      File('test/fixtures/crewmate_task_review.json').readAsStringSync(),
+      File('../../testdata/crew/crewmate_task_review.json').readAsStringSync(),
     ) as Map<String, dynamic>;
   });
 
@@ -87,7 +87,7 @@ void main() {
 
   testWidgets('a gate the agent never ran says so, not nothing', (t) async {
     final fixture = jsonDecode(
-      File('test/fixtures/crewmate_task_review_gate_not_run.json')
+      File('../../testdata/crew/crewmate_task_review_gate_not_run.json')
           .readAsStringSync(),
     ) as Map<String, dynamic>;
     final review = CrewmateTask.fromJson(fixture).review!;

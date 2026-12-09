@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 const task = JSON.parse(
 	readFileSync(
-		join(import.meta.dir, "../../../../mobile/test/fixtures/crewmate_task_summarized.json"),
+		join(import.meta.dir, "../../../../../testdata/crew/crewmate_task_summarized.json"),
 		"utf8",
 	),
 );

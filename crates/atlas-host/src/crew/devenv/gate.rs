@@ -4,8 +4,8 @@
 //! The agent asks for it with the `gate` tool (`crew::mcp`). hostd runs the profile's `gate` command in the task's
 //! work tree as the crewmate's own user (when it has one), in the environment of its task (its secrets and its port
 //! offset, so an end-to-end gate reaches the services of its own work tree), waits in the queue like every build of
-//! the machine, and answers with the exit code and the tail of the output. A gate that already starts with
-//! `atlas run` (the repository's own `atlas run --heavy -- bun run check`) is not wrapped twice. The run is
+//! the machine, and answers with the exit code and the tail of the output. A gate that starts with `atlas run` is
+//! refused when the profile is read (`runner::profile`), so it is never wrapped twice. The run is
 //! recorded on the task's entry, and the review shows the last one ([`super::Entry::gate_run`]).
 
 use serde_json::{Value, json};
@@ -20,17 +20,14 @@ use crate::server::Hub;
 /// How much of the gate's output the agent is told (the end, where a failing check says why).
 const TAIL: usize = 6000;
 
-/// The command line hostd runs for `gate`: `(program, args)`, and whether it goes through the heavy queue.
-pub(crate) fn command_line(gate: &str, label: &str) -> (String, Vec<String>, bool) {
-    if gate.trim_start().starts_with("atlas run ") {
-        return ("sh".into(), vec!["-c".into(), gate.into()], false);
-    }
+/// The command line hostd runs for `gate`: `(program, args)`, always through the heavy queue (a gate with its own
+/// `atlas run` wrapper is refused when the profile is read, `Profile::queued_gate`).
+pub(crate) fn command_line(gate: &str, label: &str) -> (String, Vec<String>) {
     (
         atlas_exe(),
         ["run", "--heavy", "--label", label, "--", "sh", "-c", gate]
             .map(String::from)
             .to_vec(),
-        true,
     )
 }
 
@@ -69,7 +66,7 @@ pub(crate) async fn run(hub: &Hub, crewmate_id: &str, task_id: &str) -> Result<V
         .map(|c| c.name)
         .unwrap_or_default();
     let label = format!("crew {name} {task_id}");
-    let (program, args, heavy) = command_line(&gate, &label);
+    let (program, args) = command_line(&gate, &label);
     let mut cmd = Cmd::new(&program, &entry.work);
     cmd.args(args);
     // What the task's own commands run with: the crewmate's secrets and the task's port offset.
@@ -87,19 +84,19 @@ pub(crate) async fn run(hub: &Hub, crewmate_id: &str, task_id: &str) -> Result<V
         .cloned()
         .unwrap_or_else(TurnCancel::new);
     let out = output(&Ctx::of(hub, crewmate_id).exec(), cmd, &cancel, "gate").await?;
-    let run = ReviewGate::run(gate, out.code, crate::crew::now_s(), heavy);
+    let run = ReviewGate::run(gate, out.code, crate::crew::now_s(), true);
     hub.crew.devenv.set_gate_run(hub, task_id, run.clone());
     hub.crew.audit.record(
         Some(crewmate_id),
         "gate_run",
-        json!({"task_id": task_id, "command": run.command, "exit_code": run.exit_code, "heavy": heavy}),
+        json!({"task_id": task_id, "command": run.command, "exit_code": run.exit_code, "heavy": true}),
     );
     let text = format!("{}{}", out.stdout, out.stderr);
     Ok(json!({
         "command": run.command,
         "exit_code": run.exit_code,
         "passed": run.exit_code == Some(0),
-        "heavy": heavy,
+        "heavy": true,
         "output": tail(&text),
     }))
 }
@@ -108,11 +105,10 @@ pub(crate) async fn run(hub: &Hub, crewmate_id: &str, task_id: &str) -> Result<V
 mod tests {
     use super::*;
 
-    // The queue is what keeps five gates from starting at once; a gate that already asks for it is left as written.
+    // The queue is what keeps five gates from starting at once: the gate tool always goes through it.
     #[test]
     fn a_gate_goes_through_the_heavy_queue_once() {
-        let (_, args, heavy) = command_line("bun run check", "crew x");
-        assert!(heavy);
+        let (_, args) = command_line("bun run check", "crew x");
         assert_eq!(
             args,
             [
@@ -125,15 +121,6 @@ mod tests {
                 "-c",
                 "bun run check"
             ]
-        );
-        let (program, args, heavy) = command_line("atlas run --heavy -- bun run check", "l");
-        assert!(!heavy);
-        assert_eq!(
-            (program.as_str(), args),
-            (
-                "sh",
-                vec!["-c".into(), "atlas run --heavy -- bun run check".into()]
-            )
         );
     }
 

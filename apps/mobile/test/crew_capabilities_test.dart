@@ -1,6 +1,6 @@
 // A crewmate's Tools on the phone (#704): the switches write that crewmate's own grants (the same entries the desktop
 // writes), what the crew refuses stays off and says whose grants did it, and a server that does not report the
-// capability shows nothing. The reply is the one the Rust serializer wrote (test/fixtures/capability_list.json,
+// capability shows nothing. The reply is the one the Rust serializer wrote (testdata/crew/capability_list.json,
 // `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::capabilities`).
 import 'dart:async';
 import 'dart:convert';
@@ -22,7 +22,7 @@ import 'support/demo_harness.dart';
 const _mac = MacDevice(nodeId: 'demo', name: 'Demo MacBook');
 
 Map<String, dynamic> _fixture() =>
-    jsonDecode(File('test/fixtures/capability_list.json').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/capability_list.json').readAsStringSync())
         as Map<String, dynamic>;
 
 /// A crew server that answers `capability_list` with the serializer's reply and remembers every write.

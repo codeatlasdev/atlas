@@ -1,10 +1,9 @@
 //! Contract with the phone's crew screens (`apps/mobile/lib/features/crew/{audit,usage,settings}`): the
 //! replies of `crewmate_audit`, `crew_audit`, `crewmate_usage`, `engine_limits` and `crew_settings_get`
-//! as a real hostd answers them, written to `apps/mobile/test/fixtures/` and read by the Dart model tests.
+//! as a real hostd answers them, written to `testdata/crew/` and read by the Dart model tests.
 //! Volatile values (clock, random ids) are fixed before the comparison.
 //! Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::mobile_payloads
 
-use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -12,24 +11,6 @@ use serde_json::{Value, json};
 use super::fixture::{
     Hooks, create_crewmate, daemon, fake_agent, lock_agent_bin, use_agent_bin, wait_task_state,
 };
-
-/// Compare `live` with `apps/mobile/test/fixtures/<name>`; `UPDATE_FIXTURES=1` rewrites the file first.
-fn fixture(name: &str, live: &Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures")
-        .join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-        panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::mobile_payloads")
-    }))
-    .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
 
 /// `memory_budget` of the settings reply is the sum of the caps and the memory of the machine the test runs on
 /// (none on a Mac): the shape is the real one, the numbers are fixed so the fixture is the same on every runner.
@@ -183,8 +164,8 @@ async fn audit_fixtures_are_real_payloads() {
             e["ts"] = json!(1_700_000_000 + n - i as u64);
         }
     }
-    fixture("crewmate_audit.json", &mate);
-    fixture("crew_audit.json", &crew);
+    super::contract::check("crewmate_audit.json", &mate);
+    super::contract::check("crew_audit.json", &crew);
 
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
@@ -230,17 +211,17 @@ async fn usage_limits_and_settings_fixtures_are_real_payloads() {
         assert!(r["input_tokens"].is_number(), "input_tokens: {r}");
         r["crewmate_id"] = json!("crewmate-fixture");
     }
-    fixture("crewmate_usage.json", &usage);
+    super::contract::check("crewmate_usage.json", &usage);
 
     let limits = client.call("engine_limits", json!({})).await.unwrap();
     assert!(limits["limits"].is_object(), "{limits}");
-    fixture("engine_limits.json", &limits);
+    super::contract::check("engine_limits.json", &limits);
 
     // The default (nothing saved), then an explicit model: both shapes the settings screen reads.
     let mut default = client.call("crew_settings_get", json!({})).await.unwrap();
     assert_eq!(default["short_replies"], true, "{default}");
     pin_machine(&mut default);
-    fixture("crew_settings.json", &default);
+    super::contract::check("crew_settings.json", &default);
     client
         .call(
             "crew_settings_set",
@@ -251,7 +232,7 @@ async fn usage_limits_and_settings_fixtures_are_real_payloads() {
     let mut custom = client.call("crew_settings_get", json!({})).await.unwrap();
     assert_eq!(custom["short_replies"], false, "{custom}");
     pin_machine(&mut custom);
-    fixture("crew_settings_custom.json", &custom);
+    super::contract::check("crew_settings_custom.json", &custom);
 
     client.call("shutdown", json!({})).await.ok();
 }
@@ -333,7 +314,7 @@ async fn ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_age
         "{after}"
     );
 
-    fixture("crewmate_task_ask.json", &waiting);
+    super::contract::check("crewmate_task_ask.json", &waiting);
     client.call("shutdown", json!({})).await.ok();
     crate::crew::runner::set_test_agent_bin(None);
 }

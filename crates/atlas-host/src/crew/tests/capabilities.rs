@@ -550,31 +550,7 @@ async fn the_team_scope_is_refused_until_teams_exist() {
     assert_eq!(code_of(&err), "crew.capability.no_teams");
 }
 
-// ── the contract: Rust → Desktop and Mobile, from the real output ───────────
-
-fn write_fixture(rel: &str, name: &str, live: &Value) {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(rel)
-        .join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-        panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::capabilities")
-    }))
-    .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
-
-/// The same bytes to both clients.
-fn fixture(name: &str, live: &Value) {
-    write_fixture("../../apps/desktop/src/__fixtures__", name, live);
-    write_fixture("../../apps/mobile/test/fixtures", name, live);
-}
+// ── the contract: Rust → every client (`testdata/crew/`), from the real output ───────────
 
 #[tokio::test(flavor = "multi_thread")]
 async fn capability_fixtures_are_real_payloads() {
@@ -618,8 +594,8 @@ async fn capability_fixtures_are_real_payloads() {
         s["created_at"] = json!(1);
         s["updated_at"] = json!(1);
     }
-    fixture("capability_list.json", &list);
-    fixture(
+    super::contract::check("capability_list.json", &list);
+    super::contract::check(
         "capability_changed_event.json",
         &serde_json::from_str::<Value>(&crate::crew::events::capability_changed(
             "crewmate",

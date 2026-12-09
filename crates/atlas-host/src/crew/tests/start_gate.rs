@@ -760,7 +760,7 @@ fn limit_triggers() -> Value {
 
 // The limits are fields of the automation, come back from `crewmate_list` as they were sent, and an automation
 // that sets none carries none; an explicit null clears one. The reply is the fixture of both apps' parsers
-// (`apps/mobile/test/fixtures/trigger_limits.json`, read by the desktop's test too).
+// (`testdata/crew/trigger_limits.json`, read by the desktop's test too).
 // Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host the_limits_of_an_automation_round_trip
 #[tokio::test(flavor = "multi_thread")]
 async fn the_limits_of_an_automation_round_trip_through_crewmate_list() {
@@ -801,23 +801,7 @@ async fn the_limits_of_an_automation_round_trip_through_crewmate_list() {
     );
 
     let fixture = json!({ "triggers": triggers });
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/trigger_limits.json");
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(
-            &path,
-            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
-        "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host the_limits_of_an_automation_round_trip",
-    ))
-    .unwrap();
-    assert_eq!(
-        stored, fixture,
-        "the fixture of the apps is stale: regenerate it"
-    );
+    super::contract::check("trigger_limits.json", &fixture);
 
     // Echoed back whole (what an editor does for an edit it has nothing to say about), nothing changes; null, a
     // limit is taken off.

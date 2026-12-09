@@ -1,6 +1,6 @@
 //! The push events a crew server broadcasts to every client (desktop, phone, the Mac's relay).
 //! The one place their JSON is built: clients read these keys, and the contract fixture
-//! `apps/mobile/test/fixtures/crewmate_task_event.json` is made from [`task`].
+//! `testdata/crew/crewmate_task_event.json` is made from [`task`].
 //!
 //! # Compile-time completeness
 //!
@@ -122,7 +122,7 @@ pub(crate) fn group_changed(group_id: &str) -> String {
 }
 
 /// `{"ev":"crew_paused","paused":bool}`: the kill switch flipped (`crew_pause` / `crew_resume`).
-/// The contract fixture `apps/desktop/src/__fixtures__/crew_paused_event.json` is made from this.
+/// The contract fixture `testdata/crew/crew_paused_event.json` is made from this.
 pub(crate) fn crew_paused(paused: bool) -> String {
     json!({"ev": CrewEvent::CrewPaused.name(), "paused": paused}).to_string()
 }

@@ -2,7 +2,7 @@
 // Contract: the registry screens read hostd's own `capability_list` reply (UPDATE_FIXTURES=1 cargo test -p atlas-host
 // crew::tests::capabilities), never a hand-written mock.
 import { describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/capability_list.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/capability_list.json" with { type: "json" };
 import {
 	crewmateEntries,
 	definitionOf,

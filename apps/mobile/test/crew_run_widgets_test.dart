@@ -19,11 +19,11 @@ import 'support/demo_harness.dart';
 import 'support/golden_frame.dart';
 
 // The tool rows, the attention list and the working strip as a person sees them (N2, #696), drawn from the payloads
-// hostd's own serializer wrote (test/fixtures/crew_run_*.json, crew_attention_*.json), never from hand-made ones.
+// hostd's own serializer wrote (testdata/crew/crew_run_*.json, crew_attention_*.json), never from hand-made ones.
 List<dynamic> list(String name) =>
-    jsonDecode(File('test/fixtures/$name').readAsStringSync()) as List<dynamic>;
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync()) as List<dynamic>;
 Map<String, dynamic> obj(String name) =>
-    jsonDecode(File('test/fixtures/$name').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
         as Map<String, dynamic>;
 
 List<ToolRow> rowsOf(String fixture) {

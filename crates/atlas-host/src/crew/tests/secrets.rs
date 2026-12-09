@@ -608,7 +608,7 @@ case "$last" in
     printf '{{"type":"result","subtype":"error","is_error":true,"result":"authentication failed for %s","session_id":"s1"}}\n' "$V"
     exit 0;;
 esac
-PAD=$(printf 'padding words %.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40)
+PAD=$(seq 1 80 | sed 's/.*/padding words/' | tr '\n' ' ')
 {hold}printf '{{"type":"result","session_id":"s1","result":"the token is %s %s","is_error":false}}\n' "$V" "$PAD"
 exit 0"#
     );

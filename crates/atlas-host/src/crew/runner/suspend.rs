@@ -853,6 +853,10 @@ pub(super) struct Resume {
 /// The queued task carries the owner's decision on its suspended call: the prompt that tells the agent, the pinned session,
 /// and for an allow the ticket that lets exactly that call through. The card is spent.
 pub(super) fn resume_from_card(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> Option<Resume> {
+    // Only the card of a decided call is spent: any other action of the task stays.
+    if !is_resume(task) {
+        return None;
+    }
     let Some(TaskAction::Approval(c)) = task.action.take() else {
         return None;
     };

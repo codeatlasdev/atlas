@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 source: mcp.md
-source_sha: "b29504cd86c1d1c3c396bc133b41025893a7d3c0"
+source_sha: "7231b327dd28239ea7a52681b636ddf214588d8a"
 translation: machine
 ---
 

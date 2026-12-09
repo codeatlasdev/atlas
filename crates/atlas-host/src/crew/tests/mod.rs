@@ -17,6 +17,7 @@
 //! | `clean_tree`  | every task starts from a clean tree at its base; leftovers kept on a branch (#802) |
 //! | `engines`     | conversational engines: sessions, secrets, approvals, omp extension      |
 //! | `engine_stop` | pause, cancel and the task timeout end an engine turn and its child process |
+//! | `engine_mcp`  | an omp without `--only-mcp` (#695): an owner task runs, audited once and warned; a task that is not the owner's parks on a card naming the version and the fix; two fake omp binaries |
 //! | `engine_login`| `crew_engine_login` / `crew_engine_status`: sign an engine in from a phone, expired sign-ins |
 //! | `actions`     | `ATLAS_ACTION` parsing, `waiting_action`, GitHub login                   |
 //! | `answers`     | a card takes one answer: choose, ask_user, a terminal run; the task is running after it |
@@ -68,6 +69,7 @@
 //! | `prove_ui`    | a `ui` task needs two agent captures to be done: the card, override/retry, Telegram |
 //! | `start_gate`  | the one gate in front of every automatic start (#690): cooldown, hourly cap, a key claimed once per trigger, missed runs, the queue cap, quiet ends, routines migrated |
 //! | `notify`      | one notification path with a policy per category (#691): parked cards and failures reach a person, quiet runs nobody, bursts become a count, quiet hours, the push privacy |
+//! | `devenv`      | a crewmate's own dev environment and the review of its task (#695): the profile decides what the agent starts, ports of its own, services stopped at every end, the gate through the heavy queue, the `review` object |
 //! | `budget`      | budgets that stop work (#692): tasks per day parks a task on a card, raise and stop, skipped automatic starts, the day's time zone, tokens and cost from recorded engine output, wall time kills the process tree, rebuilt from the files |
 //! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
 
@@ -113,9 +115,13 @@ mod crewmate_status;
 #[cfg(unix)]
 mod crewmates;
 #[cfg(unix)]
+mod devenv;
+#[cfg(unix)]
 mod egress;
 #[cfg(unix)]
 mod engine_login;
+#[cfg(unix)]
+mod engine_mcp;
 #[cfg(unix)]
 mod engine_steps;
 #[cfg(unix)]

@@ -111,6 +111,8 @@ pub(super) async fn gate_success(
     result: String,
     work_dir: &str,
 ) -> Gate {
+    // What a person reviews, taken from the tree as the run left it: on the card a refusal parks the task on, too.
+    super::review::attach(hub, crewmate, task, work_dir).await;
     let dir = std::path::Path::new(work_dir);
     // Hub tapes are per task id; a retry starts a fresh one.
     let commands = hub.crew.tape.of(&task.id);
@@ -292,6 +294,7 @@ fn retry(hub: &Hub, crewmate: &Crewmate, task: &mut Task, card: &Card) {
     task.finished_at = None;
     task.started_at = None;
     task.answer = None;
+    task.review = None;
     let _ = persist(hub, &crewmate.id, task);
     super::outcome::broadcast_task(hub, &crewmate.id, task);
     enqueue_front(hub, crewmate, task.clone());

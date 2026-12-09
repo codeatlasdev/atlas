@@ -27,6 +27,8 @@ fn fake_cli(dir: &Path, kind: &str) -> std::path::PathBuf {
     let reply = match kind {
         // omp: RPC on stdin/stdout. Read the prompt, finish it, answer get_state.
         "omp" => concat!(
+            // The probe hostd makes once per binary (`engine::omp_mcp`): this omp has `--only-mcp`.
+            "case \"$1\" in --help) echo '  --only-mcp <names>'; exit 0;; --version) echo omp/19.4.9; exit 0;; esac\n",
             "read -r _prompt\n",
             r#"printf '{"type":"agent_end","messages":[{"role":"assistant","content":"ok"}]}\n'"#,
             "\n",
@@ -92,8 +94,21 @@ enum Where {
 }
 
 async fn run_kind_on(kind: &str, secrets: &[(&str, &str)], at: Where) -> Seen {
+    run_kind_edited(kind, secrets, at, &|script| script).await
+}
+
+/// [`run_kind_on`] with the fake CLI's script changed by `edit` first (an omp that lacks a flag).
+async fn run_kind_edited(
+    kind: &str,
+    secrets: &[(&str, &str)],
+    at: Where,
+    edit: &dyn Fn(String) -> String,
+) -> Seen {
     let tmp = tempfile::tempdir().unwrap();
+    // The fake omp answers `--help`: hostd asks it (`engine::omp_mcp`).
+    super::omp_mcp::TEST_PROBE.set(Some(()));
     let bin = fake_cli(tmp.path(), kind);
+    std::fs::write(&bin, edit(std::fs::read_to_string(&bin).unwrap())).unwrap();
     let _lock = crate::crew::runner::TEST_BIN_LOCK
         .get_or_init(|| tokio::sync::Mutex::new(()))
         .lock()
@@ -144,6 +159,7 @@ async fn run_kind_on(kind: &str, secrets: &[(&str, &str)], at: Where) -> Seen {
     })
     .await;
     TEST_ENGINE_PROGRAM.set(None);
+    super::omp_mcp::TEST_PROBE.set(None);
     out.unwrap_or_else(|e| panic!("{kind}: the turn failed: {e}"));
     let env = std::fs::read_to_string(tmp.path().join("env.txt"))
         .unwrap()
@@ -789,6 +805,67 @@ async fn codex_reports_commands_patches_and_mcp_calls_and_not_messages() {
     assert_eq!(
         (u.input_tokens, u.output_tokens, u.cache_read),
         (Some(24763), Some(122), Some(24448))
+    );
+}
+
+// What a crewmate's engine loads. A user-level config (`~/.claude.json`, omp's `mcp.json`) can carry `atlas mcp` with no
+// profile deciding what it starts (`atlas setup` writes it), so claude and omp are told to load the one server hostd
+// rendered for the run; codex and opencode take that server under the name `atlas`, which replaces any entry of the
+// same name in their own config (the `-c mcp_servers.atlas.*` overrides, the inline `mcp.atlas`).
+#[tokio::test]
+async fn claude_loads_only_the_server_hostd_rendered() {
+    let seen = run_kind("claude", &[]).await;
+    let at = |flag: &str| seen.argv.iter().position(|a| a == flag);
+    let config = at("--mcp-config").expect("--mcp-config");
+    assert_eq!(
+        seen.argv.get(config + 2).map(String::as_str),
+        Some("--strict-mcp-config"),
+        "right after the config it names: {:?}",
+        seen.argv
+    );
+}
+
+#[tokio::test]
+async fn omp_loads_only_the_atlas_server_of_its_package() {
+    let seen = run_kind("omp", &[]).await;
+    let only = seen
+        .argv
+        .iter()
+        .position(|a| a == "--only-mcp")
+        .expect("--only-mcp");
+    assert_eq!(
+        seen.argv.get(only + 1).map(String::as_str),
+        Some("atlas"),
+        "{:?}",
+        seen.argv
+    );
+    assert!(
+        seen.argv.iter().any(|a| a == "--extension"),
+        "{:?}",
+        seen.argv
+    );
+}
+
+// An omp older than `--only-mcp` (19.4.3) must not fail its turn over the flag it does not have: it is asked once
+// (`engine::omp_mcp`) and, when its help does not name the flag, started without it. Two binaries, one of each.
+#[tokio::test]
+async fn an_omp_that_has_the_flag_gets_it_and_one_that_has_not_runs_without_it() {
+    let new = run_kind("omp", &[]).await;
+    assert!(new.argv.iter().any(|a| a == "--only-mcp"), "{:?}", new.argv);
+    let old = run_kind_edited("omp", &[], Where::Local, &|s| {
+        s.replace("--only-mcp <names>", "--no-extensions")
+            .replace("19.4.9", "19.4.2")
+    })
+    .await;
+    assert!(
+        !old.argv.iter().any(|a| a == "--only-mcp"),
+        "{:?}",
+        old.argv
+    );
+    assert!(
+        old.argv.iter().any(|a| a == "--extension"),
+        "the turn still ran with its package: {:?}",
+        old.argv
     );
 }
 

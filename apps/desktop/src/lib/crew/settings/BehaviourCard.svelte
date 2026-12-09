@@ -32,6 +32,9 @@
 			{#if crewmate.unattended_engine}
 				<span class="row-hint warn">{m.crew_permission_unattended_warning()}</span>
 			{/if}
+			{#if crewmate.engine_mcp_not_exclusive}
+				<span class="row-hint warn">{m.crew_permission_mcp_not_exclusive_warning()}</span>
+			{/if}
 		</div>
 		<select
 			class="field-select compact"

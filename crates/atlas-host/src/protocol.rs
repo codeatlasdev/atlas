@@ -101,6 +101,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("group_config");
         // `crew_policy_get`, `crew_policy_set`, `rule` on an `agent_approval`, `started_by` on a task (#681).
         v.push("crew_policy");
+        // Tasks that are not the owner's wait on an `unattended_engine` card for an engine that cannot ask until the
+        // crew policy allows it (`allow_unattended_engines` of `crew_policy_set`), and a listed crewmate on such an
+        // engine says `unattended_engine: true` when it does (#687).
+        v.push("unattended_engines");
         // `command_id` on `crewmate_task`, `crewmate_answer`, `crewmate_action_answer`, `crewmate_cancel` and
         // `agent_approve` (a crewmate's prompt): a repeat answers with the first result (#682).
         v.push("command_ids");
@@ -1055,11 +1059,20 @@ pub enum HostCmd {
     /// for a phone. Audited as `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`;
     /// calls waiting for a person are decided again at once. A valid write repairs an unreadable file. Replies as
     /// `crew_policy_get` does.
+    ///
+    /// `allow_unattended_engines` (cap `unattended_engines`, crew scope only: `hostd.invalid_argument` for another
+    /// scope) says whether tasks that are not the owner's may run on an engine that cannot ask; left out, it stays as
+    /// it is. `crew_policy_get` replies with it as `allow_unattended_engines` (`false` for the other scopes). With only
+    /// that argument (no `rules`) the file keeps its rules.
     CrewPolicySet {
         scope: String,
         #[serde(default)]
         id: Option<String>,
-        rules: Vec<serde_json::Value>,
+        /// Left out (with `allow_unattended_engines` given), the file keeps the rules it has.
+        #[serde(default)]
+        rules: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        allow_unattended_engines: Option<bool>,
     },
     /// Write crew-level reply-summary settings.
     #[serde(rename = "crew_settings_set")]

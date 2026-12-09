@@ -1,0 +1,5 @@
+{
+	"mobile_crew_unattended_hint": "A schedule, another crewmate or an outside event started it, and nothing in the crew's policy can hold what {engine} does. To let such tasks run, turn on allow_unattended_engines in the crew policy, then tap Retry.",
+	"mobile_crew_unattended_title": "{engine} cannot ask, so this task did not start",
+	"mobile_crew_unattended_warning": "This engine cannot ask, and the crew lets tasks that are not yours (schedules, other crewmates, outside events) run here with no approval and no policy check (allow_unattended_engines)."
+}

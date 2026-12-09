@@ -7,6 +7,7 @@
 	"crew_telegram_button_override": "Override",
 	"crew_telegram_button_retry": "Retry with reasons",
 	"crew_telegram_card_needs_you": "{name}: this work needs you\n\n{reasons}",
+	"crew_telegram_card_unattended": "{name}: a task did not start\n\n{engine} cannot ask for approval, so nothing in the crew's policy can hold what it does, and this task is not yours (a schedule, another crewmate or an outside event started it). To let such tasks run, turn on allow_unattended_engines in the crew policy: {command}. Then tap Retry.",
 	"crew_telegram_crewmate_not_found": "Crewmate \"{name}\" not found.",
 	"crew_telegram_error_unknown": "unknown",
 	"crew_telegram_link_code_invalid": "Code not accepted: it is wrong or has expired.",
@@ -25,6 +26,7 @@
 	"crew_telegram_task_queued": "Task {id} queued.",
 	"crew_telegram_task_usage": "Usage: /task <crewmate-name> <prompt>",
 	"crew_telegram_ui_usage": "Usage: /ui <message>, or /ui /task <crewmate-name> <message>",
+	"crew_telegram_unattended_retrying": "Retrying: the task runs if the crew policy allows unattended engines now.",
 	"crew_telegram_which_crewmate": "Which crewmate? Use /task <name> <text>",
 	"crew_telegram_which_crewmate_photo": "Which crewmate? Send the photo with the caption /task <name> <text>"
 }

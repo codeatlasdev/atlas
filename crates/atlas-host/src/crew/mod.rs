@@ -145,9 +145,12 @@ pub(crate) async fn handle_coded(
             },
         ),
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
-        HostCmd::CrewPolicySet { scope, id, rules } => {
-            handlers::policy::set(hub, scope, id, rules, origin)
-        }
+        HostCmd::CrewPolicySet {
+            scope,
+            id,
+            rules,
+            allow_unattended_engines,
+        } => handlers::policy::set(hub, scope, id, rules, allow_unattended_engines, origin),
         HostCmd::CrewmateLimitsSet {
             id,
             memory_max,

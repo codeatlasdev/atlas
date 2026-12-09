@@ -29,6 +29,9 @@
 			<span class="row-hint">
 				{locked ? m.crew_permission_fixed_reason() : m.crew_permission_settings_mode_hint()}
 			</span>
+			{#if crewmate.unattended_engine}
+				<span class="row-hint warn">{m.crew_permission_unattended_warning()}</span>
+			{/if}
 		</div>
 		<select
 			class="field-select compact"

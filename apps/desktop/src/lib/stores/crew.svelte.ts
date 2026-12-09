@@ -6,6 +6,7 @@
  */
 import { taskNotification } from "#lib/crew/notify.ts";
 import { hasStartGate } from "#lib/crew/startGate.ts";
+import { hasCapabilities } from "#lib/crew/capabilities.ts";
 import { parseAttention, parseAttentionPush, type AttentionEntry } from "#lib/crew/attention.ts";
 import {
 	applyRun,
@@ -95,6 +96,8 @@ interface ServerEntry {
 	startGateCap?: boolean;
 	/** The server lists `crew_run_events` (typed run events and the attention list, #696); read with `statusCap`. */
 	runCap?: boolean;
+	/** The server lists `crew_capabilities` (the registry of MCP servers and grants, #704); read with `statusCap`. */
+	capabilitiesCap?: boolean;
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
 	policy?: CrewPolicy;
 	/** The crew groups of this server (`group_list`); empty on a server without groups. */
@@ -118,6 +121,8 @@ type TimerHandle = ReturnType<typeof setTimeout>;
 
 class CrewStore {
 	/** All configured crew server entries (local always at index 0). */
+	/** Bumped by the `capability_changed` push: a screen that shows the registry reads it again when this moves. */
+	capabilitiesRev = $state(0);
 	servers = $state<ServerEntry[]>([{ key: "", name: "This computer", crewmates: [], ok: true }]);
 	/** Currently selected crewmate. */
 	selected = $state<CrewmateSelection | null>(null);
@@ -783,6 +788,7 @@ class CrewStore {
 				approvalRecordsCap: undefined,
 				startGateCap: undefined,
 				runCap: undefined,
+				capabilitiesCap: undefined,
 			};
 		}
 	}
@@ -793,18 +799,27 @@ class CrewStore {
 		let approvalRecordsCap: boolean;
 		let startGateCap: boolean;
 		let runCap: boolean;
+		let capabilitiesCap: boolean;
 		try {
 			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
 			statusCap = hasStatusCap(caps);
 			approvalRecordsCap = hasApprovalRecordsCap(caps);
 			startGateCap = hasStartGate(caps);
 			runCap = hasRunEvents(caps);
+			capabilitiesCap = hasCapabilities(caps);
 		} catch {
 			return;
 		}
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (idx < 0) return;
-		this.servers[idx] = { ...this.servers[idx], statusCap, approvalRecordsCap, startGateCap, runCap };
+		this.servers[idx] = {
+			...this.servers[idx],
+			statusCap,
+			approvalRecordsCap,
+			startGateCap,
+			runCap,
+			capabilitiesCap,
+		};
 		if (runCap) void this.loadAttention(key);
 	}
 
@@ -882,6 +897,11 @@ class CrewStore {
 			return;
 		}
 
+		if (payload.ev === "capability_changed") {
+			// The registry or a grants file changed: the screens that show it read it again.
+			this.capabilitiesRev += 1;
+			return;
+		}
 		if (payload.ev === "group_changed") {
 			// Like every crew event it names no server: re-read them all.
 			void Promise.all(this.servers.map((h) => this.refreshHost(h.key)));

@@ -22,6 +22,7 @@
 	import MemorySection from "#lib/crew/settings/MemorySection.svelte";
 	import UsageSection from "#lib/crew/settings/UsageSection.svelte";
 	import AuditSection from "#lib/crew/settings/AuditSection.svelte";
+	import CapabilitiesSection from "#lib/crew/settings/CapabilitiesSection.svelte";
 	import "#lib/crew/settings/settings.css";
 	import { m } from "#lib/i18n/m.ts";
 	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
@@ -47,13 +48,16 @@
 
 	// ─── section nav ──────────────────────────────────────────────────────────
 
-	type SectionId = "general" | "automations" | "engine" | "memory" | "usage" | "audit";
+	type SectionId = "general" | "automations" | "engine" | "tools" | "memory" | "usage" | "audit";
 
 	const sections = $derived([
 		{ id: "general" as SectionId, label: m.crew_settings_crewmate_dialog_general() },
 		{ id: "automations" as SectionId, label: m.crew_settings_crewmate_dialog_automations() },
 		...(isBuiltinAgent(crewmate?.agent)
 			? [{ id: "engine" as SectionId, label: m.crew_settings_crewmate_dialog_engine() }]
+			: []),
+		...(crew.servers.find((h) => h.key === (crew.selected?.hostKey ?? ""))?.capabilitiesCap
+			? [{ id: "tools" as SectionId, label: m.crew_capabilities_nav() }]
 			: []),
 		{ id: "memory" as SectionId, label: m.crew_settings_crewmate_dialog_memory() },
 		{ id: "usage" as SectionId, label: m.crew_settings_crewmate_dialog_usage() },
@@ -157,6 +161,8 @@
 					<AutomationsSection {crewmate} {settings} />
 				{:else if activeSection === "engine"}
 					<EngineSection {crewmate} {agentLabel} {provider} />
+				{:else if activeSection === "tools"}
+					<CapabilitiesSection {crewmate} />
 				{:else if activeSection === "memory"}
 					<MemorySection {crewmate} {settings} />
 				{:else if activeSection === "audit"}

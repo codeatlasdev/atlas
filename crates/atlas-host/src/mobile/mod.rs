@@ -558,7 +558,16 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // allow the next ones): it needs the same grant. The phone's own connection names it in the audit.
         C::CrewmateSetApproval { .. } => Scope::Approve,
         // Groups carry the rules their members work under (#805 to #807): changing them is `act`, reading them `read`.
-        C::GroupList {} | C::GroupInstructions { .. } | C::GroupSecrets { .. } => Scope::Read,
+        C::GroupList {}
+        | C::GroupInstructions { .. }
+        | C::GroupSecrets { .. }
+        | C::CrewmateSecrets { .. } => Scope::Read,
+        // Revoking is the safe direction, from a pocket when a repository leaks; restoring and moving a secret to the
+        // environment are the owner's, at the computer.
+        C::CrewSecretRevoke { .. } => Scope::Act,
+        C::CrewSecretRestore { .. } | C::CrewSecretModeSet { .. } => {
+            return Err("not available on mobile");
+        }
         C::GroupCreate { .. }
         | C::GroupUpdate { .. }
         | C::GroupDelete { .. }

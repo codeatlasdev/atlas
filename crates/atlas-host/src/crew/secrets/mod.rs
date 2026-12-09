@@ -1,0 +1,525 @@
+//! The secrets broker (R8, #705): a secret reaches a crewmate's agent as a **lease**, not as an environment variable.
+//!
+//! An agent that needs a secret runs `atlas crew secret exec -- <command>` (or `get`, when the owner allowed printing
+//! that secret), which asks hostd over the crewmate's own hook channel (`POST /crew/<id>/secret`, [`route`]). hostd
+//! answers for **one operation**: the policy decides first (the pseudo tool call [`TOOL`], so rules, scopes, lineage and
+//! a held card are A1's, [`authorize`]), the read is written to the audit with the task id **before** the value leaves
+//! (a write that fails refuses the read), and the lease lives until its time to live, the end of its task, a revoke,
+//! a pause or the crewmate's deletion ([`Broker`]). Environment delivery stays for the secrets the owner marked `env`.
+//!
+//! The GitHub App is a provider of leases ([`issue_github`]): its installation tokens are minted per repository as
+//! before, and now every request is audited with the task, decided by the same rules and scrubbed in every output.
+//!
+//! | file     | what it owns                                                                              |
+//! |----------|-------------------------------------------------------------------------------------------|
+//! | `mod`    | the lease book, [`issue`], [`issue_github`], the codes                                    |
+//! | `route`  | `POST /crew/<id>/secret` of the hook server                                               |
+//! | `agent`  | `atlas crew secret get` and `exec`: what runs as the agent                                |
+//!
+//! Values live in `store::secrets`; the scrub of what a lease or a token put on screen is `audit` (`note_minted`).
+
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+
+use super::approval::{self, Auto};
+use super::pane;
+use super::policy::Effect;
+use super::store::secrets::{Delivery, Lookup};
+use crate::server::Hub;
+use atlas_core::progress::Coded;
+
+pub mod agent;
+pub(crate) mod route;
+
+/// The pseudo tool call a read is judged as: a policy rule matches it with `tool: ["secret.read"]` and the secret's
+/// name as a `paths` pattern (`github:<owner>/<repo>` for a GitHub token).
+pub(crate) const TOOL: &str = "secret.read";
+
+/// How long after a lease ends its value is still scrubbed from the crewmate's outputs.
+pub(crate) const MARGIN_S: u64 = 3600;
+
+pub const UNKNOWN: &str = "crew.secret.unknown";
+pub const REVOKED: &str = "crew.secret.revoked";
+pub const DENIED: &str = "crew.secret.denied";
+pub const NO_TASK: &str = "crew.secret.no_task";
+pub const PRINT_NOT_ALLOWED: &str = "crew.secret.print_not_allowed";
+pub const AUDIT: &str = "crew.secret.audit";
+pub const PAUSED: &str = "crew.secret.paused";
+pub const FORBIDDEN: &str = "crew.secret.forbidden";
+/// GitHub could not be asked for a token.
+pub const UNAVAILABLE: &str = "crew.secret.unavailable";
+
+/// `crew.secret.forbidden`: a crewmate's own connection changing what it may read.
+pub(crate) fn forbidden() -> Coded {
+    Coded::new(
+        FORBIDDEN,
+        json!({}),
+        "only the owner can change a crew's secrets",
+    )
+}
+
+pub(crate) fn unknown(name: &str) -> Coded {
+    Coded::new(
+        UNKNOWN,
+        json!({"name": name}),
+        format!("no secret named {name} for this crewmate"),
+    )
+}
+
+fn revoked(name: &str) -> Coded {
+    Coded::new(
+        REVOKED,
+        json!({"name": name}),
+        format!("the secret {name} was revoked by the owner"),
+    )
+}
+
+fn denied(name: &str, rule: Option<&str>, why: String) -> Coded {
+    Coded::new(
+        DENIED,
+        json!({"name": name, "rule": rule}),
+        format!("reading {name} was refused: {why}"),
+    )
+}
+
+fn print_not_allowed(name: &str) -> Coded {
+    Coded::new(
+        PRINT_NOT_ALLOWED,
+        json!({"name": name}),
+        format!(
+            "{name} cannot be printed: use `atlas crew secret exec --env VAR={name} -- <command>` so the value goes to the process, not into the conversation"
+        ),
+    )
+}
+
+fn no_task() -> Coded {
+    Coded::new(
+        NO_TASK,
+        json!({}),
+        "only a crewmate's task can read a secret (no task pane)",
+    )
+}
+
+fn audit_failed(name: &str) -> Coded {
+    Coded::new(
+        AUDIT,
+        json!({"name": name}),
+        "the read could not be recorded in the audit, so it was refused",
+    )
+}
+
+fn paused() -> Coded {
+    Coded::new(PAUSED, json!({}), "this crewmate is paused: no secret is handed out")
+}
+
+/// How a read was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Via {
+    /// `atlas crew secret get`: the value is printed.
+    Get,
+    /// `atlas crew secret exec`: the value goes to one child's environment.
+    Exec,
+    /// The git credential helper or the `gh` shim.
+    Helper,
+}
+
+impl Via {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Via::Get => "get",
+            Via::Exec => "exec",
+            Via::Helper => "helper",
+        }
+    }
+
+    pub(crate) fn parse(s: &str) -> Option<Self> {
+        match s {
+            "get" => Some(Via::Get),
+            "exec" => Some(Via::Exec),
+            _ => None,
+        }
+    }
+}
+
+/// One lease, as the book keeps it.
+#[derive(Debug, Clone)]
+pub(crate) struct Lease {
+    pub id: String,
+    pub crewmate: String,
+    pub task: String,
+    pub name: String,
+    /// `crewmate`, `group` or `github`, and the id of whoever holds the secret (empty for `github`).
+    pub scope: &'static str,
+    pub holder: String,
+    pub issued_at: u64,
+    pub expires_at: u64,
+}
+
+/// A secret handed out.
+pub(crate) struct Issued {
+    pub value: String,
+    pub lease: String,
+    pub expires_at: u64,
+}
+
+/// The live leases. Memory only: a restart of hostd drops every lease (the task that resumes asks again).
+#[derive(Default)]
+pub(crate) struct Broker {
+    leases: Mutex<Vec<Lease>>,
+    seq: std::sync::atomic::AtomicU64,
+}
+
+impl Broker {
+    fn add(&self, now: u64, mut lease: Lease) -> Lease {
+        let n = self.seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        lease.id = format!("l{n}");
+        let mut all = self.leases.lock();
+        all.retain(|l| l.expires_at > now);
+        all.push(lease.clone());
+        lease
+    }
+
+    fn drop_lease(&self, id: &str) {
+        self.leases.lock().retain(|l| l.id != id);
+    }
+
+    /// How many leases of `scope`'s `holder` on `name` are live: what the secrets list shows.
+    pub(crate) fn count(&self, now: u64, scope: &str, holder: &str, name: &str) -> usize {
+        self.leases
+            .lock()
+            .iter()
+            .filter(|l| l.expires_at > now && l.scope == scope && l.holder == holder && l.name == name)
+            .count()
+    }
+
+    /// The task ended (any way): its leases end with it. Returns how many.
+    pub(crate) fn end_task(&self, task_id: &str) -> usize {
+        self.drop_where(|l| l.task == task_id)
+    }
+
+    /// The crewmate was deleted: nothing it leased is live.
+    pub(crate) fn end_crewmate(&self, crewmate: &str) -> usize {
+        self.drop_where(|l| l.crewmate == crewmate)
+    }
+
+    /// The secret `name` of `holder` was revoked or deleted: the leases made from it end. Returns how many.
+    pub(crate) fn end_secret(&self, scope: &str, holder: &str, name: &str) -> usize {
+        self.drop_where(|l| l.scope == scope && l.holder == holder && l.name == name)
+    }
+
+    fn drop_where(&self, f: impl Fn(&Lease) -> bool) -> usize {
+        let mut all = self.leases.lock();
+        let before = all.len();
+        all.retain(|l| !f(l));
+        before - all.len()
+    }
+}
+
+/// Whether the policy lets this task read `name` (held for the owner when a rule or a taint says so): the rule that
+/// allowed it, when one did, or the refusal. Not a card per read: a read no rule has a say in is allowed, except
+/// for a task that read untrusted content (`Task::untrusted`), which waits for the owner unless a rule allows it.
+async fn authorize(
+    hub: &Arc<Hub>,
+    agent: &str,
+    pane_key: &str,
+    name: &str,
+    via: Via,
+) -> Result<Option<String>, Coded> {
+    let payload = json!({
+        "tool_name": TOOL,
+        "tool_input": {"path": name, "name": name, "via": via.as_str()},
+    });
+    match approval::classify_pane(hub, pane_key, &payload) {
+        Auto::Allow(_) => Ok(None),
+        Auto::Rule(hit) if hit.effect == Effect::Allow => Ok(Some(hit.id)),
+        Auto::Rule(hit) if hit.effect == Effect::Deny => {
+            Err(denied(name, Some(&hit.id), hit.feedback()))
+        }
+        _ => {
+            let reply = approval::decide(hub, agent, pane_key, &payload, true).await;
+            if reply.allow == Some(true) {
+                Ok(None)
+            } else {
+                Err(denied(
+                    name,
+                    None,
+                    reply
+                        .message
+                        .unwrap_or_else(|| "nobody allowed it".to_string()),
+                ))
+            }
+        }
+    }
+}
+
+/// The task a read is for, from the pane the agent names: one of this crewmate's own tasks.
+fn task_of(hub: &Hub, crewmate_id: &str, pane_key: &str) -> Result<String, Coded> {
+    pane::task_id(pane_key, crewmate_id)
+        .filter(|t| hub.crew.store.task(crewmate_id, t).is_some())
+        .map(str::to_string)
+        .ok_or_else(no_task)
+}
+
+fn deny_line(hub: &Hub, crewmate_id: &str, task: Option<&str>, name: &str, why: &Coded) {
+    hub.crew.audit.record(
+        Some(crewmate_id),
+        "secret_denied",
+        json!({"task_id": task, "name": name, "reason": why.code, "rule": why.args.get("rule")}),
+    );
+}
+
+/// Hand out the secret `name` to crewmate `crewmate_id`'s task `pane_key` names. Every failure is a coded refusal and
+/// a `secret_denied` line; a success is a `secret_read` line already on disk.
+pub(crate) async fn issue(
+    hub: &Arc<Hub>,
+    crewmate_id: &str,
+    pane_key: &str,
+    name: &str,
+    via: Via,
+) -> Result<Issued, Coded> {
+    let task = match task_of(hub, crewmate_id, pane_key) {
+        Ok(t) => t,
+        Err(e) => {
+            deny_line(hub, crewmate_id, None, name, &e);
+            return Err(e);
+        }
+    };
+    let result = issue_for(hub, crewmate_id, pane_key, &task, name, via).await;
+    if let Err(e) = &result {
+        deny_line(hub, crewmate_id, Some(&task), name, e);
+    }
+    result
+}
+
+async fn issue_for(
+    hub: &Arc<Hub>,
+    crewmate_id: &str,
+    pane_key: &str,
+    task: &str,
+    name: &str,
+    via: Via,
+) -> Result<Issued, Coded> {
+    if hub.crew.may_start(crewmate_id).is_err() {
+        return Err(paused());
+    }
+    let crewmate = hub
+        .crew
+        .store
+        .load_crewmate(crewmate_id)
+        .map_err(|_| no_task())?;
+    let found = match hub.crew.store.lookup_secret(crewmate_id, name) {
+        Lookup::Found(f) => Some(f),
+        Lookup::Revoked => return Err(revoked(name)),
+        Lookup::Unknown => None,
+    };
+    let Some(found) = found else {
+        // A name the GitHub App answers when the crewmate has no secret of its own.
+        if matches!(name, "GITHUB_TOKEN" | "GH_TOKEN")
+            && let Some(repo) = crate::crew::github::app::project_repo(hub, crewmate_id)
+        {
+            return issue_github(hub, crewmate_id, pane_key, task, &repo, via).await;
+        }
+        return Err(unknown(name));
+    };
+    if via == Via::Get && !found.allow_print {
+        return Err(print_not_allowed(name));
+    }
+    let rule = authorize(hub, &crewmate.agent, pane_key, name, via).await?;
+    // The secret may have been revoked while a held card waited for the owner.
+    if matches!(
+        hub.crew.store.lookup_secret(crewmate_id, name),
+        Lookup::Revoked | Lookup::Unknown
+    ) {
+        return Err(revoked(name));
+    }
+    let now = hub.crew.audit.now();
+    let expires_at = now + hub.crew.policy.grant_ttl().as_secs();
+    let holder = match found.owner {
+        "group" => hub.crew.store.group_id_of(crewmate_id).unwrap_or_default(),
+        _ => crewmate_id.to_string(),
+    };
+    record_read(
+        hub,
+        Lease {
+            id: String::new(),
+            crewmate: crewmate_id.to_string(),
+            task: task.to_string(),
+            name: name.to_string(),
+            scope: found.owner,
+            holder,
+            issued_at: now,
+            expires_at,
+        },
+        &found.value,
+        (via, found.delivery, rule.as_deref()),
+    )
+}
+
+/// An installation token of the GitHub App for `repo`, as a lease: decided by the same rules (the secret is named
+/// `github:<owner>/<repo>`), audited with the task, scrubbed in every output while it lives and for a margin after.
+pub(crate) async fn issue_github(
+    hub: &Arc<Hub>,
+    crewmate_id: &str,
+    pane_key: &str,
+    task: &str,
+    repo: &str,
+    via: Via,
+) -> Result<Issued, Coded> {
+    use crate::crew::github::app::TokenError;
+    let name = format!("github:{repo}");
+    if hub.crew.may_start(crewmate_id).is_err() {
+        return Err(paused());
+    }
+    if via == Via::Get {
+        return Err(print_not_allowed(&name));
+    }
+    let crewmate = hub
+        .crew
+        .store
+        .load_crewmate(crewmate_id)
+        .map_err(|_| no_task())?;
+    let rule = authorize(hub, &crewmate.agent, pane_key, &name, via).await?;
+    let token = hub.crew.github_app.token_for(repo).await.map_err(|e| {
+        let code = match &e {
+            TokenError::NoApp | TokenError::NotCovered(_) => UNKNOWN,
+            TokenError::Failed(_) => UNAVAILABLE,
+        };
+        Coded::new(code, json!({"name": name}), e.to_string())
+    })?;
+    let now = hub.crew.audit.now();
+    // The token's own life, less the margin the cache refreshes it by, and never longer than a lease may be.
+    let ttl = hub.crew.policy.grant_ttl().as_secs();
+    let expires_at = (token.expires_at.max(0) as u64)
+        .saturating_sub(super::github::app::REFRESH_MARGIN_SECS as u64)
+        .min(now + ttl)
+        .max(now + 1);
+    record_read(
+        hub,
+        Lease {
+            id: String::new(),
+            crewmate: crewmate_id.to_string(),
+            task: task.to_string(),
+            name,
+            scope: "github",
+            holder: String::new(),
+            issued_at: now,
+            expires_at,
+        },
+        &token.value,
+        (via, Delivery::Lease, rule.as_deref()),
+    )
+}
+
+/// The MCP tool `secrets` as `tools/list` answers it.
+pub(crate) fn tool_schema() -> Value {
+    json!({
+        "name": "secrets",
+        "description": "The secrets you may use, by name: never a value. `delivery: env` ones are already in your environment. A `lease` one is not: hand it to the command that needs it with `atlas crew secret exec --env VAR=NAME -- <command>` (the value is only in that command's environment, the read is audited with this task and ends with it). `allow_print: true` means the owner lets you print it with `atlas crew secret get NAME`; otherwise do not try to read it into the conversation.",
+        "inputSchema": {"type": "object", "properties": {}}
+    })
+}
+
+/// What the task's prompt says about the secrets it may use, `""` when it has no leased one (a crewmate with none gets
+/// the prompt it always got). The owner's descriptions are the owner's text; the names are environment variable names.
+pub(crate) fn prompt_note(hub: &Hub, crewmate_id: &str) -> String {
+    let leased: Vec<_> = hub
+        .crew
+        .store
+        .visible_secrets(crewmate_id)
+        .into_iter()
+        .filter(|s| s.delivery == Delivery::Lease)
+        .collect();
+    if leased.is_empty() {
+        return String::new();
+    }
+    let exe = std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "atlas".into());
+    let list = leased
+        .iter()
+        .map(|s| {
+            let mut one = s.name.clone();
+            if let Some(d) = &s.description {
+                one.push_str(&format!(" ({d})"));
+            }
+            if s.allow_print {
+                one.push_str(&format!(" [may be printed: {exe} crew secret get {}]", s.name));
+            }
+            one
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    format!(
+        "Secrets are not in your environment. To use one, give it to the command that needs it: \
+         `{exe} crew secret exec --env VAR=NAME -- <command>` (the value exists only in that command's environment; \
+         never print or write it down). Each read is audited with this task and ends with it. Available: {list}.\n"
+    )
+}
+
+/// hostd read a crewmate's secret for its own work on the owner's behalf (the hosted voice engine's key, the crewmate's own
+/// `GITHUB_TOKEN` for a clone): not a lease, never refused by a rule, but written, so "who read this" has no gaps.
+pub(crate) fn audit_hostd(hub: &Hub, crewmate_id: &str, name: &str, purpose: &str) {
+    hub.crew.audit.record(
+        Some(crewmate_id),
+        "secret_read",
+        json!({"name": name, "via": "hostd", "purpose": purpose}),
+    );
+}
+
+/// [`CrewStore::git_for_checkout`] that records the crewmate's own `GITHUB_TOKEN` going to a git process of hostd's.
+pub(crate) fn git_for_checkout(
+    hub: &Hub,
+    crewmate_id: &str,
+    dir: &std::path::Path,
+) -> crate::crew::gitrun::Git {
+    let git = hub.crew.store.git_for_checkout(crewmate_id, dir);
+    if git.has_own_token() {
+        audit_hostd(hub, crewmate_id, "GITHUB_TOKEN", "checkout");
+    }
+    git
+}
+
+/// The lease, its line in the audit (on disk before this returns, or the read is refused) and the scrub of its value.
+fn record_read(
+    hub: &Arc<Hub>,
+    lease: Lease,
+    value: &str,
+    (via, delivery, rule): (Via, Delivery, Option<&str>),
+) -> Result<Issued, Coded> {
+    let lease = hub.crew.secrets.add(lease.issued_at, lease);
+    // Scrubbed from the moment it exists, before any output can carry it.
+    hub.crew.audit.note_minted(
+        &lease.crewmate,
+        &lease.name,
+        value,
+        lease.expires_at + MARGIN_S,
+    );
+    let mut line = json!({
+        "task_id": lease.task,
+        "name": lease.name,
+        "scope": lease.scope,
+        "lease": lease.id,
+        "via": via.as_str(),
+        "delivery": delivery.as_str(),
+        "ttl_s": lease.expires_at - lease.issued_at,
+    });
+    if let Some(r) = rule {
+        line["rule"] = Value::from(r);
+    }
+    if hub
+        .crew
+        .audit
+        .record_checked(Some(&lease.crewmate), "secret_read", line)
+        .is_err()
+    {
+        hub.crew.secrets.drop_lease(&lease.id);
+        return Err(audit_failed(&lease.name));
+    }
+    Ok(Issued {
+        value: value.to_string(),
+        lease: lease.id,
+        expires_at: lease.expires_at,
+    })
+}

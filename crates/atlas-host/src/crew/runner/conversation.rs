@@ -298,7 +298,7 @@ impl Turn<'_> {
             );
             let mut t = live.lock();
             if t.steps.len() < MAX_STEPS {
-                let step = tool_step(tool, args, t.title.clone());
+                let step = tool_step(hub, &crewmate.id, tool, args, t.title.clone());
                 t.steps.push(step.clone());
                 store_step(hub, &crewmate.id, &t, &step);
                 if let Some(h) = hub.crew.hub_arc() {

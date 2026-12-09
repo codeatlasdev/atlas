@@ -272,7 +272,10 @@ async fn run() -> Result<()> {
     // by the agent): no update check, no notices.
     let is_mcp = matches!(
         &command,
-        Commands::Crew(a) if matches!(a.command, commands::crew::CrewCommands::GitCredential(_))
+        Commands::Crew(a) if matches!(
+            a.command,
+            commands::crew::CrewCommands::GitCredential(_) | commands::crew::CrewCommands::Secret(_)
+        )
     ) || matches!(
         command,
         Commands::Mcp(_)

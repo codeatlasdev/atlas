@@ -96,7 +96,8 @@ pub(super) async fn run_one_pty(hub: &Hub, crewmate: &Crewmate, mut task: Task) 
         && let Some(hub_arc) = hub.crew.hub_arc()
     {
         // Show what the agent said above the card while it waits (the card replaces the machine line).
-        task.result = Some(visible_reply(result_text)).filter(|s| !s.is_empty());
+        let shown = hub.crew.audit.scrubbed_full(&crewmate.id, result_text);
+        task.result = Some(visible_reply(&shown)).filter(|s| !s.is_empty());
         park_task(hub, crewmate, &mut task, action.clone());
         match resolve_action(&hub_arc, &crewmate.id, &task.id, &action).await {
             Some(answer) => {

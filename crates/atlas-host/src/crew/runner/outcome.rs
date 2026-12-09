@@ -29,6 +29,8 @@ pub(super) const MAX_STEPS: usize = 50;
 /// path), cut at 80 characters, under the task's title. A terminal agent's hook and a headless engine's own
 /// output both become steps through this, so the two read the same.
 pub(super) fn tool_step(
+    hub: &Hub,
+    crewmate_id: &str,
     tool_name: &str,
     tool_input: &serde_json::Value,
     group: Option<String>,
@@ -43,7 +45,8 @@ pub(super) fn tool_step(
     };
     Step {
         ts: now_s(),
-        text,
+        // What the chat, the phone and Telegram show: a leased value the command carried never reaches them.
+        text: hub.crew.audit.scrubbed_full(crewmate_id, &text),
         group,
     }
 }
@@ -114,6 +117,8 @@ pub(super) async fn wait_for_outcome(
                     {
                         if steps.len() < MAX_STEPS {
                             let step = tool_step(
+                                hub,
+                                crewmate_id,
                                 v["tool_name"].as_str().unwrap_or("?"),
                                 &v["tool_input"],
                                 task.title.clone(),
@@ -200,6 +205,8 @@ pub(super) fn finish_task(
     // Every ending lands here: the commands of this run are no evidence for any other.
     hub.crew.tape.forget(&task.id);
     hub.crew.journal.forget(&task.id);
+    // Its leases end with it (`crew::secrets`): a read after this is a new one, decided and audited again.
+    hub.crew.secrets.end_task(&task.id);
     // Its grants end with it: the next task asks again.
     hub.crew
         .approvals
@@ -223,7 +230,9 @@ pub(super) fn finish_task(
         match outcome {
             Ok(result) => {
                 task.state = TaskState::Done;
-                // Every path ends here, so the machine line never reaches what people read (desktop, phone, Telegram).
+                // Every path ends here, so the machine line never reaches what people read (desktop, phone, Telegram),
+                // and neither does a secret the agent printed (exact values: `Audit::scrubbed_full`).
+                let result = hub.crew.audit.scrubbed_full(&crewmate.id, &result);
                 task.result = Some(visible_reply(&result));
                 // Without a `spoken:` line of the agent's own, a client reads the first sentences.
                 if task.spoken.is_empty() {
@@ -243,6 +252,7 @@ pub(super) fn finish_task(
                         }
                         None => e,
                     };
+                    let e = hub.crew.audit.scrubbed_full(&crewmate.id, &e);
                     // The engine saying its sign-in is gone flips it to needs_signin (`engine_login`), so the
                     // phone's settings row and the action card offer "Sign in here" before the next task.
                     let engine = crewmate

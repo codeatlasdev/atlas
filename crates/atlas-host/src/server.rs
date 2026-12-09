@@ -1352,6 +1352,15 @@ pub(crate) async fn answer(
         | HostCmd::CrewPolicySet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
+        // A crewmate's secrets and what the owner does with them: coded (`crew.secret.*`), owner only.
+        cmd @ (HostCmd::CrewmateSecretSet { .. }
+        | HostCmd::CrewmateSecrets { .. }
+        | HostCmd::CrewSecretRevoke { .. }
+        | HostCmd::CrewSecretRestore { .. }
+        | HostCmd::CrewSecretModeSet { .. }) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::handlers::secrets::handle(hub, cmd, &origin)
+        }
         // Crew groups fail with codes a client writes its own sentence from (`crew.group.*`).
         cmd @ (HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }
@@ -1658,7 +1667,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateCancel { .. }
         | HostCmd::CrewmateMemory { .. }
         | HostCmd::CrewmateRoutineSet { .. }
-        | HostCmd::CrewmateSecretSet { .. }
         | HostCmd::CrewmateAnswer { .. }
         | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewmateAudit { .. }
@@ -1757,6 +1765,11 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::GroupSecretSet { .. }
         | HostCmd::GroupSecretDelete { .. }
         | HostCmd::GroupDefaultsSet { .. }
+        | HostCmd::CrewmateSecretSet { .. }
+        | HostCmd::CrewmateSecrets { .. }
+        | HostCmd::CrewSecretRevoke { .. }
+        | HostCmd::CrewSecretRestore { .. }
+        | HostCmd::CrewSecretModeSet { .. }
         | HostCmd::CrewmateSetGroup { .. } => Err("handled by connection".into()),
     }
 }

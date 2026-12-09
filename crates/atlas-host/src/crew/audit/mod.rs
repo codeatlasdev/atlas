@@ -20,7 +20,7 @@
 //!   Both invariants hold together: at most one file per log is pending archive, and nothing waits under the writer's
 //!   lock (a rotation is skipped while that log's archive is still running, never waited for). A failing archive is logged and retried at the next rotation; it
 //!   never stops the audit. Queries read the live files; the archives are for `zcat`.
-//! - Durable: approval lines (`approval_*`) and policy changes are flushed to disk before `record` returns, with no
+//! - Durable: approval lines (`approval_*`), secret lines (`secret_*`) and policy changes are flushed to disk before `record` returns, with no
 //!   lock held: one lock per log numbers the lines and rotates, the write and the fsync happen after it is released
 //!   (`O_APPEND` keeps each line whole), so approvals of different tasks do not queue behind each other's disk.
 //! - Owner-only (0600): it holds tool inputs.
@@ -74,6 +74,17 @@ pub(crate) struct Query {
     pub kind: Option<String>,
 }
 
+/// A value the scrub covers for a while.
+struct Minted {
+    crewmate: String,
+    name: String,
+    value: String,
+    until: u64,
+}
+
+/// How many minted values the scrub remembers at once.
+const MINTED_MAX: usize = 256;
+
 /// What one log keeps under its lock.
 #[derive(Default)]
 struct LogState {
@@ -95,6 +106,11 @@ pub(crate) struct Audit {
     logs: Mutex<HashMap<PathBuf, Arc<Mutex<LogState>>>>,
     /// The digest of each crewmate's `memory.md` as hostd last saw it (`changes`).
     memory_seen: Mutex<HashMap<String, String>>,
+    /// Values hostd minted for a crewmate (an installation token) and leases it handed out, kept in memory only, each
+    /// until a margin after its lease ends: what the scrub covers besides the secrets on disk (`crew::secrets`).
+    minted: Mutex<Vec<Minted>>,
+    /// Seconds added to the clock of the scrub and of the leases: always 0, but for a test that lets a lease expire.
+    pub(crate) skew: Arc<std::sync::atomic::AtomicU64>,
     /// Test seam: how long a write takes (a slow disk's fsync), in milliseconds.
     #[cfg(test)]
     write_delay_ms: std::sync::atomic::AtomicU64,
@@ -117,6 +133,8 @@ impl Audit {
             archives_kept: ARCHIVES_KEPT,
             logs: Mutex::new(HashMap::new()),
             memory_seen: Mutex::new(HashMap::new()),
+            minted: Mutex::new(Vec::new()),
+            skew: Arc::default(),
             #[cfg(test)]
             write_delay_ms: std::sync::atomic::AtomicU64::new(0),
             #[cfg(test)]
@@ -124,18 +142,74 @@ impl Audit {
         }
     }
 
+    /// Unix seconds as the scrub and the leases read them.
+    pub(crate) fn now(&self) -> u64 {
+        now_s() + self.skew.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Cover `value` (a token hostd minted, a leased secret) in every output of the crewmate until `until`.
+    pub(crate) fn note_minted(&self, crewmate: &str, name: &str, value: &str, until: u64) {
+        if value.is_empty() {
+            return;
+        }
+        let now = self.now();
+        let mut m = self.minted.lock();
+        m.retain(|x| x.until > now);
+        if let Some(x) = m
+            .iter_mut()
+            .find(|x| x.crewmate == crewmate && x.value == value)
+        {
+            x.until = x.until.max(until);
+            return;
+        }
+        if m.len() >= MINTED_MAX {
+            m.remove(0);
+        }
+        m.push(Minted {
+            crewmate: crewmate.to_string(),
+            name: name.to_string(),
+            value: value.to_string(),
+            until,
+        });
+    }
+
+    /// Every `(name, value)` the crewmate's outputs must not carry now: its secrets, the values minted for it, and
+    /// the hook token of its own.
+    fn secrets(&self, crewmate: &str) -> Vec<(String, String)> {
+        let now = self.now();
+        let minted: Vec<(String, String)> = self
+            .minted
+            .lock()
+            .iter()
+            .filter(|x| x.crewmate == crewmate && x.until > now)
+            .map(|x| (x.name.clone(), x.value.clone()))
+            .collect();
+        redact::secrets_of(&self.store, crewmate, minted)
+    }
+
+    /// [`Audit::record`] that says whether the line is on disk: for what must not happen without a record (a secret
+    /// read). The line is flushed before this returns.
+    pub(crate) fn record_checked(
+        &self,
+        crewmate: Option<&str>,
+        kind: &str,
+        fields: Value,
+    ) -> std::io::Result<()> {
+        self.try_record(crewmate, kind, fields)
+    }
+
     /// `text` with the crewmate's secrets and the hook token replaced, **not cut**: what one agent writes for another
     /// (`crew::delegation`, a chain trigger's `{{result}}`). Exact values only: a secret split, encoded or paraphrased
     /// passes, and so does anything that is not in the crewmate's `secrets.json`.
     pub(crate) fn scrubbed_full(&self, crewmate: &str, text: &str) -> String {
-        let secrets = redact::secrets_of(&self.store, crewmate);
+        let secrets = self.secrets(crewmate);
         redact::replace_secrets(text, &secrets, &redact::hook_token(&self.base))
     }
 
     /// `text` as the audit would store it: the crewmate's secrets and the hook token replaced, capped.
     pub(crate) fn scrubbed(&self, crewmate: &str, text: &str) -> String {
         let mut v = Value::String(text.to_string());
-        let secrets = redact::secrets_of(&self.store, crewmate);
+        let secrets = self.secrets(crewmate);
         redact::scrub(&mut v, &secrets, &redact::hook_token(&self.base));
         match v {
             Value::String(s) => s,
@@ -228,7 +302,7 @@ impl Audit {
         }
         let mut entry = Value::Object(entry);
         let secrets = crewmate
-            .map(|id| redact::secrets_of(&self.store, id))
+            .map(|id| self.secrets(id))
             .unwrap_or_default();
         redact::scrub(&mut entry, &secrets, &redact::hook_token(&self.base));
 
@@ -253,7 +327,9 @@ impl Audit {
         };
         // What decides who may do what is on disk before the decision takes effect: written and flushed with no
         // lock held.
-        let durable = kind.starts_with("approval_") || entry["field"] == "policy";
+        let durable = kind.starts_with("approval_")
+            || kind.starts_with("secret_")
+            || entry["field"] == "policy";
         #[cfg(test)]
         std::thread::sleep(std::time::Duration::from_millis(
             self.write_delay_ms

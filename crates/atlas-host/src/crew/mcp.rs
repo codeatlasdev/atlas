@@ -172,6 +172,7 @@ async fn call_tool(
         "approve" => tool_approve(args, client, env).await,
         // Hostd does the work: these only relay, as capture and locate do.
         "delegate" | "task_status" | "my_tasks" => post_task_tool(name, args, client, env).await,
+        "secrets" => post_task_tool("secrets", Value::Null, client, env).await,
         "gate" => post_task_tool("gate", Value::Null, client, env).await,
         project if devenv::TOOLS.contains(&project) => {
             tool_project(project, args, client, env).await
@@ -573,6 +574,7 @@ fn crew_tools() -> Value {
     // The delegation tools (`crew::delegation`), each backed by a hook route of the same name.
     if let Some(list) = all.as_array_mut() {
         list.extend(crate::crew::delegation::tool_schemas());
+        list.push(crate::crew::secrets::tool_schema());
     }
     all
 }
@@ -757,6 +759,7 @@ mod tests {
                 "gate",
                 "locate",
                 "my_tasks",
+                "secrets",
                 "set_profile",
                 "set_ui",
                 "task_status",

@@ -352,6 +352,8 @@ async fn route(hub: &AgentHub, can_approve: bool, path: &str, v: &Value) -> (&'s
 ///   work tree to run it in (`crew::devenv`), or the reason it may not
 /// - `POST /crew/<id>/gate`          — the gate tool: the profile's gate, run through the heavy queue (`crew::devenv::gate`)
 /// - `POST /crew/<id>/git_credential` — the git credential helper: an installation token for one git operation
+/// - `POST /crew/<id>/secret`         — a secret as a lease for one operation (`crew::secrets`)
+/// - `POST /crew/<id>/secrets`        — the secrets the task may use, by name (the `secrets` tool): never a value
 async fn route_crew(
     hub: &Arc<crate::server::Hub>,
     path: &str,
@@ -390,6 +392,8 @@ async fn route_crew(
         "git_credential" => {
             crate::crew::github::app::credential_reply(hub, crewmate_id, &v()).await
         }
+        "secret" => crate::crew::secrets::route::reply(hub, crewmate_id, &v()).await,
+        "secrets" => crate::crew::secrets::route::list(hub, crewmate_id),
         _ => ("404 Not Found", String::new()),
     }
 }

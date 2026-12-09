@@ -89,6 +89,15 @@ pub(crate) fn classify_under(
     call: &Call,
     granted: impl Fn(&str) -> bool,
 ) -> Auto {
+    // A secret read (`crew::secrets`) has no mode and no grant: a rule decides, else it runs, except for a task that read
+    // untrusted content, which waits for the owner. A rule is read before the taint so an `allow` can lift it.
+    if call.tool == super::secrets::TOOL {
+        return match policy() {
+            Some(hit) => Auto::Rule(hit),
+            None if call.no_auto => Auto::Hold(Some("no_auto")),
+            None => Auto::Allow("secret"),
+        };
+    }
     if let Some(rail) = rail(call) {
         return Auto::Hold(Some(rail));
     }
@@ -739,7 +748,7 @@ pub(crate) fn who_of<'a>(
 
 /// [`classify_under`] for a call of `pane`: the crewmate's current mode and work tree, the task's marks and grants,
 /// and the policy of the task's origin, the crewmate's engine and project.
-fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
+pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
     let crewmate = pane::crewmate_id(pane).and_then(|id| hub.crew.store.load_crewmate(id).ok());
     let work = crewmate
         .as_ref()

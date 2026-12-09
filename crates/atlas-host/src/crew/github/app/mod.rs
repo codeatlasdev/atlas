@@ -34,6 +34,8 @@ mod tests;
 mod tokens;
 pub(crate) mod webhook;
 
+pub(crate) use tokens::REFRESH_MARGIN_SECS;
+
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -133,16 +135,57 @@ pub(crate) async fn credential_reply(
             "git_credential: no repository to make a token for".into(),
         );
     };
-    match hub.crew.github_app.token_for(&repo).await {
+    // A crewmate with a `GITHUB_TOKEN` of its own keeps it over the app, as a lease like any other (a revoked one is
+    // refused, never replaced by the app's).
+    if !matches!(
+        hub.crew.store.lookup_secret(crewmate_id, "GITHUB_TOKEN"),
+        crate::crew::store::secrets::Lookup::Unknown
+    ) {
+        let pane_key = v["pane_key"].as_str().unwrap_or_default();
+        return match crate::crew::secrets::issue(
+            hub,
+            crewmate_id,
+            pane_key,
+            "GITHUB_TOKEN",
+            crate::crew::secrets::Via::Helper,
+        )
+        .await
+        {
+            Ok(t) => (
+                "200 OK",
+                json!({"username": USERNAME, "password": t.value, "expires_at": t.expires_at})
+                    .to_string(),
+            ),
+            Err(c) => crate::crew::secrets::route::refusal(&c),
+        };
+    }
+    // A lease like any other secret: decided by the policy, audited with its task, scrubbed in every output.
+    let Some(task) = v["pane_key"]
+        .as_str()
+        .and_then(|p| pane::task_id(p, crewmate_id))
+    else {
+        return refuse(
+            "422 Unprocessable Entity",
+            "git_credential: only a crewmate's task can ask for a token (no task pane)".into(),
+        );
+    };
+    let pane_key = v["pane_key"].as_str().unwrap_or_default();
+    match crate::crew::secrets::issue_github(
+        hub,
+        crewmate_id,
+        pane_key,
+        task,
+        &repo,
+        crate::crew::secrets::Via::Helper,
+    )
+    .await
+    {
         Ok(t) => (
             "200 OK",
             json!({"username": USERNAME, "password": t.value, "expires_at": t.expires_at})
                 .to_string(),
         ),
-        Err(e @ (TokenError::NoApp | TokenError::NotCovered(_))) => {
-            refuse("404 Not Found", e.to_string())
-        }
-        Err(e @ TokenError::Failed(_)) => refuse("502 Bad Gateway", e.to_string()),
+        Err(c) => crate::crew::secrets::route::refusal(&c),
     }
 }
 
@@ -160,7 +203,10 @@ pub(crate) fn project_repo(hub: &Hub, crewmate_id: &str) -> Option<String> {
 /// Whether crewmate `id` works through the app: one is set up, and the crewmate has no `GITHUB_TOKEN` of its own.
 pub(crate) fn uses_app(hub: &Hub, id: &str) -> bool {
     matches!(hub.crew.github_app.record(), Ok(Some(_)))
-        && !hub.crew.store.secret_env(id).contains_key("GITHUB_TOKEN")
+        && matches!(
+            hub.crew.store.lookup_secret(id, "GITHUB_TOKEN"),
+            crate::crew::store::secrets::Lookup::Unknown
+        )
 }
 
 /// The environment of crewmate `id`'s agent for git and `gh` through the app: empty when no app is set up, and for
@@ -172,11 +218,21 @@ pub(crate) fn uses_app(hub: &Hub, id: &str) -> bool {
 /// - `PATH` with the `gh` shim first, for a crewmate that is not its own Linux user. For one that is, the spawn helper
 ///   pins `PATH` and the installer links the shim into its engine directory.
 pub(crate) async fn agent_env(hub: &Hub, id: &str, pane_key: &str) -> Vec<(String, String)> {
-    if hub.crew.store.secret_env(id).contains_key("GITHUB_TOKEN") {
-        return vec![];
-    }
-    let Some(who) = hub.crew.github_app.identity().await else {
-        return vec![];
+    use crate::crew::store::secrets::{Delivery, Lookup};
+    // Its own token, in the environment: git and `gh` use it as they always did. Leased (or revoked): the helper and the
+    // shim still ask hostd, which answers from the crewmate's own secret, and the commits are the crewmate's own.
+    let own_leased = match hub.crew.store.lookup_secret(id, "GITHUB_TOKEN") {
+        Lookup::Found(f) if f.delivery == Delivery::Env => return vec![],
+        Lookup::Unknown => false,
+        Lookup::Found(_) | Lookup::Revoked => true,
+    };
+    let who = if own_leased {
+        None
+    } else {
+        match hub.crew.github_app.identity().await {
+            Some(who) => Some(who),
+            None => return vec![],
+        }
     };
     let exe = std::env::current_exe().unwrap_or_else(|_| "atlas".into());
     let isolated = hub.crew.store.isolated(id).is_some();
@@ -207,7 +263,7 @@ pub(crate) async fn agent_env(hub: &Hub, id: &str, pane_key: &str) -> Vec<(Strin
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut out = env::git_env(
         &exe.to_string_lossy(),
-        &who,
+        who.as_ref(),
         !isolated,
         hooks.as_deref(),
         co_author.as_deref(),
@@ -283,7 +339,10 @@ pub(crate) async fn use_project_origin(
     git: &crate::crew::gitrun::Git,
     work_dir: &std::path::Path,
 ) {
-    let own = hub.crew.store.secret_env(id).contains_key("GITHUB_TOKEN");
+    let own = !matches!(
+        hub.crew.store.lookup_secret(id, "GITHUB_TOKEN"),
+        crate::crew::store::secrets::Lookup::Unknown
+    );
     if own || !git.has_own_token() {
         return;
     }

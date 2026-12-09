@@ -10,10 +10,32 @@ use crate::crew::store::CrewStore;
 /// blank every digit of the log, and nobody guards a token that short.
 const MIN_SECRET_LEN: usize = 4;
 
-/// `(name, value)` of the crewmate's secrets, longest value first so one that contains another is
-/// replaced whole.
-pub(super) fn secrets_of(store: &CrewStore, crewmate_id: &str) -> Vec<(String, String)> {
-    let mut v: Vec<(String, String)> = store.secret_env(crewmate_id).into_iter().collect();
+/// A line of a multi-line secret (a PEM) shorter than this is not matched alone: `-----END-----` style boilerplate
+/// would blank every key block in a log. The body lines of a key are longer.
+const MIN_LINE_LEN: usize = 16;
+
+/// `(name, value)` of the crewmate's secrets (both files, its group's too, revoked ones included) and of what hostd
+/// minted for it, longest value first so one that contains another is replaced whole. A value that spans lines (a PEM)
+/// is also matched line by line.
+pub(super) fn secrets_of(
+    store: &CrewStore,
+    crewmate_id: &str,
+    minted: Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    let mut v = store.secret_values(crewmate_id);
+    v.extend(minted);
+    let lines: Vec<(String, String)> = v
+        .iter()
+        .filter(|(_, val)| val.contains('\n'))
+        .flat_map(|(name, val)| {
+            val.lines()
+                .map(str::trim)
+                .filter(|l| l.len() >= MIN_LINE_LEN)
+                .map(|l| (name.clone(), l.to_string()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    v.extend(lines);
     // The crewmate's own hook token (an isolated agent has it in its environment).
     if let Some(t) = store.hook_token_of(crewmate_id) {
         v.push(("hook_token".to_string(), t));

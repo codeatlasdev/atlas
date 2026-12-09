@@ -586,6 +586,7 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         hub.crew.egress.forget(&id);
         Ok::<(), String>(())
     })?;
+    hub.crew.secrets.end_crewmate(&id);
     // A rule that names it would wait for whoever comes with the same id.
     match hub.crew.policy.forget_crewmate_in_delegation(&id) {
         Ok(rules) if !rules.is_empty() => hub.crew.audit.record(
@@ -698,10 +699,11 @@ fn warm_checkout(hub: &Hub, crewmate: &Crewmate) {
     };
     let (id, dir) = (crewmate.id.clone(), hub.crew.dir.clone());
     let iso = hub.crew.store.isolated(&id);
-    let git = hub
-        .crew
-        .store
-        .git_for_checkout(&id, &project::task_tree(&dir, &id, None, iso.as_ref()));
+    let git = crate::crew::secrets::git_for_checkout(
+        hub,
+        &id,
+        &project::task_tree(&dir, &id, None, iso.as_ref()),
+    );
     tokio::spawn(async move {
         if let Err(e) = project::prepare(&project, &id, &dir, iso, &git).await {
             // i18n-ignore: log

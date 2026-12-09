@@ -34,6 +34,7 @@
 //! | `approval_records` | approval records bound to the action (A5, #688): the hash, `crew.approval.stale`, `approvals.jsonl`, grant time to live, a re-ask after a restart |
 //! | `audit_fields` | what an audit line names (O1, #683): task, person, rule, result digest; `memory_changed` and `profile_changed` |
 //! | `hygiene`     | chain loops, GitHub dedupe and baseline, a delete with a turn still running |
+//! | `secrets`     | secrets as leases (R8, #705): audited reads, revoke, policy, scrub, modes, the old hostd's view, no reader outside the broker |
 //! | `slot_limits` | agent slots and memory caps per group and per crewmate (#807): group busy, the coded refusal, the caps and their OOM message, the files |
 //! | `concurrency` | several tasks of one crewmate at once, each in its own worktree, removed at its end (#802) |
 //! | `limits`      | name/role/prompt limits (characters, not bytes)                          |
@@ -191,6 +192,8 @@ mod restart;
 mod run_events;
 #[cfg(unix)]
 mod run_record;
+#[cfg(unix)]
+mod secrets;
 #[cfg(unix)]
 mod slot_limits;
 #[cfg(unix)]

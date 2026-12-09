@@ -70,6 +70,7 @@ pub(crate) mod run;
 pub(crate) mod run_events;
 pub(crate) mod runner;
 pub(crate) mod schedule;
+pub mod secrets;
 pub mod spawn;
 pub(crate) mod store;
 pub(crate) mod telegram;
@@ -368,7 +369,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
 
         HostCmd::CrewmateMemory { id } => s::memory(hub, id),
         HostCmd::CrewmateRoutineSet { id, routines } => s::set_routines(hub, id, routines),
-        HostCmd::CrewmateSecretSet { id, key, value } => s::set_secret(hub, id, key, value),
         HostCmd::CrewTelegramSet { token } => s::telegram_set(hub, token),
         HostCmd::CrewTelegramLink {} => s::telegram_link(hub),
         HostCmd::CrewTelegramStatus {} => s::telegram_status(hub),

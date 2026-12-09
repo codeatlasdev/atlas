@@ -27,6 +27,7 @@ pub mod heavy;
 pub mod hook;
 pub mod hostd;
 pub(crate) mod hostd_login;
+pub(crate) mod hostd_secrets;
 pub(crate) mod hostd_reconcile;
 pub mod init;
 pub mod install;

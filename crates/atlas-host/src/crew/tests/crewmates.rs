@@ -685,6 +685,9 @@ fn phone_cannot_call_crewmate_secret_set() {
         id: "x".into(),
         key: "k".into(),
         value: "v".into(),
+        mode: None,
+        description: None,
+        allow_print: None,
     };
     let scope = mobile::required_scope(&cmd);
     assert!(

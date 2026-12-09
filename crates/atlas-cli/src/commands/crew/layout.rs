@@ -183,6 +183,33 @@ pub fn login_script(agent: &str, id: &str) -> Option<String> {
     ))
 }
 
+/// Shell that runs `atlas hostd --crew-secrets` as the crew user: the owner's list, revoke, restore and move of the
+/// secrets (`atlas crew secrets`). Every argument is a plain id or name the caller already checked.
+pub fn secrets_script(
+    action: &str,
+    owner: Option<&str>,
+    name: Option<&str>,
+    mode: Option<&str>,
+    all: bool,
+) -> String {
+    let mut args = format!("--crew-secrets {action}");
+    if let Some(o) = owner {
+        args.push_str(&format!(" --secret-owner {o}"));
+    }
+    if let Some(n) = name {
+        args.push_str(&format!(" --secret-name {n}"));
+    }
+    if let Some(m) = mode {
+        args.push_str(&format!(" --secret-mode {m}"));
+    }
+    if all {
+        args.push_str(" --secret-all");
+    }
+    format!(
+        "u=$({WHICH_USER}); sudo -u \"$u\" {INSTALL_DIR}/atlas hostd {args} --dir \"/var/lib/$u/.atlas\""
+    )
+}
+
 /// The systemd units to query on a host: the current one, then the pre-rename one.
 pub fn status_script() -> String {
     format!(

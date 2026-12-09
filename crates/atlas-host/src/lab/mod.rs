@@ -174,6 +174,10 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateRoutineSet { .. }
         | C::CrewmateTriggersSet { .. }
         | C::CrewmateSecretSet { .. }
+        | C::CrewmateSecrets { .. }
+        | C::CrewSecretRevoke { .. }
+        | C::CrewSecretRestore { .. }
+        | C::CrewSecretModeSet { .. }
         | C::CrewmateAnswer { .. }
         | C::CrewmateUsage { .. }
         | C::CrewmateAudit { .. }

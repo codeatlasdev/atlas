@@ -27,6 +27,7 @@ mod layout;
 mod pair;
 mod privileged;
 #[cfg(all(test, unix))]
+mod secrets;
 mod server_sim;
 mod transfer;
 mod update;
@@ -77,6 +78,11 @@ pub enum CrewCommands {
     Browsers(browsers::BrowsersArgs),
     /// Install or check dictation's speech engine (pinned whisper.cpp built on the server, and its model)
     Voice(voice::VoiceArgs),
+    /// List, revoke, restore or move the secrets of a crew server (names and state, never a value)
+    Secrets(secrets::SecretsArgs),
+    /// A secret as a lease for one operation, from inside a crewmate's task: `get` and `exec`
+    #[command(hide = true)]
+    Secret(secrets::SecretArgs),
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
     #[command(hide = true, name = "git-credential")]
     GitCredential(GitCredentialArgs),
@@ -113,6 +119,8 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
+            CrewCommands::Secrets(a) => a.run().await,
+            CrewCommands::Secret(a) => a.run().await,
         }
     }
 }
@@ -449,6 +457,9 @@ impl AtlasCommand for StatusArgs {
         // The helpers against hostd: the cue to run `atlas crew install` again.
         let helpers = helpers::parse(&r.exec(&helpers::script()).await?.stdout);
         let fix = helpers::fix_command(&self.ssh_target, self.ssh.port);
+        // Whether every crewmate has a Linux user of its own (the spawn helper answers): without one they share the crew
+        // user, and a process of one can read another's environment (`/proc/<pid>/environ`).
+        let separate_users = helpers::separate_users(&helpers);
 
         if self.json {
             let cli = env!("CARGO_PKG_VERSION");
@@ -473,6 +484,8 @@ impl AtlasCommand for StatusArgs {
                     },
                 },
                 "helpers": helpers::json(&helpers, server.as_deref()),
+                // `false`: the crewmates share one Linux user; `null`: the server did not say.
+                "isolation": {"separate_users": separate_users},
                 // What to run to bring what is behind up to date; empty when nothing is.
                 "fix": if behind { vec![fix] } else { vec![] },
             });
@@ -495,6 +508,9 @@ impl AtlasCommand for StatusArgs {
         );
         for line in helpers::lines(&helpers, server.as_deref(), &fix) {
             println!("{line}");
+        }
+        if separate_users == Some(false) {
+            println!("{}", t!("cmd_crew_shared_user", command = fix.as_str()));
         }
         Ok(())
     }

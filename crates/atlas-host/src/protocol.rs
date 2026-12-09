@@ -1397,6 +1397,8 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::groups::FORBIDDEN,
     crate::crew::groups::SLOTS_OVER_SERVER,
     crate::crew::groups::PROJECT_OUTSIDE,
+    crate::crew::audit_chain::FORBIDDEN,
+    crate::crew::audit_chain::KEY_UNAVAILABLE,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";

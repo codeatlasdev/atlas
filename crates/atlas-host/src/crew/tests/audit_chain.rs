@@ -17,7 +17,10 @@ use crate::mobile::{Scope, required_scope};
 use crate::protocol::HostCmd;
 
 fn code_of(e: &anyhow::Error) -> String {
-    format!("{e:#}")
+    e.chain()
+        .find_map(|c| c.downcast_ref::<atlas_core::progress::Coded>())
+        .map(|c| c.code.to_string())
+        .unwrap_or_else(|| format!("not coded: {e:#}"))
 }
 
 /// Fixed ids, times and hashes, so the fixture is the same on every run (the shape is what the clients read).
@@ -213,11 +216,7 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
         ("crew_audit_key", json!({})),
     ] {
         let e = own.call(cmd, args).await.unwrap_err();
-        assert!(
-            code_of(&e).contains("crew.audit.forbidden")
-                || format!("{e:?}").contains("crew.audit.forbidden"),
-            "{cmd}: {e:?}"
-        );
+        assert_eq!(code_of(&e), "crew.audit.forbidden", "{cmd}");
     }
     client.call("shutdown", json!({})).await.ok();
 }

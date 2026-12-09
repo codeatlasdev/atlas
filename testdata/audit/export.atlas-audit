@@ -1,26 +1,26 @@
 atlas-audit-export 1
-{"header":{"created_at":"2026-12-09T19:53:42.47816Z","detail":"content","elided":[],"isolated":false,"logs":[{"complete_from_start":true,"first_seq":1,"head":"020d76499bee05ee1350f31ed9ce9802bc64cfec750ecde499699bfd259cf2de","last_seq":3,"lines":3,"log":"crew","name":null,"status":"ok"},{"complete_from_start":true,"first_seq":1,"head":"5cdccf7421151850dadd8e8c56960dfc3aec8f83b5bc0989b0ced5253c4c7988","last_seq":12,"lines":12,"log":"crewmate:c1","name":"builder","status":"ok"}],"redaction":"exact-values","server":{"atlas":"0.0.0","host":"test-host","key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIs atlas-audit","key_id":"SHA256:z/fSv0Z0RZS+Lccbc6ZoOWwt/fbj1VFJGSBKQbo4icE"},"window":{"since":null,"task":null,"until":null}}}
+{"header":{"created_at":"2026-12-09T20:27:12.572608Z","detail":"content","elided":[],"isolated":false,"logs":[{"complete_from_start":true,"first_seq":1,"head":"286efbe45f1d7b4d3aa3c038cd3ff93d1a233d261d3af9b3d76da68fb43d637c","last_seq":3,"lines":3,"log":"crew","name":null,"status":"ok"},{"complete_from_start":true,"first_seq":1,"head":"d0fb3dc8937ddde2054b1207d62580ddec94d91919bc3ed9bf341f9aadbc54c4","last_seq":12,"lines":12,"log":"crewmate:c1","name":"builder","status":"ok"}],"redaction":"exact-values","server":{"atlas":"0.0.0","host":"test-host","key":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIs atlas-audit","key_id":"SHA256:z/fSv0Z0RZS+Lccbc6ZoOWwt/fbj1VFJGSBKQbo4icE"},"window":{"since":null,"task":null,"until":null}}}
 ## log crew
-{"id":"c1","kind":"crewmate_created","name":"builder","prev_hash":"0000000000000000000000000000000000000000000000000000000000000000","seq":1,"ts":1796846022}
-{"kind":"paused","prev_hash":"78d9109db96736cbd1f0f6ae3c857a75c2f6ef16c7893235875d14a699ff9522","seq":2,"ts":1796846022}
-{"kind":"resumed","prev_hash":"4fa8bcb38d92d2029e88d61d780e5fed8bd165af9710945594803416001a1531","seq":3,"ts":1796846022}
+{"id":"c1","kind":"crewmate_created","name":"builder","prev_hash":"0000000000000000000000000000000000000000000000000000000000000000","seq":1,"ts":1796848032}
+{"kind":"paused","prev_hash":"0958c3240237c6205665833c6658d1ff61d89ba0367ef582944b189672a234b3","seq":2,"ts":1796848032}
+{"kind":"resumed","prev_hash":"0d73b987d97f844a45060f23f11c738a719c27c3ea0be16cf5f53f42b466f237","seq":3,"ts":1796848032}
 ## log crewmate:c1
-{"crewmate_id":"c1","kind":"tool_call","prev_hash":"0000000000000000000000000000000000000000000000000000000000000000","result_digest":"abc","seq":1,"task_id":"t1","tool_input":{"command":"curl https://x.test/0"},"tool_name":"Bash","ts":1796846022}
-{"crewmate_id":"c1","kind":"tool_call","prev_hash":"85e724d03c205d23732345e9bfb146997e1b5d87ed039db63b496ed964185500","result_digest":"abc","seq":2,"task_id":"t1","tool_input":{"command":"curl https://x.test/1"},"tool_name":"Bash","ts":1796846022}
-{"crewmate_id":"c1","kind":"tool_call","prev_hash":"06463dae0de7c3e040a67e5be468b7a1577454564fbec9a1bd5ccaf35fe0b981","result_digest":"abc","seq":3,"task_id":"t1","tool_input":{"command":"curl https://x.test/2"},"tool_name":"Bash","ts":1796846022}
-{"crewmate_id":"c1","kind":"tool_call","prev_hash":"5494376e1f3a358424ce8e64e2b8c1bab4abb3e658dca0709cca62940662e582","result_digest":"abc","seq":4,"task_id":"t1","tool_input":{"command":"curl https://x.test/3"},"tool_name":"Bash","ts":1796846022}
-{"crewmate_id":"c1","kind":"tool_call","prev_hash":"397a72b3cd9833365428a280c0111b6ef17562e537f77da2e70bfbcdc6e54321","result_digest":"abc","seq":5,"task_id":"t1","tool_input":{"command":"curl https://x.test/4"},"tool_name":"Bash","ts":1796846022}
-{"crewmate_id":"c1","kind":"tool_call","prev_hash":"9faa9e1ae98d094fa6b359aabd04b005e352884562059e3c48888db553a3e646","result_digest":"abc","seq":6,"task_id":"t1","tool_input":{"command":"curl https://x.test/5"},"tool_name":"Bash","ts":1796846022}
-{"crewmate_id":"c1","kind":"tool_call","prev_hash":"bf91793b9688d05dc495cc06c03c2cfdeae6e9878630d1b17152112f2cd9adbd","result_digest":"abc","seq":7,"task_id":"t2","tool_input":{"command":"curl https://x.test/6"},"tool_name":"Bash","ts":1796846022}
-{"crewmate_id":"c1","kind":"tool_call","prev_hash":"eba6e03ec92387649a84755169618b3c552689c7cf5ce1c59350e2c93aafe644","result_digest":"abc","seq":8,"task_id":"t2","tool_input":{"command":"curl https://x.test/7"},"tool_name":"Bash","ts":1796846022}
-{"crewmate_id":"c1","kind":"tool_call","prev_hash":"9046a730a34b60c8de9b2d15948f3dd430f467dc1d20f0416e74b4c29c227db1","result_digest":"abc","seq":9,"task_id":"t2","tool_input":{"command":"curl https://x.test/8"},"tool_name":"Bash","ts":1796846022}
-{"crewmate_id":"c1","kind":"tool_call","prev_hash":"81d86fac3b0e837efef332676e70a9a4e314e132c0a43d83ecaa88be280357c7","result_digest":"abc","seq":10,"task_id":"t2","tool_input":{"command":"curl https://x.test/9"},"tool_name":"Bash","ts":1796846022}
-{"crewmate_id":"c1","kind":"tool_call","prev_hash":"ece20591cbaa6886a3670c6f6096907a77b61805409013197fa8e641e65ac11c","result_digest":"abc","seq":11,"task_id":"t2","tool_input":{"command":"curl https://x.test/10"},"tool_name":"Bash","ts":1796846022}
-{"crewmate_id":"c1","kind":"tool_call","prev_hash":"09b76ea6077316cea135741721f633cbc48f86ba01b3ee34c07dc80c8ab3abb6","result_digest":"abc","seq":12,"task_id":"t2","tool_input":{"command":"curl https://x.test/11"},"tool_name":"Bash","ts":1796846022}
+{"crewmate_id":"c1","kind":"tool_call","prev_hash":"0000000000000000000000000000000000000000000000000000000000000000","result_digest":"abc","seq":1,"task_id":"t1","tool_input":{"command":"curl https://x.test/0"},"tool_name":"Bash","ts":1796848032}
+{"crewmate_id":"c1","kind":"tool_call","prev_hash":"7d5ade86d11a13a9867aba888b71e718b6cad04a6024757647c4b530c9c7647e","result_digest":"abc","seq":2,"task_id":"t1","tool_input":{"command":"curl https://x.test/1"},"tool_name":"Bash","ts":1796848032}
+{"crewmate_id":"c1","kind":"tool_call","prev_hash":"93dec6c54eaed478fbf21770e436c2de7239a0b8ca57fcf0838d10b62877768c","result_digest":"abc","seq":3,"task_id":"t1","tool_input":{"command":"curl https://x.test/2"},"tool_name":"Bash","ts":1796848032}
+{"crewmate_id":"c1","kind":"tool_call","prev_hash":"20a51cdb5d03ffa1e305965f3dd1e3d6a09a4c0265a80cb7f4e5a879800f657b","result_digest":"abc","seq":4,"task_id":"t1","tool_input":{"command":"curl https://x.test/3"},"tool_name":"Bash","ts":1796848032}
+{"crewmate_id":"c1","kind":"tool_call","prev_hash":"3e811b2ae0730ffbbb3de1ed9ac5f39d84c737e663af0c3732291afa5b0e9623","result_digest":"abc","seq":5,"task_id":"t1","tool_input":{"command":"curl https://x.test/4"},"tool_name":"Bash","ts":1796848032}
+{"crewmate_id":"c1","kind":"tool_call","prev_hash":"589c166c1f6c472eef2b74f80f3bbf05e918841b1ff93f7735c9839d15ca96af","result_digest":"abc","seq":6,"task_id":"t1","tool_input":{"command":"curl https://x.test/5"},"tool_name":"Bash","ts":1796848032}
+{"crewmate_id":"c1","kind":"tool_call","prev_hash":"3286359f822f90fbb7ebaa504871e00ef513acb5580186d6b0c99087dd579ea7","result_digest":"abc","seq":7,"task_id":"t2","tool_input":{"command":"curl https://x.test/6"},"tool_name":"Bash","ts":1796848032}
+{"crewmate_id":"c1","kind":"tool_call","prev_hash":"75b3945c14e27eed0e2befa0d78e49987ced75f584d23ab1969acdaf7debd316","result_digest":"abc","seq":8,"task_id":"t2","tool_input":{"command":"curl https://x.test/7"},"tool_name":"Bash","ts":1796848032}
+{"crewmate_id":"c1","kind":"tool_call","prev_hash":"d2410783e65be8727230fac7bd60d120a8c7c61c3e2fec1143418c249e5782a2","result_digest":"abc","seq":9,"task_id":"t2","tool_input":{"command":"curl https://x.test/8"},"tool_name":"Bash","ts":1796848032}
+{"crewmate_id":"c1","kind":"tool_call","prev_hash":"4da4220ff21fd89a27b430b55e0ab0eee32072cd9b3f7eeee171d68082b8fbf8","result_digest":"abc","seq":10,"task_id":"t2","tool_input":{"command":"curl https://x.test/9"},"tool_name":"Bash","ts":1796848032}
+{"crewmate_id":"c1","kind":"tool_call","prev_hash":"c27b45e88564f84a773e40a4d34859337676cb9feffe94816a45211b3ecfced3","result_digest":"abc","seq":11,"task_id":"t2","tool_input":{"command":"curl https://x.test/10"},"tool_name":"Bash","ts":1796848032}
+{"crewmate_id":"c1","kind":"tool_call","prev_hash":"985f8a8dbe0558ba0629b7ef4a23e2a99e41850034d772c47d118cbc2fa861f3","result_digest":"abc","seq":12,"task_id":"t2","tool_input":{"command":"curl https://x.test/11"},"tool_name":"Bash","ts":1796848032}
 ## end
 -----BEGIN SSH SIGNATURE-----
 U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg6kpsY+KcUgq+9VB7Ey7F+ZVHdq
 6+vnuSQh7qaRRG0iwAAAALYXRsYXMtYXVkaXQAAAAAAAAABnNoYTUxMgAAAFMAAAALc3No
-LWVkMjU1MTkAAABA9MyNepaq9QsXcQdFSQjpIubHNReNjsMz9GXL2tx5ksd9pjO+aon7Jt
-jdEuSBgWbteIZjhkFZF3VWeUvzHrrVDA==
+LWVkMjU1MTkAAABAvGC45k1jagxQjcRkwpv/ZjGO8el0BOlSgf/0dzLTdc2Dr4Ml2I9Cmv
+MqMGup3XQoXy5TAY8/SEn+cfomjQghBw==
 -----END SSH SIGNATURE-----

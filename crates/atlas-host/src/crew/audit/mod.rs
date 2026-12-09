@@ -49,6 +49,7 @@ use parking_lot::Mutex;
 use serde_json::{Map, Value};
 
 pub(crate) use changes::{digest, output_digest};
+#[cfg(test)]
 pub(crate) use export::head_payload;
 pub(crate) use observe::observe;
 pub(crate) use verify::LogInfo;
@@ -351,7 +352,7 @@ impl Audit {
         let log = self.log(path);
         let _writer = log.lock();
         let t = chain::read_tail(path, self.keep);
-        (!t.empty).then(|| atlas_core::audit_chain::Head {
+        (!t.empty).then_some(atlas_core::audit_chain::Head {
             seq: t.seq,
             hash: t.hash,
         })

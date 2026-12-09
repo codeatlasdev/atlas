@@ -171,10 +171,36 @@ fn carried(task: &Task) -> Option<Inherited> {
 /// Linux user, so the pane key of a request names a task the caller may not be; the child therefore inherits the worst of
 /// the crewmate's running tasks: the deepest depth, every crewmate of any chain, the taint of any of them and the
 /// narrowest restrictions. `claimed` still is the parent in every record (its id, and the wait).
-pub(crate) fn standing(running: impl IntoIterator<Item = Task>, claimed: Task) -> Task {
+///
+/// A sibling also brings **its own** standing: one copied level of its restrictions, judged for the origin it was started with
+/// and with its repository's rules, so claiming the owner's pane does not drop what binds an automatic task.
+pub(crate) fn standing(
+    hub: &Hub,
+    from: &Crewmate,
+    running: impl IntoIterator<Item = Task>,
+    claimed: Task,
+) -> Task {
     let mut eff = claimed;
     let mut inherited = carried(&eff);
+    let project = approval::project_key_of(from);
     for t in running.into_iter().filter(|t| t.id != eff.id) {
+        let who = approval::who_of(from, Some(&t), project.as_deref());
+        let mut level = match hub.crew.policy.restrictions(&who) {
+            Ok(rules) => Some(Inherited {
+                mode: Mode::Bypass,
+                levels: if rules.is_empty() {
+                    vec![]
+                } else {
+                    vec![Level {
+                        origin: t.origin(),
+                        engine: who.engine.to_string(),
+                        rules,
+                    }]
+                },
+                unreadable: None,
+            }),
+            Err(why) => Some(unreadable(&why)),
+        };
         eff.run.depth = eff.run.depth.max(t.run.depth);
         if eff.run.taint.is_none() {
             eff.run.taint = t.taint();
@@ -184,7 +210,8 @@ pub(crate) fn standing(running: impl IntoIterator<Item = Task>, claimed: Task) -
                 eff.chain.push(c.clone());
             }
         }
-        if let Some(theirs) = carried(&t) {
+        // The sibling's own level, then what it carried from its ancestors.
+        for theirs in [level.take(), carried(&t)].into_iter().flatten() {
             inherited = Some(match inherited {
                 None => theirs,
                 Some(mine) => Inherited {

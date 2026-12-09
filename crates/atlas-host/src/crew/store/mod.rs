@@ -580,12 +580,12 @@ fn is_zero(n: &u32) -> bool {
 
 impl Task {
     /// How this task was started (`policy::Origin`): what is stored, `stranger` for a task marked `no_auto`, else the
-    /// owner (what every task written before the field existed is).
+    /// owner (what every task written before the field existed is). A tainted task is a stranger's too ([`Task::untrusted`]).
     pub fn origin(&self) -> super::policy::Origin {
         use super::policy::Origin;
         match self.started_by {
             Some(o) => o,
-            None if self.no_auto => Origin::Stranger,
+            None if self.untrusted() => Origin::Stranger,
             None => Origin::Owner,
         }
     }

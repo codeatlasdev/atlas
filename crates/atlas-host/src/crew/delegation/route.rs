@@ -50,7 +50,7 @@ pub(crate) fn delegate(hub: &Arc<Hub>, crewmate_id: &str, v: &Value) -> Result<V
         .read_tasks(&from.id, STANDING_WINDOW)
         .into_iter()
         .filter(|t| t.state == TaskState::Running);
-    let parent = super::lineage::standing(running, parent);
+    let parent = super::lineage::standing(hub, &from, running, parent);
     match start(hub, &from, &parent, &req) {
         Ok(reply) => Ok(reply),
         Err(refusal) => {
@@ -123,7 +123,7 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
     }
 
     // What the sender wrote goes to another agent without the sender's secrets in it.
-    let scrub = |s: &str| hub.crew.audit.scrubbed(&from.id, s);
+    let scrub = |s: &str| hub.crew.audit.scrubbed_full(&from.id, s);
     let objective = scrub(&req.objective);
     let context = req.context.as_deref().map(scrub);
     let paths: Vec<String> = req.paths.iter().map(|p| scrub(p)).collect();
@@ -177,13 +177,19 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
     }
     // An engine that cannot ask runs unattended: hostd cannot hold its calls, so the lineage's mode and rules cannot be
     // applied to it. Only the owner can say that is fine.
-    if decision.effect == Effect::Allow && !super::lineage::binds(hub, &to, &inherited) {
-        decision.effect = Effect::Hold;
-        decision.reason = format!(
-            "{} cannot ask for approval, so hostd cannot apply to it the permission mode or the policy rules of the crewmate that delegated this ({}): it would run unattended. Allow runs it anyway.",
+    if !super::lineage::binds(hub, &to, &inherited) {
+        let why = format!(
+            "{} cannot ask for approval, so the permission mode and the policy rules of the crewmate that delegated this ({}) cannot bind it: it runs unattended.",
             crate::crew::runner::unattended::engine_of(&to),
             text::clean_name(&from.name)
         );
+        match decision.effect {
+            Effect::Allow => {
+                decision.effect = Effect::Hold;
+                decision.reason = format!("{why} Allow runs it anyway.");
+            }
+            _ => decision.reason = format!("{} {why}", decision.reason),
+        }
     }
 
     let now = now_s();
@@ -367,7 +373,7 @@ fn next_step(wait: bool, held: bool, to: &str, task: &str) -> String {
 /// `task_status {task}`: a task this crewmate started (one of its delegations) or one of its own.
 pub(crate) fn task_status(hub: &Arc<Hub>, crewmate_id: &str, v: &Value) -> Result<Value, String> {
     // Any task of the crewmate may ask: the status of what it delegated does not depend on which of its tasks delegated.
-    let _ = caller(hub, crewmate_id, v, "task_status")?;
+    let (_, reader) = caller(hub, crewmate_id, v, "task_status")?;
     let id = v["args"]["task"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
@@ -389,7 +395,11 @@ pub(crate) fn task_status(hub: &Arc<Hub>, crewmate_id: &str, v: &Value) -> Resul
     let own = owner == crewmate_id;
     let mut out = summary(hub, &owner, &task);
     if super::outcome_of(&task).is_some() {
-        let said = text::reply_of(&task, &|s| hub.crew.audit.scrubbed(&owner, s));
+        let said = text::reply_of(&task, &|s| hub.crew.audit.scrubbed_full(&owner, s));
+        if !own && !said.trim().is_empty() {
+            // Another crewmate's words: if they came from a stranger, so does what this task does next.
+            super::taint_reader(hub, crewmate_id, &reader.id, &task);
+        }
         if !said.trim().is_empty() {
             // Another crewmate's words are data to this one; its own are its own.
             out["reply"] = json!(if own {

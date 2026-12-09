@@ -76,8 +76,14 @@ pub(super) async fn wait(
                     .load_crewmate(&owner)
                     .map_or_else(|_| owner.clone(), |c| c.name);
                 clear(hub, crewmate, task);
+                // Its reply is a stranger's text when the child's is: the rest of this task is under the rail.
+                delegation::taint_reader(hub, &crewmate.id, &task.id, &child);
+                if child.untrusted() {
+                    task.no_auto = true;
+                    task.run.taint = task.run.taint.take().or_else(|| child.taint());
+                }
                 return Some(delegation::text::follow_up(&name, &child, &owner, &|s| {
-                    hub.crew.audit.scrubbed(&owner, s)
+                    hub.crew.audit.scrubbed_full(&owner, s)
                 }));
             }
             Some(_) => {}

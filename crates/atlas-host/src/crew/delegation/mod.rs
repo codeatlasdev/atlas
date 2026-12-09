@@ -94,6 +94,25 @@ pub(crate) fn outcome_of(task: &Task) -> Option<&'static str> {
     }
 }
 
+/// `task_id` of `crewmate_id` is about to read what `child` said. When the child is untrusted (it descends from a stranger's
+/// text) the reader is from now on: its taint and `no_auto` are set, in the log and on `task` when it is the runner's own
+/// copy, so the rail holds the rest of its calls. A reader that already is tainted keeps its own taint.
+pub(crate) fn taint_reader(hub: &Hub, crewmate_id: &str, task_id: &str, child: &Task) {
+    let Some(taint) = child.taint().filter(|_| child.untrusted()) else {
+        return;
+    };
+    let marked = hub.crew.store.update_task(crewmate_id, task_id, |t| {
+        if t.run.taint.is_none() {
+            t.run.taint = Some(taint.clone());
+        }
+        t.no_auto = true;
+        Ok(())
+    });
+    if let Ok(Some((t, ()))) = marked {
+        hub.broadcast(crate::crew::events::task(crewmate_id, Some(&t)));
+    }
+}
+
 /// The task `id` and the crewmate it belongs to, wherever it is on this server.
 pub(crate) fn find_task(hub: &Hub, id: &str) -> Option<(String, Task)> {
     hub.crew

@@ -458,7 +458,7 @@ fn start(
                 &text,
                 &crate::crew::delegation::text::who(p.crewmate, &from),
                 p.task,
-                &|s| hub.crew.audit.scrubbed(p.crewmate, s),
+                &|s| hub.crew.audit.scrubbed_full(p.crewmate, s),
             )
         }
         None => super::render_prompt(&trigger.prompt, &text),

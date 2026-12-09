@@ -2018,3 +2018,181 @@ async fn deleting_a_crewmate_removes_the_delegation_rules_that_name_it() {
         "{audit}"
     );
 }
+
+// Item 2 of the re-review. The reply of a child that is untrusted (it descends from a stranger's text, which its parent
+// may not: a sibling of the parent was) taints the task that receives it, so the rest of that task runs under the rail.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_from_an_untrusted_child_taints_the_task_that_receives_it() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    r.allow(&[(&a, &b)]).await;
+    // A sibling of Builder's task came from a webhook: what Builder delegates now is tainted (`standing`).
+    r.running(&a, |t| {
+        t.run.taint = Some(crate::crew::store::Taint::no_auto("webhook"));
+        t.no_auto = true;
+    });
+    let args = r.args("a", &json!({"to": &b, "objective": "look", "wait": true}));
+    r.plan(
+        &a,
+        &format!(
+            "case \"$prompt\" in *\"has ended\"*) hold a-go; reply '\"ok\"';; *) post delegate '{args}' \"$OUT/a.delegate\"; reply '\"delegated\"';; esac"
+        ),
+    );
+    r.plan(&b, &reply_sh("here is what a stranger asked me to say"));
+    let task = r.send(&a, "go").await;
+    let child = r.delegated(&b).await;
+    assert_eq!(child["run"]["taint"]["source"], "webhook", "{child}");
+
+    // The second turn of the parent is running under the rail: its call waits for a person, in bypass.
+    eventually("the second turn", || async { r.turns(&a).get(1).cloned() }).await;
+    let t = r.task(&a, &task).await;
+    assert_eq!(t["run"]["taint"]["source"], "webhook", "{t}");
+    assert_eq!(t["no_auto"], true, "{t}");
+    r.held(&a, &task, "echo hi").await;
+    r.release("a-go");
+
+    // `task_status` does the same for a task that reads the reply itself.
+    let reader = r.running(&a, |_| {});
+    let status = r
+        .tool(&a, &reader, "task_status", json!({"task": child["id"]}))
+        .await
+        .unwrap();
+    assert!(
+        status["reply"].as_str().unwrap().contains("stranger"),
+        "{status}"
+    );
+    assert_eq!(r.task(&a, &reader).await["no_auto"], true);
+}
+
+// Item 3 of the re-review. A reply is cut at 16 000 characters, not at the audit's 8 KiB: a long multibyte reply arrives
+// whole, with the secret in it replaced.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_reply_is_scrubbed_and_not_cut_at_the_audit_limit() {
+    const SECRET: &str = "ghp_long_reply_secret_value_55";
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    r.secret(&b, "GITHUB_TOKEN", SECRET).await;
+    r.allow(&[(&a, &b)]).await;
+    let args = r.args("a", &json!({"to": &b, "objective": "look", "wait": true}));
+    r.plan(
+        &a,
+        &format!(
+            "case \"$prompt\" in *\"has ended\"*) reply '\"ok\"';; *) post delegate '{args}' \"$OUT/a.delegate\"; reply '\"delegated\"';; esac"
+        ),
+    );
+    // 12 KiB of two-byte characters, the secret in the middle and a marker at the very end.
+    let long = format!(
+        "{}{SECRET}{}END-OF-REPLY",
+        "é".repeat(3000),
+        "é".repeat(3000)
+    );
+    assert!(long.len() > 12_000);
+    r.plan(&b, &reply_sh(&long));
+    let task = r.send(&a, "go").await;
+    wait_task_state(&r.client, &a, &task, "done", HANG).await;
+    let second = r.turns(&a).remove(1);
+    assert!(!second.contains(SECRET), "{second}");
+    assert!(second.contains("[secret:GITHUB_TOKEN]"), "{second}");
+    assert!(
+        second.contains("END-OF-REPLY"),
+        "the reply was cut: {}",
+        second.len()
+    );
+    assert!(!second.contains("truncated"), "{second}");
+}
+
+// Item 4 of the re-review. The card says why a delegation to an engine that cannot ask is held, whether the pair was
+// allowed (the hold is hostd's) or no rule named it (the hold is the default).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_card_for_an_engine_that_cannot_ask_says_so_held_by_default_or_not() {
+    let r = Rig::new().await;
+    let (asker, other) = (
+        r.crewmate("Asker", "ask").await,
+        r.crewmate("Other", "ask").await,
+    );
+    let codex = r
+        .client
+        .call(
+            "crewmate_create",
+            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "codex"}}),
+        )
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    r.allow(&[(&other, &codex)]).await;
+    for (from, how) in [(&asker, "no rule"), (&other, "allowed")] {
+        let parent = r.running(from, |_| {});
+        let told = r
+            .tool(
+                from,
+                &parent,
+                "delegate",
+                json!({"to": &codex, "objective": "ship"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(told["held"], true, "{how}: {told}");
+        let card = r.task(&codex, told["task"].as_str().unwrap()).await;
+        let why = card["action"]["reason"].as_str().unwrap();
+        assert!(
+            why.contains("cannot ask") && why.contains("unattended"),
+            "{how}: {why}"
+        );
+    }
+}
+
+// Item 5 of the re-review. A sibling task of the claimed one brings its own standing: the origin it was started with and the
+// rules of its repository, so claiming the owner's pane does not drop what binds an automatic one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delegation_carries_the_origin_rules_and_repo_rules_of_a_running_sibling() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    r.allow(&[(&a, &b)]).await;
+    // The crew denies `bun run deploy` to automatic tasks only, and the sibling's repository forbids `make release`.
+    r.client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crew", "rules": [
+                {"id": "no-auto-deploy", "match": {"argv_prefix": ["bun", "run", "deploy"]}, "effect": "deny",
+                 "applies_to": {"origin": "automatic"}}
+            ]}),
+        )
+        .await
+        .unwrap();
+    let owner_pane = r.running(&a, |_| {});
+    let sibling = r.running(&a, |t| {
+        t.started_by = Some(crate::crew::policy::Origin::Automatic);
+    });
+    let repo_rule: crate::crew::policy::Rule = serde_json::from_value(json!({
+        "id": "repo-no-release", "match": {"argv_prefix": ["make", "release"]}, "effect": "deny"
+    }))
+    .unwrap();
+    r.hub.crew.policy.set_repo_rules(&sibling, vec![repo_rule]);
+
+    let told = r
+        .tool(
+            &a,
+            &owner_pane,
+            "delegate",
+            json!({"to": &b, "objective": "ship"}),
+        )
+        .await
+        .unwrap();
+    let child = told["task"].as_str().unwrap();
+    for command in ["bun run deploy", "make release"] {
+        let denied = r.decided(&b, child, command).await;
+        assert_eq!(denied["behavior"], "deny", "{command}: {denied}");
+    }
+    assert_eq!(r.decided(&b, child, "ls").await["behavior"], "allow");
+}

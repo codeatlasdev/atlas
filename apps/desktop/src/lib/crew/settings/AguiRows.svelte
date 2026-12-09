@@ -1,0 +1,220 @@
+<!-- The AG-UI endpoint of one crew server (#707): turn it on, move it, and mint or revoke the tokens that open it.
+     A server that has none of the commands (no `agui` cap) shows nothing. -->
+<script lang="ts">
+	import { onMount } from "svelte";
+	import { Button, Switch, TextField, toast } from "@codeatlasdev/ui";
+	import { errText } from "#lib/api.ts";
+	import Row from "#lib/settings/Row.svelte";
+	import {
+		createToken,
+		liveTokens,
+		loadEndpoint,
+		revokeToken,
+		setListener,
+		type AguiEndpoint,
+		type AguiScope,
+	} from "#lib/crew/agui.ts";
+	import { dateTime } from "#lib/i18n/fmt.ts";
+	import { m } from "#lib/i18n/m.ts";
+	import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+
+	let { hostKey }: { hostKey: string } = $props();
+
+	let endpoint = $state<AguiEndpoint | null>(null);
+	let busy = $state(false);
+	let bind = $state("");
+	let port = $state("");
+	let name = $state("");
+	let act = $state(false);
+	let trusted = $state(false);
+	/** The secret of the token just made: shown here once, dropped when the page goes. */
+	let fresh = $state("");
+
+	function take(e: AguiEndpoint) {
+		endpoint = e;
+		bind = e.listener.bind;
+		port = String(e.listener.port);
+	}
+
+	onMount(() => {
+		loadEndpoint(hostKey)
+			.then(take)
+			.catch(() => {});
+	});
+
+	async function run(work: () => Promise<void>) {
+		busy = true;
+		try {
+			await work();
+		} catch (e) {
+			toast.error(errText(e));
+		} finally {
+			busy = false;
+		}
+	}
+
+	const toggle = (enabled: boolean) => run(async () => take(await setListener(hostKey, { enabled })));
+	const apply = () =>
+		run(async () => take(await setListener(hostKey, { bind: bind.trim(), port: Number(port) })));
+	const create = () =>
+		run(async () => {
+			const scopes: AguiScope[] = act ? ["read", "act"] : ["read"];
+			const r = await createToken(hostKey, { name: name.trim(), scopes, crewmates: ["*"], trusted });
+			fresh = r.secret;
+			name = "";
+			trusted = false;
+			take(await loadEndpoint(hostKey));
+		});
+	const revoke = (id: string, tokenName: string) =>
+		run(async () => {
+			const ok = await confirmDialog(m.crew_agui_token_revoke_confirm({ name: tokenName }), {
+				confirmLabel: m.crew_agui_token_revoke(),
+				destructive: true,
+			});
+			if (!ok) return;
+			await revokeToken(hostKey, id);
+			take(await loadEndpoint(hostKey));
+		});
+</script>
+
+{#if endpoint}
+	<Row
+		id="crew-agui-{hostKey}"
+		label={m.crew_agui_endpoint_title()}
+		description={m.crew_agui_endpoint_description()}
+	>
+		<Switch
+			aria-label={m.crew_agui_endpoint_serve()}
+			checked={endpoint.listener.enabled}
+			disabled={busy}
+			onchange={(v) => void toggle(v)}
+		/>
+	</Row>
+	<Row
+		id="crew-agui-listener-{hostKey}"
+		label={m.crew_agui_endpoint_address()}
+		description={m.crew_agui_endpoint_serve_hint()}
+		stack
+	>
+		<span class="state" class:muted={!endpoint.listener.running}>
+			{endpoint.listener.running
+				? m.crew_agui_endpoint_listening({ addr: endpoint.listener.addr ?? "" })
+				: (endpoint.listener.error ?? m.crew_agui_endpoint_stopped())}
+		</span>
+		{#snippet below()}
+			<div class="form">
+				<TextField bind:value={bind} aria-label={m.crew_agui_endpoint_address()} autocomplete="off" />
+				<TextField
+					bind:value={port}
+					type="number"
+					min="1"
+					max="65535"
+					aria-label={m.crew_agui_endpoint_port()}
+				/>
+				<Button size="sm" onclick={apply} disabled={busy || !bind.trim() || !port}>
+					{m.crew_agui_endpoint_apply()}
+				</Button>
+			</div>
+		{/snippet}
+	</Row>
+	<Row
+		id="crew-agui-tokens-{hostKey}"
+		label={m.crew_agui_tokens_title()}
+		description={m.crew_agui_tokens_hint()}
+		stack
+	>
+		{@const tokens = liveTokens(endpoint.tokens)}
+		{#if tokens.length === 0}
+			<span class="state muted">{m.crew_agui_tokens_none()}</span>
+		{:else}
+			<ul class="tokens">
+				{#each tokens as t (t.id)}
+					<li>
+						<span class="t-name">{t.name}</span>
+						<code>{t.prefix}…</code>
+						<span class="state muted">
+							{t.scopes.includes("act") ? m.crew_agui_token_scope_act() : m.crew_agui_token_scope_read()}
+							{#if t.trusted}· {m.crew_agui_token_trusted()}{/if}
+							· {t.lastUsed ? dateTime(t.lastUsed * 1000) : m.crew_agui_token_never_used()}
+						</span>
+						<Button size="sm" variant="ghost" disabled={busy} onclick={() => void revoke(t.id, t.name)}>
+							{m.crew_agui_token_revoke()}
+						</Button>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		{#snippet below()}
+			{#if fresh}
+				<p class="secret" role="status">
+					{m.crew_agui_token_secret()} <code>{fresh}</code>
+				</p>
+			{/if}
+			<div class="form">
+				<TextField
+					bind:value={name}
+					placeholder={m.crew_agui_token_name()}
+					aria-label={m.crew_agui_token_name()}
+				/>
+				<label class="check">
+					<input type="checkbox" bind:checked={act} />
+					{m.crew_agui_token_scope_act()}
+				</label>
+				<label class="check" title={m.crew_agui_token_trusted_hint()}>
+					<input type="checkbox" bind:checked={trusted} disabled={!act} />
+					{m.crew_agui_token_trusted()}
+				</label>
+				<Button size="sm" onclick={create} disabled={busy || !name.trim()}>
+					{m.crew_agui_token_create()}
+				</Button>
+			</div>
+		{/snippet}
+	</Row>
+{/if}
+
+<style>
+	.form {
+		display: flex;
+		gap: 8px;
+		align-items: center;
+		flex-wrap: wrap;
+	}
+	.form > :global(:first-child) {
+		flex: 1 1 160px;
+	}
+	.state {
+		font-size: 12px;
+	}
+	.muted {
+		color: var(--ca-color-text-muted, currentColor);
+	}
+	.tokens {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.tokens li {
+		display: flex;
+		gap: 8px;
+		align-items: center;
+		flex-wrap: wrap;
+	}
+	.t-name {
+		font-weight: 600;
+		font-size: 12.5px;
+	}
+	.check {
+		display: flex;
+		gap: 4px;
+		align-items: center;
+		font-size: 12px;
+	}
+	.secret {
+		margin: 0 0 6px;
+		font-size: 12px;
+		word-break: break-all;
+	}
+</style>

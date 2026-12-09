@@ -16,6 +16,8 @@ use crate::server::Hub;
 /// `my_tasks` takes at most this many.
 const MAX_LIST: usize = 100;
 const DEFAULT_LIST: usize = 20;
+/// How long after a rename the new name is not an address, in seconds.
+const NAME_SETTLES: u64 = 24 * 3600;
 /// How many of a crewmate's newest tasks are looked at for the ones that run now.
 const STANDING_WINDOW: usize = 200;
 
@@ -69,6 +71,18 @@ fn recipient(hub: &Hub, to: &str) -> Result<Crewmate, Refusal> {
         .filter(|c| c.name.trim().eq_ignore_ascii_case(to.trim()))
         .collect();
     match named.as_slice() {
+        // An agent can rename itself (`set_profile`) to a name another crewmate had: a name that has just changed is not
+        // an address. The tool's answer carries the id to use.
+        [one]
+            if one
+                .name_changed_at
+                .is_some_and(|t| now_s().saturating_sub(t) < NAME_SETTLES) =>
+        {
+            Err(Refusal::Recipient(format!(
+                "delegate: the crewmate named {to:?} changed its name in the last day, so the name is not a safe address: address it by its id ({})",
+                one.id
+            )))
+        }
         [one] => Ok((*one).clone()),
         [] => Err(Refusal::Recipient(format!(
             "delegate: no crewmate of this crew is named or has the id {to:?}. The crew: {}",

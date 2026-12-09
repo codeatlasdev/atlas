@@ -1845,3 +1845,52 @@ async fn names_stay_labels_and_every_kind_of_line_break_stays_inside_the_quote()
         "{first}"
     );
 }
+
+// F8. A recipient is addressed by id. A name works only while it is unique and has not just been taken: an agent can
+// rename itself (`set_profile`) to the name another crewmate had, so a name that changed in the last day is refused and
+// the agent is told to use the id; the tool's answer always carries the id.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_that_was_just_taken_is_not_an_address_and_the_answer_carries_the_id() {
+    let r = Rig::new().await;
+    let (a, b, c) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+        r.crewmate("Other", "bypass").await,
+    );
+    r.policy(json!({"rules": [{"id": "any", "from": &a, "to": "*", "effect": "allow"}]}))
+        .await;
+    let parent = r.running(&a, |_| {});
+
+    // By name while it is unique and old: fine, and the answer names the id to use next time.
+    let told = r
+        .tool(
+            &a,
+            &parent,
+            "delegate",
+            json!({"to": "Reviewer", "objective": "x"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(told["to"]["id"], b.as_str(), "{told}");
+
+    // Other renames itself to a name that is free now (B went by it): the name is not an address for a day.
+    r.client
+        .call("crewmate_update", json!({"id": &c, "name": "Fresh"}))
+        .await
+        .unwrap();
+    let e = r
+        .tool(
+            &a,
+            &parent,
+            "delegate",
+            json!({"to": "Fresh", "objective": "y"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.contains("by its id") && e.contains(&c), "{e}");
+    let told = r
+        .tool(&a, &parent, "delegate", json!({"to": &c, "objective": "y"}))
+        .await
+        .unwrap();
+    assert_eq!(told["to"]["id"], c.as_str(), "{told}");
+}

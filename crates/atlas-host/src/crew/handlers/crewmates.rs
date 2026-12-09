@@ -380,6 +380,7 @@ pub(crate) fn create(
         short_replies: None,
         spoken_replies: false,
         created_at: now_s(),
+        name_changed_at: None,
     };
     if let Err(e) = hub.crew.store.save_crewmate(&crewmate) {
         // Do not leave an account behind for a crewmate that was never saved.
@@ -454,7 +455,11 @@ pub(crate) fn update(
     let before = crewmate.clone();
     let project_given = project.is_some();
     if let Some(n) = name {
-        crewmate.name = valid_name(&n)?;
+        let name = valid_name(&n)?;
+        if name != crewmate.name {
+            crewmate.name_changed_at = Some(now_s());
+        }
+        crewmate.name = name;
     }
     if let Some(r) = role {
         check_role(&r)?;

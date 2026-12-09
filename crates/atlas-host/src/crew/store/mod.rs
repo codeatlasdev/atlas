@@ -311,6 +311,10 @@ pub struct Crewmate {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spoken_replies: bool,
     pub created_at: u64,
+    /// When the name was last changed (not set at creation): a name that has just changed is not an address another agent
+    /// may delegate by (`crew::delegation`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_changed_at: Option<u64>,
 }
 
 /// Structured action a crewmate task is waiting for before it can continue.

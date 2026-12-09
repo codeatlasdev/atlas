@@ -77,6 +77,17 @@ describe("the delegation card", () => {
 		expect(target.querySelector("blockquote").textContent).toBe(action.objective);
 	});
 
+	test("shows the context and the paths the recipient will read, under an expandable line that counts them", async () => {
+		const target = setup();
+		await settle();
+		const more = target.querySelector("details");
+		expect(more.querySelector("summary").textContent.trim()).toBe(
+			`Context: ${action.context_chars} characters, ${action.paths.length} paths`,
+		);
+		expect(more.querySelector("blockquote").textContent).toBe(action.context);
+		expect([...more.querySelectorAll("li")].map((l) => l.textContent)).toEqual(action.paths);
+	});
+
 	test("Allow and Deny answer with the words hostd takes", async () => {
 		for (const [text, value] of [
 			["Allow", "allow"],

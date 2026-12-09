@@ -36,6 +36,7 @@
 	"crew_telegram_parked_choose": "Telegram message when a task waits for the owner to pick one of several options: {question} and {options} (one '- option' per line) are the agent's own text, untranslated.",
 	"crew_telegram_parked_connect_github": "Telegram message when a task waits for the owner to connect GitHub: {reason} is the agent's own text, untranslated.",
 	"crew_telegram_parked_delegation": "Telegram message for a delegation card the owner must answer",
+	"crew_telegram_parked_delegation_detail": "Telegram: under a held delegation, how much context and how many paths the recipient will read, and the start of the context",
 	"crew_telegram_parked_dropped": "Telegram message when a crewmate's queue is full and an automation's start was dropped: {trigger} is the automation's id.",
 	"crew_telegram_parked_input": "Telegram message when a task waits for the owner to type an answer: {label} and {reason} are the agent's own text, untranslated.",
 	"crew_telegram_parked_secret": "Telegram message when a task waits for the owner to set a secret: {label} names it, {reason} is the agent's own text, untranslated.",

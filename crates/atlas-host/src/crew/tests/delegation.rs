@@ -1197,7 +1197,9 @@ async fn a_held_delegation_reaches_telegram_and_its_buttons_decide_it_as_the_cha
                 &a,
                 &parent,
                 "delegate",
-                json!({"to": &b, "objective": objective}),
+                json!({"to": &b, "objective": objective,
+                       "context": format!("CTX-MARK {}", "y".repeat(1200)),
+                       "paths": ["src/lib.rs", "docs/crew.md"]}),
             )
             .await
             .unwrap();
@@ -1217,6 +1219,11 @@ async fn a_held_delegation_reaches_telegram_and_its_buttons_decide_it_as_the_cha
         .unwrap();
     assert!(
         told.contains("Builder asked Reviewer") && told.contains("> review PR 7"),
+        "{told}"
+    );
+    // It says how much the recipient will read besides the objective, and shows the start of it.
+    assert!(
+        told.contains("CTX-MARK") && told.contains("1209") && told.contains("2 paths"),
         "{told}"
     );
 
@@ -1739,4 +1746,37 @@ async fn a_delegation_is_tainted_when_any_running_task_of_the_crewmate_is() {
         .unwrap();
     let child = r.delegated(&b).await;
     assert_eq!(child["run"]["taint"]["source"], "webhook", "{child}");
+}
+
+// F6. The owner approves what the recipient will read: the card carries the context (cut at 2000 characters, with the
+// full length) and every path, not just the objective.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_card_shows_the_context_and_the_paths_the_recipient_will_read() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    let parent = r.running(&a, |_| {});
+    let context = format!("start of the context\n{}end", "x".repeat(2999));
+    r.tool(
+        &a,
+        &parent,
+        "delegate",
+        json!({"to": &b, "objective": "review", "context": context,
+               "paths": ["src/lib.rs", "docs/crew.md"]}),
+    )
+    .await
+    .unwrap();
+    let card = r.delegated(&b).await;
+    let action = &card["action"];
+    let shown = action["context"].as_str().unwrap();
+    assert!(shown.starts_with("start of the context\nxxx"), "{action}");
+    assert_eq!(shown.chars().count(), 2000, "{action}");
+    assert_eq!(action["context_chars"], context.chars().count(), "{action}");
+    assert_eq!(
+        action["paths"],
+        json!(["src/lib.rs", "docs/crew.md"]),
+        "{action}"
+    );
 }

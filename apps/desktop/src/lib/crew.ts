@@ -107,6 +107,10 @@ export type TaskAction =
 			from_name: string;
 			from_task: string;
 			objective: string;
+			/** The start of the context the other agent gave (cut at 2000 characters), its whole length, and the paths it named: more agent text, shown as data. */
+			context?: string;
+			context_chars?: number;
+			paths?: string[];
 			code: string;
 			reason: string;
 	  }

@@ -160,6 +160,15 @@ void main() {
       expect(find.textContaining('Builder asked'), findsOneWidget);
       expect(find.text('review PR 7'), findsOneWidget);
       expect(find.text('Update Atlas to see this'), findsNothing);
+      // The context and the paths the recipient will read are one tap away, counted on the line.
+      expect(find.text('Context: 54 characters, 1 paths'), findsOneWidget);
+      await t.tap(find.text('Context: 54 characters, 1 paths'));
+      await settle(t);
+      expect(
+        find.text('the branch is feat/x; the failing test is in crew/tests'),
+        findsOneWidget,
+      );
+      expect(find.text('crates/atlas-host/src/crew'), findsOneWidget);
 
       await t.tap(find.text('Allow'));
       await settle(t);

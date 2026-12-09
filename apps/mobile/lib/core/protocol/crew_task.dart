@@ -55,6 +55,14 @@ class TaskAction {
   String get fromName => data['from_name'] as String? ?? '';
   String get objective => data['objective'] as String? ?? '';
 
+  /// The start of the context it gave (cut at 2000 characters), its whole length, and the paths it named: more agent
+  /// text, shown as data.
+  String get delegationContext => data['context'] as String? ?? '';
+  int get delegationContextChars =>
+      (data['context_chars'] as num?)?.toInt() ?? 0;
+  List<String> get delegationPaths =>
+      (data['paths'] as List?)?.cast<String>() ?? const [];
+
   /// For `refused` actions: why Atlas's guards refused the work.
   List<String> get reasons =>
       (data['reasons'] as List?)?.cast<String>() ?? const [];

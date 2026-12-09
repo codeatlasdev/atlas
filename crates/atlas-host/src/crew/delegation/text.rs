@@ -108,6 +108,26 @@ pub(crate) fn reply_of(task: &Task, scrub: &dyn Fn(&str) -> String) -> String {
     format!("{cut}\n[cut at {MAX_REPLY} characters]")
 }
 
+/// The longest context the owner's card shows, in characters.
+pub(crate) const CARD_CONTEXT: usize = 2000;
+
+/// The first [`CARD_CONTEXT`] characters of the context for the owner's card, line breaks kept and no other control
+/// character.
+pub(crate) fn card_context(context: &str) -> String {
+    crate::crew::triggers::normalize_lines(context)
+        .chars()
+        .map(|c| if c != '\n' && c.is_control() { ' ' } else { c })
+        .take(CARD_CONTEXT)
+        .collect()
+}
+
+/// A path as the card shows it: one line.
+pub(crate) fn card_line(path: &str) -> String {
+    path.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
 /// The first `CARD_OBJECTIVE` characters of the objective, on one line, for the owner's card.
 pub(crate) fn card_objective(objective: &str) -> String {
     let one: String = objective

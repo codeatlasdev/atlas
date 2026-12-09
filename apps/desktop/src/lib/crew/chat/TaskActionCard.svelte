@@ -195,6 +195,32 @@
 		<div class="action-reason">{m.crew_chat_task_action_card_delegation_hint()}</div>
 		<!-- What the other agent wrote: quoted data, never a line of the card's own. -->
 		<blockquote class="action-detail ca-selectable">{action.objective}</blockquote>
+		<!-- The rest of what the recipient will read: the owner approves all of it, not only the objective. -->
+		{#if action.context || action.paths?.length}
+			<details class="action-detail delegation-more">
+				<summary>
+					{m.crew_chat_task_action_card_delegation_details({
+						chars: action.context_chars ?? 0,
+						paths: action.paths?.length ?? 0,
+					})}
+				</summary>
+				{#if action.context}
+					<blockquote class="ca-selectable delegation-context">{action.context}</blockquote>
+					{#if (action.context_chars ?? 0) > action.context.length}
+						<div class="action-reason">
+							{m.crew_chat_task_action_card_delegation_cut({ more: action.context_chars - action.context.length })}
+						</div>
+					{/if}
+				{/if}
+				{#if action.paths?.length}
+					<ul class="delegation-paths">
+						{#each action.paths as path}
+							<li class="ca-selectable"><code>{path}</code></li>
+						{/each}
+					</ul>
+				{/if}
+			</details>
+		{/if}
 		<div class="action-btns">
 			<Button size="sm" disabled={submitting} onclick={() => answer("allow")}>
 				{m.crew_chat_approval_prompt_allow()}
@@ -325,5 +351,17 @@
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
+	}
+	.delegation-more {
+		font-size: 12px;
+		color: var(--ca-text-secondary);
+	}
+	.delegation-context {
+		margin: 6px 0;
+		white-space: pre-wrap;
+	}
+	.delegation-paths {
+		margin: 4px 0 0;
+		padding-left: 18px;
 	}
 </style>

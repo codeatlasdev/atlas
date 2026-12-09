@@ -762,6 +762,9 @@ async fn crewmate_tasks_json_contract() {
         from_name: "Builder".into(),
         from_task: parent.id.clone(),
         objective: crate::crew::delegation::text::card_objective("review PR 7"),
+        context: "the branch is feat/x; the failing test is in crew/tests".into(),
+        context_chars: 54,
+        paths: vec!["crates/atlas-host/src/crew".into()],
         code: crate::crew::delegation::CODE_HOLD.into(),
         reason: "no delegation rule names this pair: the owner approves each delegation".into(),
     });

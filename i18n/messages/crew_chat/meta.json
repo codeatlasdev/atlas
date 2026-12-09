@@ -38,6 +38,8 @@
 	"crew_chat_task_action_card_connect": "Button of the GitHub card: starts the GitHub sign-in.",
 	"crew_chat_task_action_card_connect_github_to_continue": "Title of the card shown when a task waits for a GitHub connection.",
 	"crew_chat_task_action_card_connected_as_login": "Line of the GitHub card once connected; {account} is the GitHub user name with its @.",
+	"crew_chat_task_action_card_delegation_cut": "Under the shown start of the context of a held delegation card: how much more there is",
+	"crew_chat_task_action_card_delegation_details": "Summary line of the expandable part of a held delegation card: how much context and how many paths the recipient will read",
 	"crew_chat_task_action_card_delegation_hint": "Under the title of the delegation card",
 	"crew_chat_task_action_card_delegation_title": "Title of the card the owner answers when a delegation is held",
 	"crew_chat_task_action_card_dismiss": "Button of the dropped-start card that closes it",

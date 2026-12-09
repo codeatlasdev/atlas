@@ -2,8 +2,10 @@
 	"mobile_crew_delegation_allow": "Phone button: allow the delegation",
 	"mobile_crew_delegation_card_hint": "Hint of the delegation card on the phone",
 	"mobile_crew_delegation_card_title": "Title of the delegation card on the phone",
+	"mobile_crew_delegation_cut": "Under the shown start of the context of a held delegation card on the phone: how much more there is",
 	"mobile_crew_delegation_delegated_by": "Phone task line: the crewmate that handed the task over",
 	"mobile_crew_delegation_deny": "Phone button: deny the delegation",
+	"mobile_crew_delegation_details": "Summary line of the expandable part of a held delegation card on the phone: how much context and how many paths the recipient will read",
 	"mobile_crew_delegation_waiting_for_child": "Phone task line: the task waits for a task it delegated to this crewmate",
 	"mobile_crew_delegation_waiting_for_delegated": "Phone task line: waits for a delegated task of an unknown crewmate"
 }

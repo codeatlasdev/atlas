@@ -66,6 +66,11 @@
     "from_name": "Builder",
     "from_task": "task-builder",
     "objective": "review PR 7",
+    "context": "the branch is feat/x; the failing test is in crew/tests",
+    "context_chars": 54,
+    "paths": [
+      "crates/atlas-host/src/crew"
+    ],
     "code": "crew.delegation.hold",
     "reason": "no delegation rule names this pair: the owner approves each delegation"
   },

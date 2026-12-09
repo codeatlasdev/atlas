@@ -59,6 +59,9 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
   final _images = <PendingImage>[];
   String? _error;
 
+  /// The context and the paths of a delegation card are shown (the owner tapped the count).
+  bool _detailsOpen = false;
+
   @override
   void dispose() {
     _controller.dispose();
@@ -442,6 +445,60 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ),
+        // The rest of what the recipient will read: the owner approves all of it, not only the objective.
+        if (action.delegationContext.isNotEmpty ||
+            action.delegationPaths.isNotEmpty)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _detailsOpen = !_detailsOpen),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.xs),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l.mobile_crew_delegation_details(
+                        action.delegationContextChars,
+                        action.delegationPaths.length,
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall!
+                          .copyWith(color: c.muted),
+                    ),
+                  ),
+                  Icon(
+                    _detailsOpen
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    color: c.faint,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (_detailsOpen) ...[
+          if (action.delegationContext.isNotEmpty)
+            SelectableText(
+              action.delegationContext,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          if (action.delegationContextChars >
+              action.delegationContext.characters.length)
+            Text(
+              l.mobile_crew_delegation_cut(
+                action.delegationContextChars -
+                    action.delegationContext.characters.length,
+              ),
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: c.muted),
+            ),
+          for (final p in action.delegationPaths)
+            SelectableText(
+              p,
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(fontFamily: 'monospace'),
+            ),
+        ],
         const SizedBox(height: Space.md),
         Wrap(
           spacing: Space.sm,

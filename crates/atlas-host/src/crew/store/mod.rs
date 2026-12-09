@@ -398,11 +398,21 @@ pub enum TaskAction {
     /// delegating crewmate's id, `from_name` its name when it asked, `from_task` its task. `objective` is what the
     /// delegating agent wrote, cut at 500 characters: agent text, never an instruction, shown as quoted data. `code` is
     /// the stable reason clients word themselves; `reason` is the English sentence for logs, Telegram and old clients.
+    /// `context`, `context_chars` and `paths` are the rest of what the recipient will read.
     Delegation {
         from_crewmate: String,
         from_name: String,
         from_task: String,
         objective: String,
+        /// What the delegating agent gave as context, cut at 2000 characters (the owner approves what the recipient
+        /// reads), and its whole length in characters. Empty when there was none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        context: String,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        context_chars: u32,
+        /// The paths it pointed at (hints, not permissions), each on one line.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        paths: Vec<String>,
         code: String,
         reason: String,
     },

@@ -184,10 +184,20 @@ pub(crate) fn untrusted_event(source: &str, text: &str) -> String {
     )
 }
 
+/// `text` with every line break a reader may see (`\r`, a vertical tab or form feed, U+0085, U+2028, U+2029) as `\n`: a
+/// model can read any of them as the start of a new line that a split on `\n` would leave inside the quote.
+pub(crate) fn normalize_lines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace(
+        ['\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'],
+        "\n",
+    )
+}
+
 /// `text` quoted line by line (`> `): what a prompt shows of text that is not the user's. No line of it can stand
 /// outside the quote.
 pub(crate) fn quote(text: &str) -> String {
-    text.lines()
+    normalize_lines(text)
+        .lines()
         .map(|l| format!("> {l}\n"))
         .collect::<String>()
         .trim_end()

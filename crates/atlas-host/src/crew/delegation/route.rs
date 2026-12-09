@@ -198,6 +198,14 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
             from_name: from.name.clone(),
             from_task: parent.id.clone(),
             objective: text::card_objective(&objective),
+            context: context
+                .as_deref()
+                .map(text::card_context)
+                .unwrap_or_default(),
+            context_chars: context
+                .as_deref()
+                .map_or(0, |c| u32::try_from(c.chars().count()).unwrap_or(u32::MAX)),
+            paths: paths.iter().map(|p| text::card_line(p)).collect(),
             code: super::CODE_HOLD.to_string(),
             reason: decision.reason.clone(),
         });

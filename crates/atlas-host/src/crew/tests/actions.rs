@@ -139,6 +139,9 @@ fn task_action_fixture_is_real_payload() {
             from_name: "Builder".to_string(),
             from_task: "task-builder".to_string(),
             objective: crate::crew::delegation::text::card_objective("review PR 7"),
+            context: "the branch is feat/x; the failing test is in crew/tests".to_string(),
+            context_chars: 54,
+            paths: vec!["crates/atlas-host/src/crew".to_string()],
             code: crate::crew::delegation::CODE_HOLD.to_string(),
             reason: "no delegation rule names this pair: the owner approves each delegation"
                 .to_string(),

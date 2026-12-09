@@ -435,7 +435,7 @@ async fn a_restart_that_finds_the_events_file_full_starts_a_new_generation() {
         [last_stored + 1, last_stored + 2, last_stored + 3]
     );
     assert!(
-        last_stored + 1 <= held,
+        last_stored < held,
         "the numbers went back: that is what a client ignores"
     );
     let generation = after[0]["gen"].as_u64().expect("a new generation says so");

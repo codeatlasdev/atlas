@@ -19,7 +19,6 @@
 	"crew_agui_engine_url": "Agent address",
 	"crew_agui_engine_use": "Use a remote AG-UI agent",
 	"crew_agui_engine_use_hint": "Switches this crewmate's engine to an AG-UI agent (LangGraph, Mastra, ...) that you run.",
-	"crew_agui_token_all_crewmates": "All crewmates",
 	"crew_agui_token_create": "Create token",
 	"crew_agui_token_name": "Name",
 	"crew_agui_token_never_used": "Never used",

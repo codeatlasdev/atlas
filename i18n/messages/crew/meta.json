@@ -19,7 +19,6 @@
 	"crew_agui_engine_url": "Label of the URL field of a remote AG-UI agent",
 	"crew_agui_engine_use": "Button that makes a crewmate run on a remote AG-UI agent",
 	"crew_agui_engine_use_hint": "Hint of the button that switches a crewmate to a remote AG-UI agent",
-	"crew_agui_token_all_crewmates": "Option of the crewmate picker of an AG-UI token",
 	"crew_agui_token_create": "Button that creates an AG-UI token",
 	"crew_agui_token_name": "Label of the name field of a new AG-UI token",
 	"crew_agui_token_never_used": "Shown for an AG-UI token that no client has used",

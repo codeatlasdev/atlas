@@ -19,7 +19,6 @@
 	"crew_agui_engine_url": "Endereço do agente",
 	"crew_agui_engine_use": "Usar um agente AG-UI remoto",
 	"crew_agui_engine_use_hint": "Troca o engine deste crewmate por um agente AG-UI (LangGraph, Mastra, ...) que você executa.",
-	"crew_agui_token_all_crewmates": "Todos os crewmates",
 	"crew_agui_token_create": "Criar token",
 	"crew_agui_token_name": "Nome",
 	"crew_agui_token_never_used": "Nunca usado",

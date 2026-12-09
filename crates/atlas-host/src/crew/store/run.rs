@@ -28,6 +28,31 @@ pub struct Run {
     /// checked before each further turn and charged to the parent's day as the task spends it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<Budget>,
+    /// A delegated task's copy of what bound its ancestors when it was made (`crew::delegation::lineage`): it is bound by
+    /// this, not by what the ancestors' records and files say later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherited: Option<Inherited>,
+}
+
+/// The restrictions a delegated task inherits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Inherited {
+    /// The narrowest permission mode of the lineage (the crew's `allow_bypass` applied).
+    pub(crate) mode: super::Mode,
+    /// The `deny` and `hold` rules of each ancestor's files, nearest last, with the origin and engine they were judged for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) levels: Vec<Level>,
+    /// Set when an ancestor's files could not be read: every call waits for a person, and the mode is `ask`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) unreadable: Option<String>,
+}
+
+/// One ancestor's rules.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Level {
+    pub(crate) origin: crate::crew::policy::Origin,
+    pub(crate) engine: String,
+    pub(crate) rules: Vec<crate::crew::policy::Rule>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -53,6 +78,7 @@ impl Run {
             taint: parent_task.taint(),
             waiting_on: None,
             budget: None,
+            inherited: None,
         }
     }
 }

@@ -1395,3 +1395,53 @@ async fn a_secret_of_the_author_never_reaches_the_other_crewmate_in_a_reply_a_st
         "{chain_prompt}"
     );
 }
+
+// F9. What binds the child is what bound its parent when the child was made: it does not depend on the parent's task
+// still being in the log, on its crewmate still existing, or on the owner's file as it is later. And a delegated task
+// whose lineage cannot be read is held, not run as if it had none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_keeps_the_restrictions_of_its_parent_as_they_were_when_it_was_made_and_fails_closed_without_them()
+ {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Builder", "ask").await,
+        r.crewmate("Reviewer", "bypass").await,
+    );
+    r.allow(&[(&a, &b)]).await;
+    deny_deploy_for(&r, &a).await;
+    let parent = r.running(&a, |_| {});
+    let told = r
+        .tool(
+            &a,
+            &parent,
+            "delegate",
+            json!({"to": &b, "objective": "ship"}),
+        )
+        .await
+        .unwrap();
+    let child = told["task"].as_str().unwrap().to_string();
+
+    // The owner clears the parent's file and the parent's crewmate goes away: the child is bound all the same.
+    r.client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crewmate", "id": &a, "rules": []}),
+        )
+        .await
+        .unwrap();
+    r.client
+        .call("crewmate_delete", json!({"id": &a}))
+        .await
+        .unwrap();
+    let denied = r.decided(&b, &child, "bun run deploy").await;
+    assert_eq!(denied["behavior"], "deny", "{denied}");
+    // Its mode was the parent's (ask), not its own (bypass): an unlisted command waits for a person.
+    r.held(&b, &child, "ls").await;
+
+    // A delegated task that has no lineage record (what an older hostd or a damaged log leaves) is not run as if nothing
+    // bound it.
+    let orphan = r.running(&b, |t| {
+        t.source = crate::crew::delegation::SOURCE.to_string()
+    });
+    r.held(&b, &orphan, "ls").await;
+}

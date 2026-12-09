@@ -144,8 +144,23 @@ pub(crate) struct Hit {
     pub scope: &'static str,
 }
 
+/// The rule of `rules` that decides `call` for a task of `origin` on `engine`, as a hit of the parent (a delegation's
+/// inherited restrictions). A rule that cannot be compiled holds the call.
+pub(crate) fn verdict_over(
+    rules: &[Rule],
+    origin: Origin,
+    engine: &str,
+    call: &Call,
+) -> Option<Hit> {
+    let ctx = matching::Context { origin, engine };
+    match matching::best(rules.iter().map(|r| ("parent", r)), &ctx, call) {
+        Ok(found) => found.map(|(scope, r)| Hit::of(scope, r)),
+        Err(e) => Some(Hit::unreadable(&[e])),
+    }
+}
+
 impl Hit {
-    fn of(scope: &'static str, r: &Rule) -> Self {
+    pub(crate) fn of(scope: &'static str, r: &Rule) -> Self {
         Self {
             id: r.id.clone(),
             label: r.label.clone(),
@@ -159,7 +174,7 @@ impl Hit {
         }
     }
 
-    fn unreadable(why: &[String]) -> Self {
+    pub(crate) fn unreadable(why: &[String]) -> Self {
         Self {
             id: "policy.unreadable".into(),
             label: "A policy file cannot be read".into(),
@@ -424,6 +439,24 @@ impl PolicyStore {
             engine: who.engine,
         };
         matching::labelled(rules, &ctx, call).ok().flatten()
+    }
+
+    /// The `deny` and `hold` rules that bind a call of `who` beyond the shipped defaults: the crew's, the project's and the
+    /// crewmate's files and the repository's own. A delegation copies them into the child (`run.inherited`), so what binds
+    /// it is what bound its parent when it was made. `Err`: a file cannot be used, and the copy would be missing rules.
+    pub(crate) fn restrictions(&self, who: &Who) -> Result<Vec<Rule>, String> {
+        let (files, broken) = self.files_for(who);
+        if !broken.is_empty() {
+            return Err(broken.join("; "));
+        }
+        let repo = who.task.and_then(|t| self.repo.lock().get(t).cloned());
+        Ok(files
+            .iter()
+            .flat_map(|(_, f)| f.rules.iter())
+            .chain(repo.iter().flat_map(|rules| rules.iter()))
+            .filter(|r| r.effect != Effect::Allow)
+            .cloned()
+            .collect())
     }
 
     /// The rule that decides `call`, if one does: see the module docs. `None`: no rule has a say, and the

@@ -399,6 +399,7 @@ async fn a_restart_keeps_the_run_record_of_a_task_and_drops_what_it_waited_on() 
         taint: Some(Taint::no_auto("github")),
         waiting_on: Some(WaitingOn::approval("gone01")),
         budget: None,
+        inherited: None,
     };
     let store = CrewStore::new(&dir);
     let mut t = crate::crew::store::Task::new("trigger", "do it");

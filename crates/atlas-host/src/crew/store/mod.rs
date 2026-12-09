@@ -20,7 +20,7 @@ mod origin;
 pub(crate) mod receipts;
 pub(crate) mod run;
 mod trigger_gate;
-pub use run::{Run, Taint, WaitKind, WaitingOn};
+pub use run::{Inherited, Level, Run, Taint, WaitKind, WaitingOn};
 pub use trigger_gate::{Gate, Missed};
 mod status;
 mod tasklog;

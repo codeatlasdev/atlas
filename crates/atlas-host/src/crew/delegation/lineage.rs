@@ -4,10 +4,15 @@
 //! [`MAX_DEPTH`](super::MAX_DEPTH) levels, and only through `delegation` tasks: a chain trigger starts an automation the
 //! owner configured, which is not bound by the task that triggered it).
 //!
-//! * **Policy rules.** A call of the child is judged by the child's own rules and by each ancestor's, as that ancestor's
-//!   own task would have been (its origin, engine, project and crewmate files). A `deny` or `hold` of an ancestor binds
-//!   the child: "a command the parent's policy denies is denied in the child too". An `allow` of an ancestor grants the
-//!   child nothing: the child is allowed only by what its own files say. The most restrictive of all of them wins, the
+//! What binds it is a **copy** made when the child is made (`run.inherited`, [`snapshot`]): its ancestors' restrictions as
+//! they were then, kept with the task. The parent's task ending, its crewmate being deleted, the repository's rules of the
+//! parent's task being forgotten or the owner editing a file later do not loosen it. A delegated task with no such copy,
+//! or whose ancestors' files could not be read, asks for every call.
+//!
+//! * **Policy rules.** A call of the child is judged by the child's own rules and by the `deny` and `hold` rules of each
+//!   ancestor's files (crew, project, crewmate, and the repository's own), judged for the origin and engine of that
+//!   ancestor's task. "A command the parent's policy denies is denied in the child too". An `allow` of an ancestor grants
+//!   the child nothing: the child is allowed only by what its own files say. The most restrictive of all of them wins, the
 //!   child's own on a tie. A hit that came from an ancestor says so (`scope: "parent"`).
 //! * **Mode.** The child runs in the narrowest permission mode of the lineage: a crewmate in `bypass` that works for one in
 //!   `ask` asks.
@@ -16,75 +21,11 @@
 //! Egress is not here: it is per crewmate user (A4), and a child runs as its own user.
 
 use crate::crew::approval::{self, Call};
-use crate::crew::policy::Hit;
-use crate::crew::store::{Crewmate, Mode, Task};
+use crate::crew::policy::{self, Hit};
+use crate::crew::store::{Crewmate, Inherited, Level, Mode, Task};
 use crate::server::Hub;
 
 use super::SOURCE;
-
-/// The most levels walked: the depth limit, plus one for a record that says more than it can.
-const MAX_LEVELS: usize = super::MAX_DEPTH as usize + 1;
-
-/// The crewmates and tasks `task` was delegated down from, nearest first. Empty for a task that is not a delegation, and
-/// for one whose parent the log no longer has.
-pub(crate) fn ancestors(hub: &Hub, task: &Task) -> Vec<(Crewmate, Task)> {
-    let mut out = vec![];
-    let mut cur = task.clone();
-    while out.len() < MAX_LEVELS && cur.source == SOURCE {
-        let Some(p) = cur.run.parent.clone() else {
-            break;
-        };
-        let (Ok(crewmate), Some(parent)) = (
-            hub.crew.store.load_crewmate(&p.crewmate),
-            hub.crew.store.task(&p.crewmate, &p.task),
-        ) else {
-            break;
-        };
-        // A record that loops on itself is walked once.
-        if out
-            .iter()
-            .any(|(_, t): &(Crewmate, Task)| t.id == parent.id)
-            || parent.id == task.id
-        {
-            break;
-        }
-        cur = parent.clone();
-        out.push((crewmate, parent));
-    }
-    out
-}
-
-/// `own`, the rule that decides the call under the child's own files, made at most as permissive as what its ancestors'
-/// `deny` and `hold` rules say of the same call.
-pub(crate) fn restrict(
-    hub: &Hub,
-    own: Option<Hit>,
-    task: Option<&Task>,
-    call: &Call,
-) -> Option<Hit> {
-    let Some(task) = task.filter(|t| t.source == SOURCE) else {
-        return own;
-    };
-    let mut best = own;
-    for (crewmate, parent) in ancestors(hub, task) {
-        let project = approval::project_key_of(&crewmate);
-        let hit = hub.crew.policy.verdict(
-            &approval::who_of(&crewmate, Some(&parent), project.as_deref()),
-            call,
-        );
-        let Some(mut hit) = hit.filter(|h| h.effect != crate::crew::policy::Effect::Allow) else {
-            continue;
-        };
-        if best
-            .as_ref()
-            .is_none_or(|b| hit.effect.rank() > b.effect.rank())
-        {
-            hit.scope = "parent";
-            best = Some(hit);
-        }
-    }
-    best
-}
 
 fn rank(mode: Mode) -> u8 {
     match mode {
@@ -94,17 +35,99 @@ fn rank(mode: Mode) -> u8 {
     }
 }
 
-/// `mode` (the child's own, with the crew's `allow_bypass` already applied) narrowed by every ancestor's current mode.
-pub(crate) fn narrow_mode(hub: &Hub, mode: Mode, task: Option<&Task>) -> Mode {
+fn narrower(a: Mode, b: Mode) -> Mode {
+    if rank(b) < rank(a) { b } else { a }
+}
+
+/// What a task delegated by `parent` (a task of `from`) inherits, as of now: the restrictions its ancestors already had,
+/// plus `from`'s own. The child keeps this copy (`run.inherited`) and is bound by it for as long as it lives; nothing
+/// that happens to the parent's task, the parent's crewmate or the owner's files afterwards loosens it. An ancestor
+/// whose files cannot be read is not skipped: the child asks for every call (`unreadable`).
+pub(crate) fn snapshot(hub: &Hub, from: &Crewmate, parent: &Task) -> Inherited {
+    let mut inherited = match (&parent.run.inherited, parent.source == SOURCE) {
+        (Some(i), _) => i.clone(),
+        (None, true) => unreadable("the task that delegated this has no record of what bound it"),
+        (None, false) => Inherited {
+            mode: Mode::Bypass,
+            levels: vec![],
+            unreadable: None,
+        },
+    };
+    let allow_bypass = hub.crew.store.load_crew_settings().allow_bypass;
+    inherited.mode = narrower(
+        inherited.mode,
+        match from.mode {
+            Mode::Bypass if !allow_bypass => Mode::Ask,
+            m => m,
+        },
+    );
+    let project = approval::project_key_of(from);
+    let who = approval::who_of(from, Some(parent), project.as_deref());
+    match hub.crew.policy.restrictions(&who) {
+        Ok(rules) if rules.is_empty() => {}
+        Ok(rules) => inherited.levels.push(Level {
+            origin: parent.origin(),
+            engine: who.engine.to_string(),
+            rules,
+        }),
+        Err(why) => {
+            inherited.unreadable = Some(why);
+            inherited.mode = Mode::Ask;
+        }
+    }
+    inherited
+}
+
+fn unreadable(why: &str) -> Inherited {
+    Inherited {
+        mode: Mode::Ask,
+        levels: vec![],
+        unreadable: Some(why.to_string()),
+    }
+}
+
+/// `own`, the rule that decides the call under the child's own files, made at most as permissive as what its ancestors'
+/// `deny` and `hold` rules said of the same call when the child was made. A delegated task with no record of them is
+/// held on every call.
+pub(crate) fn restrict(own: Option<Hit>, task: Option<&Task>, call: &Call) -> Option<Hit> {
+    let Some(task) = task.filter(|t| t.source == SOURCE) else {
+        return own;
+    };
+    let missing = unreadable("this delegated task has no record of what bound it");
+    let inherited = task.run.inherited.as_ref().unwrap_or(&missing);
+    let mut best = own;
+    let found = inherited
+        .unreadable
+        .iter()
+        .map(|why| Hit::unreadable(std::slice::from_ref(why)))
+        .chain(
+            inherited
+                .levels
+                .iter()
+                .filter_map(|l| policy::verdict_over(&l.rules, l.origin, &l.engine, call)),
+        );
+    for mut hit in found {
+        if best
+            .as_ref()
+            .is_none_or(|b| hit.effect.rank() > b.effect.rank())
+        {
+            if hit.scope != "policy" {
+                hit.scope = "parent";
+            }
+            best = Some(hit);
+        }
+    }
+    best
+}
+
+/// `mode` (the child's own, with the crew's `allow_bypass` already applied) narrowed by the lineage's, as it was when the
+/// child was made. `ask` for a delegated task with no record of it.
+pub(crate) fn narrow_mode(mode: Mode, task: Option<&Task>) -> Mode {
     let Some(task) = task.filter(|t| t.source == SOURCE) else {
         return mode;
     };
-    let allow_bypass = hub.crew.store.load_crew_settings().allow_bypass;
-    ancestors(hub, task)
-        .into_iter()
-        .map(|(c, _)| match c.mode {
-            Mode::Bypass if !allow_bypass => Mode::Ask,
-            m => m,
-        })
-        .fold(mode, |a, b| if rank(b) < rank(a) { b } else { a })
+    narrower(
+        mode,
+        task.run.inherited.as_ref().map_or(Mode::Ask, |i| i.mode),
+    )
 }

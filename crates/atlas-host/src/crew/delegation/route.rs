@@ -161,6 +161,7 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
     child.no_auto = tainted;
     child.run = Run {
         budget: carve.clone(),
+        inherited: Some(super::lineage::snapshot(hub, from, parent)),
         ..Run::derived_from(&from.id, parent)
     };
     child.chain = chain;

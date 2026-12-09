@@ -751,7 +751,7 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         m => m,
     };
     // A delegated task never runs in a wider mode than the crewmates that handed it down (`crew::delegation::lineage`).
-    let mode = super::delegation::lineage::narrow_mode(hub, mode, task.as_ref());
+    let mode = super::delegation::lineage::narrow_mode(mode, task.as_ref());
     let call = Call {
         tool: payload["tool_name"].as_str().unwrap_or_default(),
         input: &payload["tool_input"],
@@ -766,7 +766,7 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
             .policy
             .verdict(&who_of(c, task.as_ref(), project.as_deref()), &call);
         // The deny and hold rules of every crewmate that delegated this task bind it too.
-        super::delegation::lineage::restrict(hub, own, task.as_ref(), &call)
+        super::delegation::lineage::restrict(own, task.as_ref(), &call)
     };
     let ttl_s = hub.crew.policy.grant_ttl().as_secs();
     classify_under(policy, mode, &call, |key| {

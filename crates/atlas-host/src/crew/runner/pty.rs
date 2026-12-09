@@ -206,7 +206,7 @@ async fn run_pty_inner(
         crate::crew::approval::prelude(hub, &crewmate.id, pane_key)
     );
     // The bypass flags of an agent that cannot ask follow the narrowest mode of the lineage a delegated task came down.
-    let mode = crate::crew::delegation::lineage::narrow_mode(hub, crewmate.mode, Some(&*task));
+    let mode = crate::crew::delegation::lineage::narrow_mode(crewmate.mode, Some(&*task));
     // In tests a fake binary can be injected; production always uses the agent def.
     #[cfg(test)]
     let argv = match TEST_AGENT_BIN.get().filter(|_| ctx.isolated().is_none()) {

@@ -24,6 +24,7 @@ fn full_run() -> Run {
             wall_minutes: Some(30),
             usd: Some(1.5),
         }),
+        inherited: None,
     }
 }
 

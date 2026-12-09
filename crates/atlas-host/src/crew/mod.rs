@@ -50,6 +50,8 @@ pub(crate) mod events;
 pub(crate) mod github;
 pub(crate) mod gitrun;
 pub(crate) mod handlers;
+#[cfg(unix)]
+pub(crate) mod heavy_guard;
 pub(crate) mod journal;
 pub(crate) mod leftovers;
 pub(crate) use handlers::groups;

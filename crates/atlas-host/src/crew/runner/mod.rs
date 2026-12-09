@@ -422,6 +422,17 @@ pub(crate) fn limits_changed(hub: &Hub, crewmate_id: &str) {
     }
 }
 
+/// The tasks of `crewmate_id` that run now, oldest first.
+pub(crate) fn running_of(hub: &Hub, crewmate_id: &str) -> Vec<String> {
+    hub.crew
+        .runners
+        .0
+        .lock()
+        .get(crewmate_id)
+        .map(|r| r.running.clone())
+        .unwrap_or_default()
+}
+
 /// Whether `task_id` ran while another task of its crewmate did; forgets the record.
 fn take_overlap(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
     let mut map = hub.crew.runners.0.lock();

@@ -88,6 +88,10 @@ fn stop(hub: &Hub, crewmate_id: &str, task_id: &str, minutes: u32, used_s: u64) 
         }),
     );
     crate::crew::runner::kill_running(hub, crewmate_id, task_id);
+    // A job of the task that left its session (or never used `atlas run --heavy`) still holds a slot of the machine's queue:
+    // it ends with the task's time (`heavy_guard`, #710).
+    #[cfg(unix)]
+    crate::crew::heavy_guard::end_for_task(hub, crewmate_id);
 }
 
 /// The sentence a task stopped by the wall limit ends with, in the server's language (the stable name is

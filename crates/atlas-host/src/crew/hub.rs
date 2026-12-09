@@ -230,6 +230,9 @@ impl CrewHub {
             .set_interrupted(super::approval_records::sweep_at_start(self));
         audit::observe(hub.clone());
         super::egress::start(hub.clone());
+        // No crewmate holds a slot of the machine's heavy queue past its limit (#710).
+        #[cfg(all(unix, not(test)))]
+        super::heavy_guard::start(hub.clone());
         // A server with isolation holds the capture proxy's ports for as long as hostd runs: no crewmate can bind one
         // (tests run many hostds in one machine and bind on demand instead).
         #[cfg(all(unix, not(test)))]

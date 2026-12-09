@@ -518,3 +518,83 @@ fn slots_come_from_the_env_then_the_config_file_then_half_the_cores() {
     assert_eq!(status_slots(Some("5")), 5, "the environment wins");
     assert_eq!(status_slots(Some("0")), 3, "an invalid value is ignored");
 }
+
+// A crew server's agent starts a job with the end of its task and a hold in its environment (#710): the runner stops the job
+// when the earlier passes (exit 124, the sentence), the slot goes to the next waiter, and a job whose task is already over
+// never starts. A person's own run has neither variable and is never limited.
+#[test]
+fn a_job_with_a_hold_is_stopped_when_it_passes_and_the_slot_frees_for_the_next() {
+    let f = fixture();
+    let marker = f._tmp.path().join("second-ran");
+    let started = std::time::Instant::now();
+    let held = run(&f.dir, 1, "holder", "sleep 30")
+        .env(atlas_core::heavy::ENV_MAX_RUN, "1")
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Queued behind it: it starts as soon as the first one is stopped.
+    wait_for("the holder to run", HANG, || {
+        (labels(&status(&f.dir, 1)["running"]) == ["holder"]).then_some(())
+    });
+    let second = run(&f.dir, 1, "next", &format!("touch {}", marker.display()))
+        .output()
+        .unwrap();
+    let first = held.wait_with_output().unwrap();
+    assert_eq!(first.status.code(), Some(124), "{first:?}");
+    assert!(
+        String::from_utf8_lossy(&first.stderr).contains("holder held a slot"),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert!(started.elapsed() < Duration::from_secs(20), "the job was not stopped at its hold");
+    assert!(second.status.success(), "{second:?}");
+    assert!(marker.exists(), "the slot did not go to the next job");
+}
+
+#[test]
+fn a_job_whose_task_is_already_over_never_starts() {
+    let f = fixture();
+    let marker = f._tmp.path().join("ran");
+    let out = run(&f.dir, 1, "late", &format!("touch {}", marker.display()))
+        .env(atlas_core::heavy::ENV_DEADLINE, "1")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(124), "{out:?}");
+    assert!(!marker.exists(), "a job past its deadline ran");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("did not start"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn a_job_ends_at_its_deadline_when_that_comes_before_its_hold() {
+    let f = fixture();
+    let soon = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 2;
+    let started = std::time::Instant::now();
+    let out = run(&f.dir, 1, "task-bound", "sleep 30")
+        .env(atlas_core::heavy::ENV_DEADLINE, soon.to_string())
+        .env(atlas_core::heavy::ENV_MAX_RUN, "3600")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(124), "{out:?}");
+    assert!(started.elapsed() < Duration::from_secs(20));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("time of the task"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn a_run_with_neither_variable_is_never_limited() {
+    let f = fixture();
+    let out = run(&f.dir, 1, "person", "sleep 2; exit 7").output().unwrap();
+    assert_eq!(out.status.code(), Some(7), "{out:?}");
+}
+

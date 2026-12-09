@@ -636,3 +636,54 @@ impl McpServer {
         } } })
     }
 }
+
+#[cfg(test)]
+mod mcp_tests {
+    use super::*;
+
+    fn atlas() -> McpServer {
+        McpServer {
+            name: "atlas".into(),
+            command: "/usr/bin/atlas".into(),
+            args: vec!["mcp".into(), "--crewmate".into(), "c1".into()],
+            env: BTreeMap::from([("ATLAS_CREWMATE_ID".to_string(), "c1".to_string())]),
+        }
+    }
+
+    fn linear() -> McpServer {
+        McpServer {
+            name: "my-lin".into(),
+            command: "python3".into(),
+            args: vec!["srv.py".into()],
+            env: BTreeMap::from([("TEAM".to_string(), "ATL".to_string())]),
+        }
+    }
+
+    // A crewmate with no registry is rendered as before: what an older hostd wrote, byte for byte.
+    #[test]
+    fn with_no_external_server_the_config_is_what_it_always_was() {
+        assert_eq!(
+            claude_json(&[atlas()]).to_string(),
+            r#"{"mcpServers":{"atlas":{"args":["mcp","--crewmate","c1"],"command":"/usr/bin/atlas","env":{"ATLAS_CREWMATE_ID":"c1"}}}}"#
+        );
+        assert_eq!(
+            omp_json(&[atlas()]).to_string(),
+            r#"{"mcpServers":{"atlas":{"args":["mcp","--crewmate","c1"],"command":"/usr/bin/atlas","env":{"ATLAS_CREWMATE_ID":"c1"},"type":"stdio"}}}"#
+        );
+        assert_eq!(
+            atlas().codex_overrides().iter().filter(|a| a.starts_with("mcp_servers.atlas.")).count(),
+            4
+        );
+    }
+
+    #[test]
+    fn an_external_server_is_one_more_entry_under_its_own_name() {
+        let both = [atlas(), linear()];
+        let claude = claude_json(&both);
+        assert_eq!(claude["mcpServers"]["my-lin"]["command"], "python3");
+        assert_eq!(claude["mcpServers"]["atlas"]["command"], "/usr/bin/atlas");
+        let omp = omp_json(&both);
+        assert_eq!(omp["mcpServers"]["my-lin"]["type"], "stdio");
+        assert_eq!(omp["mcpServers"]["my-lin"]["env"]["TEAM"], "ATL");
+    }
+}

@@ -1,0 +1,500 @@
+//! The capability registry (R7, #704) through a real hostd: an owner-added MCP server is reachable, one nobody
+//! registered or granted is refused in every mode, a revoked tool of hostd's own server is refused at its route, the
+//! owner alone writes the registry, and a result of an external tool taints the task. Calls cross the real MCP
+//! `approve` tool of claude; the owner's commands go in as the clients send them.
+
+use serde_json::{Value, json};
+
+use super::permissions::{Rig, code_of, rig};
+use crate::HostClient;
+use crate::crew::store::{CrewStore, Task};
+
+fn store_task(rig: &Rig, id: &str, started_by: Option<&str>) {
+    let mut v = serde_json::to_value(Task::new("test", "do it")).unwrap();
+    v["id"] = json!(id);
+    if let Some(origin) = started_by {
+        v["started_by"] = json!(origin);
+    }
+    let task: Task = serde_json::from_value(v).unwrap();
+    CrewStore::new(&rig.dir)
+        .append_task(&rig.id, &task)
+        .unwrap();
+}
+
+fn server(name: &str, tools: Value, trusted: bool) -> Value {
+    json!({"version": 1, "name": name, "label": name, "transport": "stdio",
+           "command": "python3", "args": ["srv.py"], "tools": tools, "trusted_output": trusted})
+}
+
+async fn add_server(rig: &Rig, name: &str, tools: Value, trusted: bool) {
+    rig.client
+        .call(
+            "capability_server_set",
+            json!({"definition": server(name, tools, trusted)}),
+        )
+        .await
+        .unwrap();
+}
+
+async fn grant(rig: &Rig, entries: Value) -> anyhow::Result<Value> {
+    rig.client
+        .call(
+            "crewmate_capability_set",
+            json!({"id": rig.id, "set": entries}),
+        )
+        .await
+}
+
+fn allow(id: &str, server: &str) -> Value {
+    json!({"id": id, "effect": "allow", "server": server})
+}
+
+async fn tool(rig: &Rig, name: &str) -> Result<Value, String> {
+    crate::crew::mcp::call_for_test(&rig.dir, &rig.id, &rig.pane("t1"), name, json!({})).await
+}
+
+fn task_of(rig: &Rig, id: &str) -> Task {
+    CrewStore::new(&rig.dir).task(&rig.id, id).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_owner_added_server_is_reachable_once_granted_and_refused_before() {
+    let rig = rig("claude", "bypass").await;
+    store_task(&rig, "t1", None);
+    add_server(&rig, "my-lin", json!({"get_issue": {"class": "read"}}), true).await;
+
+    // Registered and not granted: refused, in bypass, with the reason the agent reads.
+    let reply = rig.decided("t1", "mcp__my-lin__get_issue", json!({})).await;
+    assert_eq!(reply["behavior"], "deny", "{reply}");
+    assert!(
+        reply["message"]
+            .as_str()
+            .unwrap()
+            .contains("capability.not-granted"),
+        "{reply}"
+    );
+
+    grant(&rig, json!([allow("a", "my-lin")])).await.unwrap();
+    assert_eq!(
+        rig.decided("t1", "mcp__my-lin__get_issue", json!({})).await,
+        json!({"behavior": "allow"})
+    );
+    // A tool of another server is still not granted.
+    store_task(&rig, "t2", None);
+    add_server(&rig, "other", json!({}), true).await;
+    let reply = rig.decided("t2", "mcp__other__x", json!({})).await;
+    assert_eq!(reply["behavior"], "deny", "{reply}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_nobody_registered_is_denied_in_every_mode_whatever_a_policy_allows() {
+    for mode in ["ask", "edits", "bypass"] {
+        let rig = rig("claude", mode).await;
+        store_task(&rig, "t1", None);
+        rig.client
+            .call(
+                "crew_policy_set",
+                json!({"scope": "crew", "rules": [{"id": "allow-all-mcp", "match": {"tool": "mcp__*"}, "effect": "allow"}]}),
+            )
+            .await
+            .unwrap();
+        for name in ["mcp__ghost__x", "mcp__nothing", "mcp____x"] {
+            let reply = rig.decided("t1", name, json!({})).await;
+            assert_eq!(reply["behavior"], "deny", "{mode} {name}: {reply}");
+            assert!(
+                reply["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("capability.unregistered"),
+                "{mode} {name}: {reply}"
+            );
+        }
+        let denied: Vec<Value> = rig
+            .audit("approval_decision")
+            .await
+            .into_iter()
+            .filter(|d| d["rule"] == "capability.unregistered")
+            .collect();
+        assert_eq!(denied.len(), 3, "{denied:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unattended_task_waits_for_a_person_before_an_external_call_and_a_read_tool_runs() {
+    let rig = rig("claude", "bypass").await;
+    add_server(&rig, "my-lin", json!({"get_issue": {"class": "read"}}), true).await;
+    grant(&rig, json!([allow("a", "my-lin")])).await.unwrap();
+    for origin in ["automatic", "delegated", "stranger"] {
+        let task = format!("t-{origin}");
+        store_task(&rig, &task, Some(origin));
+        assert_eq!(
+            rig.decided(&task, "mcp__my-lin__get_issue", json!({})).await,
+            json!({"behavior": "allow"}),
+            "{origin}: the owner said it does not act outside"
+        );
+        let (call, ev) = rig
+            .held(&task, "mcp__my-lin__create_issue", json!({}))
+            .await;
+        assert_eq!(ev["rule"]["id"], "capability.external-hold", "{origin} {ev}");
+        rig.answer(&ev, false, None, Some("no")).await;
+        assert_eq!(call.await.unwrap()["behavior"], "deny");
+    }
+    // The owner's own task follows its mode: bypass runs it.
+    store_task(&rig, "t-own", None);
+    assert_eq!(
+        rig.decided("t-own", "mcp__my-lin__create_issue", json!({})).await,
+        json!({"behavior": "allow"})
+    );
+    // A policy `allow` does not lift the hold.
+    rig.client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crew", "rules": [{"id": "allow-lin", "match": {"tool": "mcp__my-lin__*"}, "effect": "allow"}]}),
+        )
+        .await
+        .unwrap();
+    let (call, ev) = rig
+        .held("t-automatic", "mcp__my-lin__create_issue", json!({"x": 1}))
+        .await;
+    assert_eq!(ev["rule"]["id"], "capability.external-hold", "{ev}");
+    rig.answer(&ev, false, None, None).await;
+    let _ = call.await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deny_at_the_crew_cannot_be_lifted_by_the_crewmates_own_grant() {
+    let rig = rig("claude", "bypass").await;
+    store_task(&rig, "t1", None);
+    add_server(&rig, "my-lin", json!({}), true).await;
+    rig.client
+        .call(
+            "capability_set",
+            json!({"scope": "crew", "set": [{"id": "no-lin", "effect": "deny", "server": "my-lin", "reason": "not this quarter"}]}),
+        )
+        .await
+        .unwrap();
+    grant(&rig, json!([allow("a", "my-lin")])).await.unwrap();
+    let reply = rig.decided("t1", "mcp__my-lin__x", json!({})).await;
+    assert_eq!(reply["behavior"], "deny", "{reply}");
+    let text = reply["message"].as_str().unwrap();
+    assert!(text.contains("crew") && text.contains("not this quarter"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revoked_tool_is_refused_at_its_route_and_not_offered() {
+    let rig = rig("claude", "bypass").await;
+    store_task(&rig, "t1", None);
+    // Not revoked: the route answers (it fails for another reason, the task has no UI work), never with the code.
+    let before = tool(&rig, "set_ui").await;
+    assert!(
+        !format!("{before:?}").contains("crew.capability"),
+        "{before:?}"
+    );
+    grant(
+        &rig,
+        json!([{"id": "no-ui", "effect": "deny", "tools": ["set_ui", "capture"], "reason": "no browsers here"}]),
+    )
+    .await
+    .unwrap();
+    for t in ["set_ui", "capture"] {
+        let err = tool(&rig, t).await.unwrap_err();
+        assert!(err.contains("no browsers here"), "{t}: {err}");
+    }
+    let denied = rig.audit("capability_denied").await;
+    assert_eq!(denied.len(), 2, "{denied:?}");
+    assert_eq!(denied[0]["code"], "revoked");
+    // What the crewmate is told it has.
+    let mine: Value = serde_json::from_str(
+        tool(&rig, "my_capabilities").await.unwrap()["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let names: Vec<&str> = mine["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(!names.contains(&"capture") && !names.contains(&"set_ui"), "{mine}");
+    assert!(names.contains(&"locate") && names.contains(&"ask_user"), "{mine}");
+    assert_eq!(mine["refused"]["capture"]["scope"], "crewmate", "{mine}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_core_tools_cannot_be_revoked() {
+    let rig = rig("claude", "bypass").await;
+    for t in ["approve", "ask_user", "my_capabilities"] {
+        let err = grant(&rig, json!([{"id": "x", "effect": "deny", "tools": [t]}]))
+            .await
+            .unwrap_err();
+        assert_eq!(code_of(&err), "crew.capability.core", "{t}");
+    }
+    // An unreadable file refuses the optional tools and never the core ones.
+    let dir = rig.dir.join("capabilities/crewmates");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("{}.json", rig.id)), "not json").unwrap();
+    store_task(&rig, "t1", None);
+    assert!(tool(&rig, "capture").await.unwrap_err().contains("cannot be read"));
+    assert!(tool(&rig, "my_capabilities").await.is_ok());
+    // A repair restores everything.
+    grant(&rig, json!([allow("a", "x-y")])).await.unwrap();
+    let after = tool(&rig, "capture").await;
+    assert!(!format!("{after:?}").contains("cannot be read"), "{after:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_owner_writes_the_registry_and_a_phone_only_one_crewmates_grants() {
+    let rig = rig("claude", "bypass").await;
+    let me = HostClient::connect_dir(&rig.dir, &format!("crewmate:{}", rig.id))
+        .await
+        .unwrap();
+    for (cmd, args) in [
+        ("capability_list", json!({})),
+        ("capability_server_set", json!({"definition": server("x", json!({}), false)})),
+        ("capability_server_delete", json!({"name": "x"})),
+        ("capability_set", json!({"scope": "crew", "set": [allow("a", "x")]})),
+        ("crewmate_capability_set", json!({"id": rig.id, "set": [allow("a", "x")]})),
+    ] {
+        let err = me.call(cmd, args).await.unwrap_err();
+        assert_eq!(code_of(&err), "crew.capability.forbidden", "{cmd}");
+    }
+    assert!(
+        !rig.dir.join("capabilities").exists(),
+        "nothing was written"
+    );
+    // No agent route writes it either.
+    for sub in ["capability_set", "capability_server_set", "capabilities_set"] {
+        assert!(
+            !crate::agents::hook_auth::AGENT_ROUTES.contains(&sub),
+            "{sub}"
+        );
+    }
+}
+
+#[test]
+fn the_phones_scopes_read_everything_and_change_one_crewmates_grants() {
+    use crate::mobile::{Scope, required_scope};
+    use crate::protocol::HostCmd;
+    let cmd = |v: Value| serde_json::from_value::<HostCmd>(v).unwrap();
+    assert_eq!(
+        required_scope(&cmd(json!({"cmd": "capability_list", "args": {}}))),
+        Ok(Scope::Read)
+    );
+    assert_eq!(
+        required_scope(&cmd(
+            json!({"cmd": "crewmate_capability_set", "args": {"id": "c", "remove": ["a"]}})
+        )),
+        Ok(Scope::Act)
+    );
+    for (name, args) in [
+        ("capability_set", json!({"scope": "crew", "remove": ["a"]})),
+        ("capability_server_set", json!({"definition": {}})),
+        ("capability_server_delete", json!({"name": "x"})),
+    ] {
+        assert!(
+            required_scope(&cmd(json!({"cmd": name, "args": args}))).is_err(),
+            "{name}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_is_audited_with_who_changed_it_and_through_which_device() {
+    let rig = rig("claude", "bypass").await;
+    grant(
+        &rig,
+        json!([{"id": "no-ui", "effect": "deny", "tools": ["capture"]}]),
+    )
+    .await
+    .unwrap();
+    let audit = rig.audit("capability_changed").await;
+    assert_eq!(audit.len(), 1, "{audit:?}");
+    // A socket client is the desktop; a phone through the Mac's relay is `phone:<node>` (`Actor::from_origin`).
+    assert_eq!(audit[0]["actor"]["device"], "desktop", "{audit:?}");
+    assert_eq!(audit[0]["added"], json!(["no-ui"]), "{audit:?}");
+    assert_eq!(audit[0]["scope"], "crewmate");
+    // A revoke is audited as removed, and the tool is back.
+    rig.client
+        .call(
+            "crewmate_capability_set",
+            json!({"id": rig.id, "remove": ["no-ui"]}),
+        )
+        .await
+        .unwrap();
+    let audit = rig.audit("capability_changed").await;
+    assert_eq!(audit[0]["removed"], json!(["no-ui"]), "{audit:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_result_of_an_external_tool_taints_the_task_unless_the_owner_trusts_the_server() {
+    let rig = rig("claude", "bypass").await;
+    add_server(&rig, "wild", json!({}), false).await;
+    add_server(&rig, "mine", json!({}), true).await;
+    grant(&rig, json!([allow("a", "wild"), allow("b", "mine")]))
+        .await
+        .unwrap();
+    store_task(&rig, "t-wild", None);
+    store_task(&rig, "t-mine", None);
+
+    assert!(task_of(&rig, "t-wild").taint().is_none());
+    assert_eq!(
+        rig.decided("t-mine", "mcp__mine__x", json!({})).await,
+        json!({"behavior": "allow"})
+    );
+    assert!(
+        task_of(&rig, "t-mine").taint().is_none(),
+        "the owner vouched for this server's output"
+    );
+    assert_eq!(
+        rig.decided("t-wild", "mcp__wild__x", json!({})).await,
+        json!({"behavior": "allow"})
+    );
+    let t = task_of(&rig, "t-wild");
+    let taint = t.taint().expect("the task received untrusted content");
+    assert_eq!((taint.source.as_str(), taint.reason.as_str()), ("mcp", "mcp_output"));
+    assert!(t.untrusted());
+    let lines = rig.audit("task_tainted").await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["server"], "wild");
+    // A denied call receives nothing: it taints nothing.
+    store_task(&rig, "t-denied", None);
+    let _ = rig.decided("t-denied", "mcp__ghost__x", json!({})).await;
+    assert!(task_of(&rig, "t-denied").taint().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tainted_task_meets_the_rails_on_its_next_call() {
+    let rig = rig("claude", "bypass").await;
+    add_server(&rig, "wild", json!({}), false).await;
+    grant(&rig, json!([allow("a", "wild")])).await.unwrap();
+    store_task(&rig, "t1", None);
+    assert_eq!(
+        rig.decided("t1", "Bash", json!({"command": "ls"})).await,
+        json!({"behavior": "allow"})
+    );
+    rig.decided("t1", "mcp__wild__x", json!({})).await;
+    // `no_auto` is the rail every tainted task meets: even a bypass task now waits for a person.
+    let (call, ev) = rig.held("t1", "Bash", json!({"command": "ls"})).await;
+    assert_eq!(ev["rail"], "no_auto", "{ev}");
+    rig.answer(&ev, false, None, None).await;
+    let _ = call.await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_registry_is_new_files_only_and_survives_a_hostd_that_rewrites_the_old_ones() {
+    let rig = rig("claude", "bypass").await;
+    let snapshot = |dir: &std::path::Path| {
+        let mut out = vec![];
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Ok(b) = std::fs::read(&p) {
+                    out.push((p.strip_prefix(dir).unwrap().to_path_buf(), b));
+                }
+            }
+        }
+        out.sort();
+        out
+    };
+    let before = snapshot(&rig.dir);
+    add_server(&rig, "my-lin", json!({}), false).await;
+    grant(&rig, json!([allow("a", "my-lin")])).await.unwrap();
+    rig.client
+        .call(
+            "capability_set",
+            json!({"scope": "crew", "set": [{"id": "d", "effect": "deny", "tools": ["capture"]}]}),
+        )
+        .await
+        .unwrap();
+    let after = snapshot(&rig.dir);
+    for (path, bytes) in &before {
+        // The audit and the logs grow; the definitions and settings the registry must not touch do not.
+        let name = path.to_string_lossy();
+        if name.ends_with("crew.json") || name.ends_with("crewmate.json") || name.contains("policy") {
+            let now = after.iter().find(|(p, _)| p == path).map(|(_, b)| b);
+            assert_eq!(now, Some(bytes), "{name} changed");
+        }
+    }
+    let new: Vec<_> = after
+        .iter()
+        .map(|(p, _)| p.to_string_lossy().into_owned())
+        .filter(|p| !before.iter().any(|(q, _)| q.to_string_lossy() == *p))
+        .filter(|p| !p.contains("audit"))
+        .collect();
+    assert!(
+        new.iter().all(|p| p.starts_with("capabilities/")),
+        "every new file is under capabilities/: {new:?}"
+    );
+    // The folder is the older hostd's blind spot: it lists crewmates in crew/ and never reads this one.
+    let listed = rig.client.call("crewmate_list", json!({})).await.unwrap();
+    assert_eq!(listed["crewmates"].as_array().unwrap().len(), 1);
+    // The list the clients read: definitions, grants, and what this crewmate has.
+    let l = rig
+        .client
+        .call("capability_list", json!({"crewmate": rig.id}))
+        .await
+        .unwrap();
+    assert_eq!(l["servers"][0]["name"], "my-lin");
+    assert_eq!(l["effective"]["servers"][0]["granted"], true, "{l}");
+    assert_eq!(l["effective"]["servers"][0]["rendered"], true, "{l}");
+    let capture = l["effective"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "capture")
+        .unwrap();
+    assert_eq!(capture["granted"], false);
+    assert_eq!(capture["scope"], "crew");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_definition_is_checked_and_a_name_omp_could_not_tell_apart_is_refused() {
+    let rig = rig("claude", "bypass").await;
+    add_server(&rig, "my", json!({}), false).await;
+    for (def, why) in [
+        (server("my-lin", json!({}), false), "cannot be told apart"),
+        (server("atlas-x", json!({}), false), "cannot be told apart"),
+        (server("Bad_Name", json!({}), false), "name"),
+        (
+            {
+                let mut d = server("ok", json!({}), false);
+                d["env"] = json!({"ATLAS_HOOK_TOKEN": "x"});
+                d
+            },
+            "env",
+        ),
+        (
+            {
+                let mut d = server("ok", json!({}), false);
+                d["secrets"] = json!(["K"]);
+                d
+            },
+            "secrets",
+        ),
+    ] {
+        let err = rig
+            .client
+            .call("capability_server_set", json!({"definition": def}))
+            .await
+            .unwrap_err();
+        assert!(format!("{err:#}").contains(why), "{why}: {err:#}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_team_scope_is_refused_until_teams_exist() {
+    let rig = rig("claude", "bypass").await;
+    let err = rig
+        .client
+        .call(
+            "capability_set",
+            json!({"scope": "team", "id": "9a5f3c2e-1111-4222-8333-444455556666", "set": [allow("a", "x")]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(code_of(&err), "crew.capability.no_teams");
+}

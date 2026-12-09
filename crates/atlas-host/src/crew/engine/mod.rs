@@ -12,8 +12,6 @@ pub(crate) mod omp_mcp;
 pub mod opencode;
 
 pub use launch::{Exec, TurnCtx};
-// The codex argv tests (crew/tests/engines.rs, unix-only) build their own server.
-#[cfg(all(test, unix))]
 pub(crate) use launch::McpServer;
 
 #[cfg(all(test, unix))]

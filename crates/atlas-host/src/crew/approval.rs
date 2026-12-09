@@ -1476,6 +1476,12 @@ mod tests {
             json!({"file_path": ".omp/extensions/x.ts"}),
             json!({"file_path": ".codex/hooks.json"}),
             json!({"file_path": ".mcp.json"}),
+            // The MCP server lists of the other engines and of the user (#704): they decide which servers load.
+            json!({"file_path": "mcp.json"}),
+            json!({"file_path": "/home/u/.claude.json"}),
+            json!({"file_path": "opencode.json"}),
+            json!({"file_path": "opencode.jsonc"}),
+            json!({"file_path": ".opencode/config.json"}),
             json!({"file_path": "/home/u/.zshrc"}),
             json!({"file_path": "~/.bashrc"}),
             json!({"file_path": "deploy/server.pem"}),

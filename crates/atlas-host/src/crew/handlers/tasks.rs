@@ -411,6 +411,18 @@ fn answer_action_card(
             }
             deliver_action(hub, task_id, value)?;
         }
+        Some(TaskAction::UncertainCall { .. }) => {
+            if value != crate::crew::journal::HAPPENED
+                && value != crate::crew::journal::NOT_HAPPENED
+            {
+                return Err(format!(
+                    "this card is answered with \"{}\" or \"{}\"",
+                    crate::crew::journal::HAPPENED,
+                    crate::crew::journal::NOT_HAPPENED
+                ));
+            }
+            deliver_action(hub, task_id, value)?;
+        }
         Some(TaskAction::UnattendedEngine { .. }) => {
             if value != runner::REFUSAL_RETRY {
                 return Err(format!(

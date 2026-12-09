@@ -190,6 +190,13 @@ impl Hooks {
         self
     }
 
+    /// Raw shell between the hooks: what the fake agent itself runs (a call it makes, a marker it leaves).
+    pub(super) fn shell(mut self, sh: &str) -> Self {
+        self.sh.push_str(sh);
+        self.sh.push('\n');
+        self
+    }
+
     /// A `pre_tool_use` hook: the agent is about to run `tool`.
     pub(super) fn tool(self, tool: &str, input: Value) -> Self {
         self.post(json!({"event": "pre_tool_use", "tool_name": tool, "tool_input": input}))

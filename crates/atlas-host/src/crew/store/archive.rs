@@ -21,8 +21,9 @@
 //! groups is format 2, which an older atlas refuses whole ("update atlas") instead of dropping the groups.
 //!
 //! Never exported: the `work/` checkout, `session.json` (an agent session id means nothing on another
-//! machine), `<trigger>_seen.jsonl` (per-machine GitHub dedupe) and agent sign-in files (they live outside
-//! the crew dir). Import validates everything (format, ids, entry paths, collisions) before it writes a
+//! machine), `<trigger>_seen.jsonl` (per-machine GitHub dedupe), agent sign-in files (they live outside
+//! the crew dir), and `runs/<task>.jsonl` (the tool-call journal: local evidence of one run; a task that
+//! was running at export time would appear as uncertain on the new machine, which is confusing and wrong). Import validates everything (format, ids, entry paths, collisions) before it writes a
 //! byte, and never replaces an existing crewmate or the settings of a crew that has some.
 
 use std::collections::{BTreeMap, HashMap, HashSet};

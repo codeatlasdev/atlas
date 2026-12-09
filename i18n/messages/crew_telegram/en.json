@@ -92,6 +92,7 @@
 	"crew_telegram_parked_input": "{name} needs an answer: {label}\n\n{reason}\n\nAnswer in the Atlas app.",
 	"crew_telegram_parked_secret": "{name} needs the secret {label}: {reason}\n\nSet it in the Atlas app.",
 	"crew_telegram_parked_sign_in": "{name} needs you to sign in to {engine}.\n\nDo it in the Atlas app.",
+	"crew_telegram_parked_uncertain": "{name} was interrupted in the middle of calls that reach outside its work tree: {calls}\n\nSay in the Atlas app whether they happened.",
 	"crew_telegram_photo_fetch_failed": "Not queued: the photo could not be fetched ({reason})",
 	"crew_telegram_prompt_too_long": "The prompt is over {max} characters.",
 	"crew_telegram_refusal_gone": "This task is no longer waiting.",

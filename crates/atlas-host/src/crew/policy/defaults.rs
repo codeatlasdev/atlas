@@ -26,6 +26,7 @@ fn rule(id: &str, label: &str, matcher: Match, effect: Effect, reason: &str) -> 
         effect,
         applies_to: unattended(),
         reason: reason.into(),
+        class: None,
     }
 }
 

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use super::{Exec, TEST_ENGINE_PROGRAM, TurnCancel, TurnCtx, run_turn};
+use super::{Exec, TEST_ENGINE_PROGRAM, ToolEvent, TurnCancel, TurnCtx, run_turn};
 use crate::crew::store::{CrewmateSession, EngineConfig};
 
 /// The hook endpoint the turn is given, and the values a hostile crewmate secret tries to put there.
@@ -643,10 +643,19 @@ async fn replay(kind: &str, stream: &str) -> (super::TurnResult, Vec<Call>) {
         .await;
     TEST_ENGINE_PROGRAM.set(Some((kind.into(), bin.to_string_lossy().into_owned())));
     let calls = parking_lot::Mutex::new(Vec::<Call>::new());
-    let sink = |tool: &str, input: &serde_json::Value, output: &str, failed: bool| {
-        calls
-            .lock()
-            .push((tool.into(), input.clone(), output.into(), failed));
+    let sink = |ev: ToolEvent<'_>| {
+        if let ToolEvent::Finished {
+            tool,
+            input,
+            output,
+            failed,
+            ..
+        } = ev
+        {
+            calls
+                .lock()
+                .push((tool.into(), input.clone(), output.into(), failed));
+        }
     };
     let work = tmp.path().join("work");
     std::fs::create_dir_all(&work).unwrap();

@@ -227,6 +227,25 @@
 				{m.crew_chat_task_action_card_override()}
 			</Button>
 		</div>
+	{:else if action.kind === "uncertain_call"}
+		<div class="action-title">{m.crew_chat_task_action_card_uncertain_title({ crewmateName })}</div>
+		<div class="action-reason">{m.crew_chat_task_action_card_uncertain_body()}</div>
+		<ul class="action-reasons">
+			{#each action.calls as call (call.call_id)}
+				<li><code>{call.summary || call.tool}</code></li>
+			{/each}
+		</ul>
+		<div class="action-btns">
+			<Button size="sm" disabled={submitting} onclick={() => answer("happened")}>
+				{m.crew_chat_task_action_card_uncertain_happened()}
+			</Button>
+			<Button variant="ghost" size="sm" disabled={submitting} onclick={() => answer("not_happened")}>
+				{m.crew_chat_task_action_card_uncertain_not_happened()}
+			</Button>
+			<Button variant="ghost" size="sm" disabled={submitting} onclick={cancel}>
+				{m.crew_chat_task_action_card_cancel_task()}
+			</Button>
+		</div>
 	{:else}
 		<div class="action-title">
 			{(action as { label?: string }).label ?? m.crew_chat_task_action_card_response_needed()}

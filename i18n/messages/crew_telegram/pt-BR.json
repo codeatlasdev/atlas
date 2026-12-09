@@ -92,6 +92,7 @@
 	"crew_telegram_parked_input": "{name} precisa de uma resposta: {label}\n\n{reason}\n\nResponda no app do Atlas.",
 	"crew_telegram_parked_secret": "{name} precisa do segredo {label}: {reason}\n\nDefina no app do Atlas.",
 	"crew_telegram_parked_sign_in": "{name} precisa que você entre no {engine}.\n\nFaça isso no app do Atlas.",
+	"crew_telegram_parked_uncertain": "{name} foi interrompido no meio de chamadas que saem da árvore de trabalho: {calls}\n\nDiga no app do Atlas se elas aconteceram.",
 	"crew_telegram_photo_fetch_failed": "Tarefa não enfileirada: não foi possível baixar a foto ({reason})",
 	"crew_telegram_prompt_too_long": "O prompt tem mais de {max} caracteres.",
 	"crew_telegram_refusal_gone": "Esta tarefa não está mais esperando.",

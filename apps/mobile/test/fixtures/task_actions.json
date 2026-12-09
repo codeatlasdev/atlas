@@ -59,5 +59,16 @@
     "day": "2026-03-02",
     "code": "crew.budget.reached",
     "reason": "the daily budget (tokens_per_day) is used up: 2150000 of 2000000 tokens on 2026-03-02. Raise it for today to go on, or stop the task."
+  },
+  {
+    "kind": "uncertain_call",
+    "reason": "outcome_unknown",
+    "calls": [
+      {
+        "call_id": "toolu_01",
+        "tool": "Bash",
+        "summary": "gh api -X POST repos/o/r/issues -f title=Bug"
+      }
+    ]
   }
 ]

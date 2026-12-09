@@ -372,9 +372,8 @@ impl PolicyStore {
         std::time::Duration::from_secs(u64::from(minutes) * 60)
     }
 
-    /// The rule that decides `call`, if one does: see the module docs. `None`: no rule has a say, and the
-    /// mode, the grants and a person decide as they did before policy.
-    pub(crate) fn verdict(&self, who: &Who, call: &Call) -> Option<Hit> {
+    /// The files that apply to `who`, and what is wrong with the ones that cannot be used.
+    fn files_for(&self, who: &Who) -> (Vec<(&'static str, rule::File)>, Vec<String>) {
         let mut scopes = vec![(Scope::Crew, "crew")];
         if let Some(k) = who.project {
             scopes.push((Scope::Project(k.to_string()), "project"));
@@ -392,6 +391,29 @@ impl PolicyStore {
                 Loaded::Unreadable(e) => broken.push(e),
             }
         }
+        (files, broken)
+    }
+
+    /// The class the rules label `call` with, for the tool-call journal (`Rule::class`). A file that cannot be read
+    /// labels nothing (the verdict is where an unreadable file holds calls).
+    pub(crate) fn label(&self, who: &Who, call: &Call) -> Option<crate::crew::journal::Class> {
+        let (files, _) = self.files_for(who);
+        let repo = who.task.and_then(|t| self.repo.lock().get(t).cloned());
+        let rules = defaults::DEFAULTS
+            .iter()
+            .chain(files.iter().flat_map(|(_, f)| f.rules.iter()))
+            .chain(repo.iter().flat_map(|rules| rules.iter()));
+        let ctx = matching::Context {
+            origin: who.origin,
+            engine: who.engine,
+        };
+        matching::labelled(rules, &ctx, call).ok().flatten()
+    }
+
+    /// The rule that decides `call`, if one does: see the module docs. `None`: no rule has a say, and the
+    /// mode, the grants and a person decide as they did before policy.
+    pub(crate) fn verdict(&self, who: &Who, call: &Call) -> Option<Hit> {
+        let (files, mut broken) = self.files_for(who);
         let repo = who.task.and_then(|t| self.repo.lock().get(t).cloned());
         let rules = defaults::DEFAULTS
             .iter()

@@ -222,7 +222,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         buttons: _buttons(
           'Connect',
           busy ? null : _startGithubLogin,
-          cancel: 'Cancel task',
+          cancel: context.l10n.mobile_crew_uncertain_cancel_task,
         ),
       ),
       'provide_secret' => _text(
@@ -282,6 +282,55 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         title: 'Could not prove this UI work',
         reasons: [if (action.reason != null) action.reason!],
       ),
+      'uncertain_call' => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.l10n.mobile_crew_uncertain_title,
+            style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+              fontWeight: FontWeight.w600,
+              color: AtlasColors.of(context).text,
+            ),
+          ),
+          const SizedBox(height: Space.sm),
+          Text(
+            context.l10n.mobile_crew_uncertain_body,
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: AtlasColors.of(context).muted),
+          ),
+          const SizedBox(height: Space.sm),
+          for (final call in action.uncertainCalls)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Text(
+                call,
+                style: Theme.of(context).textTheme.bodySmall!.copyWith(
+                  fontFamily: 'monospace',
+                  color: AtlasColors.of(context).text,
+                ),
+              ),
+            ),
+          const SizedBox(height: Space.md),
+          Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: [
+              WarnPillButton(
+                label: context.l10n.mobile_crew_uncertain_happened,
+                onPressed: busy ? null : () => _submit('happened'),
+              ),
+              OutlinePillButton(
+                label: context.l10n.mobile_crew_uncertain_not_happened,
+                onPressed: busy ? null : () => _submit('not_happened'),
+              ),
+              OutlinePillButton(
+                label: context.l10n.mobile_crew_uncertain_cancel_task,
+                onPressed: busy ? null : _cancel,
+              ),
+            ],
+          ),
+        ],
+      ),
       'unattended_engine' => _unattended(action, busy),
       'budget' => _budget(action, busy),
       // An automatic start was dropped: nothing to decide, the owner reads it and dismisses it.
@@ -316,7 +365,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
           ),
           const SizedBox(height: Space.sm),
           OutlinePillButton(
-            label: 'Cancel task',
+            label: context.l10n.mobile_crew_uncertain_cancel_task,
             onPressed: busy ? null : _cancel,
           ),
         ],
@@ -409,7 +458,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         _buttons(
           'Retry',
           busy ? null : () => _submit('retry'),
-          cancel: 'Cancel task',
+          cancel: context.l10n.mobile_crew_uncertain_cancel_task,
         ),
       ],
     );

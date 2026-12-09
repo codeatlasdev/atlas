@@ -24,6 +24,7 @@ const ACTION_KINDS = new Set([
 	"add_trigger",
 	"refused",
 	"prove_ui",
+	"uncertain_call",
 	"unattended_engine",
 	"dropped",
 	"budget",

@@ -21,6 +21,7 @@ class TaskAction {
     'add_trigger',
     'refused',
     'prove_ui',
+    'uncertain_call',
     'unattended_engine',
     'dropped',
     'budget',
@@ -50,6 +51,14 @@ class TaskAction {
   /// For `refused` actions: why Atlas's guards refused the work.
   List<String> get reasons =>
       (data['reasons'] as List?)?.cast<String>() ?? const [];
+
+  /// For `uncertain_call` actions: the command of each call a restart cut short (one line each).
+  List<String> get uncertainCalls => [
+    for (final c in (data['calls'] as List?) ?? const [])
+      ((c as Map)['summary'] as String?)?.trim().isNotEmpty == true
+          ? c['summary'] as String
+          : (c['tool'] as String? ?? ''),
+  ];
 
   /// For `add_trigger` actions: the proposed trigger kind.
   TriggerKind? get triggerKind {

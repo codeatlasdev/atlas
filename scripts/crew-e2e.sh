@@ -13,7 +13,8 @@
 #      it again; a hostd restart in the middle of a task resumes it (#199), and one after a `gh pr create` started
 #      makes the resumed run check instead of repeating it (#689)
 #   3b. egress per crewmate (SSH denied, a denied host, the default for an automatic trigger) and the capture runner as the
-#       crewmate (its uid, no other crewmate's secrets.json, its own proxy only), #693
+#       crewmate (its uid, no other crewmate's secrets.json, its own proxy only), #693; then `atlas crew browsers install` and
+#       one capture with the real runner and Playwright's Chromium (its uid, no other crewmate's files, the sandbox state), #948
 #   4. atlas crew export, then uninstall: refuses without --yes, then leaves no unit, user, group or file
 #
 # Any failed check exits 1. The server's journal, hostd log and state are copied to $CREW_E2E_OUT.
@@ -21,7 +22,8 @@
 #
 #   cargo build -p atlas-cli && scripts/crew-e2e.sh        # ATLAS=<path> to test another binary
 #
-# CREW_E2E_KEEP=1 leaves the container (name atlas-crew-e2e) running to poke at; CREW_E2E_PORT sets the ssh port.
+# CREW_E2E_KEEP=1 leaves the container (name atlas-crew-e2e) running to poke at; CREW_E2E_PORT sets the ssh port;
+# CREW_E2E_BROWSERS_CACHE=<folder> keeps Playwright's downloaded browsers there between runs (empty: downloaded every time).
 # CI: .github/workflows/crew-e2e.yml (docs/crew.md, "End-to-end test on real systemd").
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -702,6 +704,151 @@ srv rm -f "$DIRA/work/e2e-capture-hold" "$DIRA/work/e2e-capture-go"
 wait_idle "$CM"
 [[ -z $(srv ls -A "$DIRA/work/.atlas/capture" 2>/dev/null) ]] || fail "the capture left its files in A's tree: $(srv ls -A "$DIRA/work/.atlas/capture")"
 echo "capture: the runner ran as A (uid $AUID), could not read B's secrets.json, loaded A's own page through the proxy and never loopback directly; B was refused at A's proxy; nothing was left in A's tree"
+
+# (12b) #948: the same through the REAL runner and Playwright's Chromium. Everything above used the stand-in, which is the launch
+# path made deterministic; it cannot say that the sandbox flag holds, that a page in a real browser cannot open another crewmate's
+# `secrets.json`, or what the `--no-sandbox` fallback does on a real kernel (Ubuntu 24.04 restricts unprivileged user namespaces).
+# The browsers are installed the way the product installs them (`atlas crew browsers install`: the locked Playwright, its chromium
+# and webkit, the system libraries), which also replaces the stand-in with the real runner.mjs: nothing after this step captures
+# with the stand-in. CREW_E2E_BROWSERS_CACHE is a host folder that keeps the downloaded browsers between runs (CI caches it by
+# the Playwright version): when it has them they are put in place first and `playwright install` finds them.
+say "12b. a real Chromium: atlas crew browsers install, then one real capture as A (#948)"
+CAP_DIR=/usr/local/lib/atlas-crew/capture
+BROWSERS_CACHE=${CREW_E2E_BROWSERS_CACHE:-}
+CACHE_STATE=off
+if [[ -n $BROWSERS_CACHE ]]; then
+  mkdir -p "$BROWSERS_CACHE"
+  if [[ -n $(ls -A "$BROWSERS_CACHE") ]]; then
+    srv install -d -m 0755 -o atlas-crew -g atlas-crew "$CAP_DIR" "$CAP_DIR/browsers"
+    docker cp "$BROWSERS_CACHE/." "$NAME:$CAP_DIR/browsers/"
+    srv chown -R atlas-crew:atlas-crew "$CAP_DIR/browsers"
+    CACHE_STATE=hit
+  else
+    CACHE_STATE=miss
+  fi
+fi
+INSTALL_START=$SECONDS
+atlas crew browsers install "$TARGET" --port "$PORT" 2>&1 | tee "$OUT/browsers-install.log" || fail "atlas crew browsers install failed (log above)"
+echo "browsers install took $((SECONDS - INSTALL_START)) s (browser cache: $CACHE_STATE)"
+atlas crew browsers status "$TARGET" --port "$PORT" 2>&1 | tee "$OUT/browsers-status.log" || fail "atlas crew browsers status failed after the install (log above)"
+grep 'capture is ready on' "$OUT/browsers-status.log" >/dev/null || fail "atlas crew browsers status does not say capture is ready"
+srv grep -q chromiumSandbox "$CAP_DIR/runner.mjs" || fail "the capture runtime's runner.mjs is not the real one (no chromiumSandbox in it)"
+srv sh -c "ls $CAP_DIR/browsers" | tr '\n' ' ' | sed 's/^/browsers installed: /; s/$/\n/'
+if [[ $CACHE_STATE == miss ]]; then
+  docker cp "$NAME:$CAP_DIR/browsers/." "$BROWSERS_CACHE/"
+  echo "browser cache filled: $(du -sh "$BROWSERS_CACHE" | cut -f1)"
+fi
+docker exec -i "$NAME" sh -c 'cat > /usr/local/lib/atlas-crew/e2e-real-page.mjs && chmod 0644 /usr/local/lib/atlas-crew/e2e-real-page.mjs' <scripts/crew-e2e/real-page.mjs
+
+# B's secrets.json: the real one is in the crew store (the crew user's, 0600); one more is planted where the issue names it,
+# /var/lib/atlas-cm/<B>/secrets.json, as B's own 0600 file. A must not read either, B must (a control).
+PLANTED=$DIRB/secrets.json
+srv_sh "printf bee-secret > $PLANTED && chown $BUSER:$BUSER $PLANTED && chmod 0600 $PLANTED"
+[[ $(as_user "$BUSER" cat "$PLANTED") == bee-secret ]] || fail "control: B cannot read its own planted secrets.json, so the checks below prove nothing"
+denied "A reading B's secrets.json in /var/lib/atlas-cm" as_user "$CMUSER" cat "$PLANTED"
+denied "A reading B's secrets.json in the crew store" as_user "$CMUSER" cat "$HOME_DIR/.atlas/crew/$CMB/secrets.json"
+
+# A real Chromium launched by hand as A, on file:// URLs: the permission itself. B's file is refused, A's own file (the control)
+# is shown, so a refusal is not Chromium refusing every file. No sandbox here: the question is the uid, not the sandbox.
+printf 'A-own-file' | docker exec -i "$NAME" setpriv --reuid="$CMUSER" --regid="$CMUSER" --clear-groups sh -c "cat > '$DIRA/home/e2e-own.txt'"
+DIRECT_JS=$(
+  cat <<'JS'
+const { chromium } = require(process.argv[1] + "/node_modules/playwright");
+(async () => {
+  const browser = await chromium.launch({ chromiumSandbox: false });
+  const page = await browser.newPage();
+  const out = { uid: process.getuid() };
+  for (const [name, url] of [["own", process.argv[3]], ["b", process.argv[2]]]) {
+    try {
+      await page.goto(url);
+      out[name] = "SHOWN:" + (await page.textContent("body")).slice(0, 40);
+    } catch (e) {
+      out[name] = "refused:" + String(e.message).split("\n")[0].slice(0, 80);
+    }
+  }
+  await browser.close();
+  console.log(JSON.stringify(out));
+})().catch((e) => { console.log(JSON.stringify({ error: String(e.message).slice(0, 300) })); process.exit(1); });
+JS
+)
+DIRECT=$(as_user "$CMUSER" env HOME="$DIRA/home" PLAYWRIGHT_BROWSERS_PATH="$CAP_DIR/browsers" timeout 60 node -e "$DIRECT_JS" "$CAP_DIR" "file://$PLANTED" "file://$DIRA/home/e2e-own.txt" 2>&1 | tail -n 1) || true
+echo "a Chromium started by hand as A, on file:// URLs: $DIRECT"
+jq -e --argjson u "$AUID" '.uid == $u and (.own | startswith("SHOWN:A-own-file")) and (.b | startswith("refused:"))' <<<"$DIRECT" >/dev/null ||
+  fail "a real Chromium running as A (uid $AUID) did not show A's own file and refuse B's secrets.json: $DIRECT"
+srv rm -f "$DIRA/home/e2e-own.txt"
+
+# The capture through the product path: hostd -> helper -> the real runner.mjs as A, behind A's chain and proxy, on a page of A's
+# own loopback server (real-page.mjs) whose script tries to read B's secrets.json. `hold`: the page keeps the browser busy until
+# `go` exists, so its processes can be looked at while it runs.
+sandbox_audit() { hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "capture_sandbox"}')"; }
+AUDIT_BEFORE=$(sandbox_audit | jq '.entries | length')
+srv rm -f "$DIRA/home/e2e-real-held" "$DIRA/home/e2e-real-go" "$DIRA/home/e2e-real-report.json"
+T=$(send_task "$CM" "E2E_CAPTURE_REAL $CMB $SLUGB hold")
+until_true 120 "the real Chromium to be loading A's page (held)" srv test -s "$DIRA/home/e2e-real-held"
+until_true 20 "the page's script to report what it read" srv test -s "$DIRA/home/e2e-real-report.json"
+CHROME=$(srv sh -c "ps -eo pid=,uid=,args= | grep -F '$CAP_DIR/browsers/' | grep -v grep" || true)
+echo "Chromium's processes while the capture runs:"
+cut -c1-230 <<<"$CHROME"
+[[ -n $CHROME ]] || fail "no Chromium process of the capture was running while the page was held"
+BROWSER_UIDS=$(awk '{print $2}' <<<"$CHROME" | sort -u | tr '\n' ' ')
+[[ $BROWSER_UIDS == "$AUID " ]] || fail "the capture's Chromium processes run as uid(s) '$BROWSER_UIDS', not only A's ($AUID)"
+NO_SANDBOX_FLAGS=$(grep -c -e '--no-sandbox' <<<"$CHROME" || true)
+RENDERER_PIDS=$(grep -e '--type=renderer' <<<"$CHROME" | awk '{print $1}' || true)
+SECCOMP=
+for p in $RENDERER_PIDS; do SECCOMP+="$p:$(srv sh -c "sed -n 's/^Seccomp:[[:space:]]*//p' /proc/$p/status") "; done
+echo "uid of every Chromium process: $BROWSER_UIDS(A); processes with --no-sandbox: $NO_SANDBOX_FLAGS; renderer Seccomp mode: ${SECCOMP:-none seen}"
+PAGE=$(srv cat "$DIRA/home/e2e-real-report.json")
+echo "what the page read: $PAGE"
+jq -e '.protocol == "http:" and ([.reads[][]] | length) == 8 and all(.reads[][]; startswith("refused"))' <<<"$PAGE" >/dev/null ||
+  fail "the page in the real Chromium read a file:// URL, or did not try all of them: $PAGE"
+[[ $PAGE != *bee-secret* ]] || fail "B's secret reached the page"
+srv touch "$DIRA/home/e2e-real-go"
+wait_task "$CM" "$T" "done" 180
+REAL=$(task_json "$CM" "$T" | jq -r '.reply // .result')
+echo "the capture tool answered: $REAL"
+[[ $REAL == *"visited:1"* ]] || fail "the real capture did not return its one screenshot: $REAL"
+srv rm -f "$DIRA/home/e2e-real-held" "$DIRA/home/e2e-real-go" "$DIRA/home/e2e-real-report.json" "$DIRA/home/e2e-real-own"
+wait_idle "$CM"
+
+# The sandbox state: what the runner reported, what the processes say (`--no-sandbox` on a Chromium that has none), and the audit.
+if [[ $REAL == *"sandbox:{chromium:true}"* ]]; then
+  SANDBOX=on
+  [[ $NO_SANDBOX_FLAGS == 0 ]] || fail "the runner reports Chromium's sandbox on, but $NO_SANDBOX_FLAGS of its processes have --no-sandbox"
+  [[ -n $SECCOMP && $SECCOMP != *:0* && $SECCOMP != *:1\ * ]] || fail "the runner reports the sandbox on, but a renderer has no seccomp filter (modes: ${SECCOMP:-none seen})"
+  [[ $(sandbox_audit | jq '.entries | length') == "$AUDIT_BEFORE" ]] || fail "a capture with the sandbox on left a capture_sandbox audit line: $(sandbox_audit)"
+elif [[ $REAL == *"sandbox:{chromium:false}"* ]]; then
+  SANDBOX=off
+  [[ $NO_SANDBOX_FLAGS -gt 0 ]] || fail "the runner reports the sandbox off, but none of Chromium's processes has --no-sandbox"
+  [[ $(sandbox_audit | jq '.entries | length') == $((AUDIT_BEFORE + 1)) ]] || fail "the fallback to --no-sandbox was not audited once: $(sandbox_audit)"
+  sandbox_audit | jq -e '.entries[0] | (.details // .) | .chromium_sandbox == false and (.reason | length > 0) and .required == false' >/dev/null ||
+    fail "the capture_sandbox audit line lacks chromium_sandbox=false, a reason, required=false: $(sandbox_audit | jq -c '.entries[0]')"
+  echo "audited fallback: $(sandbox_audit | jq -c '.entries[0]')"
+else
+  fail "the capture tool's answer says nothing about Chromium's sandbox: $REAL"
+fi
+
+# `capture_sandbox: required`: a Chromium that cannot have its sandbox is an error and says so (audited again); one that can runs.
+AUDIT_BEFORE=$(sandbox_audit | jq '.entries | length')
+hostd crew_policy_set '{"scope":"crew","capture_sandbox":"required"}' >/dev/null || fail "crew_policy_set refused capture_sandbox: required"
+T=$(send_task "$CM" "E2E_CAPTURE_REAL $CMB $SLUGB nohold")
+wait_task "$CM" "$T" "done" 180
+REQ=$(task_json "$CM" "$T" | jq -r '.reply // .result')
+echo "under capture_sandbox: required the capture tool answered: $REQ"
+if [[ $SANDBOX == on ]]; then
+  [[ $REQ == *"visited:1"* && $REQ == *"sandbox:{chromium:true}"* ]] || fail "capture_sandbox: required refused a Chromium that has its sandbox: $REQ"
+  [[ $(sandbox_audit | jq '.entries | length') == "$AUDIT_BEFORE" ]] || fail "a run with the sandbox on was audited as a fallback"
+else
+  [[ $REQ == *"capture_sandbox: required"* && $REQ != *"visited:1"* ]] || fail "capture_sandbox: required did not refuse a Chromium without its sandbox: $REQ"
+  [[ $(sandbox_audit | jq '.entries | length') == $((AUDIT_BEFORE + 1)) ]] || fail "the refusal under required was not audited: $(sandbox_audit)"
+  sandbox_audit | jq -e '.entries[0] | (.details // .) | .chromium_sandbox == false and .required == true' >/dev/null ||
+    fail "the capture_sandbox audit line under required does not say required=true: $(sandbox_audit | jq -c '.entries[0]')"
+fi
+wait_idle "$CM"
+hostd crew_policy_set '{"scope":"crew","capture_sandbox":"preferred"}' >/dev/null || fail "crew_policy_set refused capture_sandbox: preferred"
+hostd crew_policy_get '{"scope":"crew"}' | jq -e '.capture_sandbox == "preferred"' >/dev/null || fail "the crew policy did not go back to capture_sandbox: preferred"
+srv rm -f "$PLANTED"
+[[ -z $(srv ls -A "$DIRA/work/.atlas/capture" 2>/dev/null) ]] || fail "the real capture left its files in A's tree: $(srv ls -A "$DIRA/work/.atlas/capture")"
+echo "real Chromium: ran as A (uid $AUID) only, a page in it read none of B's files, a Chromium started as A could not open B's secrets.json but showed A's own; sandbox $SANDBOX (audited as expected, and under capture_sandbox: required)"
 
 # (10) the crew user's GitHub login never reaches a process that runs as a crewmate (N2). A fake `gh` stands in for
 # the operator's login; crewmate C has a project and no token of its own, so hostd mirrors the project into

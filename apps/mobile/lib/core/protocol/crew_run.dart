@@ -145,11 +145,15 @@ class RunLine {
     required this.seq,
     required this.ts,
     required this.event,
+    this.gen = 0,
   });
 
   final String crewmateId;
   final String taskId;
   final int seq;
+
+  /// The numbering this line belongs to: 0 until a restart of hostd started it over (`gen` of the line, absent: 0).
+  final int gen;
   final int ts;
   final RunEvent event;
 
@@ -164,6 +168,7 @@ class RunLine {
       crewmateId: j['crewmate_id'] as String? ?? '',
       taskId: task,
       seq: seq.toInt(),
+      gen: (j['gen'] as num?)?.toInt() ?? 0,
       ts: ((j['ts'] as num?)?.toInt() ?? 0) * 1000,
       event: RunEvent.fromJson(event.cast<String, dynamic>()),
     );
@@ -174,6 +179,7 @@ class RunLine {
 class RunState {
   const RunState({
     this.seq = 0,
+    this.gen = 0,
     this.rows = const [],
     this.phase,
     this.held = const {},
@@ -183,6 +189,9 @@ class RunState {
 
   /// The newest sequence number applied; the next one hostd pushes is this plus one.
   final int seq;
+
+  /// The numbering [seq] is in ([RunLine.gen]); a line of a higher one starts the task's run over.
+  final int gen;
   final List<ToolRow> rows;
   final String? phase;
 
@@ -195,6 +204,7 @@ class RunState {
 
   RunState _copy({
     int? seq,
+    int? gen,
     List<ToolRow>? rows,
     String? phase,
     Map<String, String>? held,
@@ -202,6 +212,7 @@ class RunState {
     bool? more,
   }) => RunState(
     seq: seq ?? this.seq,
+    gen: gen ?? this.gen,
     rows: rows ?? this.rows,
     phase: phase ?? this.phase,
     held: held ?? this.held,
@@ -218,11 +229,24 @@ class RunState {
   }
 
   /// [line] applied. `gap`: it is not the next one (the phone opened while the task ran, or a push was lost): the
-  /// state is as it was and the caller reads `crew_run_since` from [seq]. A line already applied changes nothing.
+  /// state is as it was and the caller reads `crew_run_since` from [seq]. A line already applied changes nothing. A line
+  /// of a newer [RunLine.gen] whose number this state has passed is the numbering starting over (hostd restarted with
+  /// its events file full, #984): the run is read from this line on, and the rows of the lost stretch are dropped (a
+  /// call that ended in it would stay running for ever).
   ({RunState state, bool gap}) apply(RunLine line) {
-    if (line.seq <= seq) return (state: this, gap: false);
+    if (line.seq <= seq) {
+      if (line.gen <= gen) return (state: this, gap: false);
+      return (
+        state: RunState(gen: line.gen)._fold(line)._copy(seq: line.seq),
+        gap: false,
+      );
+    }
     if (line.seq != seq + 1) return (state: this, gap: true);
-    return (state: _fold(line)._copy(seq: line.seq), gap: false);
+    return (
+      state: _fold(line)
+          ._copy(seq: line.seq, gen: line.gen > gen ? line.gen : gen),
+      gap: false,
+    );
   }
 
   RunState _fold(RunLine line) {

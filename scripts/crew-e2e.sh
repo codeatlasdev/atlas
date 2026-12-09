@@ -781,6 +781,24 @@ LEFTOVER="crew/$CMC/leftover-$T"
 hostd crewmate_audit "$(jq -nc --arg id "$CMC" '{id: $id}')" | jq -e --arg b "$LEFTOVER" '[.entries[] | select(.kind == "leftover_saved" and .branch == $b)] | length == 1' >/dev/null ||
   fail "the audit does not say the leftovers were saved on $LEFTOVER"
 echo "clean tree: the next task started on main with nothing to commit; the leftovers are on $LEFTOVER (committed by C, audited)"
+# (10c) #951: the threat is a sibling that runs at the same time. C gets `concurrency: 2`; task 1 is a long-running tool, and
+# while it runs task 2 posts with its own pane key (served) and with task 1's (refused: same user, same token, other task).
+hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 2}')" >/dev/null
+T1=$(send_task "$CMC" "E2E_HANG 31346")
+wait_task "$CMC" "$T1" running 60
+T2=$(send_task "$CMC" "E2E_BIND_LIVE $T1")
+wait_task "$CMC" "$T2" "done" 60
+LIVE=$(task_json "$CMC" "$T2" | jq -r .result)
+[[ $(task_json "$CMC" "$T1" | jq -r .state) == running ]] || fail "control: task 1 is not running while task 2 posts, so it is no live sibling"
+[[ $LIVE == "bind own=204 sibling=403" ]] || fail "with two tasks of one crewmate running, task 2's own call must be 204 and task 1's pane key 403: $LIVE"
+hostd crewmate_audit "$(jq -nc --arg id "$CMC" '{id: $id, kind: "hook_refused", limit: 20}')" |
+  jq -e --arg t "$T1" '[.entries[] | select(.reason == "other_task" and .claimed == $t)] | length >= 1' >/dev/null ||
+  fail "the audit does not say task 2 was refused for naming the running task $T1"
+hostd crewmate_cancel "$(jq -nc --arg id "$CMC" --arg t "$T1" '{id: $id, task: $t}')" >/dev/null
+wait_task "$CMC" "$T1" cancelled 30
+hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 0}')" >/dev/null
+wait_idle "$CMC"
+echo "concurrent tasks: task 2's own call 204, task 1's pane key from task 2 403 (audited other_task)"
 GH_CALLS=$(srv_sh "wc -l < $HOME_DIR/e2e-gh.log")
 hostd crewmate_delete "$(jq -nc --arg id "$CMC" '{id: $id}')" >/dev/null
 srv_sh "rm -rf /usr/local/bin/gh /srv/e2e-src $HOME_DIR/e2e-gh.log"

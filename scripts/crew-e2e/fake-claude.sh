@@ -35,7 +35,9 @@
 #   E2E_BIND <task id>      posts a hook event as the task it runs for (its own pane key), then as <task id> of the same
 #                            crewmate (a sibling's pane key), answers `bind own=<status> sibling=<status>`, and leaves a
 #                            job in a session of its own that, once $HOME/e2e-bind-go exists (after the task ended), posts
-#                            with this task's own pane key and writes the status to $HOME/e2e-bind-left (#951)
+#                            with this task's own pane key and writes the status to $HOME/e2e-bind-left (#951).
+#                            `E2E_BIND_LIVE <task id>` is the same without the leftover: <task id> is a sibling that runs
+#                            at the same time (a crewmate with `concurrency`)
 # `sleep <n>` is how the script finds the process tree on the server.
 if [ "$1" = auth ]; then
   # Like the real engine, it runs the hooks of the user's own config at startup (a SessionStart hook).
@@ -191,7 +193,11 @@ case "$prompt" in
     exit 0
     ;;
   *E2E_BIND*)
-    other=$(arg_of E2E_BIND)
+    live=0
+    case "$prompt" in
+      *E2E_BIND_LIVE*) live=1; other=$(arg_of E2E_BIND_LIVE) ;;
+      *) other=$(arg_of E2E_BIND) ;;
+    esac
     post() {
       curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" \
         -H 'Content-Type: application/json' \
@@ -200,6 +206,10 @@ case "$prompt" in
     }
     own=$(post "$ATLAS_PANE_KEY")
     sib=$(post "crew:$ATLAS_CREWMATE_ID:$other")
+    if [ "$live" = 1 ]; then
+      reply "bind own=$own sibling=$sib"
+      exit 0
+    fi
     # The leftover: a job the task started and the end of the task does not end (its own session).
     rm -f "$HOME/e2e-bind-go" "$HOME/e2e-bind-left"
     nohup setsid sh -c 'while [ ! -e "$HOME/e2e-bind-go" ]; do sleep 1; done

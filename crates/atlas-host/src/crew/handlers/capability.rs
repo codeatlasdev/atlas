@@ -231,8 +231,10 @@ pub(crate) fn set(
     let _writing = caps.lock();
     let old = match caps.grants(&scope) {
         Loaded::Ok(f) => f,
+        // tree-access: not a path: the grants file's own type, empty
         Loaded::Missing => grant::File::default(),
         // A file that cannot be read is replaced by what the owner sends: it is repaired, not merged into.
+        // tree-access: not a path: the grants file's own type, empty
         Loaded::Unreadable(_) => grant::File::default(),
     };
     let new = old.merged(set, &remove);

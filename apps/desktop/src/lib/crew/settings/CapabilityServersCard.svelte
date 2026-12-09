@@ -17,7 +17,7 @@
 
 	let { hostKey }: { hostKey: string } = $props();
 
-	const state = $derived(new CapabilitiesState(hostKey, null));
+	const caps = $derived(new CapabilitiesState(hostKey, null));
 	let form = $state<ServerForm | null>(null);
 	/** The name being edited: its field is fixed (a rename is a delete and an add). */
 	let editing = $state<string | null>(null);
@@ -25,11 +25,12 @@
 
 	$effect(() => {
 		void crew.capabilitiesRev;
-		void state.load();
+		void caps.load();
 	});
 
 	const crewAllows = (name: string): boolean =>
-		state.list?.grants.some((g) => g.scope === "crew" && g.entries.some((e) => e.id === `allow:${name}`)) ?? false;
+		caps.list?.grants.some((g) => g.scope === "crew" && g.entries.some((e) => e.id === `allow:${name}`)) ??
+		false;
 
 	function edit(def: ServerDef | null) {
 		form = def ? formOf(def) : emptyForm();
@@ -39,10 +40,10 @@
 	async function save() {
 		if (!form) return;
 		saving = true;
-		const ok = await state.saveServer(form);
+		const ok = await caps.saveServer(form);
 		saving = false;
 		if (ok) form = null;
-		else toast.error(state.error);
+		else toast.error(caps.error);
 	}
 
 	async function remove(def: ServerDef) {
@@ -53,11 +54,11 @@
 			}))
 		)
 			return;
-		if (!(await state.deleteServer(def.name))) toast.error(state.error);
+		if (!(await caps.deleteServer(def.name))) toast.error(caps.error);
 	}
 
 	async function everyone(def: ServerDef, on: boolean) {
-		if (!(await state.setServerForCrew(def.name, on))) toast.error(state.error);
+		if (!(await caps.setServerForCrew(def.name, on))) toast.error(caps.error);
 	}
 </script>
 
@@ -73,7 +74,7 @@
 			</Button>
 		</Row>
 
-		{#each state.list?.servers ?? [] as def (def.name)}
+		{#each caps.list?.servers ?? [] as def (def.name)}
 			<Row
 				label={def.label}
 				description={def.error
@@ -112,8 +113,8 @@
 					label={m.crew_capabilities_form_name()}
 					bind:value={form.name}
 					disabled={editing !== null}
-					hint={m.crew_capabilities_form_name_hint()}
 				/>
+				<small>{m.crew_capabilities_form_name_hint()}</small>
 				<TextField label={m.crew_capabilities_form_label()} bind:value={form.label} />
 				<TextField label={m.crew_capabilities_form_command()} bind:value={form.command} />
 				<label class="area">

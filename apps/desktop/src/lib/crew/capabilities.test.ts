@@ -1,3 +1,6 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+// Contract: the registry screens read hostd's own `capability_list` reply (UPDATE_FIXTURES=1 cargo test -p atlas-host
+// crew::tests::capabilities), never a hand-written mock.
 import { describe, expect, test } from "bun:test";
 import fixture from "../../__fixtures__/capability_list.json" with { type: "json" };
 import {
@@ -39,7 +42,12 @@ describe("capability_list", () => {
 	});
 
 	test("says which tool the crewmate lost and who decided", () => {
-		expect(tool("capture")).toMatchObject({ granted: false, code: "revoked", scope: "crewmate", locked: false });
+		expect(tool("capture")).toMatchObject({
+			granted: false,
+			code: "revoked",
+			scope: "crewmate",
+			locked: false,
+		});
 		// Denied by the crew's own file: the crewmate's page cannot switch it back on.
 		expect(tool("set_ui")).toMatchObject({
 			granted: false,

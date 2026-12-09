@@ -867,8 +867,20 @@ mod tests {
         let result = dispatch("tools/list", Value::Null, &client, &env)
             .await
             .unwrap();
-        // The same list the MCP client is told about.
-        assert_eq!(result["tools"], tools_list());
+        // Nobody answers on that port: hostd cannot say what this crewmate has, so only the core tools are offered
+        // (the permission channel, `ask_user`, `my_capabilities`); the rest wait for hostd to say.
+        let mut offered: Vec<&str> = result["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        offered.sort_unstable();
+        assert_eq!(offered, ["approve", "ask_user", "my_capabilities"]);
+        // Each is the definition the full list carries.
+        for t in result["tools"].as_array().unwrap() {
+            assert!(tools_list().as_array().unwrap().contains(t), "{t}");
+        }
     }
 
     #[tokio::test]

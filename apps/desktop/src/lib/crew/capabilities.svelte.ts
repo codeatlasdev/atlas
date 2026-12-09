@@ -77,7 +77,12 @@ export class CapabilitiesState {
 		// The crew's file only ever holds the allow: taking it back is removing it, never a deny for everyone.
 		const edit: Edit = on ? { set: e.set.slice(0, 1), remove: [] } : { set: [], remove: [`allow:${server}`] };
 		return this.#run(() =>
-			hostCall("capability_set", { ...hostArgs(this.hostKey), scope: "crew", set: edit.set, remove: edit.remove }),
+			hostCall("capability_set", {
+				...hostArgs(this.hostKey),
+				scope: "crew",
+				set: edit.set,
+				remove: edit.remove,
+			}),
 		);
 	}
 

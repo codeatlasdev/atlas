@@ -260,6 +260,7 @@ impl File {
 
 impl Checked for File {
     fn check(&self) -> Result<(), String> {
+        // tree-access: not a path: the grants file's own validation (a type named File)
         File::check(self)
     }
 }

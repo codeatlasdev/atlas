@@ -1139,10 +1139,14 @@ pub enum HostCmd {
     /// Add or replace one external MCP server's definition (`crew::capability::server`). Owner clients on a computer
     /// only. Replies with the definition as stored and its `warnings`.
     #[serde(rename = "capability_server_set")]
-    CapabilityServerSet { definition: serde_json::Value },
+    CapabilityServerSet {
+        definition: serde_json::Value,
+    },
     /// Delete a server's definition; grants that name it stay and read as absent. Owner clients on a computer only.
     #[serde(rename = "capability_server_delete")]
-    CapabilityServerDelete { name: String },
+    CapabilityServerDelete {
+        name: String,
+    },
     /// The `crew_run` events of a task after `seq`, as they were pushed (cap `crew_run_events`, #696): `{events,
     /// last_seq, more}`. At most `limit` (default 200, never more than 500); `more` says there are others after them.
     /// A task the crewmate does not have is an error.

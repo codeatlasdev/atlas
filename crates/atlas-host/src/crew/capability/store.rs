@@ -114,6 +114,7 @@ impl CapabilityStore {
     }
 
     fn read<T: Checked>(path: &Path, max: u64) -> Loaded<T> {
+        // tree-access: hostd's own registry files under the hostd dir, never a crewmate's tree
         let file = match std::fs::File::open(path) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Loaded::Missing,
@@ -187,6 +188,7 @@ impl CapabilityStore {
     }
 
     fn stems(&self, sub: &str) -> Vec<String> {
+        // tree-access: hostd's own registry folder under the hostd dir
         let Ok(rd) = std::fs::read_dir(self.root.join(sub)) else {
             return vec![];
         };
@@ -206,6 +208,7 @@ impl CapabilityStore {
         if !server::valid_name(name) {
             return Ok(false);
         }
+        // tree-access: hostd's own registry file under the hostd dir
         match std::fs::remove_file(self.server_path(name)) {
             Ok(()) => Ok(true),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -221,6 +224,7 @@ impl CapabilityStore {
         let path = self.scope_path(scope);
         if file.grants.is_empty() {
             // Nothing left to say: no file.
+            // tree-access: hostd's own registry file under the hostd dir
             return match std::fs::remove_file(&path) {
                 Ok(()) => Ok(()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

@@ -13,17 +13,17 @@
 
 	const hostKey = $derived(crew.selected?.hostKey ?? "");
 	// One state per crewmate and server; a new one when either changes.
-	const state = $derived(new CapabilitiesState(hostKey, crewmate.id));
-	const eff = $derived(state.list?.effective);
+	const caps = $derived(new CapabilitiesState(hostKey, crewmate.id));
+	const eff = $derived(caps.list?.effective);
 
 	$effect(() => {
 		// Read when opened, and again when hostd says the registry changed.
 		void crew.capabilitiesRev;
-		void state.load();
+		void caps.load();
 	});
 
 	async function flip(run: () => Promise<boolean>) {
-		if (!(await run())) toast.error(state.error);
+		if (!(await run())) toast.error(caps.error);
 	}
 
 	const groupLabel = (g: string): string => {
@@ -83,7 +83,7 @@
 {#if !crew.servers.find((h) => h.key === hostKey)?.capabilitiesCap}
 	<p class="hint">{m.crew_capabilities_unsupported()}</p>
 {:else if !eff}
-	<p class="hint">{state.error || m.common_state_loading()}</p>
+	<p class="hint">{caps.error || m.common_state_loading()}</p>
 {:else}
 	<p class="hint">{m.crew_capabilities_intro({ name: crewmate.name })}</p>
 
@@ -107,8 +107,8 @@
 					<Switch
 						aria-label={m.crew_capabilities_tool_switch({ name: crewmate.name, tool: t.name })}
 						checked={t.granted}
-						disabled={t.locked || state.loading}
-						onchange={(on) => void flip(() => state.setTool(t.name, on))}
+						disabled={t.locked || caps.loading}
+						onchange={(on) => void flip(() => caps.setTool(t.name, on))}
 					/>
 				</div>
 			{/each}
@@ -137,8 +137,8 @@
 				<Switch
 					aria-label={m.crew_capabilities_server_switch({ name: crewmate.name, server: s.label })}
 					checked={s.granted}
-					disabled={s.locked || state.loading}
-					onchange={(on) => void flip(() => state.setServer(s.name, on))}
+					disabled={s.locked || caps.loading}
+					onchange={(on) => void flip(() => caps.setServer(s.name, on))}
 				/>
 			</div>
 		{/each}

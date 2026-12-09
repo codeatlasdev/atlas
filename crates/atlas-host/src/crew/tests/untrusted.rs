@@ -443,7 +443,7 @@ async fn a_webhook_task_on_an_engine_that_cannot_ask_is_refused_not_run_auto() {
     let c = client
         .call(
             "crewmate_create",
-            json!({"name": "Oc", "role": "r", "agent": "legacy-engine", "approval": "auto",
+            json!({"name": "Oc", "role": "r", "agent": "codex", "approval": "auto",
                    "engine": {"kind": "legacy-engine"}}),
         )
         .await

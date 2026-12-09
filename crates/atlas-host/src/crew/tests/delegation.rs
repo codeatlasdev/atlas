@@ -1488,7 +1488,7 @@ async fn work_for_an_engine_that_cannot_ask_is_held_when_the_parent_is_narrower_
         .client
         .call(
             "crewmate_create",
-            json!({"name": "Cx", "role": "r", "agent": "legacy-engine", "engine": {"kind": "legacy-engine"}}),
+            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "legacy-engine"}}),
         )
         .await
         .unwrap()["id"]
@@ -2120,7 +2120,7 @@ async fn the_card_for_an_engine_that_cannot_ask_says_so_held_by_default_or_not()
         .client
         .call(
             "crewmate_create",
-            json!({"name": "Cx", "role": "r", "agent": "legacy-engine", "engine": {"kind": "legacy-engine"}}),
+            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "legacy-engine"}}),
         )
         .await
         .unwrap()["id"]

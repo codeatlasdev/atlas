@@ -62,7 +62,7 @@ impl Rig {
             .client
             .call(
                 "crewmate_create",
-                json!({"name": format!("{kind}Mate"), "role": "r", "agent": kind, "approval": "auto",
+                json!({"name": format!("{kind}Mate"), "role": "r", "agent": if atlas_core::agents::get(kind).is_some() { kind } else { "codex" }, "approval": "auto",
                        "engine": {"kind": kind}}),
             )
             .await
@@ -345,9 +345,10 @@ async fn codex_that_is_not_isolated_keeps_meeting_the_opt_in_for_tasks_that_are_
     let parked = r.parked(&id, &task).await;
     assert_eq!(parked["action"]["engine"], "codex", "{parked}");
     assert!(!r.ran());
-    // The owner's own task is the owner's to risk, gate or not.
-    let owner = r.start(&id, Origin::Owner).await;
-    wait_task_state(&r.client, &id, &owner, "done", atlas_core::scaling::HANG).await;
+    // The owner's own task is the owner's to risk, gate or not (on a crewmate of its own: the card holds this one's queue).
+    let other = r.crewmate("codex").await;
+    let owner = r.start(&other, Origin::Owner).await;
+    wait_task_state(&r.client, &other, &owner, "done", atlas_core::scaling::HANG).await;
     assert!(r.ran());
     r.finish().await;
 }

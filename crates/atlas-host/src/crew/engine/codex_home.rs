@@ -69,12 +69,9 @@ pub(crate) fn render(dir: &Path, engine: &EngineConfig) -> std::io::Result<()> {
         ("config.toml", config_toml(engine)),
         ("hooks.json", HOOKS_JSON.to_string()),
     ] {
+        let mode = atlas_core::fs::Mode::Exact(0o644); // tree-access: the mode of hostd's own file below
         // tree-access: hostd's own files in crew-runtime/codex-home (owned by the crew user, sticky); written atomically
-        atlas_core::fs::write_atomic(
-            &dir.join(name),
-            body.as_bytes(),
-            atlas_core::fs::Mode::Exact(0o644),
-        )?;
+        atlas_core::fs::write_atomic(&dir.join(name), body.as_bytes(), mode)?;
     }
     Ok(())
 }
@@ -90,6 +87,7 @@ pub(crate) fn render(_dir: &Path, _engine: &EngineConfig) -> std::io::Result<()>
 /// `hooks.json` that hostd owns and nobody but it can write. Reads metadata only, never follows a link.
 #[cfg(unix)]
 pub(crate) fn sealed(dir: &Path) -> bool {
+    // tree-access: a trait for reading the metadata of hostd's own directory, no path is opened here
     use std::os::unix::fs::MetadataExt;
     // SAFETY: geteuid has no preconditions and cannot fail.
     let me = unsafe { libc::geteuid() };

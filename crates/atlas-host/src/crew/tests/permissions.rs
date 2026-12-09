@@ -520,7 +520,7 @@ async fn a_new_crewmate_starts_in_the_crews_default_mode() {
         )
         .await
         .unwrap();
-    assert_eq!(c["mode"], "ask");
+    assert_eq!(c["mode"], "edits", "the crew's default, set just above");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -554,7 +554,7 @@ async fn an_engine_behind_the_gate_has_every_mode_and_one_hostd_does_not_see_has
         async move {
             c.call(
                 "crewmate_create",
-                json!({"name": kind, "role": "r", "agent": kind, "approval": "auto", "engine": {"kind": kind}}),
+                json!({"name": kind, "role": "r", "agent": if atlas_core::agents::get(kind).is_some() { kind } else { "codex" }, "approval": "auto", "engine": {"kind": kind}}),
             )
             .await
             .unwrap()["id"]
@@ -1154,7 +1154,7 @@ async fn permission_mode_fixtures_are_real_payloads() {
         .client
         .call(
             "crewmate_create",
-            json!({"name": "Cx", "role": "r", "agent": "legacy-engine", "engine": {"kind": "legacy-engine"}}),
+            json!({"name": "Cx", "role": "r", "agent": "codex", "engine": {"kind": "legacy-engine"}}),
         )
         .await
         .unwrap();

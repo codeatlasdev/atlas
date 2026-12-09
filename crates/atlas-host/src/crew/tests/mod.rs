@@ -104,6 +104,7 @@ mod automations;
 mod budget;
 #[cfg(unix)]
 mod capabilities;
+#[cfg(unix)]
 mod capture;
 #[cfg(unix)]
 mod clean_tree;

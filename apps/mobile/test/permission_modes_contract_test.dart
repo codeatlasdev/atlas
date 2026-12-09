@@ -1,6 +1,6 @@
 // Contract: the phone's permission-mode models read the REAL payloads of hostd (written by its serializer, never by
 // hand): crew_permission_modes.json, crewmate_list.json and crew_settings*.json.
-//   UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::permissions
+//   UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::permissions crew::tests::codex_home
 // Incident this guards: the phone knew `approval: ask | auto`; hostd now decides every tool call by `mode`
 // (ask, edits, bypass), keeps `approval` only as a reading aid, and codes its refusals.
 import 'dart:convert';
@@ -62,6 +62,17 @@ void main() {
       expect(by['crewmate-done']!.mode, PermissionMode.bypass);
       expect(by['crewmate-opencode']!.mode, PermissionMode.bypass);
       expect(by['crewmate-opencode']!.approvalSupported, isTrue);
+    });
+
+    test('a codex with no sealed home is told, and a sealed one is not', () {
+      // Written by `crew::tests::codex_home` from a real list: an isolated codex whose home the helper could not make.
+      final unsealed = CrewmateEntry.fromJson(
+        (_fixture('crewmate_unsealed.json')).cast(),
+      );
+      expect(unsealed.engineUnsealed, isTrue);
+      expect(unsealed.approvalSupported, isTrue);
+      final sealed = CrewmateEntry.fromJson(_modes('crewmate_bypass'));
+      expect(sealed.engineUnsealed, isFalse);
     });
 
     test(

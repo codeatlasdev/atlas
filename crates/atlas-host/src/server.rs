@@ -179,6 +179,12 @@ impl Hub {
             "hostname": hostname(),
             "queued": self.queued(),
         });
+        // The crewmates whose codex is not sealed (`crew::engine::codex_home`); absent when none: `atlas crew status`
+        // tells the owner what to run.
+        let unsealed = self.crew.unsealed.lock().clone();
+        if !unsealed.is_empty() {
+            info["engine_unsealed"] = json!(unsealed);
+        }
         // What the last update check found; absent until one is on record (`atlas_update_check` makes one).
         if let Some(update) = crate::update::cached(&self.registry) {
             info["update"] = update;

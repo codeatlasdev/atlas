@@ -106,6 +106,8 @@ mod capture;
 #[cfg(unix)]
 mod clean_tree;
 #[cfg(unix)]
+mod codex_home;
+#[cfg(unix)]
 mod command_ids;
 #[cfg(unix)]
 mod concurrency;

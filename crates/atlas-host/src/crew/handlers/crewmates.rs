@@ -247,6 +247,11 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         if crate::crew::runner::unattended::warns(hub, &b) {
             v["unattended_engine"] = json!(true);
         }
+        // A codex that does not run in a sealed home of hostd's (a server updated without the root helper that makes it):
+        // its tasks that are not the owner's wait for the A3 opt-in. Absent otherwise.
+        if crate::crew::engine::codex_home::seal_of(hub, &b) == Some(false) {
+            v["engine_unsealed"] = json!(true);
+        }
         // What it may spend per day and per task, what it used today, and whether a daily limit is used up
         // (`over_budget`); absent for a crewmate nothing limits (`crew::budget`, #692).
         if let Some(budget) = crate::crew::budget::list_value(hub, &b, crate::crew::budget::now()) {

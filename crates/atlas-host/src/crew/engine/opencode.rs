@@ -36,6 +36,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // A repository's own `opencode.json` and `.opencode/plugins/` are not loaded: a plugin there would run in the
     // engine's process before ours (measured), and the owner never chose it for this crewmate.
     cmd.env("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
+    // opencode 2 takes its working directory from `PWD`, not from the process's (measured, 2.0.16): hostd's own `PWD` would
+    // run the crewmate's shell, and look for its project, wherever hostd was started.
+    cmd.env("PWD", ctx.work_dir);
 
     let mut on_line = |line: &str| {
         if let Some(sink) = ctx.tools {

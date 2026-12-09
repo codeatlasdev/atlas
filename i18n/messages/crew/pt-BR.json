@@ -28,6 +28,7 @@
 	"crew_permission_answered_task": "Permitido nesta tarefa por você · {time}",
 	"crew_permission_applies_next": "Vale a partir da próxima chamada de ferramenta.",
 	"crew_permission_badge_label": "Modo de permissão: {mode}",
+	"crew_permission_codex_unsealed_warning": "Atenção: o codex não tem home selado neste servidor (uma atualização que não chegou ao helper), então tarefas que não são suas ficam retidas até allow_unattended_engines ser ativado. Rode atlas crew install para este servidor, em um terminal, para criá-lo.",
 	"crew_permission_comment_label": "Recado para {name} (opcional)",
 	"crew_permission_comment_placeholder": "Por quê, ou o que fazer em vez disso",
 	"crew_permission_default_hint": "O modo de permissão com que um crewmate começa. Engines que não perguntam sempre começam em Bypass.",

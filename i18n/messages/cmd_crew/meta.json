@@ -25,6 +25,7 @@
   "cmd_crew_cannot_reach_bare": "Error of `atlas crew browsers status` when ssh fails and said nothing more.",
   "cmd_crew_check_failed": "Error of `atlas crew browsers status` when the check script printed nothing and failed.",
   "cmd_crew_check_failed_reason": "Error of `atlas crew browsers status` when the check script failed. {reason} is the server's own message.",
+  "cmd_crew_codex_unsealed": "Line of `atlas crew status` when hostd reports isolated codex crewmates whose CODEX_HOME is not sealed (the root helper that makes it is older than hostd). {crewmates} is a comma-separated list of crewmate ids, {command} the shell command that fixes it; allow_unattended_engines is the crew policy setting, keep it as it is.",
   "cmd_crew_command_failed": "Error of `atlas crew install` when one command run on the server fails. {command} is the command (cut at 120 characters), {reason} the server's own message.",
   "cmd_crew_download_here_failed": "Warning of `atlas crew install` when the local download fails and the cache is used. {reason} is the error.",
   "cmd_crew_download_task_failed": "Cause line of `atlas crew install` when the background download task cannot finish.",

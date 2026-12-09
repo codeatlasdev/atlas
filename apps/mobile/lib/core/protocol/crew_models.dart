@@ -219,6 +219,7 @@ class CrewmateEntry {
     this.status = 'active',
     this.approvalSupported = true,
     this.unattendedEngine = false,
+    this.engineUnsealed = false,
     this.engineMcpNotExclusive = false,
     this.overBudget = false,
     this.budget,
@@ -287,6 +288,10 @@ class CrewmateEntry {
   /// (`allow_unattended_engines`): a warning is shown.
   final bool unattendedEngine;
 
+  /// Its codex does not run in a home hostd owns (the root helper is older than hostd): tasks that are not the owner's
+  /// wait for the opt-in. A warning is shown.
+  final bool engineUnsealed;
+
   /// The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3): a warning is shown.
   final bool engineMcpNotExclusive;
 
@@ -320,6 +325,7 @@ class CrewmateEntry {
     status: j['status'] as String? ?? 'active',
     approvalSupported: j['approval_supported'] as bool? ?? true,
     unattendedEngine: j['unattended_engine'] as bool? ?? false,
+    engineUnsealed: j['engine_unsealed'] as bool? ?? false,
     engineMcpNotExclusive: j['engine_mcp_not_exclusive'] as bool? ?? false,
     overBudget: j['over_budget'] as bool? ?? false,
     budget: j['budget'] == null

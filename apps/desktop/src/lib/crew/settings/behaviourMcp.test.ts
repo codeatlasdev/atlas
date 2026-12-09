@@ -36,4 +36,14 @@ describe("BehaviourCard", () => {
 		const text = show({ id: "c1", name: "Ana", approval_supported: true });
 		expect(text).not.toContain("19.4.3");
 	});
+	// R16 (#713): an upgrade that left codex without a sealed home says why, and what to run.
+	test("says that codex has no sealed home, and what to run", () => {
+		const text = show({ id: "c1", name: "Ana", engine_unsealed: true, approval_supported: true });
+		expect(text).toContain("no sealed home");
+		expect(text).toContain("atlas crew install");
+	});
+	test("says nothing about a home for a crewmate whose codex is sealed", () => {
+		const text = show({ id: "c1", name: "Ana", approval_supported: true });
+		expect(text).not.toContain("sealed home");
+	});
 });

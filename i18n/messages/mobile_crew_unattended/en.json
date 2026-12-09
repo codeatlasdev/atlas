@@ -1,4 +1,5 @@
 {
+	"mobile_crew_unattended_codex_unsealed": "Codex has no sealed home on this server (an update that did not reach its helper), so tasks that are not yours stay held until allow_unattended_engines is on. Run atlas crew install for this server from a terminal to make it.",
 	"mobile_crew_unattended_hint": "A schedule, another crewmate or an outside event started it, and nothing in the crew's policy can hold what {engine} does. To let such tasks run, turn on allow_unattended_engines in the crew policy, then tap Retry.",
 	"mobile_crew_unattended_title": "{engine} cannot ask, so this task did not start",
 	"mobile_crew_unattended_warning": "This engine cannot ask, and the crew lets tasks that are not yours (schedules, other crewmates, outside events) run here with no approval and no policy check (allow_unattended_engines)."

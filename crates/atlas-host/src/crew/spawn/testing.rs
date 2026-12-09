@@ -83,7 +83,8 @@ impl Host for TreeHost {
     }
     fn dir(&self, path: &std::path::Path, mode: u32, _: &Who, _: &str) -> io::Result<()> {
         std::fs::create_dir_all(path)?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & 0o777))
+        // The sticky bit is kept (codex's home is sealed by it); setgid stays off, it needs the group of a real account.
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & 0o1777))
     }
     fn file(&self, path: &std::path::Path, mode: u32, _: &Who, _: &str) -> io::Result<()> {
         if !path.exists() {

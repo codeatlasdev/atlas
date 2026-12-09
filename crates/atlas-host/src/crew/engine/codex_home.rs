@@ -107,6 +107,58 @@ pub(crate) fn sealed(_dir: &Path) -> bool {
     false
 }
 
+/// Whether the codex of `c` runs in a sealed home: `None` for a crewmate this does not concern (its engine's gate is
+/// not a hook, or it is not an isolated Linux user), otherwise the answer of [`ensure`] for its directory. The
+/// answer is kept in `hub.crew.unsealed`, which `atlas crew status`, the list and `info` read without touching disk.
+/// Looked at first, rendered only when the home is not sealed yet (a crewmate's first task, before any turn).
+pub(crate) fn seal_of(hub: &crate::server::Hub, c: &crate::crew::store::Crewmate) -> Option<bool> {
+    let e = c.engine.as_ref()?;
+    if super::gate_of(&e.kind) != Some("pre_tool_use_hook") {
+        return None;
+    }
+    let iso = hub.crew.store.isolated(&c.id)?;
+    let dir = iso.codex_home();
+    let ok = sealed(&dir) || ensure(&dir, e);
+    let mut unsealed = hub.crew.unsealed.lock();
+    if ok {
+        unsealed.remove(&c.id);
+    } else {
+        unsealed.insert(c.id.clone());
+    }
+    Some(ok)
+}
+
+/// What hostd does at start for every isolated codex crewmate whose home is not sealed (a server updated from before
+/// the directory existed): asks the root helper to provision it again (idempotent: it makes the directory and the
+/// modes of the layout), then renders hostd's files. The helper that cannot (an older binary still running as the
+/// unit) leaves it unsealed, which `seal_of` records and the status says, with the command that updates the helper.
+#[cfg(unix)]
+pub(crate) fn repair(hub: &crate::server::Hub) {
+    let Some(setup) = hub.crew.store.isolation() else {
+        return;
+    };
+    let prov = crate::crew::spawn::provision::ProvClient::at(&setup.provision_socket);
+    for c in hub.crew.store.list_crewmates() {
+        if seal_of(hub, &c) != Some(false) {
+            continue;
+        }
+        if let Some(iso) = hub.crew.store.isolated(&c.id)
+            && let Err(e) = prov.provision(&iso.user)
+        {
+            // i18n-ignore: log
+            eprintln!(
+                "atlas crew: crewmate {}: the root helper did not make its codex home: {e}",
+                c.id
+            );
+            continue;
+        }
+        seal_of(hub, &c);
+    }
+}
+
+#[cfg(not(unix))]
+pub(crate) fn repair(_hub: &crate::server::Hub) {}
+
 /// Render hostd's files into `dir` and say whether the directory is then sealed: what a turn and
 /// `approval::unattended_ok` both ask. A directory hostd cannot write (provisioning made it before this existed, or
 /// not at all) renders nothing and seals nothing.

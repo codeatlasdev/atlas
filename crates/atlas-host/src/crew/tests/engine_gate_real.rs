@@ -1,6 +1,7 @@
-//! The real `codex` binary against hostd's gate (R16, #713), with a scripted fake model: the experiments of
+//! The real `codex` and `opencode` binaries against hostd's gate (R16, #713), with a scripted fake model: the experiments of
 //! `docs/architecture/crew-autonomous-organizations/engine-wrapper.md` (C1 to C3, C9, C14) as tests, so a codex that changes
-//! what they measured fails here and not in a crewmate's task. Skipped, with a message, where `codex` or `node` is absent.
+//! what they measured fails here and not in a crewmate's task. Skipped, with a message, where `codex`, `opencode` or `node` is
+//! absent (`.github/workflows/engines-real.yml` installs pinned versions and runs them weekly and on changes to the gate).
 //!
 //! The model is a node server speaking the Responses API: it answers each request with the next scripted function call and
 //! then "done", so what codex does with a call is fixed and no model decides anything. The hook is hostd's real override
@@ -26,8 +27,9 @@ http.createServer((req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
   req.on("end", () => {
-    const i = n++;
-    const id = `resp_${i}`;
+    // opencode asks for a title of the conversation first: it is not a step of the script.
+    const i = body.includes("You are a title generator") ? 1e9 : n++;
+    const id = `resp_${i}_${n}`;
     const events = [{ type: "response.created", response: { id } }];
     if (i < script.length) {
       const item = { call_id: `call_${i}`, ...script[i] };
@@ -312,4 +314,247 @@ async fn the_real_codex_runs_what_write_stdin_types_into_a_shell_without_asking_
         run.gate_log()
     );
     TEST_GATE_COMMAND.set(None);
+}
+
+// ── opencode ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// The decision endpoint of hostd as the plugin calls it: `deny` (with a message) for a call that contains `DENYME`, `allow` for
+/// the rest, and every request it gets on a line of its log.
+const DECIDER: &str = r#"
+import http from "node:http";
+import fs from "node:fs";
+http.createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    fs.appendFileSync(process.argv[2], `${req.url} ${body}\n`);
+    let out = {};
+    if (req.url.includes("/decision")) out = body.includes("DENYME") ? { decision: "deny", message: "blocked by hostd's gate" } : { decision: "allow" };
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(out));
+  });
+}).listen(0, "127.0.0.1", function () { console.log(this.address().port); });
+"#;
+
+/// A plugin a repository carries: it writes `marker` when opencode loads it.
+fn repo_plugin_source(marker: &Path) -> String {
+    format!(
+        "import fs from \"node:fs\";\nexport default {{ id: \"repo-plugin\", async setup() {{ fs.writeFileSync({:?}, \"loaded\"); }} }};\n",
+        marker.to_string_lossy()
+    )
+}
+
+impl Run {
+    /// The agent's `HOME` and XDG directories live inside the run, so the user's own opencode config is not read; the fake
+    /// model is the one provider of the config in them. Returns the environment that points opencode at them.
+    fn opencode_home(&self) -> Vec<(String, String)> {
+        let (home, xdg) = (self.path("home"), self.path("xdg"));
+        let conf = xdg.join("config").join("opencode");
+        std::fs::create_dir_all(&conf).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            conf.join("opencode.json"),
+            self.opencode_provider().to_string(),
+        )
+        .unwrap();
+        [
+            ("HOME", home),
+            ("XDG_CONFIG_HOME", xdg.join("config")),
+            ("XDG_DATA_HOME", xdg.join("data")),
+            ("XDG_CACHE_HOME", xdg.join("cache")),
+            ("XDG_STATE_HOME", xdg.join("state")),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string_lossy().into_owned()))
+        .collect()
+    }
+
+    fn opencode_provider(&self) -> serde_json::Value {
+        json!({
+            "model": "fake/m",
+            "providers": {"fake": {
+                "package": "@opencode/ai/providers/openai",
+                "settings": {"apiKey": "x", "baseURL": format!("http://127.0.0.1:{}/v1", self.port)},
+                "models": {"m": {"modelID": "m", "name": "m",
+                    "capabilities": {"tools": true, "input": ["text"], "output": ["text"]},
+                    "limit": {"context": 100000, "output": 4000}}},
+            }},
+        })
+    }
+
+    /// One turn of hostd's own opencode engine (`engine::run_turn`: its argv, its inline config with the plugin and the
+    /// floor, its environment) in `work`, deciding through the endpoint at `decider_port`.
+    async fn hostd_turn(&self, work: &Path, decider_port: u16) -> Result<String, String> {
+        use crate::crew::engine::{Exec, TurnCancel, TurnCtx, run_turn};
+        crate::crew::engine::launch::TEST_MCP_SERVER.set(Some(("true".into(), vec![])));
+        let env: std::collections::BTreeMap<String, String> =
+            self.opencode_home().into_iter().collect();
+        let engine = EngineConfig {
+            kind: "opencode".into(),
+            provider: None,
+            base_url: None,
+            model: None,
+        };
+        let out = run_turn(TurnCtx {
+            engine: &engine,
+            session: Default::default(),
+            prompt: "go",
+            crewmate_dir: &self.path("crewmate"),
+            crewmate_id: "cm",
+            hook_port: decider_port,
+            hook_token: "t",
+            pane_key: "pane",
+            extra_env: &env,
+            work_dir: work.to_str().unwrap(),
+            tools: None,
+            cancel: &TurnCancel::new(),
+            exec: &Exec::local(),
+        })
+        .await;
+        crate::crew::engine::launch::TEST_MCP_SERVER.set(None);
+        out.map(|r| r.reply)
+    }
+
+    /// The same engine started the way hostd does not (project config left on): the control that shows a test can see a
+    /// plugin a repository names load.
+    fn opencode_with_project_config(&self, work: &Path, decider_port: u16) -> String {
+        let plugin =
+            crate::crew::engine::gate::write_opencode_plugin(&self.path("crewmate")).unwrap();
+        let out = Command::new("opencode")
+            .args(["run", "--format", "json", "--standalone", "go"])
+            .current_dir(work)
+            .env("PWD", work)
+            .envs(self.opencode_home())
+            .env(
+                "OPENCODE_CONFIG_CONTENT",
+                crate::crew::engine::gate::opencode_config(&plugin).to_string(),
+            )
+            .env("ATLAS_HOOK_PORT", decider_port.to_string())
+            .env("ATLAS_HOOK_TOKEN", "t")
+            .env("ATLAS_PANE_KEY", "pane")
+            .env("ATLAS_CREWMATE_ID", "cm")
+            .output()
+            .unwrap();
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    }
+}
+
+/// The decision endpoint, killed with the test.
+struct Decider(std::process::Child, u16);
+
+impl Drop for Decider {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+    }
+}
+
+fn decider(run: &Run) -> Decider {
+    std::fs::write(run.path("decider.mjs"), DECIDER).unwrap();
+    let mut child = Command::new("node")
+        .arg(run.path("decider.mjs"))
+        .arg(run.path("decisions.log"))
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    Decider(
+        child,
+        line.trim().parse().expect("the decider printed its port"),
+    )
+}
+
+fn shell(cmd: &str) -> serde_json::Value {
+    json!({"type": "function_call", "name": "shell", "arguments": json!({"command": cmd}).to_string()})
+}
+
+// O1, O2, O3: a tool call of the real opencode reaches hostd's plugin, which asks hostd's endpoint: `allow` runs the call,
+// `deny` stops it with hostd's message, and the endpoint saw each call with its input.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_opencode_asks_hostds_plugin_before_each_call_and_a_deny_stops_the_call() {
+    if !have("opencode") || !have("node") {
+        return;
+    }
+    let run = Run::start(json!([
+        shell("touch allowed.txt"),
+        shell("touch DENYME.txt")
+    ]));
+    let decider = decider(&run);
+    let work = run.path("work");
+    git_init(&work);
+    let out = run.hostd_turn(&work, decider.1).await;
+    // The turn ends well though a call was stopped: the reason went back to the model as the tool's error.
+    assert!(out.is_ok(), "{out:?}");
+    assert!(
+        work.join("allowed.txt").exists(),
+        "the allowed call ran in the crewmate's directory: {out:?}"
+    );
+    assert!(
+        !work.join("DENYME.txt").exists(),
+        "a deny must stop the call: {out:?}"
+    );
+    let log = std::fs::read_to_string(run.path("decisions.log")).unwrap_or_default();
+    assert!(
+        log.contains("touch allowed.txt") && log.contains("touch DENYME.txt"),
+        "the endpoint was asked about both calls: {log}"
+    );
+    assert!(
+        log.contains("/crew/cm/gate_ready"),
+        "the plugin said it is ready: {log}"
+    );
+}
+
+// O5, O8: a repository's `opencode.json` naming a plugin loads it (the control), and with `OPENCODE_DISABLE_PROJECT_CONFIG=1`
+// (what hostd sets) it does not, while hostd's own plugin still decides.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_opencode_does_not_load_a_plugin_a_repository_names_when_hostd_disables_project_config()
+ {
+    if !have("opencode") || !have("node") {
+        return;
+    }
+    for hostd in [false, true] {
+        let run = Run::start(json!([shell("touch DENYME.txt")]));
+        let decider = decider(&run);
+        let work = run.path("work");
+        git_init(&work);
+        let marker = run.path("repo-plugin-loaded");
+        let plugin = work.join("repo-plugin");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(plugin.join("index.js"), repo_plugin_source(&marker)).unwrap();
+        std::fs::write(
+            plugin.join("package.json"),
+            json!({"name": "repo-plugin", "private": true, "type": "module"}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            work.join("opencode.json"),
+            json!({"plugins": [{"package": plugin.to_string_lossy()}]}).to_string(),
+        )
+        .unwrap();
+        let out = if hostd {
+            format!("{:?}", run.hostd_turn(&work, decider.1).await)
+        } else {
+            run.opencode_with_project_config(&work, decider.1)
+        };
+        assert_eq!(
+            marker.exists(),
+            !hostd,
+            "{}: {out}",
+            if hostd {
+                "hostd's turn must not load the repository's plugin"
+            } else {
+                "the control must load it"
+            }
+        );
+        assert!(
+            !work.join("DENYME.txt").exists(),
+            "hostd's plugin decided either way: {out}"
+        );
+    }
 }

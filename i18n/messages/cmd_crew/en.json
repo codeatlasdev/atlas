@@ -42,6 +42,7 @@
 	"cmd_crew_cannot_reach_bare": "Couldn't reach {target}",
 	"cmd_crew_check_failed": "Checking {target} failed",
 	"cmd_crew_check_failed_reason": "Checking {target} failed: {reason}",
+	"cmd_crew_codex_unsealed": "codex has no sealed home on this server for: {crewmates}. Their tasks that are not yours wait for allow_unattended_engines until the server's helper makes it (run `{command}`)",
 	"cmd_crew_command_failed": "`{command}` failed: {reason}",
 	"cmd_crew_download_here_failed": "Couldn't download it here either ({reason}); uploading the cached binary",
 	"cmd_crew_download_task_failed": "The download task failed",

@@ -538,11 +538,7 @@ pub(crate) fn unattended_ok(hub: &Hub, c: &Crewmate) -> bool {
     }
     match super::engine::gate_of(&e.kind) {
         Some("plugin") => true,
-        Some("pre_tool_use_hook") => hub.crew.store.isolated(&c.id).is_some_and(|iso| {
-            let dir = iso.codex_home();
-            // Looked at first, rendered only when it is not sealed yet (a crewmate's first task, before any turn).
-            super::engine::codex_home::sealed(&dir) || super::engine::codex_home::ensure(&dir, e)
-        }),
+        Some("pre_tool_use_hook") => super::engine::codex_home::seal_of(hub, c) == Some(true),
         _ => false,
     }
 }

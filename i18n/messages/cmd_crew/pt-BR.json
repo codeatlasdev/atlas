@@ -42,6 +42,7 @@
 	"cmd_crew_cannot_reach_bare": "Não foi possível conectar a {target}",
 	"cmd_crew_check_failed": "Não foi possível verificar {target}",
 	"cmd_crew_check_failed_reason": "Não foi possível verificar {target}: {reason}",
+	"cmd_crew_codex_unsealed": "o codex não tem home selado neste servidor para: {crewmates}. As tarefas deles que não são suas esperam o allow_unattended_engines até o helper do servidor criar o home (rode `{command}`)",
 	"cmd_crew_command_failed": "O `{command}` falhou: {reason}",
 	"cmd_crew_download_here_failed": "Também não foi possível baixar aqui ({reason}); enviando o binário em cache",
 	"cmd_crew_download_task_failed": "A tarefa de download falhou",

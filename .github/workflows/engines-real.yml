@@ -1,0 +1,61 @@
+name: Engines real
+
+# crates/atlas-host/src/crew/tests/engine_gate_real.rs runs the REAL `codex` and `opencode` binaries against hostd's gate
+# (R16, #713) with a scripted fake model: a hook or plugin interface that moves between engine releases fails there
+# before it fails in a crewmate's task. The tests skip when a binary is absent, so the gate (`CI`) does not run them; they
+# run here instead: weekly, by hand, and on pull requests that touch the gate, its tests or this file. Not part of the
+# required `CI` check: an engine release or a download outage must not block a merge. The versions are the ones the design
+# note measured (docs/architecture/crew-autonomous-organizations/engine-wrapper.md); moving them is a deliberate change.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+  pull_request:
+    paths:
+      - "crates/atlas-host/src/crew/engine/**"
+      - "crates/atlas-host/src/crew/tests/engine_gate_real.rs"
+      - ".github/workflows/engines-real.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engines-real-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CODEX_VERSION: "0.172.0"
+  OPENCODE_VERSION: "2.0.16"
+
+jobs:
+  real:
+    name: codex and opencode against the gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install codex and opencode (pinned)
+        run: |
+          npm install --global "@openai/codex@${CODEX_VERSION}"
+          curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "${OPENCODE_VERSION}"
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
+      # The tests skip a missing binary with a message; here a missing binary is a failure.
+      - name: The engines are there
+        run: |
+          codex --version
+          opencode --version
+          node --version
+
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # No cargo cache on purpose: the job runs third-party binaries, and a restored build directory is what zizmor's
+      # cache-poisoning audit warns about.
+      - name: Run the tests against the real engines
+        run: cargo test -p atlas-host --lib --locked crew::tests::engine_gate_real -- --nocapture

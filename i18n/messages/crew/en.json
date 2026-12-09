@@ -28,6 +28,7 @@
 	"crew_permission_answered_task": "Allowed for this task by you · {time}",
 	"crew_permission_applies_next": "Applies from the next tool call.",
 	"crew_permission_badge_label": "Permission mode: {mode}",
+	"crew_permission_codex_unsealed_warning": "Warning: codex has no sealed home on this server (an update that did not reach its helper), so tasks that are not yours stay held until allow_unattended_engines is on. Run atlas crew install for this server from a terminal to make it.",
 	"crew_permission_comment_label": "Note for {name} (optional)",
 	"crew_permission_comment_placeholder": "Why, or what to do instead",
 	"crew_permission_default_hint": "The permission mode a crewmate starts in. Engines that cannot ask always start in Bypass.",

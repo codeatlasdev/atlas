@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
@@ -79,6 +79,10 @@ pub(crate) struct Hub {
     pending: Pending,
     hello_timeout: Duration,
     stop: Notify,
+    /// Set once the daemon is stopping, under the `sessions` lock that `kill_all` snapshots the sessions with
+    /// and [`Hub::register_session`] registers one under: a session registered after that was not killed, so the
+    /// registration refuses it (`false`) and its starter ends it.
+    closing: AtomicBool,
     /// Signalled once the successor has taken the ptys: `serve` returns without killing.
     handed_off: Arc<Notify>,
     /// Serializes `upgrade` calls; `true` once a successor has taken over (see `upgrade::run`).
@@ -264,10 +268,30 @@ impl Hub {
         }
     }
 
+    /// Whether the daemon is stopping (`kill_all` has taken the sessions it will kill).
+    pub(crate) fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::SeqCst)
+    }
+
+    /// Register a session that was just spawned, unless the daemon is already stopping: then nothing will kill it
+    /// and `false` is returned, and the caller ends it. The lock is held for the insert only, never across a spawn.
+    pub(crate) fn register_session(&self, id: String, session: Arc<Session>) -> bool {
+        let mut sessions = self.sessions.lock();
+        if self.is_closing() {
+            return false;
+        }
+        sessions.insert(id, session);
+        true
+    }
+
     async fn kill_all(&self) {
         self.lsp.shutdown().await;
         let mut set = tokio::task::JoinSet::new();
-        let all: Vec<_> = self.sessions.lock().values().cloned().collect();
+        let all: Vec<_> = {
+            let sessions = self.sessions.lock();
+            self.closing.store(true, Ordering::SeqCst);
+            sessions.values().cloned().collect()
+        };
         for s in all {
             set.spawn(async move { s.kill().await });
         }
@@ -616,6 +640,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         pending: Pending::default(),
         hello_timeout: opts.hello_timeout.unwrap_or(HELLO_TIMEOUT),
         stop: Notify::new(),
+        closing: AtomicBool::new(false),
         handed_off: Arc::new(Notify::new()),
         upgraded: tokio::sync::Mutex::new(false),
         lock,

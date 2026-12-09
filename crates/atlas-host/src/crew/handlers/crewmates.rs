@@ -2,8 +2,8 @@
 
 use serde_json::{Value, json};
 
-#[cfg(unix)]
 use super::super::actor::Actor;
+#[cfg(unix)]
 use super::super::spawn::provision::ProvClient;
 use super::super::store::{CrewmateLook, EngineConfig, Mode, ProjectRef, TaskState, TriggerKind};
 use super::super::{Crewmate, events, now_s, pane, profile, project, runner, schedule, triggers};

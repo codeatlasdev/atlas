@@ -33,6 +33,7 @@
 //! | `voice`     | dictation: whisper.cpp or a hosted endpoint, hints, replacements, audio rules |
 
 pub(crate) mod actor;
+pub(crate) mod agui;
 pub(crate) mod approval;
 pub(crate) mod approval_records;
 pub(crate) mod attachments;

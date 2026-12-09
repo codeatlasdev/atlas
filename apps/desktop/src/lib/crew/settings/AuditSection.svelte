@@ -3,7 +3,7 @@
      secrets already replaced by hostd) on the clipboard. -->
 <script lang="ts">
 	import { toast } from "@codeatlasdev/ui";
-	import { Copy, RefreshCw } from "@lucide/svelte";
+	import { Copy, RefreshCw, ShieldAlert, ShieldCheck } from "@lucide/svelte";
 	import type { Crewmate } from "#lib/crew.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import {
@@ -15,6 +15,8 @@
 		filterAudit,
 		type AuditGroup,
 	} from "#lib/crew/settings/audit.ts";
+	import { crew as crewStore } from "#lib/stores/crew.svelte.ts";
+	import { chainSummary } from "#lib/crew/settings/auditChain.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -22,6 +24,10 @@
 
 	let group = $state<AuditGroup | null>(null);
 	const shown = $derived(filterAudit(settings.auditEntries, group));
+	const server = $derived(crewStore.servers.find((h) => h.key === crewStore.selected?.hostKey));
+	// A pinned line the server no longer holds: the history was cut or rewritten since this computer saw it.
+	const changes = $derived(server?.auditChanges ?? []);
+	const mine = $derived(settings.chain?.logs[0]);
 
 	// Loaded when the section opens, not with the dialog: a long log is not worth reading until someone asks.
 	$effect(() => {
@@ -75,6 +81,30 @@
 		{m.crew_settings_audit_section_written_by_the_crew_server({ name: crewmate.name })}
 	</p>
 
+	{#if changes.length}
+		<div class="chain chain-bad" role="alert">
+			<ShieldAlert size={14} />
+			<span>{m.crew_settings_audit_chain_changed_chip({ since: when(Math.min(...changes.map((c) => c.since))) })}</span>
+			<button class="btn" onclick={() => server && void crewStore.acceptAuditHistory(server.key)}>
+				{m.crew_settings_audit_chain_accept()}
+			</button>
+		</div>
+	{/if}
+	{#if server?.auditChainCap}
+		<div class="chain" class:chain-bad={mine?.status === "broken"}>
+			{#if mine?.status === "broken"}<ShieldAlert size={14} />{:else}<ShieldCheck size={14} />{/if}
+			<span>{mine ? chainSummary(mine) : settings.chainError}</span>
+			<button class="btn" disabled={settings.chainBusy} onclick={() => void settings.verifyChain()}>
+				{settings.chainBusy ? m.crew_settings_audit_chain_verifying() : m.crew_settings_audit_chain_verify()}
+			</button>
+		</div>
+		{#if settings.chain?.keysExposed}
+			<p class="row-hint">{m.crew_settings_audit_chain_exposed()}</p>
+		{/if}
+	{:else if server}
+		<p class="row-hint">{m.crew_settings_audit_chain_unsupported()}</p>
+	{/if}
+
 	{#if settings.auditLoading && !settings.auditEntries.length}
 		<div class="empty">{m.common_state_loading()}</div>
 	{:else if settings.auditError}
@@ -109,6 +139,17 @@
 </section>
 
 <style>
+	.chain {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 6px 0;
+		font-size: 12px;
+	}
+	.chain-bad {
+		color: var(--danger, #d33);
+		font-weight: 600;
+	}
 	.audit-card {
 		flex: 1;
 		min-height: 280px;

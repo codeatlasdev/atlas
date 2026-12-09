@@ -236,6 +236,7 @@ fn civil(days: u64) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sshsig::{BEGIN, END};
     use std::path::{Path, PathBuf};
     use std::process::Command;
 

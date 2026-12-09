@@ -16,6 +16,7 @@
 //! `layout` has the names on the server and the migration of one installed as "Atlas Bot".
 
 mod apt;
+mod audit;
 mod binary;
 mod browsers;
 mod helpers;
@@ -77,6 +78,8 @@ pub enum CrewCommands {
     Browsers(browsers::BrowsersArgs),
     /// Install or check dictation's speech engine (pinned whisper.cpp built on the server, and its model)
     Voice(voice::VoiceArgs),
+    /// Tamper evidence for a server's audit: verify its hash chain, export it signed, show its signing key
+    Audit(audit::AuditArgs),
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
     #[command(hide = true, name = "git-credential")]
     GitCredential(GitCredentialArgs),
@@ -112,6 +115,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Pair(a) => a.run().await,
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,
+            CrewCommands::Audit(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
         }
     }

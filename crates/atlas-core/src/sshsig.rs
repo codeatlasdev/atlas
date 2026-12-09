@@ -15,8 +15,8 @@ use thiserror::Error;
 
 const KEY_TYPE: &[u8] = b"ssh-ed25519";
 const MAGIC: &[u8] = b"SSHSIG";
-const BEGIN: &str = "-----BEGIN SSH SIGNATURE-----";
-const END: &str = "-----END SSH SIGNATURE-----";
+pub(crate) const BEGIN: &str = "-----BEGIN SSH SIGNATURE-----";
+pub(crate) const END: &str = "-----END SSH SIGNATURE-----";
 /// The line width `ssh-keygen` armors a signature at.
 const ARMOR_WIDTH: usize = 70;
 

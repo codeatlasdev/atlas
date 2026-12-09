@@ -22,6 +22,18 @@ import type { CrewmateLook } from "#lib/crew/look.ts";
 import { hostCall } from "#lib/host.ts";
 import { withCommandId } from "#lib/crew/commandId.ts";
 import { parseAudit, type AuditEntry } from "#lib/crew/settings/audit.ts";
+import {
+	acceptHistory,
+	applyHead,
+	changeText,
+	headArgs,
+	hasAuditChainCap,
+	loadPins,
+	savePins,
+	type ChainChange,
+} from "#lib/crew/settings/auditChain.ts";
+import { toast } from "@codeatlasdev/ui";
+import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { errText } from "#lib/api.ts";
 import { normalizeTask, withParkedTask } from "#lib/crew/wire.ts";
 import { toSent, type PendingImage } from "#lib/crew/attachments.ts";
@@ -95,6 +107,10 @@ interface ServerEntry {
 	startGateCap?: boolean;
 	/** The server lists `crew_run_events` (typed run events and the attention list, #696); read with `statusCap`. */
 	runCap?: boolean;
+	/** The server lists `crew_audit_chain` (hash-chained audit, signed heads, R14); read with `statusCap`. */
+	auditChainCap?: boolean;
+	/** Logs whose pinned head the server no longer holds (its audit history changed since this computer saw it). */
+	auditChanges?: ChainChange[];
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
 	policy?: CrewPolicy;
 	/** The crew groups of this server (`group_list`); empty on a server without groups. */
@@ -662,6 +678,55 @@ class CrewStore {
 		return parseAudit(reply);
 	}
 
+
+	// ─── audit chain (R14) ─────────────────────────────────────────────────────
+
+	/**
+	 * The owner-side pins of the audit: on every sync, ask for the head of the crew-wide log and of the selected
+	 * crewmate's, give back the heads this computer remembers, and keep what the server says (`applyHead`). A log the
+	 * server no longer holds a pinned line of is a loud chip and one notification: the history was cut or rewritten.
+	 */
+	async checkAuditChain(key: string): Promise<void> {
+		const entry = this.servers.find((h) => h.key === key);
+		if (!entry?.auditChainCap) return;
+		const logs = ["crew"];
+		if (this.selected?.hostKey === key) logs.push(`crewmate:${this.selected.crewmateId}`);
+		let reply: unknown;
+		try {
+			reply = await hostCall("crew_audit_head", { ...hostArgs(key), ...headArgs(logs, loadPins(localStorage, key)) });
+		} catch {
+			return; // Unreachable or refused: a sync never fails for this.
+		}
+		const { pins, changes } = applyHead(reply, loadPins(localStorage, key), Math.floor(Date.now() / 1000));
+		savePins(localStorage, key, pins);
+		const idx = this.servers.findIndex((h) => h.key === key);
+		if (idx < 0) return;
+		const kept = (this.servers[idx].auditChanges ?? []).filter((c) => !logs.includes(c.log));
+		this.servers[idx] = { ...this.servers[idx], auditChanges: [...kept, ...changes] };
+		for (const c of changes.filter((c) => c.fresh)) {
+			const text = changeText(c, appLocale());
+			toast.error(`${text.title}. ${text.body}`);
+			void invoke("agent_notify", { title: text.title, body: text.body, sound: false }).catch(() => {});
+		}
+	}
+
+	/** The person accepted a changed history: forget the failed pins; the next sync pins the current heads. */
+	async acceptAuditHistory(key: string): Promise<void> {
+		const entry = this.servers.find((h) => h.key === key);
+		if (!entry) return;
+		const logs = (entry.auditChanges ?? []).map((c) => c.log);
+		savePins(localStorage, key, acceptHistory(loadPins(localStorage, key), logs));
+		const idx = this.servers.findIndex((h) => h.key === key);
+		this.servers[idx] = { ...this.servers[idx], auditChanges: [] };
+		await this.checkAuditChain(key);
+	}
+
+	/** `crew_audit_verify` for the selected crewmate's log (and its key custody), for the Audit section. */
+	async verifyAuditChain(): Promise<unknown> {
+		if (!this.selected) return null;
+		return hostCall("crew_audit_verify", { ...hostArgs(this.selected.hostKey), id: this.selected.crewmateId });
+	}
+
 	// ─── approvals ────────────────────────────────────────────────────────────
 
 	async approve(paneKey: string, req: string, answer: ApprovalAnswer): Promise<void> {
@@ -771,6 +836,7 @@ class CrewStore {
 			if (!this.servers[idx].policy) void this.loadPolicy(key);
 			if (this.servers[idx].statusCap === undefined) void this.loadStatusCap(key);
 			void this.loadGroups(key);
+			if (this.servers[idx].auditChainCap) void this.checkAuditChain(key);
 		} catch (e) {
 			// Keep the crewmates we last saw: a crew server that restarted (redeploy, reboot) must not make the crew vanish
 			// from the sidebar; say why instead, and the next refresh brings it back.
@@ -783,6 +849,7 @@ class CrewStore {
 				approvalRecordsCap: undefined,
 				startGateCap: undefined,
 				runCap: undefined,
+				auditChainCap: undefined,
 			};
 		}
 	}
@@ -793,19 +860,22 @@ class CrewStore {
 		let approvalRecordsCap: boolean;
 		let startGateCap: boolean;
 		let runCap: boolean;
+		let auditChainCap: boolean;
 		try {
 			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
 			statusCap = hasStatusCap(caps);
 			approvalRecordsCap = hasApprovalRecordsCap(caps);
 			startGateCap = hasStartGate(caps);
 			runCap = hasRunEvents(caps);
+			auditChainCap = hasAuditChainCap(caps);
 		} catch {
 			return;
 		}
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (idx < 0) return;
-		this.servers[idx] = { ...this.servers[idx], statusCap, approvalRecordsCap, startGateCap, runCap };
+		this.servers[idx] = { ...this.servers[idx], statusCap, approvalRecordsCap, startGateCap, runCap, auditChainCap };
 		if (runCap) void this.loadAttention(key);
+		if (auditChainCap) void this.checkAuditChain(key);
 	}
 
 	/** Read a server's crew groups (`group_list`) when it has them; a failure keeps the last list. */

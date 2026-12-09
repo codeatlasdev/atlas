@@ -37,6 +37,8 @@ mod redact;
 pub mod tool;
 mod verify;
 #[cfg(test)]
+mod chain_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::HashMap;

@@ -969,7 +969,7 @@ mod tests {
             capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
             engines: vec![],
             resolve: as_nobody,
-            memory: std::sync::Arc::new(Memory::On(pool)),
+            memory: std::sync::Arc::new(Memory::On(Box::new(pool))),
             egress: || Ok(()),
         };
         let (resp, _) = super::super::git::run(

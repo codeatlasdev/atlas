@@ -83,7 +83,7 @@ pub fn egress_loaded() -> io::Result<()> {
 pub enum Memory {
     /// Capped: leaves live in this pool.
     #[cfg(target_os = "linux")]
-    On(cgroup::Pool),
+    On(Box<cgroup::Pool>),
     /// Not capped, and why (also what hostd reports).
     Off(String),
     /// Test-only seam: no cgroup, but every session that was killed by SIGKILL is reported as an OOM kill
@@ -114,7 +114,7 @@ impl Memory {
             // The disk `io.max` is written for: the one `/var/lib/atlas-cm` is on.
             let disk = super::limits::io_device_for_path(std::path::Path::new(CM_ROOT));
             match cgroup::Pool::detect(cap).map(|p| p.with_io_device(disk)) {
-                Ok(p) => Self::On(p),
+                Ok(p) => Self::On(Box::new(p)),
                 Err(why) => {
                     // i18n-ignore: log
                     eprintln!("atlas crew-spawn: no per-agent memory cap: {why}");

@@ -89,7 +89,34 @@ pub fn provision_socket_unit(a: &Account) -> String {
 ///   tsc and the playwright of a project are Node); checked with Node 26 and `systemd-run -p MemoryDenyWriteExecute=yes`,
 ///   while Bun and the native engines start. The address families are the ones an agent needs for git, npm and its API.
 pub fn service_unit() -> String {
+    service_unit_with(false)
+}
+
+/// [`service_unit`] for a server where crewmates may have containers (`--containers`). Rootless Docker runs as the crewmate under
+/// the helper's own sandbox (every process it starts inherits the helper's mount namespace and seccomp filters), and four
+/// things of that sandbox stop it, each found on the real server by taking them out one at a time:
+///
+/// - `RestrictSUIDSGID=yes` (a seccomp filter): extracting an image layer creates setgid directories (`/run/postgresql`) and
+///   fails with "operation not permitted";
+/// - `ProtectKernelTunables=yes` makes `/proc/sys` and others read-only mounts over `/proc`, and the kernel then refuses to
+///   mount a new `/proc` in a container ("error mounting proc to rootfs: operation not permitted");
+/// - `ProtectControlGroups=yes` and the writable bind of only the unit's own cgroup directory (`ReadWritePaths=`): runc opens
+///   a container's cgroup with `openat2`, which refuses to cross from `/sys/fs/cgroup` into that separate bind mount ("invalid
+///   cross-device link"). The whole `/sys/fs/cgroup` is the one writable mount instead.
+///
+/// So the helper of a server with containers gives up those three options and the narrow cgroup path (still `ProtectSystem=strict`,
+/// the capability set, `ProtectHome`, `ProtectProc=invisible`, `PrivateTmp` and the address families stay). That is the cost of
+/// the feature on that server: a server that does not use containers keeps the unit as before, and the install says so.
+pub fn service_unit_with(containers: bool) -> String {
     let cg = cgroup_path();
+    let (rw, extra) = if containers {
+        ("/sys/fs/cgroup".to_string(), "")
+    } else {
+        (
+            format!("-{cg}"),
+            "ProtectKernelTunables=yes\nProtectControlGroups=yes\nRestrictSUIDSGID=yes\n",
+        )
+    };
     format!(
         "[Unit]\n\
 Description=Atlas Crew spawn helper (starts each crewmate as its own user)\n\
@@ -103,17 +130,14 @@ KillMode=process\n\
 Restart=on-failure\n\
 CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_KILL CAP_DAC_OVERRIDE CAP_SYS_PTRACE CAP_NET_ADMIN CAP_SYS_ADMIN CAP_SETPCAP\n\
 ProtectSystem=strict\n\
-ReadWritePaths={CM_ROOT} -{cg}\n\
+ReadWritePaths={CM_ROOT} {rw}\n\
 Delegate=memory pids\n\
 DelegateSubgroup=helper\n\
 ProtectHome=yes\n\
 ProtectProc=invisible\n\
 PrivateTmp=yes\n\
-ProtectKernelTunables=yes\n\
 ProtectKernelModules=yes\n\
-ProtectControlGroups=yes\n\
-RestrictSUIDSGID=yes\n\
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n\
+{extra}RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n\
 LockPersonality=yes\n"
     )
 }
@@ -301,10 +325,15 @@ pub fn install_steps(a: &Account) -> Vec<String> {
 
 /// The writes of the units, as `(file, contents)`; the caller writes each with [`super::layout::write_unit_script`].
 pub fn unit_files(a: &Account) -> [(String, String); 6] {
+    unit_files_with(a, false)
+}
+
+/// [`unit_files`] for a server with or without containers ([`service_unit_with`]).
+pub fn unit_files_with(a: &Account, containers: bool) -> [(String, String); 6] {
     let f = |name: &str, body: String| (format!("/etc/systemd/system/{name}"), body);
     [
         f(&format!("{SPAWN_UNIT}.socket"), socket_unit(a)),
-        f(&format!("{SPAWN_UNIT}.service"), service_unit()),
+        f(&format!("{SPAWN_UNIT}.service"), service_unit_with(containers)),
         f(
             &format!("{PROVISION_UNIT}.socket"),
             provision_socket_unit(a),
@@ -595,7 +624,7 @@ pub fn install_actions_with(
     net: &NetOpts,
 ) -> Vec<Action> {
     let mut v: Vec<Action> = install_steps(a).into_iter().map(Action::Run).collect();
-    for (file, contents) in unit_files(a) {
+    for (file, contents) in unit_files_with(a, net.containers) {
         v.push(Action::Write { file, contents });
     }
     // Before hostd starts: the capture proxy's ports are not handed out as ephemeral ones from here on.
@@ -1638,6 +1667,45 @@ mod tests {
             assert!(sh.contains(want), "{want} in {sh}");
         }
         assert!(!sh.contains("add-apt-repository") && !sh.contains("curl"), "no repository is added: {sh}");
+    }
+
+    // Found one by one on the real server: these are exactly the options rootless Docker cannot run under (a layer with a setgid
+    // directory, a new /proc in a container, a container's cgroup in a separate bind mount). A server without containers keeps
+    // them all.
+    #[test]
+    fn the_unit_of_a_server_with_containers_gives_up_exactly_the_options_rootless_docker_cannot_run_under() {
+        let (plain, c) = (service_unit(), service_unit_with(true));
+        for gone in ["ProtectKernelTunables=yes\n", "ProtectControlGroups=yes\n", "RestrictSUIDSGID=yes\n"] {
+            assert!(plain.contains(gone), "{gone}");
+            assert!(!c.contains(gone), "{gone} in {c}");
+        }
+        assert!(plain.contains("ReadWritePaths=/var/lib/atlas-cm -/sys/fs/cgroup/"));
+        assert!(c.contains("ReadWritePaths=/var/lib/atlas-cm /sys/fs/cgroup\n"), "{c}");
+        for kept in [
+            "ProtectSystem=strict\n",
+            "ProtectHome=yes\n",
+            "ProtectProc=invisible\n",
+            "PrivateTmp=yes\n",
+            "ProtectKernelModules=yes\n",
+            "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n",
+            "LockPersonality=yes\n",
+            "KillMode=process\n",
+        ] {
+            assert!(c.contains(kept), "{kept}");
+        }
+        assert_eq!(caps_of(&plain), caps_of(&c), "the capability set is the same");
+        // The install writes the one it was asked for.
+        let spawn_unit = |net: &NetOpts| {
+            install_actions_with(&acct(), &[], &[], net)
+                .into_iter()
+                .find_map(|a| match a {
+                    Action::Write { file, contents } if file.ends_with("atlas-crew-spawn.service") => Some(contents),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(spawn_unit(&NetOpts { containers: true, ..Default::default() }), c);
+        assert_eq!(spawn_unit(&NetOpts::default()), plain);
     }
 
 }

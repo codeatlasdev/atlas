@@ -43,7 +43,7 @@
 	"cmd_crew_check_failed": "Não foi possível verificar {target}",
 	"cmd_crew_check_failed_reason": "Não foi possível verificar {target}: {reason}",
 	"cmd_crew_command_failed": "O `{command}` falhou: {reason}",
-	"cmd_crew_containers_bad_name": "O crewmate deve ser um id ou um nome com letras, números, espaços, pontos, underlines e hífens",
+	"cmd_crew_containers_bad_name": "O crewmate deve ser um id ou um nome com letras, números, espaços, pontos, \"_\" e \"-\"",
 	"cmd_crew_containers_failed": "Não foi possível alterar os containers em {target}: {reason}",
 	"cmd_crew_containers_off": "Containers desativados para {crewmate} em {target}",
 	"cmd_crew_containers_on": "Containers ativados para {crewmate} em {target}: o Docker próprio dele inicia quando uma tarefa precisa e para quando fica ocioso",

@@ -21,6 +21,7 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [recommended-architecture.md](recommended-architecture.md) | The smallest evolution, as recommendations with what exists, what is missing, why, dependencies, alternatives, risks and acceptance criteria |
 | [implementation-sequence.md](implementation-sequence.md) | The phases of `1.5.0-alpha.29`, the end-to-end acceptance, and what follows |
 | [open-questions.md](open-questions.md) | Decisions for the maintainer, with a default recommendation each |
+| [digests.md](digests.md) | R4: digests and value reports from measured data: what is recorded today, what a digest may claim, cadence, delivery through the notification policy, scopes (R1 team through one resolver), the `--json` report (#701) |
 | [adr/](adr/README.md) | Proposed architecture decisions |
 | [rfc.md](rfc.md) | The RFC this baseline answers |
 

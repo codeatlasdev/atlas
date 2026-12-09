@@ -126,7 +126,7 @@ Each recommendation names: what already exists, what is missing, why it is neede
 - **Why.** RFC §15.5: a change to the material details must void the approval. Autonomous runs make long-lived grants and restarts normal; "allow for this task" on a 2-hour task that delegates and resumes is too wide today.
 - **Shape.** `approvals.jsonl` per crewmate (append-only: asked, decided, expired) with `{id, task, tool, action_hash, rule?, created_at, expires_at, decided_by}`; `agent_approve` may carry `action_hash` and is refused when it differs from the held call; task grants get a TTL (default 30 minutes, policy-configurable); after a restart the resumed call is matched to its earlier record so the owner sees "asked again after a restart" instead of a fresh, unexplained prompt.
 - **Dependencies.** D1 (run record) for the task link; A1 for `rule`.
-- **Alternatives.** Durable interrupts that end the run and resume the engine session later (the AG-UI and Claude Agent SDK model, research/study-ag-ui.md §2.7 and §10.3). That changes the product (no live hold) and is kept as an open question.
+- **Alternatives.** Durable interrupts that end the run and resume the engine session later (the AG-UI and Claude Agent SDK model, research/study-ag-ui.md §2.7 and §10.3). That changes the product (no live hold): designed in [durable-approvals.md](durable-approvals.md) (R15, #712), which keeps a short live wait and then ends the run.
 - **Risks.** Canonicalization must be stable across engines (paths normalized, argv joined). Use the existing `paths_of` / `commands_of` helpers.
 - **Acceptance.** An answer whose hash differs from the held call is refused; a task grant stops matching after its TTL; restart mid-approval produces one `approval_asked{reasked_after_restart: true}`; desktop shows who decided.
 
@@ -280,7 +280,7 @@ Each recommendation names: what already exists, what is missing, why it is neede
 | R12 | Live streaming replies and revisioned sync for clients | N2 | stream-json engines; `sync(since)` for cheap phone catch-up. |
 | R13 | CPU and IO limits, per-run wall time | A4 | cgroup `cpu.max`, `io.max`. |
 | R14 | Tamper-evident audit (hash chain) and signed export | O1 | |
-| R15 | Durable approvals as interrupts (suspend and resume) | A5 | Product decision, see open-questions.md. |
+| R15 | Durable approvals as interrupts (suspend and resume) | A5 | Design note [durable-approvals.md](durable-approvals.md). A held call waits live for `suspend_after_s` (120), then the turn ends and the task is `waiting_action` with a new `approval` card kind (no new `TaskState`); the engine session id is pinned when the turn starts; the answer (`agent_approve`, unchanged) starts a new turn on the pinned session whose prompt states the decision, and the call passes `decide` again through a one-shot ticket bound to its `action_hash`; re-classified on any policy change, at the answer and at the retry; expires after `approvals.expires_hours` (72); claude, omp, codex (after R16) and opencode (after R16) resume non-interactively, a terminal agent keeps the live hold. |
 | R16 | Hostd-side wrapper so codex and opencode calls reach `classify` | A3 | Lets non-asking engines run autonomously under policy. |
 
 ## 5. What this does not do

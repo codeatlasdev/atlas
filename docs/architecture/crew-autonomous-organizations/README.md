@@ -19,6 +19,7 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [dependency-graph.md](dependency-graph.md) | What must exist before what, and the critical path |
 | [crew-groups.md](crew-groups.md) | Several crews on one server: the revised answer to Q2, the word "group", the on-disk layout #805 to #807 and #685 build on (#804) |
 | [recommended-architecture.md](recommended-architecture.md) | The smallest evolution, as recommendations with what exists, what is missing, why, dependencies, alternatives, risks and acceptance criteria |
+| [durable-approvals.md](durable-approvals.md) | R15 (#712): a held approval ends the run and the engine session resumes after the answer, even days later; measured on claude, codex, opencode and omp; what is persisted, re-classification, expiry, budgets, restart and rollback, fallbacks, W2 and R16 |
 | [implementation-sequence.md](implementation-sequence.md) | The phases of `1.5.0-alpha.29`, the end-to-end acceptance, and what follows |
 | [open-questions.md](open-questions.md) | Decisions for the maintainer, with a default recommendation each |
 | [adr/](adr/README.md) | Proposed architecture decisions |

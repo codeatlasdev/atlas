@@ -46,12 +46,20 @@ pub(crate) fn parse(engine: &str, tool: &str, registered: &[String]) -> Called {
     }
     let rest = &tool[PREFIX.len()..];
     if sanitizes(engine) {
-        if rest.starts_with("atlas_") {
-            return Called::Own;
-        }
-        return registered
+        let matching: Vec<&String> = registered
             .iter()
             .filter(|n| rest.starts_with(&format!("{}_", omp_form(n))))
+            .collect();
+        // A name a registered server and hostd's own server (or two registered servers) could both own is nobody's.
+        if rest.starts_with("atlas_") {
+            return if matching.is_empty() {
+                Called::Own
+            } else {
+                Called::Unknown
+            };
+        }
+        return matching
+            .into_iter()
             .max_by_key(|n| n.len())
             .map_or(Called::Unknown, |n| {
                 let at = omp_form(n).len() + 1;
@@ -123,6 +131,14 @@ mod tests {
         // A server nobody registered cannot be named, so the call is refused as an unknown one.
         assert_eq!(parse("omp", "mcp__ghost_x", &names), Called::Unknown);
         assert_eq!(parse("omp", "bash", &names), Called::NotMcp);
+    }
+
+    #[test]
+    fn a_name_both_hostd_and_a_registered_server_could_own_is_refused() {
+        // A hand-written `atlas-x` definition: `mcp__atlas_x_t` is also the tool `x_t` of hostd's own server.
+        let names = reg(&["atlas-x"]);
+        assert_eq!(parse("omp", "mcp__atlas_x_t", &names), Called::Unknown);
+        assert_eq!(parse("omp", "mcp__atlas_status", &names), Called::Own);
     }
 
     #[test]

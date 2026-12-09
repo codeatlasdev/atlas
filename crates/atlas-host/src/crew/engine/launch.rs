@@ -192,9 +192,7 @@ impl TurnCtx<'_> {
         if let Some(over) = TEST_MCP_SERVER.get() {
             return over;
         }
-        let command = std::env::current_exe()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| "atlas".into());
+        let command = atlas_exe();
         let args = vec![
             "mcp".to_string(),
             "--crewmate".into(),
@@ -545,6 +543,13 @@ async fn rpc_isolated(client: &Client, user: &str, cmd: &Cmd, name: &str) -> Res
         guard: Box::new(session),
         oom: Some(Box::new(move || oom_cap_of(&client, sid))),
     })
+}
+
+/// This executable, which is the crew's `atlas`: what starts hostd's MCP server and `crew mcp-exec` for the engine.
+pub(crate) fn atlas_exe() -> String {
+    std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "atlas".into())
 }
 
 /// Test-only: the command and arguments the atlas MCP server is rendered with, instead of `atlas mcp --crewmate <id>`

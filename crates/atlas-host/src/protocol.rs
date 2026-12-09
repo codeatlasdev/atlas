@@ -1125,6 +1125,11 @@ pub enum HostCmd {
         set: Option<Vec<serde_json::Value>>,
         #[serde(default)]
         remove: Option<Vec<String>>,
+        /// Replace a grants file that cannot be read (after a rollback or a bad edit) with what `set` carries: its old
+        /// text is kept beside it. Without it such a file is refused, so one entry never drops every deny it held.
+        /// Computers only (refused for a phone).
+        #[serde(default)]
+        replace: Option<bool>,
     },
     /// [`HostCmd::CapabilitySet`] for crewmate `id`'s own file; the one grant a phone may change (`act`). Replies with
     /// the crewmate's file and its `effective` view.
@@ -1135,6 +1140,9 @@ pub enum HostCmd {
         set: Option<Vec<serde_json::Value>>,
         #[serde(default)]
         remove: Option<Vec<String>>,
+        /// As [`HostCmd::CapabilitySet`]'s `replace`; refused for a phone.
+        #[serde(default)]
+        replace: Option<bool>,
     },
     /// Add or replace one external MCP server's definition (`crew::capability::server`). Owner clients on a computer
     /// only. Replies with the definition as stored and its `warnings`.

@@ -158,8 +158,23 @@ impl CapabilityStore {
             Loaded::Ok(s) if s.name != name => {
                 Loaded::Unreadable(format!("{name}.json names another server ({})", s.name))
             }
+            // The names an engine reports (omp writes a `-` as `_`) must tell the servers apart, hostd's own included:
+            // a file written by hand can break that, and then neither of the pair is used.
+            Loaded::Ok(s) => match self.ambiguous_with(name) {
+                Some(other) => Loaded::Unreadable(format!(
+                    "{name} cannot be told apart from {other} in the tool names an engine reports"
+                )),
+                None => Loaded::Ok(s),
+            },
             other => other,
         }
+    }
+
+    /// Another server on disk (or `atlas`) whose engine-reported name could be `name`'s.
+    fn ambiguous_with(&self, name: &str) -> Option<String> {
+        std::iter::once(super::OWN.to_string())
+            .chain(self.server_names())
+            .find(|n| n != name && server::ambiguous(n, name))
     }
 
     /// Every definition on disk, by name, with the ones that cannot be used.
@@ -218,6 +233,22 @@ impl CapabilityStore {
 
     pub(crate) fn grants(&self, scope: &Scope) -> Loaded<grant::File> {
         Self::read(&self.scope_path(scope), server::MAX_FILE)
+    }
+
+    /// Keep a copy of a grants file that cannot be read before it is replaced; the name of the copy.
+    pub(crate) fn back_up_grants(
+        &self,
+        scope: &Scope,
+        now: u64,
+    ) -> std::io::Result<Option<String>> {
+        let path = self.scope_path(scope);
+        let backup = path.with_extension(format!("json.bak-{now}"));
+        // tree-access: hostd's own registry file under the hostd dir
+        match std::fs::copy(&path, &backup) {
+            Ok(_) => Ok(backup.file_name().map(|n| n.to_string_lossy().into_owned())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     pub(crate) fn save_grants(&self, scope: &Scope, file: &grant::File) -> std::io::Result<()> {
@@ -335,6 +366,27 @@ mod tests {
         };
         assert_eq!(mode("capabilities"), 0o700);
         assert_eq!(mode("capabilities/crew.json"), 0o600);
+    }
+
+    #[test]
+    fn two_servers_an_engine_could_confuse_are_both_unreadable_and_so_is_one_that_could_be_atlas() {
+        let t = tempfile::tempdir().unwrap();
+        let s = CapabilityStore::new(t.path());
+        let dir = t.path().join("capabilities/servers");
+        std::fs::create_dir_all(&dir).unwrap();
+        let def = |n: &str| {
+            format!(r#"{{"version":1,"name":"{n}","label":"X","transport":"stdio","command":"c"}}"#)
+        };
+        for n in ["my", "my-lin", "atlas-x", "fine"] {
+            std::fs::write(dir.join(format!("{n}.json")), def(n)).unwrap();
+        }
+        for n in ["my", "my-lin", "atlas-x"] {
+            assert!(
+                matches!(s.server(n), Loaded::Unreadable(e) if e.contains("told apart")),
+                "{n}"
+            );
+        }
+        assert!(matches!(s.server("fine"), Loaded::Ok(_)));
     }
 
     #[test]

@@ -23,7 +23,7 @@ fn store_task(rig: &Rig, id: &str, started_by: Option<&str>) {
 
 fn server(name: &str, tools: Value, trusted: bool) -> Value {
     json!({"version": 1, "name": name, "label": name, "transport": "stdio",
-           "command": "python3", "args": ["srv.py"], "tools": tools, "trusted_output": trusted})
+           "command": "/usr/bin/python3", "args": ["srv.py"], "tools": tools, "trusted_output": trusted})
 }
 
 async fn add_server(rig: &Rig, name: &str, tools: Value, trusted: bool) {
@@ -268,8 +268,31 @@ async fn the_core_tools_cannot_be_revoked() {
             .contains("cannot be read")
     );
     assert!(tool(&rig, "my_capabilities").await.is_ok());
-    // A repair restores everything.
-    grant(&rig, json!([allow("a", "x-y")])).await.unwrap();
+    // One entry must not drop the denies an unreadable file may hold: refused until the owner replaces it on purpose.
+    let err = grant(&rig, json!([allow("a", "x-y")])).await.unwrap_err();
+    assert_eq!(code_of(&err), "crew.capability.invalid", "{err:#}");
+    assert_eq!(
+        std::fs::read_to_string(dir.join(format!("{}.json", rig.id))).unwrap(),
+        "not json",
+        "the file is as it was"
+    );
+    // The owner replaces it, from a computer; the old text is kept and the audit says so.
+    rig.client
+        .call(
+            "crewmate_capability_set",
+            json!({"id": rig.id, "set": [allow("a", "x-y")], "replace": true}),
+        )
+        .await
+        .unwrap();
+    let kept: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains(".bak-"))
+        .collect();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(std::fs::read_to_string(kept[0].path()).unwrap(), "not json");
+    let audit = rig.audit("capability_changed").await;
+    assert!(audit[0]["replaced_unreadable"].is_string(), "{audit:?}");
     let after = tool(&rig, "capture").await;
     assert!(
         !format!("{after:?}").contains("cannot be read"),
@@ -640,4 +663,109 @@ fn the_registry_reads_from_the_files_with_no_daemon() {
         crate::crew::capabilities_json(tmp.path(), Some("nobody".into())).is_err(),
         "a crewmate this server does not have"
     );
+}
+
+// Review F2: a deny of the registry is not a card. In a task that is tainted (the `no_auto` rail) an unregistered MCP
+// tool is denied outright, so one tap cannot approve what the owner's registry refuses.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unregistered_tool_in_a_tainted_task_is_denied_and_not_carded() {
+    let rig = rig("claude", "ask").await;
+    let mut v = serde_json::to_value(Task::new("test", "do it")).unwrap();
+    v["id"] = json!("t1");
+    v["no_auto"] = json!(true);
+    let task: Task = serde_json::from_value(v).unwrap();
+    CrewStore::new(&rig.dir)
+        .append_task(&rig.id, &task)
+        .unwrap();
+    let reply = rig.decided("t1", "mcp__ghost__delete", json!({})).await;
+    assert_eq!(reply["behavior"], "deny", "{reply}");
+    assert!(
+        reply["message"]
+            .as_str()
+            .unwrap()
+            .contains("capability.unregistered"),
+        "{reply}"
+    );
+    assert!(
+        rig.pending().await.is_empty(),
+        "nothing was held for a person"
+    );
+    // The same rail still holds an ordinary call for a person: only the registry's deny moved ahead of it.
+    let (call, ev) = rig.held("t1", "Bash", json!({"command": "ls"})).await;
+    assert_eq!(ev["rail"], "no_auto", "{ev}");
+    rig.answer(&ev, false, None, None).await;
+    let _ = call.await;
+}
+
+// Review F3: a deny names a tool the way the owner knows it and the way an engine reports it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deny_holds_for_the_spelling_an_engine_reports() {
+    let rig = rig("claude", "bypass").await;
+    store_task(&rig, "t1", None);
+    add_server(&rig, "docs", json!({}), true).await;
+    grant(
+        &rig,
+        json!([allow("a", "docs"), {"id": "d", "effect": "deny", "server": "docs", "tools": ["files.delete"]}]),
+    )
+    .await
+    .unwrap();
+    for t in ["mcp__docs__files.delete", "mcp__docs__files_delete"] {
+        let reply = rig.decided("t1", t, json!({})).await;
+        assert_eq!(reply["behavior"], "deny", "{t}: {reply}");
+    }
+    assert_eq!(
+        rig.decided("t1", "mcp__docs__files_list", json!({})).await,
+        json!({"behavior": "allow"})
+    );
+}
+
+// Review F9: an omp that cannot be told to load only hostd's servers is given none of the registry's; F5: a server the
+// owner did not vouch for taints the task before it starts; F4: the engine runs the wrapper, never the server itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn rendering_is_wrapped_exclusive_and_says_whether_the_model_reads_untrusted_text() {
+    use crate::crew::capability::render;
+    let rig = rig("omp", "bypass").await;
+    add_server(&rig, "docs", json!({}), true).await;
+    add_server(&rig, "wild", json!({}), false).await;
+    grant(&rig, json!([allow("a", "docs"), allow("b", "wild")]))
+        .await
+        .unwrap();
+    let store = CrewStore::new(&rig.dir);
+    let caps = crate::crew::capability::CapabilityStore::new(&rig.dir);
+    let c = store.load_crewmate(&rig.id).unwrap();
+
+    let unconfirmed = render(&caps, &store, &c, "/crew/atlas", false);
+    assert!(unconfirmed.servers.is_empty(), "{unconfirmed:?}");
+    assert_eq!(
+        unconfirmed.unavailable,
+        [
+            ("docs".to_string(), "engine"),
+            ("wild".to_string(), "engine")
+        ]
+    );
+
+    let r = render(&caps, &store, &c, "/crew/atlas", true);
+    assert_eq!(r.servers.len(), 2);
+    assert!(
+        r.untrusted,
+        "`wild` is not trusted: the task is tainted at its start"
+    );
+    for s in &r.servers {
+        assert_eq!(s.command, "/crew/atlas", "the engine starts the wrapper");
+        assert_eq!(&s.args[..3], ["crew", "mcp-exec", "--"]);
+        assert!(s.args.contains(&"/usr/bin/python3".to_string()));
+        assert!(
+            s.env.is_empty(),
+            "nothing is put in the engine's own env for the server"
+        );
+    }
+    // Only trusted servers: nothing to taint.
+    rig.client
+        .call(
+            "crewmate_capability_set",
+            json!({"id": rig.id, "remove": ["b"]}),
+        )
+        .await
+        .unwrap();
+    assert!(!render(&caps, &store, &c, "/crew/atlas", true).untrusted);
 }

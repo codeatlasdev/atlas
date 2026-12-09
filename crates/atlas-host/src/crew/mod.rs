@@ -57,6 +57,7 @@ pub(crate) use handlers::groups;
 mod hub;
 pub mod locate;
 pub mod mcp;
+pub mod mcp_exec;
 pub(crate) mod memory_cap;
 pub(crate) mod mirror;
 pub(crate) mod notify;
@@ -203,10 +204,34 @@ pub(crate) async fn handle_coded(
             id,
             set,
             remove,
-        } => handlers::capability::set(hub, &scope, id, set, remove, origin),
-        HostCmd::CrewmateCapabilitySet { id, set, remove } => {
-            handlers::capability::set(hub, "crewmate", Some(id), set, remove, origin)
-        }
+            replace,
+        } => handlers::capability::set(
+            hub,
+            &scope,
+            id,
+            handlers::capability::Edit {
+                set,
+                remove,
+                replace: replace.unwrap_or(false),
+            },
+            origin,
+        ),
+        HostCmd::CrewmateCapabilitySet {
+            id,
+            set,
+            remove,
+            replace,
+        } => handlers::capability::set(
+            hub,
+            "crewmate",
+            Some(id),
+            handlers::capability::Edit {
+                set,
+                remove,
+                replace: replace.unwrap_or(false),
+            },
+            origin,
+        ),
         HostCmd::CapabilityServerSet { definition } => {
             handlers::capability::server_set(hub, definition, origin)
         }

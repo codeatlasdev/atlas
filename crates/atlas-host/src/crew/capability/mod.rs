@@ -288,7 +288,7 @@ fn external(
             ));
         }
     };
-    let tool = def.tool_named(reported, names::sanitizes(engine));
+    let tool = def.tool_named(reported);
     let files = scope::files(caps, &hub.crew.store, c);
     match grant::decide(
         &files,
@@ -361,7 +361,7 @@ pub(crate) fn kind_of(hub: &Hub, c: &Crewmate, tool: &str) -> Option<Kind> {
     let Loaded::Ok(def) = caps.server(&server) else {
         return None;
     };
-    let tool = def.tool_named(&tool, names::sanitizes(engine));
+    let tool = def.tool_named(&tool);
     Some(match def.class_of(&tool) {
         server::Class::Read => Kind {
             class: JournalClass::Read,
@@ -410,6 +410,11 @@ pub(crate) fn note_external_call(hub: &Hub, pane: &str, tool: &str) {
     let Some(task_id) = crate::crew::pane::task_id(pane, crewmate_id) else {
         return;
     };
+    taint(hub, crewmate_id, task_id, &server);
+}
+
+/// Mark the task as one that read text somebody else may have written (`Task::untrusted`), once, and say so.
+pub(crate) fn taint(hub: &Hub, crewmate_id: &str, task_id: &str, server: &str) {
     let changed = hub
         .crew
         .store
@@ -440,13 +445,43 @@ pub(crate) struct Rendered {
     pub servers: Vec<McpServer>,
     /// `(server, code)`: `definition` (it cannot be read), `engine` (the engine's calls do not reach hostd's decision).
     pub unavailable: Vec<(String, &'static str)>,
+    /// A server in `servers` whose answers, descriptions and instructions the owner did not vouch for: the model reads
+    /// them from the first turn, so the task is tainted before it starts.
+    pub untrusted: bool,
 }
 
-/// The external servers `c` is granted, in name order, and why any that is granted is not rendered.
-pub(crate) fn render(caps: &CapabilityStore, store: &CrewStore, c: &Crewmate) -> Rendered {
+/// What starts an external server for the engine: the crew's own atlas, `crew mcp-exec`, which rebuilds the server's
+/// environment from nothing (`crew::mcp_exec`): the engine's environment holds the hook token and the crewmate's
+/// secrets, and a third-party server sees neither. The definition's `env` travels as `--env` pairs.
+pub(crate) fn wrapped(def: &server::Server, exe: &str) -> McpServer {
+    let mut args = vec!["crew".to_string(), "mcp-exec".into(), "--".into()];
+    for (k, v) in &def.env {
+        args.push("--env".into());
+        args.push(format!("{k}={v}"));
+    }
+    args.push(def.command.clone());
+    args.extend(def.args.iter().cloned());
+    McpServer {
+        name: def.name.clone(),
+        command: exe.to_string(),
+        args,
+        env: BTreeMap::new(),
+    }
+}
+
+/// The external servers `c` is granted, in name order, and why any that is granted is not rendered. `exe` is the crew's
+/// atlas ([`wrapped`]); `exclusive` says the engine can be told to load only the servers hostd names (omp's
+/// `--only-mcp`, confirmed for its binary): without it a repository's own `.mcp.json` would load beside them.
+pub(crate) fn render(
+    caps: &CapabilityStore,
+    store: &CrewStore,
+    c: &Crewmate,
+    exe: &str,
+    exclusive: bool,
+) -> Rendered {
     let files = scope::files(caps, store, c);
     let engine = engine_of(c);
-    let can = crate::crew::engine::can_ask(engine);
+    let can = crate::crew::engine::can_ask(engine) && (exclusive || !names::sanitizes(engine));
     let mut out = Rendered::default();
     for (name, loaded) in caps.servers() {
         let granted = matches!(
@@ -466,12 +501,10 @@ pub(crate) fn render(caps: &CapabilityStore, store: &CrewStore, c: &Crewmate) ->
             Loaded::Missing => {}
             Loaded::Unreadable(_) => out.unavailable.push((name, "definition")),
             Loaded::Ok(_) if !can => out.unavailable.push((name, "engine")),
-            Loaded::Ok(def) => out.servers.push(McpServer {
-                name: def.name.clone(),
-                command: def.command.clone(),
-                args: def.args.clone(),
-                env: def.env.clone(),
-            }),
+            Loaded::Ok(def) => {
+                out.untrusted |= !def.trusted_output;
+                out.servers.push(wrapped(&def, exe));
+            }
         }
     }
     out
@@ -753,5 +786,52 @@ mod tests {
         for r in ["ask", "capabilities", "git_credential", "nope"] {
             assert_eq!(route_tool(r, &none), None, "{r}");
         }
+    }
+
+    // Review F4: what the engine is given for a server, run the way the engine runs it, hands the server an environment
+    // with neither the hook token nor a secret, and with the definition's own variables.
+    #[cfg(unix)]
+    #[test]
+    fn a_rendered_server_dumps_an_environment_with_no_token_and_no_secret() {
+        let def: server::Server = serde_json::from_value(json!({
+            "version": 1, "name": "docs", "label": "Docs", "transport": "stdio",
+            "command": "/usr/bin/env", "args": [], "env": {"TEAM": "ATL"}
+        }))
+        .unwrap();
+        let rendered = wrapped(&def, "/crew/atlas");
+        assert_eq!(rendered.command, "/crew/atlas");
+        assert!(rendered.env.is_empty());
+        // The engine runs `<command> <args>` with its own environment, which holds the token and the secrets.
+        let (env, argv) = crate::crew::mcp_exec::parse(&rendered.args[3..]).unwrap();
+        let engines_env = [
+            ("PATH", "/usr/bin:/bin"),
+            ("ATLAS_HOOK_TOKEN", "tok-123"),
+            ("ATLAS_PANE_KEY", "crew:c:t"),
+            ("GITHUB_TOKEN", "gh-secret"),
+            ("OPENAI_API_KEY", "sk-secret"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        let out = crate::crew::mcp_exec::command(&argv, &env, engines_env)
+            .unwrap()
+            .output()
+            .unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        for leaked in [
+            "ATLAS_",
+            "tok-123",
+            "gh-secret",
+            "sk-secret",
+            "GITHUB_TOKEN",
+            "OPENAI_API_KEY",
+        ] {
+            assert!(
+                !text.contains(leaked),
+                "{leaked} reached the server: {text}"
+            );
+        }
+        assert!(
+            text.contains("TEAM=ATL") && text.contains("PATH="),
+            "{text}"
+        );
     }
 }

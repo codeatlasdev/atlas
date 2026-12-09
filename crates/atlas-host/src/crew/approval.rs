@@ -764,6 +764,16 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         work_dir: work.as_deref(),
         no_auto: task.as_ref().is_some_and(|t| t.untrusted()),
     };
+    // The registry of MCP servers: a call of a tool nobody registered or granted is denied, in every mode and before the
+    // rails (a rail would make it a card a person can approve with one tap: a deny of the owner's is not theirs to lift
+    // from a card). One that acts outside the work tree waits for a person when the task is not the owner's: that hold
+    // composes with the policy below.
+    let capability = crewmate
+        .as_ref()
+        .and_then(|c| super::capability::verdict(hub, c, task.as_ref(), &call));
+    if let Some(hit) = capability.clone().filter(|h| h.effect == Effect::Deny) {
+        return Auto::Rule(hit);
+    }
     let policy = || {
         let c = crewmate.as_ref()?;
         let project = project_key_of(c);
@@ -771,12 +781,7 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
             .crew
             .policy
             .verdict(&who_of(c, task.as_ref(), project.as_deref()), &call);
-        // The registry of MCP servers: a call of a tool nobody registered or granted is denied, one that acts outside the
-        // work tree waits for a person when the task is not the owner's. The more restrictive of it and the policy wins.
-        let own = most_restrictive(
-            super::capability::verdict(hub, c, task.as_ref(), &call),
-            own,
-        );
+        let own = most_restrictive(capability.clone(), own);
         // The deny and hold rules of every crewmate that delegated this task bind it too.
         super::delegation::lineage::restrict(own, task.as_ref(), &call)
     };

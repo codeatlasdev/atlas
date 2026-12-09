@@ -26,6 +26,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         // Only this server: not the user's `~/.claude.json`, the project's `.mcp.json` or a plugin's. Those can carry
         // `atlas mcp` unscoped (what `atlas setup` writes), with the project tools no profile decides.
         .arg("--strict-mcp-config")
+        // The resource tools read a server's resources with no `mcp__` name and no prompt: hostd decides what an agent
+        // reads from a server only through its tools. (`=` form: the flag takes a list and would swallow the prompt.)
+        .arg("--disallowedTools=ListMcpResourcesTool,ReadMcpResourceTool")
         .arg("--permission-mode")
         .arg("default")
         .arg("--permission-prompt-tool")

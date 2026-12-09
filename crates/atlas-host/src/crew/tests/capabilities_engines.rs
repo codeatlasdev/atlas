@@ -50,6 +50,29 @@ fn installed(bin: &str) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
+/// The absolute path of python3 (a definition that is `trusted_output` names one program).
+fn python3() -> String {
+    let out = std::process::Command::new("sh")
+        .args(["-c", "command -v python3"])
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+/// A stand-in for the crew's atlas that does what `crew mcp-exec` does except clear the environment (that part is
+/// `mcp_exec`'s own test): drop `crew mcp-exec --`, export the `--env` pairs, run the server.
+fn fake_exe(dir: &Path) -> String {
+    let path = dir.join("fake-atlas");
+    std::fs::write(
+        &path,
+        "#!/bin/sh\nshift 3\nwhile [ \"$1\" = \"--env\" ]; do export \"$2\"; shift 2; done\nexec \"$@\"\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
 /// Two registered servers, `my-lin` (granted to the crewmate) and `other` (not), each a copy of the fake one that
 /// records its starts in a file of its own. Returns where `my-lin` and `other` record.
 async fn register(rig: &Rig, dir: &Path) -> (PathBuf, PathBuf) {
@@ -65,7 +88,7 @@ async fn register(rig: &Rig, dir: &Path) -> (PathBuf, PathBuf) {
                 "capability_server_set",
                 json!({"definition": {
                     "version": 1, "name": name, "label": name, "transport": "stdio",
-                    "command": "python3", "args": [script],
+                    "command": python3(), "args": [script],
                     "env": {"MARK": mark, "TOOL": tool},
                     "tools": {tool: {"class": "read"}}, "trusted_output": true}}),
             )
@@ -83,10 +106,17 @@ async fn register(rig: &Rig, dir: &Path) -> (PathBuf, PathBuf) {
 }
 
 /// What hostd would hand the crewmate's engine.
-fn rendered(rig: &Rig) -> Vec<launch::McpServer> {
+fn rendered(rig: &Rig, dir: &Path) -> Vec<launch::McpServer> {
     let store = CrewStore::new(&rig.dir);
     let c = store.load_crewmate(&rig.id).unwrap();
-    render(&CapabilityStore::new(&rig.dir), &store, &c).servers
+    render(
+        &CapabilityStore::new(&rig.dir),
+        &store,
+        &c,
+        &fake_exe(dir),
+        true,
+    )
+    .servers
 }
 
 async fn denied_by_name(rig: &Rig, tool: &str) {
@@ -129,7 +159,7 @@ async fn claude_is_shown_the_granted_server_and_not_the_other() {
     store_task(&rig, "t1");
     register(&rig, tmp.path()).await;
 
-    let servers = rendered(&rig);
+    let servers = rendered(&rig, tmp.path());
     assert_eq!(
         servers.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
         ["my-lin"],

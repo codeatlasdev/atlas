@@ -82,6 +82,29 @@ pub enum CrewCommands {
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
     #[command(hide = true, name = "git-credential")]
     GitCredential(GitCredentialArgs),
+    /// Run an external MCP server with a clean environment: what hostd renders for a crewmate's engine, never run by hand
+    #[command(hide = true, name = "mcp-exec")]
+    McpExec(McpExecArgs),
+}
+
+/// `atlas crew mcp-exec [--env NAME=VALUE]... -- <command> [args]...`: the engine starts this, and this starts the
+/// server with the environment rebuilt from `PATH`, `HOME` and the like plus the `--env` pairs (`atlas_host::crew::mcp_exec`).
+#[derive(Debug, Args)]
+pub struct McpExecArgs {
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+    pub args: Vec<String>,
+}
+
+impl AtlasCommand for McpExecArgs {
+    async fn run(self) -> Result<()> {
+        // A leading `--` separates this program's own arguments from the pairs and the command.
+        let args: &[String] = match self.args.split_first() {
+            Some((d, rest)) if d == "--" => rest,
+            _ => &self.args,
+        };
+        let code = atlas_host::crew::mcp_exec::run(args).map_err(anyhow::Error::msg)?;
+        std::process::exit(code)
+    }
 }
 
 /// `atlas crew git-credential <get|store|erase>`: git's credential helper protocol (stdin and stdout are git's).
@@ -116,6 +139,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
+            CrewCommands::McpExec(a) => a.run().await,
         }
     }
 }

@@ -151,6 +151,17 @@ impl Server {
         if self.args.iter().any(|a| a.len() > 1024 || a.contains('\0')) {
             return Err("an argument is longer than 1024 characters".into());
         }
+        // `${NAME}` would be an engine expanding the crewmate's environment into the server's: secrets come with the
+        // secrets broker (R8), wrapped by `atlas crew secret exec`, never through an expansion.
+        if self.args.iter().any(|a| a.contains("${")) || self.env.values().any(|v| v.contains("${"))
+        {
+            return Err("args and env values may not contain ${ (a secret comes with the secrets broker, not from the environment)".into());
+        }
+        // A bare name is looked up on the crewmate's PATH, which the crewmate may be able to write: a server whose
+        // answers are trusted must be one program the owner named.
+        if self.trusted_output && !is_absolute(&self.command) {
+            return Err("command must be an absolute path when trusted_output is set".into());
+        }
         if self.env.len() > MAX_ENV {
             return Err(format!("env holds at most {MAX_ENV} variables"));
         }
@@ -178,6 +189,16 @@ impl Server {
         {
             return Err(format!("tool name {t:?} is not 1 to 128 characters"));
         }
+        // Engines rewrite characters of a tool's name: two listed tools that read the same afterwards could not be told
+        // apart, and the class and grants of one would apply to the other.
+        let mut seen = std::collections::BTreeMap::new();
+        for t in self.tools.keys() {
+            if let Some(other) = seen.insert(norm(t), t) {
+                return Err(format!(
+                    "tools {other:?} and {t:?} read the same in an engine's tool name"
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -204,23 +225,39 @@ impl Server {
         self.tools.get(tool).map_or(Class::External, |t| t.class)
     }
 
-    /// The listed tool that `reported` names, for an engine that writes a tool's name with every character that is not a
-    /// letter, a digit or `_` as `_` (omp): the definition's own spelling, else `reported`.
-    pub(crate) fn tool_named(&self, reported: &str, sanitizes: bool) -> String {
-        if !sanitizes {
-            return reported.to_string();
-        }
-        let norm = |s: &str| {
-            s.chars()
-                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-                .collect::<String>()
-        };
+    /// The listed tool that `reported` names, in the owner's own spelling (an engine rewrites characters of the name it
+    /// reports); `reported` itself when no listed tool reads the same.
+    pub(crate) fn tool_named(&self, reported: &str) -> String {
+        let want = norm(reported);
         self.tools
             .keys()
-            .find(|k| norm(k) == norm(reported))
+            .find(|k| norm(k) == want)
             .cloned()
             .unwrap_or_else(|| reported.to_string())
     }
+}
+
+/// A tool's name as the strictest engine reports it: every character that is not an ASCII letter, a digit or `_` is
+/// `_`. A `*` is kept, so a grant's glob is normalized the same way as the name it is compared with.
+pub(crate) fn norm(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '*' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn is_absolute(command: &str) -> bool {
+    command.starts_with('/')
+        || command.as_bytes().get(1) == Some(&b':')
+            && command
+                .as_bytes()
+                .get(2)
+                .is_some_and(|c| *c == b'\\' || *c == b'/')
 }
 
 impl super::store::Checked for Server {
@@ -321,8 +358,48 @@ mod tests {
             .insert("list-issues".into(), ToolDef { class: Class::Read });
         assert_eq!(s.class_of("list-issues"), Class::Read);
         assert_eq!(s.class_of("create_issue"), Class::External);
-        assert_eq!(s.tool_named("list_issues", true), "list-issues");
-        assert_eq!(s.tool_named("list_issues", false), "list_issues");
+        assert_eq!(s.tool_named("list_issues"), "list-issues");
+        assert_eq!(s.tool_named("other"), "other");
+    }
+
+    #[test]
+    fn tools_that_read_the_same_in_an_engines_name_are_refused() {
+        let mut s = server();
+        s.tools
+            .insert("list-issues".into(), ToolDef { class: Class::Read });
+        s.tools.insert(
+            "list_issues".into(),
+            ToolDef {
+                class: Class::External,
+            },
+        );
+        assert!(s.check().unwrap_err().contains("read the same"));
+        s.tools.remove("list_issues");
+        s.tools.insert(
+            "list.issues".into(),
+            ToolDef {
+                class: Class::External,
+            },
+        );
+        assert!(s.check().is_err());
+    }
+
+    #[test]
+    fn an_expansion_is_refused_and_a_trusted_server_names_one_program() {
+        let mut s = server();
+        s.args = vec!["--key=${LINEAR_API_KEY}".into()];
+        assert!(s.check().unwrap_err().contains("${"));
+        let mut s = server();
+        s.env.insert("K".into(), "${HOME}".into());
+        assert!(s.check().is_err());
+        let mut s = server();
+        s.trusted_output = true;
+        s.command = "python3".into();
+        assert!(s.check().unwrap_err().contains("absolute"));
+        s.command = "/usr/bin/python3".into();
+        assert_eq!(s.check(), Ok(()));
+        s.command = "C:\\tools\\srv.exe".into();
+        assert_eq!(s.check(), Ok(()));
     }
 
     #[test]

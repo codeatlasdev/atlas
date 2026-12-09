@@ -212,18 +212,31 @@ fn entries(values: Option<Vec<Value>>) -> Result<Vec<grant::Entry>, Failure> {
         .collect()
 }
 
+/// What a `capability_set` changes.
+pub(crate) struct Edit {
+    pub set: Option<Vec<Value>>,
+    pub remove: Option<Vec<String>>,
+    /// Replace a grants file that cannot be read.
+    pub replace: bool,
+}
+
 /// `CapabilitySet` and `CrewmateCapabilitySet`
 pub(crate) fn set(
     hub: &Hub,
     scope: &str,
     id: Option<String>,
-    set: Option<Vec<Value>>,
-    remove: Option<Vec<String>>,
+    edit: Edit,
     origin: &str,
 ) -> Result<Value, Failure> {
+    let Edit {
+        set,
+        remove,
+        replace,
+    } = edit;
     refuse_crewmate(origin)?;
-    // A phone changes one crewmate's own grants and nothing wider (the wire's scope table says the same).
-    if origin.starts_with("phone:") && scope != "crewmate" {
+    // A phone changes one crewmate's own grants and nothing wider (the wire's scope table says the same), and never
+    // replaces a file hostd cannot read.
+    if origin.starts_with("phone:") && (scope != "crewmate" || replace) {
         return Err(forbidden());
     }
     let scope = scope_of(hub, scope, id.as_deref())?;
@@ -233,13 +246,29 @@ pub(crate) fn set(
     }
     let caps = &hub.crew.capabilities;
     let _writing = caps.lock();
+    let mut backup = None;
     let old = match caps.grants(&scope) {
         Loaded::Ok(f) => f,
         // tree-access: not a path: the grants file's own type, empty
         Loaded::Missing => grant::File::default(),
-        // A file that cannot be read is replaced by what the owner sends: it is repaired, not merged into.
-        // tree-access: not a path: the grants file's own type, empty
-        Loaded::Unreadable(_) => grant::File::default(),
+        // A file hostd cannot read may hold denies it cannot see (a newer format, a rolled-back hostd, a bad edit): one
+        // entry merged into nothing would drop them all. The owner replaces it on purpose, from a computer, and the old
+        // text is kept.
+        Loaded::Unreadable(why) if !replace => {
+            return Err(invalid(
+                "replace",
+                format!(
+                    "the grants file cannot be read ({why}); send replace: true from a computer to replace it (the old file is kept)"
+                ),
+            ));
+        }
+        Loaded::Unreadable(_) => {
+            backup = caps
+                .back_up_grants(&scope, now_s())
+                .map_err(|e| Failure::from(format!("capabilities: {e}")))?;
+            // tree-access: not a path: the grants file's own type, empty
+            grant::File::default()
+        }
     };
     let new = old.merged(set, &remove);
     new.check().map_err(|e| {
@@ -275,6 +304,7 @@ pub(crate) fn set(
             "added": added,
             "removed": removed,
             "changed": changed,
+            "replaced_unreadable": backup,
             "by": origin,
             "actor": Actor::from_origin(origin).to_value(),
         }),

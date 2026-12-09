@@ -130,10 +130,19 @@ pub(crate) fn glob(pattern: &str, s: &str) -> bool {
 }
 
 impl Entry {
+    /// Whether `pattern` names `name`. An `allow` is exact (a glob over the spelling the owner knows). A `deny` also
+    /// matches the spelling an engine reports, which rewrites characters of a name (`delete-issue` is `delete_issue`,
+    /// `files.delete` is `files_delete`): it only ever fails closed.
+    fn names(&self, pattern: &str, name: &str) -> bool {
+        glob(pattern, name)
+            || self.effect == Effect::Deny
+                && glob(&super::server::norm(pattern), &super::server::norm(name))
+    }
+
     fn matches(&self, target: Target) -> bool {
         match target {
             Target::Builtin(name) => {
-                self.server.is_none() && self.tools.iter().any(|t| glob(t, name))
+                self.server.is_none() && self.tools.iter().any(|t| self.names(t, name))
             }
             Target::External { server, tool } => {
                 self.server.as_deref() == Some(server)
@@ -141,7 +150,7 @@ impl Entry {
                         // The server as a whole: an entry that names tools only decides those tools.
                         None => self.effect == Effect::Allow || self.covers_all(),
                         Some(tool) => {
-                            self.tools.is_empty() || self.tools.iter().any(|t| glob(t, tool))
+                            self.tools.is_empty() || self.tools.iter().any(|t| self.names(t, tool))
                         }
                     }
             }
@@ -309,6 +318,46 @@ mod tests {
         assert!(!glob("list_*", "get_issue"));
         assert!(!glob("exact", "exactly"));
         assert!(!glob("a*c", "abd"));
+    }
+
+    #[test]
+    fn a_deny_matches_the_spelling_an_engine_reports_and_an_allow_stays_exact() {
+        let ext = |tool| Target::External {
+            server: "linear",
+            tool,
+        };
+        let files = vec![(
+            "crew",
+            file(vec![
+                entry("a", Effect::Allow, Some("linear"), &["read.*"]),
+                entry(
+                    "d",
+                    Effect::Deny,
+                    Some("linear"),
+                    &["delete-issue", "files.*"],
+                ),
+            ]),
+        )];
+        // omp reports `delete-issue` as `delete_issue`, and `files.delete` as `files_delete`.
+        for t in [
+            "delete-issue",
+            "delete_issue",
+            "files.delete",
+            "files_delete",
+        ] {
+            assert!(
+                matches!(decide(&files, ext(Some(t))), Decision::Denied { .. }),
+                "{t}"
+            );
+        }
+        // An allow is not widened the same way: `read_x` is not `read.x`, so it stays not granted (fail closed).
+        assert_eq!(
+            decide(&files, ext(Some("read.x"))),
+            Decision::Granted {
+                scope: Some("crew")
+            }
+        );
+        assert_eq!(decide(&files, ext(Some("read_x"))), Decision::NotGranted);
     }
 
     #[test]

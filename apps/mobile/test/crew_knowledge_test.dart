@@ -24,7 +24,7 @@ void main() {
 
   setUpAll(() {
     fixture = jsonDecode(
-      File('test/fixtures/knowledge_list.json').readAsStringSync(),
+      File('../../testdata/crew/knowledge_list.json').readAsStringSync(),
     ) as Map<String, dynamic>;
     list = KnowledgeList.parse(fixture)!;
   });

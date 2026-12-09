@@ -82,8 +82,8 @@ pub(crate) const WRITER_MOVED: &str = "writer_moved";
 /// **secret of it or of its group changes** (`reason` is `None`: only the text changes, so the value that is going away
 /// never shows in clear). Call it **before** the secrets change, and, for a value that is new, after.
 ///
-/// Every record is read again inside the one write that replaces it, and skipped if it is gone or changed since: a record
-/// the owner deleted or rewrote meanwhile does not come back.
+/// Every record is read again inside the one write that replaces it, and its current version is the one scrubbed; it is
+/// skipped if it is gone or no longer the writer's: a record the owner deleted or rewrote meanwhile does not come back.
 pub(crate) fn writer_removed(hub: &Hub, writer: &str, reason: &'static str) {
     rescrub(hub, writer, Some(reason));
 }
@@ -139,11 +139,11 @@ fn rescrub(hub: &Hub, writer: &str, reason: Option<&'static str>) {
         };
         let shared = seen.scope != own;
         let changed = hub.crew.knowledge.write(|tx| {
-            // Read again under the lock: what is not there any more, or is not what was seen, is left alone.
-            let mut rec = tx
-                .read(&scope)
-                .into_iter()
-                .find(|r| r.id == seen.id && r.rev == seen.rev && r.updated == seen.updated)?;
+            // Read again under the lock, and take the version that is there now: what is gone, or is no longer this
+            // writer's (the owner rewrote it), is left alone; what the writer changed meanwhile is scrubbed as it is.
+            let mut rec = tx.read(&scope).into_iter().find(|r| {
+                r.id == seen.id && r.source.kind == SourceKind::Agent && r.writer() == Some(writer)
+            })?;
             let text = hub.crew.audit.scrubbed_full(writer, &rec.text);
             let reset = reason.is_some() && shared && rec.status == Status::Active;
             if text == rec.text && !reset {

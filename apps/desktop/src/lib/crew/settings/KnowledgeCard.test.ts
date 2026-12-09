@@ -2,7 +2,7 @@
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
-import fixture from "../../../__fixtures__/knowledge_list.json" with { type: "json" };
+import fixture from "../../../../../../testdata/crew/knowledge_list.json" with { type: "json" };
 
 // The organization-memory card of a crew server's settings (#699) against the real `KnowledgeCard` and `CrewKnowledge`;
 // only the Tauri boundary is scripted, answering with the `knowledge_list` hostd's serializer wrote. What a person sees:

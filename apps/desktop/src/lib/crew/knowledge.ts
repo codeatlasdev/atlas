@@ -1,7 +1,7 @@
 /**
  * Organization memory (#699) as the desktop reads it: `knowledge_list` replies, scopes and who wrote a record. Pure (no
  * Tauri, no Svelte): the contract test feeds it the fixture hostd's own serializer wrote
- * (`apps/desktop/src/__fixtures__/knowledge_list.json`, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::knowledge`).
+ * (`testdata/crew/knowledge_list.json`, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::knowledge`).
  *
  * Tolerant like every crew reader: a record without an id or text is skipped, a key this build does not know is
  * ignored, and a state it does not know is left out (a newer hostd's: this build cannot decide it).

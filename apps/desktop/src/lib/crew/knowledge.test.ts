@@ -4,7 +4,7 @@
 // (hostd's word), the taint of a record a stranger's text led to, the write policy and the scopes the owner can write to.
 import "../../../test/setup.ts";
 import { describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/knowledge_list.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/knowledge_list.json" with { type: "json" };
 import {
 	MAX_TEXT_BYTES,
 	byteLength,

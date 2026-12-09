@@ -2,7 +2,7 @@
 import "../../../test/setup.ts";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
-import fixture from "../../__fixtures__/knowledge_list.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/knowledge_list.json" with { type: "json" };
 
 // The owner's side of organization memory (#699) against the real `CrewKnowledge` and the real `hostCall`: only the
 // Tauri boundary is scripted, and hostd answers with the `knowledge_list` its own serializer wrote. What is checked is

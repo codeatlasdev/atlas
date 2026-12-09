@@ -1310,6 +1310,54 @@ async fn a_record_deleted_or_rewritten_meanwhile_is_not_put_back_by_a_writer_lea
     );
 }
 
+// A record its writer changed between the listing and the write is scrubbed in its current version, not skipped: the
+// text it holds now is the one that stays on disk.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_its_writer_changed_meanwhile_is_scrubbed_as_it_is_now() {
+    let r = Rig::new().await;
+    let a = r.crewmate("Alice", None).await;
+    r.policy(json!({"crew": "allow"})).await;
+    let t = r.running(&a, |_| {});
+    let rec = r
+        .add(&a, &t, "crew", "the first version of this fact")
+        .await
+        .unwrap();
+    r.client
+        .call(
+            "crewmate_secret_set",
+            json!({"id": a, "key": "TOKEN", "value": "late-secret-5555"}),
+        )
+        .await
+        .unwrap();
+
+    // Between the listing and the write the record gets a newer version of the same writer's, holding the secret.
+    let (hub, id, writer) = (
+        r.hub.clone(),
+        rec["id"].as_str().unwrap().to_string(),
+        a.clone(),
+    );
+    crate::crew::knowledge::set_test_after_listing(Some(move || {
+        let scope = crate::crew::knowledge::scope::Scope::Crew;
+        hub.crew.knowledge.write(|tx| {
+            let mut current = tx.read(&scope).into_iter().find(|x| x.id == id).unwrap();
+            assert_eq!(current.writer(), Some(writer.as_str()));
+            current.text = "the second version holds late-secret-5555".into();
+            current.rev += 1;
+            current.updated += 1;
+            tx.append(&current, current.updated).unwrap();
+        });
+    }));
+    crate::crew::knowledge::secrets_changing(&r.hub, &a);
+    crate::crew::knowledge::set_test_after_listing(None::<fn()>);
+
+    let now = r.record(rec["id"].as_str().unwrap()).await;
+    assert_eq!(
+        now["text"], "the second version holds [secret:TOKEN]",
+        "{now}"
+    );
+    assert!(!r.on_disk().contains("late-secret-5555"));
+}
+
 // Low 5 (re-review): a secret that starts to count, or stops, takes its value out of the stored records of the writer
 // (and of the members of its group) before the read-time scrub stops applying it.
 #[tokio::test(flavor = "multi_thread")]
@@ -1944,22 +1992,6 @@ async fn the_audit_has_a_line_for_each_step_and_never_the_text() {
 
 // ── the contract the desktop and the phone read ─────────────────────────────
 
-fn write_fixture(rel: &str, name: &str, live: &Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(rel).join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-        panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::knowledge")
-    }))
-    .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
-
 /// The run's ids and clocks replaced by fixed ones: the fixture pins every key and the shape of every value.
 fn stable(v: &mut Value, ids: &[(String, &str)], records: &mut usize) {
     match v {
@@ -2026,14 +2058,5 @@ async fn knowledge_fixtures_are_real_payloads() {
         ],
         &mut records,
     );
-    write_fixture(
-        "../../apps/desktop/src/__fixtures__",
-        "knowledge_list.json",
-        &listed,
-    );
-    write_fixture(
-        "../../apps/mobile/test/fixtures",
-        "knowledge_list.json",
-        &listed,
-    );
+    super::contract::check("knowledge_list.json", &listed);
 }

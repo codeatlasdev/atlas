@@ -195,9 +195,15 @@ async fn serve(
             || path.starts_with(crate::crew::triggers::webhook::LEGACY_PREFIX)
         {
             if let Some(bh) = crew_hub.as_ref().and_then(|w| w.upgrade()) {
-                let body_str = String::from_utf8_lossy(&body_bytes).to_string();
                 let webhook_delivery = atlas_delivery.or(idempotency_key);
-                route_crew(&bh, &path, webhook_delivery.as_deref(), &body_str).await
+                route_crew(
+                    &bh,
+                    &path,
+                    webhook_delivery.as_deref(),
+                    &body_bytes,
+                    &parsed,
+                )
+                .await
             } else {
                 ("503 Service Unavailable", String::new())
             }
@@ -293,6 +299,21 @@ async fn unbound(
     let Some(hub) = crew_hub.and_then(|w| w.upgrade()) else {
         return false;
     };
+    // A crewmate's agent always sends one JSON object. Anything else (bytes that are not UTF-8, truncated JSON, `null`, a
+    // list) has no claim to compare, so it is refused here, before anything reads it another way (#951, F1).
+    if !body.is_object() {
+        hub.crew.audit.record(
+            Some(id),
+            "hook_refused",
+            serde_json::json!({
+                "code": crate::crew::hook_binding::CODE_REFUSED,
+                "reason": "unparsable_body",
+                "route": path,
+                "claimed": Value::Null,
+            }),
+        );
+        return true;
+    }
     let claim = super::hook_auth::claim_of(id, body);
     match hub
         .crew
@@ -412,15 +433,17 @@ async fn route_crew(
     hub: &Arc<crate::server::Hub>,
     path: &str,
     webhook_delivery: Option<&str>,
-    body: &str,
+    raw: &[u8],
+    v: &Value,
 ) -> (&'static str, String) {
     if let Some((crewmate_id, token)) = crate::crew::triggers::webhook::parse_webhook_path(path) {
+        // A webhook's payload is the outsider's text, not JSON of ours: the one place the raw bytes are read as text.
         return crate::crew::triggers::webhook::handle(
             hub,
             &crewmate_id,
             &token,
             webhook_delivery,
-            body,
+            &String::from_utf8_lossy(raw),
         );
     }
     let Some((crewmate_id, subpath)) = path
@@ -430,22 +453,21 @@ async fn route_crew(
     else {
         return ("404 Not Found", String::new());
     };
-    let v = || serde_json::from_str::<Value>(body).unwrap_or_default();
+    // `v` is the body parsed once for the whole request (the binding decided on this same value): no handler reads the
+    // bytes again, so no byte sequence can make two parsers disagree about the pane key (#951, F1 of the review).
     match subpath {
-        "ask" => handle_ask(hub, crewmate_id, &v()).await,
-        "set_profile" => handle_set_profile(hub, crewmate_id, &v()),
-        "capture" => handle_capture(hub, crewmate_id, &v()).await,
-        "locate" => handle_locate(hub, crewmate_id, &v()).await,
-        "ui_gate" => handle_ui_gate(hub, crewmate_id, &v()).await,
-        "set_ui" => handle_set_ui(hub, crewmate_id, &v()),
-        "delegate" => tool_reply(crate::crew::delegation::delegate(hub, crewmate_id, &v())),
-        "task_status" => tool_reply(crate::crew::delegation::task_status(hub, crewmate_id, &v())),
-        "my_tasks" => tool_reply(crate::crew::delegation::my_tasks(hub, crewmate_id, &v())),
-        "dev" => handle_dev(hub, crewmate_id, &v()),
-        "gate" => handle_gate(hub, crewmate_id, &v()).await,
-        "git_credential" => {
-            crate::crew::github::app::credential_reply(hub, crewmate_id, &v()).await
-        }
+        "ask" => handle_ask(hub, crewmate_id, v).await,
+        "set_profile" => handle_set_profile(hub, crewmate_id, v),
+        "capture" => handle_capture(hub, crewmate_id, v).await,
+        "locate" => handle_locate(hub, crewmate_id, v).await,
+        "ui_gate" => handle_ui_gate(hub, crewmate_id, v).await,
+        "set_ui" => handle_set_ui(hub, crewmate_id, v),
+        "delegate" => tool_reply(crate::crew::delegation::delegate(hub, crewmate_id, v)),
+        "task_status" => tool_reply(crate::crew::delegation::task_status(hub, crewmate_id, v)),
+        "my_tasks" => tool_reply(crate::crew::delegation::my_tasks(hub, crewmate_id, v)),
+        "dev" => handle_dev(hub, crewmate_id, v),
+        "gate" => handle_gate(hub, crewmate_id, v).await,
+        "git_credential" => crate::crew::github::app::credential_reply(hub, crewmate_id, v).await,
         _ => ("404 Not Found", String::new()),
     }
 }

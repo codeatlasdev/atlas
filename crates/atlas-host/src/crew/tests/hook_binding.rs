@@ -426,3 +426,81 @@ async fn a_helper_that_cannot_be_asked_refuses_the_call_and_says_why() {
     assert_eq!(post(&port, global, "/hook/claude", &ev).await, 204);
     client.call("shutdown", json!({})).await.ok();
 }
+
+/// POST the raw `body` bytes to `path` with `token`; the status line's code.
+async fn post_raw(port: &str, token: &str, path: &str, body: &[u8]) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut s = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
+        .await
+        .unwrap();
+    let mut req = format!(
+        "POST {path} HTTP/1.1\r\nX-Atlas-Hook-Token: {token}\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    req.extend_from_slice(body);
+    s.write_all(&req).await.unwrap();
+    let mut r = String::new();
+    s.read_to_string(&mut r).await.ok();
+    r.split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+// F1 of the security review of #972: the binding read the body with `serde_json::from_slice` and the routes re-read it
+// with `from_utf8_lossy`. One raw 0xff byte made the first fail (no claim, so any live task passed) and the second succeed
+// (the forged pane key was served). A crewmate's request is parsed once, and a body that is not a JSON object is refused,
+// whatever the helper can say, so no byte sequence turns the claim off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_body_that_is_not_one_json_object_is_refused_for_a_crewmates_token_on_every_route() {
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let client = daemon_with(&hostd, Some(r.setup())).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let pane = format!("crew:{a}:t1");
+    let mut bad: Vec<Vec<u8>> = vec![
+        // The bypass: a raw invalid UTF-8 byte inside a string, with a sibling's pane key.
+        format!("{{\"pane_key\":\"{pane}\",\"x\":\"").into_bytes(),
+        b"{".to_vec(),
+        b"".to_vec(),
+        b"null".to_vec(),
+        b"[]".to_vec(),
+        b"\"text\"".to_vec(),
+        b"7".to_vec(),
+    ];
+    bad[0].extend_from_slice(&[0xff, b'"', b'}']);
+    // The same byte in the pane key itself, and in another field far from it.
+    bad.push(
+        [
+            format!("{{\"pane_key\":\"crew:{a}:").as_bytes(),
+            &[0xff],
+            b"\"}",
+        ]
+        .concat(),
+    );
+    bad.push(
+        [
+            b"{\"a\":\"".as_slice(),
+            &[0xc3],
+            format!("\",\"pane_key\":\"{pane}\"}}").as_bytes(),
+        ]
+        .concat(),
+    );
+    let routes: Vec<String> = crate::agents::hook_auth::AGENT_ROUTES
+        .iter()
+        .filter(|r| **r != "ask")
+        .map(|r| format!("/crew/{a}/{r}"))
+        .chain(["/hook/claude".to_string(), "/hook/omp/decision".to_string()])
+        .collect();
+    for path in &routes {
+        for body in &bad {
+            assert_eq!(
+                post_raw(&port, &ta, path, body).await,
+                403,
+                "{path} {:?}",
+                String::from_utf8_lossy(body)
+            );
+        }
+    }
+    client.call("shutdown", json!({})).await.ok();
+}

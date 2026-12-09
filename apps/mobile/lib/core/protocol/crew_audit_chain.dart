@@ -62,10 +62,7 @@ List<AuditPin> decodePins(String? text) {
   try {
     final v = jsonDecode(text);
     if (v is! List) return const [];
-    return [
-      for (final p in v)
-        if (AuditPin.fromJson(p) case final pin?) pin,
-    ];
+    return [for (final p in v) ?AuditPin.fromJson(p)];
   } on FormatException {
     return const [];
   }
@@ -114,8 +111,9 @@ Map<String, dynamic> headArgs(List<String> logs, List<AuditPin> pins) => {
   int now,
 ) {
   final heads = reply['heads'], checked = reply['pins'];
-  if (heads is! List || checked is! List)
+  if (heads is! List || checked is! List) {
     return (pins: pins, changes: const []);
+  }
   final changes = <ChainChange>[];
   final failed = <String>{};
   final gone = <(String, int)>{};

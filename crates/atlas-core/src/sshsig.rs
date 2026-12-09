@@ -174,13 +174,21 @@ impl Parsed {
             _ => return Err(SigError::Malformed("signature is not ssh-ed25519")),
         };
         UnparsedPublicKey::new(&ED25519, pk)
-            .verify(&signed_payload(&self.ns, &self.reserved, &self.hash, data), sig)
+            .verify(
+                &signed_payload(&self.ns, &self.reserved, &self.hash, data),
+                sig,
+            )
             .map_err(|_| SigError::Invalid)
     }
 }
 
 /// Verify `sig_pem` over `data` in `namespace` against one key (an OpenSSH public key line, or its blob).
-pub fn verify_with(key_blob: &[u8], namespace: &str, data: &[u8], sig_pem: &str) -> Result<(), SigError> {
+pub fn verify_with(
+    key_blob: &[u8],
+    namespace: &str,
+    data: &[u8],
+    sig_pem: &str,
+) -> Result<(), SigError> {
     let p = parse(sig_pem, namespace)?;
     if p.key_blob != key_blob {
         return Err(SigError::Untrusted);
@@ -237,7 +245,11 @@ mod tests {
             .env_remove("SSH_AUTH_SOCK")
             .output()
             .expect("ssh-keygen is required by these tests (the signature oracle)");
-        assert!(o.status.success(), "ssh-keygen {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        assert!(
+            o.status.success(),
+            "ssh-keygen {args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
     }
 
     fn seed() -> [u8; 32] {
@@ -259,7 +271,10 @@ mod tests {
         std::fs::write(p("data"), DATA).unwrap();
         std::fs::write(
             p("allowed"),
-            format!("atlas-crew namespaces=\"{NS}\" {}\n", public_line(&public, "")),
+            format!(
+                "atlas-crew namespaces=\"{NS}\" {}\n",
+                public_line(&public, "")
+            ),
         )
         .unwrap();
         let verify = |ns: &str, data: &std::path::Path| {
@@ -279,12 +294,31 @@ mod tests {
         std::fs::write(p("other"), b"one line\nanother!\n").unwrap();
         assert!(!verify(NS, &p("other")));
         // ssh-keygen -> ours.
-        ssh_keygen(&["-q", "-N", "", "-t", "ed25519", "-f", p("k").to_str().unwrap()]);
-        ssh_keygen(&["-Y", "sign", "-n", NS, "-f", p("k").to_str().unwrap(), p("data").to_str().unwrap()]);
+        ssh_keygen(&[
+            "-q",
+            "-N",
+            "",
+            "-t",
+            "ed25519",
+            "-f",
+            p("k").to_str().unwrap(),
+        ]);
+        ssh_keygen(&[
+            "-Y",
+            "sign",
+            "-n",
+            NS,
+            "-f",
+            p("k").to_str().unwrap(),
+            p("data").to_str().unwrap(),
+        ]);
         let theirs = std::fs::read_to_string(p("data.sig")).unwrap();
         let blob = blob_of_line(&std::fs::read_to_string(p("k.pub")).unwrap()).unwrap();
         assert_eq!(verify_with(&blob, NS, DATA, &theirs), Ok(()));
-        assert_eq!(verify_with(&blob, NS, b"x", &theirs), Err(SigError::Invalid));
+        assert_eq!(
+            verify_with(&blob, NS, b"x", &theirs),
+            Err(SigError::Invalid)
+        );
     }
 
     #[test]
@@ -306,7 +340,10 @@ mod tests {
         let mut s2 = seed();
         s2[0] ^= 1;
         let blob2 = key_blob(&public_of(&s2).unwrap());
-        assert_eq!(verify_with(&blob2, NS, DATA, &sig), Err(SigError::Untrusted));
+        assert_eq!(
+            verify_with(&blob2, NS, DATA, &sig),
+            Err(SigError::Untrusted)
+        );
         let dir = tempfile::tempdir().unwrap();
         let k = dir.path().join("k");
         ssh_keygen(&["-q", "-N", "", "-t", "ed25519", "-f", k.to_str().unwrap()]);
@@ -315,7 +352,12 @@ mod tests {
             .output()
             .unwrap();
         let text = String::from_utf8_lossy(&out.stdout).to_string();
-        let blob = blob_of_line(&std::fs::read_to_string(k.with_extension("pub")).unwrap()).unwrap();
-        assert!(text.contains(&fingerprint(&blob)), "{text} vs {}", fingerprint(&blob));
+        let blob =
+            blob_of_line(&std::fs::read_to_string(k.with_extension("pub")).unwrap()).unwrap();
+        assert!(
+            text.contains(&fingerprint(&blob)),
+            "{text} vs {}",
+            fingerprint(&blob)
+        );
     }
 }

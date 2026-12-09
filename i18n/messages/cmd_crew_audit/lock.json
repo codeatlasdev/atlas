@@ -1,0 +1,29 @@
+{
+  "pt-BR": {
+    "cmd_crew_audit_answer_unreadable": "73bb2cb27963",
+    "cmd_crew_audit_bad_key": "b0b4302b5eaa",
+    "cmd_crew_audit_break": "820f9b14d53b",
+    "cmd_crew_audit_broken": "70e87a020bde",
+    "cmd_crew_audit_cannot_sign": "dba25556f67f",
+    "cmd_crew_audit_counter_valid": "91e1c3c9ed5b",
+    "cmd_crew_audit_empty": "e6845188b1d2",
+    "cmd_crew_audit_exported": "61c8a23389f9",
+    "cmd_crew_audit_exposed": "24363745721b",
+    "cmd_crew_audit_header_mismatch": "f797cae5a3f1",
+    "cmd_crew_audit_key_changed": "08d8bdd89b89",
+    "cmd_crew_audit_key_new": "1a864e5e327d",
+    "cmd_crew_audit_log_line": "65d88cbf9d6b",
+    "cmd_crew_audit_no_signature": "768e712137a1",
+    "cmd_crew_audit_ok": "b09b905feff4",
+    "cmd_crew_audit_partial": "11f5198b7a4e",
+    "cmd_crew_audit_pin_changed": "9898746e5cc1",
+    "cmd_crew_audit_pin_shorter": "a7196629f3f2",
+    "cmd_crew_audit_sig_invalid": "7644736fefe4",
+    "cmd_crew_audit_sig_trusted": "f33e5f0ea55c",
+    "cmd_crew_audit_sig_untrusted": "f8f62321da38",
+    "cmd_crew_audit_unchained": "9c09cb813d3c",
+    "cmd_crew_audit_unlisted": "0a4f90946e56",
+    "cmd_crew_audit_unrecomputed": "92810dcdde56",
+    "cmd_crew_audit_verify_elsewhere": "03809a28413a"
+  }
+}

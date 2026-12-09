@@ -29,17 +29,17 @@
 //! approvals, the runner records task lifecycle, the handlers record changes.
 
 mod chain;
+#[cfg(test)]
+mod chain_tests;
 mod changes;
 mod export;
 mod key;
 mod observe;
 mod redact;
-pub mod tool;
-mod verify;
-#[cfg(test)]
-mod chain_tests;
 #[cfg(test)]
 mod tests;
+pub mod tool;
+mod verify;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -49,8 +49,8 @@ use parking_lot::Mutex;
 use serde_json::{Map, Value};
 
 pub(crate) use changes::{digest, output_digest};
-pub(crate) use observe::observe;
 pub(crate) use export::head_payload;
+pub(crate) use observe::observe;
 pub(crate) use verify::LogInfo;
 
 use super::store::{CrewStore, jsonl, now_s};

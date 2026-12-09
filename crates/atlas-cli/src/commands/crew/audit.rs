@@ -76,7 +76,12 @@ pub struct VerifyArgs {
     #[command(flatten)]
     pub ssh: SshPort,
     /// Verify this export file instead of a server: offline, any OS
-    #[arg(long, value_name = "FILE", conflicts_with = "ssh_target", required_unless_present = "ssh_target")]
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with = "ssh_target",
+        required_unless_present = "ssh_target"
+    )]
     pub file: Option<PathBuf>,
     /// With --file: the server's public key to trust (an `ssh-ed25519 AAAA…` line, a file holding it, or its `SHA256:…` fingerprint)
     #[arg(long, value_name = "KEY", requires = "file")]
@@ -186,8 +191,12 @@ fn save_pins(path: &Path, f: &PinFile) -> Result<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    atlas_core::fs::write_atomic(path, serde_json::to_string_pretty(f)?.as_bytes(), atlas_core::fs::Mode::Exact(0o600))
-        .with_context(|| path.display().to_string())
+    atlas_core::fs::write_atomic(
+        path,
+        serde_json::to_string_pretty(f)?.as_bytes(),
+        atlas_core::fs::Mode::Exact(0o600),
+    )
+    .with_context(|| path.display().to_string())
 }
 
 fn now() -> u64 {
@@ -213,9 +222,15 @@ async fn ask(ssh: SshPort, target: &str, request: &Value, what: &str) -> Result<
         .await
         .with_context(|| target.to_string())?;
     if out.code != 0 {
-        bail!(transfer::explain_failure(target, what, out.code, &out.stderr));
+        bail!(transfer::explain_failure(
+            target,
+            what,
+            out.code,
+            &out.stderr
+        ));
     }
-    serde_json::from_str(&out.stdout).with_context(|| format!("{target}: the server's answer does not read"))
+    serde_json::from_str(&out.stdout)
+        .with_context(|| t!("cmd_crew_audit_answer_unreadable", target = target))
 }
 
 fn status_word(s: Status) -> String {
@@ -291,7 +306,8 @@ impl VerifyArgs {
         let mut human = vec![];
         let mut reports = vec![];
         for l in answer["logs"].as_array().into_iter().flatten() {
-            let r: ac::Report = serde_json::from_value(l["report"].clone()).context("a report")?;
+            let r: ac::Report = serde_json::from_value(l["report"].clone()).context("a report") // i18n-ignore: internal contract
+                ?;
             human.push((
                 l["log"].as_str().unwrap_or("").to_string(),
                 l["name"].as_str().map(str::to_string),
@@ -312,11 +328,15 @@ impl VerifyArgs {
         for p in answer["pins"].as_array().into_iter().flatten() {
             let status = p["status"].as_str().unwrap_or("");
             if matches!(status, "changed" | "shorter") {
-                let rec = known
-                    .pins
-                    .iter()
-                    .find(|k| Some(k.log.as_str()) == p["log"].as_str() && Some(k.seq) == p["seq"].as_u64());
-                alerts.push((p["log"].as_str().unwrap_or("").to_string(), p["seq"].as_u64().unwrap_or(0), status.to_string(), rec.map_or(0, |r| r.seen)));
+                let rec = known.pins.iter().find(|k| {
+                    Some(k.log.as_str()) == p["log"].as_str() && Some(k.seq) == p["seq"].as_u64()
+                });
+                alerts.push((
+                    p["log"].as_str().unwrap_or("").to_string(),
+                    p["seq"].as_u64().unwrap_or(0),
+                    status.to_string(),
+                    rec.map_or(0, |r| r.seen),
+                ));
                 code = 1;
             }
         }
@@ -340,14 +360,31 @@ impl VerifyArgs {
                 println!(
                     "\x1b[31m!\x1b[0m {}",
                     if status == "shorter" {
-                        t!("cmd_crew_audit_pin_shorter", log = log.as_str(), seq = *seq, since = *seen)
+                        t!(
+                            "cmd_crew_audit_pin_shorter",
+                            log = log.as_str(),
+                            seq = *seq,
+                            since = *seen
+                        )
                     } else {
-                        t!("cmd_crew_audit_pin_changed", log = log.as_str(), seq = *seq, since = *seen)
+                        t!(
+                            "cmd_crew_audit_pin_changed",
+                            log = log.as_str(),
+                            seq = *seq,
+                            since = *seen
+                        )
                     }
                 );
             }
             if key_changed {
-                println!("\x1b[31m!\x1b[0m {}", t!("cmd_crew_audit_key_changed", old = known.key_id.as_str(), new = key_id.as_str()));
+                println!(
+                    "\x1b[31m!\x1b[0m {}",
+                    t!(
+                        "cmd_crew_audit_key_changed",
+                        old = known.key_id.as_str(),
+                        new = key_id.as_str()
+                    )
+                );
             } else if key_new {
                 println!("  {}", t!("cmd_crew_audit_key_new", key = key_id.as_str()));
             }
@@ -359,11 +396,18 @@ impl VerifyArgs {
         if !self.no_pin && alerts.is_empty() && !key_changed {
             known.key_id = key_id;
             for h in answer["heads"].as_array().into_iter().flatten() {
-                let (Some(log), Some(seq), Some(hash)) = (h["log"].as_str(), h["seq"].as_u64(), h["hash"].as_str()) else {
+                let (Some(log), Some(seq), Some(hash)) =
+                    (h["log"].as_str(), h["seq"].as_u64(), h["hash"].as_str())
+                else {
                     continue;
                 };
                 known.pins.retain(|p| p.log != log);
-                known.pins.push(PinRec { log: log.into(), seq, hash: hash.into(), seen: now() });
+                known.pins.push(PinRec {
+                    log: log.into(),
+                    seq,
+                    hash: hash.into(),
+                    seen: now(),
+                });
             }
             save_pins(&path, &pins)?;
         }
@@ -379,7 +423,11 @@ fn trusted_keys(spec: Option<&str>, export_key: &str) -> Result<Vec<Vec<u8>>> {
     };
     if spec.starts_with("SHA256:") {
         let blob = sshsig::blob_of_line(export_key).unwrap_or_default();
-        return Ok(if sshsig::fingerprint(&blob) == spec { vec![blob] } else { vec![] });
+        return Ok(if sshsig::fingerprint(&blob) == spec {
+            vec![blob]
+        } else {
+            vec![]
+        });
     }
     let text = if Path::new(spec).is_file() {
         std::fs::read_to_string(spec).with_context(|| spec.to_string())?
@@ -432,7 +480,14 @@ fn print_export(r: &ExportReport) {
     println!("{line}");
     if let Some(c) = &r.countersignature {
         let id = c.key_id.as_deref().unwrap_or("-");
-        println!("{}", if c.valid { t!("cmd_crew_audit_counter_valid", key = id) } else { t!("cmd_crew_audit_sig_invalid") });
+        println!(
+            "{}",
+            if c.valid {
+                t!("cmd_crew_audit_counter_valid", key = id)
+            } else {
+                t!("cmd_crew_audit_sig_invalid")
+            }
+        );
     }
     for l in &r.logs {
         print_report(&l.log, None, &l.report);
@@ -440,11 +495,21 @@ fn print_export(r: &ExportReport) {
             println!("  {}", t!("cmd_crew_audit_header_mismatch"));
         }
         if l.report.unverified > 0 {
-            println!("  {}", t!("cmd_crew_audit_unrecomputed", n = l.report.unverified, total = l.report.lines));
+            println!(
+                "  {}",
+                t!(
+                    "cmd_crew_audit_unrecomputed",
+                    n = l.report.unverified,
+                    total = l.report.lines
+                )
+            );
         }
     }
     if r.unlisted_elisions > 0 {
-        println!("  {}", t!("cmd_crew_audit_unlisted", n = r.unlisted_elisions));
+        println!(
+            "  {}",
+            t!("cmd_crew_audit_unlisted", n = r.unlisted_elisions)
+        );
     }
     if !r.header.isolated {
         println!("  {}", t!("cmd_crew_audit_exposed"));
@@ -454,8 +519,12 @@ fn print_export(r: &ExportReport) {
 impl AuditExportArgs {
     async fn run(self) -> Result<()> {
         let dest = self.output.clone().unwrap_or_else(|| {
-            let stem = transfer::default_export_name(&self.ssh_target, std::time::SystemTime::now());
-            PathBuf::from(stem.replace("atlas-crew-", "atlas-audit-").replace(".tar.gz", ".atlas-audit"))
+            let stem =
+                transfer::default_export_name(&self.ssh_target, std::time::SystemTime::now());
+            PathBuf::from(
+                stem.replace("atlas-crew-", "atlas-audit-")
+                    .replace(".tar.gz", ".atlas-audit"),
+            )
         });
         transfer::check_output_free(&dest)?;
         let (crewmates, crew, mobile) = self.select.scope();
@@ -471,22 +540,44 @@ impl AuditExportArgs {
             .await?;
         if code != 0 {
             let _ = std::fs::remove_file(&dest);
-            bail!(transfer::explain_failure(&self.ssh_target, "audit export", code, &stderr));
+            bail!(transfer::explain_failure(
+                &self.ssh_target,
+                "audit export",
+                code,
+                &stderr
+            ));
         }
         if let Some(key) = &self.countersign {
             countersign(&dest, key)?;
         }
         // Read it back the way a reviewer will: the key it carries is the one just made over ssh.
         let text = std::fs::read_to_string(&dest)?;
-        let probe = ac::verify_export(&text, &[]).map_err(|e| anyhow::anyhow!("{}: {e}", dest.display()))?;
+        let probe = ac::verify_export(&text, &[])
+            .map_err(|e| anyhow::anyhow!("{}: {e}", dest.display()))?;
         let blob = sshsig::blob_of_line(&probe.header.server.key)?;
         let r = ac::verify_export(&text, &[blob])?;
         if self.json {
-            println!("{}", json!({"file": dest, "key_id": probe.header.server.key_id, "exit": r.exit_code(), "logs": r.logs.len()}));
+            println!(
+                "{}",
+                json!({"file": dest, "key_id": probe.header.server.key_id, "exit": r.exit_code(), "logs": r.logs.len()})
+            );
         } else {
-            println!("\x1b[32m✓\x1b[0m {}", t!("cmd_crew_audit_exported", target = self.ssh_target.as_str(), path = dest.display().to_string()));
+            println!(
+                "\x1b[32m✓\x1b[0m {}",
+                t!(
+                    "cmd_crew_audit_exported",
+                    target = self.ssh_target.as_str(),
+                    path = dest.display().to_string()
+                )
+            );
             print_export(&r);
-            println!("  {}", t!("cmd_crew_audit_verify_elsewhere", path = dest.display().to_string()));
+            println!(
+                "  {}",
+                t!(
+                    "cmd_crew_audit_verify_elsewhere",
+                    path = dest.display().to_string()
+                )
+            );
         }
         exit_for(r.exit_code())
     }
@@ -495,18 +586,18 @@ impl AuditExportArgs {
 /// Append the owner's own signature over the same bytes the server signed.
 fn countersign(file: &Path, key: &Path) -> Result<()> {
     let text = std::fs::read_to_string(file)?;
-    let split = ac::split_export(&text).context("the export has no signature")?;
+    let split = ac::split_export(&text).with_context(|| t!("cmd_crew_audit_no_signature"))?;
     let dir = tempfile::tempdir()?;
     let body = dir.path().join("body");
     std::fs::write(&body, split.body)?;
-    let st = std::process::Command::new("ssh-keygen")
+    let st = std::process::Command::new("ssh-keygen") // i18n-ignore: program name
         .args(["-Y", "sign", "-n", ac::NS_EXPORT, "-f"])
         .arg(key)
         .arg(&body)
         .status()
-        .context("ssh-keygen")?;
+        .context("ssh-keygen")?; // i18n-ignore: program name
     if !st.success() {
-        bail!("ssh-keygen could not sign with {}", key.display());
+        bail!("{}", t!("cmd_crew_audit_cannot_sign", key = key.display().to_string()));
     }
     let sig = std::fs::read_to_string(dir.path().join("body.sig"))?;
     let mut f = std::fs::OpenOptions::new().append(true).open(file)?;
@@ -516,8 +607,17 @@ fn countersign(file: &Path, key: &Path) -> Result<()> {
 
 impl KeyArgs {
     async fn run(self) -> Result<()> {
-        let answer = ask(self.ssh, &self.ssh_target, &json!({"op": "key", "rotate": self.rotate}), "audit key").await?;
-        let (id, public) = (answer["key_id"].as_str().unwrap_or(""), answer["public"].as_str().unwrap_or(""));
+        let answer = ask(
+            self.ssh,
+            &self.ssh_target,
+            &json!({"op": "key", "rotate": self.rotate}),
+            "audit key",
+        )
+        .await?;
+        let (id, public) = (
+            answer["key_id"].as_str().unwrap_or(""),
+            answer["public"].as_str().unwrap_or(""),
+        );
         let path = pin_path();
         let mut pins = load_pins(&path);
         let known = pins.servers.entry(self.ssh_target.clone()).or_default();
@@ -529,12 +629,20 @@ impl KeyArgs {
         if self.json {
             println!("{answer}");
         } else if self.allowed_signers {
-            let blob = public.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+            let blob = public
+                .split_whitespace()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join(" ");
+            // i18n-ignore: machine output (an allowed_signers line)
             println!("atlas-crew namespaces=\"{}\" {blob}", ac::NS_EXPORT);
         } else {
             println!("{id}\n{public}");
             if changed && !self.rotate {
-                println!("\x1b[31m!\x1b[0m {}", t!("cmd_crew_audit_key_changed", old = "", new = id));
+                println!(
+                    "\x1b[31m!\x1b[0m {}",
+                    t!("cmd_crew_audit_key_changed", old = "", new = id)
+                );
             }
         }
         Ok(())
@@ -546,7 +654,9 @@ mod tests {
     use super::*;
 
     fn fixture(name: &str) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/audit").join(name)
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/audit")
+            .join(name)
     }
 
     fn scope(args: &[&str]) -> (Option<Vec<String>>, bool, bool) {
@@ -587,14 +697,26 @@ mod tests {
         // An allowed_signers line (options before the key type), a bare key, and the fingerprint.
         let line = std::fs::read_to_string(&signers).unwrap();
         let key = line.trim().to_string();
-        assert_eq!(check_file(&file, Some(signers.to_str().unwrap())).unwrap().exit_code(), 0);
+        assert_eq!(
+            check_file(&file, Some(signers.to_str().unwrap()))
+                .unwrap()
+                .exit_code(),
+            0
+        );
         let bare = key[key.find("ssh-ed25519").unwrap()..].to_string();
         assert_eq!(check_file(&file, Some(&bare)).unwrap().exit_code(), 0);
-        let id = check_file(&file, None).unwrap().server_signature.key_id.unwrap();
+        let id = check_file(&file, None)
+            .unwrap()
+            .server_signature
+            .key_id
+            .unwrap();
         assert_eq!(check_file(&file, Some(&id)).unwrap().exit_code(), 0);
         // No key: valid and not trusted. Another key: the same.
         assert_eq!(check_file(&file, None).unwrap().exit_code(), 4);
-        assert_eq!(check_file(&file, Some("SHA256:other")).unwrap().exit_code(), 4);
+        assert_eq!(
+            check_file(&file, Some("SHA256:other")).unwrap().exit_code(),
+            4
+        );
         assert!(check_file(&file, Some("not a key")).is_err());
     }
 
@@ -607,7 +729,12 @@ mod tests {
             "me@srv".into(),
             ServerPins {
                 key_id: "SHA256:x".into(),
-                pins: vec![PinRec { log: "crew".into(), seq: 4, hash: "a".repeat(64), seen: 9 }],
+                pins: vec![PinRec {
+                    log: "crew".into(),
+                    seq: 4,
+                    hash: "a".repeat(64),
+                    seen: 9,
+                }],
             },
         );
         save_pins(&p, &f).unwrap();

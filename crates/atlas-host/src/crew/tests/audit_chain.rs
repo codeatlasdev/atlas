@@ -51,7 +51,9 @@ fn pin_values(v: &mut Value, id: &str) {
 
 fn write_fixture(live: &Value, paths: &[&str]) {
     for rel in paths {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../").join(rel);
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../")
+            .join(rel);
         if std::env::var_os("UPDATE_FIXTURES").is_some() {
             std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
         }
@@ -71,23 +73,43 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
     let id = create_crewmate(&client, "Chain").await;
     for k in ["A_KEY", "B_KEY", "C_KEY"] {
         client
-            .call("crewmate_secret_set", json!({"id": id, "key": k, "value": "x-secret-value"}))
+            .call(
+                "crewmate_secret_set",
+                json!({"id": id, "key": k, "value": "x-secret-value"}),
+            )
             .await
             .unwrap();
     }
     let info = client.call("info", json!({})).await.unwrap();
-    assert!(info["caps"].as_array().unwrap().iter().any(|c| c == "crew_audit_chain"));
+    assert!(
+        info["caps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c == "crew_audit_chain")
+    );
 
     // Verify: the crew-wide log, the phones' and the crewmate's, every chain intact from its first line.
     let verify = client.call("crew_audit_verify", json!({})).await.unwrap();
     let logs = verify["logs"].as_array().unwrap();
     let names: Vec<&str> = logs.iter().map(|l| l["log"].as_str().unwrap()).collect();
-    assert!(names.contains(&"crew") && names.contains(&format!("crewmate:{id}").as_str()), "{names:?}");
+    assert!(
+        names.contains(&"crew") && names.contains(&format!("crewmate:{id}").as_str()),
+        "{names:?}"
+    );
     for l in logs {
+        // The phones' log has no line until a phone commands something.
+        if l["log"] == "mobile" {
+            assert_eq!(l["report"]["status"], "empty");
+            continue;
+        }
         assert_eq!(l["report"]["status"], "ok", "{l}");
         assert_eq!(l["report"]["complete_from_start"], true);
     }
-    let one = client.call("crew_audit_verify", json!({"id": id})).await.unwrap();
+    let one = client
+        .call("crew_audit_verify", json!({"id": id}))
+        .await
+        .unwrap();
     assert_eq!(one["logs"].as_array().unwrap().len(), 1);
     assert!(one["logs"][0]["report"]["lines"].as_u64().unwrap() >= 3);
 
@@ -107,14 +129,21 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
             h["ts"].as_u64().unwrap(),
         );
         assert_eq!(
-            atlas_core::sshsig::verify_with(&blob, ac::NS_HEAD, payload.as_bytes(), h["sig"].as_str().unwrap()),
+            atlas_core::sshsig::verify_with(
+                &blob,
+                ac::NS_HEAD,
+                payload.as_bytes(),
+                h["sig"].as_str().unwrap()
+            ),
             Ok(()),
             "{h}"
         );
         assert_eq!(h["key_id"], key["key_id"]);
     }
     // The seed of the key is in no reply.
-    let keyfile: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("audit-key.json")).unwrap()).unwrap();
+    let keyfile: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("audit-key.json")).unwrap())
+            .unwrap();
     let seed = keyfile["keys"][0]["seed"].as_str().unwrap();
     for reply in [&verify, &head, &key] {
         assert!(!reply.to_string().contains(seed));
@@ -128,14 +157,24 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
         .map(|h| json!({"log": h["log"], "seq": h["seq"], "hash": h["hash"]}))
         .collect();
     client
-        .call("crewmate_secret_set", json!({"id": id, "key": "D_KEY", "value": "x-secret-value"}))
+        .call(
+            "crewmate_secret_set",
+            json!({"id": id, "key": "D_KEY", "value": "x-secret-value"}),
+        )
         .await
         .unwrap();
     let again = client
         .call("crew_audit_head", json!({"logs": ["crew"], "pins": pins}))
         .await
         .unwrap();
-    assert!(again["pins"].as_array().unwrap().iter().all(|p| p["status"] == "ok"), "{again}");
+    assert!(
+        again["pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["status"] == "ok"),
+        "{again}"
+    );
     // The server's tail is cut behind hostd's back: the pin says so, which the chain alone cannot.
     let crew_log = dir.join("crew-audit.jsonl");
     let text = std::fs::read_to_string(&crew_log).unwrap();
@@ -145,7 +184,12 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
         .call("crew_audit_head", json!({"logs": ["crew"], "pins": pins}))
         .await
         .unwrap();
-    let crew_pin = cut["pins"].as_array().unwrap().iter().find(|p| p["log"] == "crew").unwrap();
+    let crew_pin = cut["pins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["log"] == "crew")
+        .unwrap();
     assert_eq!(crew_pin["status"], "shorter", "{cut}");
 
     // Contract: the clients read these replies.
@@ -160,14 +204,20 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
     );
 
     // An agent's own connection reads, verifies and discloses nothing about the record of itself.
-    let own = HostClient::connect_dir(&dir, &format!("crewmate:{id}")).await.unwrap();
+    let own = HostClient::connect_dir(&dir, &format!("crewmate:{id}"))
+        .await
+        .unwrap();
     for (cmd, args) in [
         ("crew_audit_verify", json!({})),
         ("crew_audit_head", json!({})),
         ("crew_audit_key", json!({})),
     ] {
         let e = own.call(cmd, args).await.unwrap_err();
-        assert!(code_of(&e).contains("crew.audit.forbidden") || format!("{e:?}").contains("crew.audit.forbidden"), "{cmd}: {e:?}");
+        assert!(
+            code_of(&e).contains("crew.audit.forbidden")
+                || format!("{e:?}").contains("crew.audit.forbidden"),
+            "{cmd}: {e:?}"
+        );
     }
     client.call("shutdown", json!({})).await.ok();
 }

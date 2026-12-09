@@ -221,7 +221,8 @@ impl Chain {
                         missing: vec![],
                     });
                 } else if seq > last.seq + 1 {
-                    let missing: Vec<u64> = (last.seq + 1..seq).take(MAX_MISSING as usize).collect();
+                    let missing: Vec<u64> =
+                        (last.seq + 1..seq).take(MAX_MISSING as usize).collect();
                     self.brk(Break {
                         seq: last.seq,
                         successor: Some(seq),
@@ -243,7 +244,10 @@ impl Chain {
         }
         self.bad = 0;
         let digest = if elided {
-            hex::decode(&hash).ok().and_then(|b| b.try_into().ok()).unwrap_or([0; 32])
+            hex::decode(&hash)
+                .ok()
+                .and_then(|b| b.try_into().ok())
+                .unwrap_or([0; 32])
         } else {
             line_digest(text)
         };
@@ -270,7 +274,9 @@ impl Chain {
                 sealed_by: None,
             });
         }
-        let Some(s) = self.segs.last_mut() else { return };
+        let Some(s) = self.segs.last_mut() else {
+            return;
+        };
         s.to = seq;
         s.lines += 1;
         if !chained {
@@ -327,7 +333,10 @@ impl Chain {
                 sealed_by: s.sealed_by,
             })
             .collect();
-        let unsealed = self.segs.iter().any(|s| !s.chained && s.sealed_by.is_none());
+        let unsealed = self
+            .segs
+            .iter()
+            .any(|s| !s.chained && s.sealed_by.is_none());
         let status = if self.lines == 0 {
             Status::Empty
         } else if !self.breaks.is_empty() {
@@ -392,7 +401,12 @@ pub enum PinStatus {
 
 /// Decide a pin from what the server holds for the log: the first and the last seq it keeps and the hash of the line at
 /// the pinned seq when it has that line.
-pub fn pin_status(pin: &Pin, first: Option<u64>, last: Option<u64>, hash_at: Option<&str>) -> PinStatus {
+pub fn pin_status(
+    pin: &Pin,
+    first: Option<u64>,
+    last: Option<u64>,
+    hash_at: Option<&str>,
+) -> PinStatus {
     let (Some(first), Some(last)) = (first, last) else {
         return PinStatus::NoLog;
     };
@@ -596,7 +610,8 @@ pub fn verify_export(text: &str, trusted: &[Vec<u8>]) -> Result<ExportReport, Ex
     let header: Header = serde_json::from_str::<Value>(header_line)
         .map_err(|e| ExportError::Header(e.to_string()))
         .and_then(|v| {
-            serde_json::from_value(v["header"].clone()).map_err(|e| ExportError::Header(e.to_string()))
+            serde_json::from_value(v["header"].clone())
+                .map_err(|e| ExportError::Header(e.to_string()))
         })?;
     let mut chains: Vec<(String, Chain)> = vec![];
     for line in lines {
@@ -629,7 +644,11 @@ pub fn verify_export(text: &str, trusted: &[Vec<u8>]) -> Result<ExportReport, Ex
             }
         })
         .collect();
-    let listed: BTreeSet<(&str, u64)> = header.elided.iter().map(|e| (e.log.as_str(), e.seq)).collect();
+    let listed: BTreeSet<(&str, u64)> = header
+        .elided
+        .iter()
+        .map(|e| (e.log.as_str(), e.seq))
+        .collect();
     // Every line elided for a secret must be in the header's list: the signature then says which ones.
     let mut unlisted_elisions = 0;
     let mut log = "";
@@ -639,13 +658,19 @@ pub fn verify_export(text: &str, trusted: &[Vec<u8>]) -> Result<ExportReport, Ex
         } else if let Some(env) = line.strip_prefix("#elided ")
             && let Some(v) = serde_json::from_str::<Value>(env).ok()
             && v["elided"] == "secret"
-            && !v["seq"].as_u64().is_some_and(|s| listed.contains(&(log, s)))
+            && !v["seq"]
+                .as_u64()
+                .is_some_and(|s| listed.contains(&(log, s)))
         {
             unlisted_elisions += 1;
         }
     }
     let mut sigs = split.signatures.iter();
-    let server_signature = signature_check(split.body, sigs.next().ok_or(ExportError::Unsigned)?, trusted);
+    let server_signature = signature_check(
+        split.body,
+        sigs.next().ok_or(ExportError::Unsigned)?,
+        trusted,
+    );
     let countersignature = sigs.next().map(|s| signature_check(split.body, s, trusted));
     Ok(ExportReport {
         header,
@@ -682,7 +707,13 @@ mod tests {
         let r = run(&l);
         assert_eq!(r.status, Status::Ok);
         assert!(r.complete_from_start && r.breaks.is_empty());
-        assert_eq!(r.head, Some(Head { seq: 5, hash: hash_line(&l[4]) }));
+        assert_eq!(
+            r.head,
+            Some(Head {
+                seq: 5,
+                hash: hash_line(&l[4])
+            })
+        );
     }
 
     #[test]
@@ -693,7 +724,12 @@ mod tests {
         assert_eq!(r.status, Status::Broken);
         assert_eq!(
             r.breaks,
-            vec![Break { seq: 5, successor: Some(6), reason: "changed".into(), missing: vec![] }]
+            vec![Break {
+                seq: 5,
+                successor: Some(6),
+                reason: "changed".into(),
+                missing: vec![]
+            }]
         );
     }
 
@@ -715,7 +751,10 @@ mod tests {
         gone.remove(3);
         let r = run(&gone);
         assert_eq!(r.breaks.len(), 1);
-        assert_eq!((r.breaks[0].seq, r.breaks[0].reason.as_str()), (3, "missing_lines"));
+        assert_eq!(
+            (r.breaks[0].seq, r.breaks[0].reason.as_str()),
+            (3, "missing_lines")
+        );
         assert_eq!(r.breaks[0].missing, vec![4]);
         let mut dup = l.clone();
         dup.insert(4, l[3].clone());
@@ -762,7 +801,9 @@ mod tests {
     /// Lines an older hostd appended, then the marker a newer one writes, then its own lines.
     fn with_older_segment(edit: bool) -> Vec<String> {
         let mut l = chain(3);
-        let mut old: Vec<String> = (4..=6).map(|i| format!(r#"{{"ts":{i},"kind":"k","seq":{i}}}"#)).collect();
+        let mut old: Vec<String> = (4..=6)
+            .map(|i| format!(r#"{{"ts":{i},"kind":"k","seq":{i}}}"#))
+            .collect();
         let digests: Vec<[u8; 32]> = old.iter().map(|x| line_digest(x)).collect();
         let sealed = serde_json::json!({"from_seq": 4, "to_seq": 6, "lines": 3, "sha256": seal_digest(&digests)});
         if edit {
@@ -775,7 +816,9 @@ mod tests {
         );
         let p = hash_line(&marker);
         l.push(marker);
-        l.push(format!(r#"{{"ts":8,"kind":"k","seq":8,"prev_hash":"{p}"}}"#));
+        l.push(format!(
+            r#"{{"ts":8,"kind":"k","seq":8,"prev_hash":"{p}"}}"#
+        ));
         l
     }
 
@@ -790,29 +833,54 @@ mod tests {
             .collect();
         assert_eq!(
             kinds,
-            vec![("chained", 1, 3, None), ("unchained", 4, 6, Some(7)), ("chained", 7, 8, None)]
+            vec![
+                ("chained", 1, 3, None),
+                ("unchained", 4, 6, Some(7)),
+                ("chained", 7, 8, None)
+            ]
         );
     }
 
     #[test]
-    fn an_unchained_segment_nothing_seals_is_partial_not_a_failure_and_an_edit_inside_a_sealed_one_breaks() {
+    fn an_unchained_segment_nothing_seals_is_partial_not_a_failure_and_an_edit_inside_a_sealed_one_breaks()
+     {
         let l = with_older_segment(false);
         let r = run(&l[..6]);
         assert_eq!(r.status, Status::Partial);
-        assert_eq!(r.segments.last().map(|s| (s.kind.as_str(), s.from_seq, s.to_seq)), Some(("unchained", 4, 6)));
+        assert_eq!(
+            r.segments
+                .last()
+                .map(|s| (s.kind.as_str(), s.from_seq, s.to_seq)),
+            Some(("unchained", 4, 6))
+        );
         let r = run(&with_older_segment(true));
         assert_eq!(r.status, Status::Broken);
-        assert!(r.breaks.iter().any(|b| b.reason == "sealed_mismatch" && b.seq == 4), "{r:?}");
+        assert!(
+            r.breaks
+                .iter()
+                .any(|b| b.reason == "sealed_mismatch" && b.seq == 4),
+            "{r:?}"
+        );
     }
 
     #[test]
     fn a_pin_is_ok_changed_shorter_or_aged_out() {
-        let pin = Pin { log: "crew".into(), seq: 10, hash: "a".repeat(64) };
+        let pin = Pin {
+            log: "crew".into(),
+            seq: 10,
+            hash: "a".repeat(64),
+        };
         let same = Some(pin.hash.as_str());
         assert_eq!(pin_status(&pin, Some(1), Some(20), same), PinStatus::Ok);
-        assert_eq!(pin_status(&pin, Some(1), Some(20), Some("b")), PinStatus::Changed);
+        assert_eq!(
+            pin_status(&pin, Some(1), Some(20), Some("b")),
+            PinStatus::Changed
+        );
         assert_eq!(pin_status(&pin, Some(1), Some(9), None), PinStatus::Shorter);
-        assert_eq!(pin_status(&pin, Some(11), Some(30), None), PinStatus::AgedOut);
+        assert_eq!(
+            pin_status(&pin, Some(11), Some(30), None),
+            PinStatus::AgedOut
+        );
         assert_eq!(pin_status(&pin, None, None, None), PinStatus::NoLog);
     }
 }

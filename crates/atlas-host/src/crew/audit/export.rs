@@ -8,14 +8,15 @@
 //! existed then): a line that still holds one is elided and listed in the header.
 
 use atlas_core::audit_chain::{
-    self as ac, Chain, Elided, EXPORT_MAGIC, Header, LogHead, NS_EXPORT, NS_HEAD, ServerInfo, Window,
+    self as ac, Chain, EXPORT_MAGIC, Elided, Header, LogHead, NS_EXPORT, NS_HEAD, ServerInfo,
+    Window,
 };
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use super::Audit;
 use super::redact;
 use super::verify::LogInfo;
-use super::Audit;
 
 /// The fields an `#elided` envelope keeps. Everything else (prompts, tool input, errors, comments, paths, commands,
 /// `from`/`to` of a settings change) stays on the server.
@@ -107,12 +108,19 @@ fn ts_of(line: &str) -> Option<u64> {
 
 impl Audit {
     /// The head of the log at `path`, signed by the server's key.
-    pub(crate) fn signed_head(&self, log: &LogInfo, ts: u64) -> std::io::Result<Option<SignedHead>> {
+    pub(crate) fn signed_head(
+        &self,
+        log: &LogInfo,
+        ts: u64,
+    ) -> std::io::Result<Option<SignedHead>> {
         let Some(h) = self.head(&log.path) else {
             return Ok(None);
         };
         let signer = self.signer()?;
-        let sig = signer.sign(NS_HEAD, head_payload(&log.id, h.seq, &h.hash, ts).as_bytes())?;
+        let sig = signer.sign(
+            NS_HEAD,
+            head_payload(&log.id, h.seq, &h.hash, ts).as_bytes(),
+        )?;
         Ok(Some(SignedHead {
             log: log.id.clone(),
             seq: h.seq,
@@ -211,7 +219,12 @@ impl Audit {
                 key: public.public,
                 key_id: public.key_id,
             },
-            detail: if o.with_content { "content" } else { "envelope" }.into(),
+            detail: if o.with_content {
+                "content"
+            } else {
+                "envelope"
+            }
+            .into(),
             redaction: "exact-values".into(),
             window: Window {
                 since: o.since,

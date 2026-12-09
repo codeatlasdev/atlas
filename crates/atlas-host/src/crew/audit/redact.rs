@@ -92,9 +92,9 @@ pub(super) fn holds_secret(v: &Value, secrets: &[(String, String)], hook_token: 
     match v {
         Value::String(s) => hit(s),
         Value::Array(a) => a.iter().any(|x| holds_secret(x, secrets, hook_token)),
-        Value::Object(m) => m.iter().any(|(k, x)| {
-            hit(k) || (k != "prev_hash" && holds_secret(x, secrets, hook_token))
-        }),
+        Value::Object(m) => m
+            .iter()
+            .any(|(k, x)| hit(k) || (k != "prev_hash" && holds_secret(x, secrets, hook_token))),
         _ => false,
     }
 }

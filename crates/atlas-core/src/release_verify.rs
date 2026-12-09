@@ -24,7 +24,6 @@ use crate::sshsig::{self, ed25519_key};
 /// The sshsig namespace of release signatures (`ssh-keygen -n`).
 pub const NAMESPACE: &str = "atlas-release";
 
-
 /// A maintainer's release key and the days (UTC, `YYYYMMDD`) it is accepted: from `valid_after`
 /// (inclusive) until `valid_before` (exclusive), the semantics of `allowed_signers`.
 #[derive(Debug, Clone, PartialEq)]

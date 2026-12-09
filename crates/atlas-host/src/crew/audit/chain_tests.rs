@@ -30,7 +30,11 @@ fn write_n(a: &Audit, who: Option<&str>, n: usize) {
     for i in 0..n {
         a.record(
             who,
-            if i % 7 == 0 { "approval_decision" } else { "tool_call" },
+            if i % 7 == 0 {
+                "approval_decision"
+            } else {
+                "tool_call"
+            },
             json!({"n": i, "tool_input": {"command": format!("echo {i}")}}),
         );
     }
@@ -62,14 +66,19 @@ fn every_line_names_the_hash_of_the_one_before_across_rotation_archives_and_rest
     a.flush_archives();
     let p = log_path(&f, "c1");
     assert!(
-        std::fs::read_dir(p.parent().unwrap())
+        std::fs::read_dir(p.parent().unwrap()).unwrap().any(|e| e
             .unwrap()
-            .any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".gz")),
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".gz")),
         "the test must cross an archive"
     );
     let r = a.verify(&p, true);
     assert_eq!(r.status, Status::Ok, "{r:?}");
-    assert_eq!((r.lines, r.first_seq, r.last_seq), (300, Some(1), Some(300)));
+    assert_eq!(
+        (r.lines, r.first_seq, r.last_seq),
+        (300, Some(1), Some(300))
+    );
     assert!(r.complete_from_start);
     // The live file alone starts mid-chain and says so, and verifies too.
     let r = a.verify(&p, false);
@@ -142,7 +151,10 @@ fn editing_one_line_breaks_verification_at_that_line_in_a_live_a_rotated_and_an_
         let r = a.verify(&p, true);
         assert_eq!(r.status, Status::Broken, "seq {seq}: {r:?}");
         assert_eq!(
-            r.breaks.iter().map(|b| (b.seq, b.successor)).collect::<Vec<_>>(),
+            r.breaks
+                .iter()
+                .map(|b| (b.seq, b.successor))
+                .collect::<Vec<_>>(),
             vec![(seq, Some(seq + 1))],
             "exactly the pair at the edited line"
         );
@@ -163,7 +175,10 @@ fn deleting_inserting_or_swapping_lines_is_found() {
     put(&v);
     let r = a.verify(&p, false);
     assert_eq!(r.status, Status::Broken);
-    assert_eq!((r.breaks[0].seq, r.breaks[0].missing.clone()), (9, vec![10]));
+    assert_eq!(
+        (r.breaks[0].seq, r.breaks[0].missing.clone()),
+        (9, vec![10])
+    );
     let mut v = orig.clone();
     v.insert(5, orig[4].clone());
     put(&v);
@@ -256,13 +271,21 @@ fn a_failed_write_leaves_no_hole_in_seq_and_no_hash_nobody_wrote() {
     std::fs::rename(&aside, &p).unwrap();
     write_n(&a, Some("c1"), 2);
     let r = a.verify(&p, false);
-    assert_eq!((r.status, r.lines, r.last_seq), (Status::Ok, 4, Some(4)), "{r:?}");
+    assert_eq!(
+        (r.status, r.lines, r.last_seq),
+        (Status::Ok, 4, Some(4)),
+        "{r:?}"
+    );
 }
 
 /// What the writer of the version before R14 did: `{..., "seq": n}` and no `prev_hash`.
 fn old_hostd_append(p: &Path, crewmate: &str, from: u64, n: u64) {
     use std::io::Write;
-    let mut file = std::fs::OpenOptions::new().append(true).create(true).open(p).unwrap();
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(p)
+        .unwrap();
     for seq in from..from + n {
         writeln!(
             file,
@@ -286,7 +309,10 @@ fn lines_an_older_hostd_appended_are_a_named_segment_and_the_next_hostd_seals_th
     let r = a.verify(&p, false);
     assert_eq!(r.status, Status::Partial, "{r:?}");
     let seg = r.segments.last().unwrap();
-    assert_eq!((seg.kind.as_str(), seg.from_seq, seg.to_seq, seg.sealed_by), ("unchained", 21, 25, None));
+    assert_eq!(
+        (seg.kind.as_str(), seg.from_seq, seg.to_seq, seg.sealed_by),
+        ("unchained", 21, 25, None)
+    );
     // The next hostd's first line is the marker, then its own.
     write_n(&a, Some("c1"), 2);
     let r = a.verify(&p, false);
@@ -295,14 +321,26 @@ fn lines_an_older_hostd_appended_are_a_named_segment_and_the_next_hostd_seals_th
     let marker: Value = serde_json::from_str(&ls[25]).unwrap();
     assert_eq!(marker["kind"], "audit_chain_resumed");
     assert_eq!(marker["sealed"]["lines"], 5);
-    assert_eq!(r.segments.iter().find(|s| s.kind == "unchained").unwrap().sealed_by, Some(26));
+    assert_eq!(
+        r.segments
+            .iter()
+            .find(|s| s.kind == "unchained")
+            .unwrap()
+            .sealed_by,
+        Some(26)
+    );
     // Editing a sealed line of the older hostd is found: the seal no longer matches.
     let mut v = ls.clone();
     v[22] = v[22].replacen("ls", "rm", 1);
     std::fs::write(&p, format!("{}\n", v.join("\n"))).unwrap();
     let r = a.verify(&p, false);
     assert_eq!(r.status, Status::Broken);
-    assert!(r.breaks.iter().any(|b| b.reason == "sealed_mismatch" && b.seq == 21), "{r:?}");
+    assert!(
+        r.breaks
+            .iter()
+            .any(|b| b.reason == "sealed_mismatch" && b.seq == 21),
+        "{r:?}"
+    );
 }
 
 #[test]
@@ -330,7 +368,10 @@ fn a_foreign_append_or_a_cut_while_hostd_runs_is_marked_on_the_next_write() {
     a.record(Some("c1"), "tool_call", json!({}));
     let r = a.verify(&p, false);
     assert_eq!(r.status, Status::Ok, "{r:?}");
-    assert_eq!(serde_json::from_str::<Value>(&lines(&p)[8]).unwrap()["reason"], "unchained_tail");
+    assert_eq!(
+        serde_json::from_str::<Value>(&lines(&p)[8]).unwrap()["reason"],
+        "unchained_tail"
+    );
     // The tail is cut: the next line says the log is shorter than hostd left it, and the cut shows as a break.
     let cut: Vec<String> = lines(&p).into_iter().take(5).collect();
     std::fs::write(&p, format!("{}\n", cut.join("\n"))).unwrap();
@@ -353,10 +394,18 @@ fn a_pinned_head_catches_a_cut_tail_and_a_rewritten_chain() {
     write_n(&a, Some("c1"), 30);
     let p = log_path(&f, "c1");
     let head = a.head(&p).unwrap();
-    let pin = Pin { log: "crewmate:c1".into(), seq: head.seq, hash: head.hash.clone() };
+    let pin = Pin {
+        log: "crewmate:c1".into(),
+        seq: head.seq,
+        hash: head.hash.clone(),
+    };
     assert_eq!(a.pin_status(&p, &pin), PinStatus::Ok);
     write_n(&a, Some("c1"), 5);
-    assert_eq!(a.pin_status(&p, &pin), PinStatus::Ok, "growth is not a change");
+    assert_eq!(
+        a.pin_status(&p, &pin),
+        PinStatus::Ok,
+        "growth is not a change"
+    );
     let orig = lines(&p);
     // Cut the tail (hostd stopped, so no marker): the chain verifies, the pin does not.
     std::fs::write(&p, format!("{}\n", orig[..20].join("\n"))).unwrap();
@@ -376,10 +425,18 @@ fn a_pinned_head_catches_a_cut_tail_and_a_rewritten_chain() {
         v.push(line);
     }
     std::fs::write(&p, format!("{}\n", v.join("\n"))).unwrap();
-    assert_eq!(a.verify(&p, false).status, Status::Ok, "a full re-chain is invisible to the chain");
+    assert_eq!(
+        a.verify(&p, false).status,
+        Status::Ok,
+        "a full re-chain is invisible to the chain"
+    );
     assert_eq!(a.pin_status(&p, &pin), PinStatus::Changed);
     // A pin older than anything kept is not a failure.
-    let old = Pin { log: "crewmate:c1".into(), seq: 0, hash: "0".repeat(64) };
+    let old = Pin {
+        log: "crewmate:c1".into(),
+        seq: 0,
+        hash: "0".repeat(64),
+    };
     assert_eq!(a.pin_status(&p, &old), PinStatus::AgedOut);
     assert_eq!(a.pin_status(&log_path(&f, "c2"), &old), PinStatus::NoLog);
 }
@@ -402,7 +459,10 @@ fn the_phone_log_is_numbered_chained_and_written_one_line_at_a_time() {
     let r = a.verify(&a.mobile_path(), false);
     assert_eq!((r.status, r.lines), (Status::Ok, 100), "{r:?}");
     let first: Value = serde_json::from_str(&lines(&a.mobile_path())[0]).unwrap();
-    assert!(first["node_id"].is_string() && first["cmd"] == "crewmate_pause", "the readers' fields are kept");
+    assert!(
+        first["node_id"].is_string() && first["cmd"] == "crewmate_pause",
+        "the readers' fields are kept"
+    );
 }
 
 // ── the signed export ────────────────────────────────────────────────────────
@@ -426,7 +486,11 @@ fn trusted(a: &Audit) -> Vec<Vec<u8>> {
 fn seeded(f: &Fx) -> Audit {
     let a = Audit::new(&f.base);
     enroll(f, "c1", "builder");
-    a.record(None, "crewmate_created", json!({"id": "c1", "name": "builder"}));
+    a.record(
+        None,
+        "crewmate_created",
+        json!({"id": "c1", "name": "builder"}),
+    );
     a.record(None, "paused", json!({}));
     a.record(None, "resumed", json!({}));
     for i in 0..12 {
@@ -444,7 +508,12 @@ fn seeded(f: &Fx) -> Audit {
 fn an_export_verifies_with_only_the_public_key_it_carries_and_any_change_fails() {
     let f = fx();
     let a = seeded(&f);
-    let text = a.export(&ExportOpts { with_content: true, ..opts() }).unwrap();
+    let text = a
+        .export(&ExportOpts {
+            with_content: true,
+            ..opts()
+        })
+        .unwrap();
     let keys = trusted(&a);
     // Another machine: the file and the public key, no hostd, no key file.
     let elsewhere = ac::verify_export(&text, &keys).unwrap();
@@ -457,9 +526,17 @@ fn an_export_verifies_with_only_the_public_key_it_carries_and_any_change_fails()
     // A byte of a line: the chain breaks (1). A byte of the header: only the signature does (4). A byte of the
     // signature: 4.
     let edited_line = text.replacen("curl https://x.test/3", "curl https://x.test/9", 1);
-    assert_eq!(ac::verify_export(&edited_line, &keys).unwrap().exit_code(), 1);
+    assert_eq!(
+        ac::verify_export(&edited_line, &keys).unwrap().exit_code(),
+        1
+    );
     let edited_header = text.replacen("test-host", "other-host", 1);
-    assert_eq!(ac::verify_export(&edited_header, &keys).unwrap().exit_code(), 4);
+    assert_eq!(
+        ac::verify_export(&edited_header, &keys)
+            .unwrap()
+            .exit_code(),
+        4
+    );
     let sig_at = text.find("-----BEGIN SSH SIGNATURE-----").unwrap() + 40;
     let mut b = text.clone().into_bytes();
     b[sig_at] = if b[sig_at] == b'A' { b'B' } else { b'A' };
@@ -480,7 +557,10 @@ fn the_default_export_carries_only_the_envelope_and_the_chain_still_runs_through
     let a = seeded(&f);
     let text = a.export(&opts()).unwrap();
     for secret_looking in ["curl", "x.test", "tool_input", "echo"] {
-        assert!(!text.contains(secret_looking), "{secret_looking} left the server");
+        assert!(
+            !text.contains(secret_looking),
+            "{secret_looking} left the server"
+        );
     }
     assert!(text.contains("\"tool_name\":\"Bash\"") && text.contains("\"task_id\":\"t1\""));
     let r = ac::verify_export(&text, &trusted(&a)).unwrap();
@@ -489,7 +569,13 @@ fn the_default_export_carries_only_the_envelope_and_the_chain_still_runs_through
     assert_eq!((c1.report.lines, c1.report.unverified), (12, 12));
     // An envelope has no content to compare: tampering with it breaks the link to the next line's prev_hash.
     let tampered = text.replacen("\"result_digest\":\"abc\"", "\"result_digest\":\"abd\"", 1);
-    assert_eq!(ac::verify_export(&tampered, &trusted(&a)).unwrap().exit_code(), 4, "signature only: the envelope's own hash is a claim");
+    assert_eq!(
+        ac::verify_export(&tampered, &trusted(&a))
+            .unwrap()
+            .exit_code(),
+        4,
+        "signature only: the envelope's own hash is a claim"
+    );
 }
 
 #[test]
@@ -498,18 +584,34 @@ fn a_secret_set_after_a_line_was_written_elides_that_line_and_lists_it() {
     let a = seeded(&f);
     // The crewmate gets a secret equal to something an old line already holds.
     f.store.set_secret("c1", "TOKEN", "x.test/7").unwrap();
-    let text = a.export(&ExportOpts { with_content: true, ..opts() }).unwrap();
+    let text = a
+        .export(&ExportOpts {
+            with_content: true,
+            ..opts()
+        })
+        .unwrap();
     assert!(!text.contains("x.test/7"), "the secret left the server");
-    assert!(text.contains("x.test/6"), "the other lines keep their content");
+    assert!(
+        text.contains("x.test/6"),
+        "the other lines keep their content"
+    );
     let r = ac::verify_export(&text, &trusted(&a)).unwrap();
     assert_eq!(r.exit_code(), 0, "{r:?}");
     assert_eq!(
-        r.header.elided.iter().map(|e| (e.log.as_str(), e.why.as_str())).collect::<Vec<_>>(),
+        r.header
+            .elided
+            .iter()
+            .map(|e| (e.log.as_str(), e.why.as_str()))
+            .collect::<Vec<_>>(),
         vec![("crewmate:c1", "secret")]
     );
     // A task selects the lines that carry content; the rest is envelope.
     let t = a
-        .export(&ExportOpts { with_content: true, task: Some("t2".into()), ..opts() })
+        .export(&ExportOpts {
+            with_content: true,
+            task: Some("t2".into()),
+            ..opts()
+        })
         .unwrap();
     assert!(t.contains("x.test/9") && !t.contains("x.test/2"));
 }
@@ -520,10 +622,16 @@ fn a_window_after_the_end_of_a_log_exports_none_of_it() {
     let a = seeded(&f);
     let ts = now_s();
     let text = a
-        .export(&ExportOpts { since: Some(ts + 10_000), ..opts() })
+        .export(&ExportOpts {
+            since: Some(ts + 10_000),
+            ..opts()
+        })
         .unwrap();
     let r = ac::verify_export(&text, &trusted(&a)).unwrap();
-    assert!(r.logs.iter().all(|l| l.report.lines == 0), "nothing is that new");
+    assert!(
+        r.logs.iter().all(|l| l.report.lines == 0),
+        "nothing is that new"
+    );
 }
 
 #[test]
@@ -535,13 +643,22 @@ fn the_signing_key_is_owner_only_and_is_in_no_reply_or_export() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&keyfile).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&keyfile).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
-    let seed = serde_json::from_str::<Value>(&std::fs::read_to_string(&keyfile).unwrap()).unwrap()["keys"][0]["seed"]
+    let seed = serde_json::from_str::<Value>(&std::fs::read_to_string(&keyfile).unwrap()).unwrap()
+        ["keys"][0]["seed"]
         .as_str()
         .unwrap()
         .to_string();
-    let export = a.export(&ExportOpts { with_content: true, ..opts() }).unwrap();
+    let export = a
+        .export(&ExportOpts {
+            with_content: true,
+            ..opts()
+        })
+        .unwrap();
     let public = serde_json::to_string(&a.public_keys().unwrap()).unwrap();
     for out in [&export, &public, &format!("{:?}", a.signer().unwrap())] {
         assert!(!out.contains(&seed));
@@ -550,7 +667,14 @@ fn the_signing_key_is_owner_only_and_is_in_no_reply_or_export() {
         assert!(!l.contains(&seed));
     }
     // Creating it was audited, durably, once.
-    let created = a.read(None, &super::Query { since: None, limit: 100, kind: Some("audit_key_created".into()) });
+    let created = a.read(
+        None,
+        &super::Query {
+            since: None,
+            limit: 100,
+            kind: Some("audit_key_created".into()),
+        },
+    );
     assert_eq!(created.len(), 1);
     // Rotation keeps the old public half and drops its seed; old exports still verify with the old key.
     let old = trusted(&a);
@@ -572,16 +696,31 @@ fn the_export_fixture_is_the_real_exporters_and_verifies() {
     let (file, signers) = (dir.join("export.atlas-audit"), dir.join("allowed_signers"));
     if std::env::var_os("UPDATE_FIXTURES").is_some() {
         let a = seeded(&f);
-        let text = a.export(&ExportOpts { with_content: true, ..opts() }).unwrap();
+        let text = a
+            .export(&ExportOpts {
+                with_content: true,
+                ..opts()
+            })
+            .unwrap();
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(&file, text).unwrap();
         let pk = a.public_keys().unwrap().public;
         let blob: Vec<&str> = pk.split_whitespace().take(2).collect();
-        std::fs::write(&signers, format!("atlas-crew namespaces=\"atlas-audit\" {}\n", blob.join(" "))).unwrap();
+        std::fs::write(
+            &signers,
+            format!("atlas-crew namespaces=\"atlas-audit\" {}\n", blob.join(" ")),
+        )
+        .unwrap();
     }
-    let text = std::fs::read_to_string(&file).expect("fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::audit::chain_tests");
+    let text = std::fs::read_to_string(&file).expect(
+        "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::audit::chain_tests",
+    );
     let key = Audit::new(&f.base).public_keys().unwrap().public;
     let r = ac::verify_export(&text, &[atlas_core::sshsig::blob_of_line(&key).unwrap()]).unwrap();
     assert_eq!(r.exit_code(), 0, "{r:?}");
-    assert!(std::fs::read_to_string(&signers).unwrap().contains(key.split_whitespace().nth(1).unwrap()));
+    assert!(
+        std::fs::read_to_string(&signers)
+            .unwrap()
+            .contains(key.split_whitespace().nth(1).unwrap())
+    );
 }

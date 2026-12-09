@@ -16,16 +16,20 @@ use crate::server::Hub;
 pub const FORBIDDEN: &str = "crew.audit.forbidden";
 pub const KEY_UNAVAILABLE: &str = "crew.audit.key_unavailable";
 
-fn forbidden() -> Coded {
-    Coded::new(FORBIDDEN, json!({}), "only the owner can read the audit chain")
+pub(crate) fn forbidden() -> Coded {
+    Coded::new(
+        FORBIDDEN,
+        json!({}),
+        "only the owner can read the audit chain",
+    )
 }
 
-fn key_unavailable(e: &std::io::Error) -> Failure {
-    Failure::Coded(Coded::new(
+pub(crate) fn key_unavailable(e: &std::io::Error) -> Coded {
+    Coded::new(
         KEY_UNAVAILABLE,
         json!({}),
         format!("the audit key cannot be read or written: {e}"),
-    ))
+    )
 }
 
 /// Whether a crewmate that runs as the crew user exists: it can read the key (as it can `hostd.token`).
@@ -59,7 +63,12 @@ fn verify(hub: &Hub, id: Option<&str>, archives: bool) -> Result<Value, Failure>
     if let Some(i) = id
         && hub.crew.store.load_crewmate(i).is_err()
     {
-        return Err(crate::protocol::invalid_argument("id", "unknown", "not a crewmate of this crew").into());
+        return Err(crate::protocol::invalid_argument(
+            "id",
+            "unknown",
+            "not a crewmate of this crew",
+        )
+        .into());
     }
     let logs = hub
         .crew
@@ -72,7 +81,9 @@ fn verify(hub: &Hub, id: Option<&str>, archives: bool) -> Result<Value, Failure>
             json!({"log": l.id, "name": l.name, "report": report})
         })
         .collect();
-    Ok(json!({"logs": out, "isolated": hub.crew.store.isolation().is_some(), "keys_exposed": keys_exposed(hub)}))
+    Ok(
+        json!({"logs": out, "isolated": hub.crew.store.isolation().is_some(), "keys_exposed": keys_exposed(hub)}),
+    )
 }
 
 fn head(hub: &Hub, logs: &[String], pins: &[Pin]) -> Result<Value, Failure> {
@@ -91,7 +102,7 @@ fn head(hub: &Hub, logs: &[String], pins: &[Pin]) -> Result<Value, Failure> {
             .crew
             .audit
             .signed_head(&log, ts)
-            .map_err(|e| key_unavailable(&e))?
+            .map_err(|e| Failure::Coded(key_unavailable(&e)))?
         {
             heads.push(h);
         }
@@ -115,7 +126,7 @@ fn key(hub: &Hub) -> Result<Value, Failure> {
         .crew
         .audit
         .public_keys()
-        .map_err(|e| key_unavailable(&e))?;
+        .map_err(|e| Failure::Coded(key_unavailable(&e)))?;
     let mut v = serde_json::to_value(k).unwrap_or_default();
     v["keys_exposed"] = json!(keys_exposed(hub));
     Ok(v)

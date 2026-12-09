@@ -105,6 +105,24 @@
       ],
       "required": []
     },
+    "crew_audit_head": {
+      "optional": [
+        "logs",
+        "pins"
+      ],
+      "required": []
+    },
+    "crew_audit_key": {
+      "optional": [],
+      "required": []
+    },
+    "crew_audit_verify": {
+      "optional": [
+        "archives",
+        "id"
+      ],
+      "required": []
+    },
     "crew_call": {
       "optional": [
         "args"

@@ -52,28 +52,25 @@ pub(crate) fn engine_get(hub: &Hub, id: &str) -> Result<Value, String> {
     })
 }
 
-/// `CrewAguiEngineSet`
-pub(crate) fn engine_set(hub: &Hub, a: EngineSet, origin: &str) -> Result<Value, String> {
-    if origin.starts_with("crewmate:") {
-        return Err("an agent cannot choose where its crewmate's prompts go".into());
-    }
-    crewmate_with_agui(hub, &a.id)?;
-    let dir = hub.crew.store.crewmate_dir(&a.id);
-    let before = config::load_config(&dir).ok();
-    let mut c = before
-        .clone()
-        .unwrap_or_else(|| config::Config::new(a.url.clone()));
-    c.url = a.url;
-    match a.auth {
+/// The settings `a` asks for, on top of `before` (the crewmate's current file, if it has one), checked: the one place
+/// `crew_agui_engine_set` and `crewmate_create {agui}` build them.
+fn config_from(
+    before: Option<config::Config>,
+    a: &EngineSet,
+    hook_port: u16,
+) -> Result<config::Config, String> {
+    let mut c = before.unwrap_or_else(|| config::Config::new(a.url.clone()));
+    c.url = a.url.clone();
+    match &a.auth {
         None => {}
         Some(Value::Null) => c.auth = None,
         Some(v) => {
-            let auth: Auth = serde_json::from_value(v)
+            let auth: Auth = serde_json::from_value(v.clone())
                 .map_err(|e| format!("auth must be {{header, scheme?, secret}}: {e}"))?;
             c.auth = Some(auth);
         }
     }
-    if let Some(t) = a.tools {
+    if let Some(t) = &a.tools {
         c.tools = match t.as_str() {
             "atlas" => Tools::Atlas,
             "none" => Tools::None,
@@ -89,7 +86,66 @@ pub(crate) fn engine_set(hub: &Hub, a: EngineSet, origin: &str) -> Result<Value,
     if let Some(n) = a.idle_secs {
         c.idle_secs = n;
     }
-    c.validate(*hub.agents.port.lock())?;
+    c.validate(hook_port)?;
+    Ok(c)
+}
+
+/// What `crewmate_create {agui: {url, auth?, tools?}}` asks for: the same settings as `crew_agui_engine_set`, checked
+/// before anything is made, so an address that would be refused makes no crewmate.
+pub(crate) fn spec_check(hub: &Hub, spec: &Value) -> Result<EngineSet, String> {
+    let o = spec
+        .as_object()
+        .ok_or("agui must be {url, auth?, tools?}")?;
+    for k in o.keys() {
+        if !matches!(k.as_str(), "url" | "auth" | "tools") {
+            return Err(format!("agui has no field {k}: url, auth, tools"));
+        }
+    }
+    let a = EngineSet {
+        id: String::new(),
+        url: o
+            .get("url")
+            .and_then(Value::as_str)
+            .ok_or("agui needs a url")?
+            .to_string(),
+        auth: o.get("auth").cloned(),
+        tools: o.get("tools").and_then(Value::as_str).map(str::to_string),
+        max_history_bytes: None,
+        state_bytes: None,
+        idle_secs: None,
+    };
+    config_from(None, &a, *hub.agents.port.lock())?;
+    Ok(a)
+}
+
+/// Writes the settings `spec_check` accepted into the new crewmate's file and audits it, as `crew_agui_engine_set`.
+pub(crate) fn spec_apply(hub: &Hub, id: &str, a: EngineSet, origin: &str) -> Result<(), String> {
+    let c = config_from(None, &a, *hub.agents.port.lock())?;
+    let dir = hub.crew.store.crewmate_dir(id);
+    config::save_config(&dir, &c).map_err(|e| format!("{}: {e}", config::ENGINE_FILE))?;
+    hub.crew.audit.record(
+        Some(id),
+        "agui_engine_set",
+        json!({
+            "host": c.host(),
+            "from": Value::Null,
+            "auth_secret": c.auth.as_ref().map(|x| x.secret.clone()),
+            "tools": c.tools,
+            "device": origin,
+        }),
+    );
+    Ok(())
+}
+
+/// `CrewAguiEngineSet`
+pub(crate) fn engine_set(hub: &Hub, a: EngineSet, origin: &str) -> Result<Value, String> {
+    if origin.starts_with("crewmate:") {
+        return Err("an agent cannot choose where its crewmate's prompts go".into());
+    }
+    crewmate_with_agui(hub, &a.id)?;
+    let dir = hub.crew.store.crewmate_dir(&a.id);
+    let before = config::load_config(&dir).ok();
+    let c = config_from(before.clone(), &a, *hub.agents.port.lock())?;
     config::save_config(&dir, &c).map_err(|e| format!("{}: {e}", config::ENGINE_FILE))?;
     hub.crew.audit.record(
         Some(&a.id),

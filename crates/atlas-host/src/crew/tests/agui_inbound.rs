@@ -910,3 +910,167 @@ async fn the_agents_address_is_validated_stored_in_its_own_file_and_not_settable
     assert!(!set.is_empty());
     assert_eq!(set[0]["host"], "127.0.0.1");
 }
+
+// AX parity: an owner makes an agui crewmate in one call, address and credential name included, and a bad address makes
+// no crewmate at all. Only the owner chooses where a crewmate's prompts go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_is_created_with_its_agent_in_one_call_and_a_bad_address_makes_none() {
+    let tmp = tempfile::tempdir().unwrap();
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let made = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Remote", "role": "r", "agent": "claude", "approval": "auto",
+                   "engine": {"kind": "agui"},
+                   "agui": {"url": "https://agents.example.com/run",
+                            "auth": {"header": "Authorization", "scheme": "Bearer", "secret": "AGENT_TOKEN"}}}),
+        )
+        .await
+        .unwrap();
+    let id = made["id"].as_str().unwrap();
+    let e = client
+        .call("crew_agui_engine_get", json!({"id": id}))
+        .await
+        .unwrap();
+    assert_eq!(e["configured"], true, "{e}");
+    assert_eq!(e["url"], "https://agents.example.com/run");
+    assert_eq!(e["host"], "agents.example.com");
+    assert_eq!(e["auth"]["secret"], "AGENT_TOKEN");
+    // The address is in the crewmate's own file, never in `crewmate.json`.
+    let crewmate_json =
+        std::fs::read_to_string(tmp.path().join("hostd/crew").join(id).join("crewmate.json"))
+            .unwrap_or_default();
+    assert!(
+        !crewmate_json.contains("agents.example.com"),
+        "{crewmate_json}"
+    );
+    let audit = client
+        .call(
+            "crewmate_audit",
+            json!({"id": id, "kind": "agui_engine_set", "limit": 5}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(audit["entries"].as_array().unwrap().len(), 1, "{audit}");
+
+    let count = |v: &Value| {
+        v.as_array()
+            .map(|a| a.len())
+            .or_else(|| v["crewmates"].as_array().map(|a| a.len()))
+    };
+    let before = count(&client.call("crewmate_list", json!({})).await.unwrap());
+    for bad in [
+        json!({"url": "http://example.com/a"}),
+        json!({"url": "https://u:p@example.com/"}),
+        json!({"url": "https://agents.example.com/run", "tools": "shell"}),
+        json!({"url": "https://agents.example.com/run", "extra": 1}),
+        json!({"url": "https://agents.example.com/run", "auth": {"nope": true}}),
+    ] {
+        let r = client
+            .call(
+                "crewmate_create",
+                json!({"name": "Bad", "role": "r", "agent": "claude", "approval": "auto",
+                       "engine": {"kind": "agui"}, "agui": bad}),
+            )
+            .await;
+        assert!(r.is_err(), "{bad} was accepted");
+    }
+    // An address with another engine is an error, not an ignored field.
+    let r = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Other", "role": "r", "agent": "claude", "approval": "auto",
+                   "engine": {"kind": "claude"}, "agui": {"url": "https://agents.example.com/run"}}),
+        )
+        .await;
+    assert!(r.is_err());
+    assert_eq!(
+        count(&client.call("crewmate_list", json!({})).await.unwrap()),
+        before,
+        "a refused address made a crewmate"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// Switching an existing crewmate to a remote agent changes its engine and nothing else: its mode stays what the owner
+// chose, and what hostd cannot decide for the agent still waits for the owner's A3 opt-in.
+#[tokio::test(flavor = "multi_thread")]
+async fn switching_to_agui_keeps_the_mode_and_a_task_that_is_not_the_owners_still_holds() {
+    let rig = Rig::new(Box::new(|_, body| {
+        (
+            vec![
+                started(&body["runId"], &body["threadId"]),
+                finish(body, None, None),
+            ],
+            Ending::Close,
+        )
+    }))
+    .await;
+    let made = rig
+        .client
+        .call(
+            "crewmate_create",
+            json!({"name": "Plain", "role": "r", "agent": "claude", "approval": "ask",
+                   "engine": {"kind": "claude"}}),
+        )
+        .await
+        .unwrap();
+    let id = made["id"].as_str().unwrap().to_string();
+    rig.client
+        .call(
+            "crewmate_update",
+            json!({"id": id, "engine": {"kind": "agui"}}),
+        )
+        .await
+        .unwrap();
+    rig.client
+        .call(
+            "crew_agui_engine_set",
+            json!({"id": id, "url": rig.producer.url}),
+        )
+        .await
+        .unwrap();
+    let list = rig.client.call("crewmate_list", json!({})).await.unwrap();
+    let rows = list
+        .as_array()
+        .cloned()
+        .or_else(|| list["crewmates"].as_array().cloned())
+        .unwrap();
+    let row = rows.iter().find(|c| c["id"] == id.as_str()).unwrap();
+    assert_eq!(row["approval"], "ask", "the switch changed the mode: {row}");
+    assert_eq!(row["approval_supported"], false, "{row}");
+    // Still the same crew policy: a schedule parks on the unattended-engine card and sends nothing.
+    rig.client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": id, "triggers": [
+                {"id": "nightly", "kind": {"type": "schedule", "cron": "* * * * *"}, "enabled": true, "prompt": "nightly"}]}),
+        )
+        .await
+        .unwrap();
+    crate::crew::triggers::tick_schedule(&rig.hub, crate::crew::now_s() + 7200);
+    let task = loop {
+        let v = rig
+            .client
+            .call("crewmate_tasks", json!({"id": id, "limit": 5}))
+            .await
+            .unwrap();
+        if let Some(t) = v["tasks"].get(0) {
+            break t["id"].as_str().unwrap().to_string();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    let parked = wait_task_state(
+        &rig.client,
+        &id,
+        &task,
+        "waiting_action",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    assert_eq!(parked["action"]["kind"], "unattended_engine", "{parked}");
+    assert!(
+        rig.producer.requests().is_empty(),
+        "nothing was sent to the agent"
+    );
+}

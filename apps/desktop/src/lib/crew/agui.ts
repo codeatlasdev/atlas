@@ -153,14 +153,15 @@ export async function setEngine(
 	return parseEngine(await hostCall("crew_agui_engine_set", { host: hostKey, id, url: args.url, ...auth }));
 }
 
-/** Make a crewmate run on a remote AG-UI agent: its engine becomes `agui` (always `auto`: hostd cannot ask before the
- *  agent's own calls), then the address is set. */
+/** Make a crewmate run on a remote AG-UI agent: its engine becomes `agui` and its address is set. Its permission mode is
+ *  left as it is: hostd cannot hold what the agent runs itself, which is why a task that is not the owner's waits for
+ *  the crew's unattended-engine opt-in, whatever the mode says. */
 export async function useAgent(
 	hostKey: string,
 	id: string,
 	url: string,
 	secret?: string,
 ): Promise<AguiEngine> {
-	await hostCall("crewmate_update", { host: hostKey, id, engine: { kind: "agui" }, approval: "auto" });
+	await hostCall("crewmate_update", { host: hostKey, id, engine: { kind: "agui" } });
 	return setEngine(hostKey, id, { url, secret: secret || undefined });
 }

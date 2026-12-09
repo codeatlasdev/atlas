@@ -234,6 +234,9 @@ class CrewStore {
 			approval?: string;
 			look?: CrewmateLook;
 			setup_step?: string;
+			/** `{kind: "agui"}` makes a crewmate on a remote AG-UI agent, with `agui` saying where it is. */
+			engine?: { kind: string };
+			agui?: { url: string; auth?: { header: string; scheme?: string; secret: string } | null; tools?: "atlas" | "none" };
 		},
 	): Promise<string> {
 		const p = params.agent ? params : { ...params, agent: undefined };

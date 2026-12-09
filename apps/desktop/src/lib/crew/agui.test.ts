@@ -1,7 +1,18 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+import "../../../test/setup.ts";
 import { describe, expect, test } from "bun:test";
+import { tauriMock } from "../../../test/tauri.ts";
 import endpointFixture from "../../../../../testdata/crew/crew_agui_get.json" with { type: "json" };
 import engineFixture from "../../../../../testdata/crew/crew_agui_engine.json" with { type: "json" };
-import { liveTokens, parseEndpoint, parseEngine, parseToken } from "./agui.ts";
+const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+tauriMock("@tauri-apps/api/core", () => ({
+	invoke: async (_cmd: string, a: { cmd: string; args: Record<string, unknown> }) => {
+		calls.push({ cmd: a.cmd, args: a.args });
+		return {};
+	},
+}));
+tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+const { liveTokens, parseEndpoint, parseEngine, parseToken, useAgent } = await import("./agui.ts");
 
 describe("what the crew server says about AG-UI", () => {
 	test("an endpoint reply is read as hostd writes it, and a reply from a server without the command is an empty, off endpoint", () => {
@@ -88,5 +99,14 @@ describe("what the crew server says about AG-UI", () => {
 			revoked,
 		});
 		expect(liveTokens([t("a", 1), t("b", 3), t("c", 2, true)]).map((x) => x.id)).toEqual(["b", "a"]);
+	});
+
+	test("switching a crewmate to a remote agent changes its engine and never its permission mode", async () => {
+		calls.length = 0;
+		await useAgent("ssh:crew", "c1", "https://agents.example.com/run", "AGENT_TOKEN");
+		const update = calls.find((c) => c.cmd === "crewmate_update")!;
+		expect(update.args).toEqual({ host: "ssh:crew", id: "c1", engine: { kind: "agui" } });
+		expect(calls.map((c) => c.cmd)).toEqual(["crewmate_update", "crew_agui_engine_set"]);
+		expect(calls[1].args.auth).toEqual({ header: "Authorization", scheme: "Bearer", secret: "AGENT_TOKEN" });
 	});
 });

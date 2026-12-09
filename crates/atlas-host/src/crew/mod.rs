@@ -316,6 +316,7 @@ pub(crate) async fn handle_coded(
             project,
             setup_step,
             group,
+            agui,
         } => c::create(
             hub,
             name,
@@ -328,6 +329,7 @@ pub(crate) async fn handle_coded(
             project,
             setup_step,
             group,
+            agui,
             origin,
         ),
         HostCmd::CrewmateUpdate {

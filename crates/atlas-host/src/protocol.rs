@@ -674,6 +674,11 @@ pub enum HostCmd {
         /// (permission mode, engine and model, automation authors) comes from the group's defaults (#805).
         #[serde(default)]
         group: Option<String>,
+        /// Where its remote AG-UI agent is, for `engine {kind: "agui"}` (cap `agui`, #706): `{url, auth?: {header,
+        /// scheme?, secret}, tools?}`, the same as `crew_agui_engine_set`, checked before the crewmate is made.
+        /// Refused without that engine kind and from a crewmate's own agent.
+        #[serde(default)]
+        agui: Option<Value>,
     },
     CrewmateUpdate {
         id: String,

@@ -311,6 +311,7 @@ pub(crate) fn create(
     project: Option<ProjectRef>,
     setup_step: Option<String>,
     group: Option<String>,
+    agui: Option<Value>,
     origin: &str,
 ) -> Result<Value, Failure> {
     let name = valid_name(&name)?;
@@ -361,6 +362,21 @@ pub(crate) fn create(
     if let Some(l) = &look {
         l.validate()?;
     }
+    // A remote AG-UI agent's address is checked now, so one that would be refused makes no crewmate.
+    let agui = match agui {
+        None => None,
+        Some(_) if origin.starts_with("crewmate:") => {
+            return Err("an agent cannot choose where a crewmate's prompts go"
+                .to_string()
+                .into());
+        }
+        Some(spec) => {
+            if engine.as_ref().map(|e| e.kind.as_str()) != Some(crate::crew::agui::engine::KIND) {
+                return Err("agui needs engine {kind: \"agui\"}".to_string().into());
+            }
+            Some(super::agui::spec_check(hub, &spec)?)
+        }
+    };
     let id = paths::new_id();
     // Its own Linux user and directories come first: a crewmate that cannot be isolated is not made
     // (a definition whose every task fails is worse than a clear refusal now).
@@ -393,6 +409,14 @@ pub(crate) fn create(
         return Err(format!("save_crewmate: {e}").into());
     }
     let _ = hub.crew.store.write_memory(&id, "");
+    if let Some(a) = agui
+        && let Err(e) = super::agui::spec_apply(hub, &id, a, origin)
+    {
+        // The same as a crewmate that was never saved: no half-made one is left behind.
+        let _ = deprovision(hub, &id, true);
+        let _ = hub.crew.store.delete_crewmate_dir(&id);
+        return Err(e.into());
+    }
     if let Some(g) = &group {
         let placed = hub
             .crew

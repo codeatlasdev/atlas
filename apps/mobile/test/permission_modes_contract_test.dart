@@ -41,7 +41,7 @@ void main() {
       expect(
         codex.mode,
         PermissionMode.bypass,
-        reason: 'it always runs unattended',
+        reason: 'an engine hostd does not stand behind always runs unattended',
       );
       expect(codex.approvalSupported, isFalse);
     });

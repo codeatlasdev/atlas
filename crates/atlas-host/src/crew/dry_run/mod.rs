@@ -295,6 +295,19 @@ struct Once {
     usage: Option<Value>,
 }
 
+/// The recording `reference` (`task:<id>[:<turn>]`) of crewmate `id` in the hostd directory `live`, read without opening
+/// the store (which may move a legacy folder): for a command line that has no hostd to ask.
+pub fn recording(live: &Path, id: &str, reference: &str) -> Option<String> {
+    if !crate::crew::store::groups::valid_id(id) {
+        return None;
+    }
+    let base = ["crew", "bots"]
+        .iter()
+        .map(|d| live.join(d))
+        .find(|d| d.is_dir())?;
+    crate::crew::record::read_from(&base.join(id).join("transcripts"), reference)
+}
+
 /// Rehearse `req` against the hostd directory `live`, which is only read.
 pub async fn run(live: &Path, req: &Request) -> Result<Report, Coded> {
     if !crate::crew::store::groups::valid_id(&req.crewmate) {

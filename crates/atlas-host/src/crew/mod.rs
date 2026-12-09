@@ -67,7 +67,7 @@ pub(crate) mod proc;
 pub(crate) mod profile;
 pub(crate) mod project;
 pub(crate) mod push;
-pub(crate) mod record;
+pub mod record;
 pub mod relay;
 pub(crate) mod run;
 pub(crate) mod run_events;

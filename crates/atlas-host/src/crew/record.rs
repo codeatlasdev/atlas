@@ -91,6 +91,11 @@ pub fn list(store: &CrewStore, crewmate_id: &str) -> Vec<(String, u64, u64)> {
 
 /// The text of the recording `reference` names (`task:<id>` is its first turn, `task:<id>:<n>` the nth).
 pub fn read(store: &CrewStore, crewmate_id: &str, reference: &str) -> Option<String> {
+    read_from(&transcripts(store, crewmate_id), reference)
+}
+
+/// [`read`] from a crewmate's transcripts folder.
+pub(crate) fn read_from(dir: &std::path::Path, reference: &str) -> Option<String> {
     let rest = reference.strip_prefix("task:")?;
     let (task, turn) = rest.split_once(':').unwrap_or((rest, "1"));
     // A task id and a turn number are the whole name: never a path.
@@ -102,10 +107,7 @@ pub fn read(store: &CrewStore, crewmate_id: &str, reference: &str) -> Option<Str
     {
         return None;
     }
-    std::fs::read_to_string(
-        transcripts(store, crewmate_id).join(format!("{task}-{turn}.replay.jsonl")),
-    )
-    .ok()
+    std::fs::read_to_string(dir.join(format!("{task}-{turn}.replay.jsonl"))).ok()
 }
 
 /// What one turn's engine printed, while it runs.

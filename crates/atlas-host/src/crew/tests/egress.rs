@@ -255,9 +255,13 @@ async fn a_crewmate_with_an_automatic_trigger_starts_its_tasks_with_ssh_denied_u
     assert!(w.applied().unwrap().0.ssh, "no trigger, no change");
     assert_eq!(w.get().await["egress_effective"]["ssh"], "allow");
 
-    // A trigger: the next task starts with ssh denied, with nothing written in the policy.
+    // A trigger: SSH is denied at once, with nothing written in the policy and no task needed.
     w.set_triggers(INTERVAL()).await;
     assert_eq!(w.get().await["egress_effective"]["ssh"], "deny");
+    assert!(
+        !w.applied().unwrap().0.ssh,
+        "the trigger change applies at once"
+    );
     w.run_task().await;
     let (spec, applied) = w.applied().unwrap();
     assert!(
@@ -266,7 +270,7 @@ async fn a_crewmate_with_an_automatic_trigger_starts_its_tasks_with_ssh_denied_u
     );
     let audit = w.audit("egress_applied").await;
     assert_eq!(audit[0]["ssh"], false, "{audit:?}");
-    assert_eq!(audit[0]["why"], "task");
+    assert_eq!(audit[0]["why"], "triggers");
 
     // The owner allows it on purpose.
     w.set(json!([]), Some(json!({"ssh": "allow"})))
@@ -391,5 +395,33 @@ async fn a_task_on_an_ssh_project_of_a_crewmate_without_ssh_fails_with_the_fix_n
             && error.contains("https://")
             && error.contains("crew_policy_set"),
         "{error}"
+    );
+}
+
+// A task never starts under the old rule: the apply before every task reads the triggers as they are on disk now, whatever
+// path changed them (an `add_trigger` card the owner accepted, an import) and whether or not the apply on the change worked.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_apply_before_a_task_reads_the_triggers_as_they_are_now() {
+    let _bin_lock = lock_agent_bin().await;
+    let w = world().await;
+    w.rig.engine(
+        "claude",
+        &format!("CURL=/usr/bin/curl; {}", Hooks::new().done("ok").script()),
+    );
+    w.run_task().await;
+    assert!(w.applied().unwrap().0.ssh);
+    // The trigger arrives behind the handler's back: the service still holds the old rule.
+    let store = crate::crew::store::CrewStore::new(&w.hostd);
+    let mut c = store.load_crewmate(&w.id).unwrap();
+    c.triggers = serde_json::from_value(INTERVAL()).unwrap();
+    store.save_crewmate(&c).unwrap();
+    assert!(
+        w.applied().unwrap().0.ssh,
+        "control: nothing has applied it yet"
+    );
+    w.run_task().await;
+    assert!(
+        !w.applied().unwrap().0.ssh,
+        "the task started with SSH still allowed"
     );
 }

@@ -590,7 +590,7 @@ fn deprovision(_hub: &Hub, _id: &str, _purge: bool) -> Result<(), String> {
 
 /// Run blocking `f` from a sync handler: on a multi-thread runtime that parks only this worker.
 #[cfg(unix)]
-fn block<T>(f: impl FnOnce() -> T) -> T {
+pub(super) fn block<T>(f: impl FnOnce() -> T) -> T {
     match tokio::runtime::Handle::try_current() {
         Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
             tokio::task::block_in_place(f)

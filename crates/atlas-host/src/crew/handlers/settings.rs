@@ -173,6 +173,13 @@ pub(crate) fn set_triggers(hub: &Hub, id: String, triggers: Vec<Value>) -> Resul
         }),
     );
     hub.broadcast(events::crewmate_updated(&id));
+    // Whether the crewmate is automatic decides its SSH default (`crew::egress`): its network follows the triggers now, not
+    // at the next refresh. The before-task apply computes it again from the triggers as they are, so a task never starts under
+    // a stale rule even when this fails.
+    if let Err(e) = super::crewmates::block(|| crate::crew::egress::sync(hub, &id, "triggers")) {
+        // i18n-ignore: log
+        eprintln!("atlas crew: egress: {e}");
+    }
     Ok(json!({}))
 }
 

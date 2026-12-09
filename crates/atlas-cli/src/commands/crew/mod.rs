@@ -79,10 +79,10 @@ pub enum CrewCommands {
     /// Install or check dictation's speech engine (pinned whisper.cpp built on the server, and its model)
     Voice(voice::VoiceArgs),
     /// List, revoke, restore or move the secrets of a crew server (names and state, never a value)
-    Secrets(secrets::SecretsArgs),
+    Secrets(Box<secrets::SecretsArgs>),
     /// A secret as a lease for one operation, from inside a crewmate's task: `get` and `exec`
     #[command(hide = true)]
-    Secret(secrets::SecretArgs),
+    Secret(Box<secrets::SecretArgs>),
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
     #[command(hide = true, name = "git-credential")]
     GitCredential(GitCredentialArgs),

@@ -100,7 +100,7 @@ enum Commands {
 
     /// Execution daemon behind Atlas Desktop (terminals, exec, fs); started by the app
     #[command(hide = true)]
-    Hostd(commands::hostd::HostdArgs),
+    Hostd(Box<commands::hostd::HostdArgs>),
 
     /// The root services behind one Linux user per crewmate (spawn helper, provisioning); run by systemd
     #[command(hide = true, name = "crew-spawn")]
@@ -319,7 +319,7 @@ async fn run() -> Result<()> {
         Commands::Setup(args) => args.run().await?,
         Commands::Mcp(args) => args.run().await?,
         Commands::Hook(args) => args.run().await?,
-        Commands::Hostd(args) => args.run().await?,
+        Commands::Hostd(args) => (*args).run().await?,
         Commands::CrewSpawn(args) => args.run().await?,
         Commands::CrashFingerprint(args) => args.run().await?,
         Commands::Term(args) => args.run().await?,

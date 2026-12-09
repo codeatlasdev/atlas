@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "07cf8bb5beed9269c97c26f52f4a57865a85846a"
+source_sha: "876720cfd140f51a335ac65a984a811045f4b7c2"
 translation: machine
 ---
 
@@ -1501,7 +1501,7 @@ Para quem contribui. Um conceito por arquivo; o comentário de documentação do
 
 Os logs `*.jsonl` resistem a falhas: os leitores vão linha por linha e decodificam com perda, então uma linha cortada ou um byte que não é UTF-8 custa só aquele registro e nunca os seguintes; quem escreve primeiro encerra uma última linha cortada, para que o próximo registro não fique colado nela; o `tasks.jsonl` é lido por um índice em memória (o arquivo é analisado uma vez por processo, depois só o que foi acrescentado), então listar crewmates e a verificação de cancelamento de 30 s não leem nada do disco; os arquivos gravados de forma atômica (`crewmate.json`, `crew.json`, `secrets.json`, um log compactado) são sincronizados com o disco, junto com a pasta deles, antes da renomeação. Uma linha que uma versão não consegue ler é mantida pela compactação, não descartada.
 
-Testes que fixam o contrato: testes em Rust gravam as fixtures JSON a partir dos serializadores reais (`UPDATE_FIXTURES=1 cargo test -p atlas-host`) em `apps/mobile/test/fixtures/` (`crewmate_list.json`, `crewmate_tasks.json`, `crewmate_task_summarized.json`, `crewmate_task_resumed.json`, `crewmate_task_review.json`, `crewmate_task_event.json`, `crewmate_task_attachments.json`, `crewmate_task_prove_ui.json`, `task_actions.json`, `crew_github_status.json`, `crew_engine_status.json`, `crew_engine_login.json`) e em `apps/desktop/src/__fixtures__/` (`crewmate_tasks.json`, `crewmate_task_attachments.json`, `crewmate_task_prove_ui.json`, `crew_telegram_status.json`); os testes do desktop e do mobile as leem, então um campo renomeado em um lado falha no outro. Nunca edite uma fixture à mão.
+Testes que fixam o contrato: testes em Rust gravam as fixtures JSON a partir dos serializadores reais (`UPDATE_FIXTURES=1 cargo test -p atlas-host`) em uma só pasta, `testdata/crew/` (`crewmate_list.json`, `crewmate_tasks.json`, `crewmate_task_summarized.json`, `crewmate_task_resumed.json`, `crewmate_task_review.json`, `crewmate_task_event.json`, `crewmate_task_attachments.json`, `crewmate_task_prove_ui.json`, `task_actions.json`, `crew_engine_status.json`, `crew_engine_login.json`, `crew_telegram_status.json`, `crew_voice.json` e as demais); Rust, o desktop e o celular leem os mesmos arquivos de lá, então um campo renomeado em um lado falha no outro. Nunca edite uma fixture à mão.
 
 ## Referência
 

@@ -1,7 +1,7 @@
 /// The typed events of a task's run (`crew_run`, hostd's `crew::run_events`, N2) and the attention list
 /// (`crew_attention`) as the phone reads them: parsing a line, folding the lines of a task into tool rows, noticing a
 /// missed one. Pure Dart: the contract tests feed it the fixtures hostd's own serializer wrote
-/// (`test/fixtures/crew_run_*.json`, `crew_attention_*.json`).
+/// (`testdata/crew/crew_run_*.json`, `crew_attention_*.json`).
 library;
 
 /// The capability a crew server reports in `info.caps` when it pushes run events and lists what needs a person.

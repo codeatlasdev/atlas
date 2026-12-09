@@ -50,5 +50,16 @@
     "trigger_id": "t-interval",
     "cap": 20,
     "dropped": 3
+  },
+  {
+    "kind": "uncertain_call",
+    "reason": "outcome_unknown",
+    "calls": [
+      {
+        "call_id": "toolu_01",
+        "tool": "Bash",
+        "summary": "gh api -X POST repos/o/r/issues -f title=Bug"
+      }
+    ]
   }
 ]

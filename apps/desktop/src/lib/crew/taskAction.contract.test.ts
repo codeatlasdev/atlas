@@ -19,6 +19,7 @@ const READS: Record<string, string[]> = {
 	sign_in_engine: ["engine"],
 	refused: ["reasons"],
 	prove_ui: ["reason"],
+	uncertain_call: ["reason", "calls"],
 	unattended_engine: ["engine", "origin", "code", "reason"],
 	dropped: ["trigger_id", "cap", "dropped"],
 };
@@ -39,6 +40,14 @@ describe("TaskAction wire shape", () => {
 		const r = actions.find((x) => x.kind === "refused");
 		expect(r.reasons.length).toBeGreaterThan(0);
 		expect(r.reasons.every((o) => typeof o === "string")).toBe(true);
+	});
+
+	test("uncertain_call lists its calls with the id, tool and command the card shows", () => {
+		const u = actions.find((x) => x.kind === "uncertain_call");
+		expect(u.reason).toBe("outcome_unknown");
+		expect(u.calls.length).toBeGreaterThan(0);
+		for (const c of u.calls)
+			for (const k of ["call_id", "tool", "summary"]) expect(typeof c[k]).toBe("string");
 	});
 
 	test("choose options are plain strings (rendered as A, B, C…)", () => {

@@ -83,6 +83,8 @@ function payload(name: string, event: Record<string, unknown>, ctx: Ctx): Record
 	if (name === "tool_call" || name.startsWith("tool_")) p.tool_name = event.toolName ?? event.name;
 	// What the tool acts on (a path, a command), so the crew's working line can say "Reading app.ts".
 	if (name === "tool_call") p.tool_input = event.input ?? event.args ?? event.arguments ?? event.params;
+	// Forward the call's own id so the crew journal can pair starts with their ends (item 2 of review #936).
+	if (name === "tool_call" && event.toolCallId) p.tool_use_id = event.toolCallId;
 	// What it printed and whether it failed, so the crew can tell a test run that passed from one that did not.
 	if (name === "tool_execution_end") {
 		p.tool_output = toolOutput(event.result);
@@ -108,12 +110,15 @@ export default function atlasStatus(pi: Api): void {
 				agent: "omp",
 				payload: payload(name, event ?? {}, ctx ?? {}),
 			};
-			fetch(`http://127.0.0.1:${ep.port}/hook/omp`, {
+			const req = fetch(`http://127.0.0.1:${ep.port}/hook/omp`, {
 				method: "POST",
 				headers: { "content-type": "application/json", "x-atlas-hook-token": ep.token },
 				body: JSON.stringify(body),
 				signal: AbortSignal.timeout(1000),
 			}).catch(() => {});
+			// For tool_call events hostd writes the journal start before the tool runs, so the POST must
+			// land before omp proceeds. Returning a Promise from the handler blocks omp until it settles.
+			if (name === "tool_call") return req;
 			return undefined;
 		});
 	}

@@ -83,6 +83,18 @@ void main() {
       expect(a.reasons.every((r) => r.isNotEmpty), isTrue);
     });
 
+    test('uncertain_call parses its reason and the command of each call', () {
+      final j = fixture.firstWhere(
+        (e) => e['kind'] == 'uncertain_call',
+      ) as Map<String, dynamic>;
+      final a = TaskAction.fromJson(j);
+      expect(a.known, isTrue);
+      expect(a.reason, 'outcome_unknown');
+      expect(a.uncertainCalls, [
+        'gh api -X POST repos/o/r/issues -f title=Bug',
+      ]);
+    });
+
     test('CrewmateTask with waiting_action state parses action', () {
       final j = <String, dynamic>{
         'id': 'task-1',

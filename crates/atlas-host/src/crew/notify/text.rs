@@ -112,6 +112,16 @@ fn parked(lang: &'static str, r: &Report, action: &TaskAction) -> Option<String>
             name = name,
             trigger = trigger_id.as_str()
         ),
+        TaskAction::UncertainCall { calls, .. } => t_in!(
+            lang,
+            "crew_telegram_parked_uncertain",
+            name = name,
+            calls = calls
+                .iter()
+                .map(|c| format!("`{}`", c.summary))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         TaskAction::Refused { .. }
         | TaskAction::ProveUi { .. }
         | TaskAction::UnattendedEngine { .. } => return None,

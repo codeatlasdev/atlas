@@ -198,7 +198,14 @@ async fn serve(
                     }
                     match crew_decision(crew_hub.as_ref(), &path, &v, mobile.can_approve()).await {
                         Some(reply) => reply,
-                        None => route(hub, mobile.can_approve(), &path, &v).await,
+                        None => {
+                            // A crewmate's tool call goes into its journal before the hook is answered, so the
+                            // call is on disk before the agent runs it (`crew::journal`).
+                            if let Some(h) = crew_hub.as_ref().and_then(|w| w.upgrade()) {
+                                crate::crew::journal::feed::hook(&h, &path, &v);
+                            }
+                            route(hub, mobile.can_approve(), &path, &v).await
+                        }
                     }
                 }
             }

@@ -10,7 +10,8 @@
 #   1. atlas crew install (twice: a re-install is a normal operation) -> ready, hostd answers
 #   2. a crewmate and a task through hostd -> done; an engine that fails -> failed
 #   3. a hanging task: cancel ends it and its process tree (#290); pause ends it, holds the queue, resume runs
-#      it again; a hostd restart in the middle of a task resumes it (#199)
+#      it again; a hostd restart in the middle of a task resumes it (#199), and one after a `gh pr create` started
+#      makes the resumed run check instead of repeating it (#689)
 #   3b. egress per crewmate (SSH denied, a denied host, the default for an automatic trigger) and the capture runner as the
 #       crewmate (its uid, no other crewmate's secrets.json, its own proxy only), #693
 #   4. atlas crew export, then uninstall: refuses without --yes, then leaves no unit, user, group or file
@@ -302,6 +303,25 @@ task_json "$CM" "$T" | jq -e '.resumed == true and .restarts == 1' >/dev/null ||
 until_true 30 "the run the restart interrupted to be gone" no_sleeper 31339
 wait_idle "$CM"
 echo "resumed after the restart: $(task_json "$CM" "$T" | jq -c '{state, resumed, restarts}')"
+
+# ── a restart after a call that acts outside the work tree (D2, #689) ────────────────────────────
+say "6b. a restart after 'gh pr create' started: the resumed run checks, it does not open a second pull request (#689)"
+journal_started() { srv_sh "grep -q '\"action\":\"gh_pr_create\"' $HOME_DIR/.atlas/crew/$CM/runs/$1.jsonl"; }
+T=$(send_task "$CM" "E2E_PR")
+wait_task "$CM" "$T" running 60
+until_true 20 "sleep 31340 to exist" has_sleeper 31340
+# The journal is its own file and holds the started call before the restart.
+until_true 20 "the journal to hold the started gh pr create" journal_started "$T"
+srv_sh "grep -q 'gh_pr_create' $HOME_DIR/.atlas/crew/$CM/runs/$T.jsonl" || fail "no journal for the task on the server"
+srv systemctl restart atlas-crew
+until_true 60 "hostd to answer again" hostd info
+wait_task "$CM" "$T" "done" 90
+# One create (the first run's) and one list (the resumed run's check): the recovery turn told it to check first.
+[[ $(task_json "$CM" "$T" | jq -r .result) == "pr 1 1" ]] ||
+  fail "the resumed run was not told to check before repeating, or repeated the call: $(task_json "$CM" "$T")"
+until_true 30 "the run the restart interrupted to be gone" no_sleeper 31340
+wait_idle "$CM"
+echo "resumed after the restart without a second pull request: $(task_json "$CM" "$T" | jq -r .result)"
 
 # ── isolation: what one crewmate cannot do to the server or to another crewmate ───────────────────
 denied() { # denied WHAT cmd…: the command must fail

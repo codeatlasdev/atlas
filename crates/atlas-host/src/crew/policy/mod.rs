@@ -552,7 +552,7 @@ impl PolicyStore {
 /// `dir` and its parents, made 0700 where they did not exist. The guarantee that a crewmate cannot read or change
 /// the policy is Unix's: crewmates run as their own users only there (`store.isolated`, `spawn::layout` are Unix-only),
 /// so on Windows the folder's per-user ACL is all there is and no further lockdown is needed or made.
-fn private_dir(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn private_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;

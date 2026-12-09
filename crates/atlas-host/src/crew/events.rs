@@ -34,6 +34,8 @@ pub(crate) enum CrewEvent {
     CrewRun,
     /// What needs a person changed (`crew::attention`); pushed only to a connection that asked.
     CrewAttention,
+    /// The registry of MCP servers or a grants file changed (`crew::capability`): clients read `capability_list` again.
+    CapabilityChanged,
 }
 
 impl CrewEvent {
@@ -48,6 +50,7 @@ impl CrewEvent {
             Self::CrewEngineAuth => "crew_engine_auth",
             Self::CrewRun => "crew_run",
             Self::CrewAttention => "crew_attention",
+            Self::CapabilityChanged => "capability_changed",
         }
     }
 
@@ -62,6 +65,7 @@ impl CrewEvent {
             "crew_engine_auth" => Self::CrewEngineAuth,
             "crew_run" => Self::CrewRun,
             "crew_attention" => Self::CrewAttention,
+            "capability_changed" => Self::CapabilityChanged,
             _ => return None,
         })
     }
@@ -88,6 +92,8 @@ pub(crate) fn crew_event_scope(ev: CrewEvent) -> Option<Scope> {
         CrewEvent::CrewRun => Some(Scope::Read),
         // A count: the list itself is read with `crew_attention`, which never carries a held call's content either.
         CrewEvent::CrewAttention => Some(Scope::Read),
+        // Which file changed, never what it says.
+        CrewEvent::CapabilityChanged => Some(Scope::Read),
     }
 }
 
@@ -155,6 +161,7 @@ pub(crate) fn crew_event_cap(ev: CrewEvent) -> Option<&'static str> {
         | CrewEvent::GroupChanged
         | CrewEvent::CrewPaused
         | CrewEvent::CrewmateApprovalUnanswered
+        | CrewEvent::CapabilityChanged
         | CrewEvent::CrewEngineAuth => None,
     }
 }
@@ -182,6 +189,12 @@ pub(crate) fn run(crewmate_id: &str, task_id: &str, seq: u64, ts: u64, event: &R
 /// `crew_attention`. Pushed only to a connection that asked for `crew_run_events`.
 pub(crate) fn attention(count: usize) -> String {
     json!({"ev": CrewEvent::CrewAttention.name(), "count": count}).to_string()
+}
+
+/// `{"ev":"capability_changed","scope":…,"id":…}`: a server definition (`scope: "server"`, `id` its name) or a grants file
+/// (`crew`, `project`, `team`, `crewmate`) changed (`crew::capability`). Clients read `capability_list` again.
+pub(crate) fn capability_changed(scope: &str, id: Option<&str>) -> String {
+    json!({"ev": CrewEvent::CapabilityChanged.name(), "scope": scope, "id": id}).to_string()
 }
 
 /// What a push line must say for the attention list to be worth reading again: a task changed (a card parked or
@@ -246,6 +259,7 @@ mod tests {
             CrewEvent::CrewEngineAuth,
             CrewEvent::CrewRun,
             CrewEvent::CrewAttention,
+            CrewEvent::CapabilityChanged,
         ] {
             assert_eq!(CrewEvent::from_name(ev.name()), Some(ev), "{ev:?}");
         }
@@ -274,6 +288,7 @@ mod tests {
             CrewEvent::CrewPaused,
             CrewEvent::CrewmateApprovalUnanswered,
             CrewEvent::CrewEngineAuth,
+            CrewEvent::CapabilityChanged,
         ] {
             assert_eq!(crew_event_cap(ev), None, "{ev:?}");
         }

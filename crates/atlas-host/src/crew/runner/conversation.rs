@@ -310,6 +310,13 @@ impl Turn<'_> {
         // Where the agent reads what the engine writes for it, and who runs the process: one answer per task.
         let crewmate_dir = self.ctx.runtime_dir(hub, &crewmate.id);
         let exec = self.ctx.exec();
+        // The external MCP servers the crewmate is granted (`crew::capability`): only an engine whose every call reaches
+        // hostd's decision is given any; a granted one it cannot be given is said in the audit, once per task.
+        let rendered = crate::crew::capability::render(&hub.crew.capabilities, &hub.crew.store, crewmate);
+        crate::crew::capability::report_unavailable(hub, &crewmate.id, &task_id, &rendered);
+        let health = |server: &str, status: &str| {
+            crate::crew::capability::report_status(hub, &crewmate.id, &task_id, server, status)
+        };
         // What the agent is told about its permissions goes before the prompt: the fragment when it was not told
         // its current mode yet (a first turn, a resumed task, a mode changed since), and what the owner said.
         let prompt = format!(
@@ -337,6 +344,8 @@ impl Turn<'_> {
             tools: Some(&tools),
             cancel: &cancel,
             exec: &exec,
+            mcp: &rendered.servers,
+            health: Some(&health),
         })
         .await;
         drop(wall);

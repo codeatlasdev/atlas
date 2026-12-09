@@ -91,13 +91,15 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     write_approval_extension(&ext_path, ctx.hook_port, ctx.hook_token, ctx.pane_key)?;
     // The extension comes in a package that also brings the atlas MCP server (`capture`, `locate`, `ui_gate`,
     // `ask_user`), as claude, codex and opencode get it.
-    let package = write_package(ctx.crewmate_dir, &ctx.mcp_server())?;
+    let servers = ctx.mcp_servers();
+    let package = write_package(ctx.crewmate_dir, &servers)?;
     cmd.arg("--extension").arg(&package);
     // Only the server of that package: omp discovers the user's and the project's MCP servers too, and `atlas setup`
     // writes `atlas mcp` there, the project tools no profile decides. An omp older than the flag runs without it (the
     // runner decided before the turn whether this task may: `runner::exclusive`).
     if omp_mcp::support(ctx.exec, ctx.cancel).await.exclusive {
-        cmd.arg("--only-mcp").arg("atlas");
+        let names: Vec<&str> = servers.iter().map(|s| s.name.as_str()).collect();
+        cmd.arg("--only-mcp").arg(names.join(","));
     }
 
     if let Some(session_file) = &ctx.session.session_file {
@@ -294,11 +296,11 @@ fn add_usage(usage: &mut UsageRecord, message: &Value) {
 
 /// The extension package omp loads with `--extension`: `<crewmate_dir>/omp-atlas/`, whose `package.json` names the
 /// approval extension (`../omp-approval.ts`, written by [`write_approval_extension`]) and whose `.mcp.json` is the
-/// atlas MCP server ([`McpServer::omp_json`]). omp reads the MCP servers of an extension package from that file; a
+/// MCP servers ([`launch::omp_json`]): hostd's own and the granted external ones. omp reads the MCP servers of an extension package from that file; a
 /// bare extension file brings none. Returns the package directory.
 fn write_package(
     crewmate_dir: &std::path::Path,
-    mcp: &super::launch::McpServer,
+    mcp: &[super::launch::McpServer],
 ) -> Result<std::path::PathBuf, String> {
     let dir = crewmate_dir.join(PACKAGE);
     // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
@@ -307,7 +309,7 @@ fn write_package(
         "name": "atlas-crew", "private": true,
         "omp": { "extensions": ["../omp-approval.ts"] },
     });
-    for (name, body) in [("package.json", manifest), (".mcp.json", mcp.omp_json())] {
+    for (name, body) in [("package.json", manifest), (".mcp.json", super::launch::omp_json(mcp))] {
         // tree-access: hostd's own engine files in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
         std::fs::write(dir.join(name), body.to_string())
             .map_err(|e| format!("omp package {name}: {e}"))?;
@@ -617,6 +619,8 @@ mod kill_tests {
                     tools: None,
                     cancel: &cancel,
                     exec: &crate::crew::engine::Exec::local(),
+                    mcp: &[],
+                    health: None,
                 })
                 .await
             })

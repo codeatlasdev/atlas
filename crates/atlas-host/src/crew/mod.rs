@@ -39,6 +39,7 @@ pub(crate) mod attachments;
 pub(crate) mod attention;
 pub(crate) mod audit;
 pub(crate) mod budget;
+pub(crate) mod capability;
 pub mod capture;
 pub(crate) mod claims;
 pub(crate) mod delegation;
@@ -185,6 +186,22 @@ pub(crate) async fn handle_coded(
             t::budget_raise(hub, id, command_id.as_deref(), origin).map_err(Into::into)
         }
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
+        HostCmd::CapabilityList { crewmate } => handlers::capability::list(hub, crewmate, origin),
+        HostCmd::CapabilitySet {
+            scope,
+            id,
+            set,
+            remove,
+        } => handlers::capability::set(hub, &scope, id, set, remove, origin),
+        HostCmd::CrewmateCapabilitySet { id, set, remove } => {
+            handlers::capability::set(hub, "crewmate", Some(id), set, remove, origin)
+        }
+        HostCmd::CapabilityServerSet { definition } => {
+            handlers::capability::server_set(hub, definition, origin)
+        }
+        HostCmd::CapabilityServerDelete { name } => {
+            handlers::capability::server_delete(hub, &name, origin)
+        }
         HostCmd::CrewPolicySet {
             scope,
             id,

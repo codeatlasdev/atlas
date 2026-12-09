@@ -375,6 +375,11 @@ async fn route_crew(
         return ("404 Not Found", String::new());
     };
     let v = || serde_json::from_str::<Value>(body).unwrap_or_default();
+    // The grants of the registry (`crew::capability`): a tool revoked for this crewmate is refused at its route, so an
+    // agent that posts the route with its own token meets the same answer as one that calls the tool.
+    if let Some(refused) = crate::crew::capability::guard(hub, crewmate_id, subpath, body) {
+        return refused;
+    }
     match subpath {
         "ask" => handle_ask(hub, crewmate_id, &v()).await,
         "set_profile" => handle_set_profile(hub, crewmate_id, &v()),
@@ -390,6 +395,13 @@ async fn route_crew(
         "git_credential" => {
             crate::crew::github::app::credential_reply(hub, crewmate_id, &v()).await
         }
+        "capabilities" => match hub.crew.store.load_crewmate(crewmate_id) {
+            Ok(c) => (
+                "200 OK",
+                crate::crew::capability::agent_view(hub, &c).to_string(),
+            ),
+            Err(_) => ("404 Not Found", String::new()),
+        },
         _ => ("404 Not Found", String::new()),
     }
 }

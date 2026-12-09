@@ -151,6 +151,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // for them with `push_wants {caps: ["crew_run_events"]}`, and the `crew_run_since` and `crew_attention`
         // commands (#696). A client that never says `push_wants` is pushed exactly what it always was.
         v.push(PUSH_RUN_EVENTS);
+        // `capability_list`, `capability_set`, `crewmate_capability_set`, `capability_server_set`,
+        // `capability_server_delete` and the `capability_changed` push (#704).
+        v.push("crew_capabilities");
     }
     v
 }
@@ -1101,6 +1104,45 @@ pub enum HostCmd {
     /// answer was given, and a `crew_attention {count}` push says when the list changed.
     #[serde(rename = "crew_attention")]
     CrewAttention {},
+    /// What a crewmate may use (cap `crew_capabilities`, #704): `{builtin, servers, grants, errors, effective?}`.
+    /// `builtin` is every tool of hostd's own MCP server, `servers` the registered external servers' definitions (never a
+    /// secret: a definition holds none), `grants` every grants file by scope, `errors` the files that cannot be used, and,
+    /// with `crewmate`, `effective`: what that crewmate has and which scope decided. Phone scope `read`.
+    #[serde(rename = "capability_list")]
+    CapabilityList {
+        #[serde(default)]
+        crewmate: Option<String>,
+    },
+    /// Merge entries into one grants file by entry `id` and drop the ids in `remove` (`scope` is `crew`, `project` with
+    /// `id` = the project key, or `team` with `id` = the team id). Owner clients on a computer only: refused for
+    /// `crewmate:<id>` and for a phone. Audited as `capability_changed`; replies `{scope, id?, file}`.
+    #[serde(rename = "capability_set")]
+    CapabilitySet {
+        scope: String,
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        set: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        remove: Option<Vec<String>>,
+    },
+    /// [`HostCmd::CapabilitySet`] for crewmate `id`'s own file; the one grant a phone may change (`act`). Replies with
+    /// the crewmate's file and its `effective` view.
+    #[serde(rename = "crewmate_capability_set")]
+    CrewmateCapabilitySet {
+        id: String,
+        #[serde(default)]
+        set: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        remove: Option<Vec<String>>,
+    },
+    /// Add or replace one external MCP server's definition (`crew::capability::server`). Owner clients on a computer
+    /// only. Replies with the definition as stored and its `warnings`.
+    #[serde(rename = "capability_server_set")]
+    CapabilityServerSet { definition: serde_json::Value },
+    /// Delete a server's definition; grants that name it stay and read as absent. Owner clients on a computer only.
+    #[serde(rename = "capability_server_delete")]
+    CapabilityServerDelete { name: String },
     /// The `crew_run` events of a task after `seq`, as they were pushed (cap `crew_run_events`, #696): `{events,
     /// last_seq, more}`. At most `limit` (default 200, never more than 500); `more` says there are others after them.
     /// A task the crewmate does not have is an error.

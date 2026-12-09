@@ -124,7 +124,7 @@ async fn dispatch(
         })),
 
         "tools/list" => Ok(json!({
-            "tools": tools_list()
+            "tools": offered(client, env).await
         })),
 
         "tools/call" => {
@@ -170,6 +170,7 @@ async fn call_tool(
         "ui_gate" => tool_ui_gate(args, client, env).await,
         "set_ui" => tool_set_ui(client, env).await,
         "approve" => tool_approve(args, client, env).await,
+        "my_capabilities" => tool_my_capabilities(client, env).await,
         // Hostd does the work: these only relay, as capture and locate do.
         "delegate" | "task_status" | "my_tasks" => post_task_tool(name, args, client, env).await,
         "gate" => post_task_tool("gate", Value::Null, client, env).await,
@@ -178,6 +179,53 @@ async fn call_tool(
         }
         other => Err(format!("unknown tool: {other}")),
     }
+}
+
+// ─── what this crewmate may use ───────────────────────────────────────────────
+
+/// What hostd says this crewmate has (`POST /crew/<id>/capabilities`, `crew::capability::agent_view`).
+async fn capabilities_of(client: &reqwest::Client, env: &Env, tool: &str) -> Result<String, String> {
+    post_hook(
+        client,
+        env,
+        tool,
+        &format!("/crew/{}/capabilities", env.crewmate_id),
+        &json!({}),
+    )
+    .await
+}
+
+/// `tools/list`: the tools of this server the crewmate is granted. This is what the model is offered, and no more: hostd
+/// refuses a revoked tool at its route whatever is listed here. If hostd cannot be asked, only the core tools (the
+/// permission channel, `ask_user`, `my_capabilities`) are offered.
+async fn offered(client: &reqwest::Client, env: &Env) -> Value {
+    let granted: Option<Vec<String>> = capabilities_of(client, env, "tools/list")
+        .await
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|v| {
+            v["tools"].as_array().map(|a| {
+                a.iter()
+                    .filter_map(|n| n.as_str().map(str::to_string))
+                    .collect()
+            })
+        });
+    let keep = |name: &str| match &granted {
+        Some(g) => g.iter().any(|n| n == name),
+        None => crate::crew::capability::CORE.contains(&name),
+    };
+    let mut all = tools_list();
+    if let Value::Array(list) = &mut all {
+        list.retain(|t| t["name"].as_str().is_some_and(|n| keep(n)));
+    }
+    all
+}
+
+/// `my_capabilities`: what this crewmate has, what it does not and why.
+async fn tool_my_capabilities(client: &reqwest::Client, env: &Env) -> Result<Value, String> {
+    Ok(text_result(
+        capabilities_of(client, env, "my_capabilities").await?,
+    ))
 }
 
 // ─── the project's tools ──────────────────────────────────────────────────────
@@ -568,6 +616,11 @@ fn crew_tools() -> Value {
                 },
                 "required": ["tool_name", "tool_input"]
             }
+        },
+        {
+            "name": "my_capabilities",
+            "description": "What you may use: the tools of this server you have, the ones you do not (with the reason and which grants decided), and the external MCP servers the owner gave you, with their tools. If you need something you do not have, say so with ask_user: only the owner adds servers and grants tools.",
+            "inputSchema": { "type": "object", "properties": {} }
         }
     ]);
     // The delegation tools (`crew::delegation`), each backed by a hook route of the same name.
@@ -756,6 +809,7 @@ mod tests {
                 "delegate",
                 "gate",
                 "locate",
+                "my_capabilities",
                 "my_tasks",
                 "set_profile",
                 "set_ui",

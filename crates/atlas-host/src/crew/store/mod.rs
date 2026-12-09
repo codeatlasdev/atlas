@@ -1070,6 +1070,10 @@ impl CrewStore {
                 snapshot.ui |= stored.ui;
                 snapshot.attachments = stored.attachments.clone();
                 snapshot.ask = stored.ask.clone();
+                // A taint only ever turns on, and a hook route sets it while the runner holds its own copy (`crew::capability`).
+                if snapshot.run.taint.is_none() {
+                    snapshot.run.taint = stored.run.taint.clone();
+                }
                 // What it waits on is recorded by the routes that hold it (`crew::run::Held`); a task that has
                 // ended waits on nothing (a cancel ends it while its prompt is still held).
                 snapshot.run.waiting_on = match snapshot.state {

@@ -618,6 +618,14 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // what the owner put on a crewmate (#681).
         C::CrewPolicyGet { .. } => Scope::Read,
         C::CrewPolicySet { .. } => return Err("not available on mobile"),
+        // The registry of external MCP servers (#704): a phone reads it, and grants or revokes at one crewmate's scope.
+        // A server definition names a command that runs as a crewmate with the owner's secrets, and a grant at the crew,
+        // a project or a team reaches every crewmate under it: both are the owner's, on the computer.
+        C::CapabilityList { .. } => Scope::Read,
+        C::CrewmateCapabilitySet { .. } => Scope::Act,
+        C::CapabilitySet { .. } | C::CapabilityServerSet { .. } | C::CapabilityServerDelete { .. } => {
+            return Err("not available on mobile");
+        }
         C::CrewSettingsSet { .. } => Scope::Act,
         // Reading a status runs the engine's own status command; the sign-in terminal starts a login: Act (and
         // the phone's Face ID gate). Both are for the crew server itself: through a Mac's relay a terminal

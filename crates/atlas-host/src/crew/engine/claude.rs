@@ -42,6 +42,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         if let Some(sink) = ctx.tools {
             tool_calls(line, &mut started, sink);
         }
+        if let Some(health) = ctx.health {
+            unconnected_servers(line, health);
+        }
     };
     let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "claude", Some(&mut on_line)).await?;
     let (engine, session) = (ctx.engine, ctx.session);
@@ -109,13 +112,34 @@ fn write_mcp_config(ctx: &TurnCtx<'_>) -> Result<std::path::PathBuf, String> {
     std::fs::create_dir_all(ctx.crewmate_dir)
         .map_err(|e| format!("claude: create crewmate_dir: {e}"))?;
 
-    let json = serde_json::to_string_pretty(&ctx.mcp_server().claude_json())
+    let json = serde_json::to_string_pretty(&launch::claude_json(&ctx.mcp_servers()))
         .map_err(|e| format!("claude: serialize mcp config: {e}"))?;
 
     let path = ctx.crewmate_dir.join("mcp-config.json");
     // tree-access: ctx.crewmate_dir is hostd's own (crew-runtime under isolation, which the crewmate cannot write)
     std::fs::write(&path, json).map_err(|e| format!("claude: write mcp-config.json: {e}"))?;
     Ok(path)
+}
+
+/// Tell `health` of each MCP server the `system/init` event of the stream says is not connected (Claude Code 2.1.332:
+/// `mcp_servers: [{"name": "x", "status": "connected" | "failed" | ...}]`).
+fn unconnected_servers(line: &str, health: &launch::HealthSink<'_>) {
+    if !line.contains(r#""subtype":"init""#) {
+        return;
+    }
+    let Ok(ev) = serde_json::from_str::<Value>(line) else {
+        return;
+    };
+    if ev["type"] != "system" || ev["subtype"] != "init" {
+        return;
+    }
+    for s in ev["mcp_servers"].as_array().into_iter().flatten() {
+        if let (Some(name), Some(status)) = (s["name"].as_str(), s["status"].as_str())
+            && status != "connected"
+        {
+            health(name, status);
+        }
+    }
 }
 
 /// Tell `sink` of the tool call a stream line finishes. A `tool_use` block (in an `assistant` event) names

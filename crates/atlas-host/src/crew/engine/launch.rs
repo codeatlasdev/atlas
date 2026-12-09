@@ -152,6 +152,11 @@ pub struct TurnCtx<'a> {
     pub cancel: &'a TurnCancel,
     /// Where the turn's processes run.
     pub exec: &'a Exec,
+    /// The external MCP servers the crewmate is granted besides `atlas` (`crew::capability::render`): only an engine
+    /// whose every call reaches hostd's decision is given any, so the list is empty for the others.
+    pub mcp: &'a [McpServer],
+    /// Told `(server, status)` of an MCP server the engine could not connect, when its own output says so.
+    pub health: Option<&'a HealthSink<'a>>,
 }
 
 impl TurnCtx<'_> {
@@ -202,6 +207,7 @@ impl TurnCtx<'_> {
     pub fn mcp_server(&self) -> McpServer {
         let (command, args) = self.mcp_command();
         McpServer {
+            name: crate::crew::capability::OWN.to_string(),
             command,
             args,
             // What `crew/mcp.rs` reads; the decision timeout is the agent's, not the server's.
@@ -212,6 +218,13 @@ impl TurnCtx<'_> {
                 .map(|(k, v)| (k.to_string(), v))
                 .collect(),
         }
+    }
+
+    /// Every MCP server of this run: hostd's own, then the granted external ones.
+    pub fn mcp_servers(&self) -> Vec<McpServer> {
+        let mut all = vec![self.mcp_server()];
+        all.extend(self.mcp.iter().cloned());
+        all
     }
 }
 
@@ -543,27 +556,47 @@ pub(crate) static TEST_MCP_SERVER: crate::crew::test_scope::PerRuntime<(String, 
 /// One MCP stdio server, engine-neutral. Each engine renders it in its own config language.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpServer {
+    /// The name the engine knows it by: `atlas` for hostd's own, the registered name for an external one.
+    pub name: String,
     pub command: String,
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
 }
 
-impl McpServer {
-    /// claude's `--mcp-config` file: `{"mcpServers": {"atlas": {command, args, env}}}`.
-    pub fn claude_json(&self) -> Value {
-        json!({ "mcpServers": { "atlas": {
-            "command": self.command, "args": self.args, "env": self.env,
-        } } })
-    }
+/// Told `(server, status)` of an MCP server an engine could not connect.
+pub type HealthSink<'a> = dyn Fn(&str, &str) + Sync + 'a;
 
-    /// omp's `.mcp.json` of an extension package: `{"mcpServers": {"atlas": {type, command, args, env}}}`. omp has no
-    /// flag for a server of one run; it reads the servers an extension package (`--extension <dir>`) brings in its own
-    /// `.mcp.json`, and an explicit `type: "stdio"` is its portable form (docs/mcp-config.md).
-    pub fn omp_json(&self) -> Value {
-        json!({ "mcpServers": { "atlas": {
-            "type": "stdio", "command": self.command, "args": self.args, "env": self.env,
-        } } })
-    }
+/// claude's `--mcp-config` file: `{"mcpServers": {"<name>": {command, args, env}}}`.
+pub fn claude_json(servers: &[McpServer]) -> Value {
+    let entries: serde_json::Map<String, Value> = servers
+        .iter()
+        .map(|s| {
+            (
+                s.name.clone(),
+                json!({ "command": s.command, "args": s.args, "env": s.env }),
+            )
+        })
+        .collect();
+    json!({ "mcpServers": entries })
+}
+
+/// omp's `.mcp.json` of an extension package: `{"mcpServers": {"<name>": {type, command, args, env}}}`. omp has no
+/// flag for a server of one run; it reads the servers an extension package (`--extension <dir>`) brings in its own
+/// `.mcp.json`, and an explicit `type: "stdio"` is its portable form (docs/mcp-config.md).
+pub fn omp_json(servers: &[McpServer]) -> Value {
+    let entries: serde_json::Map<String, Value> = servers
+        .iter()
+        .map(|s| {
+            (
+                s.name.clone(),
+                json!({ "type": "stdio", "command": s.command, "args": s.args, "env": s.env }),
+            )
+        })
+        .collect();
+    json!({ "mcpServers": entries })
+}
+
+impl McpServer {
 
     /// codex's per-run `-c key=value` overrides (values are TOML). `default_tools_approval_mode =
     /// "approve"` is required: `codex exec` has nobody to ask, so without it every call of this

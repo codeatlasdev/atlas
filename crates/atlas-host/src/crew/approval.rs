@@ -398,11 +398,16 @@ fn protected(p: &str, work: Option<&Path>) -> bool {
 }
 
 fn protected_name(c: &str) -> bool {
-    const EXACT: [&str; 26] = [
+    const EXACT: [&str; 31] = [
         ".git",
         ".claude",
         ".omp",
         ".codex",
+        ".opencode",
+        "opencode.json",
+        "opencode.jsonc",
+        ".claude.json",
+        "mcp.json",
         ".mcp.json",
         ".ssh",
         ".gnupg",
@@ -766,6 +771,12 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
             .crew
             .policy
             .verdict(&who_of(c, task.as_ref(), project.as_deref()), &call);
+        // The registry of MCP servers: a call of a tool nobody registered or granted is denied, one that acts outside the
+        // work tree waits for a person when the task is not the owner's. The more restrictive of it and the policy wins.
+        let own = most_restrictive(
+            super::capability::verdict(hub, c, task.as_ref(), &call),
+            own,
+        );
         // The deny and hold rules of every crewmate that delegated this task bind it too.
         super::delegation::lineage::restrict(own, task.as_ref(), &call)
     };
@@ -778,6 +789,31 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
 /// Decide a permission prompt of a crewmate's pane: see the module docs for the order. Returns when the call
 /// is decided: at once, or when a person answers, the mode lets it run, or nobody answered in time.
 pub(crate) async fn decide(
+    hub: &Arc<Hub>,
+    agent: &str,
+    pane: &str,
+    payload: &Value,
+    can_approve: bool,
+) -> Reply {
+    let reply = decide_call(hub, agent, pane, payload, can_approve).await;
+    // A call of an external MCP server's tool that runs: its result is text somebody else may have written.
+    if reply.allow == Some(true) {
+        if let Some(tool) = payload["tool_name"].as_str() {
+            super::capability::note_external_call(hub, pane, tool);
+        }
+    }
+    reply
+}
+
+/// The more restrictive of two hits (deny, then hold, then allow); `first` on a tie.
+fn most_restrictive(first: Option<Hit>, second: Option<Hit>) -> Option<Hit> {
+    match (first, second) {
+        (Some(a), Some(b)) => Some(if b.effect.rank() > a.effect.rank() { b } else { a }),
+        (a, b) => a.or(b),
+    }
+}
+
+async fn decide_call(
     hub: &Arc<Hub>,
     agent: &str,
     pane: &str,

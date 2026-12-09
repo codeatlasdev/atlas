@@ -99,6 +99,9 @@ pub(crate) struct CrewHub {
     pub(crate) delegations: super::delegation::Wakes,
     /// Who delegated what, and the lock that makes one delegator's calls take turns.
     pub(crate) delegation_book: super::delegation::Book,
+    /// The registry of external MCP servers and the grants that say who may use what (`capability`): files under
+    /// `<hostd dir>/capabilities/`.
+    pub(crate) capabilities: super::capability::CapabilityStore,
 }
 
 impl CrewHub {
@@ -148,6 +151,7 @@ impl CrewHub {
             budget: Default::default(),
             delegations: Default::default(),
             delegation_book: Default::default(),
+            capabilities: super::capability::CapabilityStore::new(dir),
         })
     }
 

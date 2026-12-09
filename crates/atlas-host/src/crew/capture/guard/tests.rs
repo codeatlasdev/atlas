@@ -889,7 +889,11 @@ async fn a_tunnel_ends_with_the_guard_that_opened_it() {
 #[tokio::test]
 async fn another_users_silent_connection_is_answered_and_closed_without_waiting_for_its_request() {
     let g = own_connections_guard(tcp(&[]));
-    let mut c = TcpStream::connect(("127.0.0.1", g.port)).await.unwrap();
+    // A refused connection is reset right after it is accepted, and on macOS the reset can be seen before `connect` returns:
+    // a reset at connect is the refusal too.
+    let Ok(mut c) = TcpStream::connect(("127.0.0.1", g.port)).await else {
+        return;
+    };
     let mut raw = Vec::new();
     // Closed with a reset: the answer may or may not survive it, but the connection ends at once and nothing is served.
     let _ = tokio::time::timeout(Duration::from_secs(3), c.read_to_end(&mut raw))
@@ -1215,10 +1219,15 @@ async fn a_flood_of_another_users_connections_leaves_the_crewmates_own_capture_i
         None,
     );
     proxy_port.store(g.port, Ordering::SeqCst);
-    // Three times the guard's cap of silent connections of someone else, all open at once.
-    let mut flood = Vec::new();
+    // Three times the guard's cap of silent connections of someone else, all open at once. Each is turned away with a reset,
+    // and on macOS the reset can be seen before `connect` returns (or the connect is refused): that is the refusal working,
+    // counted, not a failure of the test.
+    let (mut flood, mut refused) = (Vec::new(), 0);
     for _ in 0..3 * MAX_CONNECTIONS {
-        flood.push(TcpStream::connect(("127.0.0.1", g.port)).await.unwrap());
+        match TcpStream::connect(("127.0.0.1", g.port)).await {
+            Ok(c) => flood.push(c),
+            Err(_) => refused += 1,
+        }
     }
     let mut c = client
         .connect(([127, 0, 0, 1], g.port).into())
@@ -1239,6 +1248,26 @@ async fn a_flood_of_another_users_connections_leaves_the_crewmates_own_capture_i
         String::from_utf8_lossy(&raw).starts_with("HTTP/1.1 200"),
         "{}",
         String::from_utf8_lossy(&raw)
+    );
+    // And not one of the flood was served: whatever it was answered is the refusal, never a page.
+    let mut served = 0;
+    for c in &flood {
+        let mut b = [0u8; 256];
+        if let Ok(n) = c.try_read(&mut b)
+            && b[..n].starts_with(b"HTTP/1.1 200")
+        {
+            served += 1;
+        }
+    }
+    assert_eq!(
+        served,
+        0,
+        "{served} of {} flood connections were served",
+        flood.len()
+    );
+    assert!(
+        refused + flood.len() == 3 * MAX_CONNECTIONS,
+        "every flood connection is accounted for"
     );
 }
 
@@ -1373,7 +1402,10 @@ async fn a_destination_a_denied_name_resolves_to_now_is_refused_even_when_the_re
 async fn refused_connections_leave_no_time_wait_socket_on_hostds_side() {
     let g = own_connections_guard(tcp(&[]));
     for _ in 0..40 {
-        let mut c = TcpStream::connect(("127.0.0.1", g.port)).await.unwrap();
+        // A reset at connect is the refusal too (macOS can show it before `connect` returns).
+        let Ok(mut c) = TcpStream::connect(("127.0.0.1", g.port)).await else {
+            continue;
+        };
         let _ = c.write_all(b"GET / HTTP/1.1\r\n\r\n").await;
         let mut b = [0u8; 256];
         let _ = tokio::time::timeout(Duration::from_secs(2), c.read(&mut b)).await;

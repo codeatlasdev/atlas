@@ -714,7 +714,7 @@ async fn crewmate_secret_set_creates_0600_file() {
     client
         .call(
             "crewmate_secret_set",
-            json!({"id":id,"key":"MY_KEY","value":"s3cr3t"}),
+            json!({"mode": "env", "id":id,"key":"MY_KEY","value":"s3cr3t"}),
         )
         .await
         .expect("crewmate_secret_set failed");

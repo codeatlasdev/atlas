@@ -271,7 +271,7 @@ async fn a_members_secret_beats_the_groups_and_one_without_gets_the_groups() {
         client
             .call(
                 "group_secret_set",
-                json!({"id": g, "key": key, "value": value}),
+                json!({"mode": "env", "id": g, "key": key, "value": value}),
             )
             .await
             .unwrap();
@@ -279,7 +279,7 @@ async fn a_members_secret_beats_the_groups_and_one_without_gets_the_groups() {
     client
         .call(
             "crewmate_secret_set",
-            json!({"id": own, "key": "GITHUB_TOKEN", "value": OWN_TOKEN}),
+            json!({"mode": "env", "id": own, "key": "GITHUB_TOKEN", "value": OWN_TOKEN}),
         )
         .await
         .unwrap();
@@ -373,7 +373,7 @@ async fn a_group_secret_value_is_in_no_reply_audit_event_or_export() {
         client
             .call(
                 "group_secret_set",
-                json!({"id": g, "key": "GITHUB_TOKEN", "value": GROUP_TOKEN}),
+                json!({"mode": "env", "id": g, "key": "GITHUB_TOKEN", "value": GROUP_TOKEN}),
             )
             .await
             .unwrap(),
@@ -382,7 +382,7 @@ async fn a_group_secret_value_is_in_no_reply_audit_event_or_export() {
         client
             .call(
                 "group_secret_set",
-                json!({"id": g, "key": "STRIPE_KEY", "value": OTHER_SECRET}),
+                json!({"mode": "env", "id": g, "key": "STRIPE_KEY", "value": OTHER_SECRET}),
             )
             .await
             .unwrap(),
@@ -538,7 +538,7 @@ async fn an_export_carries_instructions_and_defaults_and_secrets_only_when_asked
     .unwrap();
     a.call(
         "group_secret_set",
-        json!({"id": g, "key": "K", "value": GROUP_TOKEN}),
+        json!({"mode": "env", "id": g, "key": "K", "value": GROUP_TOKEN}),
     )
     .await
     .unwrap();
@@ -733,7 +733,7 @@ async fn bad_defaults_and_unknown_groups_are_refused() {
         ("group_secrets", json!({"id": "nope"})),
         (
             "group_secret_set",
-            json!({"id": "nope", "key": "K", "value": "v"}),
+            json!({"mode": "env", "id": "nope", "key": "K", "value": "v"}),
         ),
         ("group_secret_delete", json!({"id": "nope", "key": "K"})),
         ("group_defaults_set", json!({"id": "nope", "defaults": {}})),
@@ -750,7 +750,7 @@ async fn bad_defaults_and_unknown_groups_are_refused() {
         client
             .call(
                 "group_secret_set",
-                json!({"id": g, "key": key, "value": value}),
+                json!({"mode": "env", "id": g, "key": key, "value": value}),
             )
             .await
             .expect_err(key);
@@ -779,7 +779,7 @@ async fn deleting_a_group_removes_what_it_carried() {
     client
         .call(
             "group_secret_set",
-            json!({"id": g, "key": "K", "value": GROUP_TOKEN}),
+            json!({"mode": "env", "id": g, "key": "K", "value": GROUP_TOKEN}),
         )
         .await
         .unwrap();
@@ -810,7 +810,7 @@ fn group_config_scopes_are_read_for_reading_and_act_for_changing() {
         ("group_instructions_set", json!({"id": "g", "text": "t"})),
         (
             "group_secret_set",
-            json!({"id": "g", "key": "K", "value": "v"}),
+            json!({"mode": "env", "id": "g", "key": "K", "value": "v"}),
         ),
         ("group_secret_delete", json!({"id": "g", "key": "K"})),
         ("group_defaults_set", json!({"id": "g", "defaults": {}})),

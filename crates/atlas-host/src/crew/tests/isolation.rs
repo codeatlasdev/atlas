@@ -301,7 +301,7 @@ printf '{"type":"result","session_id":"ses-iso","result":"cwd=%s cfg=%s secret=%
     client
         .call(
             "crewmate_secret_set",
-            json!({"id": id, "key": "MY_SECRET", "value": "s3cr3t-value"}),
+            json!({"mode": "env", "id": id, "key": "MY_SECRET", "value": "s3cr3t-value"}),
         )
         .await
         .unwrap();

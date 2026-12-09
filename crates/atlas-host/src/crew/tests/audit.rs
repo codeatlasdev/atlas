@@ -157,7 +157,7 @@ async fn a_secret_in_a_tool_input_is_redacted_and_setting_one_records_only_its_n
     client
         .call(
             "crewmate_secret_set",
-            json!({"id": id, "key": "GITHUB_TOKEN", "value": "ghp_audit_secret_value_42"}),
+            json!({"mode": "env", "id": id, "key": "GITHUB_TOKEN", "value": "ghp_audit_secret_value_42"}),
         )
         .await
         .unwrap();
@@ -457,7 +457,7 @@ async fn crewmate_audit_fixture_is_real_payload() {
     client
         .call(
             "crewmate_secret_set",
-            json!({"id": id, "key": "GITHUB_TOKEN", "value": "ghp_fixture_value_1"}),
+            json!({"mode": "env", "id": id, "key": "GITHUB_TOKEN", "value": "ghp_fixture_value_1"}),
         )
         .await
         .unwrap();

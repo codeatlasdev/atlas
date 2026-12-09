@@ -1339,7 +1339,7 @@ impl Rig {
         self.client
             .call(
                 "crewmate_secret_set",
-                json!({"id": id, "key": key, "value": value}),
+                json!({"mode": "env", "id": id, "key": key, "value": value}),
             )
             .await
             .unwrap();

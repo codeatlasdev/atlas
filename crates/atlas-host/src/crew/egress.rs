@@ -22,7 +22,6 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
-use crate::crew::policy::Origin;
 use crate::crew::policy::egress::spec_of;
 use crate::crew::spawn::egress::{Applied, Spec};
 use crate::crew::store::Crewmate;
@@ -40,6 +39,9 @@ pub(crate) struct Last {
     applied: Mutex<HashMap<String, (Applied, Instant)>>,
     /// Crewmates whose last apply failed: how many times in a row, and when [`tick`] may try again.
     failing: Mutex<HashMap<String, (u32, Instant)>>,
+    /// One lock per crewmate, held from the moment the spec is read until its applied set is written: two syncs of one
+    /// crewmate (a task starting, the refresh, a policy change) cannot finish out of order and leave the older set on disk.
+    locks: Mutex<HashMap<String, std::sync::Arc<Mutex<()>>>>,
 }
 
 impl Last {
@@ -73,7 +75,13 @@ impl Last {
         changed
     }
 
+    #[cfg(unix)]
+    fn lock_of(&self, id: &str) -> std::sync::Arc<Mutex<()>> {
+        self.locks.lock().entry(id.to_string()).or_default().clone()
+    }
+
     pub(crate) fn forget(&self, id: &str) {
+        self.locks.lock().remove(id);
         self.applied.lock().remove(id);
         self.failing.lock().remove(id);
     }
@@ -88,14 +96,7 @@ pub(crate) fn automatic(c: &Crewmate) -> bool {
 /// Whether a task of `id` that is running now was not started by the owner (a schedule, a webhook, another crewmate,
 /// a stranger's text): such a task has nobody at the keyboard whatever triggers the crewmate has.
 fn running_unattended(hub: &Hub, id: &str) -> bool {
-    let running = hub.crew.runners.running_tasks(id);
-    !running.is_empty()
-        && hub
-            .crew
-            .store
-            .read_tasks(id, 50)
-            .iter()
-            .any(|t| running.contains(&t.id) && t.origin() != Origin::Owner)
+    hub.crew.runners.has_unattended_running(id)
 }
 
 /// What `c` may reach: its policy file's `egress` and, for what it leaves out, the default: SSH is denied for a crewmate that
@@ -160,6 +161,8 @@ pub(crate) fn sync_at(
             .store
             .load_crewmate(id)
             .map_err(|e| format!("cannot read crewmate {id}: {e}"))?;
+        let serialized = hub.crew.egress.lock_of(id);
+        let _one_at_a_time = serialized.lock();
         let spec = spec_for(hub, &crewmate, unattended);
         let prov = ProvClient::at(&setup.provision_socket);
         let applied = match prov.set_egress(&iso.user, &spec) {
@@ -178,7 +181,11 @@ pub(crate) fn sync_at(
         .map_err(|e| explain(&iso.user, &e))?;
         // The proxy of a capture judges a page's connections by what was applied, read from here (it is hostd's, never
         // the crewmate's: the crewmate cannot enter its crew directory).
-        write_applied(&hub.crew.store, id, &applied);
+        // A record that cannot be written is an error, and the old one is removed: a capture would otherwise judge by a set
+        // that is no longer the chain's (it then finds none and refuses).
+        if let Err(e) = write_applied(&hub.crew.store, id, &applied) {
+            return Err(format!("cannot record the applied egress set of {id}: {e}"));
+        }
         if hub.crew.egress.set(id, &applied, now) {
             use serde_json::json;
             hub.crew.audit.record(
@@ -241,25 +248,49 @@ pub(crate) fn tick(hub: &Hub, now: Instant) {
 #[cfg(unix)]
 const APPLIED_FILE: &str = "egress-applied.json";
 
-/// Remember what was applied for `id` where the capture proxy reads it. A failure is logged: the capture then finds none
-/// and refuses (it never loads on a guess).
+/// Remember what was applied for `id` where the capture proxy reads it. On a failure the record is removed (the capture
+/// then finds none and refuses: it never loads on a guess) and the error returned.
 #[cfg(unix)]
-fn write_applied(store: &crate::crew::store::CrewStore, id: &str, applied: &Applied) {
+fn write_applied(
+    store: &crate::crew::store::CrewStore,
+    id: &str,
+    applied: &Applied,
+) -> std::io::Result<()> {
     let path = store.crewmate_dir(id).join(APPLIED_FILE);
-    let data = serde_json::to_vec(applied).unwrap_or_default();
+    let data = serde_json::to_vec(applied).map_err(std::io::Error::other)?;
     // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
-    if let Err(e) = atlas_core::fs::write_atomic(&path, &data, atlas_core::fs::Mode::OwnerOnly) {
-        // i18n-ignore: log
-        eprintln!("atlas crew: egress: cannot record the applied set of {id}: {e}");
+    let written = atlas_core::fs::write_atomic(&path, &data, atlas_core::fs::Mode::OwnerOnly);
+    if written.is_err() {
+        let _ = std::fs::remove_file(&path);
     }
+    written
 }
 
 /// What was last applied for `id`, or `None` (nothing was, or the record cannot be read).
 #[cfg(unix)]
 pub(crate) fn read_applied(store: &crate::crew::store::CrewStore, id: &str) -> Option<Applied> {
+    read_applied_in(&store.crewmate_dir(id))
+}
+
+/// [`read_applied`] by the crewmate's directory, for what outlives a borrow of the store (a capture's proxy reads it per request).
+#[cfg(unix)]
+pub(crate) fn read_applied_in(dir: &std::path::Path) -> Option<Applied> {
     // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
-    let bytes = std::fs::read(store.crewmate_dir(id).join(APPLIED_FILE)).ok()?;
+    let bytes = std::fs::read(dir.join(APPLIED_FILE)).ok()?;
     serde_json::from_slice(&bytes).ok()
+}
+
+/// Whether the applied set on record for `id` denies ssh (what a task applied without it checks before it starts).
+pub(crate) fn records_ssh_denied(hub: &Hub, id: &str) -> bool {
+    #[cfg(unix)]
+    {
+        read_applied(&hub.crew.store, id).is_some_and(|a| !a.ssh)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (hub, id);
+        true
+    }
 }
 
 /// The crew policy's `capture_sandbox: required` (see `policy::rule::CaptureSandbox`).

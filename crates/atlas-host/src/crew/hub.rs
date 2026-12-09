@@ -207,7 +207,12 @@ impl CrewHub {
         // (tests run many hostds in one machine and bind on demand instead).
         #[cfg(all(unix, not(test)))]
         if self.store.isolation().is_some() {
-            super::capture::guard::reserve_ports();
+            let holders = super::capture::guard::SystemHolders(
+                self.store
+                    .isolation()
+                    .map(|s| super::spawn::client::Client::at(&s.socket)),
+            );
+            super::capture::guard::reserve_ports(&holders, Some(&self.audit));
         }
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());

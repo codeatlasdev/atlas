@@ -25,6 +25,7 @@ fn world(script: &str) -> (Rig, Reach) {
         uid,
         crewmate: "c".into(),
         egress: std::sync::Arc::new(spec::open_egress()),
+        live: None,
         sandbox_required: false,
         audit: None,
         runner: Some(AsCrewmate {

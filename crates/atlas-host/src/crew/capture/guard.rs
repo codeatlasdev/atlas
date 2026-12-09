@@ -33,6 +33,24 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// The longest request head the proxy reads (a browser's are a few KB).
 const MAX_HEAD: usize = 32 * 1024;
 
+/// What the proxy judges a public destination by, asked **for every request**: hostd re-writes the crewmate's applied set
+/// when its policy or its tasks change, and a capture that outlives that change must follow it.
+pub(crate) type Rules = Arc<dyn Fn() -> Applied + Send + Sync>;
+
+/// [`Rules`] that never change.
+pub(crate) fn fixed(a: Arc<Applied>) -> Rules {
+    Arc::new(move || (*a).clone())
+}
+
+/// Connections one proxy serves at once: a browser holds a few dozen at the most, and any other user of the port is held to
+/// this, so it cannot spend hostd's descriptors.
+const MAX_CONNECTIONS: usize = 64;
+/// How long a client may take to send its request head.
+const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest a tunnel lives: a capture is over by then (`capture::TIMEOUT`), and a tunnel opened under rules that have since
+/// changed must not outlive them for ever.
+const TUNNEL_MAX: Duration = Duration::from_secs(300);
+
 /// The listening sockets of this machine, as `/proc/net/tcp` and `/proc/net/tcp6` print them (concatenated).
 type Tables = Arc<dyn Fn() -> String + Send + Sync>;
 
@@ -79,6 +97,9 @@ impl Reach {
             )
         })?;
         let sandbox_required = crate::crew::egress::capture_sandbox_required(store, id);
+        let dir = store.crewmate_dir(id);
+        let live: Rules =
+            Arc::new(move || crate::crew::egress::read_applied_in(&dir).unwrap_or_default());
         // tree-access: the kernel's /proc tables, and an lstat (no link followed) of the crewmate's home for its uid
         std::fs::symlink_metadata(&home)
             .map(|m| {
@@ -86,6 +107,7 @@ impl Reach {
                     uid: m.uid(),
                     crewmate: id.to_string(),
                     egress: Arc::new(egress),
+                    live: Some(live),
                     sandbox_required,
                     audit: None,
                     runner,
@@ -97,6 +119,13 @@ impl Reach {
                     home.display()
                 )
             })
+    }
+
+    /// What the proxy judges by: the applied set as it is on disk at each request, or the one this reach holds.
+    pub(crate) fn rules(&self) -> Rules {
+        self.live
+            .clone()
+            .unwrap_or_else(|| fixed(self.egress.clone()))
     }
 
     /// The same, recording what a capture learns about its browser (`capture_sandbox`) in `audit`.
@@ -162,6 +191,11 @@ async fn decide(
 ) -> Result<SocketAddr, String> {
     let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
         Ok(ip) => vec![SocketAddr::new(ip, port)],
+        Err(_) if denied_by_name(host, egress) => {
+            return Err(format!(
+                "capture: {host} is denied by this crewmate's egress rules (deny_hosts of its policy): nothing of it loads through a capture either"
+            ));
+        }
         Err(_) => tokio::time::timeout(RESOLVE_TIMEOUT, tokio::net::lookup_host((host, port)))
             .await
             .map_err(|_| format!("capture: resolving {host} took more than {RESOLVE_TIMEOUT:?}"))?
@@ -184,6 +218,13 @@ async fn decide(
         )?;
     }
     Ok(first)
+}
+
+/// A name of `deny_hosts` is refused as the name, before it is resolved: one the lookup failed for (no address recorded)
+/// or that now resolves elsewhere is still the host the owner denied.
+fn denied_by_name(host: &str, egress: &Applied) -> bool {
+    let name = host.trim_end_matches('.').to_ascii_lowercase();
+    egress.hosts.contains_key(&name)
 }
 
 /// Whether `ip` is an address of this machine (assigned to an interface): bind succeeds only for those.
@@ -382,6 +423,54 @@ impl Drop for Guard {
 /// gives it back; the original stays bound and listening in between.
 pub struct PortPool {
     slots: parking_lot::Mutex<Vec<(u16, std::net::TcpListener, bool)>>,
+    /// Ports of the range that a user who is not a crewmate holds (`(port, uid)`), found when hostd started: a capture is
+    /// refused while there are any (see [`PortPool::bind`]).
+    taken: Vec<(u16, u32)>,
+}
+
+/// What [`PortPool::bind`] needs to know about the machine when a port of the range is already held (hostd restarted
+/// and a crewmate's process kept it, or someone else took it). The real one reads `/proc/net/tcp`, the user database and
+/// the spawn helper; a test gives its own.
+pub trait PortHolders: Send + Sync {
+    /// `/proc/net/tcp` and `tcp6` as text.
+    fn tables(&self) -> String;
+    /// The name of user `uid`, if there is one.
+    fn user_name(&self, uid: u32) -> Option<String>;
+    /// End every process of crewmate `user` (the spawn helper's `Reap`: by the user's identity, never by a pid).
+    fn reap(&self, user: &str) -> std::io::Result<()>;
+}
+
+/// The machine's: `/proc/net/tcp` for the owner uid, `getpwuid_r` for its name, the helper's `Reap` for a crewmate.
+pub struct SystemHolders(pub Option<crate::crew::spawn::client::Client>);
+
+impl PortHolders for SystemHolders {
+    fn tables(&self) -> String {
+        proc_tables()
+    }
+
+    fn user_name(&self, uid: u32) -> Option<String> {
+        let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut buf = vec![0 as libc::c_char; 4096];
+        let mut out: *mut libc::passwd = std::ptr::null_mut();
+        // SAFETY: buffers live for the call; `out` points into `pw` on success.
+        let rc = unsafe { libc::getpwuid_r(uid, &mut pw, buf.as_mut_ptr(), buf.len(), &mut out) };
+        if rc != 0 || out.is_null() || pw.pw_name.is_null() {
+            return None;
+        }
+        // SAFETY: `pw_name` is a NUL-terminated string inside `buf`.
+        Some(
+            unsafe { std::ffi::CStr::from_ptr(pw.pw_name) }
+                .to_string_lossy()
+                .into_owned(),
+        )
+    }
+
+    fn reap(&self, user: &str) -> std::io::Result<()> {
+        match &self.0 {
+            Some(client) => client.reap(user),
+            None => Err(std::io::Error::other("no spawn helper")),
+        }
+    }
 }
 
 /// A port of the pool in use; free again when dropped.
@@ -399,28 +488,100 @@ impl Drop for Lease {
 }
 
 impl PortPool {
-    /// Bind `ports` on loopback. A port something else holds is skipped (and said): the pool is what it could take.
-    pub fn bind(ports: impl IntoIterator<Item = u16>) -> Arc<Self> {
-        let slots = ports
-            .into_iter()
-            .filter_map(
-                |p| match std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, p)) {
-                    Ok(l) => Some((p, l, false)),
-                    Err(e) => {
-                        // i18n-ignore: log
-                        eprintln!("atlas crew: capture proxy port {p} is not available: {e}");
-                        None
+    /// Bind `ports` on loopback. A port that is already held (hostd restarted and the one before it left a process of a
+    /// crewmate on it, or another user took it) is looked at once: the owner's uid is read from `/proc/net/tcp` (**only
+    /// read: no pid of that table is ever signalled**), and
+    /// - a crewmate's user (`atlas-cm-<12 hex>`) has its processes ended the way stopping that crewmate does, through the
+    ///   helper's `Reap`, and the port is bound again;
+    /// - anyone else (root, hostd's own user, an unknown uid) is left alone: the port is recorded as taken, `capture_port_taken
+    ///   {port, uid}` goes to the audit, and every capture is refused (a held port of the range is a channel between
+    ///   crewmates' chains) until hostd is restarted with the port free.
+    pub(crate) fn bind(
+        ports: impl IntoIterator<Item = u16>,
+        holders: &dyn PortHolders,
+        audit: Option<&crate::crew::audit::Audit>,
+    ) -> Arc<Self> {
+        let (mut slots, mut taken) = (Vec::new(), Vec::new());
+        for p in ports {
+            let mut result = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, p));
+            if result.is_err() {
+                let owners: Vec<u32> = listeners(&holders.tables())
+                    .into_iter()
+                    .filter(|l| l.port == p && l.covers(IpAddr::V4(Ipv4Addr::LOCALHOST)))
+                    .map(|l| l.uid)
+                    .collect();
+                let crewmates: Vec<Option<String>> = owners
+                    .iter()
+                    .map(|uid| {
+                        holders
+                            .user_name(*uid)
+                            .filter(|n| crate::crew::spawn::validate::slug_of(n).is_ok())
+                    })
+                    .collect();
+                if !owners.is_empty() && crewmates.iter().all(Option::is_some) {
+                    for user in crewmates.iter().flatten() {
+                        if let Err(e) = holders.reap(user) {
+                            // i18n-ignore: log
+                            eprintln!(
+                                "atlas crew: cannot end the processes of {user} holding capture proxy port {p}: {e}"
+                            );
+                        }
                     }
-                },
-            )
-            .collect();
+                    // The processes die asynchronously: the port is free a moment after the helper answers.
+                    for _ in 0..50 {
+                        result = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, p));
+                        if result.is_ok() {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                } else {
+                    // Held by anyone else: nothing is touched. The first owner is named (the audit line is one per port).
+                    let uid = owners.first().copied().unwrap_or(u32::MAX);
+                    if let Some(audit) = audit {
+                        audit.record(
+                            None,
+                            "capture_port_taken",
+                            serde_json::json!({ "port": p, "uid": uid }),
+                        );
+                    }
+                    taken.push((p, uid));
+                    // i18n-ignore: log
+                    eprintln!(
+                        "atlas crew: capture proxy port {p} is held by uid {uid}, which is not a crewmate: captures are refused until it is free"
+                    );
+                    continue;
+                }
+            }
+            match result {
+                Ok(l) => slots.push((p, l, false)),
+                Err(e) => {
+                    // i18n-ignore: log
+                    eprintln!("atlas crew: capture proxy port {p} is not available: {e}");
+                }
+            }
+        }
         Arc::new(Self {
             slots: parking_lot::Mutex::new(slots),
+            taken,
         })
+    }
+
+    /// Ports of the range held by someone who is not a crewmate, with the uid.
+    pub fn taken(&self) -> &[(u16, u32)] {
+        &self.taken
     }
 
     /// A free port of the pool: a clone of its socket, and the lease that frees it.
     fn lease(self: &Arc<Self>) -> std::io::Result<(std::net::TcpListener, Lease)> {
+        if let Some((port, uid)) = self.taken.first() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AddrInUse,
+                format!(
+                    "capture: port {port} of the capture proxy's range is held by uid {uid}, which is not a crewmate, so no capture runs (stop that process and restart hostd; audit: capture_port_taken)"
+                ),
+            ));
+        }
         let mut slots = self.slots.lock();
         let Some(slot) = slots.iter_mut().find(|s| !s.2) else {
             return Err(std::io::Error::new(
@@ -443,8 +604,9 @@ impl PortPool {
 static POOL: std::sync::OnceLock<Arc<PortPool>> = std::sync::OnceLock::new();
 
 /// Bind and hold [`GUARD_PORTS`] for the life of this process (hostd of a server with isolation, at its start). Once.
-pub fn reserve_ports() {
-    POOL.get_or_init(|| PortPool::bind(GUARD_PORTS));
+#[cfg(not(test))]
+pub(crate) fn reserve_ports(holders: &dyn PortHolders, audit: Option<&crate::crew::audit::Audit>) {
+    POOL.get_or_init(|| PortPool::bind(GUARD_PORTS, holders, audit));
 }
 
 impl Guard {
@@ -453,9 +615,9 @@ impl Guard {
     /// connection that a socket of that crewmate's uid made, and judges every destination by the crewmate's own egress rules.
     /// Otherwise it listens on any free port and serves the runner that started it.
     pub async fn start(reach: &Reach) -> std::io::Result<Self> {
-        let egress = reach.egress.clone();
+        let rules = reach.rules();
         if reach.runner.is_none() {
-            return Self::start_with(reach.uid, Arc::new(proc_tables), egress).await;
+            return Self::start_with(reach.uid, Arc::new(proc_tables), rules).await;
         }
         match POOL.get() {
             Some(pool) => {
@@ -465,26 +627,26 @@ impl Guard {
                     TcpListener::from_std(l)?,
                     reach.uid,
                     Arc::new(proc_tables),
-                    egress,
+                    rules,
                     true,
                     Some(lease),
                 ))
             }
             // No pool (a developer's machine, a test): the first free port of the range, held only while this lives.
-            None => Self::bind(reach.uid, Arc::new(proc_tables), egress, true).await,
+            None => Self::bind(reach.uid, Arc::new(proc_tables), rules, true).await,
         }
     }
 
-    async fn start_with(uid: u32, tables: Tables, egress: Arc<Applied>) -> std::io::Result<Self> {
+    async fn start_with(uid: u32, tables: Tables, rules: Rules) -> std::io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-        Ok(Self::serving(listener, uid, tables, egress, false, None))
+        Ok(Self::serving(listener, uid, tables, rules, false, None))
     }
 
     /// [`Guard::start`] for the runner that runs as the crewmate, on a port of `GUARD_PORTS` nothing holds.
     async fn bind(
         uid: u32,
         tables: Tables,
-        egress: Arc<Applied>,
+        rules: Rules,
         own_connections_only: bool,
     ) -> std::io::Result<Self> {
         let mut listener = None;
@@ -508,7 +670,7 @@ impl Guard {
             listener,
             uid,
             tables,
-            egress,
+            rules,
             own_connections_only,
             None,
         ))
@@ -518,16 +680,29 @@ impl Guard {
         listener: TcpListener,
         uid: u32,
         tables: Tables,
-        egress: Arc<Applied>,
+        rules: Rules,
         own_connections_only: bool,
         lease: Option<Lease>,
     ) -> Self {
         let port = listener.local_addr().map_or(0, |a| a.port());
+        // The connections live in this task's set: when the guard ends and the task is aborted, they are aborted with it
+        // (a tunnel outliving the capture would hold the browser's page open and a descriptor of hostd's).
         let task = tokio::spawn(async move {
-            while let Ok((conn, _)) = listener.accept().await {
-                let (tables, egress) = (tables.clone(), egress.clone());
-                tokio::spawn(async move {
-                    let _ = serve(conn, uid, tables, &egress, own_connections_only).await;
+            let mut conns = tokio::task::JoinSet::new();
+            loop {
+                let conn = tokio::select! {
+                    accepted = listener.accept() => match accepted {
+                        Ok((conn, _)) => conn,
+                        Err(_) => return,
+                    },
+                    Some(_) = conns.join_next(), if !conns.is_empty() => continue,
+                };
+                if conns.len() >= MAX_CONNECTIONS {
+                    continue; // dropped: closed at once
+                }
+                let (tables, rules) = (tables.clone(), rules.clone());
+                conns.spawn(async move {
+                    let _ = serve(conn, uid, tables, rules, own_connections_only).await;
                 });
             }
         });
@@ -551,37 +726,54 @@ async fn serve(
     mut c: TcpStream,
     uid: u32,
     tables: Tables,
-    egress: &Applied,
+    rules: Rules,
     own_connections_only: bool,
 ) -> std::io::Result<()> {
-    let mut buf = Vec::with_capacity(4096);
-    let end = loop {
-        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break i + 4;
-        }
-        if buf.len() > MAX_HEAD {
-            return refuse(&mut c, "400 Bad Request", "request head too large").await;
-        }
-        let mut chunk = [0u8; 4096];
-        let n = c.read(&mut chunk).await?;
-        if n == 0 {
-            return Ok(());
-        }
-        buf.extend_from_slice(&chunk[..n]);
-    };
-    // Whose connection it is, once the request is read (a refusal that leaves the request unread resets the connection
-    // and the browser never sees the answer).
+    // Whose connection it is, before a byte of it is read: another user's connection to this port gets the refusal and no
+    // wait on its request (a silent one would otherwise hold a slot for the whole head timeout).
     if own_connections_only {
         let (peer, local) = (c.peer_addr()?, c.local_addr()?);
         if client_uid(&tables(), peer, local) != Some(uid) {
-            return refuse(
+            refuse(
                 &mut c,
                 "403 Forbidden",
                 "this proxy serves the crewmate whose capture started it, and the connection is not that crewmate's",
             )
-            .await;
+            .await?;
+            // Read what the client already sent, so closing does not reset the connection under the answer.
+            let mut sink = [0u8; 4096];
+            let _ = tokio::time::timeout(Duration::from_millis(500), c.read(&mut sink)).await;
+            return Ok(());
         }
     }
+    let mut buf = Vec::with_capacity(4096);
+    let read_head = async {
+        loop {
+            if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                return Ok(Some(i + 4));
+            }
+            if buf.len() > MAX_HEAD {
+                return Ok(None);
+            }
+            let mut chunk = [0u8; 4096];
+            let n = c.read(&mut chunk).await?;
+            if n == 0 {
+                return Err(std::io::ErrorKind::UnexpectedEof.into());
+            }
+            buf.extend_from_slice(&chunk[..n]);
+        }
+    };
+    let end = match tokio::time::timeout(HEAD_TIMEOUT, read_head).await {
+        Ok(Ok(Some(end))) => end,
+        Ok(Ok(None)) => {
+            return refuse(&mut c, "400 Bad Request", "request head too large").await;
+        }
+        Ok(Err(e)) => return Err(e),
+        Err(_) => {
+            return refuse(&mut c, "408 Request Timeout", "no request head in time").await;
+        }
+    };
+    let egress = rules();
     let head = String::from_utf8_lossy(&buf[..end]).into_owned();
     let mut lines = head.split("\r\n");
     let first = lines.next().unwrap_or_default();
@@ -607,7 +799,7 @@ async fn serve(
         )
         .await;
     }
-    let addr = match decide(&host, port, uid, &tables, egress).await {
+    let addr = match decide(&host, port, uid, &tables, &egress).await {
         Ok(a) => a,
         Err(why) => return refuse(&mut c, "403 Forbidden", &why).await,
     };
@@ -654,7 +846,8 @@ async fn serve(
     }
     // What came after the head belongs to the upstream (a request body, a tunnel's first bytes).
     up.write_all(&buf[end..]).await?;
-    tokio::io::copy_bidirectional(&mut c, &mut up).await?;
+    // A tunnel does not outlive the capture that opened it, nor the rules it was judged by.
+    let _ = tokio::time::timeout(TUNNEL_MAX, tokio::io::copy_bidirectional(&mut c, &mut up)).await;
     Ok(())
 }
 

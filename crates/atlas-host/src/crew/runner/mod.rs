@@ -96,6 +96,9 @@ struct CrewmateRunner {
     queue: VecDeque<Task>,
     /// task_ids of the tasks executing now, oldest first (several only with `concurrency` above 1).
     running: Vec<String>,
+    /// Those of `running` that the owner did not start (a schedule, a webhook, another crewmate, a stranger's text): kept
+    /// from the moment the task starts so the egress rules never read the task log to find out (`egress::spec_for`).
+    unattended: Vec<String>,
     notify: Arc<tokio::sync::Notify>,
     /// True while a tokio worker task is alive for this crewmate.
     worker_active: bool,
@@ -106,6 +109,7 @@ impl CrewmateRunner {
         Self {
             queue: VecDeque::new(),
             running: vec![],
+            unattended: vec![],
             notify: Arc::new(tokio::sync::Notify::new()),
             worker_active: false,
         }
@@ -133,6 +137,14 @@ impl RunnerMap {
             .get(crewmate_id)
             .map(|r| r.running.clone())
             .unwrap_or_default()
+    }
+
+    /// Whether a task that the owner did not start is running for `crewmate_id` now.
+    pub fn has_unattended_running(&self, crewmate_id: &str) -> bool {
+        self.0
+            .lock()
+            .get(crewmate_id)
+            .is_some_and(|r| !r.unattended.is_empty())
     }
 
     /// Drop the runner of a deleted crewmate once its worker has ended (`run_worker` expects its
@@ -364,6 +376,7 @@ impl Drop for Running {
             let mut map = self.hub.crew.runners.0.lock();
             map.get_mut(&self.crewmate_id).map(|runner| {
                 runner.running.retain(|t| *t != self.task_id);
+                runner.unattended.retain(|t| *t != self.task_id);
                 runner.notify.clone()
             })
         };
@@ -405,6 +418,9 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
             if !runner.queue.is_empty() && runner.running.len() < at_once {
                 let t = runner.queue.pop_front().expect("queue is not empty");
                 runner.running.push(t.id.clone());
+                if t.origin() != crate::crew::policy::Origin::Owner {
+                    runner.unattended.push(t.id.clone());
+                }
                 Next::Start(Box::new(t))
             } else if runner.queue.is_empty() && runner.running.is_empty() {
                 runner.worker_active = false;
@@ -449,12 +465,24 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
     }
     // Its network is what its policy says now, and what this task is: applied before anything of the task runs (the checkout
     // included), from the triggers as they are and the origin of this task (not the owner's: nobody at the keyboard).
-    if let Err(why) = crate::crew::egress::sync(
-        hub,
-        &crewmate.id,
-        "task",
-        task.origin() != crate::crew::policy::Origin::Owner,
-    ) {
+    let unattended = task.origin() != crate::crew::policy::Origin::Owner;
+    let applied = match crate::crew::egress::sync(hub, &crewmate.id, "task", unattended) {
+        Ok(applied) => applied,
+        Err(why) => {
+            outcome::finish_task(hub, crewmate, &mut task, Err(why), vec![]);
+            crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+            return;
+        }
+    };
+    // This task's own apply denied ssh: the record a capture reads must still say so before anything of the task runs (a
+    // concurrent apply may not have re-opened it). An owner's `ssh: allow` applied allowed, and is not checked.
+    if applied.is_some_and(|a| !a.ssh)
+        && !crate::crew::egress::records_ssh_denied(hub, &crewmate.id)
+    {
+        let why = format!(
+            "crewmate {}'s network rules no longer deny ssh, which this task runs without (it was not started by the owner): not starting it",
+            crewmate.id
+        );
         outcome::finish_task(hub, crewmate, &mut task, Err(why), vec![]);
         crate::crew::triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return;

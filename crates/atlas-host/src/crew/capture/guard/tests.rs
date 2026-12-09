@@ -364,9 +364,13 @@ async fn connect_via(proxy: &Guard, target: &str) -> String {
 }
 
 async fn guard(table: String) -> Guard {
-    Guard::start_with(ME, Arc::new(move || table.clone()), Arc::new(open_egress()))
-        .await
-        .unwrap()
+    Guard::start_with(
+        ME,
+        Arc::new(move || table.clone()),
+        fixed(Arc::new(open_egress())),
+    )
+    .await
+    .unwrap()
 }
 
 // The tunnel is proven by a request through it and the origin's answer: the proxy answers `200` to CONNECT once its
@@ -486,7 +490,7 @@ async fn the_proxy_reads_who_listens_at_every_request() {
     let g = Guard::start_with(
         ME,
         Arc::new(move || t2.lock().clone()),
-        Arc::new(open_egress()),
+        fixed(Arc::new(open_egress())),
     )
     .await
     .unwrap();
@@ -573,7 +577,7 @@ async fn status_through_an_own_connections_proxy(owner: Option<u32>) -> u16 {
             let row = owner.map(|uid| established(client_port, pp.load(Ordering::SeqCst), uid));
             format!("{listeners}{}", row.unwrap_or_default())
         }),
-        Arc::new(open_egress()),
+        fixed(Arc::new(open_egress())),
         true,
     )
     .await
@@ -738,7 +742,7 @@ async fn the_proxy_refuses_ssh_and_a_denied_host_when_the_crewmates_rules_say_so
         &[("prod.example.com", &["127.0.0.2"])],
         &[80, 443],
     ));
-    let g = Guard::start_with(ME, Arc::new(String::new), strict)
+    let g = Guard::start_with(ME, Arc::new(String::new), fixed(strict))
         .await
         .unwrap();
     assert!(
@@ -766,7 +770,7 @@ fn a_pooled_port_cannot_be_bound_by_anyone_else_and_is_handed_out_once_at_a_time
                 .port()
         })
         .collect();
-    let pool = PortPool::bind(free.clone());
+    let pool = PortPool::bind(free.clone(), &NoHolders, None);
     for p in &free {
         let e = std::net::TcpListener::bind(("127.0.0.1", *p)).unwrap_err();
         assert_eq!(
@@ -800,14 +804,14 @@ async fn a_leased_port_serves_through_a_clone_of_the_held_socket() {
         .local_addr()
         .unwrap()
         .port();
-    let pool = PortPool::bind([free]);
+    let pool = PortPool::bind([free], &NoHolders, None);
     let (l, lease) = pool.lease().unwrap();
     l.set_nonblocking(true).unwrap();
     let g = Guard::serving(
         TcpListener::from_std(l).unwrap(),
         ME,
         Arc::new(|| tcp(&[])),
-        Arc::new(open_egress()),
+        fixed(Arc::new(open_egress())),
         false,
         Some(lease),
     );
@@ -817,4 +821,264 @@ async fn a_leased_port_serves_through_a_clone_of_the_held_socket() {
             .await
             .starts_with("HTTP/1.1 403")
     );
+}
+
+// ── what a connection may cost (review round) ────────────────────────────────────────────────────────────────────
+
+/// A proxy that serves only `ME`'s own connections, on a free port, judging by `table` (no row for the client: foreign).
+fn own_connections_guard(table: String) -> Guard {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    l.set_nonblocking(true).unwrap();
+    Guard::serving(
+        TcpListener::from_std(l).unwrap(),
+        ME,
+        Arc::new(move || table.clone()),
+        fixed(Arc::new(open_egress())),
+        true,
+        None,
+    )
+}
+
+// Before: each connection was a detached task, so a tunnel outlived the guard (the capture) that opened it and kept the
+// browser's page, and a descriptor of hostd's, for as long as either end held it.
+#[tokio::test]
+async fn a_tunnel_ends_with_the_guard_that_opened_it() {
+    // An upstream that accepts and then says nothing, holding the tunnel open.
+    let hold = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hold_port = hold.local_addr().unwrap().port();
+    let _held = tokio::spawn(async move {
+        let mut keep = Vec::new();
+        while let Ok((c, _)) = hold.accept().await {
+            keep.push(c);
+        }
+    });
+    let g = guard(tcp(&[("127.0.0.1", hold_port, ME)])).await;
+    let mut c = TcpStream::connect(("127.0.0.1", g.port)).await.unwrap();
+    let target = format!("127.0.0.1:{hold_port}");
+    c.write_all(format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n").as_bytes())
+        .await
+        .unwrap();
+    let mut b = [0u8; 64];
+    let n = c.read(&mut b).await.unwrap();
+    assert!(b[..n].starts_with(b"HTTP/1.1 200"), "the tunnel is open");
+    drop(g);
+    let end = tokio::time::timeout(Duration::from_secs(5), c.read(&mut b))
+        .await
+        .expect("the tunnel stayed open after its guard ended");
+    assert!(matches!(end, Ok(0) | Err(_)), "{end:?}");
+}
+
+// Before: the uid was checked after the head was read, so a connection of another user that sent nothing held a task for
+// as long as it liked (the ports are open to every crewmate's chain).
+#[tokio::test]
+async fn another_users_silent_connection_is_answered_and_closed_without_waiting_for_its_request() {
+    let g = own_connections_guard(tcp(&[]));
+    let mut c = TcpStream::connect(("127.0.0.1", g.port)).await.unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(3), c.read_to_end(&mut raw))
+        .await
+        .expect("a silent foreign connection was kept waiting")
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&raw).starts_with("HTTP/1.1 403"),
+        "{}",
+        String::from_utf8_lossy(&raw)
+    );
+}
+
+// Before: no limit on connections, and none on how long a head took: silent clients piled up without end.
+#[tokio::test]
+async fn silent_clients_are_held_to_a_cap_and_a_freed_slot_serves_again() {
+    let g = guard(tcp(&[])).await;
+    let mut silent = Vec::new();
+    for _ in 0..MAX_CONNECTIONS {
+        silent.push(TcpStream::connect(("127.0.0.1", g.port)).await.unwrap());
+    }
+    // The next one is closed at once: read gives EOF (or a reset), not a wait.
+    let mut over = None;
+    for _ in 0..50 {
+        let mut c = TcpStream::connect(("127.0.0.1", g.port)).await.unwrap();
+        let mut b = [0u8; 8];
+        match tokio::time::timeout(Duration::from_millis(200), c.read(&mut b)).await {
+            Ok(Ok(0) | Err(_)) => {
+                over = Some(());
+                break;
+            }
+            _ => tokio::time::sleep(Duration::from_millis(20)).await, // the silent ones were not all accepted yet
+        }
+    }
+    assert!(over.is_some(), "a connection over the cap was kept");
+    drop(silent.pop());
+    let served = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            // A connection over the cap is reset, and may be before the request is written: that is a retry, not a failure.
+            let mut c = TcpStream::connect(("127.0.0.1", g.port)).await.unwrap();
+            let sent = c
+                .write_all(b"CONNECT 10.0.0.7:443 HTTP/1.1\r\nHost: x\r\n\r\n")
+                .await;
+            let mut b = vec![0u8; 64];
+            if sent.is_ok()
+                && let Ok(n) = c.read(&mut b).await
+                && b[..n].starts_with(b"HTTP/1.1 403")
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(
+        served.is_ok(),
+        "the slot a closed client held was not freed"
+    );
+}
+
+// Before: a denied name was judged only by the addresses it resolved to when the rules were written; a lookup that failed
+// then (no address recorded) left the name loading, and one that resolved elsewhere now loaded too.
+#[tokio::test]
+async fn a_denied_name_is_refused_as_a_name_even_with_no_address_recorded() {
+    let rules = egress_of(true, &[("prod.example.com", &[])], &[80, 443]);
+    let tables: Tables = Arc::new(String::new);
+    for host in ["prod.example.com", "PROD.Example.COM.", "prod.example.com."] {
+        let e = decide(host, 443, ME, &tables, &rules).await.unwrap_err();
+        assert!(
+            e.contains("denied by this crewmate's egress rules"),
+            "{host}: {e}"
+        );
+    }
+}
+
+// Before: the proxy judged by the set read when the capture started, so a policy change made during it did not apply.
+#[tokio::test]
+async fn the_proxy_follows_the_rules_as_they_are_at_each_request() {
+    let now = Arc::new(parking_lot::Mutex::new(egress_of(true, &[], &[80, 443])));
+    let n2 = now.clone();
+    let g = Guard::start_with(
+        ME,
+        Arc::new(String::new),
+        Arc::new(move || n2.lock().clone()),
+    )
+    .await
+    .unwrap();
+    let (_, _, body) = get_via(&g, "http://203.0.113.50:8080/").await;
+    assert!(body.contains("not open to this crewmate"), "{body}");
+    *now.lock() = egress_of(
+        true,
+        &[("203.0.113.50", &["203.0.113.50"])],
+        &[80, 443, 8080],
+    );
+    let (status, _, body) = get_via(&g, "http://203.0.113.50:8080/").await;
+    assert_eq!(status, 403, "{body}");
+    assert!(
+        body.contains("denied by this crewmate's egress rules"),
+        "{body}"
+    );
+}
+
+// ── a port held at hostd's start (review round) ──────────────────────────────────────────────────────────────────
+
+/// A machine where nobody holds a port of the range (these tests bind free ports): nothing is asked.
+struct NoHolders;
+
+impl PortHolders for NoHolders {
+    fn tables(&self) -> String {
+        String::new()
+    }
+    fn user_name(&self, _: u32) -> Option<String> {
+        None
+    }
+    fn reap(&self, user: &str) -> std::io::Result<()> {
+        panic!("nothing was held, yet {user} was reaped")
+    }
+}
+
+/// `port` held by uid `uid` whose name is `name`; `reap` records the user and, like the helper ending the crewmate's
+/// processes, lets go of the port.
+struct Held {
+    uid: u32,
+    name: Option<&'static str>,
+    socket: parking_lot::Mutex<Option<std::net::TcpListener>>,
+    port: u16,
+    reaped: parking_lot::Mutex<Vec<String>>,
+}
+
+impl Held {
+    fn new(uid: u32, name: Option<&'static str>) -> Self {
+        let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = socket.local_addr().unwrap().port();
+        Self {
+            uid,
+            name,
+            socket: parking_lot::Mutex::new(Some(socket)),
+            port,
+            reaped: Default::default(),
+        }
+    }
+}
+
+impl PortHolders for Held {
+    fn tables(&self) -> String {
+        tcp(&[("127.0.0.1", self.port, self.uid)])
+    }
+    fn user_name(&self, uid: u32) -> Option<String> {
+        (uid == self.uid).then(|| self.name.map(str::to_string))?
+    }
+    fn reap(&self, user: &str) -> std::io::Result<()> {
+        self.reaped.lock().push(user.to_string());
+        self.socket.lock().take();
+        Ok(())
+    }
+}
+
+// Before: a port of the range that something held when hostd started was skipped, and the pool went on with fewer ports (a
+// restart of hostd left the crewmate's old process on it for good: every capture after it failed for want of a port).
+#[test]
+fn a_port_a_crewmates_process_kept_across_a_restart_is_freed_through_the_helpers_reap_and_bound() {
+    let held = Held::new(1005, Some("atlas-cm-3f2a9c1e5b7d"));
+    let pool = PortPool::bind([held.port], &held, None);
+    assert_eq!(
+        *held.reaped.lock(),
+        ["atlas-cm-3f2a9c1e5b7d"],
+        "the crewmate's user is reaped by name"
+    );
+    assert!(pool.taken().is_empty());
+    assert!(
+        std::net::TcpListener::bind(("127.0.0.1", held.port)).is_err(),
+        "the pool holds the port now"
+    );
+    assert!(pool.lease().is_ok());
+}
+
+// Never kill by what a port table says: anyone who is not a crewmate (hostd's own user, root, a uid with no name, a user
+// whose name only looks like one) keeps its process, the port is recorded, and no capture runs.
+#[test]
+fn a_port_held_by_anyone_else_is_left_alone_audited_and_refuses_captures() {
+    for (uid, name) in [
+        (0, Some("root")),
+        (1001, Some("atlas")),
+        (4242, None),
+        (1006, Some("atlas-cm-3f2a9c1e5b7")),
+        (1007, Some("atlas-cm-3F2A9C1E5B7D")),
+        (1008, Some("atlas-cm-3f2a9c1e5b7d/../x")),
+    ] {
+        let held = Held::new(uid, name);
+        let dir = tempfile::tempdir().unwrap();
+        let audit = crate::crew::audit::Audit::new(dir.path());
+        let pool = PortPool::bind([held.port], &held, Some(&audit));
+        assert!(
+            held.reaped.lock().is_empty(),
+            "uid {uid} ({name:?}) was reaped"
+        );
+        assert!(
+            held.socket.lock().is_some(),
+            "uid {uid}'s socket was touched"
+        );
+        assert_eq!(pool.taken(), [(held.port, uid)]);
+        let e = pool.lease().err().expect("a capture was given a port");
+        assert!(e.to_string().contains(&format!("held by uid {uid}")), "{e}");
+        let log = std::fs::read_to_string(dir.path().join("crew-audit.jsonl")).unwrap();
+        assert!(log.contains("capture_port_taken"), "{log}");
+        assert!(log.contains(&format!("\"uid\":{uid}")), "{log}");
+        assert!(log.contains(&format!("\"port\":{}", held.port)), "{log}");
+    }
 }

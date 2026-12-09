@@ -38,7 +38,14 @@ pub struct TreeHost {
     pub resolver: Arc<FakeResolver>,
     /// What each user's egress last came to, as the real service keeps it.
     pub applied: Arc<parking_lot::Mutex<std::collections::BTreeMap<String, (Spec, Applied)>>>,
+    /// The next `set_egress` says it arrived (`.0`) and waits for a message on `.1` before it applies: a slow service, held
+    /// at a barrier a test controls.
+    pub hold_set_egress: Hold,
 }
+
+/// See [`TreeHost::hold_set_egress`].
+pub type Hold =
+    Arc<parking_lot::Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>>;
 
 impl TreeHost {
     /// A host whose `users` exist, for a test of the service's egress requests.
@@ -49,6 +56,7 @@ impl TreeHost {
             fail_useradd: Default::default(),
             resolver: Default::default(),
             applied: Default::default(),
+            hold_set_egress: Default::default(),
         }
     }
 }
@@ -106,6 +114,11 @@ impl Host for TreeHost {
                 io::ErrorKind::NotFound,
                 format!("{user} does not exist"),
             ));
+        }
+        let hold = self.hold_set_egress.lock().take();
+        if let Some((arrived, release)) = hold {
+            let _ = arrived.send(());
+            let _ = release.recv();
         }
         self.log.lock().push(format!("set_egress {user}"));
         let mut all = self.applied.lock();
@@ -178,6 +191,8 @@ pub struct Rig {
     pub resolver: Arc<FakeResolver>,
     /// What each crewmate's egress last came to.
     pub egress: Arc<parking_lot::Mutex<std::collections::BTreeMap<String, (Spec, Applied)>>>,
+    /// Holds the provisioning service's next egress request (see [`TreeHost::hold_set_egress`]).
+    pub hold_set_egress: Hold,
     root: String,
     capture: String,
     spawn_sock: PathBuf,
@@ -265,12 +280,14 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
     let fail_useradd = Arc::new(parking_lot::Mutex::new(None));
     let resolver = Arc::new(FakeResolver::default());
     let applied = Arc::new(parking_lot::Mutex::new(Default::default()));
+    let hold_set_egress = Hold::default();
     let host = TreeHost {
         log: log.clone(),
         users: Default::default(),
         fail_useradd: fail_useradd.clone(),
         resolver: resolver.clone(),
         applied: applied.clone(),
+        hold_set_egress: hold_set_egress.clone(),
     };
     let prov = Service::new(
         PlanCfg {
@@ -294,6 +311,7 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
         fail_useradd,
         resolver,
         egress: applied,
+        hold_set_egress,
         root,
         capture: capture.clone(),
         spawn_sock: sock,

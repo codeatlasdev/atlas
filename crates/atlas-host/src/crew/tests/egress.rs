@@ -471,3 +471,43 @@ async fn a_task_the_owner_did_not_start_runs_with_ssh_denied_on_a_crewmate_with_
     w.run_task().await;
     assert!(w.applied().unwrap().0.ssh, "the owner's next task");
 }
+
+// Before: two applies of one crewmate ran at once. A refresh read the rules while nothing unattended ran (ssh allowed) and
+// was slow in the service; the unattended task that started meanwhile applied ssh denied and went on; the refresh then
+// finished last and left ssh allowed, in the chain and in the record a capture reads, for as long as the task ran.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_refresh_cannot_finish_after_a_task_that_started_and_reopen_ssh() {
+    let w = world().await;
+    // The crewmate exists for the service (the first apply creates what is missing).
+    w.set(json!([]), None).await.unwrap();
+    let hub = hub_of(&w.hostd).await;
+    let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    *w.rig.hold_set_egress.lock() = Some((arrived_tx, release_rx));
+    let (h, id) = (hub.clone(), w.id.clone());
+    let refresh = tokio::task::spawn_blocking(move || {
+        crate::crew::egress::sync_at(&h, &id, "refresh", false, Instant::now())
+    });
+    tokio::task::spawn_blocking(move || arrived_rx.recv().unwrap())
+        .await
+        .unwrap();
+    // The refresh holds the old (ssh allowed) spec inside the service. The task starts now, unattended.
+    let (h, id) = (hub.clone(), w.id.clone());
+    let task = tokio::task::spawn_blocking(move || {
+        crate::crew::egress::sync_at(&h, &id, "task", true, Instant::now())
+    });
+    // Without the per-crewmate lock the task's apply is done long before this; with it, it waits for the refresh.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    release_tx.send(()).unwrap();
+    refresh.await.unwrap().unwrap();
+    task.await.unwrap().unwrap();
+    assert!(
+        !w.applied().unwrap().0.ssh,
+        "the chain ended with ssh allowed under an unattended task"
+    );
+    let recorded = crate::crew::egress::read_applied(&hub.crew.store, &w.id).unwrap();
+    assert!(
+        !recorded.ssh,
+        "the record a capture judges by ended with ssh allowed"
+    );
+}

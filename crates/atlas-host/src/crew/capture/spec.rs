@@ -93,6 +93,9 @@ pub struct Reach {
     /// What the crewmate's firewall chain holds, as hostd last applied it: the proxy refuses what the chain would (a denied
     /// host, a closed port, port 22 with ssh denied), because it connects from hostd's uid, which no chain binds.
     pub egress: std::sync::Arc<crate::crew::spawn::egress::Applied>,
+    /// Where the proxy reads the applied set from at each request, so a policy change made while a capture runs is followed
+    /// (a file gone or unreadable refuses every public destination). None: `egress` as it is.
+    pub(crate) live: Option<super::guard::Rules>,
     /// The crew policy's `capture_sandbox: required`: a Chromium that could not start in its own sandbox is an error, not a
     /// fallback.
     pub sandbox_required: bool,
@@ -138,6 +141,7 @@ impl Reach {
             uid,
             crewmate: "c".into(),
             egress: std::sync::Arc::new(open_egress()),
+            live: None,
             sandbox_required: false,
             audit: None,
             runner: None,

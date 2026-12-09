@@ -895,8 +895,8 @@ grep -q 'needs a decision' "$OUT/uninstall-refused.log" || fail "the refusal doe
 [[ $(srv systemctl is-active atlas-crew) == active ]] || fail "a refused uninstall stopped the service"
 srv id atlas-crew >/dev/null || fail "a refused uninstall removed the crew user"
 
-# What the crew home holds, read before it goes: the count below is of the folders under crew/, so a folder that is not a
-# crewmate of the export (one made again for a deleted crewmate, say) is named here when the count is off.
+# What the crew home holds, read before it goes: the count below is of the folders under crew/ that hold a crewmate.json
+# (`crew/policy/` is hostd's, not a crewmate's), so when it is off the folders are named here.
 CREW_FOLDERS=$(srv_sh "cd $HOME_DIR/.atlas/crew 2>/dev/null && for d in */; do echo \"\$d: \$(ls -A \"\$d\" | tr '\n' ' ')\"; done" || true)
 atlas crew uninstall "$TARGET" --port "$PORT" --yes 2>&1 | tee "$OUT/uninstall.log"
 grep -q 'Crew server removed from' "$OUT/uninstall.log" || fail "uninstall did not say it removed the crew server"

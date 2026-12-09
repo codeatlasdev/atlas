@@ -402,14 +402,33 @@ sudo chmod -R a+rX {ENGINE_HOME}",
     ))
 }
 
-/// Shell that prints the id of every crewmate the crew user has (one per line): directories of
-/// `<home>/.atlas/crew/` (or the pre-rename `bots/`) whose name is a lowercase UUID, which is the only
-/// shape [`atlas_host::crew::spawn::validate::user_for`] accepts.
-pub fn list_crewmates_script(a: &Account) -> String {
+/// The one rule for "a crewmate of this server", used by the install (which crewmates to bring under isolation) and by
+/// uninstall (how many it is about to delete): a directory of `<home>/.atlas/crew/` (or the pre-rename `bots/`) that holds a
+/// `crewmate.json`. Not every directory there is one: the store keeps hostd's policy files in `crew/policy/`, which exists
+/// as soon as one crewmate's policy is written. Free of quotes, so it runs inside `sh -c '...'`; a name with a space is not a
+/// crewmate's (ids are UUIDs) and falls out of the test.
+fn crewmate_dirs_loop(home: &str) -> String {
     format!(
-        "for d in {h}/.atlas/crew/*/ {h}/.atlas/bots/*/; do [ -d \"$d\" ] && basename \"$d\"; done 2>/dev/null \
-| grep -E '^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$' || true",
-        h = a.home
+        "for d in {home}/.atlas/crew/*/ {home}/.atlas/bots/*/; do [ -f $d/crewmate.json ] && basename $d; done 2>/dev/null"
+    )
+}
+
+/// The only shape [`atlas_host::crew::spawn::validate::user_for`] accepts for a crewmate's id.
+const UUID_FILTER: &str =
+    "grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'";
+
+/// Shell that prints the id of every crewmate the crew user has (one per line): [`crewmate_dirs_loop`] whose name is a
+/// lowercase UUID.
+pub fn list_crewmates_script(a: &Account) -> String {
+    format!("{} | {UUID_FILTER} || true", crewmate_dirs_loop(&a.home))
+}
+
+/// Shell that prints how many crewmates the crew home `$h` holds (the same rule as [`list_crewmates_script`]). Through sudo:
+/// the crew home is private to the crew user once crewmates are isolated.
+pub fn count_crewmates_script() -> String {
+    format!(
+        "sudo -n env H=$h sh -c '{}' | {UUID_FILTER} | wc -l | tr -d ' '",
+        crewmate_dirs_loop("$H")
     )
 }
 
@@ -1163,6 +1182,78 @@ mod tests {
             ..Probe::default()
         });
         assert!(list_crewmates_script(&old).contains("/var/lib/atlas-bot/.atlas/crew/*/"));
+    }
+
+    /// A crew home with two crewmates and the store's `policy/` folder (hostd's policy files: it exists once a crewmate's
+    /// policy is written), a pre-rename `bots/` crewmate, a folder that is not a crewmate's and a crewmate directory without
+    /// its definition.
+    #[cfg(unix)]
+    fn crew_home() -> tempfile::TempDir {
+        let home = tempfile::tempdir().unwrap();
+        let crew = home.path().join(".atlas/crew");
+        for id in [ID, "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"] {
+            std::fs::create_dir_all(crew.join(id)).unwrap();
+            std::fs::write(crew.join(id).join("crewmate.json"), "{}").unwrap();
+        }
+        std::fs::create_dir_all(crew.join("policy/crewmates")).unwrap();
+        std::fs::write(
+            crew.join("policy/crewmates").join(format!("{ID}.json")),
+            "{}",
+        )
+        .unwrap();
+        std::fs::create_dir_all(crew.join("not-a-crewmate")).unwrap();
+        std::fs::write(crew.join("not-a-crewmate/crewmate.json"), "{}").unwrap();
+        std::fs::create_dir_all(crew.join("11111111-2222-4333-8444-555555555555")).unwrap();
+        home
+    }
+
+    // Before: uninstall counted every directory of `crew/`, so a server whose crewmates had a policy written told the person
+    // "3 crewmates" about two (the `policy/` folder is hostd's, not a crewmate's), while the install listed two.
+    #[cfg(unix)]
+    #[test]
+    fn the_crewmates_of_a_home_are_the_directories_that_hold_a_definition_not_the_stores_policy_folder()
+     {
+        let home = crew_home();
+        let mut a = acct();
+        a.home = home.path().display().to_string();
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(list_crewmates_script(&a))
+            .output()
+            .unwrap();
+        let mut ids: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        ids.sort();
+        assert_eq!(ids, ["0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", ID], "{ids:?}");
+    }
+
+    // The same rule counts for uninstall (the inventory), through sudo: a `sudo` that only runs its command stands in.
+    #[cfg(unix)]
+    #[test]
+    fn uninstall_counts_the_same_crewmates_the_install_lists() {
+        let home = crew_home();
+        let bin = tempfile::tempdir().unwrap();
+        let sudo = bin.path().join("sudo");
+        std::fs::write(&sudo, "#!/bin/sh\nshift\nexec \"$@\"\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let path = format!(
+            "{}:{}",
+            bin.path().display(),
+            std::env::var("PATH").unwrap()
+        );
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(count_crewmates_script())
+            .env("h", home.path())
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "2");
     }
 
     const ID: &str = "3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b";

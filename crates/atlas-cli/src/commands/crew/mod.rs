@@ -150,7 +150,7 @@ impl AtlasCommand for UninstallArgs {
     async fn run(self) -> Result<()> {
         let r = self.ssh.remote(&self.ssh_target);
         // What will be deleted is always printed first, whatever the flags.
-        let inv = match r.exec(transfer::INVENTORY_SCRIPT).await {
+        let inv = match r.exec(&transfer::inventory_script()).await {
             Ok(o) if o.code == 255 => bail!(
                 "{}",
                 t!(

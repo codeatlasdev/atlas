@@ -15,7 +15,7 @@ use super::answers::Engine;
 use super::attachments::wait_for;
 use super::fixture::{daemon, fake_agent, wait_task_state};
 use super::permissions::{Rig as Perm, rig};
-use super::voice::{Rig as Tg, fixture};
+use super::voice::Rig as Tg;
 use crate::HostClient;
 
 const HANG: Duration = atlas_core::scaling::HANG;
@@ -832,15 +832,5 @@ async fn the_voice_answer_fixtures_are_real_replies() {
         "task_agent_line": task_agent_line,
         "task_first_sentences": task_first_sentences,
     });
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fixture(
-        &root.join("apps/desktop/src/lib/__fixtures__/crew-voice-answers.json"),
-        &value,
-        true,
-    );
-    fixture(
-        &root.join("apps/mobile/test/fixtures/crew_voice_answers.json"),
-        &value,
-        false,
-    );
+    super::contract::check("crew_voice_answers.json", &value);
 }

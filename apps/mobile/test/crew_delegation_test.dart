@@ -25,7 +25,7 @@ import 'support/demo_harness.dart';
 const _mac = MacDevice(nodeId: 'mac-1', name: 'Mac');
 
 dynamic _json(String name) =>
-    jsonDecode(File('test/fixtures/$name').readAsStringSync());
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync());
 
 CrewmateTask _task(String id) => CrewmateTask.fromJson(
   (((_json('crewmate_tasks.json') as Map)['tasks'] as List).firstWhere(

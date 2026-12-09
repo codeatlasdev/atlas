@@ -666,21 +666,7 @@ fn contract_fixture(report: &Value, replays: &Value) {
         *r = json!({"ref": format!("task:t_fixture{i}:1"), "file": format!("t_fixture{i}-1.replay.jsonl"), "bytes": 1000, "modified": 1_800_000_000});
     }
     let fixture = json!({"report": report, "replays": replays});
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/crew_dry_run.json");
-    let live = serde_json::to_string_pretty(&fixture).unwrap();
-    if std::env::var("UPDATE_FIXTURES").is_ok() {
-        std::fs::write(&path, live + "\n").unwrap();
-    } else {
-        let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
-            "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::dry_run",
-        ))
-        .unwrap();
-        assert_eq!(
-            stored, fixture,
-            "the fixture is out of date: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::dry_run"
-        );
-    }
+    super::contract::check("crew_dry_run.json", &fixture);
 }
 
 #[test]

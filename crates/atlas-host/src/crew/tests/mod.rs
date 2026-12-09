@@ -75,6 +75,7 @@
 //! | `dry_run`     | a dry run (R11, #708): a recorded task decided by the real approval path under a changed policy, a trigger change on a timeline of events, each engine's recorded stream, nothing outside the scratch hub touched |
 //! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
 
+mod contract;
 pub(crate) mod github_fake;
 mod github_hook_events;
 mod github_in;

@@ -12,7 +12,7 @@ void main() {
     late Map<String, dynamic> fixture;
 
     setUpAll(() {
-      final f = File('test/fixtures/crewmate_task_resumed.json');
+      final f = File('../../testdata/crew/crewmate_task_resumed.json');
       fixture = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
     });
 

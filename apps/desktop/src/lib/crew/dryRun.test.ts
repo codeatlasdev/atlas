@@ -9,7 +9,7 @@ import { tauriMock } from "../../../test/tauri.ts";
 // recorded task rehearsed under a rule that denies pushes) and its `crew_replays` reply (crates/atlas-host/src/crew/tests/dry_run.rs,
 // UPDATE_FIXTURES=1). Only the Tauri boundary is stubbed, and it records what the app sends.
 const wire = JSON.parse(
-	readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures/crew_dry_run.json"), "utf8"),
+	readFileSync(join(import.meta.dir, "../../../../../testdata/crew/crew_dry_run.json"), "utf8"),
 );
 
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];

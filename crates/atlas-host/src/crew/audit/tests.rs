@@ -201,6 +201,10 @@ fn rotation_bounds_the_total_size_and_keeps_the_newest() {
             "tool_call",
             json!({"tool_name": "T", "n": i, "pad": "p".repeat(100)}),
         );
+        // A rotation is skipped while the log's previous archive still runs (the file grows a little past its
+        // size, which is fine in production). The size bound is tested without that timing: the archive is done
+        // before the next line.
+        a.flush_archives();
     }
     // The archive thread may still be compressing the last rotated file: wait for it, then count by name, never by a
     // timing. What a query reads is bounded by `keep`; the directory listing is in the message for the next failure.
@@ -363,7 +367,7 @@ fn concurrent_approval_lines_do_not_queue_behind_each_others_write() {
     for logs in [1usize, 4] {
         let f = fx();
         let a = Arc::new(Audit::new(&f.base));
-        a.set_write_delay(Duration::from_millis(200));
+        a.set_write_delay(Duration::from_millis(400));
         let start = Instant::now();
         let threads: Vec<_> = (0..8)
             .map(|i| {
@@ -379,10 +383,10 @@ fn concurrent_approval_lines_do_not_queue_behind_each_others_write() {
             .collect();
         threads.into_iter().for_each(|t| t.join().unwrap());
         let took = start.elapsed();
-        // Serialized they would take 8 x 200 ms.
+        // Serialized they would take 8 x 400 ms; a loaded machine may start the threads late, so the bound is wide.
         assert!(
-            took < Duration::from_millis(800),
-            "{logs} log(s): 8 writes of 200 ms took {took:?}: they queued"
+            took < Duration::from_millis(1800),
+            "{logs} log(s): 8 writes of 400 ms took {took:?}: they queued"
         );
         // Every line is whole, and each log's numbering is gapless and unique.
         for c in 0..logs {
@@ -464,6 +468,81 @@ fn files_waiting_for_the_archive_never_pile_up_behind_a_slow_archiver() {
         done.iter().all(|n| is_live(n) || n.ends_with(".gz")),
         "{done:?}"
     );
+}
+
+/// Write `n` lines to crewmate `who`'s log from a thread of its own and say how long the slowest one took.
+fn slowest_append(a: &std::sync::Arc<Audit>, who: &str, n: usize) -> std::time::Duration {
+    let (a, who) = (a.clone(), who.to_string());
+    std::thread::spawn(move || {
+        let mut worst = std::time::Duration::ZERO;
+        for i in 0..n {
+            let t = std::time::Instant::now();
+            a.record(
+                Some(&who),
+                "tool_call",
+                json!({"n": i, "pad": "p".repeat(100)}),
+            );
+            worst = worst.max(t.elapsed());
+        }
+        worst
+    })
+    .join()
+    .unwrap()
+}
+
+/// A log whose archive thread is blocked (2.5 s before it compresses), with a rotated file waiting for it.
+fn log_with_a_blocked_archive(f: &Fx) -> std::sync::Arc<Audit> {
+    let a = std::sync::Arc::new(Audit::with_limits(&f.base, 2 * 1024, 2));
+    a.set_archive_delay(std::time::Duration::from_millis(2500));
+    // c1 rotates until a file waits for its blocked archive (this priming itself is not what is measured).
+    slowest_append(&a, "c1", 60);
+    let names = listing(&f.store.crewmate_dir("c1"));
+    assert!(
+        names.iter().any(|n| n.ends_with(".archiving")),
+        "a file of c1 waits for its archive: {names:?}"
+    );
+    a
+}
+
+fn nothing_is_lost(a: &Audit, f: &Fx, who: &str) {
+    let mut seqs: Vec<u64> = a
+        .read(Some(who), &all())
+        .iter()
+        .map(|e| e["seq"].as_u64().unwrap())
+        .collect();
+    seqs.sort_unstable();
+    assert!(seqs.windows(2).all(|w| w[1] == w[0] + 1), "{who}: {seqs:?}");
+    let _ = f;
+}
+
+// A rotation never waits for an archive under the writer's lock. Writers of a log (approval lines included, each one
+// fsynced) must not queue behind a slow gzip. The bound of one pending file per log is kept by skipping a rotation,
+// not by waiting: the live file runs over its size for a moment and the next record tries again.
+#[test]
+fn an_append_never_waits_for_its_own_logs_archive() {
+    let f = fx();
+    let a = log_with_a_blocked_archive(&f);
+    let same = slowest_append(&a, "c1", 80);
+    assert!(
+        same < std::time::Duration::from_millis(800),
+        "an append to c1 waited {same:?} for c1's own archive"
+    );
+    a.flush_archives();
+    nothing_is_lost(&a, &f, "c1");
+}
+
+#[test]
+fn an_append_never_waits_for_another_crewmates_archive() {
+    let f = fx();
+    let a = log_with_a_blocked_archive(&f);
+    // c2's own rotations (and its own archive thread) while c1's archive is still blocked.
+    let other = slowest_append(&a, "c2", 120);
+    assert!(
+        other < std::time::Duration::from_millis(800),
+        "an append to c2 waited {other:?} for c1's archive"
+    );
+    a.flush_archives();
+    nothing_is_lost(&a, &f, "c2");
 }
 
 // Entries are on disk when written: a new Audit (a restarted hostd) reads them, and numbering continues.

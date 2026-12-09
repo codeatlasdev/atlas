@@ -67,6 +67,7 @@
 //! | `unknown_values` | the fixture of values an old client has never seen (a new state, card, trigger, origin, event): both apps must tolerate it |
 //! | `prove_ui`    | a `ui` task needs two agent captures to be done: the card, override/retry, Telegram |
 //! | `start_gate`  | the one gate in front of every automatic start (#690): cooldown, hourly cap, a key claimed once per trigger, missed runs, the queue cap, quiet ends, routines migrated |
+//! | `notify`      | one notification path with a policy per category (#691): parked cards and failures reach a person, quiet runs nobody, bursts become a count, quiet hours, the push privacy |
 //! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
 
 pub(crate) mod github_fake;
@@ -146,6 +147,8 @@ mod limits;
 mod locate;
 #[cfg(unix)]
 mod mobile_payloads;
+#[cfg(unix)]
+mod notify;
 #[cfg(unix)]
 mod old_crons;
 #[cfg(unix)]

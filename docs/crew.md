@@ -15,7 +15,7 @@ Atlas Crew runs AI agents around the clock on a Linux server you own, without yo
 | **task** | one prompt a crewmate works on, one at a time per crewmate |
 | **automation** | something that starts a task by itself: a schedule, an interval, a webhook, a GitHub event, a file change, another crewmate or a service (`triggers` on the wire) |
 
-Sections: [Install a crew server](#install-a-crew-server) · [Back up and move crewmates](#back-up-and-move-crewmates) · [Sign agents in](#sign-agents-in) · [Crewmates](#crewmates) · [Tasks and approvals](#tasks-and-approvals) · [Automations](#automations) · [GitHub](#github) · [Telegram](#telegram) · [Dictation](#dictation) · [Spoken replies and voice answers](#spoken-replies-and-voice-answers) · [Push notifications](#push-notifications) · [Desktop](#atlas-desktop) · [Mobile](#atlas-mobile) · [MCP tools](#mcp-tools-for-the-agent) · [Security model](#security-model) · [Troubleshooting](#troubleshooting) · [Crewmate look](#crewmate-look) · [End-to-end test](#end-to-end-test-on-real-systemd) · [Code map](#code-map) · [Reference](#reference)
+Sections: [Install a crew server](#install-a-crew-server) · [Back up and move crewmates](#back-up-and-move-crewmates) · [Sign agents in](#sign-agents-in) · [Crewmates](#crewmates) · [Tasks and approvals](#tasks-and-approvals) · [Automations](#automations) · [GitHub](#github) · [Telegram](#telegram) · [Dictation](#dictation) · [Spoken replies and voice answers](#spoken-replies-and-voice-answers) · [Push notifications](#push-notifications) · [Notification policy](#notification-policy) · [Desktop](#atlas-desktop) · [Mobile](#atlas-mobile) · [MCP tools](#mcp-tools-for-the-agent) · [Security model](#security-model) · [Troubleshooting](#troubleshooting) · [Crewmate look](#crewmate-look) · [End-to-end test](#end-to-end-test-on-real-systemd) · [Code map](#code-map) · [Reference](#reference)
 
 ## Install a crew server
 
@@ -410,7 +410,7 @@ Telegram counts as the owner's: only the chat linked by `crew_telegram_link` can
 
 `bun`, `npm`, `pnpm` and `yarn` (`run <script>`, or the bare script name) resolve the script body from `package.json` in the work tree (or `--cwd`), so a rule that names `ssh` matches a deploy script that runs it.
 
-**Commands.** `crew_policy_get {scope?, id?}` reads a file (scope: `crew` (default), `project`, `crewmate`; `id` names the project key or the crewmate id); the reply also carries `defaults` (the shipped rules) and `files` (the files that exist). `crew_policy_set {scope, id?, rules?, allow_unattended_engines?, grant_ttl_minutes?}` replaces the file atomically (`grant_ttl_minutes`, crew file only, is how long [Allow for this task](#approval-records) lasts, 30 by default; each field left out keeps what the file has, and `crew_policy_get` reports it); a refused set leaves the old file unchanged (`hostd.invalid_argument {field: "rules"}`). Both are refused for `crewmate:<id>` connections. Mobile may read (`scope: read`) but not write (not available on mobile). Both are gated on cap `crew_policy`. Each change is audited: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
+**Commands.** `crew_policy_get {scope?, id?}` reads a file (scope: `crew` (default), `project`, `crewmate`; `id` names the project key or the crewmate id); the reply also carries `defaults` (the shipped rules) and `files` (the files that exist). `crew_policy_set {scope, id?, rules?, notify?, allow_unattended_engines?, grant_ttl_minutes?}` replaces the file atomically (`notify`, crew file only, is the [notification policy](#notification-policy); `grant_ttl_minutes`, crew file only, is how long [Allow for this task](#approval-records) lasts, 30 by default; each field left out keeps what the file has, and `crew_policy_get` reports it); a refused set leaves the old file unchanged (`hostd.invalid_argument {field: "rules"}`). Both are refused for `crewmate:<id>` connections. Mobile may read (`scope: read`) but not write (not available on mobile). Both are gated on cap `crew_policy`. Each change is audited: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
 
 **Fail closed.** A file that exists but cannot be used (not JSON, unknown field or version, a rule that does not validate, larger than 256 KiB) holds every call it would have allowed, under the rule id `policy.unreadable`. `crew_policy_get` reports the error. A valid `crew_policy_set` repairs it.
 
@@ -807,14 +807,63 @@ Off by default. A per-device toggle in a crewmate's chat turns on reading its re
 
 ## Push notifications
 
-When a task ends or a crewmate needs your approval, the crew server pushes to your phone.
+When a task ends or fails, or a crewmate needs a decision from you, the crew server pushes to your phone (who hears what is the [notification policy](#notification-policy)).
 
 - **Not live yet:** the push relay is not deployed and the app is built without Firebase, so no phone gets a push today; the code below is what runs once they are (status and the steps to switch it on: [Atlas Mobile → Push notifications](mobile.md#push-notifications)).
 - After pairing, with a build that has push config, registration is automatic: the app gets a **grant** for its FCM token from the relay (`POST /v1/register`) and registers `{token, grant}` with each crew server (`push_register`, `push_unregister`). It does so on every launch and connect and whenever FCM refreshes the token.
-- The relay at `push.codeatlas.com.br` gets the token, the grant and the event kind (`task_done` or `needs_you`), never content. Phones that are connected at that moment are skipped.
+- The relay at `push.codeatlas.com.br` gets the token, the grant and the event kind (`task_done`, `task_failed`, `needs_you`, `budget` or `digest`), never content: no title, no prompt, no reply, no pane. A crewmate pushes one kind at most every 30 seconds. Until the relay is updated to know `task_failed`, `budget` and `digest`, those pushes are refused (it answers 400) and nothing else changes: the phones stay registered and the other kinds still arrive. Phones that are connected at that moment are skipped.
 - The relay only notifies a caller that holds the token's grant, so knowing a token is not enough to ping a phone. A crew server drops a token the relay refuses (`403`) or that FCM no longer has (`410`).
 - **Updating from an earlier alpha:** a token registered before grants existed has no grant. The crew server keeps it but sends nothing for it; open the updated app once and it registers again with a grant. Until then that phone gets no push.
 - Disable: set `Environment=ATLAS_PUSH_RELAY=off` in the unit, then `sudo systemctl daemon-reload && sudo systemctl restart atlas-crew`. Or point it at a self-hosted relay (`services/push-relay/`, see its README for `RELAY_GRANT_KEY`); build the app with `--dart-define=ATLAS_PUSH_RELAY=<url>` to match.
+
+## Notification policy
+
+Everything the crew tells you goes through one path, `notify(Report)` (`crew/notify`), and the policy decides who hears it. A report has a category, the task and crewmate it is about, and whether it needs a decision from you:
+
+| category | what it is | default channels |
+|---|---|---|
+| `done` | a task ended `done` | Telegram, push |
+| `quiet` | a task ended `done` with nothing to report ([`outcome: quiet`](#one-gate-in-front-of-every-start)) | nobody |
+| `failed` | a task ended `failed`; a tool call was denied because nobody answered | Telegram, push |
+| `needs_you` | a decision: a tool call waiting for approval, a card the task is parked on (`choose`, `input`, `provide_secret`, `connect_github`, `sign_in_engine`, `add_trigger`, `refused`, `prove_ui`, `dropped`), an `ask_user` question | Telegram, push |
+| `budget` | a budget stop | Telegram, push |
+| `digest` | a periodic summary | Telegram |
+
+That is what hostd did before, plus two things: **failures push**, and **cards and `ask_user` questions notify** (they used to notify nobody, so a crew that worked alone could wait for you for hours). A card that needs an answer in the app says so in the Telegram message; `refused` and `prove_ui` keep their Override and Retry buttons.
+
+On top of the channels, for every report:
+
+- **Quiet hours** hold what the policy lists (default `done` and `digest`) and deliver one message per key when they end. **A decision is never held**: `needs_you`, and any report that requires one.
+- **Dedupe and bursts.** The first report of a key (a crewmate and an automation, a task, a request or a card) is told at once and opens a window of `window_min` minutes (default 1). The reports of the same key inside it are counted, and when the window ends one message follows with the count: "Nightly: failed 10 times in the last minute". A decision is told once per key and window and is never folded into a count.
+- **Rate limit.** One crewmate sends at most `max_per_window` messages per window (default 10). The reports past it are not lost: they are told when the window ends, one message per key. Decisions are exempt.
+- **Push privacy.** A push carries its kind and nothing else, whatever the report says. One crewmate pushes one kind at most every 30 seconds, and a phone that is connected right now is skipped.
+- **Language.** What Telegram reads is in the language of the machine running hostd; the words an agent wrote (a result, an error, a question) go as they are.
+
+**The policy** is the `notify` section of the crew's policy file (`<hostd dir>/crew/policy/crew.json`, next to the [rules](#policy)); every field is optional and what is left out is the default above:
+
+```json
+{
+  "version": 1,
+  "rules": [],
+  "notify": {
+    "channels": { "done": ["telegram"], "failed": ["telegram", "push"], "digest": [] },
+    "quiet_hours": { "from": "22:00", "to": "07:00", "tz": "America/Sao_Paulo", "hold": ["done", "digest"] },
+    "window_min": 1,
+    "max_per_window": 10
+  }
+}
+```
+
+| field | meaning |
+|---|---|
+| `channels` | per category, a list of `telegram` and `push`; `[]` tells nobody. `needs_you` and `failed` keep at least one channel |
+| `quiet_hours` | `from` and `to` as `HH:MM` on the clock of `tz` (an IANA name, UTC when left out), over midnight when `from` is later than `to`; `hold` lists the categories held (default `done`, `digest`) and cannot name `needs_you` |
+| `window_min` | the burst window, 1 to 60 minutes (default 1) |
+| `max_per_window` | messages per crewmate per window, 1 to 1000 (default 10) |
+
+**Commands.** `crew_policy_get` replies with the section as `notify` (`{}` when the file has none). `crew_policy_set {scope: "crew", rules, notify}` stores it with the rules, checked as a whole (`hostd.invalid_argument {field: "notify"}` for a section that does not check, and for any scope but `crew`); left out it stays as it is, `{}` goes back to the defaults. The audit line `config_changed {field: "policy"}` carries `notify_changed`. Gated on cap `crew_notify`; owner clients only, like the rest of the policy.
+
+The system notifications of Atlas Desktop and the notifications of the phone's own app are drawn by the apps from the task events they receive; the policy above is what the crew server sends to Telegram and to the push relay.
 
 ## Atlas Desktop
 

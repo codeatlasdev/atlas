@@ -1166,7 +1166,10 @@ fn notify_unanswered(hub: &Hub, crewmate_id: &str, task_id: &str, tool: &str) {
         .load_crewmate(crewmate_id)
         .map(|c| c.name)
         .unwrap_or_default();
-    hub.crew.telegram.send_unanswered(&name, tool);
+    crate::crew::notify::notify(
+        hub,
+        crate::crew::notify::Report::unanswered(crewmate_id, &name, task_id, tool),
+    );
 }
 
 // ── changing the mode ────────────────────────────────────────────────────────

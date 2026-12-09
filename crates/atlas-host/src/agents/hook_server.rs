@@ -566,6 +566,16 @@ async fn handle_ask(
     let _waiting = pane_key.splitn(3, ':').nth(2).map(|task_id| {
         crate::crew::run::Held::new(hub, crewmate_id, task_id, WaitingOn::input(&ask_id))
     });
+    // After the wait is recorded: a client that sees the question also sees what the task waits on.
+    // The owner is told the agent waits for an answer (`notify`).
+    if let Some(task_id) = pane_key.splitn(3, ':').nth(2)
+        && let Ok(c) = hub.crew.store.load_crewmate(crewmate_id)
+    {
+        crate::crew::notify::notify(
+            hub,
+            crate::crew::notify::Report::ask(crewmate_id, &c.name, task_id, &ask_id, &ask.question),
+        );
+    }
     match tokio::time::timeout(CREWMATE_DECISION_WAIT, rx).await {
         Ok(Ok(answer)) => {
             let text = match &answer {

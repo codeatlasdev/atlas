@@ -3,6 +3,37 @@
 	"crew_telegram_approval_denied": "Negado",
 	"crew_telegram_approval_prompt": "*{name}* quer executar `{tool}`\n```\n{input}\n```",
 	"crew_telegram_approval_stale": "Esta aprovação não corresponde mais à chamada que está esperando. Abra o app para responder.",
+	"crew_telegram_ask": "{name} pergunta: {question}\n\nResponda no app do Atlas.",
+	"crew_telegram_burst_done": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "{name}: {count} tarefas concluídas no último minuto",
+				"minutesPlural=*": "{name}: {count} tarefas concluídas nos últimos {minutes} minutos"
+			}
+		}
+	],
+	"crew_telegram_burst_failed": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "{name}: falhou {count} vezes no último minuto",
+				"minutesPlural=*": "{name}: falhou {count} vezes nos últimos {minutes} minutos"
+			}
+		}
+	],
 	"crew_telegram_button_allow": "Permitir",
 	"crew_telegram_button_deny": "Negar",
 	"crew_telegram_button_override": "Aceitar mesmo assim",
@@ -14,8 +45,31 @@
 	"crew_telegram_link_code_invalid": "Código não aceito: está errado ou expirou.",
 	"crew_telegram_link_code_missing": "Envie seu código de vinculação: /start <código>",
 	"crew_telegram_linked": "Vinculado a {hostname}.",
+	"crew_telegram_more_held": "{text}\n\nE mais {others} do mesmo tipo, retidas pelo horário silencioso.",
+	"crew_telegram_more_in_window": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "{text}\n\nE mais {others} do mesmo tipo no último minuto.",
+				"minutesPlural=*": "{text}\n\nE mais {others} do mesmo tipo nos últimos {minutes} minutos."
+			}
+		}
+	],
 	"crew_telegram_no_crewmates": "Nenhum crewmate configurado.",
 	"crew_telegram_not_queued": "Tarefa não enfileirada: {reason}",
+	"crew_telegram_parked_add_trigger": "{name} propõe uma automação: {reason}\n\nAdicione ou dispense no app do Atlas.",
+	"crew_telegram_parked_choose": "{name} precisa de uma escolha: {question}\n\n{options}\n\nResponda no app do Atlas.",
+	"crew_telegram_parked_connect_github": "{name} precisa do GitHub conectado: {reason}\n\nConecte no app do Atlas.",
+	"crew_telegram_parked_dropped": "{name}: a fila está cheia, então as execuções automáticas de {trigger} são descartadas.\n\nVeja no app do Atlas.",
+	"crew_telegram_parked_input": "{name} precisa de uma resposta: {label}\n\n{reason}\n\nResponda no app do Atlas.",
+	"crew_telegram_parked_secret": "{name} precisa do segredo {label}: {reason}\n\nDefina no app do Atlas.",
+	"crew_telegram_parked_sign_in": "{name} precisa que você entre no {engine}.\n\nFaça isso no app do Atlas.",
 	"crew_telegram_photo_fetch_failed": "Tarefa não enfileirada: não foi possível baixar a foto ({reason})",
 	"crew_telegram_prompt_too_long": "O prompt tem mais de {max} caracteres.",
 	"crew_telegram_refusal_gone": "Esta tarefa não está mais esperando.",

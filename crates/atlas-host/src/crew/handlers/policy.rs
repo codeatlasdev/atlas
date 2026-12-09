@@ -5,6 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::crew::actor::Actor;
+use crate::crew::notify::policy::Policy;
 use crate::crew::policy::{self, Rule, Scope, defaults, rule};
 use crate::crew::store::groups::valid_id;
 use crate::protocol::{Failure, invalid_argument};
@@ -60,11 +61,12 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
 
 /// What both commands reply: the file's rules as stored, the shipped defaults, the files that exist.
 fn reply(hub: &Hub, scope: &Scope) -> Value {
-    let (rules, grant_ttl, error) = match hub.crew.policy.load(scope) {
-        policy::Loaded::Missing => (vec![], None, None),
-        policy::Loaded::Ok(f) => (f.rules, f.grant_ttl_minutes, None),
-        policy::Loaded::Unreadable(e) => (vec![], None, Some(e)),
+    let (rules, grant_ttl, notify, error) = match hub.crew.policy.load(scope) {
+        policy::Loaded::Missing => (vec![], None, None, None),
+        policy::Loaded::Ok(f) => (f.rules, f.grant_ttl_minutes, f.notify, None),
+        policy::Loaded::Unreadable(e) => (vec![], None, None, Some(e)),
     };
+    let notify = serde_json::to_value(notify.unwrap_or_default()).unwrap_or_else(|_| json!({}));
     let files: Vec<Value> = hub
         .crew
         .policy
@@ -82,6 +84,8 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "defaults": &*defaults::DEFAULTS,
         "error": error,
         "files": files,
+        // Only the crew's file carries it: `{}` when it holds no section, the defaults then apply (`crew::notify`).
+        "notify": notify,
         // Only the crew's file carries it (`policy::rule::File::allow_unattended_engines`).
         "allow_unattended_engines": matches!(scope, Scope::Crew) && hub.crew.policy.allow_unattended_engines(),
     })
@@ -104,16 +108,28 @@ pub(crate) fn get(
     Ok(reply(hub, &scope))
 }
 
+/// What a `crew_policy_set` changes: each field left out keeps what the file has.
+pub(crate) struct Changes {
+    pub rules: Option<Vec<Value>>,
+    pub notify: Option<Value>,
+    pub allow_unattended_engines: Option<bool>,
+    pub grant_ttl_minutes: Option<u32>,
+}
+
 /// `CrewPolicySet`
 pub(crate) fn set(
     hub: &Hub,
     scope: String,
     id: Option<String>,
-    rules: Option<Vec<Value>>,
-    allow_unattended_engines: Option<bool>,
-    grant_ttl_minutes: Option<u32>,
+    changes: Changes,
     origin: &str,
 ) -> Result<Value, Failure> {
+    let Changes {
+        rules,
+        notify,
+        allow_unattended_engines,
+        grant_ttl_minutes,
+    } = changes;
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
     if grant_ttl_minutes.is_some() && !matches!(scope, Scope::Crew) {
@@ -121,6 +137,14 @@ pub(crate) fn set(
             "grant_ttl_minutes",
             "unexpected",
             "the time to live of task grants is set in the crew's policy file",
+        )
+        .into());
+    }
+    if notify.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "notify",
+            "unexpected",
+            "only the crew's policy carries notify".to_string(),
         )
         .into());
     }
@@ -143,7 +167,10 @@ pub(crate) fn set(
             })
             .collect::<Result<Vec<_>, _>>()?,
         // Only the flag changes: the rules stay as they are.
-        None if allow_unattended_engines.is_some() || grant_ttl_minutes.is_some() => {
+        None if allow_unattended_engines.is_some()
+            || grant_ttl_minutes.is_some()
+            || notify.is_some() =>
+        {
             match hub.crew.policy.load(&scope) {
                 policy::Loaded::Ok(f) => f.rules,
                 policy::Loaded::Missing => vec![],
@@ -161,7 +188,7 @@ pub(crate) fn set(
             return Err(invalid_argument(
                 "rules",
                 "missing",
-                "send rules, allow_unattended_engines, grant_ttl_minutes, or several of them"
+                "send rules, notify, allow_unattended_engines, grant_ttl_minutes, or several of them"
                     .to_string(),
             )
             .into());
@@ -169,17 +196,33 @@ pub(crate) fn set(
     };
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
     let mut file = rule::File::new(new);
-    let (old, was, was_ttl) = match hub.crew.policy.load(&scope) {
-        policy::Loaded::Ok(f) => (f.rules, f.allow_unattended_engines, f.grant_ttl_minutes),
+    let (old, was, was_ttl, was_notify) = match hub.crew.policy.load(&scope) {
+        policy::Loaded::Ok(f) => (
+            f.rules,
+            f.allow_unattended_engines,
+            f.grant_ttl_minutes,
+            f.notify,
+        ),
         // Missing, or unreadable and about to be replaced.
-        _ => (vec![], false, None),
+        _ => (vec![], false, None, None),
     };
     // Left out, the flag and the time to live stay as they were: a client that edits rules does not reset them.
     file.allow_unattended_engines = allow_unattended_engines.unwrap_or(was);
     file.grant_ttl_minutes = grant_ttl_minutes.or(was_ttl);
+    // Likewise the notify section; `{}` goes back to the defaults.
+    file.notify = match notify {
+        None => was_notify.clone(),
+        Some(v) => Some(
+            serde_json::from_value::<Policy>(v)
+                .map_err(|e| Failure::from(invalid_argument("notify", "invalid", e.to_string())))?,
+        )
+        .filter(|n| *n != Policy::default()),
+    };
     file.check(false).map_err(|e| {
         if e.starts_with("grant_ttl_minutes") {
             Failure::from(invalid_argument("grant_ttl_minutes", "invalid", e))
+        } else if e.starts_with("notify") {
+            Failure::from(invalid_argument("notify", "invalid", e))
         } else {
             invalid(e)
         }
@@ -207,6 +250,7 @@ pub(crate) fn set(
             "added": added,
             "removed": removed,
             "changed": changed,
+            "notify_changed": file.notify != was_notify,
             "by": origin,
             "actor": Actor::from_origin(origin).to_value(),
     });

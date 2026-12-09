@@ -18,7 +18,6 @@ use super::guard::RETRY;
 use super::outcome::{broadcast_task, persist};
 use crate::crew::policy::Origin;
 use crate::crew::store::{Crewmate, Task, TaskAction, TaskState};
-use crate::crew::telegram::{CardBody, CardButtons};
 use crate::crew::{approval, triggers};
 use crate::server::Hub;
 
@@ -83,14 +82,8 @@ pub(super) async fn admit(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bo
             reason,
         },
     );
-    // An owner who lives in Telegram would otherwise never learn why the scheduled task stopped.
-    hub.crew.telegram.send_card(
-        &crewmate.name,
-        &crewmate.id,
-        &task.id,
-        CardBody::Unattended { engine: &engine },
-        CardButtons::RetryOnly,
-    );
+    // Parking tells the owner (`notify`): an owner who lives in Telegram would otherwise never learn why the scheduled
+    // task stopped.
     if let Some(hub_arc) = hub.crew.hub_arc() {
         match wait_for_action_answer(&hub_arc, &crewmate.id, &task.id).await {
             AnswerResult::Answer(a) if a == RETRY => {

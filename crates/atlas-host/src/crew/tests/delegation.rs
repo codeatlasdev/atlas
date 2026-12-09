@@ -1964,3 +1964,52 @@ async fn asking_again_for_the_same_work_returns_the_child_that_exists() {
         .unwrap();
     assert_ne!(other["task"], first["task"]);
 }
+
+// I2. Deleting a crewmate removes the delegation rules that name it: an id is never reused, but an archive import can
+// bring an id back, and a rule must not wait there to allow what the owner never decided about the newcomer.
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_crewmate_removes_the_delegation_rules_that_name_it() {
+    let r = Rig::new().await;
+    let (a, b, c) = (
+        r.crewmate("Builder", "bypass").await,
+        r.crewmate("Reviewer", "bypass").await,
+        r.crewmate("Other", "bypass").await,
+    );
+    r.policy(json!({"rules": [
+        {"id": "a-b", "from": &a, "to": &b, "effect": "allow"},
+        {"id": "b-c", "from": &b, "to": &c, "effect": "deny"},
+        {"id": "a-c", "from": &a, "to": &c, "effect": "allow"},
+        {"id": "any-c", "from": "*", "to": &c, "effect": "hold"}],
+        "max_per_hour": 7}))
+        .await;
+    r.client
+        .call("crewmate_delete", json!({"id": &b}))
+        .await
+        .unwrap();
+    let got = r
+        .client
+        .call("crew_policy_get", json!({"scope": "crew"}))
+        .await
+        .unwrap();
+    let ids: Vec<&str> = got["delegation"]["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["a-c", "any-c"], "{got}");
+    assert_eq!(got["delegation"]["max_per_hour"], 7, "{got}");
+    let audit = r
+        .client
+        .call(
+            "crew_audit",
+            json!({"kind": "delegation_rules_removed", "limit": 10}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        audit["entries"][0]["rules"],
+        json!(["a-b", "b-c"]),
+        "{audit}"
+    );
+}

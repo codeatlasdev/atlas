@@ -350,6 +350,37 @@ impl PolicyStore {
         }
     }
 
+    /// `crewmate_id` was deleted: the delegation rules that name it go, and their ids are returned. A file that cannot be
+    /// read is left as it is (the owner repairs it with `crew_policy_set`).
+    pub(crate) fn forget_crewmate_in_delegation(
+        &self,
+        crewmate_id: &str,
+    ) -> std::io::Result<Vec<String>> {
+        let Loaded::Ok(mut file) = self.load(&Scope::Crew) else {
+            return Ok(vec![]);
+        };
+        let Some(section) = file.delegation.as_mut() else {
+            return Ok(vec![]);
+        };
+        let removed: Vec<String> = section
+            .rules
+            .iter()
+            .filter(|p| p.from == crewmate_id || p.to == crewmate_id)
+            .map(|p| p.id.clone())
+            .collect();
+        if removed.is_empty() {
+            return Ok(removed);
+        }
+        section
+            .rules
+            .retain(|p| p.from != crewmate_id && p.to != crewmate_id);
+        if section.is_empty() {
+            file.delegation = None;
+        }
+        self.save(&Scope::Crew, &file)?;
+        Ok(removed)
+    }
+
     /// The files that exist, with what is wrong with each one that cannot be read.
     pub(crate) fn list(&self) -> Vec<Listed> {
         let mut out = vec![];

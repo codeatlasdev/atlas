@@ -575,6 +575,19 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         .delete_crewmate_dir(&id)
         .map_err(|e| format!("delete: {e}"))?;
     hub.crew.runners.forget(&id);
+    // A rule that names it would wait for whoever comes with the same id.
+    match hub.crew.policy.forget_crewmate_in_delegation(&id) {
+        Ok(rules) if !rules.is_empty() => hub.crew.audit.record(
+            None,
+            "delegation_rules_removed",
+            json!({"crewmate": id, "rules": rules}),
+        ),
+        Ok(_) => {}
+        Err(e) => {
+            // i18n-ignore: log
+            eprintln!("atlas crew: delete {id}: delegation rules not removed: {e}");
+        }
+    }
     // The crewmate's own log goes with its directory; the crew-level one keeps that it existed and who it was.
     hub.crew
         .audit

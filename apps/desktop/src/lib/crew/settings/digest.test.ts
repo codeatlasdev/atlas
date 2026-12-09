@@ -8,7 +8,7 @@ import { figures, hasValueCap, partials, presetEntry, presetOf, withMain } from 
 // The reports are what a real hostd's `crew_value` and `crew_digest_list` answered (crates/atlas-host/src/crew/tests/digest.rs,
 // `digest_fixtures_are_real_payloads`): Ana's engine reports usage and a merged pull request, Bia runs her agent in a
 // terminal and her approval file lost its oldest lines.
-const fixtures = join(import.meta.dir, "../../../../../mobile/test/fixtures");
+const fixtures = join(import.meta.dir, "../../../../../../testdata/crew");
 const read = (n: string) => JSON.parse(readFileSync(join(fixtures, n), "utf8"));
 const full = read("crew_value.json");
 const terminal = read("crew_value_terminal.json");

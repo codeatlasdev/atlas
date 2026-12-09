@@ -10,7 +10,7 @@ import 'package:atlas_mobile/core/protocol/crew_digest.dart';
 // hand; the desktop reads the same files. Ana's engine reports usage and a merged pull request; Bia runs her agent in
 // a terminal and her approval file lost its oldest lines.
 Map<String, dynamic> obj(String name) =>
-    jsonDecode(File('test/fixtures/$name').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
         as Map<String, dynamic>;
 
 Set<FigureKind> kinds(ValueReport r) => {for (final f in r.figures) f.kind};

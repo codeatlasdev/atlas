@@ -456,7 +456,7 @@ fn start(
             super::render_chain_prompt(
                 &trigger.prompt,
                 &text,
-                &crate::crew::delegation::text::clean_name(&from),
+                &crate::crew::delegation::text::who(p.crewmate, &from),
                 p.task,
                 &|s| hub.crew.audit.scrubbed(p.crewmate, s),
             )

@@ -234,7 +234,7 @@ pub(crate) fn render_chain_prompt(
             let said: String = scrub(said).chars().take(MAX_RESULT).collect();
             (
                 t.id.as_str(),
-                untrusted_event(&format!("the reply of the crewmate {from}'s task"), &said),
+                untrusted_event(&format!("the reply of a task of {from}"), &said),
             )
         }
         None => (

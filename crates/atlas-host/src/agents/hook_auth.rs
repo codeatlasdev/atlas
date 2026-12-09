@@ -13,7 +13,7 @@ use crate::crew::pane;
 /// The crew routes (`POST /crew/<id>/<route>`) an agent's MCP server calls with its own token: the one
 /// list, read by [`authorize`]; `hook_server::route_crew` dispatches the same names (a test over a real
 /// socket keeps the two in step). The webhook route is not here: it is for outsiders.
-pub(crate) const AGENT_ROUTES: [&str; 13] = [
+pub(crate) const AGENT_ROUTES: &[&str] = &[
     "ask",
     "set_profile",
     "capture",

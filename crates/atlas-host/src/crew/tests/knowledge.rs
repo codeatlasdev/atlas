@@ -4,16 +4,14 @@
 //! Design: `docs/architecture/crew-autonomous-organizations/organization-memory.md`.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
-use super::fixture::{daemon, fake_agent, hub_of, lock_agent_bin, wait_task_state};
+use super::fixture::{daemon, fake_agent, lock_agent_bin, wait_task_state};
 use crate::HostClient;
 use crate::crew::store::{CrewStore, ProjectRef, Taint, Task, TaskState};
-use crate::server::Hub;
 
 const HANG: Duration = atlas_core::scaling::HANG;
 const REPO_A: &str = "https://github.com/acme/api";
@@ -34,8 +32,6 @@ struct Rig {
     dir: PathBuf,
     out: PathBuf,
     client: HostClient,
-    #[allow(dead_code)]
-    hub: Arc<Hub>,
 }
 
 impl Rig {
@@ -49,14 +45,12 @@ impl Rig {
         let engine = fake_agent(tmp.path(), "engine", &script);
         crate::crew::engine::set_test_engine_bin(Some(&engine.to_string_lossy()));
         let client = daemon(&dir).await;
-        let hub = hub_of(&dir).await;
         Self {
             _bin: bin,
             _tmp: tmp,
             dir,
             out,
             client,
-            hub,
         }
     }
 
@@ -205,21 +199,18 @@ impl Rig {
             .collect()
     }
 
+    /// The audit lines of `kind` (every line when `kind` is empty), newest first: a crewmate's log, or the crew-wide one.
     async fn audit(&self, id: Option<&str>, kind: &str) -> Vec<Value> {
+        let mut args = json!({"limit": 200});
+        if !kind.is_empty() {
+            args["kind"] = json!(kind);
+        }
         let v = match id {
             Some(id) => {
-                self.client
-                    .call(
-                        "crewmate_audit",
-                        json!({"id": id, "kind": kind, "limit": 50}),
-                    )
-                    .await
+                args["id"] = json!(id);
+                self.client.call("crewmate_audit", args).await
             }
-            None => {
-                self.client
-                    .call("crew_audit", json!({"kind": kind, "limit": 50}))
-                    .await
-            }
+            None => self.client.call("crew_audit", args).await,
         }
         .unwrap();
         v["entries"].as_array().cloned().unwrap_or_default()
@@ -254,37 +245,33 @@ fn code_of(e: &anyhow::Error) -> String {
         .unwrap_or_else(|| format!("not coded: {e:#}"))
 }
 
-/// The ids of the `[KNOWLEDGE` entries and the quoted text lines of a prompt's trusted block.
-fn trusted_block(prompt: &str) -> &str {
+/// What the block of a prompt holds: from its first sentence to the line that ends it.
+fn whole_block(prompt: &str) -> &str {
     let start = prompt
         .find("Organization knowledge:")
         .unwrap_or(prompt.len());
     let rest = &prompt[start..];
     let end = rest
-        .find(crate::crew::triggers::UNTRUSTED_PREAMBLE_MARK)
+        .find("[END OF ORGANIZATION KNOWLEDGE]")
         .unwrap_or(rest.len());
     &rest[..end]
 }
 
-fn untrusted_block(prompt: &str) -> &str {
-    let start = prompt
-        .find("Organization knowledge:")
-        .unwrap_or(prompt.len());
-    let rest = &prompt[start..];
-    match rest.find(crate::crew::triggers::UNTRUSTED_PREAMBLE_MARK) {
-        Some(i) => &rest[i..],
-        None => "",
-    }
+/// The trusted part of the block: before the untrusted mark.
+fn trusted_block(prompt: &str) -> &str {
+    let block = whole_block(prompt);
+    let end = block
+        .find(crate::crew::triggers::UNTRUSTED_PREAMBLE_MARK)
+        .unwrap_or(block.len());
+    &block[..end]
 }
 
-async fn eventually<T, F: Future<Output = Option<T>>>(what: &str, mut f: impl FnMut() -> F) -> T {
-    let end = Instant::now() + HANG;
-    loop {
-        if let Some(v) = f().await {
-            return v;
-        }
-        assert!(Instant::now() < end, "never: {what}");
-        tokio::time::sleep(Duration::from_millis(30)).await;
+/// The untrusted part: from its mark to the end of the block, empty when the block has none.
+fn untrusted_block(prompt: &str) -> &str {
+    let block = whole_block(prompt);
+    match block.find(crate::crew::triggers::UNTRUSTED_PREAMBLE_MARK) {
+        Some(i) => &block[i..],
+        None => "",
     }
 }
 
@@ -552,7 +539,7 @@ async fn a_record_is_quoted_data_and_no_line_of_it_stands_outside_the_quote() {
     }
 }
 
-// The block has caps: a scope with far more records than fit adds at most 24 entries and 6000 bytes.
+// The block has caps: a scope with far more records than fit adds at most 24 entries and 6000 rendered bytes.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_prompt_block_is_capped_in_entries_and_bytes() {
     let r = Rig::new().await;
@@ -562,17 +549,32 @@ async fn the_prompt_block_is_capped_in_entries_and_bytes() {
         r.owner_add("crew", &format!("{i:02} {long}")).await;
     }
     let prompt = r.prompt_of(&a, "go").await;
-    let block = trusted_block(&prompt);
-    assert_eq!(
-        block.matches("[KNOWLEDGE").count(),
-        4,
-        "6000 bytes hold 4 of 1400: {}",
-        block.len()
+    let block = whole_block(&prompt);
+    let entries = &block[block.find("[KNOWLEDGE").unwrap()..];
+    let count = entries.matches("[KNOWLEDGE").count();
+    assert!(
+        (3..=4).contains(&count),
+        "6000 bytes hold 3 or 4 entries of 1400: {count}"
     );
-    assert!(block.len() < 6000 + 1500, "{}", block.len());
+    assert!(entries.len() <= 6000, "{}", entries.len());
     let injected = r.audit(Some(&a), "knowledge_injected").await;
-    assert_eq!(injected[0]["ids"].as_array().unwrap().len(), 4);
-    assert_eq!(injected[0]["dropped"], 56, "{injected:?}");
+    assert_eq!(injected[0]["ids"].as_array().unwrap().len(), count);
+    assert_eq!(injected[0]["dropped"], 60 - count, "{injected:?}");
+
+    // And by count: short records stop at 24 of the 200 a scope may hold.
+    let b = r.crewmate("Bob", None).await;
+    let g = r.group("Many").await;
+    for i in 0..40 {
+        r.owner_add(&format!("team:{g}"), &format!("short {i:02}"))
+            .await;
+    }
+    r.client
+        .call("crewmate_set_group", json!({"id": b, "group": g}))
+        .await
+        .unwrap();
+    let prompt = r.prompt_of(&b, "go").await;
+    let shown = whole_block(&prompt).matches("[KNOWLEDGE").count();
+    assert_eq!(shown, 24, "{shown}");
 }
 
 // Words the task shares with a record rank it first; an unrelated record yields to it when the block is full.
@@ -581,12 +583,13 @@ async fn a_record_about_the_task_is_chosen_before_one_that_is_not() {
     let r = Rig::new().await;
     let a = r.crewmate("Alice", None).await;
     let filler = "y".repeat(1400);
+    r.owner_add("crew", "the migrations folder needs a down script")
+        .await;
+    // Newer than it, and enough of them to fill the block.
     for i in 0..10 {
         r.owner_add("crew", &format!("unrelated {i} {filler}"))
             .await;
     }
-    r.owner_add("crew", "the migrations folder needs a down script")
-        .await;
     let prompt = r
         .prompt_of(&a, "write the migrations for the billing table")
         .await;
@@ -736,9 +739,10 @@ async fn a_tainted_task_reads_only_its_own_scope_even_when_it_names_a_clean_sibl
     }
 }
 
-// An agent retracts only what its own crewmate wrote, from a clean task.
+// An agent retracts only what its own crewmate wrote, from a clean task: a crewmate with a tainted task running is a
+// tainted caller (every task of a crewmate runs under one token), so it retracts nothing until that task is over.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agent_retracts_only_its_own_records_and_not_from_a_tainted_task() {
+async fn an_agent_retracts_only_its_own_records_and_not_while_a_tainted_task_runs() {
     let r = Rig::new().await;
     let (a, b) = (
         r.crewmate("Alice", None).await,
@@ -747,6 +751,7 @@ async fn an_agent_retracts_only_its_own_records_and_not_from_a_tainted_task() {
     r.policy(json!({"crew": "allow"})).await;
     let (ta, tb) = (r.running(&a, |_| {}), r.running(&b, |_| {}));
     let mine = r.add(&a, &ta, "crew", "alice says x").await.unwrap();
+    let again = r.add(&a, &ta, "crew", "alice says y").await.unwrap();
     let owners = r.owner_add("crew", "owner says y").await;
 
     assert!(
@@ -760,13 +765,6 @@ async fn an_agent_retracts_only_its_own_records_and_not_from_a_tainted_task() {
             .await
             .is_err(),
         "the owner's record"
-    );
-    let tainted = r.tainted(&a);
-    assert!(
-        r.tool(&a, &tainted, "knowledge_retract", json!({"id": mine["id"]}))
-            .await
-            .is_err(),
-        "tainted"
     );
     assert_eq!(
         r.record(mine["id"].as_str().unwrap()).await["status"],
@@ -788,6 +786,23 @@ async fn an_agent_retracts_only_its_own_records_and_not_from_a_tainted_task() {
     let lines = r.audit(Some(&a), "knowledge_changed").await;
     assert_eq!(lines[0]["action"], "agent_retract");
     assert_eq!(lines[0]["task_id"], ta.as_str());
+
+    let tainted = r.tainted(&a);
+    for pane_task in [&tainted, &ta] {
+        let res = r
+            .tool(
+                &a,
+                pane_task,
+                "knowledge_retract",
+                json!({"id": again["id"]}),
+            )
+            .await;
+        assert!(res.is_err(), "{res:?}");
+    }
+    assert_eq!(
+        r.record(again["id"].as_str().unwrap()).await["status"],
+        "active"
+    );
 }
 
 // ── policy ──────────────────────────────────────────────────────────────────
@@ -1353,27 +1368,28 @@ fn write_fixture(rel: &str, name: &str, live: &Value) {
 }
 
 /// The run's ids and clocks replaced by fixed ones: the fixture pins every key and the shape of every value.
-fn stable(v: &mut Value, ids: &[(String, &str)]) {
+fn stable(v: &mut Value, ids: &[(String, &str)], records: &mut usize) {
     match v {
         Value::String(s) => {
             for (from, to) in ids {
                 *s = s.replace(from.as_str(), to);
             }
         }
-        Value::Array(a) => a.iter_mut().for_each(|x| stable(x, ids)),
+        Value::Array(a) => a.iter_mut().for_each(|x| stable(x, ids, records)),
         Value::Object(m) => {
+            // A record (it has a scope and a revision) gets the next fixed id.
+            if m.contains_key("scope") && m.contains_key("rev") {
+                *records += 1;
+                m.insert("id".into(), json!(format!("record-{records}")));
+            }
             for (k, x) in m.iter_mut() {
                 match (k.as_str(), &*x) {
-                    ("id", Value::String(_))
-                        if x.as_str().is_some_and(|i| ids.iter().all(|(f, _)| f != i)) =>
-                    {
-                        *x = json!("record-id")
-                    }
                     ("sha", Value::String(_)) => *x = json!("0".repeat(64)),
                     ("ts" | "updated" | "expires", Value::Number(_)) => {
                         *x = json!(1_800_000_000u64)
                     }
-                    _ => stable(x, ids),
+                    ("id", _) => {}
+                    _ => stable(x, ids, records),
                 }
             }
         }
@@ -1397,6 +1413,7 @@ async fn knowledge_fixtures_are_real_payloads() {
         .await
         .unwrap();
     let mut listed = r.list(json!({})).await;
+    let mut records = 0;
     stable(
         &mut listed,
         &[
@@ -1405,6 +1422,7 @@ async fn knowledge_fixtures_are_real_payloads() {
             (t.clone(), "task-1"),
             (stranger.clone(), "task-2"),
         ],
+        &mut records,
     );
     write_fixture(
         "../../apps/desktop/src/__fixtures__",

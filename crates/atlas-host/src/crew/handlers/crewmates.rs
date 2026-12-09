@@ -586,6 +586,10 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         hub.crew.egress.forget(&id);
         Ok::<(), String>(())
     })?;
+    // What was only its own to know goes with it; what it told its team or its crew stays (`crew::knowledge`).
+    hub.crew
+        .knowledge
+        .drop_scope(&crate::crew::knowledge::scope::Scope::Crewmate(id.clone()));
     // A rule that names it would wait for whoever comes with the same id.
     match hub.crew.policy.forget_crewmate_in_delegation(&id) {
         Ok(rules) if !rules.is_empty() => hub.crew.audit.record(

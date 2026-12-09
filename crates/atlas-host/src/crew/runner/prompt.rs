@@ -70,6 +70,18 @@ pub(super) async fn prepare_task(
     // The repository's profile (`.atlas/crew.yaml`): its toolchain checked, its rules in force, its prompt section.
     let profile = super::profile::start(hub, crewmate, task, &work_dir).await?;
     let memory = hub.crew.store.memory_path(&crewmate.id);
+    // What the crew knows (organization memory): chosen now, quoted, cut to a budget. A retraction applies from the next
+    // task's start; the audit says what this one was shown.
+    let knowledge = crate::crew::knowledge::prompt::block(hub, crewmate, task, now_s());
+    if !knowledge.ids.is_empty() || knowledge.dropped > 0 {
+        hub.crew.audit.record(
+            Some(&crewmate.id),
+            "knowledge_injected",
+            serde_json::json!({
+                "task_id": task.id, "ids": knowledge.ids, "bytes": knowledge.bytes, "dropped": knowledge.dropped,
+            }),
+        );
+    }
     // The images sent with the task, copied where the agent works. Rewritten at every start, so a task
     // resumed after a restart or run on a fresh checkout still has them.
     let staged = attachments::stage(
@@ -113,6 +125,7 @@ pub(super) async fn prepare_task(
         crewmate,
         &work_dir,
         &memory,
+        &knowledge.text,
         &format!(
             "{beside}{profile}{}{commits}{}{}{}",
             attachments::prompt_block(&staged),
@@ -331,6 +344,7 @@ fn task_prompt(
     crewmate: &Crewmate,
     work_dir: &str,
     memory: &Path,
+    knowledge: &str,
     prompt: &str,
     tz: Option<&str>,
     group_instructions: Option<&str>,
@@ -361,6 +375,7 @@ fn task_prompt(
          {project}\
          Your memory file is {mem}. Read it first. When you learn something durable \
          about this work or this user, append it there.\n\
+         {knowledge}\
          {tz_line}\
          Never use emojis in replies.\n\
          If you need the user to do something (connect to GitHub, provide a secret, answer a \

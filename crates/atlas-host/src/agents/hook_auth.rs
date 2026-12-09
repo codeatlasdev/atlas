@@ -13,7 +13,7 @@ use crate::crew::pane;
 /// The crew routes (`POST /crew/<id>/<route>`) an agent's MCP server calls with its own token: the one
 /// list, read by [`authorize`]; `hook_server::route_crew` dispatches the same names (a test over a real
 /// socket keeps the two in step). The webhook route is not here: it is for outsiders.
-pub(crate) const AGENT_ROUTES: [&str; 10] = [
+pub(crate) const AGENT_ROUTES: [&str; 13] = [
     "ask",
     "set_profile",
     "capture",
@@ -24,6 +24,10 @@ pub(crate) const AGENT_ROUTES: [&str; 10] = [
     "delegate",
     "task_status",
     "my_tasks",
+    // Organization memory (`crew::knowledge`): the MCP tools `knowledge_add`, `knowledge_search`, `knowledge_retract`.
+    "knowledge_add",
+    "knowledge_search",
+    "knowledge_retract",
     // The git credential helper of the agent (`atlas crew git-credential`), not its MCP server.
     "git_credential",
 ];
@@ -143,6 +147,9 @@ mod tests {
                 "capture",
                 "delegate",
                 "git_credential",
+                "knowledge_add",
+                "knowledge_retract",
+                "knowledge_search",
                 "locate",
                 "my_tasks",
                 "set_profile",

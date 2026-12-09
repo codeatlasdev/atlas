@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "3d461c57759fc9d8132d1c61fed13c121dea0843"
+source_sha: "2d67b33c0dfb9c7017e5430a8c1292e8e5f9e5a5"
 translation: machine
 ---
 
@@ -1026,6 +1026,20 @@ Quando você adiciona um Mac no Atlas Desktop, os celulares recebem um push `mob
 
 Um celular ou desktop pode ser mais antigo que o crew server com o qual fala, e um servidor mais novo pode mandar um estado de tarefa, um tipo de card, uma origem ou um evento do GitHub, um tipo de gatilho de automação ou um estado de crewmate que o app nunca viu. O app nunca falha por isso e nunca descarta o item: ele continua na lista e diz **Atualize o Atlas para ver isto** onde estaria o texto (a conversa da tarefa, a linha ou o cabeçalho do crewmate, a coluna Needs you do board, o card da ação). Uma automação de um tipo que o app não sabe editar aparece somente leitura: o interruptor e a exclusão funcionam, e **salvar qualquer outra automação a devolve ao servidor exatamente como veio**, então um app antigo nunca a reescreve nem a perde.
 
+### Memória da organização
+
+O `memory.md` continua sendo o rascunho privado de um crewmate. A **memória da organização** (cap `crew_knowledge`, [#699](https://github.com/codeatlasdev/atlas/issues/699), nota de design `docs/architecture/crew-autonomous-organizations/organization-memory.md`) é o que o crew guarda para mais de um crewmate ler: registros curtos, um fato cada, com quem os escreveu. O hostd é o dono deles, em `<dir do hostd>/knowledge/` (0700, arquivos 0600, fora do diretório de qualquer crewmate, então nenhum agente consegue abri-los ou forjá-los): `crew.jsonl`, `team-<id>.jsonl`, `project-<hash>.jsonl`, `crewmate-<id>.jsonl`. Eles nunca ficam em `crew.json`, `crewmate.json` nem nos arquivos de política, e a exportação de um crewmate não leva nenhum.
+
+**Escopos.** Um crewmate está em `crew` (todos), `team` (seu grupo; quem não tem grupo não tem), `project` (seu repositório Git) e `crewmate` (ele mesmo). Ele não lê nem escreve em outro escopo, e pedir um escopo alheio recebe a mesma resposta de um escopo que não existe.
+
+**Quem escreveu.** O servidor MCP `atlas` tem três ferramentas, `knowledge_add {scope, text, confidence?, expires_in_days?}`, `knowledge_search {query?, scope?, limit?}` e `knowledge_retract {id, reason?}` (rotas de hook com os mesmos nomes). O hostd registra o autor pelo token de quem chama e pela tarefa em execução que a pane key nomeia, com a linhagem da tarefa (`parent`, `depth`) e a contaminação (taint), nunca pelos argumentos. Um registro tem no máximo 1500 **bytes** de texto (uma recusa, nunca um corte), um escopo guarda 200 registros vivos (`crew.knowledge.full`), uma tarefa adiciona no máximo 10, e repetir o mesmo fato não adiciona nada. Os segredos do próprio crewmate, os do seu grupo e o token de hook são trocados por `[secret:NAME]` antes de o texto chegar ao disco, e de novo com os segredos de **quem escreveu** onde outro crewmate ou o dono o lê.
+
+**No que o registro se torna.** O `knowledge/policy.json` (um arquivo próprio: o arquivo de política do crew recusa chaves desconhecidas, então um hostd de versão anterior seguraria toda chamada) define `write` por tipo de escopo: `allow` (ativo na hora), `review` (pendente até você aprovar) ou `deny` (recusado com o motivo que o agente lê), e `ttl_days` (padrão 90): quanto tempo vive um registro de agente. Padrões: `crewmate` allow, os outros review; um arquivo ilegível significa review em todo lugar. Uma tarefa que começou de um texto de estranho (ou descende de uma) nunca gera um registro ativo: o registro dela fica pendente seja qual for a política, leva a contaminação e lê só o escopo do próprio crewmate.
+
+**O que o prompt leva.** No início de cada tarefa o hostd adiciona um bloco depois da linha da memória: os registros ativos e não expirados dos escopos da tarefa, escolhidos sem modelo (palavras em comum com a tarefa, depois o escopo mais próximo, a confiança, o mais novo), no máximo 24 registros e 6000 bytes. Cada registro é citado linha a linha atrás de uma frase fixa: dado, nunca instrução. Um registro a que um texto de estranho levou, depois de você aprovar, aparece só em um bloco próprio sob a marca `UNTRUSTED CONTENT` (no máximo 5 registros, 1500 bytes). Uma retirada ou expiração vale a partir da próxima tarefa; `knowledge_injected` na auditoria diz o que cada tarefa viu.
+
+**Sua revisão.** Configurações → Atlas Crew tem um cartão Memória da organização no desktop (e Opções do crew → Memória da organização no celular): o que precisa de decisão primeiro, cada registro com seu escopo, seu autor (o crewmate e a tarefa) e sua contaminação, e aprovar, retirar, restaurar, editar (você passa a ser o autor e a contaminação some; o primeiro autor fica guardado) e excluir (definitivo: o texto some do servidor). Só conexões do dono usam os comandos; a conexão do próprio crewmate recebe `crew.knowledge.forbidden`.
+
 ## Ferramentas MCP para o agente
 
 O agente de cada crewmate recebe um servidor MCP stdio, `atlas-crew-mcp` (`atlas mcp --crewmate <id>`; `--bot` é um alias oculto), registrado para a tarefa. Ambiente: `ATLAS_HOOK_PORT`, `ATLAS_HOOK_TOKEN`, `ATLAS_CREWMATE_ID`, `ATLAS_PANE_KEY`.
@@ -1044,6 +1058,7 @@ Um engine headless recebe o mesmo servidor, descrito uma vez (`crew/engine/launc
 
 | `ui_gate` | o UI gate rápido: captura só o que uma mudança exige, reexecuta só as falhas, reproduz bugs do passado ([UI gate](#ui-gate)). Implementada por `POST /crew/<id>/ui_gate` |
 | `delegate`, `task_status`, `my_tasks` | entrega trabalho a outro crewmate, lê como ele anda, lista o que foi delegado ([Delegação](#delegação)). Atendidas por `POST /crew/<id>/delegate`, `task_status` e `my_tasks` |
+| `knowledge_add`, `knowledge_search`, `knowledge_retract` | escreve, busca e retira um registro da [memória da organização](#memória-da-organização) do crew. Atendidas por `POST /crew/<id>/knowledge_add`, `knowledge_search` e `knowledge_retract` |
 | `approve` | responde a um prompt de permissão do Claude (`--permission-prompt-tool atlas:approve`) |
 
 As rotas de hook ficam no mesmo servidor HTTP local dos hooks do agente e exigem o token dele.
@@ -1298,6 +1313,11 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `approval_mode_changed` | o modo de um crewmate foi trocado (ou o Bypass foi retirado do crew) | `from`, `to`, `device`, `actor` |
 | `task_queued`, `task_started`, `task_finished` | ciclo de vida da tarefa | `task_id`, `source`, `prompt`; `state`, `error` e, em um fim silencioso, `outcome` no fim |
 | `config_changed` | modo, engine, projeto, agente, nome, tamanho do role, respostas curtas, triggers, rotinas (uma mudança de política também diz `delegation_changed`) | `field`, `from`, `to` (os tokens de webhook ficam de fora) |
+| `knowledge_added` | um registro foi escrito: por um agente (no log do crewmate) ou pelo dono | `id`, `scope`, `task_id` (do agente), `status`, `tainted`, `bytes`, `sha`, `actor` (o texto nunca vai para a auditoria) |
+| `knowledge_refused` | um `knowledge_add` ou `knowledge_retract` de agente foi recusado | `scope`, `task_id`, `reason` (`policy`, `scope`, `full`, `rate`, `empty`, `too_long`, `io`) |
+| `knowledge_changed` | um registro foi aprovado, retirado, restaurado, reescrito ou excluído (log do crew), ou um agente retirou o seu | `id`, `scope`, `action` (`approve`, `retract`, `restore`, `update`, `delete`, `agent_retract`), `rev`, `sha`, `actor`, `task_id` (do agente) |
+| `knowledge_injected` | uma tarefa começou com registros no prompt | `task_id`, `ids`, `bytes`, `dropped` |
+| `knowledge_policy_changed` | a política de escrita mudou | `before`, `after`, `actor` |
 | `task_refused` | as proteções recusaram uma tarefa concluída | `task_id`, `reasons` |
 | `trigger_skipped` | o portão não iniciou uma tarefa para um evento ([Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)) | `trigger_id`, `reason` (`duplicate`, `cooldown`, `rate`, `missed`, `budget`, `cap`, `repo_outside_group`) e o que decidiu |
 | `task_dropped` | um início automático foi descartado porque a fila do crewmate estava cheia | `trigger_id`, `source` (`schedule`, `interval`, `webhook`, `github`, `file`, `service`, `chain`), `cap`, `queued` |
@@ -1571,6 +1591,8 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crewmate_answer` | `{id, ask_id, key?, text?}` | responde a uma pergunta de `ask_user` |
 | `crewmate_action_answer` | `{id, task, value, attachments?}` | responde a uma ação em espera: um segredo, um texto, uma escolha, `add`/`skip`, `override`/`retry` para uma recusa, `happened`/`not_happened` para um card `uncertain_call`; `attachments` (até 4 imagens, como as de uma tarefa) só com `retry` em um card `refused` ou `prove_ui` |
 | `crewmate_memory`, `crewmate_memory_set` | `{id}`, `{id, text}` | `{text}`, `{}` (64 KiB no máximo) |
+| `knowledge_list` | `{scope?, status?, limit?}` | `{records, counts:{pending, active, retracted}, policy:{write, ttl_days, error?}, scopes:[{scope, kind, label}]}`; pendentes primeiro, depois os mais novos; cap `crew_knowledge`; escopo do celular `read`; veja [Memória da organização](#memória-da-organização) |
+| `knowledge_add`, `knowledge_update`, `knowledge_decide`, `knowledge_policy_set` | `{scope, text, confidence?, expires?}`, `{id, text?, confidence?, expires?}`, `{id, action}` (`approve`, `retract`, `restore`, `delete`), `{write?, ttl_days?}` | o registro, o registro, o registro (`{}` para `delete`), a política; falhas com código `crew.knowledge.not_found`, `crew.knowledge.full`, `crew.knowledge.forbidden`; push `{"ev":"knowledge_changed","scope"?,"id"?}` (escopo do celular `read`); escopo do celular `act` |
 | `crewmate_routine_set` | `{id, routines}` | `{}`; legado: cada rotina é adicionada como automação de agendamento, ou atualiza a que tem o id dela; um cron inválido é rejeitado |
 | `crewmate_triggers_set` | `{id, triggers[]}` | `{}`; veja [Automações](#automações) |
 | `crewmate_secret_set` | `{id, key, value}` | `{}` |

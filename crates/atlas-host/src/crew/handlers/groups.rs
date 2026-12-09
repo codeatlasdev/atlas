@@ -233,6 +233,10 @@ fn delete(hub: &Hub, id: &str) -> Result<Value, Failure> {
         GroupError::NotEmpty(members) => not_empty(id, &g.name, members).into(),
         e => failure(e),
     })?;
+    // The group's own scope goes with it (it has no member, and no team to read it).
+    hub.crew
+        .knowledge
+        .drop_scope(&crate::crew::knowledge::scope::Scope::Team(g.id.clone()));
     hub.crew
         .audit
         .record(None, "group_deleted", json!({"id": g.id, "name": g.name}));

@@ -197,6 +197,12 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 				? undefined
 				: m.hostd_wire_group_slots_over_server({ sum, server });
 		}
+		case "crew.knowledge.not_found":
+			return m.hostd_wire_knowledge_not_found();
+		case "crew.knowledge.full":
+			return m.hostd_wire_knowledge_full();
+		case "crew.knowledge.forbidden":
+			return m.hostd_wire_knowledge_forbidden();
 		case "crew.group.project_outside": {
 			const project = s("project");
 			return project === undefined ? undefined : m.hostd_wire_group_project_outside({ project });

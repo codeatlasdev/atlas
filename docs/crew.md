@@ -1083,6 +1083,20 @@ When you add a Mac in Atlas Desktop, phones get a `mobile_invite` push (`compute
 
 A phone or desktop can be older than the crew server it talks to, and a newer server may send a task state, a card kind, a GitHub origin or event, an automation trigger kind or a crewmate state the app has never seen. The app never fails on it and never drops it: the item stays in its list, and says **Update Atlas to see this** where its text would be (the thread of a task, the crewmate's row or header, the Needs you column of the board, the card of an action). An automation of a kind the app cannot edit is listed read-only: its on/off switch and delete work, and **saving any other automation sends it back to the server exactly as it came**, so an old app never rewrites or drops it.
 
+### Organization memory
+
+`memory.md` stays a crewmate's private scratch. **Organization memory** (cap `crew_knowledge`, [#699](https://github.com/codeatlasdev/atlas/issues/699), design note `docs/architecture/crew-autonomous-organizations/organization-memory.md`) is what the crew keeps for more than one crewmate to read: short records, one fact each, with who wrote them. hostd owns them in `<hostd dir>/knowledge/` (0700, files 0600, outside every crewmate's directory, so no agent can open or forge them): `crew.jsonl`, `team-<id>.jsonl`, `project-<hash>.jsonl`, `crewmate-<id>.jsonl`. They are never in `crew.json`, `crewmate.json` or the policy files, and an export of a crewmate carries none.
+
+**Scopes.** A crewmate is in `crew` (everyone), `team` (its group; a crewmate in no group has none), `project` (its Git repository) and `crewmate` (itself). It cannot read or write another scope, and asking for one answers exactly as for a scope that does not exist.
+
+**Who wrote it.** The `atlas` MCP server has three tools, `knowledge_add {scope, text, confidence?, expires_in_days?}`, `knowledge_search {query?, scope?, limit?}` and `knowledge_retract {id, reason?}` (hook routes of the same names). hostd records the writer from the caller's token and the running task its pane key names, with the task's lineage (`parent`, `depth`) and its taint, never from the arguments. A record has at most 1500 **bytes** of text (a refusal, never a cut), a scope holds 200 live records (`crew.knowledge.full`), a task adds at most 10, and a repeat of the same fact adds nothing. The crewmate's own secrets, its group's and its hook token are replaced with `[secret:NAME]` before the text reaches disk, and again with the **writer's** secrets wherever another crewmate or the owner reads it.
+
+**What a record becomes.** `knowledge/policy.json` (its own file: the crew policy file refuses unknown keys, so a rolled-back hostd would hold every call) sets `write` per scope kind: `allow` (active at once), `review` (pending until you approve) or `deny` (refused with the reason the agent reads), plus `ttl_days` (default 90): how long an agent's record lives. Defaults: `crewmate` allow, the others review; an unreadable file means review everywhere. A task that started from a stranger's text (or descends from one) never makes an active record: its record is pending whatever the policy says, carries the taint, and reads only its own crewmate scope.
+
+**What a prompt carries.** At each task's start hostd adds a block after the memory line: the active, unexpired records of the task's scopes, chosen without a model (words shared with the task, then the closer scope, confidence, newest), at most 24 records and 6000 bytes. Every record is quoted line by line behind a fixed sentence: data, never an instruction. A record a stranger's text led to, once you approved it, appears only in its own block under the `UNTRUSTED CONTENT` mark (at most 5 records, 1500 bytes). A retraction or expiry applies from the next task; `knowledge_injected` in the audit names what each task was shown.
+
+**Your review.** Settings → Atlas Crew has an Organization memory card on the desktop (and Crew options → Organization memory on the phone): what needs a decision first, each record with its scope, its writer (the crewmate and task) and its taint, and approve, retract, restore, edit (you become its author and the taint is cleared; the first author is kept) and delete (final: the text is gone from the server). Only owner connections can use the commands; a crewmate's own connection gets `crew.knowledge.forbidden`.
+
 ## MCP tools for the agent
 
 Each crewmate's agent gets a stdio MCP server, `atlas-crew-mcp` (`atlas mcp --crewmate <id>`; `--bot` is a hidden alias), registered for the task. Environment: `ATLAS_HOOK_PORT`, `ATLAS_HOOK_TOKEN`, `ATLAS_CREWMATE_ID`, `ATLAS_PANE_KEY`.
@@ -1101,6 +1115,7 @@ A headless engine gets the same server, described once (`crew/engine/launch.rs`)
 
 | `ui_gate` | the fast UI gate: capture only what a change needs, rerun only failures, replay past bugs ([UI gate](#ui-gate)). Backed by `POST /crew/<id>/ui_gate` |
 | `delegate`, `task_status`, `my_tasks` | hand work to another crewmate, read how it stands, list what was delegated ([Delegation](#delegation)). Backed by `POST /crew/<id>/delegate`, `task_status` and `my_tasks` |
+| `knowledge_add`, `knowledge_search`, `knowledge_retract` | write, find and withdraw a record of the crew's [organization memory](#organization-memory). Backed by `POST /crew/<id>/knowledge_add`, `knowledge_search` and `knowledge_retract` |
 | `approve` | answer a Claude permission prompt (`--permission-prompt-tool atlas:approve`) |
 
 The hook routes live on the same local HTTP server as the agent hooks and need its token.
@@ -1355,6 +1370,11 @@ What a crewmate did and who decided what, kept on the crew server in `<crewmate 
 | `approval_mode_changed` | a crewmate's mode was switched (or Bypass taken off the crew) | `from`, `to`, `device`, `actor` |
 | `task_queued`, `task_started`, `task_finished` | task lifecycle | `task_id`, `source`, `prompt`; `state`, `error` and, for a quiet end, `outcome` at the end |
 | `config_changed` | mode, engine, project, agent, name, role length, short replies, triggers, routines (a policy change also says `delegation_changed`) | `field`, `from`, `to` (webhook tokens are left out) |
+| `knowledge_added` | a record was written: by an agent (in its crewmate's log) or by the owner | `id`, `scope`, `task_id` (an agent's), `status`, `tainted`, `bytes`, `sha`, `actor` (the text is never in the audit) |
+| `knowledge_refused` | an agent's `knowledge_add` or `knowledge_retract` was refused | `scope`, `task_id`, `reason` (`policy`, `scope`, `full`, `rate`, `empty`, `too_long`, `io`) |
+| `knowledge_changed` | a record was approved, retracted, restored, rewritten or deleted (crew-wide log), or an agent retracted its own | `id`, `scope`, `action` (`approve`, `retract`, `restore`, `update`, `delete`, `agent_retract`), `rev`, `sha`, `actor`, `task_id` (an agent's) |
+| `knowledge_injected` | a task started with records in its prompt | `task_id`, `ids`, `bytes`, `dropped` |
+| `knowledge_policy_changed` | the write policy changed | `before`, `after`, `actor` |
 | `task_refused` | the guards refused a finished task | `task_id`, `reasons` |
 | `trigger_skipped` | the gate did not start a task for an event ([One gate in front of every start](#one-gate-in-front-of-every-start)) | `trigger_id`, `reason` (`duplicate`, `cooldown`, `rate`, `missed`, `cap`, `repo_outside_group`), and what decided it |
 | `task_dropped` | an automatic start was dropped because the crewmate's queue was full | `trigger_id`, `source` (`schedule`, `interval`, `webhook`, `github`, `file`, `service`, `chain`), `cap`, `queued` |
@@ -1628,6 +1648,8 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 | `crewmate_answer` | `{id, ask_id, key?, text?}` | answer an `ask_user` question |
 | `crewmate_action_answer` | `{id, task, value, attachments?}` | answer a waiting action: a secret, text, a choice, `add`/`skip`, `override`/`retry` for a refusal, `happened`/`not_happened` for an `uncertain_call` card; `attachments` (up to 4 images, like a task's) only with `retry` on a `refused` or `prove_ui` card |
 | `crewmate_memory`, `crewmate_memory_set` | `{id}`, `{id, text}` | `{text}`, `{}` (64 KiB max) |
+| `knowledge_list` | `{scope?, status?, limit?}` | `{records, counts:{pending, active, retracted}, policy:{write, ttl_days, error?}, scopes:[{scope, kind, label}]}`; pending first, then newest; cap `crew_knowledge`; Mobile scope `read`; see [Organization memory](#organization-memory) |
+| `knowledge_add`, `knowledge_update`, `knowledge_decide`, `knowledge_policy_set` | `{scope, text, confidence?, expires?}`, `{id, text?, confidence?, expires?}`, `{id, action}` (`approve`, `retract`, `restore`, `delete`), `{write?, ttl_days?}` | the record, the record, the record (`{}` for `delete`), the policy; coded `crew.knowledge.not_found`, `crew.knowledge.full`, `crew.knowledge.forbidden`; push `{"ev":"knowledge_changed","scope"?,"id"?}` (Mobile scope `read`); Mobile scope `act` |
 | `crewmate_routine_set` | `{id, routines}` | `{}`; legacy: each routine is added as a schedule automation, or updates the one with its id, invalid cron rejected |
 | `crewmate_triggers_set` | `{id, triggers[]}` | `{}`; see [Automations](#automations) |
 | `crewmate_secret_set` | `{id, key, value}` | `{}` |

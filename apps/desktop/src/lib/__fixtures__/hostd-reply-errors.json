@@ -25,7 +25,10 @@
 		"crew.group.not_empty",
 		"crew.group.forbidden",
 		"crew.group.slots_over_server",
-		"crew.group.project_outside"
+		"crew.group.project_outside",
+		"crew.knowledge.not_found",
+		"crew.knowledge.full",
+		"crew.knowledge.forbidden"
 	],
 	"errors": [
 		{
@@ -274,6 +277,25 @@
 			},
 			"code": "crew.group.project_outside",
 			"message": "https://github.com/acme/beta is not a repository of group Alpha; add it to the group first"
+		},
+		{
+			"args": {
+				"id": "k-1a2b"
+			},
+			"code": "crew.knowledge.not_found",
+			"message": "knowledge record k-1a2b not found"
+		},
+		{
+			"args": {
+				"scope": "team:g-1a2b"
+			},
+			"code": "crew.knowledge.full",
+			"message": "the scope team:g-1a2b already holds 200 records; retract or delete some first"
+		},
+		{
+			"args": {},
+			"code": "crew.knowledge.forbidden",
+			"message": "only the owner can use organization memory"
 		}
 	]
 }

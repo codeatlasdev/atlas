@@ -117,6 +117,8 @@ function hostArgs(key: string): Record<string, unknown> {
 type TimerHandle = ReturnType<typeof setTimeout>;
 
 class CrewStore {
+	/** Counts the `knowledge_changed` pushes: the organization-memory card reads its records again when it moves (#699). */
+	knowledgeRevision = $state(0);
 	/** All configured crew server entries (local always at index 0). */
 	servers = $state<ServerEntry[]>([{ key: "", name: "This computer", crewmates: [], ok: true }]);
 	/** Currently selected crewmate. */
@@ -882,6 +884,11 @@ class CrewStore {
 			return;
 		}
 
+		if (payload.ev === "knowledge_changed") {
+			// A record was added, decided or retracted (an agent, this client or another): the open card reads again.
+			this.knowledgeRevision++;
+			return;
+		}
 		if (payload.ev === "group_changed") {
 			// Like every crew event it names no server: re-read them all.
 			void Promise.all(this.servers.map((h) => this.refreshHost(h.key)));

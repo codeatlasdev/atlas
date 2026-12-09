@@ -49,6 +49,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "the crew user's own ~/.local/bin and `git config --global`, no cwd and no tree",
     ),
     (
+        "crew/knowledge/store.rs",
+        "hostd's own knowledge folder under the hostd dir; file names are ids or hashes made by hostd, never text a caller chose",
+    ),
+    (
         "crew/mcp.rs",
         "hostd's own hook endpoint file (the test client reads it)",
     ),

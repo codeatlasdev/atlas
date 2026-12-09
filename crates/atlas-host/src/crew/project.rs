@@ -1475,8 +1475,16 @@ mod tests {
         // The mirror the crewmate clones from has lost the file's blob: the clone (no blobs) works, its checkout cannot.
         let mirror = Mirror::of(&ssh_to_https(&url), &iso);
         mirror.refresh().await.unwrap();
-        let lost = tmp.path().join("lost");
-        std::fs::create_dir_all(&lost).unwrap();
+        let whole = tmp.path().join("whole.git");
+        assert!(
+            std::process::Command::new("cp")
+                .arg("-R")
+                .arg(mirror.dir())
+                .arg(&whole)
+                .status()
+                .unwrap()
+                .success()
+        );
         sh(
             mirror.dir(),
             &[
@@ -1487,7 +1495,7 @@ mod tests {
                 "-d",
                 "-q",
                 "--filter=blob:none",
-                &format!("--filter-to={}", lost.display()),
+                &format!("--filter-to={}", tmp.path().join("lost").display()),
             ],
         );
 
@@ -1501,13 +1509,8 @@ mod tests {
         assert_eq!(std::fs::read_dir(iso.work()).unwrap().count(), 0);
 
         // The blob is back: the next attempt clones again and the tree is whole.
-        for e in walk(&lost) {
-            let to = mirror
-                .dir()
-                .join("objects/pack")
-                .join(e.file_name().unwrap());
-            std::fs::copy(&e, to).unwrap();
-        }
+        std::fs::remove_dir_all(mirror.dir()).unwrap();
+        std::fs::rename(&whole, mirror.dir()).unwrap();
         let w = prepare(&p, id, &hostd, Some(iso.clone()), &git)
             .await
             .unwrap();
@@ -1516,14 +1519,6 @@ mod tests {
             "base\n"
         );
         assert_eq!(git_out(&w, &["status", "--porcelain"]).trim(), "");
-    }
-
-    fn walk(dir: &Path) -> Vec<PathBuf> {
-        std::fs::read_dir(dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.path())
-            .collect()
     }
 
     // #973: a checkout that already exists but never got its index and files (an earlier hostd made it) is cloned

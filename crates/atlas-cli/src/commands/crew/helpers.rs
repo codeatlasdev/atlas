@@ -331,7 +331,7 @@ mod tests {
         );
         assert_eq!(
             v[0],
-            serde_json::json!({"name": "spawn", "unit": "atlas-crew-spawn", "reachable": true, "version": "1.4.0", "state": "behind"})
+            serde_json::json!({"name": "spawn", "unit": "atlas-crew-spawn", "reachable": true, "version": "1.4.0", "caps": [], "state": "behind"})
         );
         assert_eq!(v[1]["state"], "unknown");
     }

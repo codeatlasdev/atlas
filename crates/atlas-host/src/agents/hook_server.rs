@@ -179,17 +179,16 @@ async fn serve(
         let verdict = caller
             .as_ref()
             .map_or(Verdict::Forbidden, |c| authorize(c, &path, &parsed));
-        if verdict == Verdict::Forbidden {
-            ("403 Forbidden", String::new())
-        } else if unbound(
-            caller.as_ref(),
-            crew_hub.as_ref(),
-            &path,
-            &parsed,
-            peer,
-            local,
-        )
-        .await
+        if verdict == Verdict::Forbidden
+            || unbound(
+                caller.as_ref(),
+                crew_hub.as_ref(),
+                &path,
+                &parsed,
+                peer,
+                local,
+            )
+            .await
         {
             ("403 Forbidden", String::new())
         } else if path.starts_with("/crew/")

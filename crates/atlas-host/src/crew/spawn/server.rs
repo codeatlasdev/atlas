@@ -1450,12 +1450,10 @@ mod tests {
 
     // ---- #951: which task holds a loopback connection ----
 
-    use super::super::protocol::TaskRef;
-
     /// The task `t` of the rig's crewmate.
     #[cfg(target_os = "linux")]
-    fn task_ref(t: &str) -> TaskRef {
-        TaskRef {
+    fn task_ref(t: &str) -> super::super::protocol::TaskRef {
+        super::super::protocol::TaskRef {
             user: USER.into(),
             task: t.into(),
         }

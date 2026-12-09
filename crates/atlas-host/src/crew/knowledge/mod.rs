@@ -110,7 +110,12 @@ pub(crate) fn writer_removed(hub: &Hub, writer: &str, reason: &'static str) {
         rec.text = text;
         rec.rev += 1;
         rec.updated = now;
-        let stored = hub.crew.knowledge.write(|tx| tx.append(&rec, now));
+        // Rewritten, not appended: an older version of the record still holds the text that was not scrubbed.
+        let stored = hub.crew.knowledge.write(|tx| {
+            let scope = scope::Scope::parse(&rec.scope).map_err(std::io::Error::other)?;
+            tx.remove(&scope, &rec.id)?;
+            tx.append(&rec, now)
+        });
         if let Err(e) = stored {
             // i18n-ignore: log
             eprintln!("atlas crew: knowledge: cannot reset {}: {e}", rec.id);

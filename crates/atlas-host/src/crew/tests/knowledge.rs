@@ -1786,6 +1786,12 @@ async fn knowledge_fixtures_are_real_payloads() {
         .await
         .unwrap();
     let mut listed = r.list(json!({})).await;
+    // Records written in the same second list in an order nothing fixes: the fixture keeps hostd's grouping (what needs a
+    // decision first) and orders the rest by text, newest word first, so it is the same on every run.
+    listed["records"].as_array_mut().unwrap().sort_by_key(|r| {
+        let rank = u8::from(r["status"] != "pending");
+        (rank, std::cmp::Reverse(r["text"].as_str().unwrap_or_default().to_string()))
+    });
     let mut records = 0;
     stable(
         &mut listed,

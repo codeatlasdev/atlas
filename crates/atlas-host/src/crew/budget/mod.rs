@@ -55,11 +55,12 @@
 //! Time is an argument of the functions here; production reads [`now`], a test sets [`TEST_CLOCK`] for its own
 //! runtime.
 //!
-//! # For W2 (delegation)
+//! # Delegation (W2)
 //!
 //! A delegated task spends from a carve of its parent's budget: the run record's `budget` (`store::run::Budget`) is
-//! where the carve is kept, and [`wall`] and the tasks that read `run.budget.wall_minutes` already honour a smaller
-//! number there. Carving the parent's tokens is W2's; nothing enforces `run.budget.tokens` yet.
+//! where the carve is kept, [`wall`] honours a smaller `wall_minutes`, and `crew::delegation::carve` takes the carve
+//! (tokens, cost, wall time) off what the parent has left today and checks it before each further turn. What the
+//! child spends is charged to the parent's day too ([`charge`]).
 
 mod ledger;
 pub(crate) mod wall;

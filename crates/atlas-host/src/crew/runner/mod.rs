@@ -16,6 +16,7 @@
 //! | `profile`      | the project's `.atlas/crew.yaml`: toolchain check, rules, prompt  |
 //! | `action`       | `ATLAS_ACTION` lines: parse, park, wait for the answer            |
 //! | `budget`       | a daily limit used up: park on the budget card, wait, resume or stop |
+//! | `delegated`    | a parent that waits for a delegated task: give the slot back, take the second turn |
 //! | `github`       | GitHub login a project needs                                      |
 //! | `reporting`    | a GitHub task's reply comment: posted, edited, finished           |
 //! | `slots`        | how many agents run at once on the server                          |

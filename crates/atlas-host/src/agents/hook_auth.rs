@@ -102,7 +102,9 @@ pub(crate) fn claim_of<'a>(id: &str, body: &'a Value) -> Claim<'a> {
 }
 
 /// Why a request from an isolated crewmate's token was refused by the binding. `code` is what the audit records.
+/// The binding only runs where there is a spawn helper (Unix); the rules compile everywhere and are tested everywhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) enum Refusal {
     /// The helper found no such connection (it was closed, or it is in no live task's network view).
     NoConnection,
@@ -119,6 +121,7 @@ pub(crate) enum Refusal {
 }
 
 impl Refusal {
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub(crate) fn code(self) -> &'static str {
         match self {
             Self::NoConnection => "no_connection",
@@ -134,6 +137,7 @@ impl Refusal {
 /// May a request that claims `claim` be served, given what the spawn helper found on its connection: `holders`
 /// processes hold the socket and `tasks` are the live tasks they descend from. `user` is the crewmate's Linux user.
 /// Pure, so every refusal is a test without a socket.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn bind(
     user: &str,
     claim: Claim<'_>,

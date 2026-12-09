@@ -21,6 +21,7 @@ pub(crate) enum Verdict {
     /// Serve it: bound to its task, or not bindable here.
     Serve,
     /// `403`, with the reason code for the audit.
+    #[cfg_attr(not(unix), allow(dead_code))]
     Refuse(String),
 }
 
@@ -142,6 +143,7 @@ impl Binder {
 }
 
 /// The machine reason of the audit line when the helper cannot bind.
+#[cfg(unix)]
 pub(crate) const CODE_OFF: &str = "crew.hook_binding.off";
 
 /// The machine reason of the audit line of a refused request.

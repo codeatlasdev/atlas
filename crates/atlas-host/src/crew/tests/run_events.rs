@@ -1,0 +1,788 @@
+//! Typed run events, the attention list and the review gate (N2, #696), through a real hostd: a task of a headless
+//! engine and a task of a terminal agent both push `crew_run` events with a sequence number, a call's start and end
+//! pair by the engine's own call id, a client that did not ask for them (`push_wants`) is pushed exactly what it was
+//! before, a phone sees them within its scopes and never the content of a held call, and `crew_attention` lists what
+//! needs a person across every crewmate, oldest first, until it is answered.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::sync::broadcast::Receiver;
+
+use super::engine_steps::{CLAUDE, engine_bin, new_crewmate};
+use super::fixture::{
+    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, log_task, use_agent_bin,
+    wait_task_state,
+};
+use super::permissions::rig;
+use crate::HostClient;
+use crate::client::HostEvent;
+
+const CAP: &str = "crew_run_events";
+const HANG: Duration = atlas_core::scaling::HANG;
+
+/// What this client asks hostd to push besides what every client gets.
+async fn want(client: &HostClient) {
+    client
+        .call("push_wants", json!({"caps": [CAP]}))
+        .await
+        .expect("push_wants");
+}
+
+/// The `crew_run` pushes of `task`, in the order they arrived, up to the first one `last` accepts.
+async fn run_events(
+    events: &mut Receiver<HostEvent>,
+    task: &str,
+    mut last: impl FnMut(&Value) -> bool,
+) -> Vec<Value> {
+    let mut out: Vec<Value> = vec![];
+    let got = tokio::time::timeout(HANG, async {
+        loop {
+            let ev = events.recv().await.expect("events");
+            if ev["ev"] == "crew_run" && ev["task_id"] == task {
+                out.push((*ev).clone());
+                if last(&ev) {
+                    return;
+                }
+            }
+        }
+    })
+    .await;
+    assert!(got.is_ok(), "the run events stopped short: {out:#?}");
+    out
+}
+
+fn kind(ev: &Value) -> &str {
+    ev["event"]["type"].as_str().unwrap_or_default()
+}
+
+fn is_tool(ev: &Value) -> bool {
+    kind(ev).starts_with("tool_")
+}
+
+fn phase(ev: &Value) -> Option<&str> {
+    (kind(ev) == "phase")
+        .then(|| ev["event"]["phase"].as_str())
+        .flatten()
+}
+
+/// `(type, call_id)` of the tool events.
+fn rows(evs: &[Value]) -> Vec<(String, String)> {
+    evs.iter()
+        .filter(|e| is_tool(e))
+        .map(|e| {
+            (
+                kind(e).to_string(),
+                e["event"]["call_id"].as_str().unwrap_or_default().into(),
+            )
+        })
+        .collect()
+}
+
+fn seqs(evs: &[Value]) -> Vec<u64> {
+    evs.iter().map(|e| e["seq"].as_u64().unwrap()).collect()
+}
+
+// Incident #696: a client was told of a tool call only through `steps` of `crewmate_task`: the whole task again for
+// every step, 80 characters, no id, no status, nothing for a call that failed. A headless claude task now pushes a
+// `tool_started` and a `tool_ended` per call, paired by claude's own id, while it works.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_headless_claude_task_pushes_a_typed_event_per_tool_call_while_it_works() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = engine_bin(tmp.path(), "claude", CLAUDE);
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("claude".into(), bin.to_string_lossy().into_owned())));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = new_crewmate(&client, "claude").await;
+    want(&client).await;
+    let mut events = client.events();
+    let v = client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "list the files", "source": "test"}),
+        )
+        .await
+        .unwrap();
+    let task = v["task"]["id"].as_str().unwrap().to_string();
+
+    // While the engine still holds its reply back: the two calls, each started and ended.
+    let mut seen = 0;
+    let working = run_events(&mut events, &task, |e| {
+        seen += usize::from(kind(e) == "tool_ended");
+        seen == 2
+    })
+    .await;
+    std::fs::write(tmp.path().join("release"), "").unwrap();
+    let rest = run_events(&mut events, &task, |e| phase(e) == Some("done")).await;
+    let all: Vec<Value> = working.iter().chain(&rest).cloned().collect();
+
+    assert_eq!(
+        rows(&all),
+        [
+            ("tool_started", "toolu_015XxziyuBCXkka8QToWCA9m"),
+            ("tool_ended", "toolu_015XxziyuBCXkka8QToWCA9m"),
+            ("tool_started", "toolu_01KZwecLS2W3ZcDgGxgXkJzE"),
+            ("tool_ended", "toolu_01KZwecLS2W3ZcDgGxgXkJzE"),
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string())),
+        "{all:#?}"
+    );
+    let at = |i: usize| all.iter().filter(|e| is_tool(e)).nth(i).unwrap()["event"].clone();
+    assert_eq!(at(0)["tool"], "Bash");
+    assert_eq!(at(0)["summary"], "ls missing-dir");
+    // The first call failed (`is_error` in claude's own stream), the second did not; both took a measurable time.
+    assert_eq!(at(1)["ok"], false, "{}", at(1));
+    assert_eq!(at(3)["ok"], true, "{}", at(3));
+    assert!(at(1)["duration_ms"].is_u64(), "{}", at(1));
+    assert_eq!(at(3)["summary"], "ls -1");
+
+    // One sequence per task, with no gap, starting at 1; it is running before its first call, and settles last.
+    assert_eq!(
+        seqs(&all),
+        (1..=all.len() as u64).collect::<Vec<_>>(),
+        "{all:#?}"
+    );
+    let first_tool = all.iter().position(is_tool).unwrap();
+    assert!(
+        all[..first_tool]
+            .iter()
+            .any(|e| phase(e) == Some("running")),
+        "{all:#?}"
+    );
+    let reply = wait_task_state(&client, &id, &task, "done", HANG).await["reply"].clone();
+    let texts: Vec<&Value> = all.iter().filter(|e| kind(e) == "text").collect();
+    assert_eq!(texts.len(), 1, "one final reply: {all:#?}");
+    assert_eq!(texts[0]["event"]["text"], reply);
+    assert_eq!(phase(all.last().unwrap()), Some("done"), "{all:#?}");
+
+    // Never the raw input of a call: claude's own `description` of the first one is in its input, not in the event.
+    let wire = serde_json::to_string(&all).unwrap();
+    assert!(!wire.contains("List a nonexistent directory"), "{wire}");
+    assert!(!wire.contains("tool_input"), "{wire}");
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+/// A terminal claude that reports two calls through its hooks (the second fails) and ends.
+fn terminal_agent(dir: &Path) -> PathBuf {
+    let script = Hooks::new()
+        .post(json!({"event": "pre_tool_use", "tool_name": "Bash", "tool_use_id": "toolu_t1",
+                     "tool_input": {"command": "cargo test -p atlas-host", "description": "Run the tests"}}))
+        .post(json!({"event": "post_tool_use", "tool_name": "Bash", "tool_use_id": "toolu_t1",
+                     "tool_input": {"command": "cargo test -p atlas-host"}}))
+        .post(json!({"event": "tool_call", "tool_name": "Edit", "tool_use_id": "toolu_t2",
+                     "tool_input": {"file_path": "src/lib.rs", "new_string": "SECRET-BODY-OF-THE-EDIT"}}))
+        .post(json!({"event": "tool_execution_end", "tool_name": "Edit", "tool_use_id": "toolu_t2",
+                     "is_error": true}))
+        .done("all green")
+        .script();
+    fake_agent(dir, "claude", &script)
+}
+
+/// A terminal task that ran to its end, and every `crew_run` push it made.
+struct Ran {
+    _tmp: tempfile::TempDir,
+    dir: PathBuf,
+    client: HostClient,
+    id: String,
+    task: String,
+    pushed: Vec<Value>,
+}
+
+async fn terminal_run() -> Ran {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    use_agent_bin(&terminal_agent(tmp.path()));
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Pat").await;
+    want(&client).await;
+    let mut events = client.events();
+    let v = client
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "run the tests", "source": "test"}),
+        )
+        .await
+        .unwrap();
+    let task = v["task"]["id"].as_str().unwrap().to_string();
+    let pushed = run_events(&mut events, &task, |e| phase(e) == Some("done")).await;
+    crate::crew::runner::set_test_agent_bin(None);
+    Ran {
+        _tmp: tmp,
+        dir,
+        client,
+        id,
+        task,
+        pushed,
+    }
+}
+
+// A terminal agent's hooks and a headless engine's stream reach clients through the same events: the rows read the
+// same, and a call whose hook says nothing of its result has `ok: null` (a client does not guess a failure).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_task_pushes_the_same_events_from_its_hooks() {
+    let ran = terminal_run().await;
+    let evs = &ran.pushed;
+    assert_eq!(
+        rows(evs),
+        [
+            ("tool_started", "toolu_t1"),
+            ("tool_ended", "toolu_t1"),
+            ("tool_started", "toolu_t2"),
+            ("tool_ended", "toolu_t2"),
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string())),
+        "{evs:#?}"
+    );
+    let tools: Vec<&Value> = evs.iter().filter(|e| is_tool(e)).collect();
+    assert_eq!(tools[0]["event"]["summary"], "cargo test -p atlas-host");
+    assert!(tools[1]["event"]["ok"].is_null(), "{}", tools[1]);
+    assert_eq!(tools[2]["event"]["tool"], "Edit");
+    assert_eq!(tools[2]["event"]["summary"], "src/lib.rs");
+    assert_eq!(tools[3]["event"]["ok"], false, "{}", tools[3]);
+    assert_eq!(seqs(evs), (1..=evs.len() as u64).collect::<Vec<_>>());
+    assert!(
+        !serde_json::to_string(evs)
+            .unwrap()
+            .contains("SECRET-BODY-OF-THE-EDIT")
+    );
+    let texts: Vec<&Value> = evs.iter().filter(|e| kind(e) == "text").collect();
+    assert_eq!(texts[0]["event"]["text"], "all green");
+    ran.client.call("shutdown", json!({})).await.ok();
+}
+
+// What a client that missed a push reads back: `crew_run_since {id, task, seq}` answers with the events after `seq`
+// exactly as they were pushed (one code path in the client), at most `limit` of them (`more` says there are others),
+// and from the files, so a restart of hostd loses none.
+#[tokio::test(flavor = "multi_thread")]
+async fn crew_run_since_returns_what_a_client_missed_bounded_and_across_a_restart() {
+    let ran = terminal_run().await;
+    let (id, task, all) = (&ran.id, &ran.task, &ran.pushed);
+    let since = |seq: u64, limit: Option<u64>| {
+        let mut args = json!({"id": id, "task": task, "seq": seq});
+        if let Some(l) = limit {
+            args["limit"] = json!(l);
+        }
+        ran.client.call("crew_run_since", args)
+    };
+
+    let whole = since(0, None).await.unwrap();
+    assert_eq!(whole["events"], json!(all), "{whole}");
+    assert_eq!(whole["last_seq"], all.len());
+    assert_eq!(whole["more"], false);
+
+    let missed = since(3, None).await.unwrap();
+    assert_eq!(missed["events"], json!(&all[3..]), "{missed}");
+
+    let page = since(0, Some(2)).await.unwrap();
+    assert_eq!(page["events"], json!(&all[..2]));
+    assert_eq!(page["more"], true);
+    assert_eq!(page["last_seq"], all.len(), "the newest, not the page's");
+
+    let nothing = since(all.len() as u64, None).await.unwrap();
+    assert_eq!(nothing["events"], json!([]));
+    assert_eq!(nothing["last_seq"], all.len());
+
+    // A task this crewmate does not have is an error, never an empty history.
+    let err = ran
+        .client
+        .call("crew_run_since", json!({"id": id, "task": "nope", "seq": 0}))
+        .await;
+    assert!(err.is_err(), "{err:?}");
+
+    // The daemon restarts: the files have it.
+    ran.client.call("shutdown", json!({})).await.ok();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let again = daemon(&ran.dir).await;
+    let after = again
+        .call("crew_run_since", json!({"id": id, "task": task, "seq": 0}))
+        .await
+        .unwrap();
+    assert_eq!(after["events"], json!(all), "{after}");
+    again.call("shutdown", json!({})).await.ok();
+}
+
+// An old desktop build (it never says `push_wants`) is pushed exactly what it was before: the same `crewmate_task`
+// lines a new client gets, and neither `crew_run` nor `crew_attention`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_did_not_ask_gets_the_pushes_it_always_got() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    use_agent_bin(&terminal_agent(tmp.path()));
+    let new = daemon(&dir).await;
+    let old = HostClient::connect_dir(&dir, "test").await.unwrap();
+    let id = create_crewmate(&new, "Pat").await;
+    want(&new).await;
+    let (mut new_events, mut old_events) = (new.events(), old.events());
+    let v = new
+        .call(
+            "crewmate_task",
+            json!({"id": id, "prompt": "run the tests", "source": "test"}),
+        )
+        .await
+        .unwrap();
+    let task = v["task"]["id"].as_str().unwrap().to_string();
+    wait_task_state(&new, &id, &task, "done", HANG).await;
+    // The settle is the last thing a task pushes; whatever is still on its way came before the client saw `done`.
+    new.call("info", json!({})).await.unwrap();
+    old.call("info", json!({})).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+
+    let drain = |rx: &mut Receiver<HostEvent>| {
+        let mut out = vec![];
+        while let Ok(ev) = rx.try_recv() {
+            out.push((*ev).clone());
+        }
+        out
+    };
+    let (new_all, old_all) = (drain(&mut new_events), drain(&mut old_events));
+    assert!(
+        new_all.iter().any(|e| e["ev"] == "crew_run"),
+        "the client that asked is pushed them: {new_all:#?}"
+    );
+    assert!(
+        old_all
+            .iter()
+            .all(|e| e["ev"] != "crew_run" && e["ev"] != "crew_attention"),
+        "{old_all:#?}"
+    );
+    let tasks = |all: &[Value]| -> Vec<Value> {
+        all.iter()
+            .filter(|e| e["ev"] == "crewmate_task")
+            .cloned()
+            .collect()
+    };
+    assert!(!tasks(&old_all).is_empty(), "{old_all:#?}");
+    assert_eq!(tasks(&old_all), tasks(&new_all), "the same task pushes");
+    for e in tasks(&old_all) {
+        let mut keys: Vec<&str> = e.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["crewmate_id", "ev", "task"], "{e}");
+    }
+    crate::crew::runner::set_test_agent_bin(None);
+    new.call("shutdown", json!({})).await.ok();
+}
+
+fn bash(command: &str) -> Value {
+    json!({ "command": command })
+}
+
+// A held call is announced and resolved by request id, and the event says nothing of what the call is for (the
+// command, the paths): that content is `agent_approval`'s, which needs the `approve` scope.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_call_pushes_approval_held_and_resolved_with_no_content() {
+    let rig = rig("claude", "ask").await;
+    log_task(&rig.dir, &rig.id, "t1");
+    want(&rig.client).await;
+    let mut events = rig.client.events();
+    let (call, ev) = rig
+        .held("t1", "Bash", bash("cargo test --no-fail-fast SECRET-ARG"))
+        .await;
+    let held = run_events(&mut events, "t1", |e| kind(e) == "approval_held").await;
+    let held = held.last().unwrap();
+    assert_eq!(held["crewmate_id"], rig.id.as_str());
+    assert_eq!(held["event"]["req"], ev["req"], "{held}");
+    assert_eq!(held["event"]["tool"], "Bash");
+    assert!(held["event"]["expires_at"].as_u64().unwrap() > 0, "{held}");
+
+    rig.answer(&ev, true, None, None).await;
+    call.await.unwrap();
+    let done = run_events(&mut events, "t1", |e| kind(e) == "approval_resolved").await;
+    let resolved = done.last().unwrap();
+    assert_eq!(resolved["event"]["req"], ev["req"], "{resolved}");
+    assert_eq!(resolved["event"]["decision"], "allow");
+    assert_eq!(resolved["event"]["source"], "person");
+    assert_eq!(
+        resolved["seq"].as_u64().unwrap(),
+        held["seq"].as_u64().unwrap() + 1
+    );
+    for e in [held, resolved] {
+        let wire = e.to_string();
+        assert!(!wire.contains("SECRET-ARG") && !wire.contains("cargo test"), "{wire}");
+    }
+
+    // The same call denied.
+    let (call, ev) = rig.held("t1", "Bash", bash("rm -rf target")).await;
+    rig.answer(&ev, false, None, None).await;
+    call.await.unwrap();
+    let done = run_events(&mut events, "t1", |e| {
+        kind(e) == "approval_resolved" && e["event"]["req"] == ev["req"]
+    })
+    .await;
+    assert_eq!(done.last().unwrap()["event"]["decision"], "deny");
+}
+
+/// A phone paired with `client`'s daemon, limited to `scopes`.
+async fn phone_with(client: &HostClient, scopes: &[&str]) -> crate::mobile::tests::Phone {
+    use crate::mobile::tests::{Phone, pair_start};
+    let info = pair_start(client).await;
+    let mut phone = Phone::dial(&info).await;
+    let r = phone
+        .call("pair", json!({"code": info["code"], "name": "iPhone"}))
+        .await
+        .unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    let devices = client.call("mobile_devices", json!({})).await.unwrap();
+    client
+        .call(
+            "mobile_set_scopes",
+            json!({"node_id": devices["devices"][0]["node_id"], "scopes": scopes}),
+        )
+        .await
+        .unwrap();
+    phone
+}
+
+// The phone follows its scopes (#926): `read` is enough for the run events, and only once it asked for them; a
+// phone that may not approve never receives the held call itself (`agent_approval`), and its `approval_held` has
+// none of its content.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_phone_gets_run_events_once_it_asks_and_never_the_held_call() {
+    let rig = rig("claude", "ask").await;
+    log_task(&rig.dir, &rig.id, "t1");
+    let mut phone = phone_with(&rig.client, &["read"]).await;
+
+    // Not asked: a held call pushes it nothing of the new events.
+    let (call, ev) = rig
+        .held("t1", "Bash", bash("cargo test SECRET-ARG"))
+        .await;
+    let before = phone.pushes(500).await;
+    assert!(
+        before.iter().all(|p| p["ev"] != "crew_run"),
+        "not asked for: {before:#?}"
+    );
+    rig.answer(&ev, true, None, None).await;
+    call.await.unwrap();
+
+    let r = phone
+        .call("push_wants", json!({"caps": [CAP]}))
+        .await
+        .unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    let (call, ev) = rig.held("t1", "Bash", bash("cargo build SECRET-ARG")).await;
+    let pushed = phone
+        .pushes_until(10_000, |p| p["ev"] == "crew_run" && kind(p) == "approval_held")
+        .await;
+    let held = pushed.last().unwrap();
+    assert_eq!(held["ev"], "crew_run", "{pushed:#?}");
+    assert_eq!(held["event"]["req"], ev["req"]);
+    assert!(
+        pushed.iter().all(|p| p["ev"] != "agent_approval"),
+        "a phone that may not approve is never pushed the call: {pushed:#?}"
+    );
+    assert!(
+        !serde_json::to_string(&pushed).unwrap().contains("SECRET-ARG"),
+        "{pushed:#?}"
+    );
+    rig.answer(&ev, true, None, None).await;
+    call.await.unwrap();
+
+    // `crew_attention` is a read, too, and says only which call waits, never what it is.
+    let r = phone.call("crew_attention", json!({})).await.unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+}
+
+/// A fake omp that parks its task on a `choose` card when the prompt says "pick one", and, given an answer,
+/// works until `<dir>/release` exists.
+fn choosing_agent(dir: &Path) -> PathBuf {
+    let run = dir.join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    let choose = r#"Which?\nATLAS_ACTION: {\"kind\":\"choose\",\"question\":\"Which?\",\"options\":[\"A\",\"B\"]}"#;
+    fake_agent(
+        dir,
+        "omp",
+        &format!(
+            r#"read -r prompt
+case "$prompt" in
+  *"pick one"*) printf '%s\n' '{{"type":"agent_end","messages":[{{"role":"assistant","content":"{choose}"}}]}}' ;;
+  *) while [ ! -f "{release}" ]; do sleep 0.05; done
+     printf '%s\n' '{{"type":"agent_end","messages":[{{"role":"assistant","content":"went with it"}}]}}' ;;
+esac
+printf '%s\n' '{{"type":"prompt_result","id":"r1"}}'
+read -r _state
+printf '%s\n' '{{"type":"response","id":"g","data":{{"sessionFile":"/s.jsonl"}}}}'"#,
+            release = run.join("release").display()
+        ),
+    )
+}
+
+async fn attention(client: &HostClient) -> Vec<Value> {
+    client.call("crew_attention", json!({})).await.unwrap()["entries"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// The entries once there are `n` of them.
+async fn attention_of(client: &HostClient, n: usize) -> Vec<Value> {
+    let t0 = std::time::Instant::now();
+    loop {
+        let list = attention(client).await;
+        if list.len() == n {
+            return list;
+        }
+        assert!(t0.elapsed() < HANG, "{n} entries never listed: {list:#?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// The `count` of the next `crew_attention` push that says `n`.
+async fn attention_push(events: &mut Receiver<HostEvent>, n: u64) {
+    let got = tokio::time::timeout(HANG, async {
+        loop {
+            let ev = events.recv().await.expect("events");
+            if ev["ev"] == "crew_attention" && ev["count"] == n {
+                return;
+            }
+        }
+    })
+    .await;
+    assert!(got.is_ok(), "no crew_attention push with count {n}");
+}
+
+// Scenario H: the owner of a crew must see what waits for a person without opening each crewmate. A held call and a
+// parked card of two crewmates are listed oldest first with their age and what answering them means; an entry
+// clears the moment it is answered, and every change is pushed.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_attention_list_is_oldest_first_across_crewmates_and_clears_when_answered() {
+    let tmp = tempfile::tempdir().unwrap();
+    let omp = choosing_agent(tmp.path());
+    let rig = rig("claude", "ask").await;
+    let _engine = super::answers::Engine::omp(&omp).await;
+    log_task(&rig.dir, &rig.id, "t1");
+    want(&rig.client).await;
+    let mut events = rig.client.events();
+    assert_eq!(attention(&rig.client).await, Vec::<Value>::new());
+
+    // The older: a call of the first crewmate is held.
+    let (call, ev) = rig.held("t1", "Bash", bash("cargo test SECRET-ARG")).await;
+    let list = attention_of(&rig.client, 1).await;
+    assert_eq!(list[0]["kind"], "approval", "{list:#?}");
+    assert_eq!(list[0]["crewmate_id"], rig.id.as_str());
+    assert_eq!(list[0]["task_id"], "t1");
+    assert_eq!(list[0]["tool"], "Bash");
+    assert_eq!(
+        list[0]["answer"],
+        json!({"via": "agent_approve", "req": ev["req"], "values": ["allow", "deny"]})
+    );
+    assert!(list[0]["age_s"].is_u64(), "{}", list[0]);
+    assert!(
+        !serde_json::to_string(&list).unwrap().contains("SECRET-ARG"),
+        "an entry never carries the call: {list:#?}"
+    );
+    attention_push(&mut events, 1).await;
+
+    // The newer: another crewmate's task parks on a choice.
+    let v = rig
+        .client
+        .call(
+            "crewmate_create",
+            json!({"name": "Gerente", "role": "r", "agent": "omp", "approval": "auto",
+                   "engine": {"kind": "omp"}}),
+        )
+        .await
+        .unwrap();
+    let other = v["id"].as_str().unwrap().to_string();
+    let v = rig
+        .client
+        .call(
+            "crewmate_task",
+            json!({"id": other, "prompt": "pick one", "source": "test"}),
+        )
+        .await
+        .unwrap();
+    let card_task = v["task"]["id"].as_str().unwrap().to_string();
+    let list = attention_of(&rig.client, 2).await;
+    assert_eq!(
+        list.iter().map(|e| e["kind"].as_str().unwrap()).collect::<Vec<_>>(),
+        ["approval", "card"],
+        "the call has waited longer: {list:#?}"
+    );
+    assert!(list[0]["age_s"].as_u64() >= list[1]["age_s"].as_u64());
+    assert!(list[0]["since"].as_u64() <= list[1]["since"].as_u64());
+    assert_eq!(list[1]["crewmate_id"], other.as_str());
+    assert_eq!(list[1]["crewmate_name"], "Gerente");
+    assert_eq!(list[1]["task_id"], card_task.as_str());
+    assert_eq!(list[1]["action_kind"], "choose");
+    assert_eq!(
+        list[1]["answer"],
+        json!({"via": "crewmate_action_answer", "values": ["A", "B"]})
+    );
+    attention_push(&mut events, 2).await;
+
+    // Answered: it is gone, and the push says how many are left.
+    rig.answer(&ev, true, None, None).await;
+    call.await.unwrap();
+    attention_push(&mut events, 1).await;
+    let list = attention_of(&rig.client, 1).await;
+    assert_eq!(list[0]["kind"], "card", "{list:#?}");
+
+    rig.client
+        .call(
+            "crewmate_action_answer",
+            json!({"id": other, "task": card_task, "value": "A"}),
+        )
+        .await
+        .unwrap();
+    attention_push(&mut events, 0).await;
+    assert_eq!(attention(&rig.client).await, Vec::<Value>::new());
+
+    std::fs::write(tmp.path().join("run/release"), "").unwrap();
+    wait_task_state(&rig.client, &other, &card_task, "done", HANG).await;
+    rig.client.call("shutdown", json!({})).await.ok();
+}
+
+// A task parked on any card of the product is listed, with the values its answer takes: the list must not leave a
+// kind out because a client has not got a screen for it yet.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_card_kind_is_listed_with_what_answering_it_means() {
+    use crate::crew::store::{Task, TaskAction, TaskState};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Pat").await;
+    let hub = hub_of(&dir).await;
+    let cards: Vec<TaskAction> = vec![
+        TaskAction::ConnectGithub {
+            reason: "to clone o/r".into(),
+        },
+        TaskAction::ProvideSecret {
+            name: "API_KEY".into(),
+            label: "API key".into(),
+            reason: "r".into(),
+        },
+        TaskAction::Input {
+            label: "L".into(),
+            reason: "r".into(),
+            placeholder: None,
+        },
+        TaskAction::Choose {
+            question: "Q?".into(),
+            options: vec!["staging".into(), "production".into()],
+        },
+        TaskAction::SignInEngine {
+            engine: "omp".into(),
+        },
+        TaskAction::AddTrigger {
+            trigger: crate::crew::store::TriggerKind::Schedule {
+                cron: "0 9 * * *".into(),
+            },
+            prompt: "p".into(),
+            reason: "r".into(),
+        },
+        TaskAction::Refused {
+            reasons: vec!["r".into()],
+        },
+        TaskAction::ProveUi { reason: "r".into() },
+        TaskAction::UncertainCall {
+            reason: crate::crew::store::UNCERTAIN_REASON.into(),
+            calls: vec![],
+        },
+        TaskAction::UnattendedEngine {
+            engine: "codex".into(),
+            origin: crate::crew::policy::Origin::Automatic,
+            code: "c".into(),
+            reason: "r".into(),
+        },
+        TaskAction::Dropped {
+            trigger_id: "t".into(),
+            cap: 20,
+            dropped: 3,
+        },
+        crate::crew::budget::Stop {
+            limit: crate::crew::budget::Limit::TokensPerDay,
+            used: 2.0,
+            max: 1.0,
+            day: "2026-03-02".into(),
+        }
+        .card(),
+    ];
+    for action in cards {
+        let mut t = Task::new("test", "work");
+        t.state = TaskState::WaitingAction;
+        t.action = Some(action);
+        hub.crew.store.append_task(&id, &t).unwrap();
+    }
+    let list = attention_of(&client, 12).await;
+    let by = |k: &str| {
+        list.iter()
+            .find(|e| e["action_kind"] == k)
+            .unwrap_or_else(|| panic!("no {k}: {list:#?}"))
+            .clone()
+    };
+    let act = |values: Value| json!({"via": "crewmate_action_answer", "values": values});
+    let input = |i: &str| json!({"via": "crewmate_action_answer", "input": i});
+    assert_eq!(by("connect_github")["answer"], json!({"via": "crew_github_connect_resume"}));
+    assert_eq!(by("provide_secret")["answer"], input("secret"));
+    assert_eq!(by("input")["answer"], input("text"));
+    assert_eq!(by("choose")["answer"], act(json!(["staging", "production"])));
+    assert_eq!(by("sign_in_engine")["answer"], act(json!(["done"])));
+    assert_eq!(by("add_trigger")["answer"], act(json!(["add", "skip"])));
+    assert_eq!(by("refused")["answer"], act(json!(["retry", "override"])));
+    assert_eq!(by("prove_ui")["answer"], act(json!(["retry", "override"])));
+    assert_eq!(
+        by("uncertain_call")["answer"],
+        act(json!(["happened", "not_happened"]))
+    );
+    assert_eq!(by("unattended_engine")["answer"], act(json!(["retry"])));
+    assert_eq!(by("dropped")["answer"], act(json!(["dismiss"])));
+    // A budget stop is its own kind: the owner raises the limit or ends the task.
+    assert_eq!(by("budget")["kind"], "budget");
+    assert_eq!(by("budget")["answer"], act(json!(["raise", "stop"])));
+    for e in list.iter().filter(|e| e["action_kind"] != "budget") {
+        assert_eq!(e["kind"], "card", "{e}");
+        assert_eq!(e["crewmate_name"], "Pat");
+    }
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A failed task needs its owner until the owner moves on: the next task of that crewmate (a retry, a new ask) clears
+// it. Without that the list would only ever grow.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_task_is_listed_until_the_crewmate_gets_a_newer_one() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 3"));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "Pat").await;
+    want(&client).await;
+    let mut events = client.events();
+    let send = |prompt: &'static str| {
+        let (client, id) = (client.clone(), id.clone());
+        async move {
+            client
+                .call(
+                    "crewmate_task",
+                    json!({"id": id, "prompt": prompt, "source": "test"}),
+                )
+                .await
+                .unwrap()["task"]["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let failed = send("go").await;
+    wait_task_state(&client, &id, &failed, "failed", HANG).await;
+    let list = attention_of(&client, 1).await;
+    assert_eq!(list[0]["kind"], "failed", "{list:#?}");
+    assert_eq!(list[0]["task_id"], failed.as_str());
+    assert_eq!(list[0]["answer"], json!({"via": "crewmate_task"}));
+    attention_push(&mut events, 1).await;
+
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().done("ok").script(),
+    ));
+    let next = send("again").await;
+    wait_task_state(&client, &id, &next, "done", HANG).await;
+    attention_push(&mut events, 0).await;
+    assert_eq!(attention(&client).await, Vec::<Value>::new());
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}

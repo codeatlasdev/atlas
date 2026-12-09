@@ -13,7 +13,7 @@ use super::fixture::{
 };
 use crate::HostClient;
 
-const CLAUDE: &str = include_str!("../engine/testdata/claude.jsonl");
+pub(super) const CLAUDE: &str = include_str!("../engine/testdata/claude.jsonl");
 const CODEX: &str = include_str!("../engine/testdata/codex-from-schema.jsonl");
 const OPENCODE: &str = include_str!("../engine/testdata/opencode.jsonl");
 const OMP: &str = include_str!("../engine/testdata/omp.jsonl");
@@ -35,7 +35,7 @@ fn split(stream: &str, first_final_line: impl Fn(&str, &str) -> bool) -> (String
 }
 
 /// A fake `kind` CLI: prints the working part, waits for `<dir>/release`, prints the rest.
-fn engine_bin(dir: &Path, kind: &str, stream: &str) -> PathBuf {
+pub(super) fn engine_bin(dir: &Path, kind: &str, stream: &str) -> PathBuf {
     let (head, tail) = match kind {
         // The reply is the last assistant message: the one after the last tool result.
         "claude" => split(stream, |l, prev| {
@@ -67,7 +67,7 @@ fn engine_bin(dir: &Path, kind: &str, stream: &str) -> PathBuf {
     )
 }
 
-async fn new_crewmate(client: &HostClient, kind: &str) -> String {
+pub(super) async fn new_crewmate(client: &HostClient, kind: &str) -> String {
     let v = client
         .call(
             "crewmate_create",

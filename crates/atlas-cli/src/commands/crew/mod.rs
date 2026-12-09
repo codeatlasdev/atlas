@@ -26,8 +26,8 @@ mod isolation;
 mod layout;
 mod pair;
 mod privileged;
-#[cfg(all(test, unix))]
 mod secrets;
+#[cfg(all(test, unix))]
 mod server_sim;
 mod transfer;
 mod update;

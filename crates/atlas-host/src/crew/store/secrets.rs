@@ -123,6 +123,7 @@ pub struct Put<'a> {
 }
 
 impl<'a> Put<'a> {
+    #[cfg(test)]
     pub fn env(value: &'a str) -> Self {
         Self {
             value,

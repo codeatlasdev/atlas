@@ -156,6 +156,54 @@ const groupStatusCap = 'group_status';
 /// The `info.caps` entry of a crew server whose groups carry instructions, secrets and defaults (#805).
 const groupConfigCap = 'group_config';
 
+/// The capability a crew server reports when crewmates have budgets (`budget` and `over_budget` on a listed crewmate, the
+/// `budget` card, `crewmate_budget_raise`, #692).
+const crewBudgetCap = 'crew_budget';
+
+/// What a crewmate may spend and used today (`crewmate_list.budget`).
+class CrewmateBudget {
+  const CrewmateBudget({
+    required this.day,
+    required this.limits,
+    required this.over,
+    required this.usdReported,
+    required this.usedTokens,
+    required this.usedUsd,
+    required this.usedTasks,
+  });
+
+  /// The budget day, `YYYY-MM-DD` on the clock of the crew's budget time zone.
+  final String day;
+
+  /// The limits that bind it (`tokens_per_day`, `usd_per_day`, `wall_minutes_per_task`, `tasks_per_day`, `tz`).
+  final Map<String, dynamic> limits;
+
+  /// The daily limits that are used up.
+  final List<String> over;
+
+  /// Whether its engine records a cost in US dollars: without one `usd_per_day` never stops it.
+  final bool usdReported;
+  final int usedTokens;
+  final double usedUsd;
+  final int usedTasks;
+
+  /// A dollar limit that can never stop this crewmate.
+  bool get usdLimitIsInert => limits['usd_per_day'] != null && !usdReported;
+
+  factory CrewmateBudget.fromJson(Map<String, dynamic> j) {
+    final used = (j['used'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return CrewmateBudget(
+      day: j['day'] as String? ?? '',
+      limits: (j['limits'] as Map?)?.cast<String, dynamic>() ?? const {},
+      over: [for (final o in (j['over'] as List?) ?? const []) o as String],
+      usdReported: j['usd_reported'] as bool? ?? false,
+      usedTokens: (used['tokens'] as num?)?.toInt() ?? 0,
+      usedUsd: (used['usd'] as num?)?.toDouble() ?? 0,
+      usedTasks: (used['tasks'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 /// The capability a crew server reports when an automation can carry limits (`cooldown_s`, ...) and routines are
 /// schedule automations (#690).
 const startGateCap = 'start_gate';
@@ -171,6 +219,8 @@ class CrewmateEntry {
     this.status = 'active',
     this.approvalSupported = true,
     this.unattendedEngine = false,
+    this.overBudget = false,
+    this.budget,
     this.runningTask,
     this.queued = 0,
     this.last,
@@ -235,6 +285,12 @@ class CrewmateEntry {
   /// Its engine cannot ask and the crew lets tasks that are not the owner's run on it anyway
   /// (`allow_unattended_engines`): a warning is shown.
   final bool unattendedEngine;
+
+  /// A daily limit of its budget is used up: new tasks wait on a card (#692).
+  final bool overBudget;
+
+  /// Its budget and what it used today; null while nothing limits it.
+  final CrewmateBudget? budget;
   final CrewmateRunningTask? runningTask;
   final int queued;
   final CrewmateLast? last;
@@ -260,6 +316,10 @@ class CrewmateEntry {
     status: j['status'] as String? ?? 'active',
     approvalSupported: j['approval_supported'] as bool? ?? true,
     unattendedEngine: j['unattended_engine'] as bool? ?? false,
+    overBudget: j['over_budget'] as bool? ?? false,
+    budget: j['budget'] == null
+        ? null
+        : CrewmateBudget.fromJson((j['budget'] as Map).cast<String, dynamic>()),
     runningTask: j['running_task'] == null
         ? null
         : CrewmateRunningTask.fromJson((j['running_task'] as Map).cast()),

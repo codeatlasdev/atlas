@@ -602,6 +602,9 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewmateActionAnswer { .. }
         | C::CrewmateActionAnswerVoice { .. }
         | C::CrewGithubConnectResume {} => Scope::Act,
+        // "Raise for today" is the card's answer without the card: the same grant a card answer needs. Setting the
+        // limits is the owner's, on the computer (`crew_policy_set`).
+        C::CrewmateBudgetRaise { .. } => Scope::Act,
         C::CrewPause {} | C::CrewResume {} => Scope::Act,
         C::CrewSettingsGet {} => Scope::Read,
         // Rules are read on a phone and written on the owner's computer: a phone that could write policy could lift

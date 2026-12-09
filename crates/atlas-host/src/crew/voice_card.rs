@@ -174,6 +174,7 @@ pub(crate) fn answer_action(
         choice.clone(),
         vec![],
         None,
+        origin,
     )?;
     hub.crew.audit.record(
         Some(id),

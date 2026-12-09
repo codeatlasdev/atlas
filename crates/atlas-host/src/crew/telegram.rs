@@ -426,6 +426,7 @@ impl TelegramBridge {
                     .collect::<Vec<_>>()
                     .join("\n")
             ),
+            CardBody::Text(text) => text.to_string(),
             CardBody::Unattended { engine } => t_in!(
                 lang,
                 "crew_telegram_card_unattended",
@@ -444,6 +445,13 @@ impl TelegramBridge {
             ],
             CardButtons::RetryOnly => vec![
                 json!({"text": t_in!(lang, "common_action_retry"), "callback_data": format!("r:{task_id}:u")}),
+            ],
+            CardButtons::BudgetTask => vec![
+                json!({"text": t_in!(lang, "crew_telegram_button_budget_raise"), "callback_data": format!("b:{task_id}:r")}),
+                json!({"text": t_in!(lang, "crew_telegram_button_budget_stop"), "callback_data": format!("b:{task_id}:s")}),
+            ],
+            CardButtons::BudgetCrewmate => vec![
+                json!({"text": t_in!(lang, "crew_telegram_button_budget_raise"), "callback_data": format!("c:{crewmate_id}:r")}),
             ],
         }]});
         let base = self.api_base.clone();
@@ -587,6 +595,12 @@ impl TelegramBridge {
                 .await;
             return;
         }
+        // Format: "b:{task}:{r|s}" and "c:{crewmate}:r", the answers to a budget notice: raise for today, stop the task.
+        if parts.len() == 3 && matches!(parts[0], "b" | "c") {
+            self.answer_budget(chat_id, msg_id, parts[0], parts[1], parts[2])
+                .await;
+            return;
+        }
         if matches!(parts.len(), 3 | 4) && parts[0] == "a" {
             let req = parts[1];
             let allow = parts[2] == "1";
@@ -664,6 +678,69 @@ impl TelegramBridge {
             .hub()
             .is_some_and(|hub| hub.crew.answer_action(task_id, answer.to_string()));
         let text = tap_text(self.lang(), tap, delivered);
+        let token = self.config.lock().token.clone();
+        if token.is_empty() {
+            return;
+        }
+        let url = api_url(&self.api_base, &token, "editMessageText");
+        let body = json!({"chat_id": chat_id, "message_id": msg_id, "text": text});
+        if let Some(client) = crate::crew::push::HTTP.as_ref() {
+            let _ = client.post(&url).json(&body).send().await;
+        }
+    }
+
+    /// A tap on a budget notice. A raise and a stop go through the same code as the app's card (`crewmate_action_answer`
+    /// and `budget::raise`) with this chat as the actor, so the audit names who raised; then the message says what
+    /// happened, or that nothing waits on the budget any more.
+    async fn answer_budget(&self, chat_id: i64, msg_id: i64, kind: &str, id: &str, tap: &str) {
+        let origin = format!("telegram:{chat_id}");
+        let done = match self.hub() {
+            // Only a linked chat may spend or stop the crew's work.
+            Some(hub) if self.is_linked(chat_id) => {
+                let actor = crate::crew::actor::Actor::from_origin(&origin);
+                if kind == "c" {
+                    !crate::crew::budget::raise(
+                        &hub,
+                        id,
+                        crate::crew::budget::now(),
+                        &actor,
+                        &origin,
+                    )
+                    .is_empty()
+                } else {
+                    let owner = hub
+                        .crew
+                        .store
+                        .list_crewmates()
+                        .into_iter()
+                        .find(|c| hub.crew.store.task(&c.id, id).is_some());
+                    let value = if tap == "r" {
+                        crate::crew::budget::RAISE
+                    } else {
+                        crate::crew::budget::STOP
+                    };
+                    owner.is_some_and(|c| {
+                        crate::crew::handlers::tasks::action_answer(
+                            &hub,
+                            c.id,
+                            id.to_string(),
+                            value.to_string(),
+                            vec![],
+                            None,
+                            &origin,
+                        )
+                        .is_ok()
+                    })
+                }
+            }
+            _ => false,
+        };
+        let lang = self.lang();
+        let text = match (done, tap) {
+            (false, _) => t_in!(lang, "crew_telegram_budget_gone"),
+            (true, "r") => t_in!(lang, "crew_telegram_budget_raised"),
+            (true, _) => t_in!(lang, "crew_telegram_budget_stopped"),
+        };
         let token = self.config.lock().token.clone();
         if token.is_empty() {
             return;
@@ -1202,6 +1279,8 @@ pub(crate) enum CardBody<'a> {
     Reasons(&'a [String]),
     /// A task that did not start because its engine cannot ask and it is not the owner's.
     Unattended { engine: &'a str },
+    /// A text that is already worded: the budget notice (`notify::text`).
+    Text(&'a str),
 }
 
 /// The buttons under a card: the guards' cards offer Override and Retry; a task waiting for the crew's opt-in only
@@ -1210,6 +1289,11 @@ pub(crate) enum CardBody<'a> {
 pub(crate) enum CardButtons {
     OverrideRetry,
     RetryOnly,
+    /// A task parked on a budget card: Raise for today (`b:<task>:r`) and Stop (`b:<task>:s`).
+    BudgetTask,
+    /// A crewmate at a budget limit with no task parked (a skipped start, a turn that used the limit up): Raise for
+    /// today only (`c:<crewmate>:r`).
+    BudgetCrewmate,
 }
 
 /// What the card message of a refused task becomes after a tap: the answer taken, or that nothing waits.
@@ -1648,6 +1732,61 @@ mod tests {
                 super::refusal_text(lang, false, false),
                 "{lang}"
             );
+        }
+    }
+
+    fn uuid_like() -> String {
+        "x".repeat(36)
+    }
+
+    // The budget notice carries its answers in the server language: Raise for today, and Stop when a task is parked.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_budget_notice_has_raise_and_stop_buttons_in_the_server_language() {
+        for (lang, raise, stop) in [
+            ("en", "Raise for today", "Stop task"),
+            ("pt-BR", "Aumentar por hoje", "Interromper tarefa"),
+        ] {
+            let (b, api, _tmp) = bridge_speaking(lang).await;
+            b.send_card(
+                "Ana",
+                "crewmate-id",
+                "t1",
+                super::CardBody::Text("Ana reached its limit"),
+                super::CardButtons::BudgetTask,
+            );
+            let (_, body) = telegram_call(&api).await;
+            assert_eq!(body["text"], "Ana reached its limit");
+            let row = body["reply_markup"]["inline_keyboard"][0]
+                .as_array()
+                .unwrap();
+            assert_eq!(row.len(), 2, "{lang}: {row:?}");
+            assert_eq!(
+                (row[0]["text"].as_str(), row[0]["callback_data"].as_str()),
+                (Some(raise), Some("b:t1:r")),
+                "{lang}"
+            );
+            assert_eq!(
+                (row[1]["text"].as_str(), row[1]["callback_data"].as_str()),
+                (Some(stop), Some("b:t1:s")),
+                "{lang}"
+            );
+            // With no task parked only the raise is offered, by crewmate.
+            let (b, api, _tmp) = bridge_speaking(lang).await;
+            b.send_card(
+                "Ana",
+                "crewmate-id",
+                "",
+                super::CardBody::Text("x"),
+                super::CardButtons::BudgetCrewmate,
+            );
+            let (_, body) = telegram_call(&api).await;
+            let row = body["reply_markup"]["inline_keyboard"][0]
+                .as_array()
+                .unwrap();
+            assert_eq!(row.len(), 1);
+            assert_eq!(row[0]["callback_data"], "c:crewmate-id:r");
+            // Telegram refuses callback data past 64 bytes: a task id is a UUID.
+            assert!(format!("b:{}:r", uuid_like()).len() <= 64);
         }
     }
 

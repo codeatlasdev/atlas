@@ -1,0 +1,15 @@
+{
+	"mobile_crew_budget_detail_tasks": "Detail of the budget card for tasks per day",
+	"mobile_crew_budget_detail_tokens": "Detail of the budget card for tokens",
+	"mobile_crew_budget_detail_usd": "Detail of the budget card for cost in US dollars",
+	"mobile_crew_budget_over": "Tag on a crewmate that used up a daily limit",
+	"mobile_crew_budget_over_hint": "Hint on the crewmate screen when a daily limit is used up",
+	"mobile_crew_budget_raise": "Button of the budget card that gives the limit one more allowance for the day",
+	"mobile_crew_budget_stop": "Button of the budget card that ends the task",
+	"mobile_crew_budget_task_stopped": "Note on a task the owner stopped on its budget card",
+	"mobile_crew_budget_task_wall_time": "Text of a task that failed at its wall-time limit. i18n-allow pt-zero: a wall limit is at least 1 minute (budget::Limits::check)",
+	"mobile_crew_budget_title_tasks": "Title of the budget card (tasks per day)",
+	"mobile_crew_budget_title_tokens": "Title of the budget card (token limit)",
+	"mobile_crew_budget_title_usd": "Title of the budget card (cost limit)",
+	"mobile_crew_budget_usd_not_reported": "Warning on a crewmate whose engine reports no cost but has a dollar limit"
+}

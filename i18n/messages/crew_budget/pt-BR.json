@@ -1,0 +1,49 @@
+{
+	"crew_budget_card_detail_tasks": "Tarefas iniciadas hoje: {used} de {max}. Nada roda até você aumentar o limite de hoje ou interromper a tarefa.",
+	"crew_budget_card_detail_tokens": "{used} de {max} tokens hoje. Nada roda até você aumentar o limite de hoje ou interromper a tarefa.",
+	"crew_budget_card_detail_usd": "{used} de {max} hoje. Nada roda até você aumentar o limite de hoje ou interromper a tarefa.",
+	"crew_budget_card_raise": "Aumentar por hoje",
+	"crew_budget_card_stop": "Interromper tarefa",
+	"crew_budget_card_title_tasks": "{crewmateName} iniciou todas as tarefas que pode iniciar hoje",
+	"crew_budget_card_title_tokens": "{crewmateName} usou os tokens de hoje",
+	"crew_budget_card_title_usd": "{crewmateName} usou o orçamento em dólares de hoje",
+	"crew_budget_over": "Acima do orçamento",
+	"crew_budget_row_over": "Um limite diário foi usado: as tarefas novas esperam por você.",
+	"crew_budget_row_tasks": "Tarefas iniciadas: {used} de {max}",
+	"crew_budget_row_title": "Orçamento de hoje",
+	"crew_budget_row_tokens": "Tokens: {used} de {max}",
+	"crew_budget_row_usd": "Custo: {used} de {max}",
+	"crew_budget_row_wall": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "Até {minutes} minuto por tarefa",
+				"minutesPlural=*": "Até {minutes} minutos por tarefa"
+			}
+		}
+	],
+	"crew_budget_task_stopped": "Interrompida no cartão de orçamento.",
+	"crew_budget_task_wall_time": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "Interrompida: esta tarefa rodou até o limite de {minutes} minuto.",
+				"minutesPlural=*": "Interrompida: esta tarefa rodou até o limite de {minutes} minutos."
+			}
+		}
+	],
+	"crew_budget_usd_engines": "Limites em dólar contam o custo que estes engines informam: {engines}. Os outros engines e os agentes de terminal não registram custo, então um limite em dólar nunca os interrompe.",
+	"crew_budget_usd_not_reported": "Este crewmate não registra custo, então o limite em dólar nunca o interrompe."
+}

@@ -149,6 +149,7 @@ const QUICK: &[&str] = &[
     "crewmate_action_answer_voice",
     "crewmate_answer",
     "crewmate_archive",
+    "crewmate_budget_raise",
     "crewmate_attachment",
     "crewmate_attachment_put",
     "crewmate_audit",

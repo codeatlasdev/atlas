@@ -162,7 +162,7 @@
 				{:else if activeSection === "audit"}
 					<AuditSection {crewmate} {settings} />
 				{:else}
-					<UsageSection {settings} />
+					<UsageSection {crewmate} {settings} />
 				{/if}
 			</div>
 		</div>

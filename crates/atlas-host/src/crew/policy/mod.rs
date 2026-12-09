@@ -296,6 +296,23 @@ impl PolicyStore {
         }
     }
 
+    /// What may be spent: the `budget` section of the crew's file and of the crewmate's, the narrower of each field
+    /// (`crew::budget`). A file that is missing, has no section or cannot be read limits nothing (`crew_policy_get`
+    /// reports the error, and calls wait for the owner under `policy.unreadable`).
+    pub(crate) fn budget(&self, crewmate_id: &str) -> crate::crew::budget::Limits {
+        let section = |scope: Scope| match self.load(&scope) {
+            Loaded::Ok(f) => f.budget.map(|b| *b).unwrap_or_default(),
+            Loaded::Missing | Loaded::Unreadable(_) => Default::default(),
+        };
+        let crew = section(Scope::Crew);
+        // A crewmate id is checked like the verdict does: it names a file.
+        if crate::crew::store::groups::valid_id(crewmate_id) {
+            crew.tightest(&section(Scope::Crewmate(crewmate_id.to_string())))
+        } else {
+            crew
+        }
+    }
+
     /// Whether the crew's file lets tasks that are not the owner's run on an engine that cannot ask
     /// (`allow_unattended_engines`). A file that cannot be read says no: the refusal is the closed side.
     pub(crate) fn allow_unattended_engines(&self) -> bool {

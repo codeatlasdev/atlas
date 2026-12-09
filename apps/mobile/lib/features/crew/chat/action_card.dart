@@ -19,6 +19,7 @@ import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/chat/action/action_parts.dart';
 import 'package:atlas_mobile/features/crew/chat/action/choose_action.dart';
 import 'package:atlas_mobile/features/crew/command_id.dart';
+import 'package:atlas_mobile/features/crew/crew_budget.dart';
 import 'package:atlas_mobile/features/crew/chat/action/engine_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/github_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/retry_action.dart';
@@ -331,6 +332,7 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         ],
       ),
       'unattended_engine' => _unattended(action, busy),
+      'budget' => _budget(action, busy),
       // An automatic start was dropped: nothing to decide, the owner reads it and dismisses it.
       'dropped' => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,6 +405,40 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
         : null,
     buttons: _buttons('Submit', busy ? null : _submitText),
   );
+
+  /// A daily limit is used up: raise it for today and the task goes on, or stop the task.
+  Widget _budget(TaskAction action, bool busy) {
+    final l = context.l10n;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ActionTitle(budgetTitle(l, action.limit)),
+        const SizedBox(height: Space.xs),
+        Text(
+          budgetDetail(l, locale, action),
+          style: Theme.of(context).textTheme.bodySmall!
+              .copyWith(color: AtlasColors.of(context).muted),
+        ),
+        const SizedBox(height: Space.md),
+        // Two labels that can be long in another language: they wrap to a second line instead of overflowing.
+        Wrap(
+          spacing: Space.sm,
+          runSpacing: Space.sm,
+          children: [
+            WarnPillButton(
+              label: l.mobile_crew_budget_raise,
+              onPressed: busy ? null : () => _submit('raise'),
+            ),
+            OutlinePillButton(
+              label: l.mobile_crew_budget_stop,
+              onPressed: busy ? null : () => _submit('stop'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 
   /// The task did not start: its engine cannot ask and it is not the owner's. Retry once the crew policy allows it.
   Widget _unattended(TaskAction action, bool busy) {

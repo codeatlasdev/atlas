@@ -20,6 +20,7 @@ use serde_json::Value;
 use crate::crew::spawn::layout::Isolated;
 use crate::crew::store::EngineConfig;
 
+#[cfg_attr(not(unix), allow(dead_code))]
 /// The hook file codex reads next to `config.toml`: present, hostd's, and with nothing in it.
 const HOOKS_JSON: &str = "{\"hooks\":{}}\n";
 
@@ -38,11 +39,13 @@ pub(crate) fn env_for(kind: &str, iso: &Isolated) -> Option<(&'static str, Strin
         .then(|| ("CODEX_HOME", home.to_string_lossy().into_owned()))
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 /// A TOML basic string.
 fn toml_str(s: &str) -> String {
     Value::String(s.to_string()).to_string()
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 /// What hostd puts in `config.toml`: how the run is allowed to go (codex never asks itself, and its own sandbox is
 /// off: hostd's gate decides each call and the crewmate's Linux user, cgroup and firewall are the sandbox, as
 /// they were for the config the crewmate wrote itself), the crewmate's model and base URL, nothing else. Everything
@@ -111,6 +114,7 @@ pub(crate) fn ensure(dir: &Path, engine: &EngineConfig) -> bool {
     render(dir, engine).is_ok() && sealed(dir)
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 /// [`sealed`] over `stat`, which answers `(is_dir, is_file, uid, mode)` for a path: pure, so every way a seal is
 /// broken is a test.
 fn sealed_for(

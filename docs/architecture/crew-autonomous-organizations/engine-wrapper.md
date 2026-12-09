@@ -22,7 +22,7 @@ Design note for [#713](https://github.com/codeatlasdev/atlas/issues/713) (R16, [
 
 ## How this was measured
 
-Nothing below is from documentation alone unless it says so. codex-cli 0.172.0 and opencode 2.0.16 (macOS arm64, 2026-12-09) were driven against fake model servers that script the tool calls (a Responses API server for codex, a chat-completions server for opencode), so the exact calls and their order were fixed and no model decided anything. Each hook was a small script writing what it received to a log. The scratch harness is not in the repository; the same experiments become the tests of the implementation (Acceptance).
+Nothing below is from documentation alone unless it says so. codex-cli 0.172.0 and opencode 2.0.16 (macOS arm64, 2026-12-09) were driven against fake model servers that script the tool calls (a Responses API server for codex, a chat-completions server for opencode), so the exact calls and their order were fixed and no model decided anything. Each hook was a small script writing what it received to a log. The scratch scripts are not in the repository; the same experiments become the tests of the implementation (Acceptance).
 
 ### codex 0.172.0
 

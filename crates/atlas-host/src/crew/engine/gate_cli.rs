@@ -180,6 +180,8 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    type Reply = Result<(u16, String), String>;
+
     const PANE: &str = "crew:3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b:t1";
 
     fn env(k: &str) -> Option<String> {
@@ -250,7 +252,7 @@ mod tests {
     #[test]
     fn everything_that_is_not_an_explicit_allow_blocks_with_a_reason() {
         let ok = |s: &str| Ok((200, s.to_string()));
-        let cases: Vec<(Result<(u16, String), String>, &str)> = vec![
+        let cases: Vec<(Reply, &str)> = vec![
             (
                 ok(r#"{"decision":"deny","message":"policy rule x: no"}"#),
                 "policy rule x: no",

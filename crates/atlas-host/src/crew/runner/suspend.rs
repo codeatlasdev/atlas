@@ -550,7 +550,7 @@ fn answered(
         by: a.by.clone(),
         comment,
         rule: rule.clone(),
-        at: now_s(),
+        at: hub.crew.approvals.now(),
     };
     audit_decision(
         hub,
@@ -704,7 +704,7 @@ fn expire(hub: &Arc<Hub>, crewmate_id: &str, task: &Task, prompt: &Prompt) {
         by: String::new(),
         comment: None,
         rule: card.rule_id().map(str::to_string),
-        at: now_s(),
+        at: hub.crew.approvals.now(),
     };
     audit_decision(hub, crewmate_id, task, &card, &d, None);
     hub.agents.finish(prompt, &None);

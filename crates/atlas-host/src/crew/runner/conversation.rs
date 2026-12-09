@@ -151,6 +151,14 @@ pub(super) async fn run_one_conversational(
         triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return;
     }
+    // A task a restart cut short while it waited for a delegated task goes straight back to waiting for it: its first
+    // turn already delegated, and another would not know that.
+    if task.resumed && super::delegated::waiting_child(hub, &crewmate.id, &task.id).is_some() {
+        finish_turn(&turn, &mut task, None, &mut slot).await;
+        drop(slot);
+        triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return;
+    }
     let continues_session = task.resumed
         && hub
             .crew
@@ -177,7 +185,7 @@ pub(super) async fn run_one_conversational(
                     park_task(hub, crewmate, &mut task, action.clone());
                     answer_action_turn(&turn, &mut task, &action).await;
                 }
-                _ => settle_reply(&turn, &mut task, reply, usage, &env).await,
+                _ => finish_turn(&turn, &mut task, Some((reply, usage, env)), &mut slot).await,
             }
         }
         Err(e) => finish_task(hub, crewmate, &mut task, Err(e), vec![]),
@@ -347,6 +355,8 @@ impl Turn<'_> {
                 crate::crew::budget::audit_reached(hub, &crewmate.id, &task_id, &stop, false);
                 crate::crew::budget::announce(hub, crewmate, &task_id, &stop, now);
             }
+            // A delegated task also spends from its carve and from the day of the crewmate that delegated it.
+            crate::crew::delegation::carve::spent(hub, task, u);
             if let Err(e) = hub
                 .crew
                 .store
@@ -385,20 +395,77 @@ async fn answer_action_turn(
             }
             // The env is read again: it may include secrets written while waiting. The answer starts an agent
             // again, so it needs a slot again (the wait for the person held none).
-            let Some(_slot) = super::slots::take(hub, crewmate, task).await else {
+            let Some(slot) = super::slots::take(hub, crewmate, task).await else {
                 finish_unanswered(hub, crewmate, task);
                 return;
             };
+            let mut slot = Some(slot);
             // A wait for a slot showed "server busy" meanwhile.
             if task.state != TaskState::Running {
                 running_again(hub, crewmate, task);
             }
             match turn.run(task, &follow_up).await {
-                Ok((reply2, usage2, env2)) => settle_reply(turn, task, reply2, usage2, &env2).await,
+                Ok(reply2) => finish_turn(turn, task, Some(reply2), &mut slot).await,
                 Err(e) => finish_task(hub, crewmate, task, Err(e), vec![]),
             }
         }
         None => finish_unanswered(hub, crewmate, task),
+    }
+}
+
+/// One turn's reply: the text, the usage the engine reported, and the env the turn ran with.
+type Reply = (
+    String,
+    Option<crate::crew::store::UsageRecord>,
+    BTreeMap<String, String>,
+);
+
+/// A turn's reply ends the task, unless the turn delegated with `wait` (`crew::delegation`): then the task waits for the
+/// delegated one to end, with its slot given back, and takes a second turn whose prompt carries the outcome and the
+/// child's reply. It does so as often as it delegates and waits again. `reply` is `None` for a task a restart cut short
+/// while it waited: it goes straight back to waiting.
+async fn finish_turn(
+    turn: &Turn<'_>,
+    task: &mut Task,
+    mut reply: Option<Reply>,
+    slot: &mut Option<super::slots::Slot>,
+) {
+    let (hub, crewmate) = (turn.hub, turn.crewmate);
+    loop {
+        let Some(child) = super::delegated::waiting_child(hub, &crewmate.id, &task.id) else {
+            match reply {
+                Some((text, usage, env)) => settle_reply(turn, task, text, usage, &env).await,
+                None => finish_task(
+                    hub,
+                    crewmate,
+                    task,
+                    Err("the task ended with nothing to report".into()),
+                    vec![],
+                ),
+            }
+            return;
+        };
+        // Waiting for another agent holds no slot: the child may need the one this agent had.
+        drop(slot.take());
+        let Some(follow_up) = super::delegated::wait(hub, crewmate, task, &child).await else {
+            return;
+        };
+        // The second turn is one more turn of this crewmate: its daily budget is asked again first.
+        if !super::budget::before_turn(hub, crewmate, task).await {
+            return;
+        }
+        let Some(s) = super::slots::take(hub, crewmate, task).await else {
+            finish_unanswered(hub, crewmate, task);
+            return;
+        };
+        *slot = Some(s);
+        match turn.run(task, &follow_up).await {
+            Ok(r) => reply = Some(r),
+            Err(e) => {
+                finish_task(hub, crewmate, task, Err(e), vec![]);
+                return;
+            }
+        }
     }
 }
 

@@ -124,6 +124,11 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `over_budget` on a listed crewmate, the `budget` card (`waiting_task.action.kind`) answered `raise` or `stop`,
         // `crewmate_budget_raise`, `error_code` on a task, `budget_reached` and `budget_raised` in the audit (#692).
         v.push("crew_budget");
+        // Delegation through hostd (#694): the `delegation` section of the crew policy (`crew_policy_get`, `crew_policy_set`),
+        // the `delegation` card (`waiting_task.action.kind`) answered `allow` or `deny`, `run.parent`, `run.depth` and
+        // `run.waiting_on` (`kind: "child"`) on a task with `source: "delegation"`, `usd` in `run.budget`, and `delegation`,
+        // `delegation_refused` and `delegation_decided` in the audit.
+        v.push("crew_delegation");
     }
     v
 }
@@ -1109,6 +1114,12 @@ pub enum HostCmd {
         /// it. `crew_policy_get` replies with it as `budget` (`{}` when the file has none).
         #[serde(default)]
         budget: Option<serde_json::Value>,
+        /// Who may delegate to whom (cap `crew_delegation`; the crew's file only, `hostd.invalid_argument` for another scope):
+        /// `{rules: [{id, from, to, effect, reason?}], max_per_hour?}`, `from` and `to` crewmate ids or `*`, `effect` `allow`,
+        /// `hold` or `deny`, see `crew::delegation`. Left out, it stays as it is, `{}` removes it (every delegation is then
+        /// held for the owner). `crew_policy_get` replies with it as `delegation` (`{}` when the file has none).
+        #[serde(default)]
+        delegation: Option<serde_json::Value>,
         #[serde(default)]
         allow_unattended_engines: Option<bool>,
         /// How long "allow for this task" lasts, in minutes (1 to 1440; the crew's file only). Left out, the file keeps

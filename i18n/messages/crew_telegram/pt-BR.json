@@ -88,6 +88,7 @@
 	"crew_telegram_parked_add_trigger": "{name} propõe uma automação: {reason}\n\nAdicione ou dispense no app do Atlas.",
 	"crew_telegram_parked_choose": "{name} precisa de uma escolha: {question}\n\n{options}\n\nResponda no app do Atlas.",
 	"crew_telegram_parked_connect_github": "{name} precisa do GitHub conectado: {reason}\n\nConecte no app do Atlas.",
+	"crew_telegram_parked_delegation": "{from} pediu algo para {name} e a política de delegação deixou para você decidir. Permita ou negue no Atlas:\n> {objective}",
 	"crew_telegram_parked_dropped": "{name}: a fila está cheia, então as execuções automáticas de {trigger} são descartadas.\n\nVeja no app do Atlas.",
 	"crew_telegram_parked_input": "{name} precisa de uma resposta: {label}\n\n{reason}\n\nResponda no app do Atlas.",
 	"crew_telegram_parked_secret": "{name} precisa do segredo {label}: {reason}\n\nDefina no app do Atlas.",

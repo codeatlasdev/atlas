@@ -1,7 +1,7 @@
 //! The one gate in front of every automatic start (#690, W1).
 //!
 //! Every source that starts a task by itself (a schedule, an interval, a webhook, a GitHub event, a watched file,
-//! a service, a crewmate chain; delegation later) describes what happened as an [`Event`] and hands it to
+//! a service, a crewmate chain; a delegation has [`gate_delegation`]) and hands it to
 //! [`gate`]. Nothing else enqueues a trigger's task, so a limit set on a trigger holds for whichever source fires
 //! it, and what is checked once is checked for all. In order:
 //!
@@ -239,6 +239,75 @@ pub(crate) fn gate(
     verdict
 }
 
+/// The gate for a delegation (`crew::delegation`, #694): `task` is the child, made by the delegating crewmate's route
+/// (source `delegation`, its run record, its prompt) and either `queued` or the owner's card (`waiting_action` with a
+/// [`TaskAction::Delegation`]). It has no trigger, so there is no dedupe key, cooldown or hourly count of a trigger (the
+/// delegation's own rate is checked by the route); what holds for every start holds here: the server, group and crewmate
+/// holds (`CrewHub::may_start`), the recipient's daily budget and its queue cap, one at a time with the other starts.
+/// A card is stored and the owner told; it takes no queue place and spends nothing until the owner allows it.
+pub(crate) fn gate_delegation(
+    hub: &Arc<Hub>,
+    crewmate_id: &str,
+    now_s: u64,
+    mut task: Task,
+) -> Result<(), crate::crew::delegation::Refusal> {
+    use crate::crew::delegation::Refusal;
+    if let Err(hold) = hub.crew.may_start(crewmate_id) {
+        return Err(Refusal::Unavailable(format!(
+            "delegate: that crewmate takes no work now ({hold:?}). Try later, or ask another crewmate."
+        )));
+    }
+    let _one = ONE_AT_A_TIME.lock();
+    let store = &hub.crew.store;
+    let crewmate = store
+        .load_crewmate(crewmate_id)
+        .map_err(|_| Refusal::Recipient(format!("delegate: crewmate {crewmate_id} is gone")))?;
+    let card = matches!(task.action, Some(TaskAction::Delegation { .. }));
+    if !card {
+        if let Some(stop) = crate::crew::budget::exhausted(hub, crewmate_id, now_s, None) {
+            return Err(Refusal::Budget {
+                who: "recipient",
+                limit: stop.limit.name().to_string(),
+            });
+        }
+        let cap = store.crewmate_limits(crewmate_id).queue_cap();
+        let queued = hub.crew.runners.queue_len(crewmate_id);
+        if queued >= cap {
+            hub.crew.audit.record(
+                Some(crewmate_id),
+                "task_dropped",
+                json!({"source": "delegation", "cap": cap, "queued": queued}),
+            );
+            return Err(Refusal::QueueFull { cap });
+        }
+    }
+    task.ts = now_s;
+    if let Err(e) = store.append_task(crewmate_id, &task) {
+        // i18n-ignore: log
+        eprintln!(
+            "atlas crew: crewmate {crewmate_id} task {}: a delegation cannot be stored: {e}",
+            task.id
+        );
+        return Err(Refusal::Unavailable(format!(
+            "delegate: the task cannot be stored ({e})"
+        )));
+    }
+    if card {
+        // The owner is told through the one notification path, like any parked card.
+        if let Some(action) = &task.action {
+            crate::crew::notify::notify(
+                hub,
+                crate::crew::notify::Report::parked(crewmate_id, &crewmate.name, &task, action),
+            );
+        }
+        hub.broadcast(events::task(crewmate_id, Some(&task)));
+    } else {
+        crate::crew::runner::enqueue(hub, store, &crewmate, task);
+        hub.broadcast(events::task(crewmate_id, None));
+    }
+    Ok(())
+}
+
 /// Count a skipped occurrence of a clock that the missed-run policy let go: `trigger_skipped {reason: "missed"}`, and
 /// the occurrence is handled. `count` is how many came due and were not run.
 pub(crate) fn skip_missed(
@@ -376,7 +445,23 @@ fn start(
             wrapped
         }
     };
-    task.prompt = super::render_prompt(&trigger.prompt, &text);
+    task.prompt = match &event.parent {
+        // A chain trigger also reads what the finished task said (`{{result}}`, quoted as an agent's text) and its id.
+        Some(p) => {
+            let from = hub
+                .crew
+                .store
+                .load_crewmate(p.crewmate)
+                .map_or_else(|_| p.crewmate.to_string(), |c| c.name);
+            super::render_chain_prompt(
+                &trigger.prompt,
+                &text,
+                &crate::crew::delegation::text::clean_name(&from),
+                p.task,
+            )
+        }
+        None => super::render_prompt(&trigger.prompt, &text),
+    };
     task.trigger_id = Some(trigger_id.to_string());
     task.origin = event.origin.clone();
     task.started_by = Some(match (&event.parent, event.trust) {

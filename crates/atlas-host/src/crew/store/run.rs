@@ -10,7 +10,7 @@ use super::Task;
 /// A task's lineage and state of mind. `Default` is the empty record.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Run {
-    /// The task this one was derived from (a chain trigger today, a delegation later).
+    /// The task this one was derived from: a chain trigger or a delegation (`crew::delegation`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<RunParent>,
     /// How many derivations lie between this task and the one a person or an event started: 0 for that one.
@@ -24,7 +24,8 @@ pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_on: Option<WaitingOn>,
     /// What the task may spend. `wall_minutes` is enforced (the stricter of it and the crew's `wall_minutes_per_task`,
-    /// `crew::budget`); `tokens` is where W2's carve of a parent's budget will be kept, and nothing enforces it yet.
+    /// `crew::budget`); a delegated task's `tokens` and `usd` are its carve of the parent's day (`crew::delegation`),
+    /// checked before each further turn and charged to the parent's day as the task spends it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<Budget>,
 }
@@ -101,6 +102,9 @@ pub enum WaitKind {
     Approval,
     /// The agent asked a question (`ask_user`) and waits for `crewmate_answer`.
     Input,
+    /// The task delegated work with `wait` and takes its next turn when that task ends (`ref` is the child's task id).
+    /// Unlike the others it is hostd's own record, not the agent process's: the child exists on its own, so it survives
+    /// a restart (`runner::recover`).
     Child,
     Budget,
 }
@@ -127,6 +131,14 @@ impl WaitingOn {
             reference: limit.to_string(),
         }
     }
+
+    /// Waiting for the delegated task `task_id` to end (`crew::delegation`).
+    pub fn child(task_id: &str) -> WaitingOn {
+        WaitingOn {
+            kind: WaitKind::Child,
+            reference: task_id.to_string(),
+        }
+    }
 }
 
 /// What a run may spend. A field left out is no limit on that.
@@ -136,6 +148,9 @@ pub struct Budget {
     pub tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wall_minutes: Option<u32>,
+    /// US dollars, for the engines that report a cost (`crew::budget::reports_usd`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usd: Option<f64>,
 }
 
 impl Task {

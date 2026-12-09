@@ -60,6 +60,7 @@
 
 pub(crate) mod command;
 pub(crate) mod defaults;
+pub(crate) mod delegation;
 pub(crate) mod matching;
 pub(crate) mod rule;
 #[cfg(test)]
@@ -138,8 +139,8 @@ pub(crate) struct Hit {
     pub label: String,
     pub reason: String,
     pub effect: Effect,
-    /// `default`, `crew`, `project`, `crewmate`, `repo` (the repository's `.atlas/crew.yaml`), or `policy` for hostd's
-    /// own rule about an unreadable file.
+    /// `default`, `crew`, `project`, `crewmate`, `repo` (the repository's `.atlas/crew.yaml`), `policy` for hostd's
+    /// own rule about an unreadable file, or `parent`: a rule of a crewmate that delegated the task (`crew::delegation`).
     pub scope: &'static str,
 }
 
@@ -183,8 +184,13 @@ impl Hit {
         } else {
             format!("{} \u{2014} {}", self.id, self.label)
         };
+        let inherited = if self.scope == "parent" {
+            " It is a rule of a crewmate that delegated this task to you: it binds you too."
+        } else {
+            ""
+        };
         format!(
-            "blocked by the server's policy (rule {name}): {}. This is a rule, not a glitch: do not retry the same call; find another way or ask the user.",
+            "blocked by the server's policy (rule {name}): {}.{inherited} This is a rule, not a glitch: do not retry the same call; find another way or ask the user.",
             self.reason.trim_end_matches('.')
         )
     }
@@ -317,6 +323,16 @@ impl PolicyStore {
     /// (`allow_unattended_engines`). A file that cannot be read says no: the refusal is the closed side.
     pub(crate) fn allow_unattended_engines(&self) -> bool {
         matches!(self.load(&Scope::Crew), Loaded::Ok(f) if f.allow_unattended_engines)
+    }
+
+    /// Who may delegate to whom: the `delegation` section of the crew's file (`delegation`), empty when the file is missing
+    /// or has none. A file that exists and cannot be used is an `Err`, and the caller holds the delegation: the closed side.
+    pub(crate) fn delegation(&self) -> Result<delegation::Delegation, String> {
+        match self.load(&Scope::Crew) {
+            Loaded::Ok(f) => Ok(f.delegation.unwrap_or_default()),
+            Loaded::Missing => Ok(Default::default()),
+            Loaded::Unreadable(e) => Err(e),
+        }
     }
 
     /// The files that exist, with what is wrong with each one that cannot be read.

@@ -87,6 +87,8 @@ pub(crate) struct CrewHub {
     pub(crate) notifier: super::notify::Notifier,
     /// The counters of today per crewmate and the wall time of running tasks (`budget`).
     pub(crate) budget: super::budget::Ledger,
+    /// The wake-up of each task that waits for a task it delegated (`delegation`, `runner::delegated`).
+    pub(crate) delegations: super::delegation::Wakes,
 }
 
 impl CrewHub {
@@ -130,6 +132,7 @@ impl CrewHub {
             policy: super::policy::PolicyStore::new(dir),
             notifier: Default::default(),
             budget: Default::default(),
+            delegations: Default::default(),
         })
     }
 

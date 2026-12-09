@@ -22,6 +22,7 @@ fn full_run() -> Run {
         budget: Some(Budget {
             tokens: Some(50_000),
             wall_minutes: Some(30),
+            usd: Some(1.5),
         }),
     }
 }

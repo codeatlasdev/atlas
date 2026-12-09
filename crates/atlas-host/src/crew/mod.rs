@@ -13,6 +13,7 @@
 //! | `journal`   | the tool calls of each task on disk, and what a restart does about the ones left open |
 //! | `triggers`  | webhook, GitHub, file, service, crewmate-chain and schedule triggers        |
 //! | `capture`   | the `capture` tool: Playwright screenshots of a URL, widths x themes x engines |
+//! | `delegation`| delegation through hostd: `delegate`, `task_status`, `my_tasks`, the carve, the stricter policy (W2) |
 //! | `locate`    | the `locate` tool: which route, component and selector draw a region of a screenshot |
 //! | `uigate`    | the `ui_gate` tool: plan per change, rerun only failures, regression replay |
 //! | `schedule`  | cron parsing and time zones: the one reading of a schedule                  |
@@ -36,6 +37,7 @@ pub(crate) mod audit;
 pub(crate) mod budget;
 pub mod capture;
 pub(crate) mod claims;
+pub(crate) mod delegation;
 pub(crate) mod engine;
 pub(crate) mod engine_login;
 pub(crate) mod events;
@@ -136,20 +138,26 @@ pub(crate) async fn handle_coded(
             ui,
             dictated,
             command_id,
-        } => t::send_task(
-            hub,
-            id,
-            prompt,
-            source,
-            tz,
-            attachments,
-            t::Marks {
-                ui,
-                dictated,
-                delegated: origin.starts_with("crewmate:"),
-                command_id: command_id.as_deref(),
-            },
-        ),
+        } => {
+            // Work for another crewmate goes through `delegate` (`crew::delegation`): the delegation policy, the depth limit,
+            // the taint and the budget carve are made there, and a task sent from an agent's own `atlas` carries none of them.
+            if origin.starts_with("crewmate:") {
+                return Err(delegation::NOT_FROM_A_CREWMATE.into());
+            }
+            t::send_task(
+                hub,
+                id,
+                prompt,
+                source,
+                tz,
+                attachments,
+                t::Marks {
+                    ui,
+                    dictated,
+                    command_id: command_id.as_deref(),
+                },
+            )
+        }
         HostCmd::CrewmateActionAnswer {
             id,
             task,
@@ -176,6 +184,7 @@ pub(crate) async fn handle_coded(
             rules,
             notify,
             budget,
+            delegation,
             allow_unattended_engines,
             grant_ttl_minutes,
         } => handlers::policy::set(
@@ -186,6 +195,7 @@ pub(crate) async fn handle_coded(
                 rules,
                 notify,
                 budget,
+                delegation,
                 allow_unattended_engines,
                 grant_ttl_minutes,
             },

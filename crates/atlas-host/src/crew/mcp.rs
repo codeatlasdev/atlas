@@ -14,6 +14,8 @@
 //!   failed ones, register a fixed bug as a permanent regression (`crew::uigate`).
 //! - **`approve`**   — answer a Claude permission-prompt (used with
 //!   `--permission-prompt-tool atlas:approve`).
+//! - **`delegate`**, **`task_status`**, **`my_tasks`** — hand work to another crewmate, read how it went, list what was
+//!   handed over (`crew::delegation`).
 //!
 //! Reads from env:
 //!   `ATLAS_HOOK_PORT`, `ATLAS_HOOK_TOKEN`, `ATLAS_CREWMATE_ID`, `ATLAS_PANE_KEY`
@@ -163,6 +165,8 @@ async fn call_tool(
         "ui_gate" => tool_ui_gate(args, client, env).await,
         "set_ui" => tool_set_ui(client, env).await,
         "approve" => tool_approve(args, client, env).await,
+        // Hostd does the work: these only relay, as capture and locate do.
+        "delegate" | "task_status" | "my_tasks" => post_task_tool(name, args, client, env).await,
         other => Err(format!("unknown tool: {other}")),
     }
 }
@@ -343,7 +347,7 @@ async fn tool_approve(args: Value, client: &reqwest::Client, env: &Env) -> Resul
 // ─── Tool schemas ─────────────────────────────────────────────────────────────
 
 fn tools_list() -> Value {
-    json!([
+    let mut all = json!([
         {
             "name": "ask_user",
             "description": "Ask the user a question and block until they answer (up to 30 min).",
@@ -461,7 +465,12 @@ fn tools_list() -> Value {
                 "required": ["tool_name", "tool_input"]
             }
         }
-    ])
+    ]);
+    // The delegation tools (`crew::delegation`), each backed by a hook route of the same name.
+    if let Some(list) = all.as_array_mut() {
+        list.extend(crate::crew::delegation::tool_schemas());
+    }
+    all
 }
 
 /// What the agent's MCP client does for one `tools/call`, against the hostd whose hook endpoint is
@@ -633,9 +642,12 @@ mod tests {
                 "approve",
                 "ask_user",
                 "capture",
+                "delegate",
                 "locate",
+                "my_tasks",
                 "set_profile",
                 "set_ui",
+                "task_status",
                 "ui_gate"
             ]
         );

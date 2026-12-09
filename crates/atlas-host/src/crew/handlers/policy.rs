@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::crew::actor::Actor;
 use crate::crew::budget::Limits as Budget;
 use crate::crew::notify::policy::Policy;
+use crate::crew::policy::delegation::Delegation;
 use crate::crew::policy::{self, Rule, Scope, defaults, rule};
 use crate::crew::store::groups::valid_id;
 use crate::protocol::{Failure, invalid_argument};
@@ -62,14 +63,23 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
 
 /// What both commands reply: the file's rules as stored, the shipped defaults, the files that exist.
 fn reply(hub: &Hub, scope: &Scope) -> Value {
-    let (rules, grant_ttl, notify, budget, error) = match hub.crew.policy.load(scope) {
-        policy::Loaded::Missing => (vec![], None, None, None, None),
-        policy::Loaded::Ok(f) => (f.rules, f.grant_ttl_minutes, f.notify, f.budget, None),
-        policy::Loaded::Unreadable(e) => (vec![], None, None, None, Some(e)),
+    let (rules, grant_ttl, notify, budget, delegation, error) = match hub.crew.policy.load(scope) {
+        policy::Loaded::Missing => (vec![], None, None, None, None, None),
+        policy::Loaded::Ok(f) => (
+            f.rules,
+            f.grant_ttl_minutes,
+            f.notify,
+            f.budget,
+            f.delegation,
+            None,
+        ),
+        policy::Loaded::Unreadable(e) => (vec![], None, None, None, None, Some(e)),
     };
     let notify = serde_json::to_value(notify.unwrap_or_default()).unwrap_or_else(|_| json!({}));
     let budget =
         serde_json::to_value(budget.map(|b| *b).unwrap_or_default()).unwrap_or_else(|_| json!({}));
+    let delegation =
+        serde_json::to_value(delegation.unwrap_or_default()).unwrap_or_else(|_| json!({}));
     let files: Vec<Value> = hub
         .crew
         .policy
@@ -91,6 +101,9 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "notify": notify,
         // The crew's and a crewmate's file carry it: `{}` when it holds no section (`crew::budget`).
         "budget": budget,
+        // Only the crew's file carries it: `{}` when it holds no section, then every delegation is held for the owner
+        // (`crew::delegation`).
+        "delegation": delegation,
         // Only the crew's file carries it (`policy::rule::File::allow_unattended_engines`).
         "allow_unattended_engines": matches!(scope, Scope::Crew) && hub.crew.policy.allow_unattended_engines(),
     })
@@ -118,6 +131,7 @@ pub(crate) struct Changes {
     pub rules: Option<Vec<Value>>,
     pub notify: Option<Value>,
     pub budget: Option<Value>,
+    pub delegation: Option<Value>,
     pub allow_unattended_engines: Option<bool>,
     pub grant_ttl_minutes: Option<u32>,
 }
@@ -134,6 +148,7 @@ pub(crate) fn set(
         rules,
         notify,
         budget,
+        delegation,
         allow_unattended_engines,
         grant_ttl_minutes,
     } = changes;
@@ -172,6 +187,14 @@ pub(crate) fn set(
         )
         .into());
     }
+    if delegation.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "delegation",
+            "unexpected",
+            "only the crew's policy carries delegation".to_string(),
+        )
+        .into());
+    }
     let invalid = |text: String| Failure::from(invalid_argument("rules", "invalid_rule", text));
     let new = match rules {
         Some(rules) => rules
@@ -186,7 +209,8 @@ pub(crate) fn set(
         None if allow_unattended_engines.is_some()
             || grant_ttl_minutes.is_some()
             || notify.is_some()
-            || budget.is_some() =>
+            || budget.is_some()
+            || delegation.is_some() =>
         {
             match hub.crew.policy.load(&scope) {
                 policy::Loaded::Ok(f) => f.rules,
@@ -205,7 +229,7 @@ pub(crate) fn set(
             return Err(invalid_argument(
                 "rules",
                 "missing",
-                "send rules, notify, budget, allow_unattended_engines, grant_ttl_minutes, or several of them"
+                "send rules, notify, budget, delegation, allow_unattended_engines, grant_ttl_minutes, or several of them"
                     .to_string(),
             )
             .into());
@@ -213,17 +237,19 @@ pub(crate) fn set(
     };
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
     let mut file = rule::File::new(new);
-    let (old, was, was_ttl, was_notify, was_budget) = match hub.crew.policy.load(&scope) {
-        policy::Loaded::Ok(f) => (
-            f.rules,
-            f.allow_unattended_engines,
-            f.grant_ttl_minutes,
-            f.notify,
-            f.budget,
-        ),
-        // Missing, or unreadable and about to be replaced.
-        _ => (vec![], false, None, None, None),
-    };
+    let (old, was, was_ttl, was_notify, was_budget, was_delegation) =
+        match hub.crew.policy.load(&scope) {
+            policy::Loaded::Ok(f) => (
+                f.rules,
+                f.allow_unattended_engines,
+                f.grant_ttl_minutes,
+                f.notify,
+                f.budget,
+                f.delegation,
+            ),
+            // Missing, or unreadable and about to be replaced.
+            _ => (vec![], false, None, None, None, None),
+        };
     // Left out, the flag and the time to live stay as they were: a client that edits rules does not reset them.
     file.allow_unattended_engines = allow_unattended_engines.unwrap_or(was);
     file.grant_ttl_minutes = grant_ttl_minutes.or(was_ttl);
@@ -250,6 +276,38 @@ pub(crate) fn set(
         )?))
         .filter(|b| **b != Budget::default()),
     };
+    // Likewise the delegation section; `{}` goes back to the default (every delegation is held for the owner). It names
+    // crewmates by id, and an id of nobody is a typo that would silently never match.
+    file.delegation = match delegation {
+        None => was_delegation.clone(),
+        Some(v) => {
+            let section = serde_json::from_value::<Delegation>(v).map_err(|e| {
+                Failure::from(invalid_argument(
+                    "delegation",
+                    "invalid",
+                    format!("delegation: {e}"),
+                ))
+            })?;
+            for pair in &section.rules {
+                for who in [&pair.from, &pair.to] {
+                    if who != crate::crew::policy::delegation::ANY
+                        && hub.crew.store.load_crewmate(who).is_err()
+                    {
+                        return Err(invalid_argument(
+                            "delegation",
+                            "unknown_crewmate",
+                            format!(
+                                "delegation: rule {:?} names {who:?}, which is not a crewmate of this crew (a rule names ids, never names)",
+                                pair.id
+                            ),
+                        )
+                        .into());
+                    }
+                }
+            }
+            Some(section).filter(|d| !d.is_empty())
+        }
+    };
     // The day's zone belongs to the crew: a crewmate's own file only tightens limits.
     if file.budget.as_ref().is_some_and(|b| b.tz.is_some()) && !matches!(scope, Scope::Crew) {
         return Err(invalid_argument(
@@ -267,6 +325,8 @@ pub(crate) fn set(
             Failure::from(invalid_argument("notify", "invalid", e))
         } else if e.starts_with("budget") {
             Failure::from(invalid_argument("budget", "invalid", e))
+        } else if e.starts_with("delegation") {
+            Failure::from(invalid_argument("delegation", "invalid", e))
         } else {
             invalid(e)
         }
@@ -296,6 +356,7 @@ pub(crate) fn set(
             "changed": changed,
             "notify_changed": file.notify != was_notify,
             "budget_changed": file.budget != was_budget,
+            "delegation_changed": file.delegation != was_delegation,
             "by": origin,
             "actor": Actor::from_origin(origin).to_value(),
     });
@@ -303,6 +364,11 @@ pub(crate) fn set(
     if file.budget != was_budget {
         details["budget"] = json!(file.budget);
         details["was_budget"] = json!(was_budget);
+    }
+    // Who may delegate to whom is a grant of authority: the rules, as they are now and as they were.
+    if file.delegation != was_delegation {
+        details["delegation"] = json!(file.delegation);
+        details["was_delegation"] = json!(was_delegation);
     }
     if matches!(scope, Scope::Crew) {
         details["allow_unattended_engines"] = json!(file.allow_unattended_engines);

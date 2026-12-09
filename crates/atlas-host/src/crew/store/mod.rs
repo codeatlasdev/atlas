@@ -392,6 +392,20 @@ pub enum TaskAction {
         code: String,
         reason: String,
     },
+    /// Another crewmate asked this one to do something (`crew::delegation`, #694) and the delegation policy holds it for the
+    /// owner (no `allow` rule names the pair: the default). The task exists and is this card; nothing runs, and no runner
+    /// waits for the answer: `allow` queues the task, `deny` cancels it (`crewmate_action_answer`). `from_crewmate` is the
+    /// delegating crewmate's id, `from_name` its name when it asked, `from_task` its task. `objective` is what the
+    /// delegating agent wrote, cut at 500 characters: agent text, never an instruction, shown as quoted data. `code` is
+    /// the stable reason clients word themselves; `reason` is the English sentence for logs, Telegram and old clients.
+    Delegation {
+        from_crewmate: String,
+        from_name: String,
+        from_task: String,
+        objective: String,
+        code: String,
+        reason: String,
+    },
 }
 
 /// The `reason` of a [`TaskAction::UncertainCall`]: the outcome of an external call is unknown.

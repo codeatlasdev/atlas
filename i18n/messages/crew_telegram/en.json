@@ -88,6 +88,7 @@
 	"crew_telegram_parked_add_trigger": "{name} proposes an automation: {reason}\n\nAdd it or dismiss it in the Atlas app.",
 	"crew_telegram_parked_choose": "{name} needs a choice: {question}\n\n{options}\n\nAnswer in the Atlas app.",
 	"crew_telegram_parked_connect_github": "{name} needs GitHub connected: {reason}\n\nConnect it in the Atlas app.",
+	"crew_telegram_parked_delegation": "{from} asked {name} to do something and the delegation policy holds it for you. Allow or deny it in Atlas:\n> {objective}",
 	"crew_telegram_parked_dropped": "{name}: the queue is full, so automatic starts of {trigger} are dropped.\n\nSee it in the Atlas app.",
 	"crew_telegram_parked_input": "{name} needs an answer: {label}\n\n{reason}\n\nAnswer in the Atlas app.",
 	"crew_telegram_parked_secret": "{name} needs the secret {label}: {reason}\n\nSet it in the Atlas app.",

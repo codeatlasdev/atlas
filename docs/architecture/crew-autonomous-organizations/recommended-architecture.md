@@ -273,7 +273,7 @@ Each recommendation names: what already exists, what is missing, why it is neede
 | R5 | Routing by role or capability; a coordinator crewmate | R1, W2 | Uses queue length and slots that exist. |
 | R6 | Organization Architect: a crew proposed from a description or a repo, as an editable proposal | A2, R1 | Nothing runs until the owner approves (Monocode's proposal card, research/study-monocode.md §6). |
 | R7 | Capability registry, per-crewmate grants, external MCP servers | A1 | `McpServer` becomes a list; grants filter `tools_list()`. |
-| R8 | Secrets broker and leases instead of environment variables | A1, O1 | The GitHub App credential helper is the model. |
+| R8 | Secrets broker and leases instead of environment variables | A1, O1 | Design note [secrets-broker.md](secrets-broker.md). The GitHub App credential helper generalised: a secret is `lease` (default for new ones, value in `vault.json`, reached by `atlas crew secret exec` or a hook route, decided by A1 as a `secret.read` call, audited with the task id, ended with the task) or `env` (today, kept for secrets marked so); revoke is a state; the scrub covers every stored and minted value; a rolled-back hostd fails closed. |
 | R9 | AG-UI inbound engine kind: any AG-UI agent becomes a crewmate | N2 | Interrupt outcomes map to parked actions one to one (research/study-ag-ui.md §6). |
 | R10 | AG-UI outbound SSE projection of crewmate runs | N2 | Hash-pinned 1.0 schema, own serde types, no SDK dependency. |
 | R11 | Dry-run engine, simulation, eval suite with recorded scenarios | D2, W1 | Promote the test-only fake engine (`engine/mod.rs:241-264`). |

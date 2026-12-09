@@ -21,7 +21,7 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q8 | Do codex and opencode crewmates keep running unattended on schedules, with an explicit opt-in, or are automatic tasks refused for them until a wrapper exists (R16)? | Refused unless the crew policy opts in, with a visible warning. | A3 |
 | Q9 | Should approvals become durable interrupts (end the run, resume the engine session after the answer) instead of a live 30-minute hold? | Keep the live hold in .29 and record approvals durably (A5). Revisit with R15 once D2 exists. | R15 |
 | Q10 | Is SSH denied by default for crewmates with automatic triggers (git over HTTPS through the GitHub App helper)? | Yes. | A4 |
-| Q11 | Is per-crewmate secret delivery by environment variable acceptable for autonomous mode, given egress allows any public host on 443? | Acceptable for .29 with A4 host rules and O1 audit; the broker (R8) replaces it. | R8 |
+| Q11 | Is per-crewmate secret delivery by environment variable acceptable for autonomous mode, given egress allows any public host on 443? | Acceptable for .29 with A4 host rules and O1 audit; the broker (R8, [secrets-broker.md](secrets-broker.md), Q40 to Q44) replaces it for every secret set after R8. | R8 |
 
 ## Durable execution
 
@@ -47,6 +47,16 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q19 | Who would consume an AG-UI stream of crew runs: dashboards in ac, zelvo or wi, CopilotKit embeds, Slack or Teams? | Build the inbound engine (R9) first; the outbound stream (R10) only with a named consumer. | R9, R10 |
 | Q20 | Should a crewmate thread accept client-sent history (AG-UI's model), or only the newest message? | Only the newest message; hostd owns the session. | R10 |
 | Q21 | Should the desktop crew tests keep reading `apps/mobile/test/fixtures`, or should fixtures move to a shared `testdata/` folder? | Move to `testdata/crew/` so every client reads one place. | B6 |
+
+## Secrets
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q40 | Secrets that exist when R8 lands (all delivered as environment today): move them to leases on upgrade, or leave them as `env` until the owner moves them? | Leave them. A secret an engine reads at start (its provider key) breaks if moved without the owner knowing. A banner lists them and one action (`atlas crew secrets <target> mode --all lease`, a button on the desktop) moves them. Only secrets set after R8 default to `lease` ("by default" in #705's acceptance reads that way). | R8 |
+| Q41 | Which task origins may lease a secret with no rule written? | Everyone but `stranger`, by one shipped rule (`default.secret-stranger`). Not `hold` for automatic and delegated tasks: an unattended schedule that needs `NPM_TOKEN` would stop at a card nobody sees. An owner who wants a card writes a `hold` rule on `secret.read`. | R8, R7 |
+| Q42 | GitHub App tokens: keep one shared token per repository (up to an hour) with audit and scrub added, or mint one per task and revoke it at the task's end (`DELETE /installation/token`)? | Shared, as today. Per-task tokens cost a mint per task and a revoke that would break a concurrent task of the same repository; choose them only if a leaked token's hour matters more than that. | R8 |
+| Q43 | Storage at rest: a file at 0600 in a 0700 directory (as today), `systemd-creds` for a data key outside the crew home (systemd 250, optional), or an OS keychain? | File at 0600 in v1. `systemd-creds` as a later option on servers that have it (it protects a disk image or a backup, not a running host). No keychain: crew servers are Linux and hostd is headless. | R8 |
+| Q44 | May an agent print a leased value (`atlas crew secret get`), or only hand it to a process (`exec`)? | Both, with a per-secret `exec_only` flag the owner sets for private keys and certificates. `get` is needed for a header or a file; it is also how a value reaches the model's context, which the audit line shows. | R8 |
 
 ## Questions the audits could not answer from code
 

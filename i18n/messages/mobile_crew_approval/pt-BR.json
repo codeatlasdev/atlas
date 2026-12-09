@@ -5,10 +5,13 @@
 	"mobile_crew_approval_comment_label": "Comentário para o agente (opcional)",
 	"mobile_crew_approval_deny": "Negar",
 	"mobile_crew_approval_failed": "Não foi possível enviar a resposta: {reason}",
+	"mobile_crew_approval_held_by_rule": "Retida pela regra de política {rule}.",
 	"mobile_crew_approval_more": "Comentar ou mais opções",
 	"mobile_crew_approval_rail_no_auto": "Esta tarefa pergunta em todos os modos e só pode ser permitida uma vez.",
 	"mobile_crew_approval_rail_protected_path": "Caminho protegido: pergunta em todos os modos e só pode ser permitido uma vez.",
+	"mobile_crew_approval_reasked": "Perguntado de novo após um reinício: o servidor reiniciou enquanto esta chamada esperava.",
 	"mobile_crew_approval_sheet_title": "Responder a {name}",
+	"mobile_crew_approval_stale": "Esta aprovação é de uma chamada que mudou. Veja a chamada de novo.",
 	"mobile_crew_approval_task_note": "Permitir nesta tarefa vale para o mesmo tipo de chamada até a tarefa terminar.",
 	"mobile_crew_approval_wants_to_run": "Quer executar {tool}",
 	"mobile_crew_approval_wants_to_run_unknown": "Quer executar uma ferramenta"

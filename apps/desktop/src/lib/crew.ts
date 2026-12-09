@@ -60,6 +60,8 @@ export type TaskAction =
 	| { kind: "add_trigger"; trigger: Trigger["kind"]; prompt: string; reason: string }
 	| { kind: "refused"; reasons: string[] }
 	| { kind: "prove_ui"; reason: string }
+	/** The task did not start: its engine cannot ask and it is not the owner's (`code` is the stable reason; `reason` English). */
+	| { kind: "unattended_engine"; engine: string; origin: string; code: string; reason: string }
 	/** An automatic start was dropped because the crewmate's queue was full (#690); answered `dismiss`. */
 	| { kind: "dropped"; trigger_id: string; cap: number; dropped: number }
 	/** A card kind a newer crew server sent that this build does not know (`wire.ts` maps it). */
@@ -167,6 +169,14 @@ export interface PendingApproval {
 	pane_key: string;
 	/** Set when a rail forced the question (no mode would have allowed it). */
 	rail?: ApprovalRail;
+	/** What an answer is bound to: the call as it was held (`crew::approval_records`). Sent back with the answer. */
+	action_hash?: string;
+	/** The policy rule that held the call. */
+	rule?: { id: string; label?: string; reason?: string; scope?: string };
+	/** When the wait ends by itself (unix seconds). */
+	expires_at?: number;
+	/** The same call a restart interrupted, asked again. */
+	reasked_after_restart?: boolean;
 }
 
 export interface CrewmateStep {
@@ -216,6 +226,8 @@ export interface Crewmate {
 	 * When false: the UI shows the mode fixed, with the reason, and no way to change it.
 	 */
 	approval_supported?: boolean;
+	/** Tasks that are not the owner's run on this engine, which cannot ask, because the crew policy allows it (warn). Absent otherwise. */
+	unattended_engine?: boolean;
 	/**
 	 * Current setup conversation step. Present while the crewmate hasn't finished its
 	 * initial setup chat; cleared (absent) once setup completes.

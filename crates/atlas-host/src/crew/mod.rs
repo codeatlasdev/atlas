@@ -18,14 +18,18 @@
 //! | `events`    | the push events broadcast to clients                                        |
 //! | `pane`      | the `crew:<crewmate>:<task>` pane key                                       |
 //! | `project`   | Git/path project checkout                                                   |
+//! | `profile`   | project profiles: `.atlas/crew.yaml`, policy templates, toolchain check     |
 //! | `mirror`    | hostd's bare mirror of a project, so a crewmate never holds the GitHub login  |
 //! | `spawn`     | the root helper protocol that starts each crewmate as its own Linux user    |
+//! | `notify`    | the one path every message to the owner takes, and its policy (N1)          |
 //! | `telegram`, `push` | delivery channels                                                    |
 //! | `mcp`       | the MCP server an engine's agent talks to (`atlas mcp --crewmate <id>`)     |
 //! | `relay`     | the Mac's relay to crew servers, for Atlas Mobile (runs on the Mac)         |
 //! | `voice`     | dictation: whisper.cpp or a hosted endpoint, hints, replacements, audio rules |
 
+pub(crate) mod actor;
 pub(crate) mod approval;
+pub(crate) mod approval_records;
 pub(crate) mod attachments;
 pub(crate) mod audit;
 pub mod capture;
@@ -44,9 +48,11 @@ pub mod locate;
 pub mod mcp;
 pub(crate) mod memory_cap;
 pub(crate) mod mirror;
+pub(crate) mod notify;
 pub(crate) mod pane;
 pub(crate) mod policy;
 pub(crate) mod proc;
+pub(crate) mod profile;
 pub(crate) mod project;
 pub(crate) mod push;
 pub mod relay;
@@ -147,9 +153,25 @@ pub(crate) async fn handle_coded(
             scope,
             id,
             rules,
+            notify,
+            allow_unattended_engines,
+            grant_ttl_minutes,
             egress,
             capture_sandbox,
-        } => handlers::policy::set(hub, scope, id, rules, egress, capture_sandbox, origin),
+        } => handlers::policy::set(
+            hub,
+            scope,
+            id,
+            handlers::policy::Changes {
+                rules,
+                notify,
+                allow_unattended_engines,
+                grant_ttl_minutes,
+                egress,
+                capture_sandbox,
+            },
+            origin,
+        ),
         HostCmd::CrewmateLimitsSet {
             id,
             memory_max,
@@ -188,6 +210,7 @@ pub(crate) async fn handle_coded(
                     allow_bypass,
                     public_url,
                 },
+                origin,
             )
             .await
         }
@@ -215,6 +238,7 @@ pub(crate) async fn handle_coded(
             project,
             setup_step,
             group,
+            origin,
         ),
         HostCmd::CrewmateUpdate {
             id,
@@ -241,8 +265,10 @@ pub(crate) async fn handle_coded(
             setup_step,
             short_replies,
             spoken_replies,
+            origin,
         ),
         HostCmd::CrewmateTriggersSet { id, triggers } => s::set_triggers(hub, id, triggers),
+        HostCmd::CrewmateMemorySet { id, text } => s::set_memory(hub, id, text, origin),
         _ => Err("not a crew command".into()),
     }
 }
@@ -301,7 +327,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         HostCmd::CrewAudit { since, limit, kind } => a::read(hub, None, since, limit, kind),
 
         HostCmd::CrewmateMemory { id } => s::memory(hub, id),
-        HostCmd::CrewmateMemorySet { id, text } => s::set_memory(hub, id, text),
         HostCmd::CrewmateRoutineSet { id, routines } => s::set_routines(hub, id, routines),
         HostCmd::CrewmateSecretSet { id, key, value } => s::set_secret(hub, id, key, value),
         HostCmd::CrewTelegramSet { token } => s::telegram_set(hub, token),

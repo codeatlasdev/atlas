@@ -135,6 +135,8 @@ pub(super) async fn gate_success(
     if !verdict.removed.is_empty() {
         kept.push_str(&guard::removal_note(&verdict.removed));
     }
+    // A change to the project's own profile is the one thing a reviewer must not miss: the result says it.
+    super::profile::note_changes(hub, crewmate, task, &git, dir, &mut kept).await;
     if verdict.refused() {
         hub.crew.audit.record(
             Some(&crewmate.id),
@@ -182,8 +184,7 @@ async fn prove_ui(hub: &Arc<Hub>, crewmate: &Crewmate, task: &mut Task, kept: St
     park_and_wait(hub, crewmate, task, &kept, action, Card::ProveUi(reason)).await
 }
 
-/// Park the task on `action`, tell Telegram (the agent's images, then the buttons) and wait for the
-/// owner's answer.
+/// Park the task on `action`, which tells the owner, and wait for the owner's answer.
 async fn park_and_wait(
     hub: &Arc<Hub>,
     crewmate: &Crewmate,
@@ -194,11 +195,9 @@ async fn park_and_wait(
 ) -> Gate {
     // What the agent said stays above the card.
     task.result = Some(super::action::visible_reply(kept)).filter(|s| !s.is_empty());
+    // Parking tells the owner: Telegram gets the agent's images, then the buttons (`notify`).
     park_task(hub, crewmate, task, action);
     refresh_from_store(hub, crewmate, task);
-    hub.crew
-        .telegram
-        .send_card(&crewmate.name, &crewmate.id, &task.id, &card.reasons());
     answer_card(hub, crewmate, task, kept.to_string(), card).await
 }
 

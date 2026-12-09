@@ -15,7 +15,7 @@ Atlas Crew runs AI agents around the clock on a Linux server you own, without yo
 | **task** | one prompt a crewmate works on, one at a time per crewmate |
 | **automation** | something that starts a task by itself: a schedule, an interval, a webhook, a GitHub event, a file change, another crewmate or a service (`triggers` on the wire) |
 
-Sections: [Install a crew server](#install-a-crew-server) · [Back up and move crewmates](#back-up-and-move-crewmates) · [Sign agents in](#sign-agents-in) · [Crewmates](#crewmates) · [Tasks and approvals](#tasks-and-approvals) · [Automations](#automations) · [GitHub](#github) · [Telegram](#telegram) · [Dictation](#dictation) · [Spoken replies and voice answers](#spoken-replies-and-voice-answers) · [Push notifications](#push-notifications) · [Desktop](#atlas-desktop) · [Mobile](#atlas-mobile) · [MCP tools](#mcp-tools-for-the-agent) · [Security model](#security-model) · [Troubleshooting](#troubleshooting) · [Crewmate look](#crewmate-look) · [End-to-end test](#end-to-end-test-on-real-systemd) · [Code map](#code-map) · [Reference](#reference)
+Sections: [Install a crew server](#install-a-crew-server) · [Back up and move crewmates](#back-up-and-move-crewmates) · [Sign agents in](#sign-agents-in) · [Crewmates](#crewmates) · [Tasks and approvals](#tasks-and-approvals) · [Automations](#automations) · [GitHub](#github) · [Telegram](#telegram) · [Dictation](#dictation) · [Spoken replies and voice answers](#spoken-replies-and-voice-answers) · [Push notifications](#push-notifications) · [Notification policy](#notification-policy) · [Desktop](#atlas-desktop) · [Mobile](#atlas-mobile) · [MCP tools](#mcp-tools-for-the-agent) · [Security model](#security-model) · [Troubleshooting](#troubleshooting) · [Crewmate look](#crewmate-look) · [End-to-end test](#end-to-end-test-on-real-systemd) · [Code map](#code-map) · [Reference](#reference)
 
 ## Install a crew server
 
@@ -325,6 +325,8 @@ A switch applies to the **next tool call**, and a call already waiting is decide
 
 **hostd decides every call.** An engine that can ask (`claude`, `omp`) is always launched in ask mode, explicitly, and never with a bypass flag: claude with `--permission-mode default --permission-prompt-tool atlas:approve`, omp with the approval extension and never `--auto-approve`, so a dotfile cannot widen it and every call that needs a decision reaches hostd. For each call hostd applies, in order: the **rails**; the crewmate's **current mode**; the task's **grants**; otherwise it holds the call for a person, who may **Allow once** (the primary answer), **Allow for this task** (`scope: task`: the same kind of call, for that task only, never the next one; file edits in the tree count as one kind, a command is the exact command) or **Deny**, with an optional `comment` that is delivered to the agent. There is no "always". Nobody answering in 30 minutes denies the call and notifies the owner (a `crewmate_approval_unanswered` push and Telegram); a call nobody can be asked about is denied at once. A terminal agent without an `engine` is not launched with bypass flags either; its hook is answered by the same decision.
 
+<a id="approval-records"></a>**Approval records.** A held call is bound to the exact action. Its `agent_approval` event carries `action_hash`: the first 32 hex characters of the SHA-256 of the tool name (lower case), the file paths it names (relative ones resolved against the work tree, sorted), every other string of its input with the key path that holds it (so the same text under another key is another call), every list of strings also as the argv it joins (keys sorted, so key order does not matter) and its numbers and booleans by key path. A client sends back the hash it showed (`agent_approve {action_hash}`: Desktop, Mobile and the Telegram buttons do, Desktop and Mobile only to a server that reports the `approval_records` capability in `info.caps`); when it is not the hash of the call that waits, the answer is refused with `crew.approval.stale` (`args: {}`, translated by the clients) and the call keeps waiting. A client that sends none is answered as before, and the answer's `approval_decision` and `decided` lines say `hash_bound: false`. Each wait is recorded in `<crewmate dir>/approvals.jsonl` (mode 0600, append-only, flushed to disk, cut back to its newest half past 1 MiB): an `asked` line, then `decided` (`decision`, `decided_by`: [an actor](#who-decided)) or `expired` (`reason`: `timeout`, or `restart`), each with `{id (the req), task, tool, action_hash, rule?, created_at, expires_at, reasked_of?}`; `expires_at` is when the wait ends by itself, 30 minutes after `created_at`. **Allow for this task** lasts 30 minutes: set `grant_ttl_minutes` (1 to 1440) in the crew's policy file (`crew_policy_set {scope: "crew", rules, grant_ttl_minutes}`; writing rules alone keeps it); after that the same call asks again. When hostd restarts with a call waiting, the wait dies with it: at start the record is closed as `expired` with `reason: "restart"`, and when the resumed task makes the same call (same task, tool and hash) the new `asked` line has `reasked_of` and the `approval_asked` audit line has `reasked_after_restart: true`; Desktop and Mobile say "asked again after a restart" on the prompt and in the audit. A prompt a policy rule held names the rule (`rule`).
+
 **Rails no mode removes** (the call is held in `bypass` too, and the prompt says which rail): protected paths (`.git` internals, `.claude/`, `.omp/`, `.codex/`, `.mcp.json`, shell rc files, `.env*`, key files such as `*.pem`, `id_*`, `.ssh/`), checked in the path a tool names and in every word of a command; and tasks started from GitHub or a webhook (`no_auto`) unless the automation sets `allow_auto`. A path is inside the tree after `..` and links are resolved; a URL or `~` path never is.
 
 **What the agent is told.** A short fragment (mode, what runs without asking, the rails, "if denied, find a safer path or ask the user") goes before the prompt of every turn whose agent was not told the current mode: a task's first turn, and again when the mode changed. omp also hears it at once, as a steering message the approval extension injects with the next decision; claude, whose permission tool has no such channel, hears it with the next turn, or in the reason of the next deny. A deny always carries its reason and the person's comment (claude's `message`, omp's block reason). The comment of an **allow** reaches omp as a steering message and claude with its next turn. Engines that cannot ask (`codex`, `opencode`) run without asking, as before: `approval_supported` is `false`, no mode but `bypass` is accepted, and their tasks are refused when the crew does not allow Bypass.
@@ -408,9 +410,16 @@ Telegram counts as the owner's: only the chat linked by `crew_telegram_link` can
 
 `bun`, `npm`, `pnpm` and `yarn` (`run <script>`, or the bare script name) resolve the script body from `package.json` in the work tree (or `--cwd`), so a rule that names `ssh` matches a deploy script that runs it.
 
-**Commands.** `crew_policy_get {scope?, id?}` reads a file (scope: `crew` (default), `project`, `crewmate`; `id` names the project key or the crewmate id); the reply also carries `defaults` (the shipped rules) and `files` (the files that exist). `crew_policy_set {scope, id?, rules}` replaces the file atomically; a refused set leaves the old file unchanged (`hostd.invalid_argument {field: "rules"}`). Both are refused for `crewmate:<id>` connections. Mobile may read (`scope: read`) but not write (not available on mobile). Both are gated on cap `crew_policy`. `crew_policy_set` also takes `egress` for a crewmate's file ([Egress per crewmate](#egress-per-crewmate), cap `crew_egress`). Each change is audited: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
+**Commands.** `crew_policy_get {scope?, id?}` reads a file (scope: `crew` (default), `project`, `crewmate`; `id` names the project key or the crewmate id); the reply also carries `defaults` (the shipped rules) and `files` (the files that exist). `crew_policy_set {scope, id?, rules?, notify?, allow_unattended_engines?, grant_ttl_minutes?}` replaces the file atomically (`notify`, crew file only, is the [notification policy](#notification-policy); `grant_ttl_minutes`, crew file only, is how long [Allow for this task](#approval-records) lasts, 30 by default; each field left out keeps what the file has, and `crew_policy_get` reports it); a refused set leaves the old file unchanged (`hostd.invalid_argument {field: "rules"}`). Both are refused for `crewmate:<id>` connections. Mobile may read (`scope: read`) but not write (not available on mobile). Both are gated on cap `crew_policy`. `crew_policy_set` also takes `egress` for a crewmate's file ([Egress per crewmate](#egress-per-crewmate), cap `crew_egress`) and `capture_sandbox` for the crew's ([Where the capture runs](#where-the-capture-runs)). Each change is audited: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
 
 **Fail closed.** A file that exists but cannot be used (not JSON, unknown field or version, a rule that does not validate, larger than 256 KiB) holds every call it would have allowed, under the rule id `policy.unreadable`. `crew_policy_get` reports the error. A valid `crew_policy_set` repairs it.
+
+**Engines that cannot ask.** A rule only binds a call hostd sees. `codex` and `opencode` (`can_ask: false` in `data/agents.json`) never show their tool calls to hostd, so no rule, mode or approval reaches them. A task the owner started by hand is yours to risk; a task from a schedule, an interval, a file or service trigger (`automatic`), another crewmate (`delegated`) or a GitHub event or webhook (`stranger`) is not. Such a task **does not start** on an engine that cannot ask until the crew's policy file (`crew.json`) says `"allow_unattended_engines": true`:
+
+- Without it the task parks (`waiting_action`) on an `unattended_engine` card: `{kind, engine, origin, code: "crew.unattended_engine.refused", reason}`. Desktop and Mobile word the card in their own language from `code` and `engine` and say how to opt in, and every linked Telegram chat gets a message that names the engine and the exact command, with Retry as its only button (no Override: the way out is the policy); `reason` is the English sentence for logs and old clients (an old client shows "Update Atlas to see this" and can cancel the task). The audit records `unattended_engine_refused {task_id, engine, origin, code}`. Answer `retry` once the policy allows it (the task runs then), or cancel the task. Any other answer is refused.
+- With it the task runs, the audit records `unattended_engine {task_id, engine, origin}` at each start, and `crewmate_list` carries `unattended_engine: true` for that crewmate (Desktop and Mobile show a warning under its permission mode).
+
+Set it with `crew_policy_set {scope: "crew", allow_unattended_engines: true}` (cap `unattended_engines`; without `rules` the file keeps its rules, and a rules-only edit that leaves the field out keeps the flag; any other scope refuses the field). `crew_policy_get` replies with `allow_unattended_engines` (`false` for the other scopes), and the `config_changed` audit of a crew change carries it. A crew file that cannot be read does not allow it. Owner tasks, and every task on `claude` and `omp`, are never held by this check. A GitHub or webhook task whose automation lacks `allow_auto` still fails on such an engine, whatever the policy says (see [Automations](#automations)). Schedules that ran on a `codex` crewmate keep waiting on the card until you opt in.
 
 **Example**: never `bun run deploy` in ac:
 ```json
@@ -461,6 +470,58 @@ Set it with `crew_policy_set {scope: "crewmate", id, rules, egress}`: validated 
 **SSH denied and git.** The default follows who started the work, **at the moment a task starts**: SSH is denied while the crewmate has an enabled trigger, **or** a task it runs is not the owner's (`delegated`, `automatic` or `stranger` origin), **or** the task about to start is not (`started_by`), and it is applied before anything of the task runs, the checkout included. The owner's task on a crewmate with no trigger keeps SSH. A change of triggers applies at once. A crewmate with an automatic trigger gets its git over HTTPS: a `git@github.com:o/r` project is cloned and pushed through its `https://` URL with the GitHub App's installation token (or `gh`'s login through hostd's mirror), never over ssh. A project of another host cloned over `ssh://` or `user@host:path` cannot work with ssh denied: the task fails before git runs, with a message that says so, names the project and gives the two fixes (the project's `https://` URL, or `egress: {"ssh": "allow"}`).
 
 **Old helpers.** The helper that applies this is part of the `atlas` binary: after `atlas crew update` the running helpers are restarted with it (the agents they started keep running), and `atlas crew install` restarts them too. `atlas crew status` (and `--json`) says when a helper is older than hostd and the command to fix it (`atlas crew install <target>`). A server whose provisioning service is too old to take egress rules runs crewmates with the defaults until it is updated, except a crewmate whose policy needs something else (an automatic trigger, a `deny_hosts`): its tasks fail naming the cause.
+
+### Project profiles
+
+What a crew must know about one repository (its gate, what done means, the tools the work needs, which commands deploy, which hosts are production) comes in two halves that do not trust each other the same way.
+
+**Authority is yours.** A project policy file ([Policy](#policy)) named by the repository's key. A repository cannot change it: a pull request that loosened it would loosen it for the crewmate that wrote the pull request. When you give a crewmate a repository Atlas ships a starting profile for (`crewmate_create` or `crewmate_update` with a `project`), hostd writes that profile's policy as the project's file, once, and audits it as `policy_template_applied` (`project`, `template`). A crewmate that already has the repository gets the file when its next task starts, so the crewmates assigned before profiles existed are covered too. A project that already has a file keeps it (your edit, or a file hostd cannot read: that one keeps holding every call until you repair it), so neither sending a project again nor a new task overwrites anything. The key ignores the form of the remote and the case of a GitHub name: `git@github.com:CodeAtlasDev/ac.git` and `https://github.com/codeatlasdev/ac` are one project. These rules have no `applies_to`, so they bind every task, your own in `bypass` included (the shipped defaults are about tasks you did not start by hand; a project rule is about the repository).
+
+| Repository | What the starting policy forbids | What it holds for a person |
+|---|---|---|
+| `github.com/codeatlasdev/atlas` | merge (`gh pr merge`, `bun run pr:merge`), release, a push to `main`, cargo and the gate outside `atlas run --heavy` | `site:deploy`, `push:deploy`, `mobile:release` |
+| `github.com/codeatlasdev/ac` | deploy (`bun run deploy*`, the deploy tool, `deploy.sh`), `db:refresh-local`, the dev stack (`bun run dev*`, `atlas dev`), a push to `main`, writes over SSH to `prod-3-codeatlas` (`systemctl`, `docker exec`, `rm`...) | any other command that reaches `prod-3-codeatlas`, `bun install`, `bun add`, `bun remove`, an edit of `bun.lock`, a merge |
+| `github.com/codeatlasdev/zelvo` | `bun run deploy` and `deploy:*`, `deploy/deploy.sh`, `db:reset`, anything that reaches `awesome`, a push to `main` | a merge |
+| `github.com/codeatlasdev/wi` | `bun run deploy`, `test:live`, `test:engine:live`, anything that reaches `api.asaas.com` or `www.asaas.com` or the `wi` host, a push to `main` | any call to `wi.api.br`, a merge |
+
+The files are `docs/crew/profiles/<name>.policy.json` in the Atlas repository (the format of `crew_policy_set`, compiled into hostd), written from each repository's `AGENTS.md`. Use one as the start of your own: `crew_policy_get` shows the file a project has, `crew_policy_set` replaces it.
+
+Limits, because policy reads the text of a call and is not a shell ([What policy does not see](#policy)): it cannot tell whether `bun install` changes `bun.lock` (so ac holds every `bun install`, `add` and `remove`, even `--frozen-lockfile`, and holds an edit of the file), cannot tell a message to a real number from a read of the production wi API (so every call to `wi.api.br` waits), cannot tell a read over SSH from a write (so ac denies the write commands it knows and holds the rest), and cannot tell `atlas dev --status` from a start (so ac denies `atlas dev`; read the stack with the `atlas_status` tool). A script file run by path (`bash deploy.sh`) is not seen; the egress rules of [One Linux user per crewmate](#one-linux-user-per-crewmate) are the second line.
+
+**Description is the repository's.** `.atlas/crew.yaml`, in the repository, read from the task's work tree when each task starts. A change merged to the base branch is in force from the next task; a task already running keeps what it read.
+
+```yaml
+version: 1                      # optional; the only version is 1
+gate: bun run check             # the command whose exit code says the work is good
+checks_changed: bun run check-types
+done:                           # what a finished task shows, one line each
+  - bun run check is clean
+services: [redis, server]       # names from atlas.yaml
+toolchain: [go version, air -v] # programs the work needs
+branch_prefix: [feat/, fix/]    # one value or a list
+changelog: CHANGELOG.md         # where a change is written down
+language: pt-BR                 # the language of product text
+deny:                           # policy rules, without `effect`: the list says it
+  - id: repo.no-deploy
+    match: { argv_prefix: [bun, run, deploy] }
+    reason: a person deploys
+hold: []
+allow: []                       # ignored
+```
+
+Every field is optional, and a key hostd does not know makes the file invalid, so a typo is never a silent default. Lines are plain text (no line breaks, 500 characters), lists have at most 50 entries, the file is at most 64 KiB, and it is opened without following a link. `deny` and `hold` take the rules of [Policy](#policy) (`id`, `label`, `match`, `applies_to`, `reason`); their ids may not start with `default.` or `policy.`.
+
+At the start of every task, before the agent's first turn:
+
+- **The prompt** gets a project section: the gate (and to report its exit code), the checks for what changed, what done means, the services, the tools, the branch prefixes, where changes are written down and the language. It says the file describes the repository and cannot widen what the agent may do.
+- **The rules** the file adds are in force for this task only, scope `repo` (`Hit.scope`), and end with it. They are deny and hold only: an `allow`, in the `allow` list or as the `effect` of a rule, has no effect, and each one is audited as `profile_rule_ignored` (`task_id`, `rule`, `list`). A repository can add restrictions, never remove one that you, the shipped defaults or the project policy made.
+- **The toolchain** is checked. Each entry is a command line (`air -v`) but hostd never runs it, because the file is text a pull request can change and running it as hostd would be a way around every rule: it looks for the program, the first word, where the crewmate's agent looks for programs. A crewmate that runs as its own Linux user gets the spawn helper's directories (`/usr/local/lib/atlas-crew/engines`, `/usr/local/bin`, `/usr/bin`), so a tool in the crew user's `~/go/bin` is reported missing; any other crewmate gets hostd's `PATH`. Reading a version is the agent's job, under policy.
+
+If the file cannot be used (not YAML, an unknown key, a field of the wrong kind, a rule that does not compile, too large, a link) or a toolchain program is missing, the task is not run with a default. It waits on the same card the guards use (`waiting_action`, kind `refused`, every client shows and answers it) that names the file and the error, or each missing tool, and the agent never starts. **Retry** reads the file and looks for the tools again (you installed the tool, or the file was fixed); **Override** runs the task without the check that failed, and without the profile at all when the file is invalid (your policy files still apply; the repository's rules and prompt section do not). The machine-readable reason is the audit line `profile_blocked` (`task_id`, `code` `profile_invalid` or `toolchain_missing`, and `error` or `tools: [{tool, command}]`); an override is `profile_overridden`. A hostd that restarts while the card waits checks again when the task comes back.
+
+**Review evidence.** `.atlas/crew.yaml` steers the next task of every crewmate on the repository, so a task that changes it in its own work says so: when the task ends, hostd compares the file with the base the task's work is measured against and, when it differs, the task's result ends with a note naming the file and the fields touched (`gate`, `deny`...), and the audit has `project_profile_changed` (`task_id`, `status`: `added`, `changed` or `deleted`, `fields`). There is no review object on a task yet; the note and the audit line are what it will quote.
+
+The starting `.atlas/crew.yaml` for each repository Atlas ships a profile for is beside its policy: `docs/crew/profiles/<name>.yaml`.
 
 ### Pause and resume
 
@@ -518,7 +579,7 @@ Rules the server enforces:
 - `crewmate_triggers_set` replaces the whole list. An existing `id` keeps its `last_fired`; a **new** schedule or interval starts from now, so it first fires at the next real time, not on the next 30 s tick.
 - `next_fire` is computed by the server on every `crewmate_list`; a client value is ignored. A schedule whose cron the parser refuses (saved under an older parser) is listed with `invalid` (the parser's message, on routines too), never fires, and is kept as saved: editing the other automations does not touch it, and changing its cron validates it like any new one.
 - **GitHub author filter.** Anyone who can open an issue or PR on a watched repo controls the text of the event, so a GitHub automation only fires for authors whose `author_association` is in `authors`. The default is `["owner", "member", "collaborator"]`; add `"contributor"` or others only for repos where you trust them. Events from anyone else are skipped.
-- **Tasks from outside ask.** A task started by a **GitHub** or **webhook** automation runs with `approval: ask` even on an `auto` crewmate, because its text comes from outside: a tool call waits for your answer. Set `allow_auto: true` on that automation (default `false`) to keep `auto`, only where strangers cannot write the event. Schedule, interval, file, after-crewmate and service automations keep the crewmate's own approval, so unattended routines keep running. A crewmate that cannot ask (a `codex` or `opencode` engine) refuses to run a GitHub or webhook task without `allow_auto`.
+- **Tasks from outside ask.** A task started by a **GitHub** or **webhook** automation runs with `approval: ask` even on an `auto` crewmate, because its text comes from outside: a tool call waits for your answer. Set `allow_auto: true` on that automation (default `false`) to keep `auto`, only where strangers cannot write the event. Schedule, interval, file, after-crewmate and service automations keep the crewmate's own approval, so unattended routines keep running. A crewmate that cannot ask (a `codex` or `opencode` engine) refuses to run a GitHub or webhook task without `allow_auto`. With `allow_auto` it still waits for the crew's `allow_unattended_engines` (see [Policy](#policy)); and schedules and the other automations wait for it too on such an engine.
 - **Untrusted content.** `{{event}}` is text from outside (a GitHub title, a webhook body). Before it reaches the agent, hostd wraps it in an untrusted-content block and tells the agent not to follow instructions inside it. This lowers the risk but does not remove it, which is why the author filter and `ask` exist.
 - A paused crew skips automations ([Pause and resume](#pause-and-resume)).
 - `crewmate_task` takes the caller's `tz`; it is stored on the task and stamped on any automation proposed in it.
@@ -774,14 +835,63 @@ Off by default. A per-device toggle in a crewmate's chat turns on reading its re
 
 ## Push notifications
 
-When a task ends or a crewmate needs your approval, the crew server pushes to your phone.
+When a task ends or fails, or a crewmate needs a decision from you, the crew server pushes to your phone (who hears what is the [notification policy](#notification-policy)).
 
 - **Not live yet:** the push relay is not deployed and the app is built without Firebase, so no phone gets a push today; the code below is what runs once they are (status and the steps to switch it on: [Atlas Mobile → Push notifications](mobile.md#push-notifications)).
 - After pairing, with a build that has push config, registration is automatic: the app gets a **grant** for its FCM token from the relay (`POST /v1/register`) and registers `{token, grant}` with each crew server (`push_register`, `push_unregister`). It does so on every launch and connect and whenever FCM refreshes the token.
-- The relay at `push.codeatlas.com.br` gets the token, the grant and the event kind (`task_done` or `needs_you`), never content. Phones that are connected at that moment are skipped.
+- The relay at `push.codeatlas.com.br` gets the token, the grant and the event kind (`task_done`, `task_failed`, `needs_you`, `budget` or `digest`), never content: no title, no prompt, no reply, no pane. A crewmate pushes one kind at most every 30 seconds. Until the relay is updated to know `task_failed`, `budget` and `digest`, those pushes are refused (it answers 400) and nothing else changes: the phones stay registered and the other kinds still arrive. Phones that are connected at that moment are skipped.
 - The relay only notifies a caller that holds the token's grant, so knowing a token is not enough to ping a phone. A crew server drops a token the relay refuses (`403`) or that FCM no longer has (`410`).
 - **Updating from an earlier alpha:** a token registered before grants existed has no grant. The crew server keeps it but sends nothing for it; open the updated app once and it registers again with a grant. Until then that phone gets no push.
 - Disable: set `Environment=ATLAS_PUSH_RELAY=off` in the unit, then `sudo systemctl daemon-reload && sudo systemctl restart atlas-crew`. Or point it at a self-hosted relay (`services/push-relay/`, see its README for `RELAY_GRANT_KEY`); build the app with `--dart-define=ATLAS_PUSH_RELAY=<url>` to match.
+
+## Notification policy
+
+Everything the crew tells you goes through one path, `notify(Report)` (`crew/notify`), and the policy decides who hears it. A report has a category, the task and crewmate it is about, and whether it needs a decision from you:
+
+| category | what it is | default channels |
+|---|---|---|
+| `done` | a task ended `done` | Telegram, push |
+| `quiet` | a task ended `done` with nothing to report ([`outcome: quiet`](#one-gate-in-front-of-every-start)) | nobody |
+| `failed` | a task ended `failed`; a tool call was denied because nobody answered | Telegram, push |
+| `needs_you` | a decision: a tool call waiting for approval, a card the task is parked on (`choose`, `input`, `provide_secret`, `connect_github`, `sign_in_engine`, `add_trigger`, `refused`, `prove_ui`, `dropped`), an `ask_user` question | Telegram, push |
+| `budget` | a budget stop | Telegram, push |
+| `digest` | a periodic summary | Telegram |
+
+That is what hostd did before, plus two things: **failures push**, and **cards and `ask_user` questions notify** (they used to notify nobody, so a crew that worked alone could wait for you for hours). A card that needs an answer in the app says so in the Telegram message; `refused` and `prove_ui` keep their Override and Retry buttons.
+
+On top of the channels, for every report:
+
+- **Quiet hours** hold what the policy lists (default `done` and `digest`) and deliver one message per key when they end. **A decision is never held**: `needs_you`, and any report that requires one.
+- **Dedupe and bursts.** The first report of a key (a crewmate and an automation, a task, a request or a card) is told at once and opens a window of `window_min` minutes (default 1). The reports of the same key inside it are counted, and when the window ends one message follows with the count: "Nightly: failed 10 times in the last minute". A decision is told once per key and window and is never folded into a count.
+- **Rate limit.** One crewmate sends at most `max_per_window` messages per window (default 10). The reports past it are not lost: they are told when the window ends, one message per key. Decisions are exempt.
+- **Push privacy.** A push carries its kind and nothing else, whatever the report says. One crewmate pushes one kind at most every 30 seconds, and a phone that is connected right now is skipped.
+- **Language.** What Telegram reads is in the language of the machine running hostd; the words an agent wrote (a result, an error, a question) go as they are.
+
+**The policy** is the `notify` section of the crew's policy file (`<hostd dir>/crew/policy/crew.json`, next to the [rules](#policy)); every field is optional and what is left out is the default above:
+
+```json
+{
+  "version": 1,
+  "rules": [],
+  "notify": {
+    "channels": { "done": ["telegram"], "failed": ["telegram", "push"], "digest": [] },
+    "quiet_hours": { "from": "22:00", "to": "07:00", "tz": "America/Sao_Paulo", "hold": ["done", "digest"] },
+    "window_min": 1,
+    "max_per_window": 10
+  }
+}
+```
+
+| field | meaning |
+|---|---|
+| `channels` | per category, a list of `telegram` and `push`; `[]` tells nobody. `needs_you` and `failed` keep at least one channel |
+| `quiet_hours` | `from` and `to` as `HH:MM` on the clock of `tz` (an IANA name, UTC when left out), over midnight when `from` is later than `to`; `hold` lists the categories held (default `done`, `digest`) and cannot name `needs_you` |
+| `window_min` | the burst window, 1 to 60 minutes (default 1) |
+| `max_per_window` | messages per crewmate per window, 1 to 1000 (default 10) |
+
+**Commands.** `crew_policy_get` replies with the section as `notify` (`{}` when the file has none). `crew_policy_set {scope: "crew", rules, notify}` stores it with the rules, checked as a whole (`hostd.invalid_argument {field: "notify"}` for a section that does not check, and for any scope but `crew`); left out it stays as it is, `{}` goes back to the defaults. The audit line `config_changed {field: "policy"}` carries `notify_changed`. Gated on cap `crew_notify`; owner clients only, like the rest of the policy.
+
+The system notifications of Atlas Desktop and the notifications of the phone's own app are drawn by the apps from the task events they receive; the policy above is what the crew server sends to Telegram and to the push relay.
 
 ## Atlas Desktop
 
@@ -812,7 +922,7 @@ A phone or desktop can be older than the crew server it talks to, and a newer se
 
 Each crewmate's agent gets a stdio MCP server, `atlas-crew-mcp` (`atlas mcp --crewmate <id>`; `--bot` is a hidden alias), registered for the task. Environment: `ATLAS_HOOK_PORT`, `ATLAS_HOOK_TOKEN`, `ATLAS_CREWMATE_ID`, `ATLAS_PANE_KEY`.
 
-A headless engine gets the same server, described once (`crew/engine/launch.rs`) and rendered per engine, for that run only and never into your repo: `claude` reads `<crewmate dir>/mcp-config.json` (`--mcp-config`); `codex exec` gets `-c mcp_servers.atlas.{command,args,env}` overrides plus `default_tools_approval_mode="approve"`, because `codex exec` has nobody to ask and would otherwise cancel every call of the server ("user cancelled MCP tool call", openai/codex#29857); `opencode run` gets the config inline in `OPENCODE_CONFIG_CONTENT`, in the `mcp.<name>` shape that opencode 1 and 2 both load (2 reads it natively, 1 cannot read 2's `mcp.servers`); `omp` has its own tools and reaches hostd through the approval extension. Every engine's process gets the `ATLAS_*` environment from one function, set after the crewmate's secrets, so a secret with one of those names (or `OPENCODE_CONFIG_CONTENT`) never replaces hostd's value.
+A headless engine gets the same server, described once (`crew/engine/launch.rs`) and rendered per engine, for that run only and never into your repo: `claude` reads `<crewmate dir>/mcp-config.json` (`--mcp-config`); `codex exec` gets `-c mcp_servers.atlas.{command,args,env}` overrides plus `default_tools_approval_mode="approve"`, because `codex exec` has nobody to ask and would otherwise cancel every call of the server ("user cancelled MCP tool call", openai/codex#29857); `opencode run` gets the config inline in `OPENCODE_CONFIG_CONTENT`, in the `mcp.<name>` shape that opencode 1 and 2 both load (2 reads it natively, 1 cannot read 2's `mcp.servers`); `omp` has no flag for the servers of one run, so hostd starts it with `--extension <crewmate dir>/omp-atlas/`, a package whose `package.json` names the approval extension and whose `.mcp.json` is the server (`{"mcpServers": {"atlas": {"type": "stdio", ...}}}`); omp reads an extension package's MCP servers from that file, so an omp crewmate calls `capture`, `locate`, `ui_gate` and `ask_user` like the others. Every engine's process gets the `ATLAS_*` environment from one function, set after the crewmate's secrets, so a secret with one of those names (or `OPENCODE_CONFIG_CONTENT`) never replaces hostd's value.
 
 | Tool | Use |
 |---|---|
@@ -931,7 +1041,7 @@ On a server where crewmates are their own Linux users, `capture`, `locate` and `
 
 - The helper starts `node <runtime>/runner.mjs` and nothing else but an engine: `node` is accepted only with exactly that script, from `/usr/local/lib/atlas-crew/capture/`, which the crewmate cannot change.
 - The runner reads its spec on stdin and prints the report as the last line of its output (the helper merges stderr into it, and Playwright warns there). Its files go to `<work>/.atlas/capture/<run>/` of the crewmate, the one place hostd and the crewmate both reach. The crewmate controls that tree, so hostd reads each file the report names **beneath** that folder without following a link, copies it into its own scratch folder and removes the run's folder; a path outside the folder, a name that climbs out of it and a link are refused.
-- **The proxy.** The page is still loaded only through the [capture proxy](#one-linux-user-per-crewmate), now listening on one of loopback ports 47640 to 47671, which every crewmate's chain lets through (the chain drops the rest of loopback). **hostd binds and holds all 32 ports for as long as it runs** and lends one to each capture, so no crewmate can bind one (to talk to another crewmate through the chains' exception, or to take them all and stop every capture). The proxy serves only connections made by a socket of the crewmate it was started for (the kernel's `/proc/net/tcp` says whose), so another crewmate that connects to a port gets `403`.
+- **The proxy.** The page is still loaded only through the [capture proxy](#one-linux-user-per-crewmate), now listening on one of loopback ports 47640 to 47671, which every crewmate's chain lets through (the chain drops the rest of loopback). **hostd binds and holds all 32 ports for as long as it runs** and lends one to each capture, so no crewmate can bind one (to talk to another crewmate through the chains' exception, or to take them all and stop every capture). The proxy serves only connections made by a socket of the crewmate it was started for (the kernel's `/proc/net/tcp` says whose), so another crewmate that connects to a port gets `403`. The uid is checked when the connection is accepted, before a byte of it is read, and a connection is held to a 10-second request head, 64 at once per capture and 5 minutes for a tunnel; every one of them ends with the capture. A port that is already held when hostd starts (a process of a crewmate outlived the last hostd) is read from `/proc/net/tcp` for its owner's uid **only**: if that is a crewmate user (`atlas-cm-<12 hex>`), hostd has the spawn helper end that user's processes, the way stopping the crewmate does, and binds the port; it never signals a pid it read from a port table. If anyone else holds it (root, hostd's own user, an unknown uid), nothing is touched, the audit says `capture_port_taken {port, uid}`, and every capture is refused with that reason until the port is free and hostd restarts.
 - **The proxy applies the crewmate's egress rules.** It connects from hostd's uid, which no chain binds, so it judges every public destination by what was applied to the crewmate's chain (the [egress section](#egress-per-crewmate)): a denied host, TCP 22 with `ssh` denied (a `CONNECT host:22` is an ssh connection) and any port the policy did not open are refused with the reason, for the page's own requests and for anything else that talks to the proxy (`curl -x 127.0.0.1:<port>` during a capture). With no applied set recorded for the crewmate (`<crewmate dir>/egress-applied.json`, written at every apply) the capture is refused: it fails closed. The same check runs on the URL before any browser starts.
 - **The canary.** The runner starts each engine and loads a page of a server of its own on `127.0.0.1`, `localhost`, `[::1]` and `127.0.0.2`. Run as the crew user (no chain) the proxy refuses it, so a request that arrives proves a bypass. Run as the crewmate it is the crewmate's own server: the proxy serves it, the chain drops a direct connection, so a request that arrives proves the browser used the proxy, and none means it did not.
 - **A limit.** One crewmate runs at most **2 captures at once** (`capture::limit::PER_CREWMATE`, `capture`, `locate` and `ui_gate` together); a third waits for one of them to end instead of failing. The runner is stopped after 300 s, with its process tree.
@@ -1068,10 +1178,11 @@ What a crewmate did and who decided what, kept on the crew server in `<crewmate 
 
 | `kind` | Written when | Fields |
 |---|---|---|
-| `tool_call` | the agent reports a tool call (terminal agents and headless engines alike) | `task_id`, `tool_name`, `tool_input` |
-| `approval_asked` | a call is held for a person | `task_id`, `req`, `tool_name`, `tool_input`, `rail` (what forced the question, if a rail did) |
-| `approval_decision` | **every** decision on a call of a crewmate that can ask, whoever made it | `task_id`, `req` (held calls), `tool`, `tool_input`, `decision` (`allow`/`deny`), `source` (`mode`, `grant`, `person`, `rail`, `timeout`), `device`, `wait_ms`, `rail`, `comment` |
-| `approval_mode_changed` | a crewmate's mode was switched (or Bypass taken off the crew) | `from`, `to`, `device` |
+| `tool_call` | the agent reports a tool call (terminal agents and headless engines alike) | `task_id`, `tool_name`, `tool_input`, `result_digest` (SHA-256 of what the tool printed, when it was known as the line was written: headless engines and a hook that reports the output; the output itself is never stored) |
+| `tool_result` | omp, in a terminal, reports what a tool printed apart from the call (`tool_execution_end`) | `task_id`, `tool_name`, `result_digest`, `is_error` |
+| `approval_asked` | a call is held for a person | `task_id`, `req`, `tool_name`, `tool_input`, `rail` (what forced the question, if a rail did), `rule`, `action_hash`, `expires_at`, `reasked_after_restart` and `reasked_of` (a call a restart interrupted, asked again) |
+| `approval_decision` | **every** decision on a call of a crewmate that can ask, whoever made it | `task_id`, `req` (held calls), `tool`, `tool_input`, `decision` (`allow`/`deny`), `source` (`mode`, `grant`, `person`, `rail`, `policy`, `timeout`), `actor` ([who decided](#who-decided)), `device`, `wait_ms`, `rail`, `rule` (the policy rule that decided or held the call), `hash_bound` (a person's answer: `true` when it named the call it was given for, `false` when it did not, so an unbound answer is visible), `comment` |
+| `approval_mode_changed` | a crewmate's mode was switched (or Bypass taken off the crew) | `from`, `to`, `device`, `actor` |
 | `task_queued`, `task_started`, `task_finished` | task lifecycle | `task_id`, `source`, `prompt`; `state`, `error` and, for a quiet end, `outcome` at the end |
 | `config_changed` | mode, engine, project, agent, name, role length, short replies, triggers, routines | `field`, `from`, `to` (webhook tokens are left out) |
 | `task_refused` | the guards refused a finished task | `task_id`, `reasons` |
@@ -1085,17 +1196,36 @@ What a crewmate did and who decided what, kept on the crew server in `<crewmate 
 | `leftover_pruned` | a task started and a leftover branch was no longer kept (30 days old and its task over, or past the newest 50 of the crewmate): it was deleted | `task_id` (the task that left it), `branch` |
 | `task_branch_delete_failed` | a task that ran in a worktree of its own ended and one of its own branches (`atlas/<crewmate id>/task-<task id>/<base>`) could not be deleted (a stale lock, a name the spawn helper refuses); the task end is a success anyway | `task_id`, `branch`, `error` |
 | `task_unproven_ui` | a `ui` task finished without two agent captures | `task_id`, `reason`, `captures` |
+| `policy_template_applied` | hostd wrote a project's policy file from a starting profile, when the project was given to a crewmate or a task of a crewmate that has it started (crew-level) | `project`, `template`, `crewmate_id` |
+| `profile_blocked` | a task did not start: its project's `.atlas/crew.yaml` cannot be used, or a `toolchain` program is missing | `task_id`, `code` (`profile_invalid`, `toolchain_missing`), `error` or `tools` (`[{tool, command}]`) |
+| `profile_overridden` | the owner answered Override on that card | `task_id`, `code` |
+| `profile_rule_ignored` | a task's profile tried to allow something (an `allow` rule): it has no effect | `task_id`, `rule`, `list`, `reason` |
+| `project_profile_changed` | a finished task changed `.atlas/crew.yaml` in its own work | `task_id`, `status` (`added`, `changed`, `deleted`), `fields` |
 | `secret_set` | `crewmate_secret_set` | `name` |
+| `memory_changed` | `memory.md` changed: the owner's `crewmate_memory_set`, or a task whose end finds the file is not what hostd last saw | `bytes`, `sha` (SHA-256 of the file; its text is never in the audit), `actor`, `task_id` when a task wrote it, `task_ids` when tasks of the crewmate ran side by side (all of them: any may be the writer), `unattributed: true` when hostd had no earlier digest to compare with (the line says the memory had content then, not that the task wrote it) |
+| `profile_changed` | the crewmate's `name` or `role` changed: by the agent (`set_profile`) or by the owner (`crewmate_update`) | `fields` (`name`, `role`), `by` (an [actor](#who-decided)) |
 | `engine_login_started` | `crew_engine_login` opened a sign-in terminal (never its keystrokes); crew-level when no crewmate was named | `engine`, `by` (who asked) |
 | `audit_gap` (crew-level) | the agent hub dropped events under load | `dropped` |
 
 Crew-level kinds: `crewmate_created`, `crewmate_deleted`, `group_created`, `group_updated`, `group_deleted`, `paused`, `resumed`, `audit_gap`.
 
-**Who answered.** `device` is `desktop` for any client on the server's socket, which includes the CLI and, for a crew server, the Mac's relay: an approval a phone sends through the relay to a crew server reads `desktop` there. A phone connected straight to a hostd is `phone:<node id>`; Telegram is `telegram:<chat id>`. A call a mode or a grant allowed has no `device` (a mode switch that decided a waiting call names who switched).
+<a id="who-decided"></a>**Who decided.** One shape names the decider everywhere a record has to say who: the `actor` of an audit line and, in an approval record, `decided_by`: `{kind, id, device?}`. hostd has no user directory (one computer, one owner, and every channel that can answer is the owner's), so a person is always `id: "owner"` and the channel they used is the `device`:
+
+| `kind` | `id` | `device` |
+|---|---|---|
+| `person` | `owner` | the channel: `desktop`, `phone:<node id>`, `telegram:<chat id>` |
+| `policy` | the rule id (`default.destructive`) that decided by itself | none |
+| `system` | what decided: `mode`, `grant`, `rail`, or `restart` (a wait that died with a restart of hostd) | who set it, when known (a mode a person switched) |
+| `timeout` | `timeout` | none |
+| `agent` | the crewmate's id: its own action (its memory, its profile) | none |
+
+A held call a person answered under a policy rule has the person as `actor` and the rule in `rule`. Lines written before `actor` existed have `device` only.
+
+**Who answered.** `device` is `desktop` for any client on the server's socket, which includes the CLI. A phone is `phone:<node id>`, connected straight to a hostd or through the Mac's relay to a crew server (the Mac tells the crew server whose command it forwards; only a connection that is the Mac's relay is believed); Telegram is `telegram:<chat id>`. A call a mode or a grant allowed has no `device` (a mode switch that decided a waiting call names who switched).
 
 **Redaction.** The values of the crewmate's secrets and the hook token are replaced by `[secret:NAME]` / `[secret:hook_token]` before anything is written (the secrets are read on every write, so one set a minute ago is covered; values under 4 characters are not treated as secrets). A string over 8 KiB is cut with a marker that says how many bytes there were.
 
-**Bounded.** A file rotates at 1 MiB (`audit.jsonl.1` … `.4`); the oldest of five is dropped, so a log never exceeds about 5 MiB. A line that cannot be written is logged (`atlas crew logs`), never silently skipped. If the agent hub drops events under load, an `audit_gap` entry says so.
+**Bounded.** A file rotates at 1 MiB (`audit.jsonl.1` … `.4`); the oldest of five is not deleted: it is compressed, off the write path, into a gzip of its own named for its first entry (`audit.jsonl.<first seq>.gz`, `crew-audit.jsonl.<first seq>.gz` for the crew-wide log), written under a temporary name and renamed, so a crash leaves a whole archive or none and one bad archive costs only itself. The newest 100 archives are kept (about 100 MiB of log, a tenth of that on disk); older ones are deleted. The live files stay at about 5 MiB, plus at most one rotated file waiting for its archive: a rotation that finds the previous archive unfinished waits for it, so a burst cannot pile them up. If an archive cannot be written the failure is logged, the audit goes on, and the file waits for the next rotation to try again. `crewmate_audit` reads the live files; the archives are for investigations (`zcat`). Approval lines (`approval_*`) and policy changes are flushed to disk before the decision takes effect. A line that cannot be written is logged (`atlas crew logs`), never silently skipped. If the agent hub drops events under load, an `audit_gap` entry says so.
 
 Read it with `crewmate_audit` and `crew_audit` (Mobile scope `read`); Atlas Desktop shows it under a crewmate's settings → **Audit** (filter by tool calls, approvals, tasks or settings; copy one entry or everything shown). Atlas Mobile has one too: a crewmate's profile → **Audit** and the Crew tab's options → **Crew audit** list the newest 200 entries (scope `read`); a crewmate's can be filtered by Tool calls, Approvals, Tasks or Settings, the crew-wide one has no filter, and tapping an entry opens the whole record with **Copy**.
 
@@ -1211,7 +1341,8 @@ For contributors. One concept per file; the module doc comment at the top of eac
     session.json                       agent session to resume
     secrets.json                       secrets (0600)
     usage.jsonl                        per-task usage records; past 1 MiB it is rotated into usage-<YYYY-MM-DD>.jsonl.gz (the day of its newest record), 400 rotated files kept; usage totals sum all of them
-    audit.jsonl (+ .1 … .4)            append-only audit, rotated at 1 MiB
+    audit.jsonl (+ .1 … .4, .<n>.gz)   append-only audit, rotated at 1 MiB; the oldest rotated file is archived as audit.jsonl.<first seq>.gz
+    approvals.jsonl                    the record of each held approval (asked, decided, expired), see Approval records
     ui-gate/<task id>/                 the UI gate's shots and ui-gate.json
     dom/<task id>/                     element boxes of `capture {dom: true}` (JSON, one per combination)
 
@@ -1298,7 +1429,7 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 | `group_create`, `group_update`, `group_delete` | `{name, projects?}`, `{id, name?, projects?}`, `{id}` | the group, the group, `{}`; coded `crew.group.name_taken`, `crew.group.not_found`, `crew.group.not_empty`, `crew.group.forbidden`; `crewmate_update`, `crewmate_triggers_set` and `crewmate_set_group` add `crew.group.project_outside`; Mobile scope `act`; push `{"ev":"group_changed","group_id"}` (scope `read`) |
 | `group_pause`, `group_resume` | `{id}` | the group, with its `status`; see [Pause and resume](#pause-and-resume). Coded `crew.group.not_found`, `crew.group.forbidden`; push `group_changed`; cap `group_status`, Mobile scope `act` |
 | `crewmate_set_group` | `{id, group?}` | the crewmate; `group` absent or `null` is the default group; Mobile scope `act` |
-| `agent_approve` | `{pane, req, allow, scope?, comment?}` | `{}`; `scope` is `once` (default) or `task`; `comment` reaches the agent |
+| `agent_approve` | `{pane, req, allow, scope?, comment?, action_hash?}` | `{}`; `scope` is `once` (default) or `task`; `comment` reaches the agent; a hash that is not the waiting call's is refused with `crew.approval.stale` |
 | `agent_approve_voice` | `{pane, req, transcript, lang?}` | `{verdict, comment?, reason?}`; Mobile scope `approve`. See [Voice answers to cards](#voice-answers-to-cards) |
 | `crewmate_action_answer_voice` | `{id, task, transcript, lang?}` | `{verdict, choice?, reason?}`; Mobile scope `act` |
 | `crewmate_delete` | `{id}` | `{}`; cancels running and queued tasks and waits for the running turn to end, removes the Git worktree and the `atlas/<id>/…` branches from the shared clone, then the crewmate's directory. A turn that still writes afterwards is refused, so the directory is not recreated |

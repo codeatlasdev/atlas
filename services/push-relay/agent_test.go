@@ -116,6 +116,33 @@ func TestNotify_CrewKindsDropPaneAndTitle(t *testing.T) {
 	}
 }
 
+// Every crew kind (what a crew server's notification policy pushes) is forwarded as its kind and nothing else, with its
+// own words on the lock screen; a caller that adds a pane, a title or text gets none of it through.
+func TestNotify_EveryCrewKindForwardsOnlyItsKind(t *testing.T) {
+	for kind, want := range map[string]string{
+		"task_done":   "A crewmate finished a task",
+		"task_failed": "A crewmate's task failed",
+		"needs_you":   "A crewmate needs you",
+		"budget":      "A crewmate hit its budget",
+		"digest":      "Your crew has a summary",
+	} {
+		fcm, seen := capturingFCM(t)
+		relay := newTestRelay(t, fcm)
+		resp := notifyAgent(t, relay, "tok-a", map[string]string{"kind": kind, "pane": "p", "title": "SECRET"})
+		if resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("%s: want 204, got %d", kind, resp.StatusCode)
+		}
+		if d := seen.Message.Data; len(d) != 1 || d["kind"] != kind {
+			t.Fatalf("%s: FCM data = %v", kind, d)
+		}
+		if got := seen.Message.Notification["body"]; got != want {
+			t.Fatalf("%s: body = %q, want %q", kind, got, want)
+		}
+		relay.Close()
+		fcm.Close()
+	}
+}
+
 // An agent push without a pane cannot open anything: refused, not sent half-empty.
 func TestNotify_AgentKindNeedsAPane(t *testing.T) {
 	fcm, _ := capturingFCM(t)

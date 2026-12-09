@@ -4,6 +4,8 @@
 
 use serde_json::{Value, json};
 
+use crate::crew::actor::Actor;
+use crate::crew::notify::policy::Policy;
 use crate::crew::policy::{self, Rule, Scope, defaults, egress::Egress, rule};
 use crate::crew::store::groups::valid_id;
 use crate::protocol::{Failure, invalid_argument};
@@ -59,11 +61,12 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
 
 /// What both commands reply: the file's rules as stored, the shipped defaults, the files that exist.
 fn reply(hub: &Hub, scope: &Scope) -> Value {
-    let (rules, error) = match hub.crew.policy.load(scope) {
-        policy::Loaded::Missing => (vec![], None),
-        policy::Loaded::Ok(f) => (f.rules, None),
-        policy::Loaded::Unreadable(e) => (vec![], Some(e)),
+    let (rules, grant_ttl, notify, error) = match hub.crew.policy.load(scope) {
+        policy::Loaded::Missing => (vec![], None, None, None),
+        policy::Loaded::Ok(f) => (f.rules, f.grant_ttl_minutes, f.notify, None),
+        policy::Loaded::Unreadable(e) => (vec![], None, None, Some(e)),
     };
+    let notify = serde_json::to_value(notify.unwrap_or_default()).unwrap_or_else(|_| json!({}));
     let files: Vec<Value> = hub
         .crew
         .policy
@@ -76,9 +79,15 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "id": scope.id(),
         "version": rule::VERSION,
         "rules": rules,
+        // How long "allow for this task" lasts, as the crew's file says it (null: the default, 30).
+        "grant_ttl_minutes": grant_ttl,
         "defaults": &*defaults::DEFAULTS,
         "error": error,
         "files": files,
+        // Only the crew's file carries it: `{}` when it holds no section, the defaults then apply (`crew::notify`).
+        "notify": notify,
+        // Only the crew's file carries it (`policy::rule::File::allow_unattended_engines`).
+        "allow_unattended_engines": matches!(scope, Scope::Crew) && hub.crew.policy.allow_unattended_engines(),
     });
     if matches!(scope, Scope::Crew) {
         let required = hub.crew.policy.capture_sandbox_required();
@@ -116,18 +125,60 @@ pub(crate) fn get(
     Ok(reply(hub, &scope))
 }
 
+/// What a `crew_policy_set` changes: each field left out keeps what the file has.
+pub(crate) struct Changes {
+    pub rules: Option<Vec<Value>>,
+    pub notify: Option<Value>,
+    pub allow_unattended_engines: Option<bool>,
+    pub grant_ttl_minutes: Option<u32>,
+    /// A crewmate's network (`policy::egress`): `Some(None)` removes the section.
+    pub egress: Option<Option<Value>>,
+    /// `required` or `preferred`, the crew's file only.
+    pub capture_sandbox: Option<String>,
+}
+
 /// `CrewPolicySet`
 pub(crate) fn set(
     hub: &Hub,
     scope: String,
     id: Option<String>,
-    rules: Vec<Value>,
-    egress: Option<Option<Value>>,
-    capture_sandbox: Option<String>,
+    changes: Changes,
     origin: &str,
 ) -> Result<Value, Failure> {
+    let Changes {
+        rules,
+        notify,
+        allow_unattended_engines,
+        grant_ttl_minutes,
+        egress,
+        capture_sandbox,
+    } = changes;
     refuse_crewmate(origin)?;
     let scope = scope_of(hub, &scope, id.as_deref(), true)?;
+    if grant_ttl_minutes.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "grant_ttl_minutes",
+            "unexpected",
+            "the time to live of task grants is set in the crew's policy file",
+        )
+        .into());
+    }
+    if notify.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "notify",
+            "unexpected",
+            "only the crew's policy carries notify".to_string(),
+        )
+        .into());
+    }
+    if allow_unattended_engines.is_some() && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "allow_unattended_engines",
+            "unexpected",
+            "only the crew's policy carries allow_unattended_engines".to_string(),
+        )
+        .into());
+    }
     if capture_sandbox.is_some() && !matches!(scope, Scope::Crew) {
         return Err(invalid_argument(
             "capture_sandbox",
@@ -158,23 +209,63 @@ pub(crate) fn set(
         .into());
     }
     let invalid = |text: String| Failure::from(invalid_argument("rules", "invalid_rule", text));
-    let new = rules
-        .into_iter()
-        .enumerate()
-        .map(|(i, v)| {
-            serde_json::from_value::<Rule>(v).map_err(|e| invalid(format!("rule {}: {e}", i + 1)))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let new = match rules {
+        Some(rules) => rules
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| {
+                serde_json::from_value::<Rule>(v)
+                    .map_err(|e| invalid(format!("rule {}: {e}", i + 1)))
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+        // Only the flag changes: the rules stay as they are.
+        None if allow_unattended_engines.is_some()
+            || grant_ttl_minutes.is_some()
+            || notify.is_some()
+            || egress.is_some()
+            || capture_sandbox.is_some() =>
+        {
+            match hub.crew.policy.load(&scope) {
+                policy::Loaded::Ok(f) => f.rules,
+                policy::Loaded::Missing => vec![],
+                policy::Loaded::Unreadable(e) => {
+                    return Err(invalid_argument(
+                        "rules",
+                        "unreadable",
+                        format!("the file cannot be read ({e}): send its rules to replace it"),
+                    )
+                    .into());
+                }
+            }
+        }
+        None => {
+            return Err(invalid_argument(
+                "rules",
+                "missing",
+                "send rules, notify, allow_unattended_engines, grant_ttl_minutes, egress, capture_sandbox, or several of them"
+                    .to_string(),
+            )
+            .into());
+        }
+    };
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
     let mut file = rule::File::new(new);
-    let (old, old_egress, old_sandbox) = match hub.crew.policy.load(&scope) {
-        policy::Loaded::Ok(f) => (f.rules, f.egress, f.capture_sandbox),
-        // Missing, or unreadable and about to be replaced.
-        _ => (vec![], None, None),
-    };
-    // Left out, it stays as it was: a client that edits rules does not loosen the browser's sandbox.
+    let (old, was, was_ttl, was_notify, old_egress, old_sandbox) =
+        match hub.crew.policy.load(&scope) {
+            policy::Loaded::Ok(f) => (
+                f.rules,
+                f.allow_unattended_engines,
+                f.grant_ttl_minutes,
+                f.notify,
+                f.egress,
+                f.capture_sandbox,
+            ),
+            // Missing, or unreadable and about to be replaced.
+            _ => (vec![], false, None, None, None, None),
+        };
+    // Left out, they stay as they were: a client that edits rules does not loosen the browser's sandbox or lift the
+    // owner's network rules.
     file.capture_sandbox = capture_sandbox.or(old_sandbox);
-    // Left out, the section stays as it was: a client that edits rules does not lift the owner's network rules.
     file.egress = match egress {
         None => old_egress.clone(),
         Some(None) => None,
@@ -182,18 +273,28 @@ pub(crate) fn set(
             Failure::from(invalid_argument("egress", "invalid_egress", e.to_string()))
         })?),
     };
+    // Left out, the flag and the time to live stay as they were: a client that edits rules does not reset them.
+    file.allow_unattended_engines = allow_unattended_engines.unwrap_or(was);
+    file.grant_ttl_minutes = grant_ttl_minutes.or(was_ttl);
+    // Likewise the notify section; `{}` goes back to the defaults.
+    file.notify = match notify {
+        None => was_notify.clone(),
+        Some(v) => Some(
+            serde_json::from_value::<Policy>(v)
+                .map_err(|e| Failure::from(invalid_argument("notify", "invalid", e.to_string())))?,
+        )
+        .filter(|n| *n != Policy::default()),
+    };
     file.check(false).map_err(|e| {
-        let field = if e.starts_with("egress") {
-            "egress"
+        if e.starts_with("grant_ttl_minutes") {
+            Failure::from(invalid_argument("grant_ttl_minutes", "invalid", e))
+        } else if e.starts_with("notify") {
+            Failure::from(invalid_argument("notify", "invalid", e))
+        } else if e.starts_with("egress") {
+            Failure::from(invalid_argument("egress", "invalid_egress", e))
         } else {
-            "rules"
-        };
-        let reason = if field == "egress" {
-            "invalid_egress"
-        } else {
-            "invalid_rule"
-        };
-        Failure::from(invalid_argument(field, reason, e))
+            invalid(e)
+        }
     })?;
     hub.crew
         .policy
@@ -211,20 +312,26 @@ pub(crate) fn set(
         .map(|r| &r.id)
         .collect();
     let mut details = json!({
-        "field": "policy",
-        "scope": scope.name(),
-        "id": scope.id(),
-        "rule_ids": after,
-        "added": added,
-        "removed": removed,
-        "changed": changed,
-        "by": origin,
+            "field": "policy",
+            "scope": scope.name(),
+            "id": scope.id(),
+            "rule_ids": after,
+            "added": added,
+            "removed": removed,
+            "changed": changed,
+            "notify_changed": file.notify != was_notify,
+            "by": origin,
+            "actor": Actor::from_origin(origin).to_value(),
     });
+    if matches!(scope, Scope::Crew) {
+        details["allow_unattended_engines"] = json!(file.allow_unattended_engines);
+        details["grant_ttl_minutes"] = json!(file.grant_ttl_minutes);
+        if file.capture_sandbox != old_sandbox {
+            details["capture_sandbox"] = json!(file.capture_sandbox);
+        }
+    }
     if matches!(scope, Scope::Crewmate(_)) && file.egress != old_egress {
         details["egress"] = json!(file.egress);
-    }
-    if matches!(scope, Scope::Crew) && file.capture_sandbox != old_sandbox {
-        details["capture_sandbox"] = json!(file.capture_sandbox);
     }
     hub.crew.audit.record(
         match &scope {

@@ -20,7 +20,7 @@ pub(super) enum WaitResult {
 /// Returns Some(reason) if crewmate has a github.com Git project AND gh is not logged in.
 pub(super) async fn needs_github_auth(crewmate: &Crewmate) -> Option<String> {
     #[cfg(test)]
-    if let Some(r) = TEST_FORCE_GITHUB_AUTH.lock().clone() {
+    if let Some(r) = TEST_FORCE_GITHUB_AUTH.get() {
         return Some(r);
     }
     let url = match crewmate.project.as_ref()? {
@@ -58,7 +58,7 @@ fn gh_program() -> String {
 /// Whether `gh` is logged in to github.com (`pub(super)` for the test that gives it a `gh` that hangs).
 pub(super) async fn is_github_logged_in() -> bool {
     #[cfg(test)]
-    if let Some(v) = *TEST_GITHUB_LOGGED_IN.lock() {
+    if let Some(v) = TEST_GITHUB_LOGGED_IN.get() {
         return v;
     }
     // A deadline and a tree kill like every git call of a checkout: this runs before any task prepares, so a

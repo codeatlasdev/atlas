@@ -17,7 +17,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::crew::store::receipts::Done;
-use crate::crew::store::{Task, TaskState};
 use crate::paths::Loaded;
 use crate::server::Hub;
 
@@ -95,6 +94,16 @@ fn card_images_of(
             },
         )
         .collect()
+}
+
+/// The `callback_data` of an Allow (`allow`) or Deny tap: `a:<req>:<1|0>[:<action hash>]`. Telegram allows 64 bytes.
+fn approval_data(req: &str, allow: bool, action_hash: &str) -> String {
+    let base = format!("a:{req}:{}", u8::from(allow));
+    if action_hash.is_empty() {
+        base
+    } else {
+        format!("{base}:{action_hash}")
+    }
 }
 
 /// The `multipart/form-data` body of a `sendMediaGroup` for `chat_id`: a `media` JSON array whose items
@@ -238,7 +247,7 @@ impl TelegramBridge {
     /// Settings → Language writes `~/.atlas/language`, which `atlas_i18n::t!` (its language is read once
     /// per process) would not follow until a restart. The texts go to the crew owner, who is whoever
     /// owns this machine, never to the language of the chat or of the engine's reply.
-    fn lang(&self) -> &'static str {
+    pub(crate) fn lang(&self) -> &'static str {
         self.lang.unwrap_or_else(atlas_core::lang::resolve)
     }
 
@@ -329,42 +338,6 @@ impl TelegramBridge {
         });
     }
 
-    /// Tell every linked chat that a call of `tool` by `crewmate_name` waited for an answer nobody gave and was
-    /// denied.
-    pub(crate) fn send_unanswered(&self, crewmate_name: &str, tool: &str) {
-        self.send_message(&t_in!(
-            self.lang(),
-            "cmd_hostd_approval_unanswered",
-            crewmate = crewmate_name,
-            tool = tool
-        ));
-    }
-
-    /// Tell every linked chat how `task` of `crewmate_name` ended: `done` with what the engine answered, or
-    /// `failed` with why. Any other ending is not announced. What the engine said is passed as it is.
-    pub(crate) fn send_outcome(&self, crewmate_name: &str, task: &Task) {
-        let lang = self.lang();
-        let text = match task.state {
-            TaskState::Done => t_in!(
-                lang,
-                "crew_telegram_task_done",
-                name = crewmate_name,
-                result = task.result.as_deref().unwrap_or("")
-            ),
-            TaskState::Failed => t_in!(
-                lang,
-                "crew_telegram_task_failed",
-                name = crewmate_name,
-                error = task
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| t_in!(lang, "crew_telegram_error_unknown"))
-            ),
-            _ => return,
-        };
-        self.send_message(&text.chars().take(4000).collect::<String>());
-    }
-
     /// Send an approval request with Allow / Deny inline keyboard to all linked chats.
     pub(crate) fn send_approval(
         &self,
@@ -373,6 +346,7 @@ impl TelegramBridge {
         tool_input: &serde_json::Value,
         req: &str,
         pane: &str,
+        action_hash: &str,
     ) {
         let token = self.config.lock().token.clone();
         if token.is_empty() {
@@ -387,7 +361,9 @@ impl TelegramBridge {
             tool = tool_name,
             input = serde_json::to_string_pretty(tool_input).unwrap_or_default()
         );
-        let req = req.to_string();
+        // The tap carries the hash of the call the message shows (`agent_approve {action_hash}`): an answer for a call
+        // that has changed since is refused. 2 + 12 + 3 + 32 bytes, inside Telegram's 64.
+        let (req, hash) = (req.to_string(), action_hash.to_string());
         let (allow, deny) = (
             t_in!(lang, "crew_telegram_button_allow"),
             t_in!(lang, "crew_telegram_button_deny"),
@@ -400,8 +376,8 @@ impl TelegramBridge {
             };
             let keyboard = json!({
                 "inline_keyboard": [[
-                    {"text": allow, "callback_data": format!("a:{req}:1")},
-                    {"text": deny,  "callback_data": format!("a:{req}:0")}
+                    {"text": allow, "callback_data": approval_data(&req, true, &hash)},
+                    {"text": deny,  "callback_data": approval_data(&req, false, &hash)}
                 ]]
             });
             for chat_id in &chats {
@@ -418,16 +394,17 @@ impl TelegramBridge {
     }
 
     /// Tell every linked chat that a task waits on a card (`Refused` by the guards, `ProveUi` without
-    /// captures): the agent's images of the task first, as one media group (at most
-    /// [`MEDIA_GROUP_MAX`]), then the message with the reasons and the Override / Retry buttons
-    /// (`r:<task>:<o|r>`, answered in `handle_callback` like the card on the apps). Sent in this order
-    /// from one task, so the buttons never arrive before the pictures they are about.
+    /// captures, `UnattendedEngine` on an engine that cannot ask): the agent's images of the task first, as one media
+    /// group (at most [`MEDIA_GROUP_MAX`]), then `body` with its `buttons` (`r:<task>:<o|r|u>`, answered in
+    /// `handle_callback` like the card on the apps). Sent in this order from one task, so the buttons never arrive
+    /// before the pictures they are about.
     pub(crate) fn send_card(
         &self,
         crewmate_name: &str,
         crewmate_id: &str,
         task_id: &str,
-        reasons: &[String],
+        body: CardBody<'_>,
+        buttons: CardButtons,
     ) {
         let token = self.config.lock().token.clone();
         if token.is_empty() {
@@ -438,23 +415,37 @@ impl TelegramBridge {
             .hub()
             .map(|hub| card_images_of(&hub.crew.store, crewmate_id, task_id));
         let lang = self.lang();
-        let text = t_in!(
-            lang,
-            "crew_telegram_card_needs_you",
-            name = crewmate_name,
-            reasons = reasons
-                .iter()
-                .map(|r| format!("- {r}"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        )
+        let text = match body {
+            CardBody::Reasons(reasons) => t_in!(
+                lang,
+                "crew_telegram_card_needs_you",
+                name = crewmate_name,
+                reasons = reasons
+                    .iter()
+                    .map(|r| format!("- {r}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ),
+            CardBody::Unattended { engine } => t_in!(
+                lang,
+                "crew_telegram_card_unattended",
+                name = crewmate_name,
+                engine = engine,
+                command = r#"crew_policy_set {"scope": "crew", "allow_unattended_engines": true}"#
+            ),
+        }
         .chars()
         .take(4000)
         .collect::<String>();
-        let keyboard = json!({"inline_keyboard": [[
-            {"text": t_in!(lang, "crew_telegram_button_override"), "callback_data": format!("r:{task_id}:o")},
-            {"text": t_in!(lang, "crew_telegram_button_retry"), "callback_data": format!("r:{task_id}:r")}
-        ]]});
+        let keyboard = json!({"inline_keyboard": [match buttons {
+            CardButtons::OverrideRetry => vec![
+                json!({"text": t_in!(lang, "crew_telegram_button_override"), "callback_data": format!("r:{task_id}:o")}),
+                json!({"text": t_in!(lang, "crew_telegram_button_retry"), "callback_data": format!("r:{task_id}:r")}),
+            ],
+            CardButtons::RetryOnly => vec![
+                json!({"text": t_in!(lang, "common_action_retry"), "callback_data": format!("r:{task_id}:u")}),
+            ],
+        }]});
         let base = self.api_base.clone();
         tokio::spawn(async move {
             let Some(client) = crate::crew::push::HTTP.as_ref() else {
@@ -581,23 +572,26 @@ impl TelegramBridge {
         let msg_id = cb["message"]["message_id"].as_i64().unwrap_or(0);
         let data = cb["data"].as_str().unwrap_or("");
 
-        // Format: "a:{req}:{1|0}"
-        let parts: Vec<&str> = data.splitn(3, ':').collect();
+        // Format: "a:{req}:{1|0}[:{action hash}]" (`approval_data`)
+        let parts: Vec<&str> = data.splitn(4, ':').collect();
         // Format: "v:{note}:{s|e|c}", a tap on the echo of a voice note (`voice_notes`).
         if parts.len() == 3 && parts[0] == "v" {
             self.handle_voice_tap(chat_id, msg_id, parts[1], parts[2])
                 .await;
             return;
         }
-        // Format: "r:{task}:{o|r}", the answer to a refusal (`send_refusal`).
+        // Format: "r:{task}:{o|r|u}", the answer to a card (`send_card`): override, retry with the reasons, or retry
+        // a task that waited for the crew to allow unattended engines.
         if parts.len() == 3 && parts[0] == "r" {
-            self.answer_refusal(chat_id, msg_id, parts[1], parts[2] == "o")
+            self.answer_refusal(chat_id, msg_id, parts[1], parts[2])
                 .await;
             return;
         }
-        if parts.len() == 3 && parts[0] == "a" {
+        if matches!(parts.len(), 3 | 4) && parts[0] == "a" {
             let req = parts[1];
             let allow = parts[2] == "1";
+            let hash = parts.get(3).copied();
+            let mut stale = false;
 
             let answer_text = if allow {
                 format!(
@@ -617,11 +611,27 @@ impl TelegramBridge {
                     .and_then(|v| v["pane_key"].as_str())
                     .map(str::to_string)
                 {
-                    let _ =
-                        hub.agents
-                            .approve_as(&pane, req, allow, &format!("telegram:{chat_id}"));
+                    stale = hub.agents.check_action_hash(req, hash).is_err();
+                    if !stale {
+                        let _ = hub.agents.answer(
+                            &pane,
+                            req,
+                            crate::agents::Answer {
+                                hash_bound: hash.is_some(),
+                                ..crate::agents::Answer::person(
+                                    allow,
+                                    &format!("telegram:{chat_id}"),
+                                )
+                            },
+                        );
+                    }
                 }
             }
+            let answer_text = if stale {
+                format!("⚠️ {}", t_in!(self.lang(), "crew_telegram_approval_stale"))
+            } else {
+                answer_text
+            };
 
             // Edit the original message to show the decision.
             let token = self.config.lock().token.clone();
@@ -643,7 +653,8 @@ impl TelegramBridge {
 
     /// A tap on a refusal's button: answer the parked task `override` or `retry`, and edit the
     /// message to say what was chosen (or that the task no longer waits).
-    async fn answer_refusal(&self, chat_id: i64, msg_id: i64, task_id: &str, override_it: bool) {
+    async fn answer_refusal(&self, chat_id: i64, msg_id: i64, task_id: &str, tap: &str) {
+        let override_it = tap == "o";
         let answer = if override_it {
             crate::crew::runner::REFUSAL_OVERRIDE
         } else {
@@ -652,7 +663,7 @@ impl TelegramBridge {
         let delivered = self
             .hub()
             .is_some_and(|hub| hub.crew.answer_action(task_id, answer.to_string()));
-        let text = refusal_text(self.lang(), delivered, override_it);
+        let text = tap_text(self.lang(), tap, delivered);
         let token = self.config.lock().token.clone();
         if token.is_empty() {
             return;
@@ -1176,6 +1187,31 @@ fn telegram_command_id(chat_id: i64, msg: &Value) -> Option<String> {
         .map(|m| format!("telegram:{chat_id}:{m}"))
 }
 
+/// What the card message becomes after the tap `tap` (`o`, `r` or `u`, see `handle_callback`).
+fn tap_text(lang: &str, tap: &str, delivered: bool) -> String {
+    if tap == "u" && delivered {
+        t_in!(lang, "crew_telegram_unattended_retrying")
+    } else {
+        refusal_text(lang, delivered, tap == "o")
+    }
+}
+
+/// What a card says on Telegram.
+pub(crate) enum CardBody<'a> {
+    /// A refusal or a missing proof: the reasons, as the guards wrote them.
+    Reasons(&'a [String]),
+    /// A task that did not start because its engine cannot ask and it is not the owner's.
+    Unattended { engine: &'a str },
+}
+
+/// The buttons under a card: the guards' cards offer Override and Retry; a task waiting for the crew's opt-in only
+/// Retry (accepting work that never ran makes no sense: the way out is the policy).
+#[derive(Clone, Copy)]
+pub(crate) enum CardButtons {
+    OverrideRetry,
+    RetryOnly,
+}
+
 /// What the card message of a refused task becomes after a tap: the answer taken, or that nothing waits.
 fn refusal_text(lang: &str, delivered: bool, override_it: bool) -> String {
     match (delivered, override_it) {
@@ -1188,7 +1224,6 @@ fn refusal_text(lang: &str, delivered: bool, override_it: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::TelegramBridge;
-    use crate::crew::store::{Task, TaskState};
     use serde_json::{Value, json};
     use std::time::Duration;
 
@@ -1460,51 +1495,6 @@ mod tests {
         (b, api, tmp)
     }
 
-    // The crew owner reads `done` / `failed` in the language of the machine running hostd; the words the engine
-    // wrote (the result, the error) reach the chat exactly as they came, in whatever language they are.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn done_and_failed_are_sent_in_the_server_language_and_the_engines_text_is_untouched() {
-        let result = "Tudo verde: 12 tests ✅ <b>ok</b> {name}";
-        let error = "exit status 1: {error} não compilou";
-        let cases = [
-            ("en", TaskState::Done, format!("Ana: done\n\n{result}")),
-            ("en", TaskState::Failed, format!("Ana: failed: {error}")),
-            (
-                "pt-BR",
-                TaskState::Done,
-                format!("Ana: tarefa concluída\n\n{result}"),
-            ),
-            (
-                "pt-BR",
-                TaskState::Failed,
-                format!("Ana: tarefa com falha: {error}"),
-            ),
-        ];
-        for (lang, state, want) in cases {
-            let (b, api, _tmp) = bridge_speaking(lang).await;
-            let mut task = Task::new("test", "x");
-            task.state = state;
-            task.result = Some(result.to_string());
-            task.error = Some(error.to_string());
-            b.send_outcome("Ana", &task);
-            let (line, body) = telegram_call(&api).await;
-            assert_eq!(line, "POST /bot123:abc/sendMessage HTTP/1.1");
-            assert_eq!(body["text"], want.as_str(), "{lang} {:?}", task.state);
-        }
-
-        // No error text at all: the missing reason is said in the same language.
-        for (lang, want) in [
-            ("en", "Ana: failed: unknown"),
-            ("pt-BR", "Ana: tarefa com falha: desconhecido"),
-        ] {
-            let (b, api, _tmp) = bridge_speaking(lang).await;
-            let mut task = Task::new("test", "x");
-            task.state = TaskState::Failed;
-            b.send_outcome("Ana", &task);
-            assert_eq!(telegram_call(&api).await.1["text"], want, "{lang}");
-        }
-    }
-
     // The three endings of a refused task's card, in each language of the catalog.
     #[test]
     fn the_card_message_after_a_tap_speaks_the_server_language() {
@@ -1530,43 +1520,6 @@ mod tests {
         }
     }
 
-    // A call nobody answered is told in the server language; the tool id and the crewmate's name go in as they are.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn an_unanswered_call_is_told_in_the_server_language() {
-        for (lang, want) in [
-            (
-                "en",
-                "Ana waited for approval to run Bash, but nobody answered. The call was denied.",
-            ),
-            (
-                "pt-BR",
-                "Ana aguardou aprovação para executar Bash, mas ninguém respondeu. A chamada foi negada.",
-            ),
-        ] {
-            let (b, api, _tmp) = bridge_speaking(lang).await;
-            b.send_unanswered("Ana", "Bash");
-            assert_eq!(telegram_call(&api).await.1["text"], want, "{lang}");
-        }
-    }
-
-    // A task that is still running (or was cancelled) is not announced: no call reaches Telegram.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn only_done_and_failed_are_announced() {
-        for state in [
-            TaskState::Queued,
-            TaskState::Running,
-            TaskState::Cancelled,
-            TaskState::WaitingAction,
-        ] {
-            let (b, api, _tmp) = bridge_speaking("pt-BR").await;
-            let mut task = Task::new("test", "x");
-            task.state = state;
-            b.send_outcome("Ana", &task);
-            let call = tokio::time::timeout(Duration::from_millis(300), api.accept()).await;
-            assert!(call.is_err(), "{state:?} must not be sent to Telegram");
-        }
-    }
-
     // The approval request and the labels of its buttons follow the server language; the tool id, its input
     // and the `callback_data` the poll loop parses stay as they are.
     #[tokio::test(flavor = "multi_thread")]
@@ -1586,14 +1539,28 @@ mod tests {
             ),
         ] {
             let (b, api, _tmp) = bridge_speaking(lang).await;
-            b.send_approval("Ana", "Bash", &json!({"cmd": "ls"}), "req1", "pane");
+            b.send_approval(
+                "Ana",
+                "Bash",
+                &json!({"cmd": "ls"}),
+                "req1",
+                "pane",
+                "0123456789abcdef0123456789abcdef",
+            );
             let (_, body) = telegram_call(&api).await;
             assert_eq!(body["text"], text, "{lang}");
             let row = &body["reply_markup"]["inline_keyboard"][0];
             assert_eq!(row[0]["text"], allow, "{lang}");
             assert_eq!(row[1]["text"], deny, "{lang}");
-            assert_eq!(row[0]["callback_data"], "a:req1:1");
-            assert_eq!(row[1]["callback_data"], "a:req1:0");
+            // The tap carries the hash of the call the message shows, inside Telegram's 64 bytes.
+            assert_eq!(
+                row[0]["callback_data"],
+                "a:req1:1:0123456789abcdef0123456789abcdef"
+            );
+            assert_eq!(
+                row[1]["callback_data"],
+                "a:req1:0:0123456789abcdef0123456789abcdef"
+            );
         }
     }
 
@@ -1617,7 +1584,13 @@ mod tests {
             ),
         ] {
             let (b, api, _tmp) = bridge_speaking(lang).await;
-            b.send_card("Ana", "crewmate-id", "t1", &reasons);
+            b.send_card(
+                "Ana",
+                "crewmate-id",
+                "t1",
+                super::CardBody::Reasons(&reasons),
+                super::CardButtons::OverrideRetry,
+            );
             let (_, body) = telegram_call(&api).await;
             assert_eq!(body["text"], text, "{lang}");
             let row = &body["reply_markup"]["inline_keyboard"][0];
@@ -1625,6 +1598,56 @@ mod tests {
             assert_eq!(row[1]["text"], retry, "{lang}");
             assert_eq!(row[0]["callback_data"], "r:t1:o");
             assert_eq!(row[1]["callback_data"], "r:t1:r");
+        }
+    }
+
+    // The card of a task that waited for the crew's opt-in (#687): the engine and the exact step in the message,
+    // Retry the only button, and the tap edits the message in the server language.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_unattended_card_names_the_engine_and_the_opt_in_and_offers_only_retry() {
+        let command = r#"crew_policy_set {"scope": "crew", "allow_unattended_engines": true}"#;
+        for (lang, text, retry, retrying) in [
+            (
+                "en",
+                format!(
+                    "Ana: a task did not start\n\ncodex cannot ask for approval, so nothing in the crew's policy can hold what it does, and this task is not yours (a schedule, another crewmate or an outside event started it). To let such tasks run, turn on allow_unattended_engines in the crew policy: {command}. Then tap Retry."
+                ),
+                "Retry",
+                "Retrying: the task runs if the crew policy allows unattended engines now.",
+            ),
+            (
+                "pt-BR",
+                format!(
+                    "Ana: uma tarefa não começou\n\nO codex não consegue pedir aprovação, então nada na política do crew pode conter o que ele faz, e esta tarefa não é sua (um agendamento, outro crewmate ou um evento externo a iniciou). Para permitir essas tarefas, ative allow_unattended_engines na política do crew: {command}. Depois, toque em Tentar novamente."
+                ),
+                "Tentar novamente",
+                "Tentando de novo: a tarefa roda se a política do crew já permitir engines sem aprovação.",
+            ),
+        ] {
+            let (b, api, _tmp) = bridge_speaking(lang).await;
+            b.send_card(
+                "Ana",
+                "crewmate-id",
+                "t1",
+                super::CardBody::Unattended { engine: "codex" },
+                super::CardButtons::RetryOnly,
+            );
+            let (_, body) = telegram_call(&api).await;
+            assert_eq!(body["text"], text.as_str(), "{lang}");
+            let row = body["reply_markup"]["inline_keyboard"][0]
+                .as_array()
+                .unwrap();
+            assert_eq!(row.len(), 1, "{lang}: no Override here: {row:?}");
+            assert_eq!(row[0]["text"], retry, "{lang}");
+            assert_eq!(row[0]["callback_data"], "r:t1:u");
+
+            assert_eq!(super::tap_text(lang, "u", true), retrying, "{lang}");
+            // A task that no longer waits says so, whatever was tapped.
+            assert_eq!(
+                super::tap_text(lang, "u", false),
+                super::refusal_text(lang, false, false),
+                "{lang}"
+            );
         }
     }
 

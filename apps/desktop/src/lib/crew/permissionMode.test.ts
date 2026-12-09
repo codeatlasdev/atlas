@@ -9,6 +9,7 @@ import {
 	COMMENT_MAX,
 	DEFAULT_POLICY,
 	approveArgs,
+	hasApprovalRecordsCap,
 	canGrantForTask,
 	makeAnswer,
 	modeIsAmber,
@@ -107,11 +108,34 @@ describe("answers", () => {
 	test("Allow once is the default and carries no comment when the note is blank", () => {
 		const a = makeAnswer(true, "once", "   ");
 		expect(a).toEqual({ allow: true, scope: "once" });
-		expect(approveArgs("p", "r", a)).toEqual({ pane: "p", req: "r", allow: true, scope: "once" });
+		expect(approveArgs("p", "r", a, true)).toEqual({ pane: "p", req: "r", allow: true, scope: "once" });
+	});
+
+	test("an answer carries the hash of the call it was shown, and none when the server sent none", () => {
+		const a = makeAnswer(true, "once", "", "0123456789abcdef0123456789abcdef");
+		expect(approveArgs("p", "r", a, true)).toEqual({
+			pane: "p",
+			req: "r",
+			allow: true,
+			scope: "once",
+			action_hash: "0123456789abcdef0123456789abcdef",
+		});
+		expect(approveArgs("p", "r", makeAnswer(true, "once", "", undefined), true)).not.toHaveProperty(
+			"action_hash",
+		);
+	});
+
+	test("the hash goes along only to a server that reports the approval_records capability", () => {
+		const a = makeAnswer(true, "once", "", "0123456789abcdef0123456789abcdef");
+		expect(approveArgs("p", "r", a, false)).not.toHaveProperty("action_hash");
+		expect(approveArgs("p", "r", a, true)).toHaveProperty("action_hash");
+		expect(hasApprovalRecordsCap(["crew", "approval_records"])).toBe(true);
+		expect(hasApprovalRecordsCap(["crew", "crew_policy"])).toBe(false);
+		expect(hasApprovalRecordsCap(undefined)).toBe(false);
 	});
 
 	test("Allow for this task keeps the scope and the trimmed note", () => {
-		expect(approveArgs("p", "r", makeAnswer(true, "task", "  only in src  "))).toEqual({
+		expect(approveArgs("p", "r", makeAnswer(true, "task", "  only in src  "), true)).toEqual({
 			pane: "p",
 			req: "r",
 			allow: true,

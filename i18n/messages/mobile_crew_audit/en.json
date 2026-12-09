@@ -1,5 +1,9 @@
 {
 	"mobile_crew_audit_a_tool": "a tool",
+	"mobile_crew_audit_actor_agent": "by the crewmate itself",
+	"mobile_crew_audit_actor_owner": "by the owner",
+	"mobile_crew_audit_actor_person": "by the owner ({device})",
+	"mobile_crew_audit_actor_policy": "by policy rule {rule}",
 	"mobile_crew_audit_answer_by": "answered by {by}",
 	"mobile_crew_audit_answer_grant": "by a task grant",
 	"mobile_crew_audit_answer_mode": "by the mode",
@@ -7,10 +11,19 @@
 	"mobile_crew_audit_answer_phone": "answered by phone {node}…",
 	"mobile_crew_audit_answer_rail": "held, nobody could answer",
 	"mobile_crew_audit_answer_telegram": "answered by Telegram chat {chat}",
+	"mobile_crew_audit_asked_again": "Asked again after a restart to run {tool}: {input}",
 	"mobile_crew_audit_decision_allowed": "Allowed {tool} ({answer})",
 	"mobile_crew_audit_decision_decided": "Decided {tool} ({answer})",
 	"mobile_crew_audit_decision_denied": "Denied {tool} ({answer})",
 	"mobile_crew_audit_decision_timed_out": "Timed out {tool} ({answer})",
+	"mobile_crew_audit_device_phone": "phone {node}…",
+	"mobile_crew_audit_device_telegram": "Telegram chat {chat}",
+	"mobile_crew_audit_kind_memory_changed": "Memory changed",
 	"mobile_crew_audit_kind_mode_changed": "Mode changed",
-	"mobile_crew_audit_mode_changed": "Mode changed from {from} to {to} ({answer})"
+	"mobile_crew_audit_kind_profile_changed": "Profile changed",
+	"mobile_crew_audit_kind_tool_result": "Tool result",
+	"mobile_crew_audit_memory_changed": "Memory is now {bytes} bytes ({who})",
+	"mobile_crew_audit_mode_changed": "Mode changed from {from} to {to} ({answer})",
+	"mobile_crew_audit_profile_changed": "Changed {fields} ({who})",
+	"mobile_crew_audit_tool_result": "Result of {tool}: sha256 {digest}…"
 }

@@ -64,6 +64,8 @@
 	"crew_chat_task_action_card_retry_with_these_reasons": "Tentar novamente com esses motivos",
 	"crew_chat_task_action_card_sign_in_hint": "Entre no {engine} nas configurações e clique em Concluir.",
 	"crew_chat_task_action_card_sign_in_to_engine": "Entrar no {engine}",
+	"crew_chat_task_action_card_unattended_hint": "Um agendamento, outro crewmate ou um evento externo a iniciou, e nada na política do crew consegue conter o que o {engine} faz. Para permitir essas tarefas, ative allow_unattended_engines na política do crew e toque em Tentar novamente.",
+	"crew_chat_task_action_card_unattended_title": "{engine} não consegue perguntar, então esta tarefa não começou",
 	"crew_chat_task_action_card_wants_to_add_automation": "{crewmateName} quer adicionar uma automação",
 	"crew_chat_task_action_card_work_refused": "O trabalho de {crewmateName} foi recusado",
 	"crew_chat_task_message_cancelled": "Cancelada",

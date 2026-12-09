@@ -19,12 +19,22 @@ class CrewmatePendingApproval {
   /// "Allow for this task" does not apply to it.
   final ApprovalRail? rail;
 
+  /// What an answer is bound to: the call as it was held. Sent back with the answer (`agent_approve`).
+  final String? actionHash;
+
+  /// The policy rule that held the call, and whether it is a call a restart interrupted, asked again.
+  final String? ruleId;
+  final bool reaskedAfterRestart;
+
   const CrewmatePendingApproval({
     required this.req,
     this.toolName,
     this.toolInput,
     required this.paneKey,
     this.rail,
+    this.actionHash,
+    this.ruleId,
+    this.reaskedAfterRestart = false,
   });
 
   /// The task the question belongs to: the last part of `crew:<crewmate>:<task>`, null for another shape.
@@ -40,6 +50,9 @@ class CrewmatePendingApproval {
         toolInput: j['tool_input'],
         paneKey: j['pane_key'] as String? ?? '',
         rail: ApprovalRail.tryParse(j['rail']),
+        actionHash: j['action_hash'] as String?,
+        ruleId: (j['rule'] as Map?)?['id'] as String?,
+        reaskedAfterRestart: j['reasked_after_restart'] == true,
       );
 }
 
@@ -130,6 +143,10 @@ enum CrewmateStatusAction {
   final String command;
 }
 
+/// The `info.caps` entry of a crew server that binds an answer to the call it was given for (`agent_approve
+/// {action_hash}`) and keeps approval records (#688). An older one would drop the hash without a word.
+const approvalRecordsCap = 'approval_records';
+
 /// The `info.caps` entry of a crew server that knows crewmate statuses and their commands.
 const crewmateStatusCap = 'crewmate_status';
 
@@ -153,6 +170,7 @@ class CrewmateEntry {
     required this.state,
     this.status = 'active',
     this.approvalSupported = true,
+    this.unattendedEngine = false,
     this.runningTask,
     this.queued = 0,
     this.last,
@@ -213,6 +231,10 @@ class CrewmateEntry {
   /// False for an engine with no approval channel (codex, opencode): it always runs unattended, `mode` is Bypass and
   /// cannot change.
   final bool approvalSupported;
+
+  /// Its engine cannot ask and the crew lets tasks that are not the owner's run on it anyway
+  /// (`allow_unattended_engines`): a warning is shown.
+  final bool unattendedEngine;
   final CrewmateRunningTask? runningTask;
   final int queued;
   final CrewmateLast? last;
@@ -237,6 +259,7 @@ class CrewmateEntry {
     state: j['state'] as String? ?? 'idle',
     status: j['status'] as String? ?? 'active',
     approvalSupported: j['approval_supported'] as bool? ?? true,
+    unattendedEngine: j['unattended_engine'] as bool? ?? false,
     runningTask: j['running_task'] == null
         ? null
         : CrewmateRunningTask.fromJson((j['running_task'] as Map).cast()),

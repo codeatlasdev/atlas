@@ -29,6 +29,8 @@ pub(super) async fn prepare_task(
     crewmate: &Crewmate,
     task: &mut Task,
 ) -> Option<Prepared> {
+    // A crewmate given its repository before profiles existed has no policy for it yet.
+    super::profile::template(hub, crewmate);
     // Pre-task: if this is a GitHub project and gh is not logged in, park and wait.
     // A repo the GitHub App covers is reached with installation tokens: no `gh` login to wait for.
     if !crate::crew::github::app::reaches_project(hub, &crewmate.id).await
@@ -65,6 +67,8 @@ pub(super) async fn prepare_task(
             return None;
         }
     };
+    // The repository's profile (`.atlas/crew.yaml`): its toolchain checked, its rules in force, its prompt section.
+    let profile = super::profile::start(hub, crewmate, task, &work_dir).await?;
     let memory = hub.crew.store.memory_path(&crewmate.id);
     // The images sent with the task, copied where the agent works. Rewritten at every start, so a task
     // resumed after a restart or run on a fresh checkout still has them.
@@ -103,7 +107,7 @@ pub(super) async fn prepare_task(
         &work_dir,
         &memory,
         &format!(
-            "{beside}{}{commits}{}{}{}",
+            "{beside}{profile}{}{commits}{}{}{}",
             attachments::prompt_block(&staged),
             crate::crew::voice::prompt_note(task),
             super::spoken::instruction(crewmate),

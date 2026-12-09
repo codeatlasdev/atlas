@@ -261,6 +261,7 @@ fn write_applied(
     // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
     let written = atlas_core::fs::write_atomic(&path, &data, atlas_core::fs::Mode::OwnerOnly);
     if written.is_err() {
+        // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
         let _ = std::fs::remove_file(&path);
     }
     written

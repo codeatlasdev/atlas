@@ -177,6 +177,16 @@ pub(super) fn audit_task(hub: &Hub, crewmate_id: &str, kind: &str, task: &Task) 
         _ => f["prompt"] = serde_json::json!(task.prompt),
     }
     hub.crew.audit.record(Some(crewmate_id), kind, f);
+    // The memory a task changes is traced to it: compared with what hostd last saw, at its start and its end.
+    match kind {
+        "task_started" => hub.crew.audit.memory_baseline(crewmate_id),
+        "task_finished" => hub.crew.audit.memory_after_task(
+            crewmate_id,
+            &task.id,
+            &hub.crew.runners.running_tasks(crewmate_id),
+        ),
+        _ => {}
+    }
 }
 
 pub(super) fn finish_task(
@@ -247,35 +257,9 @@ pub(super) fn finish_task(
     // A task that came from GitHub tells its issue how it ended (done, failed or cancelled).
     reporting::finish(hub, task);
 
-    // A quiet end tells nobody: no Telegram message, no push (the task, its outcome and the audit line are the trace).
-    if task.outcome == Some(Outcome::Quiet) {
-        return;
-    }
-
-    // Telegram outbound — done and failed both get a message (the others are not announced).
-    hub.crew.telegram.send_outcome(&crewmate.name, task);
-
-    // Push notification — only for task_done, skip phones already connected.
-    if task.state != TaskState::Done {
-        return;
-    }
-    let live = hub.mobile.live_node_ids();
-    let tokens: Vec<_> = hub
-        .crew
-        .push_tokens
-        .lock()
-        .iter()
-        .filter(|t| !live.contains(&t.node_id))
-        .cloned()
-        .collect();
-    if !tokens.is_empty() {
-        tokio::spawn(async move {
-            let expired = crate::crew::push::notify(&tokens, "task_done").await;
-            if !expired.is_empty() {
-                // i18n-ignore: log
-                eprintln!("atlas crew: push: {} expired token(s)", expired.len());
-            }
-        });
+    // One path for every ending: the policy decides who hears it (a quiet end reaches nobody by default).
+    if let Some(report) = crate::crew::notify::Report::outcome(&crewmate.id, &crewmate.name, task) {
+        crate::crew::notify::notify(hub, report);
     }
 }
 

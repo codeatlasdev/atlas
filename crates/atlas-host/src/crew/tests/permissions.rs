@@ -197,7 +197,7 @@ impl Rig {
     }
 }
 
-fn code_of(e: &anyhow::Error) -> String {
+pub(super) fn code_of(e: &anyhow::Error) -> String {
     e.chain()
         .find_map(|c| c.downcast_ref::<Coded>())
         .map(|c| c.code.to_string())
@@ -1046,7 +1046,7 @@ async fn omp_is_never_launched_with_auto_approve_and_always_with_the_extension()
         .iter()
         .position(|a| *a == "--extension")
         .unwrap_or_else(|| panic!("{argv:?}"));
-    assert!(argv[ext + 1].ends_with("omp-approval.ts"), "{argv:?}");
+    assert!(argv[ext + 1].ends_with("omp-atlas"), "{argv:?}");
 }
 
 // ── Telegram ────────────────────────────────────────────────────────────────
@@ -1199,6 +1199,14 @@ async fn permission_mode_fixtures_are_real_payloads() {
     call.await.unwrap();
     pending["req"] = json!("req-fixture");
     pending["pane_key"] = json!("crew:crewmate-fixture:task-fixture");
+    // What binds an answer to the call (a hash of the work tree's path, and the clock): fixed for the fixture.
+    assert_eq!(
+        pending["action_hash"].as_str().map(str::len),
+        Some(32),
+        "{pending}"
+    );
+    pending["action_hash"] = json!("0123456789abcdef0123456789abcdef");
+    pending["expires_at"] = json!(1_700_001_800);
 
     // The audit entries a decision and a switch leave.
     let mut decision = rig.audit("approval_decision").await[0].clone();

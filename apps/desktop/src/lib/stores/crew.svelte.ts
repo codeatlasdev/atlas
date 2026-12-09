@@ -34,6 +34,7 @@ import {
 import {
 	DEFAULT_POLICY,
 	approveArgs,
+	hasApprovalRecordsCap,
 	parsePolicy,
 	type ApprovalAnswer,
 	type CrewPolicy,
@@ -78,6 +79,8 @@ interface ServerEntry {
 	paused?: boolean;
 	/** The server lists `crewmate_status` in `info.caps`; absent until read (and again after a failed refresh). */
 	statusCap?: boolean;
+	/** The server lists `approval_records` in `info.caps`: an answer carries the hash of the call it was given for. */
+	approvalRecordsCap?: boolean;
 	/** The server lists `start_gate` (limits on an automation, #690); read with `statusCap`. */
 	startGateCap?: boolean;
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
@@ -547,7 +550,8 @@ class CrewStore {
 	async approve(paneKey: string, req: string, answer: ApprovalAnswer): Promise<void> {
 		if (!this.selected) return;
 		const { hostKey } = this.selected;
-		const args = approveArgs(paneKey, req, answer);
+		const bound = this.servers.find((h) => h.key === hostKey)?.approvalRecordsCap === true;
+		const args = approveArgs(paneKey, req, answer, bound);
 		await withCommandId(`approve:${hostKey}:${req}`, (command_id) =>
 			hostCall("agent_approve", { ...hostArgs(hostKey), ...args, command_id }),
 		);
@@ -659,6 +663,7 @@ class CrewStore {
 				ok: false,
 				error: errText(e),
 				statusCap: undefined,
+				approvalRecordsCap: undefined,
 				startGateCap: undefined,
 			};
 		}
@@ -667,16 +672,18 @@ class CrewStore {
 	/** Whether the server has crewmate statuses (`info.caps`); an unreadable `info` leaves it unknown, read again next refresh. */
 	private async loadStatusCap(key: string): Promise<void> {
 		let statusCap: boolean;
+		let approvalRecordsCap: boolean;
 		let startGateCap: boolean;
 		try {
 			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
 			statusCap = hasStatusCap(caps);
+			approvalRecordsCap = hasApprovalRecordsCap(caps);
 			startGateCap = hasStartGate(caps);
 		} catch {
 			return;
 		}
 		const idx = this.servers.findIndex((h) => h.key === key);
-		if (idx >= 0) this.servers[idx] = { ...this.servers[idx], statusCap, startGateCap };
+		if (idx >= 0) this.servers[idx] = { ...this.servers[idx], statusCap, approvalRecordsCap, startGateCap };
 	}
 
 	/** Read a server's crew groups (`group_list`) when it has them; a failure keeps the last list. */

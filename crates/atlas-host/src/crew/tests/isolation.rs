@@ -168,7 +168,7 @@ async fn an_isolated_terminal_agent_runs_in_its_directory_and_reports_through_it
 }
 
 /// POST `body` to `path` of the hook server on `port` with `token`; the status line's code.
-async fn post(port: &str, token: &str, path: &str, body: &serde_json::Value) -> u16 {
+pub(super) async fn post(port: &str, token: &str, path: &str, body: &serde_json::Value) -> u16 {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let body = body.to_string();
     let mut s = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))

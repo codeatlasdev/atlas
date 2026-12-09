@@ -1,5 +1,9 @@
 {
 	"mobile_crew_audit_a_tool": "Stands for the tool name in an approval line of the audit when the entry has none.",
+	"mobile_crew_audit_actor_agent": "Audit screen: who changed something, the crewmate's own agent",
+	"mobile_crew_audit_actor_owner": "Audit screen: who changed something, the owner with no device known",
+	"mobile_crew_audit_actor_person": "Audit screen: who changed something, the owner on a device",
+	"mobile_crew_audit_actor_policy": "Audit screen: who decided something, a policy rule that decided by itself",
 	"mobile_crew_audit_answer_by": "Who answered an approval in the audit: {by} is a device name from the audit entry.",
 	"mobile_crew_audit_answer_grant": "An approval decided by Allow for this task, in the audit.",
 	"mobile_crew_audit_answer_mode": "An approval decided by the crewmate's permission mode, in the audit.",
@@ -7,10 +11,19 @@
 	"mobile_crew_audit_answer_phone": "An approval answered from a phone: {node} is the start of the phone's id.",
 	"mobile_crew_audit_answer_rail": "An approval a rail held (protected path, task that never auto-runs) when nobody could be asked, in the audit.",
 	"mobile_crew_audit_answer_telegram": "An approval answered from Telegram: {chat} is the chat id.",
+	"mobile_crew_audit_asked_again": "Audit screen: an approval the server restarted in the middle of, asked again for the same call",
 	"mobile_crew_audit_decision_allowed": "One line of the audit: a tool call was allowed. {answer} says who or what decided.",
 	"mobile_crew_audit_decision_decided": "One line of the audit: a tool call was decided in a way this app does not know. {answer} says who or what decided.",
 	"mobile_crew_audit_decision_denied": "One line of the audit: a tool call was denied. {answer} says who or what decided.",
 	"mobile_crew_audit_decision_timed_out": "One line of the audit: a tool call was denied because nobody answered in time.",
+	"mobile_crew_audit_device_phone": "Audit screen: a phone as the device a person used, node is the start of its id",
+	"mobile_crew_audit_device_telegram": "Audit screen: a Telegram chat as the device a person used",
+	"mobile_crew_audit_kind_memory_changed": "Audit screen: kind label of a line saying memory.md changed",
 	"mobile_crew_audit_kind_mode_changed": "Name of the audit entry kind for a permission mode change (the filter and the entry's title).",
-	"mobile_crew_audit_mode_changed": "One line of the audit: a crewmate's permission mode changed. {from} and {to} are mode names, {answer} who changed it."
+	"mobile_crew_audit_kind_profile_changed": "Audit screen: kind label of a line saying the crewmate's name or role changed",
+	"mobile_crew_audit_kind_tool_result": "Audit screen: kind label of a line holding the digest of what a tool printed",
+	"mobile_crew_audit_memory_changed": "Audit screen: one-line summary of a memory change; who changed it is in who",
+	"mobile_crew_audit_mode_changed": "One line of the audit: a crewmate's permission mode changed. {from} and {to} are mode names, {answer} who changed it.",
+	"mobile_crew_audit_profile_changed": "Audit screen: one-line summary of a profile change; fields is the list of fields (name, role)",
+	"mobile_crew_audit_tool_result": "Audit screen: one-line summary of what a tool printed (its SHA-256, start only)"
 }

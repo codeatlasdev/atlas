@@ -180,13 +180,30 @@ impl TurnCtx<'_> {
         cmd
     }
 
+    /// What starts the atlas MCP server: this executable as `atlas mcp --crewmate <id>`. A test binary is not `atlas`:
+    /// there the test names the process that serves the tools in its place.
+    fn mcp_command(&self) -> (String, Vec<String>) {
+        #[cfg(test)]
+        if let Some(over) = TEST_MCP_SERVER.get() {
+            return over;
+        }
+        let command = std::env::current_exe()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| "atlas".into());
+        let args = vec![
+            "mcp".to_string(),
+            "--crewmate".into(),
+            self.crewmate_id.into(),
+        ];
+        (command, args)
+    }
+
     /// The atlas MCP server for this crewmate (`atlas mcp --crewmate <id>`), described once.
     pub fn mcp_server(&self) -> McpServer {
+        let (command, args) = self.mcp_command();
         McpServer {
-            command: std::env::current_exe()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_else(|_| "atlas".into()),
-            args: vec!["mcp".into(), "--crewmate".into(), self.crewmate_id.into()],
+            command,
+            args,
             // What `crew/mcp.rs` reads; the decision timeout is the agent's, not the server's.
             env: self
                 .atlas_env()
@@ -517,6 +534,12 @@ async fn rpc_isolated(client: &Client, user: &str, cmd: &Cmd, name: &str) -> Res
     })
 }
 
+/// Test-only: the command and arguments the atlas MCP server is rendered with, instead of `atlas mcp --crewmate <id>`
+/// (the current executable is the test binary there). Per test runtime, like the engine program override.
+#[cfg(test)]
+pub(crate) static TEST_MCP_SERVER: crate::crew::test_scope::PerRuntime<(String, Vec<String>)> =
+    crate::crew::test_scope::PerRuntime::new();
+
 /// One MCP stdio server, engine-neutral. Each engine renders it in its own config language.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpServer {
@@ -530,6 +553,15 @@ impl McpServer {
     pub fn claude_json(&self) -> Value {
         json!({ "mcpServers": { "atlas": {
             "command": self.command, "args": self.args, "env": self.env,
+        } } })
+    }
+
+    /// omp's `.mcp.json` of an extension package: `{"mcpServers": {"atlas": {type, command, args, env}}}`. omp has no
+    /// flag for a server of one run; it reads the servers an extension package (`--extension <dir>`) brings in its own
+    /// `.mcp.json`, and an explicit `type: "stdio"` is its portable form (docs/mcp-config.md).
+    pub fn omp_json(&self) -> Value {
+        json!({ "mcpServers": { "atlas": {
+            "type": "stdio", "command": self.command, "args": self.args, "env": self.env,
         } } })
     }
 

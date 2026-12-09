@@ -2,6 +2,7 @@
   "commands": {
     "agent_approve": {
       "optional": [
+        "action_hash",
         "command_id",
         "comment",
         "scope"
@@ -181,12 +182,15 @@
     },
     "crew_policy_set": {
       "optional": [
+        "allow_unattended_engines",
         "capture_sandbox",
         "egress",
-        "id"
+        "grant_ttl_minutes",
+        "id",
+        "notify",
+        "rules"
       ],
       "required": [
-        "rules",
         "scope"
       ]
     },

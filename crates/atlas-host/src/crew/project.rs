@@ -695,10 +695,7 @@ pub(super) async fn git_out(
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     } else {
-        Err(format!(
-            "git error: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))
+        Err(super::gitrun::failure(&out))
     }
 }
 
@@ -948,6 +945,51 @@ mod tests {
     }
 
     /// A remote with `main` and `feat/x`, served from disk (file://), like a GitHub repo.
+    // `git commit` with nothing to commit exits 1 and says so on stdout, with an empty stderr: the error read
+    // "git error: " and a failed release of a work tree (CI, #928) named nothing. The error carries what git said
+    // and how it ended.
+    #[tokio::test]
+    async fn a_git_failure_with_no_stderr_still_says_what_happened() {
+        let tmp = tempfile::tempdir().unwrap();
+        sh(tmp.path(), &["init", "-q", "-b", "main"]);
+        let err = super::git_out(
+            &Git::local(),
+            Some(tmp.path()),
+            &[
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "commit",
+                "-q",
+                "-m",
+                "x",
+            ],
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.starts_with("git error: "), "{err}");
+        assert!(err.contains("nothing to commit"), "what git said: {err}");
+        assert!(
+            err.contains("git ended with exit code 1"),
+            "how it ended: {err}"
+        );
+        // With a stderr, that alone (the shape every caller and test already reads).
+        let err = super::git_out(
+            &Git::local(),
+            Some(tmp.path()),
+            &["rev-parse", "--verify", "nope"],
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err.starts_with("git error: ") && !err.contains("git ended with"),
+            "{err}"
+        );
+    }
+
     fn remote_repo(root: &Path) -> String {
         let src = root.join("src");
         std::fs::create_dir_all(&src).unwrap();

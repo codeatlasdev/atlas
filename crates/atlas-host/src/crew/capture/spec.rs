@@ -95,6 +95,7 @@ pub struct Reach {
     pub egress: std::sync::Arc<crate::crew::spawn::egress::Applied>,
     /// Where the proxy reads the applied set from at each request, so a policy change made while a capture runs is followed
     /// (a file gone or unreadable refuses every public destination). None: `egress` as it is.
+    #[cfg(unix)]
     pub(crate) live: Option<super::guard::Rules>,
     /// The crew policy's `capture_sandbox: required`: a Chromium that could not start in its own sandbox is an error, not a
     /// fallback.

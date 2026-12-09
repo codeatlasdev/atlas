@@ -59,6 +59,21 @@ async fn audit_fixtures_are_real_payloads() {
         )
         .await
         .unwrap();
+    // What shapes the next task is on record too: the owner's edit of the memory and of the role.
+    client
+        .call(
+            "crewmate_memory_set",
+            json!({"id": id, "text": "- run the tests before a push\n"}),
+        )
+        .await
+        .unwrap();
+    client
+        .call(
+            "crewmate_update",
+            json!({"id": id, "role": "keeps the tests green"}),
+        )
+        .await
+        .unwrap();
     client
         .call("crewmate_update", json!({"id": id, "approval": "ask"}))
         .await
@@ -101,6 +116,8 @@ async fn audit_fixtures_are_real_payloads() {
                 "task_finished",
                 "config_changed",
                 "secret_set",
+                "memory_changed",
+                "profile_changed",
             ][..],
         ),
         (&crew, &["crewmate_created", "paused", "resumed"][..]),
@@ -275,7 +292,8 @@ async fn ask_user_fixtures_are_real_payloads_and_the_phones_answer_wakes_the_age
     let mut open = Value::Null;
     for _ in 0..1200 {
         open = task_of(&client, &id, &task).await;
-        if open["ask"].is_object() {
+        // The question lands on the task first and the wait it holds a moment later: the fixture shows both.
+        if open["ask"].is_object() && open["run"]["waiting_on"].is_object() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;

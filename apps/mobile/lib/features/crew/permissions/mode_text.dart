@@ -56,5 +56,6 @@ String modeFailureText(AppLocalizations l, Object error) {
 String approvalFailureText(AppLocalizations l, Object error) {
   if (error is! HostRefusal) return errorText(error);
   if (error.missingApproveScope) return l.mobile_crew_mode_error_no_access;
+  if (error.code == approvalStale) return l.mobile_crew_approval_stale;
   return l.mobile_crew_approval_failed(error.text);
 }

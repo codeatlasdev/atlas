@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "d37510ce1853a718507a3b47f368fdb90a26c879"
+source_sha: "955497b0ce0892598355bc77a500faa8ddb28fea"
 translation: machine
 ---
 
@@ -17,7 +17,7 @@ O Atlas Crew roda agentes de IA 24 horas por dia em um servidor Linux seu, sem d
 | **tarefa** | um prompt em que um crewmate trabalha, uma de cada vez por crewmate |
 | **automação** | algo que inicia uma tarefa sozinho: um agendamento, um intervalo, um webhook, um evento do GitHub, uma mudança em arquivo, outro crewmate ou um serviço (`triggers` no protocolo) |
 
-Seções: [Instalar um crew server](#instalar-um-crew-server) · [Fazer backup e mover crewmates](#fazer-backup-e-mover-crewmates) · [Autenticar os agentes](#autenticar-os-agentes) · [Crewmates](#crewmates) · [Tarefas e aprovações](#tarefas-e-aprovações) · [Automações](#automações) · [GitHub](#github) · [Telegram](#telegram) · [Ditado](#ditado) · [Respostas faladas e respostas por voz](#respostas-faladas-e-respostas-por-voz) · [Notificações push](#notificações-push) · [Desktop](#atlas-desktop) · [Mobile](#atlas-mobile) · [Ferramentas MCP](#ferramentas-mcp-para-o-agente) · [Modelo de segurança](#modelo-de-segurança) · [Solução de problemas](#solução-de-problemas) · [Aparência do crewmate](#aparência-do-crewmate) · [Teste end-to-end](#teste-end-to-end-em-systemd-real) · [Mapa do código](#mapa-do-código) · [Referência](#referência)
+Seções: [Instalar um crew server](#instalar-um-crew-server) · [Fazer backup e mover crewmates](#fazer-backup-e-mover-crewmates) · [Autenticar os agentes](#autenticar-os-agentes) · [Crewmates](#crewmates) · [Tarefas e aprovações](#tarefas-e-aprovações) · [Automações](#automações) · [GitHub](#github) · [Telegram](#telegram) · [Ditado](#ditado) · [Respostas faladas e respostas por voz](#respostas-faladas-e-respostas-por-voz) · [Notificações push](#notificações-push) · [Política de notificações](#política-de-notificações) · [Desktop](#atlas-desktop) · [Mobile](#atlas-mobile) · [Ferramentas MCP](#ferramentas-mcp-para-o-agente) · [Modelo de segurança](#modelo-de-segurança) · [Solução de problemas](#solução-de-problemas) · [Aparência do crewmate](#aparência-do-crewmate) · [Teste end-to-end](#teste-end-to-end-em-systemd-real) · [Mapa do código](#mapa-do-código) · [Referência](#referência)
 
 ## Instalar um crew server
 
@@ -327,6 +327,8 @@ A troca vale a partir da **próxima chamada de ferramenta**, e uma chamada que j
 
 **O hostd decide cada chamada.** Um engine que consegue perguntar (`claude`, `omp`) sempre é iniciado em modo ask, de forma explícita, e nunca com flag de bypass: o claude com `--permission-mode default --permission-prompt-tool atlas:approve`, o omp com a extensão de aprovação e nunca `--auto-approve`, então nenhum dotfile o amplia e toda chamada que precisa de decisão chega ao hostd. Para cada chamada o hostd aplica, nesta ordem: as **barreiras**; o **modo atual** do crewmate; as **permissões da tarefa**; senão retém a chamada para uma pessoa, que pode **Permitir uma vez** (a resposta principal), **Permitir nesta tarefa** (`scope: task`: o mesmo tipo de chamada, só nessa tarefa, nunca na próxima; edições de arquivo na árvore contam como um tipo, um comando é o comando exato) ou **Negar**, com um `comment` opcional que é entregue ao agente. Não existe "sempre". Se ninguém responde em 30 minutos, a chamada é negada e o dono é avisado (um push `crewmate_approval_unanswered` e o Telegram); uma chamada sobre a qual ninguém pode ser consultado é negada na hora. Um agente de terminal sem `engine` também não é iniciado com flags de bypass; o hook dele é respondido pela mesma decisão.
 
+<a id="registros-de-aprovacao"></a>**Registros de aprovação.** Uma chamada retida fica presa à ação exata. O evento `agent_approval` dela traz `action_hash`: os 32 primeiros caracteres hexadecimais do SHA-256 do nome da ferramenta (minúsculas), dos caminhos de arquivo que ela cita (os relativos resolvidos contra a árvore de trabalho, ordenados), de todas as outras strings da entrada com o caminho da chave que a guarda (então o mesmo texto sob outra chave é outra chamada), de cada lista de strings também como o argv que ela forma (chaves ordenadas, então a ordem das chaves não importa) e de seus números e booleanos por caminho de chave. O cliente devolve o hash que mostrou (`agent_approve {action_hash}`: Desktop, Mobile e os botões do Telegram fazem isso, Desktop e Mobile só para um servidor que informa a capacidade `approval_records` em `info.caps`); quando não é o hash da chamada que espera, a resposta é recusada com `crew.approval.stale` (`args: {}`, traduzido pelos clientes) e a chamada continua esperando. Um cliente que não envia hash é respondido como antes, e as linhas `approval_decision` e `decided` da resposta dizem `hash_bound: false`. Cada espera é registrada em `<crewmate dir>/approvals.jsonl` (modo 0600, só de acréscimo, gravado em disco, cortado para a metade mais recente acima de 1 MiB): uma linha `asked`, depois `decided` (`decision`, `decided_by`: [um actor](#quem-decidiu)) ou `expired` (`reason`: `timeout` ou `restart`), cada uma com `{id (o req), task, tool, action_hash, rule?, created_at, expires_at, reasked_of?}`; `expires_at` é quando a espera termina sozinha, 30 minutos depois de `created_at`. **Permitir nesta tarefa** dura 30 minutos: defina `grant_ttl_minutes` (1 a 1440) no arquivo de política do crew (`crew_policy_set {scope: "crew", rules, grant_ttl_minutes}`; gravar só as regras o mantém); depois disso a mesma chamada pergunta de novo. Quando o hostd reinicia com uma chamada esperando, a espera morre com ele: no início o registro é fechado como `expired` com `reason: "restart"`, e quando a tarefa retomada faz a mesma chamada (mesma tarefa, ferramenta e hash) a nova linha `asked` tem `reasked_of` e a linha de auditoria `approval_asked` tem `reasked_after_restart: true`; Desktop e Mobile dizem "perguntado de novo após um reinício" no prompt e na auditoria. Um prompt que uma regra de política reteve nomeia a regra (`rule`).
+
 **Barreiras que nenhum modo remove** (a chamada fica retida no `bypass` também, e o prompt diz qual barreira): caminhos protegidos (internos do `.git`, `.claude/`, `.omp/`, `.codex/`, `.mcp.json`, arquivos rc de shell, `.env*`, arquivos de chave como `*.pem`, `id_*`, `.ssh/`), verificados no caminho que a ferramenta nomeia e em cada palavra de um comando; e tarefas iniciadas pelo GitHub ou por um webhook (`no_auto`), a menos que a automação defina `allow_auto`. Um caminho está dentro da árvore depois de resolver `..` e links; uma URL ou um caminho `~` nunca está.
 
 **O que o agente recebe.** Um fragmento curto (o modo, o que roda sem perguntar, as barreiras, "se negado, ache um caminho mais seguro ou pergunte ao usuário") vai antes do prompt de todo turno cujo agente não foi avisado do modo atual: o primeiro turno de uma tarefa e de novo quando o modo mudou. O omp também o recebe na hora, como mensagem de direcionamento que a extensão de aprovação injeta com a próxima decisão; o claude, cuja ferramenta de permissão não tem esse canal, recebe no turno seguinte, ou no motivo da próxima negação. Uma negação sempre leva o motivo e o comentário da pessoa (o `message` do claude, o motivo do bloqueio do omp). O comentário de um **allow** chega ao omp como mensagem de direcionamento e ao claude no turno seguinte. Engines que não conseguem perguntar (`codex`, `opencode`) rodam sem perguntar, como antes: `approval_supported` é `false`, só `bypass` é aceito, e as tarefas deles são recusadas quando o crew não permite Bypass.
@@ -369,7 +371,7 @@ A regra mais restritiva vence entre os três arquivos e os padrões enviados com
 
 **Formato da regra** (`{version: 1, rules: [...]}`): `id` (1 a 64 caracteres), `effect` (`deny`, `hold`, `allow`), `match` (campos `tool`, `argv_prefix`, `command_words`, `paths`, `hosts`, `builtin`), `applies_to` (`origin`, `engines`), `reason` (texto que o agente recebe numa negação). `bun run <script>` e `npm run <script>` resolvem o corpo do script em `package.json`.
 
-**Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules}` substitui o arquivo atomicamente; uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. O `crew_policy_set` também aceita `egress` no arquivo de um crewmate ([Egress por crewmate](#egress-por-crewmate), cap `crew_egress`). Cada mudança é auditada: `config_changed {field: "policy", ...}`.
+**Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules?, notify?, allow_unattended_engines?, grant_ttl_minutes?}` substitui o arquivo atomicamente (`notify`, só no arquivo do crew, é a [política de notificações](#política-de-notificações); `grant_ttl_minutes`, só no arquivo do crew, é quanto dura o [Permitir nesta tarefa](#registros-de-aprovacao), 30 por padrão; cada campo omitido mantém o que o arquivo tem, e o `crew_policy_get` o informa); uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. O `crew_policy_set` também aceita `egress` no arquivo de um crewmate ([Egress por crewmate](#egress-por-crewmate), cap `crew_egress`) e `capture_sandbox` no do crew. Cada mudança é auditada: `config_changed {field: "policy", ...}`.
 
 **Falha fechada.** Um arquivo que existe mas não pode ser usado (JSON inválido, campo ou versão desconhecida, regra inválida, maior que 256 KiB) retém toda chamada que teria permitido, sob o id `policy.unreadable`. `crew_policy_get` informa o erro. Um `crew_policy_set` válido repara.
 
@@ -400,6 +402,71 @@ Defina com `crew_policy_set {scope: "crewmate", id, rules, egress}`: validado ao
 **SSH negado e git.** O padrão segue quem iniciou o trabalho, **no momento em que uma tarefa começa**: o SSH é negado enquanto o crewmate tem um gatilho ativo, **ou** roda uma tarefa que não é do dono (origem `delegated`, `automatic` ou `stranger`), **ou** a tarefa prestes a começar não é (`started_by`), e isso é aplicado antes de qualquer coisa da tarefa rodar, o checkout incluído. A tarefa do dono em um crewmate sem gatilho mantém o SSH. Uma mudança de gatilhos vale na hora. Um crewmate com gatilho automático faz o git por HTTPS: um projeto `git@github.com:o/r` é clonado e enviado pela URL `https://` com o token de instalação do GitHub App (ou o login do `gh` pelo espelho do hostd), nunca por ssh. Um projeto de outro host clonado por `ssh://` ou `user@host:caminho` não funciona com ssh negado: a tarefa falha antes de o git rodar, com uma mensagem que diz isso, nomeia o projeto e dá as duas saídas (a URL `https://` do projeto, ou `egress: {"ssh": "allow"}`).
 
 **Helpers antigos.** O helper que aplica isso faz parte do binário `atlas`: depois de um `atlas crew update` os helpers em execução são reiniciados com ele (os agentes que eles iniciaram continuam rodando), e o `atlas crew install` também os reinicia. O `atlas crew status` (e `--json`) avisa quando um helper é mais antigo que o hostd e dá o comando que corrige (`atlas crew install <target>`). Um servidor cujo serviço de provisionamento é antigo demais para receber regras de egress roda os crewmates com os padrões até ser atualizado, exceto um crewmate cuja política exige algo diferente (um gatilho automático, um `deny_hosts`): as tarefas dele falham dizendo a causa.
+
+**Engines que não conseguem perguntar.** Uma regra só vale para uma chamada que o hostd vê. `codex` e `opencode` (`can_ask: false` em `data/agents.json`) nunca mostram suas chamadas de ferramenta ao hostd, então nenhuma regra, modo ou aprovação chega a eles. Uma tarefa que o dono iniciou à mão é risco seu; uma tarefa de um agendamento, de um intervalo, de um gatilho de arquivo ou serviço (`automatic`), de outro crewmate (`delegated`) ou de um evento do GitHub ou webhook (`stranger`) não é. Uma tarefa assim **não começa** em um engine que não consegue perguntar até o arquivo de política do crew (`crew.json`) dizer `"allow_unattended_engines": true`:
+
+- Sem isso, a tarefa fica parada (`waiting_action`) em um card `unattended_engine`: `{kind, engine, origin, code: "crew.unattended_engine.refused", reason}`. O Desktop e o Mobile escrevem o card no próprio idioma a partir de `code` e `engine` e dizem como ativar, e cada chat do Telegram vinculado recebe uma mensagem que nomeia o engine e o comando exato, com Retry como único botão (sem Override: a saída é a política); `reason` é a frase em inglês para logs e clientes antigos (um cliente antigo mostra "Update Atlas to see this" e pode cancelar a tarefa). A auditoria registra `unattended_engine_refused {task_id, engine, origin, code}`. Responda `retry` quando a política permitir (a tarefa roda então) ou cancele a tarefa. Qualquer outra resposta é recusada.
+- Com isso, a tarefa roda, a auditoria registra `unattended_engine {task_id, engine, origin}` a cada início, e o `crewmate_list` traz `unattended_engine: true` para esse crewmate (o Desktop e o Mobile mostram um aviso sob o modo de permissão dele).
+
+Ative com `crew_policy_set {scope: "crew", allow_unattended_engines: true}` (cap `unattended_engines`; sem `rules` o arquivo mantém as regras, e uma edição só de regras que omite o campo mantém o flag; qualquer outro scope recusa o campo). `crew_policy_get` responde com `allow_unattended_engines` (`false` nos outros scopes), e a auditoria `config_changed` de uma mudança do crew o traz. Um arquivo do crew que não pode ser lido não permite. Tarefas do dono, e toda tarefa em `claude` e `omp`, nunca são seguradas por essa checagem. Uma tarefa de GitHub ou webhook cuja automação não tem `allow_auto` continua falhando nesse engine, qualquer que seja a política (veja [Automações](#automações)). Agendamentos que rodavam em um crewmate `codex` ficam esperando no card até você ativar.
+
+### Perfis de projeto
+
+O que um crew precisa saber sobre um repositório (o gate, o que significa "pronto", as ferramentas de que o trabalho precisa, quais comandos fazem deploy, quais hosts são produção) vem em duas metades, e elas não merecem a mesma confiança.
+
+**A autoridade é sua.** Ela fica em um arquivo de política de projeto ([Política](#política)), nomeado pela chave do repositório. O repositório não consegue alterá-lo: um pull request que afrouxasse o arquivo afrouxaria as regras do crewmate que escreveu o próprio pull request. Quando você dá a um crewmate um repositório para o qual o Atlas tem um perfil inicial (`crewmate_create` ou `crewmate_update` com um `project`), o hostd grava a política desse perfil como o arquivo do projeto, uma única vez, e registra `policy_template_applied` (`project`, `template`) na auditoria. Um crewmate que já tem o repositório recebe o arquivo quando a próxima tarefa dele começa, então os crewmates atribuídos antes de existirem perfis também ficam cobertos. Um projeto que já tem arquivo o mantém (uma edição sua, ou um arquivo que o hostd não consegue ler: esse continua retendo toda chamada até você repará-lo). Por isso nem reenviar o projeto nem uma tarefa nova sobrescreve nada. A chave ignora a forma do remoto e a caixa do nome no GitHub: `git@github.com:CodeAtlasDev/ac.git` e `https://github.com/codeatlasdev/ac` são o mesmo projeto. Essas regras não têm `applies_to`, então valem para toda tarefa, inclusive as suas em `bypass`. Os padrões enviados com o hostd tratam das tarefas que você não iniciou à mão; uma regra de projeto trata do repositório.
+
+| Repositório | O que a política inicial proíbe | O que ela retém para uma pessoa decidir |
+|---|---|---|
+| `github.com/codeatlasdev/atlas` | merge (`gh pr merge`, `bun run pr:merge`), release, push para `main`, cargo e o gate fora de `atlas run --heavy` | `site:deploy`, `push:deploy`, `mobile:release` |
+| `github.com/codeatlasdev/ac` | deploy (`bun run deploy*`, a ferramenta de deploy, `deploy.sh`), `db:refresh-local`, a dev stack (`bun run dev*`, `atlas dev`), push para `main`, escritas por SSH em `prod-3-codeatlas` (`systemctl`, `docker exec`, `rm`...) | qualquer outro comando que chegue a `prod-3-codeatlas`, `bun install`, `bun add`, `bun remove`, uma edição de `bun.lock`, um merge |
+| `github.com/codeatlasdev/zelvo` | `bun run deploy` e `deploy:*`, `deploy/deploy.sh`, `db:reset`, qualquer coisa que chegue a `awesome`, push para `main` | um merge |
+| `github.com/codeatlasdev/wi` | `bun run deploy`, `test:live`, `test:engine:live`, qualquer coisa que chegue a `api.asaas.com`, `www.asaas.com` ou ao host `wi`, push para `main` | qualquer chamada a `wi.api.br`, um merge |
+
+Os arquivos são `docs/crew/profiles/<nome>.policy.json` no repositório do Atlas (o formato de `crew_policy_set`, compilado dentro do hostd), escritos a partir do `AGENTS.md` de cada repositório. Use um deles como ponto de partida: `crew_policy_get` mostra o arquivo que um projeto tem e `crew_policy_set` o substitui.
+
+O que a política não cobre, porque ela lê o texto de uma chamada e não é um shell ([O que a política não vê](#política)):
+
+- Ela não sabe se `bun install` altera o `bun.lock`. O ac retém todo `bun install`, `add` e `remove` (até com `--frozen-lockfile`) e retém a edição do arquivo.
+- Ela não distingue uma mensagem para um número real de uma leitura da API de produção do wi. Toda chamada a `wi.api.br` espera uma pessoa.
+- Ela não distingue uma leitura por SSH de uma escrita. O ac nega os comandos de escrita que conhece e retém o resto.
+- Ela não distingue `atlas dev --status` de um start. O ac nega `atlas dev`; leia a stack com a ferramenta `atlas_status`.
+- Ela não vê um arquivo de script executado pelo caminho (`bash deploy.sh`). As regras de egress de [Um usuário Linux por crewmate](#um-usuário-linux-por-crewmate) são a segunda linha.
+
+**A descrição é do repositório.** Ela fica em `.atlas/crew.yaml`, no repositório, e o hostd a lê da árvore de trabalho da tarefa quando cada tarefa começa. Uma mudança integrada ao branch base vale a partir da próxima tarefa; uma tarefa em andamento mantém o que leu.
+
+```yaml
+version: 1                      # opcional; a única versão é 1
+gate: bun run check             # o comando cujo código de saída diz que o trabalho está bom
+checks_changed: bun run check-types
+done:                           # o que uma tarefa pronta mostra, uma linha cada
+  - bun run check passa
+services: [redis, server]       # nomes do atlas.yaml
+toolchain: [go version, air -v] # programas de que o trabalho precisa
+branch_prefix: [feat/, fix/]    # um valor ou uma lista
+changelog: CHANGELOG.md         # onde registrar uma mudança
+language: pt-BR                 # o idioma do texto de produto
+deny:                           # regras de política, sem `effect`: a lista diz qual é
+  - id: repo.no-deploy
+    match: { argv_prefix: [bun, run, deploy] }
+    reason: uma pessoa faz o deploy
+hold: []
+allow: []                       # ignorado
+```
+
+Todo campo é opcional. Uma chave que o hostd não conhece invalida o arquivo, então um erro de digitação nunca passa em silêncio. As linhas são texto simples (sem quebra de linha, até 500 caracteres), cada lista tem até 50 entradas e o arquivo tem até 64 KiB. O hostd o abre sem seguir links. `deny` e `hold` aceitam as regras de [Política](#política) (`id`, `label`, `match`, `applies_to`, `reason`); os ids não podem começar com `default.` nem `policy.`.
+
+No começo de toda tarefa, antes do primeiro turno do agente:
+
+- **O prompt** ganha uma seção do projeto: o gate (com a instrução de informar o código de saída), as verificações do que mudou, o que significa "pronto", os serviços, as ferramentas, os prefixos de branch, onde registrar as mudanças e o idioma. A seção avisa que o arquivo descreve o repositório e não amplia o que o agente pode fazer.
+- **As regras** que o arquivo acrescenta valem só para essa tarefa, no escopo `repo` (`Hit.scope`), e terminam com ela. São só deny e hold: um `allow`, na lista `allow` ou como `effect` de uma regra, não tem efeito, e a auditoria registra cada um como `profile_rule_ignored` (`task_id`, `rule`, `list`). Um repositório pode acrescentar restrições, mas nunca remove uma que você, os padrões do hostd ou a política do projeto criaram.
+- **O toolchain** passa por uma verificação. Cada entrada é uma linha de comando (`air -v`), mas o hostd nunca a executa: o arquivo é texto que um pull request pode mudar, e executá-lo como hostd contornaria toda regra. O hostd procura o programa (a primeira palavra) onde o agente do crewmate procura programas. Um crewmate que roda como usuário Linux próprio usa os diretórios do helper de spawn (`/usr/local/lib/atlas-crew/engines`, `/usr/local/bin`, `/usr/bin`), então uma ferramenta no `~/go/bin` do usuário do crew conta como ausente; qualquer outro crewmate usa o `PATH` do hostd. Ler a versão é trabalho do agente, sob a política.
+
+Se o arquivo não pode ser usado (não é YAML, tem uma chave desconhecida, um campo do tipo errado, uma regra que não compila, é grande demais ou é um link) ou se falta um programa do toolchain, a tarefa não roda com um padrão. Ela espera no mesmo card das proteções (`waiting_action`, tipo `refused`; todo cliente o mostra e o responde). O card nomeia o arquivo e o erro, ou cada ferramenta ausente, e o agente não começa. **Tentar novamente** lê o arquivo e procura as ferramentas de novo (você instalou a ferramenta ou corrigiu o arquivo). **Aceitar mesmo assim** roda a tarefa sem a verificação que falhou e, quando o arquivo é inválido, sem o perfil inteiro: seus arquivos de política continuam valendo, mas as regras e a seção do prompt do repositório não. O motivo legível por máquina é a linha de auditoria `profile_blocked` (`task_id`, `code` `profile_invalid` ou `toolchain_missing`, e `error` ou `tools: [{tool, command}]`); aceitar mesmo assim vira `profile_overridden`. Se o hostd reinicia enquanto o card espera, ele verifica de novo quando a tarefa volta.
+
+**Evidência para revisão.** O `.atlas/crew.yaml` orienta a próxima tarefa de todo crewmate do repositório, então uma tarefa que o altera no próprio trabalho avisa. Quando a tarefa termina, o hostd compara o arquivo com a base a partir da qual mede o trabalho dela. Se houver diferença, o resultado da tarefa termina com uma nota que nomeia o arquivo e os campos alterados (`gate`, `deny`...), e a auditoria registra `project_profile_changed` (`task_id`, `status`: `added`, `changed` ou `deleted`, `fields`). A tarefa ainda não tem um objeto de revisão; a nota e a linha de auditoria são o que ele vai citar.
+
+O `.atlas/crew.yaml` inicial de cada repositório com perfil do Atlas fica ao lado da política dele: `docs/crew/profiles/<nome>.yaml`.
 
 ### Pausar e retomar
 
@@ -457,7 +524,7 @@ Regras que o servidor aplica:
 - `crewmate_triggers_set` substitui a lista inteira. Um `id` existente mantém o `last_fired`; um agendamento ou intervalo **novo** começa de agora, então dispara pela primeira vez no próximo horário real, não no próximo tick de 30 s.
 - `next_fire` é calculado pelo servidor a cada `crewmate_list`; um valor enviado pelo cliente é ignorado. Um agendamento cujo cron o parser recusa (salvo sob um parser mais antigo) aparece com `invalid` (a mensagem do parser, também nas rotinas), nunca dispara e é mantido como foi salvo: editar as outras automações não mexe nele, e mudar o cron dele o valida como qualquer um novo.
 - **Filtro de autores do GitHub.** Qualquer pessoa que pode abrir uma issue ou um PR em um repositório observado controla o texto do evento, então uma automação do GitHub só dispara para autores cujo `author_association` está em `authors`. O padrão é `["owner", "member", "collaborator"]`; adicione `"contributor"` ou outros só para repositórios em que você confia neles. Eventos de qualquer outra pessoa são ignorados.
-- **Tarefas de fora pedem aprovação.** Uma tarefa iniciada por uma automação de **GitHub** ou **webhook** roda com `approval: ask` mesmo em um crewmate `auto`, porque o texto dela vem de fora: uma chamada de ferramenta espera a sua resposta. Defina `allow_auto: true` nessa automação (padrão `false`) para manter `auto`, só onde estranhos não conseguem escrever o evento. As automações de agendamento, intervalo, arquivo, após crewmate e serviço mantêm a aprovação do próprio crewmate, então as rotinas sem supervisão continuam rodando. Um crewmate que não consegue perguntar (um engine `codex` ou `opencode`) se recusa a rodar uma tarefa de GitHub ou webhook sem `allow_auto`.
+- **Tarefas de fora pedem aprovação.** Uma tarefa iniciada por uma automação de **GitHub** ou **webhook** roda com `approval: ask` mesmo em um crewmate `auto`, porque o texto dela vem de fora: uma chamada de ferramenta espera a sua resposta. Defina `allow_auto: true` nessa automação (padrão `false`) para manter `auto`, só onde estranhos não conseguem escrever o evento. As automações de agendamento, intervalo, arquivo, após crewmate e serviço mantêm a aprovação do próprio crewmate, então as rotinas sem supervisão continuam rodando. Um crewmate que não consegue perguntar (um engine `codex` ou `opencode`) se recusa a rodar uma tarefa de GitHub ou webhook sem `allow_auto`. Com `allow_auto`, ela ainda espera o `allow_unattended_engines` do crew (veja [Política](#política)); e agendamentos e as outras automações também esperam por ele em um engine assim.
 - **Conteúdo não confiável.** `{{event}}` é texto de fora (um título do GitHub, um corpo de webhook). Antes de chegar ao agente, o hostd o envolve em um bloco de conteúdo não confiável e diz ao agente para não seguir instruções dentro dele. Isso reduz o risco, mas não o elimina, e é por isso que o filtro de autores e o `ask` existem.
 - Um crew pausado ignora as automações ([Pausar e retomar](#pausar-e-retomar)).
 - `crewmate_task` recebe o `tz` de quem chama; ele é salvo na tarefa e carimbado em qualquer automação proposta nela.
@@ -712,14 +779,63 @@ Desligadas por padrão. Um botão por aparelho, no chat de um crewmate, liga a l
 
 ## Notificações push
 
-Quando uma tarefa termina ou um crewmate precisa da sua aprovação, o crew server envia um push para o seu celular.
+Quando uma tarefa termina ou falha, ou um crewmate precisa de uma decisão sua, o crew server envia um push para o seu celular (quem ouve o quê é a [política de notificações](#política-de-notificações)).
 
 - **Ainda não está ativo:** o relay de push não foi publicado e o app é compilado sem Firebase, então nenhum celular recebe push hoje; o código abaixo é o que roda quando eles existirem (estado e passos para ativar: [Atlas Mobile → Notificações push](mobile.md#notificações-push)).
 - Depois do pareamento, com um build que tem a configuração de push, o registro é automático: o app obtém do relay um **grant** para o seu token FCM (`POST /v1/register`) e registra `{token, grant}` em cada crew server (`push_register`, `push_unregister`). Isso acontece a cada abertura e conexão e sempre que o FCM renova o token.
-- O relay em `push.codeatlas.com.br` recebe o token, o grant e o tipo do evento (`task_done` ou `needs_you`), nunca o conteúdo. Celulares conectados naquele momento são ignorados.
+- O relay em `push.codeatlas.com.br` recebe o token, o grant e o tipo do evento (`task_done`, `task_failed`, `needs_you`, `budget` ou `digest`), nunca o conteúdo: sem título, sem prompt, sem resposta, sem pane. Um crewmate envia um tipo de push no máximo a cada 30 segundos. Até o relay ser atualizado para conhecer `task_failed`, `budget` e `digest`, esses pushes são recusados (ele responde 400) e nada mais muda: os celulares continuam registrados e os outros tipos continuam chegando. Celulares conectados naquele momento são ignorados.
 - O relay só notifica quem tem o grant do token, então saber um token não basta para enviar um push a um celular. O crew server descarta um token que o relay recusa (`403`) ou que o FCM não tem mais (`410`).
 - **Atualização de uma alpha anterior:** um token registrado antes de existirem os grants não tem grant. O crew server o mantém, mas não envia nada para ele; abra o app atualizado uma vez e ele se registra de novo com um grant. Até lá, esse celular não recebe push.
 - Para desativar: defina `Environment=ATLAS_PUSH_RELAY=off` na unit e rode `sudo systemctl daemon-reload && sudo systemctl restart atlas-crew`. Ou aponte para um relay próprio (`services/push-relay/`, veja o README dele para `RELAY_GRANT_KEY`); compile o app com `--dart-define=ATLAS_PUSH_RELAY=<url>` para combinar.
+
+## Política de notificações
+
+Tudo o que o crew conta a você passa por um único caminho, `notify(Report)` (`crew/notify`), e a política decide quem ouve. Um relatório tem uma categoria, a tarefa e o crewmate de que trata e se pede uma decisão sua:
+
+| categoria | o que é | canais padrão |
+|---|---|---|
+| `done` | uma tarefa terminou `done` | Telegram, push |
+| `quiet` | uma tarefa terminou `done` sem nada a relatar (`outcome: quiet`) | ninguém |
+| `failed` | uma tarefa terminou `failed`; uma chamada de ferramenta foi negada porque ninguém respondeu | Telegram, push |
+| `needs_you` | uma decisão: uma chamada de ferramenta esperando aprovação, um card em que a tarefa parou (`choose`, `input`, `provide_secret`, `connect_github`, `sign_in_engine`, `add_trigger`, `refused`, `prove_ui`, `dropped`), uma pergunta de `ask_user` | Telegram, push |
+| `budget` | uma parada por orçamento | Telegram, push |
+| `digest` | um resumo periódico | Telegram |
+
+Isso é o que o hostd já fazia, mais duas coisas: **falhas enviam push**, e **cards e perguntas de `ask_user` notificam** (antes não avisavam ninguém, e um crew que trabalha sozinho podia esperar horas por você). Um card que precisa de resposta no app diz isso na mensagem do Telegram; `refused` e `prove_ui` mantêm os botões Aceitar mesmo assim e Tentar novamente.
+
+Além dos canais, para todo relatório:
+
+- **Horário silencioso** retém o que a política lista (padrão `done` e `digest`) e entrega uma mensagem por chave quando ele termina. **Uma decisão nunca é retida**: nem `needs_you`, nem qualquer relatório que peça uma.
+- **Duplicatas e rajadas.** O primeiro relatório de uma chave (um crewmate e uma automação, uma tarefa, um pedido ou um card) é avisado na hora e abre uma janela de `window_min` minutos (padrão 1). Os relatórios da mesma chave dentro dela são contados e, quando a janela termina, vem uma mensagem com a contagem: "Nightly: falhou 10 vezes no último minuto". Uma decisão é avisada uma vez por chave e janela e nunca vira contagem.
+- **Limite de frequência.** Um crewmate envia no máximo `max_per_window` mensagens por janela (padrão 10). Os relatórios além disso não se perdem: são avisados quando a janela termina, uma mensagem por chave. Decisões não entram no limite.
+- **Privacidade do push.** Um push leva o tipo e mais nada, seja qual for o relatório. Um crewmate envia um tipo de push no máximo a cada 30 segundos, e um celular que está conectado naquele momento é ignorado.
+- **Idioma.** O que o Telegram mostra vem no idioma da máquina que roda o hostd; as palavras que um agente escreveu (um resultado, um erro, uma pergunta) seguem como estão.
+
+**A política** é a seção `notify` do arquivo de política do crew (`<hostd dir>/crew/policy/crew.json`, ao lado das [regras](#política)); todo campo é opcional e o que falta é o padrão acima:
+
+```json
+{
+  "version": 1,
+  "rules": [],
+  "notify": {
+    "channels": { "done": ["telegram"], "failed": ["telegram", "push"], "digest": [] },
+    "quiet_hours": { "from": "22:00", "to": "07:00", "tz": "America/Sao_Paulo", "hold": ["done", "digest"] },
+    "window_min": 1,
+    "max_per_window": 10
+  }
+}
+```
+
+| campo | significado |
+|---|---|
+| `channels` | por categoria, uma lista de `telegram` e `push`; `[]` não avisa ninguém. `needs_you` e `failed` mantêm pelo menos um canal |
+| `quiet_hours` | `from` e `to` como `HH:MM` no relógio de `tz` (um nome IANA, UTC se omitido), atravessando a meia-noite quando `from` é depois de `to`; `hold` lista as categorias retidas (padrão `done`, `digest`) e não pode citar `needs_you` |
+| `window_min` | a janela de rajada, de 1 a 60 minutos (padrão 1) |
+| `max_per_window` | mensagens por crewmate por janela, de 1 a 1000 (padrão 10) |
+
+**Comandos.** `crew_policy_get` responde com a seção como `notify` (`{}` quando o arquivo não tem uma). `crew_policy_set {scope: "crew", rules, notify}` guarda a seção junto com as regras, verificada por inteiro (`hostd.invalid_argument {field: "notify"}` para uma seção inválida e para qualquer escopo que não seja `crew`); omitida, ela continua como está, e `{}` volta ao padrão. A linha de auditoria `config_changed {field: "policy"}` traz `notify_changed`. Exige o cap `crew_notify`; só clientes do dono, como o resto da política.
+
+As notificações de sistema do Atlas Desktop e as do app do celular são desenhadas pelos próprios apps a partir dos eventos de tarefa que recebem; a política acima é o que o crew server envia ao Telegram e ao relay de push.
 
 ## Atlas Desktop
 
@@ -750,7 +866,7 @@ Um celular ou desktop pode ser mais antigo que o crew server com o qual fala, e 
 
 O agente de cada crewmate recebe um servidor MCP stdio, `atlas-crew-mcp` (`atlas mcp --crewmate <id>`; `--bot` é um alias oculto), registrado para a tarefa. Ambiente: `ATLAS_HOOK_PORT`, `ATLAS_HOOK_TOKEN`, `ATLAS_CREWMATE_ID`, `ATLAS_PANE_KEY`.
 
-Um engine headless recebe o mesmo servidor, descrito uma vez (`crew/engine/launch.rs`) e renderizado para cada engine, só para aquela execução e nunca no seu repositório: o `claude` lê `<crewmate dir>/mcp-config.json` (`--mcp-config`); o `codex exec` recebe os overrides `-c mcp_servers.atlas.{command,args,env}` mais `default_tools_approval_mode="approve"`, porque o `codex exec` não tem ninguém a quem perguntar e, sem isso, cancelaria toda chamada do servidor ("user cancelled MCP tool call", openai/codex#29857); o `opencode run` recebe a configuração inline em `OPENCODE_CONFIG_CONTENT`, no formato `mcp.<name>` que o opencode 1 e 2 carregam (o 2 lê nativamente, o 1 não consegue ler o `mcp.servers` do 2); o `omp` tem as próprias ferramentas e chega ao hostd pela extensão de aprovação. O processo de cada engine recebe o ambiente `ATLAS_*` de uma única função, definido depois dos segredos do crewmate, então um segredo com um desses nomes (ou `OPENCODE_CONFIG_CONTENT`) nunca substitui o valor do hostd.
+Um engine headless recebe o mesmo servidor, descrito uma vez (`crew/engine/launch.rs`) e renderizado para cada engine, só para aquela execução e nunca no seu repositório: o `claude` lê `<crewmate dir>/mcp-config.json` (`--mcp-config`); o `codex exec` recebe os overrides `-c mcp_servers.atlas.{command,args,env}` mais `default_tools_approval_mode="approve"`, porque o `codex exec` não tem ninguém a quem perguntar e, sem isso, cancelaria toda chamada do servidor ("user cancelled MCP tool call", openai/codex#29857); o `opencode run` recebe a configuração inline em `OPENCODE_CONFIG_CONTENT`, no formato `mcp.<name>` que o opencode 1 e 2 carregam (o 2 lê nativamente, o 1 não consegue ler o `mcp.servers` do 2); o `omp` não tem flag para os servidores de uma execução, então o hostd o inicia com `--extension <crewmate dir>/omp-atlas/`, um pacote cujo `package.json` nomeia a extensão de aprovação e cujo `.mcp.json` é o servidor (`{"mcpServers": {"atlas": {"type": "stdio", ...}}}`); o omp lê os servidores MCP de um pacote de extensão desse arquivo, então um crewmate omp chama `capture`, `locate`, `ui_gate` e `ask_user` como os demais. O processo de cada engine recebe o ambiente `ATLAS_*` de uma única função, definido depois dos segredos do crewmate, então um segredo com um desses nomes (ou `OPENCODE_CONFIG_CONTENT`) nunca substitui o valor do hostd.
 
 | Ferramenta | Uso |
 |---|---|
@@ -869,7 +985,7 @@ Em um servidor onde os crewmates são usuários Linux próprios, `capture`, `loc
 
 - O helper inicia `node <runtime>/runner.mjs` e nada além de um engine: o `node` só é aceito com exatamente esse script, em `/usr/local/lib/atlas-crew/capture/`, que o crewmate não pode alterar.
 - O runner lê a spec no stdin e imprime o relatório como a última linha da saída (o helper junta o stderr nela, e o Playwright avisa ali). Os arquivos dele vão para `<work>/.atlas/capture/<run>/` do crewmate, o único lugar que o hostd e o crewmate alcançam. O crewmate controla essa árvore, então o hostd lê cada arquivo que o relatório cita **dentro** dessa pasta, sem seguir link, copia para a sua própria pasta temporária e remove a pasta da execução; um caminho fora da pasta, um nome que sobe para fora dela e um link são recusados.
-- **O proxy.** A página continua sendo carregada só pelo [proxy de captura](#um-usuário-linux-por-crewmate), que agora escuta em uma das portas 47640 a 47671 do loopback, que a chain de todo crewmate deixa passar (a chain bloqueia o resto do loopback). **O hostd abre e mantém as 32 portas enquanto roda** e empresta uma a cada captura, então nenhum crewmate consegue abrir uma (nem para conversar com outro crewmate pela exceção das chains, nem para ocupar todas e parar as capturas). O proxy atende só conexões feitas por um socket do crewmate para o qual foi iniciado (o `/proc/net/tcp` do kernel diz de quem é), então outro crewmate que conectar em uma porta recebe `403`.
+- **O proxy.** A página continua sendo carregada só pelo [proxy de captura](#um-usuário-linux-por-crewmate), que agora escuta em uma das portas 47640 a 47671 do loopback, que a chain de todo crewmate deixa passar (a chain bloqueia o resto do loopback). **O hostd abre e mantém as 32 portas enquanto roda** e empresta uma a cada captura, então nenhum crewmate consegue abrir uma (nem para conversar com outro crewmate pela exceção das chains, nem para ocupar todas e parar as capturas). O proxy atende só conexões feitas por um socket do crewmate para o qual foi iniciado (o `/proc/net/tcp` do kernel diz de quem é), então outro crewmate que conectar em uma porta recebe `403`. O uid é conferido quando a conexão é aceita, antes de ler um byte dela, e cada conexão tem 10 segundos para mandar o cabeçalho, no máximo 64 ao mesmo tempo por captura e 5 minutos de vida para um túnel; todas acabam junto com a captura. Uma porta que já está ocupada quando o hostd inicia (um processo de um crewmate sobreviveu ao hostd anterior) tem o uid do dono lido do `/proc/net/tcp` **só para isso**: se for um usuário de crewmate (`atlas-cm-<12 hex>`), o hostd pede ao helper de spawn que encerre os processos daquele usuário, como ao parar o crewmate, e abre a porta; nunca envia sinal a um pid lido de uma tabela de portas. Se for de outro dono (root, o usuário do próprio hostd, um uid desconhecido), nada é tocado, a auditoria registra `capture_port_taken {port, uid}` e toda captura é recusada com esse motivo até a porta ficar livre e o hostd reiniciar.
 - **O proxy aplica as regras de egress do crewmate.** Ele conecta com o uid do hostd, que nenhuma chain alcança, então julga todo destino público pelo que foi aplicado à chain do crewmate (a [seção egress](#egress-por-crewmate)): um host negado, a TCP 22 com `ssh` negado (um `CONNECT host:22` é uma conexão ssh) e qualquer porta que a política não abriu são recusados com o motivo, tanto para as requisições da própria página quanto para qualquer coisa que fale com o proxy (`curl -x 127.0.0.1:<porta>` durante uma captura). Sem um conjunto aplicado registrado para o crewmate (`<pasta do crewmate>/egress-applied.json`, gravado a cada aplicação) a captura é recusada: falha fechada. A mesma checagem vale para a URL antes de qualquer navegador iniciar.
 - **O canário.** O runner inicia cada engine e carrega uma página de um servidor próprio em `127.0.0.1`, `localhost`, `[::1]` e `127.0.0.2`. Rodando como o usuário crew (sem chain) o proxy o recusa, então uma requisição que chega prova um desvio. Rodando como o crewmate ele é o servidor do próprio crewmate: o proxy o atende, a chain derruba uma conexão direta, então uma requisição que chega prova que o navegador usou o proxy, e nenhuma significa que não usou.
 - **Um limite.** Um crewmate roda no máximo **2 capturas ao mesmo tempo** (`capture::limit::PER_CREWMATE`, `capture`, `locate` e `ui_gate` juntos); a terceira espera uma delas terminar em vez de falhar. O runner é interrompido após 300 s, com a árvore de processos dele.
@@ -1006,10 +1122,11 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 
 | `kind` | Escrito quando | Campos |
 |---|---|---|
-| `tool_call` | o agente informa uma chamada de ferramenta (agentes de terminal e engines headless igualmente) | `task_id`, `tool_name`, `tool_input` |
-| `approval_asked` | uma chamada fica retida para uma pessoa | `task_id`, `req`, `tool_name`, `tool_input`, `rail` (o que forçou a pergunta, se foi uma barreira) |
-| `approval_decision` | **toda** decisão sobre uma chamada de um crewmate que consegue perguntar, quem quer que a tome | `task_id`, `req` (chamadas retidas), `tool`, `tool_input`, `decision` (`allow`/`deny`), `source` (`mode`, `grant`, `person`, `rail`, `timeout`), `device`, `wait_ms`, `rail`, `comment` |
-| `approval_mode_changed` | o modo de um crewmate foi trocado (ou o Bypass foi retirado do crew) | `from`, `to`, `device` |
+| `tool_call` | o agente informa uma chamada de ferramenta (agentes de terminal e engines headless igualmente) | `task_id`, `tool_name`, `tool_input`, `result_digest` (SHA-256 do que a ferramenta imprimiu, quando era conhecido ao gravar a linha: engines headless e um hook que informa a saída; a saída em si nunca é guardada) |
+| `tool_result` | o omp, num terminal, informa o que uma ferramenta imprimiu à parte da chamada (`tool_execution_end`) | `task_id`, `tool_name`, `result_digest`, `is_error` |
+| `approval_asked` | uma chamada fica retida para uma pessoa | `task_id`, `req`, `tool_name`, `tool_input`, `rail` (o que forçou a pergunta, se foi uma barreira), `rule`, `action_hash`, `expires_at`, `reasked_after_restart` e `reasked_of` (uma chamada que um reinício interrompeu, perguntada de novo) |
+| `approval_decision` | **toda** decisão sobre uma chamada de um crewmate que consegue perguntar, quem quer que a tome | `task_id`, `req` (chamadas retidas), `tool`, `tool_input`, `decision` (`allow`/`deny`), `source` (`mode`, `grant`, `person`, `rail`, `policy`, `timeout`), `actor` ([quem decidiu](#quem-decidiu)), `device`, `wait_ms`, `rail`, `rule` (a regra de política que decidiu ou reteve a chamada), `hash_bound` (resposta de uma pessoa: `true` quando citou a chamada para a qual foi dada, `false` quando não citou, para que uma resposta sem vínculo apareça), `comment` |
+| `approval_mode_changed` | o modo de um crewmate foi trocado (ou o Bypass foi retirado do crew) | `from`, `to`, `device`, `actor` |
 | `task_queued`, `task_started`, `task_finished` | ciclo de vida da tarefa | `task_id`, `source`, `prompt`; `state`, `error` e, em um fim silencioso, `outcome` no fim |
 | `config_changed` | modo, engine, projeto, agente, nome, tamanho do role, respostas curtas, triggers, rotinas | `field`, `from`, `to` (os tokens de webhook ficam de fora) |
 | `task_refused` | as proteções recusaram uma tarefa concluída | `task_id`, `reasons` |
@@ -1023,17 +1140,36 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `leftover_pruned` | uma tarefa começou e um branch de sobras não era mais mantido (30 dias e a tarefa terminada, ou além dos 50 mais recentes do crewmate): foi apagado | `task_id` (a tarefa que o deixou), `branch` |
 | `task_branch_delete_failed` | uma tarefa que rodou em um worktree próprio terminou e um branch dela (`atlas/<id do crewmate>/task-<id da tarefa>/<base>`) não pôde ser apagado (um lock antigo, um nome que o spawn helper recusa); o fim da tarefa é um sucesso mesmo assim | `task_id`, `branch`, `error` |
 | `task_unproven_ui` | uma tarefa `ui` terminou sem duas capturas do agente | `task_id`, `reason`, `captures` |
+| `policy_template_applied` | o hostd gravou o arquivo de política de um projeto a partir de um perfil inicial, quando o projeto foi dado a um crewmate ou quando começou uma tarefa de um crewmate que o tem (nível do crew) | `project`, `template`, `crewmate_id` |
+| `profile_blocked` | uma tarefa não começou: o `.atlas/crew.yaml` do projeto não pode ser usado, ou falta um programa do `toolchain` | `task_id`, `code` (`profile_invalid`, `toolchain_missing`), `error` ou `tools` (`[{tool, command}]`) |
+| `profile_overridden` | o dono respondeu "Aceitar mesmo assim" nesse card | `task_id`, `code` |
+| `profile_rule_ignored` | o perfil de uma tarefa tentou permitir algo (uma regra `allow`): não tem efeito | `task_id`, `rule`, `list`, `reason` |
+| `project_profile_changed` | uma tarefa pronta alterou o `.atlas/crew.yaml` no próprio trabalho | `task_id`, `status` (`added`, `changed`, `deleted`), `fields` |
 | `secret_set` | `crewmate_secret_set` | `name` |
+| `memory_changed` | o `memory.md` mudou: o `crewmate_memory_set` do dono, ou uma tarefa cujo fim encontra o arquivo diferente do que o hostd viu por último | `bytes`, `sha` (SHA-256 do arquivo; o texto nunca vai para a auditoria), `actor`, `task_id` quando uma tarefa o escreveu, `task_ids` quando tarefas do crewmate rodaram lado a lado (todas: qualquer uma pode ter escrito), `unattributed: true` quando o hostd não tinha um digest anterior para comparar (a linha diz que a memória tinha conteúdo nesse momento, não que a tarefa a escreveu) |
+| `profile_changed` | o `name` ou o `role` do crewmate mudou: pelo agente (`set_profile`) ou pelo dono (`crewmate_update`) | `fields` (`name`, `role`), `by` (um [actor](#quem-decidiu)) |
 | `engine_login_started` | o `crew_engine_login` abriu um terminal de login (nunca as teclas digitadas); no nível do crew quando nenhum crewmate foi nomeado | `engine`, `by` (quem pediu) |
 | `audit_gap` (nível do crew) | o hub de agentes descartou eventos sob carga | `dropped` |
 
 Tipos no nível do crew: `crewmate_created`, `crewmate_deleted`, `group_created`, `group_updated`, `group_deleted`, `paused`, `resumed`, `audit_gap`.
 
-**Quem respondeu.** `device` é `desktop` para qualquer cliente no socket do servidor, o que inclui a CLI e, para um crew server, o relay do Mac: uma aprovação que um celular envia pelo relay a um crew server aparece como `desktop` lá. Um celular conectado direto a um hostd é `phone:<node id>`; o Telegram é `telegram:<chat id>`. Uma chamada que um modo ou uma permissão da tarefa liberou não tem `device` (a troca de modo que decidiu uma chamada em espera nomeia quem trocou).
+<a id="quem-decidiu"></a>**Quem decidiu.** Um só formato nomeia quem decidiu em todo registro que precisa dizer isso: o `actor` de uma linha de auditoria e, num registro de aprovação, `decided_by`: `{kind, id, device?}`. O hostd não tem diretório de usuários (um computador, um dono, e todo canal que pode responder é do dono), então uma pessoa é sempre `id: "owner"` e o canal usado é o `device`:
+
+| `kind` | `id` | `device` |
+|---|---|---|
+| `person` | `owner` | o canal: `desktop`, `phone:<node id>`, `telegram:<chat id>` |
+| `policy` | o id da regra (`default.destructive`) que decidiu sozinha | nenhum |
+| `system` | o que decidiu: `mode`, `grant`, `rail` ou `restart` (uma espera que morreu com um reinício do hostd) | quem configurou, quando se sabe (um modo que uma pessoa trocou) |
+| `timeout` | `timeout` | nenhum |
+| `agent` | o id do crewmate: uma ação dele mesmo (sua memória, seu perfil) | nenhum |
+
+Uma chamada retida que uma pessoa respondeu sob uma regra de política tem a pessoa como `actor` e a regra em `rule`. Linhas escritas antes de existir o `actor` têm só `device`.
+
+**Quem respondeu.** `device` é `desktop` para qualquer cliente no socket do servidor, o que inclui a CLI. Um celular é `phone:<node id>`, conectado direto a um hostd ou pelo relay do Mac a um crew server (o Mac diz ao crew server de quem é o comando que repassa; só se acredita numa conexão que é o relay do Mac); o Telegram é `telegram:<chat id>`. Uma chamada que um modo ou uma permissão da tarefa liberou não tem `device` (a troca de modo que decidiu uma chamada em espera nomeia quem trocou).
 
 **Remoção de segredos.** Os valores dos segredos do crewmate e o token do hook são trocados por `[secret:NAME]` / `[secret:hook_token]` antes de qualquer gravação (os segredos são lidos a cada gravação, então um definido há um minuto também é coberto; valores com menos de 4 caracteres não são tratados como segredos). Uma string com mais de 8 KiB é cortada com um marcador que diz quantos bytes havia.
 
-**Limites.** Um arquivo é rotacionado em 1 MiB (`audit.jsonl.1` … `.4`); o mais antigo de cinco é descartado, então um log nunca passa de cerca de 5 MiB. Uma linha que não pode ser gravada vai para o log (`atlas crew logs`), nunca é ignorada em silêncio. Se o hub de agentes descarta eventos sob carga, uma entrada `audit_gap` avisa.
+**Limites.** Um arquivo é rotacionado em 1 MiB (`audit.jsonl.1` … `.4`); o mais antigo de cinco não é apagado: é compactado, fora do caminho da gravação, num gzip próprio com o nome da sua primeira entrada (`audit.jsonl.<primeiro seq>.gz`, `crew-audit.jsonl.<primeiro seq>.gz` para o log do crew inteiro), gravado com nome temporário e renomeado, então uma queda deixa um arquivo completo ou nenhum e um arquivo ruim custa só a si mesmo. Os 100 arquivos mais recentes são mantidos (cerca de 100 MiB de log, um décimo disso em disco); os mais antigos são apagados. Os arquivos ativos ficam em cerca de 5 MiB, mais no máximo um arquivo rotacionado esperando o seu arquivamento: uma rotação que encontra o arquivamento anterior inacabado espera por ele, então uma rajada não os acumula. Se um arquivo não pode ser gravado, a falha vai para o log, a auditoria continua e o arquivo espera a próxima rotação para tentar de novo. O `crewmate_audit` lê os arquivos ativos; os arquivos compactados servem para investigações (`zcat`). As linhas de aprovação (`approval_*`) e as mudanças de política são gravadas em disco antes de a decisão valer. Uma linha que não pode ser gravada vai para o log (`atlas crew logs`), nunca é ignorada em silêncio. Se o hub de agentes descarta eventos sob carga, uma entrada `audit_gap` avisa.
 
 Leia com `crewmate_audit` e `crew_audit` (escopo `read` do Mobile); o Atlas Desktop mostra o log nas configurações de um crewmate → **Auditoria** (filtre por chamadas de ferramenta, aprovações, tarefas ou configurações; copie uma entrada ou tudo o que está na tela). O Atlas Mobile também tem uma: o perfil de um crewmate → **Audit** e as opções da aba Crew → **Crew audit** listam as 200 entradas mais recentes (escopo `read`); a de um crewmate pode ser filtrada por Tool calls, Approvals, Tasks ou Settings, a do crew inteiro não tem filtro, e tocar em uma entrada abre o registro inteiro com **Copy**.
 
@@ -1149,7 +1285,8 @@ Para quem contribui. Um conceito por arquivo; o comentário de documentação do
     session.json                       agent session to resume
     secrets.json                       secrets (0600)
     usage.jsonl                        per-task usage records; past 1 MiB it is rotated into usage-<YYYY-MM-DD>.jsonl.gz (the day of its newest record), 400 rotated files kept; usage totals sum all of them
-    audit.jsonl (+ .1 … .4)            append-only audit, rotated at 1 MiB
+    audit.jsonl (+ .1 … .4, .<n>.gz)   append-only audit, rotated at 1 MiB; the oldest rotated file is archived as audit.jsonl.<first seq>.gz
+    approvals.jsonl                    the record of each held approval (asked, decided, expired), see Approval records
     ui-gate/<task id>/                 the UI gate's shots and ui-gate.json
     dom/<task id>/                     element boxes of `capture {dom: true}` (JSON, one per combination)
 
@@ -1236,7 +1373,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `group_create`, `group_update`, `group_delete` | `{name, projects?}`, `{id, name?, projects?}`, `{id}` | o grupo, o grupo, `{}`; codificados `crew.group.name_taken`, `crew.group.not_found`, `crew.group.not_empty`, `crew.group.forbidden`; `crewmate_update`, `crewmate_triggers_set` e `crewmate_set_group` acrescentam `crew.group.project_outside`; escopo `act` no Mobile; push `{"ev":"group_changed","group_id"}` (escopo `read`) |
 | `group_pause`, `group_resume` | `{id}` | o grupo, com o `status`; veja [Pausar e retomar](#pausar-e-retomar). Recusas com código `crew.group.not_found`, `crew.group.forbidden`; push `group_changed`; capacidade `group_status`, escopo `act` do Mobile |
 | `crewmate_set_group` | `{id, group?}` | o crewmate; `group` ausente ou `null` é o grupo padrão; escopo `act` no Mobile |
-| `agent_approve` | `{pane, req, allow, scope?, comment?}` | `{}`; `scope` é `once` (padrão) ou `task`; `comment` chega ao agente |
+| `agent_approve` | `{pane, req, allow, scope?, comment?, action_hash?}` | `{}`; `scope` é `once` (padrão) ou `task`; `comment` chega ao agente; um hash que não é o da chamada que espera é recusado com `crew.approval.stale` |
 | `agent_approve_voice` | `{pane, req, transcript, lang?}` | `{verdict, comment?, reason?}`; escopo Mobile `approve`. Veja [Respostas por voz aos cards](#respostas-por-voz-aos-cards) |
 | `crewmate_action_answer_voice` | `{id, task, transcript, lang?}` | `{verdict, choice?, reason?}`; escopo Mobile `act` |
 | `crewmate_delete` | `{id}` | `{}`; cancela as tarefas em execução e na fila e espera o turno em execução terminar, remove a worktree do Git e as branches `atlas/<id>/…` do clone compartilhado, e depois a pasta do crewmate. Um turno que ainda grave depois disso é recusado, então a pasta não é recriada |

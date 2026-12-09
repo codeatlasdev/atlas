@@ -75,18 +75,21 @@ pub fn list(store: &CrewStore, crewmate_id: &str) -> Vec<(String, u64, u64)> {
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             let m = e.metadata().ok()?;
-            let secs = m
-                .modified()
-                .ok()?
-                .duration_since(std::time::UNIX_EPOCH)
-                .ok()?
-                .as_secs();
+            let at = m.modified().ok()?;
             name.ends_with(".replay.jsonl")
-                .then_some((name, m.len(), secs))
+                .then_some((name, m.len(), at))
         })
         .collect();
+    // Newest first, by the file system's own resolution: two turns in one second are still in order.
     v.sort_by(|a, b| b.2.cmp(&a.2).then(b.0.cmp(&a.0)));
-    v
+    v.into_iter()
+        .map(|(name, len, at)| {
+            let secs = at
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            (name, len, secs)
+        })
+        .collect()
 }
 
 /// The text of the recording `reference` names (`task:<id>` is its first turn, `task:<id>:<n>` the nth).

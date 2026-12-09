@@ -278,7 +278,7 @@ Each recommendation names: what already exists, what is missing, why it is neede
 | R10 | AG-UI outbound SSE projection of crewmate runs | N2 | Hash-pinned 1.0 schema, own serde types, no SDK dependency. |
 | R11 | Dry-run engine, simulation, eval suite with recorded scenarios | D2, W1 | Promote the test-only fake engine (`engine/mod.rs:241-264`). |
 | R12 | Live streaming replies and revisioned sync for clients | N2 | stream-json engines; `sync(since)` for cheap phone catch-up. |
-| R13 | CPU and IO limits, per-run wall time | A4 | cgroup `cpu.max`, `io.max`. |
+| R13 | CPU and IO limits, per-run wall time | A4 | Design note [resource-limits.md](resource-limits.md). Fair CPU weights for every crewmate with no configuration, `cpu.max` and `io.max` on the existing leaf as opt-in limits read from `limits.json`, the group file and a new `resources.json`; the per-run wall time is W3's `wall_minutes_per_task`, and with a hold limit it also bounds the heavy-queue jobs a crewmate starts (runner timer plus a hostd guard that ends a holder through the helper, audited); the leaf stays flat (no task leaves, Q65); Linux with isolation only, in words on Mac and Windows. |
 | R14 | Tamper-evident audit (hash chain) and signed export | O1 | |
 | R15 | Durable approvals as interrupts (suspend and resume) | A5 | Product decision, see open-questions.md. |
 | R16 | Hostd-side wrapper so codex and opencode calls reach `classify` | A3 | Lets non-asking engines run autonomously under policy. |

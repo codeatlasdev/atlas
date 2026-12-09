@@ -105,6 +105,43 @@ Future<void> saveCrewSettings(
   ref.invalidate(crewProvider(device));
 }
 
+/// The AG-UI endpoint of [device] (`crew_agui_get`, `Read`); null from a crew server that has none (older hostd).
+final aguiProvider = FutureProvider.autoDispose
+    .family<AguiEndpoint?, MacDevice>((ref, device) async {
+      try {
+        final data = await callCrew(ref, device, 'crew_agui_get');
+        // A server with no AG-UI refuses the command (or a stand-in answers with nothing): no card.
+        return data.containsKey('listener')
+            ? AguiEndpoint.fromJson(data)
+            : null;
+      } on StateError {
+        return null;
+      }
+    });
+
+/// Revokes a token of the AG-UI endpoint (`crew_agui_token_revoke`, `Act` scope): its open streams end at once.
+Future<void> revokeAguiToken(WidgetRef ref, MacDevice device, String id) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call('crew_agui_token_revoke', {'id': id});
+  if (resp['ok'] != true) {
+    throw StateError(resp['error'] as String? ?? 'the server refused');
+  }
+  ref.invalidate(aguiProvider(device));
+}
+
+/// A crewmate's remote AG-UI agent (`crew_agui_engine_get`, `Read`).
+final aguiEngineProvider = FutureProvider.autoDispose
+    .family<AguiEngine, ({MacDevice device, String crewmateId})>((
+      ref,
+      key,
+    ) async {
+      return AguiEngine.fromJson(
+        await callCrew(ref, key.device, 'crew_agui_engine_get', {
+          'id': key.crewmateId,
+        }),
+      );
+    });
+
 /// Whether each engine of [device] is signed in (`crew_engine_status` with `refresh`: hostd runs each engine's
 /// own status command, bounded, so the row is the truth when the screen opens and after a sign-in).
 final engineStatusProvider = FutureProvider.autoDispose

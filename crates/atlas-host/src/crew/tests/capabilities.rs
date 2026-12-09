@@ -570,3 +570,38 @@ async fn capability_fixtures_are_real_payloads() {
         &serde_json::from_str::<Value>(&crate::crew::events::capability_changed("crewmate", Some("c1"))).unwrap(),
     );
 }
+
+// `atlas hostd --crew-capabilities` (what `atlas crew capabilities --json` prints) reads the files alone: no daemon.
+#[test]
+fn the_registry_reads_from_the_files_with_no_daemon() {
+    use crate::crew::capability::{CapabilityStore, grant, server};
+    let tmp = tempfile::tempdir().unwrap();
+    let caps = CapabilityStore::new(tmp.path());
+    caps.save_server(&serde_json::from_value::<server::Server>(server("docs", json!({}), true)).unwrap())
+        .unwrap();
+    caps.save_grants(
+        &crate::crew::capability::store::Scope::Crew,
+        &grant::File {
+            version: 1,
+            grants: vec![serde_json::from_value(allow("a", "docs")).unwrap()],
+        },
+    )
+    .unwrap();
+    // A file that cannot be used is reported, not fatal.
+    std::fs::create_dir_all(tmp.path().join("capabilities/servers")).unwrap();
+    std::fs::write(tmp.path().join("capabilities/servers/bad.json"), "nope").unwrap();
+    let v = crate::crew::capabilities_json(tmp.path(), None).unwrap();
+    let names: Vec<&str> = v["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|s| s["name"].as_str())
+        .collect();
+    assert_eq!(names, ["bad", "docs"]);
+    assert_eq!(v["grants"][0]["scope"], "crew");
+    assert_eq!(v["errors"][0]["file"], "servers/bad", "{v}");
+    assert!(
+        crate::crew::capabilities_json(tmp.path(), Some("nobody".into())).is_err(),
+        "a crewmate this server does not have"
+    );
+}

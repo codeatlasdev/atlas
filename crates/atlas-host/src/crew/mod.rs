@@ -115,6 +115,17 @@ pub fn import_archive(
     archive::import(&store::CrewStore::new(dir), input, rename)
 }
 
+/// `atlas hostd --crew-capabilities`: the registry of MCP servers and grants (and, with `crewmate`, what that crewmate has),
+/// read from the files directly, so it works with the daemon stopped.
+pub fn capabilities_json(dir: &std::path::Path, crewmate: Option<String>) -> anyhow::Result<Value> {
+    handlers::capability::list_value(
+        &capability::CapabilityStore::new(dir),
+        &store::CrewStore::new(dir),
+        crewmate,
+    )
+    .map_err(|e| anyhow::anyhow!(String::from(e)))
+}
+
 pub use github::app::gh_shim;
 pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;

@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "3d461c57759fc9d8132d1c61fed13c121dea0843"
+source_sha: "381b21842d31e8e4babd44932ae09c107de96078"
 translation: machine
 ---
 
@@ -1045,10 +1045,50 @@ Um engine headless recebe o mesmo servidor, descrito uma vez (`crew/engine/launc
 | `ui_gate` | o UI gate rápido: captura só o que uma mudança exige, reexecuta só as falhas, reproduz bugs do passado ([UI gate](#ui-gate)). Implementada por `POST /crew/<id>/ui_gate` |
 | `delegate`, `task_status`, `my_tasks` | entrega trabalho a outro crewmate, lê como ele anda, lista o que foi delegado ([Delegação](#delegação)). Atendidas por `POST /crew/<id>/delegate`, `task_status` e `my_tasks` |
 | `approve` | responde a um prompt de permissão do Claude (`--permission-prompt-tool atlas:approve`) |
+| `my_capabilities` | o que você pode usar: as ferramentas que tem, as que não tem (com o motivo e quais permissões decidiram) e os servidores MCP externos que o dono deu a você ([Capacidades](#capacidades)). Atendida por `POST /crew/<id>/capabilities` |
 
 As rotas de hook ficam no mesmo servidor HTTP local dos hooks do agente e exigem o token dele.
 
 **O que o engine carrega.** O `atlas setup` registra o `atlas mcp` (as ferramentas do projeto, sem perfil decidindo o que elas iniciam) na configuração de usuário de cada agente; então, num servidor crew em que o usuário crew o rodou, um engine headless poderia carregá-lo ao lado do servidor acima, ou no lugar dele. Por isso o hostd pede a cada engine exatamente um servidor. O `claude` recebe `--strict-mcp-config` (só o `--mcp-config`: nem o `~/.claude.json`, nem o `.mcp.json` do projeto, nem servidores de plugin; isso também significa que o claude de um crewmate não tem servidor MCP próprio além deste), o `omp` recebe `--only-mcp atlas` (o servidor do pacote de extensão dele; quando um servidor de usuário também se chama `atlas`, a precedência do próprio omp decide) quando o binário tem a flag (omp 19.4.3 e mais novo: o hostd pergunta `omp --help` uma vez por binário, lembrado por caminho e data de modificação, como o usuário do crewmate quando ele tem um), e o `codex` e o `opencode` recebem o servidor com o nome `atlas`, que substitui uma entrada com esse nome na configuração deles (`-c mcp_servers.atlas.*`, o `mcp.atlas` inline); um servidor de outro nome na configuração deles continua carregando. Um crewmate que roda como o próprio usuário Linux lê a própria home, nunca a do usuário crew. **Um omp anterior à 19.4.3** nunca faz um turno falhar por causa da flag. Uma tarefa sua roda sem ela, a auditoria avisa uma vez por binário (`engine_mcp_not_exclusive`: `engine`, `version`, `minimum`, `reason`) e o crewmate é listado com `engine_mcp_not_exclusive: true`, que o Desktop e o Mobile mostram como aviso abaixo do modo de permissão dele. Uma tarefa que não é sua (`Task::origin()`: um agendamento, outro crewmate, um evento externo, o texto de um estranho) é recusada antes do turno, como acontece com [um engine que não consegue pedir aprovação](#modos-de-permissão): ela fica parada no card das proteções (`refused`, então todo cliente e o Telegram o mostram e o respondem) que nomeia a versão do omp encontrada e manda atualizar o omp para a 19.4.3 ou mais nova. **Tentar novamente** pergunta ao binário de novo (um mais novo é reconhecido pela data de modificação); **Aceitar mesmo assim** roda a tarefa, palavra sua, auditada como `engine_mcp_overridden`; cada recusa é auditada como `engine_mcp_refused` (`task_id`, `engine`, `origin`, `version`). O que sobra: um agente em terminal (sem engine) lê a configuração do usuário como sempre leu, e o shell do próprio crewmate é assunto da política ([Política](#política)).
+
+## Capacidades
+
+Issue [#704](https://github.com/codeatlasdev/atlas/issues/704), cap `crew_capabilities`. Projeto: `docs/architecture/crew-autonomous-organizations/capabilities.md`. Um crewmate tem as ferramentas do servidor MCP do próprio hostd (a tabela acima) e, quando você cadastra, **servidores MCP externos** (um rastreador de issues, uma busca em documentação). Um registro decide quais deles cada crewmate pode usar. Sem registro nada muda: toda ferramenta é oferecida e nenhum servidor externo existe.
+
+**Onde fica.** Arquivos novos em `<hostd dir>/capabilities/`, nunca em `crew.json`, `crewmate.json` nem em arquivo de política (um hostd revertido reescreve esses e perde o que não conhece, e nunca olha aqui). Cada arquivo é 0600 em pasta 0700, no máximo 64 KiB, `"version": 1`, e recusa chave desconhecida: um arquivo que não pode ser usado é ilegível para aquele hostd e falha fechado, só para aquele arquivo.
+
+```text
+capabilities/servers/<nome>.json     um servidor externo: {version, name, label, transport: "stdio", command, args, env, tools, trusted_output}
+capabilities/crew.json               permissões para todos os crewmates
+capabilities/projects/<chave>.json   permissões dos crewmates de um repositório
+capabilities/teams/<id da equipe>.json  permissões de uma equipe (inerte até existirem equipes)
+capabilities/crewmates/<id>.json     permissões de um crewmate
+```
+
+**Servidores.** `name` tem de 1 a 32 caracteres de `a-z 0-9 -` (nunca `atlas`; sem `_`, para o nome que o engine informa ser lido sem ambiguidade) e é o nome do arquivo. `command`, `args` e `env` são o que o engine inicia: **não são segredo**, aparecem nos clientes. `tools` diz o que cada ferramenta faz: `{"get_issue": {"class": "read"}}`; uma ferramenta não listada é `external` (age fora da árvore de trabalho). `trusted_output: true` diz que ninguém mais escreve o que o servidor devolve. Um servidor que precisa de segredo vem com o cofre de segredos ([#705](https://github.com/codeatlasdev/atlas/issues/705)), embrulhado por `atlas crew secret exec`; até lá uma definição com `secrets` é recusada. O hostd nunca roda o comando: o engine roda, como o usuário Linux do próprio crewmate, então o servidor herda esse usuário, suas [regras de rede](#egress-por-crewmate) e seu cgroup, e termina com o turno. Um servidor que precisa de endereço privado não funciona (o firewall recusa por projeto). Numa máquina sem isolamento (um Mac de desenvolvimento) ele roda com a autoridade de quem roda o hostd. Um servidor `npx` ou `uvx` sem versão fixada gera aviso (`unpinned_version`), não recusa.
+
+**Permissões.** Um arquivo tem `{"version": 1, "grants": [{"id", "effect": "allow" | "deny", "server"?, "tools"?: [globs], "reason"?}]}`, no máximo 64 entradas. Os arquivos são lidos na ordem crew, projeto, equipe, crewmate; **vale a entrada mais restritiva**, e um escopo mais estreito não desfaz um `deny` mais largo. As ferramentas do próprio hostd são liberadas a menos que um `deny` as cite; as de um servidor externo só quando um `allow` cita o servidor. `approve`, `ask_user` e `my_capabilities` não podem ser concedidas nem revogadas (`crew.capability.core`). Um arquivo de permissões ilegível recusa toda ferramenta opcional e todo servidor externo dos crewmates que ele cobre, e nunca as ferramentas essenciais.
+
+**Onde é aplicado.** No hostd, em três lugares; a lista de ferramentas é só uma vista. O processo MCP tem o token do crewmate, então um agente pode chamar uma rota sem chamar a ferramenta:
+
+- uma ferramenta revogada do servidor do próprio hostd é recusada na rota, com `403` e `crew.capability.revoked` (auditado como `capability_denied`);
+- uma chamada de ferramenta de servidor externo (`mcp__<servidor>__<ferramenta>`; o omp informa `mcp__<servidor>_<ferramenta>`, com o `-` do servidor escrito `_`) não cadastrada, não concedida ou cuja definição não pode ser lida é **negada em todo modo** e seja qual for o `allow` de uma política (`capability.unregistered`, `capability.not-granted`, `capability.unavailable`); um nome que não se lê como de um servidor também é negado, então um engine que renomeie as ferramentas nunca pula a checagem. Uma chamada que age fora da árvore de trabalho (o padrão de uma ferramenta) **espera por você** quando a tarefa não é sua (`capability.external-hold`); marque a ferramenta como `read` para tirar isso. Um `allow` de política não tira;
+- o engine recebe só os servidores concedidos ao crewmate: **claude e omp**. O codex e o opencode não recebem nenhum, porque as chamadas deles ainda não passam pela decisão do hostd; a página Ferramentas diz isso.
+
+Uma permissão vale na próxima chamada (um servidor ou permissão novos são renderizados no próximo turno). **O resultado de uma ferramenta externa contamina a tarefa**: quando uma chamada dessas roda, a tarefa passa a ser marcada como tendo lido texto que outra pessoa pode ter escrito (`run.taint`, auditado como `task_tainted`), e as chamadas seguintes encontram a trava de uma tarefa de desconhecido, a menos que o servidor seja `trusted_output`. As travas também protegem as listas de servidores MCP de todo engine: `.mcp.json`, `mcp.json`, `.claude.json`, `opencode.json`, `opencode.jsonc`, `.opencode` e `.codex`.
+
+**Como usar.** Só você escreve o registro, num computador: uma conexão do próprio processo de um crewmate é recusada (`crew.capability.forbidden`) e nenhuma rota de agente escreve nele. No Atlas Desktop: **Ajustes → Atlas Crew → Servidores de ferramentas externos** adiciona, edita e exclui servidores e dá um a todos os crewmates; a página **Ferramentas** de um crewmate liga ou desliga cada ferramenta e servidor para ele e diz de quem são as permissões que recusam. No Atlas Mobile: o perfil do crewmate tem as mesmas chaves no escopo dele (`act`); não escreve servidor nem permissão mais ampla (`crew.capability.forbidden`). A `my_capabilities` diz ao agente o que ele tem; o resto ele pede a você com `ask_user`.
+
+| Comando | Args | Resposta |
+|---|---|---|
+| `capability_list` | `{crewmate?}` | `{builtin, servers, grants, errors, teams, effective?}`; `effective` (com `crewmate`) é o que aquele crewmate tem e qual escopo decidiu. Escopo mobile `read` |
+| `capability_set` | `{scope: "crew" \| "project" \| "team", id?, set?, remove?}` | `{scope, id?, file}`; as entradas se mesclam por `id`. Indisponível no mobile |
+| `crewmate_capability_set` | `{id, set?, remove?}` | o arquivo do crewmate e sua vista `effective`. Escopo mobile `act` |
+| `capability_server_set`, `capability_server_delete` | `{definition}`, `{name}` | a definição com seus `warnings`, `{}`. Indisponível no mobile |
+
+Códigos `crew.capability.forbidden`, `.not_found`, `.invalid`, `.core`, `.no_teams` (o escopo `team` é recusado até existirem equipes) e `.limit`. Push `capability_changed {scope, id}` (escopo de celular `read`). Auditoria: `mcp_server_changed {name, change, fields, by}` (nunca um valor de `args` ou `env`), `capability_changed {scope, id, added, removed, changed, by, actor}`, `capability_denied {tool, code, scope}`, `mcp_server_unavailable {task_id, server, code}` e `task_tainted {task_id, source: "mcp", server}`. `atlas crew capabilities <ssh-target> [--crewmate <id>] [--json]` mostra o registro a partir dos arquivos, com o hostd parado.
+
+**Rollback.** Um hostd anterior a este recurso nunca lê `capabilities/`: toda ferramenta volta a ser oferecida e os servidores externos não são renderizados, que é a exposição de hoje e nada mais larga. Nada se perde; voltar a atualizar restaura os dois. Uma restrição que precisa valer num rollback vai numa regra de [política](#política), que todo hostd lê.
 
 ## Um usuário Linux por crewmate
 

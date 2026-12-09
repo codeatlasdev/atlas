@@ -129,13 +129,17 @@ fn error_of<T>(f: &Loaded<T>) -> Option<&str> {
 }
 
 /// `CapabilityList`
-pub(crate) fn list(
-    hub: &Hub,
-    crewmate: Option<String>,
-    origin: &str,
-) -> Result<Value, Failure> {
+pub(crate) fn list(hub: &Hub, crewmate: Option<String>, origin: &str) -> Result<Value, Failure> {
     refuse_crewmate(origin)?;
-    let caps = &hub.crew.capabilities;
+    list_value(&hub.crew.capabilities, &hub.crew.store, crewmate)
+}
+
+/// The reply of `capability_list`, from the files alone: `atlas hostd --crew-capabilities` reads it with hostd stopped.
+pub(crate) fn list_value(
+    caps: &capability::CapabilityStore,
+    store: &crate::crew::store::CrewStore,
+    crewmate: Option<String>,
+) -> Result<Value, Failure> {
     let mut errors = vec![];
     let servers: Vec<Value> = caps
         .servers()
@@ -153,19 +157,18 @@ pub(crate) fn list(
             Loaded::Missing => json!({"name": name}),
         })
         .collect();
+    let covering = match &crewmate {
+        Some(id) => Some(capability::scope::of(
+            store,
+            &store.load_crewmate(id).map_err(|_| not_found_coded(id))?,
+        )),
+        None => None,
+    };
     let grants: Vec<Value> = caps
         .all_grants()
         .into_iter()
-        .filter(|(scope, _)| match (&crewmate, scope) {
-            // One crewmate: only the files that cover it.
-            (Some(id), _) => hub
-                .crew
-                .store
-                .load_crewmate(id)
-                .map(|c| capability::scope::of(&hub.crew.store, &c).contains(scope))
-                .unwrap_or(false),
-            (None, _) => true,
-        })
+        // One crewmate: only the files that cover it.
+        .filter(|(scope, _)| covering.as_ref().is_none_or(|c| c.contains(scope)))
         .map(|(scope, loaded)| {
             if let Some(e) = error_of(&loaded) {
                 errors.push(json!({"file": format!("{}/{}", scope.name(), scope.id().unwrap_or("")), "error": e}));
@@ -187,10 +190,8 @@ pub(crate) fn list(
         "teams": teams_supported(),
     });
     if let Some(id) = crewmate {
-        let c = hub.crew.store.load_crewmate(&id).map_err(|_| {
-            Failure::from(not_found_coded(&id))
-        })?;
-        out["effective"] = json!(capability::effective(caps, &hub.crew.store, &c));
+        let c = store.load_crewmate(&id).map_err(|_| not_found_coded(&id))?;
+        out["effective"] = json!(capability::effective(caps, store, &c));
     }
     Ok(out)
 }

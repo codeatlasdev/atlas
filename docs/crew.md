@@ -1102,10 +1102,50 @@ A headless engine gets the same server, described once (`crew/engine/launch.rs`)
 | `ui_gate` | the fast UI gate: capture only what a change needs, rerun only failures, replay past bugs ([UI gate](#ui-gate)). Backed by `POST /crew/<id>/ui_gate` |
 | `delegate`, `task_status`, `my_tasks` | hand work to another crewmate, read how it stands, list what was delegated ([Delegation](#delegation)). Backed by `POST /crew/<id>/delegate`, `task_status` and `my_tasks` |
 | `approve` | answer a Claude permission prompt (`--permission-prompt-tool atlas:approve`) |
+| `my_capabilities` | what you may use: the tools you have, the ones you do not (with the reason and which grants decided) and the external MCP servers the owner gave you ([Capabilities](#capabilities)). Backed by `POST /crew/<id>/capabilities` |
 
 The hook routes live on the same local HTTP server as the agent hooks and need its token.
 
 **What the engine loads.** `atlas setup` registers `atlas mcp` (the project tools, with no profile deciding what they start) in the user-level config of every agent, so on a crew server where the crew user ran it a headless engine could load it next to, or in place of, the server above. hostd therefore asks each engine for exactly one server. `claude` gets `--strict-mcp-config` (`--mcp-config` only: not `~/.claude.json`, a project `.mcp.json` or a plugin's servers, which also means a crewmate's claude has no MCP server of its own beyond this one), `omp` gets `--only-mcp atlas` (the server of its extension package; omp's own precedence decides when a user-level server is also named `atlas`) when its binary has the flag (omp 19.4.3 and later: hostd asks `omp --help` once per binary, remembered by path and modification time, as the crewmate's user when it has one), and `codex` and `opencode` get the server under the name `atlas`, which replaces an entry of that name in their config (`-c mcp_servers.atlas.*`, the inline `mcp.atlas`); a server of another name in their config still loads. A crewmate that runs as its own Linux user reads its own home, never the crew user's. **An omp older than 19.4.3** never fails a turn over the flag. A task you started runs without it, the audit says so once per binary (`engine_mcp_not_exclusive`: `engine`, `version`, `minimum`, `reason`) and the crewmate is listed with `engine_mcp_not_exclusive: true`, which Desktop and Mobile show as a warning under its permission mode. A task that is not yours (`Task::origin()`: a schedule, another crewmate, an outside event, a stranger's text) is refused before the turn, as [an engine that cannot ask](#permission-modes) is: it parks on the card the guards use (`refused`, so every client and Telegram show and answer it) that names the omp version found and says to update omp to 19.4.3 or later. **Retry** asks the binary again (a newer one is found by its modification time); **Override** runs the task anyway, your word, audited as `engine_mcp_overridden`; each refusal is audited as `engine_mcp_refused` (`task_id`, `engine`, `origin`, `version`). What is left: an agent in a terminal (no engine) reads the user's config as it always did, and a crewmate's own shell is the policy's to govern ([Policy](#policy)).
+
+## Capabilities
+
+Issue [#704](https://github.com/codeatlasdev/atlas/issues/704), cap `crew_capabilities`. Design: `docs/architecture/crew-autonomous-organizations/capabilities.md`. A crewmate has the tools of hostd's own MCP server (the table above) and, when you register them, **external MCP servers** (an issue tracker, a docs search). A registry decides which of them a crewmate may use. With no registry nothing changes: every tool is offered and no external server exists.
+
+**Where it lives.** New files under `<hostd dir>/capabilities/`, never in `crew.json`, `crewmate.json` or a policy file (a rolled-back hostd rewrites those and drops what it does not know, and never looks here). Every file is 0600 in a 0700 folder, at most 64 KiB, `"version": 1`, and refuses a key it does not know: a file that cannot be used is unreadable to that hostd and fails closed, for that file only.
+
+```text
+capabilities/servers/<name>.json     one external server: {version, name, label, transport: "stdio", command, args, env, tools, trusted_output}
+capabilities/crew.json               grants for every crewmate
+capabilities/projects/<key>.json     grants for the crewmates of one repository
+capabilities/teams/<team id>.json    grants for a team (inert until teams exist)
+capabilities/crewmates/<id>.json     grants for one crewmate
+```
+
+**Servers.** `name` is 1 to 32 characters of `a-z 0-9 -` (never `atlas`; no `_`, so the name an engine reports reads back unambiguously) and is the file's name. `command`, `args` and `env` are what the engine starts: **not secret**, they are shown in the clients. `tools` says what each tool does: `{"get_issue": {"class": "read"}}`; a tool not listed is `external` (it acts outside the work tree). `trusted_output: true` says nobody else writes what the server returns. A server that needs a secret comes with the secrets broker ([#705](https://github.com/codeatlasdev/atlas/issues/705)), wrapped by `atlas crew secret exec`; until then a definition with `secrets` is refused. hostd never runs the command: the engine does, as the crewmate's own Linux user, so the server inherits that user, its [network rules](#egress-per-crewmate) and its cgroup, and ends with the turn. A server that needs a private address cannot be used (the firewall refuses it by design). On a machine with no isolation (a developer's Mac) it runs with the authority of whoever runs hostd. An `npx` or `uvx` server without a pinned version is warned about (`unpinned_version`), not refused.
+
+**Grants.** A file holds `{"version": 1, "grants": [{"id", "effect": "allow" | "deny", "server"?, "tools"?: [globs], "reason"?}]}`, at most 64 entries. Files are read crew, project, team, crewmate; **the most restrictive entry wins**, and a narrower scope cannot lift a wider deny. hostd's own tools are granted unless a `deny` names them; an external server's tools only when an `allow` names its server. `approve`, `ask_user` and `my_capabilities` cannot be granted or revoked (`crew.capability.core`). A grants file that cannot be read refuses every optional tool and every external server for the crewmates it covers, and never the core tools.
+
+**Where it is enforced.** In hostd, in three places; the tool list is a view. The MCP process holds the crewmate's token, so an agent can post a route without calling the tool:
+
+- a revoked tool of hostd's own server is refused at its route with `403` and `crew.capability.revoked` (audited `capability_denied`);
+- a call of an external server's tool (`mcp__<server>__<tool>`; omp reports `mcp__<server>_<tool>` with the server's `-` written `_`) that is not registered, not granted or whose definition cannot be read is **denied in every mode** and whatever a policy `allow` says (`capability.unregistered`, `capability.not-granted`, `capability.unavailable`); a name that does not read as a server's is denied too, so an engine that renames its tools never skips the gate. A call that acts outside the work tree (the default for a tool) **waits for you** when the task is not yours (`capability.external-hold`); mark the tool `read` to lift that. A policy `allow` does not;
+- the engine is handed only the servers the crewmate is granted: **claude and omp**. codex and opencode are given none, because their calls do not reach hostd's decision yet; the Tools page says so.
+
+A grant takes effect on the next call (a new server or grant is rendered at the next turn). **A result of an external tool taints the task**: once such a call runs, the task is marked as one that read text somebody else may have written (`run.taint`, audited `task_tainted`), so its later calls meet the rail of a stranger's task, unless the server is `trusted_output`. The rails also protect the MCP server lists of every engine: `.mcp.json`, `mcp.json`, `.claude.json`, `opencode.json`, `opencode.jsonc`, `.opencode` and `.codex`.
+
+**Using it.** Only you write the registry, on a computer: a connection of a crewmate's own process is refused (`crew.capability.forbidden`) and no agent route writes it. Atlas Desktop: **Settings → Atlas Crew → External tool servers** adds, edits and deletes servers and gives one to every crewmate; a crewmate's **Tools** page switches each tool and server for that crewmate and says whose grants refuse one. Atlas Mobile: the crewmate's profile has the same switches at that crewmate's own scope (`act`); it cannot write a server or a wider grant (`crew.capability.forbidden`). `my_capabilities` tells the agent what it has; it asks you with `ask_user` for the rest.
+
+| Command | Args | Reply |
+|---|---|---|
+| `capability_list` | `{crewmate?}` | `{builtin, servers, grants, errors, teams, effective?}`; `effective` (with `crewmate`) is what that crewmate has and which scope decided. Mobile scope `read` |
+| `capability_set` | `{scope: "crew" \| "project" \| "team", id?, set?, remove?}` | `{scope, id?, file}`; entries merge by `id`. Not available on mobile |
+| `crewmate_capability_set` | `{id, set?, remove?}` | the crewmate's file and its `effective` view. Mobile scope `act` |
+| `capability_server_set`, `capability_server_delete` | `{definition}`, `{name}` | the definition with its `warnings`, `{}`. Not available on mobile |
+
+Codes `crew.capability.forbidden`, `.not_found`, `.invalid`, `.core`, `.no_teams` (the `team` scope is refused until teams exist) and `.limit`. Push `capability_changed {scope, id}` (phone scope `read`). Audit: `mcp_server_changed {name, change, fields, by}` (never an `args` or `env` value), `capability_changed {scope, id, added, removed, changed, by, actor}`, `capability_denied {tool, code, scope}`, `mcp_server_unavailable {task_id, server, code}` and `task_tainted {task_id, source: "mcp", server}`. `atlas crew capabilities <ssh-target> [--crewmate <id>] [--json]` prints the registry from the files, with hostd stopped.
+
+**Rollback.** A hostd older than this feature never reads `capabilities/`: every tool is offered again and external servers are not rendered, which is today's exposure and no wider. Nothing is lost; rolling forward restores both. A restriction that must hold through a rollback belongs in a [policy](#policy) rule, which every hostd reads.
 
 ## One Linux user per crewmate
 
@@ -1384,6 +1424,11 @@ What a crewmate did and who decided what, kept on the crew server in `<crewmate 
 | `engine_mcp_refused` | a task that is not the owner's was parked because of it | `task_id`, `engine`, `origin`, `version`, `code` |
 | `engine_mcp_overridden` | the owner answered Override on that card | `task_id`, `engine`, `origin` |
 | `secret_set` | `crewmate_secret_set` | `name` |
+| `mcp_server_changed` (crew-level) | an external MCP server was added, updated or deleted | `name`, `change` (`added`, `updated`, `deleted`), `fields`, `trusted_output`, `by`, `actor` |
+| `capability_changed` | a crewmate's grants (or a wider scope's, crew-level) changed | `scope`, `id`, `added`, `removed`, `changed`, `by`, `actor` |
+| `capability_denied` | a tool revoked for the crewmate was called at its route | `tool`, `code` (`revoked`, `unreadable`), `scope`, `via` |
+| `mcp_server_unavailable` | a server the crewmate is granted was not given to its engine or did not connect | `task_id`, `server`, `code` (`definition`, `engine`, `not_connected`), `status` |
+| `task_tainted` | the result of an external server's tool reached a task | `task_id`, `source: "mcp"`, `server` |
 | `memory_changed` | `memory.md` changed: the owner's `crewmate_memory_set`, or a task whose end finds the file is not what hostd last saw | `bytes`, `sha` (SHA-256 of the file; its text is never in the audit), `actor`, `task_id` when a task wrote it, `task_ids` when tasks of the crewmate ran side by side (all of them: any may be the writer), `unattributed: true` when hostd had no earlier digest to compare with (the line says the memory had content then, not that the task wrote it) |
 | `profile_changed` | the crewmate's `name` or `role` changed: by the agent (`set_profile`) or by the owner (`crewmate_update`) | `fields` (`name`, `role`), `by` (an [actor](#who-decided)) |
 | `engine_login_started` | `crew_engine_login` opened a sign-in terminal (never its keystrokes); crew-level when no crewmate was named | `engine`, `by` (who asked) |
@@ -1623,6 +1668,7 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 | `crewmate_cancel` | `{id, task}` | `{}` |
 | `crewmate_budget_raise` | `{id, command_id?}` | `{raised: [{limit, from, to}]}`; "raise for today" with no card, see [Budgets](#budgets). Cap `crew_budget`, Mobile scope `act` |
 | `crew_attention` | `{}` | `{entries:[{id, kind, crewmate_id, crewmate_name, task_id, since, age_s, answer, …}]}`, oldest first; see [Run events and what needs you](#run-events-and-what-needs-you). Cap `crew_run_events`, Mobile scope `read` |
+| `capability_list`, `capability_set`, `crewmate_capability_set`, `capability_server_set`, `capability_server_delete` | see [Capabilities](#capabilities) | cap `crew_capabilities`; coded `crew.capability.*`; push `capability_changed` |
 | `crew_run_since` | `{id, task, seq?, limit?}` | `{events, last_seq, more, truncated}`: the `crew_run` events after `seq`, at most 500. Cap `crew_run_events`, Mobile scope `read` |
 | `push_wants` | `{caps}` | `{caps}`: the pushes this connection wants besides what every client gets (`crew_run_events`); every hostd. Mobile scope `read` |
 | `crewmate_answer` | `{id, ask_id, key?, text?}` | answer an `ask_user` question |

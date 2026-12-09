@@ -87,25 +87,30 @@ pub fn alive(procs: &impl Procs, b: &Bound) -> bool {
 /// process that was left behind, or that is no task's.
 pub fn leader_of<'a>(procs: &impl Procs, table: &'a Table, pid: u32) -> Option<&'a Bound> {
     let mut at = pid;
+    // When the process below started: a parent never started after its child, so a pid recycled between reading a
+    // `ppid` and reading the parent's `stat` (a process of another tree) ends the walk instead of joining the chain.
+    let mut child_start: Option<u64> = None;
     for _ in 0..MAX_DEPTH {
         if let Some(b) = table.get(&at) {
-            return alive(procs, b).then_some(b);
+            return (alive(procs, b) && child_start.is_none_or(|c| b.start <= c)).then_some(b);
         }
         let s = procs.stat(at)?;
-        if s.ppid <= 1 {
+        if s.ppid <= 1 || child_start.is_some_and(|c| s.start > c) {
             return None;
         }
+        child_start = Some(s.start);
         at = s.ppid;
     }
     None
 }
 
 /// The owner uid and socket inode of the TCP connection whose client end is `client` and whose server end is
-/// `server`, from the text of `/proc/net/tcp`. A row with inode 0 (TIME_WAIT) belongs to nobody.
+/// `server`, from the text of `/proc/net/tcp`. Only an ESTABLISHED row (`01`) counts: one in SYN_SENT is what a socket
+/// bound to an address that is not its own (`IP_FREEBIND`) leaves, and one with inode 0 (TIME_WAIT) belongs to nobody.
 pub fn socket_of(table: &str, client: SocketAddrV4, server: SocketAddrV4) -> Option<(u32, u64)> {
     table.lines().skip(1).find_map(|l| {
         let f: Vec<&str> = l.split_whitespace().collect();
-        if f.len() < 10 || addr_of(f[1])? != client || addr_of(f[2])? != server {
+        if f.len() < 10 || f[3] != "01" || addr_of(f[1])? != client || addr_of(f[2])? != server {
             return None;
         }
         let inode: u64 = f[9].parse().ok().filter(|i| *i != 0)?;
@@ -132,7 +137,34 @@ pub struct Found {
     pub holders: usize,
     /// The distinct live tasks they descend from.
     pub tasks: Vec<TaskRef>,
+    /// How many descriptors were looked at to find the holders (not on the wire: for the tests and the budget).
+    pub scanned: usize,
 }
+
+/// What one lookup may spend. A task's process can hold as many descriptors as its limit allows and the helper is root:
+/// a lookup that runs past either is refused, never finished late (#951, F3 of the review).
+#[derive(Debug, Clone, Copy)]
+pub struct Budget {
+    pub deadline: std::time::Instant,
+    pub max_fds: usize,
+}
+
+impl Budget {
+    /// The helper's: [`LOOKUP_TIME`] from now and [`MAX_FDS_SCANNED`] descriptors.
+    pub fn standard() -> Self {
+        Self {
+            deadline: std::time::Instant::now() + LOOKUP_TIME,
+            max_fds: MAX_FDS_SCANNED,
+        }
+    }
+}
+
+/// The time one lookup may take. Normal ones take a few milliseconds (Q58 of the design note asks for 20).
+pub const LOOKUP_TIME: std::time::Duration = std::time::Duration::from_millis(250);
+/// The descriptors one lookup may read the target of.
+pub const MAX_FDS_SCANNED: usize = 65_536;
+/// The descriptor limit the helper sets for every process of a crewmate (`exec`), the other half of the same bound.
+pub const NOFILE_LIMIT: u64 = 65_536;
 
 /// The tasks that hold the connection, given the processes that hold its socket.
 pub fn tasks_of(procs: &impl Procs, table: &Table, holders: &[u32]) -> Found {
@@ -153,6 +185,7 @@ pub fn tasks_of(procs: &impl Procs, table: &Table, holders: &[u32]) -> Found {
         user,
         holders: holders.len(),
         tasks,
+        scanned: 0,
     }
 }
 
@@ -160,8 +193,19 @@ pub fn tasks_of(procs: &impl Procs, table: &Table, holders: &[u32]) -> Found {
 /// `KillMode=process`) does not strand the tasks in flight.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct File {
+    /// The boot these agents were started in: pids and start ticks mean nothing after a reboot, so a file of another boot
+    /// is dropped (a recycled pid with the same start tick would otherwise pass for an agent).
+    #[serde(default)]
+    boot_id: String,
     #[serde(default)]
     sessions: Vec<Bound>,
+}
+
+/// `/proc/sys/kernel/random/boot_id` (empty where there is none: the comparison then never fails).
+pub fn boot_id() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
 }
 
 /// Read the state file. A missing file is an empty table; one that cannot be read or parsed is ignored and said so in
@@ -179,6 +223,13 @@ pub fn load(path: &Path) -> (Table, Option<String>) {
         }
     };
     match serde_json::from_slice::<File>(&bytes) {
+        Ok(f) if f.boot_id != boot_id() => (
+            Table::new(),
+            Some(format!(
+                "ignoring the session file {}: it is from another boot",
+                path.display()
+            )),
+        ),
         Ok(f) => (f.sessions.into_iter().map(|b| (b.pid, b)).collect(), None),
         Err(e) => (
             Table::new(),
@@ -191,8 +242,9 @@ pub fn load(path: &Path) -> (Table, Option<String>) {
 pub fn save(path: &Path, table: &Table) -> io::Result<()> {
     let mut sessions: Vec<&Bound> = table.values().collect();
     sessions.sort_by_key(|b| b.pid);
-    let body = serde_json::to_vec(&serde_json::json!({ "sessions": sessions }))
-        .map_err(io::Error::other)?;
+    let body =
+        serde_json::to_vec(&serde_json::json!({ "boot_id": boot_id(), "sessions": sessions }))
+            .map_err(io::Error::other)?;
     atlas_core::fs::write_atomic(path, &body, atlas_core::fs::Mode::Exact(0o600))
 }
 
@@ -223,27 +275,48 @@ pub fn prune(table: &mut Table) {
     table.retain(|_, b| alive(&Proc, b));
 }
 
-/// Which tasks hold the connection `peer` made to `local`, from the kernel's tables.
+/// Which tasks of crewmate `user` (uid `uid`) hold the connection `peer` made to `local`, from the kernel's tables. Only
+/// that crewmate's agents' network views are read, and only a row of that uid counts, so what another crewmate does (a flood
+/// of descriptors, a half-open row with an address that is not its own) never changes this crewmate's answer.
 #[cfg(target_os = "linux")]
-pub fn lookup(table: &Table, peer: SocketAddrV4, local: SocketAddrV4) -> io::Result<Found> {
-    let live: Vec<&Bound> = table.values().filter(|b| alive(&Proc, b)).collect();
-    // The network view of each live agent, then the helper's own: the connection of a leftover whose task has ended
-    // (no live agent left to read it through) is in the helper's, unless the crewmate has a namespace of its own, where
-    // it is not found and so refused all the same.
-    let views: Vec<u32> = live
-        .iter()
-        .map(|b| b.pid)
-        .chain([std::process::id()])
+pub fn lookup(
+    table: &Table,
+    user: &str,
+    uid: u32,
+    peer: SocketAddrV4,
+    local: SocketAddrV4,
+    budget: Budget,
+) -> io::Result<Found> {
+    let mine: Table = table
+        .values()
+        .filter(|b| b.user == user && alive(&Proc, b))
+        .map(|b| (b.pid, b.clone()))
         .collect();
-    let Some((uid, inode)) = connection_in_any_namespace(&views, peer, local) else {
+    // The network view of each live agent of the crewmate, then the helper's own: the connection of a leftover whose task
+    // has ended (no live agent is left to read it through) is in the helper's, unless the crewmate has a namespace of its
+    // own, where it is not found and so refused all the same.
+    let views: Vec<u32> = mine.keys().copied().chain([std::process::id()]).collect();
+    let Some((row_uid, inode)) = connection_in_any_namespace(&views, peer, local) else {
         return Ok(Found::default());
     };
-    let live_table: Table = live.into_iter().map(|b| (b.pid, b.clone())).collect();
-    Ok(tasks_of(&Proc, &live_table, &holders_of(uid, inode)))
+    if row_uid != uid {
+        return Ok(Found::default());
+    }
+    let (holders, scanned) = holders_of(uid, inode, budget)?;
+    let mut found = tasks_of(&Proc, &mine, &holders);
+    found.scanned = scanned;
+    Ok(found)
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn lookup(_table: &Table, _peer: SocketAddrV4, _local: SocketAddrV4) -> io::Result<Found> {
+pub fn lookup(
+    _table: &Table,
+    _user: &str,
+    _uid: u32,
+    _peer: SocketAddrV4,
+    _local: SocketAddrV4,
+    _budget: Budget,
+) -> io::Result<Found> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "reading the sockets of another user needs /proc (Linux)",
@@ -274,30 +347,43 @@ fn connection_in_any_namespace(
     None
 }
 
-/// The pids of `uid` that hold socket `inode` open. Another user's `fd` directory is readable by the helper only
-/// (`CAP_SYS_PTRACE`), which is why this is not done in hostd.
+/// The pids of `uid` that hold socket `inode` open, and how many descriptors were looked at. Another user's `fd`
+/// directory is readable by the helper only (`CAP_SYS_PTRACE`), which is why this is not done in hostd. Past the budget
+/// (time, or descriptors read) it is an error: the caller refuses the request.
 #[cfg(target_os = "linux")]
-fn holders_of(uid: u32, inode: u64) -> Vec<u32> {
+fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usize)> {
     use std::os::unix::fs::MetadataExt;
+    let over = |what: &str| io::Error::other(format!("the lookup went over its budget ({what})"));
     let want = format!("socket:[{inode}]");
-    let Ok(dir) = std::fs::read_dir("/proc") else {
-        return vec![];
-    };
-    dir.flatten()
-        .filter_map(|e| {
-            let pid: u32 = e.file_name().to_str()?.parse().ok()?;
-            if e.metadata().ok()?.uid() != uid {
-                return None;
+    let (mut out, mut scanned) = (vec![], 0usize);
+    for e in std::fs::read_dir("/proc")?.flatten() {
+        if std::time::Instant::now() > budget.deadline {
+            return Err(over("time"));
+        }
+        let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
+            continue;
+        };
+        if e.metadata().map(|m| m.uid()).ok() != Some(uid) {
+            continue;
+        }
+        let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
+            continue;
+        };
+        for fd in fds.flatten() {
+            scanned += 1;
+            if scanned > budget.max_fds {
+                return Err(over("descriptors"));
             }
-            std::fs::read_dir(format!("/proc/{pid}/fd"))
-                .ok()?
-                .flatten()
-                .any(|fd| {
-                    std::fs::read_link(fd.path()).is_ok_and(|t| t.as_os_str() == want.as_str())
-                })
-                .then_some(pid)
-        })
-        .collect()
+            if scanned % 256 == 0 && std::time::Instant::now() > budget.deadline {
+                return Err(over("time"));
+            }
+            if std::fs::read_link(fd.path()).is_ok_and(|t| t.as_os_str() == want.as_str()) {
+                out.push(pid);
+                break;
+            }
+        }
+    }
+    Ok((out, scanned))
 }
 
 #[cfg(test)]
@@ -470,5 +556,125 @@ mod tests {
             (Table::new(), None),
             "a first start has no file"
         );
+    }
+
+    // F5: a parent never started after its child. A pid recycled between reading a `ppid` and the parent's `stat` is a
+    // process of another tree that started later: the walk ends there instead of joining the agent's chain.
+    #[test]
+    fn a_parent_that_started_after_its_child_ends_the_walk() {
+        let p = Fake(vec![
+            (100, 1, 'S', 10),   // the agent
+            (200, 100, 'S', 20), // its child
+            (300, 200, 'S', 30), // a grandchild whose `ppid` now names a recycled 200 that started at 99
+            (210, 100, 'S', 99), // (the recycled 200, as a separate entry for the fake)
+        ]);
+        let t = table(&[bound(100, 10, "t1")]);
+        assert!(leader_of(&p, &t, 300).is_some(), "control: the real chain");
+        // The grandchild started at 30; its "parent" started at 99, later: not a parent.
+        let p = Fake(vec![
+            (100, 1, 'S', 10),
+            (300, 200, 'S', 30),
+            (200, 100, 'S', 99),
+        ]);
+        assert_eq!(leader_of(&p, &t, 300), None);
+        // An agent that started after the process below it is no ancestor either.
+        let p = Fake(vec![(100, 1, 'S', 50), (300, 100, 'S', 30)]);
+        let t = table(&[bound(100, 50, "t1")]);
+        assert_eq!(leader_of(&p, &t, 300), None);
+    }
+
+    // F4: only an ESTABLISHED row is the connection: a SYN_SENT row (`IP_FREEBIND` with an address that is not the
+    // socket's own) and a TIME_WAIT one are not.
+    #[test]
+    fn only_an_established_row_is_the_connection() {
+        let row = |st: &str, uid: u32, inode: u64| {
+            format!(
+                "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:C350 0100007F:1F5F {st} 00000000:00000000 00:00000000 00000000   {uid}        0 {inode} 1 0\n"
+            )
+        };
+        let sa = |p| SocketAddrV4::new(Ipv4Addr::LOCALHOST, p);
+        assert_eq!(
+            socket_of(&row("01", 995, 7), sa(0xC350), sa(0x1F5F)),
+            Some((995, 7))
+        );
+        for st in ["02", "03", "04", "05", "06", "0A"] {
+            assert_eq!(
+                socket_of(&row(st, 995, 7), sa(0xC350), sa(0x1F5F)),
+                None,
+                "{st}"
+            );
+        }
+    }
+
+    // F5: a file of another boot describes processes that are gone: dropped, and said.
+    #[test]
+    fn a_state_file_of_another_boot_is_dropped_with_a_warning() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join(".sessions");
+        let t = table(&[bound(100, 10, "t1")]);
+        save(&path, &t).unwrap();
+        assert_eq!(load(&path).0.len(), 1, "same boot");
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        v["boot_id"] = "another-boot".into();
+        std::fs::write(&path, v.to_string()).unwrap();
+        let (table, warn) = load(&path);
+        assert!(table.is_empty());
+        assert!(warn.is_some_and(|w| w.contains("another boot")));
+    }
+
+    // F3, with the real /proc of this process: a flood of descriptors cannot make a lookup cost more than its budget, and
+    // costs a crewmate other than the flooder nothing at all.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_flood_of_descriptors_is_refused_and_costs_another_user_nothing() {
+        use std::os::fd::AsRawFd;
+        let me = atlas_core::sys::euid();
+        let (r, _w) = std::io::pipe().unwrap();
+        // As many descriptors as the limit allows, up to 20 000: the flooder is this process.
+        let mut keep = vec![];
+        while keep.len() < 20_000 {
+            // SAFETY: duplicating a descriptor we own.
+            let fd = unsafe { libc::dup(r.as_raw_fd()) };
+            if fd < 0 {
+                break;
+            }
+            keep.push(fd);
+        }
+        assert!(
+            keep.len() > 300,
+            "the test needs a few hundred descriptors, got {}",
+            keep.len()
+        );
+        let inode = {
+            use std::os::unix::fs::MetadataExt;
+            // The inode of the pipe, as `socket:[inode]` would name a socket: nothing matches, so every descriptor is read.
+            std::fs::metadata(format!("/proc/self/fd/{}", r.as_raw_fd()))
+                .unwrap()
+                .ino()
+        };
+        let budget = |fds| Budget {
+            deadline: std::time::Instant::now() + LOOKUP_TIME,
+            max_fds: fds,
+        };
+        // Past the descriptor cap: refused, having read about that many and no more.
+        let e = holders_of(me, inode, budget(keep.len() / 2)).unwrap_err();
+        assert!(e.to_string().contains("budget"), "{e}");
+        // Past the deadline: refused.
+        let late = Budget {
+            deadline: std::time::Instant::now() - std::time::Duration::from_millis(1),
+            max_fds: usize::MAX,
+        };
+        assert!(holders_of(me, inode, late).is_err());
+        // Another user: no process of theirs is looked into, so no descriptor is read and the flood is not felt.
+        let t = std::time::Instant::now();
+        let (holders, scanned) =
+            holders_of(me.wrapping_add(1), inode, budget(MAX_FDS_SCANNED)).unwrap();
+        assert_eq!((holders.len(), scanned), (0, 0));
+        assert!(t.elapsed() < LOOKUP_TIME, "{:?}", t.elapsed());
+        for fd in keep {
+            // SAFETY: closing descriptors this test opened.
+            unsafe { libc::close(fd) };
+        }
     }
 }

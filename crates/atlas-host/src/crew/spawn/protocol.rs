@@ -128,6 +128,9 @@ pub enum Request {
     /// accept) made to `local` (the hook port) on loopback (#951). The answer is what the kernel says: the
     /// processes that hold the socket, and the live task each descends from. Never what the caller wrote.
     PeerTask {
+        /// The crewmate's user (`atlas-cm-<slug>`) the request claims to be from: the helper reads only that crewmate's
+        /// agents' network views and processes, so another crewmate's load or sockets never change the answer.
+        user: String,
         peer: std::net::SocketAddr,
         local: std::net::SocketAddr,
     },

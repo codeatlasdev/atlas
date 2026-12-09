@@ -13,7 +13,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::Child;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -201,8 +201,33 @@ struct OomWatch {
 /// The file of the agents of tasks, in the crewmates' parent directory (a dot name: no crewmate is called that).
 pub const SESSIONS_FILE: &str = ".sessions";
 
+/// How many `PeerTask` lookups the helper runs at once.
+const MAX_LOOKUPS: usize = 8;
+
+/// One of at most `max` places, given back on drop.
+struct Slot<'a>(&'a AtomicUsize);
+
+impl<'a> Slot<'a> {
+    fn take(n: &'a AtomicUsize, max: usize) -> Option<Self> {
+        (n.fetch_add(1, Ordering::AcqRel) < max)
+            .then_some(Self(n))
+            .or_else(|| {
+                n.fetch_sub(1, Ordering::AcqRel);
+                None
+            })
+    }
+}
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// The helper: configuration plus the sessions it started.
 pub struct Server {
+    /// `PeerTask` lookups running now.
+    lookups: AtomicUsize,
     cfg: Config,
     /// The agents of the tasks that are running ([`peer_task`]), by pid.
     bound: Mutex<peer_task::Table>,
@@ -222,6 +247,7 @@ impl Server {
             .map_or((peer_task::Table::new(), None), peer_task::load);
         peer_task::prune(&mut bound);
         Arc::new(Self {
+            lookups: AtomicUsize::new(0),
             cfg,
             bound: Mutex::new(bound),
             warnings: warning.into_iter().collect(),
@@ -363,7 +389,7 @@ impl Server {
                 },
                 None,
             ),
-            Request::PeerTask { peer, local } => (self.peer_task(peer, local), None),
+            Request::PeerTask { user, peer, local } => (self.peer_task(&user, peer, local), None),
         }
     }
 
@@ -459,14 +485,41 @@ impl Server {
     }
 
     /// `PeerTask`: the live tasks that hold the loopback connection (#951).
-    fn peer_task(&self, peer: std::net::SocketAddr, local: std::net::SocketAddr) -> Response {
+    fn peer_task(
+        &self,
+        user: &str,
+        peer: std::net::SocketAddr,
+        local: std::net::SocketAddr,
+    ) -> Response {
         let (std::net::SocketAddr::V4(peer), std::net::SocketAddr::V4(local)) = (peer, local)
         else {
             return err(Refused::BadPeer);
         };
+        let ids = match (self.cfg.resolve)(user) {
+            Ok(i) => i,
+            Err(e) => {
+                return Response::Error {
+                    reason: e.to_string(),
+                };
+            }
+        };
+        // At most `MAX_LOOKUPS` at once, whoever asks: a lookup reads `/proc` as root, and what is over the cap is refused
+        // (hostd answers 403) rather than queued behind a flood.
+        let Some(_slot) = Slot::take(&self.lookups, MAX_LOOKUPS) else {
+            return Response::Error {
+                reason: "too many hook lookups at once".into(),
+            };
+        };
         // A copy: the lookup reads `/proc` for a while, and a spawn must not wait for it.
         let table = self.bound.lock().clone();
-        match peer_task::lookup(&table, peer, local) {
+        match peer_task::lookup(
+            &table,
+            user,
+            ids.uid,
+            peer,
+            local,
+            peer_task::Budget::standard(),
+        ) {
             Ok(f) => Response::PeerTask {
                 user: f.user,
                 holders: f.holders,
@@ -1527,7 +1580,7 @@ mod tests {
         let (_c1, peer1, local) = accepted(&l);
         let (_t2, _f2) = connecting(&r, "t2", &py, port, "");
         let (_c2, peer2, _) = accepted(&l);
-        let found = |peer| r.client.peer_task(peer, local).unwrap();
+        let found = |peer| r.client.peer_task(USER, peer, local).unwrap();
         // `peer` is the client end: the address hostd's `accept` reports as the peer of its end.
         let (a, b) = (found(peer1), found(peer2));
         assert_eq!((a.tasks, a.holders), (vec![task_ref("t1")], 1));
@@ -1536,7 +1589,7 @@ mod tests {
         // Nothing connected from this port: no connection, nobody holds it.
         let nobody = r
             .client
-            .peer_task("127.0.0.1:9".parse().unwrap(), local)
+            .peer_task(USER, "127.0.0.1:9".parse().unwrap(), local)
             .unwrap();
         assert_eq!(
             (nobody.holders, nobody.tasks.len(), nobody.user),
@@ -1561,7 +1614,7 @@ mod tests {
         // `setsid ... &` leaves the agent's process group, as a detached background job does.
         let (sp, _fd) = connecting(&r, "t1", &py, port, &setsid);
         let (_c, peer, local) = accepted(&l);
-        let live = r.client.peer_task(peer, local).unwrap();
+        let live = r.client.peer_task(USER, peer, local).unwrap();
         assert_eq!(
             live.tasks,
             vec![task_ref("t1")],
@@ -1574,7 +1627,7 @@ mod tests {
         r.client.wait_exit(sp.session);
         let start = Instant::now();
         let gone = loop {
-            let f = r.client.peer_task(peer, local).unwrap();
+            let f = r.client.peer_task(USER, peer, local).unwrap();
             if f.tasks.is_empty() || start.elapsed() > atlas_core::scaling::HANG {
                 break f;
             }
@@ -1612,13 +1665,55 @@ mod tests {
         let best = (0..5)
             .map(|_| {
                 let t = Instant::now();
-                let f = r.client.peer_task(peer, local).unwrap();
+                let f = r.client.peer_task(USER, peer, local).unwrap();
                 assert_eq!(f.tasks, vec![task_ref("t1")]);
                 t.elapsed()
             })
             .min()
             .unwrap();
         assert!(best < Duration::from_millis(20), "{best:?}");
+    }
+
+    // F3: at most `MAX_LOOKUPS` at once, whoever asks; one over is refused, and a place comes back when a lookup ends.
+    #[test]
+    fn the_helper_runs_a_bounded_number_of_lookups_at_once() {
+        let n = AtomicUsize::new(0);
+        let held: Vec<_> = (0..MAX_LOOKUPS)
+            .map(|_| Slot::take(&n, MAX_LOOKUPS).unwrap())
+            .collect();
+        assert!(Slot::take(&n, MAX_LOOKUPS).is_none(), "one over the cap");
+        assert_eq!(
+            n.load(Ordering::SeqCst),
+            MAX_LOOKUPS,
+            "a refused one is not counted"
+        );
+        drop(held);
+        assert_eq!(n.load(Ordering::SeqCst), 0);
+        assert!(Slot::take(&n, MAX_LOOKUPS).is_some());
+    }
+
+    // F3: every process a crewmate runs has at most `NOFILE_LIMIT` open files, whatever the helper itself was started with.
+    #[test]
+    fn a_crewmates_processes_have_a_bounded_descriptor_limit() {
+        let r = rig();
+        let (_sp, fd) = r
+            .client
+            .spawn(&req(
+                &r,
+                Mode::Pipe,
+                "echo soft=$(ulimit -Sn) hard=$(ulimit -Hn)",
+            ))
+            .unwrap();
+        let mut out = String::new();
+        std::fs::File::from(fd).read_to_string(&mut out).ok();
+        let num = |k: &str| -> u64 {
+            out.split_whitespace()
+                .find_map(|w| w.strip_prefix(k))
+                .and_then(|v| v.parse().ok())
+                .unwrap_or_else(|| panic!("{k} not in {out:?}"))
+        };
+        let (soft, hard) = (num("soft="), num("hard="));
+        assert!(hard <= peer_task::NOFILE_LIMIT && soft <= hard, "{out}");
     }
 
     // A restart of the helper keeps answering for the tasks in flight (the agents keep running, `KillMode=process`),
@@ -1647,7 +1742,11 @@ mod tests {
                 pid: 1,
             },
             0,
-            Request::PeerTask { peer, local },
+            Request::PeerTask {
+                user: USER.into(),
+                peer,
+                local,
+            },
         );
         match resp {
             Response::PeerTask { tasks, .. } => assert_eq!(tasks, vec![task_ref("t1")]),
@@ -1727,7 +1826,7 @@ mod tests {
         ] {
             let e = r
                 .client
-                .peer_task(peer.parse().unwrap(), local.parse().unwrap())
+                .peer_task(USER, peer.parse().unwrap(), local.parse().unwrap())
                 .unwrap_err();
             assert!(
                 e.to_string().contains("198.18.0.0/15"),

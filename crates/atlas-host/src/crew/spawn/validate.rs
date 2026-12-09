@@ -180,9 +180,12 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
             slug_of(user).map(|_| ())
         }
         Request::Git(g) => check_git_in(root, g),
-        Request::PeerTask { peer, local } => (hook_address(peer.ip()) && hook_address(local.ip()))
-            .then_some(())
-            .ok_or(Refused::BadPeer),
+        Request::PeerTask { user, peer, local } => {
+            slug_of(user)?;
+            (hook_address(peer.ip()) && hook_address(local.ip()))
+                .then_some(())
+                .ok_or(Refused::BadPeer)
+        }
         Request::Wait { .. }
         | Request::Cwd { .. }
         | Request::MemoryCap
@@ -1025,6 +1028,7 @@ mod tests {
     #[test]
     fn a_peer_lookup_is_for_loopback_and_the_crewmate_network_only() {
         let q = |p: &str, l: &str| Request::PeerTask {
+            user: USER.into(),
             peer: p.parse().unwrap(),
             local: l.parse().unwrap(),
         };

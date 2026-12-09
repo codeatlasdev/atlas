@@ -273,6 +273,24 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
             {
                 return Err(failed(STEP_FSIZE));
             }
+            // At most `NOFILE_LIMIT` open files per process, only ever lowered: a process that holds a million descriptors makes
+            // every lookup of the hook binding (and any scan of `/proc/<pid>/fd`) cost that much (#951, F3 of the review).
+            let mut nofile = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut nofile) == 0 {
+                let max = nofile
+                    .rlim_max
+                    .min(super::peer_task::NOFILE_LIMIT as libc::rlim_t);
+                let lowered = libc::rlimit {
+                    rlim_cur: nofile.rlim_cur.min(max),
+                    rlim_max: max,
+                };
+                if libc::setrlimit(libc::RLIMIT_NOFILE, &lowered) != 0 {
+                    return Err(failed(STEP_NOFILE));
+                }
+            }
             if let Identity::To(ids) = identity {
                 if libc::setgroups(0, std::ptr::null()) != 0 {
                     return Err(failed(STEP_SETGROUPS));
@@ -313,6 +331,7 @@ const STEP_SETUID: u8 = 6;
 const STEP_NO_NEW_PRIVS: u8 = 7;
 const STEP_CHDIR: u8 = 8;
 const STEP_FSIZE: u8 = 9;
+const STEP_NOFILE: u8 = 10;
 
 /// A close-on-exec pipe the forked child reports its failing step on; the read end is non-blocking.
 fn step_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
@@ -351,6 +370,7 @@ fn step_failed(rd: &OwnedFd) -> Option<&'static str> {
         STEP_SETUID => "setuid",
         STEP_CHDIR => "entering the working directory",
         STEP_FSIZE => "setting the file size limit",
+        STEP_NOFILE => "setting the open files limit",
         #[cfg(target_os = "linux")]
         STEP_NO_NEW_PRIVS => "no_new_privs",
         _ => "an unknown step",

@@ -30,6 +30,33 @@ pub(crate) enum Verdict {
 pub(crate) struct Binder {
     #[cfg(unix)]
     mode: parking_lot::Mutex<Mode>,
+    /// Lookups in flight, by crewmate.
+    #[cfg(unix)]
+    in_flight: std::sync::Arc<parking_lot::Mutex<std::collections::HashMap<String, usize>>>,
+}
+
+/// How many lookups of one crewmate run at once.
+#[cfg(unix)]
+pub(crate) const MAX_IN_FLIGHT: usize = 2;
+
+/// A place among a crewmate's lookups, given back on drop.
+#[cfg(unix)]
+struct Slot {
+    id: String,
+    n: std::sync::Arc<parking_lot::Mutex<std::collections::HashMap<String, usize>>>,
+}
+
+#[cfg(unix)]
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut n = self.n.lock();
+        if let Some(c) = n.get_mut(&self.id) {
+            *c -= 1;
+            if *c == 0 {
+                n.remove(&self.id);
+            }
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -68,8 +95,15 @@ impl Binder {
         if !self.capable(hub, &client).await {
             return Verdict::Serve;
         }
-        let c = client.clone();
-        let found = match tokio::task::spawn_blocking(move || c.peer_task(peer, local)).await {
+        // At most `MAX_IN_FLIGHT` lookups of one crewmate at once: a crewmate's processes can post as fast as they like,
+        // and every lookup holds a blocking thread of hostd and the helper's time. What is over the cap is refused, so a
+        // flood from one crewmate costs that crewmate's calls only (#951, F3 of the review).
+        let Some(_slot) = self.slot(crewmate_id) else {
+            return Verdict::Refuse("busy".into());
+        };
+        let (c, user) = (client.clone(), iso.user.clone());
+        let found = match tokio::task::spawn_blocking(move || c.peer_task(&user, peer, local)).await
+        {
             Ok(Ok(f)) => f,
             Ok(Err(e)) => return Verdict::Refuse(format!("helper_error: {e}")),
             Err(e) => return Verdict::Refuse(format!("helper_error: {e}")),
@@ -90,6 +124,21 @@ impl Binder {
         _local: SocketAddr,
     ) -> Verdict {
         Verdict::Serve
+    }
+
+    /// A place for one more lookup of `id`, or `None` when it has [`MAX_IN_FLIGHT`] running.
+    #[cfg(unix)]
+    fn slot(&self, id: &str) -> Option<Slot> {
+        let mut n = self.in_flight.lock();
+        let c = n.entry(id.to_string()).or_default();
+        if *c >= MAX_IN_FLIGHT {
+            return None;
+        }
+        *c += 1;
+        Some(Slot {
+            id: id.to_string(),
+            n: self.in_flight.clone(),
+        })
     }
 
     /// Whether the helper answers `PeerTask`. Asked through its `Version` reply (`caps`), never by trying the request
@@ -148,3 +197,27 @@ pub(crate) const CODE_OFF: &str = "crew.hook_binding.off";
 
 /// The machine reason of the audit line of a refused request.
 pub(crate) const CODE_REFUSED: &str = "crew.hook_binding.refused";
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    // F3: one crewmate cannot have more than `MAX_IN_FLIGHT` lookups running; another crewmate is not counted against it,
+    // and a place comes back when a lookup ends.
+    #[test]
+    fn a_crewmate_has_at_most_two_lookups_in_flight_and_the_others_are_not_counted() {
+        let b = Binder::default();
+        let a1 = b.slot("a").unwrap();
+        let a2 = b.slot("a").unwrap();
+        assert!(b.slot("a").is_none(), "a third lookup of one crewmate");
+        assert!(b.slot("b").is_some(), "another crewmate's is its own");
+        drop(a1);
+        let a3 = b.slot("a").unwrap();
+        assert!(b.slot("a").is_none());
+        drop((a2, a3));
+        assert!(
+            b.in_flight.lock().get("a").is_none(),
+            "nothing is kept for a crewmate with none running"
+        );
+    }
+}

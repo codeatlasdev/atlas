@@ -205,8 +205,14 @@ impl Client {
 
     /// Which tasks hold the loopback connection `peer` made to `local` (#951). Only for a helper whose
     /// [`About::caps`] has `peer_task`: an older one closes the connection on a request it does not know.
-    pub fn peer_task(&self, peer: SocketAddr, local: SocketAddr) -> io::Result<PeerTask> {
-        match self.call(&Request::PeerTask { peer, local })?.0 {
+    pub fn peer_task(
+        &self,
+        user: &str,
+        peer: SocketAddr,
+        local: SocketAddr,
+    ) -> io::Result<PeerTask> {
+        let user = user.to_string();
+        match self.call(&Request::PeerTask { user, peer, local })?.0 {
             Response::PeerTask {
                 user,
                 holders,

@@ -1146,21 +1146,7 @@ async fn the_budget_payloads_the_clients_read_are_real() {
         "crewmate": {"over_budget": listed["over_budget"], "budget": listed["budget"]},
         "stopped_task": {"state": stopped["state"], "error_code": stopped["error_code"]},
     });
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/crewmate_budget.json");
-    let live = serde_json::to_string_pretty(&fixture).unwrap();
-    if std::env::var("UPDATE_FIXTURES").is_ok() {
-        std::fs::write(&path, &live).unwrap();
-    } else {
-        let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
-            "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::budget",
-        ))
-        .unwrap();
-        assert_eq!(
-            stored, fixture,
-            "the fixture is out of date: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::budget"
-        );
-    }
+    super::contract::check("crewmate_budget.json", &fixture);
     r.client.call("shutdown", json!({})).await.ok();
 }
 

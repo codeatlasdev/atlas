@@ -2,7 +2,7 @@
 import "../../../../test/setup.ts";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
-import voiceFixture from "../../__fixtures__/crew-voice.json" with { type: "json" };
+import voiceFixture from "../../../../../../testdata/crew/crew_voice.json" with { type: "json" };
 
 // "Read replies aloud" in the chat (#648): the toggle is per device and off by default, turning it on asks the
 // crewmate for `spoken: true`, a reply that finishes is read (only `task.spoken`), and a dictation that starts silences

@@ -1110,29 +1110,7 @@ async fn telegram_mode_shows_and_switches_for_the_owners_chat_only() {
     client.call("shutdown", json!({})).await.ok();
 }
 
-// ── the contract: Rust → Desktop and Mobile, from the real output ───────────
-
-fn write_fixture(rel: &str, name: &str, live: &Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(rel).join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-        panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::permissions")
-    }))
-    .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
-
-/// The same bytes to both clients.
-fn fixture(name: &str, live: &Value) {
-    write_fixture("../../apps/desktop/src/__fixtures__", name, live);
-    write_fixture("../../apps/mobile/test/fixtures", name, live);
-}
+// ── the contract: Rust → every client (`testdata/crew/`), from the real output ───────────
 
 #[tokio::test(flavor = "multi_thread")]
 async fn permission_mode_fixtures_are_real_payloads() {
@@ -1247,7 +1225,7 @@ async fn permission_mode_fixtures_are_real_payloads() {
         .unwrap();
     let error = json!({"code": coded.code, "args": coded.args, "message": coded.message});
 
-    fixture(
+    super::contract::check(
         "crew_permission_modes.json",
         &json!({
             "crewmate_edits": edits,

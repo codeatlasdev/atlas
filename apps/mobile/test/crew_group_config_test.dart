@@ -1,7 +1,7 @@
 // What a crew group carries for its members (#805) on the phone: its instructions and secrets and the defaults
 // for new crewmates, edited from the group's header. A secret goes out only after Face ID, and its value is in no
 // reply the phone reads (hostd lists names). The replies are the ones the Rust serializer wrote
-// (test/fixtures/crew_groups.json, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::groups`).
+// (testdata/crew/crew_groups.json, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::groups`).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -25,7 +25,7 @@ import 'support/fake_permissions.dart';
 const _mac = MacDevice(nodeId: 'demo', name: 'Demo MacBook');
 
 Map<String, dynamic> _fixture() =>
-    jsonDecode(File('test/fixtures/crew_groups.json').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/crew_groups.json').readAsStringSync())
         as Map<String, dynamic>;
 
 /// A crew server that keeps one group's instructions and secret names, and remembers every group command sent.

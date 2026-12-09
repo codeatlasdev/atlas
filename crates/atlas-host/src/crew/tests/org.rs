@@ -1245,31 +1245,7 @@ fn org_commands_have_phone_scopes_and_the_pushes_they_reuse_reach_a_phone() {
     }
 }
 
-// ── the contract: Rust to Desktop and Mobile, from the real output ──────────
-
-fn write_fixture(rel: &str, name: &str, live: &Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(rel).join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-            panic!(
-                "{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::org"
-            )
-        }))
-        .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
-
-fn fixture(name: &str, live: &Value) {
-    write_fixture("../../apps/desktop/src/__fixtures__", name, live);
-    write_fixture("../../apps/mobile/test/fixtures", name, live);
-}
+// ── the contract: Rust to every client (`testdata/crew/`), from the real output ──
 
 /// Ids and times are random: the fixture keeps the shape and the relations, with stable stand-ins.
 fn normalize(v: &mut Value, ids: &BTreeMap<String, String>) {
@@ -1397,6 +1373,6 @@ async fn org_fixtures_are_real_payloads() {
     live["crewmate_list"] = json!({"crewmates": list, "paused": false});
     live.as_object_mut().unwrap().remove("lone");
     live["group_list"]["groups"][0]["status"] = json!("active");
-    fixture("crew_org.json", &live);
+    super::contract::check("crew_org.json", &live);
     client.call("shutdown", json!({})).await.ok();
 }

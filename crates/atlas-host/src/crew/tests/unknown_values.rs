@@ -5,8 +5,6 @@
 //! `test/crew_unknown_values_test.dart`) and must show a neutral "Update Atlas to see this" and never throw.
 //! Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::unknown_values
 
-use std::path::Path;
-
 use serde_json::{Value, json};
 
 use super::fixture::{create_crewmate, daemon, fake_agent, lock_agent_bin, use_agent_bin};
@@ -131,28 +129,6 @@ async fn unknown_values_fixture_is_real_payload() {
         "list": list,
         "tasks": tasks,
     });
-    let name = "crew_unknown_values.json";
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let paths = [
-        root.join("apps/mobile/test/fixtures").join(name),
-        root.join("apps/desktop/src/__fixtures__").join(name),
-    ];
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        for p in &paths {
-            std::fs::write(p, serde_json::to_string_pretty(&live).unwrap() + "\n").unwrap();
-        }
-    }
-    for p in &paths {
-        let stored: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap_or_else(|_| {
-            panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::unknown_values")
-        }))
-        .unwrap();
-        assert_eq!(
-            stored,
-            live,
-            "{} changed: rerun with UPDATE_FIXTURES=1",
-            p.display()
-        );
-    }
+    super::contract::check("crew_unknown_values.json", &live);
     crate::crew::runner::set_test_agent_bin(None);
 }

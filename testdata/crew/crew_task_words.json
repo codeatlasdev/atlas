@@ -1,0 +1,13 @@
+{
+  "task_states": [
+    "queued",
+    "running",
+    "done",
+    "failed",
+    "cancelled",
+    "waiting_action"
+  ],
+  "waiting_for": {
+    "server_busy": "server busy"
+  }
+}

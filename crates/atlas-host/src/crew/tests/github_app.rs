@@ -40,30 +40,6 @@ async fn fake_github() -> (fake::Fake, Arc<AtomicUsize>) {
     (f, mints)
 }
 
-fn fixture(name: &str, live: &Value) {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/desktop/src/lib/__fixtures__")
-        .join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        // Tab-indented, as `prettier --check src` (useTabs) wants the committed file.
-        let mut buf = Vec::new();
-        let mut ser = serde_json::Serializer::with_formatter(
-            &mut buf,
-            serde_json::ser::PrettyFormatter::with_indent(b"\t"),
-        );
-        serde::Serialize::serialize(live, &mut ser).unwrap();
-        std::fs::write(&path, String::from_utf8(buf).unwrap() + "\n").unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-        panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::github_app")
-    }))
-    .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
-
 fn coded(e: &anyhow::Error) -> (&'static str, Value) {
     let c = e
         .downcast_ref::<atlas_core::progress::Coded>()
@@ -71,7 +47,7 @@ fn coded(e: &anyhow::Error) -> (&'static str, Value) {
     (c.code, Value::Object(c.args.clone()))
 }
 
-// Contract with the desktop (`apps/desktop/src/lib/__fixtures__/crew-github-app.json`): the manifest it posts to
+// Contract with the desktop (`testdata/crew/crew_github_app.json`): the manifest it posts to
 // GitHub and the status it renders, as a real hostd answers them over the wire; and the coded failures of the flow.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_app_commands_over_the_wire_and_their_desktop_fixture() {
@@ -162,8 +138,8 @@ async fn the_app_commands_over_the_wire_and_their_desktop_fixture() {
         .unwrap_err();
     assert_eq!(coded(&e).0, "crew.github_app.exists");
 
-    fixture(
-        "crew-github-app.json",
+    super::contract::check(
+        "crew_github_app.json",
         &json!({
             "manifest_user": user,
             "manifest_org_with_workflows": org,

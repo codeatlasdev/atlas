@@ -2,7 +2,7 @@
  * Crew groups (#804) as the desktop reads them: a crew server hosts several groups, a crewmate is in one or in the
  * implicit default group, and the sidebar lists the crewmates of every server by group with the server shown as a
  * property of the group. Pure (no Tauri, no Svelte): the contract tests feed it the fixture hostd's own serializer
- * wrote (`apps/desktop/src/__fixtures__/crew_groups.json`, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::groups`).
+ * wrote (`testdata/crew/crew_groups.json`, `UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::groups`).
  *
  * A server that never made a group sends none and its crewmates carry no `group`: the layout is then exactly the
  * one the sidebar always had (`groupSections` of `sidebar.ts`).

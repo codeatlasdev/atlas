@@ -45,23 +45,7 @@ async fn telegram_is_set_up_linked_and_cleared_without_the_token_ever_coming_bac
     assert_eq!(status().await, json!({"configured": false, "chats": 0}));
 
     // The payload the desktop parses (`crew/telegram.test.ts`), from this real reply.
-    let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/desktop/src/__fixtures__/crew_telegram_status.json");
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(
-            &fixture_path,
-            serde_json::to_string_pretty(&configured).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&fixture_path).expect(
-        "fixture missing — run: UPDATE_FIXTURES=1 cargo test -p atlas-host telegram_is_set_up_linked",
-    ))
-    .unwrap();
-    assert_eq!(
-        stored, configured,
-        "crew_telegram_status.json changed: rerun with UPDATE_FIXTURES=1"
-    );
+    super::contract::check("crew_telegram_status.json", &configured);
 
     client.call("shutdown", json!({})).await.ok();
 }

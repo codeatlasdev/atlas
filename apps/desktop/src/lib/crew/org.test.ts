@@ -4,7 +4,7 @@
 // never a hand-written mock. A key of an unexpected type is dropped, never trusted; a server that predates the
 // capability keeps working unchanged.
 import { describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/crew_org.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/crew_org.json" with { type: "json" };
 import { GroupsReader, parseGroups } from "./groups.ts";
 import {
 	ORG_CAP,

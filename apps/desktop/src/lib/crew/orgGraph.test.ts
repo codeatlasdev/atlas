@@ -3,8 +3,8 @@
 // (`apps/desktop/src/__fixtures__/crew_org.json`, `crewmate_tasks.json`): groups, teams, the crewmates placed by who they
 // report to, what each does now, and the delegations in flight. Nothing is hidden because it does not resolve.
 import { describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/crew_org.json" with { type: "json" };
-import tasks from "../../__fixtures__/crewmate_tasks.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/crew_org.json" with { type: "json" };
+import tasks from "../../../../../testdata/crew/crewmate_tasks.json" with { type: "json" };
 import { crewmateKey } from "./crewmateKey.ts";
 import { parseGroups } from "./groups.ts";
 import { buildOrg, chainOf, edgePath, geometry, neighbour, outlineOf } from "./orgGraph.ts";

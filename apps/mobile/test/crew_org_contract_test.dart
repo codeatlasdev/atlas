@@ -1,6 +1,6 @@
 // Contract: the Crew tab's organization page reads teams, charters and reports_to from the REAL Rust replies.
 // The fixture is written by the Rust serializer, never by hand:
-// UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::org
+// UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests
 // #698 acceptance (Scenario H): the owner sees organization, teams, agents and current work in one view; a server
 // before teams keeps listing every crewmate; nothing is hidden because it does not resolve.
 import 'dart:convert';
@@ -24,7 +24,7 @@ void main() {
 
   setUpAll(() {
     fixture = jsonDecode(
-      File('test/fixtures/crew_org.json').readAsStringSync(),
+      File('../../testdata/crew/crew_org.json').readAsStringSync(),
     ) as Map<String, dynamic>;
   });
 

@@ -209,12 +209,12 @@ struct Slot<'a>(&'a AtomicUsize);
 
 impl<'a> Slot<'a> {
     fn take(n: &'a AtomicUsize, max: usize) -> Option<Self> {
-        (n.fetch_add(1, Ordering::AcqRel) < max)
-            .then_some(Self(n))
-            .or_else(|| {
-                n.fetch_sub(1, Ordering::AcqRel);
-                None
-            })
+        if n.fetch_add(1, Ordering::AcqRel) < max {
+            Some(Self(n))
+        } else {
+            n.fetch_sub(1, Ordering::AcqRel);
+            None
+        }
     }
 }
 

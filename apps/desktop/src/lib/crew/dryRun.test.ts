@@ -8,7 +8,9 @@ import { tauriMock } from "../../../test/tauri.ts";
 // Dry runs (R11, #708) against what the Rust serializer wrote: `crew_dry_run.json` is a real hostd's `crew_dry_run` reply (a
 // recorded task rehearsed under a rule that denies pushes) and its `crew_replays` reply (crates/atlas-host/src/crew/tests/dry_run.rs,
 // UPDATE_FIXTURES=1). Only the Tauri boundary is stubbed, and it records what the app sends.
-const wire = JSON.parse(readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures/crew_dry_run.json"), "utf8"));
+const wire = JSON.parse(
+	readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures/crew_dry_run.json"), "utf8"),
+);
 
 const calls: { cmd: string; args: Record<string, unknown> }[] = [];
 tauriMock("@tauri-apps/api/core", () => ({
@@ -29,7 +31,12 @@ describe("a report of the real crew server", () => {
 		const r = parseReport(wire.report);
 		expect(r.summary.changed).toBe(1);
 		const push = r.steps.find((s) => s.input === "git push origin HEAD");
-		expect(push.decision).toMatchObject({ decision: "deny", source: "policy", rule: "org.no-push", scope: "crew" });
+		expect(push.decision).toMatchObject({
+			decision: "deny",
+			source: "policy",
+			rule: "org.no-push",
+			scope: "crew",
+		});
 		expect(push.changed).toBe(true);
 		expect(push.before).toMatchObject({ decision: "allow" });
 	});
@@ -44,7 +51,11 @@ describe("a report of the real crew server", () => {
 	});
 
 	test("a field or a step a newer crew server adds is ignored, a missing one is empty", () => {
-		const r = parseReport({ ...wire.report, hologram: true, steps: [{ kind: "call", tool: "Bash", warp: 1 }, 7] });
+		const r = parseReport({
+			...wire.report,
+			hologram: true,
+			steps: [{ kind: "call", tool: "Bash", warp: 1 }, 7],
+		});
 		expect(r.steps.map((s) => s.kind)).toEqual(["call", ""]);
 		expect(parseReport(null).steps).toEqual([]);
 	});
@@ -61,7 +72,10 @@ describe("the commands", () => {
 		const edit = { scope: "crew", rules: [] };
 		const r = await preview("host-1", "c1", "task:t1:1", [edit]);
 		expect(calls).toEqual([
-			{ cmd: "crew_dry_run", args: { host: "host-1", crewmate: "c1", replay_ref: "task:t1:1", policy: [edit] } },
+			{
+				cmd: "crew_dry_run",
+				args: { host: "host-1", crewmate: "c1", replay_ref: "task:t1:1", policy: [edit] },
+			},
 		]);
 		expect(r.summary.changed).toBe(1);
 	});

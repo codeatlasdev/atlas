@@ -79,8 +79,7 @@
 				spellcheck="false"
 				bind:value={text}
 				aria-invalid={invalid}
-				placeholder={'{"scope": "crew", "rules": [ … ]}'}
-			></textarea>
+				placeholder={'{"scope": "crew", "rules": [ … ]}'}></textarea>
 			<span class="row-hint" class:warn={invalid}>
 				{invalid ? m.crew_dry_run_policy_invalid() : m.crew_dry_run_policy_hint()}
 			</span>

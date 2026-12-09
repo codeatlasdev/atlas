@@ -47,7 +47,8 @@ export type DryReport = {
 
 export type Replay = { ref: string; file: string; bytes: number; modified: number };
 
-const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+const obj = (v: unknown): Record<string, unknown> =>
+	v && typeof v === "object" ? (v as Record<string, unknown>) : {};
 
 function parseDecision(v: unknown): DryDecision | undefined {
 	const d = obj(v);
@@ -103,7 +104,14 @@ export function parseReplays(v: unknown): { enabled: boolean; replays: Replay[] 
 	const list = (Array.isArray(r.replays) ? r.replays : []).flatMap((x): Replay[] => {
 		const o = obj(x);
 		return typeof o.ref === "string"
-			? [{ ref: o.ref, file: String(o.file ?? ""), bytes: Number(o.bytes ?? 0), modified: Number(o.modified ?? 0) }]
+			? [
+					{
+						ref: o.ref,
+						file: String(o.file ?? ""),
+						bytes: Number(o.bytes ?? 0),
+						modified: Number(o.modified ?? 0),
+					},
+				]
 			: [];
 	});
 	return { enabled: obj(r.recording).enabled === true, replays: list };
@@ -143,11 +151,14 @@ function beforeText(step: DryStep): string {
 }
 
 /** One line per step worth showing: the steps that changed first, then the calls and events that did not. */
-export function lines(report: DryReport): { n: number; text: string; changed: boolean; afterStop: boolean }[] {
+export function lines(
+	report: DryReport,
+): { n: number; text: string; changed: boolean; afterStop: boolean }[] {
 	const out = report.steps
 		.filter((s) => s.kind === "call" || s.kind === "event")
 		.map((s) => {
-			const after = s.kind === "call" ? decisionText(s.decision) : [s.verdict, s.reason].filter(Boolean).join(" ");
+			const after =
+				s.kind === "call" ? decisionText(s.decision) : [s.verdict, s.reason].filter(Boolean).join(" ");
 			const what = s.kind === "call" ? `${s.tool ?? ""} ${s.input ?? ""}`.trim() : (s.event ?? "");
 			const text =
 				s.changed && s.before !== undefined
@@ -166,7 +177,12 @@ export const listReplays = async (hostKey: string, crewmateId: string) =>
 	parseReplays(await hostCall("crew_replays", { ...host(hostKey), crewmate: crewmateId }));
 
 /** Rehearse `policy` (`crew_policy_set` arguments) on the recording `ref` of a crewmate. Nothing is applied. */
-export async function preview(hostKey: string, crewmateId: string, ref: string, policy: unknown[]): Promise<DryReport> {
+export async function preview(
+	hostKey: string,
+	crewmateId: string,
+	ref: string,
+	policy: unknown[],
+): Promise<DryReport> {
 	return parseReport(
 		await hostCall("crew_dry_run", { ...host(hostKey), crewmate: crewmateId, replay_ref: ref, policy }),
 	);

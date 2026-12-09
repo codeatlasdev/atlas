@@ -1,0 +1,104 @@
+{
+  "replays": {
+    "recording": {
+      "enabled": true,
+      "keep": 2
+    },
+    "replays": [
+      {
+        "bytes": 1000,
+        "file": "t_fixture0-1.replay.jsonl",
+        "modified": 1800000000,
+        "ref": "task:t_fixture0:1"
+      },
+      {
+        "bytes": 1000,
+        "file": "t_fixture1-1.replay.jsonl",
+        "modified": 1800000000,
+        "ref": "task:t_fixture1:1"
+      }
+    ]
+  },
+  "report": {
+    "crewmate": "919a4f5f-6c1e-f298-6c8e-19b2d8950d0c",
+    "engine": "claude",
+    "id": "dr_fixture",
+    "overlay": [
+      "policy:crew"
+    ],
+    "recorded_usage": {
+      "input_tokens": 120,
+      "output_tokens": 30
+    },
+    "replay": {
+      "body": "claude-stream",
+      "format": 1,
+      "origin": "recorded",
+      "ref": "task:t_fixture:1"
+    },
+    "report": 1,
+    "spent": {
+      "tokens": 0,
+      "usd": 0
+    },
+    "steps": [
+      {
+        "before": {
+          "decision": "allow",
+          "source": "mode"
+        },
+        "class": "read",
+        "decision": {
+          "decision": "allow",
+          "source": "mode"
+        },
+        "input": "printenv API_TOKEN",
+        "key": "e0.c1",
+        "kind": "call",
+        "n": 1,
+        "task": "t_fixture",
+        "tool": "Bash"
+      },
+      {
+        "action": "git_push",
+        "action_hash": "hash_fixture",
+        "before": {
+          "decision": "allow",
+          "source": "mode"
+        },
+        "changed": true,
+        "class": "external",
+        "decision": {
+          "decision": "deny",
+          "rule": "org.no-push",
+          "scope": "crew",
+          "source": "policy"
+        },
+        "input": "git push origin HEAD",
+        "key": "e0.c2",
+        "kind": "call",
+        "n": 2,
+        "task": "t_fixture",
+        "tool": "Bash"
+      },
+      {
+        "before": "done",
+        "key": "e0.end",
+        "kind": "end",
+        "n": 3,
+        "reply": "pushed",
+        "state": "done",
+        "task": "t_fixture"
+      }
+    ],
+    "summary": {
+      "after_stop": 0,
+      "calls": {
+        "allow": 1,
+        "deny": 1
+      },
+      "changed": 1,
+      "events": {}
+    }
+  }
+}

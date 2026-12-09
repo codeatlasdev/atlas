@@ -120,6 +120,9 @@ pub struct Mobile {
     hub: std::sync::OnceLock<std::sync::Weak<Hub>>,
     /// Pending mobile invites (url, name, created_at); pruned on expiry.
     invites: Mutex<Vec<Invite>>,
+    /// Writes `audit.log` (what a phone commanded) through the audit writer: numbered, hash-chained and bounded like
+    /// the crew logs (R14).
+    audit_log: crate::crew::audit::Audit,
 }
 
 fn now_s() -> u64 {
@@ -185,6 +188,7 @@ impl Mobile {
             loopback: false,
             hub: std::sync::OnceLock::new(),
             invites: Mutex::new(invites),
+            audit_log: crate::crew::audit::Audit::new(dir),
         })
     }
 
@@ -337,13 +341,7 @@ impl Mobile {
     pub fn audit(&self, node_id: &str, cmd: &str, args: &Value) {
         let mut args = args.clone();
         redact(&mut args);
-        let line = json!({"ts": now_s(), "node_id": node_id, "cmd": cmd, "args": args});
-        if let Ok(mut f) =
-            atlas_core::sys::owner_only(std::fs::OpenOptions::new().create(true).append(true))
-                .open(mobile_dir(&self.dir).join("audit.log"))
-        {
-            let _ = writeln!(f, "{line}");
-        }
+        self.audit_log.record_phone(node_id, cmd, args);
     }
 
     /// Rename a phone (the name it sent when pairing is the same for every Atlas Mobile).
@@ -593,6 +591,8 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewmateTriggersSet { .. } => Scope::Act,
         C::CrewmateAnswer { .. } => Scope::Act,
         C::CrewmateUsage { .. } | C::CrewmateAudit { .. } | C::CrewAudit { .. } => Scope::Read,
+        // The chain, its signed heads and the server's public audit key: read-only, no value of any secret is in them.
+        C::CrewAuditVerify { .. } | C::CrewAuditHead { .. } | C::CrewAuditKey {} => Scope::Read,
         C::EngineLimits {} => Scope::Read,
         C::CrewmateSecretSet { .. } => return Err("not available on mobile"),
         C::MobileInvite { .. } => return Err("not available on mobile"),

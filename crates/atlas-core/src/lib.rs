@@ -1,4 +1,5 @@
 pub mod address;
+pub mod audit_chain;
 pub mod affected;
 pub mod agent_display;
 pub mod agent_store;
@@ -41,6 +42,7 @@ pub mod release_verify;
 pub mod scaling;
 pub mod seed;
 pub mod ssh;
+pub mod sshsig;
 pub mod ssh_config;
 pub mod sys;
 mod sys_clone;

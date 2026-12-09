@@ -110,6 +110,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crew_limits");
         // `group_instructions*`, `group_secret*`, `group_defaults_set`, `group` on `crewmate_create` (#805).
         v.push("group_config");
+        // `crew_audit_verify`, `crew_audit_head`, `crew_audit_key`: every audit line carries `prev_hash`, the chain is
+        // verified and its heads are signed and pinned by clients (R14, #711).
+        v.push("crew_audit_chain");
         // `crew_policy_get`, `crew_policy_set`, `rule` on an `agent_approval`, `started_by` on a task (#681).
         v.push("crew_policy");
         // `egress` on `crew_policy_set` and its reply, and on `crew_policy_get` (crewmate scope): what a crewmate may
@@ -1018,6 +1021,26 @@ pub enum HostCmd {
         #[serde(default)]
         kind: Option<String>,
     },
+    /// The hash chain of the audit logs, checked (cap `crew_audit_chain`, R14): `{logs: [{log, name, report}], isolated,
+    /// keys_exposed}`. `id` names one crewmate; none checks the crew-wide log, the phones' and every crewmate's.
+    /// `archives` reads the compressed files too.
+    CrewAuditVerify {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        archives: bool,
+    },
+    /// The heads of the named logs (`crew`, `mobile`, `crewmate:<id>`; none means `crew`) signed by the server, and the
+    /// status of each `pins` entry a client remembered (`{log, seq, hash}`): `{heads: [{log, seq, hash, ts, key_id,
+    /// sig}], pins: [{log, seq, status}]}`.
+    CrewAuditHead {
+        #[serde(default)]
+        logs: Vec<String>,
+        #[serde(default)]
+        pins: Vec<atlas_core::audit_chain::Pin>,
+    },
+    /// The public half of the server's audit key: `{key_id, public, created_at, retired, keys_exposed}`.
+    CrewAuditKey {},
     EngineLimits {},
     /// `gh auth status` without secrets. snake_case of `GitHub` would be wrong.
     #[serde(rename = "crew_github_status")]

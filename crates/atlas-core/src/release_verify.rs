@@ -16,18 +16,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::Deserialize;
-use sha2::{Digest, Sha512};
-use thiserror::Error;
+
+pub use crate::sshsig::SigError;
+use crate::sshsig::{self, ed25519_key};
 
 /// The sshsig namespace of release signatures (`ssh-keygen -n`).
 pub const NAMESPACE: &str = "atlas-release";
 
-const KEY_TYPE: &[u8] = b"ssh-ed25519";
-const MAGIC: &[u8] = b"SSHSIG";
-const BEGIN: &str = "-----BEGIN SSH SIGNATURE-----";
-const END: &str = "-----END SSH SIGNATURE-----";
 
 /// A maintainer's release key and the days (UTC, `YYYYMMDD`) it is accepted: from `valid_after`
 /// (inclusive) until `valid_before` (exclusive), the semantics of `allowed_signers`.
@@ -71,39 +67,6 @@ impl TrustedKey {
     }
 }
 
-#[derive(Debug, Error, PartialEq)]
-pub enum SigError {
-    #[error("malformed signature file ({0})")]
-    Malformed(&'static str),
-    #[error("signature namespace is not {NAMESPACE}")]
-    Namespace,
-    #[error("signature hash is not sha512")]
-    Hash,
-    #[error("signature key is not an ssh-ed25519 key")]
-    KeyType,
-    #[error("not signed by a trusted key")]
-    Untrusted,
-    #[error("signature does not match the file")]
-    Invalid,
-    #[error("signing key {0} is not valid today (outside its valid-after/valid-before)")]
-    Expired(String),
-}
-
-/// A length-prefixed SSH string off the front of `b`.
-fn field<'a>(b: &mut &'a [u8]) -> Option<&'a [u8]> {
-    let n = u32::from_be_bytes(b.get(..4)?.try_into().ok()?) as usize;
-    let f = b.get(4..)?.get(..n)?;
-    *b = &b[4 + n..];
-    Some(f)
-}
-
-/// The 32 raw bytes of an `ssh-ed25519` key blob, or None for any other shape.
-fn ed25519_key(blob: &[u8]) -> Option<&[u8]> {
-    let mut b = blob;
-    let (t, k) = (field(&mut b)?, field(&mut b)?);
-    (t == KEY_TYPE && k.len() == 32 && b.is_empty()).then_some(k)
-}
-
 /// Verify `sig_pem` (an armored `ssh-keygen -Y sign` file) over `sums` against `keys` on `today`
 /// (`YYYYMMDD`, UTC). Returns the name of the key that signed.
 pub fn verify_sshsig(
@@ -113,63 +76,14 @@ pub fn verify_sshsig(
     sig_pem: &str,
     namespace: &str,
 ) -> Result<String, SigError> {
-    use SigError::*;
-    let lines: Vec<&str> = sig_pem.lines().map(str::trim).collect();
-    let [first, body @ .., last] = lines.as_slice() else {
-        return Err(Malformed("no armor"));
-    };
-    if *first != BEGIN || *last != END {
-        return Err(Malformed("no armor"));
-    }
-    let raw = STANDARD
-        .decode(body.concat())
-        .map_err(|_| Malformed("not base64"))?;
-    let mut r = raw.as_slice();
-    if r.get(..MAGIC.len()) != Some(MAGIC)
-        || r.get(MAGIC.len()..MAGIC.len() + 4) != Some(&[0, 0, 0, 1])
-    {
-        return Err(Malformed("not an sshsig v1"));
-    }
-    r = &r[MAGIC.len() + 4..];
-    let (Some(pk_blob), Some(ns), Some(reserved), Some(hash), Some(sig_blob)) = (
-        field(&mut r),
-        field(&mut r),
-        field(&mut r),
-        field(&mut r),
-        field(&mut r),
-    ) else {
-        return Err(Malformed("truncated"));
-    };
-    if !r.is_empty() {
-        return Err(Malformed("trailing bytes"));
-    }
-    if ns != namespace.as_bytes() {
-        return Err(Namespace);
-    }
-    if hash != b"sha512" {
-        return Err(Hash);
-    }
-    let pk = ed25519_key(pk_blob).ok_or(KeyType)?;
-    let key = keys.iter().find(|k| k.blob == pk_blob).ok_or(Untrusted)?;
-
-    let mut sb = sig_blob;
-    let sig = match (field(&mut sb), field(&mut sb)) {
-        (Some(KEY_TYPE), Some(sig)) if sb.is_empty() => sig,
-        _ => return Err(Malformed("signature is not ssh-ed25519")),
-    };
-    // What ssh-keygen signs: magic, namespace, reserved, hash name, then the SHA-512 of the file.
-    let mut signed = MAGIC.to_vec();
-    for f in [ns, reserved, hash] {
-        signed.extend((f.len() as u32).to_be_bytes());
-        signed.extend(f);
-    }
-    signed.extend(64u32.to_be_bytes());
-    signed.extend(Sha512::digest(sums));
-    UnparsedPublicKey::new(&ED25519, pk)
-        .verify(&signed, sig)
-        .map_err(|_| Invalid)?;
+    let parsed = sshsig::parse(sig_pem, namespace)?;
+    let key = keys
+        .iter()
+        .find(|k| k.blob == parsed.key_blob)
+        .ok_or(SigError::Untrusted)?;
+    parsed.verify(sums)?;
     if !key.valid_on(today) {
-        return Err(Expired(key.name.clone()));
+        return Err(SigError::Expired(key.name.clone()));
     }
     Ok(key.name.clone())
 }

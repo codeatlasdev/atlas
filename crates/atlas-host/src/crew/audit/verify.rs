@@ -1,0 +1,133 @@
+//! Reading a log back for verification, export and pins: every file of a log in chain order (archives, rotated files,
+//! the live one), and the checks over them (`atlas_core::audit_chain`).
+
+use std::path::{Path, PathBuf};
+
+use atlas_core::audit_chain::{self as ac, Pin, PinStatus, Report};
+
+use super::{Archive, Audit, archive_files, files_newest_first};
+use crate::crew::store::jsonl;
+
+/// One log of a crew server.
+#[derive(Debug, Clone)]
+pub(crate) struct LogInfo {
+    /// `crew`, `mobile` or `crewmate:<id>`.
+    pub id: String,
+    /// The crewmate's name, when it has one.
+    pub name: Option<String>,
+    pub path: PathBuf,
+}
+
+fn first_seq_of(lines: &[String]) -> u64 {
+    lines
+        .iter()
+        .find_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()?["seq"].as_u64())
+        .unwrap_or(u64::MAX)
+}
+
+fn read_gz(path: &Path) -> Vec<String> {
+    let Ok(f) = std::fs::File::open(path) else {
+        return vec![];
+    };
+    let r = std::io::BufReader::new(flate2::read::MultiGzDecoder::new(f));
+    jsonl::lines(r).map(|l| l.text).collect()
+}
+
+impl Audit {
+    /// The logs of this server: the crew-wide one, the phones' and one per crewmate. `crewmates` (ids) narrows the
+    /// crewmates to those; `None` means every one. Missing files are still listed (an empty log verifies as such).
+    pub(crate) fn logs(
+        &self,
+        crewmates: Option<&[String]>,
+        crew: bool,
+        mobile: bool,
+    ) -> Vec<LogInfo> {
+        let mut out = vec![];
+        if crew {
+            out.push(LogInfo {
+                id: "crew".into(),
+                name: None,
+                path: self.path(None),
+            });
+        }
+        if mobile {
+            out.push(LogInfo {
+                id: "mobile".into(),
+                name: None,
+                path: self.mobile_path(),
+            });
+        }
+        for c in self.store.list_crewmates() {
+            if crewmates.is_none_or(|ids| ids.contains(&c.id)) {
+                out.push(LogInfo {
+                    id: format!("crewmate:{}", c.id),
+                    name: Some(c.name.clone()),
+                    path: self.path(Some(&c.id)),
+                });
+            }
+        }
+        out
+    }
+
+    /// The lines of the log at `path` in chain order. The live and rotated files are read under the log's lock (never
+    /// mid-rotation); the archives, which no writer touches again, after it. `archives`: include them.
+    pub(crate) fn lines_of(&self, path: &Path, archives: bool) -> Vec<String> {
+        let mut chunks: Vec<(u64, Vec<String>)> = vec![];
+        let mut gz: Vec<(u64, PathBuf)> = vec![];
+        {
+            let log = self.log(path);
+            let _writer = log.lock();
+            for p in files_newest_first(path, self.keep) {
+                let lines = jsonl::read_lines(&p);
+                if !lines.is_empty() {
+                    chunks.push((first_seq_of(&lines), lines));
+                }
+            }
+            for (n, file, state) in archive_files(path) {
+                match state {
+                    // A rotated file waiting for its archive: still text.
+                    Archive::Waiting => {
+                        let lines = jsonl::read_lines(&file);
+                        if !lines.is_empty() {
+                            chunks.push((n, lines));
+                        }
+                    }
+                    Archive::Done if archives => gz.push((n, file)),
+                    _ => {}
+                }
+            }
+        }
+        for (n, file) in gz {
+            // A crash between an archive's rename and its source's removal leaves both: the text was read.
+            if chunks.iter().any(|(first, _)| *first == n) {
+                continue;
+            }
+            let lines = read_gz(&file);
+            if !lines.is_empty() {
+                chunks.push((n, lines));
+            }
+        }
+        chunks.sort_by_key(|(first, _)| *first);
+        chunks.into_iter().flat_map(|(_, l)| l).collect()
+    }
+
+    /// The report of the log at `path`.
+    pub(crate) fn verify(&self, path: &Path, archives: bool) -> Report {
+        let lines = self.lines_of(path, archives);
+        ac::verify_lines(lines.iter().map(String::as_str))
+    }
+
+    /// Whether the line a pin names is still in the log with the same hash. Only the live and rotated files are
+    /// read: a pin older than them is `AgedOut`, not a failure.
+    pub(crate) fn pin_status(&self, path: &Path, pin: &Pin) -> PinStatus {
+        let lines = self.lines_of(path, false);
+        let seqs = |l: &str| serde_json::from_str::<serde_json::Value>(l).ok()?["seq"].as_u64();
+        let first = lines.iter().find_map(|l| seqs(l));
+        let last = lines.iter().rev().find_map(|l| seqs(l));
+        let at = lines
+            .iter()
+            .find(|l| seqs(l) == Some(pin.seq))
+            .map(|l| ac::hash_line(l));
+        ac::pin_status(pin, first, last, at.as_deref())
+    }
+}

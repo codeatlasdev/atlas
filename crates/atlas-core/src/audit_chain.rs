@@ -1,0 +1,818 @@
+//! The hash chain of a crew audit log (R14, #711) and the signed export built from it: pure functions over text, so
+//! the crew server (`atlas hostd`), the CLI on any machine and the tests share one verifier.
+//!
+//! **The chain.** Every line of a log carries `seq` and `prev_hash`, the lowercase hex SHA-256 of the previous line's
+//! exact bytes without its `\n` (the first line has [`ZERO`]). A line's hash covers its own `prev_hash`, so the
+//! chain is cumulative, and it needs no canonical form: `sha256sum` checks it. [`Chain`] reads lines in order and
+//! reports **every** failing pair, not only the first, so the extent of an edit is visible.
+//!
+//! **Segments.** A log is chained segments with unchained ones between them: lines an older hostd appended (it
+//! numbers them but does not chain them). The first line a newer hostd writes after them is a marker
+//! (`audit_chain_started` or `audit_chain_resumed`) whose `sealed` object digests those lines ([`seal_digest`]), so
+//! they are covered from then on, and verification says where the chain stops instead of failing everything.
+//!
+//! **The export.** One text file: [`EXPORT_MAGIC`], a header line, the lines of each log (verbatim, or `#elided` when
+//! redaction took their content), `## end`, then one or two armored sshsig signatures over every byte before the
+//! first one ([`NS_EXPORT`]). [`verify_export`] needs only the file and, to trust it, the server's public key.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::sshsig;
+
+/// The `prev_hash` of the first line of a log.
+pub const ZERO: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+/// The sshsig namespace of an export.
+pub const NS_EXPORT: &str = "atlas-audit";
+/// The sshsig namespace of a signed head.
+pub const NS_HEAD: &str = "atlas-audit-head";
+/// First line of an export file.
+pub const EXPORT_MAGIC: &str = "atlas-audit-export 1";
+/// Marker kinds a hostd writes when it finds lines it did not chain.
+pub const MARKER_KINDS: [&str; 2] = ["audit_chain_started", "audit_chain_resumed"];
+/// The most missing sequence numbers one break lists.
+const MAX_MISSING: u64 = 50;
+/// The most breaks a report keeps (the count of the rest is in `more_breaks`).
+const MAX_BREAKS: usize = 100;
+
+/// Hex SHA-256 of a line's bytes (without its newline).
+pub fn hash_line(line: &str) -> String {
+    hex::encode(Sha256::digest(line.as_bytes()))
+}
+
+/// The seal of a run of unchained lines: SHA-256 over the 32-byte SHA-256 of each line, in order.
+pub fn seal_digest<'a>(lines: impl IntoIterator<Item = &'a [u8; 32]>) -> String {
+    let mut h = Sha256::new();
+    for l in lines {
+        h.update(l);
+    }
+    hex::encode(h.finalize())
+}
+
+/// The 32-byte SHA-256 of a line, for [`seal_digest`].
+pub fn line_digest(line: &str) -> [u8; 32] {
+    Sha256::digest(line.as_bytes()).into()
+}
+
+fn is_hash(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// A log's last line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Head {
+    pub seq: u64,
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    /// Every pair verified, every unchained segment sealed.
+    Ok,
+    /// No break, but lines no later line seals (an older hostd's, not yet resumed).
+    Partial,
+    /// At least one failing pair or seal.
+    Broken,
+    Empty,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Segment {
+    /// `chained` or `unchained`.
+    pub kind: String,
+    pub from_seq: u64,
+    pub to_seq: u64,
+    pub lines: u64,
+    /// The seq of the marker that sealed an unchained segment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_by: Option<u64>,
+}
+
+/// A failing pair `(seq, successor)`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Break {
+    pub seq: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub successor: Option<u64>,
+    /// `changed`, `missing_lines`, `inserted`, `sealed_mismatch`, `unreadable`.
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    pub status: Status,
+    pub first_seq: Option<u64>,
+    pub last_seq: Option<u64>,
+    pub lines: u64,
+    /// Whether the first line retained is the first line of the log (its `prev_hash` is [`ZERO`]).
+    pub complete_from_start: bool,
+    pub segments: Vec<Segment>,
+    pub breaks: Vec<Break>,
+    #[serde(default)]
+    pub more_breaks: u64,
+    /// Lines that did not parse and sit between two lines that link (a crash mid-write).
+    pub torn: u64,
+    /// Lines whose hash was taken from an `#elided` envelope and not recomputed (exports only).
+    pub unverified: u64,
+    pub head: Option<Head>,
+}
+
+struct Last {
+    seq: u64,
+    hash: String,
+}
+
+struct Seg {
+    chained: bool,
+    from: u64,
+    to: u64,
+    lines: u64,
+    /// The digests of an unchained segment's lines, for the seal.
+    digests: Vec<(u64, [u8; 32])>,
+    sealed_by: Option<u64>,
+}
+
+/// Reads the lines of one log in order (oldest first, across its files) and builds its [`Report`].
+#[derive(Default)]
+pub struct Chain {
+    last: Option<Last>,
+    /// Unparseable lines since the last good one.
+    bad: u64,
+    lines: u64,
+    first_seq: Option<u64>,
+    complete: bool,
+    segs: Vec<Seg>,
+    breaks: Vec<Break>,
+    more_breaks: u64,
+    torn: u64,
+    unverified: u64,
+}
+
+impl Chain {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The next line of the log, as it is in the file.
+    pub fn push(&mut self, line: &str) {
+        self.line(line, false);
+    }
+
+    /// The next line, redacted in an export: an envelope with its own `hash`.
+    pub fn push_elided(&mut self, line: &str) {
+        self.line(line, true);
+    }
+
+    fn brk(&mut self, b: Break) {
+        if self.breaks.len() < MAX_BREAKS {
+            self.breaks.push(b);
+        } else {
+            self.more_breaks += 1;
+        }
+    }
+
+    fn line(&mut self, text: &str, elided: bool) {
+        if text.trim().is_empty() {
+            return;
+        }
+        let parsed: Option<Value> = serde_json::from_str(text).ok();
+        let Some(v) = parsed.as_ref().filter(|v| v["seq"].as_u64().is_some()) else {
+            self.bad += 1;
+            return;
+        };
+        let seq = v["seq"].as_u64().unwrap_or(0);
+        let prev = v["prev_hash"].as_str().filter(|p| is_hash(p));
+        let hash = if elided {
+            match v["hash"].as_str().filter(|h| is_hash(h)) {
+                Some(h) => h.to_string(),
+                None => {
+                    self.bad += 1;
+                    return;
+                }
+            }
+        } else {
+            hash_line(text)
+        };
+        if elided {
+            self.unverified += 1;
+        }
+        self.lines += 1;
+        self.first_seq.get_or_insert(seq);
+        let chained = prev.is_some();
+        match self.last.take() {
+            None => {
+                self.complete = match prev {
+                    Some(p) => p == ZERO,
+                    None => seq == 1,
+                };
+            }
+            Some(last) => {
+                if seq <= last.seq {
+                    self.brk(Break {
+                        seq: last.seq,
+                        successor: Some(seq),
+                        reason: "inserted".into(),
+                        missing: vec![],
+                    });
+                } else if seq > last.seq + 1 {
+                    let missing: Vec<u64> = (last.seq + 1..seq).take(MAX_MISSING as usize).collect();
+                    self.brk(Break {
+                        seq: last.seq,
+                        successor: Some(seq),
+                        reason: "missing_lines".into(),
+                        missing,
+                    });
+                } else if prev.is_some_and(|p| p != last.hash) {
+                    self.brk(Break {
+                        seq: last.seq,
+                        successor: Some(seq),
+                        reason: "changed".into(),
+                        missing: vec![],
+                    });
+                } else if self.bad > 0 {
+                    // A fragment a crash left, then a line that links the last whole one: not a break.
+                    self.torn += self.bad;
+                }
+            }
+        }
+        self.bad = 0;
+        let digest = if elided {
+            hex::decode(&hash).ok().and_then(|b| b.try_into().ok()).unwrap_or([0; 32])
+        } else {
+            line_digest(text)
+        };
+        self.segment(seq, chained, v, digest);
+        self.last = Some(Last { seq, hash });
+    }
+
+    fn segment(&mut self, seq: u64, chained: bool, v: &Value, digest: [u8; 32]) {
+        let continues = self.segs.last().is_some_and(|s| s.chained == chained);
+        if !continues {
+            // A marker closes the unchained segment before it: check its seal now.
+            if chained
+                && MARKER_KINDS.contains(&v["kind"].as_str().unwrap_or(""))
+                && let Some(sealed) = v.get("sealed").filter(|s| s.is_object())
+            {
+                self.check_seal(seq, sealed);
+            }
+            self.segs.push(Seg {
+                chained,
+                from: seq,
+                to: seq,
+                lines: 0,
+                digests: vec![],
+                sealed_by: None,
+            });
+        }
+        let Some(s) = self.segs.last_mut() else { return };
+        s.to = seq;
+        s.lines += 1;
+        if !chained {
+            s.digests.push((seq, digest));
+        }
+    }
+
+    fn check_seal(&mut self, marker_seq: u64, sealed: &Value) {
+        let (from, to, lines) = (
+            sealed["from_seq"].as_u64(),
+            sealed["to_seq"].as_u64(),
+            sealed["lines"].as_u64(),
+        );
+        let digest = sealed["sha256"].as_str().unwrap_or("");
+        let ok = match self.segs.last_mut() {
+            Some(s) if !s.chained => {
+                let covered: Vec<&[u8; 32]> = s
+                    .digests
+                    .iter()
+                    .filter(|(q, _)| from.is_some_and(|f| *q >= f) && to.is_some_and(|t| *q <= t))
+                    .map(|(_, d)| d)
+                    .collect();
+                let ok = to == Some(s.to)
+                    && lines == Some(covered.len() as u64)
+                    && seal_digest(covered) == digest;
+                if ok {
+                    s.sealed_by = Some(marker_seq);
+                }
+                ok
+            }
+            // Nothing unchained came before it: only a seal of no lines is true.
+            _ => lines == Some(0),
+        };
+        if !ok {
+            let at = self.segs.last().map_or(marker_seq, |s| s.from);
+            self.brk(Break {
+                seq: at,
+                successor: Some(marker_seq),
+                reason: "sealed_mismatch".into(),
+                missing: vec![],
+            });
+        }
+    }
+
+    pub fn finish(self) -> Report {
+        let segments: Vec<Segment> = self
+            .segs
+            .iter()
+            .map(|s| Segment {
+                kind: if s.chained { "chained" } else { "unchained" }.into(),
+                from_seq: s.from,
+                to_seq: s.to,
+                lines: s.lines,
+                sealed_by: s.sealed_by,
+            })
+            .collect();
+        let unsealed = self.segs.iter().any(|s| !s.chained && s.sealed_by.is_none());
+        let status = if self.lines == 0 {
+            Status::Empty
+        } else if !self.breaks.is_empty() {
+            Status::Broken
+        } else if unsealed {
+            Status::Partial
+        } else {
+            Status::Ok
+        };
+        Report {
+            status,
+            first_seq: self.first_seq,
+            last_seq: self.last.as_ref().map(|l| l.seq),
+            lines: self.lines,
+            complete_from_start: self.complete,
+            segments,
+            breaks: self.breaks,
+            more_breaks: self.more_breaks,
+            torn: self.torn,
+            unverified: self.unverified,
+            head: self.last.map(|l| Head {
+                seq: l.seq,
+                hash: l.hash,
+            }),
+        }
+    }
+}
+
+/// [`Chain`] over a whole log's lines.
+pub fn verify_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Report {
+    let mut c = Chain::new();
+    for l in lines {
+        c.push(l);
+    }
+    c.finish()
+}
+
+// ── pins ─────────────────────────────────────────────────────────────────────
+
+/// A head an owner's machine remembered: the line `seq` of `log` had this hash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pin {
+    pub log: String,
+    pub seq: u64,
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PinStatus {
+    /// The line is still there with the same hash: nothing before it changed.
+    Ok,
+    /// The line at that seq has another hash: the log was edited or re-chained at or before it.
+    Changed,
+    /// The log now ends before the pinned line: its tail was cut.
+    Shorter,
+    /// The pinned line is older than the oldest the server keeps: nothing can be said.
+    AgedOut,
+    /// The server has no such log (a crewmate deleted, or never there).
+    NoLog,
+}
+
+/// Decide a pin from what the server holds for the log: the first and the last seq it keeps and the hash of the line at
+/// the pinned seq when it has that line.
+pub fn pin_status(pin: &Pin, first: Option<u64>, last: Option<u64>, hash_at: Option<&str>) -> PinStatus {
+    let (Some(first), Some(last)) = (first, last) else {
+        return PinStatus::NoLog;
+    };
+    if pin.seq > last {
+        return PinStatus::Shorter;
+    }
+    if pin.seq < first {
+        return PinStatus::AgedOut;
+    }
+    match hash_at {
+        Some(h) if h == pin.hash => PinStatus::Ok,
+        _ => PinStatus::Changed,
+    }
+}
+
+// ── export ───────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerInfo {
+    pub host: String,
+    pub atlas: String,
+    /// The OpenSSH public key line of the server's audit key.
+    pub key: String,
+    pub key_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Window {
+    pub since: Option<u64>,
+    pub until: Option<u64>,
+    pub task: Option<String>,
+}
+
+/// One log of an export, as the header names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogHead {
+    /// `crew`, `mobile` or `crewmate:<id>`.
+    pub log: String,
+    pub name: Option<String>,
+    pub first_seq: Option<u64>,
+    pub last_seq: Option<u64>,
+    pub lines: u64,
+    pub complete_from_start: bool,
+    pub status: Status,
+    pub head: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Elided {
+    pub log: String,
+    pub seq: u64,
+    pub why: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Header {
+    pub created_at: String,
+    pub server: ServerInfo,
+    /// `envelope` (no line carries its content) or `content`.
+    pub detail: String,
+    /// What redaction can and cannot find: `exact-values`.
+    pub redaction: String,
+    pub window: Window,
+    pub logs: Vec<LogHead>,
+    /// Lines elided because they held a secret (in `envelope` detail every line is elided and none is listed).
+    pub elided: Vec<Elided>,
+    /// Whether every crewmate of the server ran as its own user (the key is out of a crewmate's reach).
+    pub isolated: bool,
+}
+
+/// An export file split into what the signatures cover and the signatures.
+pub struct Split<'a> {
+    pub body: &'a str,
+    pub signatures: Vec<String>,
+}
+
+const SIG_BEGIN: &str = "-----BEGIN SSH SIGNATURE-----";
+const SIG_END: &str = "-----END SSH SIGNATURE-----";
+
+/// Everything before the first signature, and each armored signature after it.
+pub fn split_export(text: &str) -> Option<Split<'_>> {
+    let mut at = 0;
+    let mut start = None;
+    for line in text.split_inclusive('\n') {
+        if line.trim_end() == SIG_BEGIN {
+            start = Some(at);
+            break;
+        }
+        at += line.len();
+    }
+    let start = start?;
+    let (body, rest) = text.split_at(start);
+    let mut sigs = vec![];
+    let mut cur = String::new();
+    for line in rest.lines() {
+        cur.push_str(line);
+        cur.push('\n');
+        if line.trim() == SIG_END {
+            sigs.push(std::mem::take(&mut cur));
+        }
+    }
+    Some(Split {
+        body,
+        signatures: sigs,
+    })
+}
+
+/// What [`verify_export`] found, by log.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExportLog {
+    pub log: String,
+    pub report: Report,
+    /// The header's line count, first and last seq and head hash match what the section holds.
+    pub header_matches: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SignatureCheck {
+    /// The fingerprint of the key that signed, when the signature parses.
+    pub key_id: Option<String>,
+    /// Valid over the body for the key it names.
+    pub valid: bool,
+    /// The key is the one the reader trusts (`--key`); false when none was given.
+    pub trusted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExportReport {
+    pub header: Header,
+    pub server_signature: SignatureCheck,
+    /// A signature after the server's: the owner's own, over the same bytes.
+    pub countersignature: Option<SignatureCheck>,
+    pub logs: Vec<ExportLog>,
+    /// Lines the header's `elided` list does not account for (`content` detail only).
+    pub unlisted_elisions: u64,
+}
+
+impl ExportReport {
+    /// 0 everything verified and trusted; 1 a chain broke or the header disagrees with the body; 3 no break but
+    /// unchained lines; 4 the signature does not verify, or its key is not trusted.
+    pub fn exit_code(&self) -> i32 {
+        let chain_bad = self.unlisted_elisions > 0
+            || self
+                .logs
+                .iter()
+                .any(|l| l.report.status == Status::Broken || !l.header_matches);
+        if chain_bad {
+            return 1;
+        }
+        let sig = &self.server_signature;
+        let counter_bad = self
+            .countersignature
+            .as_ref()
+            .is_some_and(|c| !c.valid || !c.trusted);
+        if !sig.valid || !sig.trusted || counter_bad {
+            return 4;
+        }
+        if self.logs.iter().any(|l| l.report.status == Status::Partial) {
+            return 3;
+        }
+        0
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ExportError {
+    #[error("not an atlas audit export")]
+    NotAnExport,
+    #[error("the export has no signature")]
+    Unsigned,
+    #[error("the export header does not read: {0}")]
+    Header(String),
+}
+
+fn signature_check(body: &str, sig: &str, trusted: &[Vec<u8>]) -> SignatureCheck {
+    match sshsig::parse(sig, NS_EXPORT) {
+        Err(_) => SignatureCheck {
+            key_id: None,
+            valid: false,
+            trusted: false,
+        },
+        Ok(p) => SignatureCheck {
+            key_id: Some(sshsig::fingerprint(&p.key_blob)),
+            valid: p.verify(body.as_bytes()).is_ok(),
+            trusted: trusted.contains(&p.key_blob),
+        },
+    }
+}
+
+/// Verify an export file offline: the signatures over its body, then the chain of every log in it. `trusted` are the
+/// key blobs the reader trusts (the server's key, and the owner's for a countersignature); with none, no signature
+/// is trusted and the exit code says so.
+pub fn verify_export(text: &str, trusted: &[Vec<u8>]) -> Result<ExportReport, ExportError> {
+    if !text.starts_with(EXPORT_MAGIC) {
+        return Err(ExportError::NotAnExport);
+    }
+    let split = split_export(text).ok_or(ExportError::Unsigned)?;
+    let mut lines = split.body.lines();
+    lines.next();
+    let header_line = lines.next().unwrap_or("");
+    let header: Header = serde_json::from_str::<Value>(header_line)
+        .map_err(|e| ExportError::Header(e.to_string()))
+        .and_then(|v| {
+            serde_json::from_value(v["header"].clone()).map_err(|e| ExportError::Header(e.to_string()))
+        })?;
+    let mut chains: Vec<(String, Chain)> = vec![];
+    for line in lines {
+        if let Some(name) = line.strip_prefix("## log ") {
+            chains.push((name.to_string(), Chain::new()));
+        } else if line == "## end" {
+            break;
+        } else if let Some((_, c)) = chains.last_mut() {
+            match line.strip_prefix("#elided ") {
+                Some(env) => c.push_elided(env),
+                None => c.push(line),
+            }
+        }
+    }
+    let logs: Vec<ExportLog> = chains
+        .into_iter()
+        .map(|(log, c)| {
+            let report = c.finish();
+            let head = header.logs.iter().find(|h| h.log == log);
+            let header_matches = head.is_some_and(|h| {
+                h.lines == report.lines
+                    && h.first_seq == report.first_seq
+                    && h.last_seq == report.last_seq
+                    && h.head == report.head.as_ref().map(|x| x.hash.clone())
+            });
+            ExportLog {
+                log,
+                report,
+                header_matches,
+            }
+        })
+        .collect();
+    let listed: BTreeSet<(&str, u64)> = header.elided.iter().map(|e| (e.log.as_str(), e.seq)).collect();
+    // Every line elided for a secret must be in the header's list: the signature then says which ones.
+    let mut unlisted_elisions = 0;
+    let mut log = "";
+    for line in split.body.lines() {
+        if let Some(name) = line.strip_prefix("## log ") {
+            log = name;
+        } else if let Some(env) = line.strip_prefix("#elided ")
+            && let Some(v) = serde_json::from_str::<Value>(env).ok()
+            && v["elided"] == "secret"
+            && !v["seq"].as_u64().is_some_and(|s| listed.contains(&(log, s)))
+        {
+            unlisted_elisions += 1;
+        }
+    }
+    let mut sigs = split.signatures.iter();
+    let server_signature = signature_check(split.body, sigs.next().ok_or(ExportError::Unsigned)?, trusted);
+    let countersignature = sigs.next().map(|s| signature_check(split.body, s, trusted));
+    Ok(ExportReport {
+        header,
+        server_signature,
+        countersignature,
+        logs,
+        unlisted_elisions,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lines of a chain of `n` entries, the way the writer makes them.
+    fn chain(n: u64) -> Vec<String> {
+        let mut prev = ZERO.to_string();
+        (1..=n)
+            .map(|i| {
+                let l = format!(r#"{{"ts":{i},"kind":"k","seq":{i},"prev_hash":"{prev}"}}"#);
+                prev = hash_line(&l);
+                l
+            })
+            .collect()
+    }
+
+    fn run(lines: &[String]) -> Report {
+        verify_lines(lines.iter().map(String::as_str))
+    }
+
+    #[test]
+    fn a_whole_chain_is_ok_and_names_its_head() {
+        let l = chain(5);
+        let r = run(&l);
+        assert_eq!(r.status, Status::Ok);
+        assert!(r.complete_from_start && r.breaks.is_empty());
+        assert_eq!(r.head, Some(Head { seq: 5, hash: hash_line(&l[4]) }));
+    }
+
+    #[test]
+    fn editing_one_line_breaks_the_pair_at_that_line_and_only_that_pair() {
+        let mut l = chain(10);
+        l[4] = l[4].replace(r#""kind":"k""#, r#""kind":"x""#);
+        let r = run(&l);
+        assert_eq!(r.status, Status::Broken);
+        assert_eq!(
+            r.breaks,
+            vec![Break { seq: 5, successor: Some(6), reason: "changed".into(), missing: vec![] }]
+        );
+    }
+
+    #[test]
+    fn editing_the_prev_hash_of_a_line_names_it_twice() {
+        let mut l = chain(10);
+        let at = l[4].find("\"prev_hash\":\"").unwrap() + 13;
+        let flipped = if &l[4][at..=at] == "0" { "1" } else { "0" };
+        l[4].replace_range(at..=at, flipped);
+        let r = run(&l);
+        let seqs: Vec<(u64, Option<u64>)> = r.breaks.iter().map(|b| (b.seq, b.successor)).collect();
+        assert_eq!(seqs, vec![(4, Some(5)), (5, Some(6))]);
+    }
+
+    #[test]
+    fn a_deleted_line_is_missing_and_an_inserted_one_is_found() {
+        let l = chain(8);
+        let mut gone = l.clone();
+        gone.remove(3);
+        let r = run(&gone);
+        assert_eq!(r.breaks.len(), 1);
+        assert_eq!((r.breaks[0].seq, r.breaks[0].reason.as_str()), (3, "missing_lines"));
+        assert_eq!(r.breaks[0].missing, vec![4]);
+        let mut dup = l.clone();
+        dup.insert(4, l[3].clone());
+        let r = run(&dup);
+        assert_eq!(r.breaks[0].reason, "inserted");
+        let mut swapped = l.clone();
+        swapped.swap(3, 4);
+        assert_eq!(run(&swapped).status, Status::Broken);
+    }
+
+    #[test]
+    fn editing_the_last_line_is_not_found_by_the_chain_alone() {
+        // The limit of the design (the head and a pin close it); pinned here so it is not forgotten.
+        let mut l = chain(6);
+        l[5] = l[5].replace(r#""kind":"k""#, r#""kind":"x""#);
+        assert_eq!(run(&l).status, Status::Ok);
+    }
+
+    #[test]
+    fn a_torn_fragment_between_linking_lines_is_not_a_break_but_garbage_in_place_of_a_line_is() {
+        let l = chain(6);
+        let mut torn = l.clone();
+        torn.insert(3, r#"{"ts":4,"kind":"k","se"#.into());
+        let r = run(&torn);
+        assert_eq!((r.status, r.torn), (Status::Ok, 1), "{r:?}");
+        let mut replaced = l.clone();
+        replaced[3] = "garbage".into();
+        let r = run(&replaced);
+        assert_eq!(r.status, Status::Broken);
+        assert_eq!(r.breaks[0].reason, "missing_lines");
+    }
+
+    #[test]
+    fn a_log_that_starts_mid_chain_says_so_and_is_still_checked() {
+        let l = chain(10);
+        let r = run(&l[4..]);
+        assert!(!r.complete_from_start);
+        assert_eq!(r.status, Status::Ok);
+        let mut edited = l[4..].to_vec();
+        edited[1] = edited[1].replace(r#""kind":"k""#, r#""kind":"x""#);
+        assert_eq!(run(&edited).breaks[0].seq, 6);
+    }
+
+    /// Lines an older hostd appended, then the marker a newer one writes, then its own lines.
+    fn with_older_segment(edit: bool) -> Vec<String> {
+        let mut l = chain(3);
+        let mut old: Vec<String> = (4..=6).map(|i| format!(r#"{{"ts":{i},"kind":"k","seq":{i}}}"#)).collect();
+        let digests: Vec<[u8; 32]> = old.iter().map(|x| line_digest(x)).collect();
+        let sealed = serde_json::json!({"from_seq": 4, "to_seq": 6, "lines": 3, "sha256": seal_digest(&digests)});
+        if edit {
+            old[1] = old[1].replace(r#""kind":"k""#, r#""kind":"x""#);
+        }
+        let prev = hash_line(&old[2]);
+        l.extend(old);
+        let marker = format!(
+            r#"{{"ts":7,"kind":"audit_chain_resumed","sealed":{sealed},"seq":7,"prev_hash":"{prev}"}}"#
+        );
+        let p = hash_line(&marker);
+        l.push(marker);
+        l.push(format!(r#"{{"ts":8,"kind":"k","seq":8,"prev_hash":"{p}"}}"#));
+        l
+    }
+
+    #[test]
+    fn an_older_hostds_lines_are_a_named_segment_sealed_by_the_next_hostd() {
+        let r = run(&with_older_segment(false));
+        assert_eq!(r.status, Status::Ok, "{r:?}");
+        let kinds: Vec<(&str, u64, u64, Option<u64>)> = r
+            .segments
+            .iter()
+            .map(|s| (s.kind.as_str(), s.from_seq, s.to_seq, s.sealed_by))
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![("chained", 1, 3, None), ("unchained", 4, 6, Some(7)), ("chained", 7, 8, None)]
+        );
+    }
+
+    #[test]
+    fn an_unchained_segment_nothing_seals_is_partial_not_a_failure_and_an_edit_inside_a_sealed_one_breaks() {
+        let l = with_older_segment(false);
+        let r = run(&l[..6]);
+        assert_eq!(r.status, Status::Partial);
+        assert_eq!(r.segments.last().map(|s| (s.kind.as_str(), s.from_seq, s.to_seq)), Some(("unchained", 4, 6)));
+        let r = run(&with_older_segment(true));
+        assert_eq!(r.status, Status::Broken);
+        assert!(r.breaks.iter().any(|b| b.reason == "sealed_mismatch" && b.seq == 4), "{r:?}");
+    }
+
+    #[test]
+    fn a_pin_is_ok_changed_shorter_or_aged_out() {
+        let pin = Pin { log: "crew".into(), seq: 10, hash: "a".repeat(64) };
+        let same = Some(pin.hash.as_str());
+        assert_eq!(pin_status(&pin, Some(1), Some(20), same), PinStatus::Ok);
+        assert_eq!(pin_status(&pin, Some(1), Some(20), Some("b")), PinStatus::Changed);
+        assert_eq!(pin_status(&pin, Some(1), Some(9), None), PinStatus::Shorter);
+        assert_eq!(pin_status(&pin, Some(11), Some(30), None), PinStatus::AgedOut);
+        assert_eq!(pin_status(&pin, None, None, None), PinStatus::NoLog);
+    }
+}

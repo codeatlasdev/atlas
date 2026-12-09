@@ -1369,6 +1369,12 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::groups::handle(hub, cmd, &origin)
         }
+        cmd @ (HostCmd::CrewAuditVerify { .. }
+        | HostCmd::CrewAuditHead { .. }
+        | HostCmd::CrewAuditKey {}) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::audit_chain::handle(hub, cmd, &origin)
+        }
         cmd => handle(hub, cmd, conn_id).await.map_err(Failure::Text),
     }
 }
@@ -1756,6 +1762,9 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::GroupSecrets { .. }
         | HostCmd::GroupSecretSet { .. }
         | HostCmd::GroupSecretDelete { .. }
+        | HostCmd::CrewAuditVerify { .. }
+        | HostCmd::CrewAuditHead { .. }
+        | HostCmd::CrewAuditKey {}
         | HostCmd::GroupDefaultsSet { .. }
         | HostCmd::CrewmateSetGroup { .. } => Err("handled by connection".into()),
     }

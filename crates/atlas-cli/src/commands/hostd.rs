@@ -78,6 +78,10 @@ pub struct HostdArgs {
     /// With `--crew-import`: give crewmates whose id exists new ids instead of refusing
     #[arg(long, requires = "crew_import")]
     pub rename: bool,
+    /// Run one audit request (JSON on stdin) over the files of this dir and print the answer: `atlas crew audit verify|export|key`
+    /// run this on a crew server as the crew user (the daemon need not run)
+    #[arg(long, hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import"])]
+    pub audit_tool: bool,
     /// Sign this engine in as a crewmate, through the running hostd's helper (`atlas crew login --crewmate` runs this on
     /// a crew server over `ssh -t`): the same request the phone sends, the terminal carried to this one
     #[arg(long, value_name = "ENGINE", hide = true, requires = "login_as", conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import"])]
@@ -209,6 +213,12 @@ impl AtlasCommand for HostdArgs {
             )?;
             // Stdout is the archive: the summary goes to stderr.
             eprintln!("{}", t!("cmd_hostd_exported", count = m.crewmates.len()));
+            return Ok(());
+        }
+        if self.audit_tool {
+            let mut request = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin().lock(), &mut request)?;
+            print!("{}", atlas_host::crew::audit_tool::run(&dir, &request)?);
             return Ok(());
         }
         if self.crew_import {

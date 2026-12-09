@@ -178,6 +178,9 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewmateUsage { .. }
         | C::CrewmateAudit { .. }
         | C::CrewAudit { .. }
+        | C::CrewAuditVerify { .. }
+        | C::CrewAuditHead { .. }
+        | C::CrewAuditKey {}
         | C::CrewTelegramSet { .. }
         | C::CrewTelegramLink {}
         | C::CrewVoiceStatus {}

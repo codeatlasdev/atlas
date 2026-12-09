@@ -53,6 +53,8 @@ pub(crate) mod handlers;
 pub(crate) mod journal;
 pub(crate) mod leftovers;
 pub(crate) use handlers::groups;
+pub(crate) use handlers::audit_chain;
+pub use audit::tool as audit_tool;
 mod hub;
 pub mod locate;
 pub mod mcp;

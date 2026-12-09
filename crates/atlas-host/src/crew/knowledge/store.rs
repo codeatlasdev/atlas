@@ -35,6 +35,9 @@ const COMPACT_FROM_BYTES: u64 = 32 * 1024;
 pub(crate) struct Mark {
     pub taint: Taint,
     pub since: u64,
+    /// Bumped by every tainted task that starts: a clearing that read an older number does not clear (`unmark_if`).
+    #[serde(default)]
+    pub generation: u64,
 }
 
 /// The store. Every change goes through [`Knowledge::write`], which holds the one lock.
@@ -145,33 +148,64 @@ impl Knowledge {
         }
     }
 
-    /// The taint `crewmate` is marked with. A marks file that cannot be read marks everyone: it fails closed.
-    pub(crate) fn mark_of(&self, crewmate: &str) -> Option<Taint> {
+    /// The taint `crewmate` is marked with and the generation of the mark. A marks file that cannot be read marks
+    /// everyone: it fails closed.
+    pub(crate) fn mark_state(&self, crewmate: &str) -> Option<(Taint, u64)> {
         let _held = self.lock.lock();
         match self.read_marks() {
-            Ok(m) => m.get(crewmate).map(|m| m.taint.clone()),
+            Ok(m) => m.get(crewmate).map(|m| (m.taint.clone(), m.generation)),
             Err(e) => {
                 // i18n-ignore: log
                 eprintln!("atlas crew: knowledge: {e}: every crewmate is read as marked");
-                Some(Taint {
-                    source: "unknown".into(),
-                    reason: "marks_unreadable".into(),
-                })
+                Some((
+                    Taint {
+                        source: "unknown".into(),
+                        reason: "marks_unreadable".into(),
+                    },
+                    0,
+                ))
             }
         }
     }
 
-    /// Mark `crewmate` (a mark already there keeps its first taint and time).
+    pub(crate) fn mark_of(&self, crewmate: &str) -> Option<Taint> {
+        self.mark_state(crewmate).map(|(t, _)| t)
+    }
+
+    /// Mark `crewmate`: a mark already there keeps its first taint and time, and its generation goes up. A marks file that
+    /// cannot be read is left as it is (rewriting it would drop every other crewmate's mark): everyone already reads as
+    /// marked.
     pub(crate) fn mark(&self, crewmate: &str, taint: &Taint, now: u64) {
         let _held = self.lock.lock();
-        let mut marks = self.read_marks().unwrap_or_default();
-        marks.entry(crewmate.to_string()).or_insert(Mark {
+        let Ok(mut marks) = self.read_marks() else {
+            return;
+        };
+        let m = marks.entry(crewmate.to_string()).or_insert(Mark {
             taint: taint.clone(),
             since: now,
+            generation: 0,
         });
+        m.generation += 1;
         self.save_marks(&marks);
     }
 
+    /// Take the mark of `crewmate` off, unless a tainted task started since `generation` was read (the clearing began
+    /// before it: it knew nothing of its processes).
+    pub(crate) fn unmark_if(&self, crewmate: &str, generation: u64) {
+        let _held = self.lock.lock();
+        let Ok(mut marks) = self.read_marks() else {
+            return;
+        };
+        if marks
+            .get(crewmate)
+            .is_some_and(|m| m.generation == generation)
+        {
+            marks.remove(crewmate);
+            self.save_marks(&marks);
+        }
+    }
+
+    /// The crewmate is gone: its mark goes whatever its generation.
     pub(crate) fn unmark(&self, crewmate: &str) {
         let _held = self.lock.lock();
         let Ok(mut marks) = self.read_marks() else {

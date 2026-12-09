@@ -167,3 +167,5 @@ Each of these is a test in a real hostd with fake engines (`crew/tests/knowledge
 2. `crew/knowledge/` (`record`, `store`, `scope`, `policy`, `prompt`, `agent`, `handlers`), the three routes and MCP tool schemas (`crew/mcp.rs` list, `AGENT_ROUTES`), `task_prompt` block, the owner commands, `crew_knowledge` cap, `mobile::required_scope`, `client.rs`, `testdata/hostd/commands.json`, audit kinds.
 3. Desktop panel (crew settings, next to Memory) and the phone screen (crew server options and the profile), i18n en and pt-BR.
 4. Docs, pt-BR, CHANGELOG; the checks listed in the task, including the Windows type-check.
+
+Follow-up: [#1002](https://github.com/codeatlasdev/atlas/issues/1002) narrows the kill to the ended task's sessions once hook calls are bound to their task (#972); until then the clearing ends every process of the crewmate's Linux user, an open engine login terminal included.

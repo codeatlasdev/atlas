@@ -75,11 +75,50 @@ pub(crate) fn shown_text(hub: &Hub, r: &Record) -> String {
 pub(crate) const WRITER_DELETED: &str = "writer_deleted";
 pub(crate) const WRITER_MOVED: &str = "writer_moved";
 
-/// A record is scrubbed with its **writer's** secrets (and its group's) wherever it is read. When the writer is deleted or
-/// moved to another group those secrets are lost to the readers, so what it wrote to a shared scope is scrubbed one last
-/// time, now, and goes back to pending with `reason` for the owner to decide again. Its own scope stays its own (it goes
-/// with it, or stays with it). Call it **before** the secrets change.
+/// A record is scrubbed with its **writer's** secrets (and its group's) wherever it is read, but its stored text is the one
+/// that stays on disk. So when those secrets are about to stop being applied, the stored text of what the writer wrote is
+/// scrubbed one last time, now: when the writer is **deleted or moved** to another group (`reason` is set, and what it wrote
+/// to a shared scope also goes back to pending for the owner to decide again, its own scope staying its own), and when a
+/// **secret of it or of its group changes** (`reason` is `None`: only the text changes, so the value that is going away
+/// never shows in clear). Call it **before** the secrets change, and, for a value that is new, after.
+///
+/// Every record is read again inside the one write that replaces it, and skipped if it is gone or changed since: a record
+/// the owner deleted or rewrote meanwhile does not come back.
 pub(crate) fn writer_removed(hub: &Hub, writer: &str, reason: &'static str) {
+    rescrub(hub, writer, Some(reason));
+}
+
+/// [`writer_removed`] without the reset: a secret of `writer` (or of its group) changes.
+pub(crate) fn secrets_changing(hub: &Hub, writer: &str) {
+    rescrub(hub, writer, None);
+}
+
+/// The members of group `group_id` (a group secret changes).
+pub(crate) fn group_secrets_changing(hub: &Hub, group_id: &str) {
+    for member in hub
+        .crew
+        .store
+        .group_members()
+        .remove(group_id)
+        .unwrap_or_default()
+    {
+        secrets_changing(hub, &member);
+    }
+}
+
+#[cfg(test)]
+type Hook = std::sync::Arc<dyn Fn() + Send + Sync>;
+#[cfg(test)]
+static TEST_AFTER_LISTING: crate::crew::test_scope::PerRuntime<Hook> =
+    crate::crew::test_scope::PerRuntime::new();
+
+/// Run `f` between the listing of a writer's records and their rewriting (`None` stops).
+#[cfg(test)]
+pub(crate) fn set_test_after_listing(f: Option<impl Fn() + Send + Sync + 'static>) {
+    TEST_AFTER_LISTING.set(f.map(|f| -> Hook { std::sync::Arc::new(f) }));
+}
+
+fn rescrub(hub: &Hub, writer: &str, reason: Option<&'static str>) {
     let now = crate::crew::now_s();
     let own = format!("crewmate:{writer}");
     let mine: Vec<Record> = hub
@@ -87,47 +126,68 @@ pub(crate) fn writer_removed(hub: &Hub, writer: &str, reason: &'static str) {
         .knowledge
         .all()
         .into_iter()
-        .filter(|r| {
-            r.source.kind == SourceKind::Agent && r.writer() == Some(writer) && r.scope != own
-        })
+        .filter(|r| r.source.kind == SourceKind::Agent && r.writer() == Some(writer))
         .collect();
-    for mut rec in mine {
-        let text = hub.crew.audit.scrubbed_full(writer, &rec.text);
-        let reset = rec.status == Status::Active;
-        if text == rec.text && !reset {
+    // A test changes the world here: after the records were listed and before any is rewritten.
+    #[cfg(test)]
+    if let Some(f) = TEST_AFTER_LISTING.get() {
+        f();
+    }
+    for seen in mine {
+        let Ok(scope) = scope::Scope::parse(&seen.scope) else {
             continue;
-        }
-        if reset {
-            rec.decided = Some(Decided {
-                by: crate::crew::actor::Actor::system(reason, None),
-                ts: now,
-                reason: Some(reason.to_string()),
-                from: Some(Status::Active),
-            });
-            rec.status = Status::Pending;
-        }
-        rec.sha = digest(&text);
-        rec.text = text;
-        rec.rev += 1;
-        rec.updated = now;
-        // Rewritten, not appended: an older version of the record still holds the text that was not scrubbed.
-        let stored = hub.crew.knowledge.write(|tx| {
-            let scope = scope::Scope::parse(&rec.scope).map_err(std::io::Error::other)?;
-            tx.remove(&scope, &rec.id)?;
-            tx.append(&rec, now)
+        };
+        let shared = seen.scope != own;
+        let changed = hub.crew.knowledge.write(|tx| {
+            // Read again under the lock: what is not there any more, or is not what was seen, is left alone.
+            let mut rec = tx
+                .read(&scope)
+                .into_iter()
+                .find(|r| r.id == seen.id && r.rev == seen.rev && r.updated == seen.updated)?;
+            let text = hub.crew.audit.scrubbed_full(writer, &rec.text);
+            let reset = reason.is_some() && shared && rec.status == Status::Active;
+            if text == rec.text && !reset {
+                return None;
+            }
+            if reset && let Some(reason) = reason {
+                rec.decided = Some(Decided {
+                    by: crate::crew::actor::Actor::system(reason, None),
+                    ts: now,
+                    reason: Some(reason.to_string()),
+                    from: Some(Status::Active),
+                });
+                rec.status = Status::Pending;
+            }
+            rec.sha = digest(&text);
+            rec.text = text;
+            rec.rev += 1;
+            rec.updated = now;
+            // Rewritten, not appended: an older version of the record still holds the text that was not scrubbed.
+            let stored = tx
+                .remove(&scope, &rec.id)
+                .and_then(|()| tx.append(&rec, now));
+            match stored {
+                Ok(()) => Some(rec),
+                Err(e) => {
+                    // i18n-ignore: log
+                    eprintln!("atlas crew: knowledge: cannot rewrite {}: {e}", rec.id);
+                    None
+                }
+            }
         });
-        if let Err(e) = stored {
-            // i18n-ignore: log
-            eprintln!("atlas crew: knowledge: cannot reset {}: {e}", rec.id);
-            continue;
-        }
+        let Some(rec) = changed else { continue };
+        let action = if reason.is_some() {
+            "writer_removed"
+        } else {
+            "rescrubbed"
+        };
+        let actor = crate::crew::actor::Actor::system(reason.unwrap_or("secret_changed"), None);
         hub.crew.audit.record(
             None,
             "knowledge_changed",
             serde_json::json!({
-                "id": rec.id, "scope": rec.scope, "action": "writer_removed", "rev": rec.rev,
-                "sha": rec.sha, "reason": reason, "crewmate": writer,
-                "actor": crate::crew::actor::Actor::system(reason, None).to_value(),
+                "id": rec.id, "scope": rec.scope, "action": action, "rev": rec.rev, "sha": rec.sha,
+                "reason": reason, "crewmate": writer, "actor": actor.to_value(),
             }),
         );
         hub.broadcast(crate::crew::events::knowledge_changed(&rec.scope, &rec.id));

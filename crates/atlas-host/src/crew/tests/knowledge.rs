@@ -50,7 +50,7 @@ impl Rig {
         let client = daemon(&dir).await;
         let hub = hub_of(&dir).await;
         // A helper that cannot end a user's processes, until a test says it can.
-        crate::crew::knowledge::taint::TEST_REAP.set(Some(false));
+        crate::crew::knowledge::taint::set_test_reap(Some(false));
         Self {
             _bin: bin,
             _tmp: tmp,
@@ -290,7 +290,7 @@ impl Rig {
 
 impl Drop for Rig {
     fn drop(&mut self) {
-        crate::crew::knowledge::taint::TEST_REAP.set(None);
+        crate::crew::knowledge::taint::set_test_reap(None);
         crate::crew::engine::set_test_engine_bin(None);
     }
 }
@@ -1110,7 +1110,7 @@ async fn a_leftover_of_a_tainted_task_writes_tainted_records_until_hostd_has_kil
     );
 
     // The helper can end the processes now; a clean task still runs, so hostd waits for it to end (it would kill it).
-    crate::crew::knowledge::taint::TEST_REAP.set(Some(true));
+    crate::crew::knowledge::taint::set_test_reap(Some(true));
     r.over(&a, &clean);
     r.run_clean(&a).await;
     // Ended, reaped, unmarked: the next write is clean.
@@ -1173,6 +1173,226 @@ async fn a_tainted_task_in_any_live_state_taints_the_crewmates_writes() {
         r.over(&a, &stranger);
         r.over(&a, &clean);
     }
+}
+
+// F1 (re-review): the clearing is not allowed to clear what it did not see. A tainted task that starts while hostd is
+// ending the crewmate's processes brings a mark of its own: the clearing that began before it leaves it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tainted_task_that_starts_while_the_processes_are_being_ended_keeps_its_mark() {
+    let r = Rig::new().await;
+    let a = r.crewmate("Alice", None).await;
+    r.policy(json!({"crewmate": "allow"})).await;
+    r.run_tainted(&a).await;
+
+    let (hub, id) = (r.hub.clone(), a.clone());
+    crate::crew::knowledge::taint::set_test_reap_during(move || {
+        let mut t = Task::new("trigger", "a second stranger");
+        t.no_auto = true;
+        t.run.taint = Some(Taint::no_auto("webhook"));
+        crate::crew::knowledge::taint::task_started(&hub, &id, &t);
+    });
+    r.run_clean(&a).await;
+
+    // Its leftover writes with a clean pane key are tainted: the mark was not cleared under it.
+    let clean = r.running(&a, |_| {});
+    let added = r
+        .add(
+            &a,
+            &clean,
+            "crewmate",
+            "written by the second one's leftover",
+        )
+        .await
+        .unwrap();
+    assert_eq!(added["status"], "pending", "{added}");
+    assert!(!r.record(added["id"].as_str().unwrap()).await["taint"].is_null());
+}
+
+// F3 (re-review): the answer to a duplicate is what the caller could read. A task a stranger's text led to reads its
+// own scope only: it cannot tell by a duplicate whether the crew's scope holds a fact.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tainted_caller_guessing_a_crew_record_gets_the_answer_of_a_fresh_add() {
+    let r = Rig::new().await;
+    let a = r.crewmate("Alice", None).await;
+    let known = r
+        .owner_add("crew", "the deploy key rotates on the first monday")
+        .await;
+    let tainted = r.tainted(&a);
+    let guess = r
+        .add(
+            &a,
+            &tainted,
+            "crew",
+            "The deploy key rotates on the FIRST Monday",
+        )
+        .await
+        .unwrap();
+    assert!(guess.get("duplicate").is_none(), "{guess}");
+    assert_ne!(guess["id"], known["id"], "{guess}");
+    assert_eq!(guess["status"], "pending");
+    // A clean caller that can read the record is told it is a duplicate.
+    let b = r.crewmate("Bob", None).await;
+    let clean = r.running(&b, |_| {});
+    let seen = r
+        .add(
+            &b,
+            &clean,
+            "crew",
+            "the deploy key rotates on the first monday",
+        )
+        .await
+        .unwrap();
+    assert_eq!(seen["duplicate"], true);
+    assert_eq!(seen["id"], known["id"]);
+}
+
+// Low 4 (re-review): what writer_removed read is read again where it writes. A record the owner deleted, or rewrote,
+// between the listing and the write is not put back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_deleted_or_rewritten_meanwhile_is_not_put_back_by_a_writer_leaving() {
+    let r = Rig::new().await;
+    let a = r.crewmate("Alice", None).await;
+    r.policy(json!({"crew": "allow"})).await;
+    let t = r.running(&a, |_| {});
+    let doomed = r
+        .add(&a, &t, "crew", "this one the owner deletes meanwhile")
+        .await
+        .unwrap();
+    let edited = r
+        .add(&a, &t, "crew", "this one the owner rewrites meanwhile")
+        .await
+        .unwrap();
+    let kept = r
+        .add(&a, &t, "crew", "this one nobody touches")
+        .await
+        .unwrap();
+
+    let (client, d, e) = (r.client.clone(), doomed["id"].clone(), edited["id"].clone());
+    let handle = tokio::runtime::Handle::current();
+    crate::crew::knowledge::set_test_after_listing(Some(move || {
+        let (client, d, e) = (client.clone(), d.clone(), e.clone());
+        // The owner acts from another thread while the writer's records are being reset.
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                handle.block_on(async {
+                    client
+                        .call("knowledge_decide", json!({"id": d, "action": "delete"}))
+                        .await
+                        .unwrap();
+                    client
+                        .call(
+                            "knowledge_update",
+                            json!({"id": e, "text": "the owner's own words"}),
+                        )
+                        .await
+                        .unwrap();
+                });
+            });
+        });
+    }));
+    crate::crew::knowledge::writer_removed(&r.hub, &a, crate::crew::knowledge::WRITER_MOVED);
+    crate::crew::knowledge::set_test_after_listing(None::<fn()>);
+
+    assert!(
+        r.record(doomed["id"].as_str().unwrap()).await.is_null(),
+        "a deleted record came back"
+    );
+    let rewritten = r.record(edited["id"].as_str().unwrap()).await;
+    assert_eq!(rewritten["text"], "the owner's own words", "{rewritten}");
+    assert_eq!(
+        rewritten["status"], "active",
+        "the owner's rewrite was not undone: {rewritten}"
+    );
+    assert_eq!(
+        r.record(kept["id"].as_str().unwrap()).await["status"],
+        "pending",
+        "an untouched one was reset"
+    );
+}
+
+// Low 5 (re-review): a secret that starts to count, or stops, takes its value out of the stored records of the writer
+// (and of the members of its group) before the read-time scrub stops applying it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_set_or_changed_leaves_no_clear_value_in_what_its_writer_wrote() {
+    let r = Rig::new().await;
+    let g = r.group("Payments").await;
+    let a = r.crewmate("Alice", Some(&g)).await;
+    r.policy(json!({"crew": "allow", "crewmate": "allow"}))
+        .await;
+    let t = r.running(&a, |_| {});
+    r.add(&a, &t, "crew", "own value is first-value-1111")
+        .await
+        .unwrap();
+    r.add(&a, &t, "crewmate", "group value is group-value-2222")
+        .await
+        .unwrap();
+    assert!(
+        r.on_disk().contains("first-value-1111"),
+        "nothing was a secret yet"
+    );
+
+    r.client
+        .call(
+            "crewmate_secret_set",
+            json!({"id": a, "key": "OWN", "value": "first-value-1111"}),
+        )
+        .await
+        .unwrap();
+    r.client
+        .call(
+            "group_secret_set",
+            json!({"id": g, "key": "GROUP", "value": "group-value-2222"}),
+        )
+        .await
+        .unwrap();
+    let disk = r.on_disk();
+    assert!(
+        !disk.contains("first-value-1111") && !disk.contains("group-value-2222"),
+        "{disk}"
+    );
+    assert!(
+        disk.contains("[secret:OWN]") && disk.contains("[secret:GROUP]"),
+        "{disk}"
+    );
+    // Deleting the group secret afterwards brings nothing back: the stored text is already clean.
+    r.client
+        .call("group_secret_delete", json!({"id": g, "key": "GROUP"}))
+        .await
+        .unwrap();
+    assert!(!r.on_disk().contains("group-value-2222"));
+    let lines = r.audit(None, "knowledge_changed").await;
+    assert!(
+        lines.iter().any(|l| l["action"] == "rescrubbed"),
+        "{lines:?}"
+    );
+}
+
+// Re-review 6: an isolated crewmate's processes are ended by the real helper's `Reap` for its own Linux user, not by a
+// stub; where the helper refuses (the rig's user is the test's own, which is never killed), the mark stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_spawn_helper_is_asked_to_end_the_processes_of_an_isolated_crewmate() {
+    let helper = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = super::fixture::daemon_with(&dir, Some(helper.setup())).await;
+    let hub = hub_of(&dir).await;
+    let id = super::fixture::create_crewmate(&client, "Ana").await;
+    let user = crate::crew::spawn::validate::user_for(&id).unwrap();
+    crate::crew::knowledge::taint::set_test_reap(None);
+    hub.crew.knowledge.mark(&id, &Taint::no_auto("github"), 1);
+    crate::crew::spawn::testing::RESOLVED.lock().clear();
+
+    crate::crew::knowledge::taint::task_ended(&hub, &id, "the-last-tainted-task");
+
+    assert!(
+        crate::crew::spawn::testing::RESOLVED.lock().contains(&user),
+        "the helper was not asked about {user}"
+    );
+    assert!(
+        hub.crew.knowledge.mark_of(&id).is_some(),
+        "the helper refused: the mark stays"
+    );
+    client.call("shutdown", json!({})).await.ok();
 }
 
 // F2: pending records are the writer's to count. 20 per scope per crewmate, other writers' do not block it, and
@@ -1790,7 +2010,10 @@ async fn knowledge_fixtures_are_real_payloads() {
     // decision first) and orders the rest by text, newest word first, so it is the same on every run.
     listed["records"].as_array_mut().unwrap().sort_by_key(|r| {
         let rank = u8::from(r["status"] != "pending");
-        (rank, std::cmp::Reverse(r["text"].as_str().unwrap_or_default().to_string()))
+        (
+            rank,
+            std::cmp::Reverse(r["text"].as_str().unwrap_or_default().to_string()),
+        )
     });
     let mut records = 0;
     stable(

@@ -19,10 +19,35 @@ use crate::server::Hub;
 /// How many of a crewmate's newest tasks are looked at for the ones that are live.
 const WINDOW: usize = 200;
 
-/// What a test says the helper does when asked to end a crewmate's processes: `true` it does, `false` it cannot.
+/// What a test says the helper does when asked to end a crewmate's processes (and what else happens meanwhile).
 #[cfg(test)]
-pub(crate) static TEST_REAP: crate::crew::test_scope::PerRuntime<bool> =
+type TestReap = std::sync::Arc<dyn Fn() -> io::Result<()> + Send + Sync>;
+#[cfg(test)]
+static TEST_REAP: crate::crew::test_scope::PerRuntime<TestReap> =
     crate::crew::test_scope::PerRuntime::new();
+
+/// The helper ends the processes (`Some(true)`), cannot (`Some(false)`), or is the real one (`None`).
+#[cfg(test)]
+pub(crate) fn set_test_reap(works: Option<bool>) {
+    TEST_REAP.set(works.map(|ok| -> TestReap {
+        std::sync::Arc::new(move || {
+            if ok {
+                Ok(())
+            } else {
+                Err(io::Error::other("the helper cannot end processes"))
+            }
+        })
+    }));
+}
+
+/// The helper runs `during` while it ends the processes, then succeeds: a tainted task that starts in that time.
+#[cfg(test)]
+pub(crate) fn set_test_reap_during(during: impl Fn() + Send + Sync + 'static) {
+    TEST_REAP.set(Some(std::sync::Arc::new(move || {
+        during();
+        Ok(())
+    })));
+}
 
 fn live(t: &Task) -> bool {
     matches!(
@@ -52,9 +77,11 @@ pub(crate) fn task_started(hub: &Hub, crewmate_id: &str, task: &Task) {
 /// live and none runs at all (ending the processes of the user would end a clean task's too), they are ended and the
 /// mark goes; if they cannot be ended, it stays.
 pub(crate) fn task_ended(hub: &Hub, crewmate_id: &str, ending: &str) {
-    if hub.crew.knowledge.mark_of(crewmate_id).is_none() {
+    // The generation read here is what the clearing is allowed to clear: a tainted task that starts while the processes
+    // are being ended brings its own, and its mark stays.
+    let Some((_, generation)) = hub.crew.knowledge.mark_state(crewmate_id) else {
         return;
-    }
+    };
     let others: Vec<Task> = hub
         .crew
         .store
@@ -69,7 +96,7 @@ pub(crate) fn task_ended(hub: &Hub, crewmate_id: &str, ending: &str) {
         return;
     }
     match reap(hub, crewmate_id) {
-        Ok(()) => hub.crew.knowledge.unmark(crewmate_id),
+        Ok(()) => hub.crew.knowledge.unmark_if(crewmate_id, generation),
         Err(e) => {
             // i18n-ignore: log
             eprintln!(
@@ -82,12 +109,8 @@ pub(crate) fn task_ended(hub: &Hub, crewmate_id: &str, ending: &str) {
 /// End every process of the crewmate's Linux user.
 fn reap(hub: &Hub, crewmate_id: &str) -> io::Result<()> {
     #[cfg(test)]
-    if let Some(works) = TEST_REAP.get() {
-        return if works {
-            Ok(())
-        } else {
-            Err(io::Error::other("the helper cannot end processes"))
-        };
+    if let Some(reap) = TEST_REAP.get() {
+        return reap();
     }
     #[cfg(unix)]
     if let Some((setup, iso)) = hub

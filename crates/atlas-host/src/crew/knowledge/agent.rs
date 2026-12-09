@@ -147,10 +147,13 @@ pub(crate) fn add(hub: &Hub, crewmate_id: &str, v: &Value) -> Result<Value, Stri
         let same = same_fact_key(&text);
         // A duplicate is answered only from what the caller can read or wrote itself: a pending record of someone else
         // is not its to know of, so an add of the same fact is answered exactly as a fresh one.
+        // Readable means readable by *this* caller: a task a stranger's text led to reads its own scope only, so it learns
+        // nothing of the crew's records from the answer either.
+        let may_read = readable_by(&hub.crew.store, &c.crewmate, c.tainted()).contains(&scope);
         if let Some(r) = here.iter().find(|r| {
             r.live(now)
                 && same_fact_key(&r.text) == same
-                && (r.readable(now) || r.writer() == Some(c.crewmate.id.as_str()))
+                && ((r.readable(now) && may_read) || r.writer() == Some(c.crewmate.id.as_str()))
         }) {
             return Ok((r.clone(), true));
         }

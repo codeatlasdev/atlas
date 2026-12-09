@@ -549,8 +549,8 @@ async fn app_get_reads_with_the_installation_token_and_never_falls_back_to_gh() 
     assert!(e.contains("not installed"), "{e}");
     assert!(cli.reads().is_empty(), "gh was never asked");
     // And a server with no app has no token to read with.
-    let none = rig().await;
-    let e = routed(&none, Arc::new(FakeGithub::new("x"))).app_get("acme/web", "issues/5").await.unwrap_err();
+    let bare = self::rig().await;
+    let e = routed(&bare, Arc::new(FakeGithub::new("x"))).app_get("acme/web", "issues/5").await.unwrap_err();
     assert!(e.contains("no GitHub App"), "{e}");
 }
 

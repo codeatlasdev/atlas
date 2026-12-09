@@ -665,14 +665,11 @@ class _CrewOpsMenu extends StatelessWidget {
       key: const Key('crew-ops-menu'),
       tooltip: showServer ? 'Crew options · $serverName' : 'Crew options',
       icon: Icon(Icons.tune_rounded, size: 20, color: c.muted),
-      onSelected: (v) => pushScreen<void>(
-        context,
-        switch (v) {
-          'settings' => CrewSettingsScreen(device: device),
-          'digests' => DigestsScreen(device: device),
-          _ => CrewAuditScreen(device: device, title: serverName),
-        },
-      ),
+      onSelected: (v) => pushScreen<void>(context, switch (v) {
+        'settings' => CrewSettingsScreen(device: device),
+        'digests' => DigestsScreen(device: device),
+        _ => CrewAuditScreen(device: device, title: serverName),
+      }),
       itemBuilder: (_) => [
         const PopupMenuItem(value: 'settings', child: Text('Crew settings')),
         const PopupMenuItem(value: 'audit', child: Text('Crew audit')),

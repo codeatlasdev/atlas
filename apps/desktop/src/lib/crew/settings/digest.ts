@@ -91,7 +91,14 @@ export interface ValueReport {
 		waits?: { tasks: number; waited_s: number; work_s: number };
 	};
 	skipped?: { by_reason?: Record<string, number>; dropped?: number; budget_stops?: number };
-	rows: ({ crewmate_id: string; name: string; done: number; quiet: number; failed: number; cancelled: number } & {
+	rows: ({
+		crewmate_id: string;
+		name: string;
+		done: number;
+		quiet: number;
+		failed: number;
+		cancelled: number;
+	} & {
 		spend?: ValueReport["spend"];
 	})[];
 	basis: Record<string, Basis>;
@@ -132,11 +139,19 @@ export async function saveDigestConfig(
 ): Promise<DigestConfig> {
 	// What hostd computes (next_fire, last_period_end) is not part of the file.
 	const digests = change.digests?.map(({ next_fire: _n, last_period_end: _l, ...e }) => e);
-	const r = await hostCall<DigestConfig>("crew_digest_set", { host: hostKey, digests, lookup: change.lookup });
+	const r = await hostCall<DigestConfig>("crew_digest_set", {
+		host: hostKey,
+		digests,
+		lookup: change.lookup,
+	});
 	return { digests: r.digests ?? [], lookup: r.lookup !== false, error: r.error };
 }
 
-export async function loadReport(hostKey: string, spanS: number, now = Math.floor(Date.now() / 1000)): Promise<ValueReport> {
+export async function loadReport(
+	hostKey: string,
+	spanS: number,
+	now = Math.floor(Date.now() / 1000),
+): Promise<ValueReport> {
 	return hostCall<ValueReport>("crew_value", { host: hostKey, since: now - spanS, until: now });
 }
 
@@ -227,7 +242,8 @@ export function figures(r: ValueReport): Figure[] {
 		v: { done: t.done, quiet: t.quiet, failed: t.failed, needs: r.needs_you.now?.count ?? 0 },
 	});
 	if (t.cancelled > 0) out.push({ id: "cancelled", v: { n: t.cancelled } });
-	if (t.failed_list?.length) out.push({ id: "failed", v: { n: t.failed_list.length + (t.failed_more ?? 0) } });
+	if (t.failed_list?.length)
+		out.push({ id: "failed", v: { n: t.failed_list.length + (t.failed_more ?? 0) } });
 	const now = r.needs_you.now;
 	if (now && now.count > 0) {
 		out.push({ id: "needs", v: { n: now.count, age: duration(now.oldest_age_s ?? 0) } });
@@ -248,7 +264,11 @@ export function figures(r: ValueReport): Figure[] {
 	}
 	if (w?.gate) out.push({ id: "gate", v: { ...w.gate } });
 	const d = r.needs_you.decided;
-	if (d) out.push({ id: "approvals", v: { person: d.person, policy: d.policy, system: d.system, expired: d.expired } });
+	if (d)
+		out.push({
+			id: "approvals",
+			v: { person: d.person, policy: d.policy, system: d.system, expired: d.expired },
+		});
 	const s = r.spend;
 	if (s && (s.tokens.input !== undefined || s.tokens.output !== undefined)) {
 		out.push({ id: "tokens", v: { tokens: compactTokens((s.tokens.input ?? 0) + (s.tokens.output ?? 0)) } });

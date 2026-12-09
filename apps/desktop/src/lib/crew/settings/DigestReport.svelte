@@ -20,7 +20,12 @@
 		{#each lines as f (f.id)}
 			<li data-figure={f.id}>
 				{#if f.id === "counts"}
-					{m.crew_digest_figure_counts({ done: f.v.done, quiet: f.v.quiet, failed: f.v.failed, needs: f.v.needs })}
+					{m.crew_digest_figure_counts({
+						done: f.v.done,
+						quiet: f.v.quiet,
+						failed: f.v.failed,
+						needs: f.v.needs,
+					})}
 				{:else if f.id === "cancelled"}
 					{m.crew_digest_figure_cancelled({ n: f.v.n })}
 				{:else if f.id === "failed"}
@@ -28,11 +33,22 @@
 				{:else if f.id === "needs"}
 					{m.crew_digest_figure_needs({ n: f.v.n, age: f.v.age })}
 				{:else if f.id === "prs"}
-					{m.crew_digest_figure_prs({ n: f.v.n, merged: f.v.merged, closed: f.v.closed, open: f.v.open, unknown: f.v.unknown })}
+					{m.crew_digest_figure_prs({
+						n: f.v.n,
+						merged: f.v.merged,
+						closed: f.v.closed,
+						open: f.v.open,
+						unknown: f.v.unknown,
+					})}
 				{:else if f.id === "gate"}
 					{m.crew_digest_figure_gate({ passed: f.v.passed, failed: f.v.failed, not_run: f.v.not_run })}
 				{:else if f.id === "approvals"}
-					{m.crew_digest_figure_approvals({ person: f.v.person, policy: f.v.policy, system: f.v.system, expired: f.v.expired })}
+					{m.crew_digest_figure_approvals({
+						person: f.v.person,
+						policy: f.v.policy,
+						system: f.v.system,
+						expired: f.v.expired,
+					})}
 				{:else if f.id === "tokens"}
 					{m.crew_digest_figure_tokens({ tokens: f.v.tokens })}
 				{:else if f.id === "cost"}
@@ -40,7 +56,13 @@
 				{:else if f.id === "elapsed"}
 					{m.crew_digest_figure_elapsed({ elapsed: f.v.elapsed, n: f.v.n })}
 				{:else if f.id === "waits"}
-					{m.crew_digest_figure_waits({ elapsed: f.v.elapsed, n: f.v.n, work: f.v.work, waited: f.v.waited, m: f.v.m })}
+					{m.crew_digest_figure_waits({
+						elapsed: f.v.elapsed,
+						n: f.v.n,
+						work: f.v.work,
+						waited: f.v.waited,
+						m: f.v.m,
+					})}
 				{:else if f.id === "skipped"}
 					{m.crew_digest_figure_skipped({ skipped: f.v.skipped, dropped: f.v.dropped, stops: f.v.stops })}
 				{/if}

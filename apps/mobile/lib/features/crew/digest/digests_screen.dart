@@ -13,7 +13,6 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/digest/digest_provider.dart';
-import 'package:atlas_mobile/l10n/app_localizations.dart';
 
 class DigestsScreen extends ConsumerStatefulWidget {
   const DigestsScreen({super.key, required this.device});
@@ -56,9 +55,8 @@ class _DigestsScreenState extends ConsumerState<DigestsScreen> {
             children: [
               Text(
                 l10n.mobile_crew_digest_read_only,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium!.copyWith(color: c.muted),
+                style: Theme.of(context).textTheme.bodyMedium!
+                    .copyWith(color: c.muted),
               ),
               const SizedBox(height: Space.md),
               Wrap(
@@ -97,12 +95,16 @@ class _DigestsScreenState extends ConsumerState<DigestsScreen> {
                           for (final d in list)
                             if (d.sent && d.report != null)
                               Padding(
-                                padding: const EdgeInsets.only(bottom: Space.md),
+                                padding: const EdgeInsets.only(
+                                  bottom: Space.md,
+                                ),
                                 child: ReportView(report: d.report!),
                               )
                             else
                               Padding(
-                                padding: const EdgeInsets.only(bottom: Space.sm),
+                                padding: const EdgeInsets.only(
+                                  bottom: Space.sm,
+                                ),
                                 child: Text(
                                   l10n.mobile_crew_digest_history_unsent(
                                     whenText(context, d.until),
@@ -166,7 +168,10 @@ class _Block<T> extends StatelessWidget {
       children: [
         Text(errorTitle, style: Theme.of(context).textTheme.titleSmall),
         Text('$e'),
-        TextButton(onPressed: onRetry, child: Text(context.l10n.mobile_crew_run_retry)),
+        TextButton(
+          onPressed: onRetry,
+          child: Text(context.l10n.mobile_crew_run_retry),
+        ),
       ],
     ),
   );
@@ -189,7 +194,8 @@ class ReportView extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final c = AtlasColors.of(context);
-    final small = Theme.of(context).textTheme.bodySmall!.copyWith(color: c.muted);
+    final small = Theme.of(context).textTheme.bodySmall!
+        .copyWith(color: c.muted);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -210,7 +216,10 @@ class ReportView extends StatelessWidget {
           ),
         for (final p in report.partials)
           Text(
-            l10n.mobile_crew_digest_partial(p.source, whenText(context, p.from)),
+            l10n.mobile_crew_digest_partial(
+              p.source,
+              whenText(context, p.from),
+            ),
             style: small,
           ),
         Text(l10n.mobile_crew_digest_not_measured, style: small),

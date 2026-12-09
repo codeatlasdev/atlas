@@ -81,7 +81,10 @@ describe("the digest this screen manages", () => {
 		const other = { id: "weekly-team", cron: "0 9 * * 1", scope: { kind: "group", id: "g" }, enabled: true };
 		const mine = presetEntry("daily", "08:00");
 		expect(withMain([other], mine)).toEqual([other, mine]);
-		expect(withMain([other, mine], presetEntry("weekly", "09:00")).map((d) => d.id)).toEqual(["weekly-team", "main"]);
+		expect(withMain([other, mine], presetEntry("weekly", "09:00")).map((d) => d.id)).toEqual([
+			"weekly-team",
+			"main",
+		]);
 		expect(withMain([other, mine], null)).toEqual([other]);
 	});
 

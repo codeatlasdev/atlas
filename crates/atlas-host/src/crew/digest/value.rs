@@ -590,10 +590,14 @@ pub(crate) fn collect(inp: &Inputs, scope: &Scope, window: Window) -> Result<Rep
         decided.policy += d.policy;
         decided.system += d.system;
         decided.expired += d.expired;
-        basis.get_mut("approvals").map(|b| b.widen(from));
+        if let Some(b) = basis.get_mut("approvals") {
+            b.widen(from);
+        }
 
         let from = skipped(inp.audit, c, &window, &mut skipped_all);
-        basis.get_mut("audit").map(|b| b.widen(from));
+        if let Some(b) = basis.get_mut("audit") {
+            b.widen(from);
+        }
 
         let s = spend(inp.store, c, &window);
         if let Some(s) = &s {

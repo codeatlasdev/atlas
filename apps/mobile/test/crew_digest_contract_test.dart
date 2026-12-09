@@ -50,11 +50,14 @@ void main() {
     expect(cost, {'usd': '0.01', 'usd_turns': 1, 'turns': 1});
   });
 
-  test('a file that lost its oldest lines is named, and what is never claimed', () {
-    final r = ValueReport(obj('crew_value.json'));
-    expect(r.partials.single.source, 'approvals.jsonl');
-    expect(r.notMeasured, containsAll(['time_saved', 'value_usd']));
-  });
+  test(
+    'a file that lost its oldest lines is named, and what is never claimed',
+    () {
+      final r = ValueReport(obj('crew_value.json'));
+      expect(r.partials.single.source, 'approvals.jsonl');
+      expect(r.notMeasured, containsAll(['time_saved', 'value_usd']));
+    },
+  );
 
   test('the digests made carry the report they sent', () {
     final made = parseDigests(obj('crew_digest_list.json'));
@@ -62,10 +65,18 @@ void main() {
     expect(kinds(made.first.report!), contains(FigureKind.counts));
   });
 
-  test('a reply of a newer server with keys this build does not know still reads', () {
-    final j = obj('crew_value.json')..['something_new'] = {'x': 1};
-    (j['tasks'] as Map<String, dynamic>)['also_new'] = 3;
-    expect(ValueReport(j).figures, isNotEmpty);
-    expect(parseDigests({'entries': [1, 'x', null]}), isEmpty);
-  });
+  test(
+    'a reply of a newer server with keys this build does not know still reads',
+    () {
+      final j = obj('crew_value.json')..['something_new'] = {'x': 1};
+      (j['tasks'] as Map<String, dynamic>)['also_new'] = 3;
+      expect(ValueReport(j).figures, isNotEmpty);
+      expect(
+        parseDigests({
+          'entries': [1, 'x', null],
+        }),
+        isEmpty,
+      );
+    },
+  );
 }

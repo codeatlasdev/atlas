@@ -18,6 +18,7 @@ const KEYS: (keyof BuiltinAgent)[] = [
 	"ask_args",
 	"bin",
 	"can_ask",
+	"gate",
 	"id",
 	"install",
 	"key_env",
@@ -28,6 +29,7 @@ const KEYS: (keyof BuiltinAgent)[] = [
 	"resume",
 	"sessions_dir",
 	"setup",
+	"stdin_tool",
 	"yolo_args",
 ];
 
@@ -38,6 +40,9 @@ test("every entry has exactly the fields the BuiltinAgent type reads, with the r
 		expect(a.resume.some((t) => t.includes("{session}"))).toBe(true);
 		expect(typeof a.can_ask).toBe("boolean");
 		expect(typeof a.reports_usd).toBe("boolean");
+		expect(typeof a.stdin_tool).toBe("boolean");
+		// hostd decides the calls of an engine that cannot ask through a gate (R16): exactly those name one.
+		expect(a.gate !== null).toBe(!a.can_ask);
 		expect(a.one_shot === null || a.one_shot[0] === a.bin).toBe(true);
 	}
 	expect(new Set(BUILTIN_AGENTS.map((a) => a.id)).size).toBe(BUILTIN_AGENTS.length);

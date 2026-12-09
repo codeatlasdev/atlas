@@ -313,9 +313,17 @@ class _CrewScreenState extends ConsumerState<CrewScreen> {
                       SliverToBoxAdapter(
                         child: TabTitle(
                           'Crew',
-                          actions: pausable.length == 1
-                              ? _serverControls(pausable.single, false)
-                              : const [],
+                          actions: [
+                            // Groups, teams and who reports to whom (#698): the page is there on any crew server, and
+                            // says what to do when none has a team yet.
+                            IconButton(
+                              tooltip: context.l10n.mobile_crew_org_title,
+                              icon: const Icon(Icons.account_tree_outlined),
+                              onPressed: () => context.push('/crew/org'),
+                            ),
+                            if (pausable.length == 1)
+                              ..._serverControls(pausable.single, false),
+                          ],
                         ),
                       ),
                       SliverToBoxAdapter(

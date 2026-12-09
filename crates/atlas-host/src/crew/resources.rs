@@ -196,9 +196,117 @@ pub(crate) fn heavy_env(
     )
 }
 
+/// What `user`'s leaf has used right now: `None` for a crewmate that does not run in a cgroup (not isolated, no helper, an
+/// older helper) or when the helper does not answer. One socket call, off the async runtime.
+pub(crate) async fn snapshot(
+    hub: &crate::server::Hub,
+    crewmate_id: &str,
+) -> Option<super::spawn::limits::LeafStats> {
+    #[cfg(unix)]
+    {
+        let setup = hub.crew.store.isolation().cloned()?;
+        let user = hub.crew.store.isolated(crewmate_id)?.user;
+        tokio::task::spawn_blocking(move || {
+            super::spawn::client::Client::at(&setup.socket)
+                .leaf_stats(&user)
+                .ok()
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (hub, crewmate_id);
+        None
+    }
+}
+
+/// What a task used between two readings of its crewmate's cgroup, as `task_resources` of the audit says it. `shared`:
+/// another task of the crewmate ran at the same time, so the counters are the crewmate's, not this task's alone.
+pub fn task_usage(
+    task_id: &str,
+    wall_s: u64,
+    before: &super::spawn::limits::LeafStats,
+    after: &super::spawn::limits::LeafStats,
+    shared: bool,
+) -> serde_json::Value {
+    let sum = |s: &super::spawn::limits::LeafStats, w: bool| -> u64 {
+        s.io.iter().map(|d| if w { d.wbytes } else { d.rbytes }).sum()
+    };
+    serde_json::json!({
+        "task_id": task_id,
+        "wall_s": wall_s,
+        "cpu_s": after.cpu_usage_us.saturating_sub(before.cpu_usage_us) as f64 / 1e6,
+        "cpu_throttled_s": after.cpu_throttled_us.saturating_sub(before.cpu_throttled_us) as f64 / 1e6,
+        "memory_peak": after.memory_peak,
+        "io_read": sum(after, false).saturating_sub(sum(before, false)),
+        "io_write": sum(after, true).saturating_sub(sum(before, true)),
+        "shared": shared,
+    })
+}
+
+/// A task ended: write `task_resources` in its crewmate's audit when there are counters to compare.
+pub(crate) async fn task_ended(
+    hub: &crate::server::Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    before: Option<super::spawn::limits::LeafStats>,
+    began: std::time::Instant,
+    shared: bool,
+) {
+    let Some(before) = before else {
+        return;
+    };
+    let Some(after) = snapshot(hub, crewmate_id).await else {
+        return;
+    };
+    hub.crew.audit.record(
+        Some(crewmate_id),
+        "task_resources",
+        task_usage(task_id, began.elapsed().as_secs(), &before, &after, shared),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::crew::spawn::limits::{IoStat, LeafStats};
+
+    #[test]
+    fn a_tasks_usage_is_the_difference_of_two_readings_and_says_when_it_is_shared() {
+        let before = LeafStats {
+            cpu_usage_us: 1_000_000,
+            cpu_throttled_us: 500_000,
+            io: vec![IoStat {
+                dev: "8:0".into(),
+                rbytes: 100,
+                wbytes: 1000,
+            }],
+            ..LeafStats::default()
+        };
+        let after = LeafStats {
+            cpu_usage_us: 4_500_000,
+            cpu_throttled_us: 2_000_000,
+            memory_peak: 123,
+            io: vec![IoStat {
+                dev: "8:0".into(),
+                rbytes: 400,
+                wbytes: 5000,
+            }],
+            ..LeafStats::default()
+        };
+        let v = task_usage("t1", 90, &before, &after, true);
+        assert_eq!(v["cpu_s"], 3.5);
+        assert_eq!(v["cpu_throttled_s"], 1.5);
+        assert_eq!((v["io_read"].as_u64(), v["io_write"].as_u64()), (Some(300), Some(4000)));
+        assert_eq!((v["wall_s"].as_u64(), v["memory_peak"].as_u64()), (Some(90), Some(123)));
+        assert_eq!(v["shared"], true);
+        // A helper that restarted resets nothing in the kernel, but a counter that went down never goes negative.
+        let v = task_usage("t1", 1, &after, &before, false);
+        assert_eq!(v["cpu_s"], 0.0);
+        assert_eq!(v["io_read"], 0);
+    }
 
     fn rates(cpu: Option<u32>, hold: Option<u32>) -> Rates {
         Rates {

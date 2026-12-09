@@ -18,6 +18,7 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [architecture-gap-analysis.md](architecture-gap-analysis.md) | The gaps ranked by what they block (S1 to S3) and the recommendation that closes each |
 | [dependency-graph.md](dependency-graph.md) | What must exist before what, and the critical path |
 | [crew-groups.md](crew-groups.md) | Several crews on one server: the revised answer to Q2, the word "group", the on-disk layout #805 to #807 and #685 build on (#804) |
+| [dry-run-evals.md](dry-run-evals.md) | Dry run without tokens or repositories: a scratch hostd with a dry-run engine, replay of recorded transcripts (versioned format), per-step policy and gate decisions as a diff of two runs, and the scenario suite A to H with per-scenario scores on a schedule (#708) |
 | [recommended-architecture.md](recommended-architecture.md) | The smallest evolution, as recommendations with what exists, what is missing, why, dependencies, alternatives, risks and acceptance criteria |
 | [implementation-sequence.md](implementation-sequence.md) | The phases of `1.5.0-alpha.29`, the end-to-end acceptance, and what follows |
 | [open-questions.md](open-questions.md) | Decisions for the maintainer, with a default recommendation each |

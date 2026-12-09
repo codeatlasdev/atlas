@@ -1032,8 +1032,8 @@ async fn a_tasks_usage_is_every_turn_each_record_names_its_task_and_a_wait_on_a_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn digest_fixtures_are_real_payloads() {
-    use super::github_fake::FakeGithub;
     use super::contract::check as fixture;
+    use super::github_fake::FakeGithub;
     let _bin = lock_agent_bin().await;
     let r = Rig::new().await;
     let ana = r.crewmate("Ana").await;

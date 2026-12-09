@@ -630,6 +630,12 @@ pub(crate) fn collect(inp: &Inputs, scope: &Scope, window: Window) -> Result<Rep
             });
         }
     }
+    // The store lists crewmates by id (random): a stable order is by name.
+    rows.sort_by(|a, b| {
+        a.name
+            .cmp(&b.name)
+            .then_with(|| a.crewmate_id.cmp(&b.crewmate_id))
+    });
     tasks.now.parked = parked;
     // Newest failure first; the rest are counted, never silently dropped.
     tasks

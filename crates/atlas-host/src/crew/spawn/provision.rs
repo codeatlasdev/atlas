@@ -1466,6 +1466,14 @@ mod tests {
             self.log.lock().push("egress".into());
             Ok(())
         }
+        fn net(&self, user: &str) -> io::Result<()> {
+            self.log.lock().push(format!("net {user}"));
+            Ok(())
+        }
+        fn net_remove(&self, user: &str) -> io::Result<()> {
+            self.log.lock().push(format!("net_remove {user}"));
+            Ok(())
+        }
         fn set_egress(&self, user: &str, spec: &Spec) -> io::Result<Applied> {
             self.log.lock().push(format!("set_egress {user}"));
             Ok(egress::resolve(
@@ -1494,7 +1502,9 @@ mod tests {
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/work 2770 Crewmate",
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/tasks 2770 Crewmate",
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/crew-runtime 750 Crew",
+                "dir /var/lib/atlas-cm/3f2a9c1e5b7d/run 700 CrewmatePrivate",
                 "file /var/lib/atlas-cm/3f2a9c1e5b7d/memory.md 660 Crewmate",
+                "net atlas-cm-3f2a9c1e5b7d",
                 "egress",
             ]
         );
@@ -1527,6 +1537,7 @@ mod tests {
             [
                 "kill atlas-cm-3f2a9c1e5b7d",
                 "userdel atlas-cm-3f2a9c1e5b7d",
+                "net_remove atlas-cm-3f2a9c1e5b7d",
                 "egress"
             ]
         );
@@ -1541,6 +1552,7 @@ mod tests {
                 "kill atlas-cm-3f2a9c1e5b7d",
                 "userdel atlas-cm-3f2a9c1e5b7d",
                 "rm /var/lib/atlas-cm/3f2a9c1e5b7d",
+                "net_remove atlas-cm-3f2a9c1e5b7d",
                 "egress"
             ]
         );
@@ -1554,7 +1566,11 @@ mod tests {
         run_plan(&rec, &deprovision_plan(&cfg(), USER, true).unwrap()).unwrap();
         assert_eq!(
             *rec.log.lock(),
-            ["rm /var/lib/atlas-cm/3f2a9c1e5b7d", "egress"]
+            [
+                "rm /var/lib/atlas-cm/3f2a9c1e5b7d",
+                "net_remove atlas-cm-3f2a9c1e5b7d",
+                "egress"
+            ]
         );
     }
 
@@ -1939,6 +1955,10 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         system.rules = dir.path().join("egress.nft");
         system.passwd = passwd;
         system.resolv = dir.path().join("resolv.conf");
+        system.net_state = dir.path().join("netns.json");
+        system.net_rules = dir.path().join("netns.nft");
+        system.resolved = dir.path().join("resolved.conf");
+        system.subids = false;
         system.resolver = Box::new(Shared(resolver.clone()));
         Sandbox {
             _dir: dir,
@@ -2416,4 +2436,124 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         assert!(super::super::exec::lookup(user).is_err());
         assert!(!dir.exists());
     }
+    // ---- namespace mode (#968) ----------------------------------------------------------------------------------------
+
+    fn turn_on(sb: &Sandbox, containers: bool) {
+        let st = netns::NetState {
+            enabled: true,
+            containers,
+            ..Default::default()
+        };
+        st.save(&sb.system.net_state).unwrap();
+    }
+
+    // A server that was never put in namespace mode keeps exactly the old behaviour: no address, no table, no file.
+    #[test]
+    fn a_server_not_in_namespace_mode_has_no_addresses_and_no_net_table() {
+        let sb = sandbox(&[A]);
+        sb.system.net(A).unwrap();
+        assert_eq!(sb.system.net_info(A).unwrap(), None);
+        sb.system.egress().unwrap();
+        assert!(!sb.system.net_rules.exists(), "no table of the namespace mode");
+        assert!(sb.rules().contains("ip daddr 127.0.0.0/8 drop"), "the old chain is what runs");
+        assert!(sb.system.net_fd(A).is_err(), "no namespace to hand out");
+    }
+
+    // In namespace mode a crewmate gets a stable address, and the rules text for the veths is written and checked beside the
+    // old one, which is still written, unchanged (the rollback path: an older service rewrites only its own table).
+    #[test]
+    fn in_namespace_mode_each_crewmate_gets_an_address_and_both_tables_are_written() {
+        let sb = sandbox(&[A, B]);
+        turn_on(&sb, false);
+        sb.system.net(A).unwrap();
+        sb.system.net(B).unwrap();
+        let ia = sb.system.net_info(A).unwrap().unwrap();
+        let ib = sb.system.net_info(B).unwrap().unwrap();
+        assert_eq!(ia.gateway.unwrap().to_string(), "198.18.0.1");
+        assert_eq!(ib.gateway.unwrap().to_string(), "198.18.0.5");
+        assert_eq!(ia.prefix.as_deref(), Some("198.18.0.0/15"));
+        sb.system.egress().unwrap();
+        let old = sb.rules();
+        assert!(old.contains("table inet atlas_crew") && old.contains("ip daddr 127.0.0.1 tcp dport 47631 accept"));
+        let net = std::fs::read_to_string(&sb.system.net_rules).unwrap();
+        assert!(net.contains("table inet atlas_crew_net") && net.contains("chain fwd_aaaaaaaaaaaa"), "{net}");
+        assert!(net.contains("ip daddr 198.18.0.1 tcp dport 47631 accept"), "{net}");
+        // Both files were checked with `nft -c` before they replaced anything.
+        let calls = sb.nft_calls();
+        assert!(calls.iter().any(|c| c.starts_with("-c -f") && c.contains("netns.nft")), "{calls:?}");
+        // A deleted crewmate gives its address back and leaves the table.
+        sb.system.net_remove(A).unwrap();
+        sb.system.egress().unwrap();
+        assert_eq!(sb.system.net_info(A).unwrap().unwrap().gateway.unwrap().to_string(), "198.18.0.1", "the freed slot is the next one's");
+    }
+
+    // The namespace's descriptor goes to the spawn helper (root) and to nobody else: the crew user (hostd) asks for where a
+    // crewmate sits, never for the namespace.
+    #[test]
+    fn only_root_may_ask_for_a_namespace_and_hostd_may_ask_where_a_crewmate_sits() {
+        let sb = sandbox(&[A]);
+        turn_on(&sb, false);
+        let svc = Service::new(cfg(), 990, Box::new(sb.system));
+        let (r, fd) = svc.handle_from(990, ProvRequest::NetnsFd { user: A.into() });
+        assert!(matches!(r, ProvResponse::Error { ref reason } if reason.contains("spawn helper")), "{r:?}");
+        assert!(fd.is_none());
+        let (r, _) = svc.handle_from(990, ProvRequest::NetInfo { user: A.into() });
+        match r {
+            ProvResponse::Net(i) => assert!(i.enabled && i.gateway.is_some() && i.peer.is_some()),
+            other => panic!("{other:?}"),
+        }
+        let (r, _) = svc.handle_from(990, ProvRequest::NetInfo { user: "root".into() });
+        assert!(matches!(r, ProvResponse::Error { .. }));
+    }
+
+    // Docker's FORWARD policy is drop: the two accepts go into DOCKER-USER once, only when that chain exists.
+    #[test]
+    fn the_accepts_docker_needs_are_added_once_and_only_where_docker_has_its_chain() {
+        let sb = sandbox(&[A]);
+        turn_on(&sb, false);
+        let bin = sb.system.sbin[0].clone();
+        let log = std::path::Path::new(&bin).join("ipt.log");
+        let state = std::path::Path::new(&bin).join("ipt.rules");
+        let ipt = std::path::Path::new(&bin).join("iptables");
+        std::fs::write(
+            &ipt,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {log}\ncase \" $* \" in *' -S DOCKER-USER '*) [ -e {has} ] || exit 1; exit 0;; *' -C '*) grep -qxF \"$*\" {state} 2>/dev/null && exit 0; exit 1;; *' -I '*) echo \"$*\" | sed 's/-I DOCKER-USER 1/-C DOCKER-USER/' >> {state}; exit 0;; esac\nexit 0\n",
+                log = log.display(),
+                state = state.display(),
+                has = std::path::Path::new(&bin).join("has-docker").display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&ipt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // No DOCKER-USER chain: nothing is added.
+        sb.system.egress().unwrap();
+        assert!(!std::fs::read_to_string(&log).unwrap().contains(" -I "));
+        // With it: two accepts, and a second run adds none.
+        std::fs::write(std::path::Path::new(&bin).join("has-docker"), "").unwrap();
+        sb.system.egress().unwrap();
+        sb.system.egress().unwrap();
+        let inserts = std::fs::read_to_string(&log).unwrap().lines().filter(|l| l.contains(" -I DOCKER-USER ")).count();
+        assert_eq!(inserts, 2, "{}", std::fs::read_to_string(&log).unwrap());
+    }
+
+    // Rootless containers need a subuid range: asked for once the server has them installed, never before.
+    #[test]
+    fn a_crewmate_gets_a_subuid_range_only_when_containers_are_installed() {
+        let mut sb = sandbox(&[A]);
+        sb.system.subids = true;
+        let bin = sb.system.sbin[0].clone();
+        let log = std::path::Path::new(&bin).join("usermod.log");
+        let um = std::path::Path::new(&bin).join("usermod");
+        std::fs::write(&um, format!("#!/bin/sh\necho \"$*\" >> {}\n", log.display())).unwrap();
+        std::fs::set_permissions(&um, std::fs::Permissions::from_mode(0o755)).unwrap();
+        turn_on(&sb, false);
+        sb.system.net(A).unwrap();
+        assert!(!log.exists(), "no containers, no range");
+        turn_on(&sb, true);
+        sb.system.net(A).unwrap();
+        let said = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(said.trim(), format!("--add-subuids 600000-665535 --add-subgids 600000-665535 {A}"));
+    }
+
 }

@@ -233,10 +233,14 @@ class CrewmateEntry {
     this.spokenReplies = false,
     this.look,
     this.group,
+    this.containers = false,
   });
   final String id;
   final String name;
   final String role;
+
+  /// Whether the owner turned containers on for it (`limits.containers`, cap `crew_containers`): its own rootless Docker.
+  final bool containers;
 
   /// The crewmate's look as the crew server stores it (`look` in crewmate_list), untrusted:
   /// `CrewLook.from` keeps each valid field and falls back per field.
@@ -322,6 +326,7 @@ class CrewmateEntry {
     unattendedEngine: j['unattended_engine'] as bool? ?? false,
     engineMcpNotExclusive: j['engine_mcp_not_exclusive'] as bool? ?? false,
     overBudget: j['over_budget'] as bool? ?? false,
+    containers: (j['limits'] as Map?)?['containers'] == true,
     budget: j['budget'] == null
         ? null
         : CrewmateBudget.fromJson((j['budget'] as Map).cast<String, dynamic>()),

@@ -201,6 +201,23 @@ Future<CrewmateEntry> setCrewmateMode(
   return CrewmateEntry.fromJson((resp['data'] as Map).cast<String, dynamic>());
 }
 
+/// Turns a crewmate's containers on or off (`crewmate_limits_set`, `act` scope): its own rootless Docker, started when a task
+/// needs it. Throws a [HostRefusal] when hostd refuses (a server without one Linux user per crewmate).
+Future<void> setCrewmateContainers(
+  WidgetRef ref,
+  MacDevice device,
+  String crewmateId,
+  bool on,
+) async {
+  final mux = await requireMuxOf(ref, device);
+  final resp = await mux.call('crewmate_limits_set', {
+    'id': crewmateId,
+    'containers': on,
+  });
+  if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
+  ref.invalidate(crewProvider(device));
+}
+
 /// Answers the card a task is parked on (`refused` / `prove_ui`: `retry` or `override`) from the list; the list
 /// follows by the `crewmate_task` push. Throws a [StateError] with the server's message when it refuses.
 Future<void> answerWaitingAction(

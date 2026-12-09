@@ -1521,4 +1521,122 @@ mod tests {
                 .any(|a| matches!(a, Action::Run(s) if s.contains("reboot")))
         );
     }
+    // ---- network namespaces and containers (#968, #969) ---------------------------------------------------------------
+
+    fn caps_of(unit: &str) -> Vec<&str> {
+        unit.lines()
+            .find_map(|l| l.strip_prefix("CapabilityBoundingSet="))
+            .unwrap()
+            .split_whitespace()
+            .collect()
+    }
+
+    // Joining a namespace needs CAP_SYS_ADMIN, and emptying the bounding set before the uid changes needs CAP_SETPCAP: the
+    // helper has both and nothing it does not use. The provisioning service makes the namespaces (SYS_ADMIN) and answers DNS
+    // in them on port 53 (NET_BIND_SERVICE), and keeps their descriptors across its own restarts.
+    #[test]
+    fn the_added_capabilities_are_the_ones_the_namespace_steps_use_and_the_store_keeps_the_namespaces() {
+        let spawn = service_unit();
+        let caps = caps_of(&spawn);
+        for want in ["CAP_SYS_ADMIN", "CAP_SETPCAP", "CAP_SETUID", "CAP_NET_ADMIN"] {
+            assert!(caps.contains(&want), "{want} in {caps:?}");
+        }
+        let prov = provision_service_unit();
+        let caps = caps_of(&prov);
+        for want in ["CAP_SYS_ADMIN", "CAP_NET_BIND_SERVICE", "CAP_NET_ADMIN"] {
+            assert!(caps.contains(&want), "{want} in {caps:?}");
+        }
+        assert!(!caps.contains(&"CAP_SETPCAP"), "the provisioning service never drops a bounding set");
+        let s = section(&prov, "Service");
+        assert!(s.contains("FileDescriptorStoreMax=4096\n") && s.contains("NotifyAccess=main\n"), "{s}");
+        // Still hardened as before: no new privileges for the provisioning service, strict filesystem.
+        assert!(s.contains("NoNewPrivileges=yes\n") && s.contains("ProtectSystem=strict\n"));
+    }
+
+    // The rules of the namespace mode are replayed at boot like the egress rules, and Docker's drop policy gets its two accepts.
+    #[test]
+    fn the_net_unit_replays_the_rules_and_extends_dockers_own_chain_once() {
+        let u = net_unit();
+        let s = section(&u, "Service");
+        assert!(s.contains("ExecStart=/usr/sbin/nft -f /etc/atlas-crew/netns.nft\n"), "{s}");
+        assert!(section(&u, "Unit").contains("ConditionPathExists=/etc/atlas-crew/netns.nft\n"));
+        assert!(section(&u, "Unit").contains("After=network-pre.target nftables.service docker.service\n"));
+        // Both accepts, each checked before it is inserted, only when DOCKER-USER exists, after a start and after a reload.
+        assert_eq!(s.matches("-C DOCKER-USER -i vh-+ -j ACCEPT").count(), 2, "{s}");
+        assert_eq!(s.matches("-C DOCKER-USER -o vh-+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT").count(), 2);
+        assert_eq!(s.matches("iptables -w 5 -S DOCKER-USER >/dev/null 2>&1 || exit 0").count(), 2);
+        assert!(s.contains("ExecStartPost=-/bin/sh -c ") && s.contains("ExecReload=-/bin/sh -c "));
+        assert!(unit_files(&acct()).iter().any(|(f, _)| f.ends_with("atlas-crew-net.service")));
+        assert!(start_steps().iter().any(|c| c.contains("enable") && c.contains("atlas-crew-net.service")));
+    }
+
+    // Uninstall leaves no namespace, veth, table or accept behind.
+    #[test]
+    fn uninstall_takes_the_namespace_mode_out_with_its_tables_veths_and_docker_accepts() {
+        let sh = uninstall_script();
+        for want in [
+            "nft delete table inet atlas_crew_net",
+            "nft delete table ip atlas_crew_nat",
+            "ip link del",
+            "iptables -w 5 -D DOCKER-USER -i vh-+ -j ACCEPT",
+            "iptables -w 5 -D DOCKER-USER -o vh-+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+            "/etc/systemd/system/atlas-crew-net.service",
+            "/etc/atlas-crew/netns.nft",
+            "/etc/atlas-crew/netns.json",
+        ] {
+            assert!(sh.contains(want), "{want} in {sh}");
+        }
+        // The veths go after the users' processes end (a namespace is held by them) and before `/etc/atlas-crew` is removed.
+        let at = |n: &str| sh.find(n).unwrap_or_else(|| panic!("{n}"));
+        assert!(at("pkill -KILL") < at("ip link del") && at("ip link del") < at("rm -rf /var/lib/atlas-cm"));
+    }
+
+    // The mode is decided on the server, after the units exist and before the helpers start and any crewmate is provisioned.
+    #[test]
+    fn the_namespace_mode_is_decided_before_the_helpers_start_and_the_crewmates_are_provisioned() {
+        let ids = vec!["3f2a9c1e-5b7d-4e0a-9d11-0123456789ab".to_string()];
+        let opts = NetOpts {
+            prefix: Some("10.77.0.0/16".into()),
+            off: false,
+            containers: true,
+        };
+        let acts = install_actions_with(&acct(), &ids, &[], &opts);
+        let run_at = |needle: &str| {
+            acts.iter()
+                .position(|a| matches!(a, Action::Run(sh) if sh.contains(needle)))
+                .unwrap_or_else(|| panic!("{needle}"))
+        };
+        let setup = run_at("crew-spawn --net-setup --net-prefix '10.77.0.0/16' --net-containers");
+        assert!(run_at("apt-get install -y -qq uidmap slirp4netns") < setup);
+        assert!(setup < run_at("systemctl restart atlas-crew-spawn.socket"));
+        assert!(setup < run_at("--provision-user"));
+        // The staged binary is the one that decides (the live one may predate the units).
+        let Action::Run(sh) = &acts[setup] else { unreachable!() };
+        assert!(sh.contains("atlas.new"), "{sh}");
+        // Without the options: no package step, the plain self-test.
+        let plain = install_actions(&acct(), &[], &[]);
+        assert!(!plain.iter().any(|a| matches!(a, Action::Run(sh) if sh.contains("uidmap"))));
+        assert!(plain.iter().any(|a| matches!(a, Action::Run(sh) if sh.ends_with("crew-spawn --net-setup"))));
+        // A prefix is one quoted word whatever it contains.
+        let evil = net_setup_step(&NetOpts { prefix: Some("1.2.3.4/8'; rm -rf / #".into()), ..Default::default() });
+        assert!(evil.contains("--net-prefix '1.2.3.4/8; rm -rf / #'"), "{evil}");
+    }
+
+    // Containers need what Docker's own packages give; Atlas does not add a repository to a server.
+    #[test]
+    fn the_containers_step_checks_dockers_rootless_parts_and_lets_rootlesskit_use_user_namespaces() {
+        let sh = containers_step();
+        for want in [
+            "uidmap slirp4netns",
+            "dockerd-rootless.sh",
+            "docker compose version",
+            "docker-ce-rootless-extras",
+            "apparmor_restrict_unprivileged_userns",
+            "unprivileged_userns_clone",
+        ] {
+            assert!(sh.contains(want), "{want} in {sh}");
+        }
+        assert!(!sh.contains("add-apt-repository") && !sh.contains("curl"), "no repository is added: {sh}");
+    }
+
 }

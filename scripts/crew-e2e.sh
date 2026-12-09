@@ -912,10 +912,12 @@ left=$(srv_sh "
     [ -e \"\$p\" ] && echo \"path: \$p\"
   done
   nft list tables 2>/dev/null | grep atlas | sed 's/^/nft: /'
+  ip -o link 2>/dev/null | grep -E ' vh-' | sed 's/^/link: /'
+  iptables -S DOCKER-USER 2>/dev/null | grep -E 'vh-' | sed 's/^/docker-user: /'
   ps -eo user:30,args | grep -E '^atlas-(crew|cm-)' | sed 's/^/process: /'
   true")
 if [[ -n $left ]]; then
   printf '%s\n' "$left" >&2
   fail "uninstall left things behind (above)"
 fi
-echo "clean: no user, group, unit, file, firewall table or process of the crew server remains"
+echo "clean: no user, group, unit, file, firewall table, veth or process of the crew server remains"

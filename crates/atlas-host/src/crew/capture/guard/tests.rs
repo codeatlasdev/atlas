@@ -828,6 +828,7 @@ async fn a_leased_port_serves_through_a_clone_of_the_held_socket() {
         fixed(Arc::new(open_egress())),
         no_names(),
         false,
+        None,
         Some(lease),
     );
     assert_eq!(g.port, free);
@@ -851,6 +852,7 @@ fn own_connections_guard(table: String) -> Guard {
         fixed(Arc::new(open_egress())),
         no_names(),
         true,
+        None,
         None,
     )
 }
@@ -1217,6 +1219,7 @@ async fn a_flood_of_another_users_connections_leaves_the_crewmates_own_capture_i
         no_names(),
         true,
         None,
+        None,
     );
     proxy_port.store(g.port, Ordering::SeqCst);
     // Three times the guard's cap of silent connections of someone else, all open at once. Each is turned away with a reset,
@@ -1539,4 +1542,84 @@ fn a_public_address_is_refused_for_the_egress_reason_and_a_local_one_for_the_lis
         ),
         Ok(())
     );
+}
+
+// ---- a crewmate in its own network namespace (#968) ---------------------------------------------------------------------
+
+fn net_reach() -> crate::crew::capture::spec::Reach {
+    let mut r = crate::crew::capture::spec::Reach::of_uid(ME);
+    r.net = Some(crate::crew::capture::spec::NetReach {
+        gateway: std::net::Ipv4Addr::new(127, 77, 1, 1),
+        peer: std::net::Ipv4Addr::new(127, 77, 1, 2),
+        prefix: "198.18.0.0/15".into(),
+    });
+    r
+}
+
+// In its own namespace `localhost` is the crewmate's: the browser, which runs there, finds its server or nothing. Asking the
+// host's own table (as the shared-loopback mode does) would refuse a server the crewmate really has.
+#[tokio::test]
+async fn in_its_own_namespace_a_loopback_url_is_the_crewmates_and_needs_no_listener_of_the_hosts() {
+    let r = net_reach();
+    for url in [
+        "http://localhost:3000/",
+        "http://127.0.0.1:36552/x",
+        "http://[::1]:5173/",
+        "http://app.localhost:8080/",
+    ] {
+        assert_eq!(r.check_url(url).await, Ok(()), "{url}");
+    }
+    // Everything that is not its own loopback is judged as before: a private address, the metadata address, and the block
+    // of every crewmate's address (another crewmate's namespace is a private network of this server).
+    for url in ["http://10.1.2.3/", "http://169.254.169.254/latest", "http://192.168.1.1:80/"] {
+        assert!(r.check_url(url).await.is_err(), "{url}");
+    }
+    let e = r.check_url("http://198.18.0.6:3000/").await.unwrap_err();
+    assert!(e.contains("denied by this crewmate's egress rules"), "{e}");
+    // Without a namespace the old rule stands: this machine's loopback, no listener of the crewmate's there.
+    let old = crate::crew::capture::spec::Reach::of_uid(ME);
+    assert!(old.check_url("http://127.0.0.1:1/").await.is_err());
+}
+
+// The proxy of a crewmate in a namespace listens on its gateway and takes connections from its own address alone: another
+// crewmate's veth address, or anything else that reaches the gateway, is turned away before it holds a slot.
+#[tokio::test]
+async fn the_proxy_of_a_crewmate_in_a_namespace_takes_connections_from_its_own_address_only() {
+    let r = net_reach();
+    // The loopback range stands in for the veth: every 127.x.y.z is this machine's, so the addresses can be bound.
+    let mut r = r;
+    r.runner = None;
+    let net = r.net.clone().unwrap();
+    let g = Guard::start_on_gateway(&net, ME, r.rules(), r.names()).await.unwrap();
+    assert_eq!(g.url(), format!("http://127.77.1.1:{}", g.port));
+
+    let from = |src: std::net::Ipv4Addr| async move {
+        let sock = tokio::net::TcpSocket::new_v4().unwrap();
+        sock.bind(std::net::SocketAddr::from((src, 0))).unwrap();
+        let mut c = sock.connect(std::net::SocketAddr::from(([127, 77, 1, 1], g.port))).await.unwrap();
+        c.write_all(b"CONNECT 203.0.113.9:443 HTTP/1.1\r\nHost: x\r\n\r\n").await.unwrap();
+        let mut buf = vec![0u8; 512];
+        let n = tokio::time::timeout(Duration::from_secs(3), c.read(&mut buf)).await.ok().and_then(Result::ok).unwrap_or(0);
+        String::from_utf8_lossy(&buf[..n]).into_owned()
+    };
+    // Its own address is served (the destination is a documentation address: the answer is the proxy's, not a tunnel).
+    let mine = from(std::net::Ipv4Addr::new(127, 77, 1, 2)).await;
+    assert!(mine.starts_with("HTTP/1.1"), "served: {mine:?}");
+    // Another address is turned away without an answer to its request.
+    let other = from(std::net::Ipv4Addr::new(127, 77, 1, 3)).await;
+    assert!(!other.starts_with("HTTP/1.1 200") && !other.starts_with("HTTP/1.1 403"), "not served: {other:?}");
+}
+
+// The block of the crewmates' addresses reaches the proxy's judge as a denied range, whatever the owner's policy says.
+#[tokio::test]
+async fn the_block_of_the_crewmates_addresses_is_refused_by_the_proxy_in_a_namespace() {
+    let r = net_reach();
+    let names = r.names();
+    let merged = names.merged(&r.egress).await;
+    let (v4, _) = crate::crew::spawn::egress::deny_sets(&merged);
+    assert!(v4.iter().any(|c| c == "198.18.0.0/15"), "{v4:?}");
+    // The shared-loopback mode adds nothing.
+    let plain = crate::crew::capture::spec::Reach::of_uid(ME);
+    let merged = plain.names().merged(&plain.egress).await;
+    assert!(crate::crew::spawn::egress::deny_sets(&merged).0.is_empty());
 }

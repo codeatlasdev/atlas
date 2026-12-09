@@ -2,7 +2,7 @@
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
-import fx from "../../__fixtures__/crew-voice-answers.json" with { type: "json" };
+import fx from "../../../../../../testdata/crew/crew_voice_answers.json" with { type: "json" };
 
 // #842: every conversational choice card ends with a client-made "Other…" that opens a field for the owner's own
 // answer. Real `TaskActionCard` (the `choose` action) and `AskCard` (an agent's question with options); only the

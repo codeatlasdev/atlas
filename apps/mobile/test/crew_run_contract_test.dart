@@ -9,9 +9,9 @@ import 'package:atlas_mobile/core/protocol/crew_run.dart';
 // own serializer writes them: the fixtures are produced by Rust (UPDATE_FIXTURES=1 cargo test -p atlas-host
 // crew::tests::run_events), never by hand; the desktop reads the same files.
 List<dynamic> list(String name) =>
-    jsonDecode(File('test/fixtures/$name').readAsStringSync()) as List<dynamic>;
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync()) as List<dynamic>;
 Map<String, dynamic> obj(String name) =>
-    jsonDecode(File('test/fixtures/$name').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
         as Map<String, dynamic>;
 
 RunState fold(List<dynamic> lines) {
@@ -117,4 +117,54 @@ void main() {
       expect(attentionPushCount(obj('crew_attention_event.json')), 3);
     },
   );
+
+  // #984: hostd restarted with a task's events file full, so its numbers went back below what clients hold; the run
+  // after it says so with a `gen`. The fixture is the real serializer's.
+  group('the numbering that started over', () {
+    final restarted = list('crew_run_generation.json');
+
+    test('a phone that held seq 300 follows the new run', () {
+      var s = RunState(
+        seq: 300,
+        phase: 'running',
+        rows: [
+          ToolRow(
+            callId: 'old',
+            tool: 'Bash',
+            status: ToolStatus.running,
+            startedAt: 1,
+          ),
+        ],
+      );
+      for (final raw in restarted) {
+        final out = s.apply(RunLine.tryParse(raw)!);
+        expect(out.gap, isFalse);
+        s = out.state;
+      }
+      expect(s.seq, 103);
+      expect(s.gen, 1700000000000);
+      expect(s.phase, 'running');
+      expect(s.rows, isEmpty);
+    });
+
+    test('the same generation again, or an older one, changes nothing', () {
+      final first = const RunState(seq: 300)
+          .apply(RunLine.tryParse(restarted[0])!)
+          .state;
+      expect(first.apply(RunLine.tryParse(restarted[0])!).state, same(first));
+      final older = {...(restarted[0] as Map), 'seq': 50}..remove('gen');
+      expect(first.apply(RunLine.tryParse(older)!).state, same(first));
+    });
+
+    test('a phone that was behind reads the stored events and follows on', () {
+      final since = obj('crew_run_since.json');
+      final s = const RunState().applySince(since);
+      final next = s.apply(
+        RunLine.tryParse({...(restarted[0] as Map), 'seq': 3})!,
+      );
+      expect(next.gap, isFalse);
+      expect(next.state.gen, 1700000000000);
+      expect(next.state.rows, hasLength(1));
+    });
+  });
 }

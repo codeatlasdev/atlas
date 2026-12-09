@@ -37,6 +37,8 @@ export interface RunLine {
 	crewmate_id: string;
 	task_id: string;
 	seq: number;
+	/** The numbering this line belongs to: 0 until a restart of hostd started it over (`gen` of the line, absent: 0). */
+	gen: number;
 	ts: number;
 	event: RunEvent;
 }
@@ -57,6 +59,8 @@ export interface ToolRow {
 export interface RunState {
 	/** The newest sequence number applied; the next one hostd pushes is this plus one. */
 	seq: number;
+	/** The numbering `seq` is in (see {@link RunLine.gen}); a higher one on a line starts the task's run over. */
+	gen: number;
 	rows: ToolRow[];
 	phase?: RunPhase;
 	/** Held calls that wait for a person, by request id. */
@@ -127,12 +131,13 @@ export function parseRunLine(raw: unknown): RunLine | null {
 		crewmate_id: asString(o.crewmate_id) ?? "",
 		task_id: task,
 		seq,
+		gen: asNum(o.gen) ?? 0,
 		ts: (asNum(o.ts) ?? 0) * 1000,
 		event: parseEvent(event as Record<string, unknown>),
 	};
 }
 
-const EMPTY: RunState = { seq: 0, rows: [], held: {} };
+const EMPTY: RunState = { seq: 0, gen: 0, rows: [], held: {} };
 
 function fold(s: RunState, line: RunLine): RunState {
 	const e = line.event;
@@ -190,13 +195,18 @@ function fold(s: RunState, line: RunLine): RunState {
 /**
  * Apply `line` to a task's state. `gap`: the line is not the next one (the client opened while the task ran, or a push
  * was lost): the state is left as it was and the caller reads `crew_run_since` from `state.seq`. A line already applied
- * changes nothing and returns the same state.
+ * changes nothing and returns the same state. A line of a newer `gen` whose number the state has passed is the
+ * numbering starting over (hostd restarted with its events file full, #984): the run is read from this line on, the
+ * rows of the lost stretch are not kept (a call that ended in it would stay "running" for ever).
  */
 export function applyRun(state: RunState | undefined, line: RunLine): { state: RunState; gap: boolean } {
 	const s = state ?? EMPTY;
-	if (line.seq <= s.seq) return { state: s, gap: false };
+	if (line.seq <= s.seq) {
+		if (line.gen <= s.gen) return { state: s, gap: false };
+		return { state: { ...fold({ ...EMPTY, gen: line.gen }, line), seq: line.seq }, gap: false };
+	}
 	if (line.seq !== s.seq + 1) return { state: s, gap: true };
-	return { state: { ...fold(s, line), seq: line.seq }, gap: false };
+	return { state: { ...fold(s, line), seq: line.seq, gen: Math.max(s.gen, line.gen) }, gap: false };
 }
 
 /** The state after a `crew_run_since` reply `{events, more}`: its events applied in order from `state`. */

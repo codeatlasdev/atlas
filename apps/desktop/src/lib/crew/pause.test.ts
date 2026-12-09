@@ -7,11 +7,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import event from "../../__fixtures__/crew_paused_event.json" with { type: "json" };
+import event from "../../../../../testdata/crew/crew_paused_event.json" with { type: "json" };
 import { anyPaused, parseCrewList, pausedFromEvent } from "./pause.ts";
 
 const list = JSON.parse(
-	readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures/crewmate_list.json"), "utf8"),
+	readFileSync(join(import.meta.dir, "../../../../../testdata/crew/crewmate_list.json"), "utf8"),
 );
 
 describe("parseCrewList: the real crewmate_list reply", () => {

@@ -24,7 +24,7 @@ final _png = Uint8List.fromList([
 final _jpg = Uint8List.fromList([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]);
 
 Map<String, dynamic> _fixture() => jsonDecode(
-  File('test/fixtures/crewmate_task_attachments.json').readAsStringSync(),
+  File('../../testdata/crew/crewmate_task_attachments.json').readAsStringSync(),
 ) as Map<String, dynamic>;
 
 PickedImage _pick(String name, Uint8List bytes) =>

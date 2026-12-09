@@ -1707,3 +1707,5 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 - `spoken` (string, always present, `""` until the task finishes or when there is nothing to read): what a client reads aloud ([Spoken replies](#spoken-replies)).
 - `ui` (absent unless true): the task is a [UI task](#ui-tasks-and-proof).
 - `run` (absent while empty): the run record, see [What a task record holds](#what-a-task-record-holds).
+
+This page is a reference for crew behavior; wording only.

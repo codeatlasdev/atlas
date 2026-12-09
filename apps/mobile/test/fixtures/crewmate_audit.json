@@ -28,6 +28,15 @@
       "ts": 1700000009
     },
     {
+      "allow_print": null,
+      "crewmate_id": "crewmate-fixture",
+      "kind": "secret_set",
+      "mode": "env",
+      "name": "GITHUB_TOKEN",
+      "seq": 8,
+      "ts": 1700000008
+    },
+    {
       "by": {
         "device": "desktop",
         "id": "owner",
@@ -38,42 +47,35 @@
         "role"
       ],
       "kind": "profile_changed",
-      "seq": 8,
-      "ts": 1700000008
+      "seq": 7,
+      "ts": 1700000007
     },
     {
       "crewmate_id": "crewmate-fixture",
       "error": null,
       "kind": "task_finished",
-      "seq": 7,
+      "seq": 6,
       "source": "test",
       "state": "done",
       "task_id": "task-fixture",
-      "ts": 1700000007
+      "ts": 1700000006
     },
     {
       "crewmate_id": "crewmate-fixture",
       "field": "mode",
       "from": "bypass",
       "kind": "config_changed",
-      "seq": 6,
+      "seq": 5,
       "to": "ask",
-      "ts": 1700000006
+      "ts": 1700000005
     },
     {
       "crewmate_id": "crewmate-fixture",
       "field": "role_chars",
       "from": 1,
       "kind": "config_changed",
-      "seq": 5,
-      "to": 21,
-      "ts": 1700000005
-    },
-    {
-      "crewmate_id": "crewmate-fixture",
-      "kind": "secret_set",
-      "name": "GITHUB_TOKEN",
       "seq": 4,
+      "to": 21,
       "ts": 1700000004
     },
     {

@@ -18,7 +18,7 @@ import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/l10n/app_localizations.dart';
 
 Map<String, dynamic> _fixture(String name) =>
-    jsonDecode(File('test/fixtures/$name').readAsStringSync())
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync())
         as Map<String, dynamic>;
 
 void main() {

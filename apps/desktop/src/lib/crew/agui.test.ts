@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import endpointFixture from "../../../../../testdata/crew/crew_agui_get.json" with { type: "json" };
+import engineFixture from "../../../../../testdata/crew/crew_agui_engine.json" with { type: "json" };
 import { liveTokens, parseEndpoint, parseEngine, parseToken } from "./agui.ts";
 
 describe("what the crew server says about AG-UI", () => {
@@ -41,6 +43,21 @@ describe("what the crew server says about AG-UI", () => {
 		expect(none.listener.enabled).toBe(false);
 		expect(none.listener.bind).toBe("127.0.0.1");
 		expect(none.tokens).toEqual([]);
+	});
+
+	test("the real replies of hostd (testdata/crew, written by its tests) read as the settings show them", () => {
+		const e = parseEndpoint(endpointFixture);
+		expect(e.listener.running).toBe(true);
+		expect(e.listener.bind).toBe("127.0.0.1");
+		expect(e.tokens).toHaveLength(1);
+		expect(e.tokens[0]).toMatchObject({ name: "dash", scopes: ["act"], trusted: true, revoked: false });
+		expect(e.tokens[0].prefix.startsWith("atlas_agui_")).toBe(true);
+		const g = parseEngine(engineFixture);
+		expect(g.configured).toBe(true);
+		expect(g.host).toBe("127.0.0.1");
+		expect(g.status).toMatchObject({ ok: true, code: "ok" });
+		// The credential is a name, never a value.
+		expect(JSON.stringify(engineFixture)).not.toContain("hunter2");
 	});
 
 	test("the agent of a crewmate shows its host and its credential's NAME, never a value, and how the last run went", () => {

@@ -261,24 +261,3 @@ pub(super) async fn hub_of(dir: &Path) -> std::sync::Arc<crate::server::Hub> {
     }
     panic!("no hub for {}", dir.display());
 }
-
-/// A reply of a real hostd as the phone's contract tests read it (`apps/mobile/test/fixtures/<name>`): with
-/// `UPDATE_FIXTURES=1` the file is rewritten, otherwise the live reply must equal it. The caller blanks what is random
-/// (ids, ports, instants) first, so the fixture pins the shape and the stable values.
-pub(super) fn mobile_fixture(name: &str, live: &Value, rerun: &str) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures")
-        .join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value = serde_json::from_str(
-        &std::fs::read_to_string(&path)
-            .unwrap_or_else(|_| panic!("{name} missing: run UPDATE_FIXTURES=1 {rerun}")),
-    )
-    .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1 {rerun}"
-    );
-}

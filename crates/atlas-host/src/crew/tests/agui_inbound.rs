@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use super::fixture::{daemon, hub_of, mobile_fixture, wait_task_state};
+use super::fixture::{daemon, hub_of, wait_task_state};
 use crate::HostClient;
 
 /// What the producer was sent by one POST.
@@ -396,15 +396,11 @@ async fn an_agui_agent_runs_as_a_crewmate_and_its_interrupt_parks_a_card_that_th
     let e = rig.engine().await;
     assert_eq!(e["status"]["ok"], true, "{e}");
     assert_eq!(e["host"], "127.0.0.1");
-    // The phone reads this reply (`apps/mobile/test/crew_agui_contract_test.dart`); the port and the instant are random.
+    // The phone reads this reply (`apps/mobile/test/crew_agui_contract_test.dart`, `apps/desktop/src/lib/crew/agui.test.ts`); the port and the instant are random.
     let mut live = e.clone();
     live["url"] = json!("http://127.0.0.1:4781/run");
     live["status"]["at"] = json!(1_700_000_000);
-    mobile_fixture(
-        "crew_agui_engine.json",
-        &live,
-        "cargo test -p atlas-host --lib -- crew::tests::agui_inbound",
-    );
+    super::contract::check("crew_agui_engine.json", &live);
 }
 
 // The consumer's coverage rule: two interrupts are two cards, no request between them, and one resume that covers both.

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-use super::fixture::{daemon, fake_agent, hub_of, lock_agent_bin, mobile_fixture, wait_task_state};
+use super::fixture::{daemon, fake_agent, hub_of, lock_agent_bin, wait_task_state};
 use crate::HostClient;
 use crate::crew::agui::consume::{End, Stream};
 
@@ -246,7 +246,7 @@ async fn the_endpoint_is_off_by_default_and_every_request_needs_a_live_token_tha
             .is_err()
     );
     let (tok, secret) = rig.token(&["act"], &[&rig.id], true).await;
-    // The phone reads this reply (`apps/mobile/test/crew_agui_contract_test.dart`): ids, instants and the port are
+    // The phone reads this reply (`apps/mobile/test/crew_agui_contract_test.dart`, `apps/desktop/src/lib/crew/agui.test.ts`): ids, instants and the port are
     // random, so the fixture blanks them and pins the shape.
     let mut live = rig.client.call("crew_agui_get", json!({})).await.unwrap();
     live["listener"]["addr"] = json!("127.0.0.1:4780");
@@ -257,11 +257,7 @@ async fn the_endpoint_is_off_by_default_and_every_request_needs_a_live_token_tha
         t["created_at"] = json!(1_700_000_000);
         t["crewmates"] = json!(["crewmate-fixture"]);
     }
-    mobile_fixture(
-        "crew_agui_get.json",
-        &live,
-        "cargo test -p atlas-host --lib -- crew::tests::agui_outbound",
-    );
+    super::contract::check("crew_agui_get.json", &live);
     let r = post(
         &rig.addr,
         "/agui/crewmates/not-mine",

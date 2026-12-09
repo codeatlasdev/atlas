@@ -557,7 +557,7 @@ async fn a_move_to_another_group_unattaches_and_moving_back_reattaches() {
         json!({"team": t_id, "reports_to": boss, "charter": {"mission": "Own it."}})
     );
 
-    // A group with teams and no members is deleted with them, and so are their policy files.
+    // A group with teams and no members is deleted with them; their policy files stay (ids are never reused).
     client
         .call("crewmate_set_group", json!({"id": a, "group": null}))
         .await
@@ -577,8 +577,8 @@ async fn a_move_to_another_group_unattaches_and_moving_back_reattaches() {
     client.call("group_delete", json!({"id": g})).await.unwrap();
     assert!(!dir.join(format!("groups/{g}")).exists());
     assert!(
-        !dir.join(format!("crew/policy/teams/{t_id}.json")).exists(),
-        "a team's policy goes with its team"
+        dir.join(format!("crew/policy/teams/{t_id}.json")).exists(),
+        "a team's policy file stays when its team goes: ids are never reused, so it binds nobody"
     );
     client.call("shutdown", json!({})).await.ok();
 }
@@ -1346,11 +1346,15 @@ async fn a_phone_cannot_unbind_a_teams_rules_and_a_deleted_teams_file_stays() {
     );
 
     // Who asked is in the audit of every change of a place or a team.
-    let audit = client
-        .call("crew_audit", json!({"limit": 100}))
-        .await
-        .unwrap();
-    let entries = audit["entries"].as_array().unwrap();
+    let mut entries: Vec<Value> = vec![];
+    for (cmd, args) in [
+        ("crew_audit", json!({"limit": 100})),
+        ("crewmate_audit", json!({"id": a, "limit": 100})),
+        ("crewmate_audit", json!({"id": b, "limit": 100})),
+    ] {
+        let audit = client.call(cmd, args).await.unwrap();
+        entries.extend(audit["entries"].as_array().unwrap().iter().cloned());
+    }
     let by = |kind: &str, pred: &dyn Fn(&Value) -> bool| -> Vec<String> {
         entries
             .iter()
@@ -1405,8 +1409,12 @@ async fn a_place_that_cannot_be_read_holds_the_members_calls() {
     let me = store.crewmate_dir(&rig.id);
     for (n, file) in [
         me.join("org.json"),
-        me.join("group.json"),
-        rig.dir.join(format!("crew/groups/{g}/teams/{t}.json")),
+        me.join(crate::crew::store::groups::MEMBERSHIP),
+        store
+            .groups_dir()
+            .join(&g)
+            .join("teams")
+            .join(format!("{t}.json")),
     ]
     .into_iter()
     .enumerate()

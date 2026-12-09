@@ -34,7 +34,8 @@
 		"crew.org.cross_group",
 		"crew.org.self",
 		"crew.org.cycle",
-		"crew.org.too_deep"
+		"crew.org.too_deep",
+		"crew.org.policy_bound"
 	],
 	"errors": [
 		{
@@ -348,6 +349,13 @@
 			},
 			"code": "crew.org.too_deep",
 			"message": "a chain of managers is at most 8 long"
+		},
+		{
+			"args": {
+				"team": "t-9f"
+			},
+			"code": "crew.org.policy_bound",
+			"message": "team t-9f has policy rules or a budget: change this on the desktop"
 		}
 	]
 }

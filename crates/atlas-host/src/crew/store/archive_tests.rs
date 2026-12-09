@@ -1140,14 +1140,17 @@ fn unknown_keys_of_an_archive_are_not_stored() {
     )
     .unwrap();
     let again = serde_json::to_value(&org).unwrap();
-    assert_eq!(again, json!({"team": "t", "charter": {"mission": "m"}}));
+    assert_eq!(
+        again,
+        serde_json::json!({"team": "t", "charter": {"mission": "m"}})
+    );
     let team = super::org::Team::from_archive(
         br#"{"id":"t","name":"Builders","created_at":1,"lead":"c1"}"#,
     )
     .unwrap();
     assert_eq!(
         serde_json::to_value(&team).unwrap(),
-        json!({"id": "t", "name": "Builders", "created_at": 1})
+        serde_json::json!({"id": "t", "name": "Builders", "created_at": 1})
     );
 }
 

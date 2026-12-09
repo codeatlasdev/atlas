@@ -379,7 +379,7 @@ link_target_untouched() { # NAME PATH-IN-A'S-DIR TARGET
   local t
   t=$(send_task "$CM" "E2E_OK link$RANDOM")
   wait_task "$CM" "$t" failed 60
-  task_json "$CM" "$t" | jq -r .error | grep -q 'is a symbolic link' ||
+  task_json "$CM" "$t" | jq -r .error | grep 'is a symbolic link' >/dev/null ||
     fail "a link at $name did not fail the task with 'is a symbolic link': $(task_json "$CM" "$t" | jq -r .error)"
   after=$(mode_of "$target")
   [[ $before == "$after" ]] || fail "a link at $name changed $target from '$before' to '$after'"
@@ -568,7 +568,10 @@ for hp in "203.0.113.50 22" "203.0.113.50 443" "203.0.113.60 443"; do
   # shellcheck disable=SC2086
   reaches "$BUSER" $hp || fail "B lost $hp: A's egress rules reached B's chain"
 done
-srv nft list table inet atlas_crew | grep -q 'tcp dport 22 reject with tcp reset' || fail "the table has no ssh refusal"
+# The table is read whole before it is searched: `grep -q` leaves at its first match, and under pipefail the SIGPIPE that `nft`
+# then gets fails the pipeline although the line is there (the table below had it; run 48221586181).
+TABLE=$(srv nft list table inet atlas_crew)
+grep 'tcp dport 22 reject with tcp reset' >/dev/null <<<"$TABLE" || fail "the table has no ssh refusal: $TABLE"
 hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "egress_applied"}')" |
   jq -e '.entries[0] | .ssh == false and .hosts["prod.crew-e2e.test"] == ["203.0.113.60"] and .ports == [80, 443]' >/dev/null ||
   fail "the audit does not record what was applied for A: $(hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "egress_applied"}')")"
@@ -831,7 +834,7 @@ srv systemctl restart atlas-crew
 until_true 60 "hostd to answer again" hostd info
 T=$(send_task "$CM" "E2E_HANG 31340")
 wait_task "$CM" "$T" failed 30
-task_json "$CM" "$T" | jq -r .error | grep -q 'spawn helper' || fail "a task with the helper gone did not say why: $(task_json "$CM" "$T" | jq -r .error)"
+task_json "$CM" "$T" | jq -r .error | grep 'spawn helper' >/dev/null || fail "a task with the helper gone did not say why: $(task_json "$CM" "$T" | jq -r .error)"
 no_sleeper 31340 || fail "a task ran with the spawn helper gone"
 [[ -z $(srv ps -eo user:30,args | grep -E '^atlas-crew +sleep' || true) ]] || fail "something ran as the crew user"
 srv systemctl start atlas-crew-spawn.socket
@@ -849,7 +852,7 @@ tar -tzf "$WORK/export.tar.gz" | tee "$OUT/export.list"
 grep -q "^crew/$CM/crewmate.json\$" "$OUT/export.list" || fail "the archive does not hold the crewmate"
 grep -q "^crew/$CM/tasks.jsonl\$" "$OUT/export.list" || fail "the archive does not hold the task history"
 grep -q 'secrets.json' "$OUT/export.list" && fail "an export without --with-secrets holds secrets.json"
-tar -xzOf "$WORK/export.tar.gz" "crew/$CM/tasks.jsonl" | grep -q 'fake-claude done' || fail "the archived task history lacks the finished task"
+tar -xzOf "$WORK/export.tar.gz" "crew/$CM/tasks.jsonl" | grep 'fake-claude done' >/dev/null || fail "the archived task history lacks the finished task"
 
 # Uninstall holds no ssh session of the crew user: close the tunnel (the desktop's, here).
 kill "$TUNNEL_PID"

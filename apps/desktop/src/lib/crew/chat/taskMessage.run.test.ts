@@ -9,7 +9,7 @@ import { tauriMock } from "../../../../test/tauri.ts";
 // still running or parked on a card is not shown (a person reviews what settled). The real `TaskMessage`, the real
 // Rust `Task` of a finished run with a review, and the real run events of a terminal task.
 const fixture = (name) =>
-	JSON.parse(readFileSync(join(import.meta.dir, "../../../../../mobile/test/fixtures", name), "utf8"));
+	JSON.parse(readFileSync(join(import.meta.dir, "../../../../../../testdata/crew", name), "utf8"));
 const finished = fixture("crewmate_task_review.json");
 const terminal = fixture("crew_run_terminal.json");
 

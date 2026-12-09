@@ -386,6 +386,58 @@ async fn a_browser_without_its_sandbox_is_audited_and_refused_when_the_policy_re
         (json!(false), json!(true))
     );
     assert_eq!(fell[0]["crewmate_id"], "c");
+    assert_eq!(
+        (fell[0]["refused"].clone(), fell[1]["refused"].clone()),
+        (json!(false), json!(true)),
+        "only a capture the policy refused is `refused`"
+    );
+    *guard::TEST_TABLES.lock() = None;
+}
+
+/// What the real runner prints under `capture_sandbox: required` when Chromium cannot have its sandbox: every cell failed with
+/// the launch's own error, and the report still says the sandbox is off and why (the runner does not fall back).
+const NO_SANDBOX_REQUIRED_FAILED: &str = r#"
+printf '{"shots":[{"engine":"chromium","width":390,"theme":"light","error":"browserType.launch: Target page, context or browser has been closed."}],"sandbox":{"chromium":false},"sandbox_reason":{"chromium":"Chromium sandboxing failed!"}}\n'
+"#;
+
+// A runner that failed because the sandbox is required and missing is answered with the policy's message and its fix (not the
+// browser's "has been closed"), and the audit says the capture was refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_capture_under_required_gets_the_policys_message_and_an_audit_line() {
+    let _lock = TEST_LOCK.lock().await;
+    *TEST_RUNNER.lock() = None;
+    let base = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(base.path().join("crew/c")).unwrap();
+    let audit = std::sync::Arc::new(crate::crew::audit::Audit::new(base.path()));
+    let (_r, mut reach) = world(NO_SANDBOX_REQUIRED_FAILED);
+    reach.sandbox_required = true;
+    reach.audit = Some(audit);
+    let tmp = tempfile::tempdir().unwrap();
+    own_server(5173, &reach);
+    let e = run(tmp.path(), &spec_for(5173, &reach), tmp.path())
+        .await
+        .unwrap_err();
+    assert!(
+        e.contains("capture_sandbox: required")
+            && e.contains("Chromium sandboxing failed!")
+            && e.contains("kernel.apparmor_restrict_unprivileged_userns=0")
+            && !e.contains("has been closed"),
+        "{e}"
+    );
+    let log = std::fs::read_to_string(base.path().join("crew/c/audit.jsonl")).unwrap();
+    let line: Value = log
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .find(|l| l["kind"] == "capture_sandbox")
+        .expect("a capture_sandbox audit line");
+    assert_eq!(
+        (
+            line["chromium_sandbox"].clone(),
+            line["required"].clone(),
+            line["refused"].clone()
+        ),
+        (json!(false), json!(true), json!(true))
+    );
     *guard::TEST_TABLES.lock() = None;
 }
 

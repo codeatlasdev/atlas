@@ -7,7 +7,7 @@ import { AutomationForm } from "./automationForm.svelte.ts";
 // hostd's real serializer wrote this file (crates/atlas-host/src/crew/tests/start_gate.rs, UPDATE_FIXTURES=1):
 // the triggers of a crewmate as `crewmate_list` sends them, each with the limits it can carry.
 const fixture = JSON.parse(
-	readFileSync(join(import.meta.dir, "../../../../../mobile/test/fixtures/trigger_limits.json"), "utf8"),
+	readFileSync(join(import.meta.dir, "../../../../../../testdata/crew/trigger_limits.json"), "utf8"),
 );
 
 // Incident guarded: `crewmate_triggers_set` replaces the whole automation, so an editor that rebuilds the trigger

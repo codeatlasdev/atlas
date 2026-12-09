@@ -10,6 +10,7 @@
 	import PairQr from "#lib/components/PairQr.svelte";
 	import BrowsersRow from "#lib/crew/settings/BrowsersRow.svelte";
 	import TelegramRow from "#lib/crew/settings/TelegramRow.svelte";
+	import DigestRow from "#lib/crew/settings/DigestRow.svelte";
 	import VoiceRows from "#lib/crew/settings/VoiceRows.svelte";
 	import { DICTATION_STROKE } from "#lib/crew/voice/key.ts";
 	import { dictationKey, setMode } from "#lib/crew/voice/mode.svelte.ts";
@@ -322,6 +323,7 @@
 			</Row>
 			<BrowsersRow hostKey={h.key} />
 			<TelegramRow hostKey={h.key} />
+			<DigestRow hostKey={h.key} />
 			<VoiceRows hostKey={h.key} />
 		{/if}
 

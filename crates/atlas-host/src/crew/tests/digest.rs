@@ -796,3 +796,104 @@ async fn a_tasks_usage_is_every_turn_each_record_names_its_task_and_a_wait_on_a_
     assert_eq!(records.len(), 2, "{usage}");
     assert!(records.iter().all(|u| u["task_id"] == task.as_str()), "{usage}");
 }
+
+// ── the payloads the clients read, made by the real builder ──────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread")]
+async fn digest_fixtures_are_real_payloads() {
+    use super::github_fake::FakeGithub;
+    use super::mobile_payloads::fixture;
+    let _bin = lock_agent_bin().await;
+    let r = Rig::new().await;
+    let ana = r.crewmate("Ana").await;
+    let bia = r.crewmate("Bia").await;
+    // Ana: an engine that reports usage; a merged pull request; a failed task that answered an issue.
+    let mut done = ended(TaskState::Done, Some(T0 + 100), T0 + 700, "trigger");
+    done.id = "task-done".into();
+    done.waited_s = Some(120);
+    done.review = Some(Review {
+        pr_url: Some("https://github.com/acme/web/pull/812".into()),
+        files_total: 4,
+        additions: 120,
+        deletions: 30,
+        gate: Some(ReviewGate::run("bun run check".into(), Some(0), T0 + 600, false)),
+        ..Default::default()
+    });
+    r.put(&ana, done);
+    let mut failed = ended(TaskState::Failed, Some(T0 + 800), T0 + 900, "trigger");
+    failed.id = "task-failed".into();
+    failed.error = Some("agent exited (code 1)".into());
+    failed.origin = Some(
+        serde_json::from_value::<GithubOrigin>(json!({"repo": "acme/web", "kind": "mention", "number": 7})).unwrap(),
+    );
+    r.put(&ana, failed);
+    let mut quiet = ended(TaskState::Done, Some(T0 + 1000), T0 + 1010, "trigger");
+    quiet.id = "task-quiet".into();
+    quiet.outcome = Some(Outcome::Quiet);
+    r.put(&ana, quiet);
+    r.hub
+        .crew
+        .store
+        .append_usage_of_task(&ana, "claude", T0 + 650, "task-done", &usage_record(1200, 340, Some(0.0123)))
+        .unwrap();
+    // Bia runs her agent in a terminal (no usage) and her approval file lost its oldest lines.
+    let mut b = ended(TaskState::Done, Some(T0 + 50), T0 + 300, "desktop");
+    b.id = "task-bia".into();
+    r.put(&bia, b);
+    let approvals = r.hub.crew.store.crewmate_dir(&bia).join("approvals.jsonl");
+    std::fs::write(
+        approvals,
+        [
+            json!({"event": "cut", "at": T0 + 4 * HOUR}).to_string(),
+            json!({"event": "decided", "id": "q1", "task": "task-bia", "tool": "Bash", "action_hash": "h",
+                   "created_at": T0 + 5 * HOUR, "expires_at": T0 + 6 * HOUR, "decided_at": T0 + 5 * HOUR + 30,
+                   "decided_by": {"kind": "person", "id": "owner", "device": "desktop"}, "decision": "allow"})
+            .to_string(),
+        ]
+        .join("\n")
+            + "\n",
+    )
+    .unwrap();
+
+    let api = Arc::new(FakeGithub::new("bot"));
+    api.app.lock().insert(
+        "acme/web/pulls/812".into(),
+        Ok(json!({"state": "closed", "merged_at": "2026-03-02T15:00:00Z"})),
+    );
+    let dyn_api: Arc<dyn GithubApi> = api.clone();
+    *TEST_GITHUB_API.lock() = Some(dyn_api);
+    let norm = |v: Value| -> Value {
+        let s = v.to_string().replace(&ana, "crewmate-fixture-a").replace(&bia, "crewmate-fixture-b");
+        serde_json::from_str(&s).unwrap()
+    };
+    let full = r
+        .client
+        .call("crew_value", json!({"since": SINCE, "until": UNTIL, "lookup": true}))
+        .await
+        .unwrap();
+    let bia_only = r
+        .client
+        .call(
+            "crew_value",
+            json!({"since": SINCE, "until": UNTIL, "scope": "crewmate", "id": bia, "lookup": true}),
+        )
+        .await
+        .unwrap();
+    *TEST_GITHUB_API.lock() = None;
+    assert_eq!(full["work"]["prs_opened"][0]["state"], "merged", "{full}");
+    assert_eq!(full["basis"]["approvals"]["partial"], true);
+    assert!(bia_only.get("spend").is_none());
+    fixture("crew_value.json", &norm(full));
+    fixture("crew_value_terminal.json", &norm(bia_only));
+
+    // The configuration and one digest that was made.
+    r.digests(daily()).await;
+    fixture("crew_digest_get.json", &norm(r.client.call("crew_digest_get", json!({})).await.unwrap()));
+    r.set_clock(NEXT_MORNING);
+    digest::job::tick(&r.hub, NEXT_MORNING);
+    let dir = r.hub.dir.clone();
+    wait_for("the digest", move || (!Files::at(&dir).history(1, None).is_empty()).then_some(())).await;
+    let list = r.client.call("crew_digest_list", json!({})).await.unwrap();
+    assert_eq!(list["entries"][0]["sent"], true, "{list}");
+    fixture("crew_digest_list.json", &norm(list));
+}

@@ -81,14 +81,17 @@ pub(crate) fn get(hub: &Hub, origin: &str) -> Result<Value, Failure> {
 }
 
 fn config_view(hub: &Hub) -> Value {
-    let files = Files::at(&hub.dir);
+    view(&Files::at(&hub.dir), notify::now())
+}
+
+/// The configuration of `files` as `crew_digest_get` replies, at `now`.
+pub(crate) fn view(files: &Files, now: u64) -> Value {
     let (config, error) = match files.read() {
         Read::Ok(c) => (c, None),
         Read::Missing => (Config::default(), None),
         Read::Unusable(e) => (Config::default(), Some(e)),
     };
     let state = files.state();
-    let now = notify::now();
     let digests: Vec<Value> = config
         .digests
         .iter()

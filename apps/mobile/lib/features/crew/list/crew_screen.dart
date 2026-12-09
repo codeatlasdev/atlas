@@ -30,6 +30,7 @@ import 'package:atlas_mobile/features/crew/list/crew_skeleton.dart';
 import 'package:atlas_mobile/features/crew/list/crew_deck.dart';
 import 'package:atlas_mobile/features/crew/list/crew_group_header.dart';
 import 'package:atlas_mobile/features/crew/list/crewmate_row.dart';
+import 'package:atlas_mobile/features/crew/digest/digests_screen.dart';
 import 'package:atlas_mobile/features/crew/list/needs_you_card.dart';
 import 'package:atlas_mobile/features/crew/run/crew_run_strip.dart';
 import 'package:atlas_mobile/features/crew/list/pause_card.dart';
@@ -666,13 +667,19 @@ class _CrewOpsMenu extends StatelessWidget {
       icon: Icon(Icons.tune_rounded, size: 20, color: c.muted),
       onSelected: (v) => pushScreen<void>(
         context,
-        v == 'settings'
-            ? CrewSettingsScreen(device: device)
-            : CrewAuditScreen(device: device, title: serverName),
+        switch (v) {
+          'settings' => CrewSettingsScreen(device: device),
+          'digests' => DigestsScreen(device: device),
+          _ => CrewAuditScreen(device: device, title: serverName),
+        },
       ),
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'settings', child: Text('Crew settings')),
-        PopupMenuItem(value: 'audit', child: Text('Crew audit')),
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: 'settings', child: Text('Crew settings')),
+        const PopupMenuItem(value: 'audit', child: Text('Crew audit')),
+        PopupMenuItem(
+          value: 'digests',
+          child: Text(context.l10n.mobile_crew_digest_menu),
+        ),
       ],
     );
   }

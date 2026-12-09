@@ -14,7 +14,7 @@ use super::fixture::{
 };
 
 /// Compare `live` with `apps/mobile/test/fixtures/<name>`; `UPDATE_FIXTURES=1` rewrites the file first.
-fn fixture(name: &str, live: &Value) {
+pub(super) fn fixture(name: &str, live: &Value) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../apps/mobile/test/fixtures")
         .join(name);

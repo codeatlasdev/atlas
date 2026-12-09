@@ -537,18 +537,37 @@ until_true 30 "the egress unit to load the atlas_crew table again after nftables
 echo "firewall: a restart and a reload of nftables reloaded the table"
 
 # (11) #693: egress per crewmate. Before, every crewmate had TCP 22, 80 and 443 to any public address, and the rules were the same
-# for all. Two addresses that are public to the rules (TEST-NET-3: not in the private ranges the chains drop) are given to
-# the server's own loopback interface, so this one machine is "the internet": sshd answers on :22 of both, a listener on :443
-# of both; `prod.crew-e2e.test` is the second one's name (the provisioning service resolves it, through /etc/hosts).
+# for all. Two addresses that are public to the rules (TEST-NET-3: not in the private ranges the chains drop) are given to a
+# second network namespace behind a veth pair (`pub`), with a route to each from the server: they are reachable and they are NOT
+# the server's own addresses, so a capture or a CONNECT of them is judged by the crewmate's egress rules, not refused as "this
+# server's" (on `lo` they were local, and every refusal below would have had that other reason). A listener on :22 and :443 of
+# both runs inside the namespace; `prod.crew-e2e.test` is the second one's name (the provisioning service resolves it, through
+# /etc/hosts).
 BUSER=atlas-cm-$SLUGB
 # The capture runtime's stand-in runner (below, step 12 and the egress checks of the proxy): the runtime directory is the crew
 # user's and readable by all, where the helper runs `node <dir>/runner.mjs` as a crewmate.
 srv install -d -m 0755 -o atlas-crew -g atlas-crew /usr/local/lib/atlas-crew/capture
 docker exec -i "$NAME" sh -c 'cat > /usr/local/lib/atlas-crew/capture/runner.mjs && chown atlas-crew:atlas-crew /usr/local/lib/atlas-crew/capture/runner.mjs && chmod 0644 /usr/local/lib/atlas-crew/capture/runner.mjs' <scripts/crew-e2e/fake-runner.mjs
-srv ip addr add 203.0.113.50/32 dev lo
-srv ip addr add 203.0.113.60/32 dev lo
+srv ip netns add pub
+srv ip link add vpub0 type veth peer name vpub1
+srv ip link set vpub1 netns pub
+srv ip addr add 198.51.100.1/30 dev vpub0
+srv ip link set vpub0 up
+srv ip netns exec pub ip addr add 198.51.100.2/30 dev vpub1
+srv ip netns exec pub ip addr add 203.0.113.50/32 dev lo
+srv ip netns exec pub ip addr add 203.0.113.60/32 dev lo
+srv ip netns exec pub ip link set vpub1 up
+srv ip netns exec pub ip link set lo up
+srv ip netns exec pub ip route add default via 198.51.100.1
+srv ip route add 203.0.113.50/32 via 198.51.100.2
+srv ip route add 203.0.113.60/32 via 198.51.100.2
 srv_sh "echo '203.0.113.60 prod.crew-e2e.test' >> /etc/hosts"
-docker exec -d "$NAME" node -e "require('net').createServer(c=>c.end('ok')).listen(443,'0.0.0.0')"
+for port in 22 443; do
+  docker exec -d "$NAME" ip netns exec pub node -e "require('net').createServer(c=>c.end('ok')).listen($port,'0.0.0.0')"
+done
+# Not the server's own: a bind to either address fails here, which is what the capture proxy's "is this address mine" test does.
+! srv node -e "require('net').createServer().listen(0,'203.0.113.50').on('listening',()=>process.exit(0)).on('error',()=>process.exit(1))" ||
+  fail "control: 203.0.113.50 is an address of the server itself, so the egress reasons below would be masked"
 reaches() { as_user "$1" timeout 5 bash -c "exec 3<>/dev/tcp/$2/$3" 2>/dev/null; }
 until_true 15 "the stand-in for a public https server" reaches "$BUSER" 203.0.113.60 443
 for u in "$CMUSER" "$BUSER"; do
@@ -582,18 +601,24 @@ T=$(send_task "$CM" "E2E_CAPTURE_DENIED")
 wait_task "$CM" "$T" "done" 90
 DENIED=$(task_json "$CM" "$T" | jq -r '.reply // .result')
 echo "A's captures of denied destinations: $DENIED"
-[[ $DENIED == *"host=["*"denied by this crewmate's egress rules"*"ssh=["*"ssh is denied"* ]] ||
+[[ $DENIED == *"host=["*"denied by this crewmate's egress rules"*"ssh=["*"ssh is denied"* && $DENIED != *"this server's"* ]] ||
   fail "a capture of the host A's policy denies, or of port 22, was not refused: $DENIED"
 srv rm -f "$DIRA/work/e2e-capture-hold" "$DIRA/work/e2e-capture-go"
 T=$(send_task "$CM" "E2E_CAPTURE_HOLD $CMB")
 until_true 60 "A's runner to be waiting with its proxy open" srv test -s "$DIRA/work/e2e-capture-hold"
 PX=$(srv cat "$DIRA/work/e2e-capture-hold")
-via_proxy() { # via_proxy USER REQUEST-LINE: the first line the capture proxy answers (A's own proxy, on port $PX)
-  as_user "$1" timeout 10 bash -c 'exec 3<>/dev/tcp/127.0.0.1/'"$PX"'; printf "%s\r\nHost: x\r\n\r\n" "$0" >&3; head -n1 <&3' "$2" | tr -d '\r' || true
+via_proxy() { # via_proxy USER REQUEST-LINE: what the capture proxy answers on A's own port $PX: the status line and, for a refusal, the reason
+  as_user "$1" timeout 10 bash -c 'exec 3<>/dev/tcp/127.0.0.1/'"$PX"'; printf "%s\r\nHost: x\r\n\r\n" "$0" >&3; timeout 3 head -c 2048 <&3' "$2" | tr -d '\r' || true
 }
-[[ $(via_proxy "$CMUSER" "CONNECT 203.0.113.50:22 HTTP/1.1") == "HTTP/1.1 403 Forbidden" ]] || fail "A reached TCP 22 through its own capture proxy (CONNECT) with ssh denied"
-[[ $(via_proxy "$CMUSER" "CONNECT 203.0.113.60:443 HTTP/1.1") == "HTTP/1.1 403 Forbidden" ]] || fail "A reached the host its policy denies through its own capture proxy"
-[[ $(via_proxy "$CMUSER" "CONNECT 203.0.113.50:443 HTTP/1.1") == "HTTP/1.1 200 Connection Established" ]] || fail "control: A cannot reach an allowed host through its capture proxy, so the refusals above prove nothing"
+R=$(via_proxy "$CMUSER" "CONNECT 203.0.113.50:22 HTTP/1.1")
+[[ $R == "HTTP/1.1 403 Forbidden"* && $R == *"ssh is denied for this crewmate"* && $R != *"this server's"* ]] ||
+  fail "A reached TCP 22 through its own capture proxy (CONNECT) with ssh denied, or was refused for another reason: $R"
+R=$(via_proxy "$CMUSER" "CONNECT 203.0.113.60:443 HTTP/1.1")
+[[ $R == "HTTP/1.1 403 Forbidden"* && $R == *"denied by this crewmate's egress rules"* && $R != *"this server's"* ]] ||
+  fail "A reached the host its policy denies through its own capture proxy, or was refused for another reason: $R"
+R=$(via_proxy "$CMUSER" "CONNECT 203.0.113.50:443 HTTP/1.1")
+[[ $R == "HTTP/1.1 200 Connection Established"* ]] ||
+  fail "control: A cannot reach an allowed host through its capture proxy, so the refusals above prove nothing: $R"
 # F2: hostd holds the proxy ports for good: no crewmate can bind one (a channel between crewmates, or every capture stopped).
 for u in "$CMUSER" "$BUSER"; do
   for port in 47640 47655 47671; do

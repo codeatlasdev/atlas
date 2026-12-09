@@ -1462,3 +1462,49 @@ fn a_slow_reap_does_not_hold_the_pools_lock() {
     release_tx.send(()).unwrap();
     recovering.join().unwrap();
 }
+
+// The reason a refusal gives is the right one. An address that is not the server's own is judged by the crewmate's egress rules
+// and by nothing that could mask them (a listener of someone else's on that very address and port in the table does not turn
+// "ssh is denied" into "this server's"); one that IS the server's own is judged by the listeners and never by egress. The e2e
+// once put its "public" hosts on `lo`, so every refusal it saw was the second kind, and it proved nothing about the first.
+#[test]
+fn a_public_address_is_refused_for_the_egress_reason_and_a_local_one_for_the_listener() {
+    let ip: IpAddr = "203.0.113.50".parse().unwrap();
+    let other_listens = tcp(&[("203.0.113.50", 22, OTHER)]);
+    let no_ssh = egress_of(false, &[], &[80, 443]);
+    let e = judge("203.0.113.50", ip, 22, ME, &other_listens, false, &no_ssh).unwrap_err();
+    assert!(e.contains("ssh is denied for this crewmate"), "{e}");
+    assert!(!e.contains("this server's"), "{e}");
+    let denied = egress_of(
+        true,
+        &[("prod.example.com", &["203.0.113.50"])],
+        &[80, 443, 22],
+    );
+    let e = judge("203.0.113.50", ip, 443, ME, &other_listens, false, &denied).unwrap_err();
+    assert!(e.contains("denied by this crewmate's egress rules"), "{e}");
+    assert!(!e.contains("this server's"), "{e}");
+    // The same address as the server's own: the listener decides, egress is not asked.
+    let e = judge(
+        "203.0.113.50",
+        ip,
+        22,
+        ME,
+        &other_listens,
+        true,
+        &open_egress(),
+    )
+    .unwrap_err();
+    assert!(e.contains("this server's"), "{e}");
+    assert_eq!(
+        judge(
+            "203.0.113.50",
+            ip,
+            22,
+            ME,
+            &tcp(&[("203.0.113.50", 22, ME)]),
+            true,
+            &no_ssh
+        ),
+        Ok(())
+    );
+}

@@ -144,7 +144,13 @@ pub(super) async fn run(
             audit.record(
                 Some(&reach.crewmate),
                 "capture_sandbox",
-                json!({"chromium_sandbox": false, "reason": reason, "required": reach.sandbox_required}),
+                json!({
+                    "chromium_sandbox": false,
+                    "reason": reason,
+                    "required": reach.sandbox_required,
+                    // The capture was refused for it (the policy requires the sandbox), not run without.
+                    "refused": reach.sandbox_required,
+                }),
             );
         }
         if reach.sandbox_required {

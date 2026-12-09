@@ -3,7 +3,7 @@ import "../../../../test/setup.ts";
 import { describe, expect, test } from "bun:test";
 import { b64bytes } from "#lib/b64.ts";
 import { CHUNK } from "#lib/crew/attachments.ts";
-import fixture from "../../__fixtures__/crew-voice.json" with { type: "json" };
+import fixture from "../../../../../../testdata/crew/crew_voice.json" with { type: "json" };
 import { parseVoiceStatus } from "./wire.ts";
 
 // The dictation session against fakes of everything outside it: a microphone that holds a WAV, a crew server that

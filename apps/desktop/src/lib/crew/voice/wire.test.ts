@@ -1,7 +1,7 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import "../../../../test/setup.ts";
 import { beforeAll, describe, expect, test } from "bun:test";
-import fixture from "../../__fixtures__/crew-voice.json" with { type: "json" };
+import fixture from "../../../../../../testdata/crew/crew_voice.json" with { type: "json" };
 import { hostRejection, hostText, loadHostMessages } from "#lib/hostText.ts";
 import { render } from "#lib/hostMessages.ts";
 import { errText } from "#lib/api.ts";

@@ -23,27 +23,9 @@ fn crewmate_task_summarized_fixture_is_real_payload() {
             .to_string(),
     );
     task.summarized = true;
-    let json = serde_json::to_string_pretty(&task).expect("serialize task");
-    let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/crewmate_task_summarized.json");
-    if std::env::var("UPDATE_FIXTURES").is_ok() {
-        std::fs::create_dir_all(fixture_path.parent().unwrap()).ok();
-        std::fs::write(&fixture_path, &json).expect("write fixture");
-        return;
-    }
-    if !fixture_path.exists() {
-        panic!(
-            "fixture missing — run \
-             UPDATE_FIXTURES=1 cargo test -p atlas-host crewmate_task_summarized_fixture_is_real_payload \
-             to generate it"
-        );
-    }
-    let stored = std::fs::read_to_string(&fixture_path).expect("read fixture");
-    let stored_v: serde_json::Value = serde_json::from_str(&stored).expect("parse stored");
-    let live_v: serde_json::Value = serde_json::from_str(&json).expect("parse live");
-    assert_eq!(
-        stored_v, live_v,
-        "fixture out of date — run UPDATE_FIXTURES=1 ..."
+    super::contract::check(
+        "crewmate_task_summarized.json",
+        &serde_json::to_value(&task).expect("serialize task"),
     );
 }
 
@@ -66,23 +48,7 @@ fn crewmate_task_event_fixture_is_real_payload() {
     assert_eq!(live["task"]["id"], "task-event-1");
     assert!(live.get("crewmate").is_none() && live.get("bot").is_none());
 
-    let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/crewmate_task_event.json");
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(
-            &fixture_path,
-            serde_json::to_string_pretty(&live).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&fixture_path).expect(
-        "fixture missing — run: UPDATE_FIXTURES=1 cargo test -p atlas-host crewmate_task_event_fixture_is_real_payload",
-    ))
-    .unwrap();
-    assert_eq!(
-        stored, live,
-        "crewmate_task_event.json changed: rerun with UPDATE_FIXTURES=1"
-    );
+    super::contract::check("crewmate_task_event.json", &live);
 
     // A push without a task (a task was queued by a trigger, telegram or the scheduler) is just the id.
     let bare: Value = serde_json::from_str(&events::task("crewmate-working", None)).unwrap();
@@ -156,23 +122,7 @@ fn github_origin_fixture_is_real_payload() {
         json!(["owner", "member"])
     );
 
-    let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/github_origin.json");
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(
-            &fixture_path,
-            serde_json::to_string_pretty(&live).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&fixture_path).expect(
-        "fixture missing — run: UPDATE_FIXTURES=1 cargo test -p atlas-host github_origin_fixture_is_real_payload",
-    ))
-    .unwrap();
-    assert_eq!(
-        stored, live,
-        "github_origin.json changed: rerun with UPDATE_FIXTURES=1"
-    );
+    super::contract::check("github_origin.json", &live);
 }
 
 // #199: a task a hostd restart interrupted goes back to the queue marked `resumed` with its `restarts`
@@ -191,25 +141,9 @@ fn crewmate_task_resumed_fixture_is_real_payload() {
         step.ts = 1700000010; // the recovery stamps the clock; a fixture must not move
     }
     assert!(task.resumed && task.restarts == 1, "{task:?}");
-    let json = serde_json::to_string_pretty(&task).expect("serialize task");
-    let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/crewmate_task_resumed.json");
-    if std::env::var("UPDATE_FIXTURES").is_ok() {
-        std::fs::create_dir_all(fixture_path.parent().unwrap()).ok();
-        std::fs::write(&fixture_path, &json).expect("write fixture");
-        return;
-    }
-    let stored = std::fs::read_to_string(&fixture_path).unwrap_or_else(|_| {
-        panic!(
-            "fixture missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host \
-             crewmate_task_resumed_fixture_is_real_payload to generate it"
-        )
-    });
-    let stored_v: Value = serde_json::from_str(&stored).expect("parse stored");
-    let live_v: Value = serde_json::from_str(&json).expect("parse live");
-    assert_eq!(
-        stored_v, live_v,
-        "fixture out of date: run UPDATE_FIXTURES=1 ..."
+    super::contract::check(
+        "crewmate_task_resumed.json",
+        &serde_json::to_value(&task).expect("serialize task"),
     );
 }
 
@@ -264,28 +198,7 @@ fn crewmate_task_attachments_fixtures_are_real_payloads() {
         "a task carries records, never bytes"
     );
 
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let paths = [
-        root.join("apps/mobile/test/fixtures/crewmate_task_attachments.json"),
-        root.join("apps/desktop/src/__fixtures__/crewmate_task_attachments.json"),
-    ];
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        for p in &paths {
-            std::fs::write(p, serde_json::to_string_pretty(&live).unwrap() + "\n").unwrap();
-        }
-    }
-    for p in &paths {
-        let stored: Value = serde_json::from_str(&std::fs::read_to_string(p).expect(
-            "fixture missing — run: UPDATE_FIXTURES=1 cargo test -p atlas-host crewmate_task_attachments_fixtures_are_real_payloads",
-        ))
-        .unwrap();
-        assert_eq!(
-            stored,
-            live,
-            "{} changed: rerun with UPDATE_FIXTURES=1",
-            p.display()
-        );
-    }
+    super::contract::check("crewmate_task_attachments.json", &live);
 }
 
 // #210/#212: a `ui` task parked on `prove_ui` with the agent's one capture and the owner's own image, the
@@ -338,26 +251,37 @@ fn crewmate_task_prove_ui_fixtures_are_real_payloads() {
         "an owner's image carries no source"
     );
 
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let paths = [
-        root.join("apps/mobile/test/fixtures/crewmate_task_prove_ui.json"),
-        root.join("apps/desktop/src/__fixtures__/crewmate_task_prove_ui.json"),
+    super::contract::check("crewmate_task_prove_ui.json", &live);
+}
+
+// The words hostd sends that a client keeps a message for: every `TaskState` and what a queued task waits for. The
+// desktop's tests read this file instead of the Rust source, so a new variant without a message fails there.
+#[test]
+fn task_words_fixture_is_real_payload() {
+    let states = [
+        TaskState::Queued,
+        TaskState::Running,
+        TaskState::Done,
+        TaskState::Failed,
+        TaskState::Cancelled,
+        TaskState::WaitingAction,
     ];
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        for p in &paths {
-            std::fs::write(p, serde_json::to_string_pretty(&live).unwrap() + "\n").unwrap();
+    // A variant added to the enum fails to compile here until it is in the list above.
+    for s in states {
+        match s {
+            TaskState::Queued
+            | TaskState::Running
+            | TaskState::Done
+            | TaskState::Failed
+            | TaskState::Cancelled
+            | TaskState::WaitingAction => {}
         }
     }
-    for p in &paths {
-        let stored: Value = serde_json::from_str(&std::fs::read_to_string(p).expect(
-            "fixture missing — run: UPDATE_FIXTURES=1 cargo test -p atlas-host crewmate_task_prove_ui_fixtures_are_real_payloads",
-        ))
-        .unwrap();
-        assert_eq!(
-            stored,
-            live,
-            "{} changed: rerun with UPDATE_FIXTURES=1",
-            p.display()
-        );
-    }
+    super::contract::check(
+        "crew_task_words.json",
+        &json!({
+            "task_states": states,
+            "waiting_for": { "server_busy": crate::crew::runner::SERVER_BUSY },
+        }),
+    );
 }

@@ -9,7 +9,7 @@ import { applyRun, applySince, hasRunEvents, parseRunLine, RUN_EVENTS_CAP, toolR
 import { ageMs, parseAttention, parseAttentionPush } from "./attention.ts";
 
 const fixture = (name) =>
-	JSON.parse(readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures", name), "utf8"));
+	JSON.parse(readFileSync(join(import.meta.dir, "../../../../../testdata/crew", name), "utf8"));
 const headless = fixture("crew_run_headless.json");
 const terminal = fixture("crew_run_terminal.json");
 const approval = fixture("crew_run_approval.json");

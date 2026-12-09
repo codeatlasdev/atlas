@@ -138,6 +138,76 @@ void main() {
     await settle(t);
   });
 
+  testWidgets(
+    'editing a record from untrusted content warns that it marks it trusted',
+    (t) async {
+      final rec = await open(t);
+      final stranger = list.records.firstWhere((r) => r.taintSource != null);
+      await t.tap(find.byKey(Key('knowledge-edit-${stranger.id}')));
+      await settle(t);
+      expect(
+        find.byKey(const Key('knowledge-edit-tainted-warning')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('marks it trusted'), findsOneWidget);
+      await t.enterText(
+        find.byKey(const Key('knowledge-edit-field')),
+        'my own words',
+      );
+      await t.tap(find.text('Edit and trust'));
+      await settle(t);
+      final sent = [
+        for (final m in rec.sent)
+          if (m['cmd'] == 'knowledge_update') m['args'],
+      ];
+      expect(sent, [
+        {'id': stranger.id, 'text': 'my own words'},
+      ]);
+      await t.pumpWidget(const SizedBox());
+      await settle(t);
+    },
+  );
+
+  testWidgets('a record from a clean task is edited with no warning', (
+    t,
+  ) async {
+    await open(t);
+    final clean = list.records.firstWhere(
+      (r) => r.taintSource == null && r.status == KnowledgeStatus.pending,
+    );
+    await t.tap(find.byKey(Key('knowledge-edit-${clean.id}')));
+    await settle(t);
+    expect(
+      find.byKey(const Key('knowledge-edit-tainted-warning')),
+      findsNothing,
+    );
+    expect(find.text('Save'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await settle(t);
+  });
+
+  test(
+    'why hostd set a record back to pending is read, only for a pending one',
+    () {
+      KnowledgeRecord? read(String status, String reason) =>
+          KnowledgeList.parse({
+            'records': [
+              {
+                'id': 'a',
+                'scope': 'crew',
+                'text': 't',
+                'status': status,
+                'decided': {'reason': reason},
+              },
+            ],
+          })!.records.firstOrNull;
+      expect(read('pending', 'writer_deleted')!.resetReason, 'writer_deleted');
+      expect(read('pending', 'writer_moved')!.resetReason, 'writer_moved');
+      expect(read('active', 'writer_moved')!.resetReason, isNull);
+      expect(read('pending', 'whatever')!.resetReason, isNull);
+    },
+  );
+
   testWidgets('a decision is one command naming the record and the action', (
     t,
   ) async {

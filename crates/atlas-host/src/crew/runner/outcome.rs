@@ -177,6 +177,12 @@ pub(super) fn audit_task(hub: &Hub, crewmate_id: &str, kind: &str, task: &Task) 
         _ => f["prompt"] = serde_json::json!(task.prompt),
     }
     hub.crew.audit.record(Some(crewmate_id), kind, f);
+    // A task a stranger's text led to marks its crewmate's writes; the mark goes once its processes are ended.
+    match kind {
+        "task_started" => crate::crew::knowledge::taint::task_started(hub, crewmate_id, task),
+        "task_finished" => crate::crew::knowledge::taint::task_ended(hub, crewmate_id, &task.id),
+        _ => {}
+    }
     // The memory a task changes is traced to it: compared with what hostd last saw, at its start and its end.
     match kind {
         "task_started" => hub.crew.audit.memory_baseline(crewmate_id),

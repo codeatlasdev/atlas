@@ -17,6 +17,14 @@ use crate::crew::{events, now_s};
 use crate::protocol::{Failure, HostCmd, invalid_argument};
 use crate::server::Hub;
 
+/// Records of a scope that crewmates read: active and not past their date.
+fn active_live(records: &[Record], now: u64) -> usize {
+    records
+        .iter()
+        .filter(|r| r.live(now) && r.status == Status::Active)
+        .count()
+}
+
 /// A record as the owner reads it: its text with the writer's secrets replaced as of now (one set after the record was
 /// written is covered), like every other reader's.
 fn view(hub: &Hub, r: &Record, now: u64) -> Value {
@@ -213,7 +221,8 @@ fn add(
         {
             return Ok::<_, Failure>((r.clone(), false));
         }
-        if here.iter().filter(|r| r.live(now)).count() >= MAX_LIVE {
+        // What crewmates read counts; a record waiting for a decision does not, so writers cannot crowd the owner out.
+        if active_live(&here, now) >= MAX_LIVE {
             return Err(full(&key).into());
         }
         let rec = Record {
@@ -372,6 +381,10 @@ fn decide(hub: &Hub, id: &str, action: &str, actor: &Actor) -> Result<Value, Fai
                 }
             },
         );
+        // What crewmates read is capped per scope: a decision that would go past it is the owner's to make room for.
+        if to == Status::Active && active_live(&tx.read(&scope), now) >= MAX_LIVE {
+            return Err(full(&rec.scope).into());
+        }
         rec.status = to;
         rec.decided = Some(Decided {
             by: actor.clone(),

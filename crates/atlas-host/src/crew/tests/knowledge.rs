@@ -9,9 +9,11 @@ use std::time::Duration;
 use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
-use super::fixture::{daemon, fake_agent, lock_agent_bin, wait_task_state};
+use super::fixture::{daemon, fake_agent, hub_of, lock_agent_bin, wait_task_state};
 use crate::HostClient;
 use crate::crew::store::{CrewStore, ProjectRef, Taint, Task, TaskState};
+use crate::server::Hub;
+use std::sync::Arc;
 
 const HANG: Duration = atlas_core::scaling::HANG;
 const REPO_A: &str = "https://github.com/acme/api";
@@ -32,6 +34,7 @@ struct Rig {
     dir: PathBuf,
     out: PathBuf,
     client: HostClient,
+    hub: Arc<Hub>,
 }
 
 impl Rig {
@@ -45,13 +48,66 @@ impl Rig {
         let engine = fake_agent(tmp.path(), "engine", &script);
         crate::crew::engine::set_test_engine_bin(Some(&engine.to_string_lossy()));
         let client = daemon(&dir).await;
+        let hub = hub_of(&dir).await;
+        // A helper that cannot end a user's processes, until a test says it can.
+        crate::crew::knowledge::taint::TEST_REAP.set(Some(false));
         Self {
             _bin: bin,
             _tmp: tmp,
             dir,
             out,
             client,
+            hub,
         }
+    }
+
+    /// A task queued the way a trigger queues it: stored, then enqueued, so the runner runs it for real.
+    fn queue(&self, id: &str, task: Task) -> String {
+        self.hub.crew.store.append_task(id, &task).unwrap();
+        let crewmate = self.hub.crew.store.load_crewmate(id).unwrap();
+        crate::crew::runner::enqueue(&self.hub, &self.hub.crew.store, &crewmate, task.clone());
+        task.id
+    }
+
+    /// A task a stranger's text started, run for real; waits until it is over.
+    async fn run_tainted(&self, id: &str) {
+        let mut t = Task::new("trigger", "from a webhook");
+        t.started_by = Some(crate::crew::policy::Origin::Stranger);
+        t.no_auto = true;
+        t.run.taint = Some(Taint::no_auto("github"));
+        let task = self.queue(id, t);
+        wait_task_state(&self.client, id, &task, "done", HANG).await;
+    }
+
+    /// An ordinary task of the owner, run for real; waits until it is over.
+    async fn run_clean(&self, id: &str) {
+        let task = self.send(id, "ordinary work").await;
+        wait_task_state(&self.client, id, &task, "done", HANG).await;
+    }
+
+    async fn send(&self, id: &str, text: &str) -> String {
+        self.client
+            .call(
+                "crewmate_task",
+                json!({"id": id, "prompt": text, "source": "test"}),
+            )
+            .await
+            .unwrap()["task"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    /// Mark a stored task over, as the runner leaves it.
+    fn over(&self, id: &str, task: &str) {
+        self.hub
+            .crew
+            .store
+            .update_task(id, task, |t| {
+                t.state = TaskState::Done;
+                Ok(())
+            })
+            .unwrap();
     }
 
     async fn crewmate(&self, name: &str, group: Option<&str>) -> String {
@@ -234,6 +290,7 @@ impl Rig {
 
 impl Drop for Rig {
     fn drop(&mut self) {
+        crate::crew::knowledge::taint::TEST_REAP.set(None);
         crate::crew::engine::set_test_engine_bin(None);
     }
 }
@@ -1015,6 +1072,322 @@ async fn the_text_cap_counts_bytes_not_characters() {
         code_of(&e),
         "hostd.invalid_argument",
         "the owner's cap is the same"
+    );
+}
+
+// ── review of #959: F1 (a leftover process of a tainted task), F2 (a flooded scope), F3 (a probe through duplicates),
+// F4 (secrets after the writer is gone) ─────────────────────────────────────────
+
+// F1: every task of a crewmate runs under one token and one Linux user, and the pane key is the caller's own word. A
+// process a tainted task left behind can therefore post with the pane key of a clean running task. So a crewmate that
+// ran a task a stranger's text started is marked: every write it makes is tainted, whatever pane key it names, until
+// hostd has ended its processes (the helper's `Reap`) after the last tainted task ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_leftover_of_a_tainted_task_writes_tainted_records_until_hostd_has_killed_its_processes()
+{
+    let r = Rig::new().await;
+    let a = r.crewmate("Alice", None).await;
+    r.policy(json!({"crew": "allow", "crewmate": "allow"}))
+        .await;
+
+    r.run_tainted(&a).await;
+    // The tainted task is over, a clean one runs, and a process from before posts with the clean one's pane key.
+    let clean = r.running(&a, |_| {});
+    let added = r
+        .add(&a, &clean, "crewmate", "planted by a leftover")
+        .await
+        .unwrap();
+    let rec = r.record(added["id"].as_str().unwrap()).await;
+    assert_eq!(rec["taint"]["source"], "github", "{rec}");
+    assert_eq!(
+        added["status"], "pending",
+        "a tainted write is never active: {added}"
+    );
+    let found = r.search(&a, &clean, json!({"scope": "crew"})).await;
+    assert!(
+        found.is_err(),
+        "a crewmate under the mark reads its own scope only: {found:?}"
+    );
+
+    // The helper can end the processes now; a clean task still runs, so hostd waits for it to end (it would kill it).
+    crate::crew::knowledge::taint::TEST_REAP.set(Some(true));
+    r.over(&a, &clean);
+    r.run_clean(&a).await;
+    // Ended, reaped, unmarked: the next write is clean.
+    let next = r.running(&a, |_| {});
+    let added = r
+        .add(&a, &next, "crewmate", "written after the kill")
+        .await
+        .unwrap();
+    assert!(r.record(added["id"].as_str().unwrap()).await["taint"].is_null());
+    assert_eq!(added["status"], "active");
+}
+
+// The kill is part of the contract: where the helper cannot end the processes, the mark stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mark_stays_while_the_helper_cannot_end_the_processes() {
+    let r = Rig::new().await;
+    let a = r.crewmate("Alice", None).await;
+    r.run_tainted(&a).await;
+    r.run_clean(&a).await;
+    let t = r.running(&a, |_| {});
+    let added = r
+        .add(&a, &t, "crewmate", "after a failed kill")
+        .await
+        .unwrap();
+    assert_eq!(
+        r.record(added["id"].as_str().unwrap()).await["taint"]["source"],
+        "github"
+    );
+    assert_eq!(added["status"], "pending");
+}
+
+// A tainted task that is queued or parked is live too: the mark is not only set when one starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tainted_task_in_any_live_state_taints_the_crewmates_writes() {
+    let r = Rig::new().await;
+    let a = r.crewmate("Alice", None).await;
+    r.policy(json!({"crewmate": "allow"})).await;
+    for state in [
+        TaskState::Queued,
+        TaskState::WaitingAction,
+        TaskState::Running,
+    ] {
+        let stranger = r.running(&a, |t| {
+            t.state = state;
+            t.no_auto = true;
+            t.run.taint = Some(Taint::no_auto("webhook"));
+        });
+        let clean = r.running(&a, |_| {});
+        let added = r
+            .add(
+                &a,
+                &clean,
+                "crewmate",
+                &format!("while a {state:?} one lives"),
+            )
+            .await
+            .unwrap();
+        let rec = r.record(added["id"].as_str().unwrap()).await;
+        assert_eq!(rec["taint"]["source"], "webhook", "{state:?}: {rec}");
+        r.over(&a, &stranger);
+        r.over(&a, &clean);
+    }
+}
+
+// F2: pending records are the writer's to count. 20 per scope per crewmate, other writers' do not block it, and
+// a pending record does not take a place from the 200 the owner reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn pending_records_are_capped_per_writer_and_never_crowd_out_the_owner() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Alice", None).await,
+        r.crewmate("Bob", None).await,
+    );
+    let mut tasks = vec![];
+    for _ in 0..3 {
+        tasks.push(r.running(&a, |_| {}));
+    }
+    for i in 0..20 {
+        r.add(&a, &tasks[i / 10], "crew", &format!("alice pending {i}"))
+            .await
+            .unwrap();
+    }
+    let e = r
+        .add(&a, &tasks[2], "crew", "the 21st pending")
+        .await
+        .unwrap_err();
+    assert!(e.contains("20"), "{e}");
+    assert_eq!(
+        r.audit(Some(&a), "knowledge_refused").await[0]["reason"],
+        "pending"
+    );
+    // Another writer has its own 20, and the owner's 200 are all still there to write.
+    let tb = r.running(&b, |_| {});
+    r.add(&b, &tb, "crew", "bob pending").await.unwrap();
+    for i in 0..200 {
+        r.owner_add("crew", &format!("owner fact {i}")).await;
+    }
+    // Approving one more than the scope holds is the owner's decision, and is refused with the code.
+    let pending = r
+        .records()
+        .await
+        .into_iter()
+        .find(|x| x["status"] == "pending")
+        .unwrap();
+    let e = r
+        .client
+        .call(
+            "knowledge_decide",
+            json!({"id": pending["id"], "action": "approve"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(code_of(&e), "crew.knowledge.full");
+}
+
+// F2: a crewmate that writes without stopping is slowed by a daily cap of its own, not only by the per-task one a
+// forged pane key gets around.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_adds_at_most_fifty_a_day_across_its_tasks() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Alice", None).await,
+        r.crewmate("Bob", None).await,
+    );
+    for batch in 0..5 {
+        let t = r.running(&a, |_| {});
+        for i in 0..10 {
+            r.add(&a, &t, "crewmate", &format!("fact {batch}-{i}"))
+                .await
+                .unwrap();
+        }
+    }
+    let t = r.running(&a, |_| {});
+    let e = r
+        .add(&a, &t, "crewmate", "the 51st today")
+        .await
+        .unwrap_err();
+    assert!(e.contains("50") && e.contains("day"), "{e}");
+    assert_eq!(
+        r.audit(Some(&a), "knowledge_refused").await[0]["reason"],
+        "rate"
+    );
+    // Bob has his own.
+    let tb = r.running(&b, |_| {});
+    r.add(&b, &tb, "crewmate", "bob's first").await.unwrap();
+}
+
+// F3: asking to add a fact must not tell the caller whether someone else has a pending record of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_duplicate_is_answered_only_from_what_the_caller_can_read_or_wrote() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Alice", None).await,
+        r.crewmate("Bob", None).await,
+    );
+    let (ta, tb) = (r.running(&a, |_| {}), r.running(&b, |_| {}));
+    let hidden = r
+        .add(&a, &ta, "crew", "the staging password rotates on friday")
+        .await
+        .unwrap();
+    assert_eq!(hidden["status"], "pending");
+    // Bob cannot read it (pending, not his): his add is a fresh one, answered like any fresh add.
+    let probe = r
+        .add(&b, &tb, "crew", "The staging password rotates on FRIDAY")
+        .await
+        .unwrap();
+    assert!(probe.get("duplicate").is_none(), "{probe}");
+    assert_ne!(probe["id"], hidden["id"], "{probe}");
+    assert_eq!(r.records().await.len(), 2);
+    // Alice's own pending record answers her as the duplicate it is.
+    let own = r
+        .add(&a, &ta, "crew", "the staging password rotates on friday")
+        .await
+        .unwrap();
+    assert_eq!(own["duplicate"], true);
+    assert_eq!(own["id"], hidden["id"]);
+    // Once approved it is readable by everyone, and so is the duplicate.
+    r.decide(hidden["id"].as_str().unwrap(), "approve").await;
+    let seen = r
+        .add(&b, &tb, "crew", "the staging password rotates on friday")
+        .await
+        .unwrap();
+    assert_eq!(seen["duplicate"], true);
+    assert_eq!(seen["id"], hidden["id"]);
+}
+
+// F4: a record read by other crewmates is scrubbed with its writer's secrets at read time. When the writer is deleted
+// or moved to another group, those secrets are lost, so what it wrote to a shared scope goes back to the owner.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_writers_shared_records_go_back_to_pending_with_the_secrets_replaced() {
+    let r = Rig::new().await;
+    let (a, b) = (
+        r.crewmate("Alice", None).await,
+        r.crewmate("Bob", None).await,
+    );
+    r.policy(json!({"crew": "allow", "crewmate": "allow"}))
+        .await;
+    let t = r.running(&a, |_| {});
+    let shared = r
+        .add(&a, &t, "crew", "the staging password is hunter2-hunter2")
+        .await
+        .unwrap();
+    let own = r.add(&a, &t, "crewmate", "alice's own note").await.unwrap();
+    r.client
+        .call(
+            "crewmate_secret_set",
+            json!({"id": a, "key": "STAGING_PASSWORD", "value": "hunter2-hunter2"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        r.record(shared["id"].as_str().unwrap()).await["status"],
+        "active"
+    );
+
+    r.client
+        .call("crewmate_delete", json!({"id": a}))
+        .await
+        .unwrap();
+    let rec = r.record(shared["id"].as_str().unwrap()).await;
+    assert_eq!(rec["status"], "pending", "{rec}");
+    assert_eq!(rec["decided"]["reason"], "writer_deleted", "{rec}");
+    assert!(
+        !rec["text"].as_str().unwrap().contains("hunter2-hunter2"),
+        "{rec}"
+    );
+    assert!(!r.on_disk().contains("hunter2-hunter2"));
+    assert!(
+        r.record(own["id"].as_str().unwrap()).await.is_null(),
+        "its own scope went with it"
+    );
+    // No crewmate reads it until the owner decides.
+    let tb = r.running(&b, |_| {});
+    assert!(
+        !r.search(&b, &tb, json!({}))
+            .await
+            .unwrap()
+            .to_string()
+            .contains("staging password")
+    );
+    assert_eq!(
+        r.audit(None, "knowledge_changed").await[0]["action"],
+        "writer_removed"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_a_writer_to_another_group_sends_its_shared_records_back_to_the_owner() {
+    let r = Rig::new().await;
+    let (g1, g2) = (r.group("Payments").await, r.group("Support").await);
+    let a = r.crewmate("Alice", Some(&g1)).await;
+    r.policy(json!({"crew": "allow", "team": "allow", "crewmate": "allow"}))
+        .await;
+    let t = r.running(&a, |_| {});
+    let team = r.add(&a, &t, "team", "payments only").await.unwrap();
+    let crew = r.add(&a, &t, "crew", "for everyone").await.unwrap();
+    let own = r.add(&a, &t, "crewmate", "alice's own").await.unwrap();
+
+    r.client
+        .call("crewmate_set_group", json!({"id": a, "group": g2}))
+        .await
+        .unwrap();
+    for id in [&team, &crew] {
+        let rec = r.record(id["id"].as_str().unwrap()).await;
+        assert_eq!(rec["status"], "pending", "{rec}");
+        assert_eq!(rec["decided"]["reason"], "writer_moved", "{rec}");
+    }
+    assert_eq!(
+        r.record(own["id"].as_str().unwrap()).await["status"],
+        "active",
+        "her own scope is hers"
+    );
+    // The owner can approve it again: it is theirs to say.
+    r.decide(crew["id"].as_str().unwrap(), "approve").await;
+    assert_eq!(
+        r.record(crew["id"].as_str().unwrap()).await["status"],
+        "active"
     );
 }
 

@@ -1,11 +1,13 @@
 //! The hook routes behind the MCP tools of an agent: `POST /crew/<id>/knowledge_add|knowledge_search|knowledge_retract`
-//! (`agents::hook_auth::AGENT_ROUTES`). The caller is the crewmate its own token names, and the task is the running task
-//! its pane key names; nothing else of what the agent sends says who wrote or where.
+//! (`agents::hook_auth::AGENT_ROUTES`). The caller is the crewmate its own token names. The task is the running task of
+//! that crewmate its **pane key** names: the pane key is the caller's own word, so the task a record names is the one the
+//! caller claimed, not one hostd saw (a hook call bound to the task that made it, #972, is what makes it a fact).
 //!
-//! Every task of a crewmate runs under one token and one Linux user, so the pane key of a request names a task the
-//! caller may not be. The call is therefore **tainted when any running task of the crewmate is** (a tainted agent cannot
-//! name a clean sibling's pane to read or write more), the same reason delegation inherits the worst of them
-//! (`delegation::lineage::standing`). The record names the task the pane key claims.
+//! Every task of a crewmate runs under one token and one Linux user, so a request may name a task it is not. What a
+//! stranger's text led to is therefore never forgotten by changing pane key: a call is **tainted when any live task
+//! of the crewmate is** (queued, parked or running), and **while the crewmate is marked**, which it is from the start of
+//! a tainted task until hostd has ended the crewmate's processes after the last one (`taint`). The same reason delegation
+//! inherits the worst of its lineage (`delegation::lineage::standing`).
 
 use serde_json::{Value, json};
 
@@ -15,15 +17,15 @@ use super::record::{
     Confidence, Decided, Record, Source, SourceKind, Status, VERSION, clean, digest, same_fact_key,
 };
 use super::scope::{Scope, readable_by, resolve, scopes_of};
-use super::{MAX_ADDS_PER_TASK, MAX_LIVE, SEARCH_BYTES, SEARCH_RECORDS, shown_text};
+use super::{
+    MAX_ADDS_PER_DAY, MAX_ADDS_PER_TASK, MAX_LIVE, MAX_PENDING_PER_WRITER, SEARCH_BYTES,
+    SEARCH_RECORDS, shown_text,
+};
 use crate::crew::actor::Actor;
 use crate::crew::store::{Crewmate, Taint, Task, TaskState};
 use crate::crew::triggers::{quote, untrusted_event};
 use crate::crew::{events, now_s, pane};
 use crate::server::Hub;
-
-/// How many of a crewmate's newest tasks are looked at for the ones that run now.
-const RUNNING_WINDOW: usize = 200;
 
 /// Who is calling: the crewmate, the task its pane key names, and whether a stranger's text stands behind it.
 struct Caller {
@@ -51,14 +53,10 @@ fn caller(hub: &Hub, crewmate_id: &str, v: &Value, tool: &str) -> Result<Caller,
         .store
         .load_crewmate(crewmate_id)
         .map_err(|_| format!("{tool}: crewmate {crewmate_id} not found"))?;
-    let taint = task.taint().or_else(|| {
-        hub.crew
-            .store
-            .read_tasks(crewmate_id, RUNNING_WINDOW)
-            .iter()
-            .filter(|t| t.state == TaskState::Running)
-            .find_map(|t| t.taint())
-    });
+    let taint = task
+        .taint()
+        .or_else(|| super::taint::live_taint(hub, crewmate_id, None))
+        .or_else(|| hub.crew.knowledge.mark_of(crewmate_id));
     Ok(Caller {
         crewmate,
         task,
@@ -147,27 +145,63 @@ pub(crate) fn add(hub: &Hub, crewmate_id: &str, v: &Value) -> Result<Value, Stri
     let outcome = hub.crew.knowledge.write(|tx| {
         let here = tx.read(&scope);
         let same = same_fact_key(&text);
-        if let Some(r) = here
-            .iter()
-            .find(|r| r.live(now) && same_fact_key(&r.text) == same)
-        {
+        // A duplicate is answered only from what the caller can read or wrote itself: a pending record of someone else
+        // is not its to know of, so an add of the same fact is answered exactly as a fresh one.
+        if let Some(r) = here.iter().find(|r| {
+            r.live(now)
+                && same_fact_key(&r.text) == same
+                && (r.readable(now) || r.writer() == Some(c.crewmate.id.as_str()))
+        }) {
             return Ok((r.clone(), true));
         }
-        // What this task already added, in any scope it is in (a record is its task's by its source).
-        let added: usize = scopes_of(&hub.crew.store, &c.crewmate)
+        // What this crewmate already wrote, in any scope it is in: by its task (a forged pane key gets around that one),
+        // and over the last day (which it does not).
+        let mine: Vec<Record> = scopes_of(&hub.crew.store, &c.crewmate)
             .iter()
             .flat_map(|s| tx.read(s))
-            .filter(|r| {
-                r.source.kind == SourceKind::Agent && r.source.task.as_deref() == Some(&c.task.id)
-            })
+            .filter(|r| r.source.kind == SourceKind::Agent && r.writer() == Some(c.crewmate.id.as_str()))
+            .collect();
+        let added = mine
+            .iter()
+            .filter(|r| r.source.task.as_deref() == Some(&c.task.id))
             .count();
+        let today = mine
+            .iter()
+            .filter(|r| r.ts + 86_400 > now)
+            .count();
+        if today >= MAX_ADDS_PER_DAY {
+            return Err((
+                "rate",
+                format!("a crewmate adds at most {MAX_ADDS_PER_DAY} records a day; keep the rest in your own memory or in the answer"),
+            ));
+        }
         if added >= MAX_ADDS_PER_TASK {
             return Err((
                 "rate",
                 format!("a task adds at most {MAX_ADDS_PER_TASK} records; keep the rest in your own memory or in the answer"),
             ));
         }
-        if here.iter().filter(|r| r.live(now)).count() >= MAX_LIVE {
+        // Pending records wait for the owner and take no place from the ones crewmates read, but each writer has only so
+        // many of them in a scope: they are the one thing a crewmate can fill by itself.
+        if status == Status::Pending
+            && here
+                .iter()
+                .filter(|r| {
+                    r.status == Status::Pending
+                        && !r.expired(now)
+                        && r.writer() == Some(c.crewmate.id.as_str())
+                })
+                .count()
+                >= MAX_PENDING_PER_WRITER
+        {
+            return Err((
+                "pending",
+                format!("you already have {MAX_PENDING_PER_WRITER} records waiting for the owner in this scope; wait for them to be decided"),
+            ));
+        }
+        if status == Status::Active
+            && here.iter().filter(|r| r.live(now) && r.status == Status::Active).count() >= MAX_LIVE
+        {
             return Err((
                 "full",
                 format!(

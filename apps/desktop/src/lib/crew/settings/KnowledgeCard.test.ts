@@ -26,10 +26,12 @@ await uiKit.useRealKit("Button", "Spinner");
 const { flushSync, mount, unmount, tick } = await import("svelte");
 const { default: KnowledgeCard } = await import("./KnowledgeCard.svelte");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
+const { ask } = await import("#lib/stores/ask.svelte.ts");
 
 const HOST = "ssh:atlas-crew@srv";
 let done: (() => void) | undefined;
 beforeEach(() => {
+	ask.current = null;
 	calls.length = 0;
 	caps = ["crew", "crew_knowledge"];
 	crew.servers = [
@@ -101,6 +103,45 @@ describe("the organization memory card", () => {
 		await settle();
 		expect(calls[0].cmd).toBe("knowledge_decide");
 		expect(calls[0].args).toEqual({ host: HOST, id: "record-1", action: "approve" });
+	});
+
+	test("editing a record from untrusted content asks first and says it marks the record trusted", async () => {
+		const t = await render();
+		const stranger = t.querySelectorAll('[data-testid="knowledge-record"]')[1];
+		button(stranger, "Edit").click();
+		await settle();
+		stranger.querySelector("textarea").value = "my own words";
+		stranger.querySelector("textarea").dispatchEvent(new Event("input", { bubbles: true }));
+		await settle();
+		calls.length = 0;
+		button(stranger, "Save").click();
+		await settle();
+		expect(ask.current.title).toContain("untrusted content");
+		expect(ask.current.title).toContain("marks it trusted");
+		// Cancelled: nothing is sent.
+		ask.current.resolve(false);
+		await settle();
+		expect(calls.filter((c) => c.cmd === "knowledge_update")).toEqual([]);
+		// Confirmed: one update.
+		button(stranger, "Save").click();
+		await settle();
+		ask.current.resolve(true);
+		await settle();
+		expect(calls.filter((c) => c.cmd === "knowledge_update")).toEqual([
+			{ cmd: "knowledge_update", args: { host: HOST, id: "record-2", text: "my own words" } },
+		]);
+	});
+
+	test("a record from a clean task is edited without a question", async () => {
+		const t = await render();
+		const clean = t.querySelectorAll('[data-testid="knowledge-record"]')[0];
+		button(clean, "Edit").click();
+		await settle();
+		calls.length = 0;
+		button(clean, "Save").click();
+		await settle();
+		expect(ask.current).toBeNull();
+		expect(calls.map((c) => c.cmd)).toContain("knowledge_update");
 	});
 
 	test("shows who may write where, from the policy hostd sent", async () => {

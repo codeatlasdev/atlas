@@ -98,31 +98,10 @@ class _State extends ConsumerState<CrewKnowledgeScreen> {
   }
 
   Future<void> _edit(KnowledgeRecord r) async {
-    final l = context.l10n;
-    final controller = TextEditingController(text: r.text);
     final text = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l.mobile_crew_knowledge_edit_title),
-        content: TextField(
-          controller: controller,
-          maxLines: 8,
-          autofocus: true,
-          key: const Key('knowledge-edit-field'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(l.common_action_cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: Text(l.common_action_save),
-          ),
-        ],
-      ),
+      builder: (_) => _EditDialog(record: r),
     );
-    controller.dispose();
     if (text == null || text.isEmpty || text == r.text || !mounted) return;
     await _do(r.id, () => rewriteKnowledge(ref, widget.device, r.id, text));
   }
@@ -269,6 +248,13 @@ class _State extends ConsumerState<CrewKnowledgeScreen> {
           Text(r.text),
           const SizedBox(height: Space.xs),
           Text(knowledgeSourceText(l, r, nameOf), style: small),
+          if (r.resetReason != null)
+            Text(
+              r.resetReason == 'writer_deleted'
+                  ? l.mobile_crew_knowledge_reason_writer_deleted
+                  : l.mobile_crew_knowledge_reason_writer_moved,
+              style: small.copyWith(color: c.warning),
+            ),
           if (r.taintSource != null)
             Text(
               l.mobile_crew_knowledge_tainted(r.taintSource!),
@@ -386,6 +372,70 @@ class _State extends ConsumerState<CrewKnowledgeScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The editor of one record. It owns its controller, so the field is not disposed while the dialog still closes.
+class _EditDialog extends StatefulWidget {
+  const _EditDialog({required this.record});
+  final KnowledgeRecord record;
+
+  @override
+  State<_EditDialog> createState() => _EditDialogState();
+}
+
+class _EditDialogState extends State<_EditDialog> {
+  late final _controller = TextEditingController(text: widget.record.text);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final tainted = widget.record.taintSource != null;
+    return AlertDialog(
+      title: Text(l.mobile_crew_knowledge_edit_title),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Rewriting makes the owner its author and clears the taint: say so before it happens.
+          if (tainted)
+            Padding(
+              key: const Key('knowledge-edit-tainted-warning'),
+              padding: const EdgeInsets.only(bottom: Space.sm),
+              child: Text(
+                l.mobile_crew_knowledge_edit_tainted_body,
+                style: TextStyle(color: AtlasColors.of(context).warning),
+              ),
+            ),
+          TextField(
+            controller: _controller,
+            maxLines: 8,
+            autofocus: true,
+            key: const Key('knowledge-edit-field'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(l.common_action_cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text.trim()),
+          child: Text(
+            tainted
+                ? l.mobile_crew_knowledge_edit_tainted_action
+                : l.common_action_save,
+          ),
+        ),
+      ],
     );
   }
 }

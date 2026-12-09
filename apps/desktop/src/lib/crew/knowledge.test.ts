@@ -48,6 +48,22 @@ describe("organization memory as hostd serializes it", () => {
 		expect(team.label).toBe("fixture-group");
 	});
 
+	test("why hostd set a record back to pending is kept, and only for a pending one", () => {
+		const rec = (status, reason) => ({
+			id: "a",
+			scope: "crew",
+			text: "t",
+			status,
+			source: { kind: "agent" },
+			decided: { reason },
+		});
+		const read = (r) => parseKnowledge({ records: [r] }).records[0];
+		expect(read(rec("pending", "writer_deleted")).resetReason).toBe("writer_deleted");
+		expect(read(rec("pending", "writer_moved")).resetReason).toBe("writer_moved");
+		expect(read(rec("active", "writer_moved")).resetReason).toBeUndefined();
+		expect(read(rec("pending", "something else")).resetReason).toBeUndefined();
+	});
+
 	test("a scope is named by the group or crewmate it resolves to, and one that is gone says so", () => {
 		expect(scopeLabel("crew", list.scopes)).toBe("The whole crew");
 		const team = list.scopes.find((s) => s.kind === "team");

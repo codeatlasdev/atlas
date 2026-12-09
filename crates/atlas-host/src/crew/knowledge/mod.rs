@@ -26,6 +26,7 @@ pub(crate) mod prompt;
 mod record;
 pub(crate) mod scope;
 mod store;
+pub(crate) mod taint;
 
 pub(crate) use owner::handle;
 // The coded failures, built for the wire contract test (`protocol::reply_errors_json_contract`).
@@ -33,16 +34,19 @@ pub(crate) use owner::handle;
 pub(crate) use owner::{forbidden, full, not_found};
 pub(crate) use store::Knowledge;
 
-use record::Record;
+use record::{Decided, Record, SourceKind, Status, digest};
 
 use crate::server::Hub;
 
 /// Longest text of a record, in **bytes**.
 pub(crate) const MAX_TEXT: usize = 1500;
-/// Records a scope holds that are not retracted or expired.
+/// Records a scope holds that crewmates read (active, not expired); pending ones do not count.
 pub(crate) const MAX_LIVE: usize = 200;
-/// Records one task may add.
+/// Records one task may add, and one crewmate in a day (a forged pane key gets around the first).
 pub(crate) const MAX_ADDS_PER_TASK: usize = 10;
+pub(crate) const MAX_ADDS_PER_DAY: usize = 50;
+/// Records of one writer that wait for the owner in one scope.
+pub(crate) const MAX_PENDING_PER_WRITER: usize = 20;
 /// A prompt's trusted block: entries and rendered bytes.
 pub(crate) const PROMPT_RECORDS: usize = 24;
 pub(crate) const PROMPT_BYTES: usize = 6000;
@@ -64,5 +68,63 @@ pub(crate) fn shown_text(hub: &Hub, r: &Record) -> String {
     match r.writer() {
         Some(writer) => hub.crew.audit.scrubbed_full(writer, &r.text),
         None => hub.crew.audit.scrubbed_owner(&r.text),
+    }
+}
+
+/// Why hostd set a record back to pending (`Decided::reason`; clients write their own sentence from it).
+pub(crate) const WRITER_DELETED: &str = "writer_deleted";
+pub(crate) const WRITER_MOVED: &str = "writer_moved";
+
+/// A record is scrubbed with its **writer's** secrets (and its group's) wherever it is read. When the writer is deleted or
+/// moved to another group those secrets are lost to the readers, so what it wrote to a shared scope is scrubbed one last
+/// time, now, and goes back to pending with `reason` for the owner to decide again. Its own scope stays its own (it goes
+/// with it, or stays with it). Call it **before** the secrets change.
+pub(crate) fn writer_removed(hub: &Hub, writer: &str, reason: &'static str) {
+    let now = crate::crew::now_s();
+    let own = format!("crewmate:{writer}");
+    let mine: Vec<Record> = hub
+        .crew
+        .knowledge
+        .all()
+        .into_iter()
+        .filter(|r| {
+            r.source.kind == SourceKind::Agent && r.writer() == Some(writer) && r.scope != own
+        })
+        .collect();
+    for mut rec in mine {
+        let text = hub.crew.audit.scrubbed_full(writer, &rec.text);
+        let reset = rec.status == Status::Active;
+        if text == rec.text && !reset {
+            continue;
+        }
+        if reset {
+            rec.decided = Some(Decided {
+                by: crate::crew::actor::Actor::system(reason, None),
+                ts: now,
+                reason: Some(reason.to_string()),
+                from: Some(Status::Active),
+            });
+            rec.status = Status::Pending;
+        }
+        rec.sha = digest(&text);
+        rec.text = text;
+        rec.rev += 1;
+        rec.updated = now;
+        let stored = hub.crew.knowledge.write(|tx| tx.append(&rec, now));
+        if let Err(e) = stored {
+            // i18n-ignore: log
+            eprintln!("atlas crew: knowledge: cannot reset {}: {e}", rec.id);
+            continue;
+        }
+        hub.crew.audit.record(
+            None,
+            "knowledge_changed",
+            serde_json::json!({
+                "id": rec.id, "scope": rec.scope, "action": "writer_removed", "rev": rec.rev,
+                "sha": rec.sha, "reason": reason, "crewmate": writer,
+                "actor": crate::crew::actor::Actor::system(reason, None).to_value(),
+            }),
+        );
+        hub.broadcast(crate::crew::events::knowledge_changed(&rec.scope, &rec.id));
     }
 }

@@ -43,6 +43,7 @@ class KnowledgeRecord {
     required this.expired,
     this.expires,
     this.taintSource,
+    this.resetReason,
   });
 
   final String id;
@@ -60,6 +61,9 @@ class KnowledgeRecord {
 
   /// Where the stranger's text came from, when a task that started from one wrote the record.
   final String? taintSource;
+
+  /// Why hostd set a record back to pending (`writer_deleted`, `writer_moved`); null once the owner decided.
+  final String? resetReason;
 
   ScopeKind? get kind => scopeKindOf(scope);
 }
@@ -114,10 +118,7 @@ class KnowledgeList {
       _ => WriteMode.review,
     };
     return KnowledgeList(
-      records: [
-        for (final r in reply['records'] as List)
-          ?_record(r),
-      ],
+      records: [for (final r in reply['records'] as List) ?_record(r)],
       counts: {
         for (final s in KnowledgeStatus.values)
           s: (counts[s.name] as num?)?.toInt() ?? 0,
@@ -160,6 +161,14 @@ KnowledgeRecord? _record(Object? v) {
   final src = (v['source'] as Map?) ?? const {};
   final prev = src['previous'] as Map?;
   final taint = v['taint'] as Map?;
+  // Why hostd set a pending record back to pending; once the owner decided there is nothing to say.
+  final decided = v['decided'];
+  final reason = decided is Map ? decided['reason'] : null;
+  final reset =
+      status == KnowledgeStatus.pending &&
+          (reason == 'writer_deleted' || reason == 'writer_moved')
+      ? reason as String
+      : null;
   return KnowledgeRecord(
     id: id,
     scope: scope,
@@ -178,5 +187,6 @@ KnowledgeRecord? _record(Object? v) {
     taintSource: taint == null
         ? null
         : (taint['source'] as String? ?? 'unknown'),
+    resetReason: reset,
   );
 }

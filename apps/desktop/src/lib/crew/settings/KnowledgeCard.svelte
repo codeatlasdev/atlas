@@ -77,6 +77,14 @@
 	}
 
 	async function saveEdit(r: KnowledgeRecord) {
+		// Rewriting makes the owner its author and clears the taint: say so before it happens.
+		if (r.taint) {
+			const ok = await confirmDialog(m.crew_knowledge_edit_tainted_confirm(), {
+				confirmLabel: m.crew_knowledge_edit_tainted_action(),
+				destructive: true,
+			});
+			if (!ok) return;
+		}
 		if (await k.rewrite(r.id, draft)) editing = null;
 	}
 
@@ -144,6 +152,13 @@
 						{:else}
 							<p class="text">{r.text}</p>
 							<div class="meta">{sourceLine(r, names)}</div>
+							{#if r.resetReason}
+								<div class="meta flag">
+									{r.resetReason === "writer_deleted"
+										? m.crew_knowledge_reason_writer_deleted()
+										: m.crew_knowledge_reason_writer_moved()}
+								</div>
+							{/if}
 							{#if r.taint}
 								<div class="meta flag">{m.crew_knowledge_tainted({ source: r.taint.source })}</div>
 							{/if}

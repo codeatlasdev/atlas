@@ -41,6 +41,8 @@ export interface KnowledgeRecord {
 	previous?: { crewmate?: string };
 	/** Where the stranger's text came from, when a task that started from one wrote the record. */
 	taint?: { source: string };
+	/** Why hostd set the record back to pending (`writer_deleted`, `writer_moved`); absent after the owner decided. */
+	resetReason?: "writer_deleted" | "writer_moved";
 }
 
 export interface KnowledgeScope {
@@ -82,6 +84,8 @@ function parseRecord(v: unknown): KnowledgeRecord | undefined {
 	const src = (o.source ?? {}) as Record<string, unknown>;
 	const kind = src.kind === "agent" || src.kind === "owner" || src.kind === "system" ? src.kind : "owner";
 	const taint = (o.taint ?? null) as Record<string, unknown> | null;
+	const decided = (o.decided ?? null) as Record<string, unknown> | null;
+	const reason = o.status === "pending" ? decided?.reason : undefined;
 	const prev = (src.previous ?? null) as Record<string, unknown> | null;
 	const confidence = o.confidence === "low" || o.confidence === "high" ? o.confidence : "medium";
 	return {
@@ -96,6 +100,7 @@ function parseRecord(v: unknown): KnowledgeRecord | undefined {
 		source: { kind, crewmate: str(src.crewmate), task: str(src.task) },
 		...(prev ? { previous: { crewmate: str(prev.crewmate) } } : {}),
 		...(taint ? { taint: { source: str(taint.source) ?? "unknown" } } : {}),
+		...(reason === "writer_deleted" || reason === "writer_moved" ? { resetReason: reason } : {}),
 	};
 }
 

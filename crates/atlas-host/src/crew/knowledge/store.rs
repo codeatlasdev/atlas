@@ -7,16 +7,17 @@
 //! do expired and retracted records [`KEEP_RETRACTED_DAYS`] after they were. A line this version cannot read (a newer
 //! format) is kept as it is.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
 
 use parking_lot::{Mutex, MutexGuard};
+use serde::{Deserialize, Serialize};
 
 use super::policy::{self, Policy};
 use super::record::{Record, Status, VERSION};
 use super::scope::Scope;
-use crate::crew::store::jsonl;
+use crate::crew::store::{Taint, jsonl};
 use crate::paths;
 
 /// A file this long is looked at for compaction after an append.
@@ -24,8 +25,17 @@ pub(crate) const MAX_FILE_BYTES: u64 = 256 * 1024;
 /// How long an expired or retracted record is kept before compaction drops it, in days.
 pub(crate) const KEEP_RETRACTED_DAYS: u64 = 30;
 const POLICY: &str = "policy.json";
+/// Which crewmates ran a task a stranger's text started, and are not yet known to be free of it (`taint`).
+const MARKS: &str = "tainted-since.json";
 /// Files shorter than this are never compacted: nothing to gain.
 const COMPACT_FROM_BYTES: u64 = 32 * 1024;
+
+/// A crewmate that ran a task a stranger's text started.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Mark {
+    pub taint: Taint,
+    pub since: u64,
+}
 
 /// The store. Every change goes through [`Knowledge::write`], which holds the one lock.
 pub(crate) struct Knowledge {
@@ -123,6 +133,64 @@ impl Knowledge {
         let r = paths::write_private(&self.dir.join(POLICY), &data);
         drop(tx);
         r
+    }
+
+    fn read_marks(&self) -> Result<BTreeMap<String, Mark>, String> {
+        let path = self.dir.join(MARKS);
+        // tree-access: hostd's own marks file under the hostd dir
+        match std::fs::read(&path) {
+            Ok(d) => serde_json::from_slice(&d).map_err(|e| format!("{}: {e}", path.display())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+
+    /// The taint `crewmate` is marked with. A marks file that cannot be read marks everyone: it fails closed.
+    pub(crate) fn mark_of(&self, crewmate: &str) -> Option<Taint> {
+        let _held = self.lock.lock();
+        match self.read_marks() {
+            Ok(m) => m.get(crewmate).map(|m| m.taint.clone()),
+            Err(e) => {
+                // i18n-ignore: log
+                eprintln!("atlas crew: knowledge: {e}: every crewmate is read as marked");
+                Some(Taint {
+                    source: "unknown".into(),
+                    reason: "marks_unreadable".into(),
+                })
+            }
+        }
+    }
+
+    /// Mark `crewmate` (a mark already there keeps its first taint and time).
+    pub(crate) fn mark(&self, crewmate: &str, taint: &Taint, now: u64) {
+        let _held = self.lock.lock();
+        let mut marks = self.read_marks().unwrap_or_default();
+        marks.entry(crewmate.to_string()).or_insert(Mark {
+            taint: taint.clone(),
+            since: now,
+        });
+        self.save_marks(&marks);
+    }
+
+    pub(crate) fn unmark(&self, crewmate: &str) {
+        let _held = self.lock.lock();
+        let Ok(mut marks) = self.read_marks() else {
+            return;
+        };
+        if marks.remove(crewmate).is_some() {
+            self.save_marks(&marks);
+        }
+    }
+
+    fn save_marks(&self, marks: &BTreeMap<String, Mark>) {
+        let saved = self.ensure_dir().and_then(|()| {
+            let data = serde_json::to_vec_pretty(marks).map_err(io::Error::other)?;
+            paths::write_private(&self.dir.join(MARKS), &data)
+        });
+        if let Err(e) = saved {
+            // i18n-ignore: log
+            eprintln!("atlas crew: knowledge: cannot keep the marks: {e}");
+        }
     }
 
     /// The scope's file goes: its crewmate or its team is gone.
@@ -255,6 +323,10 @@ fn compact(path: &Path, now: u64) -> io::Result<()> {
     let grace = KEEP_RETRACTED_DAYS * 86_400;
     let mut out: Vec<String> = f.unread;
     for r in f.records {
+        // A pending record nobody approved is not kept past its date: nobody reads it, and it only takes the writer's room.
+        if r.status == Status::Pending && r.expired(now) {
+            continue;
+        }
         let gone_since = match r.status {
             Status::Retracted => r.decided.as_ref().map_or(r.updated, |d| d.ts),
             _ => r.expires.filter(|e| *e <= now).unwrap_or(u64::MAX),
@@ -365,6 +437,10 @@ mod tests {
         expired.expires = Some(now - 31 * day);
         let mut fresh_expired = rec("fresh-expired", &s, "recently expired", 1);
         fresh_expired.expires = Some(now - 2 * day);
+        // Expired a day ago and never approved: gone at once, where an approved one waits out the grace.
+        let mut stale_pending = rec("stale-pending", &s, "never approved", 1);
+        stale_pending.status = Status::Pending;
+        stale_pending.expires = Some(now - day);
         let mut retracted = rec("retracted", &s, "long retracted", 1);
         retracted.status = Status::Retracted;
         retracted.decided = Some(crate::crew::knowledge::record::Decided {
@@ -377,6 +453,7 @@ mod tests {
         k.write(|tx| {
             tx.append(&expired, now).unwrap();
             tx.append(&fresh_expired, now).unwrap();
+            tx.append(&stale_pending, now).unwrap();
             tx.append(&retracted, now).unwrap();
             for rev in 1..=40 {
                 tx.append(&rec("busy", &s, &format!("version {rev}"), rev), now)
@@ -449,5 +526,25 @@ mod tests {
             assert_eq!(got, Policy::fail_closed(), "{bad}");
             assert!(why.is_some(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_mark_is_kept_on_disk_and_an_unreadable_file_marks_everyone() {
+        let t = tempfile::tempdir().unwrap();
+        let k = Knowledge::new(t.path());
+        let taint = Taint::no_auto("github");
+        assert_eq!(k.mark_of("a"), None);
+        k.mark("a", &taint, 100);
+        k.mark("a", &Taint::no_auto("webhook"), 200);
+        assert_eq!(
+            Knowledge::new(t.path()).mark_of("a"),
+            Some(taint),
+            "kept across a restart, first taint"
+        );
+        assert_eq!(k.mark_of("b"), None);
+        k.unmark("a");
+        assert_eq!(k.mark_of("a"), None);
+        std::fs::write(t.path().join("knowledge").join(MARKS), "{nope").unwrap();
+        assert_eq!(k.mark_of("anyone").unwrap().reason, "marks_unreadable");
     }
 }

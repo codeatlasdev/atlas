@@ -711,7 +711,7 @@ async fn an_isolated_crewmate_whose_project_pins_rust_the_shared_home_lacks_is_p
 }
 
 // A profile that asks for no Rust tool needs none, and a repository without a pin has nothing to check the shared
-// home against: the first-word probe it always had (`cargo` is not on the helper's path on this machine).
+// home against: the first-word probe it always had (a cargo subcommand nobody installed).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pin_is_checked_only_for_a_profile_that_asks_for_rust_and_a_project_without_one_keeps_the_first_word_probe()
  {
@@ -745,13 +745,17 @@ async fn a_pin_is_checked_only_for_a_profile_that_asks_for_rust_and_a_project_wi
     assert!(marker.exists());
     std::fs::remove_file(&marker).unwrap();
 
-    // A Rust entry and no pin: the probe looks for `cargo` where the helper does, and does not find it.
+    // A Rust entry and no pin: the probe looks for the program where the helper does, and does not find it.
     std::fs::remove_file(proj.join("rust-toolchain.toml")).unwrap();
-    write_profile(&proj, "toolchain:\n  - cargo --version\n");
+    write_profile(
+        &proj,
+        "toolchain:\n  - cargo-not-installed-here --version\n",
+    );
     let task = send(&h.client, &id, "go again").await;
     let reasons = reasons_of(&h, &id, &task).await;
     assert!(
-        reasons[0].contains("needs cargo") && !reasons[0].contains("toolchain sync"),
+        reasons[0].contains("needs cargo-not-installed-here")
+            && !reasons[0].contains("toolchain sync"),
         "{reasons:?}"
     );
     assert!(!marker.exists());

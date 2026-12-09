@@ -838,11 +838,13 @@ if [[ $SANDBOX == on ]]; then
   [[ $REQ == *"visited:1"* && $REQ == *"sandbox:{chromium:true}"* ]] || fail "capture_sandbox: required refused a Chromium that has its sandbox: $REQ"
   [[ $(sandbox_audit | jq '.entries | length') == "$AUDIT_BEFORE" ]] || fail "a run with the sandbox on was audited as a fallback"
 else
-  # The runner is told not to fall back, so the launch's own error is the cell's: the capture is incomplete, nothing is returned,
-  # and no Chromium is left running. (The audit line and the hint about the sysctl belong to a report that says it fell back.)
-  [[ $REQ == *"capture incomplete"* && $REQ == *"chromium/390px/light"* && $REQ != *"visited:1"* && $REQ != *"shots:"* ]] ||
-    fail "capture_sandbox: required did not refuse a Chromium without its sandbox: $REQ"
-  [[ $(sandbox_audit | jq '.entries | length') == "$AUDIT_BEFORE" ]] || echo "note: the refusal under required was audited: $(sandbox_audit | jq -c '.entries[0]')"
+  # The runner is told not to fall back and reports why the sandbox is off: the answer is the policy's message with the fix
+  # (not Playwright's "has been closed"), nothing is returned, and the refusal is audited once.
+  [[ $REQ == *"capture_sandbox: required"* && $REQ == *"kernel.apparmor_restrict_unprivileged_userns=0"* && $REQ != *"visited:1"* && $REQ != *"shots:"* ]] ||
+    fail "capture_sandbox: required did not refuse a Chromium without its sandbox with the policy's message: $REQ"
+  [[ $(sandbox_audit | jq '.entries | length') == $((AUDIT_BEFORE + 1)) ]] || fail "the refusal under required was not audited once: $(sandbox_audit)"
+  sandbox_audit | jq -e '.entries[0] | (.details // .) | .chromium_sandbox == false and .required == true and .refused == true and (.reason | length > 0)' >/dev/null ||
+    fail "the capture_sandbox audit line under required lacks chromium_sandbox=false, required=true, refused=true and a reason: $(sandbox_audit | jq -c '.entries[0]')"
   no_chromium() { ! srv sh -c "ps -eo args | grep -F '$CAP_DIR/browsers/' | grep -v grep" >/dev/null; }
   until_true 20 "the refused capture's Chromium to be gone" no_chromium
 fi

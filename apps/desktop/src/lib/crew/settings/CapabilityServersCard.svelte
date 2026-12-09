@@ -74,6 +74,8 @@
 			</Button>
 		</Row>
 
+		<p class="warn" role="note">{m.crew_capabilities_trust_warning()}</p>
+
 		{#each caps.list?.servers ?? [] as def (def.name)}
 			<Row
 				label={def.label}

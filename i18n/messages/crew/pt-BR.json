@@ -43,6 +43,7 @@
 	"crew_capabilities_servers_empty": "Nenhum servidor de ferramentas externo ainda. O dono adiciona nos Ajustes, no crew server.",
 	"crew_capabilities_servers_title": "Servidores de ferramentas externos",
 	"crew_capabilities_tool_switch": "Deixar {name} usar {tool}",
+	"crew_capabilities_trust_warning": "Um servidor de ferramentas externo é código de confiança que roda como o crewmate: ele não vê o token do servidor nem os segredos do crewmate, mas lê o que esse usuário Linux lê. Adicione só servidores em que você confia e dê cada um só aos crewmates que precisam.",
 	"crew_capabilities_unsupported": "Este crew server é antigo demais para permissões de ferramentas. Atualize com atlas crew update.",
 	"crew_capabilities_warning_unpinned": "{server} baixa a versão mais nova quando uma tarefa começa. Fixe uma versão nos argumentos.",
 	"crew_group_config_authors": "Quem pode disparar automações do GitHub",

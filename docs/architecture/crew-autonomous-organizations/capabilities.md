@@ -214,3 +214,15 @@ Every item names its test (Rust tests are in `crew::tests::capabilities` and the
 4. `agents/hook_auth.rs`, `agents/hook_server.rs`: `capabilities` route, the guard at the top of `route_crew`; `crew/mcp.rs`: filtered `tools/list`, `my_capabilities`.
 5. `crew/handlers/capability.rs`, `protocol.rs`, `mobile/mod.rs`, `testdata/hostd/*`, `commands.json`, `info.json`; `atlas hostd --crew-capabilities` and `atlas crew capabilities`.
 6. Clients, catalogues, docs, CHANGELOG.
+
+## Security review of #977 (2026-12-09): what changed
+
+- **F4 (high).** An external server is started through `atlas crew mcp-exec`, which rebuilds its environment (`PATH`, `HOME`, `LANG`, `TERM`, a few locale and temp variables, plus the definition's `env` as `--env` pairs): no `ATLAS_*`, no crewmate secret. `${` is refused in `args` and `env` values until R8. **Limit, stated:** the server still runs as the crewmate's own user and can read the engine's `/proc/<pid>/environ` and the omp extension file that holds the hook token; a grant is a trust decision. The fix is the token bound to the engine process (#972) or a user of its own. The desktop and phone say so where a server is added and granted.
+- **F2.** A registry deny is decided before the rails (`classify_pane`); only its holds compose with the rails and the policy.
+- **F3.** A deny matches `norm(pattern)` against `norm(tool)` for every engine; an allow is exact; tools that collide after normalization are refused.
+- **F5.** A server without `trusted_output` taints the task at turn start; claude is started with `--disallowedTools=ListMcpResourcesTool,ReadMcpResourceTool`. `trusted_output` covers the server's descriptions and instructions as well as its results.
+- **F6.** A pair of servers an engine could confuse (and any server confusable with `atlas`) is unreadable on load; an omp name that both hostd's server and a registered one could own is `Unknown`, so denied.
+- **F7.** A grants file that cannot be read is replaced only with `replace: true` from a computer, with the old text kept and the audit saying so.
+- **F8.** Rolling hostd back makes every revoked builtin tool available again (external servers stop rendering, which fails closed): stated in `docs/crew.md` and the CHANGELOG.
+- **F9.** omp is given external servers only when `omp_mcp::support` confirms `--only-mcp` for its binary.
+- **F10.** A `trusted_output` server's `command` must be absolute.

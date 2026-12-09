@@ -117,6 +117,9 @@
 
 	<section class="card rows" aria-label={m.crew_capabilities_servers_title()}>
 		<div class="card-head"><span class="row-label">{m.crew_capabilities_servers_title()}</span></div>
+		{#if eff.servers.length > 0}
+			<p class="row-hint">{m.crew_capabilities_trust_warning()}</p>
+		{/if}
 		{#if eff.servers.length === 0}
 			<p class="row-hint empty">{m.crew_capabilities_servers_empty()}</p>
 		{/if}

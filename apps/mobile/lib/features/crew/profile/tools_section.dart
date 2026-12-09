@@ -191,6 +191,15 @@ class ToolsSection extends ConsumerWidget {
                   .copyWith(color: c.muted),
             ),
           ),
+        if (caps.servers.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.md),
+            child: Text(
+              l.mobile_crew_capabilities_trust_warning(crewmateName),
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: c.muted),
+            ),
+          ),
         for (final s in caps.servers)
           row(
             name: s.name,

@@ -16,5 +16,6 @@
 	"mobile_crew_capabilities_tool_external": "age fora",
 	"mobile_crew_capabilities_tool_reads": "lê",
 	"mobile_crew_capabilities_tool_switch": "Deixar {name} usar {tool}",
+	"mobile_crew_capabilities_trust_warning": "Um servidor de ferramentas é código de confiança que roda como {name}: ligue só se você confiar nele.",
 	"mobile_crew_capabilities_unreadable": "Um arquivo de capacidades não pôde ser lido, então isto fica desligado até o dono consertar."
 }

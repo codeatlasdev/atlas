@@ -16,5 +16,6 @@
 	"mobile_crew_capabilities_tool_external": "Label next to a tool of an external server that acts outside the work tree",
 	"mobile_crew_capabilities_tool_reads": "Label next to a tool of an external server that only reads",
 	"mobile_crew_capabilities_tool_switch": "Accessible name of a tool's switch. {name} is the crewmate, {tool} the tool",
+	"mobile_crew_capabilities_trust_warning": "Warning under the external servers list on a crewmate's profile. {name} is the crewmate",
 	"mobile_crew_capabilities_unreadable": "Hint when a grants file of the registry is unreadable"
 }

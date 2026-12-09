@@ -16,5 +16,6 @@
 	"mobile_crew_capabilities_tool_external": "acts outside",
 	"mobile_crew_capabilities_tool_reads": "reads",
 	"mobile_crew_capabilities_tool_switch": "Let {name} use {tool}",
+	"mobile_crew_capabilities_trust_warning": "A tool server is trusted code that runs as {name}: switch it on only if you trust it.",
 	"mobile_crew_capabilities_unreadable": "A capability file cannot be read, so this stays off until the owner repairs it."
 }

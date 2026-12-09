@@ -43,6 +43,7 @@
 	"crew_capabilities_servers_empty": "Empty state of the list of external MCP servers on a crewmate's Tools section",
 	"crew_capabilities_servers_title": "Heading of the list of external MCP servers (crewmate Tools section and the crew settings card)",
 	"crew_capabilities_tool_switch": "Accessible name of the switch of one tool. {name} is the crewmate, {tool} the tool's machine name",
+	"crew_capabilities_trust_warning": "Warning shown where an external MCP server is added and where it is switched on for a crewmate: a grant is a trust decision",
 	"crew_capabilities_unsupported": "Crewmate Tools section, shown when the crew server does not report the crew_capabilities capability",
 	"crew_capabilities_warning_unpinned": "Warning under an external server started with npx, uvx and the like without a pinned version. {server} is its label",
 	"crew_group_config_authors": "Label of the default authors field in the group dialog; it takes words such as owner, member, collaborator.",

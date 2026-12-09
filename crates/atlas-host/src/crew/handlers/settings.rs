@@ -396,6 +396,7 @@ pub(crate) async fn set_limits(
     memory_max: Option<u64>,
     concurrency: Option<usize>,
     max_queued: Option<usize>,
+    containers: Option<bool>,
 ) -> Result<Value, Failure> {
     let store = &hub.crew.store;
     let crewmate = store
@@ -433,6 +434,15 @@ pub(crate) async fn set_limits(
         }
         Some(n) => Some(Some(n)),
     };
+    // Containers are the crewmate's own rootless Docker: they need the crewmate to run as its own Linux user.
+    if containers == Some(true) && store.isolated(id).is_none() {
+        return Err(invalid_argument(
+            "containers",
+            "invalid",
+            "containers need a crew server with one Linux user per crewmate (`atlas crew install`)",
+        )
+        .into());
+    }
     // Each task works in a worktree of the crewmate's clone: a folder or no project has none to give.
     if tasks.is_some_and(|t| t.is_some())
         && !matches!(
@@ -458,6 +468,9 @@ pub(crate) async fn set_limits(
             if let Some(q) = queued {
                 l.max_queued = q;
             }
+            if let Some(c) = containers {
+                l.containers = Some(c).filter(|c| *c);
+            }
         })
         .map_err(|e| format!("limits: {e}"))?;
     for (field, from, to) in [
@@ -476,6 +489,11 @@ pub(crate) async fn set_limits(
             json!(before.max_queued),
             json!(after.max_queued),
         ),
+        (
+            "containers",
+            json!(before.containers.unwrap_or(false)),
+            json!(after.containers.unwrap_or(false)),
+        ),
     ] {
         if from != to {
             hub.crew.audit.record(
@@ -484,6 +502,10 @@ pub(crate) async fn set_limits(
                 json!({"field": field, "from": from, "to": to}),
             );
         }
+    }
+    if before.containers == Some(true) && after.containers.is_none() {
+        // Turned off: its daemon and every container end now.
+        super::super::containers::stop(hub, id, "turned off").await;
     }
     if before != after {
         // A leaf that exists is rewritten at once (the cap is per task slot, so concurrency moves it too).

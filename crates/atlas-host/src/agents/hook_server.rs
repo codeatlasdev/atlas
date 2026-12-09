@@ -95,16 +95,35 @@ pub(crate) async fn start(
     let token = paths::random_hex(24)?;
     *hub.port.lock() = port;
     write_endpoint(dir, port, &token)?;
+    let handle: Accept = Arc::new(move |stream| {
+        let (token, hub, mobile, bh) =
+            (token.clone(), hub.clone(), mobile.clone(), crew_hub.clone());
+        tokio::spawn(async move {
+            let _ = serve(stream, &hub, &mobile, &token, bh).await;
+        });
+    });
+    // The listeners on a crewmate's own address (`crew::gateway`) are served by this very server.
+    *ACCEPT.lock() = Some(handle.clone());
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
-            let (token, hub, mobile, bh) =
-                (token.clone(), hub.clone(), mobile.clone(), crew_hub.clone());
-            tokio::spawn(async move {
-                let _ = serve(stream, &hub, &mobile, &token, bh).await;
-            });
+            handle(stream);
         }
     });
     Ok(())
+}
+
+type Accept = Arc<dyn Fn(TcpStream) + Send + Sync>;
+
+/// How a connection is served: set by [`start`], used by the listeners on the crewmates' gateway addresses.
+static ACCEPT: parking_lot::Mutex<Option<Accept>> = parking_lot::Mutex::new(None);
+
+/// Serve a connection that came in on another listener (a crewmate's gateway address) as the hook server does its own.
+/// Dropped when the hook server has not started: a crewmate cannot report to a hostd that is not listening yet.
+pub(crate) fn accept_extra(stream: TcpStream) {
+    let handle = ACCEPT.lock().clone();
+    if let Some(h) = handle {
+        h(stream);
+    }
 }
 
 async fn serve(

@@ -1,0 +1,118 @@
+//! Containers for a crewmate (#969): the owner turns them on **per crewmate** (`crewmate_limits_set {containers: true}`), and
+//! hostd then keeps that crewmate's rootless Docker daemon (`spawn::containers`) up while it works and stops it after it has
+//! been idle for [`IDLE`]. Off, a crewmate that runs `docker` gets a plain error and the owner a notice (`shim`), never a
+//! silent failure. There is no shared Docker and no `docker` group involved anywhere.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
+use serde_json::json;
+
+use crate::server::Hub;
+
+/// A daemon with no task running is stopped after this long (each is about 160 MB).
+pub(crate) const IDLE: Duration = Duration::from_secs(10 * 60);
+
+/// `<crewmate dir>/run/docker.sock`, the crewmate's own daemon (`DOCKER_HOST` of everything it runs).
+pub(crate) fn socket_of(crewmate_dir: &Path) -> PathBuf {
+    crewmate_dir.join("run").join("docker.sock")
+}
+
+/// The daemons hostd started and when each crewmate was last working.
+#[derive(Default)]
+pub(crate) struct Containers {
+    /// Crewmate id → the last moment it was known to be working.
+    up: Mutex<HashMap<String, Instant>>,
+}
+
+/// Whether the owner turned containers on for crewmate `id`.
+pub(crate) fn enabled(hub: &Hub, id: &str) -> bool {
+    hub.crew.store.crewmate_limits(id).containers == Some(true)
+}
+
+/// Before a task starts: when containers are on for the crewmate, its daemon is up. `Err` is why the task cannot start (the
+/// owner asked for containers and they are not there: running without them would fail later in a way nobody can read).
+pub(crate) async fn ensure(hub: &Hub, id: &str) -> Result<(), String> {
+    if !enabled(hub, id) {
+        return Ok(());
+    }
+    let Some(setup) = hub.crew.store.isolation() else {
+        return Err("containers need a crew server with one Linux user per crewmate".into());
+    };
+    let Some(iso) = hub.crew.store.isolated(id) else {
+        return Err("containers need this crewmate to run as its own Linux user".into());
+    };
+    #[cfg(unix)]
+    {
+        let client = crate::crew::spawn::client::Client::at(&setup.socket);
+        let user = iso.user.clone();
+        let started = hub.crew.containers.up.lock().insert(id.to_string(), Instant::now()).is_none();
+        tokio::task::spawn_blocking(move || client.containers_up(&user))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| {
+                hub.crew.containers.up.lock().remove(id);
+                format!("the container daemon of this crewmate could not start: {e}")
+            })?;
+        if started {
+            hub.crew.audit.record(Some(id), "containers_started", json!({}));
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (setup, iso);
+        Err("containers need a Linux crew server".into())
+    }
+}
+
+/// Stop `id`'s daemon (the owner turned containers off, the crewmate is deleted, or it was idle).
+pub(crate) async fn stop(hub: &Hub, id: &str, why: &str) {
+    let was_up = hub.crew.containers.up.lock().remove(id).is_some();
+    #[cfg(unix)]
+    if let (Some(setup), Some(iso)) = (hub.crew.store.isolation(), hub.crew.store.isolated(id)) {
+        let client = crate::crew::spawn::client::Client::at(&setup.socket);
+        let user = iso.user;
+        let _ = tokio::task::spawn_blocking(move || client.containers_down(&user)).await;
+    }
+    if was_up {
+        hub.crew.audit.record(Some(id), "containers_stopped", json!({"why": why}));
+    }
+}
+
+/// The idle check (every 30 s, from the egress loop): a crewmate with a task running is busy now; one that has been idle for
+/// [`IDLE`] has its daemon stopped.
+pub(crate) fn tick(hub: &Hub, now: Instant) {
+    let ids: Vec<String> = hub.crew.containers.up.lock().keys().cloned().collect();
+    for id in ids {
+        if !hub.crew.runners.running_tasks(&id).is_empty() {
+            hub.crew.containers.up.lock().insert(id, now);
+            continue;
+        }
+        let idle = hub
+            .crew
+            .containers
+            .up
+            .lock()
+            .get(&id)
+            .is_some_and(|t| now.duration_since(*t) >= IDLE);
+        if idle && let Some(h) = hub.crew.hub_arc() {
+            tokio::spawn(async move { stop(&h, &id, "idle").await });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_daemon_socket_is_in_the_crewmates_run_directory() {
+        assert_eq!(
+            socket_of(Path::new("/var/lib/atlas-cm/3f2a9c1e5b7d")),
+            Path::new("/var/lib/atlas-cm/3f2a9c1e5b7d/run/docker.sock")
+        );
+    }
+}

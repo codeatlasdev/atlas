@@ -175,7 +175,7 @@ pub fn spawn_capped(
 
 /// `<crewmate dir>/tmp`, made `0700` for the crewmate if it is not there (the directory itself is root's, so nothing
 /// in it can have been planted), or `None` when it cannot be (a helper under test with an arbitrary `home`).
-fn private_tmp(home: &str, ids: Ids) -> Option<String> {
+pub(super) fn private_tmp(home: &str, ids: Ids) -> Option<String> {
     let tmp = std::path::Path::new(home).parent()?.join("tmp");
     let c = CString::new(tmp.to_str()?).ok()?;
     // SAFETY: a NUL-terminated path; mkdir and lchown (which does not follow a link) are plain syscalls.
@@ -286,6 +286,24 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
                 return Err(failed(STEP_FSIZE));
             }
             if let Identity::To(ids) = identity {
+                // Nothing the helper is allowed to have stays available to the crewmate's descendants: the bounding set
+                // is emptied while this process still holds `CAP_SETPCAP`, then `setuid` clears the rest. Best effort on
+                // `EPERM` only (a unit from before the capability was added): `no_new_privs` and the uid change still hold.
+                #[cfg(target_os = "linux")]
+                {
+                    // `CAP_SETPCAP` (8) is what allows each drop, so it goes last.
+                    let mut cap = 0;
+                    while cap < 64 {
+                        if cap != CAP_SETPCAP
+                            && libc::prctl(libc::PR_CAPBSET_DROP, cap, 0, 0, 0) != 0
+                            && io::Error::last_os_error().raw_os_error() != Some(libc::EINVAL)
+                        {
+                            break;
+                        }
+                        cap += 1;
+                    }
+                    libc::prctl(libc::PR_CAPBSET_DROP, CAP_SETPCAP, 0, 0, 0);
+                }
                 if libc::setgroups(0, std::ptr::null()) != 0 {
                     return Err(failed(STEP_SETGROUPS));
                 }
@@ -325,6 +343,9 @@ const STEP_SETUID: u8 = 6;
 const STEP_NO_NEW_PRIVS: u8 = 7;
 const STEP_CHDIR: u8 = 8;
 const STEP_FSIZE: u8 = 9;
+/// `CAP_SETPCAP`: the capability that allows dropping from the bounding set.
+#[cfg(target_os = "linux")]
+const CAP_SETPCAP: libc::c_ulong = 8;
 #[cfg(target_os = "linux")]
 const STEP_NETNS: u8 = 10;
 
@@ -622,9 +643,8 @@ mod tests {
     }
 
     /// A child that joins a namespace of its own (a root-only probe: `unshare` needs `CAP_SYS_ADMIN`, which is what the helper
-    /// has and a crewmate never does): afterwards, as the crewmate, its effective, permitted and inheritable sets are empty,
-    /// the bounding set it inherited cannot give it anything back (no_new_privs, no ambient set), and its network is only
-    /// a loopback of its own. Runs as root on a real Linux: the e2e job and a root shell.
+    /// has and a crewmate never does): afterwards, as the crewmate, its effective, permitted, inheritable, ambient and
+    /// bounding sets are all empty, and its network is only a loopback of its own. Runs as root on a real Linux: the e2e job and a root shell.
     #[cfg(target_os = "linux")]
     #[test]
     fn after_the_switch_the_crewmate_holds_no_capability_and_sees_only_its_own_loopback() {
@@ -676,7 +696,7 @@ mod tests {
         let mut out = String::new();
         io.read_to_string(&mut out).ok();
         let _ = s.child.wait();
-        for set in ["CapInh", "CapPrm", "CapEff", "CapAmb"] {
+        for set in ["CapInh", "CapPrm", "CapEff", "CapAmb", "CapBnd"] {
             assert!(
                 out.contains(&format!("{set}:\t0000000000000000")),
                 "{set} is not empty: {out}"

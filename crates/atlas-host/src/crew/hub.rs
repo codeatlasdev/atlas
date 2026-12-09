@@ -89,6 +89,10 @@ pub(crate) struct CrewHub {
     pub(crate) policy: super::policy::PolicyStore,
     /// What each isolated crewmate's egress last came to, and when (`egress`).
     pub(crate) egress: super::egress::Last,
+    /// Where hostd listens for each crewmate that runs in its own network namespace (`gateway`).
+    pub(crate) gateways: super::gateway::Gateways,
+    /// The container daemons hostd keeps up (`containers`).
+    pub(crate) containers: super::containers::Containers,
     /// What the notifier holds, counts and has pushed (`notify`).
     pub(crate) notifier: super::notify::Notifier,
     /// The dev environment of each running task whose repository has a profile (`devenv`).
@@ -143,6 +147,8 @@ impl CrewHub {
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),
             egress: super::egress::Last::default(),
+            gateways: super::gateway::Gateways::default(),
+            containers: super::containers::Containers::default(),
             notifier: Default::default(),
             devenv: Default::default(),
             budget: Default::default(),

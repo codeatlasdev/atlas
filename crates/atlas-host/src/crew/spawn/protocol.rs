@@ -115,6 +115,17 @@ pub enum Request {
     MemoryCap,
     /// Run git as a crewmate; the reply carries what it wrote to stdout as an fd.
     Git(GitReq),
+    /// Start the crewmate's rootless container daemon (`dockerd-rootless.sh`) as the crewmate, **inside its network
+    /// namespace** and its memory leaf, and answer once its socket (`<crewmate dir>/run/docker.sock`) exists. Idempotent: a
+    /// daemon that is up is left alone. Nothing of the command comes from the request: the helper builds it. Refused on a
+    /// server that does not run crewmates in namespaces (a container's published ports would be on the host's loopback).
+    ContainersUp {
+        user: String,
+    },
+    /// End the crewmate's container daemon and, with it, every container it started (they are in its own PID namespace).
+    ContainersDown {
+        user: String,
+    },
     /// The version of this helper: `atlas crew status` compares it with hostd's, because a helper that was not
     /// restarted after an update keeps running the old code (#693).
     Version,

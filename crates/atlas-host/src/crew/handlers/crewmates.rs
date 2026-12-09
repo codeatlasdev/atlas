@@ -224,6 +224,7 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         if limits.memory_max.is_some()
             || limits.concurrency.is_some()
             || limits.max_queued.is_some()
+            || limits.containers.is_some()
         {
             let mut l = json!({});
             if let Some(m) = limits.memory_max {
@@ -234,6 +235,9 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
             }
             if let Some(n) = limits.max_queued {
                 l["max_queued"] = json!(n);
+            }
+            if let Some(c) = limits.containers {
+                l["containers"] = json!(c);
             }
             v["limits"] = l;
         }

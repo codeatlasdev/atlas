@@ -86,6 +86,8 @@ pub async fn serve(crewmate_id: &str) -> anyhow::Result<()> {
 // ─── Env ─────────────────────────────────────────────────────────────────────
 
 struct Env {
+    /// Where hostd is for this crewmate: `127.0.0.1`, or its gateway address when it runs in its own network namespace.
+    hook_host: String,
     hook_port: String,
     hook_token: String,
     crewmate_id: String,
@@ -95,6 +97,10 @@ struct Env {
 impl Env {
     fn from_env(crewmate_id: &str) -> Self {
         Self {
+            hook_host: std::env::var("ATLAS_HOOK_HOST")
+                .ok()
+                .filter(|h| !h.is_empty())
+                .unwrap_or_else(|| "127.0.0.1".to_string()),
             hook_port: std::env::var("ATLAS_HOOK_PORT").unwrap_or_default(),
             hook_token: std::env::var("ATLAS_HOOK_TOKEN").unwrap_or_default(),
             crewmate_id: std::env::var("ATLAS_CREWMATE_ID")
@@ -104,7 +110,7 @@ impl Env {
     }
 
     fn hook_url(&self, path: &str) -> String {
-        format!("http://127.0.0.1:{}{}", self.hook_port, path)
+        format!("http://{}:{}{}", self.hook_host, self.hook_port, path)
     }
 }
 
@@ -600,6 +606,9 @@ pub(crate) async fn call_for_test(
             .to_string()
     };
     let env = Env {
+        hook_host: Some(get("ATLAS_HOOK_HOST"))
+            .filter(|h| !h.is_empty())
+            .unwrap_or_else(|| "127.0.0.1".to_string()),
         hook_port: get("ATLAS_HOOK_PORT"),
         hook_token: get("ATLAS_HOOK_TOKEN"),
         crewmate_id: crewmate_id.to_string(),
@@ -645,6 +654,7 @@ mod tests {
         });
         Env {
             hook_port: port.to_string(),
+            hook_host: "127.0.0.1".into(),
             hook_token: "tok".into(),
             crewmate_id: "c1".into(),
             pane_key: "crew:c1:t1".into(),
@@ -685,6 +695,7 @@ mod tests {
 
         let dead = Env {
             hook_port: "1".into(),
+            hook_host: "127.0.0.1".into(),
             ..env
         };
         let err = post_hook(&client, &dead, "locate", "/crew/c1/locate", &json!({}))
@@ -789,6 +800,7 @@ mod tests {
         let client = reqwest::Client::new();
         let env = Env {
             hook_port: "9999".into(),
+            hook_host: "127.0.0.1".into(),
             hook_token: "tok".into(),
             crewmate_id: "bot1".into(),
             pane_key: "pane1".into(),
@@ -806,6 +818,7 @@ mod tests {
         let client = reqwest::Client::new();
         let env = Env {
             hook_port: "9999".into(),
+            hook_host: "127.0.0.1".into(),
             hook_token: "tok".into(),
             crewmate_id: "bot1".into(),
             pane_key: "pane1".into(),
@@ -823,6 +836,7 @@ mod tests {
         let client = reqwest::Client::new();
         let env = Env {
             hook_port: "9999".into(),
+            hook_host: "127.0.0.1".into(),
             hook_token: "tok".into(),
             crewmate_id: "bot1".into(),
             pane_key: "pane1".into(),

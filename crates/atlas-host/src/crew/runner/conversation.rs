@@ -43,6 +43,12 @@ pub(super) async fn run_one_conversational(
         triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return;
     }
+    // Containers, when the owner turned them on for this crewmate: the daemon is up before its first command needs it.
+    if let Err(e) = crate::crew::containers::ensure(hub, &crewmate.id).await {
+        finish_task(hub, crewmate, &mut task, Err(e), vec![]);
+        triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+        return;
+    }
     let (hook_port, hook_token) = ctx.hook_endpoint(hub, &crewmate.id);
 
     // The engines that can ask (claude, omp) are always launched in ask mode, with no bypass flag, and hostd decides
@@ -239,6 +245,8 @@ impl Turn<'_> {
         env.extend(crate::crew::github::app::agent_env(hub, &crewmate.id, self.pane_key).await);
         // The task's port offset, when its repository lists services: whatever the agent starts is on ports of its own.
         env.extend(hub.crew.devenv.env(&task.id));
+        // Where hostd is for this crewmate, and its container daemon: hostd's own, they win over a secret.
+        env.extend(self.ctx.extra_env(hub, &crewmate.id));
         // What the engine's stream says the agent ran, for the guards (`runner::tape`).
         let task_id = self
             .pane_key

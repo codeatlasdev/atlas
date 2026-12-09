@@ -373,6 +373,7 @@
     "crewmate_limits_set": {
       "optional": [
         "concurrency",
+        "containers",
         "max_queued",
         "memory_max"
       ],

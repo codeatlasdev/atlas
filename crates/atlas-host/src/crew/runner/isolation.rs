@@ -85,7 +85,11 @@ impl Ctx {
     /// `(port, token)` the crewmate's agent reaches hostd with: the global endpoint, or, isolated, this
     /// crewmate's own token (which opens only its routes).
     pub(crate) fn hook_endpoint(&self, hub: &Hub, id: &str) -> (u16, String) {
-        let (port, global) = super::prompt::load_hook_endpoint(&hub.dir);
+        let (mut port, global) = super::prompt::load_hook_endpoint(&hub.dir);
+        // In its own network namespace the crewmate reaches hostd on its gateway address, on the port the firewall names.
+        if self.hook_host(hub).is_some() {
+            port = layout::HOOK_PORT;
+        }
         match self.isolated() {
             Some(_) => match hub.crew.store.ensure_hook_token(id) {
                 Ok(t) => (port, t),
@@ -99,6 +103,18 @@ impl Ctx {
             },
             None => (port, global),
         }
+    }
+
+    /// The address of hostd for this crewmate when it runs in its own network namespace (`None`: `127.0.0.1`).
+    pub(crate) fn hook_host(&self, hub: &Hub) -> Option<std::net::Ipv4Addr> {
+        hub.crew.gateways.addr(&self.isolated()?.user)
+    }
+
+    /// `ATLAS_HOOK_HOST=…` lines for what an isolated agent reads, empty when it shares the host's loopback.
+    fn host_line(&self, hub: &Hub) -> String {
+        self.hook_host(hub)
+            .map(|a| format!("ATLAS_HOOK_HOST={a}\n"))
+            .unwrap_or_default()
     }
 
     /// Write what an isolated agent reads from `crew-runtime/` (the hook endpoint file `atlas hook`
@@ -118,6 +134,22 @@ impl Ctx {
                     std::io::Error::other(format!("creating the Linux user {}: {e}", iso.user))
                 })?;
         }
+        // In namespace mode: where hostd listens for this crewmate. An older provisioning service does not know the question
+        // (and then does not run crewmates in namespaces either), so an error is "the host's loopback".
+        #[cfg(unix)]
+        if let Some(setup) = hub.crew.store.isolation()
+            && let Ok(info) = crate::crew::spawn::provision::ProvClient::at(&setup.provision_socket)
+                .net_info(&iso.user)
+            && let (true, Some(gateway)) = (info.enabled, info.gateway)
+        {
+            hub.crew.gateways.ensure(&iso.user, gateway).map_err(|e| {
+                std::io::Error::other(format!(
+                    "listening for {} on {gateway}:{}: {e}",
+                    iso.user,
+                    layout::HOOK_PORT
+                ))
+            })?;
+        }
         adopt_memory(
             &hub.crew.store.crewmate_dir(id).join("memory.md"),
             &iso.memory(),
@@ -125,8 +157,30 @@ impl Ctx {
         let (port, token) = self.hook_endpoint(hub, id);
         write_readable(
             &iso.hook_endpoint(),
-            format!("ATLAS_HOOK_PORT={port}\nATLAS_HOOK_TOKEN={token}\n").as_bytes(),
+            format!(
+                "ATLAS_HOOK_PORT={port}\nATLAS_HOOK_TOKEN={token}\n{}",
+                self.host_line(hub)
+            )
+            .as_bytes(),
         )
+    }
+
+    /// What every process of this crewmate is told about the network it is in: hostd's address, and (when the owner enabled
+    /// containers for it) where its container daemon listens. hostd's own, so they win over a secret of the same name.
+    pub(crate) fn extra_env(&self, hub: &Hub, id: &str) -> Vec<(String, String)> {
+        let mut env = vec![];
+        if let Some(a) = self.hook_host(hub) {
+            env.push(("ATLAS_HOOK_HOST".to_string(), a.to_string()));
+        }
+        if let Some(iso) = self.isolated()
+            && crate::crew::containers::enabled(hub, id)
+        {
+            env.push((
+                "DOCKER_HOST".to_string(),
+                format!("unix://{}", crate::crew::containers::socket_of(&iso.dir()).display()),
+            ));
+        }
+        env
     }
 
     /// Environment a terminal agent needs on top of the request's own: where its hook endpoint file is
@@ -136,14 +190,16 @@ impl Ctx {
             return vec![];
         };
         let (port, token) = self.hook_endpoint(hub, id);
-        vec![
+        let mut env = vec![
             (
                 "ATLAS_HOOK_ENDPOINT".to_string(),
                 iso.hook_endpoint().to_string_lossy().into_owned(),
             ),
             ("ATLAS_HOOK_PORT".to_string(), port.to_string()),
             ("ATLAS_HOOK_TOKEN".to_string(), token),
-        ]
+        ];
+        env.extend(self.extra_env(hub, id));
+        env
     }
 }
 

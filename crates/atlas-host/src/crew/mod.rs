@@ -41,6 +41,7 @@ pub(crate) mod audit;
 pub(crate) mod budget;
 pub mod capture;
 pub(crate) mod claims;
+pub(crate) mod containers;
 pub(crate) mod delegation;
 pub(crate) mod devenv;
 pub(crate) mod egress;
@@ -48,6 +49,7 @@ pub(crate) mod engine;
 pub(crate) mod engine_login;
 pub(crate) mod events;
 pub(crate) mod github;
+pub(crate) mod gateway;
 pub(crate) mod gitrun;
 pub(crate) mod handlers;
 pub(crate) mod journal;
@@ -217,11 +219,12 @@ pub(crate) async fn handle_coded(
             memory_max,
             concurrency,
             max_queued,
+            containers,
         } => {
             if origin.starts_with("crewmate:") {
                 return Err("only the owner can change a crewmate's limits".into());
             }
-            s::set_limits(hub, &id, memory_max, concurrency, max_queued).await
+            s::set_limits(hub, &id, memory_max, concurrency, max_queued, containers).await
         }
         HostCmd::CrewSettingsSet {
             short_replies,

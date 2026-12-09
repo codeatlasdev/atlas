@@ -51,6 +51,8 @@ pub fn repo_of_path(path: &str) -> Option<String> {
 /// with: the port and the crewmate's own token (or the file that names them), and which crewmate and task.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Endpoint {
+    /// `127.0.0.1`, or hostd's address for this crewmate when it runs in its own network namespace (`ATLAS_HOOK_HOST`).
+    pub host: std::net::Ipv4Addr,
     pub port: u16,
     pub token: String,
     pub crewmate: String,
@@ -61,6 +63,7 @@ impl Endpoint {
     /// `env` answers environment variable lookups (a map under test).
     pub fn from_env(env: impl Fn(&str) -> Option<String>) -> Option<Self> {
         let (mut port, mut token) = (env("ATLAS_HOOK_PORT"), env("ATLAS_HOOK_TOKEN"));
+        let mut host = env("ATLAS_HOOK_HOST");
         let file = if port.is_none() || token.is_none() {
             // tree-access: this runs as the crewmate (git's helper), reading the endpoint file its own agent was given
             env("ATLAS_HOOK_ENDPOINT").and_then(|p| std::fs::read_to_string(p).ok())
@@ -75,11 +78,15 @@ impl Endpoint {
             };
             port = port.or_else(|| get("ATLAS_HOOK_PORT"));
             token = token.or_else(|| get("ATLAS_HOOK_TOKEN"));
+            host = host.or_else(|| get("ATLAS_HOOK_HOST"));
         }
         let pane_key = env("ATLAS_PANE_KEY")?;
         let crewmate = env("ATLAS_CREWMATE_ID")
             .or_else(|| crate::crew::pane::crewmate_id(&pane_key).map(str::to_string))?;
         Some(Self {
+            host: host
+                .filter(|h| !h.is_empty())
+                .map_or(Some(std::net::Ipv4Addr::LOCALHOST), |h| h.parse().ok())?,
             port: port?.parse().ok().filter(|p| *p != 0)?,
             token: token.filter(|t| !t.is_empty())?,
             crewmate,
@@ -137,7 +144,7 @@ pub(super) fn ask(
     body: &str,
     timeout: Duration,
 ) -> Result<serde_json::Value, String> {
-    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], ep.port));
+    let addr = std::net::SocketAddr::from((ep.host, ep.port));
     let mut s = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2))
         .map_err(|e| format!("hostd is not reachable: {e}"))?;
     let _ = s.set_read_timeout(Some(timeout));

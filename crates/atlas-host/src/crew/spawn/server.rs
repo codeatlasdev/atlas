@@ -69,7 +69,7 @@ pub fn egress_loaded() -> io::Result<()> {
         .map(|d| format!("{d}/nft"))
         .find(|p| std::path::Path::new(p).is_file())
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "nft is not installed"))?;
-    let out = std::process::Command::new(nft)
+    let out = std::process::Command::new(&nft)
         .args(["list", "table", "inet", "atlas_crew"])
         .stdin(std::process::Stdio::null())
         .output()?;
@@ -244,6 +244,8 @@ pub struct Server {
     user_caps: Mutex<HashMap<String, (u64, cgroup::CapSource)>>,
     sessions: Mutex<HashMap<u64, Entry>>,
     next: AtomicU64,
+    /// The container daemon of each crewmate that has one running (`containers`).
+    daemons: Mutex<HashMap<String, std::process::Child>>,
 }
 
 impl Server {
@@ -253,6 +255,7 @@ impl Server {
             user_caps: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
+            daemons: Mutex::new(HashMap::new()),
         })
     }
 
@@ -336,7 +339,10 @@ impl Server {
             return (err(r), None);
         }
         // What a crewmate runs (an agent, or the hooks of its git) starts only with its egress rules loaded.
-        if matches!(req, Request::Spawn(_) | Request::Git(_))
+        if matches!(
+            req,
+            Request::Spawn(_) | Request::Git(_) | Request::ContainersUp { .. }
+        )
             && let Err(e) = (self.cfg.egress)()
         {
             return (
@@ -368,6 +374,19 @@ impl Server {
             } => (self.set_user_memory_cap(&user, bytes, source), None),
             Request::MemoryCap => (Response::MemoryCap(self.cfg.memory.status()), None),
             Request::Git(g) => git::run(&self.cfg, &g),
+            Request::ContainersUp { user } => match super::containers::up(&self.cfg, &self.daemons, &user) {
+                Ok(()) => (Response::Done, None),
+                Err(e) => (
+                    Response::Error {
+                        reason: format!("containers: {e}"),
+                    },
+                    None,
+                ),
+            },
+            Request::ContainersDown { user } => {
+                super::containers::down(&self.daemons, &user);
+                (Response::Done, None)
+            }
             Request::Version => (
                 Response::Version {
                     version: env!("CARGO_PKG_VERSION").to_string(),

@@ -31,6 +31,8 @@ pub mod cgroup;
 pub mod client;
 pub mod egress;
 #[cfg(unix)]
+pub mod containers;
+#[cfg(unix)]
 pub mod exec;
 #[cfg(unix)]
 pub mod git;

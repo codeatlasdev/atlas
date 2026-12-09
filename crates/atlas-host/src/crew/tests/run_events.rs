@@ -88,7 +88,7 @@ fn seqs(evs: &[Value]) -> Vec<u64> {
 /// `live` as the clients' fixture holds it: what changes from run to run (ids, the clock, how long a call took) is
 /// pinned, the shape is what the producer wrote. `UPDATE_FIXTURES=1` rewrites the file; the files are read by the
 /// desktop's and the phone's contract tests (`apps/mobile/test/fixtures/`).
-fn fixture(name: &str, live: &Value, ids: &[(&str, &str)]) {
+pub(super) fn fixture(name: &str, live: &Value, ids: &[(&str, &str)]) {
     let mut text = live.to_string();
     for (real, pinned) in ids {
         text = text.replace(real, pinned);
@@ -121,6 +121,7 @@ fn pin_numbers(v: &mut Value) {
             for (k, x) in m.iter_mut() {
                 match (k.as_str(), &*x) {
                     ("ts" | "since", Value::Number(_)) => *x = json!(1_700_000_000u64),
+                    ("rev", Value::Number(_)) => *x = json!(7),
                     ("gen", Value::Number(_)) => *x = json!(1_700_000_000_000u64),
                     ("duration_ms", Value::Number(_)) => *x = json!(1250),
                     ("age_s", Value::Number(_)) => *x = json!(42),
@@ -435,7 +436,7 @@ async fn a_restart_that_finds_the_events_file_full_starts_a_new_generation() {
         [last_stored + 1, last_stored + 2, last_stored + 3]
     );
     assert!(
-        last_stored + 1 <= held,
+        last_stored < held,
         "the numbers went back: that is what a client ignores"
     );
     let generation = after[0]["gen"].as_u64().expect("a new generation says so");

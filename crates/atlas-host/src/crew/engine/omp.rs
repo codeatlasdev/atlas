@@ -112,7 +112,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     } = launch::rpc(ctx.exec, cmd, "omp").await?;
 
     let end = tokio::select! {
-        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools) => End::Rpc(r),
+        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.text) => End::Rpc(r),
         () = ctx.cancel.fired() => End::Stopped("cancelled"),
         () = tokio::time::sleep(turn_timeout()) => End::Stopped("timed out after 2 h"),
     };
@@ -149,12 +149,23 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     })
 }
 
+/// [`drive_rpc`] with only a text sink, for a test of what the engine says of the reply.
+#[cfg(test)]
+pub(super) async fn drive_rpc_for_test(
+    stdin: &mut (impl tokio::io::AsyncWrite + Unpin),
+    stdout: impl tokio::io::AsyncRead + Unpin,
+    text: &super::TextSink<'_>,
+) -> Result<(String, Option<String>, Option<UsageRecord>), String> {
+    drive_rpc(stdin, stdout, "go", None, Some(text)).await
+}
+
 /// Send the prompt, collect the reply, obtain the session file path.
 async fn drive_rpc(
     stdin: &mut (impl tokio::io::AsyncWrite + Unpin),
     stdout: impl tokio::io::AsyncRead + Unpin,
     prompt: &str,
     tools: Option<&super::ToolSink<'_>>,
+    text: Option<&super::TextSink<'_>>,
 ) -> Result<(String, Option<String>, Option<UsageRecord>), String> {
     let mut lines = BufReader::new(stdout).lines();
     // Arguments of the tool calls that started, by call id: the end event carries the output only.
@@ -233,7 +244,19 @@ async fn drive_rpc(
             }
             // The usage of a model call is on the assistant's message (`message.usage`, recorded in
             // `testdata/omp.jsonl`): `input`, `output`, `cacheRead`, `cacheWrite` and `cost.total` in US dollars.
+            // The reply as it is written: `text_delta`s of an assistant message (thinking and the partial input of a call
+            // have their own delta types and are not read), and the message's end.
+            Some("message_update") if val["assistantMessageEvent"]["type"] == "text_delta" => {
+                if let (Some(sink), Some(delta)) =
+                    (text, val["assistantMessageEvent"]["delta"].as_str())
+                {
+                    sink(super::TextEvent::Delta(delta));
+                }
+            }
             Some("message_end") if val["message"]["role"] == "assistant" => {
+                if let Some(sink) = text {
+                    sink(super::TextEvent::End);
+                }
                 add_usage(&mut usage, &val["message"]);
             }
             Some("prompt_result") if val.get("id").and_then(|v| v.as_str()) == Some("r1") => {
@@ -500,9 +523,10 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        let (reply, session_file, _) = drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink))
-            .await
-            .unwrap();
+        let (reply, session_file, _) =
+            drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), None)
+                .await
+                .unwrap();
         assert_eq!(reply, "Done. All tests pass.");
         assert_eq!(session_file.as_deref(), Some("/s.jsonl"));
         let seen = seen.into_inner().unwrap();
@@ -533,7 +557,7 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink))
+        drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), None)
             .await
             .unwrap();
         let ran = tape.of("t1");
@@ -615,6 +639,7 @@ mod kill_tests {
                     extra_env: &env,
                     work_dir: dir.to_str().unwrap(),
                     tools: None,
+                    text: None,
                     cancel: &cancel,
                     exec: &crate::crew::engine::Exec::local(),
                 })

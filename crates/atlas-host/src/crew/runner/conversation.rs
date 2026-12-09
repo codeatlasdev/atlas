@@ -307,6 +307,11 @@ impl Turn<'_> {
                 }
             }
         };
+        // The reply as the engine writes it, for the clients that asked (`crew::stream`).
+        let text = |ev: engine::TextEvent<'_>| match ev {
+            engine::TextEvent::Delta(t) => hub.crew.streams.delta(hub, &crewmate.id, &task_id, t),
+            engine::TextEvent::End => hub.crew.streams.end(hub, &crewmate.id, &task_id),
+        };
         // Where the agent reads what the engine writes for it, and who runs the process: one answer per task.
         let crewmate_dir = self.ctx.runtime_dir(hub, &crewmate.id);
         let exec = self.ctx.exec();
@@ -335,11 +340,14 @@ impl Turn<'_> {
             extra_env: &env,
             work_dir: self.work_dir,
             tools: Some(&tools),
+            text: Some(&text),
             cancel: &cancel,
             exec: &exec,
         })
         .await;
         drop(wall);
+        // A message the engine did not close (the turn failed or was cancelled in the middle of it) ends with the turn.
+        hub.crew.streams.end(hub, &crewmate.id, &task_id);
         // The steps of a turn that failed are the task's too (the engine ran before it failed).
         task.steps = live.into_inner().steps;
         let turn = turn?;

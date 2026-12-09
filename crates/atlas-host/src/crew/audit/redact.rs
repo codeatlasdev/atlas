@@ -22,6 +22,21 @@ pub(super) fn secrets_of(store: &CrewStore, crewmate_id: &str) -> Vec<(String, S
     v
 }
 
+/// The values `replace_secrets` would replace, with the hook token of this hostd run, as `(name, value)`: what a stream
+/// that scrubs text as it is written (`crew::stream`) must keep out of a chunk. Values too short to count are left out.
+pub(super) fn guarded(
+    store: &CrewStore,
+    crewmate_id: &str,
+    hook_token: &str,
+) -> Vec<(String, String)> {
+    let mut v = secrets_of(store, crewmate_id);
+    if hook_token.len() >= MIN_SECRET_LEN {
+        v.push(("hook_token".to_string(), hook_token.to_string()));
+    }
+    v.retain(|(_, value)| value.len() >= MIN_SECRET_LEN);
+    v
+}
+
 /// The hook token of this hostd run, from the endpoint file the hook server wrote (`""` when absent).
 pub(super) fn hook_token(base: &std::path::Path) -> String {
     std::fs::read_to_string(crate::paths::hook_endpoint(base))

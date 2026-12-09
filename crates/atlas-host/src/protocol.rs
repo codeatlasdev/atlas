@@ -78,6 +78,13 @@ pub const PROTO: u32 = 2;
 /// The capability a client asks for with `push_wants` to be pushed `crew_run` and `crew_attention` (#696), and the one
 /// `info.caps` lists on a crew server that has them.
 pub const PUSH_RUN_EVENTS: &str = "crew_run_events";
+/// The capability a client asks for with `push_wants` to be pushed `crew_text` chunks of a reply as it is written
+/// (R12, #709), and the one `info.caps` lists on a crew server that has `crew_text_since`.
+pub const PUSH_STREAM: &str = "crew_stream";
+/// The capability a client asks for with `push_wants` to be pushed the revision of every change (`rev`, and a slimmer
+/// `crewmate_task`) and `crew_resync` when it was cut off (R12, #709), and the one `info.caps` lists on a crew server that
+/// has `crew_sync`.
+pub const PUSH_SYNC: &str = "crew_sync";
 /// Capabilities reported by `info`; the desktop gates features on these. `push`: the daemon takes a
 /// phone's `push_register` and pushes about its plain agents (the phone registers only where it is).
 /// `update`: `atlas_update_check` and `atlas_update` exist, and `info` may carry `update` (see below).
@@ -151,6 +158,12 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // for them with `push_wants {caps: ["crew_run_events"]}`, and the `crew_run_since` and `crew_attention`
         // commands (#696). A client that never says `push_wants` is pushed exactly what it always was.
         v.push(PUSH_RUN_EVENTS);
+        // `crew_text {crewmate_id, task_id, message_id, offset, text, after_seq, end?, truncated?}` pushes to a client that
+        // asked for them with `push_wants {caps: ["crew_stream"]}`, and the `crew_text_since` command (#709).
+        v.push(PUSH_STREAM);
+        // `crew_sync {since?, watch?, limit?}`: what changed after a cursor, `rev` on the pushes and `crew_resync` to a
+        // client that asked for them with `push_wants {caps: ["crew_sync"]}` (#709).
+        v.push(PUSH_SYNC);
     }
     v
 }
@@ -1110,6 +1123,36 @@ pub enum HostCmd {
         task: String,
         #[serde(default)]
         seq: u64,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
+    /// What hostd holds of a running task's reply as it is written, from a message and the characters of it the client
+    /// has (cap `crew_stream`, #709): `{messages: [{message_id, start, text, ended, truncated}], settled, more}`. At most
+    /// 64 KiB; `more` says to ask again from the end of the last message. `settled`: the task is over, read the task. A
+    /// `from` that names a message hostd no longer holds returns everything it holds. A task the crewmate does not have
+    /// is an error.
+    #[serde(rename = "crew_text_since")]
+    CrewTextSince {
+        id: String,
+        task: String,
+        #[serde(default)]
+        message: Option<String>,
+        #[serde(default)]
+        offset: usize,
+    },
+    /// What changed on a crew server after a cursor (cap `crew_sync`, #709): `{state, cursor, ...}`. `state` is
+    /// `unchanged` (nothing), `delta` (`crewmates`: the changed rows as `crewmate_list` makes them, `removed`: ids gone,
+    /// `tasks`: the changed tasks of the `watch`ed crewmates, whole, `tasks_changed`: crewmates whose other tasks changed,
+    /// `groups`: ids, `crew`: `{paused}` when the kill switch or policy changed, `more`: ask again from `cursor`) or
+    /// `snapshot` (read `crewmate_list` and `crewmate_tasks` as before and keep `cursor`; `reason`: `first`, `epoch` after
+    /// a restart, `floor` when the cursor is older than what hostd keeps). `since` is the `cursor` of an earlier answer;
+    /// `watch` at most 8 crewmates; `limit` the changed objects a page names (default 200, at most 500).
+    #[serde(rename = "crew_sync")]
+    CrewSync {
+        #[serde(default)]
+        since: Option<String>,
+        #[serde(default)]
+        watch: Vec<String>,
         #[serde(default)]
         limit: Option<usize>,
     },

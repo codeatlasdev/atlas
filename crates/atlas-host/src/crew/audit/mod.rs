@@ -132,6 +132,12 @@ impl Audit {
         redact::replace_secrets(text, &secrets, &redact::hook_token(&self.base))
     }
 
+    /// The `(name, value)` pairs the audit replaces for `crewmate`: what text written piece by piece has to keep out of
+    /// every piece (`crew::stream`).
+    pub(crate) fn secret_pairs(&self, crewmate: &str) -> Vec<(String, String)> {
+        redact::guarded(&self.store, crewmate, &redact::hook_token(&self.base))
+    }
+
     /// `text` as the audit would store it: the crewmate's secrets and the hook token replaced, capped.
     pub(crate) fn scrubbed(&self, crewmate: &str, text: &str) -> String {
         let mut v = Value::String(text.to_string());

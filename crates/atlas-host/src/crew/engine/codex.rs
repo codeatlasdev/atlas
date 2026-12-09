@@ -8,7 +8,9 @@ use crate::crew::store::{CrewmateSession, UsageRecord};
 use crate::paths;
 
 use super::launch::McpServer;
-use super::{ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text};
+use super::{
+    TextEvent, ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text,
+};
 use crate::crew::spawn::layout;
 
 /// The most of the reply file hostd reads from a crewmate's tree.
@@ -73,6 +75,14 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         if let Some(sink) = ctx.tools {
             tool_call(line, sink, turn_id);
         }
+        // Codex has no partial messages: a message arrives whole, when it is complete (earlier than the end of the turn).
+        if let Some(sink) = ctx.text
+            && let Some(text) = agent_message(line)
+        {
+            sink(TextEvent::Delta(&text));
+            sink(TextEvent::End);
+        }
+        true
     };
     let out = launch::output_lines(ctx.exec, cmd, ctx.cancel, "codex", Some(&mut on_line)).await?;
     let (engine, session) = (ctx.engine, ctx.session);
@@ -291,4 +301,14 @@ mod tests {
         );
         assert_eq!(unwrap_shell("python -lc 'x'"), "python -lc 'x'");
     }
+}
+
+/// The text of a finished `agent_message` item of a codex event line.
+fn agent_message(line: &str) -> Option<String> {
+    if !line.contains("agent_message") {
+        return None;
+    }
+    let ev = serde_json::from_str::<Value>(line).ok()?;
+    (ev["type"] == "item.completed" && ev["item"]["type"] == "agent_message")
+        .then(|| ev["item"]["text"].as_str().map(str::to_string))?
 }

@@ -18,7 +18,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use super::read_lines;
 #[cfg(unix)]
 use super::turn_timeout;
-use super::{LineSink, ToolSink, TurnCancel, TurnProc};
+use super::{LineSink, TextSink, ToolSink, TurnCancel, TurnProc};
 use crate::crew::store::{CrewmateSession, EngineConfig};
 
 #[cfg(unix)]
@@ -148,6 +148,8 @@ pub struct TurnCtx<'a> {
     pub work_dir: &'a str,
     /// Told of every finished tool call as the engine's own output reports it (each engine's stream carries them).
     pub tools: Option<&'a ToolSink<'a>>,
+    /// Told of the reply's text as the engine writes it, for the engines whose stream says it (`crew::stream`).
+    pub text: Option<&'a TextSink<'a>>,
     /// Fires when the task is cancelled or the crew paused: the turn's process tree ends.
     pub cancel: &'a TurnCancel,
     /// Where the turn's processes run.

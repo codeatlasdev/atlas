@@ -186,6 +186,9 @@ impl RunLog {
             }
             st.phase.insert(task.id.clone(), phase);
         }
+        if settled(phase) {
+            hub.crew.streams.forget(&task.id);
+        }
         // The reply before the end it belongs to: a client that sees `done` has the whole run.
         if task.state == TaskState::Done
             && let Some(reply) = task
@@ -200,8 +203,8 @@ impl RunLog {
         self.emit(hub, crewmate_id, &task.id, RunEvent::Phase { phase });
     }
 
-    /// The newest number a task has, stored or not yet.
-    fn newest(&self, hub: &Hub, crewmate_id: &str, task_id: &str) -> u64 {
+    /// The newest number a task has, stored or not yet (`after_seq` of a text chunk).
+    pub(crate) fn newest(&self, hub: &Hub, crewmate_id: &str, task_id: &str) -> u64 {
         match self.state.lock().seq.get(task_id) {
             Some((_, n)) => *n,
             None => last_stored(hub, crewmate_id, task_id).0,
@@ -221,7 +224,7 @@ fn last_stored(hub: &Hub, crewmate_id: &str, task_id: &str) -> (u64, bool) {
 }
 
 /// A `gen` no earlier run of any task used: the clock in milliseconds, and always above the last one handed out.
-fn next_generation() -> u64 {
+pub(crate) fn next_generation() -> u64 {
     static LAST: AtomicU64 = AtomicU64::new(0);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)

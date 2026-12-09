@@ -156,11 +156,13 @@ impl Drop for TurnProc {
     }
 }
 
-/// Told of each complete line the process prints to stdout, while it runs (`launch::output_lines`).
-pub(crate) type LineSink<'a> = dyn FnMut(&str) + Send + 'a;
+/// Told of each complete line the process prints to stdout, while it runs (`launch::output_lines`). It answers whether
+/// the line stays in the output the engine parses when the process ends: a line that only fed a live view (a partial
+/// message, 67 times the reply it spells) is dropped as it is read.
+pub(crate) type LineSink<'a> = dyn FnMut(&str) -> bool + Send + 'a;
 
 /// Read `r` to its end into `all`, telling `on_line` of every complete line as it arrives (the last one
-/// without its newline too, when the stream ends). Like `read_to_end`, what was read stays in `all` when
+/// without its newline too, when the stream ends); a line it does not keep is removed from `all`. Like `read_to_end`, what was read stays in `all` when
 /// the read fails.
 pub(crate) async fn read_lines(
     mut r: impl tokio::io::AsyncRead + Unpin,
@@ -179,15 +181,19 @@ pub(crate) async fn read_lines(
         }
         if let Some(f) = on_line.as_deref_mut() {
             while let Some(i) = all[done..].iter().position(|b| *b == b'\n') {
-                f(&String::from_utf8_lossy(&all[done..done + i]));
-                done += i + 1;
+                if f(&String::from_utf8_lossy(&all[done..done + i])) {
+                    done += i + 1;
+                } else {
+                    all.drain(done..done + i + 1);
+                }
             }
         }
     };
     if let Some(f) = on_line
         && done < all.len()
+        && !f(&String::from_utf8_lossy(&all[done..]))
     {
-        f(&String::from_utf8_lossy(&all[done..]));
+        all.truncate(done);
     }
     end
 }
@@ -312,6 +318,17 @@ pub(crate) enum ToolEvent<'a> {
 
 pub(crate) type ToolSink<'a> = dyn Fn(ToolEvent<'_>) + Send + Sync + 'a;
 
+/// What a turn's output says of the reply while it is written (`crew::stream`). Only the crewmate's own words: never a
+/// model's thinking, never the partial input of a tool call, never a sub-agent's text.
+pub(crate) enum TextEvent<'a> {
+    /// More of the message being written. A message opens with its first delta.
+    Delta(&'a str),
+    /// The message is complete (the engine's own end of a message, or the end of the turn).
+    End,
+}
+
+pub(crate) type TextSink<'a> = dyn Fn(TextEvent<'_>) + Send + Sync + 'a;
+
 /// Test-only: override all engine dispatching with a fake binary.
 /// Acquire `runner::TEST_BIN_LOCK` before setting to serialise tests.
 #[cfg(test)]
@@ -389,7 +406,10 @@ mod read_tests {
             w.write_all(sent.as_bytes()).await.unwrap();
         });
         let (mut all, mut seen) = (Vec::new(), Vec::<String>::new());
-        let mut on_line = |l: &str| seen.push(l.to_string());
+        let mut on_line = |l: &str| {
+            seen.push(l.to_string());
+            true
+        };
         read_lines(r, &mut all, Some(&mut on_line)).await.unwrap();
         writer.await.unwrap();
         assert_eq!(

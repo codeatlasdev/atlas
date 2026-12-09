@@ -546,6 +546,8 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // are what `crewmate_task` carries, and `push_wants` only chooses which pushes this connection gets (#696).
         | C::CrewAttention {}
         | C::CrewRunSince { .. }
+        | C::CrewTextSince { .. }
+        | C::CrewSync { .. }
         | C::PushWants { .. }
         | C::CrewmateMemory { .. }
         // The bytes of an image sent with a task: reading what the thread shows.

@@ -390,6 +390,135 @@ pub fn route_overlap(prefix: &Prefix, proc_net_route: &str) -> Option<String> {
     None
 }
 
+// ---- the install's switch ---------------------------------------------------------------------
+
+/// What `atlas crew install` asks of [`setup`].
+#[derive(Debug, Clone, Default)]
+pub struct SetupOpts {
+    /// The block to cut the `/30`s from; `None` keeps the one in `netns.json`, else [`DEFAULT_PREFIX`]. Naming one makes an
+    /// overlap with a route of this machine an error instead of a fall back to the old mode.
+    pub prefix: Option<String>,
+    /// Turn namespace mode off (crewmates share the host's loopback behind their `meta skuid` chains, as before #968).
+    pub off: bool,
+    /// Rootless containers are installed: every crewmate gets a subuid/subgid range.
+    pub containers: bool,
+}
+
+/// Decide, by looking at this machine, whether crewmates can run in namespaces, and record the answer in `state_path`.
+/// Returns what to tell the operator, line by line. `Err` only for what the operator asked for and this machine refuses (a
+/// prefix that overlaps one of its routes); a machine that simply cannot do it keeps the old mode and says so.
+///
+/// The self-test makes a real namespace with a real veth, addresses and a default route (the highest slot of the block, which
+/// no crewmate has), checks the rules text with `nft -c`, and removes it all again.
+#[cfg(target_os = "linux")]
+pub fn setup(opts: &SetupOpts, state_path: &Path) -> Result<Vec<String>, String> {
+    let mut state = NetState::load(state_path).map_err(|e| e.to_string())?;
+    let mut said = vec![];
+    if opts.off {
+        state.enabled = false;
+        state.containers = opts.containers || state.containers;
+        state.save(state_path).map_err(|e| e.to_string())?;
+        said.push("network namespaces are off: crewmates share this server's loopback".to_string());
+        return Ok(said);
+    }
+    let explicit = opts.prefix.is_some();
+    let wanted = opts.prefix.clone().unwrap_or_else(|| state.prefix.clone());
+    let prefix = Prefix::parse(&wanted)?;
+    if !state.slots.is_empty() && prefix.to_string() != state.prefix {
+        return Err(format!(
+            "{} crewmates already have addresses in {}: it cannot change while they exist",
+            state.slots.len(),
+            state.prefix
+        ));
+    }
+    let keep_old = |state: &mut NetState, why: String, said: &mut Vec<String>| -> Result<(), String> {
+        state.enabled = false;
+        state.save(state_path).map_err(|e| e.to_string())?;
+        said.push(format!(
+            "network namespaces stay off ({why}): crewmates share this server's loopback, so a server of their own on localhost is out of their reach"
+        ));
+        Ok(())
+    };
+    let routes = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
+    if let Some(hit) = route_overlap(&prefix, &routes) {
+        let why = format!("{prefix} overlaps a route of this server, {hit}");
+        if explicit {
+            return Err(why);
+        }
+        keep_old(&mut state, why, &mut said)?;
+        return Ok(said);
+    }
+    // IPv4 out: a server that has only IPv6 (NAT64/DNS64) would give a crewmate no way to reach anything.
+    if !routes.lines().skip(1).any(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        f.get(1) == Some(&"00000000") && f.get(7) == Some(&"00000000")
+    }) {
+        keep_old(&mut state, "no IPv4 default route".to_string(), &mut said)?;
+        return Ok(said);
+    }
+    if let Err(e) = selftest(&prefix) {
+        keep_old(&mut state, format!("the self-test failed: {e}"), &mut said)?;
+        return Ok(said);
+    }
+    state.enabled = true;
+    state.prefix = prefix.to_string();
+    state.containers = opts.containers || state.containers;
+    state.save(state_path).map_err(|e| e.to_string())?;
+    said.push(format!(
+        "network namespaces are on: each crewmate has its own loopback and a /30 of {prefix} ({} crewmates fit)",
+        prefix.slots()
+    ));
+    Ok(said)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn setup(_opts: &SetupOpts, _state_path: &Path) -> Result<Vec<String>, String> {
+    Err("network namespaces need Linux".into())
+}
+
+/// A namespace with a veth, the addresses and the route of the last slot, and the rules text accepted by `nft -c`.
+#[cfg(target_os = "linux")]
+fn selftest(prefix: &Prefix) -> Result<(), String> {
+    let slot = prefix.slots() - 1;
+    let (gateway, peer) = prefix.pair(slot).ok_or("no address to test with")?;
+    let addr = NetAddr {
+        gateway,
+        peer,
+        host_if: "vh-selftest00".to_string(),
+    };
+    let user = "atlas-cm-5e1f7e570000";
+    let rules = netns_ruleset(&[(user.to_string(), Policy::default(), addr.clone())], prefix);
+    let dir = std::env::temp_dir().join(format!("atlas-crew-netns-selftest-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = dir.join("rules.nft");
+    std::fs::write(&file, rules).map_err(|e| e.to_string())?;
+    let check = run_tool(&["nft", "-c", "-f", &file.to_string_lossy()]);
+    let _ = std::fs::remove_dir_all(&dir);
+    check.map_err(|e| format!("nft rejects the rules: {e}"))?;
+    let nets = Namespaces::default();
+    let result = nets
+        .ensure(user, &addr, &Resolvers::default())
+        .map_err(|e| e.to_string())
+        .and_then(|()| {
+            let fd = nets.fd(user).map_err(|e| e.to_string())?;
+            let out = sys::in_namespace(&fd, || {
+                let o = std::process::Command::new("ip")
+                    .args(["-br", "addr"])
+                    .env_clear()
+                    .output()?;
+                Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+            })
+            .map_err(|e| e.to_string())?;
+            if out.contains(&peer.to_string()) && out.contains("lo") {
+                Ok(())
+            } else {
+                Err(format!("the namespace has no address: {out}"))
+            }
+        });
+    let _ = nets.remove(user, Some(&addr));
+    result
+}
+
 // ---- file descriptors that outlive the service ------------------------------------------------
 
 /// systemd's file descriptor store: the provisioning service hands it one descriptor of each crewmate's namespace

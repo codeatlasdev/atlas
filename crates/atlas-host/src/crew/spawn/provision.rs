@@ -718,21 +718,7 @@ impl Host for System {
         if !had {
             net.save(&self.net_state)?;
         }
-        if net.containers
-            && self.subids
-            && let Some((start, count)) = net.subids_of(user)
-        {
-            let range = format!("{start}-{}", start + count - 1);
-            // Idempotent for the same range: usermod refuses an overlap with one it already has and says so; both are fine here.
-            let _ = self.run(&[
-                "usermod",
-                "--add-subuids",
-                &range,
-                "--add-subgids",
-                &range,
-                user,
-            ]);
-        }
+        self.ensure_subids(&net, user);
         Ok(())
     }
 
@@ -747,6 +733,7 @@ impl Host for System {
     }
 
     fn net_info(&self, user: &str) -> io::Result<Option<NetInfo>> {
+        // (the install's `--containers` may come after the crewmate was made: the range is ensured here too)
         slug_of(user).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
         let mut net = netns::NetState::load(&self.net_state)?;
         if !net.enabled {
@@ -756,6 +743,7 @@ impl Host for System {
             net.slot_for(user).map_err(io::Error::other)?;
             net.save(&self.net_state)?;
         }
+        self.ensure_subids(&net, user);
         Ok(net.addr_of(user).map(|a| NetInfo {
             enabled: true,
             gateway: Some(a.gateway),
@@ -833,6 +821,25 @@ impl System {
         }
         std::fs::rename(&new, target)?;
         run(target, false)
+    }
+
+    /// The subuid/subgid range rootless containers map, when they are installed: a system user has none by itself.
+    /// Idempotent: `usermod` refuses a range it already has, which is fine.
+    fn ensure_subids(&self, net: &netns::NetState, user: &str) {
+        if net.containers
+            && self.subids
+            && let Some((start, count)) = net.subids_of(user)
+        {
+            let range = format!("{start}-{}", start + count - 1);
+            let _ = self.run(&[
+                "usermod",
+                "--add-subuids",
+                &range,
+                "--add-subgids",
+                &range,
+                user,
+            ]);
+        }
     }
 
     /// The machine's resolvers split for a namespace: what a crewmate's `resolv.conf` names on loopback, and where those

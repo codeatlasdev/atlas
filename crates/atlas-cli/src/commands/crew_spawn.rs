@@ -42,6 +42,23 @@ pub struct CrewSpawnArgs {
         conflicts_with_all = ["provision", "socket", "crew_user", "provision_user"]
     )]
     pub versions: bool,
+    /// Decide whether this server runs crewmates in network namespaces (a self-test on this machine) and record it, then
+    /// exit. What `atlas crew install` runs as root
+    #[arg(
+        long,
+        conflicts_with_all = ["provision", "socket", "crew_user", "provision_user", "versions"]
+    )]
+    pub net_setup: bool,
+    /// With `--net-setup`: the address block for the crewmates' `/30`s (default 198.18.0.0/15); an overlap with a route of
+    /// this server is an error
+    #[arg(long, value_name = "CIDR", requires = "net_setup")]
+    pub net_prefix: Option<String>,
+    /// With `--net-setup`: turn namespace mode off
+    #[arg(long, requires = "net_setup")]
+    pub net_off: bool,
+    /// With `--net-setup`: rootless containers are installed, so each crewmate gets a subuid/subgid range
+    #[arg(long, requires = "net_setup")]
+    pub net_containers: bool,
 }
 
 impl AtlasCommand for CrewSpawnArgs {
@@ -58,6 +75,22 @@ impl AtlasCommand for CrewSpawnArgs {
             bail!(
                 "atlas crew-spawn runs as root (it is started by systemd: atlas-crew-spawn.service)"
             );
+        }
+        if self.net_setup {
+            let opts = atlas_host::crew::spawn::netns::SetupOpts {
+                prefix: self.net_prefix.clone(),
+                off: self.net_off,
+                containers: self.net_containers,
+            };
+            let said = atlas_host::crew::spawn::netns::setup(
+                &opts,
+                std::path::Path::new(atlas_host::crew::spawn::netns::NET_STATE_FILE),
+            )
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+            for line in said {
+                println!("{line}");
+            }
+            return Ok(());
         }
         if let Some(names) = &self.provision_user {
             let (user, crew) = (&names[0], &names[1]);
@@ -195,6 +228,10 @@ mod tests {
             crew_user: None,
             provision_user: None,
             versions: false,
+            net_setup: false,
+            net_prefix: None,
+            net_off: false,
+            net_containers: false,
         }
         .run()
         .await

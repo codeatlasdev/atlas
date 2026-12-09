@@ -16,6 +16,7 @@
 //! exist ([`provision_script`], [`migrate_script`]).
 //!
 use atlas_host::crew::spawn::layout::{EGRESS_FILE, PROVISION_SOCKET_PATH, SOCKET_PATH};
+use atlas_host::crew::spawn::netns::{HOST_IF_PREFIX, NAT_TABLE, NET_RULES_FILE, NET_STATE_FILE, NET_TABLE};
 use atlas_host::crew::spawn::validate::{CM_ROOT, USER_PREFIX, slug_of};
 
 use super::layout::{Account, INSTALL_DIR};
@@ -26,6 +27,9 @@ pub const SPAWN_UNIT: &str = "atlas-crew-spawn";
 pub const PROVISION_UNIT: &str = "atlas-crew-provision";
 /// ... of the oneshot that loads the egress rules at boot.
 pub const EGRESS_UNIT: &str = "atlas-crew-egress";
+/// ... of the oneshot that loads the crewmates' network namespace rules at boot (`inet atlas_crew_net`, the NAT, the
+/// accepts Docker's `FORWARD` policy needs).
+pub const NET_UNIT: &str = "atlas-crew-net";
 
 /// The socket unit of `unit` (`atlas-crew-spawn` or `atlas-crew-provision`): a unix socket only the crew
 /// user (and root) can open. Its group is the crew user's: the service reads the crew user's name from it.
@@ -148,7 +152,9 @@ ExecStart={INSTALL_DIR}/atlas crew-spawn --provision\n\
 KillMode=process\n\
 Restart=on-failure\n\
 NoNewPrivileges=yes\n\
-CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID CAP_KILL CAP_NET_ADMIN CAP_SYS_ADMIN\n\
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_FSETID CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID CAP_KILL CAP_NET_ADMIN CAP_SYS_ADMIN CAP_NET_BIND_SERVICE\n\
+FileDescriptorStoreMax=4096\n\
+NotifyAccess=main\n\
 ProtectSystem=strict\n\
 ReadWritePaths=/etc {CM_ROOT} /var/log /run\n\
 ProtectHome=yes\n\
@@ -235,6 +241,41 @@ WantedBy=multi-user.target\n"
     )
 }
 
+/// `atlas-crew-net.service`: loads the namespace mode's rules at boot, and makes room for them in Docker's firewall.
+///
+/// - `ConditionPathExists`: nothing to load on a server that does not run crewmates in namespaces.
+/// - `After=docker.service`: Docker's `FORWARD` chain has policy drop, and a drop in any base chain is final, so what the
+///   `inet atlas_crew_net` table lets through is dropped again unless Docker's documented extension chain, `DOCKER-USER`,
+///   accepts it. The rules are inserted when the chain exists and only if they are not there (`-C`), so a restart is a no-op.
+///   Our own table has already refused everything it does not allow, at a priority before Docker's, so these accepts let
+///   through only what it accepted.
+/// - `PartOf=`/`ReloadPropagatedFrom=nftables.service`: as [`egress_unit`], a flush of the ruleset loads the table again.
+pub fn net_unit() -> String {
+    let ipt = format!(
+        "iptables -w 5 -S DOCKER-USER >/dev/null 2>&1 || exit 0; \
+iptables -w 5 -C DOCKER-USER -i {HOST_IF_PREFIX}+ -j ACCEPT 2>/dev/null || iptables -w 5 -I DOCKER-USER 1 -i {HOST_IF_PREFIX}+ -j ACCEPT; \
+iptables -w 5 -C DOCKER-USER -o {HOST_IF_PREFIX}+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -w 5 -I DOCKER-USER 1 -o {HOST_IF_PREFIX}+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+    );
+    format!(
+        "[Unit]\n\
+Description=Atlas Crew network rules for crewmate namespaces\n\
+After=network-pre.target nftables.service docker.service\n\
+PartOf=nftables.service\n\
+ReloadPropagatedFrom=nftables.service\n\
+Before=network.target\n\
+ConditionPathExists={NET_RULES_FILE}\n\
+[Service]\n\
+Type=oneshot\n\
+RemainAfterExit=yes\n\
+ExecStart=/usr/sbin/nft -f {NET_RULES_FILE}\n\
+ExecStartPost=-/bin/sh -c '{ipt}'\n\
+ExecReload=/usr/sbin/nft -f {NET_RULES_FILE}\n\
+ExecReload=-/bin/sh -c '{ipt}'\n\
+[Install]\n\
+WantedBy=multi-user.target\n"
+    )
+}
+
 /// Why a script was not built: the user is not an `atlas-cm-<12 hex>` name. Everything below
 /// interpolates it into shell, so it is checked with the helper's own rule first.
 #[derive(Debug, PartialEq, Eq)]
@@ -259,7 +300,7 @@ pub fn install_steps(a: &Account) -> Vec<String> {
 }
 
 /// The writes of the units, as `(file, contents)`; the caller writes each with [`super::layout::write_unit_script`].
-pub fn unit_files(a: &Account) -> [(String, String); 5] {
+pub fn unit_files(a: &Account) -> [(String, String); 6] {
     let f = |name: &str, body: String| (format!("/etc/systemd/system/{name}"), body);
     [
         f(&format!("{SPAWN_UNIT}.socket"), socket_unit(a)),
@@ -273,6 +314,7 @@ pub fn unit_files(a: &Account) -> [(String, String); 5] {
             provision_service_unit(),
         ),
         f(&format!("{EGRESS_UNIT}.service"), egress_unit()),
+        f(&format!("{NET_UNIT}.service"), net_unit()),
     ]
 }
 
@@ -285,7 +327,7 @@ pub fn start_steps() -> Vec<String> {
     for u in [SPAWN_UNIT, PROVISION_UNIT] {
         v.push(format!("sudo systemctl enable {u}.socket"));
     }
-    v.push(format!("sudo systemctl enable {EGRESS_UNIT}.service"));
+    v.push(format!("sudo systemctl enable {EGRESS_UNIT}.service {NET_UNIT}.service"));
     // `restart` so a re-install over running helpers picks up new units; agents survive it
     // (`KillMode=process`).
     for u in [SPAWN_UNIT, PROVISION_UNIT] {
@@ -330,18 +372,32 @@ sudo {INSTALL_DIR}/atlas crew-spawn --provision-user {user} {crew} \
 /// started alive, so every `atlas-cm-*` user's processes are killed explicitly first.
 pub fn uninstall_script() -> String {
     let release = release_ports_step();
+    let net_down = net_down_step();
     format!(
         "for u in $(getent passwd | cut -d: -f1 | grep -E '^{USER_PREFIX}[0-9a-f]{{12}}$'); do \
 sudo pkill -KILL -u \"$u\" 2>/dev/null || true; sudo userdel \"$u\" 2>/dev/null || true; done; \
-sudo systemctl stop {SPAWN_UNIT}.socket {SPAWN_UNIT}.service {PROVISION_UNIT}.socket {PROVISION_UNIT}.service {EGRESS_UNIT}.service 2>/dev/null || true; \
-sudo systemctl disable {SPAWN_UNIT}.socket {PROVISION_UNIT}.socket {EGRESS_UNIT}.service 2>/dev/null || true; \
+sudo systemctl stop {SPAWN_UNIT}.socket {SPAWN_UNIT}.service {PROVISION_UNIT}.socket {PROVISION_UNIT}.service {EGRESS_UNIT}.service {NET_UNIT}.service 2>/dev/null || true; \
+sudo systemctl disable {SPAWN_UNIT}.socket {PROVISION_UNIT}.socket {EGRESS_UNIT}.service {NET_UNIT}.service 2>/dev/null || true; \
 sudo nft delete table inet atlas_crew 2>/dev/null || true; \
+{net_down}; \
 {release}; \
 sudo rm -f /etc/systemd/system/{SPAWN_UNIT}.socket /etc/systemd/system/{SPAWN_UNIT}.service \
 /etc/systemd/system/{PROVISION_UNIT}.socket /etc/systemd/system/{PROVISION_UNIT}.service \
-/etc/systemd/system/{EGRESS_UNIT}.service {EGRESS_FILE} {PORTS_SYSCTL_FILE}; \
+/etc/systemd/system/{EGRESS_UNIT}.service /etc/systemd/system/{NET_UNIT}.service {EGRESS_FILE} {PORTS_SYSCTL_FILE} {NET_RULES_FILE} {NET_STATE_FILE}; \
 sudo rm -rf {CM_ROOT} /etc/atlas-crew /run/atlas-crew; \
 sudo systemctl daemon-reload 2>/dev/null || true"
+    )
+}
+
+/// Shell that takes the namespace mode off a server: the tables, every crewmate's veth (its namespace goes with the last
+/// process in it, which `pkill` ended above, and with the stored descriptor when the provisioning service stops), and the two
+/// accepts in Docker's `DOCKER-USER`. Each part is best effort: a server that never ran namespace mode has none of it.
+pub fn net_down_step() -> String {
+    format!(
+        "sudo nft delete table inet {NET_TABLE} 2>/dev/null || true; sudo nft delete table ip {NAT_TABLE} 2>/dev/null || true; \
+for l in $(ls /sys/class/net 2>/dev/null | grep '^{HOST_IF_PREFIX}'); do sudo ip link del \"$l\" 2>/dev/null || true; done; \
+sudo iptables -w 5 -D DOCKER-USER -i {HOST_IF_PREFIX}+ -j ACCEPT 2>/dev/null || true; \
+sudo iptables -w 5 -D DOCKER-USER -o {HOST_IF_PREFIX}+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true"
     )
 }
 
@@ -478,6 +534,63 @@ pub enum Action {
 /// the helpers exist; the units are written before they are started; existing crewmates get their
 /// users **before** hostd restarts (the caller restarts it last, so it sees the socket and the users).
 pub fn install_actions(a: &Account, ids: &[String], engines: &[(&str, &str)]) -> Vec<Action> {
+    install_actions_with(a, ids, engines, &NetOpts::default())
+}
+
+/// What `atlas crew install` was told about crewmates' networks and containers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NetOpts {
+    /// `--net-prefix`: the block of addresses for the crewmates (default `198.18.0.0/15`).
+    pub prefix: Option<String>,
+    /// `--no-namespaces`: keep crewmates on the host's loopback, as before.
+    pub off: bool,
+    /// `--containers`: install what a crewmate's rootless Docker needs, and give each crewmate a subuid range.
+    pub containers: bool,
+}
+
+/// Shell that decides, on the server, whether crewmates run in network namespaces (`atlas crew-spawn --net-setup`: a real
+/// self-test, see `netns::setup`) and records it. It uses the staged binary when there is one: the live one may be older
+/// than the units just written. Prints what it decided; fails only for an address block that overlaps a route.
+pub fn net_setup_step(o: &NetOpts) -> String {
+    let mut args = String::from("--net-setup");
+    if let Some(p) = &o.prefix {
+        // Checked as an address block by the program; quoted here so it can never be more than one word.
+        args.push_str(&format!(" --net-prefix '{}'", p.replace('\'', "")));
+    }
+    if o.off {
+        args.push_str(" --net-off");
+    }
+    if o.containers {
+        args.push_str(" --net-containers");
+    }
+    format!(
+        "b={INSTALL_DIR}/atlas; [ -x {INSTALL_DIR}/atlas.new ] && b={INSTALL_DIR}/atlas.new; sudo \"$b\" crew-spawn {args}"
+    )
+}
+
+/// Shell that installs what rootless containers need on a Debian or Ubuntu server, for `--containers`: `uidmap` (the
+/// `newuidmap` rootlesskit calls) and `slirp4netns`, the user-space network of the daemon, then a check that Docker's
+/// rootless script and CLI with the compose plugin are there (they come from Docker's own apt repository; Atlas does not add
+/// a repository to a server). It also lets rootlesskit use user namespaces where the distribution restricts them (Ubuntu
+/// 24.04 `apparmor_restrict_unprivileged_userns`, Debian 12 `unprivileged_userns_clone`). Nothing here starts a daemon: that
+/// is per crewmate, on demand.
+pub fn containers_step() -> String {
+    "set -e; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq uidmap slirp4netns; \
+command -v dockerd-rootless.sh >/dev/null || { echo 'dockerd-rootless.sh is missing: install docker-ce-rootless-extras from Docker apt repository (https://docs.docker.com/engine/install/ubuntu/), then run atlas crew install again with --containers' >&2; exit 1; }; \
+docker compose version >/dev/null 2>&1 || { echo 'the docker CLI with its compose plugin is missing: install docker-ce-cli and docker-compose-plugin from Docker apt repository, then run atlas crew install again with --containers' >&2; exit 1; }; \
+if [ \"$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)\" = 1 ] && ! grep -rqs rootlesskit /etc/apparmor.d; then \
+printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile atlas-crew-rootlesskit /usr/bin/rootlesskit flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/atlas-crew-rootlesskit >/dev/null && sudo apparmor_parser -r /etc/apparmor.d/atlas-crew-rootlesskit; fi; \
+if [ \"$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)\" = 0 ]; then \
+echo 'kernel.unprivileged_userns_clone = 1' | sudo tee /etc/sysctl.d/61-atlas-crew-userns.conf >/dev/null && sudo sysctl -w kernel.unprivileged_userns_clone=1 >/dev/null; fi".to_string()
+}
+
+/// [`install_actions`] with the network options of this install.
+pub fn install_actions_with(
+    a: &Account,
+    ids: &[String],
+    engines: &[(&str, &str)],
+    net: &NetOpts,
+) -> Vec<Action> {
     let mut v: Vec<Action> = install_steps(a).into_iter().map(Action::Run).collect();
     for (file, contents) in unit_files(a) {
         v.push(Action::Write { file, contents });
@@ -489,6 +602,12 @@ pub fn install_actions(a: &Account, ids: &[String], engines: &[(&str, &str)]) ->
         "sudo install -d -m 0755 -o root -g root {}",
         EGRESS_FILE.rsplit_once('/').map_or("/etc", |(d, _)| d)
     )));
+    // The namespace mode is decided (and, with `--containers`, what it needs installed) before the helpers start and before
+    // any crewmate is provisioned: both read what it records.
+    if net.containers {
+        v.push(Action::Run(containers_step()));
+    }
+    v.push(Action::Run(net_setup_step(net)));
     v.extend(start_steps().into_iter().map(Action::Run));
     v.push(Action::Run(gh_shim_step()));
     for (agent, cmd) in engines {

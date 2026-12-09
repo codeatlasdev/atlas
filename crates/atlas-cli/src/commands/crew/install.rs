@@ -62,6 +62,18 @@ pub struct InstallArgs {
     /// The model `--voice` fetches: `small` (about 470 MB, the default) or `base` (about 140 MB, faster).
     #[arg(long, default_value = atlas_host::crew::voice::DEFAULT_MODEL, value_parser = super::voice::model_name)]
     pub voice_model: String,
+    /// The block of addresses the crewmates' network namespaces use (a /30 each): `198.18.0.0/15` unless named. The install
+    /// refuses one that overlaps a route of the server. Not changeable while crewmates have addresses.
+    #[arg(long, value_name = "CIDR")]
+    pub net_prefix: Option<String>,
+    /// Keep crewmates on the server's own loopback (the way before network namespaces): their servers on `localhost` are then
+    /// out of their reach, and two crewmates share one port space.
+    #[arg(long)]
+    pub no_namespaces: bool,
+    /// Let crewmates have containers: installs `uidmap` and `slirp4netns` and checks Docker's rootless parts are there. Which
+    /// crewmate has them is the owner's switch (`atlas crew containers`).
+    #[arg(long)]
+    pub containers: bool,
     /// What stdout carries: `text` (`step: <key>` markers, for people and old clients) or `json` (one
     /// event per line: kind, code, args, message; never translated). Atlas Desktop reads only `json`.
     #[arg(long, value_enum, default_value_t = Progress::Text)]
@@ -333,13 +345,19 @@ async fn run_install(args: InstallArgs) -> Result<()> {
     let ids = list_crewmates(&p, &account).await?;
     step(&t!("cmd_crew_step_isolation", count = ids.len()));
     let engines = isolation_engines();
-    for action in isolation::install_actions(
+    let net_opts = isolation::NetOpts {
+        prefix: args.net_prefix.clone(),
+        off: args.no_namespaces,
+        containers: args.containers,
+    };
+    for action in isolation::install_actions_with(
         &account,
         &ids,
         &engines
             .iter()
             .map(|(a, c)| (*a, c.as_str()))
             .collect::<Vec<_>>(),
+        &net_opts,
     ) {
         run_action(&p, &action).await?;
     }
@@ -752,6 +770,9 @@ mod tests {
             browsers: false,
             voice: false,
             voice_model: "small".into(),
+            net_prefix: None,
+            no_namespaces: false,
+            containers: false,
             progress: Progress::Text,
         };
     }

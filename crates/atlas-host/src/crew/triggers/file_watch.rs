@@ -26,6 +26,12 @@ pub(crate) static TEST_FILE_RESCAN: parking_lot::Mutex<Option<Duration>> =
 pub(crate) static TEST_FILE_DEBOUNCE: parking_lot::Mutex<Option<Duration>> =
     parking_lot::Mutex::new(None);
 
+/// Test-only: while set, the notify callback drops every event, as a backend that delivers late (a loaded runner) or
+/// not at all (the gap between an aborted watcher and the stream of the next one) does.
+#[cfg(test)]
+pub(crate) static TEST_FILE_BLIND: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Test-only: per `crewmate:trigger` key, how many notify watchers have started watching (`.0`) and
 /// how many are alive now (`.1`). A change made before `.0` reaches a count is not seen by that
 /// watcher, so a test awaits the count instead of writing until something fires.
@@ -151,13 +157,27 @@ type Running = (Fingerprint, JoinHandle<()>, Arc<Pending>);
 /// The changes a watcher has seen and not fired yet (they wait out the debounce here, not in the task), so a restart
 /// for a real edit of the trigger hands them to the new watcher instead of losing them with the aborted one. Every
 /// change is kept whatever the glob: the new glob may match what the old one did not.
-#[derive(Default)]
 struct Pending {
     events: parking_lot::Mutex<Vec<String>>,
+    /// The last moment every change under the path was either delivered or fired: the start of the first watcher,
+    /// then each fire. A watcher restarted for an edit looks at what changed since (`replay`): the backend may have
+    /// delivered the old watcher's last changes late, and its stream of the next one starts from "now".
+    synced: parking_lot::Mutex<SystemTime>,
     /// When the latest change came in: a window does not end while changes are still arriving (a backend reports one
     /// write in two batches a moment apart, and a handed-over change starts a window earlier than its writer expects).
     last: parking_lot::Mutex<Option<std::time::Instant>>,
     wake: tokio::sync::Notify,
+}
+
+impl Default for Pending {
+    fn default() -> Self {
+        Self {
+            events: Default::default(),
+            synced: parking_lot::Mutex::new(SystemTime::now()),
+            last: Default::default(),
+            wake: Default::default(),
+        }
+    }
 }
 
 /// The most changes kept while one debounce window runs; the newest win (the last change that counts fires).
@@ -179,7 +199,17 @@ impl Pending {
     }
 
     fn take(&self) -> Vec<String> {
+        *self.synced.lock() = SystemTime::now();
         std::mem::take(&mut *self.events.lock())
+    }
+
+    /// Add the files under `root` that changed after the last sync (less a little for a file system whose clock runs
+    /// behind the wall clock). A file already fired changed before the sync that fire made, so it is not here again.
+    fn replay(&self, root: &Path) {
+        let since = *self.synced.lock() - SLACK;
+        for p in changed_since(root, since) {
+            self.push(p);
+        }
     }
 
     /// How long since the latest change came in.
@@ -193,6 +223,46 @@ impl Pending {
             self.wake.notified().await;
         }
     }
+}
+
+/// How far a file's change time may lag the clock `Pending::synced` reads.
+const SLACK: Duration = Duration::from_millis(50);
+
+/// The most entries one look under a path reads: a huge tree is not walked for a replay.
+const REPLAY_MAX_ENTRIES: usize = 20_000;
+
+/// The files under `root` (links are not followed) whose change time is after `since`, oldest first.
+fn changed_since(root: &Path, since: SystemTime) -> Vec<String> {
+    let mut found: Vec<(SystemTime, String)> = vec![];
+    let mut dirs = vec![root.to_path_buf()];
+    let mut seen = 0usize;
+    while let Some(dir) = dirs.pop() {
+        // tree-access: a path the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            seen += 1;
+            if seen > REPLAY_MAX_ENTRIES {
+                found.sort();
+                return found.into_iter().map(|(_, p)| p).collect();
+            }
+            // tree-access: a path the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
+            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+                continue;
+            };
+            if meta.is_dir() {
+                dirs.push(entry.path());
+            } else if meta.is_file()
+                && let Ok(m) = meta.modified()
+                && m > since
+            {
+                found.push((m, entry.path().to_string_lossy().to_string()));
+            }
+        }
+    }
+    found.sort();
+    found.into_iter().map(|(_, p)| p).collect()
 }
 
 pub(super) async fn run(hub_weak: Weak<Hub>) {
@@ -240,7 +310,9 @@ fn rescan(hub: &Arc<Hub>, hub_weak: &Weak<Hub>, watchers: &mut HashMap<String, R
             .map(|c| own_trees(hub, c))
             .unwrap_or_default();
         let filter = Filter::new(fp.glob.as_deref(), &fp.path, own);
-        let pending = carried.remove(&key).unwrap_or_default();
+        let carried_over = carried.remove(&key);
+        let replay = carried_over.is_some();
+        let pending = carried_over.unwrap_or_default();
         let handle = spawn_watcher(
             hub_weak.clone(),
             crewmate_id.to_string(),
@@ -248,6 +320,7 @@ fn rescan(hub: &Arc<Hub>, hub_weak: &Weak<Hub>, watchers: &mut HashMap<String, R
             fp.path.clone(),
             filter,
             pending.clone(),
+            replay,
         );
         watchers.insert(key, (fp, handle, pending));
     }
@@ -374,10 +447,15 @@ fn spawn_watcher(
     path: String,
     filter: Filter,
     pending: Arc<Pending>,
+    replay: bool,
 ) -> JoinHandle<()> {
     let watch_path = PathBuf::from(&path);
     let seen = pending.clone();
     let watcher_result = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        #[cfg(test)]
+        if TEST_FILE_BLIND.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
         if let Ok(ev) = res
             && changes(&ev.kind)
         {
@@ -400,6 +478,12 @@ fn spawn_watcher(
                 }
                 // Keep watcher alive for the duration of the task.
                 let _watcher = watcher;
+                // A restart for an edit: what changed since the old watcher was last caught up may have been
+                // delivered late to it, or in the gap before this stream started, and would be lost.
+                if replay {
+                    let (seen, root) = (pending.clone(), watch_path.clone());
+                    let _ = tokio::task::spawn_blocking(move || seen.replay(&root)).await;
+                }
                 #[cfg(all(test, unix))]
                 let _watching = WatchingGuard::start(format!("{crewmate_id}:{trigger_id}"));
                 notify_loop(hub_weak, crewmate_id, trigger_id, pending, filter).await;

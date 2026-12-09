@@ -77,6 +77,29 @@ impl Gateways {
         Ok(())
     }
 
+    /// Listen for every crewmate that runs in a namespace, as hostd starts: an agent that outlived the restart (or a capture)
+    /// reports to a hostd that is listening again, not only after its crewmate's next task. A crewmate the provisioning
+    /// service does not place in a namespace (or an older service that does not know the question) is skipped.
+    #[cfg(unix)]
+    pub(crate) fn restore(&self, store: &crate::crew::store::CrewStore) {
+        let Some(setup) = store.isolation() else {
+            return;
+        };
+        let prov = crate::crew::spawn::provision::ProvClient::at(&setup.provision_socket);
+        for c in store.list_crewmates() {
+            let Some(iso) = store.isolated(&c.id) else {
+                continue;
+            };
+            if let Ok(info) = prov.net_info(&iso.user)
+                && let (true, Some(gateway)) = (info.enabled, info.gateway)
+                && let Err(e) = self.ensure(&iso.user, gateway)
+            {
+                // i18n-ignore: log
+                eprintln!("atlas crew: cannot listen for {} on {gateway}: {e}", iso.user);
+            }
+        }
+    }
+
     /// `user` is gone: stop listening for it.
     pub(crate) fn forget(&self, user: &str) {
         if let Some(addr) = self.addrs.lock().remove(user)

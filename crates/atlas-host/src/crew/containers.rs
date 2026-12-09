@@ -27,6 +27,13 @@ pub(crate) struct Containers {
     up: Mutex<HashMap<String, Instant>>,
 }
 
+impl Containers {
+    /// The crewmate is gone: nothing to stop or keep.
+    pub(crate) fn forget(&self, id: &str) {
+        self.up.lock().remove(id);
+    }
+}
+
 /// Whether the owner turned containers on for crewmate `id`.
 pub(crate) fn enabled(hub: &Hub, id: &str) -> bool {
     hub.crew.store.crewmate_limits(id).containers == Some(true)

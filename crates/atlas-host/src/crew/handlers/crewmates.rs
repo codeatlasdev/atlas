@@ -588,6 +588,11 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
             .map_err(|e| format!("delete: {e}"))?;
         hub.crew.runners.forget(&id);
         hub.crew.egress.forget(&id);
+        // Its gateway listener and container daemon (the daemon's processes ended with the user's).
+        if let Some(user) = crate::crew::spawn::validate::user_for(&id) {
+            hub.crew.gateways.forget(&user);
+        }
+        hub.crew.containers.forget(&id);
         Ok::<(), String>(())
     })?;
     // A rule that names it would wait for whoever comes with the same id.

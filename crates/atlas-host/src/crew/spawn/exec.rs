@@ -668,7 +668,7 @@ mod tests {
         let bin = std::path::Path::new(&f.engines).join("claude");
         std::fs::write(
             &bin,
-            "#!/bin/sh\ngrep -E '^Cap(Inh|Prm|Eff|Amb):' /proc/self/status\nawk 'NR>2{gsub(/:.*/,\"\",$1); print \"if=\" $1}' /proc/net/dev\nread l\n",
+            "#!/bin/sh\n/usr/bin/grep -E '^Cap(Inh|Prm|Eff|Amb|Bnd):' /proc/self/status\n/usr/bin/awk 'NR>2{gsub(/:.*/,\"\",$1); print \"if=\" $1}' /proc/net/dev\nread l\n",
         )
         .unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();

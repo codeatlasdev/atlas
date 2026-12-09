@@ -246,6 +246,8 @@ impl CrewHub {
                     .map(|s| super::spawn::client::Client::at(&s.socket)),
             );
             super::capture::guard::reserve_ports(Arc::new(holders), Some(self.audit.clone()));
+            // Crewmates in their own network namespace report to hostd on their gateway address.
+            self.gateways.restore(&self.store);
         }
         runner::observe_tape(hub.clone());
         forward_approvals(hub.clone());

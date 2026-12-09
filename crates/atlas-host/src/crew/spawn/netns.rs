@@ -1415,7 +1415,7 @@ mod tests {
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         })
         .unwrap();
-        assert!(listing.contains("lo ") && listing.contains("vc ") && listing.contains("198.18.0.2/30"), "{listing}");
+        assert!(listing.contains("lo ") && listing.contains("vc@") && listing.contains("198.18.0.2/30"), "{listing}");
         assert!(!listing.contains("eth") && !listing.contains("docker"), "nothing of the host: {listing}");
         // The host end exists and is addressed.
         let host = std::process::Command::new("ip").args(["-br", "addr", "show", &addr.host_if]).output().unwrap();

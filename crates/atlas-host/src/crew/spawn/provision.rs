@@ -2518,7 +2518,7 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         std::fs::write(
             &ipt,
             format!(
-                "#!/bin/sh\necho \"$*\" >> {log}\ncase \" $* \" in *' -S DOCKER-USER '*) [ -e {has} ] || exit 1; exit 0;; *' -C '*) grep -qxF \"$*\" {state} 2>/dev/null && exit 0; exit 1;; *' -I '*) echo \"$*\" | sed 's/-I DOCKER-USER 1/-C DOCKER-USER/' >> {state}; exit 0;; esac\nexit 0\n",
+                "#!/bin/sh\necho \"$*\" >> {log}\ncase \" $* \" in *' -S DOCKER-USER '*) [ -e {has} ] || exit 1; exit 0;; *' -C '*) grep -qxF -- \"$*\" {state} 2>/dev/null && exit 0; exit 1;; *' -I '*) echo \"$*\" | sed 's/-I DOCKER-USER 1/-C DOCKER-USER/' >> {state}; exit 0;; esac\nexit 0\n",
                 log = log.display(),
                 state = state.display(),
                 has = std::path::Path::new(&bin).join("has-docker").display()

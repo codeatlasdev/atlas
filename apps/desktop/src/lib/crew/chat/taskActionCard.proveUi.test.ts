@@ -2,8 +2,8 @@
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
-import fixture from "../../../__fixtures__/crewmate_task_prove_ui.json" with { type: "json" };
-import attachmentsFixture from "../../../__fixtures__/crewmate_task_attachments.json" with { type: "json" };
+import fixture from "../../../../../../testdata/crew/crewmate_task_prove_ui.json" with { type: "json" };
+import attachmentsFixture from "../../../../../../testdata/crew/crewmate_task_attachments.json" with { type: "json" };
 
 // The action card of a task that needs the owner (#210, #212), against the real `TaskActionCard`, `TaskImages`,
 // `chat.svelte.ts` and `hostCall`. Only the Tauri boundary is stubbed: `host_call` answers `crewmate_attachment`

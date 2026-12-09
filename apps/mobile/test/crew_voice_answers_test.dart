@@ -1,4 +1,4 @@
-// #648 on the phone, against hostd's real replies (test/fixtures/crew_voice_answers.json, written by its serializer)
+// #648 on the phone, against hostd's real replies (testdata/crew/crew_voice_answers.json, written by its serializer)
 // and fakes behind the platform interfaces (recognizer, text-to-speech): replies read aloud, and approval / choice
 // cards answered by voice. The rules held here: the app sends ONLY what was heard and shows hostd's verdict; it never
 // turns words into an allow; the voice stops on a tap, on dictation and in the background; the toggle sets the

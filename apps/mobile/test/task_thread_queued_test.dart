@@ -36,7 +36,7 @@ void main() {
 
   setUpAll(() {
     final fixture = jsonDecode(
-      File('test/fixtures/crewmate_tasks.json').readAsStringSync(),
+      File('../../testdata/crew/crewmate_tasks.json').readAsStringSync(),
     ) as Map<String, dynamic>;
     busy = CrewmateTask.fromJson(
       ((fixture['tasks'] as List).firstWhere(

@@ -8,7 +8,7 @@ import { tauriMock } from "../../../test/tauri.ts";
 // Budgets that stop work (#692), against the real components. The payloads are what the Rust serializers wrote
 // (`task_actions.json` from `TaskAction`, `crewmate_budget.json` from a real hostd's `crewmate_list` and a stopped task:
 // crates/atlas-host/src/crew/tests/budget.rs); only the Tauri boundary is stubbed, and it records what the app sends.
-const fixtures = join(import.meta.dir, "../../../../mobile/test/fixtures");
+const fixtures = join(import.meta.dir, "../../../../../testdata/crew");
 const actions = JSON.parse(readFileSync(join(fixtures, "task_actions.json"), "utf8"));
 const wire = JSON.parse(readFileSync(join(fixtures, "crewmate_budget.json"), "utf8"));
 const agents = JSON.parse(

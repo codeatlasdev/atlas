@@ -10,7 +10,7 @@ import { normalizeTask } from "./wire.ts";
 // The tasks are the real Rust serializer's (`crewmate_tasks_json_contract`): a delegated child, the parent that waits for
 // it with `waiting_on: child`, and the owner's card.
 const fixture = JSON.parse(
-	readFileSync(join(import.meta.dir, "../../__fixtures__/crewmate_tasks.json"), "utf8"),
+	readFileSync(join(import.meta.dir, "../../../../../testdata/crew/crewmate_tasks.json"), "utf8"),
 );
 const task = (id) => normalizeTask(fixture.tasks.find((t) => t.id === id));
 const entries = [

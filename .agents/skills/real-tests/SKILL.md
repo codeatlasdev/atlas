@@ -86,6 +86,7 @@ test("renders real Rust payload", () => {
 });
 ```
 - Commit the fixture. CI fails if regenerating it changes the diff.
+- Crew payloads that more than one client reads (desktop, phone) live in `testdata/crew/`: the Rust test writes them there (`UPDATE_FIXTURES=1`), every client reads that same path, never a copy and never a Rust source file.
 - For HTTP or services between teams, use consumer-driven contracts (Pact; Fowler, *Consumer-Driven Contracts*). The consumer publishes its expectations, and the provider verifies them against the real provider.
 
 ## 5. Choose the level by risk

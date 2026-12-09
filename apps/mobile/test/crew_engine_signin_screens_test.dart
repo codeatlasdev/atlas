@@ -22,7 +22,7 @@ import 'support/demo_harness.dart';
 // Incident (PhoneCrewAudit gap 2): the card said "Sign in … in Settings" and Settings had nothing to tap.
 
 dynamic _json(String name) =>
-    jsonDecode(File('test/fixtures/$name').readAsStringSync());
+    jsonDecode(File('../../testdata/crew/$name').readAsStringSync());
 
 /// The real waiting task of hostd, carrying the real `sign_in_engine` action of `engine`.
 CrewmateTask _signInTask(String engine) {

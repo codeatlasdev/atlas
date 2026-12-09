@@ -12,9 +12,11 @@
 //! | **cycles**: a crewmate already in the chain of the delegating task, or the delegating crewmate itself, is refused (`reason: "cycle"`): A to B to A stops after one round | [`route`] |
 //! | **taint**: a task derived from text a stranger can write is tainted, and so is every delegation it makes; a tainted task runs under the `no_auto` rail (every call held for a person) | [`route`] |
 //! | **budget**: the child's tokens, cost and wall time are a **carve** of what the parent has left today, capped by the optional `budget` argument | [`carve`] |
-//! | **policy and mode**: the child runs under the stricter of its own and its ancestors'. Their `deny` and `hold` rules bind it, an `allow` of theirs grants it nothing, and it takes the narrowest permission mode of the lineage | [`lineage`] |
+//! | **policy and mode**: the child runs under the stricter of its own and its ancestors', as a **copy** made when it is created (`run.inherited`). Their `deny` and `hold` rules bind it, an `allow` of theirs grants it nothing, and it takes the narrowest permission mode of the lineage. An engine that cannot ask is held for the owner when the lineage is narrower than it runs | [`lineage`] |
 //! | **text**: the objective, the context and the paths go to the recipient as quoted data from an agent; the child's reply goes back to the parent the same way | [`text`] |
-//! | **rate**: at most `max_per_hour` delegations per crewmate (20), the queue cap of the recipient | [`route`] |
+//! | **rate**: at most `max_per_hour` delegations per crewmate (20), the queue cap of the recipient; one call per delegator at a time ([`book`]) | [`route`] |
+//! | **secrets**: text going from one crewmate to the other has its author's secrets taken out | [`route`], [`text`] |
+//! | **identity**: a recipient is addressed by id; a task inherits the worst of its crewmate's running tasks | [`route`], [`lineage`] |
 //!
 //! # The flow
 //!
@@ -37,11 +39,14 @@
 //!
 //! # What this does not widen
 //!
-//! * **Egress** (A4) stays per crewmate user: a child runs as its own user under its own network rules, and a parent's
-//!   allowed hosts are not carried to it. The parent's policy **rules** are (they are about what a call is, not where
-//!   the process runs).
+//! * **Egress** (A4) is the **recipient's**: a child uses the recipient's network access, and the parent's allowed hosts are
+//!   not carried to it (nor does the delegation narrow the recipient's). The parent's policy **rules** are (they are about
+//!   what a call is, not where the process runs). To keep a crewmate from reaching what another can, deny the pair.
+//! * **Identity.** Rules by crewmate id mean something only where crewmates run as their own Linux users: without isolation
+//!   every crewmate holds the global hook token and can call hostd as another.
 //! * **Terminal agents** have no MCP tools: only a crewmate with an `engine` can delegate with `wait`; a terminal crewmate
-//!   can still be the recipient.
+//!   can still be the recipient. It records no usage, so only its wall time is limited and nothing it spends is charged to
+//!   the parent; and the first turn of any child runs before its carve is checked.
 //! * `crewmate_task` from a `crewmate:<id>` connection (an `atlas` run inside an agent) is refused: it carried none of
 //!   the checks above.
 

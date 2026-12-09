@@ -15,6 +15,32 @@ use crate::HostClient;
 
 const CHOOSE: &str = r#"Which?\nATLAS_ACTION: {\"kind\":\"choose\",\"question\":\"Which?\",\"options\":[\"A\",\"B\"]}"#;
 
+/// An omp that asks a `choose` question on each of its first `asks` turns (the second one is the question that follows
+/// an answer) and finishes on the next, writing each prompt it was given to `<dir>/run/prompt.<n>`.
+fn asking_omp(dir: &Path, asks: u32) -> PathBuf {
+    let run = dir.join("run");
+    std::fs::create_dir_all(&run).unwrap();
+    fake_agent(
+        dir,
+        "omp",
+        &format!(
+            r#"d="{d}"
+read -r prompt
+n=$(ls "$d" | grep -c '^prompt\.')
+printf '%s\n' "$prompt" > "$d/prompt.$n"
+if [ "$n" -lt {asks} ]; then
+  printf '%s\n' '{{"type":"agent_end","messages":[{{"role":"assistant","content":"{CHOOSE}"}}]}}'
+else
+  printf '%s\n' '{{"type":"agent_end","messages":[{{"role":"assistant","content":"all answered"}}]}}'
+fi
+printf '%s\n' '{{"type":"prompt_result","id":"r1"}}'
+read -r _state
+printf '%s\n' '{{"type":"response","id":"g","data":{{"sessionFile":"/s.jsonl"}}}}'"#,
+            d = run.display()
+        ),
+    )
+}
+
 /// An omp whose first turn asks a `choose` question and whose second turn (the answer) works until
 /// `<dir>/release` exists, writing each prompt it was given to `<dir>/prompt.<n>`.
 pub(super) fn choosing_omp(dir: &Path) -> PathBuf {
@@ -370,5 +396,63 @@ async fn an_ask_user_question_takes_typed_text_even_when_the_agent_allowed_none(
         task_json(&client, &id, &task).await["ask"]["answered"],
         json!({"kind": "text", "value": "outro domínio"})
     );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A card answered, and the turn that carried the answer asks again: the task parks on the second card (#1001). Before,
+// that reply ended the task as `done`, with the raw `ATLAS_ACTION:` line in it and no card for any client.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_asked_after_an_answer_parks_the_task_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = asking_omp(tmp.path(), 2);
+    let _engine = Engine::omp(&bin).await;
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let v = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Gerente", "role": "r", "agent": "omp", "approval": "auto",
+                   "engine": {"kind": "omp"}}),
+        )
+        .await
+        .unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    let task = send(&client, &id).await;
+    let first = wait_task_state(
+        &client,
+        &id,
+        &task,
+        "waiting_action",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    assert_eq!(first["action"]["kind"], "choose", "{first}");
+
+    answer(&client, &id, &task, "A").await.unwrap();
+    // The turn that carried "A" asked again: back to waiting, on a card with no answer yet.
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    let second = loop {
+        let t = task_json(&client, &id, &task).await;
+        if t["state"] == "waiting_action" && t["answer"].is_null() {
+            break t;
+        }
+        assert_ne!(t["state"], "done", "the second card ended the task: {t}");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "never parked again: {t}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(second["action"]["kind"], "choose", "{second}");
+
+    answer(&client, &id, &task, "B").await.unwrap();
+    let done = wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert!(
+        done["result"]
+            .as_str()
+            .is_some_and(|r| r.contains("all answered")),
+        "{done}"
+    );
+    let seen = std::fs::read_to_string(tmp.path().join("run/prompt.2")).unwrap();
+    assert!(seen.contains("\"B\""), "the third turn got B: {seen}");
     client.call("shutdown", json!({})).await.ok();
 }

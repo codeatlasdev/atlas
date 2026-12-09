@@ -212,10 +212,12 @@ case "$prompt" in
     exit 0
     ;;
   *E2E_BIND*)
+    # A task id has dashes: `arg_of` would drop them and name a task that does not exist.
+    id_after() { printf '%s\n' "$prompt" | tr ' ' '\n' | grep -A1 -x "$1" | tail -n 1 | tr -cd 'A-Za-z0-9-'; }
     live=0
     case "$prompt" in
-      *E2E_BIND_LIVE*) live=1; other=$(arg_of E2E_BIND_LIVE) ;;
-      *) other=$(arg_of E2E_BIND) ;;
+      *E2E_BIND_LIVE*) live=1; other=$(id_after E2E_BIND_LIVE) ;;
+      *) other=$(id_after E2E_BIND) ;;
     esac
     post() {
       curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" \

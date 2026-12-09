@@ -943,9 +943,11 @@ wait_task "$CMC" "$T2" "done" 60
 LIVE=$(task_json "$CMC" "$T2" | jq -r .result)
 [[ $(task_json "$CMC" "$T1" | jq -r .state) == running ]] || fail "control: task 1 is not running while task 2 posts, so it is no live sibling"
 [[ $LIVE == "bind own=204 sibling=403" ]] || fail "with two tasks of one crewmate running, task 2's own call must be 204 and task 1's pane key 403: $LIVE"
-hostd crewmate_audit "$(jq -nc --arg id "$CMC" '{id: $id, kind: "hook_refused", limit: 20}')" |
-  jq -e --arg t "$T1" '[.entries[] | select(.reason == "other_task" and .claimed == $t)] | length >= 1' >/dev/null ||
-  fail "the audit does not say task 2 was refused for naming the running task $T1"
+refused_sibling_audited() {
+  hostd crewmate_audit "$(jq -nc --arg id "$CMC" '{id: $id, kind: "hook_refused", limit: 20}')" |
+    jq -e --arg t "$T1" '[.entries[] | select(.reason == "other_task" and .claimed == $t)] | length >= 1'
+}
+until_true 20 "the audit to say task 2 was refused for naming the running task $T1" refused_sibling_audited
 hostd crewmate_cancel "$(jq -nc --arg id "$CMC" --arg t "$T1" '{id: $id, task: $t}')" >/dev/null
 wait_task "$CMC" "$T1" cancelled 30
 hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 0}')" >/dev/null

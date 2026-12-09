@@ -50,7 +50,7 @@ pub(super) async fn run_one_conversational(
     // no such channel: it always runs unattended, so a task from a stranger's text (GitHub, webhook; unless its
     // trigger said `allow_auto`) is refused, and so is any task when the crew does not allow Bypass.
     let can_ask = engine::can_ask(&engine_cfg.kind);
-    let refusal = if task.no_auto && !can_ask {
+    let refusal = if task.untrusted() && !can_ask {
         Some(format!(
             "{} cannot ask for approval, and this task came from text anyone can write (a GitHub event or a webhook); \
              set allow_auto on the trigger to run it without approval",

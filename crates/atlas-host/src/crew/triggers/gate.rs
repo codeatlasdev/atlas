@@ -458,6 +458,7 @@ fn start(
                 &text,
                 &crate::crew::delegation::text::clean_name(&from),
                 p.task,
+                &|s| hub.crew.audit.scrubbed(p.crewmate, s),
             )
         }
         None => super::render_prompt(&trigger.prompt, &text),
@@ -491,6 +492,9 @@ fn start(
             task.run = Run::derived_from(p.crewmate, parent);
         }
         task.chain = p.lineage.to_vec();
+        // What the finished task said may be a stranger's text: the rail follows the taint (`Task::untrusted`), and the
+        // flag older readers look at agrees.
+        task.no_auto |= task.run.taint.is_some();
     }
     if let Err(e) = hub.crew.store.append_task(crewmate_id, &task) {
         if kept_body {

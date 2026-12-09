@@ -162,4 +162,11 @@ impl Task {
             .clone()
             .or_else(|| self.no_auto.then(|| Taint::no_auto("unknown")))
     }
+
+    /// Whether anything in this task's prompt came from text a stranger can write, here or upstream: the taint of the
+    /// run record, or `no_auto`. **The one question the rail, the unattended admission and the conversational runner
+    /// ask** (a task derived through a chain trigger or a delegation is tainted and may not have `no_auto`).
+    pub fn untrusted(&self) -> bool {
+        self.no_auto || self.run.taint.is_some()
+    }
 }

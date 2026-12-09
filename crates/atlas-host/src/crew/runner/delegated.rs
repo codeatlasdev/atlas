@@ -74,9 +74,11 @@ pub(super) async fn wait(
                     .crew
                     .store
                     .load_crewmate(&owner)
-                    .map_or(owner, |c| c.name);
+                    .map_or_else(|_| owner.clone(), |c| c.name);
                 clear(hub, crewmate, task);
-                return Some(delegation::text::follow_up(&name, &child));
+                return Some(delegation::text::follow_up(&name, &child, &|s| {
+                    hub.crew.audit.scrubbed(&owner, s)
+                }));
             }
             Some(_) => {}
             None => {

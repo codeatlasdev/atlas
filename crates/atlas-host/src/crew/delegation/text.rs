@@ -64,14 +64,14 @@ pub(crate) fn child_prompt(
 
 /// The prompt of the parent's second turn: the child ended, with this outcome and this reply (quoted data from an
 /// agent). `child_name` is the recipient's name.
-pub(crate) fn follow_up(child_name: &str, child: &Task) -> String {
+pub(crate) fn follow_up(child_name: &str, child: &Task, scrub: &dyn Fn(&str) -> String) -> String {
     let name = clean_name(child_name);
     let outcome = super::outcome_of(child).unwrap_or("ended");
     let what = match child.state {
         TaskState::Done => "its reply",
         _ => "why it ended",
     };
-    let said = reply_of(child);
+    let said = reply_of(child, scrub);
     let said = if said.trim().is_empty() {
         "(it said nothing)".to_string()
     } else {
@@ -88,8 +88,9 @@ pub(crate) fn follow_up(child_name: &str, child: &Task) -> String {
 }
 
 /// What a task said when it ended, for another agent: the reply of a task that is done, else the error it ended with.
-/// Cut at [`MAX_REPLY`] characters. Never marked up: the caller quotes it.
-pub(crate) fn reply_of(task: &Task) -> String {
+/// `scrub` takes the author's secrets out of it (`Audit::scrubbed` with the crewmate that wrote it): another agent never
+/// reads a value the author holds as a secret. Cut at [`MAX_REPLY`] characters. Never marked up: the caller quotes it.
+pub(crate) fn reply_of(task: &Task, scrub: &dyn Fn(&str) -> String) -> String {
     let said = match task.state {
         TaskState::Done => task
             .reply_full
@@ -99,6 +100,7 @@ pub(crate) fn reply_of(task: &Task) -> String {
         _ => task.error.as_deref(),
     }
     .unwrap_or_default();
+    let said = &scrub(said);
     if said.chars().count() <= MAX_REPLY {
         return said.to_string();
     }
@@ -148,7 +150,7 @@ mod tests {
         let mut done = Task::new("delegation", "p");
         done.state = TaskState::Done;
         done.result = Some(hostile.to_string());
-        let back = follow_up("Rev", &done);
+        let back = follow_up("Rev", &done, &|s| s.to_string());
         assert!(back.contains("has ended: done"), "{back}");
         assert!(
             back.lines()
@@ -163,7 +165,7 @@ mod tests {
         t.state = TaskState::Cancelled;
         t.error_code = Some(super::super::CODE_REFUSED.into());
         t.error = Some("The owner refused this delegation".into());
-        let said = follow_up("Rev", &t);
+        let said = follow_up("Rev", &t, &|s| s.to_string());
         assert!(said.contains("has ended: refused"), "{said}");
         assert!(
             said.contains("> The owner refused this delegation"),
@@ -171,6 +173,6 @@ mod tests {
         );
         t.error_code = None;
         t.state = TaskState::Failed;
-        assert!(follow_up("Rev", &t).contains("has ended: failed"));
+        assert!(follow_up("Rev", &t, &|s| s.to_string()).contains("has ended: failed"));
     }
 }

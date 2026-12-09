@@ -206,6 +206,7 @@ pub(crate) fn render_chain_prompt(
     event_summary: &str,
     from: &str,
     finished: Option<&Task>,
+    scrub: &dyn Fn(&str) -> String,
 ) -> String {
     let prompt = render_prompt(template, event_summary);
     if !prompt.contains("{{result}}") && !prompt.contains("{{task_id}}") {
@@ -219,7 +220,8 @@ pub(crate) fn render_chain_prompt(
                 .or(t.result.as_deref())
                 .or(t.error.as_deref())
                 .unwrap_or_default();
-            let said: String = said.chars().take(MAX_RESULT).collect();
+            // The author's secrets never reach the next crewmate's prompt.
+            let said: String = scrub(said).chars().take(MAX_RESULT).collect();
             (
                 t.id.as_str(),
                 untrusted_event(&format!("the reply of the crewmate {from}'s task"), &said),

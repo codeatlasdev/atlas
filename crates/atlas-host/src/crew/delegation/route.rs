@@ -143,15 +143,14 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
     let carve = carve::of(hub, from, parent, &req.budget)?;
 
     let held = decision.effect == Effect::Hold;
+    // What the sender wrote goes to another agent without the sender's secrets in it.
+    let scrub = |s: &str| hub.crew.audit.scrubbed(&from.id, s);
+    let objective = scrub(&req.objective);
+    let context = req.context.as_deref().map(scrub);
+    let paths: Vec<String> = req.paths.iter().map(|p| scrub(p)).collect();
     let mut child = Task::new(
         SOURCE,
-        text::child_prompt(
-            &from.name,
-            &from.id,
-            &req.objective,
-            req.context.as_deref(),
-            &req.paths,
-        ),
+        text::child_prompt(&from.name, &from.id, &objective, context.as_deref(), &paths),
     );
     child.ts = now;
     child.tz = parent.tz.clone();
@@ -171,7 +170,7 @@ fn start(hub: &Arc<Hub>, from: &Crewmate, parent: &Task, req: &Request) -> Resul
             from_crewmate: from.id.clone(),
             from_name: from.name.clone(),
             from_task: parent.id.clone(),
-            objective: text::card_objective(&req.objective),
+            objective: text::card_objective(&objective),
             code: super::CODE_HOLD.to_string(),
             reason: decision.reason.clone(),
         });
@@ -264,7 +263,7 @@ pub(crate) fn task_status(hub: &Arc<Hub>, crewmate_id: &str, v: &Value) -> Resul
     let own = owner == crewmate_id;
     let mut out = summary(hub, &owner, &task);
     if super::outcome_of(&task).is_some() {
-        let said = text::reply_of(&task);
+        let said = text::reply_of(&task, &|s| hub.crew.audit.scrubbed(&owner, s));
         if !said.trim().is_empty() {
             // Another crewmate's words are data to this one; its own are its own.
             out["reply"] = json!(if own {

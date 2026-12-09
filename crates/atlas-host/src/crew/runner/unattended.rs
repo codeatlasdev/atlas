@@ -43,7 +43,7 @@ pub(super) async fn admit(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bo
     let origin = task.origin();
     // A stranger's text from a trigger without `allow_auto` (`no_auto`) never runs unattended, opt-in or not: the
     // conversational runner refuses it by name ("set allow_auto on the trigger"), as it always did.
-    if origin == Origin::Owner || approval::can_ask(crewmate) || task.no_auto {
+    if origin == Origin::Owner || approval::can_ask(crewmate) || task.untrusted() {
         return true;
     }
     let engine = engine_of(crewmate).to_string();

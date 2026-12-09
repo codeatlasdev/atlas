@@ -622,7 +622,7 @@ pub(crate) fn prelude(hub: &Hub, crewmate_id: &str, pane: &str) -> String {
         .insert(pane.to_string(), c.mode)
         != Some(c.mode)
     {
-        out = fragment(c.mode, task_of(hub, pane).is_some_and(|t| t.no_auto));
+        out = fragment(c.mode, task_of(hub, pane).is_some_and(|t| t.untrusted()));
     }
     for note in hub.crew.approvals.take_notes(crewmate_id) {
         if !out.is_empty() {
@@ -644,7 +644,7 @@ fn notice(hub: &Hub, pane: &str, mode: Mode) -> Option<String> {
         .lock()
         .insert(pane.to_string(), mode)
         != Some(mode))
-    .then(|| fragment(mode, task_of(hub, pane).is_some_and(|t| t.no_auto)))
+    .then(|| fragment(mode, task_of(hub, pane).is_some_and(|t| t.untrusted())))
 }
 
 fn task_of(hub: &Hub, pane: &str) -> Option<Task> {
@@ -756,7 +756,7 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         tool: payload["tool_name"].as_str().unwrap_or_default(),
         input: &payload["tool_input"],
         work_dir: work.as_deref(),
-        no_auto: task.as_ref().is_some_and(|t| t.no_auto),
+        no_auto: task.as_ref().is_some_and(|t| t.untrusted()),
     };
     let policy = || {
         let c = crewmate.as_ref()?;

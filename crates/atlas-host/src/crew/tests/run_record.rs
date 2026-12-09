@@ -88,7 +88,7 @@ async fn chain_trigger(client: &HostClient, id: &str, from: &str) {
 }
 
 /// POST a webhook body to `id`'s trigger `tok` (no `allow_auto`: a stranger's text).
-async fn webhook(dir: &Path, id: &str, tok: &str, body: &str) {
+pub(super) async fn webhook(dir: &Path, id: &str, tok: &str, body: &str) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let env = std::fs::read_to_string(crate::paths::hook_endpoint(dir)).unwrap();
     let get = |k: &str| {

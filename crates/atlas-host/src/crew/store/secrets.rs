@@ -291,6 +291,7 @@ impl CrewStore {
         let dir = self.secrets_dir(owner)?;
         let path = dir.join(file);
         if map.is_empty() {
+            // tree-access: the crew store's own crew/<id>/ or groups/<id>/ secrets file (`secrets_dir` checked the owner)
             return match std::fs::remove_file(&path) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
                 _ => Ok(()),
@@ -302,6 +303,7 @@ impl CrewStore {
             Owner::Crewmate(id) => {
                 self.writable_dir(id)?;
             }
+            // tree-access: the crew store's own groups/<id>/ (the id was found in the store's group listing)
             Owner::Group(_) => std::fs::create_dir_all(&dir)?,
         }
         paths::write_private(&path, &data)?;

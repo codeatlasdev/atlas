@@ -341,8 +341,10 @@ printf '{"type":"result","session_id":"ses-iso","result":"cwd=%s cfg=%s secret=%
             .join("mcp-config.json")
             .exists()
     );
-    // The secret reached the agent's environment (through the helper's socket, never a file).
-    assert!(reply.contains("secret=s3cr3t-value"), "{reply}");
+    // The secret reached the agent's environment (through the helper's socket, never a file): the reply that says so is
+    // stored with the value scrubbed.
+    assert!(reply.contains("secret=[secret:MY_SECRET]"), "{reply}");
+    assert!(!reply.contains("s3cr3t-value"), "{reply}");
     client.call("shutdown", json!({})).await.ok();
 }
 

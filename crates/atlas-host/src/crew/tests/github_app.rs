@@ -216,11 +216,24 @@ exit 0"#,
     assert_eq!(task["state"], "done");
 
     let dump = std::fs::read_to_string(&env_dump).unwrap();
-    let env: BTreeMap<String, String> = dump
+    let mut env: BTreeMap<String, String> = dump
         .lines()
         .filter_map(|l| l.split_once('='))
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
+    // The task that dumped this environment has ended, and an ended task asks for no token: the helper's calls below are
+    // made from a task that is running.
+    let mut live = crate::crew::store::Task::new("test", "look");
+    live.state = crate::crew::store::TaskState::Running;
+    crate::crew::store::CrewStore::new(&dir)
+        .append_task(&id, &live)
+        .unwrap();
+    super::fixture::hub_of(&dir)
+        .await
+        .crew
+        .runners
+        .test_set_running(&id, &live.id, true);
+    env.insert("ATLAS_PANE_KEY".into(), format!("crew:{id}:{}", live.id));
     assert_eq!(env["GIT_AUTHOR_NAME"], "atlas-crew-box[bot]");
     assert_eq!(env["GIT_COMMITTER_NAME"], "atlas-crew-box[bot]");
     assert_eq!(

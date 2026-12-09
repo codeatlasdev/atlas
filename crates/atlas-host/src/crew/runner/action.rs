@@ -27,6 +27,12 @@ pub(crate) fn is_quiet(text: &str) -> bool {
         .is_some_and(|v| v["kind"] == QUIET)
 }
 
+/// Test only: how long a parked card sits before its task goes on to wait for the answer, so a test can answer in
+/// the moment a fast owner would (the card is shown the instant it is stored).
+#[cfg(all(test, unix))]
+pub(crate) static TEST_PARK_DELAY: crate::crew::test_scope::PerRuntime<Duration> =
+    crate::crew::test_scope::PerRuntime::new();
+
 pub(super) enum AnswerResult {
     Answer(String),
     Cancelled,
@@ -176,6 +182,10 @@ pub(super) fn park_task(hub: &Hub, crewmate: &Crewmate, task: &mut Task, action:
             crate::crew::notify::Report::parked(&crewmate.id, &crewmate.name, task, action),
         );
     }
+    #[cfg(all(test, unix))]
+    if let Some(d) = TEST_PARK_DELAY.get() {
+        std::thread::sleep(d);
+    }
 }
 
 /// The owner's answer to the card was taken: the task is running again, stored and broadcast, so every client
@@ -214,6 +224,46 @@ pub(super) fn finish_unanswered(hub: &Hub, crewmate: &Crewmate, task: &mut Task)
             Err("timed out waiting for action response".into()),
             vec![],
         );
+    }
+}
+
+/// The owner's answer to what a restart cut short, on a waiter registered before the card was shown
+/// (`CrewHub::wait_action`): recorded in the journal, so it is asked once, and said to the agent.
+pub(super) async fn answer_uncertain(
+    hub: &Arc<Hub>,
+    crewmate_id: &str,
+    task_id: &str,
+    calls: &[crate::crew::store::UncertainCall],
+    rx: tokio::sync::oneshot::Receiver<String>,
+) -> Option<String> {
+    match wait_on(hub, crewmate_id, task_id, rx).await {
+        AnswerResult::Answer(a) if a == journal::HAPPENED || a == journal::NOT_HAPPENED => {
+            let ids: Vec<&str> = calls.iter().map(|c| c.call_id.as_str()).collect();
+            hub.crew.journal.settle(
+                &hub.crew.store,
+                journal::Of {
+                    crewmate: crewmate_id,
+                    task: task_id,
+                },
+                &ids,
+                &a,
+            );
+            let list = calls
+                .iter()
+                .map(|c| format!("- `{}`", c.summary))
+                .collect::<Vec<_>>()
+                .join("\n");
+            Some(if a == journal::HAPPENED {
+                format!(
+                    "The owner confirmed that these calls did take effect; do not repeat them:\n{list}\nContinue."
+                )
+            } else {
+                format!(
+                    "The owner confirmed that these calls did not take effect; you may do them again:\n{list}\nContinue."
+                )
+            })
+        }
+        _ => None,
     }
 }
 
@@ -271,35 +321,8 @@ pub(super) async fn resolve_action(
         // The owner says whether the calls a restart cut short took effect: recorded in the journal, so it is
         // asked once, and said to the agent.
         TaskAction::UncertainCall { calls, .. } => {
-            match wait_for_action_answer(hub, crewmate_id, task_id).await {
-                AnswerResult::Answer(a) if a == journal::HAPPENED || a == journal::NOT_HAPPENED => {
-                    let ids: Vec<&str> = calls.iter().map(|c| c.call_id.as_str()).collect();
-                    hub.crew.journal.settle(
-                        &hub.crew.store,
-                        journal::Of {
-                            crewmate: crewmate_id,
-                            task: task_id,
-                        },
-                        &ids,
-                        &a,
-                    );
-                    let list = calls
-                        .iter()
-                        .map(|c| format!("- `{}`", c.summary))
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    Some(if a == journal::HAPPENED {
-                        format!(
-                            "The owner confirmed that these calls did take effect; do not repeat them:\n{list}\nContinue."
-                        )
-                    } else {
-                        format!(
-                            "The owner confirmed that these calls did not take effect; you may do them again:\n{list}\nContinue."
-                        )
-                    })
-                }
-                _ => None,
-            }
+            let rx = hub.crew.wait_action(task_id.to_string());
+            answer_uncertain(hub, crewmate_id, task_id, calls, rx).await
         }
         TaskAction::AddTrigger { trigger, .. } => {
             // Validate the trigger before waiting; if invalid, resolve immediately so

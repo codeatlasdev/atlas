@@ -32,6 +32,11 @@ pub(crate) static TEST_FILE_DEBOUNCE: parking_lot::Mutex<Option<Duration>> =
 pub(crate) static TEST_FILE_BLIND: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// Test-only: the most entries a replay reads instead of [`REPLAY_MAX_ENTRIES`].
+#[cfg(test)]
+pub(crate) static TEST_FILE_REPLAY_CAP: parking_lot::Mutex<Option<usize>> =
+    parking_lot::Mutex::new(None);
+
 /// Test-only: per `crewmate:trigger` key, how many notify watchers have started watching (`.0`) and
 /// how many are alive now (`.1`). A change made before `.0` reaches a count is not seen by that
 /// watcher, so a test awaits the count instead of writing until something fires.
@@ -214,14 +219,17 @@ impl Pending {
 
     /// Add the files under `root` that changed after the last sync (less a little for a file system whose clock runs
     /// behind the wall clock). A file that fired and has not changed since is not here again.
-    fn replay(&self, root: &Path) {
+    /// `Some(entries read)` when the look stopped at the cap, so what it did not reach is missing.
+    fn replay(&self, root: &Path) -> Option<usize> {
         let since = *self.synced.lock() - SLACK;
-        for (changed, p) in changed_since(root, since) {
+        let scan = changed_since(root, since, replay_cap());
+        for (changed, p) in scan.found {
             let fired = self.fired.lock().get(&p).is_some_and(|at| changed <= *at);
             if !fired && !self.events.lock().contains(&p) {
                 self.push(p);
             }
         }
+        scan.truncated
     }
 
     /// How long since the latest change came in.
@@ -243,8 +251,24 @@ const SLACK: Duration = Duration::from_millis(50);
 /// The most entries one look under a path reads: a huge tree is not walked for a replay.
 const REPLAY_MAX_ENTRIES: usize = 20_000;
 
-/// The files under `root` (links are not followed) whose change time is after `since`, oldest first.
-fn changed_since(root: &Path, since: SystemTime) -> Vec<(SystemTime, String)> {
+fn replay_cap() -> usize {
+    #[cfg(test)]
+    if let Some(cap) = *TEST_FILE_REPLAY_CAP.lock() {
+        return cap;
+    }
+    REPLAY_MAX_ENTRIES
+}
+
+/// What a look under a path found.
+struct Scan {
+    /// The files whose change time is after the start, oldest first.
+    found: Vec<(SystemTime, String)>,
+    /// `Some(entries read)` when the look stopped at the cap.
+    truncated: Option<usize>,
+}
+
+/// The files under `root` (links are not followed) whose change time is after `since`, reading at most `cap` entries.
+fn changed_since(root: &Path, since: SystemTime, cap: usize) -> Scan {
     let mut found: Vec<(SystemTime, String)> = vec![];
     let mut dirs = vec![root.to_path_buf()];
     let mut seen = 0usize;
@@ -255,9 +279,12 @@ fn changed_since(root: &Path, since: SystemTime) -> Vec<(SystemTime, String)> {
         };
         for entry in rd.flatten() {
             seen += 1;
-            if seen > REPLAY_MAX_ENTRIES {
+            if seen > cap {
                 found.sort();
-                return found;
+                return Scan {
+                    found,
+                    truncated: Some(cap),
+                };
             }
             // tree-access: a path the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
             let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
@@ -276,7 +303,10 @@ fn changed_since(root: &Path, since: SystemTime) -> Vec<(SystemTime, String)> {
         }
     }
     found.sort();
-    found
+    Scan {
+        found,
+        truncated: None,
+    }
 }
 
 pub(super) async fn run(hub_weak: Weak<Hub>) {
@@ -496,7 +526,18 @@ fn spawn_watcher(
                 // delivered late to it, or in the gap before this stream started, and would be lost.
                 if replay {
                     let (seen, root) = (pending.clone(), watch_path.clone());
-                    let _ = tokio::task::spawn_blocking(move || seen.replay(&root)).await;
+                    let cut = tokio::task::spawn_blocking(move || seen.replay(&root))
+                        .await
+                        .ok()
+                        .flatten();
+                    // A look that stopped at its cap missed what lies beyond it: the owner is told, once.
+                    if let (Some(scanned), Some(hub)) = (cut, hub_weak.upgrade()) {
+                        hub.crew.audit.record(
+                            Some(&crewmate_id),
+                            "file_watch_replay_truncated",
+                            serde_json::json!({"trigger_id": trigger_id, "path": path, "scanned": scanned}),
+                        );
+                    }
                 }
                 #[cfg(all(test, unix))]
                 let _watching = WatchingGuard::start(format!("{crewmate_id}:{trigger_id}"));
@@ -600,6 +641,25 @@ async fn poll_fallback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A look that reaches its cap says how far it got, and keeps what it found until then.
+    #[test]
+    fn a_look_stops_at_its_cap_and_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..5 {
+            std::fs::write(dir.path().join(format!("f{i}")), "x").unwrap();
+        }
+        let all = changed_since(dir.path(), SystemTime::UNIX_EPOCH, 100);
+        assert_eq!((all.found.len(), all.truncated), (5, None));
+        let part = changed_since(dir.path(), SystemTime::UNIX_EPOCH, 3);
+        assert_eq!((part.found.len(), part.truncated), (3, Some(3)));
+        let exact = changed_since(dir.path(), SystemTime::UNIX_EPOCH, 5);
+        assert_eq!(
+            (exact.found.len(), exact.truncated),
+            (5, None),
+            "a folder of exactly the cap is complete"
+        );
+    }
 
     fn crewmate(id: &str, triggers: serde_json::Value) -> crate::crew::store::Crewmate {
         serde_json::from_value(serde_json::json!({

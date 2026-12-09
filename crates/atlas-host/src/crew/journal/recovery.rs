@@ -37,6 +37,9 @@ pub(crate) fn check_of(action: &str) -> Check {
         "gh_release_create" => {
             Check::Look("view the release (`gh release view <tag>`) before creating it again")
         }
+        super::classify::DELEGATE => Check::Look(
+            "list what you delegated (the my_tasks tool, or task_status with the task id) and use the task that exists instead of delegating again",
+        ),
         "http_put" => Check::Repeatable("the method repeats without harm (PUT, DELETE)"),
         _ => Check::Unknown,
     }

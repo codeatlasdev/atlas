@@ -115,6 +115,8 @@ mod crewmate_status;
 #[cfg(unix)]
 mod crewmates;
 #[cfg(unix)]
+mod delegation;
+#[cfg(unix)]
 mod devenv;
 #[cfg(unix)]
 mod egress;

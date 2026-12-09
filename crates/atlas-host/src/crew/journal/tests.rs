@@ -764,3 +764,28 @@ fn npx_and_bunx_deploy_are_external() {
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
+
+// A `delegate` call makes a task for another crewmate; after a restart that cut it off the agent is told to look at what it
+// delegated (`my_tasks`) before it delegates again, and the owner is not asked: the agent can check.
+#[test]
+fn a_delegate_call_is_external_and_the_resume_prompt_says_to_check_what_was_delegated() {
+    let args = json!({"to": "Reviewer", "objective": "review PR 7"});
+    for tool in ["delegate", "mcp__atlas__delegate", "atlas_delegate"] {
+        assert_eq!(
+            kind(tool, args.clone()),
+            (Class::External, Some("delegate")),
+            "{tool}"
+        );
+    }
+    // Near misses: another tool, a tool that only ends in the word, a delegate with no objective.
+    assert_eq!(kind("my_tasks", json!({})).0, Class::Write);
+    assert_ne!(kind("redelegate", args.clone()).1, Some("delegate"));
+    assert_ne!(kind("delegate", json!({"to": "x"})).1, Some("delegate"));
+
+    let open = open_call("d", "delegate", "delegate to Reviewer: review PR 7");
+    assert!(matches!(recovery::check_of("delegate"), Check::Look(_)));
+    assert!(recovery::parked(&[&open]).is_empty());
+    let note = recovery::note(&[open], false, &Default::default());
+    assert!(note.contains("delegate to Reviewer: review PR 7"), "{note}");
+    assert!(note.contains("my_tasks"), "{note}");
+}

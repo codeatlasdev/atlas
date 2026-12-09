@@ -17,6 +17,7 @@
 //! | `review`       | the review of a task: branch, PR, files, gate, captures           |
 //! | `action`       | `ATLAS_ACTION` lines: parse, park, wait for the answer            |
 //! | `budget`       | a daily limit used up: park on the budget card, wait, resume or stop |
+//! | `delegated`    | a parent that waits for a delegated task: give the slot back, take the second turn |
 //! | `github`       | GitHub login a project needs                                      |
 //! | `reporting`    | a GitHub task's reply comment: posted, edited, finished           |
 //! | `slots`        | how many agents run at once on the server                          |
@@ -29,6 +30,7 @@
 mod action;
 mod budget;
 mod conversation;
+mod delegated;
 mod exclusive;
 mod gate;
 mod github;
@@ -318,6 +320,10 @@ pub(crate) fn cancel_with(
         });
         return Ok(());
     }
+    // The card of a delegation the owner has not answered is a task with no runner either: cancelling it is a denial.
+    if crate::crew::delegation::cancel_card(hub, crewmate_id, task_id) {
+        return Ok(());
+    }
     let is_running;
     {
         let mut map = hub.crew.runners.0.lock();
@@ -354,6 +360,9 @@ pub(crate) fn cancel_with(
     // Wake any action or github-connect waiter for this task.
     hub.crew.notify_github_connected(); // wakes github_connect waiters (they check cancel state)
     hub.crew.cancel_action(task_id); // drops action waiter sender → receiver gets Err
+    // A parent that waits for this task takes its next turn; a task that waits for a delegated one ends.
+    crate::crew::delegation::child_ended(hub, crewmate_id, task_id);
+    hub.crew.delegations.wake(task_id);
     Ok(())
 }
 

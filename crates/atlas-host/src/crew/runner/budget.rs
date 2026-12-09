@@ -46,6 +46,11 @@ pub(super) async fn admit(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bo
 
 /// May `task`, which runs, take its next turn? `false`: it was parked and ended (see [`admit`]).
 pub(super) async fn before_turn(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bool {
+    // A delegated task that spent what it was delegated with ends here: the delegating crewmate gave it no more.
+    if let Some(why) = crate::crew::delegation::carve::exhausted(hub, task) {
+        finish_task(hub, crewmate, task, Err(why), vec![]);
+        return false;
+    }
     loop {
         let Some(stop) = budget::exhausted(hub, &crewmate.id, budget::now(), Some(&task.id)) else {
             return true;

@@ -88,7 +88,7 @@ async fn chain_trigger(client: &HostClient, id: &str, from: &str) {
 }
 
 /// POST a webhook body to `id`'s trigger `tok` (no `allow_auto`: a stranger's text).
-async fn webhook(dir: &Path, id: &str, tok: &str, body: &str) {
+pub(super) async fn webhook(dir: &Path, id: &str, tok: &str, body: &str) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let env = std::fs::read_to_string(crate::paths::hook_endpoint(dir)).unwrap();
     let get = |k: &str| {
@@ -399,6 +399,7 @@ async fn a_restart_keeps_the_run_record_of_a_task_and_drops_what_it_waited_on() 
         taint: Some(Taint::no_auto("github")),
         waiting_on: Some(WaitingOn::approval("gone01")),
         budget: None,
+        inherited: None,
     };
     let store = CrewStore::new(&dir);
     let mut t = crate::crew::store::Task::new("trigger", "do it");

@@ -22,7 +22,7 @@ anyhow = { workspace = true }
 dirs = { workspace = true }
 atlas-core = { path = "../atlas-core" }
 atlas-i18n = { path = "../atlas-i18n" }
-parking_lot = { workspace = true }
+parking_lot = { workspace = true, features = ["arc_lock"] }
 portable-pty = "0.9"
 base64 = { workspace = true }
 notify = { workspace = true }

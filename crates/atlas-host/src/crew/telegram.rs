@@ -450,6 +450,10 @@ impl TelegramBridge {
                 json!({"text": t_in!(lang, "crew_telegram_button_budget_raise"), "callback_data": format!("b:{task_id}:r")}),
                 json!({"text": t_in!(lang, "crew_telegram_button_budget_stop"), "callback_data": format!("b:{task_id}:s")}),
             ],
+            CardButtons::Delegation => vec![
+                json!({"text": t_in!(lang, "crew_telegram_button_allow"), "callback_data": format!("d:{task_id}:a")}),
+                json!({"text": t_in!(lang, "crew_telegram_button_deny"), "callback_data": format!("d:{task_id}:n")}),
+            ],
             CardButtons::BudgetCrewmate => vec![
                 json!({"text": t_in!(lang, "crew_telegram_button_budget_raise"), "callback_data": format!("c:{crewmate_id}:r")}),
             ],
@@ -601,6 +605,12 @@ impl TelegramBridge {
                 .await;
             return;
         }
+        // Format: "d:{task}:{a|n}", the answer to a delegation card: allow it, or deny it.
+        if parts.len() == 3 && parts[0] == "d" {
+            self.answer_delegation(chat_id, msg_id, parts[1], parts[2])
+                .await;
+            return;
+        }
         if matches!(parts.len(), 3 | 4) && parts[0] == "a" {
             let req = parts[1];
             let allow = parts[2] == "1";
@@ -678,6 +688,54 @@ impl TelegramBridge {
             .hub()
             .is_some_and(|hub| hub.crew.answer_action(task_id, answer.to_string()));
         let text = tap_text(self.lang(), tap, delivered);
+        let token = self.config.lock().token.clone();
+        if token.is_empty() {
+            return;
+        }
+        let url = api_url(&self.api_base, &token, "editMessageText");
+        let body = json!({"chat_id": chat_id, "message_id": msg_id, "text": text});
+        if let Some(client) = crate::crew::push::HTTP.as_ref() {
+            let _ = client.post(&url).json(&body).send().await;
+        }
+    }
+
+    /// A tap on a delegation card. It goes through the same code as the app's card (`crewmate_action_answer`) with this
+    /// chat as the actor, so the audit (`delegation_decided`) names who decided; then the message says what happened.
+    async fn answer_delegation(&self, chat_id: i64, msg_id: i64, task_id: &str, tap: &str) {
+        let origin = format!("telegram:{chat_id}");
+        let done = match self.hub() {
+            // Only a linked chat decides what the crew's agents may ask of each other.
+            Some(hub) if self.is_linked(chat_id) => hub
+                .crew
+                .store
+                .list_crewmates()
+                .into_iter()
+                .find(|c| hub.crew.store.task(&c.id, task_id).is_some())
+                .is_some_and(|c| {
+                    crate::crew::handlers::tasks::action_answer(
+                        &hub,
+                        c.id,
+                        task_id.to_string(),
+                        if tap == "a" {
+                            crate::crew::delegation::ALLOW
+                        } else {
+                            crate::crew::delegation::DENY
+                        }
+                        .to_string(),
+                        vec![],
+                        None,
+                        &origin,
+                    )
+                    .is_ok()
+                }),
+            _ => false,
+        };
+        let lang = self.lang();
+        let text = match (done, tap) {
+            (false, _) => t_in!(lang, "crew_telegram_delegation_gone"),
+            (true, "a") => t_in!(lang, "crew_telegram_delegation_allowed"),
+            (true, _) => t_in!(lang, "crew_telegram_delegation_denied"),
+        };
         let token = self.config.lock().token.clone();
         if token.is_empty() {
             return;
@@ -1294,6 +1352,8 @@ pub(crate) enum CardButtons {
     /// A crewmate at a budget limit with no task parked (a skipped start, a turn that used the limit up): Raise for
     /// today only (`c:<crewmate>:r`).
     BudgetCrewmate,
+    /// A delegation the policy holds for the owner: Allow (`d:<task>:a`) and Deny (`d:<task>:n`).
+    Delegation,
 }
 
 /// What the card message of a refused task becomes after a tap: the answer taken, or that nothing waits.

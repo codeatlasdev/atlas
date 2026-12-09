@@ -84,7 +84,9 @@
 
 	const restore = (r: SecretRow) => run(() => restoreSecret(hostKey, owner, r.name).then(() => undefined));
 	const move = (r: SecretRow) =>
-		run(() => setSecretMode(hostKey, owner, r.name, r.mode === "env" ? "lease" : "env").then(() => undefined));
+		run(() =>
+			setSecretMode(hostKey, owner, r.name, r.mode === "env" ? "lease" : "env").then(() => undefined),
+		);
 	const moveAll = () => run(() => moveAllSecrets(hostKey, owner, "lease").then(() => undefined));
 
 	const remove = (r: SecretRow) =>
@@ -123,12 +125,16 @@
 			{#if editable}
 				<div class="buttons">
 					{#if r.revoked}
-						<Button size="sm" onclick={() => void restore(r)} disabled={busy}>{m.crew_secrets_restore()}</Button>
+						<Button size="sm" onclick={() => void restore(r)} disabled={busy}>
+							{m.crew_secrets_restore()}
+						</Button>
 					{:else}
 						<Button size="sm" onclick={() => void move(r)} disabled={busy}>
 							{r.mode === "env" ? m.crew_secrets_to_lease() : m.crew_secrets_to_env()}
 						</Button>
-						<Button size="sm" onclick={() => void revoke(r)} disabled={busy}>{m.crew_secrets_revoke()}</Button>
+						<Button size="sm" onclick={() => void revoke(r)} disabled={busy}>
+							{m.crew_secrets_revoke()}
+						</Button>
 					{/if}
 					{#if group}
 						<button
@@ -176,8 +182,13 @@
 		aria-label={m.crew_secrets_description()}
 	/>
 	<label class="check"><input type="checkbox" bind:checked={asEnv} /> {m.crew_secrets_env_option()}</label>
-	<label class="check"><input type="checkbox" bind:checked={allowPrint} /> {m.crew_secrets_print_option()}</label>
-	<Button size="sm" onclick={add} disabled={busy || !nameOk || !newValue}>{m.crew_group_config_secret_set()}</Button>
+	<label class="check">
+		<input type="checkbox" bind:checked={allowPrint} />
+		{m.crew_secrets_print_option()}
+	</label>
+	<Button size="sm" onclick={add} disabled={busy || !nameOk || !newValue}>
+		{m.crew_group_config_secret_set()}
+	</Button>
 </div>
 
 <style>

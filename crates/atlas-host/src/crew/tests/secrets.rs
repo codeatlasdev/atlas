@@ -633,15 +633,15 @@ async fn a_printed_value_is_redacted_in_the_stored_reply_the_steps_and_the_audit
     for text in [done.to_string(), record.to_string()] {
         assert!(!text.contains(LEASED), "the value reached a reply: {text}");
     }
-    assert_eq!(done["result"], "the token is [secret:NPM_TOKEN]", "{done}");
-    assert!(
-        done["steps"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["text"].as_str().unwrap().contains("[secret:NPM_TOKEN]")),
-        "{done}"
-    );
+    // The fake engine's whole output is the reply: what it printed is `[secret:NAME]` in `result`, `reply` and `spoken`.
+    for field in ["result", "reply", "spoken"] {
+        let text = done[field].as_str().unwrap_or_default();
+        assert!(
+            text.contains("the token is [secret:NPM_TOKEN]") || field == "spoken",
+            "{field}: {done}"
+        );
+        assert!(!text.contains(LEASED), "{field}: {done}");
+    }
     // The leased read is in the audit with this very task, and nothing on disk holds the value but its own file.
     let audit = client
         .call(

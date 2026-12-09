@@ -55,6 +55,8 @@
     "hostd_wire_refused": "210788e6fd43",
     "hostd_wire_remote_connecting": "02cb18e6af98",
     "hostd_wire_remote_unreachable": "5dc8e8ec99f6",
+    "hostd_wire_secret_forbidden": "2102811f220d",
+    "hostd_wire_secret_unknown": "bd53d73561e1",
     "hostd_wire_spawn_not_found": "00bb3c3e6781",
     "hostd_wire_spawn_other": "6078fd82c47c",
     "hostd_wire_spawn_permission_denied": "ca8a93de1fbd",

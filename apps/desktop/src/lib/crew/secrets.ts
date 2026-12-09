@@ -104,7 +104,14 @@ export const setSecretMode = (hostKey: string, o: SecretOwner, name: string, mod
 
 /** Move every secret of the owner (the migration of the ones set before leases). */
 export const moveAllSecrets = (hostKey: string, o: SecretOwner, mode: SecretMode) =>
-	hostCall<{ moved?: string[] }>("crew_secret_mode_set", { ...route(hostKey), ...who(o), name: "", mode, all: true });
+	hostCall<{ moved?: string[] }>("crew_secret_mode_set", {
+		...route(hostKey),
+		...who(o),
+		name: "",
+		mode,
+		all: true,
+	});
 
 /** The secrets of `rows` that are in the agent's environment and not revoked: what the banner offers to move. */
-export const envRows = (rows: readonly SecretRow[]): SecretRow[] => rows.filter((r) => r.mode === "env" && !r.revoked);
+export const envRows = (rows: readonly SecretRow[]): SecretRow[] =>
+	rows.filter((r) => r.mode === "env" && !r.revoked);

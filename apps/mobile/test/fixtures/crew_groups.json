@@ -121,6 +121,17 @@
   "group_secrets": {
     "names": [
       "GITHUB_TOKEN"
+    ],
+    "secrets": [
+      {
+        "allow_print": false,
+        "created_at": 1700000000,
+        "leases": 0,
+        "mode": "lease",
+        "name": "GITHUB_TOKEN",
+        "revoked": false,
+        "scope": "group"
+      }
     ]
   },
   "refusal_not_empty": {

@@ -201,6 +201,12 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			const project = s("project");
 			return project === undefined ? undefined : m.hostd_wire_group_project_outside({ project });
 		}
+		case "crew.secret.forbidden":
+			return m.hostd_wire_secret_forbidden();
+		case "crew.secret.unknown": {
+			const name = s("name");
+			return name === undefined ? undefined : m.hostd_wire_secret_unknown({ name });
+		}
 		default:
 			return undefined;
 	}

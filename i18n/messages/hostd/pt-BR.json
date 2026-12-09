@@ -67,6 +67,8 @@
 	"hostd_wire_refused": "hostd: {why}",
 	"hostd_wire_remote_connecting": "{host} ainda está conectando; tente novamente em alguns segundos",
 	"hostd_wire_remote_unreachable": "{host} está inacessível: {why}",
+	"hostd_wire_secret_forbidden": "Só o dono pode alterar os segredos do crew.",
+	"hostd_wire_secret_unknown": "Este crewmate ou grupo não tem um segredo chamado {name}. Recarregue a lista.",
 	"hostd_wire_spawn_not_found": "Não foi possível encontrar {program}. Instale-o ou confira se ele está no PATH.",
 	"hostd_wire_spawn_other": "Não foi possível iniciar {program}. Confira se ele funciona em um terminal e tente de novo.",
 	"hostd_wire_spawn_permission_denied": "Não foi possível executar {program}: permissão negada. Confira se o arquivo é executável.",

@@ -55,6 +55,8 @@
 	"cmd_hostd_pair_no_address": "Error of `atlas hostd --mobile-pair` when the pairing invite carries neither a relay nor a direct address. Lowercase: the CLI puts `error:` before it.",
 	"cmd_hostd_profile_gate_queued": "Card of a task parked because the profile's gate carries its own atlas run wrapper",
 	"cmd_hostd_profile_invalid": "Card text when a task waits because the project's .atlas/crew.yaml is invalid; path is the file, error says what is wrong",
+	"cmd_hostd_profile_rust_missing": "Card of a task parked because the project pins a Rust channel the shared toolchain of the crew server lacks. channel is 1.100.0, file rust-toolchain.toml, command the atlas crew toolchain sync line",
+	"cmd_hostd_profile_rust_parts_missing": "Same card when the channel is installed but components or targets are missing. parts is a comma list of names such as rustfmt, clippy, aarch64-apple-darwin",
 	"cmd_hostd_profile_tool_missing": "Card text when a task waits because a program of the project's toolchain is missing; tool is the program, command the line of the profile it came from",
 	"cmd_hostd_project_down_still_stopping": "Error the phone shows when stopping a project's whole stack timed out: the stack's atlas process (pid {pid}, shown as is) was asked to shut down but is still running after 10 seconds.",
 	"cmd_hostd_reconcile_upgraded": "Output of `atlas hostd --reconcile` and `atlas update` after a live hand-over; {count} is how many running terminals the new host kept.",

@@ -145,6 +145,8 @@ const QUICK: &[&str] = &[
     "crew_telegram_link",
     "crew_telegram_set",
     "crew_telegram_status",
+    "crew_toolchain_record",
+    "crew_toolchain_status",
     "crew_voice_set",
     "crew_voice_status",
     "crewmate_action_answer",

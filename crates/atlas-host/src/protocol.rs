@@ -1092,6 +1092,20 @@ pub enum HostCmd {
     /// Undo `crew_pause`: queues start again.
     #[serde(rename = "crew_resume")]
     CrewResume {},
+    /// The shared Rust toolchains of this crew server and what its projects pin that they lack (`crew::toolchain`):
+    /// `{isolated, rustup_home, proxies, toolchains: [{name, components}], projects: [{file, channel, components, targets,
+    /// missing, met, fix}]}`. Read-only.
+    #[serde(rename = "crew_toolchain_status")]
+    CrewToolchainStatus {},
+    /// `atlas crew toolchain sync` tells hostd what it installed, for the audit line `toolchain_synced`. Owner only.
+    #[serde(rename = "crew_toolchain_record")]
+    CrewToolchainRecord {
+        channel: String,
+        #[serde(default)]
+        components: Vec<String>,
+        #[serde(default)]
+        targets: Vec<String>,
+    },
     /// Read crew-level reply-summary settings.
     #[serde(rename = "crew_settings_get")]
     CrewSettingsGet {},

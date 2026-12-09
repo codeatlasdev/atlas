@@ -11,3 +11,4 @@ pub(crate) mod policy;
 pub(super) mod settings;
 pub(crate) mod status;
 pub(super) mod tasks;
+pub(super) mod toolchain;

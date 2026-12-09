@@ -85,6 +85,10 @@ pub struct HostdArgs {
     /// With `--crew-login`: the crewmate's id
     #[arg(long, value_name = "ID", hide = true, requires = "crew_login")]
     pub login_as: Option<String>,
+    /// Tell the running daemon what `atlas crew toolchain sync` installed (`{"channel","components","targets"}`), for its
+    /// audit: `atlas crew toolchain sync` runs this on a server after it installs
+    #[arg(long, value_name = "JSON", hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login"])]
+    pub crew_toolchain_record: Option<String>,
     /// Lab lane: run a SHADOW hostd that follows your real one (read-only) so a branch can be
     /// validated, with its own pairing and a Lab phone app, without touching your installation. Its
     /// files live in `<main dir>/lab` (override with --dir); combine with --stop/--status to manage it
@@ -264,6 +268,14 @@ impl AtlasCommand for HostdArgs {
                 .await
                 .map_err(|_| not_running(&dir))?;
             println!("{}", pair_invite(&c).await?);
+            return Ok(());
+        }
+        if let Some(record) = &self.crew_toolchain_record {
+            let args: Value = serde_json::from_str(record)?;
+            let c = HostClient::connect_dir(&dir, "cli")
+                .await
+                .map_err(|_| not_running(&dir))?;
+            c.call("crew_toolchain_record", args).await?;
             return Ok(());
         }
         if self.crew_pause || self.crew_resume {

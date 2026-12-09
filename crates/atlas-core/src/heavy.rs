@@ -10,7 +10,7 @@
 //! * `jobs/<id>.json` + `jobs/<id>.lock`: one record per queued or running job. The job holds the
 //!   `.lock` for its whole life, so a record whose lock is free belongs to a dead job (no pid
 //!   guessing, pids get recycled) and is ignored and swept.
-//! * `history.json`: the last run times per label, the ETA source.
+//! * `history.json` (`history-<user>.json` per user in a shared queue): the last run times per label, the ETA source.
 //!
 //! Fairness is FIFO: a waiter may take a free slot only when it is among the first `free slots`
 //! live queued jobs ordered by id (`<queued_at_ms>-<pid>`). Jobs never skip ahead of an older one.
@@ -63,6 +63,9 @@ pub struct Job {
     /// `<queued_at_ms, zero padded>-<pid>`: sorts in arrival order, unique per process.
     pub id: String,
     pub pid: u32,
+    /// The account that runs the job: who holds a slot, in a queue several users share.
+    #[serde(default)]
+    pub user: String,
     pub label: String,
     /// The command line, for humans.
     pub command: String,
@@ -397,12 +400,28 @@ impl Dir {
         self.root.join("jobs")
     }
 
+    /// The history file this user writes: `history.json` in a private queue, `history-<user>.json` in a shared one
+    /// (a file is only ever written by its owner, so nobody can rewrite what another user recorded).
     fn history_path(&self) -> PathBuf {
-        self.root.join("history.json")
+        if self.shared() {
+            let user: String = sys::current_user()
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || "-_.".contains(c) {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            self.root.join(format!("history-{user}.json"))
+        } else {
+            self.root.join("history.json")
+        }
     }
 
     /// A queue other users write too (a crew server's): the directory has the sticky bit, like `/tmp`.
-    /// Its files are then opened up (0644 records and locks, 0666 history) so every user can read them and
+    /// Its files are then opened up (0644 records, locks and history) so every user can read them and
     /// take the locks, and the sticky bit keeps one user from removing or renaming another's.
     fn shared(&self) -> bool {
         sys::is_sticky_dir(&self.root)
@@ -461,6 +480,7 @@ impl Dir {
         let job = Job {
             id,
             pid,
+            user: sys::current_user(),
             label: label.to_string(),
             command: command.to_string(),
             cwd: cwd.to_string_lossy().into_owned(),
@@ -588,8 +608,34 @@ impl Dir {
         }
     }
 
+    /// The run times of every user of this queue: `history.json` and each `history-<user>.json`, joined.
     fn history(&self) -> History {
-        fs::read(self.history_path())
+        let mut names: Vec<PathBuf> = fs::read_dir(&self.root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    n == "history.json" || (n.starts_with("history-") && n.ends_with(".json"))
+                })
+            })
+            .collect();
+        names.sort();
+        let mut all = History::default();
+        for p in names {
+            for (label, secs) in Self::history_in(&p).runs {
+                let runs = all.runs.entry(label).or_default();
+                runs.extend(secs);
+                let excess = runs.len().saturating_sub(HISTORY_KEEP);
+                runs.drain(..excess);
+            }
+        }
+        all
+    }
+
+    fn history_in(path: &Path) -> History {
+        fs::read(path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default()
@@ -608,24 +654,19 @@ impl Dir {
     /// Remember that a run of `label` took `secs`. Racing writers may lose a sample, never
     /// corrupt the file (write to a temp name, then rename).
     pub fn record_run(&self, label: &str, secs: u64) {
-        let mut h = self.history();
+        let path = self.history_path();
+        let mut h = Self::history_in(&path);
         let runs = h.runs.entry(label.to_string()).or_default();
         runs.push(secs);
         let excess = runs.len().saturating_sub(HISTORY_KEEP);
         runs.drain(..excess);
-        let Ok(b) = serde_json::to_vec(&h) else {
-            return;
-        };
-        let path = self.history_path();
-        if !self.shared() {
-            let _ = crate::fs::write_atomic(&path, &b, crate::fs::Mode::Default);
-        } else if crate::fs::write_atomic(&path, &b, crate::fs::Mode::Exact(0o666)).is_err() {
-            // The file is another user's and the sticky directory refuses a rename over it: write it in
-            // place (it is world-writable). A racing writer can cost a sample or, at worst, the whole
-            // history (an unreadable file is an empty one): it only feeds the ETAs.
-            if let Ok(mut f) = OpenOptions::new().write(true).truncate(true).open(&path) {
-                let _ = io::Write::write_all(&mut f, &b);
-            }
+        if let Ok(b) = serde_json::to_vec(&h) {
+            let mode = if self.shared() {
+                crate::fs::Mode::Exact(0o644)
+            } else {
+                crate::fs::Mode::Default
+            };
+            let _ = crate::fs::write_atomic(&path, &b, mode);
         }
     }
 }
@@ -1195,7 +1236,7 @@ mod tests {
         assert_eq!(mode(&d.root().join("slot-0.lock")), 0o644);
         assert_eq!(mode(&d.jobs().join(format!("{}.json", b.job().id))), 0o644);
         assert_eq!(mode(&d.jobs().join(format!("{}.lock", b.job().id))), 0o644);
-        assert_eq!(mode(&d.root().join("history.json")), 0o666);
+        assert_eq!(mode(&d.history_path()), 0o644);
 
         // Not shared: what it always was, for its owner alone.
         let (_t2, p) = dir();
@@ -1203,6 +1244,44 @@ mod tests {
         assert!(c.try_start(1).unwrap());
         assert_eq!(mode(&p.root().join("slot-0.lock")), 0o600);
         assert_eq!(mode(&p.jobs().join(format!("{}.lock", c.job().id))), 0o600);
+    }
+
+    // Another user's history is read for the ETAs and never written: each user records into its own file.
+    #[test]
+    #[cfg(unix)]
+    fn a_shared_queue_keeps_one_history_file_per_user_and_reads_them_all() {
+        let t = tempfile::tempdir().unwrap();
+        let d = Dir::new(sticky_dir(&t, "shared"));
+        let theirs = d.root().join("history-someone-else.json");
+        fs::write(&theirs, br#"{"runs":{"gate":[100,200]}}"#).unwrap();
+        d.record_run("gate", 300);
+        assert_eq!(
+            fs::read_to_string(&theirs).unwrap(),
+            r#"{"runs":{"gate":[100,200]}}"#,
+            "the other user's file is untouched"
+        );
+        assert!(
+            d.history_path()
+                .ends_with(format!("history-{}.json", sys::current_user()))
+        );
+        let runs = d.runs();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].secs.len(), 3, "both users' samples count: {runs:?}");
+        assert_eq!(average(&runs[0].secs), Some(200));
+    }
+
+    #[test]
+    fn a_job_records_the_account_that_runs_it() {
+        let (_t, d) = dir();
+        let j = job(&d, "x");
+        assert!(!j.job().user.is_empty());
+        assert_eq!(d.status(1).queued[0].job.user, j.job().user);
+        // A record from before this field existed still reads.
+        let old: Job = serde_json::from_str(
+            r#"{"id":"1","pid":1,"label":"l","command":"c","cwd":"/","project":"p","state":"queued","queued_at":1,"started_at":null,"slot":null}"#,
+        )
+        .unwrap();
+        assert_eq!(old.user, "");
     }
 
     #[test]

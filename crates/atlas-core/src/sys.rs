@@ -50,6 +50,36 @@ pub fn set_file_mode(file: &File, bits: u32) -> io::Result<()> {
     }
 }
 
+/// The name of the account this process runs as (Unix: the user database's name for the effective uid, else
+/// `$USER`; Windows: `%USERNAME%`); `"?"` when nothing says.
+pub fn current_user() -> String {
+    #[cfg(unix)]
+    {
+        let mut pw: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut buf = vec![0 as libc::c_char; 4096];
+        let mut out: *mut libc::passwd = std::ptr::null_mut();
+        // SAFETY: buffers live for the call; `out` points into `pw` on success and `pw_name` is a NUL-terminated
+        // string inside `buf`.
+        unsafe {
+            let rc = libc::getpwuid_r(
+                libc::geteuid(),
+                &mut pw,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut out,
+            );
+            if rc == 0 && !out.is_null() && !pw.pw_name.is_null() {
+                return std::ffi::CStr::from_ptr(pw.pw_name)
+                    .to_string_lossy()
+                    .into_owned();
+            }
+        }
+    }
+    std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_else(|_| "?".to_string())
+}
+
 /// Is `path` a directory with the sticky bit (Unix: `/tmp`'s `1777`): a place every user may create files in and
 /// nobody may remove or rename another user's. Always `false` elsewhere.
 pub fn is_sticky_dir(path: &Path) -> bool {

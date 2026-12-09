@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "3d461c57759fc9d8132d1c61fed13c121dea0843"
+source_sha: "c9ef46d18d5fed884f0c4ccff2c78462078c28e2"
 translation: machine
 ---
 
@@ -566,7 +566,7 @@ Um servidor crew roda os serviços do projeto para a tarefa de um crewmate, na w
 
 **Parar no fim.** O que uma tarefa iniciou para quando a execução dela termina, de qualquer jeito (pronta, falhou, cancelada): o hostd roda `atlas down --dir <worktree>`, a parada do próprio runtime pelo arquivo de pids e pelos PIDs exatos (nunca um kill por porta), como o usuário Linux do crewmate quando ele tem um, antes de a worktree ser removida. Uma tarefa que não iniciou serviço nenhum não para nada. Um hostd que parou com uma stack rodando deixa `crew/<id>/devenv/<tarefa>.json`; o próximo início para toda essa stack antes de retomar qualquer tarefa, e a tarefa retomada inicia os serviços de novo (`devenv_stop_failed` na auditoria quando uma parada falha).
 
-**O gate.** A ferramenta `gate` roda o `gate` do perfil na worktree da tarefa por `atlas run --heavy` (a fila da máquina inteira que todo build do servidor divide; um gate que já começa com `atlas run` não é embrulhado duas vezes), como o usuário do crewmate e com os segredos e o offset de portas dele, e responde com o código de saída e o fim da saída. A execução é auditada (`gate_run`: `task_id`, `command`, `exit_code`, `heavy`) e a última é o que a revisão mostra. Um gate que o agente nunca rodou aparece na revisão como `ran: false` (o Desktop e o Mobile dizem "Gate não executado"), então um revisor o distingue de um repositório sem gate.
+**O gate.** A ferramenta `gate` roda o `gate` do perfil na worktree da tarefa por `atlas run --heavy` (a fila da máquina inteira que todo build do servidor divide; um gate que já começa com `atlas run` não é embrulhado duas vezes), como o usuário do crewmate (o helper de spawn inicia para isso o próprio `/usr/local/lib/atlas-crew/atlas` do servidor, exatamente como `run --heavy --label <label> -- sh -c <gate>`: nenhum outro subcomando, opção ou caminho do `atlas` é aceito) e com os segredos e o offset de portas dele, e responde com o código de saída e o fim da saída. A execução é auditada (`gate_run`: `task_id`, `command`, `exit_code`, `heavy`) e a última é o que a revisão mostra. Um gate que o agente nunca rodou aparece na revisão como `ran: false` (o Desktop e o Mobile dizem "Gate não executado"), então um revisor o distingue de um repositório sem gate.
 
 **A revisão.** Quando uma execução termina, o hostd monta o `review` da tarefa e o guarda com ela (ausente quando não há nada para olhar: nenhum arquivo alterado, pull request, gate, captura ou mudança no perfil). Ele é montado a partir da worktree, do [diário de chamadas](#o-diário-de-chamadas) e da evidência da execução, e o Desktop e o Mobile o mostram numa tarefa terminada:
 
@@ -1056,7 +1056,7 @@ Issue [#200](https://github.com/codeatlasdev/atlas/issues/200). O `atlas crew in
 
 | serviço | o que faz | limites |
 |---|---|---|
-| `atlas-crew-spawn` | inicia um binário de engine (`claude`, `codex`, `omp`, `opencode`, pelo nome simples, a partir de um diretório fixo) como `atlas-cm-<id>`, entrega ao hostd o pty ou um socketpair, envia sinais a ele, informa a saída e o diretório de trabalho, encerra o que sobrou; e roda o **git como o crewmate** para o hostd (uma requisição, uma allowlist de subcomandos, veja [git na árvore do agente](#um-usuário-linux-por-crewmate)) | `CAP_SETUID/SETGID/CHOWN/KILL/DAC_OVERRIDE`, sistema de arquivos somente leitura, exceto `/var/lib/atlas-cm`; toda requisição é validada (formato do usuário, binário, cwd dentro do diretório do crewmate, sem `LD_*`/`PATH`/`HOME` no ambiente, lista de sinais) |
+| `atlas-crew-spawn` | inicia um binário de engine (`claude`, `codex`, `omp`, `opencode`, pelo nome simples, a partir de um diretório fixo) como `atlas-cm-<id>` (e, para a ferramenta `gate`, `/usr/local/lib/atlas-crew/atlas run --heavy --label <label> -- sh -c <gate>`, só essa linha), entrega ao hostd o pty ou um socketpair, envia sinais a ele, informa a saída e o diretório de trabalho, encerra o que sobrou; e roda o **git como o crewmate** para o hostd (uma requisição, uma allowlist de subcomandos, veja [git na árvore do agente](#um-usuário-linux-por-crewmate)) | `CAP_SETUID/SETGID/CHOWN/KILL/DAC_OVERRIDE`, sistema de arquivos somente leitura, exceto `/var/lib/atlas-cm`; toda requisição é validada (formato do usuário, binário, cwd dentro do diretório do crewmate, sem `LD_*`/`PATH`/`HOME` no ambiente, lista de sinais) |
 | `atlas-crew-provision` | cria e remove o usuário e os diretórios de um crewmate, reescreve as regras de egress | duas operações, sem texto livre (um usuário no formato exato `atlas-cm-<12 hex>`); escreve só em `/etc` e `/var/lib/atlas-cm` |
 
 O hostd continua sendo o usuário crew sem privilégios, sob `NoNewPrivileges`. Ele pede ao helper cada processo e recebe de volta o master do pty por `SCM_RIGHTS`.

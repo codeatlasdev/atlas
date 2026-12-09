@@ -39,8 +39,9 @@ String? answerMeaning(AppLocalizations l, AttentionEntry e) {
   }
   if (a.input == 'secret') return l.mobile_crew_run_answer_secret;
   if (a.values.contains('raise')) return l.mobile_crew_run_answer_raise_stop;
-  if (a.values.contains('allow'))
+  if (a.values.contains('allow')) {
     return l.mobile_crew_run_answer_allow_deny_task;
+  }
   if (a.values.contains('override')) {
     return l.mobile_crew_run_answer_retry_override;
   }

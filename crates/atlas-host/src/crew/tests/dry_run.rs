@@ -646,6 +646,7 @@ fn tool(name: &str, input: Value, output: &str) -> Value {
 fn contract_fixture(report: &Value, replays: &Value) {
     let mut report = report.clone();
     report["id"] = json!("dr_fixture");
+    report["crewmate"] = json!("c_fixture");
     for s in report["steps"].as_array_mut().unwrap() {
         if s.get("task").is_some() {
             s["task"] = json!("t_fixture");

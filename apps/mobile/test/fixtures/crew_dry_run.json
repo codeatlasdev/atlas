@@ -20,7 +20,7 @@
     ]
   },
   "report": {
-    "crewmate": "919a4f5f-6c1e-f298-6c8e-19b2d8950d0c",
+    "crewmate": "c_fixture",
     "engine": "claude",
     "id": "dr_fixture",
     "overlay": [

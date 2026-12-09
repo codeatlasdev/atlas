@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "61428cab7bcd8f96f60ee0c5f49c24460d494931"
+source_sha: "57f79d6561dffea7ec7fc4663fe952e40a2ef18c"
 translation: machine
 ---
 
@@ -1001,6 +1001,50 @@ Além dos canais, para todo relatório:
 
 As notificações de sistema do Atlas Desktop e as do app do celular são desenhadas pelos próprios apps a partir dos eventos de tarefa que recebem; a política acima é o que o crew server envia ao Telegram e ao relay de push.
 
+## Resumos e o relatório de valor
+
+Um **relatório de valor** diz o que o crew fez numa janela de tempo, a partir do que o hostd registrou e de mais nada. Um **resumo** (digest) é esse relatório enviado numa agenda pela [política de notificação](#política-de-notificações) (categoria `digest`). Nenhum dos dois consome um turno de agente: o hostd lê os próprios arquivos.
+
+**Nenhum número que os registros não tenham.** Um número só aparece quando o registro de onde vem o tem com exatidão; senão ele é omitido (nunca `0`), e o relatório nomeia em `not_measured` o que nunca afirma (`time_saved`, `value_usd`: o Atlas nunca multiplica uma contagem por uma estimativa). Um crewmate que roda o agente num terminal não registra uso, então não tem gasto; o codex informa tokens e nenhum custo, então um custo cobre `usd_turns` de `turns`; o estado de um pull request só é conhecido por uma consulta (abaixo). Um arquivo de registro que perdeu as linhas mais antigas diz isso: `basis.<seção>` traz `partial` e `covered_from`, e o resumo imprime "aprovações só a partir de <data>".
+
+**O que há nele** (`crew_value`, `atlas hostd --crew-value`):
+
+| Seção | O que conta | Fonte |
+|---|---|---|
+| `tasks` | `done`, `quiet`, `failed`, `cancelled` que terminaram na janela; por origem; o que está rodando ou parado agora; as que falharam, com o erro cortado e sem os segredos do crewmate, e um link para a issue ou o pull request do GitHub que responderam | o log de tarefas |
+| `needs_you` | o que espera uma pessoa agora, com a idade da mais antiga (o daemon em execução; offline, só os cards parados); como terminaram as chamadas retidas na janela (por você, por uma regra, pelo modo, sem resposta) e a mediana da espera por você | a lista de atenção, `approvals.jsonl` |
+| `work` | pull requests que as tarefas abriram, arquivos e linhas alterados, resultados do gate (passou, falhou, não rodou) | o `review` das tarefas |
+| `spend` | tokens e o custo que os engines informaram, nos turnos da janela | `usage.jsonl` |
+| `elapsed` | do início ao fim das tarefas que terminaram `done` ou `failed` e, para as tarefas cujas esperas foram contadas, quanto disso foi espera por uma pessoa | o log de tarefas |
+| `skipped` | inícios que o gate ignorou, por motivo; inícios descartados; paradas por orçamento diário | a auditoria |
+| `rows` | as contagens e o gasto de cada crewmate que fez algo | as mesmas |
+
+**Tempo decorrido não é tempo de trabalho.** `elapsed` vai do último início da tarefa até o fim e inclui todas as esperas. Agora uma tarefa também registra `waited_s`: os segundos que esperou por uma pessoa (parada num card, uma chamada de ferramenta retida, uma pergunta `ask_user`), contados onde a tarefa é gravada, então todo caminho que a para ou libera está coberto. `elapsed.waits` os subtrai para as tarefas que o têm; uma tarefa que começou antes disso existir não entra em `waits`, porque "sem espera" e "nunca contada" são coisas diferentes. A espera por uma tarefa delegada não é de uma pessoa e continua no tempo de trabalho.
+
+**Uso da tarefa.** O `usage` de uma tarefa é a soma dos seus turnos (antes era só o último), e toda linha de `usage.jsonl` traz o `task_id` do seu turno. Os orçamentos nunca leram o campo da tarefa (leem os turnos ao terminarem), então nenhum limite foi contado errado; o rodapé da resposta no desktop agora mostra o total da tarefa. Tarefas que terminaram antes mantêm o último turno.
+
+### Resumos
+
+Um resumo fica desligado até você configurar um. `crew_digest_set {digests: [{id, name?, cron, tz?, scope, enabled}], lookup?}` (Desktop: Ajustes → Atlas Crew → Resumo) grava `<dir do hostd>/digests/config.json`, um arquivo próprio (nunca o `crew.json`): `cron` são os cinco campos de uma automação, `tz` a zona IANA em que é lido (UTC se omitida), `scope` é `{kind: "crew"}`, `{kind: "group", id}` ou `{kind: "crewmate", id}` (`team` quando existirem times). Predefinições: diário `0 8 * * *`, semanal `0 8 * * 1`. Até 8 resumos.
+
+- **Os períodos se encaixam.** Um resumo cobre o intervalo entre a ocorrência anterior e esta, então resumos seguidos não deixam lacuna nem se sobrepõem. O primeiro começa quando você o ativa: nenhum histórico é inventado.
+- **Um por período.** Cada período é reivindicado em disco (`digests/claims.jsonl`) antes de ser feito: um reinício nunca o repete. Depois de dias parado há **um** resumo, da ocorrência mais recente, sobre no máximo os últimos 7 dias (ele diz "Janela reduzida para 7 dias").
+- **Sem nada a dizer, nada enviado.** Uma janela sem tarefa terminada e sem nada esperando por você é registrada (`sent: false, reason: "nothing"`) e não é enviada.
+- **A entrega é da política de notificação.** Padrão: só Telegram, retido nas horas de silêncio (`done` e `digest` são retidos por padrão) e entregue quando terminam. Adicione `"digest": ["telegram", "push"]` a `notify.channels` para push; um push leva `{kind: "digest"}` e nada mais. O Telegram fala o idioma do servidor; o texto leva contagens, nomes de crewmates, linhas de erro e links, nunca um prompt, um resultado ou uma resposta.
+- **Histórico.** Todo resumo feito fica em `digests/history.jsonl` com o seu relatório (`crew_digest_list`), então o que foi afirmado permanece, aconteça o que acontecer com os logs depois.
+- **Estado dos pull requests.** Os pull requests das tarefas são listados como abertos. O que aconteceu com eles é perguntado ao GitHub quando o relatório é feito, pelo **token do GitHub App do crew** e nunca por um login do `gh` (no máximo 25 pull requests, 5 segundos cada): `merged`, `closed`, `open`, ou `unknown` sem `checked_at` quando nenhuma instalação cobre o repositório, o GitHub não respondeu ou o limite foi passado. `lookup: false` desliga a consulta, e o relatório passa a nomear `pr_merged_without_lookup` em `not_measured`.
+
+### Comandos
+
+| Comando | Significado |
+|---|---|
+| `crew_value {since, until?, scope?, id?, lookup?}` | o relatório de uma janela (até 400 dias) como JSON; cap `crew_value`; escopo Mobile `read` |
+| `crew_digest_get {}` | `{digests: [{…, next_fire?, last_period_end?}], lookup, error?}` |
+| `crew_digest_set {digests?, lookup?}` | substitui os resumos e/ou a chave; verificado por inteiro (`hostd.invalid_argument` com `field: "digests"`); só clientes do dono, nunca de um celular |
+| `crew_digest_list {limit?, before?}` | `{entries: [{id, until, sent, reason?, report}]}`, do mais novo para o mais antigo |
+
+Os quatro são recusados a uma conexão `crewmate:<id>`: um resumo é sobre o trabalho de outros crewmates, e um agente confia no texto que lê. `atlas hostd --crew-value [--since 24h|7d|<unix>] [--until <unix>] [--scope crew|group:<id>|crewmate:<id>] [--no-lookup]` imprime o relatório como um único objeto JSON (o daemon em execução responde; sem ele os arquivos são lidos e `live` é `false`), e `atlas crew value <alvo-ssh> …` o executa num servidor. O escopo `team` é recusado (`hostd.invalid_argument`, `field: "scope"`, `reason: "unsupported"`) até existirem times. Um hostd anterior a isso não informa o cap `crew_value`; o Desktop e o Mobile escondem as telas, e voltar o hostd a uma versão antiga deixa `digests/` intocado e sem leitura.
+
 ## Atlas Desktop
 
 Abra o workspace do Atlas Crew com **⌘⇧B** (comando *Atlas Crew*, atalho reconfigurável). Duas visões, alternadas com **⌘⇧C** ou pela barra na borda superior:
@@ -1565,6 +1609,8 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 | `crewmate_tasks` | `{id, limit?}` | `{tasks:[…]}` da mais nova para a mais antiga, padrão 50 |
 | `crewmate_cancel` | `{id, task}` | `{}` |
 | `crewmate_budget_raise` | `{id, command_id?}` | `{raised: [{limit, from, to}]}`; "aumentar por hoje" sem card, veja [Orçamentos](#orçamentos). Cap `crew_budget`, escopo `act` no Mobile |
+| `crew_value` | `{since, until?, scope?, id?, lookup?}` | o relatório de valor de uma janela; veja [Resumos e o relatório de valor](#resumos-e-o-relatório-de-valor). Cap `crew_value`, escopo Mobile `read` |
+| `crew_digest_get`, `crew_digest_set`, `crew_digest_list` | `{}`, `{digests?, lookup?}`, `{limit?, before?}` | a configuração dos resumos, a mesma depois de uma mudança (só do dono, nunca de um celular), os resumos feitos. Cap `crew_value`, escopo Mobile `read` para `get` e `list` |
 | `crew_attention` | `{}` | `{entries:[{id, kind, crewmate_id, crewmate_name, task_id, since, age_s, answer, …}]}`, da mais antiga para a mais nova; veja [Eventos da execução e o que precisa de você](#eventos-da-execucao-e-o-que-precisa-de-voce). Cap `crew_run_events`, escopo Mobile `read` |
 | `crew_run_since` | `{id, task, seq?, limit?}` | `{events, last_seq, more, truncated}`: os eventos `crew_run` depois de `seq`, no máximo 500. Cap `crew_run_events`, escopo Mobile `read` |
 | `push_wants` | `{caps}` | `{caps}`: os pushes que esta conexão quer além do que todo cliente recebe (`crew_run_events`); todo hostd. Escopo Mobile `read` |
@@ -1645,7 +1691,7 @@ O mesmo socket NDJSON de todo comando do hostd (`~/.atlas/hostd.sock`, ou o do c
 - `error_code` (ausente se não definido): o nome estável de `error` quando o hostd encerrou a tarefa por conta própria: `crew.budget.wall_time` (o limite sob o qual rodou está em `run.budget.wall_minutes`) ou `crew.budget.stopped` ([Orçamentos](#orçamentos)); os clientes o redigem no seu idioma.
 - `outcome` (ausente se não definido): `quiet`, uma tarefa `done` de uma automação com `quiet_ok` cujo agente não tinha nada a relatar; ninguém foi notificado ([Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)).
 - `state`: `queued`, `running`, `waiting_action`, `done`, `failed` ou `cancelled`.
-- `steps` pode estar vazio; `started_at` e `finished_at` ficam ausentes até serem atingidos. Outros campos opcionais: `reply`, `reply_full`, `summarized`, `title`, `preparing`, `ask`, `action`, `answer`, `usage`, `trigger_id`, `tz`, `resumed` (um reinício a interrompeu e ela começou de novo) e `restarts` (quantos).
+- `steps` pode estar vazio; `started_at` e `finished_at` ficam ausentes até serem atingidos. Outros campos opcionais: `reply`, `reply_full`, `summarized`, `title`, `preparing`, `ask`, `action`, `answer`, `usage` (a soma dos turnos da tarefa), `waited_s` e `waiting_since` (segundos que a tarefa esperou por uma pessoa e desde quando espera; [Resumos e o relatório de valor](#resumos-e-o-relatório-de-valor)), `trigger_id`, `tz`, `resumed` (um reinício a interrompeu e ela começou de novo) e `restarts` (quantos).
 - `attachments` (ausente sem imagens): as imagens enviadas com o prompt, `[{name, mime, bytes_len, sha256, path, source?}]`. `name` é um nome de arquivo seguro e único dentro da tarefa, `mime` vem dos bytes do próprio arquivo, `path` é onde o agente a encontra na pasta de trabalho dele (`.atlas/attachments/<task id>/<name>`). Os bytes nunca fazem parte de uma tarefa: busque-os com `crewmate_attachment`. Veja [Imagens nas tarefas](#imagens-nas-tarefas). `source` é `"agent"` para uma captura que o crewmate fez e fica ausente para o que você enviou.
 - `spoken` (string, sempre presente, `""` até a tarefa terminar ou quando não há nada a ler): o que um cliente lê em voz alta ([Respostas faladas](#respostas-faladas)).
 - `ui` (ausente, a menos que seja true): a tarefa é uma [tarefa de UI](#tarefas-de-ui-e-prova).

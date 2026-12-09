@@ -43,9 +43,7 @@ fn state_of(v: &Value) -> Option<&'static str> {
 /// stays `unknown` and the report says so in `not_measured`.
 pub(crate) async fn look_up(report: &mut Report, api: Option<&dyn GithubApi>, now: u64) {
     let Some(api) = api else {
-        if report.work.as_ref().is_some_and(|w| !w.prs_opened.is_empty()) {
-            report.not_measured.push(PR_STATE_UNCHECKED);
-        }
+        unchecked(report);
         return;
     };
     let Some(work) = report.work.as_mut() else {
@@ -57,6 +55,13 @@ pub(crate) async fn look_up(report: &mut Report, api: Option<&dyn GithubApi>, no
         }
     };
     let _ = tokio::time::timeout(ALL, ask).await;
+}
+
+/// Say that the states of `report`'s pull requests were not asked for.
+pub(crate) fn unchecked(report: &mut Report) {
+    if report.work.as_ref().is_some_and(|w| !w.prs_opened.is_empty()) {
+        report.not_measured.push(PR_STATE_UNCHECKED);
+    }
 }
 
 async fn asked(api: &dyn GithubApi, pr: &mut Pr, now: u64) {

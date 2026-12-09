@@ -116,6 +116,7 @@ pub fn import_archive(
     archive::import(&store::CrewStore::new(dir), input, rename)
 }
 
+pub use digest::{since_from, value_from_files};
 pub use github::app::gh_shim;
 pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;

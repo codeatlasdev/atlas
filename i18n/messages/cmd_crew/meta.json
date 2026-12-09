@@ -137,6 +137,8 @@
   "cmd_crew_update_step_upload": "Progress line of `atlas crew update --binary`.",
   "cmd_crew_upload_failed": "Error of `atlas crew install` and `update` when streaming the binary over ssh fails.",
   "cmd_crew_useradd_failed": "Error of `atlas crew install` when useradd fails.",
+  "cmd_crew_value_bad_arg": "Error of atlas crew value: an option that is sent to the server contains characters that are not allowed; {name} is the option (for example --since).",
+  "cmd_crew_value_failed": "Error of atlas crew value: the command on the server failed; {target} is the SSH target, {reason} the server's own message.",
   "cmd_crew_version_ahead": "Last line of `atlas crew status` when the server's atlas is newer than this CLI.",
   "cmd_crew_version_behind": "Last line of `atlas crew status` when the server's atlas is older than this CLI. {server} and {cli} are versions.",
   "cmd_crew_version_current": "Last line of `atlas crew status` when the server runs the same atlas as this CLI.",

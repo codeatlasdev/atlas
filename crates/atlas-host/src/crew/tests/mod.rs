@@ -33,6 +33,7 @@
 //! | `isolation`   | crewmates as their own Linux users (#200): create/delete, files, hooks, engines |
 //! | `approval_records` | approval records bound to the action (A5, #688): the hash, `crew.approval.stale`, `approvals.jsonl`, grant time to live, a re-ask after a restart |
 //! | `audit_fields` | what an audit line names (O1, #683): task, person, rule, result digest; `memory_changed` and `profile_changed` |
+//! | `digest`      | digests and value reports (R4, #701): the counts, no figure the records do not hold, the cadence across restarts, quiet hours, scopes, the PR lookup, and what the engine path records (task usage, task ids, waits) |
 //! | `hygiene`     | chain loops, GitHub dedupe and baseline, a delete with a turn still running |
 //! | `slot_limits` | agent slots and memory caps per group and per crewmate (#807): group busy, the coded refusal, the caps and their OOM message, the files |
 //! | `concurrency` | several tasks of one crewmate at once, each in its own worktree, removed at its end (#802) |
@@ -115,6 +116,8 @@ mod crewmate_state;
 mod crewmate_status;
 #[cfg(unix)]
 mod crewmates;
+#[cfg(unix)]
+mod digest;
 #[cfg(unix)]
 mod delegation;
 #[cfg(unix)]

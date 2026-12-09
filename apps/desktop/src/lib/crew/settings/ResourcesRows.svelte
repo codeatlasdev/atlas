@@ -44,7 +44,8 @@
 		cpu = pctToCores(s.defaults.agent_cpu_max_pct);
 		ioRead = bpsToMb(s.defaults.agent_io_read_bps_max);
 		ioWrite = bpsToMb(s.defaults.agent_io_write_bps_max);
-		hold = s.defaults.agent_heavy_hold_minutes === undefined ? "" : String(s.defaults.agent_heavy_hold_minutes);
+		hold =
+			s.defaults.agent_heavy_hold_minutes === undefined ? "" : String(s.defaults.agent_heavy_hold_minutes);
 	}
 
 	onMount(() => {
@@ -68,7 +69,8 @@
 
 	/** Why a kind of limit is not there, in the app's words; hostd's own sentence follows for the person who must fix it. */
 	function unavailableText(reason: string | undefined): string {
-		const why = hostKey === "" ? m.crew_resources_unavailable_computer() : m.crew_resources_unavailable_server();
+		const why =
+			hostKey === "" ? m.crew_resources_unavailable_computer() : m.crew_resources_unavailable_server();
 		return reason ? `${why} (${reason})` : why;
 	}
 
@@ -111,7 +113,8 @@
 				cpu: pctToCores(own(r.limits.cpu_max_pct)),
 				ioRead: bpsToMb(own(r.limits.io_read_bps_max)),
 				ioWrite: bpsToMb(own(r.limits.io_write_bps_max)),
-				hold: r.limits.heavy_hold_minutes.source === "crewmate" ? String(r.limits.heavy_hold_minutes.value) : "",
+				hold:
+					r.limits.heavy_hold_minutes.source === "crewmate" ? String(r.limits.heavy_hold_minutes.value) : "",
 			};
 		} catch (e) {
 			toast.error(errText(e));
@@ -150,7 +153,9 @@
 	<Row
 		id="crew-resources-cpu-{hostKey}"
 		label={m.crew_resources_cpu_label()}
-		description={server.applies.cpu.available ? m.crew_resources_cpu_hint() : unavailableText(server.applies.cpu.reason)}
+		description={server.applies.cpu.available
+			? m.crew_resources_cpu_hint()
+			: unavailableText(server.applies.cpu.reason)}
 	>
 		{#if server.applies.cpu.available}
 			<span class="unit">
@@ -162,15 +167,27 @@
 	<Row
 		id="crew-resources-io-{hostKey}"
 		label={m.crew_resources_io_label()}
-		description={server.applies.io.available ? m.crew_resources_io_hint() : unavailableText(server.applies.io.reason)}
+		description={server.applies.io.available
+			? m.crew_resources_io_hint()
+			: unavailableText(server.applies.io.reason)}
 	>
 		{#if server.applies.io.available}
 			<span class="unit">
-				<input class="input" inputmode="decimal" bind:value={ioRead} aria-label={m.crew_resources_io_read()} />
+				<input
+					class="input"
+					inputmode="decimal"
+					bind:value={ioRead}
+					aria-label={m.crew_resources_io_read()}
+				/>
 				{m.crew_resources_io_read()}
 			</span>
 			<span class="unit">
-				<input class="input" inputmode="decimal" bind:value={ioWrite} aria-label={m.crew_resources_io_write()} />
+				<input
+					class="input"
+					inputmode="decimal"
+					bind:value={ioWrite}
+					aria-label={m.crew_resources_io_write()}
+				/>
 				{m.crew_resources_io_write()}
 			</span>
 		{/if}
@@ -181,7 +198,12 @@
 		description={m.crew_resources_heavy_hint({ minutes: server.heavy_hold_minutes.value })}
 	>
 		<span class="unit">
-			<input class="input" inputmode="numeric" bind:value={hold} aria-label={m.crew_resources_heavy_label()} />
+			<input
+				class="input"
+				inputmode="numeric"
+				bind:value={hold}
+				aria-label={m.crew_resources_heavy_label()}
+			/>
 			{m.crew_resources_unit_minutes()}
 		</span>
 		<Button size="sm" variant="ghost" disabled={saving} onclick={() => void saveServer()}>
@@ -191,7 +213,11 @@
 
 	{#each crewmates as c (c.id)}
 		{@const r = perCrewmate[c.id]}
-		<Row id="crew-resources-crewmate-{hostKey}-{c.id}" label={c.name} description={m.crew_resources_crewmate_hint()}>
+		<Row
+			id="crew-resources-crewmate-{hostKey}-{c.id}"
+			label={c.name}
+			description={m.crew_resources_crewmate_hint()}
+		>
 			<Button size="sm" variant="ghost" onclick={() => void toggle(c.id)}>
 				{open === c.id ? m.crew_resources_hide() : m.crew_resources_show()}
 			</Button>
@@ -256,28 +282,33 @@
 					{/if}
 				</ul>
 			</Row>
-			<Row id="crew-resources-edit-{hostKey}-{c.id}" label={m.crew_resources_own()} description={m.crew_resources_own_hint()} stack>
+			<Row
+				id="crew-resources-edit-{hostKey}-{c.id}"
+				label={m.crew_resources_own()}
+				description={m.crew_resources_own_hint()}
+				stack
+			>
 				<div class="edit">
 					{#if r.applies.cpu.available}
-						<label class="unit"
-							><input class="input" inputmode="decimal" bind:value={draft.cpu} />
-							{m.crew_resources_unit_cores()}</label
-						>
+						<label class="unit">
+							<input class="input" inputmode="decimal" bind:value={draft.cpu} />
+							{m.crew_resources_unit_cores()}
+						</label>
 					{/if}
 					{#if r.applies.io.available}
-						<label class="unit"
-							><input class="input" inputmode="decimal" bind:value={draft.ioRead} />
-							{m.crew_resources_io_read()}</label
-						>
-						<label class="unit"
-							><input class="input" inputmode="decimal" bind:value={draft.ioWrite} />
-							{m.crew_resources_io_write()}</label
-						>
+						<label class="unit">
+							<input class="input" inputmode="decimal" bind:value={draft.ioRead} />
+							{m.crew_resources_io_read()}
+						</label>
+						<label class="unit">
+							<input class="input" inputmode="decimal" bind:value={draft.ioWrite} />
+							{m.crew_resources_io_write()}
+						</label>
 					{/if}
-					<label class="unit"
-						><input class="input" inputmode="numeric" bind:value={draft.hold} />
-						{m.crew_resources_unit_minutes()}</label
-					>
+					<label class="unit">
+						<input class="input" inputmode="numeric" bind:value={draft.hold} />
+						{m.crew_resources_unit_minutes()}
+					</label>
 					<Button size="sm" variant="ghost" disabled={saving} onclick={() => void saveCrewmate(c.id)}>
 						{m.common_action_save()}
 					</Button>

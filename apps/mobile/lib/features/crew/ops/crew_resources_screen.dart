@@ -6,7 +6,10 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_resources.dart';
+import 'package:atlas_mobile/core/protocol/permission_mode.dart'
+    show HostRefusal;
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
@@ -17,10 +20,12 @@ typedef _Key = ({MacDevice device, String crewmateId});
 
 final crewResourcesProvider = FutureProvider.autoDispose
     .family<CrewmateResources, _Key>((ref, key) async {
-      final data = await callGroup(ref, key.device, 'crewmate_resources', {
-        'id': key.crewmateId,
-      });
-      return CrewmateResources.fromJson(data);
+      final mux = await requireMux(ref, key.device);
+      final resp = await mux.call('crewmate_resources', {'id': key.crewmateId});
+      if (resp['ok'] != true) throw HostRefusal.fromReply(resp);
+      return CrewmateResources.fromJson(
+        (resp['data'] as Map).cast<String, dynamic>(),
+      );
     });
 
 class CrewResourcesScreen extends ConsumerStatefulWidget {
@@ -103,9 +108,8 @@ class _State extends ConsumerState<CrewResourcesScreen> {
       ref.invalidate(crewResourcesProvider(_key));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -139,27 +143,35 @@ class _State extends ConsumerState<CrewResourcesScreen> {
             children: [
               Text(
                 l.mobile_crew_resources_intro(widget.name),
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium!.copyWith(color: c.muted),
+                style: Theme.of(context).textTheme.bodyMedium!
+                    .copyWith(color: c.muted),
               ),
               const SizedBox(height: Space.lg),
               _Line(
                 l.mobile_crew_resources_cpu,
                 r.cpuControl.available
-                    ? cap(r.cpu, (v) => l.mobile_crew_resources_cores(pctToCores(v)))
+                    ? cap(
+                        r.cpu,
+                        (v) => l.mobile_crew_resources_cores(pctToCores(v)),
+                      )
                     : l.mobile_crew_resources_unavailable,
               ),
               _Line(
                 l.mobile_crew_resources_io_read,
                 r.ioControl.available
-                    ? cap(r.ioRead, (v) => l.mobile_crew_resources_mb(bpsToMb(v)))
+                    ? cap(
+                        r.ioRead,
+                        (v) => l.mobile_crew_resources_mb(bpsToMb(v)),
+                      )
                     : l.mobile_crew_resources_unavailable,
               ),
               _Line(
                 l.mobile_crew_resources_io_write,
                 r.ioControl.available
-                    ? cap(r.ioWrite, (v) => l.mobile_crew_resources_mb(bpsToMb(v)))
+                    ? cap(
+                        r.ioWrite,
+                        (v) => l.mobile_crew_resources_mb(bpsToMb(v)),
+                      )
                     : l.mobile_crew_resources_unavailable,
               ),
               _Line(
@@ -180,16 +192,14 @@ class _State extends ConsumerState<CrewResourcesScreen> {
                     '${(r.ioReadBytes ?? 0) ~/ 1048576} MB',
                     '${(r.ioWriteBytes ?? 0) ~/ 1048576} MB',
                   ),
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall!.copyWith(color: c.muted),
+                  style: Theme.of(context).textTheme.bodySmall!
+                      .copyWith(color: c.muted),
                 ),
                 if (slowed > 0)
                   Text(
                     l.mobile_crew_resources_slowed((slowed * 100).round()),
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall!.copyWith(color: c.warning),
+                    style: Theme.of(context).textTheme.bodySmall!
+                        .copyWith(color: c.warning),
                   ),
               ],
               const SizedBox(height: Space.xl),
@@ -199,9 +209,8 @@ class _State extends ConsumerState<CrewResourcesScreen> {
               ),
               Text(
                 l.mobile_crew_resources_own_hint,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall!.copyWith(color: c.muted),
+                style: Theme.of(context).textTheme.bodySmall!
+                    .copyWith(color: c.muted),
               ),
               const SizedBox(height: Space.md),
               if (r.cpuControl.available)

@@ -10,7 +10,10 @@ class SourcedLimit {
 
   static SourcedLimit? from(Object? j) {
     if (j is! Map || j['value'] is! num) return null;
-    return SourcedLimit(j['value'] as num, j['source'] as String? ?? 'built_in');
+    return SourcedLimit(
+      j['value'] as num,
+      j['source'] as String? ?? 'built_in',
+    );
   }
 }
 
@@ -105,8 +108,10 @@ int? holdFromText(String text) {
 }
 
 /// Cores for a box from percent of one core, `''` for no setting.
-String pctToCores(num? pct) => pct == null ? '' : '${(pct / 100)}'.replaceFirst(RegExp(r'\.0$'), '');
+String pctToCores(num? pct) =>
+    pct == null ? '' : '${(pct / 100)}'.replaceFirst(RegExp(r'\.0$'), '');
 
 /// MB per second for a box from bytes per second, `''` for no setting.
-String bpsToMb(num? bps) =>
-    bps == null ? '' : '${(bps / 1048576 * 10).round() / 10}'.replaceFirst(RegExp(r'\.0$'), '');
+String bpsToMb(num? bps) => bps == null
+    ? ''
+    : '${(bps / 1048576 * 10).round() / 10}'.replaceFirst(RegExp(r'\.0$'), '');

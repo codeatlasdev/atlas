@@ -1440,4 +1440,78 @@ mod tests {
         // 4294967294 is `(uid_t)-2`: never a real account.
         assert!(pids_of_uid(4_294_967_294).unwrap().is_empty());
     }
+
+    // Shipped bug (#710): the leaf's `oom_kill` counter is one for every session of a crewmate, so with several tasks at
+    // once a kill was reported as "ran out of memory" for each of them. Alone a session's kill stays exact; sessions that
+    // ran at the same time say that the kill is the crewmate's.
+    #[test]
+    fn a_kill_is_exact_for_a_lone_session_and_shared_for_sessions_that_ran_together() {
+        use super::super::testing::rig_with;
+        let cap = 64u64 << 20;
+        let r = rig_with(Memory::Verdict(cap));
+        let kill = |r: &Rig, session: u64| {
+            r.client
+                .signal(session, atlas_core::sys::SIGKILL)
+                .unwrap();
+            r.client.wait_exit(session);
+            // The reaper collects the exit within 100 ms; `wait_oom` answers `exited` once it has.
+            for _ in 0..50 {
+                if let Ok((true, _, oom)) = r.client.wait_oom(session) {
+                    return oom;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            panic!("the exit was never collected");
+        };
+        let sleeper = |r: &Rig| r.client.spawn(&req(r, Mode::Pipe, "/bin/sleep 30")).unwrap();
+        // Alone: exact.
+        let (alone, _fd) = sleeper(&r);
+        let oom = kill(&r, alone.session).expect("a SIGKILL under a verdict is an OOM kill");
+        assert_eq!((oom.cap, oom.shared), (cap, false));
+        // Two sessions of the same crewmate at once: both say shared, whichever started first.
+        let (first, _f1) = sleeper(&r);
+        let (second, _f2) = sleeper(&r);
+        let a = kill(&r, first.session).unwrap();
+        let b = kill(&r, second.session).unwrap();
+        assert!(a.shared && b.shared, "{a:?} {b:?}");
+        // A third, started after the others ended: alone again.
+        let (later, _f3) = sleeper(&r);
+        assert!(!kill(&r, later.session).unwrap().shared);
+    }
+
+    #[test]
+    fn the_helper_says_what_it_can_apply_and_takes_limits_only_for_a_crewmate() {
+        let r = new_rig();
+        let c = r.client.controllers().unwrap();
+        assert!(!c.cpu.available && !c.io.available, "{c:?}");
+        assert!(c.cpu.reason.is_some());
+        let limits = super::super::limits::Limits {
+            cpu_max_pct: Some(200),
+            ..Default::default()
+        };
+        // Without a cgroup nothing is written, and the answer says why.
+        assert_eq!(r.client.set_user_limits(USER, limits).unwrap(), c);
+        // Never a path: only a crewmate's user.
+        let e = r.client.set_user_limits("root", limits).unwrap_err();
+        assert!(e.to_string().contains("not a provisioned crewmate user"), "{e}");
+        let e = r.client.leaf_stats(USER).unwrap_err();
+        assert!(e.to_string().contains("cgroups"), "{e}");
+    }
+
+    // The helper ends a heavy-queue holder only on proof. Here nothing can be proved (no queue, the test's own user is
+    // never a crewmate), and the process that was named is left running.
+    #[test]
+    fn end_heavy_signals_nothing_it_cannot_prove() {
+        let r = new_rig();
+        let (sp, _fd) = r.client.spawn(&req(&r, Mode::Pipe, "/bin/sleep 30")).unwrap();
+        let e = r.client.end_heavy(USER, sp.pid, 0).unwrap_err();
+        assert!(e.to_string().contains("refusing"), "{e}");
+        assert_eq!(r.client.wait(sp.session).unwrap(), (false, None));
+        for bad_user in ["root", "atlas-cm-../etc"] {
+            assert!(r.client.end_heavy(bad_user, sp.pid, 0).is_err());
+        }
+        r.client
+            .signal(sp.session, atlas_core::sys::SIGKILL)
+            .unwrap();
+    }
 }

@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use super::action::{finish_unanswered, park_task, resolve_action};
+use super::action::{answer_uncertain, finish_unanswered, park_task};
 use super::outcome::{broadcast_task, persist};
 use crate::crew::journal::{self, Of, recovery};
 use crate::crew::store::{Crewmate, Task, TaskAction, TaskState, UNCERTAIN_REASON, UncertainCall};
@@ -48,8 +48,10 @@ pub(super) async fn before_run(
     };
     let ids: HashSet<String> = parked.iter().map(|c| c.call_id.clone()).collect();
     let action = card(&parked);
+    // Registered before the card can be seen: an answer that arrives with the first look at it is taken.
+    let rx = hub.crew.wait_action(task.id.clone());
     park_task(hub, crewmate, task, action.clone());
-    match answer(&hub_arc, crewmate, task, &action).await {
+    match answer(&hub_arc, crewmate, task, &action, rx).await {
         Some(()) => {
             // Asked once: running again, queued behind nothing the owner had not already waited for.
             task.action = None;
@@ -70,8 +72,12 @@ async fn answer(
     crewmate: &Crewmate,
     task: &Task,
     action: &TaskAction,
+    rx: tokio::sync::oneshot::Receiver<String>,
 ) -> Option<()> {
-    resolve_action(hub, &crewmate.id, &task.id, action)
+    let TaskAction::UncertainCall { calls, .. } = action else {
+        return None;
+    };
+    answer_uncertain(hub, &crewmate.id, &task.id, calls, rx)
         .await
         .map(|_| ())
 }

@@ -10,7 +10,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, lock_agent_bin, use_agent_bin, wait_task_state,
+    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, use_agent_bin,
+    wait_task_state,
 };
 use crate::HostClient;
 use crate::crew::store::{CrewStore, TaskState};
@@ -372,6 +373,37 @@ async fn a_post_that_cannot_be_checked_parks_the_task_and_the_owners_answer_deci
     client.call("shutdown", json!({})).await.ok();
 }
 
+// The card is shown the moment it is stored, and an owner who answers at once (a phone that was already looking at
+// the task, a script) must be heard: the task registers for the answer before the card can be seen, not after.
+// A pause after the card is stored stands for the scheduling gap a loaded machine opens there.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_that_arrives_with_the_first_look_at_the_card_is_taken() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    crate::crew::runner::TEST_PARK_DELAY.set(Some(Duration::from_millis(600)));
+    let (client, id, task) =
+        restart_after_an_api_post(tmp.path(), &act_unless_told(tmp.path(), "did happen")).await;
+    wait_task_state(
+        &client,
+        &id,
+        &task,
+        "waiting_action",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    client
+        .call(
+            "crewmate_action_answer",
+            json!({"id": id, "task": task, "value": "happened"}),
+        )
+        .await
+        .expect("the answer to a card that was just shown is taken");
+    wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    crate::crew::runner::TEST_PARK_DELAY.set(None);
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // The other answer is heard too: "it did not happen" tells the agent it may do it again.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_owner_who_says_the_post_did_not_happen_lets_the_agent_post_again() {
@@ -434,6 +466,15 @@ async fn the_card_survives_a_second_restart_and_is_not_asked_again_once_answered
     )
     .await;
     assert_eq!(parked["action"]["kind"], "uncertain_call", "{parked}");
+    // The card is on disk from the first run, so it shows as soon as hostd reads the log; the task takes up the wait
+    // for its answer a moment later, when hostd has resumed it. An answer is only read from then on.
+    let hub = hub_of(&dir).await;
+    for _ in 0..400 {
+        if hub.crew.action_waiting(&task) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     client
         .call(
             "crewmate_action_answer",

@@ -123,9 +123,11 @@ mod devenv;
 mod egress;
 #[cfg(unix)]
 mod engine_gate;
+#[cfg(unix)]
 mod engine_gate_real;
 #[cfg(unix)]
 mod engine_login;
+#[cfg(unix)]
 mod engine_mcp;
 #[cfg(unix)]
 mod engine_steps;

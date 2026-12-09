@@ -52,10 +52,38 @@ pub(super) fn single(lang: &'static str, r: &Report) -> Option<String> {
             question = question.as_str()
         ),
         Body::Card(action) => parked(lang, r, action)?,
+        Body::Budget { limit, used, max } => budget(lang, name, limit, *used, *max),
         Body::None => r.title.clone(),
         Body::Approval { .. } => return None,
     };
     Some(cut(text))
+}
+
+/// What a crewmate at a daily limit says: the limit's own sentence, in its own unit.
+fn budget(lang: &'static str, name: &str, limit: &str, used: f64, max: f64) -> String {
+    match limit {
+        "usd_per_day" => t_in!(
+            lang,
+            "crew_telegram_budget_usd",
+            name = name,
+            used = format!("{used:.2}"),
+            max = format!("{max:.2}")
+        ),
+        "tasks_per_day" => t_in!(
+            lang,
+            "crew_telegram_budget_tasks",
+            name = name,
+            used = used as u64,
+            max = max as u64
+        ),
+        _ => t_in!(
+            lang,
+            "crew_telegram_budget_tokens",
+            name = name,
+            used = used as u64,
+            max = max as u64
+        ),
+    }
 }
 
 /// The message of a card that has no buttons: what the task waits for. `None` for the two cards the bridge sends with
@@ -112,6 +140,8 @@ fn parked(lang: &'static str, r: &Report, action: &TaskAction) -> Option<String>
             name = name,
             trigger = trigger_id.as_str()
         ),
+        // Told as a budget report (`Report::budget`), once a day, not as a card.
+        TaskAction::Budget { .. } => return None,
         TaskAction::UncertainCall { calls, .. } => t_in!(
             lang,
             "crew_telegram_parked_uncertain",

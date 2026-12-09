@@ -208,6 +208,8 @@ pub(super) fn finish_task(
     if !steps.is_empty() {
         task.steps = steps;
     }
+    // Set when `wall_minutes_per_task` ended the agent (`budget::wall`); the run time of a task is not kept past its end.
+    let wall_stop = hub.crew.budget.take_wall_stop(&task.id);
     // A cancel (or a pause) records `cancelled` in the store and then ends the agent, so the run that
     // reaches here holds a copy of the task that still says `running`. The store's word wins, with its
     // reason: otherwise the agent's death overwrote it as `failed` (#324) and Telegram and GitHub
@@ -215,6 +217,7 @@ pub(super) fn finish_task(
     if let Some(stored) = cancelled_in_store(hub, &crewmate.id, &task.id) {
         task.state = TaskState::Cancelled;
         task.error = stored.error;
+        task.error_code = stored.error_code;
     } else {
         match outcome {
             Ok(result) => {
@@ -231,6 +234,14 @@ pub(super) fn finish_task(
                 // Don't overwrite Cancelled state.
                 if task.state != TaskState::Cancelled {
                     task.state = TaskState::Failed;
+                    // The wall limit killed the agent: the ending says so, not "cancelled" or "exited".
+                    let e = match wall_stop {
+                        Some(minutes) => {
+                            task.error_code = Some(crate::crew::budget::CODE_WALL_TIME.to_string());
+                            crate::crew::budget::wall::message(hub, minutes)
+                        }
+                        None => e,
+                    };
                     // The engine saying its sign-in is gone flips it to needs_signin (`engine_login`), so the
                     // phone's settings row and the action card offer "Sign in here" before the next task.
                     let engine = crewmate

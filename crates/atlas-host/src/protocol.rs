@@ -123,6 +123,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `crewmate_limits_set`, `outcome` on a task, the `dropped` card, `trigger_skipped` and `task_dropped` in the
         // audit (#690). Routines are schedule triggers: `routines` of `crewmate_list` is always empty.
         v.push("start_gate");
+        // The `budget` section of the crew and crewmate policy (`crew_policy_get`, `crew_policy_set`), `budget` and
+        // `over_budget` on a listed crewmate, the `budget` card (`waiting_task.action.kind`) answered `raise` or `stop`,
+        // `crewmate_budget_raise`, `error_code` on a task, `budget_reached` and `budget_raised` in the audit (#692).
+        v.push("crew_budget");
     }
     v
 }
@@ -954,6 +958,15 @@ pub enum HostCmd {
         #[serde(default)]
         command_id: Option<String>,
     },
+    /// "Raise for today" (cap `crew_budget`) with no card: every daily limit of the crewmate that is used up allows one
+    /// more allowance until its day ends (`crew::budget`), and the tasks parked on a budget card go on. Replies
+    /// `{raised: [{limit, from, to}]}` (`[]` when no limit is used up). Audited as `budget_raised` with the actor. Not
+    /// for a `crewmate:<id>` connection. A repeat of a `command_id` answers with the first result.
+    CrewmateBudgetRaise {
+        id: String,
+        #[serde(default)]
+        command_id: Option<String>,
+    },
     CrewmateUsage {
         #[serde(default)]
         id: Option<String>,
@@ -1094,6 +1107,12 @@ pub enum HostCmd {
         rules: Option<Vec<serde_json::Value>>,
         #[serde(default)]
         notify: Option<serde_json::Value>,
+        /// What the crew or one crewmate may spend (cap `crew_budget`; the crew's and a crewmate's file, not a project's:
+        /// `hostd.invalid_argument` for another scope, and for `tz` in a crewmate's): `{tokens_per_day?, usd_per_day?,
+        /// wall_minutes_per_task?, tasks_per_day?, tz?}`, see `crew::budget`. Left out, it stays as it is, `{}` removes
+        /// it. `crew_policy_get` replies with it as `budget` (`{}` when the file has none).
+        #[serde(default)]
+        budget: Option<serde_json::Value>,
         #[serde(default)]
         allow_unattended_engines: Option<bool>,
         /// How long "allow for this task" lasts, in minutes (1 to 1440; the crew's file only). Left out, the file keeps

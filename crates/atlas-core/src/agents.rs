@@ -43,6 +43,9 @@ pub struct AgentDef {
     pub key_env: String,
     /// Whether a headless crewmate of this agent can pause a tool call for the user's approval.
     pub can_ask: bool,
+    /// Whether a headless crewmate of this agent records the cost of its turns in US dollars (`usd_per_day` of a crew
+    /// budget counts only these). Every engine reports tokens; a terminal agent reports nothing.
+    pub reports_usd: bool,
 }
 
 static DEFS: LazyLock<Vec<AgentDef>> = LazyLock::new(|| {

@@ -28,6 +28,8 @@ export interface BuiltinAgent {
 	key_env: string;
 	/** Whether a headless crewmate can pause a tool call for approval. */
 	can_ask: boolean;
+	/** Whether a headless crewmate records the cost of its turns in US dollars: only these count for `usd_per_day`. */
+	reports_usd: boolean;
 }
 
 /** Every built-in agent, in display order. */

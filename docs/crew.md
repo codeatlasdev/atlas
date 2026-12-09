@@ -250,8 +250,8 @@ Besides its prompt, state and steps, a task carries a `run` object that names wh
 | `parent` | `{crewmate, task}`: the task this one was derived from. Set today on a task a crewmate-chain trigger starts (it also lists the crewmates in `chain`) |
 | `depth` | how many derivations lie between this task and the one a person or an event started; absent for 0 |
 | `taint` | `{source, reason}`: set when the task descends from text a stranger can write. `source` is `github` or `webhook`, `reason` is `no_auto` (the trigger did not opt in to `allow_auto`). Every task derived from a tainted one carries the same taint |
-| `waiting_on` | `{kind, ref}` while the task is blocked: `approval` with the request id of a tool call held for a person (cleared by the allow, the deny, the timeout, a cancel or the end of the task), `input` with the id of an `ask_user` question (cleared by `crewmate_answer`). `child` and `budget` are reserved for delegation and budgets |
-| `budget` | `{tokens?, wall_minutes?}`: reserved; nothing enforces it yet |
+| `waiting_on` | `{kind, ref}` while the task is blocked: `approval` with the request id of a tool call held for a person (cleared by the allow, the deny, the timeout, a cancel or the end of the task), `input` with the id of an `ask_user` question (cleared by `crewmate_answer`), `budget` with the limit that parked it (cleared by the answer of its card, [Budgets](#budgets)). `child` is reserved for delegation |
+| `budget` | `{tokens?, wall_minutes?}`: what the task may spend. `wall_minutes` is the limit it runs under ([Budgets](#budgets)); `tokens` is reserved for the carve of a delegated task and nothing enforces it yet |
 
 `run` is written with the task, so it survives a restart; `waiting_on` does not (the prompt or the question belonged to the agent that is gone, see [What survives a restart](#what-survives-a-restart)); the lineage and the taint do. An older hostd (after `atlas crew update --rollback`) that compacts `tasks.jsonl` drops `run`: the tasks stay, the record does not.
 
@@ -411,7 +411,7 @@ Telegram counts as the owner's: only the chat linked by `crew_telegram_link` can
 
 `bun`, `npm`, `pnpm` and `yarn` (`run <script>`, or the bare script name) resolve the script body from `package.json` in the work tree (or `--cwd`), so a rule that names `ssh` matches a deploy script that runs it.
 
-**Commands.** `crew_policy_get {scope?, id?}` reads a file (scope: `crew` (default), `project`, `crewmate`; `id` names the project key or the crewmate id); the reply also carries `defaults` (the shipped rules) and `files` (the files that exist). `crew_policy_set {scope, id?, rules?, notify?, allow_unattended_engines?, grant_ttl_minutes?}` replaces the file atomically (`notify`, crew file only, is the [notification policy](#notification-policy); `grant_ttl_minutes`, crew file only, is how long [Allow for this task](#approval-records) lasts, 30 by default; each field left out keeps what the file has, and `crew_policy_get` reports it); a refused set leaves the old file unchanged (`hostd.invalid_argument {field: "rules"}`). Both are refused for `crewmate:<id>` connections. Mobile may read (`scope: read`) but not write (not available on mobile). Both are gated on cap `crew_policy`. `crew_policy_set` also takes `egress` for a crewmate's file ([Egress per crewmate](#egress-per-crewmate), cap `crew_egress`) and `capture_sandbox` for the crew's ([Where the capture runs](#where-the-capture-runs)). Each change is audited: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
+**Commands.** `crew_policy_get {scope?, id?}` reads a file (scope: `crew` (default), `project`, `crewmate`; `id` names the project key or the crewmate id); the reply also carries `defaults` (the shipped rules) and `files` (the files that exist). `crew_policy_set {scope, id?, rules?, notify?, budget?, allow_unattended_engines?, grant_ttl_minutes?}` replaces the file atomically (`notify`, crew file only, is the [notification policy](#notification-policy); `budget`, the crew's and a crewmate's file, is [Budgets](#budgets); `grant_ttl_minutes`, crew file only, is how long [Allow for this task](#approval-records) lasts, 30 by default; each field left out keeps what the file has, and `crew_policy_get` reports it); a refused set leaves the old file unchanged (`hostd.invalid_argument {field: "rules"}`). Both are refused for `crewmate:<id>` connections. Mobile may read (`scope: read`) but not write (not available on mobile). Both are gated on cap `crew_policy`. `crew_policy_set` also takes `egress` for a crewmate's file ([Egress per crewmate](#egress-per-crewmate), cap `crew_egress`) and `capture_sandbox` for the crew's ([Where the capture runs](#where-the-capture-runs)). Each change is audited: `config_changed {field: "policy", scope, id?, rule_ids, added, removed, changed, by}`.
 
 **Fail closed.** A file that exists but cannot be used (not JSON, unknown field or version, a rule that does not validate, larger than 256 KiB) holds every call it would have allowed, under the rule id `policy.unreadable`. `crew_policy_get` reports the error. A valid `crew_policy_set` repairs it.
 
@@ -471,6 +471,50 @@ Set it with `crew_policy_set {scope: "crewmate", id, rules, egress}`: validated 
 **SSH denied and git.** The default follows who started the work, **at the moment a task starts**: SSH is denied while the crewmate has an enabled trigger, **or** a task it runs is not the owner's (`delegated`, `automatic` or `stranger` origin), **or** the task about to start is not (`started_by`), and it is applied before anything of the task runs, the checkout included. The owner's task on a crewmate with no trigger keeps SSH. A change of triggers applies at once. A crewmate with an automatic trigger gets its git over HTTPS: a `git@github.com:o/r` project is cloned and pushed through its `https://` URL with the GitHub App's installation token (or `gh`'s login through hostd's mirror), never over ssh. A project of another host cloned over `ssh://` or `user@host:path` cannot work with ssh denied: the task fails before git runs, with a message that says so, names the project and gives the two fixes (the project's `https://` URL, or `egress: {"ssh": "allow"}`).
 
 **Old helpers.** The helper that applies this is part of the `atlas` binary: after `atlas crew update` the running helpers are restarted with it (the agents they started keep running), and `atlas crew install` restarts them too. `atlas crew status` (and `--json`) says when a helper is older than hostd and the command to fix it (`atlas crew install <target>`). A server whose provisioning service is too old to take egress rules runs crewmates with the defaults until it is updated, except a crewmate whose policy needs something else (an automatic trigger, a `deny_hosts`): its tasks fail naming the cause.
+
+### Budgets
+
+A crewmate can be given a budget: what it may spend per day and per task. Hostd stops work at the limit instead of leaving a crew running all night on a bill nobody reads. The limits are the `budget` section of a policy file (cap `crew_budget`):
+
+```json
+{ "version": 1, "rules": [],
+  "budget": { "tokens_per_day": 2000000, "usd_per_day": 5, "wall_minutes_per_task": 60, "tasks_per_day": 20,
+              "tz": "America/Sao_Paulo" } }
+```
+
+| Field | Counts |
+|---|---|
+| `tokens_per_day` | input plus output tokens of the crewmate's turns, as the engine reports them. Cache reads and writes are not counted; codex reports its cached input inside `input_tokens`, so a codex turn counts it |
+| `usd_per_day` | the cost in US dollars the engine reports for its turns. Only engines that report one count (`reports_usd` in `data/agents.json`: omp, claude and opencode; codex prints tokens and no cost). On any other it never stops anything, and Desktop and Mobile say so |
+| `wall_minutes_per_task` | minutes an agent runs for one task. Time a task is parked on a card for a person is not run time |
+| `tasks_per_day` | tasks that start in a day. A task counts once, when it starts, however many turns it takes |
+| `tz` | the IANA zone whose midnight ends a day (crew file only; UTC when left out) |
+
+A field left out is no limit; `0`, a negative number and a day longer than 24 hours of wall time are refused. A server has no time zone of its own: like an automation's `tz` and the quiet hours, the day is the zone you write, and a day in a zone with a clock change is 23 or 25 hours long. Set a section with `crew_policy_set {scope: "crew"|"crewmate", id?, budget}` (`{}` takes the limits off; the other fields of the file stay as they are; a project's file takes none, `tz` belongs to the crew's; the phone reads policy and never writes it). The audit's `config_changed` line carries the budget before and after.
+
+**Crew and crewmate: the narrower wins.** The crew's section binds every crewmate. A crewmate's own section can only be stricter: for each field the smaller of the two applies, so a crewmate cannot loosen what the crew set. To let one crewmate spend more than the others, raise the crew's limit and tighten theirs; for a day, use "raise for today".
+
+**Where it is checked.**
+
+- **Before an automatic start (the gate).** A start of a crewmate that already used up a daily limit is **skipped**, not parked: nothing is stored or queued (an interval would stack a card a minute), the audit says `trigger_skipped {trigger_id, reason: "budget", limit, used, max, day}`, and the owner is told once (below). A raise lets the next occurrence through.
+- **When a task starts**, whoever started it (the owner included), and **before each further turn** of a task that asked the owner something. The task parks on a `budget` card, `waiting_action` with `run.waiting_on = {kind: "budget", ref: <limit>}`, no agent runs and no slot is held. The audit says `budget_reached {task_id, limit, used, max, day, parked: true}` and `crewmate_list` carries `over_budget: true`.
+- **After every turn.** The counters take the turn's usage. A turn is never cut short by a token or dollar limit (its usage is known only when it ends): the turn that uses a limit up finishes, the audit says `budget_reached {…, parked: false}`, and the limit holds what comes next.
+- **While an agent runs**, a watcher compares the task's run time with `wall_minutes_per_task` (it reads the clock once a second). At the limit hostd ends the agent through the runner's own kill path: the engine turn's own process group, or the terminal session of the task's pane (never a port or a name), so the child processes it started go with it. The task ends `failed` with `error_code: "crew.budget.wall_time"`, an `error` sentence in the server's language and the limit on its record (`run.budget.wall_minutes`); clients word the code themselves. The audit says `budget_reached {limit: "wall_minutes_per_task", used, max}` in minutes.
+
+**The card.** `{"kind": "budget", limit, used, max, day, code: "crew.budget.reached", reason}` (`limit` is `tokens_per_day`, `usd_per_day` or `tasks_per_day`; `used` and `max` are in its unit: tokens, US dollars, tasks; `max` includes today's raises; `reason` is the English sentence). Answer with `crewmate_action_answer {value}`:
+
+- `raise`: **raise for today.** Every daily limit that is used up allows what is used now plus one more allowance of its own amount, until the day ends (`budget-day.json` in the crewmate's folder keeps it across a restart; the next day the limit is the file's again). Audited as `budget_raised {limits: [{limit, from, to}], day, by, actor}` with the person and channel who raised it. Every task of the crewmate parked on a budget card goes on and checks again, so a task that still finds a limit used up parks again.
+- `stop`: the task ends `cancelled` with `error_code: "crew.budget.stopped"`; nobody is told it failed.
+
+`crewmate_budget_raise {id, command_id?}` does the same without a card (the crewmate shows `over_budget` and Desktop and Mobile offer the button, which is the way for a skipped automatic start); it replies `{raised: [{limit, from, to}]}` (`[]` when no limit is used up). A task parked on a card goes on when the policy raises its limit too. A card waits like any other: a task that nobody answers for two hours ends `failed`.
+
+**One notice a day.** The owner hears that a crewmate is at a limit once per crewmate per day, through the [notification policy](#notification-policy) (category `budget`, a decision, never held by quiet hours; Telegram text, push kind `budget`): the first of a crewmate's stops of the day, whether a skipped start, a parked task or the turn that used the limit up. The budget card is not also announced as a parked card. Later stops of the same day, after a raise, say nothing more. On Telegram the notice carries buttons: **Raise for today** and, when a task is parked on the card, **Stop task** (callback data `b:<task>:r|s`, or `c:<crewmate>:r` for a notice with no parked task). A tap goes through the same code as the app's card (`crewmate_action_answer` / the raise of `crewmate_budget_raise`) with the linked chat as the actor (`telegram:<chat id>` as the `device` of the audit's `actor`); a chat that is not linked changes nothing.
+
+**The counters.** The tokens and the cost of today are rebuilt from `usage.jsonl` (and the tasks from the task log) the first time a crewmate is looked at after hostd starts and when the day changes, then updated after every turn, so a restart forgets nothing. `crewmate_list` carries `budget` for a crewmate that has a limit: `{day, limits, used: {tokens, usd, tasks}, raised: {tokens, usd, tasks}, over: [limit], usd_reported}` (`usd_reported`: its engine reports a cost, so `usd_per_day` can stop it).
+
+**Terminal agents.** A crewmate without an engine runs its agent in a terminal and records no usage: `wall_minutes_per_task` and `tasks_per_day` apply, `tokens_per_day` and `usd_per_day` never stop it.
+
+**Delegation.** A delegated task will spend from a carve of its parent's budget (W2, #694, not built yet). The run record's `budget` (`{tokens?, wall_minutes?}`) is where the carve is kept: hostd already stamps the wall limit a task runs under there (the stricter of the policy's and what is already on the record), and nothing enforces `run.budget.tokens` yet.
 
 ### Project profiles
 
@@ -631,9 +675,10 @@ Every way a task starts by itself (a schedule, an interval, a webhook, a GitHub 
 2. **Duplicate.** An event that has a key (a webhook's delivery id, a GitHub event id, a commit whose checks passed) is claimed once per automation, on disk, before anything starts. The same key twice is one task. The key is taken even when a later step skips the event: an event is decided once. The claims are one implementation (`<crewmate dir>/<automation id>_seen.jsonl`, the same one GitHub's deliveries use), bounded, and kept across a restart.
 3. **Repository.** A GitHub event of a repository outside the crewmate's group ([Groups](#groups)).
 4. **Cooldown** and **rate.** `cooldown_s` is the shortest time between two tasks the automation starts; `max_per_hour` the most it starts in any hour. Both are read from the crewmate's task log, so a restart does not reset them.
-5. **Queue cap.** The crewmate already has its cap of tasks waiting (not counting the ones running). The cap is 20, or `max_queued` of `crewmate_limits_set {id, max_queued}` (1 to 1000, `0` back to 20; stored in `crew/<id>/limits.json`, listed in `limits`).
+5. **Budget.** The crewmate already used up a daily limit ([Budgets](#budgets)): the start is skipped, with `trigger_skipped {reason: "budget"}`.
+6. **Queue cap.** The crewmate already has its cap of tasks waiting (not counting the ones running). The cap is 20, or `max_queued` of `crewmate_limits_set {id, max_queued}` (1 to 1000, `0` back to 20; stored in `crew/<id>/limits.json`, listed in `limits`).
 
-Every skip is one audit line, `trigger_skipped {trigger_id, reason}` with `reason` one of `duplicate`, `cooldown`, `rate`, `missed`, `cap` or `repo_outside_group`, plus what decided it (`cooldown_s`, `max_per_hour`, `cap`, `queued`). A schedule or an interval whose occurrence was skipped counts that occurrence as handled: the next one is asked at its own time, and a 60-second interval over its hourly cap does not audit twice a minute.
+Every skip is one audit line, `trigger_skipped {trigger_id, reason}` with `reason` one of `duplicate`, `cooldown`, `rate`, `missed`, `budget`, `cap` or `repo_outside_group`, plus what decided it (`cooldown_s`, `max_per_hour`, `limit`, `used`, `max`, `cap`, `queued`). A schedule or an interval whose occurrence was skipped counts that occurrence as handled: the next one is asked at its own time, and a 60-second interval over its hourly cap does not audit twice a minute.
 
 **Optional fields of an automation** (new, all absent until set, sent and returned as fields of the automation; hostd keeps them in `crew/<id>/trigger-gates.json`, not in `crewmate.json`):
 
@@ -892,7 +937,7 @@ Everything the crew tells you goes through one path, `notify(Report)` (`crew/not
 | `quiet` | a task ended `done` with nothing to report ([`outcome: quiet`](#one-gate-in-front-of-every-start)) | nobody |
 | `failed` | a task ended `failed`; a tool call was denied because nobody answered | Telegram, push |
 | `needs_you` | a decision: a tool call waiting for approval, a card the task is parked on (`choose`, `input`, `provide_secret`, `connect_github`, `sign_in_engine`, `add_trigger`, `refused`, `prove_ui`, `dropped`), an `ask_user` question | Telegram, push |
-| `budget` | a budget stop | Telegram, push |
+| `budget` | a crewmate used up a daily limit ([Budgets](#budgets)), once per crewmate per day | Telegram, push |
 | `digest` | a periodic summary | Telegram |
 
 That is what hostd did before, plus two things: **failures push**, and **cards and `ask_user` questions notify** (they used to notify nobody, so a crew that worked alone could wait for you for hours). A card that needs an answer in the app says so in the Telegram message; `refused` and `prove_ui` keep their Override and Retry buttons.
@@ -1476,6 +1521,7 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 | `crewmate_attachment` | `{id, task, name, offset?, limit?}` | `{name, mime, bytes_len, offset, data_b64, last}`; one piece (at most 512 KiB raw) of a stored image, `name` being one of the task's `attachments`. Mobile scope `read` |
 | `crewmate_tasks` | `{id, limit?}` | `{tasks:[…]}` newest first, default 50 |
 | `crewmate_cancel` | `{id, task}` | `{}` |
+| `crewmate_budget_raise` | `{id, command_id?}` | `{raised: [{limit, from, to}]}`; "raise for today" with no card, see [Budgets](#budgets). Cap `crew_budget`, Mobile scope `act` |
 | `crewmate_answer` | `{id, ask_id, key?, text?}` | answer an `ask_user` question |
 | `crewmate_action_answer` | `{id, task, value, attachments?}` | answer a waiting action: a secret, text, a choice, `add`/`skip`, `override`/`retry` for a refusal, `happened`/`not_happened` for an `uncertain_call` card; `attachments` (up to 4 images, like a task's) only with `retry` on a `refused` or `prove_ui` card |
 | `crewmate_memory`, `crewmate_memory_set` | `{id}`, `{id, text}` | `{text}`, `{}` (64 KiB max) |
@@ -1550,6 +1596,7 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 ```
 
 - `source`: `mobile`, `desktop`, `telegram` or `trigger` (`routine` on tasks written before routines became automations).
+- `error_code` (absent unless set): the stable name of `error` when hostd ended the task itself: `crew.budget.wall_time` (the limit it ran under is `run.budget.wall_minutes`) or `crew.budget.stopped` ([Budgets](#budgets)); clients word it in their own language.
 - `outcome` (absent unless set): `quiet`, a `done` task of an automation with `quiet_ok` whose agent had nothing to report; nobody was notified ([One gate in front of every start](#one-gate-in-front-of-every-start)).
 - `state`: `queued`, `running`, `waiting_action`, `done`, `failed` or `cancelled`.
 - `steps` may be empty; `started_at` and `finished_at` are absent until reached. Other optional fields: `reply`, `reply_full`, `summarized`, `title`, `preparing`, `ask`, `action`, `answer`, `usage`, `trigger_id`, `tz`, `resumed` (a restart interrupted it and it started again) and `restarts` (how many).

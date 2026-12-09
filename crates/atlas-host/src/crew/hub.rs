@@ -87,6 +87,8 @@ pub(crate) struct CrewHub {
     pub(crate) egress: super::egress::Last,
     /// What the notifier holds, counts and has pushed (`notify`).
     pub(crate) notifier: super::notify::Notifier,
+    /// The counters of today per crewmate and the wall time of running tasks (`budget`).
+    pub(crate) budget: super::budget::Ledger,
 }
 
 impl CrewHub {
@@ -130,6 +132,7 @@ impl CrewHub {
             policy: super::policy::PolicyStore::new(dir),
             egress: super::egress::Last::default(),
             notifier: Default::default(),
+            budget: Default::default(),
         })
     }
 

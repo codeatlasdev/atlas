@@ -5,6 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::crew::actor::Actor;
+use crate::crew::budget::Limits as Budget;
 use crate::crew::notify::policy::Policy;
 use crate::crew::policy::{self, Rule, Scope, defaults, egress::Egress, rule};
 use crate::crew::store::groups::valid_id;
@@ -61,12 +62,14 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>, exists: bool) -> Result<Sc
 
 /// What both commands reply: the file's rules as stored, the shipped defaults, the files that exist.
 fn reply(hub: &Hub, scope: &Scope) -> Value {
-    let (rules, grant_ttl, notify, error) = match hub.crew.policy.load(scope) {
-        policy::Loaded::Missing => (vec![], None, None, None),
-        policy::Loaded::Ok(f) => (f.rules, f.grant_ttl_minutes, f.notify, None),
-        policy::Loaded::Unreadable(e) => (vec![], None, None, Some(e)),
+    let (rules, grant_ttl, notify, budget, error) = match hub.crew.policy.load(scope) {
+        policy::Loaded::Missing => (vec![], None, None, None, None),
+        policy::Loaded::Ok(f) => (f.rules, f.grant_ttl_minutes, f.notify, f.budget, None),
+        policy::Loaded::Unreadable(e) => (vec![], None, None, None, Some(e)),
     };
     let notify = serde_json::to_value(notify.unwrap_or_default()).unwrap_or_else(|_| json!({}));
+    let budget =
+        serde_json::to_value(budget.map(|b| *b).unwrap_or_default()).unwrap_or_else(|_| json!({}));
     let files: Vec<Value> = hub
         .crew
         .policy
@@ -86,6 +89,8 @@ fn reply(hub: &Hub, scope: &Scope) -> Value {
         "files": files,
         // Only the crew's file carries it: `{}` when it holds no section, the defaults then apply (`crew::notify`).
         "notify": notify,
+        // The crew's and a crewmate's file carry it: `{}` when it holds no section (`crew::budget`).
+        "budget": budget,
         // Only the crew's file carries it (`policy::rule::File::allow_unattended_engines`).
         "allow_unattended_engines": matches!(scope, Scope::Crew) && hub.crew.policy.allow_unattended_engines(),
     });
@@ -129,6 +134,7 @@ pub(crate) fn get(
 pub(crate) struct Changes {
     pub rules: Option<Vec<Value>>,
     pub notify: Option<Value>,
+    pub budget: Option<Value>,
     pub allow_unattended_engines: Option<bool>,
     pub grant_ttl_minutes: Option<u32>,
     /// A crewmate's network (`policy::egress`): `Some(None)` removes the section.
@@ -148,6 +154,7 @@ pub(crate) fn set(
     let Changes {
         rules,
         notify,
+        budget,
         allow_unattended_engines,
         grant_ttl_minutes,
         egress,
@@ -168,6 +175,15 @@ pub(crate) fn set(
             "notify",
             "unexpected",
             "only the crew's policy carries notify".to_string(),
+        )
+        .into());
+    }
+    if budget.is_some() && matches!(scope, Scope::Project(_)) {
+        return Err(invalid_argument(
+            "budget",
+            "unexpected",
+            "budgets are set in the crew's policy and in a crewmate's, not in a project's"
+                .to_string(),
         )
         .into());
     }
@@ -222,6 +238,7 @@ pub(crate) fn set(
         None if allow_unattended_engines.is_some()
             || grant_ttl_minutes.is_some()
             || notify.is_some()
+            || budget.is_some()
             || egress.is_some()
             || capture_sandbox.is_some() =>
         {
@@ -242,7 +259,7 @@ pub(crate) fn set(
             return Err(invalid_argument(
                 "rules",
                 "missing",
-                "send rules, notify, allow_unattended_engines, grant_ttl_minutes, egress, capture_sandbox, or several of them"
+                "send rules, notify, budget, allow_unattended_engines, grant_ttl_minutes, egress, capture_sandbox, or several of them"
                     .to_string(),
             )
             .into());
@@ -250,18 +267,19 @@ pub(crate) fn set(
     };
     // tree-access: builds the in-memory policy file value; nothing is opened here (the store writes it)
     let mut file = rule::File::new(new);
-    let (old, was, was_ttl, was_notify, old_egress, old_sandbox) =
+    let (old, was, was_ttl, was_notify, was_budget, old_egress, old_sandbox) =
         match hub.crew.policy.load(&scope) {
             policy::Loaded::Ok(f) => (
                 f.rules,
                 f.allow_unattended_engines,
                 f.grant_ttl_minutes,
                 f.notify,
+                f.budget,
                 f.egress,
                 f.capture_sandbox,
             ),
             // Missing, or unreadable and about to be replaced.
-            _ => (vec![], false, None, None, None, None),
+            _ => (vec![], false, None, None, None, None, None),
         };
     // Left out, they stay as they were: a client that edits rules does not loosen the browser's sandbox or lift the
     // owner's network rules.
@@ -285,11 +303,37 @@ pub(crate) fn set(
         )
         .filter(|n| *n != Policy::default()),
     };
+    // Likewise the budget section; `{}` takes the limits off.
+    file.budget = match budget {
+        None => was_budget.clone(),
+        Some(v) => Some(Box::new(serde_json::from_value::<Budget>(v).map_err(
+            |e| {
+                Failure::from(invalid_argument(
+                    "budget",
+                    "invalid",
+                    format!("budget: {e}"),
+                ))
+            },
+        )?))
+        .filter(|b| **b != Budget::default()),
+    };
+    // The day's zone belongs to the crew: a crewmate's own file only tightens limits.
+    if file.budget.as_ref().is_some_and(|b| b.tz.is_some()) && !matches!(scope, Scope::Crew) {
+        return Err(invalid_argument(
+            "budget",
+            "invalid",
+            "tz is set in the crew's budget: a day ends at the same midnight for every crewmate"
+                .to_string(),
+        )
+        .into());
+    }
     file.check(false).map_err(|e| {
         if e.starts_with("grant_ttl_minutes") {
             Failure::from(invalid_argument("grant_ttl_minutes", "invalid", e))
         } else if e.starts_with("notify") {
             Failure::from(invalid_argument("notify", "invalid", e))
+        } else if e.starts_with("budget") {
+            Failure::from(invalid_argument("budget", "invalid", e))
         } else if e.starts_with("egress") {
             Failure::from(invalid_argument("egress", "invalid_egress", e))
         } else {
@@ -320,9 +364,15 @@ pub(crate) fn set(
             "removed": removed,
             "changed": changed,
             "notify_changed": file.notify != was_notify,
+            "budget_changed": file.budget != was_budget,
             "by": origin,
             "actor": Actor::from_origin(origin).to_value(),
     });
+    // Who set what a crewmate may spend is the first thing asked after a bill: the limits, as they are now.
+    if file.budget != was_budget {
+        details["budget"] = json!(file.budget);
+        details["was_budget"] = json!(was_budget);
+    }
     if matches!(scope, Scope::Crew) {
         details["allow_unattended_engines"] = json!(file.allow_unattended_engines);
         details["grant_ttl_minutes"] = json!(file.grant_ttl_minutes);
@@ -343,6 +393,13 @@ pub(crate) fn set(
     );
     // A call waiting for a person is decided again under the new rules.
     hub.crew.approvals.bump(origin);
+    if file.budget != was_budget {
+        match &scope {
+            Scope::Crew => crate::crew::budget::policy_changed(hub, None),
+            Scope::Crewmate(id) => crate::crew::budget::policy_changed(hub, Some(id)),
+            Scope::Project(_) => {}
+        }
+    }
     let mut out = reply(hub, &scope);
     // The crewmate's network follows its file at once. The file is saved either way: a failure here is reported, and
     // the next task or refresh applies it again.

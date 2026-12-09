@@ -1,6 +1,8 @@
 {
 	"cmd_hostd_approval_unanswered": "Telegram message and push text when a crewmate's tool call waited for approval and nobody answered in time (it is denied). {crewmate} is the crewmate's name, {tool} the tool the agent tried to run, both shown as is.",
 	"cmd_hostd_ask_restart": "Question of `atlas hostd --reconcile` in a terminal, before [y/N]; only asked when terminals are running, so {count} is at least 1.",
+	"cmd_hostd_budget_stopped": "The error text of a task the owner stopped on its budget card (the machine name is crew.budget.stopped).",
+	"cmd_hostd_budget_wall_time": "The error text of a task that hostd stopped because its agent ran for its wall_minutes_per_task limit (the machine name is crew.budget.wall_time). {minutes} is the limit in minutes. i18n-allow pt-zero: the limit is at least 1 minute (budget::Limits::check), the call site is budget::wall::message",
 	"cmd_hostd_check_fix": "Heading of the commands that bring the terminal host up to date, in `atlas hostd --check`.",
 	"cmd_hostd_check_fix_asks": {
 		"description": "Comment after the `atlas hostd --reconcile` command in the fix list, when the host cannot hand over and no terminal runs.",

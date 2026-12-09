@@ -27,6 +27,7 @@ const ACTION_KINDS = new Set([
 	"uncertain_call",
 	"unattended_engine",
 	"dropped",
+	"budget",
 ]);
 
 const knownState = <S extends string>(known: Set<string>, state: S): S | "unknown" =>

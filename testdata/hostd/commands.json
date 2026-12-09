@@ -183,6 +183,7 @@
     "crew_policy_set": {
       "optional": [
         "allow_unattended_engines",
+        "budget",
         "capture_sandbox",
         "egress",
         "grant_ttl_minutes",
@@ -309,6 +310,14 @@
         "kind",
         "limit",
         "since"
+      ],
+      "required": [
+        "id"
+      ]
+    },
+    "crewmate_budget_raise": {
+      "optional": [
+        "command_id"
       ],
       "required": [
         "id"

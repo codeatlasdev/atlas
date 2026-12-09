@@ -22,6 +22,7 @@ const READS: Record<string, string[]> = {
 	uncertain_call: ["reason", "calls"],
 	unattended_engine: ["engine", "origin", "code", "reason"],
 	dropped: ["trigger_id", "cap", "dropped"],
+	budget: ["limit", "used", "max", "day", "code", "reason"],
 };
 
 describe("TaskAction wire shape", () => {

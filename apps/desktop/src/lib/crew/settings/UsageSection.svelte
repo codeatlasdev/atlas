@@ -1,13 +1,16 @@
 <!-- Usage: token sparkline plus today / 7d / 30d totals. -->
 <script lang="ts">
 	import UsageSparkline from "#lib/crew/UsageSparkline.svelte";
+	import BudgetRows from "#lib/crew/settings/BudgetRows.svelte";
+	import type { Crewmate } from "#lib/crew.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import { fmtTokens } from "#lib/crew/settings/usage.ts";
 	import { m } from "#lib/i18n/m.ts";
 
-	let { settings }: { settings: CrewmateSettings } = $props();
+	let { crewmate, settings }: { crewmate: Crewmate; settings: CrewmateSettings } = $props();
 </script>
 
+<BudgetRows {crewmate} />
 <UsageSparkline data={settings.usageData} />
 <div class="usage-totals">
 	<span class="usage-stat">

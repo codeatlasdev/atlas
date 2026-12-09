@@ -1,0 +1,23 @@
+{
+  "pt-BR": {
+    "crew_budget_card_detail_tasks": "f6d1504de05a",
+    "crew_budget_card_detail_tokens": "e03726358cb1",
+    "crew_budget_card_detail_usd": "1893afc6ba99",
+    "crew_budget_card_raise": "70be5f9a0666",
+    "crew_budget_card_stop": "642c3655e930",
+    "crew_budget_card_title_tasks": "bb3a7c53d1bd",
+    "crew_budget_card_title_tokens": "3f5eea93b463",
+    "crew_budget_card_title_usd": "a0a301f85b34",
+    "crew_budget_over": "69f120217a3b",
+    "crew_budget_row_over": "74e5da7bb089",
+    "crew_budget_row_tasks": "75e751152170",
+    "crew_budget_row_title": "95080c64fcb5",
+    "crew_budget_row_tokens": "9ae628c6d9d7",
+    "crew_budget_row_usd": "a7f39cb6c7d6",
+    "crew_budget_row_wall": "e02d2c0fdf8f",
+    "crew_budget_task_stopped": "c631a0e6b541",
+    "crew_budget_task_wall_time": "a42f6f5fc3df",
+    "crew_budget_usd_engines": "c0915e672898",
+    "crew_budget_usd_not_reported": "6271fb98dad7"
+  }
+}

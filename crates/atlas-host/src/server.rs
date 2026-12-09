@@ -1293,6 +1293,8 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateResume { .. }
         | HostCmd::CrewmateArchive { .. }
         | HostCmd::CrewmateTask { .. }
+        | HostCmd::CrewmateActionAnswer { .. }
+        | HostCmd::CrewmateBudgetRaise { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
         | HostCmd::CrewmateMemorySet { .. }
@@ -1622,7 +1624,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewGithubLoginStart {}
         | HostCmd::CrewGithubLoginPoll {}
         | HostCmd::CrewGithubLogout {}
-        | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewGithubConnectResume {}
         | HostCmd::CrewPause {}
         | HostCmd::CrewResume {}
@@ -1694,6 +1695,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateUpdate { .. }
         | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateMemorySet { .. }
+        | HostCmd::CrewmateActionAnswer { .. }
+        | HostCmd::CrewmateBudgetRaise { .. }
         | HostCmd::AgentApprove { .. }
         | HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }

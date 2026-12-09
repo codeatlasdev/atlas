@@ -1,0 +1,49 @@
+{
+	"crew_budget_card_detail_tasks": "Tasks started today: {used} of {max}. Nothing runs until you raise the limit for today or stop the task.",
+	"crew_budget_card_detail_tokens": "{used} of {max} tokens today. Nothing runs until you raise the limit for today or stop the task.",
+	"crew_budget_card_detail_usd": "{used} of {max} today. Nothing runs until you raise the limit for today or stop the task.",
+	"crew_budget_card_raise": "Raise for today",
+	"crew_budget_card_stop": "Stop task",
+	"crew_budget_card_title_tasks": "{crewmateName} started all the tasks it may start today",
+	"crew_budget_card_title_tokens": "{crewmateName} used its tokens for today",
+	"crew_budget_card_title_usd": "{crewmateName} used its dollar budget for today",
+	"crew_budget_over": "Over budget",
+	"crew_budget_row_over": "A daily limit is used up: new tasks wait for you.",
+	"crew_budget_row_tasks": "Tasks started: {used} of {max}",
+	"crew_budget_row_title": "Budget today",
+	"crew_budget_row_tokens": "Tokens: {used} of {max}",
+	"crew_budget_row_usd": "Cost: {used} of {max}",
+	"crew_budget_row_wall": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "Up to {minutes} minute per task",
+				"minutesPlural=*": "Up to {minutes} minutes per task"
+			}
+		}
+	],
+	"crew_budget_task_stopped": "Stopped from its budget card.",
+	"crew_budget_task_wall_time": [
+		{
+			"declarations": [
+				"input minutes",
+				"local minutesPlural = minutes: plural"
+			],
+			"selectors": [
+				"minutesPlural"
+			],
+			"match": {
+				"minutesPlural=one": "Stopped: this task ran for its limit of {minutes} minute.",
+				"minutesPlural=*": "Stopped: this task ran for its limit of {minutes} minutes."
+			}
+		}
+	],
+	"crew_budget_usd_engines": "Dollar limits count the cost these engines report: {engines}. Other engines and terminal agents record no cost, so a dollar limit never stops them.",
+	"crew_budget_usd_not_reported": "This crewmate records no cost, so its dollar limit never stops it."
+}

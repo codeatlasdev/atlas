@@ -4,6 +4,26 @@
 	"crew_telegram_approval_prompt": "*{name}* wants to run `{tool}`\n```\n{input}\n```",
 	"crew_telegram_approval_stale": "This approval no longer matches the call that is waiting. Open the app to answer it.",
 	"crew_telegram_ask": "{name} asks: {question}\n\nAnswer in the Atlas app.",
+	"crew_telegram_budget_gone": "Nothing waits on this budget any more.",
+	"crew_telegram_budget_raised": "Raised for today: the work goes on.",
+	"crew_telegram_budget_stopped": "The task was stopped.",
+	"crew_telegram_budget_tasks": [
+		{
+			"declarations": [
+				"input max",
+				"local maxPlural = max: plural"
+			],
+			"selectors": [
+				"maxPlural"
+			],
+			"match": {
+				"maxPlural=one": "{name} reached its limit of {max} task a day ({used} started). New work waits until you raise it for today in Atlas, or until tomorrow.",
+				"maxPlural=*": "{name} reached its limit of {max} tasks a day ({used} started). New work waits until you raise it for today in Atlas, or until tomorrow."
+			}
+		}
+	],
+	"crew_telegram_budget_tokens": "{name} reached its daily token limit ({used} of {max} tokens). New work waits until you raise it for today in Atlas, or until tomorrow.",
+	"crew_telegram_budget_usd": "{name} reached its daily cost limit (${used} of ${max}). New work waits until you raise it for today in Atlas, or until tomorrow.",
 	"crew_telegram_burst_done": [
 		{
 			"declarations": [
@@ -35,6 +55,8 @@
 		}
 	],
 	"crew_telegram_button_allow": "Allow",
+	"crew_telegram_button_budget_raise": "Raise for today",
+	"crew_telegram_button_budget_stop": "Stop task",
 	"crew_telegram_button_deny": "Deny",
 	"crew_telegram_button_override": "Override",
 	"crew_telegram_button_retry": "Retry with reasons",

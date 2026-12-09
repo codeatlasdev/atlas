@@ -32,7 +32,7 @@ pub const SOCKET_ENV: &str = "ATLAS_CREW_SPAWN_SOCK";
 /// Overrides [`PROVISION_SOCKET_PATH`].
 pub const PROVISION_SOCKET_ENV: &str = "ATLAS_CREW_PROVISION_SOCK";
 /// Overrides [`CM_ROOT`]: tests keep crewmate directories in a temp dir.
-pub const ROOT_ENV: &str = "ATLAS_CREW_CM_ROOT";
+pub const ROOT_ENV: &str = atlas_core::heavy::CREW_CM_ROOT_ENV;
 
 /// The files of one isolated crewmate.
 #[derive(Debug, Clone, PartialEq, Eq)]

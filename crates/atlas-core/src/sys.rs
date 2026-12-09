@@ -37,6 +37,33 @@ pub fn owner_only(o: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
     o
 }
 
+/// Give `file` exactly these permission bits (Unix; a no-op elsewhere), whatever the umask was when it was
+/// created: the umask narrows the mode a file is created with, and a file that other users must open (a lock
+/// on a crew server) cannot take that.
+pub fn set_file_mode(file: &File, bits: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    return file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(bits));
+    #[cfg(not(unix))]
+    {
+        let _ = (file, bits);
+        Ok(())
+    }
+}
+
+/// Is `path` a directory with the sticky bit (Unix: `/tmp`'s `1777`): a place every user may create files in and
+/// nobody may remove or rename another user's. Always `false` elsewhere.
+pub fn is_sticky_dir(path: &Path) -> bool {
+    #[cfg(unix)]
+    return std::fs::metadata(path).is_ok_and(|m| {
+        m.is_dir() && std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o1000 != 0
+    });
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// Our parent's pid (0 when unknown).
 pub fn parent_pid() -> u32 {
     imp::parent_pid()

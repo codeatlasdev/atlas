@@ -13,7 +13,7 @@ use super::protocol::{GitReq, MAX_MESSAGE, Request, SpawnReq};
 /// Prefix of every crewmate's Linux user.
 pub const USER_PREFIX: &str = "atlas-cm-";
 /// Parent of every crewmate's directory (`<CM_ROOT>/<slug>/{home,work,crew-runtime}`).
-pub const CM_ROOT: &str = "/var/lib/atlas-cm";
+pub const CM_ROOT: &str = atlas_core::heavy::CREW_CM_ROOT;
 /// Whether `bin` is one of the only binaries a crewmate can be started as: a built-in agent's, by bare name
 /// (`data/agents.json`, compiled into this binary, so the root helper's allowlist is fixed at build time).
 pub fn is_engine_binary(bin: &str) -> bool {

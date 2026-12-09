@@ -18,6 +18,7 @@ import 'package:atlas_mobile/features/crew/permissions/approval_actions.dart';
 import 'package:atlas_mobile/features/crew/chat/ask_card.dart';
 import 'package:atlas_mobile/features/crew/chat/review_card.dart';
 import 'package:atlas_mobile/features/crew/chat/step_views.dart';
+import 'package:atlas_mobile/features/crew/chat/tool_rows.dart';
 import 'package:atlas_mobile/features/crew/chat/voice_answer.dart';
 import 'package:atlas_mobile/features/crew/chat/task_images.dart';
 import 'package:atlas_mobile/features/crew/chat_motion.dart';
@@ -44,9 +45,13 @@ class CrewmateTaskPair extends StatelessWidget {
     this.onAnswer,
     this.voiceAnswer,
     this.crewmateName = '',
+    this.recent = false,
   });
 
   final CrewmateTask task;
+
+  /// One of the newest few exchanges: its tool rows are read back when the phone did not see them run.
+  final bool recent;
 
   /// It turned up while the thread was open: the exchange arrives (ChatAppear, and its space opens up) instead
   /// of just being there. History is never `enter`.
@@ -97,6 +102,9 @@ class CrewmateTaskPair extends StatelessWidget {
           delay: const Duration(milliseconds: 110),
           expanded: expanded,
           onToggle: onToggle,
+          device: device,
+          crewmateId: crewmateId,
+          recent: recent,
         ),
         // The captures the agent took, under what it said (a done task; a waiting one shows them on its card).
         if (task.state != 'waiting_action')
@@ -192,12 +200,18 @@ class _CrewmateBubble extends StatelessWidget {
     this.delay = Duration.zero,
     required this.expanded,
     required this.onToggle,
+    required this.device,
+    required this.crewmateId,
+    required this.recent,
   });
   final bool enter;
   final Duration delay;
   final CrewmateTask task;
   final bool expanded;
   final VoidCallback onToggle;
+  final MacDevice device;
+  final String crewmateId;
+  final bool recent;
 
   @override
   Widget build(BuildContext context) {
@@ -221,12 +235,18 @@ class _CrewmateBubble extends StatelessWidget {
           groupOf: (s) => s.group,
           fallback: task.title,
         );
-        content = StepGroupsView(
-          groups: groups,
-          running: true,
-          startedAt: task.startedAt,
-          expanded: expanded,
-          onToggle: onToggle,
+        content = TaskToolRows(
+          device: device,
+          crewmateId: crewmateId,
+          taskId: task.id,
+          recent: true,
+          fallback: StepGroupsView(
+            groups: groups,
+            running: true,
+            startedAt: task.startedAt,
+            expanded: expanded,
+            onToggle: onToggle,
+          ),
         );
 
       case 'failed':
@@ -262,13 +282,21 @@ class _CrewmateBubble extends StatelessWidget {
         content = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (groups.isNotEmpty) ...[
-              StepGroupsView(
-                groups: groups,
-                running: false,
-                startedAt: task.startedAt,
-                expanded: expanded,
-                onToggle: onToggle,
+            if (groups.isNotEmpty || recent) ...[
+              TaskToolRows(
+                device: device,
+                crewmateId: crewmateId,
+                taskId: task.id,
+                recent: recent,
+                fallback: groups.isEmpty
+                    ? const SizedBox.shrink()
+                    : StepGroupsView(
+                        groups: groups,
+                        running: false,
+                        startedAt: task.startedAt,
+                        expanded: expanded,
+                        onToggle: onToggle,
+                      ),
               ),
               const SizedBox(height: Space.sm),
             ],

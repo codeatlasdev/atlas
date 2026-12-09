@@ -6,6 +6,16 @@
  */
 import { taskNotification } from "#lib/crew/notify.ts";
 import { hasStartGate } from "#lib/crew/startGate.ts";
+import { parseAttention, parseAttentionPush, type AttentionEntry } from "#lib/crew/attention.ts";
+import {
+	applyRun,
+	applySince,
+	currentRow,
+	hasRunEvents,
+	parseRunLine,
+	type RunState,
+	type ToolRow,
+} from "#lib/crew/runEvents.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { CrewmateLook } from "#lib/crew/look.ts";
@@ -83,6 +93,8 @@ interface ServerEntry {
 	approvalRecordsCap?: boolean;
 	/** The server lists `start_gate` (limits on an automation, #690); read with `statusCap`. */
 	startGateCap?: boolean;
+	/** The server lists `crew_run_events` (typed run events and the attention list, #696); read with `statusCap`. */
+	runCap?: boolean;
 	/** The crew's permission policy (`crew_settings_get`); absent until the first read. */
 	policy?: CrewPolicy;
 	/** The crew groups of this server (`group_list`); empty on a server without groups. */
@@ -122,8 +134,15 @@ class CrewStore {
 	boardTasks = $state<Map<string, CrewmateTask[]>>(new Map());
 	/** True while CrewBoard is mounted; gate for per-crewmate refresh on crewmate_task events. */
 	boardOpen = $state(false);
+	/** What the run events of each task say (tool rows, phase, held calls), by task id (`runEvents.ts`). */
+	runs = $state<Record<string, RunState>>({});
+	/** What needs a person, by server (`crew_attention`); `error` when the last read failed (the old list is kept). */
+	attention = $state<Record<string, { entries: AttentionEntry[]; readAt: number; error?: string }>>({});
 
 	private off: UnlistenFn[] = [];
+	/** Tasks whose events are being read back (`crew_run_since`), and those that missed another while it ran. */
+	#resyncing = new Set<string>();
+	#regap = new Set<string>();
 	private refreshTimers = new Map<string, TimerHandle>();
 	/** key = `crewmateKey`, value = last-seen task ts (ms) */
 	#lastSeen = $state<Map<string, number>>(new Map());
@@ -415,12 +434,110 @@ class CrewStore {
 		if (!this.selected) return;
 		this.tasksLoading = true;
 		try {
-			this.tasks = await this.fetchTasks(this.selected.hostKey, this.selected.crewmateId, 100);
+			const { hostKey, crewmateId } = this.selected;
+			this.tasks = await this.fetchTasks(hostKey, crewmateId, 100);
+			// The newest few show their tool rows: read them back when the desktop did not see them run.
+			for (const t of this.tasks.slice(0, 5)) this.ensureRun(crewmateId, t.id);
 		} catch {
 			// keep stale tasks on error
 		} finally {
 			this.tasksLoading = false;
 		}
+	}
+
+	// ─── run events and what needs a person (N2, #696) ───────────────────────
+
+	/** The server of `crewmateId`; the events name none (like every crew event). */
+	private hostKeyOf(crewmateId: string): string | undefined {
+		return this.allCrewmates.find((b) => b.crewmate.id === crewmateId)?.hostKey;
+	}
+
+	/** One `crew_run` push: applied to its task; a number that skips reads the missed ones back. */
+	private async onRun(raw: unknown): Promise<void> {
+		const line = parseRunLine(raw);
+		if (!line) return;
+		const prior = this.runs[line.task_id];
+		const out = applyRun(prior, line);
+		if (out.state !== prior) this.runs[line.task_id] = out.state;
+		if (!out.gap) return;
+		if (this.#resyncing.has(line.task_id)) this.#regap.add(line.task_id);
+		else await this.resyncRun(line.crewmate_id, line.task_id);
+	}
+
+	/**
+	 * Read a task's events after what is held (`crew_run_since`) until none is left: a push was missed, or the chat opened
+	 * on a task that ran before. A server without the capability, or one that fails, leaves the task as it is (the task
+	 * itself still says where it stands).
+	 */
+	async resyncRun(crewmateId: string, taskId: string): Promise<void> {
+		const hostKey = this.hostKeyOf(crewmateId);
+		if (hostKey === undefined || !this.servers.find((h) => h.key === hostKey)?.runCap) return;
+		if (this.#resyncing.has(taskId)) return;
+		this.#resyncing.add(taskId);
+		try {
+			for (;;) {
+				const state = this.runs[taskId];
+				const reply = await hostCall<{ events: unknown[]; more?: boolean }>("crew_run_since", {
+					...hostArgs(hostKey),
+					id: crewmateId,
+					task: taskId,
+					seq: state?.seq ?? 0,
+				});
+				const next = applySince(state, reply);
+				this.runs[taskId] = next;
+				// A push that skipped while this read was in flight: read again.
+				if (!next.more && !this.#regap.delete(taskId)) break;
+			}
+		} catch {
+			/* keep what the pushes gave */
+		} finally {
+			this.#resyncing.delete(taskId);
+			this.#regap.delete(taskId);
+		}
+	}
+
+	/** Load a task's events when the desktop has none of them (a task that ran before it opened). */
+	ensureRun(crewmateId: string, taskId: string): void {
+		if (!this.runs[taskId]) void this.resyncRun(crewmateId, taskId);
+	}
+
+	/** Read what needs a person on `hostKey`, or on every server that has the list; a failure keeps the last list. */
+	async loadAttention(hostKey?: string): Promise<void> {
+		const keys = hostKey !== undefined ? [hostKey] : this.servers.filter((h) => h.runCap).map((h) => h.key);
+		await Promise.all(
+			keys.map(async (key) => {
+				const kept = this.attention[key]?.entries ?? [];
+				try {
+					const entries = parseAttention(await hostCall<unknown>("crew_attention", hostArgs(key)));
+					if (!entries) throw new Error("crew_attention: not a list");
+					this.attention[key] = { entries, readAt: Date.now() };
+				} catch (e) {
+					this.attention[key] = { entries: kept, readAt: Date.now(), error: errText(e) };
+				}
+			}),
+		);
+	}
+
+	/** What needs a person across every server, oldest first. */
+	get attentionEntries(): Array<{ hostKey: string; entry: AttentionEntry; readAt: number }> {
+		return Object.entries(this.attention)
+			.flatMap(([hostKey, a]) => a.entries.map((entry) => ({ hostKey, entry, readAt: a.readAt })))
+			.sort((a, b) => a.entry.since - b.entry.since);
+	}
+
+	/** Whether the last read of any server's attention list failed. */
+	get attentionError(): string | undefined {
+		return Object.values(this.attention).find((a) => a.error)?.error;
+	}
+
+	/** The crewmates working now, with the call each is in the middle of when run events say so. */
+	get working(): Array<{ hostKey: string; crewmate: Crewmate; row?: ToolRow; startedAt?: number }> {
+		return this.allCrewmates
+			.filter(({ crewmate: c }) => c.state === "working" && c.running_task)
+			.map(({ hostKey, crewmate }) => {
+				const run = this.runs[crewmate.running_task?.id ?? ""];
+				return { hostKey, crewmate, row: currentRow(run) };
+			});
 	}
 
 	// ─── board tasks ──────────────────────────────────────────────────────────
@@ -665,6 +782,7 @@ class CrewStore {
 				statusCap: undefined,
 				approvalRecordsCap: undefined,
 				startGateCap: undefined,
+				runCap: undefined,
 			};
 		}
 	}
@@ -674,16 +792,20 @@ class CrewStore {
 		let statusCap: boolean;
 		let approvalRecordsCap: boolean;
 		let startGateCap: boolean;
+		let runCap: boolean;
 		try {
 			const { caps } = await hostCall<{ caps?: unknown }>("info", hostArgs(key));
 			statusCap = hasStatusCap(caps);
 			approvalRecordsCap = hasApprovalRecordsCap(caps);
 			startGateCap = hasStartGate(caps);
+			runCap = hasRunEvents(caps);
 		} catch {
 			return;
 		}
 		const idx = this.servers.findIndex((h) => h.key === key);
-		if (idx >= 0) this.servers[idx] = { ...this.servers[idx], statusCap, approvalRecordsCap, startGateCap };
+		if (idx < 0) return;
+		this.servers[idx] = { ...this.servers[idx], statusCap, approvalRecordsCap, startGateCap, runCap };
+		if (runCap) void this.loadAttention(key);
 	}
 
 	/** Read a server's crew groups (`group_list`) when it has them; a failure keeps the last list. */
@@ -737,6 +859,15 @@ class CrewStore {
 		pane_key?: string;
 		tool_name?: string;
 	}) {
+		if (payload.ev === "crew_run") {
+			await this.onRun(payload);
+			return;
+		}
+		if (parseAttentionPush(payload) !== null) {
+			// Like every crew event it names no server: read the lists again.
+			void this.loadAttention();
+			return;
+		}
 		if (payload.ev === "crewmate_task") {
 			const { crewmate_id: crewmateId, task } = payload;
 			if (task) {

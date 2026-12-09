@@ -597,6 +597,7 @@ class _CrewmateChatScreenState extends ConsumerState<CrewmateChatScreen> {
                               : _expanded.add(task.id);
                         }),
                         crewmateName: crewmateName,
+                        recent: i < 5,
                         onAnswer: isApprovalTask
                             ? (d) => _approve(pa, d)
                             : null,

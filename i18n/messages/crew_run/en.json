@@ -1,0 +1,61 @@
+{
+	"crew_run_answer_add_skip": "Add it or skip it",
+	"crew_run_answer_allow_deny": "Allow or deny",
+	"crew_run_answer_connect": "Connect GitHub",
+	"crew_run_answer_dismiss": "Dismiss it",
+	"crew_run_answer_done": "Mark done once signed in",
+	"crew_run_answer_happened": "Say whether it happened",
+	"crew_run_answer_new_task": "Send it a new task",
+	"crew_run_answer_pick": "Pick one option",
+	"crew_run_answer_raise_stop": "Raise the limit or stop the task",
+	"crew_run_answer_retry_override": "Retry, or override the guard",
+	"crew_run_answer_secret": "Provide the secret",
+	"crew_run_answer_text": "Type an answer",
+	"crew_run_attention_approval": "Wants to run {tool}",
+	"crew_run_attention_budget": "Stopped by its budget",
+	"crew_run_attention_card_add_trigger": "Proposes an automation",
+	"crew_run_attention_card_choose": "Needs a choice",
+	"crew_run_attention_card_connect_github": "Needs GitHub connected",
+	"crew_run_attention_card_dropped": "Automatic starts were dropped",
+	"crew_run_attention_card_input": "Needs an answer",
+	"crew_run_attention_card_prove_ui": "Could not prove its UI change",
+	"crew_run_attention_card_provide_secret": "Needs a secret",
+	"crew_run_attention_card_refused": "Its work was refused by a guard",
+	"crew_run_attention_card_sign_in_engine": "Needs an engine sign-in",
+	"crew_run_attention_card_unattended_engine": "Needs your word to run unattended",
+	"crew_run_attention_card_uncertain_call": "Not sure a call ran",
+	"crew_run_attention_empty": "Nothing is waiting for you.",
+	"crew_run_attention_empty_hint": "Held calls, questions, cards and failures from every crewmate show up here.",
+	"crew_run_attention_error": "Could not read what needs you.",
+	"crew_run_attention_failed": "Its task failed",
+	"crew_run_attention_open": "Open {name}'s task",
+	"crew_run_attention_question": "Asked you a question",
+	"crew_run_attention_unsupported": "This crew server is older and does not list what needs you. Update it to see them here.",
+	"crew_run_attention_waiting": "Waiting {age}",
+	"crew_run_needs_you_count": "Needs you · {count}",
+	"crew_run_tool_failed": "Failed",
+	"crew_run_tool_ok": "Done",
+	"crew_run_tool_running": "Running",
+	"crew_run_tools_earlier": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "{count} earlier call",
+				"countPlural=*": "{count} earlier calls"
+			}
+		}
+	],
+	"crew_run_tools_show_fewer": "Show fewer",
+	"crew_run_tools_title": "Tool calls",
+	"crew_run_working_expand": "Show who is working",
+	"crew_run_working_group": "Crewmates working now",
+	"crew_run_working_label": "Working · {count}",
+	"crew_run_working_more": "{count} more",
+	"crew_run_working_open": "Open {name}"
+}

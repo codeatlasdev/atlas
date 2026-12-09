@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:atlas_mobile/core/demo/demo_computer.dart';
 import 'package:atlas_mobile/core/permissions/permissions.dart';
+import 'package:atlas_mobile/core/protocol/crew_run.dart' show runEventsCap;
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/multiplexer.dart';
 import 'package:atlas_mobile/core/protocol/protocol_version.dart';
@@ -168,7 +169,21 @@ class ConnectionNotifier extends AsyncNotifier<Multiplexer?> {
         .call('info')
         .timeout(probeTimeout, onTimeout: () => const {});
     if (resp['ok'] != true) return null;
-    return checkHostProto(resp['data'] as Map<String, dynamic>?, _device);
+    final data = resp['data'] as Map<String, dynamic>?;
+    final mismatch = checkHostProto(data, _device);
+    // A computer that can choose its pushes is asked for the run events and the attention list (#696): an older one
+    // never sends them, and a client that does not ask is pushed what it always was.
+    if (mismatch == null &&
+        ((data?['caps'] as List?) ?? const []).contains('push_wants')) {
+      unawaited(
+        mux
+            .call('push_wants', {
+              'caps': [runEventsCap],
+            })
+            .then<void>((_) {}, onError: (Object _) {}),
+      );
+    }
+    return mismatch;
   }
 
   /// Not inside `build`: Riverpod forbids changing another provider while one is building.

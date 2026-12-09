@@ -14,13 +14,14 @@
 	import type { CrewmateLook } from "#lib/crew/look.ts";
 	import { msgIn, msgOut } from "#lib/crew/motion.ts";
 	import { workingLabel } from "#lib/crew/stepPhrase.ts";
-	import TaskWork from "#lib/crew/TaskWork.svelte";
+	import TaskTools from "#lib/crew/run/TaskTools.svelte";
 	import ApprovalPrompt from "./ApprovalPrompt.svelte";
 	import type { ChatState } from "./chat.svelte.ts";
 	import TaskActionCard from "./TaskActionCard.svelte";
 	import TaskImages from "./TaskImages.svelte";
 	import TaskReply from "./TaskReply.svelte";
 	import TaskReview from "./TaskReview.svelte";
+	import { settledReview } from "./taskReview.ts";
 	import { cardView, fmtElapsed } from "./taskView.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -54,6 +55,8 @@
 	const agentImages = $derived((t.attachments ?? []).filter((a) => a.source === "agent"));
 	/** Whether the card is live and what the owner picked (`cardView`: the task's state, and what this view sent). */
 	const card = $derived(cardView(t, chat.answeredActions));
+	/** What a person reviews, once the task settled: never while it runs or waits. */
+	const review = $derived(settledReview(t));
 	// The local note that a card was answered only bridges an older hostd that keeps the task parked; it goes with the state.
 	$effect(() => {
 		if (t.state !== "waiting_action") chat.forgetAnswered(t.id);
@@ -115,7 +118,7 @@
 				/>
 				<!-- While it works, what it is doing stays on screen: a section per title the agent set itself, its
 				     steps ticking off, finished sections folded. -->
-				<TaskWork steps={t.steps ?? []} title={t.title} running />
+				<TaskTools taskId={t.id} steps={t.steps ?? []} title={t.title} running />
 				{#if approval}
 					<ApprovalPrompt
 						{approval}
@@ -132,7 +135,7 @@
 		<div class="msg-in" class:group-start={groupStart} in:msgIn>
 			<div class="msg-in-body">
 				<!-- The work before the reply, folded per section; it stays in the conversation. -->
-				<TaskWork steps={t.steps ?? []} title={t.title} running={false} />
+				<TaskTools taskId={t.id} steps={t.steps ?? []} title={t.title} running={false} />
 				<TaskReply task={t} {chat} />
 				{#if agentImages.length}
 					<TaskImages
@@ -143,26 +146,26 @@
 						align="start"
 					/>
 				{/if}
-				{#if t.review}<TaskReview review={t.review} />{/if}
+				{#if review}<TaskReview {review} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "failed"}
 		<div class="msg-in" class:group-start={groupStart} in:msgIn>
 			<div class="msg-in-body">
-				<TaskWork steps={t.steps ?? []} title={t.title} running={false} />
+				<TaskTools taskId={t.id} steps={t.steps ?? []} title={t.title} running={false} />
 				<div class="bubble in error ca-selectable">{taskError(t) ?? m.crew_chat_task_message_failed()}</div>
-				{#if t.review}<TaskReview review={t.review} />{/if}
+				{#if review}<TaskReview {review} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "cancelled"}
 		<div class="msg-in" class:group-start={groupStart} in:msgIn>
 			<div class="msg-in-body">
-				<TaskWork steps={t.steps ?? []} title={t.title} running={false} />
+				<TaskTools taskId={t.id} steps={t.steps ?? []} title={t.title} running={false} />
 				<div class="task-note">
 					<X size={12} aria-hidden="true" />
 					{t.error_code === STOPPED ? taskError(t) : m.crew_chat_task_message_cancelled()}
 				</div>
-				{#if t.review}<TaskReview review={t.review} />{/if}
+				{#if review}<TaskReview {review} />{/if}
 			</div>
 		</div>
 	{:else if t.state === "unknown"}

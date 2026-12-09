@@ -15,6 +15,8 @@
 	import CrewPalette from "#lib/crew/CrewPalette.svelte";
 	import CrewViewBar from "#lib/crew/CrewViewBar.svelte";
 	import CrewBoard from "#lib/crew/CrewBoard.svelte";
+	import AttentionView from "#lib/crew/run/AttentionView.svelte";
+	import WorkingStrip from "#lib/crew/run/WorkingStrip.svelte";
 	import PauseBanner from "#lib/crew/PauseBanner.svelte";
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
 	import CrewSidebar from "#lib/crew/workspace/CrewSidebar.svelte";
@@ -76,8 +78,11 @@
 	<!-- Right panel -->
 	<div class="col-right">
 		<PauseBanner />
+		<WorkingStrip />
 		{#if crewView.value === "board"}
 			<CrewBoard />
+		{:else if crewView.value === "attention"}
+			<AttentionView />
 		{:else if crew.selectedCrewmate}
 			<CrewmateView />
 		{:else}

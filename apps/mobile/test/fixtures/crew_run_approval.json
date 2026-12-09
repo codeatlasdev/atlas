@@ -3,6 +3,17 @@
     "crewmate_id": "crewmate-1",
     "ev": "crew_run",
     "event": {
+      "phase": "queued",
+      "type": "phase"
+    },
+    "seq": 1,
+    "task_id": "task-1",
+    "ts": 1700000000
+  },
+  {
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_run",
+    "event": {
       "expires_at": 1700001800,
       "req": "req-1",
       "tool": "Bash",

@@ -85,7 +85,15 @@ pub const PUSH_RUN_EVENTS: &str = "crew_run_events";
 /// master fds, so clients restart the daemon when it has no running terminal (see
 /// `upgrade::decide`).
 pub fn caps(crew_host: bool) -> Vec<&'static str> {
-    let mut v: Vec<&'static str> = vec!["pty_attach_raw", "lsp", "agents", "push", "update"];
+    // `push_wants` (every hostd, #696): a client chooses the pushes it gets beyond what every client always got.
+    let mut v: Vec<&'static str> = vec![
+        "pty_attach_raw",
+        "lsp",
+        "agents",
+        "push",
+        "update",
+        "push_wants",
+    ];
     #[cfg(unix)]
     v.push("upgrade");
     if crew_host {
@@ -134,9 +142,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `over_budget` on a listed crewmate, the `budget` card (`waiting_task.action.kind`) answered `raise` or `stop`,
         // `crewmate_budget_raise`, `error_code` on a task, `budget_reached` and `budget_raised` in the audit (#692).
         v.push("crew_budget");
-        // `push_wants {caps}`, `crew_run {crewmate_id, task_id, seq, ts, event}` and `crew_attention {count}` pushes to
-        // a client that asked for them, `crew_run_since` and `crew_attention` (#696). A client that never says
-        // `push_wants` is pushed exactly what it always was.
+        // `crew_run {crewmate_id, task_id, seq, ts, event}` and `crew_attention {count}` pushes to a client that asked
+        // for them with `push_wants {caps: ["crew_run_events"]}`, and the `crew_run_since` and `crew_attention`
+        // commands (#696). A client that never says `push_wants` is pushed exactly what it always was.
         v.push(PUSH_RUN_EVENTS);
     }
     v

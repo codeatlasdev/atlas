@@ -1,0 +1,225 @@
+// @ts-nocheck bun test runtime types are not part of the app tsconfig
+// Contract: Atlas Desktop reads the typed run events (`crew_run`), the `crew_run_since` reply and the attention list
+// (`crew_attention`, N2 #696) exactly as hostd's own serializer writes them. The fixtures are produced by Rust
+// (UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::run_events), never by hand: the phone reads the same files.
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { applyRun, applySince, hasRunEvents, parseRunLine, RUN_EVENTS_CAP, toolRows } from "./runEvents.ts";
+import { ageMs, parseAttention, parseAttentionPush } from "./attention.ts";
+
+const fixture = (name) =>
+	JSON.parse(readFileSync(join(import.meta.dir, "../../../../mobile/test/fixtures", name), "utf8"));
+const headless = fixture("crew_run_headless.json");
+const terminal = fixture("crew_run_terminal.json");
+const approval = fixture("crew_run_approval.json");
+
+/** Every line of `lines` applied in order to a fresh task. */
+function run(lines) {
+	let state;
+	const gaps = [];
+	for (const raw of lines) {
+		const line = parseRunLine(raw);
+		const out = applyRun(state, line);
+		state = out.state;
+		gaps.push(out.gap);
+	}
+	return { state, gaps };
+}
+
+describe("the capability", () => {
+	test("is read from info.caps, and only as a list entry", () => {
+		expect(RUN_EVENTS_CAP).toBe("crew_run_events");
+		expect(hasRunEvents(["pty_attach_raw", "crew_run_events"])).toBe(true);
+		expect(hasRunEvents(["pty_attach_raw"])).toBe(false);
+		expect(hasRunEvents(undefined)).toBe(false);
+		expect(hasRunEvents("crew_run_events")).toBe(false);
+	});
+});
+
+describe("a headless claude task's events", () => {
+	test("every line of the real fixture parses, with the clock in milliseconds", () => {
+		for (const raw of [...headless, ...terminal, ...approval]) {
+			const line = parseRunLine(raw);
+			expect(line).not.toBeNull();
+			expect(line.ts).toBe(raw.ts * 1000);
+			expect(line.seq).toBe(raw.seq);
+		}
+	});
+
+	test("become one row per call, paired by the engine's id, with the status hostd reported", () => {
+		const { state, gaps } = run(headless);
+		expect(gaps.every((g) => g === false)).toBe(true);
+		expect(toolRows(state).map((r) => [r.callId, r.tool, r.summary, r.status, r.durationMs])).toEqual([
+			["toolu_015XxziyuBCXkka8QToWCA9m", "Bash", "ls missing-dir", "failed", 1250],
+			["toolu_01KZwecLS2W3ZcDgGxgXkJzE", "Bash", "ls -1", "ok", 1250],
+		]);
+		expect(state.phase).toBe("done");
+		expect(state.text).toContain("a.txt");
+		expect(state.seq).toBe(headless.at(-1).seq);
+	});
+
+	test("a call that started and did not end is running, and ends in place when its end arrives", () => {
+		const open = headless.slice(0, 2); // running, tool_started
+		const { state } = run(open);
+		expect(toolRows(state).map((r) => [r.status, r.durationMs])).toEqual([["running", undefined]]);
+		const ended = applyRun(state, parseRunLine(headless[2])).state;
+		expect(toolRows(ended)).toHaveLength(1);
+		expect(toolRows(ended)[0].status).toBe("failed");
+	});
+});
+
+describe("a terminal agent's events", () => {
+	test("read the same: a hook that does not say how a call ended is not a failure, one that says it failed is", () => {
+		const { state } = run(terminal);
+		expect(toolRows(state).map((r) => [r.callId, r.summary, r.status])).toEqual([
+			["toolu_t1", "cargo test -p atlas-host", "ok"],
+			["toolu_t2", "src/lib.rs", "failed"],
+		]);
+		expect(state.phase).toBe("done");
+	});
+});
+
+describe("held calls", () => {
+	test("are listed while they wait and gone once resolved", () => {
+		const firstHeld = approval.findIndex((l) => l.event.type === "approval_held");
+		const held = run(approval.slice(0, firstHeld + 1)).state;
+		expect(Object.keys(held.held)).toEqual(["req-1"]);
+		expect(held.held["req-1"].tool).toBe("Bash");
+		const all = run(approval).state;
+		expect(all.held).toEqual({});
+	});
+});
+
+describe("a missed event", () => {
+	test("a number that skips is a gap: the state keeps what it has and says to read crew_run_since", () => {
+		const first = parseRunLine(headless[0]);
+		const skipped = parseRunLine(headless[3]);
+		const out = applyRun(applyRun(undefined, first).state, skipped);
+		expect(out.gap).toBe(true);
+		expect(out.state.seq).toBe(1);
+		expect(toolRows(out.state)).toHaveLength(0);
+	});
+
+	test("the first event of a task seen from the middle is a gap too (the client opened while it ran)", () => {
+		expect(applyRun(undefined, parseRunLine(headless[2])).gap).toBe(true);
+	});
+
+	test("an event already applied changes nothing", () => {
+		const { state } = run(headless.slice(0, 3));
+		const again = applyRun(state, parseRunLine(headless[2]));
+		expect(again.gap).toBe(false);
+		expect(again.state).toBe(state);
+	});
+
+	test("the since reply fills the gap: the rest applied in order, the sequence caught up", () => {
+		const since = fixture("crew_run_since.json");
+		expect(since.events.map((e) => e.seq)).toEqual([1, 2]);
+		let state = applySince(undefined, since);
+		expect(state.seq).toBe(2);
+		// The remaining events of the same run arrive as pushes, and are not a gap.
+		for (const raw of terminal.slice(2)) {
+			const out = applyRun(state, parseRunLine(raw));
+			expect(out.gap).toBe(false);
+			state = out.state;
+		}
+		expect(toolRows(state)).toHaveLength(2);
+		expect(state.phase).toBe("done");
+	});
+
+	test("a since reply that was cut short says so", () => {
+		const since = fixture("crew_run_since.json");
+		expect(since.more).toBe(true);
+		expect(applySince(undefined, since).more).toBe(true);
+	});
+});
+
+describe("what a newer hostd may send", () => {
+	test("an event type this build does not know still advances the sequence and shows nothing", () => {
+		const line = parseRunLine({ ...headless[0], seq: 1, event: { type: "plan_updated", steps: [] } });
+		expect(line.event.type).toBe("unknown");
+		const out = applyRun(undefined, line);
+		expect(out.gap).toBe(false);
+		expect(out.state.seq).toBe(1);
+		expect(toolRows(out.state)).toEqual([]);
+	});
+
+	test("a phase it does not know is kept as unknown, never thrown", () => {
+		const out = applyRun(
+			undefined,
+			parseRunLine({ ...headless[0], event: { type: "phase", phase: "reviewing" } }),
+		);
+		expect(out.state.phase).toBe("unknown");
+	});
+
+	test("a line with no sequence or no task is not an event", () => {
+		expect(parseRunLine({ ev: "crew_run", task_id: "t", event: { type: "phase" } })).toBeNull();
+		expect(parseRunLine({ ev: "crew_run", seq: 1, event: {} })).toBeNull();
+		expect(parseRunLine(null)).toBeNull();
+	});
+});
+
+describe("the attention list", () => {
+	const cards = fixture("crew_attention_cards.json");
+	const mixed = fixture("crew_attention_mixed.json");
+	const failed = fixture("crew_attention_failed.json");
+
+	test("keeps hostd's order (oldest first) and reads every kind of card", () => {
+		const list = parseAttention(mixed);
+		expect(list.map((e) => [e.kind, e.crewmateName])).toEqual([
+			["approval", "Pat"],
+			["card", "Gerente"],
+		]);
+		const all = parseAttention(cards);
+		expect(all).toHaveLength(12);
+		expect(new Set(all.map((e) => e.actionKind))).toEqual(
+			new Set([
+				"connect_github",
+				"provide_secret",
+				"input",
+				"choose",
+				"sign_in_engine",
+				"add_trigger",
+				"refused",
+				"prove_ui",
+				"uncertain_call",
+				"unattended_engine",
+				"dropped",
+				"budget",
+			]),
+		);
+		expect(all.find((e) => e.actionKind === "budget").kind).toBe("budget");
+	});
+
+	test("an entry says what answering means: the command and what it takes", () => {
+		const [approvalEntry, card] = parseAttention(mixed);
+		expect(approvalEntry.answer).toEqual({ via: "agent_approve", req: "req-1", values: ["allow", "deny"] });
+		expect(approvalEntry.tool).toBe("Bash");
+		expect(card.answer).toEqual({ via: "crewmate_action_answer", values: ["A", "B"] });
+		expect(parseAttention(failed)[0].answer).toEqual({ via: "crewmate_task" });
+	});
+
+	test("an age counts on from the moment it was read", () => {
+		const [first] = parseAttention(mixed);
+		expect(first.ageS).toBe(42);
+		expect(ageMs(first, 10_000, 10_000)).toBe(42_000);
+		expect(ageMs(first, 10_000, 13_500)).toBe(45_500);
+	});
+
+	test("a kind this build does not know is `unknown`, kept, never dropped", () => {
+		const list = parseAttention({ entries: [{ ...mixed.entries[0], kind: "escalation" }] });
+		expect(list).toHaveLength(1);
+		expect(list[0].kind).toBe("unknown");
+	});
+
+	test("a reply that is not a list is an error, not an empty list", () => {
+		expect(parseAttention(undefined)).toBeNull();
+		expect(parseAttention({ entries: "x" })).toBeNull();
+		expect(parseAttention({ entries: [] })).toEqual([]);
+	});
+
+	test("the push carries the count the list will have", () => {
+		expect(parseAttentionPush(fixture("crew_attention_event.json"))).toBe(3);
+		expect(parseAttentionPush({ ev: "crew_paused", paused: true })).toBeNull();
+	});
+});

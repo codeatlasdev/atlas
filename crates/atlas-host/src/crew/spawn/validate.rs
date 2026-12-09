@@ -727,7 +727,7 @@ mod tests {
             check(&Request::Spawn(s), 100)
         };
         // The very line hostd builds, with the program it resolves for itself on a server.
-        let (_, args, _) = command_line("bun run check && echo 'a b'", "crew x t1");
+        let (_, args) = command_line("bun run check && echo 'a b'", "crew x t1");
         let mut gate = vec![ATLAS_BIN.to_string()];
         gate.extend(args);
         let gate: Vec<&str> = gate.iter().map(String::as_str).collect();

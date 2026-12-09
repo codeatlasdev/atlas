@@ -247,6 +247,11 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         if crate::crew::runner::unattended::warns(hub, &b) {
             v["unattended_engine"] = json!(true);
         }
+        // A warning for clients: this crewmate's omp cannot be told to load only hostd's MCP server, so a user-level
+        // `atlas mcp` may add the project tools unscoped (`runner::exclusive`). Absent until its omp was asked.
+        if crate::crew::runner::engine_mcp_not_exclusive(hub, &b) {
+            v["engine_mcp_not_exclusive"] = json!(true);
+        }
         if let Some(project) = &b.project {
             v["project"] = json!(project);
         }

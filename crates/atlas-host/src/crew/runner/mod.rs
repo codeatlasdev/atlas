@@ -27,6 +27,7 @@
 
 mod action;
 mod conversation;
+mod exclusive;
 mod gate;
 mod github;
 mod guard;
@@ -56,6 +57,7 @@ mod uncertain;
 pub(crate) use tree::tasks_at_once_of;
 #[cfg(test)]
 mod testing;
+pub(crate) use exclusive::warns as engine_mcp_not_exclusive;
 pub(crate) mod unattended;
 
 use std::collections::{HashMap, VecDeque};
@@ -458,6 +460,9 @@ async fn run_one(hub: &Hub, crewmate: &Crewmate, mut task: Task) {
         return;
     }
     if !unattended::admit(hub, crewmate, &mut task).await {
+        return;
+    }
+    if !exclusive::admit(hub, crewmate, &mut task).await {
         return;
     }
     if let Some(engine_cfg) = &crewmate.engine {

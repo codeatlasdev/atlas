@@ -4,7 +4,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:atlas_mobile/core/protocol/crew_models.dart';
 import 'package:atlas_mobile/core/protocol/crew_task.dart';
+import 'package:atlas_mobile/core/protocol/models.dart';
+import 'package:atlas_mobile/features/crew/permissions/crewmate_mode_control.dart';
 import 'package:atlas_mobile/features/crew/chat/review_card.dart';
 
 import 'support/demo_harness.dart';
@@ -122,5 +125,35 @@ void main() {
     await settle(t);
     expect(find.text('Gate passed'), findsOneWidget);
     expect(find.textContaining('Gate failed'), findsNothing);
+  });
+
+  testWidgets('a crewmate on an omp without --only-mcp shows the warning', (
+    t,
+  ) async {
+    CrewmateEntry entry(Map<String, dynamic> extra) => CrewmateEntry.fromJson({
+      'id': 'c1',
+      'name': 'Ana',
+      'role': 'r',
+      'agent': 'omp',
+      'approval': 'ask',
+      'approval_supported': true,
+      ...extra,
+    });
+    expect(entry({}).engineMcpNotExclusive, isFalse);
+    final warned = entry({'engine_mcp_not_exclusive': true});
+    expect(warned.engineMcpNotExclusive, isTrue);
+    const mac = MacDevice(nodeId: 'demo', name: 'Demo MacBook');
+    await t.pumpWidget(
+      demoWrap(
+        Scaffold(
+          body: SingleChildScrollView(
+            child: CrewmateModeControl(device: mac, crewmate: warned),
+          ),
+        ),
+        [mac],
+      ),
+    );
+    await settle(t);
+    expect(find.textContaining('older than 19.4.3'), findsOneWidget);
   });
 }

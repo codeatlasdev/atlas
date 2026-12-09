@@ -20,7 +20,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use crate::agents::hook_server::CREWMATE_DECISION_WAIT;
 use crate::crew::store::{CrewmateSession, UsageRecord};
 
-use super::{TurnCtx, TurnResult, launch, program, tool_result_text, turn_timeout};
+use super::{TurnCtx, TurnResult, launch, omp_mcp, program, tool_result_text, turn_timeout};
 
 /// How long the approval extension waits for hostd's answer, and the limit omp puts on the extension's handler: each
 /// one outlives the one inside it (hostd's own wait, then this, then omp's), so a prompt nobody answers ends where
@@ -94,8 +94,11 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let package = write_package(ctx.crewmate_dir, &ctx.mcp_server())?;
     cmd.arg("--extension").arg(&package);
     // Only the server of that package: omp discovers the user's and the project's MCP servers too, and `atlas setup`
-    // writes `atlas mcp` there, the project tools no profile decides.
-    cmd.arg("--only-mcp").arg("atlas");
+    // writes `atlas mcp` there, the project tools no profile decides. An omp older than the flag runs without it (the
+    // runner decided before the turn whether this task may: `runner::exclusive`).
+    if omp_mcp::support(ctx.exec, ctx.cancel).await.exclusive {
+        cmd.arg("--only-mcp").arg("atlas");
+    }
 
     if let Some(session_file) = &ctx.session.session_file {
         cmd.arg("--resume").arg(session_file);

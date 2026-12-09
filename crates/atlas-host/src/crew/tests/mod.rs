@@ -17,6 +17,7 @@
 //! | `clean_tree`  | every task starts from a clean tree at its base; leftovers kept on a branch (#802) |
 //! | `engines`     | conversational engines: sessions, secrets, approvals, omp extension      |
 //! | `engine_stop` | pause, cancel and the task timeout end an engine turn and its child process |
+//! | `engine_mcp`  | an omp without `--only-mcp` (#695): an owner task runs, audited once and warned; a task that is not the owner's parks on a card naming the version and the fix; two fake omp binaries |
 //! | `engine_login`| `crew_engine_login` / `crew_engine_status`: sign an engine in from a phone, expired sign-ins |
 //! | `actions`     | `ATLAS_ACTION` parsing, `waiting_action`, GitHub login                   |
 //! | `answers`     | a card takes one answer: choose, ask_user, a terminal run; the task is running after it |
@@ -114,6 +115,8 @@ mod crewmates;
 mod devenv;
 #[cfg(unix)]
 mod engine_login;
+#[cfg(unix)]
+mod engine_mcp;
 #[cfg(unix)]
 mod engine_steps;
 #[cfg(unix)]

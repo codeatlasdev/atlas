@@ -171,6 +171,7 @@ class CrewmateEntry {
     this.status = 'active',
     this.approvalSupported = true,
     this.unattendedEngine = false,
+    this.engineMcpNotExclusive = false,
     this.runningTask,
     this.queued = 0,
     this.last,
@@ -235,6 +236,9 @@ class CrewmateEntry {
   /// Its engine cannot ask and the crew lets tasks that are not the owner's run on it anyway
   /// (`allow_unattended_engines`): a warning is shown.
   final bool unattendedEngine;
+
+  /// The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3): a warning is shown.
+  final bool engineMcpNotExclusive;
   final CrewmateRunningTask? runningTask;
   final int queued;
   final CrewmateLast? last;
@@ -260,6 +264,7 @@ class CrewmateEntry {
     status: j['status'] as String? ?? 'active',
     approvalSupported: j['approval_supported'] as bool? ?? true,
     unattendedEngine: j['unattended_engine'] as bool? ?? false,
+    engineMcpNotExclusive: j['engine_mcp_not_exclusive'] as bool? ?? false,
     runningTask: j['running_task'] == null
         ? null
         : CrewmateRunningTask.fromJson((j['running_task'] as Map).cast()),

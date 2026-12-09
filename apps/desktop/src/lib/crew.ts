@@ -230,6 +230,8 @@ export interface Crewmate {
 	approval_supported?: boolean;
 	/** Tasks that are not the owner's run on this engine, which cannot ask, because the crew policy allows it (warn). Absent otherwise. */
 	unattended_engine?: boolean;
+	/** The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3), so a user-level `atlas mcp` may add the project tools unscoped. Absent until its omp was asked. */
+	engine_mcp_not_exclusive?: boolean;
 	/**
 	 * Current setup conversation step. Present while the crewmate hasn't finished its
 	 * initial setup chat; cleared (absent) once setup completes.

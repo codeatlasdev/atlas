@@ -48,6 +48,7 @@
 	"cmd_hostd_not_running": "Output of `atlas hostd --reconcile`, `--restart` and `atlas update` when no terminal host runs: the app starts a current one on demand.",
 	"cmd_hostd_not_running_desktop": "Error of `atlas term` when no hostd answers and the desktop app is closed. Lowercase: the CLI puts `error:` before it.",
 	"cmd_hostd_not_running_in": "Error of `atlas hostd` (--status, --stop, --upgrade, --mobile-pair, --crew-pause, --crew-login): no daemon answers in the hostd directory {dir}. Lowercase: the CLI puts `error:` before it.",
+	"cmd_hostd_omp_mcp_old": "Reason on the card of a task that is not the owner's, refused because the server's omp is older than --only-mcp. {version}: the omp version found, {minimum}: the first version with the flag, {origin}: schedule, delegation or stranger",
 	"cmd_hostd_pair_no_address": "Error of `atlas hostd --mobile-pair` when the pairing invite carries neither a relay nor a direct address. Lowercase: the CLI puts `error:` before it.",
 	"cmd_hostd_profile_invalid": "Card text when a task waits because the project's .atlas/crew.yaml is invalid; path is the file, error says what is wrong",
 	"cmd_hostd_profile_tool_missing": "Card text when a task waits because a program of the project's toolchain is missing; tool is the program, command the line of the profile it came from",

@@ -27,18 +27,45 @@ pub const CORE_TOOL: &str = "crew.capability.core";
 pub const NO_TEAMS: &str = "crew.capability.no_teams";
 pub const LIMIT: &str = "crew.capability.limit";
 
-fn forbidden() -> Failure {
+pub(crate) fn forbidden_coded() -> Coded {
     Coded::new(
         FORBIDDEN,
         json!({}),
         "only the owner can read or change what crewmates may use",
     )
-    .into()
+}
+
+fn forbidden() -> Failure {
+    forbidden_coded().into()
+}
+
+pub(crate) fn invalid_coded(field: &str, text: impl Into<String>) -> Coded {
+    let text = text.into();
+    Coded::new(INVALID, json!({"field": field}), text)
 }
 
 fn invalid(field: &str, text: impl Into<String>) -> Failure {
-    let text = text.into();
-    Coded::new(INVALID, json!({"field": field, "reason": text}), text).into()
+    invalid_coded(field, text).into()
+}
+
+pub(crate) fn not_found_coded(id: &str) -> Coded {
+    Coded::new(NOT_FOUND, json!({"id": id}), format!("{id} not found"))
+}
+
+pub(crate) fn core_coded(text: &str) -> Coded {
+    Coded::new(CORE_TOOL, json!({}), text)
+}
+
+pub(crate) fn no_teams_coded() -> Coded {
+    Coded::new(
+        NO_TEAMS,
+        json!({}),
+        "this crew server has no teams yet: grant at the crew, a project or a crewmate",
+    )
+}
+
+pub(crate) fn limit_coded(max: usize) -> Coded {
+    Coded::new(LIMIT, json!({"max": max}), format!("at most {max} entries or servers"))
 }
 
 /// A connection of a crewmate's own process never reads or writes the registry.
@@ -63,12 +90,7 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>) -> Result<Scope, Failure> 
             }),
         ("team", Some(id)) => {
             if !teams_supported() {
-                return Err(Coded::new(
-                    NO_TEAMS,
-                    json!({}),
-                    "this crew server has no teams yet: grant at the crew, a project or a crewmate",
-                )
-                .into());
+                return Err(no_teams_coded().into());
             }
             if !valid_id(id) {
                 return Err(invalid("id", "not a team id"));
@@ -77,12 +99,7 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>) -> Result<Scope, Failure> 
         }
         ("crewmate", Some(id)) => {
             if !valid_id(id) || hub.crew.store.load_crewmate(id).is_err() {
-                return Err(Coded::new(
-                    NOT_FOUND,
-                    json!({"id": id}),
-                    format!("crewmate {id} not found"),
-                )
-                .into());
+                return Err(not_found_coded(id).into());
             }
             Ok(Scope::Crewmate(id.to_string()))
         }
@@ -171,11 +188,7 @@ pub(crate) fn list(
     });
     if let Some(id) = crewmate {
         let c = hub.crew.store.load_crewmate(&id).map_err(|_| {
-            Failure::from(Coded::new(
-                NOT_FOUND,
-                json!({"id": id}),
-                format!("crewmate {id} not found"),
-            ))
+            Failure::from(not_found_coded(&id))
         })?;
         out["effective"] = json!(capability::effective(caps, &hub.crew.store, &c));
     }
@@ -224,9 +237,9 @@ pub(crate) fn set(
     let new = old.merged(set, &remove);
     new.check().map_err(|e| {
         if e.contains("core tool") {
-            Failure::from(Coded::new(CORE_TOOL, json!({"error": e}), e))
+            Failure::from(core_coded(&e))
         } else if e.contains("at most") && e.contains("entries") {
-            Failure::from(Coded::new(LIMIT, json!({"error": e}), e))
+            Failure::from(limit_coded(grant::MAX_ENTRIES))
         } else {
             invalid("set", e)
         }
@@ -302,12 +315,7 @@ pub(crate) fn server_set(hub: &Hub, definition: Value, origin: &str) -> Result<V
         _ => None,
     };
     if existing.is_none() && !others.contains(&def.name) && others.len() >= server::MAX_SERVERS {
-        return Err(Coded::new(
-            LIMIT,
-            json!({"max": server::MAX_SERVERS}),
-            format!("at most {} servers", server::MAX_SERVERS),
-        )
-        .into());
+        return Err(limit_coded(server::MAX_SERVERS).into());
     }
     let now = now_s();
     def.created_at = existing.as_ref().map_or(now, |s| s.created_at);
@@ -359,12 +367,7 @@ pub(crate) fn server_delete(hub: &Hub, name: &str, origin: &str) -> Result<Value
         .delete_server(name)
         .map_err(|e| Failure::from(format!("capabilities: {e}")))?;
     if !deleted {
-        return Err(Coded::new(
-            NOT_FOUND,
-            json!({"id": name}),
-            format!("server {name} not found"),
-        )
-        .into());
+        return Err(not_found_coded(name).into());
     }
     hub.crew.audit.record(
         None,

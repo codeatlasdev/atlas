@@ -1383,6 +1383,12 @@ impl From<Failure> for String {
 /// | `crew.group.not_empty` | `id`, `members` (how many) | a group with members is not deleted: move them out first |
 /// | `crew.group.slots_over_server` | `sum` (the groups' `max_agents` added up), `server` (the server's `max_agents`) | the groups' limits add up to more than the server has |
 /// | `crew.group.forbidden` | none | a crewmate's own connection used a group command (to read or to change) |
+/// | `crew.capability.forbidden` | none | a crewmate's own connection (or a phone, for a server or a wider grant) used the registry of MCP servers and grants |
+/// | `crew.capability.not_found` | `id` | a crewmate or a server the command names does not exist |
+/// | `crew.capability.invalid` | `field` | a definition or a grants entry that does not check (the text says why) |
+/// | `crew.capability.core` | none | a grant names a core tool (`approve`, `ask_user`, `my_capabilities`), which cannot be granted or revoked |
+/// | `crew.capability.no_teams` | none | the `team` scope was written on a crew server without teams |
+/// | `crew.capability.limit` | `max` | more grants in a file, or more servers, than hostd keeps |
 /// | `crew.group.project_outside` | `group` (id), `project` (a normalized repository URL) | a member's Git project or GitHub automation is outside the group's `projects`, in `crewmate_update`, `crewmate_triggers_set` or a `crewmate_set_group` into that group |
 ///
 /// A client reads the code only when it knows it (`client::reply_error`), else it has the text. A new code is added
@@ -1414,6 +1420,12 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::groups::FORBIDDEN,
     crate::crew::groups::SLOTS_OVER_SERVER,
     crate::crew::groups::PROJECT_OUTSIDE,
+    crate::crew::handlers::capability::FORBIDDEN,
+    crate::crew::handlers::capability::NOT_FOUND,
+    crate::crew::handlers::capability::INVALID,
+    crate::crew::handlers::capability::CORE_TOOL,
+    crate::crew::handlers::capability::NO_TEAMS,
+    crate::crew::handlers::capability::LIMIT,
 ];
 pub const FS_NOT_FOUND: &str = "fs.not_found";
 pub const FS_IO: &str = "fs.io";
@@ -1683,6 +1695,12 @@ mod tests {
             crate::crew::groups::forbidden(),
             crate::crew::groups::slots_over_server(5, 4),
             crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
+            crate::crew::handlers::capability::forbidden_coded(),
+            crate::crew::handlers::capability::not_found_coded("linear"),
+            crate::crew::handlers::capability::invalid_coded("definition", "name is not a server name"),
+            crate::crew::handlers::capability::core_coded("grant \"x\": ask_user is a core tool"),
+            crate::crew::handlers::capability::no_teams_coded(),
+            crate::crew::handlers::capability::limit_coded(64),
         ];
         let errors: Vec<Value> = samples
             .iter()

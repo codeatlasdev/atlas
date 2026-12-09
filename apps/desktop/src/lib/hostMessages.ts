@@ -190,6 +190,20 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			return m.hostd_wire_group_not_empty();
 		case "crew.group.forbidden":
 			return m.hostd_wire_group_forbidden();
+		case "crew.capability.forbidden":
+			return m.hostd_wire_capability_forbidden();
+		case "crew.capability.not_found":
+			return m.hostd_wire_capability_not_found();
+		case "crew.capability.invalid":
+			return m.hostd_wire_capability_invalid();
+		case "crew.capability.core":
+			return m.hostd_wire_capability_core();
+		case "crew.capability.no_teams":
+			return m.hostd_wire_capability_no_teams();
+		case "crew.capability.limit": {
+			const max = typeof args.max === "number" ? String(args.max) : undefined;
+			return max === undefined ? undefined : m.hostd_wire_capability_limit({ max });
+		}
 		case "crew.group.slots_over_server": {
 			const sum = typeof args.sum === "number" ? String(args.sum) : undefined;
 			const server = typeof args.server === "number" ? String(args.server) : undefined;

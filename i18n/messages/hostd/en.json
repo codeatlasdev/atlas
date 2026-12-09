@@ -4,6 +4,12 @@
 	"hostd_wire_approval_stale": "This approval is for a call that has changed. Look at it again.",
 	"hostd_wire_approval_unsupported_engine": "{engine} has no approval channel, so it always runs without asking. Only Bypass applies to it.",
 	"hostd_wire_busy": "The terminal host is busy right now. Wait a moment and try again.",
+	"hostd_wire_capability_core": "This tool is always available to a crewmate: it is how it reaches you. It cannot be revoked.",
+	"hostd_wire_capability_forbidden": "Only the owner can read or change what crewmates may use.",
+	"hostd_wire_capability_invalid": "That tool server or grant is not valid. Check the fields and try again.",
+	"hostd_wire_capability_limit": "That is more than this crew server keeps: at most {max}. Remove one first.",
+	"hostd_wire_capability_no_teams": "This crew server has no teams yet. Grant at the crew, a repository or a crewmate.",
+	"hostd_wire_capability_not_found": "This crew server has no crewmate or tool server with that id. Reload the list.",
 	"hostd_wire_cli_not_found": [
 		{
 			"declarations": [

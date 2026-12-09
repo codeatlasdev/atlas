@@ -249,6 +249,8 @@ export interface Crewmate {
 	agent: string;
 	/** Legacy two-value form, kept by hostd: `auto` exactly when `mode` is `bypass`. Read `mode`. */
 	approval: "ask" | "auto";
+	/** What it may use on its own (`limits.json`, cap `crew_limits`); `containers` is its own rootless Docker (cap `crew_containers`). */
+	limits?: { memory_max?: number; concurrency?: number; max_queued?: number; containers?: boolean };
 	/** The permission mode. Absent on a crew server whose hostd predates permission modes (read it with `modeOf`). */
 	mode?: PermissionMode;
 	state: CrewmateState;

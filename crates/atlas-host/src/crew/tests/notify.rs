@@ -412,8 +412,9 @@ async fn ten_failures_of_one_trigger_in_a_minute_send_one_message_with_a_count()
         r.sent.lock()
     );
 
-    // The minute that opened with the first failure ends.
-    r.set_clock(NOON + 5 + 61);
+    // The minute that opened with the first failure ends (it opened at whatever the clock read when failure 1 was
+    // reported, between NOON+5 and NOON+50: a clock far past all of them ends it).
+    r.set_clock(NOON + 200);
     notify::sweep(&r.hub);
     assert_eq!(
         r.telegram_has("failed 10 times").await,
@@ -591,6 +592,8 @@ async fn a_push_carries_its_kind_and_nothing_else_for_every_category() {
         !told.iter().any(|m| m.contains("cq")),
         "a quiet report sent a message: {told:?}"
     );
+    // Telegram and push leave independently: the marker's push may still be on its way when its message is here.
+    r.pushed(6).await;
     let pushes = r.pushes.lock().clone();
     // The five, and the marker (a digest, which this policy pushes too); the quiet report added none.
     assert_eq!(pushes.len(), 6, "{pushes:?}");

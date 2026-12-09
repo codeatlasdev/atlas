@@ -1,0 +1,19 @@
+{
+  "id": "task-resumed-1",
+  "pane": "crew:crewmate-working:task-resumed-1",
+  "prompt": "ship the release",
+  "restarts": 1,
+  "resumed": true,
+  "source": "desktop",
+  "spoken": "",
+  "started_at": 1700000005,
+  "state": "queued",
+  "steps": [
+    {
+      "text": "The server restarted; running this task again",
+      "ts": 1700000010
+    }
+  ],
+  "summarized": false,
+  "ts": 1700000000
+}

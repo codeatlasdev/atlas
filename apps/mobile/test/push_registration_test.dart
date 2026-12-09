@@ -163,7 +163,7 @@ void main() {
       );
       final req = await answerNext();
       await done;
-      final file = File('test/fixtures/push_register.json');
+      final file = File('../../testdata/crew/push_register.json');
       final live = const JsonEncoder.withIndent('  ').convert(req['args']);
       if (Platform.environment.containsKey('UPDATE_FIXTURES')) {
         file.writeAsStringSync('$live\n');

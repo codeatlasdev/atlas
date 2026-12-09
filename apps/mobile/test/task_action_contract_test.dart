@@ -10,7 +10,7 @@ void main() {
     late List<dynamic> fixture;
 
     setUpAll(() {
-      final f = File('test/fixtures/task_actions.json');
+      final f = File('../../testdata/crew/task_actions.json');
       fixture = jsonDecode(f.readAsStringSync()) as List;
     });
 

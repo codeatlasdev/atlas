@@ -2,7 +2,7 @@
 import "../../../test/setup.ts";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../test/tauri.ts";
-import fixture from "../__fixtures__/crew-github-app.json" with { type: "json" };
+import fixture from "../../../../../testdata/crew/crew_github_app.json" with { type: "json" };
 
 // The creation flow of a crew server's GitHub App against the real `CrewGithubApp` and the real `hostCall` (so a coded
 // failure is rendered by the real catalog). Only the Tauri boundary is scripted: hostd answers with the payloads a real

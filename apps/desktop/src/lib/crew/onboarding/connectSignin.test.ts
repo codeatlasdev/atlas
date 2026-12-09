@@ -2,8 +2,8 @@
 import "../../../../test/setup.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { tauriMock } from "../../../../test/tauri.ts";
-import keyFixture from "../../__fixtures__/crew-key-lookup.json";
-import errorFixture from "../../__fixtures__/crew-connect-errors.json";
+import keyFixture from "../../../../../../testdata/crew/crew_key_lookup.json";
+import errorFixture from "../../../../../../testdata/crew/crew_connect_errors.json";
 
 // "Add a crew server" signs in with an SSH key (which one is shown, another can be picked) or with the account
 // password, chosen up front (#517). Against the real `Onboarding`, `ConnectStep` and `ConnectActions`; only the Tauri

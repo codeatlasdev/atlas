@@ -60,13 +60,11 @@ const { crew } = await import("./crew.svelte.ts");
 const { until } = await import("../../../test/until.ts");
 
 const server = () => crew.servers.find((h) => h.key === "ssh:new");
-const slim = (state: string) => ({
-	ev: "crewmate_task",
-	crewmate_id: "crewmate-1",
-	rev: 7,
-	slim: true,
-	task: { id: "task-1", state },
-});
+/** The numbered, slim `crewmate_task` push as hostd's serializer writes it, with the task in `state`. */
+const slim = (state: string) => {
+	const e = fixture("crewmate_task_slim_event.json");
+	return { ...e, task: { ...e.task, state } };
+};
 
 beforeAll(async () => {
 	await crew.init();

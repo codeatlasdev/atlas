@@ -120,7 +120,9 @@ fn pin_numbers(v: &mut Value) {
         Value::Object(m) => {
             for (k, x) in m.iter_mut() {
                 match (k.as_str(), &*x) {
-                    ("ts" | "since", Value::Number(_)) => *x = json!(1_700_000_000u64),
+                    ("ts" | "since" | "started_at" | "finished_at", Value::Number(_)) => {
+                        *x = json!(1_700_000_000u64)
+                    }
                     ("rev", Value::Number(_)) => *x = json!(7),
                     ("gen", Value::Number(_)) => *x = json!(1_700_000_000_000u64),
                     ("duration_ms", Value::Number(_)) => *x = json!(1250),

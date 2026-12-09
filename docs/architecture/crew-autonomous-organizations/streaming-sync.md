@@ -43,6 +43,8 @@ Nothing the client holds says "I am current as of X": every refetch is a whole l
 | one phone with a chat open, one 50-step run | 50 pushes + 50 task-list refetches + 50 list refetches = **about 29 MiB** |
 | the same on the desktop with that crewmate selected (`limit: 100`, 100 finished tasks) | **about 58 MiB** |
 
+**Measured in the implementation** (`crew::tests::stream_sync`, one run of 50 tool calls through a real hostd, a crewmate with 60 finished tasks of 30 steps and a 6 KB full reply each, the JSON of every push and every reply a client receives, 53 pushes of the task): a phone as it is today (whole task per push, then `crewmate_tasks` with 50 and `crewmate_list`) **26,227,232 bytes**; a desktop (100 tasks) **32,050,872 bytes**; a client that asked for `crew_sync` (slim push, then `crew_sync` with the open crewmate watched) **210,575 bytes**, 124 and 152 times fewer. The model above (29 MiB) was within 15% of the phone's 25 MiB.
+
 The refetch, not the push, is the cost, and it is made on a link where the phone's data passes the iroh relay and, through the Mac, an ssh tunnel (`crew/relay/mod.rs`, `connect` over `ssh -L`): two hops, each its own 8 MiB queue.
 
 ### What streams today

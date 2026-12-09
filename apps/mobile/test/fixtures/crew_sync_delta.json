@@ -29,14 +29,14 @@
     {
       "crewmate_id": "crewmate-1",
       "task": {
-        "finished_at": 1796846822,
+        "finished_at": 1700000000,
         "id": "task-1",
         "pane": "crew:crewmate-1:task-1",
         "prompt": "go",
         "result": "ok",
         "source": "test",
         "spoken": "ok",
-        "started_at": 1796846822,
+        "started_at": 1700000000,
         "state": "done",
         "summarized": false,
         "ts": 1700000000

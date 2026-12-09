@@ -89,13 +89,14 @@ Map<String, dynamic> _task(String state) => {
   'state': state,
 };
 
-Map<String, dynamic> _slim(String state) => {
-  'ev': 'crewmate_task',
-  'crewmate_id': 'crewmate-1',
-  'rev': 7,
-  'slim': true,
-  'task': {'id': 'task-1', 'state': state},
-};
+/// The numbered, slim `crewmate_task` push as hostd's serializer writes it, with the task in [state].
+Map<String, dynamic> _slim(String state) {
+  final e = fixture('crewmate_task_slim_event.json');
+  return {
+    ...e,
+    'task': {...(e['task'] as Map<String, dynamic>), 'state': state},
+  };
+}
 
 ProviderContainer _container(_Host host) {
   final c = ProviderContainer(

@@ -189,6 +189,13 @@ export const CHECKS: Check[] = [
 		why: "times Vt::feed on eight corpora and fails when a corpus's MB/s-over-calibration ratio falls under docs/perf/terminal-linux-baseline.json by more than its tolerance; run bun scripts/term-parser-gate.ts on x86-64 Linux (--absolute adds the MB/s floors, valid on the machine the baseline names)",
 	},
 	{
+		id: "agui-client",
+		area: "rust",
+		ci: ["rust-linux"],
+		ciRun: "bun run agui:test",
+		why: "runs the official @ag-ui/client (pinned in scripts/agui) against a real hostd endpoint: the run, its interrupt, the answer, a watch and a reconnect; needs bun, run bun run agui:test",
+	},
+	{
 		id: "root-tests",
 		area: "rust",
 		ci: ["rust-linux-root"],

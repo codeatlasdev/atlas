@@ -144,9 +144,7 @@ jobs:
       # watch and a reconnect, end to end (#707). The Rust gate above ran every other test of the crate.
       - name: Official AG-UI client against hostd
         if: ${{ needs.plan.outputs.tested != 'true' }}
-        run: |
-          bun run agui:install
-          cargo test -p atlas-host --lib --locked the_official_ag_ui_client -- --ignored
+        run: bun run agui:test
 
   # The Linux app, opened: the debug build with the frontend bundled runs on a private headless sway (Mesa
   # llvmpipe, no GPU) and fails on a crash, a window that never maps, a blank page or an error in the app's log

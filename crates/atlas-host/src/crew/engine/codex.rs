@@ -285,6 +285,16 @@ fn unwrap_shell(line: &str) -> &str {
     }
 }
 
+/// The text of a finished `agent_message` item of a codex event line.
+fn agent_message(line: &str) -> Option<String> {
+    if !line.contains("agent_message") {
+        return None;
+    }
+    let ev = serde_json::from_str::<Value>(line).ok()?;
+    (ev["type"] == "item.completed" && ev["item"]["type"] == "agent_message")
+        .then(|| ev["item"]["text"].as_str().map(str::to_string))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::unwrap_shell;
@@ -301,14 +311,4 @@ mod tests {
         );
         assert_eq!(unwrap_shell("python -lc 'x'"), "python -lc 'x'");
     }
-}
-
-/// The text of a finished `agent_message` item of a codex event line.
-fn agent_message(line: &str) -> Option<String> {
-    if !line.contains("agent_message") {
-        return None;
-    }
-    let ev = serde_json::from_str::<Value>(line).ok()?;
-    (ev["type"] == "item.completed" && ev["item"]["type"] == "agent_message")
-        .then(|| ev["item"]["text"].as_str().map(str::to_string))?
 }

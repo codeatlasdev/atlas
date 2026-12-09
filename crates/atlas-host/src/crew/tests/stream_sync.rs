@@ -696,8 +696,7 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"all fift
     let first = synced.call("crew_sync", json!({})).await.unwrap();
     let mut cursor = first["cursor"].as_str().unwrap().to_string();
 
-    let (mut phone_ev, mut desktop_ev, mut synced_ev) =
-        (phone.events(), desktop.events(), synced.events());
+    let (phone_ev, desktop_ev, mut synced_ev) = (phone.events(), desktop.events(), synced.events());
     let v = client
         .call(
             "crewmate_task",

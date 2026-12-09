@@ -107,6 +107,7 @@ impl SyncLog {
     }
 
     /// The cursor of now.
+    #[cfg(test)]
     pub(crate) fn cursor(&self) -> String {
         self.cursor_at(self.inner.lock().rev)
     }

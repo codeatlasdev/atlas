@@ -75,9 +75,32 @@ impl Last {
         changed
     }
 
-    #[cfg(unix)]
+    /// Whether anything is kept for `id` (a test of delete).
+    #[cfg(test)]
+    pub(crate) fn knows(&self, id: &str) -> bool {
+        self.applied.lock().contains_key(id)
+            || self.failing.lock().contains_key(id)
+            || self.locks.lock().contains_key(id)
+    }
+
     fn lock_of(&self, id: &str) -> std::sync::Arc<Mutex<()>> {
         self.locks.lock().entry(id.to_string()).or_default().clone()
+    }
+
+    /// Run `f` while no apply of `id` is running or can start: what the delete of a crewmate does, so an apply that read the
+    /// crewmate before the delete cannot write for it after (blocking: from async code it parks one worker).
+    pub(crate) fn exclusive<R>(&self, id: &str, f: impl FnOnce() -> R) -> R {
+        let run = || {
+            let lock = self.lock_of(id);
+            let _held = lock.lock();
+            f()
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+                tokio::task::block_in_place(run)
+            }
+            _ => run(),
+        }
     }
 
     pub(crate) fn forget(&self, id: &str) {
@@ -86,6 +109,13 @@ impl Last {
         self.failing.lock().remove(id);
     }
 }
+
+/// Test seam: runs inside an apply once it holds its crewmate's lock and has read the crewmate, before it asks the service
+/// (a delete that lands here is the race the lock closes).
+#[cfg(test)]
+pub(crate) static TEST_BEFORE_APPLY: crate::crew::test_scope::PerRuntime<
+    std::sync::Arc<dyn Fn() + Send + Sync>,
+> = crate::crew::test_scope::PerRuntime::new();
 
 /// A crewmate that something starts by itself: an enabled trigger of any kind. Its tasks have nobody at the keyboard,
 /// so SSH is denied unless the owner says otherwise.
@@ -156,13 +186,30 @@ pub(crate) fn sync_at(
         let Some((setup, iso)) = hub.crew.store.isolation().zip(hub.crew.store.isolated(id)) else {
             return Ok(None);
         };
+        // From here to the end of the record, nothing else touches this crewmate's egress, and the delete of the crewmate waits
+        // for it (`exclusive`): what is applied is for a crewmate that exists, and a delete never lands between the apply and
+        // its record (which would bring back the Linux user and the folder of a crewmate that is gone).
+        // A crewmate that is gone has nothing to apply: not an error (the tick must not keep retrying for it), and nothing is
+        // kept for it (not even its lock).
+        let gone = || hub.crew.store.is_deleted(id) || !hub.crew.store.crewmate_dir(id).is_dir();
+        if gone() {
+            return Ok(None);
+        }
+        let serialized = hub.crew.egress.lock_of(id);
+        let _one_at_a_time = serialized.lock();
+        if gone() {
+            hub.crew.egress.forget(id);
+            return Ok(None);
+        }
         let crewmate = hub
             .crew
             .store
             .load_crewmate(id)
             .map_err(|e| format!("cannot read crewmate {id}: {e}"))?;
-        let serialized = hub.crew.egress.lock_of(id);
-        let _one_at_a_time = serialized.lock();
+        #[cfg(test)]
+        if let Some(hook) = TEST_BEFORE_APPLY.get() {
+            hook();
+        }
         let spec = spec_for(hub, &crewmate, unattended);
         let prov = ProvClient::at(&setup.provision_socket);
         let applied = match prov.set_egress(&iso.user, &spec) {
@@ -260,15 +307,34 @@ fn write_applied(
     id: &str,
     applied: &Applied,
 ) -> std::io::Result<()> {
-    let path = store.crewmate_dir(id).join(APPLIED_FILE);
     let data = serde_json::to_vec(applied).map_err(std::io::Error::other)?;
-    // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
-    let written = atlas_core::fs::write_atomic(&path, &data, atlas_core::fs::Mode::OwnerOnly);
-    if written.is_err() {
-        // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
-        let _ = std::fs::remove_file(&path);
-    }
-    written
+    // Only into the folder of a crewmate that exists, under the lock a delete holds while it removes it: this never makes
+    // `crew/<id>/` (`write_atomic` creates the parent of what it writes, and a folder made for a deleted crewmate is one
+    // nothing removes).
+    store
+        .with_live_dir(id, |dir| {
+            if !dir.is_dir() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("crewmate {id} is gone"),
+                ));
+            }
+            let path = dir.join(APPLIED_FILE);
+            // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
+            let written =
+                atlas_core::fs::write_atomic(&path, &data, atlas_core::fs::Mode::OwnerOnly);
+            if written.is_err() {
+                // tree-access: hostd's own crewmate directory (the crew store), never a crewmate's tree
+                let _ = std::fs::remove_file(&path);
+            }
+            written
+        })
+        .unwrap_or_else(|| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("crewmate {id} was deleted"),
+            ))
+        })
 }
 
 /// What was last applied for `id`, or `None` (nothing was, or the record cannot be read).

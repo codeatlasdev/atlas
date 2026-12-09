@@ -353,6 +353,10 @@ pub(crate) async fn handle_with(
     // folder (the scratch dir goes away with this call), never as attachments.
     let mut kept: std::collections::BTreeMap<PathBuf, String> = Default::default();
     if !captured.doms.is_empty() || !captured.findings.is_empty() {
+        // Never makes `crew/<id>/` itself: a crewmate deleted while its capture ran has no folder to put them in.
+        if !store.crewmate_dir(crewmate_id).is_dir() {
+            return Err(format!("capture: crewmate {crewmate_id} is gone"));
+        }
         // tree-access: hostd-owned (the crew store, scratch or runtime), never a crewmate's tree
         std::fs::create_dir_all(&dom_dir)
             .map_err(|e| format!("capture: cannot make {}: {e}", dom_dir.display()))?;

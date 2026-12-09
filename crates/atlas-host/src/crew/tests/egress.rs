@@ -542,3 +542,95 @@ async fn the_egress_tick_takes_back_a_proxy_port_whose_holder_is_gone() {
     assert_eq!(pool.slots_bound(), 1, "the tick did not take the port back");
     TEST_POOL.set(None);
 }
+
+// Before: `write_applied` made `crew/<id>/` again (it creates the parent of what it writes), and a sync that was in flight
+// when the crewmate was deleted wrote after the delete removed the folder. The deleted crewmate came back as a folder with one
+// file in it: `atlas crew uninstall` counted it ("3 crewmates" with two listed by the export) and nothing ever removed it.
+// An apply must also never bring the crewmate's Linux user back (`provision` is for a crewmate that exists).
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_crewmate_while_its_egress_is_being_applied_leaves_no_folder_no_state_and_no_user()
+ {
+    let w = world().await;
+    w.set(json!([]), Some(json!({"deny_hosts": ["203.0.113.9"]})))
+        .await
+        .unwrap();
+    let hub = hub_of(&w.hostd).await;
+    let dir = hub.crew.store.crewmate_dir(&w.id);
+    assert!(
+        dir.join("egress-applied.json").exists(),
+        "control: the apply wrote its record"
+    );
+    // A refresh is inside the service (held at a barrier) when the delete comes.
+    let made_users = |w: &World| {
+        w.rig
+            .prov_log
+            .lock()
+            .iter()
+            .filter(|l| l.starts_with("useradd") && l.ends_with(&w.user))
+            .count()
+    };
+    let users_before = made_users(&w);
+    let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let (arrived_tx, release_rx) = (
+        parking_lot::Mutex::new(Some(arrived_tx)),
+        parking_lot::Mutex::new(release_rx),
+    );
+    crate::crew::egress::TEST_BEFORE_APPLY.set(Some(std::sync::Arc::new(move || {
+        if let Some(tx) = arrived_tx.lock().take() {
+            let _ = tx.send(());
+            let _ = release_rx.lock().recv();
+        }
+    })));
+    let (h, id) = (hub.clone(), w.id.clone());
+    let sync = tokio::task::spawn_blocking(move || {
+        crate::crew::egress::sync_at(&h, &id, "refresh", false, Instant::now())
+    });
+    tokio::task::spawn_blocking(move || arrived_rx.recv().unwrap())
+        .await
+        .unwrap();
+    let (client, id) = (w.client.clone(), w.id.clone());
+    let delete =
+        tokio::spawn(async move { client.call("crewmate_delete", json!({"id": id})).await });
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    release_tx.send(()).unwrap();
+    let _ = sync.await.unwrap();
+    delete.await.unwrap().unwrap();
+    crate::crew::egress::TEST_BEFORE_APPLY.set(None);
+    assert!(
+        !dir.exists(),
+        "the deleted crewmate's folder is back: {:?}",
+        std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>())
+    );
+    // Later ticks and applies find nothing to do for it and make nothing.
+    let h = hub.clone();
+    tokio::task::spawn_blocking(move || tick(&h, Instant::now() + REFRESH_EVERY * 2))
+        .await
+        .unwrap();
+    assert!(
+        !dir.exists(),
+        "a tick made the folder again: {:?}",
+        std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>())
+    );
+    let h = hub.clone();
+    let id = w.id.clone();
+    let again = tokio::task::spawn_blocking(move || {
+        crate::crew::egress::sync_at(&h, &id, "policy", false, Instant::now())
+    })
+    .await
+    .unwrap();
+    assert!(
+        matches!(again, Ok(None)),
+        "an apply for a deleted crewmate: {again:?}"
+    );
+    assert!(!dir.exists(), "a tick or an apply made the folder again");
+    assert_eq!(
+        made_users(&w),
+        users_before,
+        "the Linux user of a deleted crewmate was created again"
+    );
+    assert!(
+        !hub.crew.egress.knows(&w.id),
+        "hostd still keeps egress state for it"
+    );
+}

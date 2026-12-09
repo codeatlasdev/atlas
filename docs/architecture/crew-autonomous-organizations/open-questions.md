@@ -48,6 +48,16 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q20 | Should a crewmate thread accept client-sent history (AG-UI's model), or only the newest message? | Only the newest message; hostd owns the session. | R10 |
 | Q21 | Should the desktop crew tests keep reading `apps/mobile/test/fixtures`, or should fixtures move to a shared `testdata/` folder? | Move to `testdata/crew/` so every client reads one place. | B6 |
 
+## Dry runs and evals
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q60 | Where does a dry run execute: in a scratch hostd built on a read-only snapshot of the live configuration, or in the live hostd with a "do not touch" flag on the task? | Scratch. The live hostd's runner has a dozen side effects (checkout, GitHub reporter, notification, gate, summariser) that a flag would have to guard one by one; a scratch hub has none of them to guard, and a test proves the live directory, `PATH` and the network are untouched ([dry-run-evals.md](dry-run-evals.md)). | R11 |
+| Q61 | When a replayed call is `hold` or `deny` under the policy being tried, does the replay stop there, or continue? | Continue, and mark every later step `after_stop` and count it apart: a recorded transcript cannot branch, and the later steps still show which calls the rules would have caught. The report says "decisions, not outcomes". | R11 |
+| Q62 | Who records transcripts, and may they be committed? | Opt-in per crewmate (`recording.json`, off by default), scrubbed of secret values, 0600 in the crewmate directory, capped and never uploaded. Only a maintainer's own task on a public repository may be committed as a fixture, reviewed like code. A real codex recording (#946) is the first. | R11 |
+| Q63 | How are scenarios scored, and what does the scheduled run do on a failure? | Per RFC bullet: `pass`, `fail`, or `pending(R<n>)`, with a committed baseline as a ratchet (a regression fails; an improvement asks for the baseline to be updated). The scheduled run keeps one labelled issue, edited in place and closed when green. A live eval with a real engine and an API key is a separate, later item and never in the schedule: this one costs nothing. | R11 |
+| Q64 | May a crewmate on a live server be saved with a dry-run engine (a demo or onboarding mode, "try Crew without a key")? | No in v1: it would run under the unattended rules (`engine::can_ask` is false for it) and show nothing of a claude or omp crewmate's decisions, and a rolled-back hostd would fail it on an unknown engine kind. The dry-run engine belongs to the scratch hub. Revisit when onboarding asks for a demo. | R11 |
+
 ## Questions the audits could not answer from code
 
 These need a run on a real crew server and are part of E1's checklist:

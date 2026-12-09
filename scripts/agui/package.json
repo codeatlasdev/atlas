@@ -1,0 +1,12 @@
+{
+  "name": "atlas-agui-scripts",
+  "description": "Dependencies of scripts/agui: the official AG-UI client and a JSON Schema validator, used only to test what hostd emits; not a workspace member",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@ag-ui/client": "1.0.5",
+    "@ag-ui/core": "1.0.5",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
+  }
+}

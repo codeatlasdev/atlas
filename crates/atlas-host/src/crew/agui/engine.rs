@@ -367,6 +367,7 @@ async fn post(
     let mut resp = sent;
     let mut dec = Decoder::default();
     let mut stream = Stream::new();
+    stream.known = input.messages.iter().map(|m| m.id().to_string()).collect();
     let idle = Duration::from_secs(cfg.idle_secs);
     let mut reported = Reported::default();
     loop {
@@ -582,7 +583,11 @@ fn history_of(s: &Stream, run_id: &str) -> Vec<Message> {
         },
     };
     let mut any_assistant = false;
-    for m in s.messages.iter().filter(|m| m.subagent_run_id.is_none()) {
+    for m in s
+        .messages
+        .iter()
+        .filter(|m| m.subagent_run_id.is_none() && !s.known.contains(&m.id))
+    {
         match (m.role.as_str(), &m.content) {
             ("assistant", Content::Text(t)) => {
                 any_assistant = true;
@@ -685,10 +690,23 @@ fn open_of(i: &Interrupt) -> Open {
             .message
             .clone()
             .filter(|m| !m.trim().is_empty())
-            .unwrap_or_else(|| i.reason.clone()),
+            .unwrap_or_else(|| describe(i)),
         options,
         schema,
         answer: None,
+    }
+}
+
+/// What an interrupt with no message says: its reason, and the tool it is about when an adapter names one in its
+/// metadata (`{"mastra": {"toolName": ...}}`).
+fn describe(i: &Interrupt) -> String {
+    let tool = i.metadata.as_ref().and_then(|m| {
+        m.values()
+            .find_map(|v| v.get("toolName").and_then(Value::as_str))
+    });
+    match tool {
+        Some(t) => format!("{} ({t})", i.reason),
+        None => i.reason.clone(),
     }
 }
 

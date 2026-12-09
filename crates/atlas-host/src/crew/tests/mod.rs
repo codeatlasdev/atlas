@@ -21,6 +21,7 @@
 //! | `engine_login`| `crew_engine_login` / `crew_engine_status`: sign an engine in from a phone, expired sign-ins |
 //! | `agui_inbound` | the `agui` engine (R9, #706) against a real hostd and an HTTP producer: a remote AG-UI agent as a crewmate, interrupts as cards and `resume`, the tools hostd runs after `decide`, the lifecycle rules, the credential, the unattended opt-in |
 //! | `agui_outbound` | the outbound AG-UI endpoint (R10, #707) through a real hostd: its own listener, tokens, scopes, the stream of a run as a verified AG-UI run, interrupts and `resume`, redaction, watch and `Last-Event-ID`, limits |
+//! | `agui_real_agents` | a real LangGraph (`ag-ui-langgraph`) and a real Mastra (`@ag-ui/mastra`) agent as crewmates, ignored by default: the interrupt, the card, the resume, and LangGraph's legacy interrupt failing by name |
 //! | `actions`     | `ATLAS_ACTION` parsing, `waiting_action`, GitHub login                   |
 //! | `answers`     | a card takes one answer: choose, ask_user, a terminal run; the task is running after it |
 //! | `approvals`   | approval prompts of a crewmate's pane                                    |
@@ -91,6 +92,8 @@ mod actions;
 mod agui_inbound;
 #[cfg(unix)]
 mod agui_outbound;
+#[cfg(unix)]
+mod agui_real_agents;
 #[cfg(unix)]
 mod answers;
 #[cfg(unix)]

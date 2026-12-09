@@ -55,6 +55,8 @@ export const AREAS: Record<string, string[]> = {
 	// The repo's own scripts, release helpers and everything their tests read.
 	scripts: [
 		"scripts/**",
+		"crates/atlas-host/data/agui/**", // scripts/agui validates hostd's AG-UI streams against the pinned schema
+		"testdata/agui/**",
 		".claude/**", // agent guard wiring, read by scripts/agent-guard*.test.ts; .claude/skills is checked by agents-md.test.ts
 		"AGENTS.md", // scripts/agents-md.test.ts bounds it and checks the skills and paths it names
 		".agents/**",

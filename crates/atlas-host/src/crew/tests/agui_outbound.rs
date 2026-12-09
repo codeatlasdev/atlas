@@ -677,3 +677,40 @@ async fn a_phone_reads_and_revokes_but_never_mints_or_aims_the_endpoint() {
     assert_eq!(required_scope(&c), Ok(Scope::Read));
     let _ = Path::new("");
 }
+
+// The official TS client against the real endpoint: the acceptance of #707. Needs bun and the pinned client
+// (`bun run agui:install`); the Rust (Linux) job of CI installs both and runs it with `--ignored`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs bun and `bun run agui:install`: CI's Rust (Linux) job runs it with --ignored"]
+async fn the_official_ag_ui_client_runs_a_crewmate_end_to_end() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(
+        root.join("scripts/agui/node_modules/@ag-ui/client").exists(),
+        "run `bun run agui:install` first"
+    );
+    let rig = Rig::new().await;
+    let (_, secret) = rig.token(&["act"], &[&rig.id], true).await;
+    let out = tokio::process::Command::new("bun")
+        .arg(root.join("scripts/agui/client.ts"))
+        .arg(format!("http://{}{}", rig.addr, rig.path()))
+        .arg(&secret)
+        .arg("send it")
+        .arg("B")
+        .output()
+        .await
+        .expect("bun runs");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let seen: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)));
+    for k in ["first", "second", "watch", "reconnect"] {
+        assert!(seen[k].get("error").is_none(), "{k}: {}", seen[k]);
+    }
+    assert_eq!(seen["first"]["outcome"]["type"], "interrupt", "{seen}");
+    let task = seen["first"]["runIds"][0].as_str().unwrap().to_string();
+    assert_ne!(task, "client-minted", "hostd mints the run id");
+    assert_eq!(seen["second"]["runIds"][0], format!("{task}.2"));
+    assert!(seen["second"]["text"].as_str().unwrap().contains("Sent it."), "{seen}");
+    assert_eq!(seen["second"]["outcome"]["type"], "success");
+    assert_eq!(seen["watch"]["types"][0], "RUN_STARTED");
+    assert_eq!(seen["reconnect"]["types"][0], "RUN_STARTED");
+    rig.finish().await;
+}

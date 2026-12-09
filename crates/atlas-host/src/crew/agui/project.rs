@@ -679,4 +679,114 @@ mod tests {
         assert_eq!(u[0].input_tokens, Some(16));
         assert_eq!(u[0].output_tokens, None, "absent is not zero");
     }
+
+    /// Golden streams (`testdata/agui/streams`): what the projection emits for the scenarios that matter, written by the
+    /// real code (`UPDATE_FIXTURES=1`) and read by `scripts/agui/validate.test.ts`, which validates each against the
+    /// pinned schema and feeds it to the official `@ag-ui/client`.
+    fn golden(name: &str, events: &[Event]) {
+        let v = serde_json::to_value(events).unwrap();
+        let rendered = serde_json::to_string_pretty(&v).unwrap() + "\n";
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/agui/streams")
+            .join(format!("{name}.json"));
+        if std::env::var_os("UPDATE_FIXTURES").is_some() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &rendered).unwrap();
+        }
+        let stored = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+            panic!("{name} is missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::agui::project")
+        });
+        assert_eq!(stored, rendered, "{name}: the projection changed; regenerate with UPDATE_FIXTURES=1");
+    }
+
+    #[test]
+    fn the_golden_streams_are_what_the_projection_emits() {
+        let usage = Settled {
+            usage: Some(UsageRecord {
+                model: Some("claude-x".into()),
+                input_tokens: Some(100),
+                output_tokens: Some(30),
+                cache_read: Some(20),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let running = json!({"type": "phase", "phase": "running"});
+        let done = [
+            running.clone(),
+            json!({"type": "tool_started", "call_id": "c1", "tool": "Bash", "summary": "cargo test -p atlas-host"}),
+            json!({"type": "tool_ended", "call_id": "c1", "tool": "Bash", "ok": true, "duration_ms": 1200}),
+            json!({"type": "text", "text": "All green."}),
+            json!({"type": "phase", "phase": "done"}),
+        ];
+        golden("done", &project(&done, usage));
+        golden(
+            "failed",
+            &project(
+                &[running.clone(), json!({"type": "phase", "phase": "failed"})],
+                Settled {
+                    error: Some("agent exited 1".into()),
+                    error_code: Some("crew.budget.stopped".into()),
+                    ..Default::default()
+                },
+            ),
+        );
+        golden(
+            "cancelled",
+            &project(
+                &[
+                    running.clone(),
+                    json!({"type": "tool_started", "call_id": "c2", "tool": "Read", "summary": "src/lib.rs"}),
+                    json!({"type": "phase", "phase": "cancelled"}),
+                ],
+                Settled::default(),
+            ),
+        );
+        golden(
+            "held_call",
+            &project(
+                &[
+                    running.clone(),
+                    json!({"type": "approval_held", "req": "r1", "tool": "Bash", "expires_at": 1}),
+                    json!({"type": "phase", "phase": "waiting", "on": "call"}),
+                    json!({"type": "approval_resolved", "req": "r1", "decision": "allow", "source": "person"}),
+                    json!({"type": "phase", "phase": "done"}),
+                ],
+                Settled::default(),
+            ),
+        );
+        let parked = |card: Card| {
+            let ev = [
+                running.clone(),
+                json!({"type": "text", "text": "I need an answer."}),
+                json!({"type": "phase", "phase": "waiting", "on": "card"}),
+                json!({"type": "phase", "phase": "running"}),
+                json!({"type": "text", "text": "Thanks."}),
+                json!({"type": "phase", "phase": "done"}),
+            ];
+            let mut p = Projector::new("c1", "t1");
+            let mut all = vec![];
+            for (i, e) in ev.iter().enumerate() {
+                let settled = if i == 2 {
+                    Settled {
+                        card: Some(card.clone()),
+                        ..Default::default()
+                    }
+                } else {
+                    Settled::default()
+                };
+                all.extend(p.push(i as u64 + 1, e, &Fixed(settled)));
+            }
+            all
+        };
+        golden(
+            "choose",
+            &parked(Card::Choose {
+                question: "Which format?".into(),
+                options: vec!["DANFE".into(), "Pix".into()],
+            }),
+        );
+        golden("input", &parked(Card::Input { label: "What is the invoice number?".into() }));
+        golden("owner_action", &parked(Card::Owner));
+    }
 }

@@ -137,6 +137,9 @@ pub(crate) struct Stream {
     /// A `CUSTOM` event named `on_interrupt` was seen: LangGraph's adapter reports an interrupt that way unless it
     /// emits the structured outcome.
     pub legacy_interrupt: bool,
+    /// Ids of messages the consumer already holds (the history it sent). A `MESSAGES_SNAPSHOT` restates them; they are
+    /// not what this run said.
+    pub known: HashSet<String>,
 }
 
 impl Default for Stream {
@@ -165,6 +168,7 @@ impl Stream {
             runs: vec![],
             warnings: vec![],
             legacy_interrupt: false,
+            known: HashSet::new(),
         }
     }
 
@@ -996,7 +1000,7 @@ impl Stream {
     pub(crate) fn assistant_text(&self) -> String {
         self.messages
             .iter()
-            .filter(|m| m.role == "assistant" && m.subagent_run_id.is_none())
+            .filter(|m| m.role == "assistant" && m.subagent_run_id.is_none() && !self.known.contains(&m.id))
             .filter_map(|m| match &m.content {
                 Content::Text(t) if !t.trim().is_empty() => Some(t.trim().to_string()),
                 _ => None,

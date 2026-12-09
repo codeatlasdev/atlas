@@ -21,6 +21,7 @@ String attentionTitle(AppLocalizations l, AttentionEntry e) => switch (e.kind) {
     'dropped' => l.mobile_crew_run_attention_card_dropped,
     'prove_ui' => l.mobile_crew_run_attention_card_prove_ui,
     'uncertain_call' => l.mobile_crew_run_attention_card_uncertain_call,
+    'delegation' => l.mobile_crew_run_attention_card_delegation,
     'unattended_engine' => l.mobile_crew_run_attention_card_unattended_engine,
     _ => l.mobile_crew_run_needs_you,
   },
@@ -38,6 +39,8 @@ String? answerMeaning(AppLocalizations l, AttentionEntry e) {
   }
   if (a.input == 'secret') return l.mobile_crew_run_answer_secret;
   if (a.values.contains('raise')) return l.mobile_crew_run_answer_raise_stop;
+  if (a.values.contains('allow'))
+    return l.mobile_crew_run_answer_allow_deny_task;
   if (a.values.contains('override')) {
     return l.mobile_crew_run_answer_retry_override;
   }

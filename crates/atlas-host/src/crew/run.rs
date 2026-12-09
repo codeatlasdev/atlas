@@ -1,7 +1,8 @@
 //! A task's `run.waiting_on` while a hook route holds it (`store::Run`): a tool call held for a person
 //! (`approval::decide`) or a question the agent asked (`ask_user`). One value does both ends: it records the wait
 //! when it is made and clears it when it is dropped, however the wait ended (an answer, a timeout, a cancel, the
-//! request going away), so no path can leave a task waiting on something that is over.
+//! request going away), so no path can leave a task waiting on something that is over. (A wait for a delegated task
+//! is not one of these: `delegation` records it, the runner ends it.)
 
 use super::pane;
 use super::store::{WaitKind, WaitingOn};
@@ -15,10 +16,14 @@ pub(crate) struct Held<'a> {
 }
 
 impl<'a> Held<'a> {
-    /// Record that `task_id` waits on `wait`. A task that has no record (a pane of no stored task) records nothing.
+    /// Record that `task_id` waits on `wait`. A task that has no record (a pane of no stored task) records nothing. A task
+    /// that waits for a task it delegated keeps saying so (`crew::delegation`): that wait is hostd's own record of a
+    /// task that exists, not the agent process's, and the runner reads it when the turn ends.
     pub(crate) fn new(hub: &'a Hub, crewmate_id: &str, task_id: &str, wait: WaitingOn) -> Self {
         write(hub, crewmate_id, task_id, |t| {
-            t.run.waiting_on = Some(wait.clone());
+            if !matches!(&t.run.waiting_on, Some(w) if w.kind == WaitKind::Child) {
+                t.run.waiting_on = Some(wait.clone());
+            }
         });
         Self {
             hub,

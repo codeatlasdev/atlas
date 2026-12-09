@@ -41,6 +41,15 @@ impl DayState {
             .map(|m| m.saturating_add(self.file.extra.tasks))
     }
 
+    /// What the day still allows of tokens and cost, with the raises of the day; `None` for a limit that is not set.
+    pub(super) fn remaining(&self, limits: &Limits) -> (Option<u64>, Option<f64>) {
+        (
+            self.allowed_tokens(limits)
+                .map(|m| m.saturating_sub(self.tokens)),
+            self.allowed_usd(limits).map(|m| (m - self.usd).max(0.0)),
+        )
+    }
+
     fn stop(&self, limit: Limit, used: f64, max: f64) -> Stop {
         Stop {
             limit,
@@ -143,6 +152,8 @@ impl DayState {
 pub(crate) struct Ledger {
     days: Mutex<HashMap<String, DayState>>,
     walls: Mutex<HashMap<String, Wall>>,
+    /// What each delegated task spent so far, by task id: tokens and US dollars (its carve is checked against it).
+    spent: Mutex<HashMap<String, (u64, f64)>>,
 }
 
 /// The run time of one task: what its finished runs added up to, and the limit that stopped it.
@@ -260,6 +271,49 @@ impl Ledger {
     pub(crate) fn take_wall_stop(&self, task_id: &str) -> Option<u32> {
         self.walls.lock().remove(task_id).and_then(|w| w.stopped)
     }
+
+    /// `usage` was spent by a task this crewmate delegated: it is charged to this crewmate's day as well as the day of
+    /// the crewmate that ran it, and kept in `budget-day.json` (it is in no usage file of this crewmate's). The first limit
+    /// it uses up, if one.
+    pub(super) fn charge(
+        &self,
+        hub: &Hub,
+        crewmate_id: &str,
+        limits: &Limits,
+        now: u64,
+        usage: &UsageRecord,
+    ) -> Option<Stop> {
+        // Held or rebuilt either way: the charge must survive a restart even when no limit reads it today.
+        self.with(hub, crewmate_id, limits, now, |d| {
+            let before = d.first_stop(limits, None).map(|s| s.limit);
+            let (tokens, usd) = (tokens_of(usage), usage.cost_usd.unwrap_or(0.0));
+            d.tokens = d.tokens.saturating_add(tokens);
+            d.usd += usd;
+            d.file.charged.tokens = d.file.charged.tokens.saturating_add(tokens);
+            d.file.charged.usd += usd;
+            d.save(hub, crewmate_id);
+            d.first_stop(limits, None)
+                .filter(|s| Some(s.limit) != before)
+        })
+    }
+
+    /// `task` (a delegated one) spent `tokens` and `usd` more.
+    pub(super) fn add_spent(&self, task_id: &str, tokens: u64, usd: f64) {
+        let mut spent = self.spent.lock();
+        let s = spent.entry(task_id.to_string()).or_default();
+        s.0 = s.0.saturating_add(tokens);
+        s.1 += usd;
+    }
+
+    /// What `task` spent so far, in tokens and US dollars (kept while it lives: nothing of it is kept after).
+    pub(super) fn task_spent(&self, task_id: &str) -> (u64, f64) {
+        self.spent.lock().get(task_id).copied().unwrap_or_default()
+    }
+
+    /// `task` is over.
+    pub(crate) fn forget_spent(&self, task_id: &str) {
+        self.spent.lock().remove(task_id);
+    }
 }
 
 /// The tokens one turn counts: what the engine reports as input and as output.
@@ -296,10 +350,11 @@ fn rebuild(hub: &Hub, crewmate_id: &str, day: Day) -> DayState {
             day: day.key.clone(),
             ..Default::default()
         });
+    // What its delegated tasks spent is on this day too (their usage is in their own crewmate's files).
     DayState {
         day,
-        tokens,
-        usd,
+        tokens: tokens.saturating_add(file.charged.tokens),
+        usd: usd + file.charged.usd,
         started,
         file,
     }

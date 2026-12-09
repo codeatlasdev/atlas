@@ -146,7 +146,7 @@ impl<'a> Feed<'a> {
             tool,
             input,
             work_dir: Some(&self.work),
-            no_auto: task.as_ref().is_some_and(|t| t.no_auto),
+            no_auto: task.as_ref().is_some_and(|t| t.untrusted()),
         };
         let reading = classify::commands(&call);
         let mut kind = classify::classify_reading(&call, &reading, None);

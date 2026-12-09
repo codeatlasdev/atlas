@@ -38,6 +38,8 @@ export function attentionTitle(e: AttentionEntry): string {
 					return m.crew_run_attention_card_prove_ui();
 				case "uncertain_call":
 					return m.crew_run_attention_card_uncertain_call();
+				case "delegation":
+					return m.crew_run_attention_card_delegation();
 				case "unattended_engine":
 					return m.crew_run_attention_card_unattended_engine();
 			}
@@ -54,6 +56,7 @@ export function answerMeaning(e: AttentionEntry): string | undefined {
 	if (via === "crew_github_connect_resume") return m.crew_run_answer_connect();
 	if (input === "secret") return m.crew_run_answer_secret();
 	if (has("raise")) return m.crew_run_answer_raise_stop();
+	if (has("allow") && via === "crewmate_action_answer") return m.crew_run_answer_allow_deny_task();
 	if (has("override")) return m.crew_run_answer_retry_override();
 	if (has("happened")) return m.crew_run_answer_happened();
 	if (has("dismiss")) return m.crew_run_answer_dismiss();

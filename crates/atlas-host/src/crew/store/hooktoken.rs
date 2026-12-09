@@ -76,6 +76,7 @@ mod tests {
             short_replies: None,
             spoken_replies: false,
             created_at: 0,
+            name_changed_at: None,
         }
     }
 

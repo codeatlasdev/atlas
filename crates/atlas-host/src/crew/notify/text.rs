@@ -142,6 +142,39 @@ fn parked(lang: &'static str, r: &Report, action: &TaskAction) -> Option<String>
         ),
         // Told as a budget report (`Report::budget`), once a day, not as a card.
         TaskAction::Budget { .. } => return None,
+        TaskAction::Delegation {
+            from_name,
+            objective,
+            context,
+            context_chars,
+            paths,
+            ..
+        } => {
+            let mut told = t_in!(
+                lang,
+                "crew_telegram_parked_delegation",
+                name = name,
+                from = crate::crew::delegation::text::clean_name(from_name),
+                objective = objective.as_str()
+            );
+            // What the recipient will read besides the objective: how much, and where it starts.
+            if *context_chars > 0 || !paths.is_empty() {
+                let start: String = context
+                    .chars()
+                    .map(|c| if c.is_control() { ' ' } else { c })
+                    .take(300)
+                    .collect();
+                told.push('\n');
+                told.push_str(&t_in!(
+                    lang,
+                    "crew_telegram_parked_delegation_detail",
+                    chars = context_chars.to_string(),
+                    context = start.as_str(),
+                    paths = paths.len().to_string()
+                ));
+            }
+            told
+        }
         TaskAction::UncertainCall { calls, .. } => t_in!(
             lang,
             "crew_telegram_parked_uncertain",

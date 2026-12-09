@@ -104,6 +104,8 @@ fn card(action: &TaskAction) -> (&'static str, Value) {
         TaskAction::UncertainCall { .. } => ("uncertain_call", act(&["happened", "not_happened"])),
         TaskAction::UnattendedEngine { .. } => ("unattended_engine", act(&["retry"])),
         TaskAction::Budget { .. } => ("budget", act(&["raise", "stop"])),
+        // Another crewmate asked this one to work (#694): `allow` queues the task, `deny` cancels it.
+        TaskAction::Delegation { .. } => ("delegation", act(&["allow", "deny"])),
     }
 }
 

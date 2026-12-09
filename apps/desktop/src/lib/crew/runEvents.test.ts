@@ -171,7 +171,7 @@ describe("the attention list", () => {
 			["card", "Gerente"],
 		]);
 		const all = parseAttention(cards);
-		expect(all).toHaveLength(12);
+		expect(all).toHaveLength(13);
 		expect(new Set(all.map((e) => e.actionKind))).toEqual(
 			new Set([
 				"connect_github",
@@ -185,6 +185,7 @@ describe("the attention list", () => {
 				"uncertain_call",
 				"unattended_engine",
 				"dropped",
+				"delegation",
 				"budget",
 			]),
 		);

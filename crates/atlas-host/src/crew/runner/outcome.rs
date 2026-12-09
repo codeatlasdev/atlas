@@ -210,6 +210,7 @@ pub(super) fn finish_task(
     }
     // Set when `wall_minutes_per_task` ended the agent (`budget::wall`); the run time of a task is not kept past its end.
     let wall_stop = hub.crew.budget.take_wall_stop(&task.id);
+    hub.crew.budget.forget_spent(&task.id);
     // A cancel (or a pause) records `cancelled` in the store and then ends the agent, so the run that
     // reaches here holds a copy of the task that still says `running`. The store's word wins, with its
     // reason: otherwise the agent's death overwrote it as `failed` (#324) and Telegram and GitHub

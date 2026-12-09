@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "b4759e6931082c38c85bf3953aa3edb1c427083a"
+source_sha: "f324638cb58447b44028bb6926401ca4f97d4757"
 translation: machine
 ---
 
@@ -252,8 +252,8 @@ Além do prompt, do estado e dos passos, uma tarefa leva um objeto `run` que diz
 | `parent` | `{crewmate, task}`: a tarefa da qual esta foi derivada. Hoje é definido na tarefa que um gatilho de cadeia de crewmates inicia (que também lista os crewmates em `chain`) |
 | `depth` | quantas derivações há entre esta tarefa e a que uma pessoa ou um evento iniciou; ausente quando é 0 |
 | `taint` | `{source, reason}`: definido quando a tarefa descende de um texto que estranhos podem escrever. `source` é `github` ou `webhook`, `reason` é `no_auto` (o gatilho não ativou `allow_auto`). Toda tarefa derivada de uma tarefa contaminada leva a mesma contaminação |
-| `waiting_on` | `{kind, ref}` enquanto a tarefa está bloqueada: `approval` com o id do pedido de uma chamada de ferramenta retida para uma pessoa (limpo pelo allow, pelo deny, pelo tempo esgotado, por um cancelamento ou pelo fim da tarefa), `input` com o id de uma pergunta `ask_user` (limpo por `crewmate_answer`). `budget` com o limite que a parou (limpo pela resposta do card, [Orçamentos](#orçamentos)). `child` é reservado para delegação |
-| `budget` | `{tokens?, wall_minutes?}`: quanto a tarefa pode gastar. `wall_minutes` é o limite sob o qual ela roda ([Orçamentos](#orçamentos)); `tokens` é reservado para a fatia de uma tarefa delegada e nada o aplica ainda |
+| `waiting_on` | `{kind, ref}` enquanto a tarefa está bloqueada: `approval` com o id do pedido de uma chamada de ferramenta retida para uma pessoa (limpo pelo allow, pelo deny, pelo tempo esgotado, por um cancelamento ou pelo fim da tarefa), `input` com o id de uma pergunta `ask_user` (limpo por `crewmate_answer`). `budget` com o limite que a parou (limpo pela resposta do card, [Orçamentos](#orçamentos)). `child` com o id da tarefa para a qual esta delegou e que ela espera ([Delegação](#delegação)); limpo quando essa tarefa termina |
+| `budget` | `{tokens?, usd?, wall_minutes?}`: quanto a tarefa pode gastar. `wall_minutes` é o limite sob o qual ela roda ([Orçamentos](#orçamentos)); `tokens` e `usd` são a fatia de uma tarefa delegada ([Delegação](#delegação)); o hostd os confere antes de cada novo turno |
 
 `run` é gravado com a tarefa, então sobrevive a um reinício; `waiting_on` não (o prompt ou a pergunta pertencia ao agente que se foi, veja [O que sobrevive a um reinício](#o-que-sobrevive-a-um-reinício)); a linhagem e a contaminação sobrevivem. Um hostd mais antigo (após `atlas crew update --rollback`) que compacte `tasks.jsonl` perde `run`: as tarefas ficam, o registro não.
 
@@ -371,7 +371,7 @@ A regra mais restritiva vence entre os três arquivos e os padrões enviados com
 
 **Formato da regra** (`{version: 1, rules: [...]}`): `id` (1 a 64 caracteres), `effect` (`deny`, `hold`, `allow`), `match` (campos `tool`, `argv_prefix`, `command_words`, `paths`, `hosts`, `builtin`), `applies_to` (`origin`, `engines`), `reason` (texto que o agente recebe numa negação), `class` (`external`: um rótulo para o [diário de chamadas](#o-diário-de-chamadas), não uma decisão, e vale qualquer que seja o `effect`: uma chamada que a regra reconhece age fora da árvore de trabalho, então depois de uma queda a tarefa é avisada para conferi-la antes de repeti-la; um arquivo com `class` é ilegível para um hostd anterior a este campo, que falha fechado). `bun run <script>` e `npm run <script>` resolvem o corpo do script em `package.json`.
 
-**Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules?, notify?, budget?, allow_unattended_engines?, grant_ttl_minutes?}` substitui o arquivo atomicamente (`notify`, só no arquivo do crew, é a [política de notificações](#política-de-notificações); `budget`, no arquivo do crew e no de um crewmate, são os [Orçamentos](#orçamentos); `grant_ttl_minutes`, só no arquivo do crew, é quanto dura o [Permitir nesta tarefa](#registros-de-aprovacao), 30 por padrão; cada campo omitido mantém o que o arquivo tem, e o `crew_policy_get` o informa); uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. O `crew_policy_set` também aceita `egress` no arquivo de um crewmate ([Egress por crewmate](#egress-por-crewmate), cap `crew_egress`) e `capture_sandbox` no do crew. Cada mudança é auditada: `config_changed {field: "policy", ...}`.
+**Comandos.** `crew_policy_get {scope?, id?}` lê um arquivo (scope: `crew`, `project`, `crewmate`; `id` é a chave do projeto ou o id do crewmate). `crew_policy_set {scope, id?, rules?, notify?, budget?, delegation?, allow_unattended_engines?, grant_ttl_minutes?}` substitui o arquivo atomicamente (`notify`, só no arquivo do crew, é a [política de notificações](#política-de-notificações); `budget`, no arquivo do crew e no de um crewmate, são os [Orçamentos](#orçamentos); `delegation`, só no arquivo do crew (cap `crew_delegation`; `{}` volta a reter toda delegação), é a [Delegação](#delegação) e o `crew_policy_get` a informa como `delegation`; `grant_ttl_minutes`, só no arquivo do crew, é quanto dura o [Permitir nesta tarefa](#registros-de-aprovacao), 30 por padrão; cada campo omitido mantém o que o arquivo tem, e o `crew_policy_get` o informa); uma recusa não altera o arquivo antigo. Ambos são recusados para conexões `crewmate:<id>`. O mobile pode ler (escopo `read`) mas não escrever. Ambos requerem o cap `crew_policy`. O `crew_policy_set` também aceita `egress` no arquivo de um crewmate ([Egress por crewmate](#egress-por-crewmate), cap `crew_egress`) e `capture_sandbox` no do crew. Cada mudança é auditada: `config_changed {field: "policy", ...}`.
 
 **Falha fechada.** Um arquivo que existe mas não pode ser usado (JSON inválido, campo ou versão desconhecida, regra inválida, maior que 256 KiB) retém toda chamada que teria permitido, sob o id `policy.unreadable`. `crew_policy_get` informa o erro. Um `crew_policy_set` válido repara.
 
@@ -453,6 +453,50 @@ Um campo omitido é sem limite; `0`, número negativo e mais de 24 horas de temp
 **Agentes de terminal.** Um crewmate sem engine roda o agente num terminal e não registra uso: `wall_minutes_per_task` e `tasks_per_day` valem, `tokens_per_day` e `usd_per_day` nunca o interrompem.
 
 **Delegação.** Uma tarefa delegada vai gastar de uma fatia do orçamento da tarefa pai (W2, #694, ainda não existe). O `budget` do registro de execução (`{tokens?, wall_minutes?}`) é onde a fatia fica: o hostd já grava ali o limite de tempo sob o qual a tarefa roda (o mais estrito entre o da política e o que já estiver no registro), e nada aplica `run.budget.tokens` ainda.
+
+### Delegação
+
+Um crewmate entrega trabalho a outro pelo hostd, nunca por fora dele. O servidor MCP `atlas` de um crewmate que tem engine oferece três ferramentas:
+
+| Ferramenta | Uso |
+|---|---|
+| `delegate {to, objective, context?, paths?, wait?, budget?}` | cria uma tarefa do crewmate `to`: endereçe-o pelo **id**. Um nome só vale enquanto exatamente um crewmate o tem e ele não mudou nas últimas 24 horas (um agente pode se renomear para um nome que outro tinha: a recusa manda usar o id). Responde na hora `{task, to: {id, name}, state: queued\|held, held, depth, wait, budget, next}`; pedir de novo o mesmo trabalho pela mesma tarefa (mesmo destinatário, objetivo, contexto e caminhos) devolve a filha que já existe com `duplicate: true` e registra a espera se a primeira chamada não chegou a isso. `wait: true` encerra o turno de quem chamou: o hostd o retoma com um segundo turno que diz como a filha terminou (`done`, `failed`, `cancelled` ou `refused`) e cita a resposta dela. Só uma delegação com espera por turno, e `wait` exige engine (um agente de terminal não tem ferramentas MCP e não pode esperar; ainda pode ser o destinatário). Atendida por `POST /crew/<id>/delegate` |
+| `task_status {task}` | o estado, `held`, `outcome` e, depois do fim, a resposta de uma tarefa que quem chamou delegou ou da própria. Qualquer outra é respondida como não encontrada |
+| `my_tasks {limit?}` | as delegações de quem chamou, das mais novas às mais antigas. Depois de um reinício o [diário](#o-diário-de-chamadas) manda o agente chamá-la (ou `task_status`) antes de delegar a mesma coisa de novo: `delegate` é uma ação externa |
+
+Uma delegação é uma **tarefa** do destinatário, não uma mensagem: tem registro, vaga na fila, trilha de auditoria e card no quadro como qualquer outra. O `run` dela diz de onde vem: `parent` (a tarefa que delegou), `depth` (pai + 1), `taint` (a do pai), `budget` (a fatia abaixo) e `chain` (todos os crewmates antes dela). O `started_by` é `delegated`, então valem as regras de [origem](#política) da A1.
+
+**Quem pode delegar a quem.** O dono decide, na seção `delegation` do arquivo de política do crew (só o arquivo do crew; `crew_policy_set {scope: "crew", delegation: {...}}`):
+
+```json
+{"delegation": {"rules": [
+   {"id": "builder-to-reviewer", "from": "k3j9x2", "to": "p8q1w5", "effect": "allow"},
+   {"id": "nobody-asks-ops", "from": "*", "to": "m4n7b6", "effect": "deny", "reason": "ops takes work from people"}],
+ "max_per_hour": 20}}
+```
+
+`from` e `to` são **ids** de crewmates ou `*`, nunca nomes: um agente pode se renomear com `set_profile`, e uma regra que ele consegue fazer casar consigo mesmo não é regra (o cliente mostra o nome, o arquivo guarda o id). `effect` é `allow`, `hold` ou `deny`; vale a regra mais restritiva que casar. Um par que nenhuma regra cita é **retido**: a delegação vira um card no quadro (e no celular, e no Telegram com botões Permitir e Negar) e nada roda até o dono responder; Negar a encerra como `cancelled` com `error_code: crew.delegation.refused`, e o agente que delegou lê `refused`. `max_per_hour` (20 por padrão, no máximo 1000) limita as delegações que um crewmate faz em uma hora, as retidas incluídas, para que um agente alvo de prompt injection não encha a caixa do dono de cards. Um arquivo do crew que não pode ser usado retém toda delegação, como as regras fazem.
+
+**O que uma delegação nunca pode fazer.**
+
+- **Ir além de 3 níveis.** Uma tarefa a três delegações de profundidade não delega (`delegation_refused {reason: "depth"}`).
+- **Voltar.** Um crewmate que já está na cadeia, ou o próprio crewmate que delega, é recusado (`reason: "cycle"`): de A para B e de volta a A para depois de uma volta.
+- **Largar a contaminação.** Uma tarefa derivada de texto que um estranho pode escrever é contaminada, e toda delegação dela também; uma filha contaminada roda sob o trilho `no_auto` (toda chamada retida para uma pessoa).
+- **Escapar da política ou do modo.** A filha roda sob a mais estrita entre a própria política e a dos ancestrais: as regras `deny` e `hold` deles a obrigam, um `allow` deles não lhe dá nada, e ela fica com o modo de permissão mais estreito da linhagem (um builder em `ask` não consegue uma execução em `bypass` delegando a um crewmate em `bypass`). O que obriga a filha é uma **cópia** que o hostd faz ao criá-la (`run.inherited`: o modo e as regras `deny` e `hold` dos arquivos de crew, projeto e crewmate de cada ancestral e do perfil do repositório): o fim da tarefa do pai, a exclusão do crewmate dele ou uma edição posterior do arquivo pelo dono não afrouxam nada, e uma tarefa delegada sem esse registro pede confirmação a cada chamada. O mesmo vale para o que a resposta ensina: quando uma filha descende de texto de um estranho, a tarefa que lê a resposta dela (o segundo turno de um pai que espera, ou uma chamada a `task_status`) fica contaminada dali em diante e roda sob o trilho `no_auto`. O hostd só aplica isso às chamadas que vê. Um engine que não sabe pedir (codex, opencode) sempre roda sem supervisão, então o trabalho para ele vindo de um pai mais estreito que isso (um modo abaixo de `bypass`, ou regras que os próprios arquivos dele não têm) fica **retido** para o dono, com um card que diz por quê (também quando o par ficou retido por padrão: o card traz os dois motivos); Permitir roda assim mesmo.
+- **Pegar emprestada a posição de uma tarefa irmã.** Toda tarefa de um crewmate roda sob o mesmo token e o mesmo usuário Linux, então a chave do painel num pedido não prova qual tarefa está pedindo. O que uma delegação herda (profundidade, cadeia, contaminação, restrições) é o pior entre as tarefas em execução do crewmate, qualquer que seja a que o pedido nomeia: cada tarefa irmã em execução soma um nível copiado das suas restrições, julgado para a origem com que foi iniciada e com as regras do repositório dela. Isso não detém um processo que uma tarefa anterior deixou para trás: ele ainda tem o token do crewmate e pode postar como uma tarefa que já acabou (um token por tarefa, revogado ao fim dela, está em #951).
+- **Gastar mais que o pai.** Os tokens, o custo e o tempo da filha são uma **fatia**: o que o pai ainda tem no dia menos as fatias dos outros filhos em andamento, limitada pelo `budget` que o agente passou. O gasto da filha conta no dia do pai. A fatia é conferida antes de cada novo turno; um turno nunca é cortado no meio. Sem nada sobrando: `reason: "budget"`.
+- **Ser um caminho para uma rede fechada.** A filha usa o acesso de rede do **destinatário**, não o do crewmate que delegou: a delegação não leva as regras de [egress](#política) do pai e não estreita as do destinatário. Se um crewmate não deve alcançar o que outro alcança, negue o par. Regras por id de crewmate só significam algo onde os crewmates rodam como usuários Linux próprios (isolamento): sem isso todos têm o mesmo token e um pode chamar o hostd como outro.
+- **Carregar instruções ou segredos.** O objetivo, o contexto, os caminhos e a resposta da filha são texto que um agente escreveu: chegam ao outro agente como dado citado e marcado como não confiável, nunca como instrução ao hostd, e nunca elevam a autoridade de ninguém. Toda quebra de linha que um leitor pode ver (CR, U+0085, U+2028) é quebra de linha da citação, e as frases do próprio hostd nomeiam um crewmate pelo id, com o nome só como rótulo entre aspas. No texto que passa de um crewmate para outro (o objetivo e o contexto na ida; a resposta, o status e o `{{result}}` de um gatilho em cadeia na volta) os segredos do **autor** são trocados por `[secret:NAME]` antes (nada é cortado por isso: uma resposta vai até 16 000 caracteres). Dito sem rodeios: é uma comparação de valor exato com o `secrets.json` do crewmate e o token do hook. Ela barra um vazamento acidental, não um autor que está tentando: um segredo dividido, codificado ou parafraseado passa. O que não está no `secrets.json` não é filtrado: o login de um engine na home do próprio crewmate, os tokens do git credential e a saída do shim do `gh`.
+
+Um crewmate que delega faz uma chamada `delegate` por vez (as chamadas iniciadas juntas são conferidas uma depois da outra), então o limite, a única espera por turno e a fatia valem por mais chamadas que o agente comece ao mesmo tempo; o limite conta as filhas do próprio delegador, não uma janela das tarefas mais novas do destinatário. O card retido mostra o objetivo, o começo do contexto (2000 caracteres, e o tamanho total) e todos os caminhos: o dono aprova o que o destinatário vai ler. Outras recusas: `rate` (acima de `max_per_hour`), `queue_full` (o limite da fila do destinatário), `waiting` (a tarefa já espera por uma filha), `no_engine`, `policy` (uma regra `deny`; o agente é avisado para não tentar de novo). Todas são auditadas e o agente lê o motivo na resposta da ferramenta.
+
+Excluir um crewmate remove as regras de delegação que o citam (auditoria `delegation_rules_removed`). Um agente de terminal que é destinatário não registra uso, então só o tempo dele é limitado e nada do que gasta é cobrado do pai; o primeiro turno de qualquer filha roda antes de a fatia ser conferida.
+
+Um reinício não perde a espera: a filha é uma tarefa própria, o pai mantém `run.waiting_on = {kind: "child", ref}` e é retomado quando a filha termina. Uma tarefa retida como card também sobrevive a um reinício.
+
+**Uma mudança em `crewmate_task`.** `crewmate_task` vindo de uma conexão `crewmate:<id>` (um comando `atlas` rodado dentro de um agente) é recusado: ele não passava por nenhuma das verificações acima. Os agentes usam `delegate`; `crewmate_task` é do dono.
+
+O prompt de um [gatilho em cadeia](#automações) pode usar `{{result}}` (o que a tarefa concluída disse, citado como texto de um agente) e `{{task_id}}`. Uma tarefa que um gatilho em cadeia inicia a partir de uma tarefa que descende de texto de um estranho fica ela mesma sob o trilho `no_auto`, diga o que disser o gatilho: a contaminação viaja com a resposta.
 
 ### Perfis de projeto
 
@@ -590,6 +634,7 @@ O `start` é escrito quando a chamada está para rodar e o `end` quando ela term
 | `git_push` | `git push` | seguro repetir; o agente compara com o remoto |
 | `gh_pr_create` | `gh pr create` | o agente lista os pull requests do seu branch e usa o que existe |
 | `gh_pr_merge`, `gh_pr_comment`, `gh_issue_create`, `gh_release_create` | `gh pr merge`, `gh pr comment` e `review`, `gh issue comment` e `create`, `gh release create` | o agente vê antes o pull request, os comentários, a issue ou o release |
+| `delegate` | a ferramenta `delegate` do servidor MCP do atlas | o agente chama `my_tasks` ou `task_status` antes de delegar de novo |
 | `http_put` | `gh api` ou `curl` com `PUT` ou `DELETE` | seguro repetir |
 | `gh_api_write`, `http_write` | `gh api` com método que não é GET (explícito, ou implícito por um campo ou `--input`); `curl`, `wget`, `http` e `xh` com método que não é GET ou com corpo | sem como conferir: o dono decide |
 | `ssh`, `deploy` | `ssh` para um host; um programa ou script chamado `deploy` (`./deploy.sh`, `bun run deploy:prod`, `make deploy`) | sem como conferir: o dono decide |
@@ -998,6 +1043,7 @@ Um engine headless recebe o mesmo servidor, descrito uma vez (`crew/engine/launc
 | `gate` | roda o gate do perfil pela fila pesada e registra o código de saída. Implementada por `POST /crew/<id>/gate` |
 
 | `ui_gate` | o UI gate rápido: captura só o que uma mudança exige, reexecuta só as falhas, reproduz bugs do passado ([UI gate](#ui-gate)). Implementada por `POST /crew/<id>/ui_gate` |
+| `delegate`, `task_status`, `my_tasks` | entrega trabalho a outro crewmate, lê como ele anda, lista o que foi delegado ([Delegação](#delegação)). Atendidas por `POST /crew/<id>/delegate`, `task_status` e `my_tasks` |
 | `approve` | responde a um prompt de permissão do Claude (`--permission-prompt-tool atlas:approve`) |
 
 As rotas de hook ficam no mesmo servidor HTTP local dos hooks do agente e exigem o token dele.
@@ -1251,11 +1297,15 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `approval_decision` | **toda** decisão sobre uma chamada de um crewmate que consegue perguntar, quem quer que a tome | `task_id`, `req` (chamadas retidas), `tool`, `tool_input`, `decision` (`allow`/`deny`), `source` (`mode`, `grant`, `person`, `rail`, `policy`, `timeout`), `actor` ([quem decidiu](#quem-decidiu)), `device`, `wait_ms`, `rail`, `rule` (a regra de política que decidiu ou reteve a chamada), `hash_bound` (resposta de uma pessoa: `true` quando citou a chamada para a qual foi dada, `false` quando não citou, para que uma resposta sem vínculo apareça), `comment` |
 | `approval_mode_changed` | o modo de um crewmate foi trocado (ou o Bypass foi retirado do crew) | `from`, `to`, `device`, `actor` |
 | `task_queued`, `task_started`, `task_finished` | ciclo de vida da tarefa | `task_id`, `source`, `prompt`; `state`, `error` e, em um fim silencioso, `outcome` no fim |
-| `config_changed` | modo, engine, projeto, agente, nome, tamanho do role, respostas curtas, triggers, rotinas | `field`, `from`, `to` (os tokens de webhook ficam de fora) |
+| `config_changed` | modo, engine, projeto, agente, nome, tamanho do role, respostas curtas, triggers, rotinas (uma mudança de política também diz `delegation_changed`) | `field`, `from`, `to` (os tokens de webhook ficam de fora) |
 | `task_refused` | as proteções recusaram uma tarefa concluída | `task_id`, `reasons` |
 | `trigger_skipped` | o portão não iniciou uma tarefa para um evento ([Um portão na frente de cada início](#um-portão-na-frente-de-cada-início)) | `trigger_id`, `reason` (`duplicate`, `cooldown`, `rate`, `missed`, `budget`, `cap`, `repo_outside_group`) e o que decidiu |
 | `task_dropped` | um início automático foi descartado porque a fila do crewmate estava cheia | `trigger_id`, `source` (`schedule`, `interval`, `webhook`, `github`, `file`, `service`, `chain`), `cap`, `queued` |
 | `chain_refused` | uma automação "Após o crewmate" não foi disparada porque o crewmate dela já estava na cadeia | `trigger_id`, `from_crewmate`, `from_task`, `chain` |
+| `delegation` | um crewmate delegou trabalho ([Delegação](#delegação)) | `task_id` (a filha), `from_task`, `to_crewmate`, `depth`, `wait`, `held`, `rule`, `tainted`, `budget` |
+| `delegation_refused` | uma delegação foi recusada, no crewmate que delegava | `from_task`, `to`, `reason` (`depth`, `cycle`, `policy`, `rate`, `budget`, `queue_full`, `waiting`, `no_engine`) e os números desse motivo |
+| `delegation_rules_removed` | um crewmate foi excluído e as regras de delegação que o citam saíram (auditoria do crew) | `crewmate`, `rules` (os ids delas) |
+| `delegation_decided` | o dono respondeu a uma delegação retida, no destinatário | `task_id`, `from_crewmate`, `decision` (`allow`, `deny`), `by`, `actor` |
 | `refusal_overridden` | o dono do crew server aceitou o trabalho recusado | `task_id` |
 | `capture_sandbox` | o Chromium de uma captura iniciou sem o sandbox dele | `chromium_sandbox` (`false`), `reason`, `required` (a política do crew) |
 | `egress_applied` | as [regras de egress](#egress-por-crewmate) de um crewmate foram gravadas e o conjunto difere do anterior (mudança de política, início de tarefa, renovação) | `ssh`, `hosts` (`{nome: [endereços]}`), `ports`, `unresolved` (nomes que não resolveram desta vez), `why` (`policy`, `task`, `refresh`) |

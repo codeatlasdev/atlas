@@ -104,7 +104,7 @@ void main() {
       expect(mixed[1].answer.values, ['A', 'B']);
       expect(mixed[0].age(DateTime(2026), DateTime(2026)).inSeconds, 42);
       final cards = parseAttention(obj('crew_attention_cards.json'))!;
-      expect(cards, hasLength(12));
+      expect(cards, hasLength(13));
       expect(
         cards.firstWhere((e) => e.actionKind == 'budget').kind,
         AttentionKind.budget,

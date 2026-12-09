@@ -61,6 +61,8 @@ export function actionLabel(card: BoardCard): string {
 			return m.crew_chat_task_action_card_unattended_title({ engine: a.engine });
 		case "budget":
 			return budgetTitle(a.limit, card.crewmate.name);
+		case "delegation":
+			return m.crew_workspace_board_delegation_needs_ok({ from: a.from_name });
 		case "unknown":
 			return m.crew_unknown_update();
 		default:

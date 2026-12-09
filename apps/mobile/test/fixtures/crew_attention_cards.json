@@ -65,11 +65,12 @@
       "task_id": "task-4"
     },
     {
-      "action_kind": "dropped",
+      "action_kind": "delegation",
       "age_s": 42,
       "answer": {
         "values": [
-          "dismiss"
+          "allow",
+          "deny"
         ],
         "via": "crewmate_action_answer"
       },
@@ -81,10 +82,12 @@
       "task_id": "task-5"
     },
     {
-      "action_kind": "input",
+      "action_kind": "dropped",
       "age_s": 42,
       "answer": {
-        "input": "text",
+        "values": [
+          "dismiss"
+        ],
         "via": "crewmate_action_answer"
       },
       "crewmate_id": "crewmate-1",
@@ -93,6 +96,20 @@
       "kind": "card",
       "since": 1700000000,
       "task_id": "task-6"
+    },
+    {
+      "action_kind": "input",
+      "age_s": 42,
+      "answer": {
+        "input": "text",
+        "via": "crewmate_action_answer"
+      },
+      "crewmate_id": "crewmate-1",
+      "crewmate_name": "Pat",
+      "id": "card:task-7",
+      "kind": "card",
+      "since": 1700000000,
+      "task_id": "task-7"
     },
     {
       "action_kind": "prove_ui",
@@ -106,10 +123,10 @@
       },
       "crewmate_id": "crewmate-1",
       "crewmate_name": "Pat",
-      "id": "card:task-7",
+      "id": "card:task-8",
       "kind": "card",
       "since": 1700000000,
-      "task_id": "task-7"
+      "task_id": "task-8"
     },
     {
       "action_kind": "provide_secret",
@@ -120,10 +137,10 @@
       },
       "crewmate_id": "crewmate-1",
       "crewmate_name": "Pat",
-      "id": "card:task-8",
+      "id": "card:task-9",
       "kind": "card",
       "since": 1700000000,
-      "task_id": "task-8"
+      "task_id": "task-9"
     },
     {
       "action_kind": "refused",
@@ -137,10 +154,10 @@
       },
       "crewmate_id": "crewmate-1",
       "crewmate_name": "Pat",
-      "id": "card:task-9",
+      "id": "card:task-10",
       "kind": "card",
       "since": 1700000000,
-      "task_id": "task-9"
+      "task_id": "task-10"
     },
     {
       "action_kind": "sign_in_engine",
@@ -153,10 +170,10 @@
       },
       "crewmate_id": "crewmate-1",
       "crewmate_name": "Pat",
-      "id": "card:task-10",
+      "id": "card:task-11",
       "kind": "card",
       "since": 1700000000,
-      "task_id": "task-10"
+      "task_id": "task-11"
     },
     {
       "action_kind": "unattended_engine",
@@ -169,10 +186,10 @@
       },
       "crewmate_id": "crewmate-1",
       "crewmate_name": "Pat",
-      "id": "card:task-11",
+      "id": "card:task-12",
       "kind": "card",
       "since": 1700000000,
-      "task_id": "task-11"
+      "task_id": "task-12"
     },
     {
       "action_kind": "uncertain_call",
@@ -186,10 +203,10 @@
       },
       "crewmate_id": "crewmate-1",
       "crewmate_name": "Pat",
-      "id": "card:task-12",
+      "id": "card:task-13",
       "kind": "card",
       "since": 1700000000,
-      "task_id": "task-12"
+      "task_id": "task-13"
     }
   ]
 }

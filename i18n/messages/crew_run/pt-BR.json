@@ -1,6 +1,7 @@
 {
 	"crew_run_answer_add_skip": "Adicionar ou ignorar",
 	"crew_run_answer_allow_deny": "Permitir ou negar",
+	"crew_run_answer_allow_deny_task": "Permitir ou negar o pedido",
 	"crew_run_answer_connect": "Conectar o GitHub",
 	"crew_run_answer_dismiss": "Dispensar",
 	"crew_run_answer_done": "Marcar como concluído após o login",
@@ -16,6 +17,7 @@
 	"crew_run_attention_card_add_trigger": "Propõe uma automação",
 	"crew_run_attention_card_choose": "Precisa de uma escolha",
 	"crew_run_attention_card_connect_github": "Precisa do GitHub conectado",
+	"crew_run_attention_card_delegation": "Outro crewmate pede que ele trabalhe",
 	"crew_run_attention_card_dropped": "Inícios automáticos foram descartados",
 	"crew_run_attention_card_input": "Precisa de uma resposta",
 	"crew_run_attention_card_prove_ui": "Não conseguiu provar a mudança de UI",

@@ -2,6 +2,7 @@
   "pt-BR": {
     "mobile_crew_run_answer_add_skip": "70e9e8ad5192",
     "mobile_crew_run_answer_allow_deny": "93f903c0fc2c",
+    "mobile_crew_run_answer_allow_deny_task": "427dd962d3f0",
     "mobile_crew_run_answer_connect": "f8247a89e948",
     "mobile_crew_run_answer_dismiss": "f383cfb71d42",
     "mobile_crew_run_answer_done": "ca0d374dd901",
@@ -17,6 +18,7 @@
     "mobile_crew_run_attention_card_add_trigger": "2659dc6bff55",
     "mobile_crew_run_attention_card_choose": "0e919478f534",
     "mobile_crew_run_attention_card_connect_github": "0a0b3f8d5a9c",
+    "mobile_crew_run_attention_card_delegation": "4a00ad35ca1b",
     "mobile_crew_run_attention_card_dropped": "0eba97245692",
     "mobile_crew_run_attention_card_input": "c976fb22799d",
     "mobile_crew_run_attention_card_prove_ui": "24d36bf332c8",

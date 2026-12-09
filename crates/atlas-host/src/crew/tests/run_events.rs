@@ -797,6 +797,17 @@ async fn every_card_kind_is_listed_with_what_answering_it_means() {
             cap: 20,
             dropped: 3,
         },
+        TaskAction::Delegation {
+            from_crewmate: "c9".into(),
+            from_name: "Boss".into(),
+            from_task: "t9".into(),
+            objective: "fix the build".into(),
+            context: String::new(),
+            context_chars: 0,
+            paths: vec![],
+            code: "held".into(),
+            reason: "r".into(),
+        },
         crate::crew::budget::Stop {
             limit: crate::crew::budget::Limit::TokensPerDay,
             used: 2.0,
@@ -811,7 +822,7 @@ async fn every_card_kind_is_listed_with_what_answering_it_means() {
         t.action = Some(action);
         hub.crew.store.append_task(&id, &t).unwrap();
     }
-    let list = attention_of(&client, 12).await;
+    let list = attention_of(&client, 13).await;
     let by = |k: &str| {
         list.iter()
             .find(|e| e["action_kind"] == k)
@@ -840,6 +851,8 @@ async fn every_card_kind_is_listed_with_what_answering_it_means() {
     );
     assert_eq!(by("unattended_engine")["answer"], act(json!(["retry"])));
     assert_eq!(by("dropped")["answer"], act(json!(["dismiss"])));
+    // A delegation another crewmate asked for is held for the owner: allow queues it, deny cancels it.
+    assert_eq!(by("delegation")["answer"], act(json!(["allow", "deny"])));
     // A budget stop is its own kind: the owner raises the limit or ends the task.
     assert_eq!(by("budget")["kind"], "budget");
     assert_eq!(by("budget")["answer"], act(json!(["raise", "stop"])));

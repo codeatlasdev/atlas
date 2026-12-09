@@ -1,6 +1,7 @@
 {
 	"mobile_crew_run_answer_add_skip": "Adicionar ou ignorar",
 	"mobile_crew_run_answer_allow_deny": "Permitir ou negar",
+	"mobile_crew_run_answer_allow_deny_task": "Permitir ou negar o pedido",
 	"mobile_crew_run_answer_connect": "Conectar o GitHub",
 	"mobile_crew_run_answer_dismiss": "Dispensar",
 	"mobile_crew_run_answer_done": "Marcar como concluído após o login",
@@ -16,6 +17,7 @@
 	"mobile_crew_run_attention_card_add_trigger": "Propõe uma automação",
 	"mobile_crew_run_attention_card_choose": "Precisa de uma escolha",
 	"mobile_crew_run_attention_card_connect_github": "Precisa do GitHub conectado",
+	"mobile_crew_run_attention_card_delegation": "Outro crewmate pede que ele trabalhe",
 	"mobile_crew_run_attention_card_dropped": "Inícios automáticos foram descartados",
 	"mobile_crew_run_attention_card_input": "Precisa de uma resposta",
 	"mobile_crew_run_attention_card_prove_ui": "Não conseguiu provar a mudança de UI",

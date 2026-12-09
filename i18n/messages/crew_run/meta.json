@@ -1,6 +1,7 @@
 {
 	"crew_run_answer_add_skip": "What answering means for a proposed automation.",
 	"crew_run_answer_allow_deny": "What answering means for a held call: allow it or deny it.",
+	"crew_run_answer_allow_deny_task": "What answering means for a delegation another crewmate asked for.",
 	"crew_run_answer_connect": "What answering means for the connect GitHub card.",
 	"crew_run_answer_dismiss": "What answering means for the card of dropped automatic starts.",
 	"crew_run_answer_done": "What answering means for an engine sign-in card.",
@@ -16,6 +17,7 @@
 	"crew_run_attention_card_add_trigger": "Attention list: the crewmate proposes an automation the owner may add.",
 	"crew_run_attention_card_choose": "Attention list: a task is parked until the owner picks one of the options.",
 	"crew_run_attention_card_connect_github": "Attention list: a task is parked until GitHub is connected.",
+	"crew_run_attention_card_delegation": "Attention list: a task another crewmate delegated is held until the owner allows or denies it.",
 	"crew_run_attention_card_dropped": "Attention list: an automation's runs were dropped because the crewmate's queue was full.",
 	"crew_run_attention_card_input": "Attention list: a task is parked until the owner types an answer.",
 	"crew_run_attention_card_prove_ui": "Attention list: a UI task ended without the two captures that prove it.",

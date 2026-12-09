@@ -1,6 +1,7 @@
 {
 	"mobile_crew_run_answer_add_skip": "Add it or skip it",
 	"mobile_crew_run_answer_allow_deny": "Allow or deny",
+	"mobile_crew_run_answer_allow_deny_task": "Allow or deny the request",
 	"mobile_crew_run_answer_connect": "Connect GitHub",
 	"mobile_crew_run_answer_dismiss": "Dismiss it",
 	"mobile_crew_run_answer_done": "Mark done once signed in",
@@ -16,6 +17,7 @@
 	"mobile_crew_run_attention_card_add_trigger": "Proposes an automation",
 	"mobile_crew_run_attention_card_choose": "Needs a choice",
 	"mobile_crew_run_attention_card_connect_github": "Needs GitHub connected",
+	"mobile_crew_run_attention_card_delegation": "Another crewmate asks it to work",
 	"mobile_crew_run_attention_card_dropped": "Automatic starts were dropped",
 	"mobile_crew_run_attention_card_input": "Needs an answer",
 	"mobile_crew_run_attention_card_prove_ui": "Could not prove its UI change",

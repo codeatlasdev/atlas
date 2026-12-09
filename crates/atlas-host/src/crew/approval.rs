@@ -623,7 +623,7 @@ pub(crate) fn prelude(hub: &Hub, crewmate_id: &str, pane: &str) -> String {
         .insert(pane.to_string(), c.mode)
         != Some(c.mode)
     {
-        out = fragment(c.mode, task_of(hub, pane).is_some_and(|t| t.no_auto));
+        out = fragment(c.mode, task_of(hub, pane).is_some_and(|t| t.untrusted()));
     }
     for note in hub.crew.approvals.take_notes(crewmate_id) {
         if !out.is_empty() {
@@ -645,7 +645,7 @@ fn notice(hub: &Hub, pane: &str, mode: Mode) -> Option<String> {
         .lock()
         .insert(pane.to_string(), mode)
         != Some(mode))
-    .then(|| fragment(mode, task_of(hub, pane).is_some_and(|t| t.no_auto)))
+    .then(|| fragment(mode, task_of(hub, pane).is_some_and(|t| t.untrusted())))
 }
 
 fn task_of(hub: &Hub, pane: &str) -> Option<Task> {
@@ -744,25 +744,30 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
     let work = crewmate
         .as_ref()
         .map(|c| work_dir_of(hub, c, pane::task_id(pane, &c.id)));
+    let task = task_of(hub, pane);
     let settings = hub.crew.store.load_crew_settings();
     // The crew can take Bypass away; a crewmate still in it (it was set before) is in Ask.
     let mode = match crewmate.as_ref().map_or(Mode::Ask, |c| c.mode) {
         Mode::Bypass if !settings.allow_bypass => Mode::Ask,
         m => m,
     };
-    let task = task_of(hub, pane);
+    // A delegated task never runs in a wider mode than the crewmates that handed it down (`crew::delegation::lineage`).
+    let mode = super::delegation::lineage::narrow_mode(mode, task.as_ref());
     let call = Call {
         tool: payload["tool_name"].as_str().unwrap_or_default(),
         input: &payload["tool_input"],
         work_dir: work.as_deref(),
-        no_auto: task.as_ref().is_some_and(|t| t.no_auto),
+        no_auto: task.as_ref().is_some_and(|t| t.untrusted()),
     };
     let policy = || {
         let c = crewmate.as_ref()?;
         let project = project_key_of(c);
-        hub.crew
+        let own = hub
+            .crew
             .policy
-            .verdict(&who_of(c, task.as_ref(), project.as_deref()), &call)
+            .verdict(&who_of(c, task.as_ref(), project.as_deref()), &call);
+        // The deny and hold rules of every crewmate that delegated this task bind it too.
+        super::delegation::lineage::restrict(own, task.as_ref(), &call)
     };
     let ttl_s = hub.crew.policy.grant_ttl().as_secs();
     classify_under(policy, mode, &call, |key| {

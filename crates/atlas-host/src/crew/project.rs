@@ -1433,6 +1433,7 @@ mod tests {
     }
 
     /// `remote_repo` with a `README.md` on `main` (the plain one holds no file).
+    #[cfg(unix)]
     fn remote_repo_with_a_file(root: &Path) -> String {
         let url = remote_repo(root);
         let src = root.join("src");

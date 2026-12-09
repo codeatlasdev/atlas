@@ -143,7 +143,9 @@ export function scopeLabel(scope: string, scopes: KnowledgeScope[]): string {
 		case "project":
 			return m.crew_knowledge_scope_project({ name: label ?? scope.slice("project:".length) });
 		case "crewmate":
-			return label ? m.crew_knowledge_scope_crewmate({ name: label }) : m.crew_knowledge_scope_crewmate_gone();
+			return label
+				? m.crew_knowledge_scope_crewmate({ name: label })
+				: m.crew_knowledge_scope_crewmate_gone();
 		default:
 			return scope;
 	}
@@ -159,15 +161,19 @@ export function kindLabel(kind: ScopeKind): string {
 }
 
 export function modeLabel(mode: WriteMode): string {
-	return { allow: m.crew_knowledge_mode_allow, review: m.crew_knowledge_mode_review, deny: m.crew_knowledge_mode_deny }[
-		mode
-	]();
+	return {
+		allow: m.crew_knowledge_mode_allow,
+		review: m.crew_knowledge_mode_review,
+		deny: m.crew_knowledge_mode_deny,
+	}[mode]();
 }
 
 export function confidenceLabel(c: Confidence): string {
-	return { low: m.crew_knowledge_confidence_low, medium: m.crew_knowledge_confidence_medium, high: m.crew_knowledge_confidence_high }[
-		c
-	]();
+	return {
+		low: m.crew_knowledge_confidence_low,
+		medium: m.crew_knowledge_confidence_medium,
+		high: m.crew_knowledge_confidence_high,
+	}[c]();
 }
 
 /**

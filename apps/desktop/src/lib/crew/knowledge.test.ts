@@ -36,7 +36,12 @@ describe("organization memory as hostd serializes it", () => {
 	});
 
 	test("the write policy and the scopes the owner can write to come as hostd lists them", () => {
-		expect(list.policy.write).toEqual({ crew: "review", team: "review", project: "review", crewmate: "allow" });
+		expect(list.policy.write).toEqual({
+			crew: "review",
+			team: "review",
+			project: "review",
+			crewmate: "allow",
+		});
 		expect(list.policy.ttl_days).toBe(90);
 		expect(list.scopes.map((s) => s.kind)).toContain("crew");
 		const team = list.scopes.find((s) => s.kind === "team");
@@ -49,7 +54,9 @@ describe("organization memory as hostd serializes it", () => {
 		expect(scopeLabel(team.scope, list.scopes)).toBe("Group fixture-group");
 		expect(scopeLabel("team:deleted", list.scopes)).toBe("A group that no longer exists");
 		expect(scopeLabel("crewmate:deleted", list.scopes)).toBe("A crewmate that no longer exists");
-		expect(scopeLabel("project:https://github.com/acme/api", [])).toBe("Repository https://github.com/acme/api");
+		expect(scopeLabel("project:https://github.com/acme/api", [])).toBe(
+			"Repository https://github.com/acme/api",
+		);
 		expect(scopeKind("project:https://github.com/acme/api")).toBe("project");
 		expect(scopeKind("galaxy:x")).toBeUndefined();
 	});
@@ -57,7 +64,9 @@ describe("organization memory as hostd serializes it", () => {
 	test("who wrote a record is hostd's word: the crewmate and its task, or the owner", () => {
 		const agent = list.records.find((r) => r.source.kind === "agent" && !r.taint);
 		expect(sourceLine(agent, names)).toBe("Written by fixture-a in task task-1");
-		expect(sourceLine(agent, () => undefined)).toBe("Written by a crewmate that no longer exists in task task-1");
+		expect(sourceLine(agent, () => undefined)).toBe(
+			"Written by a crewmate that no longer exists in task task-1",
+		);
 		const owner = list.records.find((r) => r.source.kind === "owner");
 		expect(sourceLine(owner, names)).toBe("Written by you");
 		// The owner rewrote what a crewmate wrote: both are said.
@@ -80,7 +89,12 @@ describe("a reply this build does not fully know", () => {
 			something_new: true,
 		});
 		expect(future.records.map((r) => r.id)).toEqual(["a"]);
-		expect(future.policy.write).toEqual({ crew: "allow", team: "review", project: "review", crewmate: "review" });
+		expect(future.policy.write).toEqual({
+			crew: "allow",
+			team: "review",
+			project: "review",
+			crewmate: "review",
+		});
 		expect(future.scopes).toEqual([]);
 		expect(parseKnowledge(null)).toBeNull();
 		expect(parseKnowledge({ nope: 1 })).toBeNull();

@@ -27,7 +27,10 @@ mod record;
 pub(crate) mod scope;
 mod store;
 
-pub(crate) use owner::{forbidden, full, handle, not_found};
+pub(crate) use owner::handle;
+// The coded failures, built for the wire contract test (`protocol::reply_errors_json_contract`).
+#[cfg(test)]
+pub(crate) use owner::{forbidden, full, not_found};
 pub(crate) use store::Knowledge;
 
 use record::Record;

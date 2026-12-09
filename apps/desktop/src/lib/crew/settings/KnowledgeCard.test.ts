@@ -36,7 +36,7 @@ beforeEach(() => {
 		{
 			key: HOST,
 			name: "srv",
-			crewmates: [{ hostKey: HOST, crewmate: { id: "crewmate-1", name: "Alice" } }],
+			crewmates: [{ id: "crewmate-1", name: "Alice" }],
 			ok: true,
 		},
 	];

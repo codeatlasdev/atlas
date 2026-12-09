@@ -66,7 +66,7 @@ impl Scope {
     }
 
     /// The string the wire and the records carry: `crew`, `team:<id>`, `project:<url>`, `crewmate:<id>`.
-    pub(crate) fn key(&self) -> String {
+    pub(crate) fn name_key(&self) -> String {
         match self {
             Self::Crew => "crew".into(),
             Self::Team(id) => format!("team:{id}"),
@@ -197,7 +197,7 @@ pub(crate) fn offered(store: &CrewStore, with_records: &[String]) -> Vec<Value> 
         }
     }
     out.into_iter()
-        .map(|(s, label)| json!({"scope": s.key(), "kind": s.kind().name(), "label": label}))
+        .map(|(s, label)| json!({"scope": s.name_key(), "kind": s.kind().name(), "label": label}))
         .collect()
 }
 
@@ -228,7 +228,7 @@ mod tests {
             "crewmate:3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b",
         ] {
             let s = Scope::parse(key).unwrap();
-            assert_eq!(s.key(), key);
+            assert_eq!(s.name_key(), key);
             let f = s.file();
             assert!(
                 f.ends_with(".jsonl") && !f.contains('/') && !f.contains(".."),

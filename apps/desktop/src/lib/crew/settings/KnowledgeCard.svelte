@@ -47,15 +47,21 @@
 	const data = $derived(k.data);
 	const shown = $derived(data ? inStatus(data.records, tab) : []);
 	const names = (id: string) =>
-		crew.servers.find((h) => h.key === hostKey)?.crewmates.find((c) => c.crewmate.id === id)?.crewmate.name;
+		crew.servers.find((h) => h.key === hostKey)?.crewmates.find((c) => c.id === id)?.name;
 	const tabLabel = (s: KnowledgeStatus) =>
-		({ pending: m.crew_knowledge_tab_pending, active: m.crew_knowledge_tab_active, retracted: m.crew_knowledge_tab_retracted })[s]({
+		({
+			pending: m.crew_knowledge_tab_pending,
+			active: m.crew_knowledge_tab_active,
+			retracted: m.crew_knowledge_tab_retracted,
+		})[s]({
 			count: data?.counts[s] ?? 0,
 		});
 	const empty = $derived(
-		{ pending: m.crew_knowledge_empty_pending, active: m.crew_knowledge_empty_active, retracted: m.crew_knowledge_empty_retracted }[
-			tab
-		](),
+		{
+			pending: m.crew_knowledge_empty_pending,
+			active: m.crew_knowledge_empty_active,
+			retracted: m.crew_knowledge_empty_retracted,
+		}[tab](),
 	);
 
 	onMount(() => void k.load());
@@ -118,15 +124,22 @@
 					<li class="record" class:stranger={r.taint !== undefined} data-testid="knowledge-record">
 						<div class="scope">{scopeLabel(r.scope, data.scopes)}</div>
 						{#if editing === r.id}
-							<textarea class="text-field" bind:value={draft} aria-label={m.crew_knowledge_text_label()}></textarea>
-							<span class="meta">{m.crew_knowledge_bytes_left({ left: MAX_TEXT_BYTES - byteLength(draft) })}</span>
+							<textarea class="text-field" bind:value={draft} aria-label={m.crew_knowledge_text_label()}
+							></textarea>
+							<span class="meta">
+								{m.crew_knowledge_bytes_left({ left: MAX_TEXT_BYTES - byteLength(draft) })}
+							</span>
 							<div class="actions">
 								<Button
 									size="sm"
 									disabled={k.busy || byteLength(draft) === 0 || byteLength(draft) > MAX_TEXT_BYTES}
-									onclick={() => void saveEdit(r)}>{m.common_action_save()}</Button
+									onclick={() => void saveEdit(r)}
 								>
-								<Button size="sm" variant="ghost" onclick={() => (editing = null)}>{m.common_action_cancel()}</Button>
+									{m.common_action_save()}
+								</Button>
+								<Button size="sm" variant="ghost" onclick={() => (editing = null)}>
+									{m.common_action_cancel()}
+								</Button>
 							</div>
 						{:else}
 							<p class="text">{r.text}</p>
@@ -153,7 +166,12 @@
 										{m.crew_knowledge_restore()}
 									</Button>
 								{:else}
-									<Button size="sm" variant="ghost" disabled={k.busy} onclick={() => void k.decide(r.id, "retract")}>
+									<Button
+										size="sm"
+										variant="ghost"
+										disabled={k.busy}
+										onclick={() => void k.decide(r.id, "retract")}
+									>
 										{m.crew_knowledge_retract()}
 									</Button>
 								{/if}
@@ -182,20 +200,28 @@
 						class="text-field"
 						bind:value={newText}
 						placeholder={m.crew_knowledge_add_text()}
-						aria-label={m.crew_knowledge_add_text()}
-					></textarea>
+						aria-label={m.crew_knowledge_add_text()}></textarea>
 					<div class="actions">
-						<span class="meta">{m.crew_knowledge_bytes_left({ left: MAX_TEXT_BYTES - byteLength(newText) })}</span>
+						<span class="meta">
+							{m.crew_knowledge_bytes_left({ left: MAX_TEXT_BYTES - byteLength(newText) })}
+						</span>
 						<Button
 							size="sm"
 							disabled={k.busy || byteLength(newText) === 0 || byteLength(newText) > MAX_TEXT_BYTES}
-							onclick={() => void add()}>{m.common_action_add()}</Button
+							onclick={() => void add()}
 						>
+							{m.common_action_add()}
+						</Button>
 					</div>
 				</div>
 			</Row>
 
-			<Row id="crew-knowledge-policy-{hostKey}" label={m.crew_knowledge_policy_label()} description={m.crew_knowledge_policy_hint()} stack>
+			<Row
+				id="crew-knowledge-policy-{hostKey}"
+				label={m.crew_knowledge_policy_label()}
+				description={m.crew_knowledge_policy_hint()}
+				stack
+			>
 				<div class="policy">
 					{#each KINDS as kind (kind)}
 						<label class="mode">

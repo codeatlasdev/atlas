@@ -125,7 +125,10 @@ fn list(
     keys.sort();
     keys.dedup();
     let mut records: Vec<Record> = match &scope {
-        Some(s) => all.into_iter().filter(|r| r.scope == s.key()).collect(),
+        Some(s) => all
+            .into_iter()
+            .filter(|r| r.scope == s.name_key())
+            .collect(),
         None => all,
     };
     let count = |st: Status| records.iter().filter(|r| r.status == st).count();
@@ -193,14 +196,14 @@ fn add(
         return Err(invalid_argument(
             "scope",
             "not_found",
-            format!("{} is not on this server", scope.key()),
+            format!("{} is not on this server", scope.name_key()),
         )
         .into());
     }
     let text = clean(&hub.crew.audit.scrubbed_owner(text)).map_err(bad_text)?;
     let confidence = confidence_of(confidence)?.unwrap_or(Confidence::Medium);
     let expires = expiry(expires, now)?.flatten();
-    let key = scope.key();
+    let key = scope.name_key();
     let (rec, fresh) = hub.crew.knowledge.write(|tx| {
         let here = tx.read(&scope);
         let same = same_fact_key(&text);

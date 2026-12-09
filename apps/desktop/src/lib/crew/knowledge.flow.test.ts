@@ -83,7 +83,11 @@ describe("a crew server's organization memory in Settings", () => {
 		await k.load();
 		const before = k.data;
 		hostd.knowledge_decide = () => {
-			throw { code: "crew.knowledge.not_found", args: { id: "gone" }, message: "knowledge record gone not found" };
+			throw {
+				code: "crew.knowledge.not_found",
+				args: { id: "gone" },
+				message: "knowledge record gone not found",
+			};
 		};
 		calls.length = 0;
 		expect(await k.decide("gone", "retract")).toBe(false);

@@ -133,7 +133,10 @@ impl Knowledge {
             && e.kind() != io::ErrorKind::NotFound
         {
             // i18n-ignore: log
-            eprintln!("atlas crew: knowledge: cannot remove {}: {e}", scope.key());
+            eprintln!(
+                "atlas crew: knowledge: cannot remove {}: {e}",
+                scope.name_key()
+            );
         }
     }
 
@@ -279,7 +282,7 @@ mod tests {
             v: VERSION,
             id: id.into(),
             rev,
-            scope: scope.key(),
+            scope: scope.name_key(),
             text: text.into(),
             source: Source::owner(Actor::person("desktop")),
             taint: None,

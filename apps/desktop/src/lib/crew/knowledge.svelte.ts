@@ -6,7 +6,12 @@
 import { toast } from "@codeatlasdev/ui";
 import { errText } from "#lib/api.ts";
 import { hostCall } from "#lib/host.ts";
-import { hasKnowledge, parseKnowledge, type KnowledgeList, type KnowledgePolicy } from "#lib/crew/knowledge.ts";
+import {
+	hasKnowledge,
+	parseKnowledge,
+	type KnowledgeList,
+	type KnowledgePolicy,
+} from "#lib/crew/knowledge.ts";
 
 export type Decision = "approve" | "retract" | "restore" | "delete";
 

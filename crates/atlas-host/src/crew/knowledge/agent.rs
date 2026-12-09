@@ -91,7 +91,7 @@ pub(crate) fn add(hub: &Hub, crewmate_id: &str, v: &Value) -> Result<Value, Stri
         Ok(s) => s,
         Err(e) => return refuse(hub, &c, asked, "scope", format!("knowledge_add: {e}")),
     };
-    let key = scope.key();
+    let key = scope.name_key();
     let (policy, _) = hub.crew.knowledge.policy();
     let status = match policy.outcome(scope.kind(), c.tainted()) {
         Outcome::Refuse => {

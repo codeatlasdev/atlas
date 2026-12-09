@@ -50,6 +50,8 @@ use super::hub::CrewHub;
 use super::store::{CrewStore, jsonl, now_s};
 
 pub(crate) const FILE: &str = "approvals.jsonl";
+/// The `event` of the first line of a file that was cut back: older lines were dropped at `at` (unix seconds).
+pub(crate) const CUT: &str = "cut";
 /// How long "allow for this task" lasts when the policy file does not say: 30 minutes, the length of a wait.
 pub(crate) const TTL_DEFAULT_MIN: u32 = 30;
 /// A file over this is cut back to its newest half: the record of old approvals is the audit's job.
@@ -197,7 +199,10 @@ fn append_capped(store: &CrewStore, crewmate: &str, line: Map<String, Value>, ma
         .and_then(|()| jsonl::append_line(&path, &text, true))
         .and_then(|len| {
             if len > max_bytes {
-                jsonl::trim_to_tail(&path, max_bytes, max_bytes / 2)?;
+                // The cut file says it was cut (`CUT`): a reader counting approvals over a window can tell "no lines before
+                // X" from "lines before X were dropped" (`crew::digest`).
+                let mark = json!({"event": CUT, "at": now_s()}).to_string();
+                jsonl::trim_to_tail(&path, max_bytes, max_bytes / 2, Some(&mark))?;
             }
             Ok(())
         });
@@ -513,5 +518,36 @@ mod tests {
                 "writer {w}: a line in the middle was lost: {mine:?}"
             );
         }
+    }
+
+    // The file is cut by size and a reader counting approvals over a window must be able to tell it lost lines: the cut
+    // file starts with a mark, a file that never reached its size has none.
+    #[test]
+    fn a_cut_file_starts_with_a_mark_and_an_uncut_one_has_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = CrewStore::new(tmp.path());
+        let line = |n: u64| {
+            let mut m = Map::new();
+            m.insert("event".into(), "asked".into());
+            m.insert("n".into(), n.into());
+            m.insert("pad".into(), "p".repeat(500).into());
+            m
+        };
+        let read = || -> Vec<Value> {
+            jsonl::read_lines(&store.crewmate_dir("c1").join(FILE))
+                .iter()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect()
+        };
+        append_capped(&store, "c1", line(0), 4096);
+        assert!(read().iter().all(|l| l["event"] != CUT), "nothing was cut yet");
+        for n in 1..40 {
+            append_capped(&store, "c1", line(n), 4096);
+        }
+        let kept = read();
+        assert_eq!(kept[0]["event"], CUT, "{:?}", kept[0]);
+        assert!(kept[0]["at"].as_u64().is_some_and(|t| t > 0));
+        assert!(kept[1..].iter().all(|l| l["event"] == "asked"));
+        assert_eq!(kept.iter().filter(|l| l["event"] == CUT).count(), 1);
     }
 }

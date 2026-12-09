@@ -108,8 +108,14 @@ pub(crate) fn read_tail(path: &Path, max_bytes: u64) -> io::Result<String> {
 
 /// Cut the file at `path` back to its newest whole lines (about `keep_bytes`) once it is longer than
 /// `max_bytes`. Atomic (`paths::write_private`): a reader sees the old file or the new one. `Ok(true)`
-/// when it was cut.
-pub(crate) fn trim_to_tail(path: &Path, max_bytes: u64, keep_bytes: u64) -> io::Result<bool> {
+/// when it was cut. `mark`: a line to put first in the cut file, which says that older lines were dropped (and when), so
+/// a reader can tell a file that never lost a line from one that did.
+pub(crate) fn trim_to_tail(
+    path: &Path,
+    max_bytes: u64,
+    keep_bytes: u64,
+    mark: Option<&str>,
+) -> io::Result<bool> {
     if std::fs::metadata(path)?.len() <= max_bytes {
         return Ok(false);
     }
@@ -127,6 +133,12 @@ pub(crate) fn trim_to_tail(path: &Path, max_bytes: u64, keep_bytes: u64) -> io::
     } else {
         0
     };
-    paths::write_private(path, &buf[from..])?;
+    let mut out = Vec::with_capacity(buf.len() - from + mark.map_or(0, |m| m.len() + 1));
+    if let Some(m) = mark {
+        out.extend_from_slice(m.as_bytes());
+        out.push(b'\n');
+    }
+    out.extend_from_slice(&buf[from..]);
+    paths::write_private(path, &out)?;
     Ok(true)
 }

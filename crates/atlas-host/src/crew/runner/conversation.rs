@@ -174,7 +174,7 @@ pub(super) async fn run_one_conversational(
         format!("{full_prompt}{note}")
     };
     match turn.run(&mut task, &first).await {
-        Ok((reply, usage, env)) => {
+        Ok((reply, env)) => {
             // Check for ATLAS_ACTION in the reply.
             let authors = hub.crew.store.crewmate_authors(&crewmate.id);
             let action = parse_atlas_action_for(&reply, authors.as_deref());
@@ -185,7 +185,7 @@ pub(super) async fn run_one_conversational(
                     park_task(hub, crewmate, &mut task, action.clone());
                     answer_action_turn(&turn, &mut task, &action).await;
                 }
-                _ => finish_turn(&turn, &mut task, Some((reply, usage, env)), &mut slot).await,
+                _ => finish_turn(&turn, &mut task, Some((reply, env)), &mut slot).await,
             }
         }
         Err(e) => {
@@ -211,21 +211,14 @@ struct Turn<'a> {
 
 impl Turn<'_> {
     /// Run `prompt` as one turn on the stored session, save the new session and the usage, and return
-    /// `(reply, usage, env the turn ran with)`. Each tool call the engine's output reports while the turn
+    /// `(reply, env the turn ran with)`. Each tool call the engine's output reports while the turn
     /// runs becomes a step of `task`, a `tool_call` audit line and a `crewmate_task` push, as a terminal
     /// agent's hook does; the steps stay on `task` however the turn ends.
     async fn run(
         &self,
         task: &mut Task,
         prompt: &str,
-    ) -> Result<
-        (
-            String,
-            Option<crate::crew::store::UsageRecord>,
-            BTreeMap<String, String>,
-        ),
-        String,
-    > {
+    ) -> Result<(String, BTreeMap<String, String>), String> {
         let (hub, crewmate) = (self.hub, self.crewmate);
         let session = hub.crew.store.load_session(&crewmate.id);
         // Crewmate secrets (secrets.json) win over the per-agent env file (`or_insert`): the file is
@@ -362,10 +355,16 @@ impl Turn<'_> {
             }
             // A delegated task also spends from its carve and from the day of the crewmate that delegated it.
             crate::crew::delegation::carve::spent(hub, task, u);
-            if let Err(e) = hub
-                .crew
-                .store
-                .append_usage(&crewmate.id, &self.engine_cfg.kind, now, u)
+            // The task's usage is every turn it took, not the last one: a task that asked a question or delegated and
+            // waited is two or more turns (`Task::usage`).
+            task.usage.get_or_insert_with(Default::default).add(u);
+            if let Err(e) = hub.crew.store.append_usage_of_task(
+                &crewmate.id,
+                &self.engine_cfg.kind,
+                now,
+                &task_id,
+                u,
+            )
             {
                 // i18n-ignore: log
                 eprintln!(
@@ -374,7 +373,7 @@ impl Turn<'_> {
                 );
             }
         }
-        Ok((turn.reply, turn.usage, env))
+        Ok((turn.reply, env))
     }
 }
 
@@ -418,12 +417,8 @@ async fn answer_action_turn(
     }
 }
 
-/// One turn's reply: the text, the usage the engine reported, and the env the turn ran with.
-type Reply = (
-    String,
-    Option<crate::crew::store::UsageRecord>,
-    BTreeMap<String, String>,
-);
+/// One turn's reply: the text and the env the turn ran with.
+type Reply = (String, BTreeMap<String, String>);
 
 /// A turn's reply ends the task, unless the turn delegated with `wait` (`crew::delegation`): then the task waits for the
 /// delegated one to end, with its slot given back, and takes a second turn whose prompt carries the outcome and the
@@ -439,7 +434,7 @@ async fn finish_turn(
     loop {
         let Some(child) = super::delegated::waiting_child(hub, &crewmate.id, &task.id) else {
             match reply {
-                Some((text, usage, env)) => settle_reply(turn, task, text, usage, &env).await,
+                Some((text, env)) => settle_reply(turn, task, text, &env).await,
                 None => finish_task(
                     hub,
                     crewmate,
@@ -480,11 +475,9 @@ async fn settle_reply(
     turn: &Turn<'_>,
     task: &mut Task,
     reply: String,
-    usage: Option<crate::crew::store::UsageRecord>,
     env: &BTreeMap<String, String>,
 ) {
     let (hub, crewmate) = (turn.hub, turn.crewmate);
-    task.usage = usage;
     let reply = match hub.crew.hub_arc() {
         Some(hub_arc) => match gate_success(&hub_arc, crewmate, task, reply, turn.work_dir).await {
             Gate::Finish(reply) => reply,

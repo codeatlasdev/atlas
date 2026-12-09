@@ -34,7 +34,7 @@ pub(crate) fn engine_of(c: &Crewmate) -> &str {
 /// Whether `crewmate` runs unattended work the crew allowed: an engine that cannot ask, with the opt-in on. What
 /// clients show as a warning.
 pub(crate) fn warns(hub: &Hub, crewmate: &Crewmate) -> bool {
-    !approval::can_ask(crewmate) && hub.crew.policy.allow_unattended_engines()
+    !approval::unattended_ok(hub, crewmate) && hub.crew.policy.allow_unattended_engines()
 }
 
 /// May `task` start on `crewmate`? `true`: yes. `false`: it was parked and the owner's answer or a cancel ended the
@@ -43,7 +43,7 @@ pub(super) async fn admit(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> bo
     let origin = task.origin();
     // A stranger's text from a trigger without `allow_auto` (`no_auto`) never runs unattended, opt-in or not: the
     // conversational runner refuses it by name ("set allow_auto on the trigger"), as it always did.
-    if origin == Origin::Owner || approval::can_ask(crewmate) || task.untrusted() {
+    if origin == Origin::Owner || approval::unattended_ok(hub, crewmate) || task.untrusted() {
         return true;
     }
     let engine = engine_of(crewmate).to_string();

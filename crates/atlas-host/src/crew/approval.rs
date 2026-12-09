@@ -398,11 +398,14 @@ fn protected(p: &str, work: Option<&Path>) -> bool {
 }
 
 fn protected_name(c: &str) -> bool {
-    const EXACT: [&str; 26] = [
+    const EXACT: [&str; 29] = [
         ".git",
         ".claude",
         ".omp",
         ".codex",
+        ".opencode",
+        "opencode.json",
+        "opencode.jsonc",
         ".mcp.json",
         ".ssh",
         ".gnupg",
@@ -510,13 +513,64 @@ pub(crate) fn fragment(mode: Mode, no_auto: bool) -> String {
     )
 }
 
-/// Whether the crewmate's agent can pause for a person (`can_ask` in `data/agents.json`): its engine, else
-/// its terminal agent. The mode of one that cannot is not enforced, and nothing is said about it.
+/// Whether hostd decides every tool call of the crewmate's agent: it can ask for a person (`can_ask` in
+/// `data/agents.json`), or hostd's gate stands in front of its engine (`engine::decides`, R16). A terminal agent
+/// (no `engine`) is judged by `can_ask` alone. What the mode, the fragment and `approval_supported` mean for it.
 pub(crate) fn can_ask(c: &Crewmate) -> bool {
     match &c.engine {
-        Some(e) => super::engine::can_ask(&e.kind),
+        Some(e) => super::engine::decides(&e.kind),
         None => atlas_core::agents::get(&c.agent).is_some_and(|a| a.can_ask),
     }
+}
+
+/// Whether a task that is not the owner's (a schedule, a delegation, a stranger's text) may run on the crewmate without
+/// the A3 opt-in, because nothing the agent does can take its calls out of hostd's decision: it asks by itself, or
+/// its gate cannot be removed by it. opencode's plugin runs last among plugins and a repository's own are not loaded
+/// (`OPENCODE_DISABLE_PROJECT_CONFIG`); codex's hook is only out of the agent's reach in a `CODEX_HOME` hostd owns the
+/// files of, which an isolated crewmate has once provisioning made the directory (`engine::codex_home`). The
+/// crewmate that is not isolated runs under the gate for the owner's tasks and under the A3 rules for the rest.
+pub(crate) fn unattended_ok(hub: &Hub, c: &Crewmate) -> bool {
+    let Some(e) = &c.engine else {
+        return can_ask(c);
+    };
+    if super::engine::can_ask(&e.kind) {
+        return true;
+    }
+    match super::engine::gate_of(&e.kind) {
+        Some("plugin") => true,
+        Some("pre_tool_use_hook") => hub.crew.store.isolated(&c.id).is_some_and(|iso| {
+            let dir = iso.codex_home();
+            // Looked at first, rendered only when it is not sealed yet (a crewmate's first task, before any turn).
+            super::engine::codex_home::sealed(&dir) || super::engine::codex_home::ensure(&dir, e)
+        }),
+        _ => false,
+    }
+}
+
+/// Whether the engine of `agent` hears a steering message in the reply of a decision (omp's extension, codex's hook),
+/// so a mode change or an allow's comment reaches it at once; claude and opencode hear it with the next turn.
+fn steers(agent: &str) -> bool {
+    agent == "omp" || super::engine::gate_of(agent) == Some("pre_tool_use_hook")
+}
+
+/// Whether `pane` belongs to a crewmate that runs a headless engine (a terminal agent has none).
+fn is_headless(hub: &Hub, pane: &str) -> bool {
+    pane::crewmate_id(pane)
+        .and_then(|id| hub.crew.store.load_crewmate(id).ok())
+        .is_some_and(|c| c.engine.is_some())
+}
+
+/// [`classify_pane`], except that a call of a gated engine's state-only tools (`engine::gate::inert`) that nothing but
+/// the mode would hold runs: in `ask` they would cost a card each. A rail, a policy rule or a deny still decide it.
+fn classify_gated(hub: &Hub, agent: &str, pane: &str, payload: &Value) -> Auto {
+    let auto = classify_pane(hub, pane, payload);
+    if matches!(auto, Auto::Hold(None))
+        && super::engine::gate_of(agent).is_some()
+        && super::engine::gate::inert(payload["tool_name"].as_str().unwrap_or_default())
+    {
+        return Auto::Allow("inert");
+    }
+    auto
 }
 
 // ── shared state ─────────────────────────────────────────────────────────────
@@ -541,8 +595,31 @@ pub(crate) struct State {
     announced: Mutex<HashMap<String, Mode>>,
     /// What an allow's comment says, for a claude crewmate's next turn (by crewmate id).
     notes: Mutex<HashMap<String, Vec<String>>>,
+    /// What the gate of an engine that cannot ask has done in the turn of each pane: the tripwire ([`GateTally`]).
+    gate: Mutex<HashMap<String, GateTally>>,
     /// Bumped when a mode, the crew's settings or a grant changed: every waiting call decides again.
     changed: watch::Sender<Change>,
+}
+
+/// What the gate of one turn did, and what the engine's own stream says ran (R16): the evidence that the gate was
+/// there. codex fails open when its hook does not run, so hostd checks it (it detects, it does not prevent).
+#[derive(Debug, Default, Clone, Copy)]
+struct GateTally {
+    /// The engine told hostd its hooks run (`gate_ready`).
+    ready: bool,
+    /// Calls the gate got an allow for.
+    decided: u64,
+    /// Calls the engine's stream says it ran.
+    seen: u64,
+}
+
+/// Why the tripwire ended a turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GateTrip {
+    /// A tool ran and the hooks had not reported in: codex did not load them.
+    NotReady,
+    /// More calls ran than the gate allowed: one never reached it.
+    Ungated,
 }
 
 impl Default for State {
@@ -553,7 +630,43 @@ impl Default for State {
             skew_s: std::sync::atomic::AtomicU64::new(0),
             announced: Mutex::default(),
             notes: Mutex::default(),
+            gate: Mutex::default(),
             changed: watch::channel(Change::default()).0,
+        }
+    }
+}
+
+impl State {
+    /// A turn of `pane` starts: the tally starts over (a new process, new hooks, new call ids).
+    pub(crate) fn gate_begin(&self, pane: &str) {
+        self.gate.lock().insert(pane.to_string(), GateTally::default());
+    }
+
+    /// The engine's hooks (or plugin) of this turn reported in.
+    pub(crate) fn gate_ready(&self, pane: &str) {
+        self.gate.lock().entry(pane.to_string()).or_default().ready = true;
+    }
+
+    pub(crate) fn is_gate_ready(&self, pane: &str) -> bool {
+        self.gate.lock().get(pane).is_some_and(|t| t.ready)
+    }
+
+    fn gate_decided(&self, pane: &str) {
+        self.gate.lock().entry(pane.to_string()).or_default().decided += 1;
+    }
+
+    /// The engine's stream says a tool call of this turn ran. `needs_ready`: its hooks must have reported in first.
+    /// `Some` when the gate was not there for it.
+    pub(crate) fn gate_seen(&self, pane: &str, needs_ready: bool) -> Option<GateTrip> {
+        let mut all = self.gate.lock();
+        let t = all.entry(pane.to_string()).or_default();
+        t.seen += 1;
+        if needs_ready && !t.ready {
+            Some(GateTrip::NotReady)
+        } else if t.seen > t.decided {
+            Some(GateTrip::Ungated)
+        } else {
+            None
         }
     }
 }
@@ -596,6 +709,7 @@ impl State {
     pub(crate) fn forget(&self, pane: &str) {
         self.grants.lock().remove(pane);
         self.announced.lock().remove(pane);
+        self.gate.lock().remove(pane);
     }
 
     /// Hand over (and clear) what an allow's comment left for the crewmate's next turn.
@@ -777,7 +891,34 @@ fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
 
 /// Decide a permission prompt of a crewmate's pane: see the module docs for the order. Returns when the call
 /// is decided: at once, or when a person answers, the mode lets it run, or nobody answered in time.
+///
+/// A call of an engine that hostd gates (`engine::gate_of`) is first read the way `classify` and the policy know it
+/// (`engine::gate::normalized`), and an allow of one counts for the tripwire ([`State::gate_seen`]).
 pub(crate) async fn decide(
+    hub: &Arc<Hub>,
+    agent: &str,
+    pane: &str,
+    payload: &Value,
+    can_approve: bool,
+) -> Reply {
+    if super::engine::gate_of(agent).is_none() {
+        return decide_call(hub, agent, pane, payload, can_approve).await;
+    }
+    let (tool, input) = super::engine::gate::normalized(
+        payload["tool_name"].as_str().unwrap_or_default(),
+        &payload["tool_input"],
+    );
+    let mut read = payload.clone();
+    read["tool_name"] = json!(tool);
+    read["tool_input"] = input;
+    let reply = decide_call(hub, agent, pane, &read, can_approve).await;
+    if reply.allow == Some(true) && is_headless(hub, pane) {
+        hub.crew.approvals.gate_decided(pane);
+    }
+    reply
+}
+
+async fn decide_call(
     hub: &Arc<Hub>,
     agent: &str,
     pane: &str,
@@ -850,7 +991,7 @@ pub(crate) async fn decide(
     };
 
     let mut reply;
-    match classify_pane(hub, pane, payload) {
+    match classify_gated(hub, agent, pane, payload) {
         Auto::Allow(source) => {
             record(true, source, None, None, None, None, None, None, None);
             reply = Reply {
@@ -1001,7 +1142,7 @@ pub(crate) async fn decide(
                     Err(Ok(())) => {
                         let device = changes.borrow_and_update().device.clone();
                         // The mode, the crew's settings, the policy or a grant moved: the call may run, or end, now.
-                        let (allow, source) = match classify_pane(hub, pane, payload) {
+                        let (allow, source) = match classify_gated(hub, agent, pane, payload) {
                             Auto::Allow(source) => (Some(true), source),
                             Auto::Rule(hit) if hit.effect == Effect::Allow => {
                                 woken = Some(hit);
@@ -1151,7 +1292,7 @@ pub(crate) async fn decide(
     }
     // A claude allow cannot carry a comment or a notice: they wait for its next turn.
     if reply.allow == Some(true)
-        && agent != "omp"
+        && !steers(agent)
         && let Some(s) = reply.steer.take()
     {
         hub.crew
@@ -1192,7 +1333,7 @@ fn finish(hub: &Hub, agent: &str, pane: &str, mut reply: Reply) -> Reply {
     let Some((mode, true)) = current else {
         return reply;
     };
-    if agent == "omp" {
+    if steers(agent) {
         if let Some(n) = notice(hub, pane, mode) {
             reply.steer = Some(match reply.steer.take() {
                 Some(s) => format!("{s}\n{n}"),
@@ -1285,7 +1426,7 @@ pub(crate) fn set_approval(
         .map_err(|_| format!("crewmate {id} not found"))?;
     if let Some(e) = &c.engine
         && mode != Mode::Bypass
-        && !super::engine::can_ask(&e.kind)
+        && !super::engine::decides(&e.kind)
     {
         return Err(unsupported_engine(&e.kind, mode).into());
     }

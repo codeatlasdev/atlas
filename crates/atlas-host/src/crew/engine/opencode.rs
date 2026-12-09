@@ -18,14 +18,21 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         cmd.arg("--session").arg(ses_id);
     }
 
-    cmd.arg("--auto").arg(ctx.prompt);
+    // No `--auto`: every call is decided by hostd's plugin (`engine::gate`), and a call nobody decided is rejected by the
+    // permission floor of the config below instead of run.
+    cmd.arg(ctx.prompt);
 
-    // The crew tools, for this run only and never written into the user's repo. Set after the
-    // crewmate's secrets (`ctx.command`), so a secret of this name cannot replace it.
-    cmd.env(
-        "OPENCODE_CONFIG_CONTENT",
-        ctx.mcp_server().opencode_config().to_string(),
-    );
+    // The crew tools and hostd's gate, for this run only and never written into the user's repo. Set after the
+    // crewmate's secrets (`ctx.command`), so a secret of this name cannot replace them.
+    let plugin = super::gate::write_opencode_plugin(ctx.crewmate_dir)?;
+    let mut config = ctx.mcp_server().opencode_config();
+    if let (Some(base), Value::Object(gate)) = (config.as_object_mut(), super::gate::opencode_config(&plugin)) {
+        base.extend(gate);
+    }
+    cmd.env("OPENCODE_CONFIG_CONTENT", config.to_string());
+    // A repository's own `opencode.json` and `.opencode/plugins/` are not loaded: a plugin there would run in the
+    // engine's process before ours (measured), and the owner never chose it for this crewmate.
+    cmd.env("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
 
     let mut on_line = |line: &str| {
         if let Some(sink) = ctx.tools {

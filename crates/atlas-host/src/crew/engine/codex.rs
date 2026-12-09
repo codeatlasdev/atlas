@@ -19,11 +19,13 @@ const MAX_REPLY: u64 = 4 << 20;
 /// `session_id` is the prior `thread_id`; `None` for first turn.
 /// `result_file` receives the final assistant message text.
 /// `mcp` is the atlas MCP server, given to this run only as `-c mcp_servers.atlas.*` overrides.
+/// `gate` is hostd's decision in front of every tool call (`engine::gate::codex_overrides`).
 pub(crate) fn exec_args(
     session_id: Option<&str>,
     result_file: &Path,
     prompt: &str,
     mcp: &McpServer,
+    gate: &[String],
 ) -> Vec<String> {
     let mut v = vec!["exec".to_string()];
     if let Some(id) = session_id {
@@ -36,6 +38,7 @@ pub(crate) fn exec_args(
     v.push("--dangerously-bypass-hook-trust".to_string());
     v.push("--skip-git-repo-check".to_string());
     v.extend(mcp.codex_overrides());
+    v.extend(gate.iter().cloned());
     v.push(prompt.to_string());
     v
 }
@@ -58,11 +61,21 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     };
 
     let mut cmd = ctx.command(&program("codex"));
+    // An isolated crewmate runs in a CODEX_HOME hostd owns the important files of (`codex_home`): its own `~/.codex`
+    // cannot give codex a hook or trust a project. Without the directory (the root helper is older) the run goes on
+    // in the crewmate's own home and `approval::unattended_ok` says no.
+    if isolated {
+        let home = super::codex_home::dir(ctx.crewmate_dir);
+        if super::codex_home::ensure(&home, ctx.engine) {
+            cmd.env("CODEX_HOME", home.to_string_lossy());
+        }
+    }
     cmd.args(exec_args(
         ctx.session.session_id.as_deref(),
         &result_file,
         ctx.prompt,
         &ctx.mcp_server(),
+        &super::gate::codex_overrides(&ctx.engine.kind),
     ));
 
     // Prefix every item id with a turn-unique token so ids like `item_0`, `item_1` do not collide

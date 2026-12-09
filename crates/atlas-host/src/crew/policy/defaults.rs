@@ -94,5 +94,31 @@ pub(crate) static DEFAULTS: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             "merging a pull request is the owner's decision",
         )
     }));
+    // An engine with a tool that types into a running process behind its gate (`stdin_tool` in `data/agents.json`): the
+    // start of a program that would execute what is typed is held for every origin, the owner's `bypass` included.
+    let stdin_engines: Vec<String> = atlas_core::agents::all()
+        .iter()
+        .filter(|a| a.stdin_tool)
+        .map(|a| a.id.clone())
+        .collect();
+    if !stdin_engines.is_empty() {
+        let mut r = rule(
+            "default.stdin-interpreter",
+            "A shell or interpreter that would run what is typed into it waits for a person",
+            Match {
+                builtin: vec![Builtin::StdinInterpreter],
+                ..Match::default()
+            },
+            Effect::Hold,
+            "this starts a program that executes whatever is typed into it next, and this engine has a tool that types \
+             into a running process which hostd cannot see: give it the script or the command text instead, or the \
+             owner decides",
+        );
+        r.applies_to = AppliesTo {
+            origin: vec![],
+            engines: stdin_engines,
+        };
+        rules.push(r);
+    }
     rules
 });

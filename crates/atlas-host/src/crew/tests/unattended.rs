@@ -1,5 +1,5 @@
 //! Tasks that are not the owner's only start on an engine that can ask, unless the crew allowed it (#687, A3):
-//! `codex` cannot ask, so a schedule, a delegation or a stranger's text parks on a card that names the engine, and
+//! `legacy-engine` cannot ask, so a schedule, a delegation or a stranger's text parks on a card that names the engine, and
 //! runs once the crew policy says `allow_unattended_engines` (audited). Everything goes through a real hostd and
 //! the trigger paths; the engine is a fake binary that leaves a marker when it is started.
 
@@ -175,18 +175,18 @@ fn crew_policy_path(dir: &Path) -> PathBuf {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_schedule_on_codex_parks_on_a_card_that_names_the_engine_and_runs_after_the_opt_in() {
     let r = Rig::new().await;
-    let id = r.crewmate("codex").await;
+    let id = r.crewmate("legacy-engine").await;
     let task = r.schedule(&id).await;
 
     let parked = r.parked(&id, &task).await;
     let action = &parked["action"];
     assert_eq!(action["kind"], "unattended_engine", "{parked}");
-    assert_eq!(action["engine"], "codex");
+    assert_eq!(action["engine"], "legacy-engine");
     assert_eq!(action["origin"], "automatic");
     assert_eq!(action["code"], "crew.unattended_engine.refused");
     let reason = action["reason"].as_str().unwrap();
     assert!(
-        reason.contains("codex") && reason.contains("allow_unattended_engines"),
+        reason.contains("legacy-engine") && reason.contains("allow_unattended_engines"),
         "the card says which engine and how to opt in: {reason}"
     );
     assert!(!r.ran(), "the engine was not started");
@@ -233,7 +233,7 @@ async fn a_schedule_on_codex_parks_on_a_card_that_names_the_engine_and_runs_afte
             audit[0]["engine"].as_str(),
             audit[0]["origin"].as_str()
         ),
-        (Some(task.as_str()), Some("codex"), Some("automatic")),
+        (Some(task.as_str()), Some("legacy-engine"), Some("automatic")),
         "{audit:?}"
     );
     assert_eq!(
@@ -249,7 +249,7 @@ async fn a_schedule_on_codex_parks_on_a_card_that_names_the_engine_and_runs_afte
 async fn telegram_is_told_why_a_scheduled_task_stopped() {
     let (base, _paths, sent) = fake_telegram(json!([]), vec![], 0).await;
     let r = Rig::boot(Some(&base)).await;
-    let id = r.crewmate("codex").await;
+    let id = r.crewmate("legacy-engine").await;
     let task = r.schedule(&id).await;
     r.parked(&id, &task).await;
     let text = wait_for("the card on Telegram", || {
@@ -260,7 +260,7 @@ async fn telegram_is_told_why_a_scheduled_task_stopped() {
     })
     .await;
     assert!(
-        text.contains("codex") && text.contains("crew_policy_set"),
+        text.contains("legacy-engine") && text.contains("crew_policy_set"),
         "{text}"
     );
     r.finish().await;
@@ -270,7 +270,7 @@ async fn telegram_is_told_why_a_scheduled_task_stopped() {
 async fn with_the_opt_in_already_set_a_schedule_runs_at_once_and_is_audited() {
     let r = Rig::new().await;
     r.allow(true).await.unwrap();
-    let id = r.crewmate("codex").await;
+    let id = r.crewmate("legacy-engine").await;
     let task = r.schedule(&id).await;
     wait_task_state(&r.client, &id, &task, "done", atlas_core::scaling::HANG).await;
     assert!(r.ran());
@@ -282,7 +282,7 @@ async fn with_the_opt_in_already_set_a_schedule_runs_at_once_and_is_audited() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_owner_task_on_codex_runs_as_before_with_no_opt_in_and_no_warning() {
     let r = Rig::new().await;
-    let id = r.crewmate("codex").await;
+    let id = r.crewmate("legacy-engine").await;
     let v = r
         .client
         .call(
@@ -316,11 +316,47 @@ async fn an_engine_that_can_ask_runs_automatic_tasks_without_the_opt_in() {
     r.finish().await;
 }
 
+// R16 (#713): opencode has hostd's gate in front of it and the agent cannot take the gate away (its plugin decides last and a
+// repository's own are not loaded), so automatic, delegated and stranger tasks run with no opt-in and no card, and the crewmate
+// carries no "unattended" warning (every call of it is decided).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_behind_an_unremovable_gate_runs_automatic_and_delegated_tasks_without_the_opt_in() {
+    let r = Rig::new().await;
+    let id = r.crewmate("opencode").await;
+    let task = r.schedule(&id).await;
+    wait_task_state(&r.client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert!(r.ran());
+    let delegated = r.start(&id, Origin::Delegated).await;
+    wait_task_state(&r.client, &id, &delegated, "done", atlas_core::scaling::HANG).await;
+    assert!(r.audit(&id, "unattended_engine").await.is_empty());
+    assert!(r.audit(&id, "unattended_engine_refused").await.is_empty());
+    r.allow(true).await.unwrap();
+    assert!(r.listed(&id).await.get("unattended_engine").is_none());
+    r.finish().await;
+}
+
+// codex's gate is the agent's to remove unless hostd owns its CODEX_HOME, which only an isolated crewmate has: without that
+// (every crewmate here, no helper) the A3 card stays, as it did before the gate.
+#[tokio::test(flavor = "multi_thread")]
+async fn codex_that_is_not_isolated_keeps_meeting_the_opt_in_for_tasks_that_are_not_the_owners() {
+    let r = Rig::new().await;
+    let id = r.crewmate("codex").await;
+    let task = r.schedule(&id).await;
+    let parked = r.parked(&id, &task).await;
+    assert_eq!(parked["action"]["engine"], "codex", "{parked}");
+    assert!(!r.ran());
+    // The owner's own task is the owner's to risk, gate or not.
+    let owner = r.start(&id, Origin::Owner).await;
+    wait_task_state(&r.client, &id, &owner, "done", atlas_core::scaling::HANG).await;
+    assert!(r.ran());
+    r.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn delegated_and_stranger_tasks_park_like_automatic_ones() {
     let r = Rig::new().await;
     for origin in [Origin::Delegated, Origin::Stranger] {
-        let id = r.crewmate("codex").await;
+        let id = r.crewmate("legacy-engine").await;
         let task = r.start(&id, origin).await;
         let parked = r.parked(&id, &task).await;
         assert_eq!(
@@ -339,7 +375,7 @@ async fn delegated_and_stranger_tasks_park_like_automatic_ones() {
 async fn a_stranger_task_without_allow_auto_still_fails_by_name_with_the_opt_in() {
     let r = Rig::new().await;
     r.allow(true).await.unwrap();
-    let id = r.crewmate("codex").await;
+    let id = r.crewmate("legacy-engine").await;
     let mut task = Task::new("trigger", "from a webhook");
     task.started_by = Some(Origin::Stranger);
     task.no_auto = true;
@@ -358,7 +394,7 @@ async fn a_policy_file_that_cannot_be_read_does_not_allow_it() {
     let r = Rig::new().await;
     r.allow(true).await.unwrap();
     std::fs::write(crew_policy_path(&r.dir), "{ not json").unwrap();
-    let id = r.crewmate("codex").await;
+    let id = r.crewmate("legacy-engine").await;
     let task = r.schedule(&id).await;
     let parked = r.parked(&id, &task).await;
     assert_eq!(parked["action"]["kind"], "unattended_engine");
@@ -397,7 +433,7 @@ async fn the_flag_belongs_to_the_crew_file_and_editing_rules_does_not_switch_it_
     assert_eq!(got["rules"][0]["id"], "no-deploy");
 
     // Only the crew's file carries it, and the change is audited.
-    let id = r.crewmate("codex").await;
+    let id = r.crewmate("legacy-engine").await;
     let project = r
         .client
         .call(

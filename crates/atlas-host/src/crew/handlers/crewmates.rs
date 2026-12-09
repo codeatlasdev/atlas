@@ -48,7 +48,7 @@ pub(super) fn parse_mode(
     mode: Option<&str>,
     engine_kind: Option<&str>,
 ) -> Result<Mode, String> {
-    let cannot_ask = engine_kind.is_some_and(|k| !crate::crew::engine::can_ask(k));
+    let cannot_ask = engine_kind.is_some_and(|k| !crate::crew::engine::decides(k));
     let mode = match mode {
         Some(m) => Mode::parse(m).map_err(|_| format!("invalid approval: {m}"))?,
         None if cannot_ask => Mode::Bypass,
@@ -238,7 +238,7 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
             v["limits"] = l;
         }
         if let Some(engine) = &b.engine {
-            let approval_supported = crate::crew::engine::can_ask(&engine.kind);
+            let approval_supported = crate::crew::engine::decides(&engine.kind);
             v["engine"] = json!({"kind": engine.kind});
             v["approval_supported"] = json!(approval_supported);
         }

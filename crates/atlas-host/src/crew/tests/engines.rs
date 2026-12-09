@@ -212,16 +212,18 @@ exit 0"#,
     client.call("shutdown", json!({})).await.ok();
 }
 
-// Incident (#206): a Codex crewmate set to `ask` ran unattended (`codex exec` has no approval
-// channel), so the setting promised a safety it did not give. Every engine that cannot ask
-// (`engine::can_ask`) refuses `ask` on create and on update; the ones that can accept it.
+// Incident (#206): a Codex crewmate set to `ask` ran unattended (`codex exec` has no approval channel), so the setting
+// promised a safety it did not give. R16 (#713) gives it one: hostd's gate decides every call of codex and opencode, so every
+// engine hostd decides for (`engine::decides`) takes `ask` on create and on update. The refusal is for an engine hostd does
+// not see, and there is none among the four.
 #[tokio::test(flavor = "multi_thread")]
-async fn ask_is_refused_for_every_engine_that_cannot_ask() {
+async fn ask_is_accepted_for_every_engine_hostd_decides_for() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
 
     for kind in ["opencode", "codex", "claude", "omp"] {
+        assert!(crate::crew::engine::decides(kind), "{kind}");
         let r = client
             .call(
                 "crewmate_create",
@@ -231,15 +233,10 @@ async fn ask_is_refused_for_every_engine_that_cannot_ask() {
                 }),
             )
             .await;
-        let refused = r.as_ref().map_or(true, |v| v.get("error").is_some());
-        assert_eq!(
-            refused,
-            !crate::crew::engine::can_ask(kind),
-            "{kind}+ask: {r:?}"
-        );
+        assert!(r.as_ref().is_ok_and(|v| v.get("error").is_none()), "{kind}+ask: {r:?}");
     }
 
-    // Switching an existing auto crewmate to ask is refused the same way.
+    // Switching an existing auto crewmate to ask works the same way.
     let auto = client
         .call(
             "crewmate_create",
@@ -254,14 +251,14 @@ async fn ask_is_refused_for_every_engine_that_cannot_ask() {
             json!({"id": auto["id"], "approval": "ask"}),
         )
         .await;
-    assert!(r.is_err(), "codex auto -> ask must be refused: {r:?}");
+    assert!(r.is_ok(), "codex auto -> ask must be accepted: {r:?}");
     client.call("shutdown", json!({})).await.ok();
 }
 
-// ── Test: opencode crewmate_list exposes approval_supported:false ─────────────
+// ── Test: opencode crewmate_list exposes approval_supported:true (hostd's gate decides its calls) ─────────────
 
 #[tokio::test(flavor = "multi_thread")]
-async fn opencode_crewmate_approval_supported_false_in_list() {
+async fn opencode_crewmate_approval_supported_in_list() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
@@ -291,8 +288,8 @@ async fn opencode_crewmate_approval_supported_false_in_list() {
         .unwrap();
     assert_eq!(
         entry["approval_supported"].as_bool(),
-        Some(false),
-        "opencode crewmate must have approval_supported:false in crewmate_list: {entry}"
+        Some(true),
+        "opencode crewmate must have approval_supported:true in crewmate_list: {entry}"
     );
     client.call("shutdown", json!({})).await.ok();
 }
@@ -416,7 +413,7 @@ fn mcp() -> crate::crew::engine::McpServer {
 #[test]
 fn codex_argv_first_turn_has_required_flags() {
     use crate::crew::engine::codex::exec_args;
-    let args = exec_args(None, std::path::Path::new("/tmp/out.txt"), "hello", &mcp());
+    let args = exec_args(None, std::path::Path::new("/tmp/out.txt"), "hello", &mcp(), &[]);
     // First turn: exec (no resume)
     assert_eq!(
         &args[0..2],
@@ -449,6 +446,7 @@ fn codex_argv_resume_has_required_flags() {
         std::path::Path::new("/tmp/out.txt"),
         "hi",
         &mcp(),
+        &[],
     );
     // Resume turn: exec resume <id>
     assert_eq!(

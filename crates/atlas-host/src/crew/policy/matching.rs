@@ -85,7 +85,8 @@ impl<'r> Compiled<'r> {
             !(m.argv_prefix.is_empty() && m.command_words.is_empty() && m.hosts.is_empty())
                 || m.builtin.contains(&Builtin::ProtectedPush)
                 || m.builtin.contains(&Builtin::PrMerge)
-                || m.builtin.contains(&Builtin::UnreadableGraphql);
+                || m.builtin.contains(&Builtin::UnreadableGraphql)
+                || m.builtin.contains(&Builtin::StdinInterpreter);
         !per_command
             || subject
                 .reading()
@@ -124,6 +125,7 @@ impl<'r> Compiled<'r> {
         (!m.builtin.contains(&Builtin::ProtectedPush) || protected_push(cmd))
             && (!m.builtin.contains(&Builtin::PrMerge) || pr_merge(cmd))
             && (!m.builtin.contains(&Builtin::UnreadableGraphql) || unreadable_graphql(cmd))
+            && (!m.builtin.contains(&Builtin::StdinInterpreter) || super::stdin::matches(cmd))
     }
 }
 

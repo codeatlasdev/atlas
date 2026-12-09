@@ -124,6 +124,8 @@ mod egress;
 #[cfg(unix)]
 mod engine_login;
 #[cfg(unix)]
+mod engine_gate;
+mod engine_gate_real;
 mod engine_mcp;
 #[cfg(unix)]
 mod engine_steps;

@@ -115,6 +115,7 @@ pub fn import_archive(
 }
 
 pub use github::app::gh_shim;
+pub use engine::gate_cli;
 pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;
 pub(crate) use push::PushToken;

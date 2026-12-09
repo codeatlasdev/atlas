@@ -80,6 +80,23 @@ pub enum CrewCommands {
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
     #[command(hide = true, name = "git-credential")]
     GitCredential(GitCredentialArgs),
+    /// The gate in front of a headless engine's tool calls: asks hostd before each one (codex runs it as a hook)
+    #[command(hide = true)]
+    Gate(GateArgs),
+}
+
+/// `atlas crew gate <engine>`: a hook command of an engine that cannot ask by itself. The event is on stdin; the exit
+/// code is for the engine (2 blocks the call). Run by the engine, never by a person.
+#[derive(Debug, Args)]
+pub struct GateArgs {
+    /// The engine whose hook this is (`codex`)
+    pub engine: String,
+}
+
+impl AtlasCommand for GateArgs {
+    async fn run(self) -> Result<()> {
+        std::process::exit(atlas_host::crew::gate_cli::run(&self.engine))
+    }
 }
 
 /// `atlas crew git-credential <get|store|erase>`: git's credential helper protocol (stdin and stdout are git's).
@@ -113,6 +130,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
+            CrewCommands::Gate(a) => a.run().await,
         }
     }
 }

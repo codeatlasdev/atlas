@@ -20,7 +20,11 @@ mkdir -p "$LOG"
 for a in "$@"; do last="$a"; done
 SID=""; prev=""
 for a in "$@"; do [ "$prev" = "--resume" ] && SID="$a"; prev="$a"; done
-case "$last" in *TASK-A*) who=a;; *) who=b;; esac
+case "$SID" in
+  sess-a) who=a;;
+  "") case "$last" in *TASK-A*) who=a;; *) who=b;; esac;;
+  *) who=b;;
+esac
 echo "$who|$$|$SID|$(pwd)" >> "$LOG/runs"
 echo "$last" > "$LOG/prompt-$who-$(ls "$LOG" | wc -l | tr -d ' ')"
 echo '{"type":"system","subtype":"init","session_id":"sess-'$who'"}'
@@ -209,7 +213,16 @@ async fn an_approval_answered_a_day_later_resumes_the_task_and_nothing_runs_mean
     assert!(!alive(&runs[0][1]), "the engine is still running");
     assert_eq!(card["action"]["tool"], "Bash", "{card}");
     assert_eq!(card["action"]["session"]["id"], "sess-a", "{card}");
-    assert_eq!(card["run"]["waiting_on"]["kind"], "approval", "{card}");
+    let stored = crate::crew::store::CrewStore::new(&rig.dir)
+        .task(&rig.crewmate, &a)
+        .unwrap();
+    assert_eq!(
+        stored.run.waiting_on,
+        Some(crate::crew::store::WaitingOn::approval(
+            card["action"]["req"].as_str().unwrap()
+        )),
+        "the task says what it waits on"
+    );
     let p = rig.pending().await;
     assert_eq!(p["suspended"], true, "clients are told nothing runs: {p}");
     assert_eq!(p["req"], card["action"]["req"], "{p}");
@@ -357,4 +370,142 @@ async fn a_restart_while_suspended_keeps_the_call_and_the_answer_still_resumes()
     let runs = rig.runs();
     assert_eq!(runs[1][2], "sess-a", "{runs:?}");
     rig.finish().await;
+}
+
+// Rollback: an older hostd reads the task log with a `TaskAction` that lacks the `approval` kind. A line it cannot parse is
+// skipped (and kept), so the task reads as its last record it can parse: running, which that hostd resumes and asks again.
+// The line below is the real producer's, with the kind renamed as an older reader sees an unknown one.
+#[test]
+fn a_task_line_an_older_hostd_cannot_read_leaves_the_record_before_it() {
+    use crate::crew::store::{CrewStore, SessionPin, Task, TaskAction, TaskState};
+    let tmp = tempfile::tempdir().unwrap();
+    let store = CrewStore::new(tmp.path());
+    let id = "00000000-0000-4000-8000-000000000001";
+    let mut t = Task::new("test", "TASK-A");
+    t.state = TaskState::Running;
+    store.append_task(id, &t).unwrap();
+    t.state = TaskState::WaitingAction;
+    t.action = Some(TaskAction::Approval {
+        req: "r1".into(),
+        tool: "Bash".into(),
+        tool_input: json!({"command": "x"}),
+        action_hash: "h".into(),
+        rail: None,
+        rule: None,
+        created_at: 1,
+        suspended_at: 2,
+        expires_at: 3,
+        session: SessionPin {
+            engine: "claude".into(),
+            id: Some("s".into()),
+            file: None,
+        },
+        holds_queue: false,
+        decision: None,
+        code: "crew.approval.suspended".into(),
+        reason: "r".into(),
+    });
+    let line = serde_json::to_string(&t)
+        .unwrap()
+        .replace(r#""kind":"approval""#, r#""kind":"approval_from_the_future""#);
+    assert!(line.contains("approval_from_the_future"), "{line}");
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(store.tasks_path(id))
+        .unwrap();
+    writeln!(f, "{line}").unwrap();
+    let read = store.read_tasks(id, 10);
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert_eq!(read[0].state, TaskState::Running);
+    assert!(read[0].action.is_none());
+    assert!(
+        std::fs::read_to_string(store.tasks_path(id)).unwrap().contains("approval_from_the_future"),
+        "the line stays in the file for the hostd that knows it"
+    );
+}
+
+// omp ends its run at a held call through the REAL generated approval extension (the fake omp loads it as omp does): the
+// extension blocks the call with hostd's reason, the run ends, and the resume continues the session omp named
+// (`--resume <session file>`) with the owner's decision in the prompt.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_omp_run_ends_at_a_held_call_and_continues_its_session_after_the_answer() {
+    if std::process::Command::new("node").arg("--version").output().is_err() {
+        eprintln!("SKIP: node is not installed, the fake omp cannot run the real extension");
+        return;
+    }
+    let _lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let mjs = tmp.path().join("fake_omp.mjs");
+    std::fs::write(&mjs, include_str!("fake_omp.mjs")).unwrap();
+    let prompt_file = tmp.path().join("prompt");
+    let bin = fake_agent(
+        tmp.path(),
+        "omp",
+        &format!(
+            "echo \"$@\" >> '{}'\nFAKE_OMP_PROMPT_FILE='{}' exec node '{}' \"$@\"",
+            tmp.path().join("args").display(),
+            prompt_file.display(),
+            mjs.display()
+        ),
+    );
+    crate::crew::engine::TEST_ENGINE_PROGRAM
+        .set(Some(("omp".into(), bin.to_string_lossy().into_owned())));
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crew", "approvals": {"suspend_after_s": 0}}),
+        )
+        .await
+        .unwrap();
+    let v = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Omi", "role": "r", "agent": "omp", "approval": "ask", "engine": {"kind": "omp"}}),
+        )
+        .await
+        .unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    let v = client
+        .call("crewmate_task", json!({"id": id, "prompt": "go", "source": "test"}))
+        .await
+        .unwrap();
+    let task = v["task"]["id"].as_str().unwrap().to_string();
+
+    let start = std::time::Instant::now();
+    let card = loop {
+        let t = task_of(&client, &id, &task).await;
+        if t["state"] == "waiting_action" && t["action"]["kind"] == "approval" {
+            break t;
+        }
+        assert!(start.elapsed() < atlas_core::scaling::HANG, "never suspended: {t}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(card["action"]["session"]["file"], "/s.jsonl", "{card}");
+    assert_eq!(card["action"]["tool_input"]["command"], "echo hi", "{card}");
+
+    let st = client.call("agent_status_all", json!({})).await.unwrap();
+    let p = st["pending_approvals"][0].clone();
+    client
+        .call(
+            "agent_approve",
+            json!({"pane": p["pane_key"], "req": p["req"], "allow": true, "action_hash": p["action_hash"]}),
+        )
+        .await
+        .unwrap();
+    let done = wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert!(done["result"].as_str().unwrap().contains("ran: echo hi"), "{done}");
+    let args = std::fs::read_to_string(tmp.path().join("args")).unwrap();
+    let runs: Vec<&str> = args.lines().collect();
+    assert_eq!(runs.len(), 2, "{args}");
+    assert!(!runs[0].contains("--resume"), "{args}");
+    assert!(runs[1].contains("--resume /s.jsonl"), "the pinned session continues: {args}");
+    assert!(
+        std::fs::read_to_string(&prompt_file).unwrap().contains("the owner allowed it"),
+        "the agent is told what the owner decided"
+    );
+    client.call("shutdown", json!({})).await.ok();
+    crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
 }

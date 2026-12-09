@@ -251,9 +251,11 @@ impl CrewHub {
                 tokio::spawn(async move {
                     super::devenv::sweep(&hub_arc).await;
                     runner::recover(&hub_arc);
+                    runner::suspend::reopen_all(&hub_arc);
                 });
             } else {
                 runner::recover(&hub_arc);
+                runner::suspend::reopen_all(&hub_arc);
             }
         }
     }

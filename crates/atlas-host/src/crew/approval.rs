@@ -56,7 +56,7 @@ use crate::server::Hub;
 use atlas_core::progress::Coded;
 
 /// The longest comment that reaches the agent (characters): it is text a person typed into its context.
-const MAX_COMMENT: usize = 2000;
+pub(crate) const MAX_COMMENT: usize = 2000;
 
 // ── the call ─────────────────────────────────────────────────────────────────
 
@@ -543,11 +543,9 @@ pub(crate) struct State {
     notes: Mutex<HashMap<String, Vec<String>>>,
     /// Bumped when a mode, the crew's settings or a grant changed: every waiting call decides again.
     changed: watch::Sender<Change>,
-    /// Tasks whose held call was just suspended and whose turn has not ended yet (`crew::suspend`): every other call of
-    /// the task is refused at once, and the runner takes the entry when the turn ends.
-    suspending: Mutex<std::collections::HashSet<String>>,
-    /// The engine session of the turn each task runs now, as far as it is known (by task id): the pin a suspension keeps.
-    pins: Mutex<HashMap<String, super::store::SessionPin>>,
+    /// Tasks whose held call was just suspended and whose turn has not ended yet (`runner::suspend`): every other call of
+    /// the task is refused at once, and the runner takes the entry when the turn ends and parks the task.
+    suspensions: Mutex<HashMap<String, super::runner::suspend::Suspension>>,
     /// One-shot tickets of the resumed turn of a task (by pane key): the call the owner allowed while it was suspended.
     tickets: Mutex<HashMap<String, Vec<Ticket>>>,
 }
@@ -561,8 +559,7 @@ impl Default for State {
             announced: Mutex::default(),
             notes: Mutex::default(),
             changed: watch::channel(Change::default()).0,
-            suspending: Mutex::default(),
-            pins: Mutex::default(),
+            suspensions: Mutex::default(),
             tickets: Mutex::default(),
         }
     }
@@ -615,32 +612,28 @@ impl State {
         self.announced.lock().remove(pane);
     }
 
-    /// The call of `task` that was just suspended is the only one that asks: from here its other calls are refused.
-    /// `false`: the task already was suspending (a parallel call of the same turn).
-    pub(crate) fn begin_suspending(&self, task: &str) -> bool {
-        self.suspending.lock().insert(task.to_string())
+    /// The call of `task` that was just suspended is the only one that asks: from here its other calls are refused. `Err`: the
+    /// task already was suspending (a parallel call of the same turn), and gets `s` back.
+    pub(crate) fn try_suspend(
+        &self,
+        task: &str,
+        s: super::runner::suspend::Suspension,
+    ) -> Result<(), super::runner::suspend::Suspension> {
+        let mut all = self.suspensions.lock();
+        if all.contains_key(task) {
+            return Err(s);
+        }
+        all.insert(task.to_string(), s);
+        Ok(())
     }
 
     pub(crate) fn is_suspending(&self, task: &str) -> bool {
-        self.suspending.lock().contains(task)
+        self.suspensions.lock().contains_key(task)
     }
 
-    /// The turn of `task` ended: whether it ended because its call was suspended.
-    pub(crate) fn take_suspending(&self, task: &str) -> bool {
-        self.suspending.lock().remove(task)
-    }
-
-    /// Remember the engine session of the turn `task` runs (a later call replaces it).
-    pub(crate) fn set_pin(&self, task: &str, pin: super::store::SessionPin) {
-        self.pins.lock().insert(task.to_string(), pin);
-    }
-
-    pub(crate) fn pin(&self, task: &str) -> Option<super::store::SessionPin> {
-        self.pins.lock().get(task).cloned()
-    }
-
-    pub(crate) fn forget_pin(&self, task: &str) {
-        self.pins.lock().remove(task);
+    /// The turn of `task` ended: the suspension that ended it, if it ended because its call was suspended.
+    pub(crate) fn take_suspension(&self, task: &str) -> Option<super::runner::suspend::Suspension> {
+        self.suspensions.lock().remove(task)
     }
 
     /// Give the resumed turn of `pane` the ticket of the call the owner allowed.

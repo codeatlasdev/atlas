@@ -522,7 +522,7 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        let (reply, session_file, _) = drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), &super::TurnCancel::new())
+        let (reply, session_file, _) = drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), &crate::crew::engine::TurnCancel::new())
             .await
             .unwrap();
         assert_eq!(reply, "Done. All tests pass.");
@@ -555,7 +555,7 @@ mod tests {
             }
         };
         let mut stdin = tokio::io::sink();
-        drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), &super::TurnCancel::new())
+        drive_rpc(&mut stdin, STREAM.as_bytes(), "go", Some(&sink), &crate::crew::engine::TurnCancel::new())
             .await
             .unwrap();
         let ran = tape.of("t1");

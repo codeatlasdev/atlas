@@ -99,6 +99,8 @@ pub(super) async fn run_one_conversational(
             }
         }
     };
+    // The task waits in the queue with the owner's decision on a call it was suspended at: its session continues.
+    let resume = super::suspend::resume_from_card(hub, crewmate, &mut task);
     // A slot for the agent, then mark running. A task cancelled while it prepared or waited for a slot never gets
     // its agent: the store has the cancel (#292). If running cannot be stored the task is failed (clients told) and
     // nothing starts.
@@ -142,6 +144,7 @@ pub(super) async fn run_one_conversational(
         pane_key: &pane_key,
         hook: (hook_port, &hook_token),
         ctx: &ctx,
+        pinned: parking_lot::Mutex::new(resume.as_ref().map(|r| r.session.clone())),
     };
     // A task parked on an action when hostd stopped goes straight back to waiting for the answer;
     // one a restart interrupted mid-turn continues the stored session instead of starting over.
@@ -159,21 +162,34 @@ pub(super) async fn run_one_conversational(
         triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
         return;
     }
-    let continues_session = task.resumed
-        && hub
-            .crew
-            .store
-            .load_session(&crewmate.id)
-            .session_id
-            .is_some();
+    let continues_session = resume.is_some()
+        || (task.resumed
+            && hub
+                .crew
+                .store
+                .load_session(&crewmate.id)
+                .session_id
+                .is_some());
     // What the journal says about the external calls of earlier runs: after the prompt (never before the task text).
     let note = super::uncertain::note_for(hub, crewmate, &task, !continues_session, &decided);
-    let first = if continues_session {
+    let first = if let Some(r) = &resume {
+        format!("{}{note}", r.prompt)
+    } else if continues_session {
         format!("{}{note}", resume_prompt(&task.prompt))
     } else {
         format!("{full_prompt}{note}")
     };
-    match turn.run(&mut task, &first).await {
+    let ran = turn.run(&mut task, &first).await;
+    // The run ended at a held call that waits for the owner with nothing running: the task is parked on its card.
+    match super::suspend::after_turn(hub, crewmate, &mut task, &mut slot) {
+        super::suspend::After::No => {}
+        super::suspend::After::Parked => return,
+        super::suspend::After::Ended => {
+            triggers::on_task_finished(hub, &crewmate.id, &task.id, task.state);
+            return;
+        }
+    }
+    match ran {
         Ok((reply, usage, env)) => {
             // Check for ATLAS_ACTION in the reply.
             let authors = hub.crew.store.crewmate_authors(&crewmate.id);
@@ -207,6 +223,8 @@ struct Turn<'a> {
     pane_key: &'a str,
     hook: (u16, &'a str),
     ctx: &'a Ctx,
+    /// The session the next turn runs in instead of the crewmate's stored one: a task continuing after a suspended call.
+    pinned: parking_lot::Mutex<Option<crate::crew::store::CrewmateSession>>,
 }
 
 impl Turn<'_> {
@@ -227,7 +245,11 @@ impl Turn<'_> {
         String,
     > {
         let (hub, crewmate) = (self.hub, self.crewmate);
-        let session = hub.crew.store.load_session(&crewmate.id);
+        let session = self
+            .pinned
+            .lock()
+            .take()
+            .unwrap_or_else(|| hub.crew.store.load_session(&crewmate.id));
         // Crewmate secrets (secrets.json) win over the per-agent env file (`or_insert`): the file is
         // where the provider setup puts a custom provider key, so every engine can reach it without a
         // per-crewmate secret.
@@ -340,6 +362,8 @@ impl Turn<'_> {
         })
         .await;
         drop(wall);
+        // A call the owner allowed that this turn did not make again is not allowed any more.
+        super::suspend::drop_tickets(hub, &crewmate.id, &task_id);
         // The steps of a turn that failed are the task's too (the engine ran before it failed).
         task.steps = live.into_inner().steps;
         let turn = turn?;
@@ -409,7 +433,12 @@ async fn answer_action_turn(
             if task.state != TaskState::Running {
                 running_again(hub, crewmate, task);
             }
-            match turn.run(task, &follow_up).await {
+            let ran = turn.run(task, &follow_up).await;
+            match super::suspend::after_turn(hub, crewmate, task, &mut slot) {
+                super::suspend::After::No => {}
+                super::suspend::After::Parked | super::suspend::After::Ended => return,
+            }
+            match ran {
                 Ok(reply2) => finish_turn(turn, task, Some(reply2), &mut slot).await,
                 Err(e) => finish_task(hub, crewmate, task, Err(e), vec![]),
             }
@@ -464,7 +493,12 @@ async fn finish_turn(
             return;
         };
         *slot = Some(s);
-        match turn.run(task, &follow_up).await {
+        let ran = turn.run(task, &follow_up).await;
+        match super::suspend::after_turn(hub, crewmate, task, slot) {
+            super::suspend::After::No => {}
+            super::suspend::After::Parked | super::suspend::After::Ended => return,
+        }
+        match ran {
             Ok(r) => reply = Some(r),
             Err(e) => {
                 finish_task(hub, crewmate, task, Err(e), vec![]);

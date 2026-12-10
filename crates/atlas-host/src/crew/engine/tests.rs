@@ -7,7 +7,7 @@ use std::path::Path;
 use super::{Exec, TEST_ENGINE_PROGRAM, ToolEvent, TurnCancel, TurnCtx, run_turn};
 use crate::crew::store::{CrewmateSession, EngineConfig};
 
-mod claude_settings;
+mod claude_settings_tests;
 
 /// The hook endpoint the turn is given, and the values a hostile crewmate secret tries to put there.
 const HOOK_PORT: u16 = 4711;

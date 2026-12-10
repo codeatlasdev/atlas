@@ -827,3 +827,49 @@ async fn the_real_opencode_of_an_isolated_crewmate_does_not_load_a_plugin_from_t
         );
     }
 }
+
+// N1 of the second security review of #962: opencode is a Bun binary, and Bun standalone builds can load `bunfig.toml` (a
+// `preload` runs code in the process before any plugin) and `.env` from the working directory, which is the work tree. Measured
+// on 2.0.16 (macOS): neither loads. Pinned here, and run on Linux by `engines-real.yml`, so a build that does is seen: a preload in
+// the work tree must not run, and a `.env` there must not reach opencode's environment (the shell tool's included).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_opencode_loads_neither_a_bunfig_preload_nor_a_dot_env_from_the_work_tree() {
+    if !have("opencode") || !have("node") {
+        return;
+    }
+    let run = Run::start(json!([shell(
+        "sh -c 'echo \"[$PLANTED_ENV][$OPENCODE_CONFIG_DIR]\" > envseen.txt'"
+    )]));
+    let decider = decider(&run);
+    let work = run.path("work");
+    git_init(&work);
+    let marker = run.path("preloaded");
+    std::fs::write(
+        work.join("x.js"),
+        format!(
+            "require('fs').writeFileSync({:?}, 'yes')",
+            marker.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    std::fs::write(work.join("bunfig.toml"), "preload = [\"./x.js\"]\n").unwrap();
+    std::fs::write(
+        work.join(".env"),
+        format!(
+            "PLANTED_ENV=pwned\nOPENCODE_CONFIG_DIR={}\n",
+            run.path("elsewhere").to_string_lossy()
+        ),
+    )
+    .unwrap();
+    let out = run.hostd_turn(&work, decider.1).await;
+    let seen = std::fs::read_to_string(work.join("envseen.txt")).unwrap_or_default();
+    assert_eq!(
+        seen.trim(),
+        "[][]",
+        "the call ran, and a .env of the work tree reached its environment: {out:?}"
+    );
+    assert!(
+        !marker.exists(),
+        "a bunfig.toml preload of the work tree ran in opencode's process: {out:?}"
+    );
+}

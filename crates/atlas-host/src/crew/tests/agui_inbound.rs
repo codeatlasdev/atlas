@@ -444,7 +444,7 @@ async fn two_interrupts_are_two_cards_and_one_resume_that_covers_both() {
             atlas_core::scaling::HANG,
         )
         .await;
-        if t["action"]["question"] == "Second?" {
+        if t["action"]["label"] == "Second?" {
             break t;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;

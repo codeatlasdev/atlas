@@ -128,7 +128,7 @@ struct Rig {
 }
 
 const CARD: &str = r#"{"type":"result","session_id":"s","result":"Which one?\nATLAS_ACTION: {\"kind\":\"choose\",\"question\":\"Which one?\",\"options\":[\"A\",\"B\"]}","is_error":false}"#;
-const DONE: &str = r#"{"type":"result","session_id":"s","result":"Sent it. The key is hunter2-secret.","is_error":false,"usage":{"input_tokens":100,"output_tokens":30,"cache_read_input_tokens":20}}"#;
+const DONE: &str = r#"{"type":"result","session_id":"s","result":"Sent it. The key is hunter2-secret.","is_error":false,"usage":{"input_tokens":100,"output_tokens":30,"cache_read":20}}"#;
 
 impl Rig {
     /// A hostd whose engine answers with a card the first time and `DONE` after, with the endpoint on.
@@ -137,7 +137,7 @@ impl Rig {
         let tmp = tempfile::tempdir().unwrap();
         let seen = tmp.path().join("seen");
         let script = format!(
-            "if [ -f '{seen}' ]; then echo '{DONE}'; else touch '{seen}'; echo '{CARD}'; fi",
+            "if [ -f '{seen}' ]; then printf '%s\\n' '{DONE}'; else touch '{seen}'; printf '%s\\n' '{CARD}'; fi",
             seen = seen.display()
         );
         let fake = fake_agent(tmp.path(), "engine", &script);
@@ -375,10 +375,7 @@ async fn a_run_streams_as_a_verified_ag_ui_run_with_its_interrupt_and_its_contin
         !wire.contains("hunter2-secret"),
         "a crewmate secret reached an AG-UI client"
     );
-    assert!(
-        wire.contains("[redacted") || !wire.contains("The key is"),
-        "{wire}"
-    );
+    assert!(wire.contains("[secret:TOKEN]"), "{wire}");
     for e in rig
         .client
         .call(

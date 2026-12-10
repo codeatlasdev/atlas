@@ -398,6 +398,7 @@
     },
     "crewmate_create": {
       "optional": [
+        "agui",
         "approval",
         "engine",
         "group",

@@ -13,6 +13,10 @@ on:
   pull_request:
     paths:
       - "crates/atlas-host/src/crew/engine/**"
+      - "crates/atlas-host/src/crew/approval.rs"
+      - "crates/atlas-host/src/crew/policy/**"
+      - "crates/atlas-host/src/crew/runner/conversation.rs"
+      - "crates/atlas-host/src/agents/hook_*.rs"
       - "crates/atlas-host/src/crew/tests/engine_gate_real.rs"
       - ".github/workflows/engines-real.yml"
 
@@ -39,10 +43,18 @@ jobs:
         with:
           persist-credentials: false
 
+      # opencode: the release asset of the pinned version (the npm tarball the vendor's own installer fetches), checked against a
+      # sha256 written here, never `curl | bash`. Moving the version means moving the sum.
       - name: Install codex and opencode (pinned)
+        env:
+          OPENCODE_SHA256: 08221eb6a781354e9be3b3918ab5b7d91aff2f20739e7e2e0af81bcdc0822c8a
         run: |
           npm install --global "@openai/codex@${CODEX_VERSION}"
-          curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "${OPENCODE_VERSION}"
+          curl -fsSL -o /tmp/opencode.tgz "https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-${OPENCODE_VERSION}.tgz"
+          echo "${OPENCODE_SHA256}  /tmp/opencode.tgz" | sha256sum --check -
+          mkdir -p "$HOME/.opencode/bin"
+          tar -xzf /tmp/opencode.tgz -C /tmp package/bin/opencode
+          install -m 0755 /tmp/package/bin/opencode "$HOME/.opencode/bin/opencode"
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
 
       # The tests skip a missing binary with a message; here a missing binary is a failure.

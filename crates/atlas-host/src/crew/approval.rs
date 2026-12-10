@@ -665,7 +665,7 @@ impl State {
     }
 
     /// The engine's hooks (or plugin) of this turn reported in with `nonce`. Once per turn: a second report, or one with
-    /// another nonce (a process this turn did not start), changes nothing. Whether it was taken.
+    /// another nonce (left over from an earlier turn, or from another user), changes nothing. Whether it was taken.
     pub(crate) fn gate_ready(&self, pane: &str, nonce: &str) -> bool {
         let mut all = self.gate.lock();
         match all.get_mut(pane) {
@@ -1966,8 +1966,10 @@ mod tests {
         assert_eq!(st.gate_seen("p", true, mcp), None);
     }
 
-    // The report that the hooks run is taken once, from a process the turn started (its nonce): a forged report cannot clear
-    // `NotReady`, and a later turn does not inherit it.
+    // The report that the hooks run is taken once, with the turn's nonce: a report left over from an earlier turn, or sent by a
+    // process that never saw this turn's environment (another user), does not clear `NotReady`. It is not a defense against the
+    // agent itself, which runs as the crewmate's user and can read the nonce from codex's environment (N5 of the second review):
+    // the real hook reports in first and only the first report counts.
     #[test]
     fn the_report_that_the_hooks_run_needs_the_turns_nonce_and_counts_once() {
         let st = State::default();

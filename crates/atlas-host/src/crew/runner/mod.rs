@@ -482,6 +482,12 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                 runner.worker_active = false;
                 return;
             }
+            // A stopping daemon starts nothing: what is queued stays queued in the store for the next one (`recover`),
+            // and the task before it ending by the stop does not hand the worker the next to write `running` over it.
+            if hub.is_closing() {
+                runner.worker_active = false;
+                return;
+            }
             if !runner.queue.is_empty() && runner.running.len() < at_once && runner.holds.is_empty()
             {
                 let t = runner.queue.pop_front().expect("queue is not empty");

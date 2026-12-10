@@ -207,12 +207,24 @@ impl Pending {
         self.wake.notify_one();
     }
 
+    /// The changes to fire. A change whose file was fired lately and has not been written since is the backend
+    /// reporting that write again, late (macOS reports a write in a second batch, tens to hundreds of milliseconds
+    /// after the first, more under load): it is not a new change, so it must not open a second window and a second task.
     fn take(&self) -> Vec<String> {
         let now = SystemTime::now();
         *self.synced.lock() = now;
-        let taken = std::mem::take(&mut *self.events.lock());
+        let mut taken = std::mem::take(&mut *self.events.lock());
         let mut fired = self.fired.lock();
-        fired.retain(|_, at| now.duration_since(*at).is_ok_and(|d| d < SLACK * 4));
+        let keep = (debounce() * 4).max(SLACK * 4);
+        fired.retain(|_, at| now.duration_since(*at).is_ok_and(|d| d < keep));
+        taken.retain(|p| {
+            !fired.get(p).is_some_and(|at| {
+                // tree-access: a path under the one the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
+                std::fs::symlink_metadata(p)
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|changed| changed <= *at)
+            })
+        });
         fired.extend(taken.iter().map(|p| (p.clone(), now)));
         taken
     }
@@ -641,6 +653,48 @@ async fn poll_fallback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // #859: the backend reports one write twice, the second time after the window fired; that is no new change. A
+    // write after the fire is one.
+    #[test]
+    fn a_write_the_backend_reports_again_after_it_fired_is_not_a_new_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "one").unwrap();
+        let p = file.display().to_string();
+        let pending = Pending::default();
+        pending.push(p.clone());
+        assert_eq!(pending.take(), vec![p.clone()]);
+        pending.push(p.clone());
+        assert!(pending.take().is_empty(), "the same write, reported late");
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&file, "two").unwrap();
+        pending.push(p.clone());
+        assert_eq!(pending.take(), vec![p], "a write after the fire fires");
+    }
+
+    // #859: a restart's replay fires a file from its change time, and the backend then reports that same write as a
+    // live event well after the 200 ms the fire was remembered for (a loaded machine: 0.3 s and more). One write, one task.
+    #[test]
+    fn a_replayed_write_the_backend_reports_late_is_not_fired_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("race.txt");
+        let pending = Pending::default();
+        std::fs::write(&file, "x").unwrap();
+        let p = file.display().to_string();
+        pending.replay(dir.path());
+        assert_eq!(
+            pending.take(),
+            vec![p.clone()],
+            "the replay finds the write"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        pending.push(p);
+        assert!(
+            pending.take().is_empty(),
+            "the live report of the same write"
+        );
+    }
 
     // A look that reaches its cap says how far it got, and keeps what it found until then.
     #[test]

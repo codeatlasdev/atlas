@@ -170,6 +170,11 @@ pub(super) async fn wait_on(
 
 /// Park `task` as WaitingAction with `action`, store, broadcast, and tell the owner (`notify`).
 pub(super) fn park_task(hub: &Hub, crewmate: &Crewmate, task: &mut Task, action: TaskAction) {
+    // The card is shown the moment it is stored: the answer is accepted from then on, not from when the runner gets to
+    // waiting for it (a client that answers at once was refused as "not waiting").
+    if !matches!(action, TaskAction::ConnectGithub { .. }) {
+        hub.crew.expect_action(&task.id);
+    }
     task.state = TaskState::WaitingAction;
     task.action = Some(action);
     // A parked task the log does not know would come back as "running" after a restart; say so.
@@ -184,7 +189,8 @@ pub(super) fn park_task(hub: &Hub, crewmate: &Crewmate, task: &mut Task, action:
     }
     #[cfg(all(test, unix))]
     if let Some(d) = TEST_PARK_DELAY.get() {
-        std::thread::sleep(d);
+        // Off the worker's queue: a request that waits there for this thread would be answered after the pause.
+        tokio::task::block_in_place(|| std::thread::sleep(d));
     }
 }
 
@@ -339,6 +345,7 @@ pub(super) async fn resolve_action(
                 next_fire: None,
                 gate: Default::default(),
             }) {
+                hub.crew.cancel_action(task_id);
                 return Some(format!(
                     "The automation was invalid: {e}. Please fix it and try again."
                 ));
@@ -348,6 +355,7 @@ pub(super) async fn resolve_action(
                 && let crate::crew::store::TriggerKind::Github { repo, .. } = trigger
                 && !g.allows_github(repo)
             {
+                hub.crew.cancel_action(task_id);
                 return Some(format!(
                     "The automation was refused: {repo} is not a repository of this crewmate's group. Propose one of the group's repositories."
                 ));

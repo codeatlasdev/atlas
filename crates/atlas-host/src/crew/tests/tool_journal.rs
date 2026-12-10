@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, use_agent_bin,
+    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, stop_daemon, use_agent_bin,
     wait_task_state,
 };
 use crate::HostClient;
@@ -106,12 +106,6 @@ async fn wait_for_file(path: &Path) {
     panic!("{} never appeared", path.display());
 }
 
-async fn stop(client: HostClient) {
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
-}
-
 /// Leave the task on disk as a daemon killed in the middle of it would have.
 fn strand(dir: &Path, crewmate: &str, task: &str) {
     let store = CrewStore::new(dir);
@@ -152,7 +146,7 @@ async fn a_restart_after_gh_pr_create_started_makes_the_agent_look_for_the_pr_in
     let id = create_crewmate(&client, "Phoenix").await;
     let task = send(&client, &id).await;
     wait_for_file(&tmp.path().join("started")).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     strand(&dir, &id, &task);
     assert_eq!(
         count(&gh_calls(tmp.path()), "pr create"),
@@ -297,7 +291,7 @@ async fn restart_after_an_api_post(tmp: &Path, act: &str) -> (HostClient, String
     let id = create_crewmate(&client, "Poster").await;
     let task = send(&client, &id).await;
     wait_for_file(&tmp.join("started")).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     strand(&dir, &id, &task);
     use_agent_bin(&resumed_agent(tmp, act));
     (daemon(&dir).await, id, task)
@@ -454,7 +448,7 @@ async fn the_card_survives_a_second_restart_and_is_not_asked_again_once_answered
         atlas_core::scaling::HANG,
     )
     .await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
 
     let client = daemon(&dir).await;
     let parked = wait_task_state(
@@ -511,7 +505,7 @@ async fn a_second_restart_while_the_uncertain_card_is_open_still_asks_about_the_
     let id = create_crewmate(&client, "PersistentGhost").await;
     let task = send(&client, &id).await;
     wait_for_file(&tmp.path().join("started")).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     strand(&dir, &id, &task);
 
     // Second run: restart → parks on UncertainCall card (the POST has no known check)
@@ -530,7 +524,7 @@ async fn a_second_restart_while_the_uncertain_card_is_open_still_asks_about_the_
         parked["action"]["kind"], "uncertain_call",
         "first card after restart: {parked}"
     );
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     // Leave the task as running (waiting_action → running so it is recovered, not re-parked by the old bug)
     strand(&dir, &id, &task);
 
@@ -607,7 +601,7 @@ async fn a_headless_engine_task_resumes_with_the_same_check() {
     let id = v["id"].as_str().unwrap().to_string();
     let task = send(&client, &id).await;
     wait_for_file(&started).await;
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     strand(&dir, &id, &task);
 
     let result = json!({"type": "result", "session_id": "s1", "result": "ok", "is_error": false});

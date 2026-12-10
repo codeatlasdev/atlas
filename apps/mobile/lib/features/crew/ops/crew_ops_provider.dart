@@ -195,6 +195,11 @@ final auditChainProvider = FutureProvider.autoDispose
       }
       final reply = {'heads': heads, 'pins': answered};
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final deletionsKey = _deletionsKey(scope.device);
+      final deletions = [
+        for (final d in jsonDecodeList(await prefs?.getString(deletionsKey)))
+          '$d',
+      ];
       final judged = await judgePins(
         reply,
         held,
@@ -204,6 +209,42 @@ final auditChainProvider = FutureProvider.autoDispose
             {'log': next.log, 'seq': next.seq, 'hash': next.hash},
           ],
         }),
+        deletions,
+      );
+      // What the crew log proved about deleted crewmates is kept for the read that finds their logs gone; and which
+      // logs stay short of their head, for how long (the banner: nothing to accept, it clears when they catch up).
+      final kept = [
+        ...deletions,
+        for (final d in judged['deletions'] as List)
+          if (!deletions.contains(d)) '$d',
+      ];
+      await prefs?.setString(
+        deletionsKey,
+        jsonEncode(
+          kept.skip(kept.length > 200 ? kept.length - 200 : 0).toList(),
+        ),
+      );
+      final behindKey = _behindKey(scope.device);
+      final behind = updateBehind(
+        [
+          for (final b in jsonDecodeList(await prefs?.getString(behindKey)))
+            ?BehindRec.fromJson(b),
+        ],
+        [
+          for (final p in judged['pins'] as List)
+            (p as Map).cast<String, dynamic>(),
+        ],
+        DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      );
+      await prefs?.setString(
+        behindKey,
+        jsonEncode([for (final r in behind.recs) r.toJson()]),
+      );
+      await prefs?.setString(
+        _behindShownKey(scope.device),
+        jsonEncode([
+          for (final b in behind.shown) {'log': b.log, 'gap': b.gap},
+        ]),
       );
       final goneKey = _goneKey(scope.device);
       final goneBefore = [
@@ -247,6 +288,12 @@ final auditChainProvider = FutureProvider.autoDispose
       ];
     });
 
+String _deletionsKey(MacDevice device) =>
+    'audit-deletions:${device.nodeId}|${device.crewServer ?? ''}';
+String _behindKey(MacDevice device) =>
+    'audit-behind:${device.nodeId}|${device.crewServer ?? ''}';
+String _behindShownKey(MacDevice device) =>
+    'audit-behind-shown:${device.nodeId}|${device.crewServer ?? ''}';
 String _noticesKey(MacDevice device) =>
     'audit-notices:${device.nodeId}|${device.crewServer ?? ''}';
 String _goneKey(MacDevice device) =>
@@ -268,6 +315,19 @@ final auditNoticesProvider = FutureProvider.autoDispose
         await _prefs()?.getString(_noticesKey(scope.device)),
         now,
       );
+    });
+
+/// The logs the last read could not catch up on: said on the audit screen until they do, nothing to accept.
+final auditBehindProvider = FutureProvider.autoDispose
+    .family<List<({String log, int gap})>, AuditScope>((ref, scope) async {
+      await ref.watch(auditChainProvider(scope).future);
+      return [
+        for (final b in jsonDecodeList(
+          await _prefs()?.getString(_behindShownKey(scope.device)),
+        ))
+          if (b is Map && b['log'] is String && b['gap'] is num)
+            (log: b['log'] as String, gap: (b['gap'] as num).toInt()),
+      ];
     });
 
 /// The histories the person accepted on this phone, newest first.

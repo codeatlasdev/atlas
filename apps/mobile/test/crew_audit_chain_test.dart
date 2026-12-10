@@ -18,6 +18,46 @@ Map<String, dynamic> _answer(
   List<Map<String, dynamic>> pins,
 ) => {'heads': heads, 'pins': pins};
 
+String _sha(String t) => sha256.convert(utf8.encode(t)).toString();
+
+/// A chain of [n] lines the way the writer leaves it (a map of seq -> extra fields overrides a line), and what hostd
+/// answers for a pin: a page of 400 lines.
+({
+  List<String> chain,
+  Map<String, dynamic> head,
+  Map<String, dynamic> Function(AuditPin) page,
+})
+_longChain(int n, [Map<int, Map<String, dynamic>> extra = const {}]) {
+  final chain = <String>[];
+  var prev = '0' * 64;
+  for (var i = 1; i <= n; i++) {
+    final l = jsonEncode({
+      'kind': 'k',
+      'seq': i,
+      'prev_hash': prev,
+      ...?extra[i],
+    });
+    chain.add(l);
+    prev = _sha(l);
+  }
+  final head = {'log': 'crew', 'seq': n, 'hash': prev};
+  Map<String, dynamic> page(AuditPin p) => {
+    'heads': <dynamic>[head],
+    'pins': <dynamic>[
+      {
+        'log': p.log,
+        'seq': p.seq,
+        'status': 'ok',
+        'proof': {
+          'lines': chain.skip(p.seq - 1).take(400).toList(),
+          'truncated': p.seq - 1 + 400 < n,
+        },
+      },
+    ],
+  };
+  return (chain: chain, head: head, page: page);
+}
+
 void main() {
   const now = 1800000000;
   final heads = [
@@ -170,18 +210,34 @@ void main() {
     });
 
     // N3: a page that stops short is asked to go on from its last line; one that gets nowhere is too long.
-    test('a good page that stops short of the head is more, one that gets nowhere is too_long', () {
-      final step = checkProof(
-        seq: pin['seq'] as int,
-        hash: pin['hash'] as String,
-        lines: lines.take(2).toList(),
-        truncated: true,
-        headSeq: head['seq'] as int,
-        headHash: head['hash'] as String,
+    test('a good full page that stops short of the head is more, one that gets nowhere is too_long', () {
+      final big = _longChain(1000);
+      String run(List<String> use, {bool truncated = true}) =>
+          checkProof(
+            seq: 1,
+            hash: _sha(big.chain.first),
+            lines: use,
+            truncated: truncated,
+            headSeq: 1000,
+            headHash: big.head['hash'] as String,
+          ).status ??
+          'more';
+      expect(
+        checkProof(
+          seq: 1,
+          hash: _sha(big.chain.first),
+          lines: big.chain.take(400).toList(),
+          truncated: true,
+          headSeq: 1000,
+          headHash: big.head['hash'] as String,
+        ).next?.seq,
+        400,
       );
-      expect(step.next?.seq, (pin['seq'] as int) + 1);
-      expect(check(use: lines.take(1).toList(), truncated: true), 'too_long');
-      expect(check(use: const [], truncated: true), 'too_long');
+      expect(run(big.chain.take(1).toList()), 'too_long');
+      expect(run(const []), 'too_long');
+      // R5-1: a short page that says there is more is no progress, however far it gets.
+      expect(run(big.chain.take(399).toList()), 'too_long');
+      expect(run(big.chain.take(10).toList()), 'too_long');
     });
 
     final held = [
@@ -253,26 +309,18 @@ void main() {
         }),
         'shorter',
       );
+      // A page at a time: the next page is asked for with the last line of the one before.
+      final big = _longChain(1000);
       final asked = <int>[];
-      final paged = await ask(
-        held,
-        one('ok', {'lines': lines.take(2).toList(), 'truncated': true}),
-        (next) async {
-          asked.add(next.seq);
-          return {
-            'pins': [
-              {
-                'log': next.log,
-                'seq': next.seq,
-                'status': 'ok',
-                'proof': {'lines': lines.skip(1).toList(), 'truncated': false},
-              },
-            ],
-          };
-        },
-      );
+      final start = [
+        AuditPin(log: 'crew', seq: 1, hash: _sha(big.chain.first), seen: now),
+      ];
+      final paged = await ask(start, big.page(start.first), (next) async {
+        asked.add(next.seq);
+        return big.page(next);
+      });
       expect(paged, 'ok');
-      expect(asked, [(pin['seq'] as int) + 1]);
+      expect(asked, [400, 799]);
     });
 
     // N1: a server that wants a pin to vanish only has to leave it out, or answer no_log.
@@ -521,6 +569,113 @@ void main() {
       isEmpty,
     );
   });
+
+  // R5-2: a deletion proven in an earlier read still answers the `no_log` of a later one, as a deletion.
+  test(
+    'a deletion proven in an earlier read still answers a later no_log',
+    () async {
+      const n = 20000;
+      final h = 'e' * 64;
+      final big = _longChain(n, {
+        4: {
+          'kind': 'crewmate_deleted',
+          'id': 'c9',
+          'audit_head': {'seq': 4, 'hash': h},
+        },
+      });
+      final mate = AuditPin(log: 'crewmate:c9', seq: 4, hash: h, seen: now);
+      final crewPin = AuditPin(
+        log: 'crew',
+        seq: 1,
+        hash: _sha(big.chain.first),
+        seen: now,
+      );
+      final reply1 = big.page(crewPin);
+      (reply1['heads'] as List).add({'log': mate.log, 'seq': 4, 'hash': h});
+      (reply1['pins'] as List).add({
+        'log': mate.log,
+        'seq': 4,
+        'status': 'ok',
+        'proof': null,
+      });
+      final first = await judgePins(reply1, [
+        crewPin,
+        mate,
+      ], (next) async => big.page(next));
+      expect(
+        [for (final p in first['pins'] as List) p['status']],
+        ['more', 'ok'],
+      );
+      expect(first['deletions'] as List, hasLength(1));
+      final r1 = applyHead(first, [crewPin, mate], now + 1);
+      // Its log goes now; the crew pin is past the deletion line, and this read only sees what follows.
+      final reply2 = big.page(r1.pins.firstWhere((p) => p.log == 'crew'));
+      (reply2['pins'] as List).add({
+        'log': mate.log,
+        'seq': 4,
+        'status': 'no_log',
+      });
+      final second = await judgePins(
+        reply2,
+        r1.pins,
+        (next) async => big.page(next),
+        [for (final d in first['deletions'] as List) '$d'],
+      );
+      expect(
+        [for (final p in second['pins'] as List) p['status']],
+        ['ok', 'no_log'],
+      );
+      final r2 = applyHead(second, r1.pins, now + 2);
+      expect(r2.notices.single.unproven, isFalse);
+      expect(r2.changes, isEmpty);
+      // Without what the earlier read kept, it would be a change.
+      final lost = await judgePins(
+        reply2,
+        r1.pins,
+        (next) async => big.page(next),
+      );
+      expect((lost['pins'] as List).last['status'], 'changed');
+    },
+  );
+
+  // R5-1: a writer that outpaces the reads leaves the log in `more` with a gap that does not shrink: a banner says so.
+  test(
+    'a log that stays in more with a gap that does not shrink is called behind',
+    () async {
+      final first = _longChain(20000);
+      var pins = [
+        AuditPin(log: 'crew', seq: 1, hash: _sha(first.chain.first), seen: now),
+      ];
+      final j1 = await judgePins(
+        first.page(pins.first),
+        pins,
+        (n) async => first.page(n),
+      );
+      final p1 = (j1['pins'] as List).first as Map<String, dynamic>;
+      expect((p1['status'], p1['gap']), ('more', 20000 - 12769));
+      final b1 = updateBehind(const [], [p1], now);
+      expect(b1.shown, isEmpty);
+      pins = applyHead(j1, pins, now).pins;
+      final second = _longChain(40000);
+      final j2 = await judgePins(
+        second.page(pins.first),
+        pins,
+        (n) async => second.page(n),
+      );
+      final p2 = (j2['pins'] as List).first as Map<String, dynamic>;
+      expect(p2['status'], 'more');
+      expect(p2['gap'] as int, greaterThan(p1['gap'] as int));
+      final b2 = updateBehind(b1.recs, [p2], now + 60);
+      expect(b2.shown.single.log, 'crew');
+      expect(
+        updateBehind(b2.recs, [
+          {'log': 'crew', 'status': 'ok'},
+        ], now + 120).recs,
+        isEmpty,
+      );
+      expect(isBehind(1, now, now + 90000, 1, null), isTrue);
+    },
+  );
 
   test('pins round-trip through storage and damage is ignored', () {
     final pins = applyHead(_answer(heads, const []), const [], now).pins;

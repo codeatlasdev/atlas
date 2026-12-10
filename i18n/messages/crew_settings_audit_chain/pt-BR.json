@@ -5,6 +5,7 @@
 	"crew_settings_audit_chain_accept_row": "{log}: linha {seq} fixada ({hash}), o log agora termina na linha {head} ({headHash})",
 	"crew_settings_audit_chain_accept_title": "Aceitar este histórico?",
 	"crew_settings_audit_chain_accepted_before": "Aceito antes: {log}, linha {seq}, em {when}",
+	"crew_settings_audit_chain_behind": "A auditoria de {log} está {gap} linhas à frente do que este computador provou, e não alcançou. Nada a aceitar: isto some quando alcançar.",
 	"crew_settings_audit_chain_broken": "A cadeia quebra na linha {seq}: uma linha foi alterada, removida ou adicionada",
 	"crew_settings_audit_chain_changed_body": "O histórico de auditoria do servidor mudou desde {since}.",
 	"crew_settings_audit_chain_changed_chip": "Histórico alterado desde {since}",

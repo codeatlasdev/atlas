@@ -6,6 +6,7 @@
 	"cmd_crew_audit_accept_refused": "Nothing was accepted.",
 	"cmd_crew_audit_answer_unreadable": "{target}: the server's answer does not read",
 	"cmd_crew_audit_bad_key": "That is not an ssh-ed25519 public key, a file holding one, or a SHA256: fingerprint.",
+	"cmd_crew_audit_behind": "The audit of {log} is {gap} lines ahead of what this machine has proven, and it has not caught up. Run verify again; if it keeps growing, look at the server.",
 	"cmd_crew_audit_break": "the chain breaks at line {seq}: {reason} (next line {next})",
 	"cmd_crew_audit_broken": "BROKEN",
 	"cmd_crew_audit_cannot_sign": "ssh-keygen could not sign with {key}",

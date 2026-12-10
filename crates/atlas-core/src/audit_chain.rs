@@ -542,6 +542,23 @@ pub fn deletion_head(lines: &[String], id: &str, pin: &Pin, head_seq: u64) -> Op
     })
 }
 
+/// The `crewmate_deleted` lines of `lines` numbered at or before `proven_seq`: the part of the crew log a client has
+/// proven (to its head, or to the line a sync got to). A client keeps these, so a deletion proven in one sync still
+/// answers the `no_log` of a later one ([`deletion_head`] reads them like lines of the crew log).
+pub fn proven_deletions(lines: &[String], proven_seq: u64) -> Vec<String> {
+    lines
+        .iter()
+        .filter(|l| {
+            serde_json::from_str::<Value>(l).ok().is_some_and(|v| {
+                v["kind"] == "crewmate_deleted"
+                    && v["audit_head"]["seq"].is_u64()
+                    && v["seq"].as_u64().is_some_and(|q| q <= proven_seq)
+            })
+        })
+        .cloned()
+        .collect()
+}
+
 /// The most pages of a proof a client reads for one pin in one sync (a page is at most [`PROOF_MAX_LINES`] lines or
 /// [`PROOF_MAX_BYTES`] bytes): a bound on what one pin can cost the server and a phone's data, above what a log grows
 /// in a few days.
@@ -549,6 +566,24 @@ pub const PROOF_MAX_PAGES: usize = 32;
 
 /// The most bytes of proof a client reads for one pin in one sync, whatever the pages: past it the pin is `too_long`.
 pub const PROOF_MAX_TOTAL_BYTES: usize = 8 * 1024 * 1024;
+
+/// The most bytes of proof a client reads in one sync across all logs: past it the logs not yet read to the end go to
+/// `more` (a log with many busy crewmates cannot make one sync read 8 MiB of each).
+pub const PROOF_MAX_SYNC_BYTES: usize = 32 * 1024 * 1024;
+
+/// How long, or how many syncs, a log may stay in `more` before a client says it is behind.
+pub const BEHIND_AFTER_SYNCS: u32 = 3;
+pub const BEHIND_AFTER_SECS: u64 = 86_400;
+
+/// Whether a log that is in `more` (proven part of the way) for the `syncs`-th sync running, since `since`, `gap` lines
+/// from its head (it was `prev_gap` lines the sync before) is behind: it stayed there for [`BEHIND_AFTER_SYNCS`] syncs
+/// or a day, or the gap is not shrinking. A client shows a chip for it (nothing to accept: it clears when it catches up);
+/// without one a server that crawls, or a writer that outpaces the client, would keep a pin short of the tail silently.
+pub fn is_behind(syncs: u32, since: u64, now: u64, gap: u64, prev_gap: Option<u64>) -> bool {
+    syncs >= BEHIND_AFTER_SYNCS
+        || now.saturating_sub(since) > BEHIND_AFTER_SECS
+        || (syncs >= 2 && prev_gap.is_some_and(|p| gap >= p))
+}
 
 /// One step of checking a pin against the lines a server returned.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -615,8 +650,12 @@ pub fn check_proof(pin: &Pin, lines: &[String], truncated: bool, head: &Head) ->
             PinStatus::Changed
         });
     }
-    // Short of the head: the page can only be asked to go on when it said it had more and got us further.
-    if truncated && prev_seq > pin.seq && prev_seq < head.seq {
+    // Short of the head: the page can only be asked to go on when it said it had more, got us further, **and was a full
+    // page** (a page shorter than both limits is what a server gives that wants the proof to crawl: one line at a
+    // time keeps a pin from ever reaching the tail, so it is no progress).
+    let full = lines.len() >= PROOF_MAX_LINES
+        || lines.iter().map(String::len).sum::<usize>() >= PROOF_MAX_BYTES;
+    if truncated && full && prev_seq > pin.seq && prev_seq < head.seq {
         return Proof::More(Pin {
             log: pin.log.clone(),
             seq: prev_seq,
@@ -1207,42 +1246,47 @@ mod tests {
     // N3: a proof longer than a page is read page by page, each page starting at the last line of the one before.
     #[test]
     fn a_long_proof_is_read_in_pages_and_a_page_that_makes_no_progress_is_too_long() {
-        let l = chain(30);
+        let l = chain(1000);
         let pin = Pin {
             log: "c".into(),
             seq: 1,
             hash: hash_line(&l[0]),
         };
         let head = Head {
-            seq: 30,
-            hash: hash_line(&l[29]),
+            seq: 1000,
+            hash: hash_line(&l[999]),
         };
+        let page = PROOF_MAX_LINES;
         let mut at = pin.clone();
         let mut pages = 0;
         let status = loop {
             let from = (at.seq - 1) as usize;
-            let page = &l[from..(from + 10).min(30)];
+            let end = (from + page).min(1000);
             pages += 1;
-            match check_proof(&at, page, page.len() == 10 && from + 10 < 30, &head) {
+            match check_proof(&at, &l[from..end], end < 1000, &head) {
                 Proof::Done(s) => break s,
                 Proof::More(next) => at = next,
             }
         };
-        assert_eq!((status, pages), (PinStatus::Ok, 4)); // lines 1-10, 10-19, 19-28, 28-30
+        assert_eq!((status, pages), (PinStatus::Ok, 3)); // lines 1-400, 400-799, 799-1000
         // A page that stops short and says there is more, but gets nowhere, is not a loop.
         assert_eq!(cp(&pin, &l[..1], true, &head), PinStatus::TooLong);
         assert_eq!(cp(&pin, &[], true, &head), PinStatus::TooLong);
+        // R5-1: a short page that says there is more is no progress, however far it gets: a server that answers a
+        // line or ten at a time must not be able to keep a pin from the tail.
+        assert_eq!(cp(&pin, &l[..10], true, &head), PinStatus::TooLong);
+        assert_eq!(cp(&pin, &l[..page - 1], true, &head), PinStatus::TooLong);
         // A forged page 2 is caught where it is, never "more".
-        let mut bad = l[9..20].to_vec();
+        let mut bad = l[399..799].to_vec();
         bad[3] = bad[3].replace(r#""kind":"k""#, r#""kind":"x""#);
         let mid = Pin {
             log: "c".into(),
-            seq: 10,
-            hash: hash_line(&l[9]),
+            seq: 400,
+            hash: hash_line(&l[399]),
         };
         assert_eq!(cp(&mid, &bad, true, &head), PinStatus::Changed);
         // The log grew while the pages were read: lines after the head are not looked at.
-        let grown = chain(40);
+        let grown = chain(1200);
         assert_eq!(cp(&pin, &grown, false, &head), PinStatus::Ok);
     }
 
@@ -1437,5 +1481,30 @@ mod tests {
         let r = run(&[marker, next]);
         assert_eq!(r.status, Status::Partial, "{r:?}");
         assert!(r.breaks.is_empty());
+    }
+
+    #[test]
+    fn a_log_is_behind_after_a_few_syncs_a_day_or_a_gap_that_does_not_shrink() {
+        assert!(!is_behind(1, 100, 110, 5000, None));
+        assert!(!is_behind(2, 100, 110, 3000, Some(5000)), "shrinking");
+        assert!(is_behind(2, 100, 110, 5000, Some(5000)), "not shrinking");
+        assert!(is_behind(2, 100, 110, 6000, Some(5000)), "growing");
+        assert!(is_behind(BEHIND_AFTER_SYNCS, 100, 110, 10, Some(5000)));
+        assert!(is_behind(1, 100, 100 + BEHIND_AFTER_SECS + 1, 10, None));
+    }
+
+    #[test]
+    fn only_the_deletions_inside_the_proven_part_are_kept() {
+        let l: Vec<String> = [
+            r#"{"kind":"crewmate_deleted","id":"a","seq":3,"audit_head":{"seq":2,"hash":"x"}}"#,
+            r#"{"kind":"crewmate_deleted","id":"b","seq":9,"audit_head":{"seq":2,"hash":"x"}}"#,
+            r#"{"kind":"crewmate_deleted","id":"c","seq":4}"#,
+            r#"{"kind":"paused","seq":5}"#,
+        ]
+        .map(str::to_string)
+        .into();
+        let kept = proven_deletions(&l, 5);
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].contains(r#""id":"a""#));
     }
 }

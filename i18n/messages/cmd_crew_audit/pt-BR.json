@@ -6,6 +6,7 @@
 	"cmd_crew_audit_accept_refused": "Nada foi aceito.",
 	"cmd_crew_audit_answer_unreadable": "{target}: não foi possível ler a resposta do servidor",
 	"cmd_crew_audit_bad_key": "Isso não é uma chave pública ssh-ed25519, um arquivo com uma, nem uma impressão digital SHA256:.",
+	"cmd_crew_audit_behind": "A auditoria de {log} está {gap} linhas à frente do que esta máquina provou, e não alcançou. Rode o verify de novo; se continuar crescendo, olhe o servidor.",
 	"cmd_crew_audit_break": "a cadeia quebra na linha {seq}: {reason} (próxima linha {next})",
 	"cmd_crew_audit_broken": "QUEBRADO",
 	"cmd_crew_audit_cannot_sign": "o ssh-keygen não conseguiu assinar com {key}",

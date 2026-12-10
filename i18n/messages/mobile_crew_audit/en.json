@@ -18,6 +18,7 @@
 	"mobile_crew_audit_chain_accept_row": "{log}: pinned line {seq} ({hash}), the log now ends at line {head} ({headHash})",
 	"mobile_crew_audit_chain_accept_title": "Accept this history?",
 	"mobile_crew_audit_chain_accepted_before": "Accepted before: {log} line {seq} on {when}",
+	"mobile_crew_audit_chain_behind": "The audit of {log} is {gap} lines ahead of what this phone has proven, and it has not caught up. Nothing to accept: this goes away when it does.",
 	"mobile_crew_audit_chain_broken": "The chain breaks at line {seq}: a line was changed, removed or added",
 	"mobile_crew_audit_chain_changed": "The server's audit history changed since {since}",
 	"mobile_crew_audit_chain_empty": "Nothing to verify yet",

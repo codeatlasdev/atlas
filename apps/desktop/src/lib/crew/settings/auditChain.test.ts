@@ -11,7 +11,10 @@ import {
 	applyHead,
 	checkProof,
 	deletedIn,
+	isBehind,
 	judgePins,
+	provenDeletions,
+	updateBehind,
 	keyState,
 	hasAuditChainCap,
 	headArgs,
@@ -21,6 +24,27 @@ import {
 } from "./auditChain.ts";
 
 const NOW = 1_800_000_000;
+const sha = (t) => createHash("sha256").update(t).digest("hex");
+
+/** A chain of `n` lines the way the writer leaves it, and what hostd answers for a pin: a page of 400 lines. */
+function longChain(n, extra = {}) {
+	const chain = [];
+	let prev = "0".repeat(64);
+	for (let i = 1; i <= n; i++) {
+		const l = JSON.stringify({ kind: "k", seq: i, prev_hash: prev, ...(extra[i] ?? {}) });
+		chain.push(l);
+		prev = sha(l);
+	}
+	const head = { log: "crew", seq: n, hash: prev };
+	const page = (p, size = 400) => {
+		const lines = chain.slice(p.seq - 1, p.seq - 1 + size);
+		return {
+			heads: [head],
+			pins: [{ log: p.log, seq: p.seq, status: "ok", proof: { lines, truncated: p.seq - 1 + size < n } }],
+		};
+	};
+	return { chain, head, page };
+}
 
 describe("the real replies", () => {
 	test("parseVerify reads the report of a crewmate's log", () => {
@@ -80,11 +104,16 @@ describe("the proof is checked on this computer", () => {
 	});
 
 	// N3: a page that stops short is asked to go on, from its last line; one that gets nowhere is too long.
-	test("a good page that stops short of the head is more, a page that gets nowhere is too_long", async () => {
-		const step = await checkProof(pin, { lines: lines.slice(0, 2), truncated: true }, head);
-		expect(step.more.seq).toBe(pin.seq + 1);
-		expect(await status(pin, { lines: lines.slice(0, 1), truncated: true }, head)).toBe("too_long");
-		expect(await status(pin, { lines: [], truncated: true }, head)).toBe("too_long");
+	test("a good full page that stops short of the head is more, a page that gets nowhere is too_long", async () => {
+		const { chain, head: big } = longChain(1000);
+		const start = { seq: 1, hash: sha(chain[0]) };
+		const step = await checkProof(start, { lines: chain.slice(0, 400), truncated: true }, big);
+		expect(step.more.seq).toBe(400);
+		expect(await status(start, { lines: chain.slice(0, 1), truncated: true }, big)).toBe("too_long");
+		expect(await status(start, { lines: [], truncated: true }, big)).toBe("too_long");
+		// R5-1: a short page that says there is more is no progress, however far it gets.
+		expect(await status(start, { lines: chain.slice(0, 399), truncated: true }, big)).toBe("too_long");
+		expect(await status(start, { lines: chain.slice(0, 10), truncated: true }, big)).toBe("too_long");
 	});
 
 	const asked = (pins, reply, more = async () => ({ heads: [], pins: [] })) => judgePins(reply, pins, more);
@@ -106,27 +135,16 @@ describe("the proof is checked on this computer", () => {
 		});
 		expect(cut.pins[0].status).toBe("shorter");
 		// A page at a time: the next page is asked for with the last line of the one before.
+		const { chain, head: big, page } = longChain(1000);
 		const pages = [];
-		const paged = await asked(
-			held,
-			one("ok", { lines: lines.slice(0, 2), truncated: true }),
-			async (next) => {
-				pages.push(next.seq);
-				return {
-					heads: [],
-					pins: [
-						{
-							log: next.log,
-							seq: next.seq,
-							status: "ok",
-							proof: { lines: lines.slice(1), truncated: false },
-						},
-					],
-				};
-			},
-		);
+		const start = [{ log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW }];
+		const paged = await judgePins(page(start[0]), start, async (next) => {
+			pages.push(next.seq);
+			return page(next);
+		});
 		expect(paged.pins[0].status).toBe("ok");
-		expect(pages).toEqual([pin.seq + 1]);
+		expect(pages).toEqual([400, 799]);
+		expect(big.seq).toBe(1000);
 	});
 
 	// N1: a server that wants a pin to vanish only has to leave it out, or answer no_log.
@@ -363,6 +381,63 @@ describe("owner-side pins", () => {
 			);
 		expect(drop(false).notices).toEqual([{ log: victim.log, unproven: false, at: NOW + 1 }]);
 		expect(drop(true).notices[0].unproven).toBe(true);
+	});
+
+	// R5-2: a deletion proven in an earlier sync still answers the `no_log` of a later one, as a deletion.
+	test("a deletion proven in an earlier sync still answers a later no_log", async () => {
+		const N = 20_000;
+		const H = "e".repeat(64);
+		const { chain, head, page } = longChain(N, {
+			4: { kind: "crewmate_deleted", id: "c9", audit_head: { seq: 4, hash: H } },
+		});
+		const mate = { log: "crewmate:c9", seq: 4, hash: H, seen: NOW };
+		const crewPin = { log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW };
+		const mateHead = { log: mate.log, seq: 4, hash: H };
+		const reply1 = page(crewPin);
+		reply1.heads.push(mateHead);
+		reply1.pins.push({ log: mate.log, seq: 4, status: "ok", proof: null });
+		const first = await judgePins(reply1, [crewPin, mate], async (n) => page(n));
+		expect(first.pins.map((p) => p.status)).toEqual(["more", "ok"]);
+		expect(first.deletions).toHaveLength(1);
+		const r1 = applyHead(first, [crewPin, mate], NOW + 1);
+		// Its log goes now; the crew pin is past the deletion line, and this sync only reads what follows.
+		const reply2 = page(r1.pins.find((p) => p.log === "crew"));
+		reply2.pins.push({ log: mate.log, seq: 4, status: "no_log" });
+		const second = await judgePins(reply2, r1.pins, async (n) => page(n), first.deletions);
+		expect(second.pins.map((p) => p.status)).toEqual(["ok", "no_log"]);
+		expect(second.pins[1].unproven).toBe(false);
+		const r2 = applyHead(second, r1.pins, NOW + 2);
+		expect(r2.notices).toEqual([{ log: mate.log, unproven: false, at: NOW + 2 }]);
+		expect(r2.changes).toEqual([]);
+		// Without what the earlier sync kept it would be a change: the deletion line is not in this sync's lines.
+		const lost = await judgePins(reply2, r1.pins, async (n) => page(n), []);
+		expect(lost.pins[1].status).toBe("changed");
+		expect(provenDeletions([chain[3]], 3)).toEqual([]);
+		expect(head.seq).toBe(N);
+	});
+
+	// R5-1: a writer that outpaces the syncs leaves the log in `more` with a gap that does not shrink: a chip says so.
+	test("a log that stays in more with a gap that does not shrink is called behind", async () => {
+		const first = longChain(20_000);
+		let pins = [{ log: "crew", seq: 1, hash: sha(first.chain[0]), seen: NOW }];
+		const j1 = await judgePins(first.page(pins[0]), pins, async (n) => first.page(n));
+		expect(j1.pins[0]).toMatchObject({ status: "more", gap: 20_000 - 12_769 });
+		const b1 = updateBehind([], j1.pins, NOW);
+		expect(b1.shown).toEqual([]);
+		pins = applyHead(j1, pins, NOW).pins;
+		// The writer appends another 20,000 lines before the next sync.
+		const second = longChain(40_000);
+		const j2 = await judgePins(second.page(pins[0]), pins, async (n) => second.page(n));
+		expect(j2.pins[0].status).toBe("more");
+		const b2 = updateBehind(b1.recs, j2.pins, NOW + 60);
+		expect(b2.shown).toEqual([{ log: "crew", gap: j2.pins[0].gap }]);
+		expect(j2.pins[0].gap).toBeGreaterThan(j1.pins[0].gap);
+		// Caught up: it drops out.
+		expect(updateBehind(b2.recs, [{ log: "crew", status: "ok" }], NOW + 120)).toEqual({
+			recs: [],
+			shown: [],
+		});
+		expect(isBehind(1, NOW, NOW + 90_000, 1)).toBe(true);
 	});
 
 	test("pins round-trip through storage and a damaged entry is ignored", () => {

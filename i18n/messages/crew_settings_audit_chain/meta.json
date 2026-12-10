@@ -5,6 +5,7 @@
 	"crew_settings_audit_chain_accept_row": "Audit chain: one failed pin and the head it would be replaced by",
 	"crew_settings_audit_chain_accept_title": "Audit chain: confirmation title before re-pinning",
 	"crew_settings_audit_chain_accepted_before": "Audit chain: a history accepted earlier on this computer",
+	"crew_settings_audit_chain_behind": "Audit section: a log proven only part of the way for several syncs, or whose gap does not shrink",
 	"crew_settings_audit_chain_broken": "Audit section: the hash chain fails at a line",
 	"crew_settings_audit_chain_changed_body": "Notification body when a pinned audit head no longer matches",
 	"crew_settings_audit_chain_changed_chip": "Audit section chip: a pinned line is not what this computer saw",

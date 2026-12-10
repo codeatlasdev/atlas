@@ -6,6 +6,7 @@
 	"cmd_crew_audit_accept_refused": "atlas crew audit accept: the person said no",
 	"cmd_crew_audit_answer_unreadable": "Error: the audit tool's reply is not JSON",
 	"cmd_crew_audit_bad_key": "--key of verify --file is not usable",
+	"cmd_crew_audit_behind": "atlas crew audit verify: a log proven only part of the way for several runs, or whose gap does not shrink",
 	"cmd_crew_audit_break": "A failing pair of an audit log; reason is a machine word",
 	"cmd_crew_audit_broken": "Status of an audit log whose hash chain fails",
 	"cmd_crew_audit_cannot_sign": "Error: the owner's key did not sign",

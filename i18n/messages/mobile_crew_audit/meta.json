@@ -18,6 +18,7 @@
 	"mobile_crew_audit_chain_accept_row": "Audit screen: one failed pin and the head it would be replaced by",
 	"mobile_crew_audit_chain_accept_title": "Audit screen: confirmation title before re-pinning",
 	"mobile_crew_audit_chain_accepted_before": "Audit screen: a history accepted earlier on this phone",
+	"mobile_crew_audit_chain_behind": "Audit screen: a log proven only part of the way for several reads, or whose gap does not shrink",
 	"mobile_crew_audit_chain_broken": "Audit screen: the hash chain fails at a line",
 	"mobile_crew_audit_chain_changed": "Audit screen banner: a pinned audit line is not what this phone saw",
 	"mobile_crew_audit_chain_empty": "Audit screen: a log with no lines",

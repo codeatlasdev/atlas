@@ -325,6 +325,16 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          for (final b
+              in ref.watch(auditBehindProvider(scope)).value ??
+                  const <({String log, int gap})>[])
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.sm),
+              child: Text(
+                context.l10n.mobile_crew_audit_chain_behind(b.log, b.gap),
+                style: TextStyle(color: c.error),
+              ),
+            ),
           for (final n
               in ref.watch(auditNoticesProvider(scope)).value ??
                   const <ChainNotice>[])

@@ -5,6 +5,7 @@
 	"crew_settings_audit_chain_accept_row": "{log}: pinned line {seq} ({hash}), the log now ends at line {head} ({headHash})",
 	"crew_settings_audit_chain_accept_title": "Accept this history?",
 	"crew_settings_audit_chain_accepted_before": "Accepted before: {log} line {seq} on {when}",
+	"crew_settings_audit_chain_behind": "The audit of {log} is {gap} lines ahead of what this computer has proven, and it has not caught up. Nothing to accept: this goes away when it does.",
 	"crew_settings_audit_chain_broken": "The chain breaks at line {seq}: a line was changed, removed or added",
 	"crew_settings_audit_chain_changed_body": "The server's audit history changed since {since}.",
 	"crew_settings_audit_chain_changed_chip": "History changed since {since}",

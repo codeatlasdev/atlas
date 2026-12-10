@@ -18,6 +18,7 @@
 	"mobile_crew_audit_chain_accept_row": "{log}: linha {seq} fixada ({hash}), o log agora termina na linha {head} ({headHash})",
 	"mobile_crew_audit_chain_accept_title": "Aceitar este histórico?",
 	"mobile_crew_audit_chain_accepted_before": "Aceito antes: {log}, linha {seq}, em {when}",
+	"mobile_crew_audit_chain_behind": "A auditoria de {log} está {gap} linhas à frente do que este celular provou, e não alcançou. Nada a aceitar: isto some quando alcançar.",
 	"mobile_crew_audit_chain_broken": "A cadeia quebra na linha {seq}: uma linha foi alterada, removida ou adicionada",
 	"mobile_crew_audit_chain_changed": "O histórico de auditoria do servidor mudou desde {since}",
 	"mobile_crew_audit_chain_empty": "Nada para verificar ainda",

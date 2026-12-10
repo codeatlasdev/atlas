@@ -189,7 +189,26 @@ struct ServerPins {
     /// a deletion is not a way to get a new log pinned without a word.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     gone: Vec<String>,
+    /// `crewmate_deleted` lines of the crew log this machine has proven, so a deletion proven in one run still answers
+    /// the `no_log` of a later one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    deletions: Vec<String>,
+    /// Logs proven only part of the way (`more`) and how long they have been.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    behind: Vec<BehindRec>,
 }
+
+/// A log that is in `more`: since when, for how many runs, and how far from its head it was the run before.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct BehindRec {
+    log: String,
+    since: u64,
+    syncs: u32,
+    gap: u64,
+}
+
+/// The most proven deletion lines kept.
+const MAX_DELETIONS: usize = 200;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PinRec {
@@ -323,6 +342,18 @@ fn exit_for(code: i32) -> Result<()> {
     Ok(())
 }
 
+/// The exit code once the pins are decided: a failed pin is `1`; a pin proven only part of the way (`more`) is `3` when
+/// nothing worse was found, so a script never reads "verified" for a log whose tail was not reached.
+fn pin_exit(code: i32, failed: bool, checked: &[Checked]) -> i32 {
+    if failed {
+        1
+    } else if code == 0 && checked.iter().any(|c| c.status == "more") {
+        3
+    } else {
+        code
+    }
+}
+
 /// What a failed pin says to the person.
 fn pin_sentence(status: &str, log: &str, seq: u64, since: u64) -> String {
     match status {
@@ -390,7 +421,7 @@ where
     F: Fn(Value) -> Fut,
     Fut: std::future::Future<Output = Result<Value>>,
 {
-    let checked = check_pins(ask, &known.pins.clone(), None).await?;
+    let (checked, _) = check_pins(ask, &known.pins.clone(), None, &known.deletions.clone()).await?;
     let key = ask(json!({"op": "key"})).await?;
     let key_id = key["key_id"].as_str().unwrap_or("").to_string();
     let wanted = |log: &str| logs.is_empty() || logs.iter().any(|l| l == log);
@@ -418,6 +449,7 @@ where
                 head: Some(head),
                 progress: None,
                 unproven: false,
+                gap: 0,
             });
         }
     }
@@ -536,10 +568,9 @@ impl VerifyArgs {
             checked,
             alerts,
             notices,
+            behind,
         } = judge_answer(&ask_it, known, &answer, !self.no_pin, !key_changed).await?;
-        if !alerts.is_empty() {
-            code = 1;
-        }
+        code = pin_exit(code, !alerts.is_empty(), &checked);
         if key_changed {
             code = code.max(4);
         }
@@ -548,6 +579,7 @@ impl VerifyArgs {
                 "{}",
                 json!({"logs": answer["logs"],
                        "pins": checked.iter().map(|c| json!({"log": c.rec.log, "seq": c.rec.seq, "status": c.status})).collect::<Vec<_>>(),
+                       "behind": behind.iter().map(|(l, g)| json!({"log": l, "gap": g})).collect::<Vec<_>>(),
                        "notices": notices.iter().map(|n| json!({"log": n.log, "unproven": n.unproven})).collect::<Vec<_>>(),
                        "key_id": key_id, "key_changed": key_changed,
                        "isolated": answer["isolated"], "exit": code})
@@ -564,6 +596,12 @@ impl VerifyArgs {
             }
             for n in &notices {
                 println!("  {}", n.sentence());
+            }
+            for (log, gap) in &behind {
+                println!(
+                    "\x1b[33m!\x1b[0m {}",
+                    t!("cmd_crew_audit_behind", log = log.as_str(), gap = *gap)
+                );
             }
             if key_changed {
                 println!(
@@ -603,10 +641,15 @@ enum Decided {
 /// What this machine decides about one pin, from what the server returned for it and never from its own verdict (see
 /// [`ac::judge_pin`]): the first page of the proof is in `reply`, the next ones are asked for through `more` (the
 /// last line of a page is the pin of the next). A sync reads at most [`ac::PROOF_MAX_PAGES`] pages or
-/// [`ac::PROOF_MAX_TOTAL_BYTES`] bytes of one log; what was proven by then is kept as the new pin
+/// [`ac::PROOF_MAX_TOTAL_BYTES`] bytes of one log, and [`ac::PROOF_MAX_SYNC_BYTES`] of all of them (`spent`); what was proven by then is kept as the new pin
 /// ([`Decided::Progress`]), so a long history is proven over a few syncs and is never `too_long` for being long. Gives
 /// the lines of the crew log that were read too (what it says about a deleted crewmate).
-async fn decide_pin<F, Fut>(pin: &Pin, reply: &Value, mut more: F) -> Result<(Decided, Vec<String>)>
+async fn decide_pin<F, Fut>(
+    pin: &Pin,
+    reply: &Value,
+    spent: &mut usize,
+    mut more: F,
+) -> Result<(Decided, Vec<String>)>
 where
     F: FnMut(Pin) -> Fut,
     Fut: std::future::Future<Output = Result<Value>>,
@@ -640,14 +683,19 @@ where
     let (mut lines, mut truncated) = page(&entry);
     let (mut at, mut seen, mut bytes) = (pin.clone(), vec![], 0usize);
     for page_no in 1.. {
-        bytes += lines.iter().map(String::len).sum::<usize>();
+        let got = lines.iter().map(String::len).sum::<usize>();
+        bytes += got;
+        *spent += got;
         if pin.log == "crew" {
             seen.extend(lines.iter().cloned());
         }
         match ac::judge_pin(&at, server, head.as_ref(), &lines, truncated) {
             ac::Proof::Done(s) => return Ok((Decided::Status(s), seen)),
             ac::Proof::More(next) => {
-                if page_no >= ac::PROOF_MAX_PAGES || bytes > ac::PROOF_MAX_TOTAL_BYTES {
+                if page_no >= ac::PROOF_MAX_PAGES
+                    || bytes > ac::PROOF_MAX_TOTAL_BYTES
+                    || *spent > ac::PROOF_MAX_SYNC_BYTES
+                {
                     return Ok((Decided::Progress(next), seen));
                 }
                 let r = more(next.clone()).await?;
@@ -671,6 +719,8 @@ struct Checked {
     progress: Option<Pin>,
     /// For `no_log`: lines of the crewmate's log that this machine never checked went with the deletion.
     unproven: bool,
+    /// For `more`: how many lines are left between the line proven up to and the head.
+    gap: u64,
 }
 
 fn head_of(reply: &Value, log: &str) -> Option<ac::Head> {
@@ -689,14 +739,21 @@ fn head_of(reply: &Value, log: &str) -> Option<ac::Head> {
 /// Decide every pin this machine holds for the server. `first` is the answer of the call that already carried the first
 /// batch of pins (a `verify`); the others are asked in batches of the most the server answers (`op: proof`, which
 /// carries the signed heads of those logs too). A `no_log` is an answer only for a crewmate whose deletion the crew
-/// log says (inside the part of it that was proven), naming the pinned line or a later one; for anything else it is a
-/// change. While the crew log itself is only proven part of the way, such a `no_log` waits for a later sync.
-async fn check_pins<F, Fut>(ask: &F, pins: &[PinRec], first: Option<&Value>) -> Result<Vec<Checked>>
+/// log says (inside the part of it that was proven, in this sync or an earlier one), naming the pinned line or a later
+/// one; for anything else it is a change. While the crew log itself is only proven part of the way and has not said so
+/// yet, such a `no_log` waits for a later sync.
+async fn check_pins<F, Fut>(
+    ask: &F,
+    pins: &[PinRec],
+    first: Option<&Value>,
+    deletions: &[String],
+) -> Result<(Vec<Checked>, Vec<String>)>
 where
     F: Fn(Value) -> Fut,
     Fut: std::future::Future<Output = Result<Value>>,
 {
     let mut results: Vec<(PinRec, Decided, Option<ac::Head>, Vec<String>)> = vec![];
+    let mut spent = 0usize;
     for (i, batch) in pins.chunks(BATCH).enumerate() {
         let wanted: Vec<Pin> = batch.iter().map(PinRec::pin).collect();
         let reply = match (i, first) {
@@ -704,7 +761,7 @@ where
             _ => ask(json!({"op": "proof", "pins": wanted})).await?,
         };
         for rec in batch {
-            let (decided, lines) = decide_pin(&rec.pin(), &reply, |next| async move {
+            let (decided, lines) = decide_pin(&rec.pin(), &reply, &mut spent, |next| async move {
                 ask(json!({"op": "proof", "pins": [next]})).await
             })
             .await?;
@@ -712,38 +769,51 @@ where
             results.push((rec.clone(), decided, head, lines));
         }
     }
-    let crew_status = results.iter().find(|(r, ..)| r.log == "crew");
-    let crew_ok =
-        crew_status.is_some_and(|(_, d, ..)| matches!(d, Decided::Status(ac::PinStatus::Ok)));
-    let crew_progress = crew_status.is_some_and(|(_, d, ..)| matches!(d, Decided::Progress(_)));
-    let crew = crew_status.map(|(_, _, h, l)| (h.clone(), l.clone()));
-    Ok(results
+    // The crew log, as far as it was proven (to its head, or to the line this sync got to): what it says about deleted
+    // crewmates is kept, so a deletion proven in this sync still answers the `no_log` of a later one.
+    let crew = results.iter().find(|(r, ..)| r.log == "crew");
+    let crew_state = crew.map(|(_, d, h, _)| match d {
+        Decided::Status(ac::PinStatus::Ok) => h.as_ref().map(|h| (h.seq, false)),
+        Decided::Progress(p) => Some((p.seq, true)),
+        _ => None,
+    });
+    let proven_now = match (crew, crew_state.flatten()) {
+        (Some((_, _, _, lines)), Some((upto, _))) => ac::proven_deletions(lines, upto),
+        _ => vec![],
+    };
+    let known_lines: Vec<String> = deletions
+        .iter()
+        .cloned()
+        .chain(proven_now.iter().cloned())
+        .collect();
+    let checked = results
         .into_iter()
         .map(|(rec, decided, head, _)| {
-            let (status, mut progress, mut unproven);
+            let (status, mut progress, mut unproven, mut gap);
             progress = None;
             unproven = false;
+            gap = 0;
             match decided {
                 Decided::Progress(p) => {
                     status = "more";
+                    gap = head.as_ref().map_or(0, |h| h.seq.saturating_sub(p.seq));
                     progress = Some(p);
                 }
                 Decided::Status(ac::PinStatus::NoLog) => {
+                    // Lines of the crew log proven so far (this sync's and earlier ones): a deletion in them is an
+                    // answer, whether or not the crew log has reached its head.
                     let named = rec
                         .log
                         .strip_prefix("crewmate:")
-                        .zip(crew.as_ref())
-                        .and_then(|(id, (h, l))| {
-                            h.as_ref()
-                                .and_then(|h| ac::deletion_head(l, id, &rec.pin(), h.seq))
-                        });
-                    match named {
-                        Some(q) if crew_ok => {
+                        .filter(|_| crew_state.flatten().is_some())
+                        .and_then(|id| ac::deletion_head(&known_lines, id, &rec.pin(), u64::MAX));
+                    match (named, crew_state.flatten()) {
+                        (Some(q), _) => {
                             status = "no_log";
                             unproven = q != rec.seq;
                         }
-                        // The crew log is not proven to its head yet: decide when it is.
-                        None if crew_progress => status = "more",
+                        // Not in the part proven yet, and the crew log has more: decide when it is proven.
+                        (None, Some((_, true))) => status = "more",
                         _ => status = "changed",
                     }
                 }
@@ -755,9 +825,11 @@ where
                 head,
                 progress,
                 unproven,
+                gap,
             }
         })
-        .collect())
+        .collect();
+    Ok((checked, proven_now))
 }
 
 /// What the answer to a verification makes of this machine's pins.
@@ -766,6 +838,8 @@ struct Judged {
     /// `(log, pinned seq, status, seen)` of every pin that failed, and of a deleted crewmate's log that came back.
     alerts: Vec<(String, u64, String, u64)>,
     notices: Vec<Notice>,
+    /// Logs proven only part of the way for too long (or whose gap does not shrink): a sync that cannot catch up.
+    behind: Vec<(String, u64)>,
 }
 
 /// A pin dropped because the crew log says the crewmate was deleted.
@@ -801,7 +875,13 @@ where
     F: Fn(Value) -> Fut,
     Fut: std::future::Future<Output = Result<Value>>,
 {
-    let checked = check_pins(ask, &known.pins.clone(), Some(answer)).await?;
+    let (checked, proven) = check_pins(
+        ask,
+        &known.pins.clone(),
+        Some(answer),
+        &known.deletions.clone(),
+    )
+    .await?;
     let mut alerts = vec![];
     for c in &checked {
         if matches!(c.status, "changed" | "shorter" | "aged_out" | "too_long") {
@@ -831,7 +911,32 @@ where
             unproven: c.unproven,
         })
         .collect();
+    let at = now();
+    let mut behind = vec![];
     if save {
+        // Logs in `more`: for how long, and whether the gap to the head shrinks (see `ac::is_behind`).
+        let before = std::mem::take(&mut known.behind);
+        for c in checked.iter().filter(|c| c.status == "more") {
+            let prior = before.iter().find(|b| b.log == c.rec.log);
+            let rec = BehindRec {
+                log: c.rec.log.clone(),
+                since: prior.map_or(at, |b| b.since),
+                syncs: prior.map_or(1, |b| b.syncs + 1),
+                gap: c.gap,
+            };
+            if ac::is_behind(rec.syncs, rec.since, at, rec.gap, prior.map(|b| b.gap)) {
+                behind.push((rec.log.clone(), rec.gap));
+            }
+            known.behind.push(rec);
+        }
+        // What the crew log proved about deleted crewmates is kept for the sync that finds their logs gone.
+        for l in proven {
+            if !known.deletions.contains(&l) {
+                known.deletions.push(l);
+            }
+        }
+        let extra = known.deletions.len().saturating_sub(MAX_DELETIONS);
+        known.deletions.drain(..extra);
         for c in &checked {
             match (c.status, &c.progress) {
                 ("more", Some(p)) => {
@@ -881,6 +986,7 @@ where
         checked,
         alerts,
         notices,
+        behind,
     })
 }
 
@@ -1207,7 +1313,7 @@ mod tests {
     }
 
     async fn judged(pin: &Pin, reply: &Value) -> ac::PinStatus {
-        match decide_pin(pin, reply, |_| async { Ok(json!({"pins": []})) })
+        match decide_pin(pin, reply, &mut 0, |_| async { Ok(json!({"pins": []})) })
             .await
             .unwrap()
             .0
@@ -1255,41 +1361,76 @@ mod tests {
         );
     }
 
+    /// A chain of `n` lines the way the writer leaves it, and a reply that carries its first page for a pin at line 1.
+    fn long_chain(n: usize) -> (Vec<String>, Pin, Value) {
+        let mut lines: Vec<String> = vec![];
+        let mut prev = "0".repeat(64);
+        for i in 1..=n {
+            let l = json!({"kind": "k", "seq": i, "prev_hash": prev}).to_string();
+            prev = ac::hash_line(&l);
+            lines.push(l);
+        }
+        let pin = Pin {
+            log: "crew".into(),
+            seq: 1,
+            hash: ac::hash_line(&lines[0]),
+        };
+        let heads = json!([{"log": "crew", "seq": n, "hash": ac::hash_line(&lines[n - 1])}]);
+        let reply = |page: usize, from: usize| {
+            let end = (from + page).min(n);
+            json!({"heads": heads, "pins": [{"log": "crew", "seq": from + 1, "status": "ok",
+                "proof": {"lines": &lines[from..end], "truncated": end < n}}]})
+        };
+        let first = reply(ac::PROOF_MAX_LINES, 0);
+        (lines, pin, first)
+    }
+
     // N3: a proof of several pages is read page by page, each asked for with the last line of the one before.
     #[tokio::test]
     async fn a_proof_over_several_pages_is_followed_to_the_head() {
-        let proof = proof_fixture();
-        let all: Vec<String> = proof["lines"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|l| l.as_str().unwrap().to_string())
-            .collect();
-        let pin = Pin {
-            log: "crew".into(),
-            seq: proof["pin"]["seq"].as_u64().unwrap(),
-            hash: proof["pin"]["hash"].as_str().unwrap().into(),
-        };
-        assert!(all.len() >= 3);
-        let heads =
-            json!([{"log": "crew", "seq": proof["head"]["seq"], "hash": proof["head"]["hash"]}]);
-        // The server's pages are two lines; the first is in the answer, the rest come when asked for.
-        let first = json!({"heads": heads, "pins": [{"log": "crew", "seq": pin.seq, "status": "ok",
-            "proof": {"lines": &all[..2], "truncated": true}}]});
+        let n = 1000;
+        let (lines, pin, first) = long_chain(n);
         let asked = std::sync::Mutex::new(vec![]);
-        let (status, seen) = decide_pin(&pin, &first, |next| {
+        let page = ac::PROOF_MAX_LINES;
+        let (status, seen) = decide_pin(&pin, &first, &mut 0, |next| {
             asked.lock().unwrap().push(next.seq);
-            let from = (next.seq - pin.seq) as usize;
-            let end = (from + 2).min(all.len());
-            let page = json!({"pins": [{"log": "crew", "seq": next.seq, "status": "ok",
-                "proof": {"lines": &all[from..end], "truncated": end < all.len()}}]});
-            async move { Ok(page) }
+            let from = (next.seq - 1) as usize;
+            let end = (from + page).min(n);
+            let reply = json!({"pins": [{"log": "crew", "seq": next.seq, "status": "ok",
+                "proof": {"lines": &lines[from..end], "truncated": end < n}}]});
+            async move { Ok(reply) }
         })
         .await
         .unwrap();
         assert_eq!(status, Decided::Status(ac::PinStatus::Ok));
-        assert_eq!(asked.lock().unwrap().first(), Some(&(pin.seq + 1)));
-        assert!(seen.len() >= all.len());
+        assert_eq!(asked.lock().unwrap().first(), Some(&(page as u64)));
+        assert!(seen.len() >= n);
+    }
+
+    // R5-1: a server that answers short pages, saying there is more, gets no progress out of this machine.
+    #[tokio::test]
+    async fn a_server_that_answers_one_line_pages_is_too_long_not_progress() {
+        let (lines, pin, _) = long_chain(1000);
+        let heads = json!([{"log": "crew", "seq": 1000, "hash": ac::hash_line(&lines[999])}]);
+        let crawl = |from: usize| {
+            json!({"heads": heads, "pins": [{"log": "crew", "seq": from + 1, "status": "ok",
+                "proof": {"lines": &lines[from..from + 5], "truncated": true}}]})
+        };
+        let (d, _) = decide_pin(&pin, &crawl(0), &mut 0, |_| async { unreachable!() })
+            .await
+            .unwrap();
+        assert_eq!(d, Decided::Status(ac::PinStatus::TooLong));
+    }
+
+    // L: one sync reads a bounded total across logs: past it, a log that is not done goes to `more` after its first page.
+    #[tokio::test]
+    async fn once_the_syncs_total_is_spent_the_next_log_stops_after_its_first_page() {
+        let (_, pin, first) = long_chain(2000);
+        let mut spent = ac::PROOF_MAX_SYNC_BYTES + 1;
+        let (d, _) = decide_pin(&pin, &first, &mut spent, |_| async { unreachable!() })
+            .await
+            .unwrap();
+        assert!(matches!(d, Decided::Progress(p) if p.seq == ac::PROOF_MAX_LINES as u64));
     }
 
     // ── against the real `--audit-tool` over a hostd directory ───────────────────────────────────────────────
@@ -1452,9 +1593,10 @@ mod tests {
         let first = ask(json!({"op": "verify", "pins": pins.iter().take(BATCH).map(PinRec::pin).collect::<Vec<_>>()}))
             .into_inner()
             .unwrap();
-        check_pins(&ask, pins, Some(&first))
+        check_pins(&ask, pins, Some(&first), &[])
             .await
             .unwrap()
+            .0
             .into_iter()
             .map(|c| (c.rec.log, c.status))
             .collect()
@@ -1677,6 +1819,93 @@ mod tests {
         assert!((2..=4).contains(&syncs), "{syncs} syncs");
     }
 
+    // R5-2: a deletion proven in one sync still answers the `no_log` of a later one, as a deletion, not a change.
+    #[tokio::test]
+    async fn a_deletion_proven_in_an_earlier_sync_still_answers_a_later_no_log() {
+        let mut h = Hostd::new(2);
+        let mut known = ServerPins::default();
+        sync(&h, &mut known).await;
+        let (id, log) = clone_parts(&h.mates[0]);
+        let target = format!("crewmate:{id}");
+        // The deletion line is the 4th line of the crew log, which then grows far past one sync's reach; the
+        // crewmate's own directory is still there for the first sync (its pin holds).
+        h.crew.push(
+            "crewmate_deleted",
+            json!({"id": id, "audit_head": log.head()}),
+        );
+        h.crew.bulk(20_000);
+        let first = sync(&h, &mut known).await;
+        assert!(first.alerts.is_empty(), "{:?}", first.alerts);
+        assert!(
+            first
+                .checked
+                .iter()
+                .any(|c| c.rec.log == "crew" && c.status == "more")
+        );
+        assert!(
+            known.deletions.iter().any(|l| l.contains(&id)),
+            "the deletion was kept"
+        );
+        // Now its directory goes: the crew pin is past the deletion line, and this sync only reads what comes after.
+        std::fs::remove_dir_all(h.dir.path().join("crew").join(&id)).unwrap();
+        let second = sync(&h, &mut known).await;
+        assert!(
+            second.alerts.is_empty(),
+            "a real deletion is not a change: {:?}",
+            second.alerts
+        );
+        assert_eq!(second.notices.len(), 1);
+        assert_eq!(second.notices[0].log, target);
+        assert!(known.gone.contains(&target));
+    }
+
+    #[test]
+    fn a_run_with_a_pin_still_in_more_does_not_exit_zero() {
+        let c = |status| Checked {
+            rec: PinRec {
+                log: "crew".into(),
+                seq: 1,
+                hash: String::new(),
+                seen: 0,
+            },
+            status,
+            head: None,
+            progress: None,
+            unproven: false,
+            gap: 0,
+        };
+        assert_eq!(pin_exit(0, false, &[c("ok")]), 0);
+        assert_eq!(pin_exit(0, false, &[c("ok"), c("more")]), 3);
+        assert_eq!(pin_exit(4, false, &[c("more")]), 4);
+        assert_eq!(pin_exit(3, true, &[c("more")]), 1);
+    }
+
+    // R5-1: a writer that outpaces the syncs leaves the log in `more`, and a chip says so; the run does not look verified.
+    #[tokio::test]
+    async fn a_writer_that_outpaces_the_syncs_is_called_behind_not_silent() {
+        let mut h = Hostd::new(0);
+        let mut known = ServerPins::default();
+        sync(&h, &mut known).await;
+        let mut behind = vec![];
+        for round in 1..=3 {
+            h.crew.bulk(20_000);
+            let j = sync(&h, &mut known).await;
+            assert!(j.alerts.is_empty());
+            assert!(
+                j.checked.iter().any(|c| c.status == "more"),
+                "round {round}"
+            );
+            behind = j.behind;
+            if round == 1 {
+                assert!(behind.is_empty(), "one sync behind is not yet news");
+            }
+        }
+        assert!(
+            behind.iter().any(|(l, gap)| l == "crew" && *gap > 0),
+            "{behind:?}"
+        );
+    }
+
     #[test]
     fn pins_survive_a_round_trip_and_a_damaged_file_is_ignored() {
         let dir = tempfile::tempdir().unwrap();
@@ -1693,11 +1922,20 @@ mod tests {
                     seen: 9,
                 }],
                 gone: vec!["crewmate:x".into()],
+                deletions: vec!["{}".into()],
+                behind: vec![BehindRec {
+                    log: "crew".into(),
+                    since: 1,
+                    syncs: 2,
+                    gap: 7,
+                }],
             },
         );
         save_pins(&p, &f).unwrap();
         assert_eq!(load_pins(&p).servers["me@srv"].pins[0].seq, 4);
         assert_eq!(load_pins(&p).servers["me@srv"].gone, ["crewmate:x"]);
+        assert_eq!(load_pins(&p).servers["me@srv"].behind[0].gap, 7);
+        assert_eq!(load_pins(&p).servers["me@srv"].deletions, ["{}"]);
         std::fs::write(&p, "{not json").unwrap();
         assert!(load_pins(&p).servers.is_empty());
     }

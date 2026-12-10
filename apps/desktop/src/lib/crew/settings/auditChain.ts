@@ -116,6 +116,14 @@ export const PIN_BATCH = 64;
 const MAX_PAGES = 32;
 /** The most bytes of proof read for one pin in one sync: past it the pin is `too_long`. */
 const MAX_PROOF_BYTES = 8 * 1024 * 1024;
+/** The most bytes of proof read in one sync across all logs: the logs not done by then go to `more`. */
+const MAX_SYNC_BYTES = 32 * 1024 * 1024;
+/** A page carries at most this many lines or bytes: a shorter one that says there is more is no progress. */
+const PAGE_LINES = 400;
+const PAGE_BYTES = 256 * 1024;
+/** A log in `more` this many syncs running, or this long, or not catching up, is called behind. */
+const BEHIND_AFTER_SYNCS = 3;
+const BEHIND_AFTER_SECS = 86_400;
 
 /**
  * The `crew_audit_head` arguments: the head of every log (`all`, so every log is pinned on every sync) and the pins
@@ -211,7 +219,10 @@ export async function checkProof(
 		hash = await sha256Hex(l);
 	}
 	if (seq === head.seq) return { status: hash === head.hash ? "ok" : "changed" };
-	if (truncated && seq > pin.seq && seq < head.seq) return { more: { seq, hash } };
+	// Only a full page counts: a server that answers a few lines at a time, saying there is more, would keep a pin
+	// from ever reaching the tail, so a short page is no progress.
+	const full = lines.length >= PAGE_LINES || lines.reduce((n, l) => n + l.length, 0) >= PAGE_BYTES;
+	if (truncated && full && seq > pin.seq && seq < head.seq) return { more: { seq, hash } };
 	return { status: truncated ? "too_long" : "changed" };
 }
 
@@ -288,6 +299,56 @@ export function deletionHead(
 	return null;
 }
 
+/** The `crewmate_deleted` lines of `lines` numbered at or before `provenSeq`: the part of the crew log that was proven. */
+export function provenDeletions(lines: string[], provenSeq: number): string[] {
+	return lines.filter((l) => {
+		try {
+			const v = JSON.parse(l) as {
+				kind?: unknown;
+				seq?: unknown;
+				audit_head?: { seq?: unknown } | null;
+			} | null;
+			return (
+				v?.kind === "crewmate_deleted" &&
+				typeof v.audit_head?.seq === "number" &&
+				typeof v.seq === "number" &&
+				v.seq <= provenSeq
+			);
+		} catch {
+			return false;
+		}
+	});
+}
+
+/**
+ * The logs the judged pins left in `more`, with how long and for how many syncs, and which of them are behind (the
+ * chip). A log that is no longer in `more` has caught up and drops out.
+ */
+export function updateBehind(
+	before: BehindRec[],
+	judged: { log: string; status: string; gap?: number }[],
+	now: number,
+): { recs: BehindRec[]; shown: BehindLog[] } {
+	const recs: BehindRec[] = [];
+	const shown: BehindLog[] = [];
+	for (const p of judged.filter((p) => p.status === "more" && p.gap !== undefined)) {
+		const prior = before.find((b) => b.log === p.log);
+		const rec = { log: p.log, since: prior?.since ?? now, syncs: (prior?.syncs ?? 0) + 1, gap: p.gap ?? 0 };
+		if (isBehind(rec.syncs, rec.since, now, rec.gap, prior?.gap)) shown.push({ log: rec.log, gap: rec.gap });
+		recs.push(rec);
+	}
+	return { recs, shown };
+}
+
+/** Mirrors `atlas_core::audit_chain::is_behind`. */
+export function isBehind(syncs: number, since: number, now: number, gap: number, prevGap?: number): boolean {
+	return (
+		syncs >= BEHIND_AFTER_SYNCS ||
+		now - since > BEHIND_AFTER_SECS ||
+		(syncs >= 2 && prevGap !== undefined && gap >= prevGap)
+	);
+}
+
 /**
  * The reply with the status of every pin in `pins` decided here and never taken from the server: one entry for each
  * pin sent (a missing answer is `changed`), the proof read page by page through `more` (the last line of a page is
@@ -297,8 +358,10 @@ export async function judgePins(
 	reply: unknown,
 	pins: AuditPin[],
 	more: (pin: { log: string; seq: number; hash: string }) => Promise<unknown>,
+	deletions: string[] = [],
 ): Promise<unknown> {
 	const head = parseHead(reply) ?? { heads: [], pins: [] };
+	let spent = 0;
 	const entryOf = (r: HeadReply, log: string, seq: number) =>
 		r.pins.find((p) => p.log === log && p.seq === seq);
 	const decided: {
@@ -307,6 +370,7 @@ export async function judgePins(
 		status: PinStatus;
 		next?: { seq: number; hash: string };
 		unproven?: boolean;
+		gap?: number;
 	}[] = [];
 	const read: Record<string, string[]> = {};
 	const heads: Record<string, number | undefined> = {};
@@ -321,7 +385,9 @@ export async function judgePins(
 		let bytes = 0;
 		for (let page = 1; ; page++) {
 			const got = proof?.lines ?? [];
-			bytes += got.reduce((n, l) => n + l.length, 0);
+			const gotBytes = got.reduce((n, l) => n + l.length, 0);
+			bytes += gotBytes;
+			spent += gotBytes;
 			// Only the crew log's lines are kept: they are what a deleted crewmate's `no_log` is checked against.
 			if (pin.log === "crew") lines.push(...got);
 			const step = await judgePin(at, server, h, proof);
@@ -331,7 +397,7 @@ export async function judgePins(
 			}
 			// One sync reads a bounded part of a log; what was proven by then is kept as the pin, and the next sync
 			// goes on from it, so a long history is proven over a few syncs and is never `too_long` for being long.
-			if (page >= MAX_PAGES || bytes > MAX_PROOF_BYTES) {
+			if (page >= MAX_PAGES || bytes > MAX_PROOF_BYTES || spent > MAX_SYNC_BYTES) {
 				status = "more";
 				next = step.more;
 				break;
@@ -341,23 +407,31 @@ export async function judgePins(
 		}
 		read[pin.log] = lines;
 		heads[pin.log] = h?.seq;
-		decided.push({ log: pin.log, seq: pin.seq, status, next });
+		decided.push({
+			log: pin.log,
+			seq: pin.seq,
+			status,
+			next,
+			gap: next && h ? Math.max(0, h.seq - next.seq) : undefined,
+		});
 	}
+	// The crew log, as far as it was proven (to its head, or to the line this sync got to): what it says about deleted
+	// crewmates is kept, so a deletion proven in one sync still answers the `no_log` of a later one.
 	const crew = decided.find((x) => x.log === "crew");
+	const provenTo = crew?.status === "ok" ? heads.crew : crew?.status === "more" ? crew.next?.seq : undefined;
+	const provenNow = provenTo === undefined ? [] : provenDeletions(read.crew ?? [], provenTo);
+	const lines = [...deletions, ...provenNow];
 	for (const d of decided) {
 		if (d.status !== "no_log") continue;
 		const id = d.log.startsWith("crewmate:") ? d.log.slice("crewmate:".length) : null;
 		const pin = pins.find((p) => p.log === d.log && p.seq === d.seq);
-		const crewHead = heads.crew;
 		const named =
-			id && pin && crew?.status === "ok" && crewHead !== undefined
-				? deletionHead(read.crew ?? [], id, pin, crewHead)
-				: null;
+			id && pin && provenTo !== undefined ? deletionHead(lines, id, pin, Number.MAX_SAFE_INTEGER) : null;
 		if (named !== null && pin) d.unproven = named !== pin.seq;
-		// The crew log is only proven part of the way: this decision waits for a later sync.
+		// Not in the part proven so far, and the crew log has more: this decision waits for a later sync.
 		else d.status = crew?.status === "more" ? "more" : "changed";
 	}
-	return { heads: head.heads, pins: decided };
+	return { heads: head.heads, pins: decided, deletions: provenNow };
 }
 
 /** The signing key against the one first seen on this server: `first` (nothing stored yet), `same`, `changed`. */
@@ -386,6 +460,43 @@ export function loadNotices(host: string, nowSeconds: number): ChainNotice[] {
 	} catch {
 		return [];
 	}
+}
+
+const DELETIONS = (host: string) => `crew:audit-deletions:${host}`;
+const BEHIND = (host: string) => `crew:audit-behind:${host}`;
+const BEHIND_SHOWN = (host: string) => `crew:audit-behind-shown:${host}`;
+/** The most proven deletion lines kept. */
+const MAX_DELETIONS = 200;
+
+function loadList<T>(key: string, ok: (x: unknown) => x is T): T[] {
+	try {
+		const v: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+		return Array.isArray(v) ? v.filter(ok) : [];
+	} catch {
+		return [];
+	}
+}
+
+/** A log that is in `more` (proven part of the way): since when, for how many syncs, and how far from its head. */
+export interface BehindRec {
+	log: string;
+	since: number;
+	syncs: number;
+	gap: number;
+}
+
+/** Logs the last sync could not catch up on: a chip says so (nothing to accept; it clears when they catch up). */
+export interface BehindLog {
+	log: string;
+	gap: number;
+}
+
+export function loadBehind(host: string): BehindLog[] {
+	return loadList(
+		BEHIND_SHOWN(host),
+		(x): x is BehindLog =>
+			!!x && typeof (x as BehindLog).log === "string" && typeof (x as BehindLog).gap === "number",
+	);
 }
 
 const GONE = (host: string) => `crew:audit-gone:${host}`;
@@ -615,15 +726,28 @@ export async function syncAuditChain(
 	const more = (pin: { log: string; seq: number; hash: string }) =>
 		call("crew_audit_head", { logs: [pin.log], pins: [pin] });
 	const now = Math.floor(Date.now() / 1000);
-	const { pins, changes, gone, notices } = applyHead(
-		await judgePins(reply, known, more),
-		loadPins(localStorage, key),
-		now,
-		loadGone(key),
-	);
+	const deletions = loadList(DELETIONS(key), (x): x is string => typeof x === "string");
+	const judged = (await judgePins(reply, known, more, deletions)) as {
+		pins: { log: string; status: string; gap?: number }[];
+		deletions: string[];
+	};
+	const { pins, changes, gone, notices } = applyHead(judged, loadPins(localStorage, key), now, loadGone(key));
 	savePins(localStorage, key, pins);
 	try {
 		localStorage.setItem(GONE(key), JSON.stringify(gone));
+		// What the crew log proved about deleted crewmates is kept for the sync that finds their logs gone.
+		const kept = [...deletions, ...judged.deletions.filter((l) => !deletions.includes(l))].slice(
+			-MAX_DELETIONS,
+		);
+		localStorage.setItem(DELETIONS(key), JSON.stringify(kept));
+		// Logs in `more`: for how long, and whether the gap to the head shrinks (`isBehind`).
+		const before = loadList(
+			BEHIND(key),
+			(x): x is BehindRec => !!x && typeof (x as BehindRec).log === "string",
+		);
+		const { recs, shown } = updateBehind(before, judged.pins, now);
+		localStorage.setItem(BEHIND(key), JSON.stringify(recs));
+		localStorage.setItem(BEHIND_SHOWN(key), JSON.stringify(shown));
 		if (notices.length) {
 			localStorage.setItem(NOTICES(key), JSON.stringify([...notices, ...loadNotices(key, now)].slice(0, 20)));
 		}

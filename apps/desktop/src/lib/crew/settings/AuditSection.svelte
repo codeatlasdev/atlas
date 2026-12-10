@@ -20,6 +20,7 @@
 		chainSummary,
 		changeStatusLabel,
 		loadAccepted,
+		loadBehind,
 		loadNotices,
 	} from "#lib/crew/settings/auditChain.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
@@ -33,6 +34,11 @@
 	// A pinned line the server no longer holds: the history was cut or rewritten since this computer saw it.
 	const changes = $derived(server?.auditChanges ?? []);
 	const mine = $derived(settings.chain?.logs[0]);
+	// A log the last sync could not catch up on: said here until it does, nothing to accept.
+	const behind = $derived.by(() => {
+		void changes;
+		return server ? loadBehind(server.key) : [];
+	});
 	// A pin dropped because the crewmate was deleted: said here for a week, nothing to accept.
 	const notices = $derived.by(() => {
 		void changes;
@@ -107,6 +113,12 @@
 		{m.crew_settings_audit_section_written_by_the_crew_server({ name: crewmate.name })}
 	</p>
 
+	{#each behind as b (b.log)}
+		<div class="chain chain-bad" role="alert">
+			<ShieldAlert size={14} />
+			<span>{m.crew_settings_audit_chain_behind({ log: b.log, gap: b.gap })}</span>
+		</div>
+	{/each}
 	{#each notices as n (n.log + n.at)}
 		<div class="chain" class:chain-bad={n.unproven} role={n.unproven ? "alert" : "status"}>
 			{#if n.unproven}<ShieldAlert size={14} />{:else}<ShieldCheck size={14} />{/if}

@@ -230,6 +230,17 @@ const _maxPages = 32;
 /// The most bytes of proof read for one pin in one sync: past it the pin is `too_long`.
 const _maxProofBytes = 8 * 1024 * 1024;
 
+/// The most bytes of proof read in one read across all logs: the logs not done by then go to `more`.
+const _maxSyncBytes = 32 * 1024 * 1024;
+
+/// A page carries at most this many lines or bytes: a shorter one that says there is more is no progress.
+const _pageLines = 400;
+const _pageBytes = 256 * 1024;
+
+/// A log in `more` this many reads running, or this long, or not catching up, is called behind.
+const _behindAfterSyncs = 3;
+const _behindAfterSecs = 86400;
+
 /// What this phone decides from a page of a proof (mirrors `atlas_core::audit_chain::check_proof`): [lines] are the
 /// raw lines of the log from the pinned [seq] onward; the pinned line must be there with the pinned hash, every next
 /// line the next `seq` naming the hash of the one before it (never without that link after a chained line), and the
@@ -271,7 +282,12 @@ ProofStep checkProof({
     prev = _sha256Hex(l);
   }
   if (at == headSeq) return ProofStep.done(prev == headHash ? 'ok' : 'changed');
-  if (truncated && at > seq && at < headSeq) {
+  // Only a full page counts: a server that answers a few lines at a time, saying there is more, would keep a pin from
+  // ever reaching the tail, so a short page is no progress.
+  final full =
+      lines.length >= _pageLines ||
+      lines.fold<int>(0, (n, l) => n + l.length) >= _pageBytes;
+  if (truncated && full && at > seq && at < headSeq) {
     return ProofStep.more((seq: at, hash: prev));
   }
   return ProofStep.done(truncated ? 'too_long' : 'changed');
@@ -343,14 +359,106 @@ int? deletionHead(List<String> lines, String id, AuditPin pin, int headSeq) {
   return null;
 }
 
+/// The `crewmate_deleted` lines of [lines] numbered at or before [provenSeq]: the part of the crew log that was proven.
+List<String> provenDeletions(List<String> lines, int provenSeq) => [
+  for (final l in lines)
+    if (_isProvenDeletion(l, provenSeq)) l,
+];
+
+bool _isProvenDeletion(String l, int provenSeq) {
+  try {
+    final v = jsonDecode(l);
+    if (v is! Map || v['kind'] != 'crewmate_deleted') return false;
+    final head = v['audit_head'];
+    final seq = v['seq'];
+    return head is Map && head['seq'] is int && seq is int && seq <= provenSeq;
+  } on FormatException {
+    return false;
+  }
+}
+
+/// A log that is in `more` (proven part of the way): since when, for how many reads, and how far from its head.
+class BehindRec {
+  const BehindRec({
+    required this.log,
+    required this.since,
+    required this.syncs,
+    required this.gap,
+  });
+
+  final String log;
+  final int since;
+  final int syncs;
+  final int gap;
+
+  Map<String, dynamic> toJson() => {
+    'log': log,
+    'since': since,
+    'syncs': syncs,
+    'gap': gap,
+  };
+
+  static BehindRec? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final log = j['log'],
+        since = j['since'],
+        syncs = j['syncs'],
+        gap = j['gap'];
+    if (log is! String || since is! num || syncs is! num || gap is! num) {
+      return null;
+    }
+    return BehindRec(
+      log: log,
+      since: since.toInt(),
+      syncs: syncs.toInt(),
+      gap: gap.toInt(),
+    );
+  }
+}
+
+/// Mirrors `atlas_core::audit_chain::is_behind`.
+bool isBehind(int syncs, int since, int now, int gap, int? prevGap) =>
+    syncs >= _behindAfterSyncs ||
+    now - since > _behindAfterSecs ||
+    (syncs >= 2 && prevGap != null && gap >= prevGap);
+
+/// The logs the judged pins left in `more`, with how long and for how many reads, and which of them are behind (the
+/// banner). A log that is no longer in `more` has caught up and drops out.
+({List<BehindRec> recs, List<({String log, int gap})> shown}) updateBehind(
+  List<BehindRec> before,
+  List<Map<String, dynamic>> judged,
+  int now,
+) {
+  final recs = <BehindRec>[];
+  final shown = <({String log, int gap})>[];
+  for (final p in judged) {
+    if (p['status'] != 'more' || p['gap'] is! int) continue;
+    final log = p['log'] as String;
+    final prior = before.where((b) => b.log == log).firstOrNull;
+    final rec = BehindRec(
+      log: log,
+      since: prior?.since ?? now,
+      syncs: (prior?.syncs ?? 0) + 1,
+      gap: p['gap'] as int,
+    );
+    if (isBehind(rec.syncs, rec.since, now, rec.gap, prior?.gap)) {
+      shown.add((log: log, gap: rec.gap));
+    }
+    recs.add(rec);
+  }
+  return (recs: recs, shown: shown);
+}
+
 /// The reply with the status of every pin in [pins] decided here and never taken from the server: one entry for each
 /// pin sent (a missing answer is `changed`), the proof read page by page through [more] (the last line of a page is the
 /// pin of the next), a `no_log` kept only for a crewmate the crew log says was deleted.
 Future<Map<String, dynamic>> judgePins(
   Map<String, dynamic> reply,
   List<AuditPin> pins,
-  Future<Map<String, dynamic>> Function(AuditPin next) more,
-) async {
+  Future<Map<String, dynamic>> Function(AuditPin next) more, [
+  List<String> deletions = const [],
+]) async {
+  var spent = 0;
   Map<dynamic, dynamic>? entryOf(Map<String, dynamic> r, String log, int seq) {
     final checked = r['pins'];
     if (checked is! List) return null;
@@ -401,6 +509,7 @@ Future<Map<String, dynamic>> judgePins(
     for (var page = 1; ; page++) {
       for (final l in lines) {
         bytes += l.length;
+        spent += l.length;
       }
       // Only the crew log's lines are kept: they are what a deleted crewmate's `no_log` is checked against.
       if (pin.log == 'crew') seen.addAll(lines);
@@ -418,7 +527,9 @@ Future<Map<String, dynamic>> judgePins(
       final next = step.next!;
       // One read covers a bounded part of a log; what was proven by then is kept as the pin, and the next read goes on
       // from it, so a long history is proven over a few reads and is never `too_long` for being long.
-      if (page >= _maxPages || bytes > _maxProofBytes) {
+      if (page >= _maxPages ||
+          bytes > _maxProofBytes ||
+          spent > _maxSyncBytes) {
         status = 'more';
         progress = next;
         break;
@@ -434,9 +545,24 @@ Future<Map<String, dynamic>> judgePins(
       'status': status,
       if (progress != null)
         'next': {'seq': progress.seq, 'hash': progress.hash},
+      if (progress != null && head != null)
+        'gap': head.seq > progress.seq ? head.seq - progress.seq : 0,
     });
   }
+  // The crew log, as far as it was proven (to its head, or to the line this read got to): what it says about deleted
+  // crewmates is kept, so a deletion proven in one read still answers the `no_log` of a later one.
   final crew = decided.where((d) => d['log'] == 'crew').firstOrNull;
+  int? provenTo;
+  if (crew?['status'] == 'ok') {
+    provenTo = headSeqs['crew'];
+  } else if (crew?['status'] == 'more') {
+    final next = crew?['next'];
+    provenTo = next is Map ? next['seq'] as int? : null;
+  }
+  final provenNow = provenTo == null
+      ? <String>[]
+      : provenDeletions(read['crew'] ?? const [], provenTo);
+  final known = [...deletions, ...provenNow];
   for (final d in decided) {
     if (d['status'] != 'no_log') continue;
     final log = d['log'] as String;
@@ -444,22 +570,17 @@ Future<Map<String, dynamic>> judgePins(
         ? log.substring('crewmate:'.length)
         : null;
     final pin = pins.where((p) => p.log == log && p.seq == d['seq']);
-    final crewHead = headSeqs['crew'];
-    final named =
-        id != null &&
-            crew?['status'] == 'ok' &&
-            pin.isNotEmpty &&
-            crewHead != null
-        ? deletionHead(read['crew'] ?? const [], id, pin.first, crewHead)
+    final named = id != null && pin.isNotEmpty && provenTo != null
+        ? deletionHead(known, id, pin.first, 1 << 53)
         : null;
     if (named != null) {
       d['unproven'] = named != pin.first.seq;
     } else {
-      // The crew log is only proven part of the way: this decision waits for a later read.
+      // Not in the part proven so far, and the crew log has more: this decision waits for a later read.
       d['status'] = crew?['status'] == 'more' ? 'more' : 'changed';
     }
   }
-  return {'heads': heads, 'pins': decided};
+  return {'heads': heads, 'pins': decided, 'deletions': provenNow};
 }
 
 /// The signing key against the one first seen on this server: `none`, `first`, `same` or `changed`.

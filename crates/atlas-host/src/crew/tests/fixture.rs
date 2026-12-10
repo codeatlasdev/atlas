@@ -235,17 +235,46 @@ impl Hooks {
     }
 }
 
-/// Stop the daemon of `client` (in `dir`) and wait until a new one can take its place: its socket is gone, and so is its
-/// pid file, which goes after the lock on it is released (a daemon started before that fails to bind and `daemon` never
-/// connects). A fixed sleep was the same wait, guessed.
+/// Stop the daemon of `client` (in `dir`) and wait until a new one can take its place and the old one has written its
+/// last line. Its socket and its pid file are gone (the pid file goes after the lock on it is released: a daemon started
+/// before that fails to bind and `daemon` never connects), and none of its runners is still ending a task. The old hub
+/// lives on in this process, unlike a daemon that exited, so a runner that was starting or ending its task when the stop
+/// came writes its state a moment later, over what the test put on disk meanwhile. A task parked on a card or in an
+/// engine turn has none left to wait for.
 pub(super) async fn stop_daemon(client: impl std::borrow::Borrow<HostClient>, dir: &Path) {
+    let old = crate::crew::hub::TEST_HUBS
+        .lock()
+        .iter()
+        .rev()
+        .find(|(d, _)| d == dir)
+        .map(|(_, h)| h.clone());
     client.borrow().call("shutdown", json!({})).await.ok();
     drop(client);
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
-    while crate::paths::socket(dir).exists() || crate::paths::pid(dir).exists() {
+    loop {
+        let gone = !crate::paths::socket(dir).exists() && !crate::paths::pid(dir).exists();
+        let quiet = old
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .is_none_or(|hub| {
+                let store = &hub.crew.store;
+                store.list_crewmates().iter().all(|c| {
+                    hub.crew.runners.running_tasks(&c.id).iter().all(|t| {
+                        // Nothing more to write: parked on a card, or in an engine turn (`kill_all` ends terminals
+                        // only; a stopped daemon's process takes its engines with it).
+                        hub.crew.turn_cancels.lock().contains_key(t)
+                            || store.task(&c.id, t).is_some_and(|t| {
+                                t.state == crate::crew::store::TaskState::WaitingAction
+                            })
+                    })
+                })
+            });
+        if gone && quiet {
+            return;
+        }
         assert!(
             std::time::Instant::now() < deadline,
-            "the daemon in {} did not stop",
+            "the daemon in {} did not stop (socket and pid file gone: {gone}, runners quiet: {quiet})",
             dir.display()
         );
         tokio::time::sleep(Duration::from_millis(25)).await;

@@ -28,6 +28,7 @@ http.createServer((req, res) => {
   req.on("data", (c) => (body += c));
   req.on("end", () => {
     // opencode asks for a title of the conversation first: it is not a step of the script.
+    fs.appendFileSync(process.argv[2] + ".requests", `${req.method} ${req.url} ${body.slice(0, 80).replace(/\n/g, " ")}\n`);
     const i = body === "" || body.includes("You are a title generator") ? 1e9 : n++;
     const id = `resp_${i}_${n}`;
     const events = [{ type: "response.created", response: { id } }];
@@ -807,9 +808,11 @@ async fn the_real_opencode_of_an_isolated_crewmate_does_not_load_a_plugin_from_t
             "hostd's deny stopped the call: {out:?}"
         );
         let log = std::fs::read_to_string(run.path("decisions.log")).unwrap_or_default();
+        let requests =
+            std::fs::read_to_string(run.path("script.json.requests")).unwrap_or_default();
         assert!(
             log.contains("touch DENYME.txt"),
-            "hostd's endpoint was asked: {log}"
+            "hostd's endpoint was asked: {log}\nthe fake model was asked: {requests}\nthe turn: {out:?}"
         );
     }
 }

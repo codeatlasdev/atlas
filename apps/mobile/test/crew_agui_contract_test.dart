@@ -15,6 +15,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/features/crew/ops/agui_card.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
+import 'package:atlas_mobile/features/crew/ops/crew_settings_screen.dart';
 import 'package:atlas_mobile/l10n/app_localizations.dart';
 
 Map<String, dynamic> _fixture(String name) =>
@@ -145,6 +146,46 @@ void main() {
         find.text('a.example.com · last run failed: unreachable'),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'Crew settings has the AG-UI card on a server that has AG-UI and none on one that does not',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      Future<void> screen(AguiEndpoint? endpoint) async {
+        await t.pumpWidget(const SizedBox());
+        await t.pumpWidget(
+          ProviderScope(
+            overrides: [
+              aguiProvider(mac).overrideWith((_) async => endpoint),
+              crewSettingsProvider(mac).overrideWith(
+                (_) async => const CrewSettings(shortReplies: true),
+              ),
+            ],
+            child: MaterialApp(
+              theme: atlasTheme(),
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: const CrewSettingsScreen(device: mac),
+            ),
+          ),
+        );
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+      }
+
+      await screen(AguiEndpoint.fromJson(_fixture('crew_agui_get.json')));
+      await t.scrollUntilVisible(
+        find.byKey(const Key('agui-card')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.byKey(const Key('agui-card')), findsOneWidget);
+
+      await screen(null);
+      expect(find.byKey(const Key('agui-card')), findsNothing);
     },
   );
 }

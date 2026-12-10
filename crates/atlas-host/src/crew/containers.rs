@@ -121,6 +121,30 @@ pub(crate) fn needed(hub: &Hub, id: &str, body: &serde_json::Value) {
     );
 }
 
+/// A crewmate whose limits say containers are on, from the build that offered them, has them turned off (#1003): nothing could
+/// start its daemon, so every task of it would fail. One `containers_disabled` audit line says so, once: the setting is gone
+/// afterwards.
+pub(crate) fn clear_unavailable(
+    store: &crate::crew::store::CrewStore,
+    audit: &crate::crew::audit::Audit,
+) {
+    for crewmate in store.list_crewmates() {
+        if store.crewmate_limits(&crewmate.id).containers != Some(true) {
+            continue;
+        }
+        if store
+            .update_crewmate_limits(&crewmate.id, |l| l.containers = None)
+            .is_ok()
+        {
+            audit.record(
+                Some(&crewmate.id),
+                "containers_disabled",
+                json!({"reason": crate::crew::spawn::layout::CONTAINERS_UNAVAILABLE}),
+            );
+        }
+    }
+}
+
 /// Stop `id`'s daemon (the owner turned containers off, the crewmate is deleted, or it was idle).
 pub(crate) async fn stop(hub: &Hub, id: &str, why: &str) {
     let was_up = hub.crew.containers.up.lock().remove(id).is_some();

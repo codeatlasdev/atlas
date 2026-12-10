@@ -43,9 +43,6 @@ pub enum ProvRequest {
     /// A descriptor of `user`'s network namespace (made first if this service holds none), for the spawn helper, which
     /// joins it in the child it forks. Answered only to root: the helper is the one process that may join.
     NetnsFd { user: String },
-    /// Give `user` the subuid/subgid range its rootless containers map (idempotent). Answered only to root, like `NetnsFd`: the
-    /// ranges are a finite counter, and only the container helper asks, when a daemon is started.
-    Subids { user: String },
     /// The version of this service, so `atlas crew status` can say a helper is older than hostd.
     Version,
 }
@@ -247,10 +244,6 @@ pub trait Host {
     }
     /// A descriptor of the user's namespace, made if needed.
     fn net_fd(&self, _user: &str) -> io::Result<OwnedFd> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-    /// Give the user the subuid/subgid range its rootless containers map.
-    fn subids(&self, _user: &str) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
 }
@@ -668,10 +661,6 @@ impl Host for System {
         ensure(path, Kind::File, mode, &self.owner_ids(owner, crewmate)?)
     }
 
-    fn subids(&self, user: &str) -> io::Result<()> {
-        self.give_subids(user)
-    }
-
     fn kill_user(&self, user: &str) -> io::Result<()> {
         // Its containers' processes run as ids of its subuid range, not as the crewmate: they go too, or they outlive the
         // account and the next crewmate to own those ids inherits them.
@@ -851,49 +840,26 @@ impl System {
         run(target, false)
     }
 
-    /// The subuid/subgid range rootless containers map, given to `user` only now, when its containers are being started: a
-    /// crewmate with none has none. The range comes from the counter above `2^31` (never given twice) and overlaps nothing in
-    /// `/etc/subuid` or `/etc/subgid`; `usermod`'s failure is the caller's, not ignored.
-    fn give_subids(&self, user: &str) -> io::Result<()> {
-        let _lock = netns::NetState::lock(&self.net_state)?;
-        slug_of(user).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
-        let mut net = netns::NetState::load(&self.net_state)?;
-        if !net.enabled {
-            return Err(io::Error::other(
-                "this server does not run crewmates in network namespaces",
-            ));
+    /// Remove from `/etc/subuid` and `/etc/subgid` every range of a crewmate user that lies outside the block this service hands out
+    /// ([`netns::SUBID_BASE`] to 2^31): the slot-based ranges (from 600 000 up) of the build that offered containers. Those
+    /// overlap what a person's account can be given, and no code of this build owns them. A person's lines and ranges inside the
+    /// block are never touched. `usermod`'s failure is returned.
+    pub fn purge_legacy_subids(&self) -> io::Result<()> {
+        for (file, del) in [
+            (&self.subuid, "--del-subuids"),
+            (&self.subgid, "--del-subgids"),
+        ] {
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            for (user, start, count) in netns::legacy_subid_lines(&text) {
+                if !self.subids_enabled {
+                    continue;
+                }
+                let range = format!("{start}-{}", start.saturating_add(count).saturating_sub(1));
+                self.run(&["usermod", del, &range, &user])
+                    .map_err(|e| io::Error::other(format!("usermod {del} {range} {user}: {e}")))?;
+            }
         }
-        let (uids, gids) = (
-            std::fs::read_to_string(&self.subuid).unwrap_or_default(),
-            std::fs::read_to_string(&self.subgid).unwrap_or_default(),
-        );
-        let mut taken = netns::subid_ranges_of(&uids, user);
-        taken.extend(netns::subid_ranges_of(&gids, user));
-        let had = net.subid_ranges.contains_key(user);
-        let (start, count) = net.subids_for(user, &taken).map_err(io::Error::other)?;
-        if !had {
-            // Recorded before `usermod` runs: a range is never given twice, whatever happens next.
-            net.save(&self.net_state)?;
-        }
-        if !self.subids_enabled {
-            return Ok(());
-        }
-        let range = format!("{start}-{}", start + count - 1);
-        let mut args = vec!["usermod"];
-        let have_uids = netns::has_subid_range(&uids, user, start, count);
-        let have_gids = netns::has_subid_range(&gids, user, start, count);
-        if !have_uids {
-            args.extend(["--add-subuids", &range]);
-        }
-        if !have_gids {
-            args.extend(["--add-subgids", &range]);
-        }
-        if have_uids && have_gids {
-            return Ok(());
-        }
-        args.push(user);
-        self.run(&args)
-            .map_err(|e| io::Error::other(format!("usermod {range}: {e}")))
+        Ok(())
     }
 
     /// The machine's resolvers split for a namespace: what a crewmate's `resolv.conf` names on loopback, and where those
@@ -1182,6 +1148,11 @@ impl Service {
         let system = System::new(cfg.clone());
         // A state file from the build that offered containers loses that switch (#1003).
         let _ = netns::drop_legacy_containers(&system.net_state);
+        // ... and the subuid ranges it wrote into /etc/subuid and /etc/subgid.
+        if let Err(e) = system.purge_legacy_subids() {
+            // i18n-ignore: log
+            eprintln!("atlas crew-spawn --provision: {e}");
+        }
         // The namespaces systemd kept across a restart of this service: agents running in them keep their network.
         system.nets.adopt_recovered();
         Self::new(cfg, crew_uid, Box::new(system))
@@ -1273,17 +1244,6 @@ impl Service {
                 };
                 return match self.host.net_fd(user) {
                     Ok(fd) => (ProvResponse::Net(info), Some(fd)),
-                    Err(e) => error(e.to_string()),
-                };
-            }
-            ProvRequest::Subids { user } => {
-                if peer_uid != 0 {
-                    return error(
-                        "only the container helper may ask for a subuid range".to_string(),
-                    );
-                }
-                return match self.host.subids(user) {
-                    Ok(()) => (ProvResponse::Done, None),
                     Err(e) => error(e.to_string()),
                 };
             }
@@ -1381,19 +1341,6 @@ impl ProvClient {
             ProvResponse::Net(info) => Ok(info),
             other => Err(io::Error::other(format!(
                 "the provisioning service answered {other:?} to a network request"
-            ))),
-        }
-    }
-
-    /// The container helper's call: give `user` its subuid/subgid range.
-    pub fn subids(&self, user: &str) -> io::Result<()> {
-        match self.request(&ProvRequest::Subids {
-            user: user.to_string(),
-        })? {
-            ProvResponse::Done => Ok(()),
-            ProvResponse::Error { reason } => Err(io::Error::other(reason)),
-            other => Err(io::Error::other(format!(
-                "the provisioning service answered {other:?} to a subuid request"
             ))),
         }
     }
@@ -2684,9 +2631,10 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         }
     }
 
-    // Rootless containers need a subuid range: given when a crewmate's daemon starts, and only to that crewmate.
+    // The slot-based subuid ranges the build that offered containers wrote (from 600000) are taken back at start: they overlap
+    // what a person's account is given. Only crewmate users' lines outside this service's block go; nobody else's.
     #[test]
-    fn a_crewmate_gets_a_subuid_range_only_when_its_containers_start_and_never_one_that_overlaps() {
+    fn legacy_subuid_ranges_of_crewmates_are_removed_and_nothing_else() {
         let mut sb = sandbox(&[A, B]);
         sb.system.subids_enabled = true;
         let bin = sb.system.sbin[0].clone();
@@ -2698,66 +2646,27 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         )
         .unwrap();
         std::fs::set_permissions(&um, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // A server not in namespace mode has no ranges to give.
-        assert!(sb.system.subids(A).is_err());
-        turn_on(&sb);
-        // Provisioning and asking for the network give no range: only the request does.
-        sb.system.net(A).unwrap();
-        sb.system.net(B).unwrap();
-        sb.system.net_info(A).unwrap();
-        assert!(
-            !log.exists(),
-            "a crewmate that never starts containers has no range"
-        );
-        // Someone else already holds the first block in /etc/subuid: the range is the next one.
-        let first = netns::SUBID_BASE;
-        std::fs::write(&sb.system.subuid, format!("alice:{}:10\n", first + 3)).unwrap();
-        sb.system.subids(A).unwrap();
-        let next = first + netns::SUBID_COUNT;
-        let said = std::fs::read_to_string(&log).unwrap();
-        assert_eq!(
-            said.trim(),
-            format!(
-                "--add-subuids {next}-{} --add-subgids {next}-{} {A}",
-                next + netns::SUBID_COUNT - 1,
-                next + netns::SUBID_COUNT - 1
-            )
-        );
-        // Again: the range is the same one, and the files already have it, so usermod is not asked for it again.
+        let inside = netns::SUBID_BASE;
         std::fs::write(
             &sb.system.subuid,
-            format!("{A}:{next}:{}\n", netns::SUBID_COUNT),
+            format!("alice:100000:65536\n{A}:600000:65536\n{B}:{inside}:65536\n"),
         )
         .unwrap();
         std::fs::write(
             &sb.system.subgid,
-            format!("{A}:{next}:{}\n", netns::SUBID_COUNT),
+            format!("{A}:600000:65536\nbob:165536:65536\n"),
         )
         .unwrap();
-        sb.system.subids(A).unwrap();
-        assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
-        // B's range is not A's, even though both used slot numbers 0 and 1.
-        sb.system.subids(B).unwrap();
-        assert!(
-            std::fs::read_to_string(&log)
-                .unwrap()
-                .contains(&format!("{}-", next + netns::SUBID_COUNT))
+        sb.system.purge_legacy_subids().unwrap();
+        let said = std::fs::read_to_string(&log).unwrap();
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                format!("--del-subuids 600000-665535 {A}"),
+                format!("--del-subgids 600000-665535 {A}"),
+            ],
+            "{said}"
         );
-    }
-
-    // A failing usermod is the caller's error: the container daemon must not start with a range the system does not know.
-    #[test]
-    fn a_failed_usermod_is_an_error_and_the_range_stays_taken() {
-        let mut sb = sandbox(&[A]);
-        sb.system.subids_enabled = true;
-        let bin = sb.system.sbin[0].clone();
-        let um = std::path::Path::new(&bin).join("usermod");
-        std::fs::write(&um, "#!/bin/sh\necho nope >&2\nexit 1\n").unwrap();
-        std::fs::set_permissions(&um, std::fs::Permissions::from_mode(0o755)).unwrap();
-        turn_on(&sb);
-        sb.system.net(A).unwrap();
-        assert!(sb.system.subids(A).is_err());
-        let net = netns::NetState::load(&sb.system.net_state).unwrap();
-        assert_eq!(net.subid_next, 1, "the block is spent: {net:?}");
     }
 }

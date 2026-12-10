@@ -523,3 +523,38 @@ async fn turning_containers_on_is_refused_with_the_reason_and_off_is_not() {
         .unwrap();
     client.call("shutdown", serde_json::json!({})).await.ok();
 }
+
+// A crewmate that the build offering containers left with them on has them turned off when hostd loads it (nothing could start
+// its daemon, so each of its tasks would fail), with one audit line, and not again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmate_left_with_containers_on_has_them_turned_off_once_and_audited() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let id = super::fixture::create_crewmate(&client, "Legacy").await;
+    let hub = super::fixture::hub_of(&dir).await;
+    hub.crew
+        .store
+        .update_crewmate_limits(&id, |l| l.containers = Some(true))
+        .unwrap();
+    crate::crew::containers::clear_unavailable(&hub.crew.store, &hub.crew.audit);
+    assert_eq!(hub.crew.store.crewmate_limits(&id).containers, None);
+    crate::crew::containers::clear_unavailable(&hub.crew.store, &hub.crew.audit);
+    let v: serde_json::Value = client
+        .call(
+            "crewmate_audit",
+            serde_json::json!({"id": id, "kind": "containers_disabled"}),
+        )
+        .await
+        .unwrap();
+    let entries = v["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{v}");
+    assert!(
+        entries[0]["reason"]
+            .as_str()
+            .is_some_and(|r| r.contains("issues/1003"))
+            || entries[0].to_string().contains("issues/1003"),
+        "{v}"
+    );
+    client.call("shutdown", serde_json::json!({})).await.ok();
+}

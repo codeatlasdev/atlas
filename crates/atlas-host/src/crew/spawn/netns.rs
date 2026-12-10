@@ -213,11 +213,16 @@ impl NetState {
         use std::os::fd::AsRawFd;
         let mut lock = path.as_os_str().to_owned();
         lock.push(".lock");
+        // Root's alone: a crewmate that could open this file could hold the lock and freeze the provisioning service. An older
+        // 0644 one is tightened too.
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         let file = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
+            .mode(0o600)
             .open(&lock)?;
+        std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o600))?;
         // SAFETY: flock on a descriptor this function owns.
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
             return Err(io::Error::last_os_error());
@@ -333,8 +338,29 @@ pub fn drop_legacy_containers(path: &Path) -> io::Result<bool> {
         return Ok(false);
     }
     let _lock = NetState::lock(path)?;
-    NetState::load(path)?.save(path)?;
+    let mut state = NetState::load(path)?;
+    // No range of that build is owned by this one (see `legacy_subid_lines`): none is remembered.
+    state.subid_ranges.clear();
+    state.subid_next = 0;
+    state.save(path)?;
     Ok(true)
+}
+
+/// The `name:start:count` lines of `/etc/subuid` or `/etc/subgid` that a crewmate user (`atlas-cm-<12 hex>`) has outside the block
+/// of [`SUBID_BASE`] up to 2^31: what the build that offered containers wrote, from 600 000 up, one block per slot.
+pub fn legacy_subid_lines(text: &str) -> Vec<(String, u32, u32)> {
+    text.lines()
+        .filter_map(|l| {
+            let mut f = l.split(':');
+            let (name, start, count) = (f.next()?, f.next()?, f.next()?);
+            slug_of(name).ok()?;
+            let (start, count): (u32, u32) =
+                (start.trim().parse().ok()?, count.trim().parse().ok()?);
+            let inside =
+                start >= SUBID_BASE && start.checked_add(count).is_some_and(|e| e <= 0x8000_0000);
+            (!inside).then(|| (name.to_string(), start, count))
+        })
+        .collect()
 }
 
 /// The lock of [`NetState::lock`]: released when dropped.
@@ -1356,6 +1382,41 @@ mod tests {
     // A server that ran the build that offered containers has `"containers": true` in its state: it is ignored, and the next
     // write drops it (the old build's switch is gone, nothing reads it).
     // `crew update` restarts the provisioning service: a legacy "containers on" is gone from the file after that.
+    // N6: a crewmate that could open the lock file could hold it and freeze the provisioning service.
+    #[test]
+    fn the_lock_file_is_root_only_and_an_older_world_readable_one_is_tightened() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("netns.json");
+        let lock = dir.path().join("netns.json.lock");
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        drop(NetState::lock(&path).unwrap());
+        assert_eq!(mode(&lock), 0o600);
+        std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o644)).unwrap();
+        drop(NetState::lock(&path).unwrap());
+        assert_eq!(mode(&lock), 0o600);
+    }
+
+    #[test]
+    fn only_a_crewmates_ranges_outside_the_block_are_legacy() {
+        let inside = SUBID_BASE;
+        let text = format!(
+            "alice:100000:65536\natlas-cm-aaaaaaaaaaaa:600000:65536\natlas-cm-bbbbbbbbbbbb:{inside}:65536\natlas-cm-cccccccccccc:{}:65536\nbroken\n",
+            0x8000_0000u32 - 10
+        );
+        assert_eq!(
+            legacy_subid_lines(&text),
+            vec![
+                ("atlas-cm-aaaaaaaaaaaa".to_string(), 600_000, 65_536),
+                (
+                    "atlas-cm-cccccccccccc".to_string(),
+                    0x8000_0000 - 10,
+                    65_536
+                ),
+            ]
+        );
+    }
+
     #[test]
     fn the_legacy_containers_switch_is_dropped_from_the_state_file_once() {
         let dir = tempfile::tempdir().unwrap();

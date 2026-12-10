@@ -230,6 +230,8 @@ impl CrewHub {
         // The routines of a crewmate saved before triggers took over are schedule triggers from here on: the one
         // scheduler (`triggers::start`) is the only ticker.
         triggers::migrate_routines(&self.store, &self.audit);
+        // A crewmate left with containers on by the build that offered them: off, with a line, so its tasks do not fail on it.
+        super::containers::clear_unavailable(&self.store, &self.audit);
         triggers::start(hub.clone());
         // A wait the last process left open is over: close its record, remember the call (`approval_records`).
         self.approvals

@@ -33,6 +33,37 @@ pub(crate) struct Binder {
     /// Lookups in flight, by crewmate.
     #[cfg(unix)]
     in_flight: std::sync::Arc<parking_lot::Mutex<std::collections::HashMap<String, usize>>>,
+    /// Calls waiting for a place among the lookups, by crewmate.
+    #[cfg(unix)]
+    waiting: std::sync::Arc<parking_lot::Mutex<std::collections::HashMap<String, usize>>>,
+}
+
+/// How many calls of one crewmate may wait for a lookup place.
+#[cfg(unix)]
+pub(crate) const MAX_WAITING: usize = 16;
+
+/// How long a call waits for a lookup place before it is refused.
+#[cfg(unix)]
+pub(crate) const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// A place among a crewmate's waiting calls, given back on drop.
+#[cfg(unix)]
+struct Waiting {
+    id: String,
+    n: std::sync::Arc<parking_lot::Mutex<std::collections::HashMap<String, usize>>>,
+}
+
+#[cfg(unix)]
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        let mut n = self.n.lock();
+        if let Some(c) = n.get_mut(&self.id) {
+            *c -= 1;
+            if *c == 0 {
+                n.remove(&self.id);
+            }
+        }
+    }
 }
 
 /// How many lookups of one crewmate run at once.
@@ -96,9 +127,10 @@ impl Binder {
             return Verdict::Serve;
         }
         // At most `MAX_IN_FLIGHT` lookups of one crewmate at once: a crewmate's processes can post as fast as they like,
-        // and every lookup holds a blocking thread of hostd and the helper's time. What is over the cap is refused, so a
-        // flood from one crewmate costs that crewmate's calls only (#951, F3 of the review).
-        let Some(_slot) = self.slot(crewmate_id) else {
+        // and every lookup holds a blocking thread of hostd and the helper's time. A call over the cap waits a moment (a
+        // task that makes three tool calls at once is normal and a lookup takes milliseconds), but only a few may wait and
+        // none for long: the rest are refused, so a flood from one crewmate costs that crewmate's calls only (#951, F3).
+        let Some(_slot) = self.acquire(crewmate_id).await else {
             return Verdict::Refuse("busy".into());
         };
         let (c, user) = (client.clone(), iso.user.clone());
@@ -124,6 +156,39 @@ impl Binder {
         _local: SocketAddr,
     ) -> Verdict {
         Verdict::Serve
+    }
+
+    /// [`Binder::slot`], waiting up to [`MAX_WAIT`] for one when the crewmate has [`MAX_IN_FLIGHT`] running, unless
+    /// [`MAX_WAITING`] of its calls already wait (then `None` at once).
+    #[cfg(unix)]
+    async fn acquire(&self, id: &str) -> Option<Slot> {
+        if let Some(s) = self.slot(id) {
+            return Some(s);
+        }
+        let _waiting = self.waiting(id)?;
+        let end = std::time::Instant::now() + MAX_WAIT;
+        while std::time::Instant::now() < end {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            if let Some(s) = self.slot(id) {
+                return Some(s);
+            }
+        }
+        None
+    }
+
+    /// A place among the calls of `id` that wait for a lookup, or `None` when [`MAX_WAITING`] already do.
+    #[cfg(unix)]
+    fn waiting(&self, id: &str) -> Option<Waiting> {
+        let mut n = self.waiting.lock();
+        let c = n.entry(id.to_string()).or_default();
+        if *c >= MAX_WAITING {
+            return None;
+        }
+        *c += 1;
+        Some(Waiting {
+            id: id.to_string(),
+            n: self.waiting.clone(),
+        })
     }
 
     /// A place for one more lookup of `id`, or `None` when it has [`MAX_IN_FLIGHT`] running.
@@ -219,5 +284,32 @@ mod tests {
             b.in_flight.lock().get("a").is_none(),
             "nothing is kept for a crewmate with none running"
         );
+    }
+
+    // A burst of calls from one task (three tool calls at once) is served, not refused: calls over the cap wait for a place.
+    // Only [`MAX_WAITING`] may wait, and for [`MAX_WAIT`] at most: a flood is refused.
+    #[tokio::test]
+    async fn a_burst_waits_for_a_place_and_a_flood_is_refused() {
+        let b = Binder::default();
+        let (a1, a2) = (b.slot("a").unwrap(), b.slot("a").unwrap());
+        // A third call waits and gets the place a running lookup gives back.
+        let third = b.acquire("a");
+        let release = async {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            drop(a1);
+        };
+        let (got, ()) = tokio::join!(third, release);
+        let _a3 = got.expect("a call over the cap waits for a place");
+        // MAX_WAITING calls already waiting: the next is refused at once, without waiting.
+        let waiters: Vec<_> = (0..MAX_WAITING).map(|_| b.waiting("a").unwrap()).collect();
+        let t = std::time::Instant::now();
+        assert!(b.acquire("a").await.is_none());
+        assert!(
+            t.elapsed() < std::time::Duration::from_millis(500),
+            "refused at once"
+        );
+        drop(waiters);
+        assert!(b.waiting.lock().get("a").is_none());
+        drop(a2);
     }
 }

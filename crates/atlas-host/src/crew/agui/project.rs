@@ -674,8 +674,11 @@ mod tests {
                 "{name} is missing: UPDATE_FIXTURES=1 cargo test -p atlas-host crew::agui::project"
             )
         });
+        // Compared as JSON: whether a build keeps the order of an object's keys (a feature another crate may switch on)
+        // is not what the file pins.
+        let stored: serde_json::Value = serde_json::from_str(&stored).unwrap();
         assert_eq!(
-            stored, rendered,
+            stored, v,
             "{name}: the projection changed; regenerate with UPDATE_FIXTURES=1"
         );
     }

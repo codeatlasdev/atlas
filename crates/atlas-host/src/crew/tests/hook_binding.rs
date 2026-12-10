@@ -285,7 +285,10 @@ async fn what_an_ended_task_left_behind_is_refused_with_its_own_pane_key() {
     std::fs::write(&go, "go").unwrap();
     let start = Instant::now();
     let status = loop {
-        if let Ok(s) = std::fs::read_to_string(&out) {
+        // The job creates the file, then writes the status into it: wait for the status.
+        if let Ok(s) = std::fs::read_to_string(&out)
+            && !s.is_empty()
+        {
             break s;
         }
         assert!(
@@ -501,10 +504,9 @@ async fn a_body_that_is_not_one_json_object_is_refused_for_a_crewmates_token_on_
 }
 
 /// A spawn helper on `socket` that has `peer_task` and answers `Busy` to the first `busy` lookups, then says the process on
-/// the other end is task `t1` of `user`. Counts the lookups.
+/// the other end is task `t1` of the user the lookup names. Counts the lookups.
 fn helper_that_is_busy(
     socket: &Path,
-    user: String,
     busy: usize,
 ) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
     use crate::crew::spawn::protocol::{CAP_PEER_TASK, Request, Response, TaskRef};
@@ -515,7 +517,7 @@ fn helper_that_is_busy(
     let n = asked.clone();
     std::thread::spawn(move || {
         for conn in listener.incoming().flatten() {
-            let (n, user) = (n.clone(), user.clone());
+            let n = n.clone();
             std::thread::spawn(move || {
                 while let Ok(Some(f)) = wire::recv::<Request>(&conn) {
                     let reply = match f.msg {
@@ -527,11 +529,11 @@ fn helper_that_is_busy(
                         Request::PeerTask { .. } if n.fetch_add(1, Ordering::SeqCst) < busy => {
                             Response::Busy
                         }
-                        Request::PeerTask { .. } => Response::PeerTask {
+                        Request::PeerTask { user, .. } => Response::PeerTask {
                             user: Some(user.clone()),
                             holders: 1,
                             tasks: vec![TaskRef {
-                                user: user.clone(),
+                                user,
                                 task: "t1".into(),
                             }],
                         },
@@ -557,12 +559,11 @@ async fn a_busy_helper_is_asked_again_a_few_times_before_the_call_is_refused() {
         let hostd = tmp.path().join("hostd");
         let mut setup = r.setup();
         setup.socket = tmp.path().join("busy-helper.sock");
-        // The crewmate is made against the rig's real helper (provisioning), then pointed at the fake one.
-        let client = daemon_with(&hostd, Some(r.setup())).await;
-        let a = create(&client, "A").await;
-        client.call("shutdown", json!({})).await.ok();
-        let asked = helper_that_is_busy(&setup.socket, super::isolation::user_of(&a), busy);
+        // One daemon: the crewmate's user is made by the rig's provisioning service, the spawn socket is the fake helper. (Two
+        // daemons on one directory race on the endpoint file when the first is slow to stop.)
+        let asked = helper_that_is_busy(&setup.socket, busy);
         let client = daemon_with(&hostd, Some(setup)).await;
+        let a = create(&client, "A").await;
         let (port, ta) = hook_of(&hostd, &a).await;
         let ev = json!({"pane_key": format!("crew:{a}:t1"), "payload": {"event": "agent_end", "text": "x"}});
         assert_eq!(
@@ -575,12 +576,19 @@ async fn a_busy_helper_is_asked_again_a_few_times_before_the_call_is_refused() {
             None => assert_eq!(asks, 4, "three busy answers, then the lookup"),
             Some(why) => {
                 assert!(asks >= 2, "asked again before refusing: {asks}");
-                assert!(
-                    reasons(&audit(&client, Some(&a), "hook_refused").await)
-                        .iter()
-                        .any(|r| r == why),
-                    "{why} not audited"
-                );
+                // The audit line is written a moment after the answer.
+                let start = std::time::Instant::now();
+                loop {
+                    let seen = reasons(&audit(&client, Some(&a), "hook_refused").await);
+                    if seen.iter().any(|r| r == why) {
+                        break;
+                    }
+                    assert!(
+                        start.elapsed() < std::time::Duration::from_secs(10),
+                        "{why} not audited: {seen:?}"
+                    );
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
             }
         }
         client.call("shutdown", json!({})).await.ok();
@@ -595,7 +603,7 @@ async fn an_ended_tasks_pane_cannot_set_ui_and_a_running_ones_can() {
     let dir = tmp.path().join("hostd");
     let client = daemon_with(&dir, None).await;
     let id = create(&client, "Ui").await;
-    let task = super::fixture::log_task(&dir, &id, "task7");
+    let task = super::fixture::log_live_task(&dir, &id, "task7");
     let pane = crate::crew::pane::key(&id, &task);
     let store = crate::crew::store::CrewStore::new(&dir);
     store

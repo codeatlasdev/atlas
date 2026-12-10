@@ -34,6 +34,8 @@ export interface BuiltinAgent {
 	gate: string | null;
 	/** Whether the agent has a tool that feeds a running process behind its gate (hostd holds the start of a stdin interpreter). */
 	stdin_tool: boolean;
+	/** The package names the agent is published under, which `npx`, `bunx` and `pnpm dlx` run (hostd holds starting one from a gated engine). */
+	packages: string[];
 }
 
 /** Every built-in agent, in display order. */

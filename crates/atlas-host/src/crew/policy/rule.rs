@@ -146,6 +146,9 @@ pub(crate) enum Builtin {
     /// script or `-c`/`-e` text, a database client with no query, `ssh host` with no remote command (`policy::stdin`).
     /// For the engines that have a tool that types into a running process behind their gate (`stdin_tool`).
     StdinInterpreter,
+    /// A command that starts a coding agent (`codex`, `opencode`, `claude`, `omp`), by its program name or through
+    /// `npx`, `bunx`, `pnpm dlx`... of its package (`policy::nested`).
+    NestedEngine,
 }
 
 /// `match`: see the module docs.

@@ -86,7 +86,8 @@ impl<'r> Compiled<'r> {
                 || m.builtin.contains(&Builtin::ProtectedPush)
                 || m.builtin.contains(&Builtin::PrMerge)
                 || m.builtin.contains(&Builtin::UnreadableGraphql)
-                || m.builtin.contains(&Builtin::StdinInterpreter);
+                || m.builtin.contains(&Builtin::StdinInterpreter)
+                || m.builtin.contains(&Builtin::NestedEngine);
         !per_command
             || subject
                 .reading()
@@ -126,6 +127,7 @@ impl<'r> Compiled<'r> {
             && (!m.builtin.contains(&Builtin::PrMerge) || pr_merge(cmd))
             && (!m.builtin.contains(&Builtin::UnreadableGraphql) || unreadable_graphql(cmd))
             && (!m.builtin.contains(&Builtin::StdinInterpreter) || super::stdin::matches(cmd))
+            && (!m.builtin.contains(&Builtin::NestedEngine) || super::nested::matches(cmd))
     }
 }
 

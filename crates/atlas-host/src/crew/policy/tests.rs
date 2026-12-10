@@ -441,24 +441,30 @@ fn starting_another_agent_from_a_gated_engine_is_held_for_every_origin() {
         for (line, id) in [
             (
                 "codex exec --dangerously-bypass-approvals-and-sandbox 'do it'",
-                "default.nested-engine-codex",
+                "default.nested-engine",
             ),
-            ("/usr/local/bin/codex exec x", "default.nested-engine-codex"),
-            ("opencode run --auto go", "default.nested-engine-opencode"),
-            ("env X=1 nohup claude -p hi", "default.nested-engine-claude"),
-            ("omp -p hi", "default.nested-engine-omp"),
+            ("/usr/local/bin/codex exec x", "default.nested-engine"),
+            ("opencode run --auto go", "default.nested-engine"),
+            ("env X=1 nohup claude -p hi", "default.nested-engine"),
+            ("omp -p hi", "default.nested-engine"),
+            (
+                "npx -y @openai/codex@latest exec x",
+                "default.nested-engine",
+            ),
+            ("bunx opencode-ai run go", "default.nested-engine"),
+            (
+                "pnpm dlx @anthropic-ai/claude-code -p hi",
+                "default.nested-engine",
+            ),
             // N2 of the second review: a wrapper that only runs the command after its own options.
-            ("env -S 'codex exec x'", "default.nested-engine-codex"),
+            ("env -S 'codex exec x'", "default.nested-engine"),
             (
                 "env --split-string='opencode run --auto go'",
-                "default.nested-engine-opencode",
+                "default.nested-engine",
             ),
-            ("flock /tmp/l codex exec x", "default.nested-engine-codex"),
-            (
-                "strace -f -o /tmp/t claude -p hi",
-                "default.nested-engine-claude",
-            ),
-            ("unshare -n codex exec x", "default.nested-engine-codex"),
+            ("flock /tmp/l codex exec x", "default.nested-engine"),
+            ("strace -f -o /tmp/t claude -p hi", "default.nested-engine"),
+            ("unshare -n codex exec x", "default.nested-engine"),
         ] {
             assert_eq!(
                 verdict("codex", origin, line),

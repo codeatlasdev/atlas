@@ -53,6 +53,10 @@ pub struct AgentDef {
     /// Whether the agent has a tool that writes to the stdin of a process an earlier call started, which its gate
     /// never sees (codex `write_stdin`): hostd holds the start of a program that would execute what it reads.
     pub stdin_tool: bool,
+    /// The package names the agent is published under, which `npx`, `bunx` and `pnpm dlx` fetch and run
+    /// (`policy::nested`: starting an agent that way is starting the agent).
+    #[serde(default)]
+    pub packages: Vec<String>,
 }
 
 static DEFS: LazyLock<Vec<AgentDef>> = LazyLock::new(|| {

@@ -44,6 +44,15 @@ if [ "$who" = a ]; then
     *) result "unexpected: $r";;
   esac
 else
+  # A command of this task (it holds the crewmate's hook token) puts a call under the pane of another task.
+  if [ -f "$LOG/inject" ]; then
+    while read -r pane; do
+      r=$(curl -s --max-time 10 -X POST -H "x-atlas-hook-token: $ATLAS_HOOK_TOKEN" \
+        -d "{\"pane_key\":\"$pane\",\"payload\":{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo injected\"}}}" \
+        "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/claude/decision")
+      echo "$pane $r" >> "$LOG/injected"
+    done < "$LOG/inject"
+  fi
   result "b done"
 fi
 "#;
@@ -491,6 +500,7 @@ fn a_task_line_an_older_hostd_cannot_read_leaves_the_record_before_it() {
                 id: Some("s".into()),
                 file: None,
             },
+            tree: None,
             holds_queue: false,
             decision: None,
             code: "crew.approval.suspended".into(),
@@ -673,4 +683,171 @@ async fn setting_approvals_leaves_the_crew_policy_file_an_older_hostd_can_read()
         .await;
     assert!(bad.is_err(), "an expiry of 0 hours is refused");
     client.call("shutdown", json!({})).await.ok();
+}
+
+// Review F1: the crewmate's hook token opens the decision route for every pane of it, so a command of one task could put a call
+// under the pane of another (one parked on a card) and have it suspended, answered or paid for with that
+// task's ticket. A pane whose task has no running turn is refused, and the suspended task's card is untouched.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_under_the_pane_of_a_task_with_no_running_turn_is_refused() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    let a = rig.send("TASK-A").await;
+    let card = rig.suspended(&a, None).await;
+    let panes = format!("crew:{}:{a}\n", rig.crewmate);
+    std::fs::write(rig.log.join("inject"), panes).unwrap();
+    let b = rig.send("TASK-B").await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &b,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+
+    let replies = std::fs::read_to_string(rig.log.join("injected")).unwrap();
+    assert_eq!(replies.lines().count(), 1, "{replies}");
+    for l in replies.lines() {
+        assert!(l.contains(r#""decision":"deny""#), "{l}");
+        assert!(l.contains("no running turn"), "{l}");
+    }
+    let still = rig.task(&a).await;
+    assert_eq!(still["action"]["req"], card["action"]["req"], "{still}");
+    assert_eq!(rig.pending().await["req"], card["action"]["req"]);
+    assert_eq!(rig.audit("approval_suspended").await.len(), 1);
+    rig.finish().await;
+}
+
+// Review F2: the pin is the session the suspended turn itself returned, not what the crewmate's one `session.json` says. With
+// that file unwritable it used to be empty and the task ended as `session_gone`; now the task suspends on its own session.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_pin_is_the_turns_own_session_not_the_crewmates_file() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    let file = crate::crew::store::CrewStore::new(&rig.dir).session_path(&rig.crewmate);
+    let _ = std::fs::remove_file(&file);
+    std::fs::create_dir_all(&file).unwrap();
+    let a = rig.send("TASK-A").await;
+    let card = rig.suspended(&a, None).await;
+    assert_eq!(card["action"]["session"]["id"], "sess-a", "{card}");
+    rig.finish().await;
+}
+
+// Review F2: a suspension empties `session.json` only while it still names the suspended task's session; another task's session
+// saved meanwhile is not ours to wipe.
+#[test]
+fn a_suspension_does_not_wipe_the_session_another_task_saved() {
+    use crate::crew::store::{CrewStore, CrewmateSession, SessionPin};
+    let tmp = tempfile::tempdir().unwrap();
+    let store = CrewStore::new(tmp.path());
+    let id = "00000000-0000-4000-8000-000000000002";
+    std::fs::create_dir_all(store.crewmate_dir(id)).unwrap();
+    let session = |s: &str| CrewmateSession {
+        session_id: Some(s.into()),
+        session_file: None,
+        created_at: 1,
+    };
+    let pin = SessionPin {
+        engine: "claude".into(),
+        id: Some("sess-a".into()),
+        file: None,
+    };
+    store.save_session(id, &session("sess-b")).unwrap();
+    crate::crew::runner::suspend::release_session(&store, id, &pin);
+    assert_eq!(store.load_session(id).session_id.as_deref(), Some("sess-b"));
+    store.save_session(id, &session("sess-a")).unwrap();
+    crate::crew::runner::suspend::release_session(&store, id, &pin);
+    assert_eq!(store.load_session(id).session_id, None);
+}
+
+// Review low: a crewmate's own process never answers a call (its other tasks run while one is suspended, and a command of one
+// task could otherwise answer the card of another).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crewmates_own_process_cannot_answer_a_suspended_call() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    let a = rig.send("TASK-A").await;
+    let card = rig.suspended(&a, None).await;
+    let p = rig.pending().await;
+    let inside = HostClient::connect_dir(&rig.dir, &format!("crewmate:{}", rig.crewmate))
+        .await
+        .unwrap();
+    let e = inside
+        .call(
+            "agent_approve",
+            json!({"pane": p["pane_key"], "req": p["req"], "allow": true}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        super::permissions::code_of(&e),
+        "crew.approval.forbidden",
+        "{e:#}"
+    );
+    assert_eq!(rig.task(&a).await["action"]["req"], card["action"]["req"]);
+    rig.finish().await;
+}
+
+// Review low: an allow whose run ends before its turn starts (cancelled while it waits for a slot, a failed start) never paid for
+// a call, and the audit says so; one the turn took is not reported.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ticket_that_never_reached_a_turn_is_audited_as_unused() {
+    use crate::crew::approval::Ticket;
+    use crate::crew::runner::suspend::TicketGuard;
+    let rig = rig(json!({})).await;
+    let hub = hub_of(&rig.dir).await;
+    let ticket = |req: &str| Ticket {
+        req: req.into(),
+        tool: "Bash".into(),
+        action_hash: "h".into(),
+        rail: None,
+        rule: None,
+        by: "owner".into(),
+    };
+    drop(TicketGuard::new(
+        &hub,
+        &rig.crewmate,
+        "t1",
+        Some(ticket("lost")),
+    ));
+    let used = TicketGuard::new(&hub, &rig.crewmate, "t2", Some(ticket("used")));
+    used.hand_over();
+    drop(used);
+    let unused = rig.audit("approval_ticket_unused").await;
+    assert_eq!(unused.len(), 1, "{unused:?}");
+    assert_eq!(unused[0]["req"], "lost", "{unused:?}");
+    assert_eq!(
+        hub.crew
+            .approvals
+            .drop_tickets(&format!("crew:{}:t2", rig.crewmate))
+            .len(),
+        1
+    );
+    rig.finish().await;
+}
+
+// Review info: the card records the task's HEAD and a hash of its status. A work tree that changed while the call waited voids the
+// owner's allow: the agent is told, makes the call again and it is asked again; the audit says why.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_allow_does_not_stand_when_the_work_tree_changed_while_it_waited() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    let a = rig.send("TASK-A").await;
+    let first = rig.suspended(&a, None).await;
+    let tree = first["action"]["tree"].as_str().unwrap_or_default();
+    assert!(tree.contains(':'), "the card names the tree: {first}");
+    let req = first["action"]["req"].as_str().unwrap().to_string();
+    let dir = rig.runs()[0][3].clone();
+    std::fs::write(Path::new(&dir).join("stray.txt"), "changed meanwhile").unwrap();
+    rig.answer(true).await;
+
+    let second = rig.suspended(&a, Some(&req)).await;
+    assert_eq!(
+        second["action"]["tool_input"]["command"],
+        "echo r15 >> README.md"
+    );
+    let void = rig.audit("approval_ticket_void").await;
+    assert_eq!(void.len(), 1, "{void:?}");
+    assert_eq!(void[0]["why"], "tree_changed", "{void:?}");
+    assert!(rig.audit("approval_ticket_used").await.is_empty());
+    let readme = std::fs::read_to_string(Path::new(&dir).join("README.md")).unwrap();
+    assert!(!readme.contains("r15"), "nothing ran: {readme}");
+    rig.finish().await;
 }

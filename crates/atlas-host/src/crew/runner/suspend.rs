@@ -74,6 +74,24 @@ pub(crate) struct Suspension {
     prompt: Prompt,
 }
 
+/// Whether a call of `task_id` may be decided now. A headless engine's calls come from its turn: a task of the crewmate that has no
+/// turn (`turn_cancels`) is not making calls. The hook token of a crewmate opens the decision route for
+/// **any** pane of it, so without this a command of one task could post a call under the pane of another (one that is
+/// suspended, parked or queued) and have it suspended, answered or paid for with that task's ticket. A crewmate with no engine
+/// (a terminal agent) has no turn to look for, and a pane of no task holds nothing a ticket or a suspension could touch.
+pub(crate) fn turn_is_live(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
+    let engine = hub
+        .crew
+        .store
+        .load_crewmate(crewmate_id)
+        .is_ok_and(|c| c.engine.is_some());
+    if !engine {
+        return true;
+    }
+    hub.crew.store.task(crewmate_id, task_id).is_none()
+        || hub.crew.turn_cancels.lock().contains_key(task_id)
+}
+
 /// May a held call of `pane`'s task end the run? Only a headless engine that resumes its sessions (`suspend` in
 /// `data/agents.json`), asked through its own hook, with a call small enough to keep whole.
 pub(crate) fn can_suspend(hub: &Hub, agent: &str, pane: &str, payload: &Value) -> bool {
@@ -88,6 +106,14 @@ pub(crate) fn can_suspend(hub: &Hub, agent: &str, pane: &str, payload: &Value) -
         && engine::suspends(&e.kind)
         && payload["tool_input"].to_string().len() <= MAX_INPUT
         && approval::task_of(hub, pane).is_some()
+        && pane::task_id(pane, &c.id).is_some_and(|t| {
+            turn_is_live(hub, &c.id, t)
+                && hub
+                    .crew
+                    .store
+                    .task(&c.id, t)
+                    .is_some_and(|t| t.state == TaskState::Running)
+        })
 }
 
 /// The live wait of `call` is over and its run ends: remember it for the runner, tell the engine to stop. The reply is what
@@ -170,12 +196,14 @@ pub(super) enum After {
 }
 
 /// The turn of `task` ended. When it ended at a held call (`decide` stopped it), park the task. `slot` goes back.
-pub(super) fn after_turn(
+pub(super) async fn after_turn(
     hub: &Hub,
     crewmate: &Crewmate,
     task: &mut Task,
     slot: &mut Option<super::slots::Slot>,
 ) -> After {
+    // Taken after every turn, so one that did not suspend leaves nothing behind.
+    let turn_session = hub.crew.approvals.take_turn_session(&task.id);
     let Some(s) = hub.crew.approvals.take_suspension(&task.id) else {
         return After::No;
     };
@@ -190,7 +218,9 @@ pub(super) fn after_turn(
         .as_ref()
         .map(|e| e.kind.clone())
         .unwrap_or_default();
-    let session = hub.crew.store.load_session(&crewmate.id);
+    // The session of the turn that was suspended, as that turn returned it: never what the crewmate's file says now (another
+    // of its tasks may have saved over it), and none when the turn did not return one (the engine was killed).
+    let session = turn_session.unwrap_or_default();
     let pin = SessionPin {
         engine: kind,
         id: session.session_id.clone(),
@@ -229,11 +259,10 @@ pub(super) fn after_turn(
         return After::Ended;
     }
     // The task owns that session now: the next task of this crewmate starts its own instead of continuing a half-done one.
-    let _ = hub
-        .crew
-        .store
-        .save_session(&crewmate.id, &CrewmateSession::default());
+    // Only while the file still names it: another task may have saved its own meanwhile, which is not ours to wipe.
+    release_session(&hub.crew.store, &crewmate.id, &pin);
     let holds_queue = !matches!(crewmate.project, Some(ProjectRef::Git { .. }));
+    let tree = tree_state(hub, crewmate, &task.id).await;
     let action = TaskAction::Approval(Box::new(ApprovalCard {
         req: call.req.clone(),
         tool: tool.clone(),
@@ -245,6 +274,7 @@ pub(super) fn after_turn(
         suspended_at: now_s(),
         expires_at: call.expires_at,
         session: pin,
+        tree,
         holds_queue,
         decision: None,
         code: CODE_SUSPENDED.to_string(),
@@ -287,6 +317,36 @@ pub(super) fn after_turn(
         None => hub.agents.forget(&call.req),
     }
     After::Parked
+}
+
+/// The state of the task's Git work tree: `<HEAD>:<hash of git status --porcelain>`. `None` for a task with no Git tree (a folder,
+/// no project) or when git cannot say.
+async fn tree_state(hub: &Hub, crewmate: &Crewmate, task_id: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    if !matches!(crewmate.project, Some(ProjectRef::Git { .. })) {
+        return None;
+    }
+    let dir = approval::work_dir_of(hub, crewmate, Some(task_id));
+    let git = hub.crew.store.git_in(&dir);
+    let head = crate::crew::project::git_out(&git, Some(&dir), &["rev-parse", "HEAD"], false)
+        .await
+        .ok()?;
+    let status = crate::crew::project::git_out(&git, Some(&dir), &["status", "--porcelain"], false)
+        .await
+        .ok()?;
+    let h = Sha256::digest(status.as_bytes());
+    Some(format!("{}:{}", head.trim(), hex::encode(&h[..8])))
+}
+
+/// Empty the crewmate's `session.json` if it still holds `pin`'s session.
+pub(crate) fn release_session(
+    store: &crate::crew::store::CrewStore,
+    crewmate_id: &str,
+    pin: &SessionPin,
+) {
+    if pin.is(&store.load_session(crewmate_id)) {
+        let _ = store.save_session(crewmate_id, &CrewmateSession::default());
+    }
 }
 
 fn spawn_watch(hub: Arc<Hub>, crewmate_id: String, task_id: String, prompt: Prompt) {
@@ -848,11 +908,68 @@ pub(super) fn tree_taken(hub: &Hub, crewmate_id: &str, except: &str) -> bool {
 pub(super) struct Resume {
     pub prompt: String,
     pub session: CrewmateSession,
+    /// The one-shot ticket of an allow whose tree is as it was: handed to the turn (`TicketGuard::hand_over`), not before.
+    pub ticket: Option<Ticket>,
+}
+
+/// The ticket of a resumed run until its turn starts. A run that ends before the turn (a cancel while it waits for a slot, a
+/// failed start) drops it here, and the audit says it was never used.
+pub(crate) struct TicketGuard<'a> {
+    hub: &'a Hub,
+    crewmate_id: String,
+    task_id: String,
+    ticket: parking_lot::Mutex<Option<Ticket>>,
+}
+
+impl<'a> TicketGuard<'a> {
+    pub(crate) fn new(
+        hub: &'a Hub,
+        crewmate_id: &str,
+        task_id: &str,
+        ticket: Option<Ticket>,
+    ) -> Self {
+        Self {
+            hub,
+            crewmate_id: crewmate_id.to_string(),
+            task_id: task_id.to_string(),
+            ticket: parking_lot::Mutex::new(ticket),
+        }
+    }
+
+    /// The turn starts: the ticket is good for it, once.
+    pub(crate) fn hand_over(&self) {
+        if let Some(t) = self.ticket.lock().take() {
+            self.hub
+                .crew
+                .approvals
+                .give_ticket(&pane::key(&self.crewmate_id, &self.task_id), t);
+        }
+    }
+}
+
+impl Drop for TicketGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(t) = self.ticket.lock().take() {
+            audit_unused(self.hub, &self.crewmate_id, &self.task_id, &t);
+        }
+    }
+}
+
+fn audit_unused(hub: &Hub, crewmate_id: &str, task_id: &str, t: &Ticket) {
+    hub.crew.audit.record(
+        Some(crewmate_id),
+        "approval_ticket_unused",
+        json!({"task_id": task_id, "req": t.req, "tool": t.tool, "action_hash": t.action_hash}),
+    );
 }
 
 /// The queued task carries the owner's decision on its suspended call: the prompt that tells the agent, the pinned session,
 /// and for an allow the ticket that lets exactly that call through. The card is spent.
-pub(super) fn resume_from_card(hub: &Hub, crewmate: &Crewmate, task: &mut Task) -> Option<Resume> {
+pub(super) async fn resume_from_card(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    task: &mut Task,
+) -> Option<Resume> {
     // Only the card of a decided call is spent: any other action of the task stays.
     if !is_resume(task) {
         return None;
@@ -870,27 +987,39 @@ pub(super) fn resume_from_card(hub: &Hub, crewmate: &Crewmate, task: &mut Task) 
         session,
         created_at,
         decision,
+        tree,
         ..
     } = *c;
     let d = decision?;
-    let pane = pane::key(&crewmate.id, &task.id);
+    // The tree is not what it was when the run ended: the files the call runs may be others now, so the owner's allow does not
+    // stand and the call is asked again if the agent still wants it.
+    let changed = tree.is_some() && tree_state(hub, crewmate, &task.id).await != tree;
+    if d.allow && changed {
+        hub.crew.audit.record(
+            Some(&crewmate.id),
+            "approval_ticket_void",
+            json!({"task_id": task.id, "req": req, "tool": tool, "why": "tree_changed"}),
+        );
+    }
     let summary = summary_of(&tool, &tool_input);
     let mut prompt;
-    if d.allow {
-        hub.crew.approvals.give_ticket(
-            &pane,
-            Ticket {
-                req: req.clone(),
-                tool: tool.clone(),
-                action_hash,
-                rail,
-                rule: rule
-                    .as_ref()
-                    .and_then(|r| r["id"].as_str())
-                    .map(str::to_string),
-                by: d.by.clone(),
-            },
+    let mut ticket = None;
+    if d.allow && changed {
+        prompt = format!(
+            "The server paused your run while this call waited for the owner, and the owner allowed it:\n  {summary}\nThe work tree changed meanwhile, so that answer no longer stands. If you still need the call, make it again: it will be asked again."
         );
+    } else if d.allow {
+        ticket = Some(Ticket {
+            req: req.clone(),
+            tool: tool.clone(),
+            action_hash,
+            rail,
+            rule: rule
+                .as_ref()
+                .and_then(|r| r["id"].as_str())
+                .map(str::to_string),
+            by: d.by.clone(),
+        });
         prompt = format!(
             "The server paused your run while this call waited for the owner, and the owner allowed it:\n  {summary}\nCheck the work tree first: it may have changed meanwhile. Then run exactly that call and continue the task."
         );
@@ -917,6 +1046,7 @@ pub(super) fn resume_from_card(hub: &Hub, crewmate: &Crewmate, task: &mut Task) 
     Some(Resume {
         prompt,
         session: session.as_session(if at == 0 { now_s() } else { at }),
+        ticket,
     })
 }
 
@@ -943,10 +1073,6 @@ pub(super) fn drop_tickets(hub: &Hub, crewmate_id: &str, task_id: &str) {
         .approvals
         .drop_tickets(&pane::key(crewmate_id, task_id))
     {
-        hub.crew.audit.record(
-            Some(crewmate_id),
-            "approval_ticket_unused",
-            json!({"task_id": task_id, "req": t.req, "tool": t.tool, "action_hash": t.action_hash}),
-        );
+        audit_unused(hub, crewmate_id, task_id, &t);
     }
 }

@@ -448,6 +448,10 @@ pub struct ApprovalCard {
     pub suspended_at: u64,
     pub expires_at: u64,
     pub session: SessionPin,
+    /// The task's work tree when the run ended: its HEAD and a hash of `git status --porcelain`. The ticket of an allow is void
+    /// when the tree is not the same at the resume (the files a call runs may have changed in a day). Absent: no Git tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree: Option<String>,
     /// Whether the crewmate's other tasks wait for this one: a crewmate with no Git project has one tree.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub holds_queue: bool,

@@ -546,6 +546,9 @@ pub(crate) struct State {
     /// Tasks whose held call was just suspended and whose turn has not ended yet (`runner::suspend`): every other call of
     /// the task is refused at once, and the runner takes the entry when the turn ends and parks the task.
     suspensions: Mutex<HashMap<String, super::runner::suspend::Suspension>>,
+    /// The engine session of the turn each task just ran, by task id: what a suspension pins. The crewmate's `session.json` is
+    /// one file for all its tasks and another task may have saved over it.
+    turn_sessions: Mutex<HashMap<String, super::store::CrewmateSession>>,
     /// One-shot tickets of the resumed turn of a task (by pane key): the call the owner allowed while it was suspended.
     tickets: Mutex<HashMap<String, Vec<Ticket>>>,
 }
@@ -560,6 +563,7 @@ impl Default for State {
             notes: Mutex::default(),
             changed: watch::channel(Change::default()).0,
             suspensions: Mutex::default(),
+            turn_sessions: Mutex::default(),
             tickets: Mutex::default(),
         }
     }
@@ -621,6 +625,15 @@ impl State {
         }
         all.insert(task.to_string(), s);
         true
+    }
+
+    pub(crate) fn set_turn_session(&self, task: &str, s: super::store::CrewmateSession) {
+        self.turn_sessions.lock().insert(task.to_string(), s);
+    }
+
+    /// The session of the turn of `task` that just ended, if it returned one (taken: a later turn sets its own).
+    pub(crate) fn take_turn_session(&self, task: &str) -> Option<super::store::CrewmateSession> {
+        self.turn_sessions.lock().remove(task)
     }
 
     pub(crate) fn is_suspending(&self, task: &str) -> bool {
@@ -897,6 +910,14 @@ pub(crate) async fn decide(
         .to_string();
     let crewmate_id = pane::crewmate_id(pane).unwrap_or_default().to_string();
     let task_id = pane.splitn(3, ':').nth(2).unwrap_or_default().to_string();
+    // A call of an engine's pane whose task has no running turn is not that task's call (the crewmate's hook token opens every
+    // one of its panes): nothing is decided, held or ticketed for it.
+    if !super::runner::suspend::turn_is_live(hub, &crewmate_id, &task_id) {
+        return Reply::deny(
+            "this task has no running turn that could be making this call: the call is refused"
+                .into(),
+        );
+    }
     // Another call of a turn that is ending at a held call: only the first asks, the rest are made again after the resume.
     if hub.crew.approvals.is_suspending(&task_id) {
         return Reply::suspended(super::runner::suspend::PAUSED_MESSAGE.to_string());

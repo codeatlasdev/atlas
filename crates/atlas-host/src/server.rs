@@ -1289,6 +1289,11 @@ pub(crate) async fn answer(
             command_id,
             action_hash,
         } => {
+            // A crewmate's own process never answers a call: with its other tasks running while one is suspended, a command of
+            // one task could otherwise answer the card of another (the owner's clients are not `crewmate:` connections).
+            if hub.origin_of(conn_id).starts_with("crewmate:") {
+                return Err(Failure::from(crate::crew::approval::forbidden()));
+            }
             // An answer for a call that is not the one waiting is refused; the call keeps waiting.
             hub.agents
                 .check_action_hash(&req, action_hash.as_deref())

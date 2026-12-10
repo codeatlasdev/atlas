@@ -100,7 +100,14 @@ pub(super) async fn run_one_conversational(
         }
     };
     // The task waits in the queue with the owner's decision on a call it was suspended at: its session continues.
-    let resume = super::suspend::resume_from_card(hub, crewmate, &mut task);
+    let mut resume = super::suspend::resume_from_card(hub, crewmate, &mut task).await;
+    // Held until the turn starts: a run that ends before it audits the ticket as unused.
+    let tickets = super::suspend::TicketGuard::new(
+        hub,
+        &crewmate.id,
+        &task.id,
+        resume.as_mut().and_then(|r| r.ticket.take()),
+    );
     // A slot for the agent, then mark running. A task cancelled while it prepared or waited for a slot never gets
     // its agent: the store has the cancel (#292). If running cannot be stored the task is failed (clients told) and
     // nothing starts.
@@ -145,6 +152,7 @@ pub(super) async fn run_one_conversational(
         hook: (hook_port, &hook_token),
         ctx: &ctx,
         pinned: parking_lot::Mutex::new(resume.as_ref().map(|r| r.session.clone())),
+        tickets: &tickets,
     };
     // A task parked on an action when hostd stopped goes straight back to waiting for the answer;
     // one a restart interrupted mid-turn continues the stored session instead of starting over.
@@ -181,7 +189,7 @@ pub(super) async fn run_one_conversational(
     };
     let ran = turn.run(&mut task, &first).await;
     // The run ended at a held call that waits for the owner with nothing running: the task is parked on its card.
-    match super::suspend::after_turn(hub, crewmate, &mut task, &mut slot) {
+    match super::suspend::after_turn(hub, crewmate, &mut task, &mut slot).await {
         super::suspend::After::No => {}
         super::suspend::After::Parked => return,
         super::suspend::After::Ended => {
@@ -225,6 +233,8 @@ struct Turn<'a> {
     ctx: &'a Ctx,
     /// The session the next turn runs in instead of the crewmate's stored one: a task continuing after a suspended call.
     pinned: parking_lot::Mutex<Option<crate::crew::store::CrewmateSession>>,
+    /// The ticket of a task resuming after an allowed call, handed to the turn when it starts.
+    tickets: &'a super::suspend::TicketGuard<'a>,
 }
 
 impl Turn<'_> {
@@ -345,6 +355,8 @@ impl Turn<'_> {
             &task_id,
             task.run.budget.as_ref().and_then(|b| b.wall_minutes),
         );
+        // The turn starts now: the allowed call may pass once, and what it does not use is audited when it ends.
+        self.tickets.hand_over();
         let turn = engine::run_turn(engine::TurnCtx {
             engine: self.engine_cfg,
             session,
@@ -367,6 +379,10 @@ impl Turn<'_> {
         // The steps of a turn that failed are the task's too (the engine ran before it failed).
         task.steps = live.into_inner().steps;
         let turn = turn?;
+        // This turn's own session, for a suspension to pin (`runner::suspend`): the crewmate's file is shared by its tasks.
+        hub.crew
+            .approvals
+            .set_turn_session(&task_id, turn.session.clone());
         if let Err(e) = hub.crew.store.save_session(&crewmate.id, &turn.session) {
             // The next turn would start a new conversation instead of continuing this one.
             // i18n-ignore: log
@@ -434,7 +450,7 @@ async fn answer_action_turn(
                 running_again(hub, crewmate, task);
             }
             let ran = turn.run(task, &follow_up).await;
-            match super::suspend::after_turn(hub, crewmate, task, &mut slot) {
+            match super::suspend::after_turn(hub, crewmate, task, &mut slot).await {
                 super::suspend::After::No => {}
                 super::suspend::After::Parked | super::suspend::After::Ended => return,
             }
@@ -494,7 +510,7 @@ async fn finish_turn(
         };
         *slot = Some(s);
         let ran = turn.run(task, &follow_up).await;
-        match super::suspend::after_turn(hub, crewmate, task, slot) {
+        match super::suspend::after_turn(hub, crewmate, task, slot).await {
             super::suspend::After::No => {}
             super::suspend::After::Parked | super::suspend::After::Ended => return,
         }

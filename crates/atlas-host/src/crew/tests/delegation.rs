@@ -247,6 +247,7 @@ impl Rig {
     /// claude's `atlas:approve` for a command of `task` of `id`.
     fn approve(&self, id: &str, task: &str, command: &str) -> tokio::task::JoinHandle<Value> {
         let (dir, id, task) = (self.dir.clone(), id.to_string(), task.to_string());
+        super::fixture::register_turn(&dir, &task);
         let args = json!({"tool_name": "Bash", "tool_input": {"command": command}});
         tokio::spawn(async move {
             let r = crate::crew::mcp::call_for_test(

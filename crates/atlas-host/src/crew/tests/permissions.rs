@@ -77,6 +77,7 @@ impl Rig {
     ) -> tokio::task::JoinHandle<Value> {
         let (dir, id, pane) = (self.dir.clone(), self.id.clone(), self.pane(task));
         let args = json!({"tool_name": tool, "tool_input": input});
+        super::fixture::register_turn(&dir, task);
         tokio::spawn(async move {
             let r = crate::crew::mcp::call_for_test(&dir, &id, &pane, "approve", args)
                 .await

@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use anyhow::Result;
-use atlas_core::audit_chain::{Pin, PinStatus};
+use atlas_core::audit_chain::Pin;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -89,15 +89,11 @@ pub fn run(dir: &Path, request: &str) -> Result<String> {
                 }
             }
             let all = audit.logs(None, true, true);
+            let mut seen = std::collections::HashSet::new();
             let checked: Vec<Value> = pins
                 .iter()
-                .map(|p| {
-                    let st = match all.iter().find(|l| l.id == p.log) {
-                        Some(l) => audit.pin_status(&l.path, p),
-                        None => PinStatus::NoLog,
-                    };
-                    json!({"log": p.log, "seq": p.seq, "status": st})
-                })
+                .filter(|p| seen.insert((p.log.clone(), p.seq)))
+                .map(|p| audit.pin_result(&all, p))
                 .collect();
             let key = audit.public_keys()?;
             Ok(json!({

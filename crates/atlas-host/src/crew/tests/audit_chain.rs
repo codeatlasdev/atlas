@@ -159,6 +159,114 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
             .all(|p| p["status"] == "ok"),
         "{again}"
     );
+    // Every pin of every log in one call, each with the lines a client checks by itself (L6, M2).
+    client
+        .call(
+            "crewmate_secret_set",
+            json!({"id": id, "key": "E_KEY", "value": "x-secret-value"}),
+        )
+        .await
+        .unwrap();
+    let batched = client
+        .call("crew_audit_head", json!({"all": true, "pins": pins}))
+        .await
+        .unwrap();
+    let names: Vec<&str> = batched["heads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["log"].as_str().unwrap())
+        .collect();
+    assert!(
+        names.contains(&"crew") && names.contains(&log.as_str()),
+        "{names:?}"
+    );
+    for p in batched["pins"].as_array().unwrap() {
+        let pin = ac::Pin {
+            log: p["log"].as_str().unwrap().into(),
+            seq: p["seq"].as_u64().unwrap(),
+            hash: pins.iter().find(|x| x["log"] == p["log"]).unwrap()["hash"]
+                .as_str()
+                .unwrap()
+                .into(),
+        };
+        let h = batched["heads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["log"] == p["log"])
+            .unwrap();
+        let head = ac::Head {
+            seq: h["seq"].as_u64().unwrap(),
+            hash: h["hash"].as_str().unwrap().into(),
+        };
+        let lines: Vec<String> = p["proof"]["lines"]
+            .as_array()
+            .map(|a| a.iter().map(|l| l.as_str().unwrap().to_string()).collect())
+            .unwrap_or_default();
+        assert_eq!(
+            ac::check_proof(&pin, &lines, p["proof"]["truncated"] == true, &head),
+            ac::PinStatus::Ok,
+            "{p}"
+        );
+    }
+    // Contract for the clients' own proof check: real lines of a real log, their clock pinned and the chain recomputed
+    // with the writer's own hash, so the file is the same on every run and every link in it is valid.
+    {
+        let first = batched["pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["proof"]["lines"].as_array().is_some_and(|l| l.len() >= 2))
+            .expect("a pin whose log moved");
+        let lines: Vec<String> = first["proof"]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l.as_str().unwrap().to_string())
+            .collect();
+        let (mut prev, mut out) = ("0".repeat(64), vec![]);
+        for (i, l) in lines.iter().enumerate() {
+            let mut e: Value = serde_json::from_str(l).unwrap();
+            e["ts"] = json!(1_700_000_000 + i as u64);
+            e["seq"] = json!(5 + i as u64);
+            e["crewmate_id"] = json!("crewmate-1");
+            e["prev_hash"] = json!(prev);
+            let t = e.to_string();
+            prev = ac::hash_line(&t);
+            out.push(t);
+        }
+        let proof = json!({
+            "pin": {"log": "crew", "seq": 5, "hash": ac::hash_line(&out[0])},
+            "lines": out,
+            "head": {"seq": 5 + out.len() as u64 - 1, "hash": prev},
+        });
+        super::contract::check("crew_audit_proof.json", &proof);
+    }
+    // Accepting is an owner command that leaves a durable line saying who, which pin and which head.
+    client
+        .call("crew_audit_accept", json!({"log": "crew", "seq": 1, "hash": "a".repeat(64), "new_seq": 9, "new_hash": "b".repeat(64)}))
+        .await
+        .unwrap();
+    let accepted = client
+        .call("crew_audit", json!({"kind": "audit_history_accepted"}))
+        .await
+        .unwrap();
+    let line = &accepted["entries"][0];
+    assert_eq!(
+        (
+            line["log"].as_str(),
+            line["pinned_seq"].as_u64(),
+            line["new_head"]["seq"].as_u64()
+        ),
+        (Some("crew"), Some(1), Some(9))
+    );
+    assert_eq!(
+        line["actor"]["kind"]
+            .as_str()
+            .or(line["by"]["kind"].as_str()),
+        Some("person")
+    );
     // The server's tail is cut behind hostd's back: the pin says so, which the chain alone cannot.
     let crew_log = dir.join("crew-audit.jsonl");
     let text = std::fs::read_to_string(&crew_log).unwrap();
@@ -189,6 +297,10 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
         ("crew_audit_verify", json!({})),
         ("crew_audit_head", json!({})),
         ("crew_audit_key", json!({})),
+        (
+            "crew_audit_accept",
+            json!({"log": "crew", "seq": 1, "hash": "a".repeat(64), "new_seq": 2, "new_hash": "b".repeat(64)}),
+        ),
     ] {
         let e = own.call(cmd, args).await.unwrap_err();
         assert_eq!(code_of(&e), "crew.audit.forbidden", "{cmd}");
@@ -203,4 +315,14 @@ fn the_phone_reads_the_chain_commands_and_the_old_audit_commands_keep_their_scop
         let c = HostCmd::crew_inner(cmd, &json!({})).unwrap();
         assert_eq!(required_scope(&c), Ok(Scope::Read), "{cmd}");
     }
+}
+
+#[test]
+fn accepting_a_history_needs_act_on_the_phone() {
+    let c = HostCmd::crew_inner(
+        "crew_audit_accept",
+        &json!({"log": "crew", "seq": 1, "hash": "a", "new_seq": 2, "new_hash": "b"}),
+    )
+    .unwrap();
+    assert_eq!(required_scope(&c), Ok(Scope::Act));
 }

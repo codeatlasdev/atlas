@@ -180,6 +180,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewAudit { .. }
         | C::CrewAuditVerify { .. }
         | C::CrewAuditHead { .. }
+        | C::CrewAuditAccept { .. }
         | C::CrewAuditKey {}
         | C::CrewTelegramSet { .. }
         | C::CrewTelegramLink {}

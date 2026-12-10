@@ -4,7 +4,7 @@
 //! Owner commands only: an agent must not read, verify or choose what to disclose from the record of itself
 //! (`crew.audit.forbidden`). An export is not a command: it is a file transfer (`atlas crew audit export`).
 
-use atlas_core::audit_chain::{Pin, PinStatus};
+use atlas_core::audit_chain::Pin;
 use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
@@ -37,25 +37,39 @@ fn keys_exposed(hub: &Hub) -> bool {
     hub.crew.store.isolation().is_none() && !hub.crew.store.list_crewmates().is_empty()
 }
 
-/// The log named by `id` (`crew`, `mobile`, `crewmate:<id>`), when this server has it.
-fn log_of(hub: &Hub, id: &str) -> Option<LogInfo> {
-    let all = hub.crew.audit.logs(None, true, true);
-    all.into_iter().find(|l| l.id == id)
-}
+/// The most pins and logs one request is answered for (a phone asks for every log in one call, L6).
+const MAX_PINS: usize = 512;
+const MAX_LOGS: usize = 512;
 
-pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
+/// The three commands. They read files (up to the retained 5 MiB of each log, more with archives), so the work runs on
+/// a blocking thread, never on the async worker that serves every other client.
+pub(crate) async fn handle(
+    hub: &std::sync::Arc<Hub>,
+    cmd: HostCmd,
+    origin: &str,
+) -> Result<Value, Failure> {
     if !hub.crew_host {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     if origin.starts_with("crewmate:") {
         return Err(forbidden().into());
     }
-    match cmd {
-        HostCmd::CrewAuditVerify { id, archives } => verify(hub, id.as_deref(), archives),
-        HostCmd::CrewAuditHead { logs, pins } => head(hub, &logs, &pins),
-        HostCmd::CrewAuditKey {} => key(hub),
+    let (hub, origin) = (hub.clone(), origin.to_string());
+    tokio::task::spawn_blocking(move || match cmd {
+        HostCmd::CrewAuditVerify { id, archives } => verify(&hub, id.as_deref(), archives),
+        HostCmd::CrewAuditHead { logs, pins, all } => head(&hub, &logs, &pins, all),
+        HostCmd::CrewAuditAccept {
+            log,
+            seq,
+            hash,
+            new_seq,
+            new_hash,
+        } => accept(&hub, &origin, &log, seq, &hash, new_seq, &new_hash),
+        HostCmd::CrewAuditKey {} => key(&hub),
         _ => Err("not an audit chain command".into()),
-    }
+    })
+    .await
+    .map_err(|e| Failure::Text(format!("audit task failed: {e}")))?
 }
 
 fn verify(hub: &Hub, id: Option<&str>, archives: bool) -> Result<Value, Failure> {
@@ -86,39 +100,75 @@ fn verify(hub: &Hub, id: Option<&str>, archives: bool) -> Result<Value, Failure>
     )
 }
 
-fn head(hub: &Hub, logs: &[String], pins: &[Pin]) -> Result<Value, Failure> {
+/// Signed heads, and for every pin the client holds: the server's verdict **and the raw lines from the pinned `seq` to
+/// the head**, so the client decides by itself (`atlas_core::audit_chain::check_proof`) and never has to believe the
+/// verdict. `all` asks for every log's head (a client pins them all in one call).
+fn head(hub: &Hub, logs: &[String], pins: &[Pin], all: bool) -> Result<Value, Failure> {
     let ts = now_s();
-    let wanted: Vec<String> = if logs.is_empty() {
-        vec!["crew".into()]
+    let known = hub.crew.audit.logs(None, true, true);
+    let wanted: Vec<&LogInfo> = if all {
+        known.iter().take(MAX_LOGS).collect()
+    } else if logs.is_empty() {
+        known.iter().filter(|l| l.id == "crew").collect()
     } else {
-        logs.to_vec()
+        let mut seen = std::collections::HashSet::new();
+        logs.iter()
+            .filter(|id| seen.insert(id.as_str()))
+            .take(MAX_LOGS)
+            .filter_map(|id| known.iter().find(|l| &l.id == id))
+            .collect()
     };
     let mut heads = vec![];
-    for id in &wanted {
-        let Some(log) = log_of(hub, id) else {
-            continue;
-        };
+    for log in wanted {
         if let Some(h) = hub
             .crew
             .audit
-            .signed_head(&log, ts)
+            .signed_head(log, ts)
             .map_err(|e| Failure::Coded(key_unavailable(&e)))?
         {
             heads.push(h);
         }
     }
+    let mut seen = std::collections::HashSet::new();
     let checked: Vec<Value> = pins
         .iter()
-        .take(64)
-        .map(|p| {
-            let status = match log_of(hub, &p.log) {
-                Some(l) => hub.crew.audit.pin_status(&l.path, p),
-                None => PinStatus::NoLog,
-            };
-            json!({"log": p.log, "seq": p.seq, "status": status})
-        })
+        .filter(|p| seen.insert((p.log.clone(), p.seq)))
+        .take(MAX_PINS)
+        .map(|p| hub.crew.audit.pin_result(&known, p))
         .collect();
     Ok(json!({"heads": heads, "pins": checked}))
+}
+
+/// The owner accepted a history that no longer matched what their computer saw: one durable line in the crew-wide log
+/// says who, which log, which pinned line and the head they accepted, so accepting never erases the evidence.
+fn accept(
+    hub: &Hub,
+    origin: &str,
+    log: &str,
+    seq: u64,
+    hash: &str,
+    new_seq: u64,
+    new_hash: &str,
+) -> Result<Value, Failure> {
+    let hex64 = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    if !hex64(hash) || !hex64(new_hash) || log.len() > 100 {
+        return Err(crate::protocol::invalid_argument(
+            "hash",
+            "invalid",
+            "a log name and two SHA-256 hashes",
+        )
+        .into());
+    }
+    hub.crew.audit.record(
+        None,
+        "audit_history_accepted",
+        json!({
+            "by": super::super::actor::Actor::from_origin(origin).to_value(),
+            "log": log, "pinned_seq": seq, "pinned_hash": hash,
+            "new_head": {"seq": new_seq, "hash": new_hash},
+        }),
+    );
+    Ok(json!({}))
 }
 
 fn key(hub: &Hub) -> Result<Value, Failure> {

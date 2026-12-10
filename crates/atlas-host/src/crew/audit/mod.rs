@@ -253,6 +253,7 @@ impl Audit {
         // What decides who may do what is on disk before the decision takes effect.
         let durable = kind.starts_with("approval_")
             || kind.starts_with("audit_key_")
+            || kind.starts_with("audit_history_")
             || entry["field"] == "policy";
         self.append(&path, entry, durable)
     }

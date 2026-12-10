@@ -105,8 +105,19 @@
       ],
       "required": []
     },
+    "crew_audit_accept": {
+      "optional": [],
+      "required": [
+        "hash",
+        "log",
+        "new_hash",
+        "new_seq",
+        "seq"
+      ]
+    },
     "crew_audit_head": {
       "optional": [
+        "all",
         "logs",
         "pins"
       ],

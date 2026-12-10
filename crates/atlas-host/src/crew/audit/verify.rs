@@ -200,4 +200,23 @@ impl Audit {
         }
         Some(out)
     }
+
+    /// What a client holding `pin` is told: the server's verdict, and the raw lines from the pinned `seq` to the head
+    /// (`proof`, `null` when the log has not moved past it, `truncated` when they are more than a proof carries), so it
+    /// decides by itself (`atlas_core::audit_chain::check_proof`).
+    pub(crate) fn pin_result(&self, known: &[LogInfo], pin: &Pin) -> serde_json::Value {
+        use serde_json::json;
+        let Some(l) = known.iter().find(|l| l.id == pin.log) else {
+            return json!({"log": pin.log, "seq": pin.seq, "status": PinStatus::NoLog, "proof": null});
+        };
+        let status = self.pin_status(&l.path, pin);
+        let proof = match self.head(&l.path) {
+            Some(h) if h.seq > pin.seq => match self.proof_lines(&l.path, pin.seq) {
+                Some(lines) => json!({"lines": lines, "truncated": false}),
+                None => json!({"lines": [], "truncated": true}),
+            },
+            _ => serde_json::Value::Null,
+        };
+        json!({"log": pin.log, "seq": pin.seq, "status": status, "proof": proof})
+    }
 }

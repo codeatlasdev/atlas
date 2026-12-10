@@ -1032,12 +1032,25 @@ pub enum HostCmd {
     },
     /// The heads of the named logs (`crew`, `mobile`, `crewmate:<id>`; none means `crew`) signed by the server, and the
     /// status of each `pins` entry a client remembered (`{log, seq, hash}`): `{heads: [{log, seq, hash, ts, key_id,
-    /// sig}], pins: [{log, seq, status}]}`.
+    /// sig}], pins: [{log, seq, status, proof: null | {lines, truncated}}]}`: `proof` is the raw lines from the pinned `seq` to
+    /// the head, for the client to check by itself.
     CrewAuditHead {
         #[serde(default)]
         logs: Vec<String>,
         #[serde(default)]
         pins: Vec<atlas_core::audit_chain::Pin>,
+        /// Every log's head, in one call.
+        #[serde(default)]
+        all: bool,
+    },
+    /// The owner accepted a history that no longer matched a pin they held (`log`, the pinned `seq` and `hash`, and the
+    /// head they accepted): one durable `audit_history_accepted` line in the crew-wide audit. Owner connections only.
+    CrewAuditAccept {
+        log: String,
+        seq: u64,
+        hash: String,
+        new_seq: u64,
+        new_hash: String,
     },
     /// The public half of the server's audit key: `{key_id, public, created_at, retired, keys_exposed}`.
     CrewAuditKey {},

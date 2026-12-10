@@ -506,9 +506,7 @@ impl Server {
         // At most `MAX_LOOKUPS` at once, whoever asks: a lookup reads `/proc` as root, and what is over the cap is refused
         // (hostd answers 403) rather than queued behind a flood.
         let Some(_slot) = Slot::take(&self.lookups, MAX_LOOKUPS) else {
-            return Response::Error {
-                reason: "too many hook lookups at once".into(),
-            };
+            return Response::Busy;
         };
         // A copy: the lookup reads `/proc` for a while, and a spawn must not wait for it.
         let table = self.bound.lock().clone();

@@ -222,6 +222,10 @@ impl Client {
                 holders,
                 tasks,
             }),
+            Response::Busy => Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "the spawn helper is running as many hook lookups as it allows",
+            )),
             other => Err(unexpected(other)),
         }
     }

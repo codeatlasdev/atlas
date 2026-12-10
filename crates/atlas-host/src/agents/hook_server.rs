@@ -613,13 +613,12 @@ fn handle_set_ui(
             serde_json::json!({ "error": msg }).to_string(),
         )
     };
-    let Some(task_id) = v["pane_key"]
-        .as_str()
-        .and_then(|p| crate::crew::pane::task_id(p, crewmate_id))
-    else {
-        return err("set_ui: only a crewmate's task can be marked (no task pane)");
+    // A live task only (the same rule as the other tools, #951): an ended task's pane key is a leftover's.
+    let task_id = match task_of_pane(hub, crewmate_id, v, "set_ui") {
+        Ok(t) => t,
+        Err(_) => return err("set_ui: only a crewmate's task can be marked (no task pane)"),
     };
-    match hub.crew.store.update_task(crewmate_id, task_id, |t| {
+    match hub.crew.store.update_task(crewmate_id, &task_id, |t| {
         let was = t.ui;
         t.ui = true;
         Ok(was)

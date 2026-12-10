@@ -104,18 +104,58 @@ pub fn leader_of<'a>(procs: &impl Procs, table: &'a Table, pid: u32) -> Option<&
     None
 }
 
+/// The most rows of a TCP table one lookup reads. The table is the kernel's for the whole network namespace and any crewmate
+/// can `listen` on loopback without limit (the firewall filters packets, not `bind`), so a lookup stops here and is refused
+/// rather than read a flood to its end (#951, M1 of the review). A server has some hundreds of rows.
+pub const MAX_TABLE_ROWS: usize = 100_000;
+
 /// The owner uid and socket inode of the TCP connection whose client end is `client` and whose server end is
-/// `server`, from the text of `/proc/net/tcp`. Only an ESTABLISHED row (`01`) counts: one in SYN_SENT is what a socket
-/// bound to an address that is not its own (`IP_FREEBIND`) leaves, and one with inode 0 (TIME_WAIT) belongs to nobody.
-pub fn socket_of(table: &str, client: SocketAddrV4, server: SocketAddrV4) -> Option<(u32, u64)> {
-    table.lines().skip(1).find_map(|l| {
-        let f: Vec<&str> = l.split_whitespace().collect();
-        if f.len() < 10 || f[3] != "01" || addr_of(f[1])? != client || addr_of(f[2])? != server {
-            return None;
+/// `server`, read from `/proc/net/tcp` row by row: it stops at the match, at [`MAX_TABLE_ROWS`] or at the budget's
+/// deadline (an error: the caller refuses the lookup), and holds one row at a time. Only an ESTABLISHED row (`01`) counts:
+/// one in SYN_SENT is what a socket bound to an address that is not its own (`IP_FREEBIND`) leaves, and one with inode 0
+/// (TIME_WAIT) belongs to nobody.
+pub fn socket_of(
+    mut table: impl io::BufRead,
+    client: SocketAddrV4,
+    server: SocketAddrV4,
+    budget: Budget,
+) -> io::Result<Option<(u32, u64)>> {
+    let over = |what: &str| io::Error::other(format!("the lookup went over its budget ({what})"));
+    let mut line = String::new();
+    let mut rows = 0usize;
+    loop {
+        line.clear();
+        if table.read_line(&mut line)? == 0 {
+            return Ok(None);
         }
-        let inode: u64 = f[9].parse().ok().filter(|i| *i != 0)?;
-        Some((f[7].parse().ok()?, inode))
-    })
+        rows += 1;
+        if rows > MAX_TABLE_ROWS {
+            return Err(over("table rows"));
+        }
+        if rows % 64 == 0 && std::time::Instant::now() > budget.deadline {
+            return Err(over("time"));
+        }
+        if rows == 1 {
+            continue; // the header
+        }
+        let mut f = line.split_whitespace();
+        // sl, local, remote, state, tx:rx, tr:when, retrnsmt, uid, timeout, inode
+        let (_, Some(l), Some(r), Some(st)) = (f.next(), f.next(), f.next(), f.next()) else {
+            continue;
+        };
+        if st != "01" || addr_of(l) != Some(client) || addr_of(r) != Some(server) {
+            continue;
+        }
+        let mut f = f.skip(3); // tx:rx, tr:when, retrnsmt
+        let uid = f.next().and_then(|u| u.parse().ok());
+        let inode = f
+            .nth(1)
+            .and_then(|i| i.parse::<u64>().ok())
+            .filter(|i| *i != 0);
+        if let (Some(uid), Some(inode)) = (uid, inode) {
+            return Ok(Some((uid, inode)));
+        }
+    }
 }
 
 /// `0100007F:1F5F` of `/proc/net/tcp`: the address as a native-endian word, then the port.
@@ -296,7 +336,7 @@ pub fn lookup(
     // has ended (no live agent is left to read it through) is in the helper's, unless the crewmate has a namespace of its
     // own, where it is not found and so refused all the same.
     let views: Vec<u32> = mine.keys().copied().chain([std::process::id()]).collect();
-    let Some((row_uid, inode)) = connection_in_any_namespace(&views, peer, local) else {
+    let Some((row_uid, inode)) = connection_in_any_namespace(&views, peer, local, budget)? else {
         return Ok(Found::default());
     };
     if row_uid != uid {
@@ -330,21 +370,22 @@ fn connection_in_any_namespace(
     pids: &[u32],
     peer: SocketAddrV4,
     local: SocketAddrV4,
-) -> Option<(u32, u64)> {
+    budget: Budget,
+) -> io::Result<Option<(u32, u64)>> {
     let mut seen = std::collections::HashSet::new();
     for pid in pids {
         let ns = std::fs::read_link(format!("/proc/{pid}/ns/net")).ok();
         if !seen.insert(ns) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(format!("/proc/{pid}/net/tcp")) else {
+        let Ok(file) = std::fs::File::open(format!("/proc/{pid}/net/tcp")) else {
             continue;
         };
-        if let Some(found) = socket_of(&text, peer, local) {
-            return Some(found);
+        if let Some(found) = socket_of(io::BufReader::new(file), peer, local, budget)? {
+            return Ok(Some(found));
         }
     }
-    None
+    Ok(None)
 }
 
 /// The pids of `uid` that hold socket `inode` open, and how many descriptors were looked at. Another user's `fd`
@@ -352,7 +393,6 @@ fn connection_in_any_namespace(
 /// (time, or descriptors read) it is an error: the caller refuses the request.
 #[cfg(target_os = "linux")]
 fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usize)> {
-    use std::os::unix::fs::MetadataExt;
     let over = |what: &str| io::Error::other(format!("the lookup went over its budget ({what})"));
     let want = format!("socket:[{inode}]");
     let (mut out, mut scanned) = (vec![], 0usize);
@@ -363,7 +403,12 @@ fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usi
         let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
             continue;
         };
-        if e.metadata().map(|m| m.uid()).ok() != Some(uid) {
+        // The `Uid:` of the process, not the owner of `/proc/<pid>`: a process that clears its dumpable flag is shown there as
+        // root's, and would be skipped (I1 of the review).
+        let owner = std::fs::read_to_string(format!("/proc/{pid}/status"))
+            .ok()
+            .and_then(|s| super::server::status_uid(&s));
+        if owner != Some(uid) {
             continue;
         }
         let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
@@ -439,12 +484,13 @@ mod tests {
                  1: 0100007F:C350 0100007F:1F5F 01 00000000:00000000 00:00000000 00000000   995        0 777 1 0\n   \
                  2: 0100007F:C351 0100007F:1F5F 06 00000000:00000000 03:00000000 00000000     0        0 0 3 0\n";
         let sa = |p| SocketAddrV4::new(Ipv4Addr::LOCALHOST, p);
-        assert_eq!(socket_of(t, sa(0xC350), sa(0x1F5F)), Some((995, 777)));
+        let find = |c, s| socket_of(t.as_bytes(), c, s, Budget::standard()).unwrap();
+        assert_eq!(find(sa(0xC350), sa(0x1F5F)), Some((995, 777)));
         // TIME_WAIT: no owner, no socket.
-        assert_eq!(socket_of(t, sa(0xC351), sa(0x1F5F)), None);
+        assert_eq!(find(sa(0xC351), sa(0x1F5F)), None);
         // The server's own end is another row, and a port that is not in the table is none.
-        assert_eq!(socket_of(t, sa(0x1F5F), sa(0)), None);
-        assert_eq!(socket_of(t, sa(1), sa(0x1F5F)), None);
+        assert_eq!(find(sa(0x1F5F), sa(0)), None);
+        assert_eq!(find(sa(1), sa(0x1F5F)), None);
     }
 
     // The task is the live agent a process descends from, however deep, and wherever its own session is.
@@ -594,12 +640,24 @@ mod tests {
         };
         let sa = |p| SocketAddrV4::new(Ipv4Addr::LOCALHOST, p);
         assert_eq!(
-            socket_of(&row("01", 995, 7), sa(0xC350), sa(0x1F5F)),
+            socket_of(
+                row("01", 995, 7).as_bytes(),
+                sa(0xC350),
+                sa(0x1F5F),
+                Budget::standard()
+            )
+            .unwrap(),
             Some((995, 7))
         );
         for st in ["02", "03", "04", "05", "06", "0A"] {
             assert_eq!(
-                socket_of(&row(st, 995, 7), sa(0xC350), sa(0x1F5F)),
+                socket_of(
+                    row(st, 995, 7).as_bytes(),
+                    sa(0xC350),
+                    sa(0x1F5F),
+                    Budget::standard()
+                )
+                .unwrap(),
                 None,
                 "{st}"
             );
@@ -670,5 +728,102 @@ mod tests {
         assert!(t.elapsed() < LOOKUP_TIME, "{:?}", t.elapsed());
         let _ = flooder.kill();
         let _ = flooder.wait();
+    }
+
+    /// A `/proc/net/tcp` of `n` listening loopback sockets (what a crewmate that `listen`s without limit leaves), then the
+    /// connection looked for, as a reader that makes its rows as they are read (a table that size is not built in memory).
+    struct Flood {
+        left: usize,
+        buf: std::collections::VecDeque<u8>,
+        header: bool,
+        tail: Option<String>,
+    }
+
+    impl Flood {
+        fn new(n: usize, tail: Option<String>) -> Self {
+            Self {
+                left: n,
+                buf: Default::default(),
+                header: true,
+                tail,
+            }
+        }
+    }
+
+    impl io::Read for Flood {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            if self.buf.is_empty() {
+                if std::mem::take(&mut self.header) {
+                    self.buf.extend(b"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n");
+                } else if self.left > 0 {
+                    self.left -= 1;
+                    let row = format!(
+                        "{:4}: 0100007F:{:04X} 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 {} 1 0\n",
+                        self.left,
+                        self.left % 65536,
+                        1000 + self.left
+                    );
+                    self.buf.extend(row.as_bytes());
+                } else if let Some(t) = self.tail.take() {
+                    self.buf.extend(t.as_bytes());
+                }
+            }
+            let n = out.len().min(self.buf.len());
+            for b in out.iter_mut().take(n) {
+                *b = self.buf.pop_front().unwrap();
+            }
+            Ok(n)
+        }
+    }
+
+    // M1: the table is shared by every crewmate and one can fill it. A lookup reads it row by row and stops at the row cap or
+    // the deadline, refused (an error), instead of reading to the end: another crewmate's lookup is refused after the deadline
+    // at the latest and never waits for the flood. (The rows are made as they are read: a million of them are not in memory.)
+    #[test]
+    fn a_flood_of_listening_sockets_is_read_only_up_to_the_row_cap_and_the_deadline() {
+        let sa = |p| SocketAddrV4::new(Ipv4Addr::LOCALHOST, p);
+        let wanted = "   9: 0100007F:C350 0100007F:1F5F 01 00000000:00000000 00:00000000 00000000   995        0 777 1 0\n".to_string();
+        // Cap: a table over MAX_TABLE_ROWS is refused whatever the deadline.
+        let r = std::io::BufReader::new(Flood::new(MAX_TABLE_ROWS * 4, Some(wanted.clone())));
+        let far = Budget {
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
+            max_fds: usize::MAX,
+        };
+        let t = std::time::Instant::now();
+        let e = socket_of(r, sa(0xC350), sa(0x1F5F), far).unwrap_err();
+        assert!(e.to_string().contains("table rows"), "{e}");
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            t.elapsed()
+        );
+        // Deadline: a table under the cap, a deadline that has passed, refused at the next check of the clock.
+        let r = std::io::BufReader::new(Flood::new(MAX_TABLE_ROWS / 2, Some(wanted.clone())));
+        let late = Budget {
+            deadline: std::time::Instant::now() - std::time::Duration::from_millis(1),
+            max_fds: usize::MAX,
+        };
+        let e = socket_of(r, sa(0xC350), sa(0x1F5F), late).unwrap_err();
+        assert!(e.to_string().contains("time"), "{e}");
+        // The common case ends early: a match before the flood is found without reading it (the flood after it is never made).
+        let early = format!("  sl\n{wanted}");
+        let t = std::time::Instant::now();
+        let mut chained = io::BufReader::new(io::Read::chain(
+            early.as_bytes(),
+            Flood::new(usize::MAX / 2, None),
+        ));
+        let found = socket_of(&mut chained, sa(0xC350), sa(0x1F5F), Budget::standard()).unwrap();
+        assert_eq!(found, Some((995, 777)));
+        assert!(
+            t.elapsed() < std::time::Duration::from_millis(100),
+            "{:?}",
+            t.elapsed()
+        );
+        // And a table of ordinary size, with the connection last, is read whole.
+        let r = std::io::BufReader::new(Flood::new(2_000, Some(wanted)));
+        assert_eq!(
+            socket_of(r, sa(0xC350), sa(0x1F5F), Budget::standard()).unwrap(),
+            Some((995, 777))
+        );
     }
 }

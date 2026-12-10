@@ -196,6 +196,9 @@ pub enum Response {
         holders: usize,
         tasks: Vec<TaskRef>,
     },
+    /// Answer to `PeerTask` when the helper already runs as many lookups as it allows: try again in a moment. Typed, so
+    /// nothing reads an error text to tell it from a refusal.
+    Busy,
     /// The request was refused or failed; `reason` is for humans and logs.
     Error {
         reason: String,

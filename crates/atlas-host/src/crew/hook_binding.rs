@@ -100,6 +100,12 @@ enum Mode {
     Off(std::time::Instant),
 }
 
+/// How often a call asks again when the helper says it is busy, and how long it waits between asks.
+#[cfg(unix)]
+const BUSY_TRIES: usize = 8;
+#[cfg(unix)]
+const BUSY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
+
 /// How long a helper that lacks the capability is believed.
 #[cfg(unix)]
 const RECHECK: std::time::Duration = std::time::Duration::from_secs(30);
@@ -123,9 +129,6 @@ impl Binder {
             return Verdict::Serve;
         };
         let client = Client::at(&setup.socket);
-        if !self.capable(hub, &client).await {
-            return Verdict::Serve;
-        }
         // At most `MAX_IN_FLIGHT` lookups of one crewmate at once: a crewmate's processes can post as fast as they like,
         // and every lookup holds a blocking thread of hostd and the helper's time. A call over the cap waits a moment (a
         // task that makes three tool calls at once is normal and a lookup takes milliseconds), but only a few may wait and
@@ -133,12 +136,31 @@ impl Binder {
         let Some(_slot) = self.acquire(crewmate_id).await else {
             return Verdict::Refuse("busy".into());
         };
-        let (c, user) = (client.clone(), iso.user.clone());
-        let found = match tokio::task::spawn_blocking(move || c.peer_task(&user, peer, local)).await
-        {
-            Ok(Ok(f)) => f,
-            Ok(Err(e)) => return Verdict::Refuse(format!("helper_error: {e}")),
-            Err(e) => return Verdict::Refuse(format!("helper_error: {e}")),
+        // After the place, so a helper that hangs holds at most this crewmate's few places for its 10 s, not every request.
+        if !self.capable(hub, &client).await {
+            return Verdict::Serve;
+        }
+        let mut tries = 0;
+        let found = loop {
+            let (c, user) = (client.clone(), iso.user.clone());
+            match tokio::task::spawn_blocking(move || c.peer_task(&user, peer, local)).await {
+                Ok(Ok(f)) => break f,
+                // The helper runs as many lookups as it allows (every crewmate counts): a lookup takes milliseconds, so a
+                // call tries again a few times before it is refused.
+                Ok(Err(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    tries += 1;
+                    if tries >= BUSY_TRIES {
+                        return Verdict::Refuse("helper_busy".into());
+                    }
+                    tokio::time::sleep(BUSY_PAUSE).await;
+                }
+                Ok(Err(e)) => {
+                    // The helper may have been replaced by an older one: ask what it can do again on the next call.
+                    *self.mode.lock() = Mode::Unknown;
+                    return Verdict::Refuse(format!("helper_error: {e}"));
+                }
+                Err(e) => return Verdict::Refuse(format!("helper_error: {e}")),
+            }
         };
         match crate::agents::hook_auth::bind(&iso.user, claim, found.holders, &found.tasks) {
             Ok(()) => Verdict::Serve,

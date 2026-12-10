@@ -499,3 +499,125 @@ async fn a_body_that_is_not_one_json_object_is_refused_for_a_crewmates_token_on_
     }
     client.call("shutdown", json!({})).await.ok();
 }
+
+/// A spawn helper on `socket` that has `peer_task` and answers `Busy` to the first `busy` lookups, then says the process on
+/// the other end is task `t1` of `user`. Counts the lookups.
+fn helper_that_is_busy(
+    socket: &Path,
+    user: String,
+    busy: usize,
+) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+    use crate::crew::spawn::protocol::{CAP_PEER_TASK, Request, Response, TaskRef};
+    use crate::crew::spawn::wire;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let asked = std::sync::Arc::new(AtomicUsize::new(0));
+    let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+    let n = asked.clone();
+    std::thread::spawn(move || {
+        for conn in listener.incoming().flatten() {
+            let (n, user) = (n.clone(), user.clone());
+            std::thread::spawn(move || {
+                while let Ok(Some(f)) = wire::recv::<Request>(&conn) {
+                    let reply = match f.msg {
+                        Request::Version => Response::Version {
+                            version: "1.5.0-alpha.29".into(),
+                            caps: vec![CAP_PEER_TASK.into()],
+                            warnings: vec![],
+                        },
+                        Request::PeerTask { .. } if n.fetch_add(1, Ordering::SeqCst) < busy => {
+                            Response::Busy
+                        }
+                        Request::PeerTask { .. } => Response::PeerTask {
+                            user: Some(user.clone()),
+                            holders: 1,
+                            tasks: vec![TaskRef {
+                                user: user.clone(),
+                                task: "t1".into(),
+                            }],
+                        },
+                        _ => return,
+                    };
+                    if wire::send(&conn, &reply, &[]).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    asked
+}
+
+// L3 of the review: the helper's own cap counts every crewmate, so a call that meets it must try again a few times (a lookup
+// takes milliseconds) before it is refused, and only after that, with its own reason.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_busy_helper_is_asked_again_a_few_times_before_the_call_is_refused() {
+    let r = crate::crew::spawn::testing::rig();
+    for (busy, want, reason) in [(3, 204, None), (usize::MAX, 403, Some("helper_busy"))] {
+        let tmp = tempfile::tempdir().unwrap();
+        let hostd = tmp.path().join("hostd");
+        let mut setup = r.setup();
+        setup.socket = tmp.path().join("busy-helper.sock");
+        // The crewmate is made against the rig's real helper (provisioning), then pointed at the fake one.
+        let client = daemon_with(&hostd, Some(r.setup())).await;
+        let a = create(&client, "A").await;
+        client.call("shutdown", json!({})).await.ok();
+        let asked = helper_that_is_busy(&setup.socket, super::isolation::user_of(&a), busy);
+        let client = daemon_with(&hostd, Some(setup)).await;
+        let (port, ta) = hook_of(&hostd, &a).await;
+        let ev = json!({"pane_key": format!("crew:{a}:t1"), "payload": {"event": "agent_end", "text": "x"}});
+        assert_eq!(
+            post(&port, &ta, "/hook/claude", &ev).await,
+            want,
+            "busy={busy}"
+        );
+        let asks = asked.load(std::sync::atomic::Ordering::SeqCst);
+        match reason {
+            None => assert_eq!(asks, 4, "three busy answers, then the lookup"),
+            Some(why) => {
+                assert!(asks >= 2, "asked again before refusing: {asks}");
+                assert!(
+                    reasons(&audit(&client, Some(&a), "hook_refused").await)
+                        .iter()
+                        .any(|r| r == why),
+                    "{why} not audited"
+                );
+            }
+        }
+        client.call("shutdown", json!({})).await.ok();
+    }
+}
+
+// L1 of the review: an ended task cannot mark itself a UI task through its pane key (the claim of the docs, on every platform).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ended_tasks_pane_cannot_set_ui_and_a_running_ones_can() {
+    use super::prove_ui::post_hook;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon_with(&dir, None).await;
+    let id = create(&client, "Ui").await;
+    let task = super::fixture::log_task(&dir, &id, "task7");
+    let pane = crate::crew::pane::key(&id, &task);
+    let store = crate::crew::store::CrewStore::new(&dir);
+    store
+        .update_task(&id, &task, |t| {
+            t.state = crate::crew::store::TaskState::Done;
+            Ok(())
+        })
+        .unwrap();
+    let (status, _) = post_hook(&dir, &id, "set_ui", json!({"pane_key": pane})).await;
+    assert!(status.contains("422"), "{status}");
+    assert!(
+        !store.task(&id, &task).unwrap().ui,
+        "an ended task was marked"
+    );
+    store
+        .update_task(&id, &task, |t| {
+            t.state = crate::crew::store::TaskState::Running;
+            Ok(())
+        })
+        .unwrap();
+    let (status, _) = post_hook(&dir, &id, "set_ui", json!({"pane_key": pane})).await;
+    assert!(status.contains("200"), "{status}");
+    assert!(store.task(&id, &task).unwrap().ui);
+    client.call("shutdown", json!({})).await.ok();
+}

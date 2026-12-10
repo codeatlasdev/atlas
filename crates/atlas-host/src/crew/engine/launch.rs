@@ -416,10 +416,13 @@ async fn output_isolated(
     name: &str,
     on_line: Option<&mut LineSink<'_>>,
 ) -> Result<Output, String> {
+    use tokio::io::AsyncWriteExt;
     let (session, mut s) = spawn_isolated(client, user, cmd, name).await?;
     let mut buf = Vec::new();
-    // The child's stdin is the same socket: nothing to send, and it must not wait for EOF on it
-    // (headless engines do not read stdin), so only the read side matters.
+    // The child's stdin is the same socket and there is nothing to send: close hostd's write side so the engine gets its EOF.
+    // `opencode run` waits for the end of a stdin that is not a terminal before it starts (measured on 2.0.16), and codex
+    // reads one too; the read side stays open for what the engine prints.
+    let _ = s.shutdown().await;
     let read = tokio::select! {
         r = read_lines(&mut s, &mut buf, on_line) => Ok(r),
         () = cancel.fired() => Err(format!("{name}: cancelled")),

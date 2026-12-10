@@ -183,8 +183,19 @@ impl Reader<'_> {
                         argv.remove(0);
                     }
                 }
-                "nohup" | "time" | "command" | "builtin" | "exec" | "setsid" | "unbuffer"
-                | "stdbuf" => argv = skip_options(&argv[1..], &[]),
+                "nohup" | "time" | "command" | "builtin" | "setsid" | "unbuffer" => {
+                    argv = skip_options(&argv[1..], &[])
+                }
+                // `exec -a name prog` and `stdbuf -o 0 prog`: the option's value is not the program.
+                "exec" => argv = skip_options(&argv[1..], &["-a"]),
+                "stdbuf" => {
+                    argv = skip_options(
+                        &argv[1..],
+                        &["-i", "-o", "-e", "--input", "--output", "--error"],
+                    )
+                }
+                // `busybox sh`: the applet is the program.
+                "busybox" | "toybox" => argv = argv[1..].to_vec(),
                 "nice" => argv = skip_options(&argv[1..], &["-n", "--adjustment"]),
                 "ionice" => argv = skip_options(&argv[1..], &["-c", "-n", "-p", "-P", "-u"]),
                 "timeout" => {
@@ -751,6 +762,10 @@ mod tests {
             "echo go && (git push origin main)",
             "echo $(git push origin main)",
             "sudo sh -c \"env X=1 xargs git push origin main\"",
+            "exec -a x git push origin main",
+            "stdbuf -o 0 git push origin main",
+            "stdbuf -oL -eL git push origin main",
+            "busybox git push origin main",
         ] {
             assert!(
                 has(line, &["git", "push", "origin", "main"])

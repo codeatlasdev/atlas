@@ -892,3 +892,21 @@ async fn codex_records_the_tokens_of_the_vendors_published_sample() {
         Some("0199a213-81c0-7800-8aa1-bbab2a035a53")
     );
 }
+
+// An engine that reads its stdin to the end before it starts (`opencode run` does, when stdin is not a terminal) must not wait
+// for ever through the helper: the child's stdin is a socket, and hostd closes its end of it.
+#[tokio::test]
+async fn an_isolated_engine_that_reads_its_stdin_to_the_end_gets_the_end() {
+    let rig = crate::crew::spawn::testing::rig();
+    rig.engine("codex", "cat > /dev/null\necho got-eof");
+    let exec = Exec::isolated(rig.client.clone(), crate::crew::spawn::testing::USER.into());
+    let cmd = super::launch::Cmd::new("codex", rig.work().to_str().unwrap());
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        super::launch::output(&exec, cmd, &TurnCancel::new(), "codex"),
+    )
+    .await
+    .expect("the engine waited for an EOF that never came")
+    .unwrap();
+    assert!(out.stdout.contains("got-eof"), "{}", out.stdout);
+}

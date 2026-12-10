@@ -406,3 +406,66 @@ fn only_a_tasks_creator_decides_its_origin() {
     auto.started_by = Some(Origin::Automatic);
     assert_eq!(auto.origin(), Origin::Automatic);
 }
+
+// M4 of the security review of #962: an agent started from inside a gated engine's call runs its own calls where neither the
+// gate nor the tripwire sees them, with the same sign-in. Starting one waits for a person, for every origin, only on the
+// engines that are gated; a crewmate on an engine that asks itself starts what it likes.
+#[test]
+fn starting_another_agent_from_a_gated_engine_is_held_for_every_origin() {
+    let t = dir();
+    let store = PolicyStore::new(t.path());
+    let verdict = |engine: &'static str, origin: Origin, line: &str| {
+        let input = json!({ "command": line });
+        let call = Call {
+            tool: "Bash",
+            input: &input,
+            work_dir: Some(t.path()),
+            no_auto: false,
+        };
+        let who = Who {
+            origin,
+            engine,
+            crewmate: "c1",
+            project: None,
+            task: None,
+        };
+        store.verdict(&who, &call).map(|h| (h.id, h.effect))
+    };
+    let held = |id: &str| Some((id.to_string(), Effect::Hold));
+    for origin in [
+        Origin::Owner,
+        Origin::Automatic,
+        Origin::Delegated,
+        Origin::Stranger,
+    ] {
+        for (line, id) in [
+            (
+                "codex exec --dangerously-bypass-approvals-and-sandbox 'do it'",
+                "default.nested-engine-codex",
+            ),
+            ("/usr/local/bin/codex exec x", "default.nested-engine-codex"),
+            ("opencode run --auto go", "default.nested-engine-opencode"),
+            ("env X=1 nohup claude -p hi", "default.nested-engine-claude"),
+            ("omp -p hi", "default.nested-engine-omp"),
+        ] {
+            assert_eq!(
+                verdict("codex", origin, line),
+                held(id),
+                "{origin:?} {line}"
+            );
+            assert_eq!(
+                verdict("opencode", origin, line),
+                held(id),
+                "{origin:?} {line}"
+            );
+        }
+        assert_eq!(verdict("codex", origin, "git status"), None, "{origin:?}");
+        assert_eq!(verdict("codex", origin, "echo codex"), None, "{origin:?}");
+        // An engine that asks itself is not held by it.
+        assert_eq!(
+            verdict("claude", origin, "codex exec x"),
+            None,
+            "{origin:?}"
+        );
+    }
+}

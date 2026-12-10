@@ -15,11 +15,32 @@ use super::command::Cmd;
 
 /// Shells: they read a program from stdin unless given a script or `-c`.
 const SHELLS: &[&str] = &[
-    "sh", "bash", "zsh", "dash", "ksh", "fish", "ash", "csh", "tcsh",
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "ksh",
+    "mksh",
+    "fish",
+    "ash",
+    "csh",
+    "tcsh",
+    "pwsh",
+    "powershell",
+    "nu",
+    "xonsh",
+    "elvish",
+];
+/// Programs that hand the agent a terminal or a shell of their own, or run what a prompt reads: they have no text to judge.
+const TERMINALS: &[&str] = &["tmux", "screen", "script", "expect"];
+/// Editors, pagers and debuggers that run a shell command from their own prompt (`:!`, `!`, `shell`).
+const ESCAPES: &[&str] = &[
+    "vi", "vim", "nvim", "ex", "ed", "emacs", "less", "more", "man", "gdb", "lldb",
 ];
 /// Language interpreters, by name without a version (`python3.12` is `python`).
 const INTERPRETERS: &[&str] = &[
     "python", "node", "nodejs", "ruby", "perl", "php", "lua", "deno", "irb", "ipython", "tclsh",
+    "tsx", "ts-node",
 ];
 /// Database and cache clients and the flags that give them their text on the command line.
 const CLIENTS: &[(&str, &[&str])] = &[
@@ -57,6 +78,26 @@ pub(crate) fn matches(cmd: &Cmd) -> bool {
     let name = program.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
     if SHELLS.contains(&program.as_str()) || SHELLS.contains(&name) {
         return shell(&args);
+    }
+    if TERMINALS.contains(&program.as_str()) || ESCAPES.contains(&program.as_str()) {
+        return true;
+    }
+    // `bun repl`, `bun -`: bun's REPL reads what it is typed.
+    if program == "bun" {
+        return args.first().is_some_and(|a| matches!(*a, "repl" | "-"));
+    }
+    // `socat - EXEC:sh`, `socat - SYSTEM:...`: a program on the other end of the pipe.
+    if program == "socat" {
+        return args.iter().any(|a| {
+            let up = a.to_ascii_uppercase();
+            up.starts_with("EXEC:") || up.starts_with("SYSTEM:")
+        });
+    }
+    // `make -f -` reads its makefile, whose recipes are commands, from stdin.
+    if program == "make" || program == "gmake" {
+        return args
+            .windows(2)
+            .any(|w| matches!(w[0], "-f" | "--file") && w[1] == "-");
     }
     if INTERPRETERS.contains(&name) {
         return interpreter(name, &args);
@@ -102,15 +143,24 @@ fn shell(args: &[&str]) -> bool {
             if opts.contains('s') {
                 return true;
             }
-            // `-o name` and `+o name` take a word.
-            if opts == "o" {
+            // `-o name` and `-O shopt` take a word.
+            if opts == "o" || opts == "O" {
                 i += 1;
             }
         } else if a.starts_with("--") {
             if a == "--command" {
                 return false;
             }
-        } else if !a.starts_with('+') {
+            // `--rcfile f`, `--init-file f`: the word after them is a file to read first, not the script.
+            if matches!(a, "--rcfile" | "--init-file") {
+                i += 1;
+            }
+        } else if a.starts_with('+') {
+            // `+o name`, `+O shopt`.
+            if matches!(a, "+o" | "+O") {
+                i += 1;
+            }
+        } else {
             // The first word that is not an option is the script.
             return false;
         }
@@ -154,6 +204,26 @@ fn interpreter(name: &str, args: &[&str]) -> bool {
     if args.iter().any(|a| inline.contains(a) || short_inline(a)) {
         return false;
     }
+    // The options that take the next word as their value (`python3 -W ignore`, `node -r mod`, `ruby -I lib`): the value is
+    // not the script.
+    let with_value: &[&str] = match name {
+        "python" => &["-W", "-X", "-Q", "--check-hash-based-pycs"],
+        "node" | "nodejs" | "tsx" | "ts-node" => &[
+            "-r",
+            "--require",
+            "--import",
+            "--loader",
+            "--experimental-loader",
+            "--conditions",
+            "-C",
+            "--input-type",
+            "--env-file",
+        ],
+        "ruby" => &["-I", "-r", "-C", "-x", "-E", "--encoding"],
+        "perl" => &["-I", "-M", "-m", "-C", "-x"],
+        "php" => &["-c", "-d", "-z"],
+        _ => &[],
+    };
     // Any word that is not an option is the script (or a `-` that says stdin).
     let mut i = 0;
     while i < args.len() {
@@ -161,7 +231,9 @@ fn interpreter(name: &str, args: &[&str]) -> bool {
         if a == "-" {
             return true;
         }
-        if !a.starts_with('-') {
+        if with_value.contains(&a) {
+            i += 1;
+        } else if !a.starts_with('-') {
             return false;
         }
         i += 1;
@@ -246,6 +318,37 @@ mod tests {
             "ssh host",
             "ssh -p 2222 -i key user@host",
             "ssh -t host",
+            // M3 of the review of #962: options with a value, other shells and interpreters, terminals and prompts that run a shell.
+            "python3 -W ignore",
+            "python3 -X dev -i",
+            "node -r ts-node/register",
+            "node --require dotenv/config",
+            "ruby -I lib",
+            "bash +o posix",
+            "bash -O extglob",
+            "bash --rcfile ~/.bashrc",
+            "mksh",
+            "pwsh",
+            "nu",
+            "xonsh",
+            "tsx",
+            "ts-node",
+            "bun repl",
+            "tmux",
+            "tmux new -s x",
+            "screen",
+            "script -q /dev/null",
+            "expect",
+            "vi notes.txt",
+            "vim",
+            "ed file",
+            "less log.txt",
+            "man ls",
+            "gdb ./a.out",
+            "lldb",
+            "socat - EXEC:sh",
+            "socat TCP:host:1 SYSTEM:id",
+            "make -f -",
         ] {
             assert!(matches(&cmd(line)), "{line}");
         }
@@ -290,6 +393,13 @@ mod tests {
             "make test",
             "cargo test",
             "bun run test",
+            "python3 -W ignore script.py",
+            "node -r dotenv/config app.js",
+            "ruby -I lib script.rb",
+            "bash --rcfile rc deploy.sh",
+            "socat TCP-LISTEN:80 TCP:host:80",
+            "make -f Makefile",
+            "bun repl.ts",
         ] {
             assert!(!matches(&cmd(line)), "{line}");
         }

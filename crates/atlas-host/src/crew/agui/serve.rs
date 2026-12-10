@@ -45,6 +45,22 @@ const KEEP_ALIVE: Duration = Duration::from_secs(15);
 /// that stops reading holds no slot for ever.
 const LIVE_CHECK: Duration = Duration::from_secs(1);
 const WRITE_DEADLINE: Duration = Duration::from_secs(30);
+
+/// Test-only: the limits of a stream a test wants short, for the hostd of that test (`test_scope`): how long a write
+/// may take, how long a stream may live, and the send buffer of the listener's connections (small, so a client that
+/// stops reading blocks a write at once).
+#[cfg(test)]
+pub(crate) static TEST_LIMITS: crate::crew::test_scope::PerRuntime<(Duration, Duration, usize)> =
+    crate::crew::test_scope::PerRuntime::new();
+
+/// How long a write may take, and how long a stream may live: the production values unless a test says otherwise.
+fn limits() -> (Duration, Duration) {
+    #[cfg(test)]
+    if let Some((write, lifetime, _)) = TEST_LIMITS.get() {
+        return (write, lifetime);
+    }
+    (WRITE_DEADLINE, crate::crew::engine::turn_timeout())
+}
 /// Authenticated connections served at once, all tokens together (the per-token cap of 4 is below this).
 const MAX_STREAMS_TOTAL: usize = 48;
 /// Connections that have not said who they are: at most this many, and the oldest is let go for a newer one, so callers
@@ -233,7 +249,7 @@ impl Agui {
         *self.stop.lock() = Some(tx);
         // Bound before this returns: a caller that reads the status right after sees where it is.
         let addr = format!("{}:{}", c.bind, c.port);
-        let bound = std::net::TcpListener::bind(&addr).and_then(|l| {
+        let bound = bind(&addr).and_then(|l| {
             l.set_nonblocking(true)?;
             Ok(l)
         });
@@ -340,6 +356,25 @@ impl Agui {
             );
         }
     }
+}
+
+/// The listening socket. A test that shortens the limits also shrinks the send buffer the connections inherit.
+fn bind(addr: &str) -> std::io::Result<std::net::TcpListener> {
+    #[cfg(test)]
+    if let Some((_, _, send)) = TEST_LIMITS.get() {
+        let a: std::net::SocketAddr = addr
+            .parse()
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+        let sock = if a.is_ipv4() {
+            tokio::net::TcpSocket::new_v4()?
+        } else {
+            tokio::net::TcpSocket::new_v6()?
+        };
+        sock.set_send_buffer_size(send as u32)?;
+        sock.bind(a)?;
+        return sock.listen(1024)?.into_std();
+    }
+    std::net::TcpListener::bind(addr)
 }
 
 /// A connection among the unauthenticated: it leaves them when it authenticates or ends.
@@ -1142,6 +1177,7 @@ async fn stream_task(
     last_event: Option<u64>,
 ) {
     let hub = ctx.hub;
+    let (write, lifetime) = limits();
     // Subscribed before the stored events are read: nothing falls between the two.
     let mut rx = hub.crew.runs.subscribe();
     let stored: Vec<(u64, Value)> = hub
@@ -1212,12 +1248,12 @@ async fn stream_task(
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\nConnection: close\r\n{}\r\n",
         ctx.cors
     );
-    if !put(&mut sock, head.as_bytes()).await {
+    if !put(&mut sock, head.as_bytes(), write).await {
         return;
     }
     let mut ended = false;
     for (seq, e) in &out {
-        if !live(ctx) || !put(&mut sock, frame(*seq, e).as_bytes()).await {
+        if !live(ctx) || !put(&mut sock, frame(*seq, e).as_bytes(), write).await {
             return;
         }
         ended = terminal(e);
@@ -1233,7 +1269,7 @@ async fn stream_task(
     let mut check = tokio::time::interval(LIVE_CHECK);
     check.tick().await;
     // A stream does not outlive the longest turn a task may take.
-    let ends = tokio::time::sleep(crate::crew::engine::turn_timeout());
+    let ends = tokio::time::sleep(lifetime);
     tokio::pin!(ends);
     let dropped = |reason: &str| {
         hub.crew.audit.record(
@@ -1269,7 +1305,7 @@ async fn stream_task(
                         dropped("token");
                         return;
                     }
-                    if !put(&mut sock, frame(fed.seq, e).as_bytes()).await {
+                    if !put(&mut sock, frame(fed.seq, e).as_bytes(), write).await {
                         dropped("write");
                         return;
                     }
@@ -1286,7 +1322,7 @@ async fn stream_task(
                 }
             }
             _ = keep_alive.tick() => {
-                if !put(&mut sock, b": keep-alive\n\n").await {
+                if !put(&mut sock, b": keep-alive\n\n", write).await {
                     dropped("write");
                     return;
                 }
@@ -1304,10 +1340,10 @@ fn live(ctx: &Ctx<'_>) -> bool {
     ctx.agui.tokens.live(&ctx.token.id, crate::crew::now_s())
 }
 
-/// A write that gives up: a client that stops reading holds nothing for longer than [`WRITE_DEADLINE`].
-async fn put(sock: &mut TcpStream, bytes: &[u8]) -> bool {
+/// A write that gives up: a client that stops reading holds nothing for longer than `deadline`.
+async fn put(sock: &mut TcpStream, bytes: &[u8], deadline: Duration) -> bool {
     matches!(
-        tokio::time::timeout(WRITE_DEADLINE, sock.write_all(bytes)).await,
+        tokio::time::timeout(deadline, sock.write_all(bytes)).await,
         Ok(Ok(()))
     )
 }

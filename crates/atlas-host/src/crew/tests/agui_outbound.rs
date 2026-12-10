@@ -1229,3 +1229,130 @@ async fn an_approval_interrupt_with_its_own_options_is_still_the_owners() {
     assert!(r.body.contains("approves"), "{}", r.body);
     rig.finish().await;
 }
+
+/// A paused crewmate with a task that stays running, and the body that watches it: a stream that stays open.
+async fn held_watch(rig: &Rig) -> (crate::crew::store::Task, Value) {
+    rig.client
+        .call("crewmate_pause", json!({"id": rig.id}))
+        .await
+        .unwrap();
+    let mut task = crate::crew::store::Task::new("test", "held");
+    task.state = crate::crew::store::TaskState::Running;
+    rig.hub.crew.store.append_task(&rig.id, &task).unwrap();
+    let watch = json!({"threadId": "t", "runId": "r", "messages": [], "forwardedProps": {"dev.atlas": {"attach": task.id}}});
+    (task, watch)
+}
+
+async fn dropped(rig: &Rig, why: &str, within: Duration) -> bool {
+    let until = std::time::Instant::now() + within;
+    while std::time::Instant::now() < until {
+        let audit = rig
+            .client
+            .call(
+                "crewmate_audit",
+                json!({"id": rig.id, "kind": "agui_stream_dropped", "limit": 10}),
+            )
+            .await
+            .unwrap();
+        if audit["entries"]
+            .as_array()
+            .is_some_and(|e| e.iter().any(|x| x["reason"] == why))
+        {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
+
+// A client that stops reading holds a stream for no longer than a write may take: the write gives up, the stream is
+// dropped and audited, and the place is free. (The limits are 200 ms here, 30 s in production, and the connection's send
+// buffer is small so the write blocks at once.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_stops_reading_is_dropped_when_a_write_takes_too_long() {
+    use crate::crew::agui::serve::TEST_LIMITS;
+    TEST_LIMITS.set(Some((
+        Duration::from_millis(200),
+        Duration::from_secs(3600),
+        4096,
+    )));
+    let rig = Rig::new().await;
+    let (_, act) = rig.token(&["act"], &[&rig.id], true).await;
+    let (task, watch) = held_watch(&rig).await;
+    let sock = tokio::net::TcpSocket::new_v4().unwrap();
+    sock.set_recv_buffer_size(1024).unwrap();
+    let mut s = sock.connect(rig.addr.parse().unwrap()).await.unwrap();
+    let body = watch.to_string();
+    let req = format!(
+        "POST {} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {act}\r\nContent-Length: {}\r\n\r\n{body}",
+        rig.path(),
+        body.len()
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    // The stream is open; the client reads nothing from here on, and the task does a great deal.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    for i in 0..4000 {
+        rig.hub.crew.runs.emit(
+            &rig.hub,
+            &rig.id,
+            &task.id,
+            crate::crew::run_events::RunEvent::ToolStarted {
+                call_id: format!("c{i}"),
+                tool: "Bash".into(),
+                summary: Some("cargo test -p atlas-host".into()),
+            },
+        );
+        // At the pace the stream can follow: it is the write that must block, not the feed that must lag.
+        if i % 10 == 0 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    }
+    let ok = dropped(&rig, "write", Duration::from_secs(5)).await;
+    let all = rig
+        .client
+        .call("crewmate_audit", json!({"id": rig.id, "limit": 20}))
+        .await
+        .unwrap();
+    assert!(ok, "a client that stopped reading kept its stream: {all}");
+    TEST_LIMITS.set(None);
+    drop(s);
+    rig.finish().await;
+}
+
+// A stream does not outlive the longest turn a task may take: it is closed and audited, whatever the client does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_ends_at_the_longest_turn() {
+    use crate::crew::agui::serve::TEST_LIMITS;
+    TEST_LIMITS.set(Some((
+        Duration::from_secs(30),
+        Duration::from_millis(300),
+        64 * 1024,
+    )));
+    let rig = Rig::new().await;
+    let (_, act) = rig.token(&["act"], &[&rig.id], true).await;
+    let (_, watch) = held_watch(&rig).await;
+    let mut s = TcpStream::connect(&rig.addr).await.unwrap();
+    let body = watch.to_string();
+    let req = format!(
+        "POST {} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {act}\r\nContent-Length: {}\r\n\r\n{body}",
+        rig.path(),
+        body.len()
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut all = vec![];
+    let mut b = [0u8; 1024];
+    let closed = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            match s.read(&mut b).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => all.extend_from_slice(&b[..n]),
+            }
+        }
+    })
+    .await;
+    assert!(closed.is_ok(), "the stream outlived the longest turn");
+    assert!(String::from_utf8_lossy(&all).contains("200 OK"));
+    assert!(dropped(&rig, "lifetime", Duration::from_secs(2)).await);
+    TEST_LIMITS.set(None);
+    rig.finish().await;
+}

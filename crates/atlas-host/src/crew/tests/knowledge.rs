@@ -1443,6 +1443,35 @@ async fn the_spawn_helper_is_asked_to_end_the_processes_of_an_isolated_crewmate(
     client.call("shutdown", json!({})).await.ok();
 }
 
+// Cancelling a task of a marked crewmate records its end inside the task log's lock; clearing the mark reads that log.
+// It must not do it there (the lock is not reentrant): a cancel answers, and the mark goes once the helper has reaped.
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_a_task_of_a_marked_crewmate_answers_and_clears_the_mark() {
+    let r = Rig::new().await;
+    let a = r.crewmate("Alice", None).await;
+    crate::crew::knowledge::taint::set_test_reap(Some(true));
+    r.hub.crew.knowledge.mark(&a, &Taint::no_auto("github"), 1);
+    // A paused crew keeps a queued task queued: the runner has it, and a cancel takes it out.
+    r.client.call("crew_pause", json!({})).await.unwrap();
+    let mut t = Task::new("trigger", "a stranger's");
+    t.no_auto = true;
+    t.run.taint = Some(Taint::no_auto("github"));
+    let task = r.queue(&a, t);
+    let cancelled = tokio::time::timeout(
+        Duration::from_secs(20),
+        r.client
+            .call("crewmate_cancel", json!({"id": a, "task": task})),
+    )
+    .await
+    .expect("the cancel hung")
+    .unwrap();
+    let _ = cancelled;
+    assert!(
+        r.hub.crew.knowledge.mark_of(&a).is_none(),
+        "nothing live is tainted, the helper reaped: the mark goes"
+    );
+}
+
 // F2: pending records are the writer's to count. 20 per scope per crewmate, other writers' do not block it, and
 // a pending record does not take a place from the 200 the owner reads.
 #[tokio::test(flavor = "multi_thread")]

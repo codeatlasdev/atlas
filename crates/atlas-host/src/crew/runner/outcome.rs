@@ -177,11 +177,10 @@ pub(super) fn audit_task(hub: &Hub, crewmate_id: &str, kind: &str, task: &Task) 
         _ => f["prompt"] = serde_json::json!(task.prompt),
     }
     hub.crew.audit.record(Some(crewmate_id), kind, f);
-    // A task a stranger's text led to marks its crewmate's writes; the mark goes once its processes are ended.
-    match kind {
-        "task_started" => crate::crew::knowledge::taint::task_started(hub, crewmate_id, task),
-        "task_finished" => crate::crew::knowledge::taint::task_ended(hub, crewmate_id, &task.id),
-        _ => {}
+    // A task a stranger's text led to marks its crewmate's writes. The end is not handled here: this is called inside the
+    // task log's lock on a cancel (`runner::cancel_with`), and clearing the mark reads that log (`taint::task_ended`).
+    if kind == "task_started" {
+        crate::crew::knowledge::taint::task_started(hub, crewmate_id, task);
     }
     // The memory a task changes is traced to it: compared with what hostd last saw, at its start and its end.
     match kind {
@@ -269,6 +268,7 @@ pub(super) fn finish_task(
         task.outcome = None;
     }
     audit_task(hub, &crewmate.id, "task_finished", task);
+    crate::crew::knowledge::taint::task_ended(hub, &crewmate.id, &task.id);
     // The result is announced even when it cannot be stored: the clients and Telegram still hear it,
     // and `persist` logged why the log lacks it.
     let _ = persist(hub, &crewmate.id, task);
@@ -325,6 +325,7 @@ pub(super) fn persist_running(hub: &Hub, crewmate_id: &str, task: &mut Task) -> 
         task.error = Some(msg.clone());
         task.finished_at = Some(now_s());
         audit_task(hub, crewmate_id, "task_finished", task);
+        crate::crew::knowledge::taint::task_ended(hub, crewmate_id, &task.id);
     } else {
         audit_task(hub, crewmate_id, "task_started", task);
     }

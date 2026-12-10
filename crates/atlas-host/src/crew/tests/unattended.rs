@@ -320,30 +320,18 @@ async fn an_engine_that_can_ask_runs_automatic_tasks_without_the_opt_in() {
     r.finish().await;
 }
 
-// R16 (#713): opencode has hostd's gate in front of it and the agent cannot take the gate away (its plugin decides last and a
-// repository's own are not loaded), so automatic, delegated and stranger tasks run with no opt-in and no card, and the crewmate
-// carries no "unattended" warning (every call of it is decided).
+// R16 (#713), H2 of the review of #962: opencode's plugin runs in the agent's own process and loads next to a plugin the agent
+// could plant in its own config, so it is out of the agent's reach only where hostd owns that config (an isolated crewmate:
+// `tests/codex_home.rs`). A crewmate that is not isolated keeps meeting the A3 card for tasks that are not the owner's.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_engine_behind_an_unremovable_gate_runs_automatic_and_delegated_tasks_without_the_opt_in()
- {
+async fn opencode_that_is_not_isolated_keeps_meeting_the_opt_in_for_tasks_that_are_not_the_owners()
+{
     let r = Rig::new().await;
     let id = r.crewmate("opencode").await;
     let task = r.schedule(&id).await;
-    wait_task_state(&r.client, &id, &task, "done", atlas_core::scaling::HANG).await;
-    assert!(r.ran());
-    let delegated = r.start(&id, Origin::Delegated).await;
-    wait_task_state(
-        &r.client,
-        &id,
-        &delegated,
-        "done",
-        atlas_core::scaling::HANG,
-    )
-    .await;
-    assert!(r.audit(&id, "unattended_engine").await.is_empty());
-    assert!(r.audit(&id, "unattended_engine_refused").await.is_empty());
-    r.allow(true).await.unwrap();
-    assert!(r.listed(&id).await.get("unattended_engine").is_none());
+    let parked = r.parked(&id, &task).await;
+    assert_eq!(parked["action"]["engine"], "opencode", "{parked}");
+    assert!(!r.ran());
     r.finish().await;
 }
 

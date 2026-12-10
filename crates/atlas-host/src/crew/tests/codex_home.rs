@@ -180,3 +180,58 @@ async fn a_codex_home_the_helper_cannot_make_is_named_by_the_list_and_info_and_h
     assert!(crate::crew::approval::unattended_ok(&hub, &cm));
     client.call("shutdown", json!({})).await.ok();
 }
+
+// The Info finding of the security review of #962: the crewmate list is a read, so it never writes. A home that went missing
+// after hostd started is reported by the list and made by the admission of the next unattended task, not by the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_crewmate_list_reports_an_unsealed_home_and_never_makes_it() {
+    let r = rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon_with(&dir, Some(r.setup())).await;
+    let id = create(&client, "codex").await;
+    let hub = hub_of(&dir).await;
+    let home = home_of(&r, &id);
+    std::fs::remove_dir_all(&home).unwrap();
+    // The helper's directory is gone and hostd cannot make it (the layout's owner is the root helper): a list says so.
+    for _ in 0..3 {
+        assert_eq!(listed(&client, &id).await["engine_unsealed"], json!(true));
+    }
+    assert!(!home.exists(), "a list made the home");
+    let cm = hub.crew.store.load_crewmate(&id).unwrap();
+    assert!(!crate::crew::approval::unattended_ok_unrendered(&hub, &cm));
+    assert!(
+        !home.exists(),
+        "the read-only admission check made the home"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// H2 of the security review of #962: an isolated opencode crewmate runs in a config directory hostd made (so an unattended task
+// needs no opt-in there), one that is not isolated is not sealed and is not named by the list as missing one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_isolated_opencode_crewmate_gets_its_config_directory_and_runs_unattended_tasks_without_the_opt_in()
+ {
+    let r = rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon_with(&dir, Some(r.setup())).await;
+    let id = create(&client, "opencode").await;
+    let hub = hub_of(&dir).await;
+    let cm = hub.crew.store.load_crewmate(&id).unwrap();
+    let config = home_of(&r, &id).parent().unwrap().join("opencode-config");
+    assert!(
+        config.join("opencode/opencode.json").is_file(),
+        "hostd made the config at creation"
+    );
+    assert!(listed(&client, &id).await.get("engine_unsealed").is_none());
+    assert!(crate::crew::approval::unattended_ok_unrendered(&hub, &cm));
+    // Planted by the agent (here the one user stands for both): a directory the crewmate could write in is not a seal.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o775)).unwrap();
+    }
+    assert!(!crate::crew::approval::unattended_ok_unrendered(&hub, &cm));
+    assert_eq!(listed(&client, &id).await["engine_unsealed"], json!(true));
+    client.call("shutdown", json!({})).await.ok();
+}

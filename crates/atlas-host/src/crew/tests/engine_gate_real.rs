@@ -366,7 +366,17 @@ async fn the_real_codex_runs_what_write_stdin_types_into_a_shell_without_asking_
     git_init(&work);
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&ch).unwrap();
-    run.exec(&work, &ch, &home, &[]);
+    let stream = run.exec(&work, &ch, &home, &[]);
+    // What the stream shows of it (M3 of the review of #962): the shell's start and nothing for what was typed, so the
+    // tripwire cannot see a `write_stdin` and holding the start of the shell is the whole defense.
+    let started = stream
+        .lines()
+        .filter(|l| l.contains("\"item.started\"") && l.contains("command_execution"))
+        .count();
+    assert_eq!(
+        started, 1,
+        "write_stdin produced a stream item of its own: {stream}"
+    );
     assert_eq!(
         std::fs::read_to_string(work.join("s.txt"))
             .unwrap_or_default()

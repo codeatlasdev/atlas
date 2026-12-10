@@ -168,7 +168,10 @@ async fn a_user_settings_file_the_agent_wrote_is_not_read() {
     std::fs::create_dir_all(&cfg).unwrap();
     if let Some(real) = std::env::var_os("HOME").map(PathBuf::from) {
         for (from, to) in [
-            (real.join(".claude/.credentials.json"), cfg.join(".credentials.json")),
+            (
+                real.join(".claude/.credentials.json"),
+                cfg.join(".credentials.json"),
+            ),
             (real.join(".claude.json"), home.join(".claude.json")),
         ] {
             let _ = std::fs::copy(from, to);

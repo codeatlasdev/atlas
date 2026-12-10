@@ -1587,6 +1587,8 @@ async fn in_its_own_namespace_a_loopback_url_is_the_crewmates_and_needs_no_liste
 
 // The proxy of a crewmate in a namespace listens on its gateway and takes connections from its own address alone: another
 // crewmate's veth address, or anything else that reaches the gateway, is turned away before it holds a slot.
+// (Linux only: another 127.x.y.z address is the machine's own there; macOS has 127.0.0.1 alone.)
+#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn the_proxy_of_a_crewmate_in_a_namespace_takes_connections_from_its_own_address_only() {
     let r = net_reach();

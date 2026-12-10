@@ -182,10 +182,35 @@ impl Chain {
             return;
         }
         let parsed: Option<Value> = serde_json::from_str(text).ok();
-        let Some(v) = parsed.as_ref().filter(|v| v["seq"].as_u64().is_some()) else {
+        // Only an unparseable fragment can be a crash's torn write. A whole object with no `seq` is a line nobody
+        // numbered: the phone log's lines from before the chain (they come first, and the first marker seals them as
+        // `seq` 0), or, anywhere after a numbered line, a line somebody put there: a break.
+        let Some(v) = parsed.as_ref().filter(|v| v.is_object()) else {
             self.bad += 1;
             return;
         };
+        if v["seq"].as_u64().is_none() {
+            if self.first_seq.is_some() {
+                let at = self.last.as_ref().map_or(0, |l| l.seq);
+                self.brk(Break {
+                    seq: at,
+                    successor: None,
+                    reason: "unnumbered".into(),
+                    missing: vec![],
+                });
+                self.bad = 0;
+                return;
+            }
+            let hash = hash_line(text);
+            if self.last.is_none() {
+                self.complete = true;
+            }
+            self.lines += 1;
+            self.bad = 0;
+            self.segment(0, false, v, line_digest(text));
+            self.last = Some(Last { seq: 0, hash });
+            return;
+        }
         let seq = v["seq"].as_u64().unwrap_or(0);
         let prev = v["prev_hash"].as_str().filter(|p| is_hash(p));
         let hash = if elided {
@@ -220,9 +245,10 @@ impl Chain {
                         reason: "inserted".into(),
                         missing: vec![],
                     });
-                } else if seq > last.seq + 1 {
-                    let missing: Vec<u64> =
-                        (last.seq + 1..seq).take(MAX_MISSING as usize).collect();
+                } else if seq > last.seq.saturating_add(1) {
+                    let missing: Vec<u64> = (last.seq.saturating_add(1)..seq)
+                        .take(MAX_MISSING as usize)
+                        .collect();
                     self.brk(Break {
                         seq: last.seq,
                         successor: Some(seq),
@@ -291,17 +317,27 @@ impl Chain {
             sealed["lines"].as_u64(),
         );
         let digest = sealed["sha256"].as_str().unwrap_or("");
+        let first_segment = self.segs.len() == 1;
         let ok = match self.segs.last_mut() {
             Some(s) if !s.chained => {
-                let covered: Vec<&[u8; 32]> = s
-                    .digests
-                    .iter()
-                    .filter(|(q, _)| from.is_some_and(|f| *q >= f) && to.is_some_and(|t| *q <= t))
-                    .map(|(_, d)| d)
-                    .collect();
-                let ok = to == Some(s.to)
-                    && lines == Some(covered.len() as u64)
-                    && seal_digest(covered) == digest;
+                let from_v = from.unwrap_or(u64::MAX);
+                // A seal that starts after the segment does not cover its start. One that starts before it is only
+                // possible when the log's oldest lines aged out (the first segment kept): its digest cannot be checked.
+                let ok = if from_v > s.from || (from_v < s.from && !first_segment) {
+                    false
+                } else if from_v < s.from {
+                    to == Some(s.to)
+                } else {
+                    let covered: Vec<&[u8; 32]> = s
+                        .digests
+                        .iter()
+                        .filter(|(q, _)| to.is_some_and(|t| *q <= t))
+                        .map(|(_, d)| d)
+                        .collect();
+                    to == Some(s.to)
+                        && lines == Some(covered.len() as u64)
+                        && seal_digest(covered) == digest
+                };
                 if ok {
                     s.sealed_by = Some(marker_seq);
                 }
@@ -397,6 +433,8 @@ pub enum PinStatus {
     AgedOut,
     /// The server has no such log (a crewmate deleted, or never there).
     NoLog,
+    /// The lines between the pin and the head are more than a proof carries: nothing can be checked here.
+    TooLong,
 }
 
 /// Decide a pin from what the server holds for the log: the first and the last seq it keeps and the hash of the line at
@@ -419,6 +457,53 @@ pub fn pin_status(
     match hash_at {
         Some(h) if h == pin.hash => PinStatus::Ok,
         _ => PinStatus::Changed,
+    }
+}
+
+/// The most lines a consistency proof carries, and the most bytes of them.
+pub const PROOF_MAX_LINES: usize = 400;
+pub const PROOF_MAX_BYTES: usize = 256 * 1024;
+
+/// What a client decides from a proof it was given, **without trusting the server's verdict**: `lines` are the raw
+/// lines of the log from the pinned `seq` to the head, in order. The pinned line must be there with the pinned hash,
+/// every next line must be the next `seq` and name the hash of the one before it (a line an older hostd wrote has no
+/// `prev_hash` and is taken as numbered), and the last must be `head`. `truncated` (the server had more than a proof
+/// carries) is [`PinStatus::TooLong`], never `Ok`.
+pub fn check_proof(pin: &Pin, lines: &[String], truncated: bool, head: &Head) -> PinStatus {
+    if truncated {
+        return PinStatus::TooLong;
+    }
+    let seq_of = |l: &str| {
+        serde_json::from_str::<Value>(l)
+            .ok()
+            .and_then(|v| v["seq"].as_u64())
+    };
+    let Some(first) = lines.first() else {
+        return if head.seq == pin.seq && head.hash == pin.hash {
+            PinStatus::Ok
+        } else {
+            PinStatus::Changed
+        };
+    };
+    if seq_of(first) != Some(pin.seq) || hash_line(first) != pin.hash {
+        return PinStatus::Changed;
+    }
+    let (mut prev_seq, mut prev_hash) = (pin.seq, pin.hash.clone());
+    for l in &lines[1..] {
+        let v: Option<Value> = serde_json::from_str(l).ok();
+        let Some(v) = v.filter(|v| v["seq"].as_u64() == prev_seq.checked_add(1)) else {
+            return PinStatus::Changed;
+        };
+        if v["prev_hash"].as_str().is_some_and(|p| p != prev_hash) {
+            return PinStatus::Changed;
+        }
+        prev_seq += 1;
+        prev_hash = hash_line(l);
+    }
+    if prev_seq == head.seq && prev_hash == head.hash {
+        PinStatus::Ok
+    } else {
+        PinStatus::Changed
     }
 }
 
@@ -882,5 +967,113 @@ mod tests {
             PinStatus::AgedOut
         );
         assert_eq!(pin_status(&pin, None, None, None), PinStatus::NoLog);
+    }
+
+    // L2: a whole object with no `seq` is not a crash's fragment.
+    #[test]
+    fn a_whole_object_without_seq_after_numbered_lines_is_a_break_not_a_torn_write() {
+        let mut l = chain(6);
+        l.insert(3, r#"{"ts":9,"kind":"injected"}"#.into());
+        let r = run(&l);
+        assert_eq!(r.status, Status::Broken, "{r:?}");
+        assert_eq!(r.breaks[0].reason, "unnumbered");
+        assert_eq!(r.torn, 0);
+    }
+
+    // The phone log's lines from before the chain have no `seq`: the first marker seals them as seq 0.
+    #[test]
+    fn lines_with_no_seq_before_the_first_numbered_line_are_a_legacy_segment_a_marker_seals() {
+        let old: Vec<String> = (0..3)
+            .map(|i| format!(r#"{{"ts":{i},"cmd":"pair"}}"#))
+            .collect();
+        let digests: Vec<[u8; 32]> = old.iter().map(|x| line_digest(x)).collect();
+        let sealed = serde_json::json!({"from_seq": 0, "to_seq": 0, "lines": 3, "sha256": seal_digest(&digests)});
+        let marker = format!(
+            r#"{{"ts":5,"kind":"audit_chain_started","sealed":{sealed},"seq":1,"prev_hash":"{}"}}"#,
+            hash_line(&old[2])
+        );
+        let mut l = old.clone();
+        l.push(marker);
+        let r = run(&l);
+        assert_eq!(r.status, Status::Ok, "{r:?}");
+        assert!(r.complete_from_start);
+        // Edit a legacy line: the seal no longer matches.
+        l[1] = l[1].replace("pair", "unpair");
+        assert_eq!(run(&l).status, Status::Broken);
+        // Unsealed they are partial.
+        assert_eq!(run(&old).status, Status::Partial);
+    }
+
+    // L5: a seal that covers only the end of an unchained run is not a full seal.
+    #[test]
+    fn a_seal_that_starts_after_its_segment_does_is_a_mismatch() {
+        let mut l = chain(3);
+        let old: Vec<String> = (4..=7)
+            .map(|i| format!(r#"{{"ts":{i},"kind":"k","seq":{i}}}"#))
+            .collect();
+        let covered: Vec<[u8; 32]> = old[2..].iter().map(|x| line_digest(x)).collect();
+        let sealed = serde_json::json!({"from_seq": 6, "to_seq": 7, "lines": 2, "sha256": seal_digest(&covered)});
+        let prev = hash_line(&old[3]);
+        l.extend(old);
+        l.push(format!(
+            r#"{{"ts":8,"kind":"audit_chain_resumed","sealed":{sealed},"seq":8,"prev_hash":"{prev}"}}"#
+        ));
+        let r = run(&l);
+        assert_eq!(r.status, Status::Broken, "{r:?}");
+        assert!(r.breaks.iter().any(|b| b.reason == "sealed_mismatch"));
+    }
+
+    // M2: the client decides from the lines, not from the server's word.
+    #[test]
+    fn a_proof_links_the_pinned_line_to_the_head_and_a_rewrite_that_re_chains_does_not() {
+        let l = chain(12);
+        let pin = Pin {
+            log: "crew".into(),
+            seq: 5,
+            hash: hash_line(&l[4]),
+        };
+        let head = Head {
+            seq: 12,
+            hash: hash_line(&l[11]),
+        };
+        let proof: Vec<String> = l[4..].to_vec();
+        assert_eq!(check_proof(&pin, &proof, false, &head), PinStatus::Ok);
+        assert_eq!(check_proof(&pin, &proof, true, &head), PinStatus::TooLong);
+        // The log re-chained from line 3 with one field changed: every link is valid, the pinned line is not.
+        let mut prev = hash_line(&l[1]);
+        let mut forged: Vec<String> = vec![];
+        for (i, line) in l[2..].iter().enumerate() {
+            let mut e: Value = serde_json::from_str(line).unwrap();
+            if i == 0 {
+                e["kind"] = "x".into();
+            }
+            e["prev_hash"] = prev.clone().into();
+            let t = e.to_string();
+            prev = hash_line(&t);
+            forged.push(t);
+        }
+        let fhead = Head {
+            seq: 12,
+            hash: prev,
+        };
+        assert_eq!(
+            check_proof(&pin, &forged[2..], false, &fhead),
+            PinStatus::Changed
+        );
+        // A proof that skips a line, or ends elsewhere than the signed head, is not a proof.
+        let mut gap = proof.clone();
+        gap.remove(2);
+        assert_eq!(check_proof(&pin, &gap, false, &head), PinStatus::Changed);
+        assert_eq!(
+            check_proof(&pin, &proof[..4], false, &head),
+            PinStatus::Changed
+        );
+        // Nothing to prove when the log did not move.
+        let same = Head {
+            seq: 5,
+            hash: pin.hash.clone(),
+        };
+        assert_eq!(check_proof(&pin, &[], false, &same), PinStatus::Ok);
+        assert_eq!(check_proof(&pin, &[], false, &head), PinStatus::Changed);
     }
 }

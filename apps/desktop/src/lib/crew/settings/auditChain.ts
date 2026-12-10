@@ -396,10 +396,28 @@ export function loadAccepted(host: string): AcceptedHistory[] {
 }
 
 /**
- * The person accepted `changes`: forget the failed pins (the next sync pins the current heads) and keep what was
- * accepted. The server records the same in its own log (`crew_audit_accept`), which is the caller's to do.
+ * The person confirmed `changes`: the server records who accepted them (`crew_audit_accept`; a server that cannot is
+ * not accepted and the pins stay), then this computer forgets the failed pins (the next sync pins the current heads)
+ * and keeps what it accepted.
  */
-export function acceptAuditChain(key: string, changes: ChainChange[]): void {
+export async function acceptAuditChain(
+	key: string,
+	changes: ChainChange[],
+	call: (cmd: string, args: Record<string, unknown>) => Promise<unknown>,
+): Promise<void> {
+	await Promise.all(
+		changes
+			.filter((c) => c.status !== "key_changed" && c.head)
+			.map((c) =>
+				call("crew_audit_accept", {
+					log: c.log,
+					seq: c.seq,
+					hash: c.hash,
+					new_seq: c.head?.seq,
+					new_hash: c.head?.hash,
+				}),
+			),
+	);
 	const logs = changes.map((c) => c.log);
 	savePins(localStorage, key, acceptHistory(loadPins(localStorage, key), logs));
 	if (changes.some((c) => c.status === "key_changed")) localStorage.removeItem(KEY_ID(key));

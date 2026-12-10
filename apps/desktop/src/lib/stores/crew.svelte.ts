@@ -703,23 +703,10 @@ class CrewStore {
 	async acceptAuditHistory(key: string): Promise<void> {
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (idx < 0) return;
-		const changes = this.servers[idx].auditChanges ?? [];
-		await Promise.all(
-			changes
-				.filter((c) => c.status !== "key_changed" && c.head)
-				.map((c) =>
-					hostCall("crew_audit_accept", {
-						...hostArgs(key),
-						log: c.log,
-						seq: c.seq,
-						hash: c.hash,
-						new_seq: c.head?.seq,
-						new_hash: c.head?.hash,
-					}),
-				),
-		);
 		const { acceptAuditChain } = await import("#lib/crew/settings/auditChain.ts");
-		acceptAuditChain(key, changes);
+		await acceptAuditChain(key, this.servers[idx].auditChanges ?? [], (cmd, args) =>
+			hostCall(cmd, { ...hostArgs(key), ...args }),
+		);
 		this.servers[idx] = { ...this.servers[idx], auditChanges: [] };
 		await this.checkAuditChain(key, true);
 	}

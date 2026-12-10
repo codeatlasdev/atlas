@@ -792,6 +792,10 @@ pub const NAT_TABLE: &str = "atlas_crew_nat";
 pub const FORWARD_SYSCTL_FILE: &str = "/etc/sysctl.d/62-atlas-crew-forward.conf";
 /// Host side of a crewmate's veth: `vh-` and the 12 hex digits of its user, 15 characters, the most Linux allows.
 pub const HOST_IF_PREFIX: &str = "vh-";
+/// The connection mark the crewmates' forward chains put on every flow they accept (`ct mark set`). Docker's `DOCKER-USER` accepts
+/// exactly this mark on a crewmate's interface: when our table is missing (a flushed ruleset) nothing carries the mark, and
+/// Docker's own drop applies, so the extension fails closed.
+pub const NET_MARK: &str = "0xa71a";
 
 #[cfg(test)]
 mod tests {

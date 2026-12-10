@@ -16,8 +16,8 @@
 //! exist ([`provision_script`], [`migrate_script`]).
 //!
 use atlas_host::crew::spawn::layout::{
-    EGRESS_FILE, FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_RULES_FILE, NET_STATE_FILE,
-    NET_TABLE, PROVISION_SOCKET_PATH, SOCKET_PATH,
+    EGRESS_FILE, FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_MARK, NET_RULES_FILE,
+    NET_STATE_FILE, NET_TABLE, PROVISION_SOCKET_PATH, SOCKET_PATH,
 };
 use atlas_host::crew::spawn::validate::{CM_ROOT, USER_PREFIX, slug_of};
 
@@ -32,6 +32,8 @@ pub const EGRESS_UNIT: &str = "atlas-crew-egress";
 /// ... of the oneshot that loads the crewmates' network namespace rules at boot (`inet atlas_crew_net`, the NAT, the
 /// accepts Docker's `FORWARD` policy needs).
 pub const NET_UNIT: &str = "atlas-crew-net";
+/// ... of the oneshot that adds the crewmates' accepts to Docker's firewall once Docker has made it ([`net_docker_unit`]).
+pub const NET_DOCKER_UNIT: &str = "atlas-crew-net-docker";
 
 /// The socket unit of `unit` (`atlas-crew-spawn` or `atlas-crew-provision`): a unix socket only the crew
 /// user (and root) can open. Its group is the crew user's: the service reads the crew user's name from it.
@@ -268,25 +270,17 @@ WantedBy=multi-user.target\n"
     )
 }
 
-/// `atlas-crew-net.service`: loads the namespace mode's rules at boot, and makes room for them in Docker's firewall.
+/// `atlas-crew-net.service`: loads the namespace mode's rules at boot, before the network is up, like [`egress_unit`]. It does not
+/// know Docker: ordering it after `docker.service` while it is `Before=network.target` would be a cycle (Docker starts after
+/// `network-online.target`), and systemd would drop one of the two jobs at boot.
 ///
 /// - `ConditionPathExists`: nothing to load on a server that does not run crewmates in namespaces.
-/// - `After=docker.service`: Docker's `FORWARD` chain has policy drop, and a drop in any base chain is final, so what the
-///   `inet atlas_crew_net` table lets through is dropped again unless Docker's documented extension chain, `DOCKER-USER`,
-///   accepts it. The rules are inserted when the chain exists and only if they are not there (`-C`), so a restart is a no-op.
-///   Our own table has already refused everything it does not allow, at a priority before Docker's, so these accepts let
-///   through only what it accepted.
 /// - `PartOf=`/`ReloadPropagatedFrom=nftables.service`: as [`egress_unit`], a flush of the ruleset loads the table again.
 pub fn net_unit() -> String {
-    let ipt = format!(
-        "iptables -w 5 -S DOCKER-USER >/dev/null 2>&1 || exit 0; \
-iptables -w 5 -C DOCKER-USER -i {HOST_IF_PREFIX}+ -j ACCEPT 2>/dev/null || iptables -w 5 -I DOCKER-USER 1 -i {HOST_IF_PREFIX}+ -j ACCEPT; \
-iptables -w 5 -C DOCKER-USER -o {HOST_IF_PREFIX}+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -w 5 -I DOCKER-USER 1 -o {HOST_IF_PREFIX}+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
-    );
     format!(
         "[Unit]\n\
 Description=Atlas Crew network rules for crewmate namespaces\n\
-After=network-pre.target nftables.service docker.service\n\
+After=network-pre.target nftables.service\n\
 PartOf=nftables.service\n\
 ReloadPropagatedFrom=nftables.service\n\
 Before=network.target\n\
@@ -295,11 +289,41 @@ ConditionPathExists={NET_RULES_FILE}\n\
 Type=oneshot\n\
 RemainAfterExit=yes\n\
 ExecStart=/usr/sbin/nft -f {NET_RULES_FILE}\n\
-ExecStartPost=-/bin/sh -c '{ipt}'\n\
 ExecReload=/usr/sbin/nft -f {NET_RULES_FILE}\n\
-ExecReload=-/bin/sh -c '{ipt}'\n\
 [Install]\n\
 WantedBy=multi-user.target\n"
+    )
+}
+
+/// `atlas-crew-net-docker.service`: makes room for the crewmates' namespaces in Docker's firewall, after Docker has made its.
+///
+/// Docker's `FORWARD` chain has policy drop, and a drop in any base chain is final, so what the `inet atlas_crew_net` table lets
+/// through is dropped again unless Docker's documented extension chain, `DOCKER-USER`, accepts it. It accepts only what our chains
+/// marked ([`NET_MARK`], a connection mark they set on every flow they accept) on a crewmate's interface, so with our table
+/// gone nothing carries the mark and Docker's own drop applies. The rules are inserted when the chain exists and only if they
+/// are not there (`-C`). `PartOf=`/`WantedBy=docker.service`: a restart of Docker (which rebuilds its chains) runs this again.
+pub fn net_docker_unit() -> String {
+    let ipt = net_docker_script();
+    format!(
+        "[Unit]\n\
+Description=Atlas Crew accepts in Docker's firewall for crewmate namespaces\n\
+After=docker.service\n\
+PartOf=docker.service\n\
+ConditionPathExists={NET_RULES_FILE}\n\
+[Service]\n\
+Type=oneshot\n\
+RemainAfterExit=yes\n\
+ExecStart=-/bin/sh -c '{ipt}'\n\
+[Install]\n\
+WantedBy=docker.service\n"
+    )
+}
+
+/// The shell of [`net_docker_unit`].
+fn net_docker_script() -> String {
+    format!(
+        "iptables -w 5 -S DOCKER-USER >/dev/null 2>&1 || exit 0; \
+for d in -i -o; do iptables -w 5 -C DOCKER-USER $d {HOST_IF_PREFIX}+ -m connmark --mark {NET_MARK} -j ACCEPT 2>/dev/null || iptables -w 5 -I DOCKER-USER 1 $d {HOST_IF_PREFIX}+ -m connmark --mark {NET_MARK} -j ACCEPT; done"
     )
 }
 
@@ -328,12 +352,12 @@ pub fn install_steps(a: &Account) -> Vec<String> {
 
 /// The writes of the units, as `(file, contents)`; the caller writes each with [`super::layout::write_unit_script`].
 #[cfg(test)]
-pub fn unit_files(a: &Account) -> [(String, String); 6] {
+pub fn unit_files(a: &Account) -> [(String, String); 7] {
     unit_files_with(a, false)
 }
 
 /// [`unit_files`] for a server with or without containers ([`service_unit_with`]).
-pub fn unit_files_with(a: &Account, containers: bool) -> [(String, String); 6] {
+pub fn unit_files_with(a: &Account, containers: bool) -> [(String, String); 7] {
     let f = |name: &str, body: String| (format!("/etc/systemd/system/{name}"), body);
     [
         f(&format!("{SPAWN_UNIT}.socket"), socket_unit(a)),
@@ -351,6 +375,7 @@ pub fn unit_files_with(a: &Account, containers: bool) -> [(String, String); 6] {
         ),
         f(&format!("{EGRESS_UNIT}.service"), egress_unit()),
         f(&format!("{NET_UNIT}.service"), net_unit()),
+        f(&format!("{NET_DOCKER_UNIT}.service"), net_docker_unit()),
     ]
 }
 
@@ -364,7 +389,7 @@ pub fn start_steps() -> Vec<String> {
         v.push(format!("sudo systemctl enable {u}.socket"));
     }
     v.push(format!(
-        "sudo systemctl enable {EGRESS_UNIT}.service {NET_UNIT}.service"
+        "sudo systemctl enable {EGRESS_UNIT}.service {NET_UNIT}.service {NET_DOCKER_UNIT}.service"
     ));
     // `restart` so a re-install over running helpers picks up new units; agents survive it
     // (`KillMode=process`).
@@ -411,17 +436,24 @@ sudo {INSTALL_DIR}/atlas crew-spawn --provision-user {user} {crew} \
 pub fn uninstall_script() -> String {
     let release = release_ports_step();
     let net_down = net_down_step();
+    // What `--containers` put on the server: the AppArmor profile (unloaded, then removed), the sysctl file and the `docker` link
+    // crewmates find first. (The sysctl itself stays as it is until the next boot; it may have been the admin's choice too.)
+    let containers_down = format!(
+        "sudo apparmor_parser -R /etc/apparmor.d/atlas-crew-rootlesskit 2>/dev/null || true; \
+sudo rm -f /etc/apparmor.d/atlas-crew-rootlesskit /etc/sysctl.d/61-atlas-crew-userns.conf {ENGINES_DIR}/docker"
+    );
     format!(
         "for u in $(getent passwd | cut -d: -f1 | grep -E '^{USER_PREFIX}[0-9a-f]{{12}}$'); do \
 sudo pkill -KILL -u \"$u\" 2>/dev/null || true; sudo userdel \"$u\" 2>/dev/null || true; done; \
-sudo systemctl stop {SPAWN_UNIT}.socket {SPAWN_UNIT}.service {PROVISION_UNIT}.socket {PROVISION_UNIT}.service {EGRESS_UNIT}.service {NET_UNIT}.service 2>/dev/null || true; \
-sudo systemctl disable {SPAWN_UNIT}.socket {PROVISION_UNIT}.socket {EGRESS_UNIT}.service {NET_UNIT}.service 2>/dev/null || true; \
+sudo systemctl stop {SPAWN_UNIT}.socket {SPAWN_UNIT}.service {PROVISION_UNIT}.socket {PROVISION_UNIT}.service {EGRESS_UNIT}.service {NET_UNIT}.service {NET_DOCKER_UNIT}.service 2>/dev/null || true; \
+sudo systemctl disable {SPAWN_UNIT}.socket {PROVISION_UNIT}.socket {EGRESS_UNIT}.service {NET_UNIT}.service {NET_DOCKER_UNIT}.service 2>/dev/null || true; \
 sudo nft delete table inet atlas_crew 2>/dev/null || true; \
 {net_down}; \
 {release}; \
 sudo rm -f /etc/systemd/system/{SPAWN_UNIT}.socket /etc/systemd/system/{SPAWN_UNIT}.service \
 /etc/systemd/system/{PROVISION_UNIT}.socket /etc/systemd/system/{PROVISION_UNIT}.service \
-/etc/systemd/system/{EGRESS_UNIT}.service /etc/systemd/system/{NET_UNIT}.service {EGRESS_FILE} {PORTS_SYSCTL_FILE} {NET_RULES_FILE} {NET_STATE_FILE} {FORWARD_SYSCTL_FILE}; \
+/etc/systemd/system/{EGRESS_UNIT}.service /etc/systemd/system/{NET_UNIT}.service /etc/systemd/system/{NET_DOCKER_UNIT}.service {EGRESS_FILE} {PORTS_SYSCTL_FILE} {NET_RULES_FILE} {NET_STATE_FILE} {FORWARD_SYSCTL_FILE}; \
+{containers_down}; \
 sudo rm -rf {CM_ROOT} /etc/atlas-crew /run/atlas-crew; \
 sudo systemctl daemon-reload 2>/dev/null || true"
     )
@@ -434,8 +466,7 @@ pub fn net_down_step() -> String {
     format!(
         "sudo nft delete table inet {NET_TABLE} 2>/dev/null || true; sudo nft delete table ip {NAT_TABLE} 2>/dev/null || true; \
 for l in $(ls /sys/class/net 2>/dev/null | grep '^{HOST_IF_PREFIX}'); do sudo ip link del \"$l\" 2>/dev/null || true; done; \
-sudo iptables -w 5 -D DOCKER-USER -i {HOST_IF_PREFIX}+ -j ACCEPT 2>/dev/null || true; \
-sudo iptables -w 5 -D DOCKER-USER -o {HOST_IF_PREFIX}+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true"
+for d in -i -o; do sudo iptables -w 5 -D DOCKER-USER $d {HOST_IF_PREFIX}+ -m connmark --mark {NET_MARK} -j ACCEPT 2>/dev/null || true; done"
     )
 }
 
@@ -617,7 +648,9 @@ pub fn net_setup_step(o: &NetOpts) -> String {
 /// 24.04 `apparmor_restrict_unprivileged_userns`, Debian 12 `unprivileged_userns_clone`). Nothing here starts a daemon: that
 /// is per crewmate, on demand.
 pub fn containers_step() -> String {
-    "set -e; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq uidmap slirp4netns; \
+    "set -e; \
+[ \"$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo 0)\" -ge 1 ] || { echo 'kernel.yama.ptrace_scope is 0 on this server: a crewmate could attach to its own container daemon, which does not run under no_new_privs. Set it to 1 (sysctl kernel.yama.ptrace_scope=1, and in /etc/sysctl.d) and run atlas crew install again with --containers' >&2; exit 1; }; \
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq uidmap slirp4netns; \
 command -v dockerd-rootless.sh >/dev/null || { echo 'dockerd-rootless.sh is missing: install docker-ce-rootless-extras from Docker apt repository (https://docs.docker.com/engine/install/ubuntu/), then run atlas crew install again with --containers' >&2; exit 1; }; \
 docker compose version >/dev/null 2>&1 || { echo 'the docker CLI with its compose plugin is missing: install docker-ce-cli and docker-compose-plugin from Docker apt repository, then run atlas crew install again with --containers' >&2; exit 1; }; \
 if [ \"$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)\" = 1 ] && ! grep -rqs rootlesskit /etc/apparmor.d; then \
@@ -1017,11 +1050,11 @@ mod tests {
         for want in [
             // The egress unit too: it stays active (RemainAfterExit) from boot, or from a PartOf= restart with nftables, and
             // `disable` leaves an active unit loaded after its file is gone ("not-found active exited" in the E2E's last check).
-            "systemctl stop atlas-crew-spawn.socket atlas-crew-spawn.service atlas-crew-provision.socket atlas-crew-provision.service atlas-crew-egress.service atlas-crew-net.service",
-            "systemctl disable atlas-crew-spawn.socket atlas-crew-provision.socket atlas-crew-egress.service atlas-crew-net.service",
+            "systemctl stop atlas-crew-spawn.socket atlas-crew-spawn.service atlas-crew-provision.socket atlas-crew-provision.service atlas-crew-egress.service atlas-crew-net.service atlas-crew-net-docker.service",
+            "systemctl disable atlas-crew-spawn.socket atlas-crew-provision.socket atlas-crew-egress.service atlas-crew-net.service atlas-crew-net-docker.service",
             "nft delete table inet atlas_crew",
             "/etc/systemd/system/atlas-crew-provision.service",
-            "/etc/systemd/system/atlas-crew-egress.service /etc/systemd/system/atlas-crew-net.service /etc/atlas-crew/egress.nft",
+            "/etc/systemd/system/atlas-crew-egress.service /etc/systemd/system/atlas-crew-net.service /etc/systemd/system/atlas-crew-net-docker.service /etc/atlas-crew/egress.nft",
             "rm -rf /var/lib/atlas-cm",
             "/etc/atlas-crew/egress.nft /etc/sysctl.d/60-atlas-crew-ports.conf",
         ] {
@@ -1044,6 +1077,7 @@ mod tests {
                 "/etc/systemd/system/atlas-crew-provision.service",
                 "/etc/systemd/system/atlas-crew-egress.service",
                 "/etc/systemd/system/atlas-crew-net.service",
+                "/etc/systemd/system/atlas-crew-net-docker.service",
             ]
         );
         assert_eq!(files[0].1, socket_unit(&acct()));
@@ -1052,12 +1086,13 @@ mod tests {
         assert_eq!(files[3].1, provision_service_unit());
         assert_eq!(files[4].1, egress_unit());
         assert_eq!(files[5].1, net_unit());
+        assert_eq!(files[6].1, net_docker_unit());
         let steps = start_steps();
         assert!(steps[0].ends_with("daemon-reload"));
         for want in [
             "enable atlas-crew-spawn.socket",
             "enable atlas-crew-provision.socket",
-            "enable atlas-crew-egress.service atlas-crew-net.service",
+            "enable atlas-crew-egress.service atlas-crew-net.service atlas-crew-net-docker.service",
             "restart atlas-crew-spawn.socket",
             "restart atlas-crew-provision.socket",
         ] {
@@ -1625,48 +1660,58 @@ mod tests {
         assert!(s.contains("NoNewPrivileges=yes\n") && s.contains("ProtectSystem=strict\n"));
     }
 
-    // The rules of the namespace mode are replayed at boot like the egress rules, and Docker's drop policy gets its two accepts.
+    // The rules of the namespace mode are replayed at boot like the egress rules, and know nothing of Docker: ordering them after
+    // `docker.service` while `Before=network.target` is a cycle (Docker starts after network-online), and systemd drops a job.
     #[test]
-    fn the_net_unit_replays_the_rules_and_extends_dockers_own_chain_once() {
+    fn the_net_unit_replays_the_rules_and_never_waits_for_docker() {
         let u = net_unit();
         let s = section(&u, "Service");
         assert!(
             s.contains("ExecStart=/usr/sbin/nft -f /etc/atlas-crew/netns.nft\n"),
             "{s}"
         );
-        assert!(section(&u, "Unit").contains("ConditionPathExists=/etc/atlas-crew/netns.nft\n"));
         assert!(
-            section(&u, "Unit")
-                .contains("After=network-pre.target nftables.service docker.service\n")
-        );
-        // Both accepts, each checked before it is inserted, only when DOCKER-USER exists, after a start and after a reload.
-        assert_eq!(
-            s.matches("-C DOCKER-USER -i vh-+ -j ACCEPT").count(),
-            2,
+            s.contains("ExecReload=/usr/sbin/nft -f /etc/atlas-crew/netns.nft\n"),
             "{s}"
         );
-        assert_eq!(
-            s.matches(
-                "-C DOCKER-USER -o vh-+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
-            )
-            .count(),
-            2
-        );
-        assert_eq!(
-            s.matches("iptables -w 5 -S DOCKER-USER >/dev/null 2>&1 || exit 0")
-                .count(),
-            2
-        );
-        assert!(s.contains("ExecStartPost=-/bin/sh -c ") && s.contains("ExecReload=-/bin/sh -c "));
+        let unit = section(&u, "Unit");
+        assert!(unit.contains("ConditionPathExists=/etc/atlas-crew/netns.nft\n"));
+        assert!(unit.contains("Before=network.target\n"));
+        assert!(!u.contains("docker") && !u.contains("iptables"), "{u}");
+    }
+
+    // Docker's drop policy gets its accepts from a unit that runs after Docker (and not before the network), each checked before it
+    // is inserted, only when DOCKER-USER exists, and only for the connection mark the crewmates' chains set.
+    #[test]
+    fn the_docker_accepts_come_from_their_own_unit_after_docker_and_match_the_mark_not_the_interface()
+     {
+        let u = net_docker_unit();
+        let unit = section(&u, "Unit");
+        for want in [
+            "After=docker.service\n",
+            "PartOf=docker.service\n",
+            "ConditionPathExists=/etc/atlas-crew/netns.nft\n",
+        ] {
+            assert!(unit.contains(want), "{want} in {unit}");
+        }
+        assert!(!unit.contains("Before=network.target"), "{unit}");
+        assert!(section(&u, "Install").contains("WantedBy=docker.service\n"));
+        let s = section(&u, "Service");
         assert!(
-            unit_files(&acct())
-                .iter()
-                .any(|(f, _)| f.ends_with("atlas-crew-net.service"))
+            s.contains("iptables -w 5 -S DOCKER-USER >/dev/null 2>&1 || exit 0"),
+            "{s}"
         );
         assert!(
-            start_steps()
-                .iter()
-                .any(|c| c.contains("enable") && c.contains("atlas-crew-net.service"))
+            s.contains("-C DOCKER-USER $d vh-+ -m connmark --mark 0xa71a -j ACCEPT"),
+            "{s}"
+        );
+        assert!(
+            s.contains("-I DOCKER-USER 1 $d vh-+ -m connmark --mark 0xa71a -j ACCEPT"),
+            "{s}"
+        );
+        assert!(
+            !s.contains("-i vh-+ -j ACCEPT"),
+            "an accept of a whole interface: {s}"
         );
     }
 
@@ -1678,9 +1723,12 @@ mod tests {
             "nft delete table inet atlas_crew_net",
             "nft delete table ip atlas_crew_nat",
             "ip link del",
-            "iptables -w 5 -D DOCKER-USER -i vh-+ -j ACCEPT",
-            "iptables -w 5 -D DOCKER-USER -o vh-+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+            "iptables -w 5 -D DOCKER-USER $d vh-+ -m connmark --mark 0xa71a -j ACCEPT",
             "/etc/systemd/system/atlas-crew-net.service",
+            "/etc/systemd/system/atlas-crew-net-docker.service",
+            "apparmor_parser -R /etc/apparmor.d/atlas-crew-rootlesskit",
+            "/etc/sysctl.d/61-atlas-crew-userns.conf",
+            "/usr/local/lib/atlas-crew/engines/docker",
             "/etc/atlas-crew/netns.nft",
             "/etc/atlas-crew/netns.json",
             "/etc/sysctl.d/62-atlas-crew-forward.conf",

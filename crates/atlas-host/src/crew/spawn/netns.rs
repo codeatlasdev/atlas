@@ -26,7 +26,8 @@ use super::provision::{NEVER, NEVER6, Policy, deny_rules, dns_rules, port_rules}
 use super::validate::{Refused, slug_of};
 
 pub use super::layout::{
-    FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_RULES_FILE, NET_STATE_FILE, NET_TABLE,
+    FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_MARK, NET_RULES_FILE, NET_STATE_FILE,
+    NET_TABLE,
 };
 /// RFC 2544's benchmark range: never routed on the internet, in none of [`NEVER`], not used by a cloud's own network.
 pub const DEFAULT_PREFIX: &str = "198.18.0.0/15";
@@ -242,6 +243,24 @@ pub fn enabled_in(path: &Path) -> io::Result<bool> {
 /// `(user, what it may reach, where it sits)`.
 pub type NetUser = (String, Policy, NetAddr);
 
+/// `rules[start..]` with every `accept` that is not the established-connection one marking its connection with [`NET_MARK`]
+/// first. The deny rules (`rules[start..deny_end]`) are rejects and untouched; the first accept after them is the
+/// established one, which is already marked.
+fn marked(rules: String, start: usize, deny_end: usize) -> String {
+    let (head, tail) = rules.split_at(start);
+    let (deny, accepts) = tail.split_at(deny_end - start);
+    let mut out = format!("{head}{deny}");
+    for line in accepts.split_inclusive('\n') {
+        match line.strip_suffix(" accept\n") {
+            Some(rule) if !rule.trim_start().starts_with("ct state ") => {
+                out.push_str(&format!("{rule} ct mark set {NET_MARK} accept\n"));
+            }
+            _ => out.push_str(line),
+        }
+    }
+    out
+}
+
 /// The nftables text of namespace mode: a table of forward and input chains keyed by the host side of each veth, and the
 /// translation of the crewmates' addresses on their way out. Replaced as a whole (`nft -f` applies it or none of it).
 ///
@@ -255,7 +274,11 @@ pub fn netns_ruleset(users: &[NetUser], prefix: &Prefix) -> String {
     for (user, policy, addr) in users {
         let chain = chain_suffix(user);
         out.push_str(&format!("  chain fwd_{chain} {{\n"));
+        // What the chain lets out carries `NET_MARK` on its connection: Docker's `DOCKER-USER` accepts that mark (and no longer
+        // a whole interface), so a flush of this table leaves Docker's own drop in force.
+        let start = out.len();
         out.push_str(&deny_rules(policy));
+        let deny_end = out.len();
         out.push_str("    ct state established,related accept\n");
         // No resolver to forward to means no lookups, not lookups to any address: port 53 to a VPC's resolver or to an
         // arbitrary host is what the private drop below is there to refuse.
@@ -273,6 +296,7 @@ pub fn netns_ruleset(users: &[NetUser], prefix: &Prefix) -> String {
         out.push_str(&format!("    ip6 daddr {{ {} }} drop\n", NEVER6.join(", ")));
         out.push_str(&port_rules(policy));
         out.push_str("    drop\n  }\n");
+        out = marked(out, start, deny_end);
         out.push_str(&format!("  chain in_{chain} {{\n"));
         out.push_str("    ct state established,related accept\n");
         out.push_str(&format!(
@@ -1220,6 +1244,42 @@ mod tests {
     }
 
     #[test]
+    fn what_a_crewmates_chain_lets_out_carries_the_mark_docker_user_accepts_and_nothing_else_is_accepted()
+     {
+        let mut s = NetState::default();
+        let a = user('a');
+        s.slot_for(&a).unwrap();
+        let mut p = Policy::default();
+        p.dns = vec!["1.1.1.1".to_string()];
+        p.allow = vec!["100.65.0.9".to_string()];
+        let rules = netns_ruleset(
+            &[(a.clone(), p, s.addr_of(&a).unwrap())],
+            &s.prefix().unwrap(),
+        );
+        let chain = rules
+            .split("chain fwd_aaaaaaaaaaaa {")
+            .nth(1)
+            .unwrap()
+            .split("chain in_")
+            .next()
+            .unwrap();
+        for line in chain.lines().filter(|l| l.trim_end().ends_with("accept")) {
+            let established = line.contains("ct state established,related");
+            assert!(
+                established ^ line.contains(&format!("ct mark set {NET_MARK} accept")),
+                "{line}"
+            );
+        }
+        for want in [
+            "th dport 53 ct mark set",
+            "ip daddr 100.65.0.9 ct mark set",
+            "tcp dport { 22, 80, 443 } ct mark set",
+        ] {
+            assert!(chain.contains(want), "{want} in {chain}");
+        }
+    }
+
+    #[test]
     fn a_server_with_no_resolver_to_forward_to_opens_no_port_53_at_all() {
         let mut s = NetState::default();
         let a = user('a');
@@ -1236,7 +1296,7 @@ mod tests {
             &s.prefix().unwrap(),
         );
         assert!(
-            rules.contains("ip daddr { 1.1.1.1 } meta l4proto { udp, tcp } th dport 53 accept"),
+            rules.contains("ip daddr { 1.1.1.1 } meta l4proto { udp, tcp } th dport 53 ct mark set 0xa71a accept"),
             "{rules}"
         );
     }
@@ -1450,10 +1510,12 @@ mod tests {
             at("ip daddr { 203.0.113.7 } reject"),
             at("tcp dport 22 reject with tcp reset"),
             at("ct state established,related accept"),
-            at("ip daddr { 1.1.1.1 } meta l4proto { udp, tcp } th dport 53 accept"),
-            at("ip daddr 100.65.0.9 accept"),
+            at(
+                "ip daddr { 1.1.1.1 } meta l4proto { udp, tcp } th dport 53 ct mark set 0xa71a accept",
+            ),
+            at("ip daddr 100.65.0.9 ct mark set 0xa71a accept"),
             at("ip daddr { 10.0.0.0/8"),
-            at("tcp dport { 22, 80, 443, 8080 } accept"),
+            at("tcp dport { 22, 80, 443, 8080 } ct mark set 0xa71a accept"),
             chain.rfind("    drop").unwrap(),
         );
         assert!(

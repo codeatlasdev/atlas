@@ -904,15 +904,26 @@ impl System {
             return Ok(());
         }
         let iface = format!("{}+", netns::HOST_IF_PREFIX);
+        // The mark our forward chains put on what they accept (`netns::marked`): with our table gone nothing carries it and
+        // Docker's drop applies.
         for rule in [
-            vec!["-i", &iface, "-j", "ACCEPT"],
+            vec![
+                "-i",
+                &iface,
+                "-m",
+                "connmark",
+                "--mark",
+                netns::NET_MARK,
+                "-j",
+                "ACCEPT",
+            ],
             vec![
                 "-o",
                 &iface,
                 "-m",
-                "conntrack",
-                "--ctstate",
-                "RELATED,ESTABLISHED",
+                "connmark",
+                "--mark",
+                netns::NET_MARK,
                 "-j",
                 "ACCEPT",
             ],
@@ -2592,6 +2603,11 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
             .filter(|l| l.contains(" -I DOCKER-USER "))
             .count();
         assert_eq!(inserts, 2, "{}", std::fs::read_to_string(&log).unwrap());
+        // Each accept names the mark our chains set, never a whole interface: with our table missing Docker's drop applies.
+        let log = std::fs::read_to_string(&log).unwrap();
+        for l in log.lines().filter(|l| l.contains(" -I DOCKER-USER ")) {
+            assert!(l.contains("-m connmark --mark 0xa71a -j ACCEPT"), "{l}");
+        }
     }
 
     // Rootless containers need a subuid range: asked for once the server has them installed, never before.

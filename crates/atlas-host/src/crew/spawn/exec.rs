@@ -308,8 +308,8 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
                 // fail with "operation not permitted" while a layer was extracted, found on the real server), and
                 // `newuidmap` needs several. It is an ordinary unprivileged process tree.
                 #[cfg(target_os = "linux")]
-                if !daemon {
-                    if !empty_bounding_set(|cap| {
+                if !daemon
+                    && !empty_bounding_set(|cap| {
                         if libc::prctl(libc::PR_CAPBSET_DROP, cap, 0, 0, 0) == 0 {
                             0
                         } else {
@@ -317,9 +317,9 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
                                 .raw_os_error()
                                 .unwrap_or(libc::EIO)
                         }
-                    }) {
-                        return Err(failed(STEP_CAPBSET));
-                    }
+                    })
+                {
+                    return Err(failed(STEP_CAPBSET));
                 }
                 if libc::setgroups(0, std::ptr::null()) != 0 {
                     return Err(failed(STEP_SETGROUPS));

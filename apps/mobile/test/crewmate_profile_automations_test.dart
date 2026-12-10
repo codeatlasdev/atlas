@@ -146,7 +146,8 @@ Future<void> _settle(WidgetTester t) async {
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
 void main() {
-  const size = Size(393, 852); // iPhone 14 logical pixels
+  // iPhone 14 width; taller than its 852 so the profile (which grew by the Containers row) still builds the Automations section.
+  const size = Size(393, 920);
 
   testWidgets('profile with 2 automations lists both', (t) async {
     await t.binding.setSurfaceSize(size);

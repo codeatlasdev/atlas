@@ -53,7 +53,14 @@ export class CrewmateSettings {
 		this.roleSaved = crewmate.role ?? "";
 		this.mode = modeOf(crewmate);
 		this.shortReplies = shortRepliesOf(crewmate.short_replies);
-		for (const f of [this.roleField, this.modeField, this.shortRepliesField, this.containersField, this.memoryField]) f.reset();
+		for (const f of [
+			this.roleField,
+			this.modeField,
+			this.shortRepliesField,
+			this.containersField,
+			this.memoryField,
+		])
+			f.reset();
 		this.memory = "";
 		this.memorySaved = "";
 		this.usageData = [];

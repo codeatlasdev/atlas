@@ -8,7 +8,10 @@
  * the server can tell (the chain alone cannot see its own tail). A pin that fails stays, so the warning stays until the
  * person accepts the new history.
  */
+import { toast } from "@codeatlasdev/ui";
+import { invoke } from "@tauri-apps/api/core";
 import { m } from "#lib/i18n/m.ts";
+import { appLocale } from "#lib/i18n/locale.svelte.ts";
 
 /** `info.caps` entry of a server with the commands. */
 export const AUDIT_CHAIN_CAP = "crew_audit_chain";
@@ -225,4 +228,35 @@ export function changeText(c: ChainChange, locale: string): { title: string; bod
 		title: m.crew_settings_audit_chain_changed_title(),
 		body: m.crew_settings_audit_chain_changed_body({ since: when }),
 	};
+}
+
+/**
+ * One sync of the pins (the store calls it, lazily): ask for the heads of `logs` and give back the ones this computer
+ * remembers, keep what the server says, tell the person once about a history that changed. `null` when the server
+ * could not be asked (a sync never fails for this).
+ */
+export async function syncAuditChain(
+	key: string,
+	logs: string[],
+	call: (cmd: string, args: Record<string, unknown>) => Promise<unknown>,
+): Promise<ChainChange[] | null> {
+	let reply: unknown;
+	try {
+		reply = await call("crew_audit_head", headArgs(logs, loadPins(localStorage, key)));
+	} catch {
+		return null;
+	}
+	const { pins, changes } = applyHead(reply, loadPins(localStorage, key), Math.floor(Date.now() / 1000));
+	savePins(localStorage, key, pins);
+	for (const c of changes.filter((c) => c.fresh)) {
+		const text = changeText(c, appLocale());
+		toast.error(`${text.title}. ${text.body}`);
+		void invoke("agent_notify", { title: text.title, body: text.body, sound: false }).catch(() => {});
+	}
+	return changes;
+}
+
+/** The person accepted a changed history: forget the pins of `logs`; the next sync pins the current heads. */
+export function acceptAuditChain(key: string, logs: string[]): void {
+	savePins(localStorage, key, acceptHistory(loadPins(localStorage, key), logs));
 }

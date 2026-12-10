@@ -23,8 +23,6 @@ import { hostCall } from "#lib/host.ts";
 import { withCommandId } from "#lib/crew/commandId.ts";
 import { parseAudit, type AuditEntry } from "#lib/crew/settings/audit.ts";
 import type { ChainChange } from "#lib/crew/settings/auditChain.ts";
-import { toast } from "@codeatlasdev/ui";
-import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { errText } from "#lib/api.ts";
 import { normalizeTask, withParkedTask } from "#lib/crew/wire.ts";
 import { toSent, type PendingImage } from "#lib/crew/attachments.ts";
@@ -678,10 +676,7 @@ class CrewStore {
 	 * server no longer holds a pinned line of is a loud chip and one notification: the history was cut or rewritten.
 	 */
 	async checkAuditChain(key: string, force = false): Promise<void> {
-		const entry = this.servers.find((h) => h.key === key);
-		if (!entry?.auditChainCap) return;
-		// Loaded on first use: the startup bundle does not carry the pin logic.
-		const chain = await import("#lib/crew/settings/auditChain.ts");
+		if (!this.servers.find((h) => h.key === key)?.auditChainCap) return;
 		// Reading a log to check a pin costs the server a file read: a sync that is not a person opening the audit
 		// does it at most once a minute per server.
 		const at = Date.now();
@@ -689,40 +684,26 @@ class CrewStore {
 		this.#chainChecked.set(key, at);
 		const logs = ["crew"];
 		if (this.selected?.hostKey === key) logs.push(`crewmate:${this.selected.crewmateId}`);
-		let reply: unknown;
-		try {
-			reply = await hostCall("crew_audit_head", {
-				...hostArgs(key),
-				...chain.headArgs(logs, chain.loadPins(localStorage, key)),
-			});
-		} catch {
-			return; // Unreachable or refused: a sync never fails for this.
-		}
-		const { pins, changes } = chain.applyHead(
-			reply,
-			chain.loadPins(localStorage, key),
-			Math.floor(Date.now() / 1000),
+		// The pin logic is loaded on first use: the startup bundle does not carry it.
+		const { syncAuditChain } = await import("#lib/crew/settings/auditChain.ts");
+		const changes = await syncAuditChain(key, logs, (cmd, args) =>
+			hostCall(cmd, { ...hostArgs(key), ...args }),
 		);
-		chain.savePins(localStorage, key, pins);
 		const idx = this.servers.findIndex((h) => h.key === key);
-		if (idx < 0) return;
+		if (!changes || idx < 0) return;
 		const kept = (this.servers[idx].auditChanges ?? []).filter((c) => !logs.includes(c.log));
 		this.servers[idx] = { ...this.servers[idx], auditChanges: [...kept, ...changes] };
-		for (const c of changes.filter((c) => c.fresh)) {
-			const text = chain.changeText(c, appLocale());
-			toast.error(`${text.title}. ${text.body}`);
-			void invoke("agent_notify", { title: text.title, body: text.body, sound: false }).catch(() => {});
-		}
 	}
 
 	/** The person accepted a changed history: forget the failed pins; the next sync pins the current heads. */
 	async acceptAuditHistory(key: string): Promise<void> {
-		const entry = this.servers.find((h) => h.key === key);
-		if (!entry) return;
-		const chain = await import("#lib/crew/settings/auditChain.ts");
-		const logs = (entry.auditChanges ?? []).map((c) => c.log);
-		chain.savePins(localStorage, key, chain.acceptHistory(chain.loadPins(localStorage, key), logs));
 		const idx = this.servers.findIndex((h) => h.key === key);
+		if (idx < 0) return;
+		const { acceptAuditChain } = await import("#lib/crew/settings/auditChain.ts");
+		acceptAuditChain(
+			key,
+			(this.servers[idx].auditChanges ?? []).map((c) => c.log),
+		);
 		this.servers[idx] = { ...this.servers[idx], auditChanges: [] };
 		await this.checkAuditChain(key, true);
 	}

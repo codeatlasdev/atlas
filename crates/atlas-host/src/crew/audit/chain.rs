@@ -44,7 +44,10 @@ pub(super) fn read_tail(path: &Path, keep: usize) -> Tail {
         unchained: vec![],
         saw_chained: false,
     };
-    for p in files_newest_first(path, keep) {
+    // Lines with no `seq` (the phone log from before the chain): only counted when no numbered line exists at all.
+    let mut legacy: Vec<[u8; 32]> = vec![];
+    let mut legacy_last: Option<String> = None;
+    'files: for p in files_newest_first(path, keep) {
         let Ok(f) = std::fs::File::open(&p) else {
             continue;
         };
@@ -56,6 +59,10 @@ pub(super) fn read_tail(path: &Path, keep: usize) -> Tail {
                 continue;
             };
             let Some(seq) = v["seq"].as_u64() else {
+                if v.is_object() {
+                    legacy_last.get_or_insert_with(|| ac::hash_line(text));
+                    legacy.push(ac::line_digest(text));
+                }
                 continue;
             };
             let chained = v["prev_hash"].as_str().is_some();
@@ -67,14 +74,38 @@ pub(super) fn read_tail(path: &Path, keep: usize) -> Tail {
             }
             if chained {
                 t.saw_chained = true;
-                t.unchained.reverse();
-                return t;
+                break 'files;
             }
             t.unchained.push((seq, ac::line_digest(text)));
         }
     }
     t.unchained.reverse();
+    if t.empty && !legacy.is_empty() {
+        // Only unnumbered lines: they are sealed as seq 0, and the first numbered line chains to the last of them.
+        t.chained = false;
+        t.hash = legacy_last.unwrap_or_default();
+        legacy.reverse();
+        t.unchained = legacy.into_iter().map(|d| (0, d)).collect();
+    }
     t
+}
+
+/// The hash of the line numbered `seq` in the live and rotated files of the log, when it is there.
+pub(super) fn hash_at(path: &Path, keep: usize, seq: u64) -> Option<String> {
+    for p in files_newest_first(path, keep) {
+        let Ok(f) = std::fs::File::open(&p) else {
+            continue;
+        };
+        for l in jsonl::lines(std::io::BufReader::new(f)) {
+            if serde_json::from_str::<Value>(&l.text)
+                .ok()
+                .is_some_and(|v| v["seq"].as_u64() == Some(seq))
+            {
+                return Some(ac::hash_line(&l.text));
+            }
+        }
+    }
+    None
 }
 
 /// The marker a hostd writes before its first line when the log's tail is unchained: `audit_chain_started` when no
@@ -107,6 +138,20 @@ pub(super) fn shorter_marker(expected: &Cursor, found_seq: u64) -> (&'static str
         "audit_chain_resumed",
         json!({
             "reason": "shorter",
+            "expected_seq": expected.seq,
+            "expected_hash": expected.hash,
+            "found_seq": found_seq,
+        }),
+    )
+}
+
+/// The marker for a log whose end is not the one this process left: the line it wrote last is gone or changed. The
+/// chain goes on from that line, so what is on disk after it shows as a break.
+pub(super) fn rewritten_marker(expected: &Cursor, found_seq: u64) -> (&'static str, Value) {
+    (
+        "audit_chain_resumed",
+        json!({
+            "reason": "rewritten",
             "expected_seq": expected.seq,
             "expected_hash": expected.hash,
             "found_seq": found_seq,

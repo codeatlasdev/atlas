@@ -89,6 +89,10 @@ pub(crate) struct Query {
 struct LogState {
     /// Where the chain stands, as this process last wrote it (unknown until the log is first written).
     cursor: Option<chain::Cursor>,
+    /// Writes that failed since the last one that worked: `(count, first ts, last ts)`.
+    failures: Option<(u64, u64, u64)>,
+    /// Appends made without the cross-process lock since the last line that says so.
+    lock_misses: u64,
     /// The thread compressing the file this log last set aside: at most one per log.
     archive: Option<std::thread::JoinHandle<()>>,
 }
@@ -278,7 +282,18 @@ impl Audit {
             if let Some(d) = path.parent() {
                 std::fs::create_dir_all(d)?;
             }
-            let _file_lock = lock_log(path);
+            let (_file_lock, locked) = lock_log(path);
+            if !locked {
+                // Another process holds the log (or the lock file cannot be had): write anyway, say so loudly, and
+                // leave a line in the log itself (`audit_lock_skipped`), so a false alarm in verify has its reason.
+                state.lock_misses += 1;
+                // i18n-ignore: log
+                eprintln!(
+                    "atlas crew: audit: wrote {} without its file lock ({} times)",
+                    path.display(),
+                    state.lock_misses
+                );
+            }
             let len = std::fs::metadata(path).map_or(0, |m| m.len());
             let mut markers: Vec<(&str, Value)> = vec![];
             let (mut seq, mut hash) = match &state.cursor {
@@ -291,6 +306,16 @@ impl Audit {
                             markers.push(chain::shorter_marker(p, tail.seq));
                             (p.seq, p.hash.clone())
                         }
+                        // It is as long as before or longer, but the line this process wrote last is not the line
+                        // that is there now: the tail was rewritten (cut and padded back, or replaced). The chain
+                        // goes on from what this process wrote, so the rewrite shows as a break.
+                        Some(p)
+                            if chain::hash_at(path, self.keep, p.seq).as_deref()
+                                != Some(p.hash.as_str()) =>
+                        {
+                            markers.push(chain::rewritten_marker(p, tail.seq));
+                            (p.seq, p.hash.clone())
+                        }
                         // Lines nobody chained (an older hostd's, or by hand): seal them.
                         _ if !tail.chained => {
                             markers.push(chain::marker(&tail));
@@ -301,6 +326,22 @@ impl Audit {
                     }
                 }
             };
+            if state.lock_misses > 0 {
+                markers.push((
+                    "audit_lock_skipped",
+                    serde_json::json!({"count": state.lock_misses}),
+                ));
+            }
+            if let Some((count, first_ts, last_ts)) = state.failures {
+                markers.push((
+                    "audit_write_failed",
+                    serde_json::json!({"count": count, "first_ts": first_ts, "last_ts": last_ts}),
+                ));
+            }
+            // A tail planted at the top of the range cannot be numbered after: that is an error, never a wrap.
+            if seq.checked_add(markers.len() as u64 + 1).is_none() {
+                return Err(std::io::Error::other("the audit sequence number overflows"));
+            }
             let crewmate_id = entry.get("crewmate_id").cloned();
             let mut lines: Vec<String> = vec![];
             let mut number = |mut e: Value| {
@@ -327,7 +368,19 @@ impl Audit {
                 self.rotate(path, &mut state);
             }
             let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
-            let (file, new_len) = jsonl::append_lines_unsynced(path, &refs)?;
+            let (file, new_len) = match jsonl::append_lines_unsynced(path, &refs) {
+                Ok(w) => w,
+                Err(e) => {
+                    // The log is not kept: count it, and say so in the log on the next write that works.
+                    let t = now_s();
+                    let f = state.failures.get_or_insert((0, t, t));
+                    f.0 += 1;
+                    f.2 = t;
+                    return Err(e);
+                }
+            };
+            state.failures = None;
+            state.lock_misses = 0;
             state.cursor = Some(chain::Cursor {
                 seq,
                 hash,
@@ -350,7 +403,17 @@ impl Audit {
     /// disk under the log's lock, so it is what a reader of the files would find.
     pub(crate) fn head(&self, path: &Path) -> Option<atlas_core::audit_chain::Head> {
         let log = self.log(path);
-        let _writer = log.lock();
+        let state = log.lock();
+        let _file = lock_log(path);
+        // What this process wrote last, when the file is as long as it left it: no read at all.
+        if let Some(c) = &state.cursor
+            && std::fs::metadata(path).is_ok_and(|m| m.len() == c.len)
+        {
+            return Some(atlas_core::audit_chain::Head {
+                seq: c.seq,
+                hash: c.hash.clone(),
+            });
+        }
         let t = chain::read_tail(path, self.keep);
         (!t.empty).then_some(atlas_core::audit_chain::Head {
             seq: t.seq,
@@ -573,21 +636,24 @@ fn files_newest_first(path: &Path, keep: usize) -> Vec<PathBuf> {
 /// name no archive or rotated file can have). It orders two hostd processes that hold the same log for a moment, the
 /// old daemon and its successor in a live upgrade: the second waits (at most a second) instead of numbering the same
 /// line. A lock that cannot be had is not an error: the length check of `append` then finds the foreign line.
-fn lock_log(path: &Path) -> Option<std::fs::File> {
-    let f = atlas_core::sys::owner_only(
+fn lock_log(path: &Path) -> (Option<std::fs::File>, bool) {
+    let Ok(f) = atlas_core::sys::owner_only(
         std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true),
     )
-    .open(path.with_extension("lock"))
-    .ok()?;
+    .open(path.with_extension("lock")) else {
+        return (None, false);
+    };
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
-    while !atlas_core::sys::try_lock(&f).ok()? {
-        if std::time::Instant::now() >= deadline {
-            break;
+    loop {
+        match atlas_core::sys::try_lock(&f) {
+            Ok(true) => return (Some(f), true),
+            Ok(false) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            _ => return (Some(f), false),
         }
-        std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    Some(f)
 }

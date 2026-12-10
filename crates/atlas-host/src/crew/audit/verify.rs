@@ -77,6 +77,8 @@ impl Audit {
         {
             let log = self.log(path);
             let _writer = log.lock();
+            // The cross-process lock too: `atlas hostd --audit-tool` reads while the daemon may rotate.
+            let _file = super::lock_log(path);
             for p in files_newest_first(path, self.keep) {
                 let lines = jsonl::read_lines(&p);
                 if !lines.is_empty() {
@@ -117,34 +119,48 @@ impl Audit {
         ac::verify_lines(lines.iter().map(String::as_str))
     }
 
-    /// Whether the line a pin names is still in the log with the same hash. Only the live and rotated files are
-    /// read, and of those only the one that holds the line: a pin older than them is `AgedOut`, not a failure. A client
-    /// asks on every sync, so this must not read the whole log.
+    /// Every file of the log that holds numbered lines, oldest first: `(first seq, path, compressed)`. The archives
+    /// count: a pin is only "older than the log" when it is older than the oldest archive too.
+    fn numbered_files(&self, path: &Path) -> Vec<(u64, PathBuf, bool)> {
+        let mut files: Vec<(u64, PathBuf, bool)> = files_newest_first(path, self.keep)
+            .into_iter()
+            .filter_map(|p| match first_seq(&p) {
+                0 => None,
+                n => Some((n, p, false)),
+            })
+            .collect();
+        for (n, p, state) in archive_files(path) {
+            match state {
+                Archive::Waiting => files.push((n, p, false)),
+                Archive::Done => files.push((n, p, true)),
+                Archive::Torn => {}
+            }
+        }
+        files.sort_by_key(|(n, _, _)| *n);
+        files
+    }
+
+    fn file_lines(&self, p: &Path, gz: bool) -> Vec<String> {
+        if gz { read_gz(p) } else { jsonl::read_lines(p) }
+    }
+
+    /// Whether the line a pin names is still in the log with the same hash. Archives are read too (only the file that
+    /// holds the line): `AgedOut` means the pinned line is older than the oldest file the server keeps, which a log
+    /// rewritten from just past the pin also looks like, so a client treats it as a change to look at, never as
+    /// retention it can ignore. A client asks on every sync, so this must not read the whole log.
     pub(crate) fn pin_status(&self, path: &Path, pin: &Pin) -> PinStatus {
         let log = self.log(path);
         let _writer = log.lock();
-        let mut files: Vec<(u64, PathBuf)> = files_newest_first(path, self.keep)
-            .into_iter()
-            .chain(
-                archive_files(path)
-                    .into_iter()
-                    .filter(|(_, _, s)| *s == Archive::Waiting)
-                    .map(|(_, p, _)| p),
-            )
-            .filter_map(|p| match first_seq(&p) {
-                0 => None,
-                n => Some((n, p)),
-            })
-            .collect();
-        files.sort_by_key(|(n, _)| *n);
+        let _file = super::lock_log(path);
+        let files = self.numbered_files(path);
         let tail = super::chain::read_tail(path, self.keep);
-        let first = files.first().map(|(n, _)| *n);
+        let first = files.first().map(|(n, _, _)| *n);
         let last = (!tail.empty).then_some(tail.seq);
         let at = files
             .iter()
-            .rfind(|(n, _)| *n <= pin.seq)
-            .and_then(|(_, p)| {
-                jsonl::read_lines(p).into_iter().find(|l| {
+            .rfind(|(n, _, _)| *n <= pin.seq)
+            .and_then(|(_, p, gz)| {
+                self.file_lines(p, *gz).into_iter().find(|l| {
                     serde_json::from_str::<serde_json::Value>(l)
                         .ok()
                         .is_some_and(|v| v["seq"].as_u64() == Some(pin.seq))
@@ -152,5 +168,36 @@ impl Audit {
             })
             .map(|l| ac::hash_line(&l));
         ac::pin_status(pin, first, last, at.as_deref())
+    }
+
+    /// The raw lines from `from_seq` to the end of the log, for a client to check a pin against a head by itself
+    /// (`atlas_core::audit_chain::check_proof`). `None` when they are more than a proof carries.
+    pub(crate) fn proof_lines(&self, path: &Path, from_seq: u64) -> Option<Vec<String>> {
+        let log = self.log(path);
+        let _writer = log.lock();
+        let _file = super::lock_log(path);
+        let files = self.numbered_files(path);
+        let start = files
+            .iter()
+            .rposition(|(n, _, _)| *n <= from_seq)
+            .unwrap_or(0);
+        let mut out: Vec<String> = vec![];
+        let mut bytes = 0usize;
+        for (_, p, gz) in &files[start.min(files.len())..] {
+            for l in self.file_lines(p, *gz) {
+                let seq = serde_json::from_str::<serde_json::Value>(&l)
+                    .ok()
+                    .and_then(|v| v["seq"].as_u64());
+                if seq.is_none_or(|q| q < from_seq) {
+                    continue;
+                }
+                bytes += l.len();
+                out.push(l);
+                if out.len() > ac::PROOF_MAX_LINES || bytes > ac::PROOF_MAX_BYTES {
+                    return None;
+                }
+            }
+        }
+        Some(out)
     }
 }

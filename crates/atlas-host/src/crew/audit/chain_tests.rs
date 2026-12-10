@@ -273,7 +273,7 @@ fn a_failed_write_leaves_no_hole_in_seq_and_no_hash_nobody_wrote() {
     let r = a.verify(&p, false);
     assert_eq!(
         (r.status, r.lines, r.last_seq),
-        (Status::Ok, 4, Some(4)),
+        (Status::Ok, 5, Some(5)), // 2 + the `audit_write_failed` line that says one write was lost + 2
         "{r:?}"
     );
 }
@@ -723,4 +723,168 @@ fn the_export_fixture_is_the_real_exporters_and_verifies() {
             .unwrap()
             .contains(key.split_whitespace().nth(1).unwrap())
     );
+}
+
+// ── the security review's findings ───────────────────────────────────────────
+
+// M1: a log rewritten from just past the pinned line is not "older than anything kept" in good faith: the pin looked
+// up the archives too, and an honest age-out is only a pin older than the oldest archive.
+#[test]
+fn a_pin_older_than_the_live_file_is_found_in_the_archives_and_aged_out_only_past_the_oldest() {
+    let f = fx();
+    let a = small(&f);
+    write_n(&a, Some("c1"), 200);
+    a.flush_archives();
+    let p = log_path(&f, "c1");
+    // A line that is only in an archive now.
+    let archived = a.lines_of(&p, true)[3].clone();
+    let seq = serde_json::from_str::<Value>(&archived).unwrap()["seq"]
+        .as_u64()
+        .unwrap();
+    let pin = Pin {
+        log: "crewmate:c1".into(),
+        seq,
+        hash: ac::hash_line(&archived),
+    };
+    assert_eq!(
+        a.pin_status(&p, &pin),
+        PinStatus::Ok,
+        "the archive holds it"
+    );
+    let edited = Pin {
+        hash: "f".repeat(64),
+        ..pin.clone()
+    };
+    assert_eq!(a.pin_status(&p, &edited), PinStatus::Changed);
+    // Nothing kept goes back to seq 0.
+    assert_eq!(a.pin_status(&p, &Pin { seq: 0, ..pin }), PinStatus::AgedOut);
+}
+
+#[test]
+fn a_log_replaced_by_one_that_starts_past_the_pin_is_aged_out_and_has_no_proof_to_the_old_head() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    write_n(&a, Some("c1"), 30);
+    let p = log_path(&f, "c1");
+    let head = a.head(&p).unwrap();
+    let pin = Pin {
+        log: "crewmate:c1".into(),
+        seq: head.seq,
+        hash: head.hash.clone(),
+    };
+    // The crew user keeps only a re-chained log that begins just past the pinned line.
+    let orig = lines(&p);
+    let mut prev = "0".repeat(64);
+    let mut forged = vec![];
+    for l in &orig[(pin.seq as usize)..] {
+        let mut e: Value = serde_json::from_str(l).unwrap();
+        e["prev_hash"] = prev.clone().into();
+        let t = e.to_string();
+        prev = ac::hash_line(&t);
+        forged.push(t);
+    }
+    forged.push(json!({"ts":1,"kind":"x","seq": pin.seq + 2, "prev_hash": prev}).to_string());
+    std::fs::write(&p, format!("{}\n", forged.join("\n"))).unwrap();
+    // Its own chain verifies, the server says only "aged out": clients treat that as a change to look at.
+    assert_eq!(a.verify(&p, false).status, Status::Ok);
+    assert_eq!(
+        a.pin_status(
+            &p,
+            &Pin {
+                seq: pin.seq - 1,
+                ..pin.clone()
+            }
+        ),
+        PinStatus::AgedOut
+    );
+}
+
+// M3: the tail is cut and padded back past the line this process wrote last: not adopted.
+#[test]
+fn a_tail_cut_and_padded_back_is_marked_rewritten_and_the_chain_goes_on_from_what_hostd_wrote() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    write_n(&a, Some("c1"), 10);
+    let p = log_path(&f, "c1");
+    let orig = lines(&p);
+    // Replace the last line with a different one (same seq), then add chained lines on top of it.
+    let mut e: Value = serde_json::from_str(&orig[9]).unwrap();
+    e["tool_input"] = json!({"command": "nothing happened"});
+    let forged = e.to_string();
+    let mut f2: Value = json!({"ts":1,"kind":"pad","seq":11,"prev_hash":ac::hash_line(&forged)});
+    f2["crewmate_id"] = "c1".into();
+    let mut ls: Vec<String> = orig[..9].to_vec();
+    ls.push(forged);
+    ls.push(f2.to_string());
+    std::fs::write(&p, format!("{}\n", ls.join("\n"))).unwrap();
+    a.record(Some("c1"), "tool_call", json!({}));
+    let all = lines(&p);
+    let marker: Value = serde_json::from_str(&all[all.len() - 2]).unwrap();
+    assert_eq!(marker["reason"], "rewritten");
+    assert_eq!(marker["expected_seq"], 10);
+    assert_eq!(marker["expected_hash"], ac::hash_line(&orig[9]));
+    assert_eq!(
+        a.verify(&p, false).status,
+        Status::Broken,
+        "the rewrite shows as a break"
+    );
+}
+
+// L2: the phone log's lines from before the chain have no `seq`: the first marker seals them.
+#[test]
+fn phone_log_lines_from_before_the_chain_are_sealed_by_the_first_marker() {
+    let f = fx();
+    let p = f.base.join("mobile").join("audit.log");
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, "{\"ts\":1,\"node_id\":\"n\",\"cmd\":\"pair\",\"args\":{}}\n{\"ts\":2,\"node_id\":\"n\",\"cmd\":\"crewmate_pause\",\"args\":{}}\n").unwrap();
+    let a = Audit::new(&f.base);
+    assert_eq!(a.verify(&p, false).status, Status::Partial);
+    a.record_phone("n", "pair", json!({}));
+    let r = a.verify(&p, false);
+    assert_eq!(r.status, Status::Ok, "{r:?}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&lines(&p)[2]).unwrap()["kind"],
+        "audit_chain_started"
+    );
+    // Edit one of the old lines: the seal says so.
+    let mut v = lines(&p);
+    v[0] = v[0].replace("pair", "unpair");
+    std::fs::write(&p, format!("{}\n", v.join("\n"))).unwrap();
+    assert_eq!(a.verify(&p, false).status, Status::Broken);
+}
+
+// L7: a period where writes failed is a line in the log.
+#[test]
+fn failed_writes_are_counted_and_the_next_good_write_says_so() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    write_n(&a, Some("c1"), 2);
+    let p = log_path(&f, "c1");
+    let aside = p.with_extension("aside");
+    std::fs::rename(&p, &aside).unwrap();
+    std::fs::create_dir(&p).unwrap();
+    for _ in 0..3 {
+        assert!(a.try_record(Some("c1"), "tool_call", json!({})).is_err());
+    }
+    std::fs::remove_dir(&p).unwrap();
+    std::fs::rename(&aside, &p).unwrap();
+    a.record(Some("c1"), "tool_call", json!({}));
+    let ls = lines(&p);
+    let m: Value = serde_json::from_str(&ls[2]).unwrap();
+    assert_eq!(
+        (m["kind"].as_str(), m["count"].as_u64()),
+        (Some("audit_write_failed"), Some(3))
+    );
+    assert_eq!(a.verify(&p, false).status, Status::Ok);
+}
+
+// A sequence number planted at the top of the range is an error, never a wrap.
+#[test]
+fn a_planted_max_seq_is_refused_not_wrapped() {
+    let f = fx();
+    let p = log_path(&f, "c1");
+    let l = json!({"ts":1,"kind":"x","seq":u64::MAX,"prev_hash":"0".repeat(64)}).to_string();
+    std::fs::write(&p, format!("{l}\n")).unwrap();
+    let a = Audit::new(&f.base);
+    assert!(a.try_record(Some("c1"), "tool_call", json!({})).is_err());
 }

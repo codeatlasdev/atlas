@@ -210,6 +210,19 @@ pub(crate) struct Open {
     /// The resume payload once answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<Value>,
+    /// The tool call the interrupt is about, when the agent names one: an interrupt about a call is an approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+}
+
+impl Open {
+    /// Whether the interrupt is an approval of a call (a person's yes or no that lets something run): its options are
+    /// Approve and Reject, or it names a tool call, or its reason says so. However it is worded, only the owner answers.
+    pub(crate) fn is_approval(&self) -> bool {
+        super::engine::is_approval(&self.options)
+            || self.tool.is_some()
+            || self.reason.to_ascii_lowercase().contains("approval")
+    }
 }
 
 /// The conversation hostd keeps for one `agui` crewmate: it owns the thread, the agent sees what hostd sends.
@@ -249,6 +262,15 @@ impl Thread {
         let data =
             serde_json::to_vec(self).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         paths::write_private(&dir.join(THREAD_FILE), &data)
+    }
+
+    /// Whether the card with this question and these options is the card of an open interrupt that is an approval.
+    pub(crate) fn card_is_approval(&self, question: &str, options: &[String]) -> bool {
+        super::engine::is_approval(options)
+            || self
+                .open
+                .iter()
+                .any(|o| o.question == question && o.options == options && o.is_approval())
     }
 
     /// The resume entries that cover every open interrupt: answered ones resolved, the rest abandoned.
@@ -418,6 +440,7 @@ mod tests {
             options: vec![],
             schema: None,
             answer: a,
+            tool: None,
         };
         let t = Thread {
             open: vec![open("i1", Some(Value::Bool(true))), open("i2", None)],

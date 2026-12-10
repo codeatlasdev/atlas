@@ -1236,3 +1236,28 @@ async fn a_run_that_sends_more_text_than_the_budget_fails_by_name() {
         "{err:.300}"
     );
 }
+
+// Not only text and tool arguments are held: every payload counts toward a budget per run, so a stream of snapshots
+// with ever new ids cannot grow hostd's memory for the length of a turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_of_snapshots_beyond_the_budget_fails_by_name() {
+    let rig = Rig::new(Box::new(|_, body| {
+        let mut ev = vec![started(&body["runId"], &body["threadId"])];
+        let big = "z".repeat(512 * 1024);
+        for i in 0..40 {
+            ev.push(
+                json!({"type": "ACTIVITY_SNAPSHOT", "messageId": format!("a{i}"),
+                           "activityType": "PLAN", "content": {"p": big}}),
+            );
+        }
+        ev.push(finish(body, None, None));
+        (ev, Ending::Close)
+    }))
+    .await;
+    let t = rig.task("go").await;
+    let err = rig.failed(&t).await;
+    assert!(
+        err.contains("agui.protocol") && err.contains("budget"),
+        "{err:.300}"
+    );
+}

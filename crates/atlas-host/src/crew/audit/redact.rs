@@ -22,15 +22,48 @@ pub(super) fn secrets_of(store: &CrewStore, crewmate_id: &str) -> Vec<(String, S
     v
 }
 
-/// `(name, value)` of every variable of the per-agent env files (`<hostd dir>/agent-env/<agent>.env`): provider keys that
-/// reach every engine of every crewmate. A value too short to be a secret is left out, as everywhere else.
+/// Whether an env variable of the agent env files is a secret by its name: provider keys and tokens, not a model name
+/// or a base URL (which are configuration, and would damage every audit line they appear in).
+fn secret_name(name: &str) -> bool {
+    let n = name.to_ascii_uppercase();
+    ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD"]
+        .iter()
+        .any(|w| n == *w || n.ends_with(&format!("_{w}")) || n.contains(&format!("{w}_")))
+}
+
+/// What the agent env files held when last read: their names, sizes and times, and the secrets they gave.
+type EnvSnapshot = (
+    Vec<(std::path::PathBuf, u64, Option<std::time::SystemTime>)>,
+    Vec<(String, String)>,
+);
+
+/// `(name, value)` of the secret-named variables of the per-agent env files (`<hostd dir>/agent-env/<agent>.env`):
+/// provider keys that reach every engine of every crewmate. A value too short to be a secret is left out, as
+/// everywhere else. The files are read again only when one changed (their size and time), not once per scrubbed line.
 pub(super) fn agent_env_secrets(base: &std::path::Path) -> Vec<(String, String)> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, EnvSnapshot>>,
+    > = std::sync::OnceLock::new();
     let Ok(dir) = std::fs::read_dir(base.join("agent-env")) else {
         return vec![];
     };
+    let mut files: Vec<_> = dir
+        .flatten()
+        .filter_map(|f| {
+            let m = f.metadata().ok()?;
+            Some((f.path(), m.len(), m.modified().ok()))
+        })
+        .collect();
+    files.sort();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some((sig, secrets)) = cache.lock().ok().and_then(|c| c.get(base).cloned())
+        && sig == files
+    {
+        return secrets;
+    }
     let mut v = vec![];
-    for f in dir.flatten() {
-        let Ok(text) = std::fs::read_to_string(f.path()) else {
+    for (path, _, _) in &files {
+        let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
         for line in text.lines().map(str::trim) {
@@ -38,12 +71,15 @@ pub(super) fn agent_env_secrets(base: &std::path::Path) -> Vec<(String, String)>
                 continue;
             }
             if let Some((k, val)) = line.split_once('=') {
-                let val = val.trim().trim_matches('"');
-                if val.len() >= MIN_SECRET_LEN {
-                    v.push((k.trim().to_string(), val.to_string()));
+                let (k, val) = (k.trim(), val.trim().trim_matches('"'));
+                if secret_name(k) && val.len() >= MIN_SECRET_LEN {
+                    v.push((k.to_string(), val.to_string()));
                 }
             }
         }
+    }
+    if let Ok(mut c) = cache.lock() {
+        c.insert(base.to_path_buf(), (files, v.clone()));
     }
     v
 }

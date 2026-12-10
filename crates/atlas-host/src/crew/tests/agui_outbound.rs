@@ -689,42 +689,64 @@ async fn a_token_has_four_open_streams_and_revoking_ends_them() {
     task.state = crate::crew::store::TaskState::Running;
     rig.hub.crew.store.append_task(&rig.id, &task).unwrap();
     let watch = json!({"threadId": "t", "runId": "r", "messages": [], "forwardedProps": {"dev.atlas": {"attach": task.id}}});
+    // Four streams, each known to be open (its head came back 200) before the next is made: raw sockets we keep.
     let mut open = vec![];
     for _ in 0..4 {
-        let (addr, secret, w) = (rig.addr.clone(), act.clone(), watch.clone());
-        let path = rig.path();
-        open.push(tokio::spawn(async move {
-            post(&addr, &path, Some(&secret), &w, &[], None).await
-        }));
+        let mut s = TcpStream::connect(&rig.addr).await.unwrap();
+        let body = watch.to_string();
+        let req = format!(
+            "POST {} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {act}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            rig.path(),
+            body.len()
+        );
+        s.write_all(req.as_bytes()).await.unwrap();
+        let mut head = vec![0u8; 256];
+        let n = tokio::time::timeout(Duration::from_secs(5), s.read(&mut head))
+            .await
+            .expect("the stream never opened")
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&head[..n]).contains("200 OK"),
+            "{}",
+            String::from_utf8_lossy(&head[..n])
+        );
+        open.push(s);
     }
-    // Wait until the four are counted, then a fifth is refused with a retry hint.
-    let mut fifth = None;
-    for _ in 0..100 {
-        let r = post(&rig.addr, &rig.path(), Some(&act), &watch, &[], None).await;
-        if r.status == 429 {
-            fifth = Some(r);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let fifth = fifth.expect("the fifth stream was never refused");
+    // A fifth is refused with a retry hint.
+    let fifth = post(&rig.addr, &rig.path(), Some(&act), &watch, &[], None).await;
+    assert_eq!(fifth.status, 429, "{}", fifth.body);
     assert!(fifth.headers.to_lowercase().contains("retry-after"));
-    // Revoking cuts the token's open streams at once, not at the next keep-alive.
+    // They are open: nothing closes them while the token is live.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    for s in &mut open {
+        let mut b = [0u8; 64];
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), s.read(&mut b))
+                .await
+                .is_err(),
+            "a stream closed or spoke with nothing to say"
+        );
+    }
+    // Revoking cuts the token's open streams within a second or two, not at the next keep-alive (15 s), and with no
+    // terminal event: a truncation, not an invented finish.
     rig.client
         .call("crew_agui_token_revoke", json!({"id": tok["id"]}))
         .await
         .unwrap();
-    for o in open {
-        let r = tokio::time::timeout(Duration::from_secs(3), o)
-            .await
-            .expect("a revoked token's stream stayed open")
-            .unwrap();
-        // One of the four may have lost its slot to the probes above: it is a 429 and was never open.
-        assert!(r.status == 200 || r.status == 429, "{}", r.status);
-        assert!(
-            !r.body.contains("RUN_FINISHED"),
-            "the stream ends with no terminal event: a truncation, not an invented finish"
-        );
+    for mut s in open {
+        let mut all = vec![];
+        let mut b = [0u8; 1024];
+        let closed = tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                match s.read(&mut b).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => all.extend_from_slice(&b[..n]),
+                }
+            }
+        })
+        .await;
+        assert!(closed.is_ok(), "a revoked token's stream stayed open");
+        assert!(!String::from_utf8_lossy(&all).contains("RUN_FINISHED"));
     }
     rig.finish().await;
 }
@@ -834,24 +856,74 @@ async fn a_bad_token_is_refused_before_its_body_is_read() {
     rig.finish().await;
 }
 
-// Not every connection is served: past the cap a new one is closed, so unauthenticated clients cannot take every file
-// descriptor of hostd.
+// Callers with no token cannot take the places a real client needs: a hundred connections that each send a byte and
+// stop do not keep an authenticated request out (the oldest unauthenticated ones are let go for the newest).
 #[tokio::test(flavor = "multi_thread")]
-async fn connections_are_capped() {
+async fn connections_that_drip_do_not_lock_out_an_authenticated_request() {
     let rig = Rig::new().await;
-    let mut held = vec![];
-    for _ in 0..64 {
-        held.push(TcpStream::connect(&rig.addr).await.unwrap());
+    let (_, act) = rig.token(&["act"], &[&rig.id], true).await;
+    let mut drips = vec![];
+    for _ in 0..100 {
+        let mut s = TcpStream::connect(&rig.addr).await.unwrap();
+        s.write_all(b"P").await.unwrap();
+        drips.push(s);
     }
-    // Let the listener take them all, then one more.
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let mut extra = TcpStream::connect(&rig.addr).await.unwrap();
-    let mut b = [0u8; 8];
-    let r = tokio::time::timeout(Duration::from_secs(3), extra.read(&mut b))
+    let r = post(
+        &rig.addr,
+        &rig.path(),
+        Some(&act),
+        &rig.input("hello"),
+        &[],
+        Some(2),
+    )
+    .await;
+    assert_eq!(
+        r.status, 200,
+        "an authenticated request was kept out: {}",
+        r.body
+    );
+    drop(drips);
+    rig.finish().await;
+}
+
+// After authentication a connection counts against a cap of its own (48), so a client without a token never uses it.
+#[tokio::test(flavor = "multi_thread")]
+async fn open_streams_are_capped_across_tokens() {
+    let rig = Rig::new().await;
+    rig.client
+        .call("crewmate_pause", json!({"id": rig.id}))
         .await
-        .expect("the connection over the cap was served");
-    assert!(matches!(r, Ok(0) | Err(_)), "{r:?}");
-    drop(held);
+        .unwrap();
+    let mut task = crate::crew::store::Task::new("test", "held");
+    task.state = crate::crew::store::TaskState::Running;
+    rig.hub.crew.store.append_task(&rig.id, &task).unwrap();
+    let watch = json!({"threadId": "t", "runId": "r", "messages": [], "forwardedProps": {"dev.atlas": {"attach": task.id}}});
+    let mut open = vec![];
+    for _ in 0..12 {
+        let (_, tok) = rig.token(&["read"], &[&rig.id], false).await;
+        for _ in 0..4 {
+            let mut s = TcpStream::connect(&rig.addr).await.unwrap();
+            let body = watch.to_string();
+            let req = format!(
+                "POST {} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {tok}\r\nContent-Length: {}\r\n\r\n{body}",
+                rig.path(),
+                body.len()
+            );
+            s.write_all(req.as_bytes()).await.unwrap();
+            let mut head = vec![0u8; 64];
+            let n = tokio::time::timeout(Duration::from_secs(5), s.read(&mut head))
+                .await
+                .expect("a stream never opened")
+                .unwrap();
+            assert!(String::from_utf8_lossy(&head[..n]).contains("200 OK"));
+            open.push(s);
+        }
+    }
+    let (_, one_more) = rig.token(&["read"], &[&rig.id], false).await;
+    let r = post(&rig.addr, &rig.path(), Some(&one_more), &watch, &[], None).await;
+    assert_eq!(r.status, 503, "the 49th stream was served: {}", r.body);
+    drop(open);
     rig.finish().await;
 }
 
@@ -1039,8 +1111,9 @@ async fn the_pending_refusal_count_is_written_when_the_listener_stops_and_when_h
         assert_eq!(r.status, 401);
     }
     rig.client.call("shutdown", json!({})).await.ok();
+    // Well inside the 3 s window: only the flush at shutdown can have written it.
     let mut after = 0;
-    for _ in 0..100 {
+    for _ in 0..30 {
         after = counted(&rig.hub);
         if after >= before + 20 {
             break;
@@ -1089,5 +1162,70 @@ async fn what_a_start_sent_and_hostd_does_not_use_is_named_in_the_audit() {
         fields,
         ["context", "forwardedProps", "history", "state", "tools"]
     );
+    rig.finish().await;
+}
+
+// A listener.json written before `allow_remote` existed (or by hand) is not honoured: the same rule as for a new
+// setting, with the reason in the status.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stored_remote_bind_without_allow_remote_is_not_bound() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    std::fs::create_dir_all(dir.join("agui")).unwrap();
+    std::fs::write(
+        dir.join("agui/listener.json"),
+        r#"{"enabled": true, "bind": "0.0.0.0", "port": 0}"#,
+    )
+    .unwrap();
+    let client = daemon(&dir).await;
+    let g = client.call("crew_agui_get", json!({})).await.unwrap();
+    assert_eq!(g["listener"]["running"], false, "{g}");
+    assert!(
+        g["listener"]["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("allow_remote")),
+        "{g}"
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// A remote agent's approval, however it is shaped: an interrupt that names a tool, or whose reason says approval, with
+// options of its own, is still an approval the owner alone answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approval_interrupt_with_its_own_options_is_still_the_owners() {
+    use crate::crew::agui::config::{Open, Thread};
+    use crate::crew::store::{Task, TaskAction, TaskState};
+    let rig = Rig::new().await;
+    let (tok, act) = rig.token(&["act"], &[&rig.id], false).await;
+    let tid = tok["id"].as_str().unwrap().to_string();
+    let options = vec!["accept".to_string(), "ignore".to_string()];
+    let mut t = Task::new(format!("agui:{tid}"), "p");
+    t.state = TaskState::WaitingAction;
+    t.action = Some(TaskAction::Choose {
+        question: "Run rm -rf?".into(),
+        options: options.clone(),
+    });
+    rig.hub.crew.store.append_task(&rig.id, &t).unwrap();
+    let thread = Thread {
+        thread_id: format!("crewmate:{}", rig.id),
+        open: vec![Open {
+            id: "i1".into(),
+            reason: "langgraph:tool_approval".into(),
+            question: "Run rm -rf?".into(),
+            options,
+            schema: None,
+            answer: None,
+            tool: Some("call-1".into()),
+        }],
+        ..Default::default()
+    };
+    thread
+        .save(&rig.hub.crew.store.crewmate_dir(&rig.id))
+        .unwrap();
+    let answer = json!({"threadId": "t", "runId": "r", "messages": [], "resume": [
+        {"interruptId": format!("card:{}", t.id), "status": "resolved", "payload": "accept"}]});
+    let r = post(&rig.addr, &rig.path(), Some(&act), &answer, &[], None).await;
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(r.body.contains("approves"), "{}", r.body);
     rig.finish().await;
 }

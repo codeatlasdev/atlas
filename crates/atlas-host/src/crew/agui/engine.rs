@@ -34,6 +34,8 @@ pub(crate) const KIND: &str = "agui";
 
 /// The most runs one turn makes: each runs the advertised tools its predecessor left pending.
 const MAX_RUNS: usize = 20;
+/// What one run's events may add up to, all kinds together (the text and tool arguments have a tighter budget of their own).
+const MAX_RUN_BYTES: usize = 16 * 1024 * 1024;
 
 /// `agui.<code>: ...`: a failure a client can tell apart by its prefix. `code` is also the status's.
 fn fail(code: &str, message: impl std::fmt::Display) -> String {
@@ -412,6 +414,7 @@ async fn post(
     stream.known = input.messages.iter().map(|m| m.id().to_string()).collect();
     let idle = Duration::from_secs(cfg.idle_secs);
     let mut reported = Reported::default();
+    let mut payload_bytes = 0usize;
     loop {
         let chunk = tokio::select! {
             c = tokio::time::timeout(idle, resp.chunk()) => match c {
@@ -431,6 +434,17 @@ async fn post(
             None => dec.finish().into_iter().collect(),
         };
         for p in payloads {
+            // Whatever the event is, it is held for the run (state, snapshots, results): one budget for all of it.
+            payload_bytes += p.len();
+            if payload_bytes > MAX_RUN_BYTES {
+                return Err(fail(
+                    "protocol",
+                    format!(
+                        "the run sent more than {} MiB: over the budget",
+                        MAX_RUN_BYTES >> 20
+                    ),
+                ));
+            }
             let raw: Value = serde_json::from_str(&p)
                 .map_err(|e| fail("protocol", format!("an event is not JSON: {e}")))?;
             stream
@@ -759,6 +773,7 @@ fn open_of(i: &Interrupt) -> Open {
         options,
         schema,
         answer: None,
+        tool: i.tool_call_id.clone(),
     }
 }
 
@@ -1001,6 +1016,7 @@ mod tests {
             options,
             schema,
             answer: None,
+            tool: None,
         }
     }
 

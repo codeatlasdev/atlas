@@ -45,9 +45,13 @@ const KEEP_ALIVE: Duration = Duration::from_secs(15);
 /// that stops reading holds no slot for ever.
 const LIVE_CHECK: Duration = Duration::from_secs(1);
 const WRITE_DEADLINE: Duration = Duration::from_secs(30);
-/// Connections served at once, all tokens together: past it a new one is closed unserved, so callers with no token
-/// cannot use every file descriptor of hostd.
-const MAX_CONNECTIONS: usize = 64;
+/// Authenticated connections served at once, all tokens together (the per-token cap of 4 is below this).
+const MAX_STREAMS_TOTAL: usize = 48;
+/// Connections that have not said who they are: at most this many, and the oldest is let go for a newer one, so callers
+/// with no token cannot keep a real client out by holding places.
+const MAX_UNAUTHENTICATED: usize = 16;
+/// How long a connection may take to send its head before it has said who it is.
+const HEAD_DEADLINE: Duration = Duration::from_secs(3);
 /// Refusals are written to the audit at most this often; the others are counted into the next line.
 const REFUSAL_AUDIT_EVERY: Duration = if cfg!(test) {
     Duration::from_secs(3)
@@ -142,6 +146,11 @@ pub(crate) struct Agui {
     usage: Mutex<HashMap<String, Usage>>,
     /// When a refusal was last written to the audit, and how many came since.
     refusals: Mutex<(Option<Instant>, u64)>,
+    /// The connections that have not authenticated, oldest first: each can be told to go.
+    unauthenticated: Mutex<std::collections::VecDeque<(u64, Arc<tokio::sync::Notify>)>>,
+    next_connection: std::sync::atomic::AtomicU64,
+    /// The cap of authenticated connections.
+    streams: Arc<tokio::sync::Semaphore>,
     stop: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     hub: std::sync::OnceLock<std::sync::Weak<Hub>>,
 }
@@ -161,6 +170,9 @@ impl Agui {
             status: Mutex::default(),
             usage: Mutex::default(),
             refusals: Mutex::new((None, 0)),
+            unauthenticated: Mutex::default(),
+            next_connection: std::sync::atomic::AtomicU64::new(0),
+            streams: Arc::new(tokio::sync::Semaphore::new(MAX_STREAMS_TOTAL)),
             stop: Mutex::default(),
             hub: std::sync::OnceLock::new(),
         }
@@ -204,6 +216,15 @@ impl Agui {
         if !c.enabled {
             return;
         }
+        // A stored file is held to the rules a new setting is: one written before a rule existed is not honoured.
+        if let Err(e) = c.validate() {
+            *self.status.lock() = ListenerStatus {
+                running: false,
+                addr: None,
+                error: Some(e),
+            };
+            return;
+        }
         let Some(hub) = self.hub.get().cloned() else {
             return;
         };
@@ -232,7 +253,6 @@ impl Agui {
             addr: listener.local_addr().ok().map(|a| a.to_string()),
             error: None,
         };
-        let permits = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
         tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -246,14 +266,8 @@ impl Agui {
                                 continue;
                             }
                         };
-                        let Ok(permit) = permits.clone().try_acquire_owned() else {
-                            // Over the cap: closed unserved.
-                            drop(sock);
-                            continue;
-                        };
                         let (me, hub, cfg) = (me.clone(), hub.clone(), me.config());
                         tokio::spawn(async move {
-                            let _permit = permit;
                             if let Some(hub) = hub.upgrade() {
                                 let _ = connection(&me, &hub, &cfg, sock).await;
                             }
@@ -262,6 +276,28 @@ impl Agui {
                 }
             }
         });
+    }
+
+    /// A connection that has not said who it is takes a place among the unauthenticated; when they are over the cap
+    /// the oldest is told to go. `left()` when it authenticates or ends.
+    fn arrive(self: &Arc<Self>) -> Arrival {
+        let id = self
+            .next_connection
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let evicted = Arc::new(tokio::sync::Notify::new());
+        let mut q = self.unauthenticated.lock();
+        q.push_back((id, evicted.clone()));
+        if q.len() > MAX_UNAUTHENTICATED
+            && let Some((_, oldest)) = q.pop_front()
+        {
+            oldest.notify_one();
+        }
+        Arrival {
+            agui: self.clone(),
+            id,
+            evicted,
+            here: true,
+        }
     }
 
     /// A refusal for the audit: the first in each window is written; the others are counted and written as one line
@@ -303,6 +339,32 @@ impl Agui {
                 json!({"reason": "flood", "suppressed": n}),
             );
         }
+    }
+}
+
+/// A connection among the unauthenticated: it leaves them when it authenticates or ends.
+struct Arrival {
+    agui: Arc<Agui>,
+    id: u64,
+    evicted: Arc<tokio::sync::Notify>,
+    here: bool,
+}
+
+impl Arrival {
+    fn left(&mut self) {
+        if self.here {
+            self.here = false;
+            self.agui
+                .unauthenticated
+                .lock()
+                .retain(|(id, _)| *id != self.id);
+        }
+    }
+}
+
+impl Drop for Arrival {
+    fn drop(&mut self) {
+        self.left();
     }
 }
 
@@ -444,8 +506,15 @@ async fn connection(
     cfg: &ListenerConfig,
     mut sock: TcpStream,
 ) -> std::io::Result<()> {
-    let deadline = Instant::now() + REQUEST_DEADLINE;
-    let mut req = match read_head(&mut sock, deadline).await {
+    let started = Instant::now();
+    let deadline = started + REQUEST_DEADLINE;
+    let mut arrival = agui.arrive();
+    let head = tokio::select! {
+        h = read_head(&mut sock, started + HEAD_DEADLINE) => h,
+        // Let go for a newer connection: nothing is said to it.
+        _ = arrival.evicted.notified() => return Ok(()),
+    };
+    let mut req = match head {
         Ok(r) => r,
         Err(ReadErr::TooLarge) => {
             refuse(
@@ -528,6 +597,19 @@ async fn connection(
             .await;
             return Ok(());
         }
+    };
+    // Known now: no longer among the unauthenticated, and counted against the cap of open connections.
+    arrival.left();
+    let Ok(_place) = agui.streams.clone().try_acquire_owned() else {
+        refuse(
+            &mut sock,
+            "503 Service Unavailable",
+            "busy",
+            "too many open streams",
+            &format!("{cors}Retry-After: 5\r\n"),
+        )
+        .await;
+        return Ok(());
     };
     // A crewmate the token does not reach does not exist for it.
     if !token.reaches(&crewmate_id) || hub.crew.store.load_crewmate(&crewmate_id).is_err() {
@@ -795,7 +877,13 @@ fn plan_answer(ctx: &Ctx<'_>, resume: &[super::types::ResumeEntry]) -> Result<Pl
         ));
     }
     let (options, kind) = match &task.action {
-        Some(TaskAction::Choose { options, .. }) if super::engine::is_approval(options) => {
+        Some(TaskAction::Choose { question, options })
+            if super::config::Thread::load(
+                &ctx.hub.crew.store.crewmate_dir(ctx.crewmate_id),
+                ctx.crewmate_id,
+            )
+            .card_is_approval(question, options) =>
+        {
             return Err(bad(
                 "that interrupt approves something: only the owner in Atlas answers it",
             ));
@@ -1002,7 +1090,13 @@ impl Source for TaskSource<'_> {
             return Settled::default();
         };
         let card = match &t.action {
-            Some(TaskAction::Choose { options, .. }) if super::engine::is_approval(options) => {
+            Some(TaskAction::Choose { question, options })
+                if super::config::Thread::load(
+                    &self.hub.crew.store.crewmate_dir(self.crewmate),
+                    self.crewmate,
+                )
+                .card_is_approval(question, options) =>
+            {
                 Some(Card::Owner)
             }
             Some(TaskAction::Choose { question, options }) => Some(Card::Choose {

@@ -652,7 +652,9 @@ fn lexical(p: &str) -> String {
 
 /// Whole-path equality, where macOS spells the same directory with and without its `/private` prefix.
 fn same_path(a: &str, b: &str) -> bool {
-    a == b || a.strip_prefix("/private") == Some(b) || b.strip_prefix("/private") == Some(a)
+    a == b
+        || (cfg!(target_os = "macos")
+            && (a.strip_prefix("/private") == Some(b) || b.strip_prefix("/private") == Some(a)))
 }
 
 impl Default for State {
@@ -2106,11 +2108,15 @@ mod tests {
             st.gate_seen("p", true, shown("/work/./sub/../pre-commit"), W),
             None
         );
-        // macOS spells the same work directory with `/private` in front.
+        // Only macOS spells the same work directory with `/private` in front; elsewhere it is another path.
         st.gate_decided("p", fingerprint("apply_patch", &json!({"command": patch})));
         assert_eq!(
             st.gate_seen("p", true, shown("/private/work/pre-commit"), W),
-            None
+            if cfg!(target_os = "macos") {
+                None
+            } else {
+                Some(GateTrip::Ungated)
+            }
         );
     }
 }

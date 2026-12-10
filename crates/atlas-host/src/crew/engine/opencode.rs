@@ -52,7 +52,19 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         None
     };
     if ctx.exec.is_isolated() {
-        let owner = owner_file.as_deref().and_then(read_owner_config);
+        let owner = match owner_file {
+            Some(file) => {
+                // As the crewmate, through the helper: a path it controls (a link to another crewmate's sealed config, a FIFO, a
+                // device) can reach no more than the crewmate's own user reaches, and never stalls or fills hostd.
+                let exec = ctx.exec.clone();
+                tokio::task::spawn_blocking(move || exec.read_file_as_crewmate(&file))
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|raw| super::opencode_home::owner_config(&raw))
+            }
+            None => None,
+        };
         let home = super::opencode_home::dir(ctx.crewmate_dir);
         if !super::opencode_home::ensure(&home, ctx.engine, owner.as_ref()) {
             return Err(format!(
@@ -140,18 +152,6 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         },
         usage: (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage),
     })
-}
-
-/// The model and providers of the owner's `OPENCODE_CONFIG` file, at most 64 KiB, or `None` when it cannot be read.
-fn read_owner_config(path: &str) -> Option<Value> {
-    // tree-access: the owner's own file, named by his secret; its size is checked first and only its model and providers are kept
-    let meta = std::fs::metadata(path).ok()?; // tree-access: metadata of the owner's own file
-    if !meta.is_file() || meta.len() > 64 * 1024 {
-        return None;
-    }
-    // tree-access: the owner's own file, named by his secret
-    let raw = std::fs::read_to_string(path).ok()?;
-    Some(super::opencode_home::owner_config(&raw))
 }
 
 /// Tell `sink` of a finished tool call: a `tool_use` event whose part is `completed` or `error` (the

@@ -157,7 +157,7 @@ fn tail(f: &mut File, max: u64) -> io::Result<String> {
 }
 
 /// An anonymous file, close-on-exec, that the child writes through its own copy of the fd.
-fn scratch() -> io::Result<File> {
+pub(super) fn scratch() -> io::Result<File> {
     #[cfg(target_os = "linux")]
     let fd = {
         // SAFETY: valid NUL-terminated name.

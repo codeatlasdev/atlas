@@ -200,11 +200,7 @@ async fn the_real_codex_runs_hostds_hook_before_each_call_and_exit_2_stops_the_c
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
         .filter(|ev| ev["type"] == "item.started" && ev["item"]["type"] == "command_execution")
         .filter_map(|ev| {
-            let cmd = ev["item"]["command"].as_str()?;
-            let cmd = cmd
-                .split_once(" -lc ")
-                .map_or(cmd, |(_, c)| c)
-                .trim_matches('\'');
+            let cmd = crate::crew::engine::codex::unwrap_shell(ev["item"]["command"].as_str()?);
             crate::crew::engine::gate::fingerprint("Bash", &json!({"command": cmd}))
         })
         .collect();
@@ -212,6 +208,12 @@ async fn the_real_codex_runs_hostds_hook_before_each_call_and_exit_2_stops_the_c
         stream_fp.iter().any(|f| f == "Bash:echo hello > a.txt")
             && hook_fp.contains(&"Bash:echo hello > a.txt".to_string()),
         "stream {stream_fp:?} hook {hook_fp:?}"
+    );
+    // P4 of the re-review: no login shell (`allow_login_shell=false`), so no profile is read; the stream reports `-c`, and the call
+    // still matches the hook's by fingerprint (the assertion above).
+    assert!(
+        stream.contains("-c 'echo hello > a.txt'") && !stream.contains(" -lc "),
+        "codex ran a login shell: {stream}"
     );
     assert!(work.join("a.txt").exists(), "the allowed call ran");
     assert!(!work.join("b.txt").exists(), "exit 2 must stop the call");

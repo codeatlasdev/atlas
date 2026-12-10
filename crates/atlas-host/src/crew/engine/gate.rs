@@ -92,6 +92,9 @@ pub(crate) fn codex_overrides(kind: &str) -> Vec<String> {
         // No shell snapshot (O3 of the final review): codex writes `shell_snapshots/<id>.sh` where the crewmate can write and
         // sources it in every command it runs, so a function planted there could redefine an approved command.
         "features.shell_snapshot=false".to_string(),
+        // No login shell: `<shell> -c <command>` reads no profile (`/etc/profile`, `~/.bash_profile`, `~/.zprofile`), where the
+        // crewmate could redefine an approved command (P4 of the re-review; measured on 0.175 that the stream then reports `-c`).
+        "allow_login_shell=false".to_string(),
         format!(
             "hooks.UserPromptSubmit=[{{hooks=[{}]}}]",
             hook(READY_TIMEOUT)
@@ -437,7 +440,7 @@ mod tests {
             .filter(|s| *s == "-c")
             .map(|s| s.as_str())
             .collect();
-        assert_eq!(flags.len(), 6);
+        assert_eq!(flags.len(), 7);
         let all = v.join("\n");
         assert!(all.contains("features.hooks=true"), "{all}");
         assert!(all.contains("web_search=\"disabled\""), "{all}");

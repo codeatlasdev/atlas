@@ -272,12 +272,19 @@ fn mcp_name(item: &Value) -> String {
     )
 }
 
-/// The command a model wrote, from the `<shell> -lc <command>` line codex reports it as (the command is one shell word, quoted
+/// The command a model wrote, from the `<shell> -c <command>` line codex reports it as (`-lc` when a login shell is allowed, which
+/// hostd turns off: `allow_login_shell=false`, P4 of the re-review) (the command is one shell word, quoted
 /// the way a shell would), so the step and the audit read like a terminal agent's hook (`Bash ls -1`), the guards match the
 /// command itself, and the tripwire can tell the call the hook saw from the call the stream shows (M1 of the review of
 /// #962). Anything that is not one such word is returned as it is.
-fn unwrap_shell(line: &str) -> String {
-    let Some((shell, rest)) = line.split_once(" -lc ") else {
+pub(crate) fn unwrap_shell(line: &str) -> String {
+    // The earliest of the two wrappers: a quoted word may hold the other one.
+    let Some((shell, rest)) = [" -c ", " -lc "]
+        .iter()
+        .filter_map(|w| line.find(w).map(|i| (i, w.len())))
+        .min()
+        .map(|(i, n)| (&line[..i], &line[i + n..]))
+    else {
         return line.to_string();
     };
     let shell = shell.rsplit('/').next().unwrap_or(shell);
@@ -330,6 +337,13 @@ mod tests {
     #[test]
     fn the_shell_wrapper_codex_reports_is_taken_off() {
         assert_eq!(unwrap_shell("/bin/zsh -lc 'ls -1'"), "ls -1");
+        // Without a login shell (`allow_login_shell=false`) codex reports `-c`, which reads the same.
+        assert_eq!(unwrap_shell("/bin/zsh -c 'ls -1'"), "ls -1");
+        assert_eq!(
+            unwrap_shell("bash -c 'sh -lc '\\''echo ok'\\'''"),
+            "sh -lc 'echo ok'"
+        );
+        assert_eq!(unwrap_shell("python -c 'x'"), "python -c 'x'");
         assert_eq!(unwrap_shell("bash -lc \"cargo test\""), "cargo test");
         // A command with quotes of its own is quoted the way a shell would: it comes back as the model wrote it.
         assert_eq!(unwrap_shell("sh -lc 'echo '\\''x'\\'''"), "echo 'x'");

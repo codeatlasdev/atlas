@@ -20,11 +20,11 @@ use parking_lot::Mutex;
 
 use super::cgroup;
 use super::exec::{self, ENGINE_DIRS, Ids, Where};
-use super::git;
 use super::peer::{self, Peer};
 use super::protocol::{Request, Response};
 use super::validate::{self, CM_ROOT, Refused};
 use super::wire;
+use super::{git, readfile};
 
 /// How long an exited session stays answerable.
 const KEEP_EXITED: Duration = Duration::from_secs(10 * 60);
@@ -324,6 +324,7 @@ impl Server {
             } => (self.set_user_memory_cap(&user, bytes, source), None),
             Request::MemoryCap => (Response::MemoryCap(self.cfg.memory.status()), None),
             Request::Git(g) => git::run(&self.cfg, &g),
+            Request::ReadFile(r) => readfile::run(&self.cfg, &r),
             Request::Version => (
                 Response::Version {
                     version: env!("CARGO_PKG_VERSION").to_string(),

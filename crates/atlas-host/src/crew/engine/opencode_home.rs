@@ -66,6 +66,33 @@ fn bundled_package(p: &str) -> bool {
     p.starts_with("@opencode/ai/providers/") && !p.contains("..")
 }
 
+/// Whether a `package`/`npm` value is absent or a bundled provider module string.
+fn module_ok(v: Option<&Value>) -> bool {
+    match v {
+        None => true,
+        Some(Value::String(p)) => bundled_package(p),
+        Some(_) => false,
+    }
+}
+
+/// Under a provider, drop every object that names a module (`package`, or a per-model `npm`) that is not a bundled string: a model
+/// entry can carry its own provider override.
+fn prune_modules(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            m.retain(|_, child| match child {
+                Value::Object(o) => module_ok(o.get("package")) && module_ok(o.get("npm")),
+                _ => true,
+            });
+            for child in m.values_mut() {
+                prune_modules(child);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(prune_modules),
+        _ => {}
+    }
+}
+
 fn strip_code(v: &mut Value) {
     match v {
         Value::Object(m) => {
@@ -95,7 +122,11 @@ pub(crate) fn owner_config(raw: &str) -> Value {
         }
     }
     if let Some(Value::Object(providers)) = out.get_mut("providers") {
-        providers.retain(|_, provider| provider["package"].as_str().is_none_or(bundled_package));
+        // A provider whose `package` is present and is not a bundled module (a path, a package, or not even a string) is dropped.
+        providers.retain(|_, provider| module_ok(provider.get("package")));
+        for provider in providers.values_mut() {
+            prune_modules(provider);
+        }
     }
     let mut out = Value::Object(out);
     strip_code(&mut out);
@@ -106,23 +137,26 @@ pub(crate) fn owner_config(raw: &str) -> Value {
 /// `opencode.json` as hostd renders it: the owner's model and providers first, then the engine settings over them.
 pub(crate) fn merged(engine: &EngineConfig, owner: Option<&Value>) -> Value {
     let mut out = owner.cloned().unwrap_or_else(|| json!({}));
-    let mine = config_json(engine);
-    if let Some(m) = mine.get("model") {
-        out["model"] = m.clone();
-    }
-    if let Some(Value::Object(p)) = mine.get("providers") {
-        for (id, v) in p {
-            let slot = &mut out["providers"][id.as_str()];
-            if let (Value::Object(base), Value::Object(over)) = (&mut *slot, v) {
-                for (k, x) in over {
-                    base.insert(k.clone(), x.clone());
+    deep_merge(&mut out, &config_json(engine));
+    out
+}
+
+/// `over` onto `base`, objects merged key by key all the way down (the owner's `apiKey` and `headers` stay when the engine sets
+/// a `baseURL`), anything else replaced.
+fn deep_merge(base: &mut Value, over: &Value) {
+    match (base, over) {
+        (Value::Object(b), Value::Object(o)) => {
+            for (k, v) in o {
+                match b.get_mut(k) {
+                    Some(slot) => deep_merge(slot, v),
+                    None => {
+                        b.insert(k.clone(), v.clone());
+                    }
                 }
-            } else {
-                *slot = v.clone();
             }
         }
+        (slot, v) => *slot = v.clone(),
     }
-    out
 }
 
 /// Write `opencode/opencode.json` into `dir` (and make the directories), beside which nothing else exists.
@@ -297,5 +331,51 @@ mod tests {
             m["providers"]["fake"]["package"],
             "@opencode/ai/providers/openai"
         );
+    }
+
+    // P2 and P5 of the re-review: a provider whose `package` is present and is not a bundled string goes; so does any object under a
+    // provider that names a module (a model's own `provider.npm`) that is not; and the engine's base URL lands on top of the owner's
+    // settings without removing the owner's `apiKey` and `headers`.
+    #[test]
+    fn a_module_that_is_not_bundled_is_dropped_wherever_it_sits_and_the_merge_goes_deep() {
+        let kept = owner_config(
+            &json!({"providers": {
+                "weird": {"package": ["@opencode/ai/providers/openai"], "settings": {}},
+                "num": {"package": 5},
+                "ok": {"package": "@opencode/ai/providers/openai",
+                    "settings": {"apiKey": "k", "headers": {"x": "1"}},
+                    "models": {
+                        "good": {"modelID": "g", "provider": {"npm": "@opencode/ai/providers/openai"}},
+                        "evil": {"modelID": "e", "provider": {"npm": "/home/cm/evil.js"}},
+                        "evil2": {"modelID": "e", "provider": {"package": "evil-pkg"}}
+                    }}
+            }})
+            .to_string(),
+        );
+        let ok = &kept["providers"]["ok"];
+        assert!(
+            kept["providers"].get("weird").is_none() && kept["providers"].get("num").is_none(),
+            "{kept}"
+        );
+        assert!(ok["models"]["good"]["provider"].is_object(), "{kept}");
+        // The model's override is dropped, not just its module: no entry keeps a path or an unknown package.
+        assert!(
+            ok["models"]["evil"].get("provider").is_none()
+                && ok["models"]["evil2"].get("provider").is_none(),
+            "{kept}"
+        );
+        let m = merged(
+            &engine(Some("ok"), None, Some("http://other/v1")),
+            Some(&kept),
+        );
+        assert_eq!(
+            m["providers"]["ok"]["settings"]["baseURL"],
+            "http://other/v1"
+        );
+        assert_eq!(
+            m["providers"]["ok"]["settings"]["apiKey"], "k",
+            "the owner's key stays: {m}"
+        );
+        assert_eq!(m["providers"]["ok"]["settings"]["headers"]["x"], "1");
     }
 }

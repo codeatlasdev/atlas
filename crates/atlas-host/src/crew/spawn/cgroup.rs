@@ -234,17 +234,23 @@ mod linux {
             if !self.ephemeral {
                 return;
             }
-            // The job's last processes may still be going away when its leader is collected (the kernel empties a killed
-            // cgroup a moment after the signal): a few short tries. What is still there is removed by the next start of
-            // the pool (`Pool::ensure_heavy`).
-            for _ in 0..10 {
-                match std::fs::remove_dir(&self.dir) {
-                    Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                        std::thread::sleep(std::time::Duration::from_millis(10));
+            // A killed job's processes leave the cgroup a moment after the kill (a group OOM kill of a build takes seconds
+            // under load, found on VM 110), and a cgroup with processes cannot be removed: retry off this thread, for the
+            // time a kill can take. What is still there after that is removed by the next start of the pool
+            // (`Pool::ensure_heavy`).
+            let dir = self.dir.clone();
+            let _ = std::thread::Builder::new()
+                .name("crew-spawn-leaf".into())
+                .spawn(move || {
+                    for _ in 0..200 {
+                        match std::fs::remove_dir(&dir) {
+                            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                                std::thread::sleep(std::time::Duration::from_millis(100));
+                            }
+                            _ => return,
+                        }
                     }
-                    _ => return,
-                }
-            }
+                });
         }
     }
 
@@ -1202,10 +1208,14 @@ mod tests {
         assert!(name.starts_with("aaaaaaaaaaaa-"), "{name}");
         let (dir_fits, dir_over) = (fits_leaf.dir.clone(), over_leaf.dir.clone());
         drop((fits_leaf, over_leaf));
-        assert!(
-            !dir_fits.exists() && !dir_over.exists(),
-            "the jobs' leaves stay behind"
-        );
+        let t0 = Instant::now();
+        while dir_fits.exists() || dir_over.exists() {
+            assert!(
+                t0.elapsed() < Duration::from_secs(20),
+                "the jobs' leaves stay behind"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
         // A raised budget is written to the node that exists.
         pool.set_heavy_cap(512 << 20).unwrap();
         assert_eq!(read(&node.join("memory.max")), (512u64 << 20).to_string());

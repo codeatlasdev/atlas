@@ -290,7 +290,9 @@ class _FormState extends ConsumerState<_Form> {
               ],
             ),
           ),
-        AguiCard(device: widget.device),
+        // Only on a crew server that has AG-UI: no extra child of the list otherwise.
+        if (ref.watch(aguiProvider(widget.device)).value != null)
+          AguiCard(device: widget.device),
         const SizedBox(height: Space.sm),
         Row(
           children: [

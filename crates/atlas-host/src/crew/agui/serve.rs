@@ -68,6 +68,8 @@ const MAX_STREAMS_TOTAL: usize = 48;
 const MAX_UNAUTHENTICATED: usize = 16;
 /// How long a connection may take to send its head before it has said who it is.
 const HEAD_DEADLINE: Duration = Duration::from_secs(3);
+/// How long an unauthenticated connection is safe from being let go for a newcomer.
+const EVICT_AFTER: Duration = Duration::from_millis(500);
 /// Refusals are written to the audit at most this often; the others are counted into the next line.
 const REFUSAL_AUDIT_EVERY: Duration = if cfg!(test) {
     Duration::from_secs(3)
@@ -149,6 +151,8 @@ pub(crate) struct ListenerStatus {
 
 #[derive(Default)]
 struct Usage {
+    /// Connections of the token between its being known and the end of the request or stream.
+    connections: usize,
     streams: usize,
     starts: VecDeque<Instant>,
 }
@@ -163,7 +167,7 @@ pub(crate) struct Agui {
     /// When a refusal was last written to the audit, and how many came since.
     refusals: Mutex<(Option<Instant>, u64)>,
     /// The connections that have not authenticated, oldest first: each can be told to go.
-    unauthenticated: Mutex<std::collections::VecDeque<(u64, Arc<tokio::sync::Notify>)>>,
+    unauthenticated: Mutex<std::collections::VecDeque<(u64, Instant, Arc<tokio::sync::Notify>)>>,
     next_connection: std::sync::atomic::AtomicU64,
     /// The cap of authenticated connections.
     streams: Arc<tokio::sync::Semaphore>,
@@ -296,24 +300,31 @@ impl Agui {
 
     /// A connection that has not said who it is takes a place among the unauthenticated; when they are over the cap
     /// the oldest is told to go. `left()` when it authenticates or ends.
-    fn arrive(self: &Arc<Self>) -> Arrival {
+    fn arrive(self: &Arc<Self>) -> Option<Arrival> {
         let id = self
             .next_connection
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let evicted = Arc::new(tokio::sync::Notify::new());
         let mut q = self.unauthenticated.lock();
-        q.push_back((id, evicted.clone()));
-        if q.len() > MAX_UNAUTHENTICATED
-            && let Some((_, oldest)) = q.pop_front()
-        {
-            oldest.notify_one();
+        if q.len() >= MAX_UNAUTHENTICATED {
+            // Only a connection that has had time to say who it is can be let go: a burst of newcomers cannot push
+            // out one that is being read, and one that only holds a place is not kept for ever.
+            if q.front()
+                .is_some_and(|(_, at, _)| at.elapsed() >= EVICT_AFTER)
+                && let Some((_, _, oldest)) = q.pop_front()
+            {
+                oldest.notify_one();
+            } else {
+                return None;
+            }
         }
-        Arrival {
+        q.push_back((id, Instant::now(), evicted.clone()));
+        Some(Arrival {
             agui: self.clone(),
             id,
             evicted,
             here: true,
-        }
+        })
     }
 
     /// A refusal for the audit: the first in each window is written; the others are counted and written as one line
@@ -392,7 +403,7 @@ impl Arrival {
             self.agui
                 .unauthenticated
                 .lock()
-                .retain(|(id, _)| *id != self.id);
+                .retain(|(id, _, _)| *id != self.id);
         }
     }
 }
@@ -543,7 +554,10 @@ async fn connection(
 ) -> std::io::Result<()> {
     let started = Instant::now();
     let deadline = started + REQUEST_DEADLINE;
-    let mut arrival = agui.arrive();
+    // Over the cap with none old enough to let go: closed unserved.
+    let Some(mut arrival) = agui.arrive() else {
+        return Ok(());
+    };
     let head = tokio::select! {
         h = read_head(&mut sock, started + HEAD_DEADLINE) => h,
         // Let go for a newer connection: nothing is said to it.
@@ -633,19 +647,8 @@ async fn connection(
             return Ok(());
         }
     };
-    // Known now: no longer among the unauthenticated, and counted against the cap of open connections.
+    // Known now: no longer among the unauthenticated.
     arrival.left();
-    let Ok(_place) = agui.streams.clone().try_acquire_owned() else {
-        refuse(
-            &mut sock,
-            "503 Service Unavailable",
-            "busy",
-            "too many open streams",
-            &format!("{cors}Retry-After: 5\r\n"),
-        )
-        .await;
-        return Ok(());
-    };
     // A crewmate the token does not reach does not exist for it.
     if !token.reaches(&crewmate_id) || hub.crew.store.load_crewmate(&crewmate_id).is_err() {
         refuse(
@@ -658,6 +661,19 @@ async fn connection(
         .await;
         return Ok(());
     }
+    // The token's own connections are counted before anything is waited for: one token cannot hold every place by
+    // sending heads and dripping bodies.
+    let Some(_conn) = agui.take_connection(&token) else {
+        refuse(
+            &mut sock,
+            "429 Too Many Requests",
+            "too_many_streams",
+            "limit reached for this token",
+            &format!("{cors}Retry-After: 5\r\n"),
+        )
+        .await;
+        return Ok(());
+    };
     // Only now, for a caller that is known and may be here, the body.
     if read_body(&mut sock, &mut req, deadline).await.is_err() {
         refuse(
@@ -670,6 +686,19 @@ async fn connection(
         .await;
         return Ok(());
     }
+    // A place of the cap on all open connections, taken once the request is whole: a place is not held while a body
+    // is waited for.
+    let Ok(_place) = agui.streams.clone().try_acquire_owned() else {
+        refuse(
+            &mut sock,
+            "503 Service Unavailable",
+            "busy",
+            "too many open streams",
+            &format!("{cors}Retry-After: 5\r\n"),
+        )
+        .await;
+        return Ok(());
+    };
     let input: RunAgentInput = match serde_json::from_slice(&req.body) {
         Ok(i) => i,
         Err(e) => {
@@ -886,6 +915,26 @@ fn plan(
     Ok(Plan::Start { prompt, ignored })
 }
 
+/// Whether a token may answer the choose or input card of this task. A crewmate on a remote AG-UI agent has the record
+/// of the interrupt behind the card, and only a plain question is a token's to answer; a card of any other engine comes
+/// from the agent's own text and carries no such risk.
+fn token_may_answer(hub: &Hub, crewmate_id: &str, task_id: &str, action: &TaskAction) -> bool {
+    // Approve and Reject are an approval whoever's text they came from.
+    if matches!(action, TaskAction::Choose { options, .. } if super::engine::is_approval(options)) {
+        return false;
+    }
+    let remote = hub
+        .crew
+        .store
+        .load_crewmate(crewmate_id)
+        .ok()
+        .and_then(|c| c.engine)
+        .is_some_and(|e| e.kind == super::engine::KIND);
+    !remote
+        || super::config::Thread::load(&hub.crew.store.crewmate_dir(crewmate_id), crewmate_id)
+            .token_may_answer(task_id)
+}
+
 fn plan_answer(ctx: &Ctx<'_>, resume: &[super::types::ResumeEntry]) -> Result<Plan, Fail> {
     let bad = |m: &str| Fail::new("422 Unprocessable Entity", "resume_not_applicable", m);
     let [entry] = resume else {
@@ -911,18 +960,15 @@ fn plan_answer(ctx: &Ctx<'_>, resume: &[super::types::ResumeEntry]) -> Result<Pl
             "that interrupt belongs to a task this token did not start",
         ));
     }
+    // However the interrupt became a card, if it is, or may be, an approval, the owner alone answers it.
+    if let Some(action @ (TaskAction::Choose { .. } | TaskAction::Input { .. })) = &task.action
+        && !token_may_answer(ctx.hub, ctx.crewmate_id, task_id, action)
+    {
+        return Err(bad(
+            "that interrupt approves something: only the owner in Atlas answers it",
+        ));
+    }
     let (options, kind) = match &task.action {
-        Some(TaskAction::Choose { question, options })
-            if super::config::Thread::load(
-                &ctx.hub.crew.store.crewmate_dir(ctx.crewmate_id),
-                ctx.crewmate_id,
-            )
-            .card_is_approval(question, options) =>
-        {
-            return Err(bad(
-                "that interrupt approves something: only the owner in Atlas answers it",
-            ));
-        }
         Some(TaskAction::Choose { options, .. }) => (Some(options.clone()), "choose"),
         Some(TaskAction::Input { .. }) => (None, "input"),
         _ => {
@@ -1053,6 +1099,20 @@ fn last_seq(hub: &Hub, crewmate: &str, task: &str) -> u64 {
 }
 
 impl Agui {
+    /// One of the token's connections, up to the number of streams it may have open: `None` past it.
+    fn take_connection(self: &Arc<Self>, token: &Token) -> Option<Conn> {
+        let mut usage = self.usage.lock();
+        let u = usage.entry(token.id.clone()).or_default();
+        if u.connections >= MAX_STREAMS {
+            return None;
+        }
+        u.connections += 1;
+        Some(Conn {
+            agui: self.clone(),
+            token: token.id.clone(),
+        })
+    }
+
     /// Take one of the token's open-stream slots (and, for a run start, one of its hour's starts). The slot is given
     /// back when the guard drops.
     fn take_slot(
@@ -1081,6 +1141,20 @@ impl Agui {
             agui: self.clone(),
             token: token.id.clone(),
         })
+    }
+}
+
+/// One of a token's connections, counted from its being known until it ends.
+struct Conn {
+    agui: Arc<Agui>,
+    token: String,
+}
+
+impl Drop for Conn {
+    fn drop(&mut self) {
+        if let Some(u) = self.agui.usage.lock().get_mut(&self.token) {
+            u.connections = u.connections.saturating_sub(1);
+        }
     }
 }
 
@@ -1125,12 +1199,8 @@ impl Source for TaskSource<'_> {
             return Settled::default();
         };
         let card = match &t.action {
-            Some(TaskAction::Choose { question, options })
-                if super::config::Thread::load(
-                    &self.hub.crew.store.crewmate_dir(self.crewmate),
-                    self.crewmate,
-                )
-                .card_is_approval(question, options) =>
+            Some(action @ (TaskAction::Choose { .. } | TaskAction::Input { .. }))
+                if !token_may_answer(self.hub, self.crewmate, self.task, action) =>
             {
                 Some(Card::Owner)
             }

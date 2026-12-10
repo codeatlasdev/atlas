@@ -802,20 +802,27 @@ fn a_provider_key_of_the_agent_env_files_is_scrubbed_too() {
     std::fs::create_dir_all(f.base.join("agent-env")).unwrap();
     std::fs::write(
         f.base.join("agent-env/omp.env"),
-        "# comment\nOPENROUTER_API_KEY=\"sk-or-1234567890abcdef\"\nSHORT=ab\nMODEL=claude-opus-latest\nBASE_URL=https://openrouter.ai/api/v1\n",
+        "# comment\nOPENROUTER_API_KEY=\"sk-or-1234567890abcdef\"\nSHORT=ab\nMODEL=claude-opus-latest\nBASE_URL=https://openrouter.ai/api/v1\nOPENAI_APIKEY=oa-9999999999999999\nGH_PAT=ghp_1111111111111111\nPATH=/usr/local/bin:/usr/bin\n",
     )
     .unwrap();
     let a = Audit::new(&f.base);
-    let said = "the key is sk-or-1234567890abcdef, and ab stays; model claude-opus-latest at https://openrouter.ai/api/v1";
+    let said = "the key is sk-or-1234567890abcdef, and ab stays; model claude-opus-latest at https://openrouter.ai/api/v1; oa-9999999999999999 and ghp_1111111111111111 on /usr/local/bin:/usr/bin";
     for out in [a.scrubbed("c0", said), a.scrubbed_full("c0", said)] {
         assert!(!out.contains("sk-or-1234567890abcdef"), "{out}");
         assert!(
             out.contains("[secret:OPENROUTER_API_KEY]") && out.contains("ab stays"),
             "{out}"
         );
-        // Only what is named like a secret is one: a model name and a base URL are configuration.
+        // Names that say key, token, secret, pass, credential or auth in any spelling are secrets (OPENAI_APIKEY, a PAT).
         assert!(
-            out.contains("claude-opus-latest") && out.contains("https://openrouter.ai/api/v1"),
+            !out.contains("oa-9999999999999999") && !out.contains("ghp_1111111111111111"),
+            "{out}"
+        );
+        // Only what is named like a secret is one: a model name, a base URL and a PATH are configuration.
+        assert!(
+            out.contains("claude-opus-latest")
+                && out.contains("https://openrouter.ai/api/v1")
+                && out.contains("/usr/local/bin:/usr/bin"),
             "{out}"
         );
     }

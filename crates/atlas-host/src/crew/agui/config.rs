@@ -216,12 +216,25 @@ pub(crate) struct Open {
 }
 
 impl Open {
-    /// Whether the interrupt is an approval of a call (a person's yes or no that lets something run): its options are
-    /// Approve and Reject, or it names a tool call, or its reason says so. However it is worded, only the owner answers.
+    /// Whether a token may answer the interrupt. Only a plain question: anything that is, or may be, an approval of a
+    /// call is the owner's alone, and in doubt it is an approval. It is one when the agent names a tool call, says
+    /// approval, permission or confirmation in its reason, or offers nothing but a yes and a no in any wording.
     pub(crate) fn is_approval(&self) -> bool {
+        const VOCABULARY: &[&str] = &[
+            "approve", "reject", "accept", "ignore", "yes", "no", "allow", "deny", "confirm",
+            "cancel", "proceed", "stop", "ok", "continue", "abort", "skip", "run", "decline",
+        ];
+        let reason = self.reason.to_ascii_lowercase();
         super::engine::is_approval(&self.options)
             || self.tool.is_some()
-            || self.reason.to_ascii_lowercase().contains("approval")
+            || ["approv", "permission", "confirm", "authoriz", "consent"]
+                .iter()
+                .any(|w| reason.contains(w))
+            || (!self.options.is_empty()
+                && self
+                    .options
+                    .iter()
+                    .all(|o| VOCABULARY.contains(&o.trim().to_ascii_lowercase().as_str())))
     }
 }
 
@@ -264,13 +277,15 @@ impl Thread {
         paths::write_private(&dir.join(THREAD_FILE), &data)
     }
 
-    /// Whether the card with this question and these options is the card of an open interrupt that is an approval.
-    pub(crate) fn card_is_approval(&self, question: &str, options: &[String]) -> bool {
-        super::engine::is_approval(options)
-            || self
+    /// Whether a token may answer the card a task is parked on: the interrupt the card was made from is the first of
+    /// the thread's open ones, and it is a plain question. No record of it is a refusal.
+    pub(crate) fn token_may_answer(&self, task_id: &str) -> bool {
+        self.task.as_deref() == Some(task_id)
+            && self
                 .open
                 .iter()
-                .any(|o| o.question == question && o.options == options && o.is_approval())
+                .find(|o| o.answer.is_none())
+                .is_some_and(|o| !o.is_approval())
     }
 
     /// The resume entries that cover every open interrupt: answered ones resolved, the rest abandoned.

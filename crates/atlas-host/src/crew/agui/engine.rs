@@ -34,8 +34,9 @@ pub(crate) const KIND: &str = "agui";
 
 /// The most runs one turn makes: each runs the advertised tools its predecessor left pending.
 const MAX_RUNS: usize = 20;
-/// What one run's events may add up to, all kinds together (the text and tool arguments have a tighter budget of their own).
-const MAX_RUN_BYTES: usize = 16 * 1024 * 1024;
+/// What the runs of one turn may send, all kinds of event together (the text and tool arguments of one run have a
+/// tighter budget of their own).
+const MAX_TURN_BYTES: usize = 16 * 1024 * 1024;
 
 /// `agui.<code>: ...`: a failure a client can tell apart by its prefix. `code` is also the status's.
 fn fail(code: &str, message: impl std::fmt::Display) -> String {
@@ -149,6 +150,8 @@ async fn turn(
     let mut replies: Vec<String> = vec![];
     let mut usage: Vec<TokenUsage> = vec![];
     let client = client_for(cfg).await?;
+    // What every run of this turn sent, together: the budget is the turn's, since the runs of a turn pile up in its messages.
+    let mut turn_bytes = 0usize;
 
     for _ in 0..MAX_RUNS {
         thread.runs += 1;
@@ -169,7 +172,7 @@ async fn turn(
             forwarded_props: Some(json!({"dev.atlas": {"task_id": task_id}})),
             resume: resume.take(),
         };
-        let stream = post(ctx, cfg, &client, &input, &tools).await?;
+        let stream = post(ctx, cfg, &client, &input, &tools, &mut turn_bytes).await?;
         let end = stream
             .runs
             .last()
@@ -353,6 +356,7 @@ async fn post(
     client: &reqwest::Client,
     input: &RunAgentInput,
     tools: &[Tool],
+    turn_bytes: &mut usize,
 ) -> Result<Stream, String> {
     let mut req = client
         .post(&cfg.url)
@@ -414,7 +418,6 @@ async fn post(
     stream.known = input.messages.iter().map(|m| m.id().to_string()).collect();
     let idle = Duration::from_secs(cfg.idle_secs);
     let mut reported = Reported::default();
-    let mut payload_bytes = 0usize;
     loop {
         let chunk = tokio::select! {
             c = tokio::time::timeout(idle, resp.chunk()) => match c {
@@ -435,13 +438,13 @@ async fn post(
         };
         for p in payloads {
             // Whatever the event is, it is held for the run (state, snapshots, results): one budget for all of it.
-            payload_bytes += p.len();
-            if payload_bytes > MAX_RUN_BYTES {
+            *turn_bytes += p.len();
+            if *turn_bytes > MAX_TURN_BYTES {
                 return Err(fail(
                     "protocol",
                     format!(
-                        "the run sent more than {} MiB: over the budget",
-                        MAX_RUN_BYTES >> 20
+                        "the turn sent more than {} MiB: over the budget",
+                        MAX_TURN_BYTES >> 20
                     ),
                 ));
             }

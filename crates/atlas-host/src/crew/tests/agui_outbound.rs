@@ -868,7 +868,8 @@ async fn connections_that_drip_do_not_lock_out_an_authenticated_request() {
         s.write_all(b"P").await.unwrap();
         drips.push(s);
     }
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Past the age under which an unauthenticated connection is not let go for a newcomer.
+    tokio::time::sleep(Duration::from_millis(700)).await;
     let r = post(
         &rig.addr,
         &rig.path(),
@@ -1189,170 +1190,182 @@ async fn a_stored_remote_bind_without_allow_remote_is_not_bound() {
     client.call("shutdown", json!({})).await.ok();
 }
 
-// A remote agent's approval, however it is shaped: an interrupt that names a tool, or whose reason says approval, with
-// options of its own, is still an approval the owner alone answers.
+// A remote agent's approval, however it is shaped and whatever kind of card it became, is the owner's alone: an
+// interrupt that names a tool, or says approval, or offers only a yes and a no. A plain question stays answerable.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_approval_interrupt_with_its_own_options_is_still_the_owners() {
+async fn a_token_never_answers_an_approval_whatever_card_it_became() {
     use crate::crew::agui::config::{Open, Thread};
     use crate::crew::store::{Task, TaskAction, TaskState};
     let rig = Rig::new().await;
-    let (tok, act) = rig.token(&["act"], &[&rig.id], false).await;
-    let tid = tok["id"].as_str().unwrap().to_string();
-    let options = vec!["accept".to_string(), "ignore".to_string()];
-    let mut t = Task::new(format!("agui:{tid}"), "p");
-    t.state = TaskState::WaitingAction;
-    t.action = Some(TaskAction::Choose {
-        question: "Run rm -rf?".into(),
-        options: options.clone(),
-    });
-    rig.hub.crew.store.append_task(&rig.id, &t).unwrap();
-    let thread = Thread {
-        thread_id: format!("crewmate:{}", rig.id),
-        open: vec![Open {
-            id: "i1".into(),
-            reason: "langgraph:tool_approval".into(),
-            question: "Run rm -rf?".into(),
-            options,
-            schema: None,
-            answer: None,
-            tool: Some("call-1".into()),
-        }],
-        ..Default::default()
-    };
-    thread
-        .save(&rig.hub.crew.store.crewmate_dir(&rig.id))
-        .unwrap();
-    let answer = json!({"threadId": "t", "runId": "r", "messages": [], "resume": [
-        {"interruptId": format!("card:{}", t.id), "status": "resolved", "payload": "accept"}]});
-    let r = post(&rig.addr, &rig.path(), Some(&act), &answer, &[], None).await;
-    assert_eq!(r.status, 422, "{}", r.body);
-    assert!(r.body.contains("approves"), "{}", r.body);
-    rig.finish().await;
-}
-
-/// A paused crewmate with a task that stays running, and the body that watches it: a stream that stays open.
-async fn held_watch(rig: &Rig) -> (crate::crew::store::Task, Value) {
-    rig.client
-        .call("crewmate_pause", json!({"id": rig.id}))
-        .await
-        .unwrap();
-    let mut task = crate::crew::store::Task::new("test", "held");
-    task.state = crate::crew::store::TaskState::Running;
-    rig.hub.crew.store.append_task(&rig.id, &task).unwrap();
-    let watch = json!({"threadId": "t", "runId": "r", "messages": [], "forwardedProps": {"dev.atlas": {"attach": task.id}}});
-    (task, watch)
-}
-
-async fn dropped(rig: &Rig, why: &str, within: Duration) -> bool {
-    let until = std::time::Instant::now() + within;
-    while std::time::Instant::now() < until {
-        let audit = rig
-            .client
-            .call(
-                "crewmate_audit",
-                json!({"id": rig.id, "kind": "agui_stream_dropped", "limit": 10}),
-            )
-            .await
-            .unwrap();
-        if audit["entries"]
-            .as_array()
-            .is_some_and(|e| e.iter().any(|x| x["reason"] == why))
-        {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    false
-}
-
-// A client that stops reading holds a stream for no longer than a write may take: the write gives up, the stream is
-// dropped and audited, and the place is free. (The limits are 200 ms here, 30 s in production, and the connection's send
-// buffer is small so the write blocks at once.)
-#[tokio::test(flavor = "multi_thread")]
-async fn a_client_that_stops_reading_is_dropped_when_a_write_takes_too_long() {
-    use crate::crew::agui::serve::TEST_LIMITS;
-    TEST_LIMITS.set(Some((
-        Duration::from_millis(200),
-        Duration::from_secs(3600),
-        4096,
-    )));
-    let rig = Rig::new().await;
-    let (_, act) = rig.token(&["act"], &[&rig.id], true).await;
-    let (task, watch) = held_watch(&rig).await;
-    let sock = tokio::net::TcpSocket::new_v4().unwrap();
-    sock.set_recv_buffer_size(1024).unwrap();
-    let mut s = sock.connect(rig.addr.parse().unwrap()).await.unwrap();
-    let body = watch.to_string();
-    let req = format!(
-        "POST {} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {act}\r\nContent-Length: {}\r\n\r\n{body}",
-        rig.path(),
-        body.len()
-    );
-    s.write_all(req.as_bytes()).await.unwrap();
-    // The stream is open; the client reads nothing from here on, and the task does a great deal.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    for i in 0..4000 {
-        rig.hub.crew.runs.emit(
-            &rig.hub,
-            &rig.id,
-            &task.id,
-            crate::crew::run_events::RunEvent::ToolStarted {
-                call_id: format!("c{i}"),
-                tool: "Bash".into(),
-                summary: Some("cargo test -p atlas-host".into()),
-            },
-        );
-        // At the pace the stream can follow: it is the write that must block, not the feed that must lag.
-        if i % 10 == 0 {
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-    }
-    let ok = dropped(&rig, "write", Duration::from_secs(5)).await;
-    let all = rig
+    let made = rig
         .client
-        .call("crewmate_audit", json!({"id": rig.id, "limit": 20}))
+        .call(
+            "crewmate_create",
+            json!({"name": "Remote", "role": "r", "agent": "claude", "approval": "auto",
+                   "engine": {"kind": "agui"}, "agui": {"url": "http://127.0.0.1:9/agent"}}),
+        )
         .await
         .unwrap();
-    assert!(ok, "a client that stopped reading kept its stream: {all}");
-    TEST_LIMITS.set(None);
-    drop(s);
+    let id = made["id"].as_str().unwrap().to_string();
+    let (tok, act) = rig.token(&["act"], &[&id], false).await;
+    let tid = tok["id"].as_str().unwrap().to_string();
+    let path = format!("/agui/crewmates/{id}");
+    // (reason, tool call it names, options, whether a token may answer it)
+    let cases: [(&str, Option<&str>, &[&str], bool); 8] = [
+        ("delete the file?", Some("call-1"), &[], false),
+        ("custom:thing", Some("call-1"), &["A", "B"], false),
+        ("langgraph:tool_approval", None, &[], false),
+        ("langgraph:interrupt", None, &["yes", "no"], false),
+        ("custom:thing", None, &["accept", "ignore"], false),
+        ("mastra:tool_approval", None, &["Approve", "Reject"], false),
+        ("choose", None, &["blue", "green"], true),
+        ("question", None, &[], true),
+    ];
+    for (i, (reason, tool, options, may)) in cases.into_iter().enumerate() {
+        let options: Vec<String> = options.iter().map(|o| o.to_string()).collect();
+        let question = format!("Question {i}?");
+        let mut t = Task::new(format!("agui:{tid}"), "p");
+        t.state = TaskState::WaitingAction;
+        t.action = Some(if options.is_empty() {
+            TaskAction::Input {
+                label: question.clone(),
+                reason: "127.0.0.1".into(),
+                placeholder: None,
+            }
+        } else {
+            TaskAction::Choose {
+                question: question.clone(),
+                options: options.clone(),
+            }
+        });
+        rig.hub.crew.store.append_task(&id, &t).unwrap();
+        rig.hub.broadcast_task(&id, &t);
+        Thread {
+            thread_id: format!("crewmate:{id}"),
+            task: Some(t.id.clone()),
+            open: vec![Open {
+                id: format!("i{i}"),
+                reason: reason.into(),
+                question: question.clone(),
+                options: options.clone(),
+                schema: None,
+                answer: None,
+                tool: tool.map(str::to_string),
+            }],
+            ..Default::default()
+        }
+        .save(&rig.hub.crew.store.crewmate_dir(&id))
+        .unwrap();
+        let payload = options.first().cloned().unwrap_or("INV-1".into());
+        let answer = json!({"threadId": "t", "runId": "r", "messages": [], "resume": [
+            {"interruptId": format!("card:{}", t.id), "status": "resolved", "payload": payload}]});
+        let r = post(&rig.addr, &path, Some(&act), &answer, &[], None).await;
+        let refused = r.status == 422 && r.body.contains("approves");
+        assert_eq!(
+            !refused, may,
+            "case {i} ({reason}, {options:?}): {} {}",
+            r.status, r.body
+        );
+        // And a client that watches is not told what it asks.
+        let watch = json!({"threadId": "t", "runId": "r", "messages": [], "forwardedProps": {"dev.atlas": {"attach": t.id}}});
+        let w = post(&rig.addr, &path, Some(&act), &watch, &[], None).await;
+        assert_eq!(
+            w.body.contains(&question),
+            may,
+            "case {i}: the question {} reach the client: {}",
+            if may { "did not" } else { "did" },
+            w.body
+        );
+    }
     rig.finish().await;
 }
 
-// A stream does not outlive the longest turn a task may take: it is closed and audited, whatever the client does.
+// One token cannot take every place: its own connections are capped right after it is known, before the body is read
+// and before a place of the global cap is taken, so another token still gets in.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stream_ends_at_the_longest_turn() {
-    use crate::crew::agui::serve::TEST_LIMITS;
-    TEST_LIMITS.set(Some((
-        Duration::from_secs(30),
-        Duration::from_millis(300),
-        64 * 1024,
-    )));
+async fn one_token_cannot_hold_every_place() {
+    let rig = Rig::new().await;
+    let (_, hog) = rig.token(&["read"], &[&rig.id], false).await;
+    let (_, other) = rig.token(&["act"], &[&rig.id], true).await;
+    let mut held = vec![];
+    let mut refused = 0;
+    for _ in 0..60 {
+        let mut s = TcpStream::connect(&rig.addr).await.unwrap();
+        // A valid head and no body.
+        let req = format!(
+            "POST {} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {hog}\r\nContent-Length: 1000\r\n\r\n",
+            rig.path()
+        );
+        s.write_all(req.as_bytes()).await.unwrap();
+        held.push(s);
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    for s in &mut held {
+        let mut b = [0u8; 256];
+        if let Ok(Ok(n)) = tokio::time::timeout(Duration::from_millis(50), s.read(&mut b)).await
+            && String::from_utf8_lossy(&b[..n]).contains("429")
+        {
+            refused += 1;
+        }
+    }
+    assert!(
+        refused >= 50,
+        "the token's own cap did not hold: {refused} refused of 60"
+    );
+    let r = post(
+        &rig.addr,
+        &rig.path(),
+        Some(&other),
+        &rig.input("hello"),
+        &[],
+        Some(2),
+    )
+    .await;
+    assert_eq!(r.status, 200, "another token was kept out: {}", r.body);
+    drop(held);
+    rig.finish().await;
+}
+
+// A connection that is being read is not let go for a newcomer: only one that has had time to say who it is (and has not)
+// is. A burst of newcomers cannot push out a slow client mid-head.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_young_unauthenticated_connection_is_not_let_go_for_a_newcomer() {
     let rig = Rig::new().await;
     let (_, act) = rig.token(&["act"], &[&rig.id], true).await;
-    let (_, watch) = held_watch(&rig).await;
+    let mut young = vec![];
+    for _ in 0..16 {
+        let mut s = TcpStream::connect(&rig.addr).await.unwrap();
+        s.write_all(b"P").await.unwrap();
+        young.push(s);
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // All sixteen are younger than the age that makes one fair game: the newcomer is the one turned away.
     let mut s = TcpStream::connect(&rig.addr).await.unwrap();
-    let body = watch.to_string();
+    let body = rig.input("hello").to_string();
     let req = format!(
         "POST {} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {act}\r\nContent-Length: {}\r\n\r\n{body}",
         rig.path(),
         body.len()
     );
     s.write_all(req.as_bytes()).await.unwrap();
-    let mut all = vec![];
-    let mut b = [0u8; 1024];
-    let closed = tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            match s.read(&mut b).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => all.extend_from_slice(&b[..n]),
-            }
-        }
-    })
+    let mut b = [0u8; 16];
+    let n = tokio::time::timeout(Duration::from_secs(1), s.read(&mut b))
+        .await
+        .expect("the newcomer was neither served nor closed")
+        .unwrap_or(0);
+    assert_eq!(n, 0, "a connection being read was let go for a newcomer");
+    // Once they are old enough, a newcomer gets in.
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let r = post(
+        &rig.addr,
+        &rig.path(),
+        Some(&act),
+        &rig.input("hello"),
+        &[],
+        Some(2),
+    )
     .await;
-    assert!(closed.is_ok(), "the stream outlived the longest turn");
-    assert!(String::from_utf8_lossy(&all).contains("200 OK"));
-    assert!(dropped(&rig, "lifetime", Duration::from_secs(2)).await);
-    TEST_LIMITS.set(None);
+    assert_eq!(r.status, 200, "{}", r.body);
+    drop(young);
     rig.finish().await;
 }

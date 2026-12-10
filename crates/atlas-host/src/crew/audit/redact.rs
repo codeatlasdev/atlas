@@ -26,9 +26,13 @@ pub(super) fn secrets_of(store: &CrewStore, crewmate_id: &str) -> Vec<(String, S
 /// or a base URL (which are configuration, and would damage every audit line they appear in).
 fn secret_name(name: &str) -> bool {
     let n = name.to_ascii_uppercase();
-    ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD"]
-        .iter()
-        .any(|w| n == *w || n.ends_with(&format!("_{w}")) || n.contains(&format!("{w}_")))
+    // By word, so a PATH is not a PAT: KEY, TOKEN, SECRET, PASS(WORD), CRED(ENTIAL), AUTH in any spelling (APIKEY too).
+    n.split('_').any(|w| {
+        w == "PAT"
+            || ["KEY", "TOKEN", "SECRET", "PASS", "CRED", "AUTH"]
+                .iter()
+                .any(|k| w.contains(k))
+    })
 }
 
 /// What the agent env files held when last read: their names, sizes and times, and the secrets they gave.

@@ -1261,3 +1261,35 @@ async fn a_run_of_snapshots_beyond_the_budget_fails_by_name() {
         "{err:.300}"
     );
 }
+
+// The budget of events is a turn's, not a run's: a remote that keeps leaving calls pending, run after run, cannot make
+// hostd hold and resend everything it sent over the twenty runs a turn may make.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_budget_of_events_is_the_turns_not_the_runs() {
+    let rig = Rig::new(Box::new(|n, body| {
+        let mut ev = vec![started(&body["runId"], &body["threadId"])];
+        let big = "z".repeat(512 * 1024);
+        for i in 0..6 {
+            ev.push(
+                json!({"type": "ACTIVITY_SNAPSHOT", "messageId": format!("a{n}-{i}"),
+                           "activityType": "PLAN", "content": {"p": big}}),
+            );
+        }
+        // A call to a tool nobody offered: refused, and the turn goes on with another run.
+        ev.extend(call(&format!("c{n}"), "zzz_unoffered", "{}"));
+        ev.push(finish(body, None, None));
+        (ev, Ending::Close)
+    }))
+    .await;
+    let t = rig.task("go").await;
+    let err = rig.failed(&t).await;
+    assert!(
+        err.contains("agui.protocol") && err.contains("budget"),
+        "{err:.300}"
+    );
+    assert!(
+        rig.producer.requests().len() <= 8,
+        "{} runs were made before the turn's budget stopped it",
+        rig.producer.requests().len()
+    );
+}

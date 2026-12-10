@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "1ebefa7b6235619ad1a5121b482e47f94a4c270c"
+source_sha: "8dfb635ff486889f693d9ecf1528e5e4190f67e8"
 translation: machine
 ---
 
@@ -400,6 +400,8 @@ Defina com `crew_policy_set {scope: "crewmate", id, rules, egress}`: validado ao
 **O que foi aplicado** está na auditoria como `egress_applied {ssh, hosts: {nome: [endereços]}, ports, unresolved, why}` (`why`: `policy`, `task` ou `refresh`), gravado quando o conjunto difere do anterior. O serviço guarda o conjunto de cada crewmate em `/etc/atlas-crew/egress-state.json` (0600, do root), e grava o texto novo das regras ao lado do `egress.nft`, confere (`nft -c`) e só então o renomeia sobre o arquivo que a unit de boot reaplica, então o próximo `useradd`, um reinício do serviço ou uma reinicialização (o `atlas-crew-egress.service` reaplica o `egress.nft`) mantém as regras de todos; um arquivo de estado ilegível impede que as regras sejam reescritas, em vez de suspendê-las.
 
 **SSH negado e git.** O padrão segue quem iniciou o trabalho, **no momento em que uma tarefa começa**: o SSH é negado enquanto o crewmate tem um gatilho ativo, **ou** roda uma tarefa que não é do dono (origem `delegated`, `automatic` ou `stranger`), **ou** a tarefa prestes a começar não é (`started_by`), e isso é aplicado antes de qualquer coisa da tarefa rodar, o checkout incluído. A tarefa do dono em um crewmate sem gatilho mantém o SSH. Uma mudança de gatilhos vale na hora. Um crewmate com gatilho automático faz o git por HTTPS: um projeto `git@github.com:o/r` é clonado e enviado pela URL `https://` com o token de instalação do GitHub App (ou o login do `gh` pelo espelho do hostd), nunca por ssh. Um projeto de outro host clonado por `ssh://` ou `user@host:caminho` não funciona com ssh negado: a tarefa falha antes de o git rodar, com uma mensagem que diz isso, nomeia o projeto e dá as duas saídas (a URL `https://` do projeto, ou `egress: {"ssh": "allow"}`).
+
+**O codex busca o catálogo de plugins pela 443.** O turno de um crewmate codex (0.172 e 0.175, medido) mantém um marketplace curado de plugins em `$CODEX_HOME/.tmp/plugins` e o clona do GitHub por HTTPS (porta 443) nos turnos. Um dono que restrinja a saída de rede de um crewmate a hosts nomeados precisa liberar `github.com` para o codex atualizá-lo; senão o clone falha e o turno segue sem ele. Nada nesse cache é carregado como hook ou plugin (`engine_gate_real::a_plugin_planted_in_the_codex_homes_tmp_plugins_cache_is_not_loaded` fixa isso).
 
 **Helpers antigos.** O helper que aplica isso faz parte do binário `atlas`: depois de um `atlas crew update` os helpers em execução são reiniciados com ele (os agentes que eles iniciaram continuam rodando), e o `atlas crew install` também os reinicia. O `atlas crew status` (e `--json`) avisa quando um helper é mais antigo que o hostd e dá o comando que corrige (`atlas crew install <target>`). Um servidor cujo serviço de provisionamento é antigo demais para receber regras de egress roda os crewmates com os padrões até ser atualizado, exceto um crewmate cuja política exige algo diferente (um gatilho automático, um `deny_hosts`): as tarefas dele falham dizendo a causa.
 

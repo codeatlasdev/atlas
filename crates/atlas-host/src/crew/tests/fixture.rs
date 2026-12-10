@@ -235,39 +235,17 @@ impl Hooks {
     }
 }
 
-/// Stop the daemon of `client` (in `dir`) the way a test that then edits its files needs it stopped: the socket is
-/// gone, and no task of the old daemon is running any more. The old daemon lives on in this process, and ending its
-/// agents (`shutdown`) makes each task's runner write `failed` a moment later (it polls the agent every 250 ms).
-/// Written after the test put a task back as `running` (what a daemon killed mid-task leaves), that line would be the
-/// last one and the restart would find the task failed instead of interrupted.
-pub(super) async fn stop_daemon(client: HostClient, dir: &Path) {
-    let old = crate::crew::hub::TEST_HUBS
-        .lock()
-        .iter()
-        .rev()
-        .find(|(d, _)| d == dir)
-        .map(|(_, h)| h.clone());
-    client.call("shutdown", json!({})).await.ok();
+/// Stop the daemon of `client` (in `dir`) and wait until a new one can take its place: its socket is gone, and so is its
+/// pid file, which goes after the lock on it is released (a daemon started before that fails to bind and `daemon` never
+/// connects). A fixed sleep was the same wait, guessed.
+pub(super) async fn stop_daemon(client: impl std::borrow::Borrow<HostClient>, dir: &Path) {
+    client.borrow().call("shutdown", json!({})).await.ok();
     drop(client);
     let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
-    loop {
-        let gone = !dir.join("hostd.sock").exists();
-        let idle = old
-            .as_ref()
-            .and_then(std::sync::Weak::upgrade)
-            .is_none_or(|hub| {
-                hub.crew
-                    .store
-                    .list_crewmates()
-                    .iter()
-                    .all(|c| hub.crew.runners.running_tasks(&c.id).is_empty())
-            });
-        if gone && idle {
-            return;
-        }
+    while crate::paths::socket(dir).exists() || crate::paths::pid(dir).exists() {
         assert!(
             std::time::Instant::now() < deadline,
-            "the old daemon in {} did not stop (socket gone: {gone}, tasks ended: {idle})",
+            "the daemon in {} did not stop",
             dir.display()
         );
         tokio::time::sleep(Duration::from_millis(25)).await;

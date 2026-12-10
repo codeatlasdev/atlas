@@ -99,6 +99,33 @@ async fn a_running_terminal_task_runs_again_after_a_restart() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// A daemon that stops ends its agents; the runner of each sees its agent die. That is the stop, not the end of the task:
+// the task stays `running` as stored for the next daemon to resume. Written `failed: agent exited (code 1)` by the
+// dying daemon (as it was whenever the runner looked before the process was gone), the restart found a failed task
+// and did not resume it (a flake of `a_task_resumed_after_a_restart_keeps_its_own_tree`, PR #982).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_whose_agent_the_stop_ended_stays_running_for_the_next_daemon() {
+    let _bin_lock = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let hang = fake_agent(tmp.path(), "claude", "sleep 600\nexit 0");
+    use_agent_bin(&hang);
+    let client = daemon(&dir).await;
+    let id = create_crewmate(&client, "Steady").await;
+    let task = send(&client, &id, "keep going").await;
+    wait_task_state(&client, &id, &task, "running", atlas_core::scaling::HANG).await;
+    stop_daemon(client, &dir).await;
+    // Past the runner's 250 ms look at its agent, a few times over.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let t = stored(&dir, &id, &task);
+    assert_eq!(
+        t.state,
+        TaskState::Running,
+        "the stop ended the task: {t:?}"
+    );
+    crate::crew::runner::set_test_agent_bin(None);
+}
+
 // Incident (CI of #339, 2026-11-14): a resumed task whose agent finished at once ended `failed: agent exited
 // (code 0)`. The new daemon resumed it before its hook server had bound and rewritten the endpoint file, so
 // the agent posted `done` to the previous daemon's dead port and token. Whatever the hook server's start

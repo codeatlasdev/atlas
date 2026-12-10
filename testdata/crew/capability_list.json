@@ -305,7 +305,7 @@
       "args": [
         "srv.py"
       ],
-      "command": "python3",
+      "command": "/usr/bin/python3",
       "created_at": 1,
       "label": "docs",
       "name": "docs",
@@ -319,7 +319,7 @@
       "args": [
         "srv.py"
       ],
-      "command": "python3",
+      "command": "/usr/bin/python3",
       "created_at": 1,
       "label": "my-lin",
       "name": "my-lin",

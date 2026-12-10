@@ -11,6 +11,9 @@
 
 use std::process::Command;
 
+/// A variable name and its value.
+pub type EnvPair = (String, String);
+
 /// What the server keeps of the engine's environment.
 pub const KEEP: [&str; 9] = [
     "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR", "TZ", "USER",
@@ -40,7 +43,7 @@ pub fn command(
 }
 
 /// Parse `--env NAME=VALUE` pairs off the front of `args`; the rest is the command.
-pub fn parse(args: &[String]) -> Result<(Vec<(String, String)>, Vec<String>), String> {
+pub fn parse(args: &[String]) -> Result<(Vec<EnvPair>, Vec<String>), String> {
     let mut env = vec![];
     let mut i = 0;
     while i < args.len() && args[i] == "--env" {

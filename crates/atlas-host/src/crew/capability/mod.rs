@@ -254,7 +254,7 @@ pub(crate) fn verdict(hub: &Hub, c: &Crewmate, task: Option<&Task>, call: &Call)
                 call.tool
             ),
         )),
-        names::Called::External { server, tool } => external(hub, c, task, engine, &server, &tool),
+        names::Called::External { server, tool } => external(hub, c, task, &server, &tool),
     }
 }
 
@@ -262,7 +262,6 @@ fn external(
     hub: &Hub,
     c: &Crewmate,
     task: Option<&Task>,
-    engine: &str,
     server_name: &str,
     reported: &str,
 ) -> Option<Hit> {

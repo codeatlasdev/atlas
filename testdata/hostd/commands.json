@@ -115,6 +115,7 @@
       "optional": [
         "id",
         "remove",
+        "replace",
         "set"
       ],
       "required": [
@@ -378,6 +379,7 @@
     "crewmate_capability_set": {
       "optional": [
         "remove",
+        "replace",
         "set"
       ],
       "required": [

@@ -597,7 +597,13 @@ fn countersign(file: &Path, key: &Path) -> Result<()> {
         .status()
         .context("ssh-keygen")?; // i18n-ignore: program name
     if !st.success() {
-        bail!("{}", t!("cmd_crew_audit_cannot_sign", key = key.display().to_string()));
+        bail!(
+            "{}",
+            t!(
+                "cmd_crew_audit_cannot_sign",
+                key = key.display().to_string()
+            )
+        );
     }
     let sig = std::fs::read_to_string(dir.path().join("body.sig"))?;
     let mut f = std::fs::OpenOptions::new().append(true).open(file)?;

@@ -235,6 +235,45 @@ impl Hooks {
     }
 }
 
+/// Stop the daemon of `client` (in `dir`) the way a test that then edits its files needs it stopped: the socket is
+/// gone, and no task of the old daemon is running any more. The old daemon lives on in this process, and ending its
+/// agents (`shutdown`) makes each task's runner write `failed` a moment later (it polls the agent every 250 ms).
+/// Written after the test put a task back as `running` (what a daemon killed mid-task leaves), that line would be the
+/// last one and the restart would find the task failed instead of interrupted.
+pub(super) async fn stop_daemon(client: HostClient, dir: &Path) {
+    let old = crate::crew::hub::TEST_HUBS
+        .lock()
+        .iter()
+        .rev()
+        .find(|(d, _)| d == dir)
+        .map(|(_, h)| h.clone());
+    client.call("shutdown", json!({})).await.ok();
+    drop(client);
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    loop {
+        let gone = !dir.join("hostd.sock").exists();
+        let idle = old
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .is_none_or(|hub| {
+                hub.crew
+                    .store
+                    .list_crewmates()
+                    .iter()
+                    .all(|c| hub.crew.runners.running_tasks(&c.id).is_empty())
+            });
+        if gone && idle {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the old daemon in {} did not stop (socket gone: {gone}, tasks ended: {idle})",
+            dir.display()
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
 /// Put a bare task `task_id` on the crewmate's log (a capture attaches to a task that exists) and
 /// return its id.
 pub(super) fn log_task(dir: &Path, crewmate_id: &str, task_id: &str) -> String {

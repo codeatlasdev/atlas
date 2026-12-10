@@ -299,3 +299,60 @@ async fn the_conflict_line_reaches_the_live_log_stream() {
     );
     end_holder(holder);
 }
+
+/// Incident (PR #975, macOS CI): two worktrees of one repository share a fixed port. The second one's
+/// server was still starting (it had not bound, nor failed to) when the watcher probed the port, found the
+/// FIRST worktree's listener and reported `running` for a process that never got the port.
+#[tokio::test]
+async fn a_foreign_listener_on_the_port_never_promotes_a_starting_service() {
+    let (holder, port) = foreign_holder();
+    let dir = tempfile::TempDir::new().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut mgr = ServiceManager::new(
+        dir.path().to_path_buf(),
+        &one_service_cfg("sleep 30", Some(port)),
+        tx,
+    );
+    mgr.start_service("svc").await;
+
+    // Three watcher ticks with the stranger answering on the port.
+    tokio::time::sleep(Duration::from_millis(1700)).await;
+    while let Ok(ev) = rx.try_recv() {
+        if let ManagerEvent::StateChanged { state, .. } = ev {
+            assert_ne!(
+                state,
+                ServiceState::Running,
+                "the stranger's port is not ours"
+            );
+        }
+    }
+    mgr.check_health().await;
+    assert_eq!(mgr.get_state("svc"), Some(ServiceState::Starting));
+
+    // The holder leaves and this process takes the port (our child's role): now it is ours to promote.
+    end_holder(holder);
+    let deadline = std::time::Instant::now() + atlas_core::scaling::HANG;
+    let _ours = loop {
+        match std::net::TcpListener::bind(("127.0.0.1", port)) {
+            Ok(l) => break l,
+            Err(_) if std::time::Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(20)).await
+            }
+            Err(e) => panic!("port never freed: {e}"),
+        }
+    };
+    let running = tokio::time::timeout(atlas_core::scaling::HANG, async {
+        while let Some(ev) = rx.recv().await {
+            if let ManagerEvent::StateChanged { state, .. } = ev
+                && state == ServiceState::Running
+            {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .unwrap_or(false);
+    assert!(running, "the free-then-ours port must promote");
+    mgr.stop_service("svc").await;
+}

@@ -591,8 +591,11 @@ srv ip netns exec pub ip route add default via 198.51.100.1
 srv ip route add 203.0.113.50/32 via 198.51.100.2
 srv ip route add 203.0.113.60/32 via 198.51.100.2
 srv_sh "echo '203.0.113.60 prod.crew-e2e.test' >> /etc/hosts"
+# A client that closes before it reads (`reaches`: it connects and exits) is answered with a reset when the stand-in's `ok` arrives,
+# and an unhandled `error` event of that socket ends the whole node process: the :443 stand-in was gone in a CI run (not in `ps`,
+# connection refused at once, so the capture proxy's CONNECT to it was a 502). The listener must outlive every client.
 for port in 22 443; do
-  docker exec -d "$NAME" ip netns exec pub node -e "require('net').createServer(c=>c.end('ok')).listen($port,'0.0.0.0')"
+  docker exec -d "$NAME" ip netns exec pub node -e "require('net').createServer(c=>{c.on('error',()=>{});c.end('ok')}).on('error',()=>{}).listen($port,'0.0.0.0')"
 done
 # Not the server's own: a bind to either address fails here, which is what the capture proxy's "is this address mine" test does.
 ! srv node -e "require('net').createServer().listen(0,'203.0.113.50').on('listening',()=>process.exit(0)).on('error',()=>process.exit(1))" ||

@@ -31,7 +31,7 @@ import {
 	unlinkSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { classify, fetchJobs } from "./ci-lost-runner";
 import { ghCommand, ghOut, run } from "./gh";
 import {

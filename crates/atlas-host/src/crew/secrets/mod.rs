@@ -179,7 +179,8 @@ pub(crate) struct Broker {
 }
 
 /// How many `secret_denied` lines for a name that is not there (or a task that is not running) one task gets in a window;
-/// the next one says the rest are not written. A refusal by a rule, a revoke or a pause is always written.
+/// the next one says the rest are not written. Any other refusal (a rule, a revoke, a pause) is written when it is first made
+/// for a (task, name, reason) and again at its 10th, 100th, ... repeat in the window, with the count.
 const MAX_DENIED_LINES: usize = 50;
 /// How long the count of one task (or, with no task, one crewmate) lasts, in seconds.
 const DENIED_WINDOW_S: u64 = 600;
@@ -206,6 +207,15 @@ impl Broker {
             n if n == MAX_DENIED_LINES + 1 => Some(false),
             _ => None,
         }
+    }
+
+    /// How many times `key` (a task, a name and the reason or rule) was refused in the window, this one included.
+    fn denied_repeats(&self, key: &str, now: u64) -> usize {
+        let mut m = self.denied.lock();
+        m.retain(|_, (_, since)| now.saturating_sub(*since) < DENIED_WINDOW_S);
+        let (n, _) = m.entry(format!("~{key}")).or_insert((0, now));
+        *n += 1;
+        *n
     }
 
     fn drop_lease(&self, id: &str) {
@@ -306,25 +316,39 @@ pub(crate) fn live_task(hub: &Hub, crewmate_id: &str, pane_key: &str) -> Result<
 }
 
 fn deny_line(hub: &Hub, crewmate_id: &str, task: Option<&str>, name: &str, why: &Coded) {
-    // Only the refusals an agent can make up at will are counted: a name that is not there, a task that is not running. One
-    // by a rule, a revoke or a pause is what an owner looks for, and is always written.
-    let counted = matches!(why.code, UNKNOWN | NO_TASK);
+    let now = hub.crew.audit.now();
     let key = task.map_or_else(|| format!("-:{crewmate_id}"), str::to_string);
-    let line = if counted {
-        hub.crew.secrets.denied_line(&key, hub.crew.audit.now())
-    } else {
-        Some(true)
-    };
-    let fields = match line {
-        Some(true) => {
-            json!({"task_id": task, "name": name, "reason": why.code, "rule": why.args.get("rule")})
+    let mut fields = json!({
+        "task_id": task, "name": name, "reason": why.code, "rule": why.args.get("rule"),
+    });
+    // What an agent can make up at will (a name that is not there, a task that is not running) is counted per task, 50 lines
+    // in a window. A refusal by a rule, a revoke or a pause is the owner's to look for: written when first made for the
+    // task, the name and the rule, and then at its 10th, 100th, ... repeat, so a loop on `secret exec` leaves a bounded trace.
+    if matches!(why.code, UNKNOWN | NO_TASK) {
+        match hub.crew.secrets.denied_line(&key, now) {
+            Some(true) => {}
+            Some(false) => {
+                fields = json!({
+                    "task_id": task, "name": "*", "reason": "crew.secret.denied_capped",
+                    "note": format!("more than {MAX_DENIED_LINES} refusals for this task: the next ones are not written"),
+                });
+            }
+            None => return,
         }
-        Some(false) => json!({
-            "task_id": task, "name": "*", "reason": "crew.secret.denied_capped",
-            "note": format!("more than {MAX_DENIED_LINES} refusals for this task: the next ones are not written"),
-        }),
-        None => return,
-    };
+    } else {
+        let rule = why.args.get("rule").and_then(Value::as_str).unwrap_or("");
+        let n = hub
+            .crew
+            .secrets
+            .denied_repeats(&format!("{key}|{name}|{}|{rule}", why.code), now);
+        let is_power_of_ten = 10usize.pow(n.ilog10()) == n;
+        if n > 1 && !is_power_of_ten {
+            return;
+        }
+        if n > 1 {
+            fields["count"] = json!(n);
+        }
+    }
     hub.crew
         .audit
         .record(Some(crewmate_id), "secret_denied", fields);

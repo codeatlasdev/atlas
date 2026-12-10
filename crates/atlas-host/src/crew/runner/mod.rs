@@ -116,6 +116,9 @@ struct CrewmateRunner {
     notify: Arc<tokio::sync::Notify>,
     /// True while a tokio worker task is alive for this crewmate.
     worker_active: bool,
+    /// Test-only: tasks a test says are held, without a worker and without taking a slot (`test_set_running`).
+    #[cfg(test)]
+    pretend: Vec<String>,
 }
 
 impl CrewmateRunner {
@@ -126,6 +129,8 @@ impl CrewmateRunner {
             unattended: vec![],
             notify: Arc::new(tokio::sync::Notify::new()),
             worker_active: false,
+            #[cfg(test)]
+            pretend: vec![],
         }
     }
 }
@@ -144,16 +149,17 @@ impl RunnerMap {
         self.0.lock().get(crewmate_id)?.running.first().cloned()
     }
 
-    /// Test-only: `task_id` runs for `crewmate_id` as if a worker had started it; `false` ends it.
+    /// Test-only: `task_id` is held for `crewmate_id` as far as `running_tasks` says, without a worker and without taking
+    /// one of its slots; `false` lets it go.
     #[cfg(all(test, unix))]
     pub(crate) fn test_set_running(&self, crewmate_id: &str, task_id: &str, on: bool) {
         let mut map = self.0.lock();
         let r = map
             .entry(crewmate_id.to_string())
             .or_insert_with(CrewmateRunner::new);
-        r.running.retain(|t| t != task_id);
+        r.pretend.retain(|t| t != task_id);
         if on {
-            r.running.push(task_id.to_string());
+            r.pretend.push(task_id.to_string());
         }
     }
 
@@ -162,7 +168,13 @@ impl RunnerMap {
         self.0
             .lock()
             .get(crewmate_id)
-            .map(|r| r.running.clone())
+            .map(|r| {
+                #[cfg(test)]
+                let held = r.running.iter().chain(&r.pretend).cloned().collect();
+                #[cfg(not(test))]
+                let held = r.running.clone();
+                held
+            })
             .unwrap_or_default()
     }
 

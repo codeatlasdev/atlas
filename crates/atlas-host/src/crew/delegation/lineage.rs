@@ -22,7 +22,7 @@
 
 use crate::crew::approval::{self, Call};
 use crate::crew::policy::{self, Hit};
-use crate::crew::store::{Crewmate, Inherited, Level, Mode, Task, TaskState};
+use crate::crew::store::{Crewmate, Inherited, Level, Mode, Task};
 use crate::server::Hub;
 
 use super::SOURCE;
@@ -169,18 +169,16 @@ fn carried(task: &Task) -> Option<Inherited> {
     }
 }
 
-/// How many of a crewmate's newest tasks are looked at for the ones that run now.
-const STANDING_WINDOW: usize = 200;
-
-/// [`standing`] over the tasks of `from` that are running now: what a call that names `claimed` (a pane key, the
-/// caller's own word) is judged as, by delegation and by every in-hostd route that reads a secret or a repository token.
+/// [`standing`] over the tasks of `from` that its runner holds now (a task parked on a card is held too): what a call that
+/// names `claimed` (a pane key, the caller's own word) is judged as, by delegation and by every in-hostd route that reads
+/// a secret or a repository token.
 pub(crate) fn standing_of(hub: &Hub, from: &Crewmate, claimed: Task) -> Task {
     let running = hub
         .crew
-        .store
-        .read_tasks(&from.id, STANDING_WINDOW)
+        .runners
+        .running_tasks(&from.id)
         .into_iter()
-        .filter(|t| t.state == TaskState::Running);
+        .filter_map(|id| hub.crew.store.task(&from.id, &id));
     standing(hub, from, running, claimed)
 }
 
@@ -198,7 +196,9 @@ pub(crate) fn standing(
     claimed: Task,
 ) -> Task {
     let mut eff = claimed;
-    let mut worst = eff.origin();
+    let own_origin = eff.origin();
+    let mut worst = own_origin;
+    let own = eff.clone();
     let mut inherited = carried(&eff);
     let project = approval::project_key_of(from);
     for t in running.into_iter().filter(|t| t.id != eff.id) {
@@ -235,6 +235,34 @@ pub(crate) fn standing(
         }
         // The sibling's own level, then what it carried from its ancestors.
         for theirs in [level.take(), carried(&t)].into_iter().flatten() {
+            inherited = Some(match inherited {
+                None => theirs,
+                Some(mine) => Inherited {
+                    mode: narrower(mine.mode, theirs.mode),
+                    levels: [mine.levels, theirs.levels].concat(),
+                    unreadable: mine.unreadable.or(theirs.unreadable),
+                },
+            });
+        }
+    }
+    // The claimed task keeps what binds it under its own origin: a rule for owner tasks does not stop applying to it because
+    // a less trusted task runs beside it (the call is judged under the worst origin, and under this level too).
+    if worst != own_origin {
+        let who = approval::who_of(from, Some(&own), project.as_deref());
+        let level = match hub.crew.policy.restrictions(&who) {
+            Ok(rules) if rules.is_empty() => None,
+            Ok(rules) => Some(Inherited {
+                mode: Mode::Bypass,
+                levels: vec![Level {
+                    origin: own_origin,
+                    engine: who.engine.to_string(),
+                    rules,
+                }],
+                unreadable: None,
+            }),
+            Err(why) => Some(unreadable(&why)),
+        };
+        if let Some(theirs) = level {
             inherited = Some(match inherited {
                 None => theirs,
                 Some(mine) => Inherited {

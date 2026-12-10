@@ -2059,3 +2059,87 @@ fn a_secret_set_command_does_not_debug_print_its_value() {
     let put = crate::crew::store::secrets::Put::env(LEASED);
     assert!(!format!("{put:?}").contains(LEASED));
 }
+
+// A task parked on a card is still held by its runner: what a process of it says is judged with it, so it cannot lend its
+// reading to the owner's pane.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stranger_task_parked_on_a_card_still_binds_the_pane_a_leftover_names() {
+    use crate::crew::policy::Origin;
+    let rig = rig("claude", "bypass").await;
+    set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
+    let owners = task(&rig, "t-owner", |t| t.started_by = Some(Origin::Owner)).await;
+    task(&rig, "t-parked", |t| {
+        t.started_by = Some(Origin::Stranger);
+        t.state = crate::crew::store::TaskState::WaitingAction;
+    })
+    .await;
+    let (status, body) = read_secret(&rig, &owners, "NPM_TOKEN", "exec").await;
+    assert_eq!(
+        (status, body["args"]["rule"].as_str()),
+        (403, Some("default.secret-stranger")),
+        "{body}"
+    );
+}
+
+// A call is judged under the least trusted origin of the running tasks and still under the origin of the task it names: an
+// owner's `hold` stays on its pane when an automatic task runs beside it, and a delegation made from that pane carries it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owners_rules_stay_on_the_owners_pane_beside_a_less_trusted_task() {
+    use crate::crew::policy::Origin;
+    let rig = rig("claude", "bypass").await;
+    set(&rig.client, &rig.id, "PROD_KEY", ENVY, None).await;
+    policy(
+        &rig,
+        json!([{"id": "owner-asks-prod", "label": "prod needs a person", "match": {"tool": ["secret.read"], "paths": ["PROD_*"]},
+                "applies_to": {"origin": ["owner"]}, "effect": "hold", "reason": "prod keys need a person"}]),
+    )
+    .await;
+    let owners = task(&rig, "t-owner", |t| t.started_by = Some(Origin::Owner)).await;
+    task(&rig, "t-auto", |t| t.started_by = Some(Origin::Automatic)).await;
+    let hub = hub(&rig).await;
+
+    let held = issue_in_background(&hub, &rig.id, &owners, "PROD_KEY");
+    let ev = rig.wait_pending().await;
+    assert_eq!(ev["tool_input"]["name"], "PROD_KEY", "{ev}");
+    rig.answer(&ev, false, None, None).await;
+    assert!(held.await.unwrap().is_err());
+
+    // What a delegation made from the owner's pane copies.
+    let crewmate = hub.crew.store.load_crewmate(&rig.id).unwrap();
+    let claimed = hub.crew.store.task(&rig.id, "t-owner").unwrap();
+    let eff = crate::crew::delegation::lineage::standing_of(&hub, &crewmate, claimed);
+    let levels = eff
+        .run
+        .inherited
+        .expect("the standing carries levels")
+        .levels;
+    assert!(
+        levels
+            .iter()
+            .any(|l| l.origin == Origin::Owner && l.rules.iter().any(|r| r.id == "owner-asks-prod")),
+        "the owner's own level was dropped: {levels:?}"
+    );
+}
+
+// A stranger's task that loops on a secret leaves a bounded trace: the first refusal, then the 10th and the 100th.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_loop_of_refusals_by_a_rule_writes_a_bounded_number_of_lines() {
+    use crate::crew::policy::Origin;
+    let rig = rig("claude", "bypass").await;
+    set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
+    let pane = task(&rig, "t-stranger", |t| {
+        t.started_by = Some(Origin::Stranger)
+    })
+    .await;
+    for _ in 0..250 {
+        let (status, _) = read_secret(&rig, &pane, "NPM_TOKEN", "exec").await;
+        assert_eq!(status, 403);
+    }
+    let lines = rig.audit("secret_denied").await;
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert_eq!(lines[0]["rule"], "default.secret-stranger");
+    assert!(
+        lines.iter().any(|l| l["count"] == 100),
+        "the repeats were not counted: {lines:?}"
+    );
+}

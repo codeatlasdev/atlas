@@ -228,6 +228,15 @@ impl Rig {
         t.started_at = Some(crate::crew::now_s());
         edit(&mut t);
         CrewStore::new(&self.dir).append_task(id, &t).unwrap();
+        // Its runner holds it, as it does a task whose agent is working (a delegation's standing reads those).
+        let hub = crate::crew::hub::TEST_HUBS
+            .lock()
+            .iter()
+            .rev()
+            .find(|(d, _)| *d == self.dir)
+            .and_then(|(_, h)| h.upgrade())
+            .expect("the rig's hostd is up");
+        hub.crew.runners.test_set_running(id, &t.id, true);
         t.id
     }
 

@@ -673,6 +673,29 @@ mod tests {
         assert_eq!(pending.take(), vec![p], "a write after the fire fires");
     }
 
+    // #859: a restart's replay fires a file from its change time, and the backend then reports that same write as a
+    // live event well after the 200 ms the fire was remembered for (a loaded machine: 0.3 s and more). One write, one task.
+    #[test]
+    fn a_replayed_write_the_backend_reports_late_is_not_fired_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("race.txt");
+        let pending = Pending::default();
+        std::fs::write(&file, "x").unwrap();
+        let p = file.display().to_string();
+        pending.replay(dir.path());
+        assert_eq!(
+            pending.take(),
+            vec![p.clone()],
+            "the replay finds the write"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        pending.push(p);
+        assert!(
+            pending.take().is_empty(),
+            "the live report of the same write"
+        );
+    }
+
     // A look that reaches its cap says how far it got, and keeps what it found until then.
     #[test]
     fn a_look_stops_at_its_cap_and_says_so() {

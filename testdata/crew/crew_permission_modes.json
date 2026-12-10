@@ -11,6 +11,7 @@
     "device": "desktop",
     "hash_bound": false,
     "kind": "approval_decision",
+    "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
     "rail": "protected_path",
     "req": "req-fixture",
     "seq": 1,
@@ -33,6 +34,7 @@
     "device": "desktop",
     "from": "edits",
     "kind": "approval_mode_changed",
+    "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
     "seq": 1,
     "to": "bypass",
     "ts": 1700000000

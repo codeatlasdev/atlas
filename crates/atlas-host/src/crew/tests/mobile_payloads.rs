@@ -156,6 +156,7 @@ async fn audit_fixtures_are_real_payloads() {
             }
             e["ts"] = json!(0);
             e["seq"] = json!(0);
+            e["prev_hash"] = json!("0".repeat(64)); // varies with the clock and the ids
         }
         entries.sort_by_cached_key(canon);
         let n = entries.len() as u64;

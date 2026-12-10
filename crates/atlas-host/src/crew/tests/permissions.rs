@@ -1192,6 +1192,7 @@ async fn permission_mode_fixtures_are_real_payloads() {
     for e in [&mut decision, &mut changed] {
         e["ts"] = json!(1_700_000_000);
         e["seq"] = json!(1);
+        e["prev_hash"] = json!("0".repeat(64)); // varies with the clock and the ids
         e["crewmate_id"] = json!("crewmate-fixture");
     }
     decision["task_id"] = json!("task-fixture");

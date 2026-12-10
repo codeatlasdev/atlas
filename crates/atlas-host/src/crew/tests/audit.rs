@@ -556,6 +556,7 @@ async fn crewmate_audit_fixture_is_real_payload() {
             e["task_id"] = json!("task-fixture");
         }
         e["ts"] = json!(0);
+        e["prev_hash"] = json!("0".repeat(64)); // the hash of the real line: it varies with the clock and the ids
         if e["wait_ms"].is_number() {
             e["wait_ms"] = json!(0);
         }

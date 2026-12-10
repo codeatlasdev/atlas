@@ -240,14 +240,19 @@ fn the_oldest_rotated_file_is_archived_one_file_per_rotation() {
     use std::io::Read;
     let f = fx();
     let a = Audit::with_limits(&f.base, 4 * 1024, 3);
+    // A slow archiver, as on a busy CI machine.
+    a.set_archive_delay(std::time::Duration::from_millis(5));
     for i in 0..400 {
         a.record(
             Some("c1"),
             "tool_call",
             json!({"tool_name": "T", "n": i, "pad": "p".repeat(100)}),
         );
+        // A rotation is skipped while the log's previous archive still runs (see `rotate`), so how many archives a
+        // burst makes depends on timing. One archive per rotation holds when each archive is done before the next
+        // record, which is what this test checks, as `rotation_bounds_the_total_size_and_keeps_the_newest` does.
+        a.flush_archives();
     }
-    a.flush_archives();
     let dir = f.store.crewmate_dir("c1");
     let names: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()

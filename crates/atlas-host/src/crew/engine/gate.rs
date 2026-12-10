@@ -292,7 +292,36 @@ pub(crate) fn fingerprint(tool: &str, input: &Value) -> Option<String> {
                 cmd.split_whitespace().collect::<Vec<_>>().join(" ")
             ))
         }
-        "apply_patch" => Some("apply_patch".into()),
+        // A patch by the files it touches (N4 of the second review): the hook has the patch text (paths as written), the stream
+        // the changes (absolute paths); `approval::State::gate_seen` matches the two spellings.
+        "apply_patch" => {
+            if let Some(changes) = input["changes"].as_array() {
+                let mut files: Vec<&str> =
+                    changes.iter().filter_map(|c| c["path"].as_str()).collect();
+                files.sort_unstable();
+                return Some(format!("apply_patch@stream:{}", files.join("\0")));
+            }
+            let text = input["input"]
+                .as_str()
+                .or_else(|| input["command"].as_str())
+                .unwrap_or_default();
+            let mut files: Vec<&str> = text
+                .lines()
+                .filter_map(|l| {
+                    [
+                        "*** Add File: ",
+                        "*** Update File: ",
+                        "*** Delete File: ",
+                        "*** Move to: ",
+                    ]
+                    .iter()
+                    .find_map(|h| l.strip_prefix(h))
+                })
+                .map(str::trim)
+                .collect();
+            files.sort_unstable();
+            Some(format!("apply_patch:{}", files.join("\0")))
+        }
         t if t.starts_with("mcp") || t.contains("__") => Some(format!("mcp:{t}")),
         _ => None,
     }

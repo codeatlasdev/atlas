@@ -709,6 +709,31 @@ impl State {
             return Some(GateTrip::NotReady);
         }
         let key = fingerprint?;
+        // A patch the stream shows (absolute paths) is paid for by an allow of a patch naming the same files (as written).
+        if let Some(files) = key.strip_prefix("apply_patch@stream:") {
+            let shown: Vec<&str> = files.split('\0').collect();
+            let paid = t.allowed.iter_mut().find(|(k, n)| {
+                **n > 0
+                    && k.strip_prefix("apply_patch:").is_some_and(|written| {
+                        let written: Vec<&str> = written.split('\0').collect();
+                        written.len() == shown.len()
+                            && shown.iter().all(|abs| {
+                                written.iter().any(|rel| {
+                                    let rel = rel.trim_start_matches("./").trim_start_matches('/');
+                                    abs.trim_start_matches('/') == rel
+                                        || abs.ends_with(&format!("/{rel}"))
+                                })
+                            })
+                    })
+            });
+            return match paid {
+                Some((_, n)) => {
+                    *n -= 1;
+                    None
+                }
+                None => Some(GateTrip::Ungated),
+            };
+        }
         match t.allowed.get_mut(&key) {
             Some(n) if *n > 0 => {
                 *n -= 1;
@@ -1991,5 +2016,34 @@ mod tests {
         assert_ne!(next, nonce);
         assert!(!st.is_gate_ready("p"));
         assert!(!st.gate_ready("p", &nonce), "the last turn's nonce");
+    }
+
+    // N4 of the second review: a patch is paid for by an allow of a patch that names the same files, however the path is spelled
+    // (the hook has the patch text, the stream the absolute paths).
+    #[test]
+    fn a_patch_is_paid_for_by_an_allow_naming_the_same_files() {
+        use super::super::engine::gate::fingerprint;
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        st.gate_ready("p", &nonce);
+        let patch = "*** Begin Patch\n*** Add File: sub/a.txt\n+hi\n*** End Patch";
+        let shown = |p: &str| {
+            fingerprint(
+                "apply_patch",
+                &json!({"path": p, "changes": [{"path": p, "kind": "add"}]}),
+            )
+        };
+        st.gate_decided("p", fingerprint("apply_patch", &json!({"command": patch})));
+        // Another file than the one allowed, or a patch nobody allowed.
+        assert_eq!(
+            st.gate_seen("p", true, shown("/work/.git/hooks/pre-commit")),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(st.gate_seen("p", true, shown("/work/sub/a.txt")), None);
+        assert_eq!(
+            st.gate_seen("p", true, shown("/work/sub/a.txt")),
+            Some(GateTrip::Ungated),
+            "paid once"
+        );
     }
 }

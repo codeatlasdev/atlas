@@ -1039,7 +1039,14 @@ listening_in() { srv grep -q "$2" "/proc/$1/net/tcp"; }
 TBN=$(send_task "$CMB" "E2E_SERVE 47778")
 wait_task "$CMB" "$TBN" running 60
 b_node_up() { srv pgrep -u "$BUSER" -n node >/dev/null; }
-until_true 20 "B's node server" b_node_up
+for _ in $(seq 20); do b_node_up && break; sleep 1; done
+b_node_up || {
+  task_json "$CMB" "$TBN" >&2 || true
+  srv cat "$DIRB/home/e2e-serve.err" >&2 || true
+  srv ip -o link >&2 || true
+  srv journalctl -u atlas-crew-spawn -u atlas-crew-provision -u atlas-crew --no-pager -n 40 >&2 || true
+  fail "B's node server did not start (above: the task, what its script said, the links, the journal)"
+}
 BPID=$(srv pgrep -u "$BUSER" -n node)
 until_true 20 "B's server in B's namespace" listening_in "$BPID" ':BAA2 00000000:0000 0A'
 ! srv grep -q ':BAA2 00000000:0000 0A' /proc/net/tcp || fail "B's server is in the server's own network namespace"

@@ -34,6 +34,10 @@ if [ "$who" = a ]; then
   [ -f "$LOG/change" ] && [ -n "$SID" ] && cmd="echo changed >> README.md"
   # Work the owner would see in the tree when the call is held: a tracked file already modified before the call.
   grep -q '^work$' README.md || echo work >> README.md
+  # The call names a script the agent just wrote, in a tree whose `.gitignore` hides every untracked file.
+  [ -f "$LOG/script" ] && { echo '*' > .gitignore; echo 'echo ok' > run.sh; cmd="sh run.sh"; }
+  # A tracked file git is told not to look at.
+  [ -f "$LOG/skip" ] && { git update-index --skip-worktree README.md; cmd="echo r15"; }
   # The turn of A stays alive until B has posted.
   case "$last" in *HOLD-A*) while [ ! -f "$LOG/b-done" ]; do sleep 0.05; done;; esac
   # Something changes the tree between the owner's answer and the resumed turn's call.
@@ -1317,5 +1321,104 @@ async fn a_call_under_the_pane_of_no_task_is_refused() {
         "{replies}"
     );
     assert!(rig.pending().await.is_null(), "nobody is asked");
+    rig.finish().await;
+}
+
+// Re-review 3, Low: a `.gitignore` of `*` hides every untracked file from the list of the tree, but not the script the call runs: the
+// files the call names are hashed whatever git says of them. Rewriting `run.sh` while the call waits voids the allow.
+#[tokio::test(flavor = "multi_thread")]
+async fn rewriting_the_script_a_call_runs_voids_the_allow_even_in_an_ignored_tree() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    std::fs::create_dir_all(&rig.log).unwrap();
+    std::fs::write(rig.log.join("script"), "").unwrap();
+    let a = rig.send("TASK-A").await;
+    let first = rig.suspended(&a, None).await;
+    assert_eq!(first["action"]["tool_input"]["command"], "sh run.sh");
+    let req = first["action"]["req"].as_str().unwrap().to_string();
+    let tree = rig.runs()[0][3].clone();
+    std::fs::write(Path::new(&tree).join("run.sh"), "echo rewritten\n").unwrap();
+    rig.answer(true).await;
+    rig.suspended(&a, Some(&req)).await;
+    let void = rig.audit("approval_ticket_void").await;
+    assert_eq!(void.len(), 1, "{void:?}");
+    assert_eq!(void[0]["why"], "tree_changed", "{void:?}");
+    rig.finish().await;
+}
+
+// Re-review 3, Low: a tracked file marked `skip-worktree` is one `git diff` never shows; it counts by its own contents.
+#[tokio::test(flavor = "multi_thread")]
+async fn editing_a_file_git_was_told_not_to_look_at_voids_the_allow() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    std::fs::create_dir_all(&rig.log).unwrap();
+    std::fs::write(rig.log.join("skip"), "").unwrap();
+    let a = rig.send("TASK-A").await;
+    let first = rig.suspended(&a, None).await;
+    let req = first["action"]["req"].as_str().unwrap().to_string();
+    let tree = rig.runs()[0][3].clone();
+    std::fs::write(Path::new(&tree).join("README.md"), "base\ntampered\n").unwrap();
+    rig.answer(true).await;
+    rig.suspended(&a, Some(&req)).await;
+    let void = rig.audit("approval_ticket_void").await;
+    assert_eq!(void.len(), 1, "{void:?}");
+    rig.finish().await;
+}
+
+// Re-review 3, Low: a task the owner answered but that waits in the queue to resume is cancelled: no run will end it, so the
+// worktree and the repository's rules its parked run kept are released by the cancel.
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_a_decided_task_before_it_resumes_releases_what_it_kept() {
+    let rig = rig_setup(
+        json!({"suspend_after_s": 0}),
+        Setup {
+            concurrency: 2,
+            max_agents: Some(4),
+            profile: Some(HOLD_ECHO),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let hub = hub_of(&rig.dir).await;
+    let a = rig.send("TASK-A").await;
+    rig.suspended(&a, None).await;
+    let tree = rig.runs()[0][3].clone();
+    assert!(Path::new(&tree).exists() && hub.crew.policy.has_repo_rules(&a));
+    // Two tasks run (the crewmate's limit), so the answered one waits in the queue.
+    let b1 = rig.send("HOLD-B 1").await;
+    let b2 = rig.send("HOLD-B 2").await;
+    for b in [&b1, &b2] {
+        wait_task_state(
+            &rig.client,
+            &rig.crewmate,
+            b,
+            "running",
+            atlas_core::scaling::HANG,
+        )
+        .await;
+    }
+    rig.answer(true).await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "queued",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    rig.client
+        .call("crewmate_cancel", json!({"id": rig.crewmate, "task": a}))
+        .await
+        .unwrap();
+    let start = std::time::Instant::now();
+    while Path::new(&tree).exists() || hub.crew.policy.has_repo_rules(&a) {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "never released: tree {} rules {}",
+            Path::new(&tree).exists(),
+            hub.crew.policy.has_repo_rules(&a)
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!hub.crew.approvals.take_kept(&a), "nothing is left marked");
+    std::fs::write(rig.log.join("a-saved"), "").unwrap();
     rig.finish().await;
 }

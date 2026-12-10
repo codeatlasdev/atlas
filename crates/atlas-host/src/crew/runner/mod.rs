@@ -339,11 +339,17 @@ pub(crate) fn cancel_with(
         return Ok(());
     }
     let is_running;
+    let decided_in_queue;
     {
         let mut map = hub.crew.runners.0.lock();
         if let Some(runner) = map.get_mut(crewmate_id) {
             // Remove from queue if present.
             let before = runner.queue.len();
+            decided_in_queue = runner
+                .queue
+                .iter()
+                .find(|t| t.id == task_id && suspend::is_resume(t))
+                .cloned();
             runner.queue.retain(|t| t.id != task_id);
             let removed_from_queue = runner.queue.len() < before;
             is_running = runner.running.iter().any(|t| t == task_id);
@@ -369,6 +375,10 @@ pub(crate) fn cancel_with(
 
     if is_running {
         kill_running(hub, crewmate_id, task_id);
+    }
+    // The owner had answered its suspended call and it waited to resume: no run will end it, so what it kept goes now.
+    if let Some(t) = decided_in_queue {
+        suspend::cancel_decided(hub, crewmate_id, &t);
     }
 
     // Wake any action or github-connect waiter for this task.

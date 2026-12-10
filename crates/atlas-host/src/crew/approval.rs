@@ -998,7 +998,19 @@ pub(crate) async fn decide(
     let auto = classify_pane(hub, pane, payload);
     // The call the owner allowed while the task was suspended, made again by the resumed turn: one use.
     let ticket = match ticket_for(hub, pane, &tool, payload, &auto) {
-        Some(t) if ticket_tree_holds(hub, &crewmate_id, &task_id, &t).await => Some(t),
+        Some(t)
+            if ticket_tree_holds(
+                hub,
+                &crewmate_id,
+                &task_id,
+                &tool,
+                &payload["tool_input"],
+                &t,
+            )
+            .await =>
+        {
+            Some(t)
+        }
         Some(t) => {
             // The files changed between the owner's answer and this call (the agent, or a sibling of the same user): that answer
             // was about other files. The call is held again, as any other.
@@ -1402,14 +1414,21 @@ pub(crate) async fn decide(
 }
 
 /// Whether the work tree is as it was when the owner allowed the call `t` covers.
-async fn ticket_tree_holds(hub: &Hub, crewmate_id: &str, task_id: &str, t: &Ticket) -> bool {
+async fn ticket_tree_holds(
+    hub: &Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    tool: &str,
+    input: &Value,
+    t: &Ticket,
+) -> bool {
     let Some(expected) = &t.tree else {
         return true;
     };
     let Ok(crewmate) = hub.crew.store.load_crewmate(crewmate_id) else {
         return false;
     };
-    super::runner::suspend::tree_state(hub, &crewmate, task_id)
+    super::runner::suspend::tree_state(hub, &crewmate, task_id, tool, input)
         .await
         .as_ref()
         == Some(expected)

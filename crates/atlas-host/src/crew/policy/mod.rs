@@ -254,6 +254,12 @@ impl PolicyStore {
         }
     }
 
+    /// Whether the rules of `task`'s repository are in force.
+    #[cfg(all(test, unix))]
+    pub(crate) fn has_repo_rules(&self, task: &str) -> bool {
+        self.repo.lock().contains_key(task)
+    }
+
     /// `task` ended: its repository's rules go with it.
     pub(crate) fn forget_repo_rules(&self, task: &str) {
         self.repo.lock().remove(task);

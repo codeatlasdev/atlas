@@ -282,7 +282,7 @@ pub(super) async fn after_turn(
     // Only while the file still names it: another task may have saved its own meanwhile, which is not ours to wipe.
     release_session(&hub.crew.store, &crewmate.id, &pin);
     let holds_queue = !matches!(crewmate.project, Some(ProjectRef::Git { .. }));
-    let tree = tree_state(hub, crewmate, &task.id).await;
+    let tree = tree_state(hub, crewmate, &task.id, &tool, &call.payload["tool_input"]).await;
     let action = TaskAction::Approval(Box::new(ApprovalCard {
         req: call.req.clone(),
         tool: tool.clone(),
@@ -341,48 +341,186 @@ pub(super) async fn after_turn(
     After::Parked
 }
 
-/// The state of the task's Git work tree: `<HEAD>:<hash of its contents>`, the hash over `git diff HEAD --binary` (what tracked
-/// files hold, staged or not) and the blob id of every untracked file that is not ignored. Contents, not paths: a file that
-/// was already modified when the call was held and is written again changes it. Not covered: ignored files (`node_modules`,
-/// `.env`), the shared `.git` (hooks, config) and anything outside the tree. `None` for a task with no Git tree (a folder, no
-/// project) or when git cannot say.
-pub(crate) async fn tree_state(hub: &Hub, crewmate: &Crewmate, task_id: &str) -> Option<String> {
-    use sha2::{Digest, Sha256};
+/// The state of the task's Git work tree: `<HEAD>:<hash of its contents>`. The hash is over
+/// - `git diff HEAD --binary` (what tracked files hold, staged or not; no external diff, no textconv),
+/// - every untracked file that is not ignored, by path and contents, and
+/// - the files the call itself names (the paths of its input, and the words of a command that are files under the tree), ignored
+///   files included: a `.gitignore` of `*` hides every untracked file from the list above, but not `run.sh` from the call that runs it.
+///
+/// Contents are read by hostd without following a link (a file larger than [`MAX_HASHED`] counts by its size and time).
+/// A file that carries a `skip-worktree` or `assume-unchanged` flag is one git hides edits to, so those count by their own contents
+/// too, and a state that cannot be computed at all is no state: it gives a value that never equals another, so the allow is void
+/// and the call is asked again. `None` only for a task with no Git tree (a folder, no project). Not covered, said so: ignored files the call does
+/// not name (`node_modules`, `.env`), the shared `.git` (hooks, config), anything outside the tree. When hostd runs git itself it
+/// turns `core.fsmonitor` and `core.untrackedCache` off; as the crewmate's user the helper takes no `-c`, and a `.git/config` the
+/// crewmate could write is the existing limit of that trust boundary.
+pub(crate) async fn tree_state(
+    hub: &Hub,
+    crewmate: &Crewmate,
+    task_id: &str,
+    tool: &str,
+    input: &Value,
+) -> Option<String> {
     if !matches!(crewmate.project, Some(ProjectRef::Git { .. })) {
         return None;
     }
     let dir = approval::work_dir_of(hub, crewmate, Some(task_id));
-    let git = hub.crew.store.git_in(&dir);
-    let run = |args: &'static [&'static str]| {
-        let (git, dir) = (&git, &dir);
-        async move {
-            crate::crew::project::git_out(git, Some(dir), args, false)
-                .await
-                .ok()
-        }
+    match hashed_tree(hub, &dir, tool, input).await {
+        Some(state) => Some(state),
+        None => Some(format!("unverified:{}", crate::paths::new_id())),
+    }
+}
+
+/// Bytes of a file that are read to hash it.
+const MAX_HASHED: u64 = 8 * 1024 * 1024;
+
+async fn hashed_tree(
+    hub: &Hub,
+    dir: &std::path::Path,
+    tool: &str,
+    input: &Value,
+) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let git = hub.crew.store.git_in(dir);
+    // hostd's own git does not trust the repository's config for what it only reads; the helper takes no `-c`.
+    let plain: &[&str] = if git.is_crewmate() {
+        &[]
+    } else {
+        &[
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+        ]
     };
+    let run = |args: &'static [&'static str]| git_text(&git, dir, plain, args);
     let head = run(&["rev-parse", "HEAD"]).await?;
-    let diff = run(&["diff", "HEAD", "--binary"]).await?;
+    // `S` skip-worktree, lower case assume-unchanged: git does not look at those files, so `git diff` cannot vouch for them
+    // (a sparse checkout has them by design: they count by their own contents, as hostd reads them).
+    let flags = run(&["ls-files", "-v", "-z"]).await?;
+    let hidden: Vec<String> = flags
+        .split('\0')
+        .filter(|e| {
+            e.chars()
+                .next()
+                .is_some_and(|t| t == 'S' || t.is_ascii_lowercase())
+        })
+        .filter_map(|e| e.get(2..))
+        .map(str::to_string)
+        .collect();
+    let diff = run(&["diff", "HEAD", "--binary", "--no-ext-diff", "--no-textconv"]).await?;
     let untracked = run(&["ls-files", "-z", "-o", "--exclude-standard"]).await?;
     let mut h = Sha256::new();
     h.update(diff.as_bytes());
-    // Every path is hashed by its blob id, in the order git lists them (`-z`: names are never quoted).
-    let files: Vec<&str> = untracked.split('\0').filter(|l| !l.is_empty()).collect();
-    for chunk in files.chunks(200) {
-        let mut args: Vec<&str> = vec!["hash-object", "--"];
-        args.extend(chunk.iter().copied());
-        let ids = crate::crew::project::git_out(&git, Some(&dir), &args, false)
-            .await
-            .ok()?;
+    let mut files: Vec<String> = untracked
+        .split('\0')
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect();
+    files.extend(hidden);
+    files.extend(named_files(dir, tool, input));
+    files.sort();
+    files.dedup();
+    for rel in &files {
         h.update(b"\0");
-        h.update(ids.as_bytes());
+        h.update(rel.as_bytes());
+        h.update(b"\0");
+        h.update(file_digest(dir, rel));
     }
-    h.update(untracked.as_bytes());
     Some(format!(
         "{}:{}",
         head.trim(),
         hex::encode(&h.finalize()[..12])
     ))
+}
+
+/// `git <plain> <args>` in `dir`: its output, or `None` when it fails.
+async fn git_text(
+    git: &crate::crew::gitrun::Git,
+    dir: &std::path::Path,
+    plain: &[&str],
+    args: &[&str],
+) -> Option<String> {
+    let all: Vec<&str> = plain.iter().chain(args).copied().collect();
+    crate::crew::project::git_out(git, Some(dir), &all, false)
+        .await
+        .ok()
+}
+
+/// The files under `dir` that the call names: the paths of its input, and the words of its command or argv that are files.
+/// Relative to `dir`, with nothing outside it.
+fn named_files(dir: &std::path::Path, _tool: &str, input: &Value) -> Vec<String> {
+    let mut words: Vec<String> = approval::paths_of(input);
+    let mut text: Vec<&str> = vec![];
+    if let Some(c) = input["command"].as_str() {
+        text.push(c);
+    }
+    for key in ["argv", "args"] {
+        if let Some(list) = input[key].as_array() {
+            text.extend(list.iter().filter_map(Value::as_str));
+        }
+    }
+    for t in text {
+        words.extend(
+            t.split(|c: char| c.is_whitespace() || "&|;<>()'\"`=".contains(c))
+                .filter(|w| !w.is_empty() && !w.starts_with('-'))
+                .map(str::to_string),
+        );
+    }
+    let mut out = vec![];
+    for w in words.into_iter().take(64) {
+        let path = std::path::Path::new(&w);
+        let rel = match path.strip_prefix(dir) {
+            Ok(r) => r.to_path_buf(),
+            Err(_) if path.is_absolute() => continue,
+            Err(_) => path.to_path_buf(),
+        };
+        if rel
+            .components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            continue;
+        }
+        // tree-access: only whether it is a file (a link is one too, never followed), under hostd's own look
+        if std::fs::symlink_metadata(dir.join(&rel)).is_ok_and(|m| !m.is_dir()) {
+            out.push(rel.to_string_lossy().into_owned());
+        }
+    }
+    out
+}
+
+/// A digest of one file of the tree: its contents (read without following a link anywhere on the way), the target of a link,
+/// or what the file is when it is too large or cannot be read.
+fn file_digest(dir: &std::path::Path, rel: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    // tree-access: the file's own kind, no link followed
+    match std::fs::symlink_metadata(dir.join(rel)) {
+        Err(_) => h.update(b"missing"),
+        Ok(m) if m.file_type().is_symlink() => {
+            h.update(b"link:");
+            // tree-access: the target of a link is only read, never followed
+            if let Ok(t) = std::fs::read_link(dir.join(rel)) {
+                h.update(t.to_string_lossy().as_bytes());
+            }
+        }
+        Ok(m) => match crate::crew::spawn::layout::read_bytes_beneath(dir, rel, MAX_HASHED).ok() {
+            Some(b) => {
+                h.update(b"file:");
+                h.update(&b);
+            }
+            None => {
+                use std::time::UNIX_EPOCH;
+                let nanos = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_nanos());
+                h.update(format!("unread:{}:{nanos}", m.len()).as_bytes());
+            }
+        },
+    }
+    h.finalize().into()
 }
 
 /// Empty the crewmate's `session.json` if it still holds `pin`'s session.
@@ -848,12 +986,25 @@ fn expire(hub: &Arc<Hub>, crewmate_id: &str, task: &Task, prompt: &Prompt) {
 /// The card of a suspended task ended with no resumed run (expired, cancelled): what the parked run kept goes now, as it
 /// would have at the end of the run: the repository's rules, and the worktree it had of its own.
 fn release_kept(hub: Arc<Hub>, crewmate_id: String, task_id: String) {
+    hub.crew.approvals.take_kept(&task_id);
     tokio::spawn(async move {
         hub.crew.policy.forget_repo_rules(&task_id);
         if let Ok(crewmate) = hub.crew.store.load_crewmate(&crewmate_id) {
             super::tree::release(&hub, &crewmate, &task_id).await;
         }
     });
+}
+
+/// A task the owner decided but that has not resumed was cancelled in the queue: nothing runs for it, so what its parked run
+/// kept (the repository's rules, its worktree) is released here. `false` for any other task.
+pub(super) fn cancel_decided(hub: &Hub, crewmate_id: &str, task: &Task) -> bool {
+    if !is_resume(task) {
+        return false;
+    }
+    if let Some(h) = hub.crew.hub_arc() {
+        release_kept(h, crewmate_id.to_string(), task.id.clone());
+    }
+    true
 }
 
 /// The suspended task of `crewmate_id` that `task_id` names was cancelled: it ends like any cancelled task. `false`: it is
@@ -1062,7 +1213,8 @@ pub(super) async fn resume_from_card(
     let d = decision?;
     // The tree is not what it was when the run ended: the files the call runs may be others now, so the owner's allow does not
     // stand and the call is asked again if the agent still wants it.
-    let changed = tree.is_some() && tree_state(hub, crewmate, &task.id).await != tree;
+    let changed =
+        tree.is_some() && tree_state(hub, crewmate, &task.id, &tool, &tool_input).await != tree;
     let tree_now = tree;
     if d.allow && changed {
         hub.crew.audit.record(

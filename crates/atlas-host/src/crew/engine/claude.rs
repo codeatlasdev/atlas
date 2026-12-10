@@ -129,7 +129,7 @@ fn write_mcp_config(ctx: &TurnCtx<'_>) -> Result<std::path::PathBuf, String> {
     std::fs::create_dir_all(ctx.crewmate_dir)
         .map_err(|e| format!("claude: create crewmate_dir: {e}"))?;
 
-    let json = serde_json::to_string_pretty(&ctx.mcp_server_with_turn().claude_json())
+    let json = serde_json::to_string_pretty(&ctx.mcp_server().claude_json())
         .map_err(|e| format!("claude: serialize mcp config: {e}"))?;
 
     let path = mcp_config_path(ctx);

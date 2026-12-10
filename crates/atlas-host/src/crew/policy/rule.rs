@@ -258,12 +258,10 @@ pub(crate) struct File {
     /// delegation is held for the owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delegation: Option<super::delegation::Delegation>,
-    /// How a held call waits (`crew::suspend`): read from the crew's file only. Absent: the defaults of [`Approvals`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub approvals: Option<Approvals>,
 }
 
-/// `approvals` of the crew's policy file: whether a held call may end the run and wait with nothing running, after how
+/// How a held call waits (`approvals.json` beside the crew's policy file, never a key of it: a hostd from before this refuses a
+/// policy file with a key it does not know, and every call would then wait for the owner): whether a held call may end the run and wait with nothing running, after how
 /// long, and how long it waits at most.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -314,7 +312,7 @@ impl Approvals {
     }
 }
 
-/// What `approvals` of the crew's policy file says, with the defaults filled in (`PolicyStore::approvals`).
+/// What `approvals.json` says, with the defaults filled in (`PolicyStore::approvals`).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ApprovalsCfg {
     /// A held call may end the run.
@@ -363,7 +361,6 @@ impl File {
             allow_unattended_engines: false,
             grant_ttl_minutes: None,
             delegation: None,
-            approvals: None,
         }
     }
 
@@ -411,9 +408,6 @@ impl File {
         }
         if let Some(d) = &self.delegation {
             d.check().map_err(|e| format!("delegation: {e}"))?;
-        }
-        if let Some(a) = &self.approvals {
-            a.check().map_err(|e| format!("approvals: {e}"))?;
         }
         Ok(())
     }

@@ -1191,7 +1191,7 @@ pub enum HostCmd {
         /// `capture_sandbox`. Left out, it stays as it is; `crew_policy_get` replies with it for the crew scope.
         #[serde(default)]
         capture_sandbox: Option<String>,
-        /// How a held call waits (cap `durable_approvals`; the crew's file only, `hostd.invalid_argument` for another scope):
+        /// How a held call waits (cap `durable_approvals`; stored in `policy/approvals.json`; the crew scope only, `hostd.invalid_argument` for another):
         /// `{hold?: "suspend" | "live", suspend_after_s?: 0 to 1800, expires_hours?: 1 to 336}`. `suspend` (the default) ends
         /// the run of a headless engine at a held call after `suspend_after_s` seconds (120; at once when nobody can answer)
         /// and continues its session after the answer, until `expires_hours` (72) pass; `live` keeps the old wait of 30

@@ -407,11 +407,11 @@ fn only_a_tasks_creator_decides_its_origin() {
     assert_eq!(auto.origin(), Origin::Automatic);
 }
 
-// `approvals` of the crew's file says how a held call waits: the defaults when it says nothing or the file cannot be read
-// (the live wait is the safe side), and what it says, checked.
+// How a held call waits is `approvals.json`: the defaults when it says nothing or cannot be read (the live wait is the safe
+// side), what it says when it is checked, and never a key of `crew.json`, which a hostd from before it would refuse.
 #[test]
-fn approvals_defaults_and_what_the_crews_file_says() {
-    use super::rule::{self, Approvals, File, Hold};
+fn approvals_defaults_and_what_its_own_file_says() {
+    use super::rule::{self, Approvals, Hold};
     let tmp = tempfile::tempdir().unwrap();
     let store = PolicyStore::new(tmp.path());
     let d = store.approvals();
@@ -419,16 +419,32 @@ fn approvals_defaults_and_what_the_crews_file_says() {
     assert_eq!(d.after.as_secs(), 120);
     assert_eq!(d.expires.as_secs(), 72 * 3600);
 
-    let mut f = File::new(vec![]);
-    f.approvals = Some(Approvals {
-        hold: Some(Hold::Live),
-        suspend_after_s: Some(0),
-        expires_hours: Some(5),
-    });
-    store.save(&super::Scope::Crew, &f).unwrap();
+    store
+        .save_approvals(&Approvals {
+            hold: Some(Hold::Live),
+            suspend_after_s: Some(0),
+            expires_hours: Some(5),
+        })
+        .unwrap();
     let a = store.approvals();
     assert!(!a.suspend);
     assert_eq!((a.after.as_secs(), a.expires.as_secs()), (0, 5 * 3600));
+    assert!(tmp.path().join("crew/policy/approvals.json").exists());
+    assert!(
+        !tmp.path().join("crew/policy/crew.json").exists(),
+        "the crew's policy file is not touched"
+    );
+
+    // A file that cannot be used is the defaults, not a guess.
+    std::fs::write(
+        tmp.path().join("crew/policy/approvals.json"),
+        br#"{"expires_hours": 0}"#,
+    )
+    .unwrap();
+    assert_eq!(store.approvals().expires.as_secs(), 72 * 3600);
+    // The defaults remove the file.
+    store.save_approvals(&Approvals::default()).unwrap();
+    assert!(!tmp.path().join("crew/policy/approvals.json").exists());
 
     for bad in [
         Approvals {
@@ -444,8 +460,6 @@ fn approvals_defaults_and_what_the_crews_file_says() {
             ..Default::default()
         },
     ] {
-        let mut f = File::new(vec![]);
-        f.approvals = Some(bad);
-        assert!(f.check(false).unwrap_err().starts_with("approvals:"));
+        assert!(bad.check().is_err());
     }
 }

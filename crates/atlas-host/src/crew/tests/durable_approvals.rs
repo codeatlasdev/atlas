@@ -622,3 +622,55 @@ async fn an_omp_run_ends_at_a_held_call_and_continues_its_session_after_the_answ
     client.call("shutdown", json!({})).await.ok();
     crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
 }
+
+// Rollback safety, measured against the build before this change: a hostd that does not know `approvals` refused a crew policy
+// file that carried the key ("unknown field", every call then waited for the owner, bypass included) and lost the file's own
+// rules. So `crew_policy_set {approvals}` writes `approvals.json` and leaves `crew.json` byte for byte what an older hostd reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn setting_approvals_leaves_the_crew_policy_file_an_older_hostd_can_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("hostd");
+    let client = daemon(&dir).await;
+    let rule = json!({"id": "no-echo", "label": "no echo", "match": {"argv_prefix": ["echo"]},
+                      "effect": "deny", "reason": "no"});
+    client
+        .call("crew_policy_set", json!({"scope": "crew", "rules": [rule]}))
+        .await
+        .unwrap();
+    let before = std::fs::read(dir.join("crew/policy/crew.json")).unwrap();
+    client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crew", "approvals": {"suspend_after_s": 30, "expires_hours": 5}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read(dir.join("crew/policy/crew.json")).unwrap(),
+        before
+    );
+    let own: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("crew/policy/approvals.json")).unwrap())
+            .unwrap();
+    assert_eq!(own, json!({"suspend_after_s": 30, "expires_hours": 5}));
+    let got = client
+        .call("crew_policy_get", json!({"scope": "crew"}))
+        .await
+        .unwrap();
+    assert_eq!(got["approvals"], own, "{got}");
+    assert_eq!(got["rules"][0]["id"], "no-echo", "{got}");
+    // `{}` goes back to the defaults and takes the file away.
+    client
+        .call("crew_policy_set", json!({"scope": "crew", "approvals": {}}))
+        .await
+        .unwrap();
+    assert!(!dir.join("crew/policy/approvals.json").exists());
+    let bad = client
+        .call(
+            "crew_policy_set",
+            json!({"scope": "crew", "approvals": {"expires_hours": 0}}),
+        )
+        .await;
+    assert!(bad.is_err(), "an expiry of 0 hours is refused");
+    client.call("shutdown", json!({})).await.ok();
+}

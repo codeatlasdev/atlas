@@ -92,18 +92,19 @@ impl Exec {
     }
 
     /// The file at `path` as this turn's crewmate reads it (at most 64 KiB, a regular file, no more than the crewmate can read), or
-    /// `None` when it is not an isolated turn or the file cannot be read that way. Blocking: call it from `spawn_blocking`.
-    pub fn read_file_as_crewmate(&self, path: &str) -> Option<String> {
+    /// an error (its text) when it is not an isolated turn or the file cannot be read that way: not a regular file, over the cap, not
+    /// readable by the crewmate, or a root helper that does not know the request. Blocking: call it from `spawn_blocking`.
+    pub fn read_file_as_crewmate(&self, path: &str) -> Result<String, String> {
         #[cfg(unix)]
         {
-            let (client, user) = self.iso.as_ref()?;
-            let bytes = client.read_file(user, path).ok()?;
-            String::from_utf8(bytes).ok()
+            let (client, user) = self.iso.as_ref().ok_or("not an isolated turn")?;
+            let bytes = client.read_file(user, path).map_err(|e| e.to_string())?;
+            String::from_utf8(bytes).map_err(|_| "not UTF-8".to_string())
         }
         #[cfg(not(unix))]
         {
             let _ = path;
-            None
+            Err("not an isolated turn".to_string())
         }
     }
 

@@ -982,3 +982,84 @@ async fn an_isolated_engine_that_reads_its_stdin_to_the_end_gets_the_end() {
     .unwrap();
     assert!(out.stdout.contains("got-eof"), "{}", out.stdout);
 }
+
+// An isolated opencode crewmate whose owner named an `OPENCODE_CONFIG` file needs the root helper to read it as the crewmate
+// (`Request::ReadFile`). A helper that predates the request either closes the connection (a frame it cannot decode) or answers with
+// an error; both fail the turn with the fix named, and nothing is started: running without the owner's provider would send the
+// task to a model the owner never chose.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_owner_config_a_root_helper_cannot_read_fails_the_turn_and_names_the_fix() {
+    use crate::crew::spawn::protocol::Response;
+    use crate::crew::spawn::wire;
+    use std::os::unix::net::UnixListener;
+
+    for answers in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let sock = tmp.path().join("old-helper.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = seen.clone();
+        std::thread::spawn(move || {
+            while let Ok((conn, _)) = listener.accept() {
+                if let Ok(Some(_)) = wire::recv::<serde_json::Value>(&conn) {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if answers {
+                        let reason = "unknown variant `ReadFile`".to_string();
+                        let _ = wire::send(&conn, &Response::Error { reason }, &[]);
+                    }
+                }
+                // Not answering: the connection closes, as it does for a request an older helper cannot decode.
+            }
+        });
+        let exec = Exec::isolated(
+            crate::crew::spawn::client::Client::at(&sock),
+            crate::crew::spawn::testing::USER.into(),
+        );
+        let engine = EngineConfig {
+            kind: "opencode".into(),
+            provider: None,
+            base_url: None,
+            model: None,
+        };
+        let env = BTreeMap::from([(
+            "OPENCODE_CONFIG".to_string(),
+            "/home/cm/oc.json".to_string(),
+        )]);
+        let dir = tmp.path().join("crewmate");
+        std::fs::create_dir_all(&dir).unwrap();
+        let cancel = TurnCancel::new();
+        let out = run_turn(TurnCtx {
+            engine: &engine,
+            session: CrewmateSession::default(),
+            prompt: "go",
+            crewmate_dir: &dir,
+            crewmate_id: "c1",
+            hook_port: HOOK_PORT,
+            hook_token: HOOK_TOKEN,
+            pane_key: PANE_KEY,
+            gate_nonce: "",
+            extra_env: &env,
+            work_dir: "/work",
+            tools: None,
+            cancel: &cancel,
+            exec: &exec,
+        })
+        .await;
+        let Err(e) = out else {
+            panic!("a turn that could not read the owner's provider must not run");
+        };
+        assert!(
+            e.contains("OPENCODE_CONFIG")
+                && e.contains("atlas crew update")
+                && e.contains("did not start"),
+            "answers={answers}: {e}"
+        );
+        // The only thing the helper was ever asked is the read: no process was spawned.
+        assert_eq!(
+            seen.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "answers={answers}"
+        );
+    }
+}

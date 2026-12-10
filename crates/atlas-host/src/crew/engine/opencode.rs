@@ -56,12 +56,20 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             Some(file) => {
                 // As the crewmate, through the helper: a path it controls (a link to another crewmate's sealed config, a FIFO, a
                 // device) can reach no more than the crewmate's own user reaches, and never stalls or fills hostd.
+                // The owner named a provider file, so a turn that cannot read it fails and says why (an older root helper does not know
+                // the request: `atlas crew update`) instead of running without the owner's provider.
                 let exec = ctx.exec.clone();
-                tokio::task::spawn_blocking(move || exec.read_file_as_crewmate(&file))
+                let path = file.clone();
+                let raw = tokio::task::spawn_blocking(move || exec.read_file_as_crewmate(&path))
                     .await
-                    .ok()
-                    .flatten()
-                    .map(|raw| super::opencode_home::owner_config(&raw))
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| r)
+                    .map_err(|e| {
+                        format!(
+                            "opencode: hostd could not read the OPENCODE_CONFIG file {file} as the crewmate ({e}); it must be a regular file of at most 64 KiB the crewmate can read, and an older root helper does not know the request: run atlas crew update; the turn did not start"
+                        )
+                    })?;
+                Some(super::opencode_home::owner_config(&raw))
             }
             None => None,
         };

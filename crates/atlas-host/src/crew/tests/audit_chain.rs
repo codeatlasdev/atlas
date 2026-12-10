@@ -206,7 +206,7 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
             .unwrap_or_default();
         assert_eq!(
             ac::check_proof(&pin, &lines, p["proof"]["truncated"] == true, &head),
-            ac::PinStatus::Ok,
+            ac::Proof::Done(ac::PinStatus::Ok),
             "{p}"
         );
     }
@@ -246,10 +246,37 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
         super::contract::check("crew_audit_proof.json", &proof);
     }
     // Accepting is an owner command that leaves a durable line saying who, which pin and which head.
+    let crew_head = batched["heads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["log"] == "crew")
+        .unwrap()
+        .clone();
+    // A head that is not a line of the log is refused; so is a key the server does not sign with.
+    for bad in [
+        json!({"log": "crew", "seq": 1, "hash": "a".repeat(64), "new_seq": 9, "new_hash": "b".repeat(64)}),
+        json!({"key_id": "SHA256:not-ours"}),
+    ] {
+        assert!(client.call("crew_audit_accept", bad).await.is_err());
+    }
     client
-        .call("crew_audit_accept", json!({"log": "crew", "seq": 1, "hash": "a".repeat(64), "new_seq": 9, "new_hash": "b".repeat(64)}))
+        .call(
+            "crew_audit_accept",
+            json!({"log": "crew", "seq": 1, "hash": "a".repeat(64),
+                   "new_seq": crew_head["seq"], "new_hash": crew_head["hash"]}),
+        )
         .await
         .unwrap();
+    client
+        .call("crew_audit_accept", json!({"key_id": crew_head["key_id"]}))
+        .await
+        .unwrap();
+    let key_line = client
+        .call("crew_audit", json!({"kind": "audit_key_accepted"}))
+        .await
+        .unwrap();
+    assert_eq!(key_line["entries"][0]["key_id"], crew_head["key_id"]);
     let accepted = client
         .call("crew_audit", json!({"kind": "audit_history_accepted"}))
         .await
@@ -261,7 +288,7 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
             line["pinned_seq"].as_u64(),
             line["new_head"]["seq"].as_u64()
         ),
-        (Some("crew"), Some(1), Some(9))
+        (Some("crew"), Some(1), crew_head["seq"].as_u64())
     );
     assert_eq!(
         line["actor"]["kind"]

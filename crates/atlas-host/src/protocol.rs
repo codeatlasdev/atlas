@@ -1044,13 +1044,22 @@ pub enum HostCmd {
         all: bool,
     },
     /// The owner accepted a history that no longer matched a pin they held (`log`, the pinned `seq` and `hash`, and the
-    /// head they accepted): one durable `audit_history_accepted` line in the crew-wide audit. Owner connections only.
+    /// head they accepted): one durable `audit_history_accepted` line in the crew-wide audit; with `key_id`, an
+    /// `audit_key_accepted` line for the key the owner accepted. Owner connections only.
     CrewAuditAccept {
+        #[serde(default)]
         log: String,
+        #[serde(default)]
         seq: u64,
+        #[serde(default)]
         hash: String,
+        #[serde(default)]
         new_seq: u64,
+        #[serde(default)]
         new_hash: String,
+        /// The signing key the owner accepted instead of a history (`audit_key_accepted`): the other fields are not used.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key_id: Option<String>,
     },
     /// The public half of the server's audit key: `{key_id, public, created_at, retired, keys_exposed}`.
     CrewAuditKey {},

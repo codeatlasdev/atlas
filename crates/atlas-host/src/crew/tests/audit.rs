@@ -313,6 +313,8 @@ async fn configuration_changes_pause_and_the_crewmates_life_are_on_record() {
         "webhook token kept out: {trig}"
     );
 
+    // The last line of its audit, as it is just before the deletion (newest first).
+    let last_line = audit(&client, &id, None).await[0].clone();
     client.call("crew_pause", json!({})).await.unwrap();
     client.call("crew_pause", json!({})).await.unwrap(); // twice: one entry
     client.call("crew_resume", json!({})).await.unwrap();
@@ -342,6 +344,12 @@ async fn configuration_changes_pause_and_the_crewmates_life_are_on_record() {
     assert_eq!(
         (deleted["id"].as_str(), deleted["name"].as_str()),
         (Some(id.as_str()), Some("Changer"))
+    );
+    // The line that says it was deleted names the last line of its own log, so a pin on that log has an answer.
+    assert_eq!(deleted["audit_head"]["seq"], last_line["seq"], "{deleted}");
+    assert_eq!(
+        deleted["audit_head"]["hash"].as_str().map(str::len),
+        Some(64)
     );
     // The crewmate's own log went with it, and asking for it says so instead of an empty list.
     assert!(

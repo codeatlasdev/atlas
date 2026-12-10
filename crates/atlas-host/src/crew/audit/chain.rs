@@ -145,6 +145,14 @@ pub(super) fn shorter_marker(expected: &Cursor, found_seq: u64) -> (&'static str
     )
 }
 
+/// The marker for a log whose last line is numbered past anything a writer reaches, with no line of ours to go on from.
+pub(super) fn implausible_marker(tail: &Tail) -> (&'static str, Value) {
+    (
+        "audit_chain_resumed",
+        json!({"reason": "implausible_seq", "found_seq": tail.seq, "found_hash": tail.hash}),
+    )
+}
+
 /// The marker for a log whose end is not the one this process left: the line it wrote last is gone or changed. The
 /// chain goes on from that line, so what is on disk after it shows as a break.
 pub(super) fn rewritten_marker(expected: &Cursor, found_seq: u64) -> (&'static str, Value) {

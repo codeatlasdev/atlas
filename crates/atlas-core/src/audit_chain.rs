@@ -90,6 +90,10 @@ pub struct Segment {
     /// The seq of the marker that sealed an unchained segment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed_by: Option<u64>,
+    /// A marker names this segment but starts its seal before the first line kept here: lines at the start are gone
+    /// (retention, or someone removed them) and what is left cannot be checked against the seal.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seal_unverifiable: bool,
 }
 
 /// A failing pair `(seq, successor)`.
@@ -136,6 +140,7 @@ struct Seg {
     /// The digests of an unchained segment's lines, for the seal.
     digests: Vec<(u64, [u8; 32])>,
     sealed_by: Option<u64>,
+    seal_unverifiable: bool,
 }
 
 /// Reads the lines of one log in order (oldest first, across its files) and builds its [`Report`].
@@ -298,6 +303,7 @@ impl Chain {
                 lines: 0,
                 digests: vec![],
                 sealed_by: None,
+                seal_unverifiable: false,
             });
         }
         let Some(s) = self.segs.last_mut() else {
@@ -321,12 +327,17 @@ impl Chain {
         let ok = match self.segs.last_mut() {
             Some(s) if !s.chained => {
                 let from_v = from.unwrap_or(u64::MAX);
-                // A seal that starts after the segment does not cover its start. One that starts before it is only
-                // possible when the log's oldest lines aged out (the first segment kept): its digest cannot be checked.
-                let ok = if from_v > s.from || (from_v < s.from && !first_segment) {
+                if from_v < s.from && first_segment {
+                    // The seal starts before the first line kept: the lines at the start are gone (retention, or
+                    // someone removed them), and the digest cannot be recomputed for what is left. Not a break, but
+                    // never `ok` either: the segment stays unsealed and says why.
+                    s.seal_unverifiable = true;
+                    return;
+                }
+                // A seal that starts after the segment does not cover its start, nor does one that starts before it
+                // in a segment that is not the first.
+                if from_v != s.from {
                     false
-                } else if from_v < s.from {
-                    to == Some(s.to)
                 } else {
                     let covered: Vec<&[u8; 32]> = s
                         .digests
@@ -334,14 +345,14 @@ impl Chain {
                         .filter(|(q, _)| to.is_some_and(|t| *q <= t))
                         .map(|(_, d)| d)
                         .collect();
-                    to == Some(s.to)
+                    let ok = to == Some(s.to)
                         && lines == Some(covered.len() as u64)
-                        && seal_digest(covered) == digest
-                };
-                if ok {
-                    s.sealed_by = Some(marker_seq);
+                        && seal_digest(covered) == digest;
+                    if ok {
+                        s.sealed_by = Some(marker_seq);
+                    }
+                    ok
                 }
-                ok
             }
             // Nothing unchained came before it: only a seal of no lines is true.
             _ => lines == Some(0),
@@ -367,6 +378,7 @@ impl Chain {
                 to_seq: s.to,
                 lines: s.lines,
                 sealed_by: s.sealed_by,
+                seal_unverifiable: s.seal_unverifiable,
             })
             .collect();
         let unsealed = self
@@ -464,47 +476,88 @@ pub fn pin_status(
 pub const PROOF_MAX_LINES: usize = 400;
 pub const PROOF_MAX_BYTES: usize = 256 * 1024;
 
-/// What a client decides from a proof it was given, **without trusting the server's verdict**: `lines` are the raw
-/// lines of the log from the pinned `seq` to the head, in order. The pinned line must be there with the pinned hash,
-/// every next line must be the next `seq` and name the hash of the one before it (a line an older hostd wrote has no
-/// `prev_hash` and is taken as numbered), and the last must be `head`. `truncated` (the server had more than a proof
-/// carries) is [`PinStatus::TooLong`], never `Ok`.
-pub fn check_proof(pin: &Pin, lines: &[String], truncated: bool, head: &Head) -> PinStatus {
-    if truncated {
-        return PinStatus::TooLong;
-    }
+/// The most pages of a proof a client reads for one pin (a page is at most [`PROOF_MAX_LINES`] lines): a bound on what
+/// one pin can cost the server, far above what a log grows between two looks.
+pub const PROOF_MAX_PAGES: usize = 256;
+
+/// One step of checking a pin against the lines a server returned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Proof {
+    /// Decided.
+    Done(PinStatus),
+    /// The page was good but ended before the head (the server had more than a page carries): ask again with this pin,
+    /// the last line of the page, and go on from it.
+    More(Pin),
+}
+
+/// What a client decides from a page of a proof, **without trusting the server's verdict**: `lines` are the raw lines
+/// of the log from the pinned `seq` onward, in order. The pinned line must be there with the pinned hash, every next
+/// line must be the next `seq` and name the hash of the one before it (a line an older hostd wrote has no `prev_hash`
+/// and is taken as numbered, but never after a chained line: that one is `changed`), and the line at `head.seq` must
+/// be `head` (lines after it, if the log grew meanwhile, are not looked at). A `truncated` page that is good but stops
+/// short of the head is [`Proof::More`]; one that makes no progress is [`PinStatus::TooLong`].
+pub fn check_proof(pin: &Pin, lines: &[String], truncated: bool, head: &Head) -> Proof {
     let seq_of = |l: &str| {
         serde_json::from_str::<Value>(l)
             .ok()
             .and_then(|v| v["seq"].as_u64())
     };
     let Some(first) = lines.first() else {
-        return if head.seq == pin.seq && head.hash == pin.hash {
+        return Proof::Done(if truncated {
+            PinStatus::TooLong
+        } else if head.seq == pin.seq && head.hash == pin.hash {
             PinStatus::Ok
         } else {
             PinStatus::Changed
-        };
+        });
     };
     if seq_of(first) != Some(pin.seq) || hash_line(first) != pin.hash {
-        return PinStatus::Changed;
+        return Proof::Done(PinStatus::Changed);
     }
-    let (mut prev_seq, mut prev_hash) = (pin.seq, pin.hash.clone());
+    let chained = |l: &str| {
+        serde_json::from_str::<Value>(l)
+            .ok()
+            .is_some_and(|v| v["prev_hash"].is_string())
+    };
+    let (mut prev_seq, mut prev_hash, mut prev_chained) =
+        (pin.seq, pin.hash.clone(), chained(first));
     for l in &lines[1..] {
+        if prev_seq >= head.seq {
+            break;
+        }
         let v: Option<Value> = serde_json::from_str(l).ok();
         let Some(v) = v.filter(|v| v["seq"].as_u64() == prev_seq.checked_add(1)) else {
-            return PinStatus::Changed;
+            return Proof::Done(PinStatus::Changed);
         };
-        if v["prev_hash"].as_str().is_some_and(|p| p != prev_hash) {
-            return PinStatus::Changed;
+        match v["prev_hash"].as_str() {
+            Some(p) if p != prev_hash => return Proof::Done(PinStatus::Changed),
+            // A line with no link after one that has it: someone took the link off.
+            None if prev_chained => return Proof::Done(PinStatus::Changed),
+            p => prev_chained = p.is_some(),
         }
         prev_seq += 1;
         prev_hash = hash_line(l);
     }
-    if prev_seq == head.seq && prev_hash == head.hash {
-        PinStatus::Ok
+    if prev_seq == head.seq {
+        return Proof::Done(if prev_hash == head.hash {
+            PinStatus::Ok
+        } else {
+            PinStatus::Changed
+        });
+    }
+    // Short of the head: the page can only be asked to go on when it said it had more and got us further.
+    if truncated && prev_seq > pin.seq && prev_seq < head.seq {
+        return Proof::More(Pin {
+            log: pin.log.clone(),
+            seq: prev_seq,
+            hash: prev_hash,
+        });
+    }
+    Proof::Done(if truncated {
+        PinStatus::TooLong
     } else {
         PinStatus::Changed
-    }
+    })
 }
 
 // ── export ───────────────────────────────────────────────────────────────────
@@ -782,6 +835,14 @@ mod tests {
             .collect()
     }
 
+    /// A proof that has to be decided in one page.
+    fn cp(pin: &Pin, lines: &[String], truncated: bool, head: &Head) -> PinStatus {
+        match check_proof(pin, lines, truncated, head) {
+            Proof::Done(s) => s,
+            Proof::More(p) => panic!("wanted a decision, got a request for more from {}", p.seq),
+        }
+    }
+
     fn run(lines: &[String]) -> Report {
         verify_lines(lines.iter().map(String::as_str))
     }
@@ -1037,8 +1098,9 @@ mod tests {
             hash: hash_line(&l[11]),
         };
         let proof: Vec<String> = l[4..].to_vec();
-        assert_eq!(check_proof(&pin, &proof, false, &head), PinStatus::Ok);
-        assert_eq!(check_proof(&pin, &proof, true, &head), PinStatus::TooLong);
+        assert_eq!(cp(&pin, &proof, false, &head), PinStatus::Ok);
+        // A page the server says has more, that already reaches the head, is the whole proof.
+        assert_eq!(cp(&pin, &proof, true, &head), PinStatus::Ok);
         // The log re-chained from line 3 with one field changed: every link is valid, the pinned line is not.
         let mut prev = hash_line(&l[1]);
         let mut forged: Vec<String> = vec![];
@@ -1056,24 +1118,125 @@ mod tests {
             seq: 12,
             hash: prev,
         };
-        assert_eq!(
-            check_proof(&pin, &forged[2..], false, &fhead),
-            PinStatus::Changed
-        );
+        assert_eq!(cp(&pin, &forged[2..], false, &fhead), PinStatus::Changed);
         // A proof that skips a line, or ends elsewhere than the signed head, is not a proof.
         let mut gap = proof.clone();
         gap.remove(2);
-        assert_eq!(check_proof(&pin, &gap, false, &head), PinStatus::Changed);
-        assert_eq!(
-            check_proof(&pin, &proof[..4], false, &head),
-            PinStatus::Changed
-        );
+        assert_eq!(cp(&pin, &gap, false, &head), PinStatus::Changed);
+        assert_eq!(cp(&pin, &proof[..4], false, &head), PinStatus::Changed);
         // Nothing to prove when the log did not move.
         let same = Head {
             seq: 5,
             hash: pin.hash.clone(),
         };
-        assert_eq!(check_proof(&pin, &[], false, &same), PinStatus::Ok);
-        assert_eq!(check_proof(&pin, &[], false, &head), PinStatus::Changed);
+        assert_eq!(cp(&pin, &[], false, &same), PinStatus::Ok);
+        assert_eq!(cp(&pin, &[], false, &head), PinStatus::Changed);
+    }
+
+    // N3: a proof longer than a page is read page by page, each page starting at the last line of the one before.
+    #[test]
+    fn a_long_proof_is_read_in_pages_and_a_page_that_makes_no_progress_is_too_long() {
+        let l = chain(30);
+        let pin = Pin {
+            log: "c".into(),
+            seq: 1,
+            hash: hash_line(&l[0]),
+        };
+        let head = Head {
+            seq: 30,
+            hash: hash_line(&l[29]),
+        };
+        let mut at = pin.clone();
+        let mut pages = 0;
+        let status = loop {
+            let from = (at.seq - 1) as usize;
+            let page = &l[from..(from + 10).min(30)];
+            pages += 1;
+            match check_proof(&at, page, page.len() == 10 && from + 10 < 30, &head) {
+                Proof::Done(s) => break s,
+                Proof::More(next) => at = next,
+            }
+        };
+        assert_eq!((status, pages), (PinStatus::Ok, 4)); // lines 1-10, 10-19, 19-28, 28-30
+        // A page that stops short and says there is more, but gets nowhere, is not a loop.
+        assert_eq!(cp(&pin, &l[..1], true, &head), PinStatus::TooLong);
+        assert_eq!(cp(&pin, &[], true, &head), PinStatus::TooLong);
+        // A forged page 2 is caught where it is, never "more".
+        let mut bad = l[9..20].to_vec();
+        bad[3] = bad[3].replace(r#""kind":"k""#, r#""kind":"x""#);
+        let mid = Pin {
+            log: "c".into(),
+            seq: 10,
+            hash: hash_line(&l[9]),
+        };
+        assert_eq!(cp(&mid, &bad, true, &head), PinStatus::Changed);
+        // The log grew while the pages were read: lines after the head are not looked at.
+        let grown = chain(40);
+        assert_eq!(cp(&pin, &grown, false, &head), PinStatus::Ok);
+    }
+
+    // L-a: after a chained line the link cannot be taken off.
+    #[test]
+    fn a_line_without_prev_hash_after_a_chained_pin_is_a_change_but_legacy_lines_after_a_legacy_pin_are_not()
+     {
+        let mut l = chain(6);
+        let pin = Pin {
+            log: "c".into(),
+            seq: 2,
+            hash: hash_line(&l[1]),
+        };
+        let strip = |s: &str| {
+            let mut v: Value = serde_json::from_str(s).unwrap();
+            v.as_object_mut().unwrap().remove("prev_hash");
+            v.to_string()
+        };
+        l[3] = strip(&l[3]);
+        let head = Head {
+            seq: 6,
+            hash: hash_line(&l[5]),
+        };
+        assert_eq!(cp(&pin, &l[1..], false, &head), PinStatus::Changed);
+        // A log an older hostd wrote: the pin is on a legacy line, and so are the ones after it.
+        let old: Vec<String> = (1..=4)
+            .map(|i| format!(r#"{{"ts":{i},"kind":"k","seq":{i}}}"#))
+            .collect();
+        let p = Pin {
+            log: "c".into(),
+            seq: 1,
+            hash: hash_line(&old[0]),
+        };
+        let h = Head {
+            seq: 4,
+            hash: hash_line(&old[3]),
+        };
+        assert_eq!(cp(&p, &old, false, &h), PinStatus::Ok);
+    }
+
+    // N2: the pre-chain part of a log cannot be edited while verify says ok.
+    #[test]
+    fn a_log_whose_older_lines_lost_their_start_is_partial_not_ok_whatever_is_edited() {
+        let old: Vec<String> = (1..=4)
+            .map(|i| format!(r#"{{"ts":{i},"kind":"k","seq":{i}}}"#))
+            .collect();
+        let digests: Vec<[u8; 32]> = old.iter().map(|x| line_digest(x)).collect();
+        let sealed = serde_json::json!({"from_seq": 1, "to_seq": 4, "lines": 4, "sha256": seal_digest(&digests)});
+        let marker = format!(
+            r#"{{"ts":5,"kind":"audit_chain_resumed","sealed":{sealed},"seq":5,"prev_hash":"{}"}}"#,
+            hash_line(&old[3])
+        );
+        let mut whole = old.clone();
+        whole.push(marker);
+        assert_eq!(run(&whole).status, Status::Ok);
+        // Line 1 removed, the rest edited: not ok.
+        let mut cut: Vec<String> = whole[1..].to_vec();
+        cut[1] = cut[1].replace(r#""kind":"k""#, r#""kind":"forged""#);
+        let r = run(&cut);
+        assert_ne!(r.status, Status::Ok, "{r:?}");
+        assert!(
+            r.segments
+                .iter()
+                .any(|s| s.kind == "unchained" && s.seal_unverifiable),
+            "{r:?}"
+        );
     }
 }

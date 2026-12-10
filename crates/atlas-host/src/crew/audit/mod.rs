@@ -198,7 +198,7 @@ impl Audit {
             .clone()
     }
 
-    fn path(&self, crewmate: Option<&str>) -> PathBuf {
+    pub(crate) fn path(&self, crewmate: Option<&str>) -> PathBuf {
         match crewmate {
             Some(id) => self.store.crewmate_dir(id).join(FILE),
             None => self.base.join(CREW_FILE),
@@ -321,6 +321,19 @@ impl Audit {
                         _ if !tail.chained => {
                             markers.push(chain::marker(&tail));
                             (tail.seq, tail.hash)
+                        }
+                        // A last line whose number no writer could have reached since this process wrote (a line planted
+                        // at the top of the range turns the audit off for good if it is adopted): not adopted, the chain
+                        // goes on from what this process wrote.
+                        Some(p) if tail.seq > p.seq.saturating_add(MAX_FOREIGN_LINES) => {
+                            markers.push(chain::rewritten_marker(p, tail.seq));
+                            (p.seq, p.hash.clone())
+                        }
+                        // The same with nothing of this process's to go on from: start again, the way back in the
+                        // numbers is a break the verifier shows.
+                        None if tail.seq > MAX_PLAUSIBLE_SEQ => {
+                            markers.push(chain::implausible_marker(&tail));
+                            (0, tail.hash)
                         }
                         // Empty, ours, or another chained writer's (the successor of a live upgrade): go on after it.
                         _ => (tail.seq, tail.hash),
@@ -632,6 +645,12 @@ fn files_newest_first(path: &Path, keep: usize) -> Vec<PathBuf> {
     }
     v
 }
+
+/// The most lines another writer can have appended to a log since this process wrote its last (the successor of a live
+/// upgrade, for a moment): a tail further on than this is not a writer's.
+const MAX_FOREIGN_LINES: u64 = 4096;
+/// A line number no log reaches (and no client reads back: JavaScript's last safe integer).
+const MAX_PLAUSIBLE_SEQ: u64 = (1 << 53) - 1;
 
 /// The live file's lock, held while a log is numbered, rotated and written: `<log>.lock` beside it (`audit.lock`; a
 /// name no archive or rotated file can have). It orders two hostd processes that hold the same log for a moment, the

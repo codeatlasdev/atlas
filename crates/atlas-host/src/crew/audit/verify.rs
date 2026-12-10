@@ -144,11 +144,14 @@ impl Audit {
         if gz { read_gz(p) } else { jsonl::read_lines(p) }
     }
 
-    /// Whether the line a pin names is still in the log with the same hash. Archives are read too (only the file that
-    /// holds the line): `AgedOut` means the pinned line is older than the oldest file the server keeps, which a log
-    /// rewritten from just past the pin also looks like, so a client treats it as a change to look at, never as
-    /// retention it can ignore. A client asks on every sync, so this must not read the whole log.
-    pub(crate) fn pin_status(&self, path: &Path, pin: &Pin) -> PinStatus {
+    /// The files of the log that can hold line `from_seq` onward, read as a snapshot under the log's locks. The live
+    /// and rotated files are text read then; an archive is only named (`Err(path)`): it is immutable, so it is
+    /// unpacked after the locks are let go, never while a writer or another process waits for them.
+    fn snapshot_from(
+        &self,
+        path: &Path,
+        from_seq: u64,
+    ) -> (Vec<Result<Vec<String>, PathBuf>>, Option<u64>, Option<u64>) {
         let log = self.log(path);
         let _writer = log.lock();
         let _file = super::lock_log(path);
@@ -156,65 +159,88 @@ impl Audit {
         let tail = super::chain::read_tail(path, self.keep);
         let first = files.first().map(|(n, _, _)| *n);
         let last = (!tail.empty).then_some(tail.seq);
-        let at = files
+        let start = files
             .iter()
-            .rfind(|(n, _, _)| *n <= pin.seq)
-            .and_then(|(_, p, gz)| {
-                self.file_lines(p, *gz).into_iter().find(|l| {
-                    serde_json::from_str::<serde_json::Value>(l)
-                        .ok()
-                        .is_some_and(|v| v["seq"].as_u64() == Some(pin.seq))
-                })
+            .rposition(|(n, _, _)| *n <= from_seq)
+            .unwrap_or(0);
+        let parts = files[start.min(files.len())..]
+            .iter()
+            .map(|(_, p, gz)| {
+                if *gz {
+                    Err(p.clone())
+                } else {
+                    Ok(jsonl::read_lines(p))
+                }
+            })
+            .collect();
+        (parts, first, last)
+    }
+
+    /// Whether the line a pin names is still in the log with the same hash. Archives are read too (only the file that
+    /// holds the line): `AgedOut` means the pinned line is older than the oldest file the server keeps, which a log
+    /// rewritten from just past the pin also looks like, so a client treats it as a change to look at, never as
+    /// retention it can ignore. A log that exists but has no readable line is `Shorter` (it ends before the pin), never
+    /// `NoLog`: that is for a log the server does not know. A client asks on every sync, so this must not read the
+    /// whole log.
+    pub(crate) fn pin_status(&self, path: &Path, pin: &Pin) -> PinStatus {
+        let (parts, first, last) = self.snapshot_from(path, pin.seq);
+        if first.is_none() || last.is_none() {
+            return PinStatus::Shorter;
+        }
+        let at = parts
+            .into_iter()
+            .take(1)
+            .flat_map(|p| p.unwrap_or_else(|f| read_gz(&f)))
+            .find(|l| {
+                serde_json::from_str::<serde_json::Value>(l)
+                    .ok()
+                    .is_some_and(|v| v["seq"].as_u64() == Some(pin.seq))
             })
             .map(|l| ac::hash_line(&l));
         ac::pin_status(pin, first, last, at.as_deref())
     }
 
-    /// The raw lines from `from_seq` to the end of the log, for a client to check a pin against a head by itself
-    /// (`atlas_core::audit_chain::check_proof`). `None` when they are more than a proof carries.
-    pub(crate) fn proof_lines(&self, path: &Path, from_seq: u64) -> Option<Vec<String>> {
-        let log = self.log(path);
-        let _writer = log.lock();
-        let _file = super::lock_log(path);
-        let files = self.numbered_files(path);
-        let start = files
-            .iter()
-            .rposition(|(n, _, _)| *n <= from_seq)
-            .unwrap_or(0);
+    /// One page of raw lines from `from_seq` onward for a client to check a pin against a head by itself
+    /// (`atlas_core::audit_chain::check_proof`): at most [`ac::PROOF_MAX_LINES`] lines and [`ac::PROOF_MAX_BYTES`]
+    /// bytes, and `true` when the log goes on past them (the client asks again from the last line).
+    pub(crate) fn proof_page(&self, path: &Path, from_seq: u64) -> (Vec<String>, bool) {
+        let (parts, _, _) = self.snapshot_from(path, from_seq);
         let mut out: Vec<String> = vec![];
         let mut bytes = 0usize;
-        for (_, p, gz) in &files[start.min(files.len())..] {
-            for l in self.file_lines(p, *gz) {
+        for part in parts {
+            for l in part.unwrap_or_else(|f| read_gz(&f)) {
                 let seq = serde_json::from_str::<serde_json::Value>(&l)
                     .ok()
                     .and_then(|v| v["seq"].as_u64());
                 if seq.is_none_or(|q| q < from_seq) {
                     continue;
                 }
+                if out.len() >= ac::PROOF_MAX_LINES || bytes >= ac::PROOF_MAX_BYTES {
+                    return (out, true);
+                }
                 bytes += l.len();
                 out.push(l);
-                if out.len() > ac::PROOF_MAX_LINES || bytes > ac::PROOF_MAX_BYTES {
-                    return None;
-                }
             }
         }
-        Some(out)
+        (out, false)
     }
 
     /// What a client holding `pin` is told: the server's verdict, and the raw lines from the pinned `seq` to the head
-    /// (`proof`, `null` when the log has not moved past it, `truncated` when they are more than a proof carries), so it
+    /// (`proof`: the first page, `null` when the log has not moved past it, `truncated` when more follows), so it
     /// decides by itself (`atlas_core::audit_chain::check_proof`).
     pub(crate) fn pin_result(&self, known: &[LogInfo], pin: &Pin) -> serde_json::Value {
         use serde_json::json;
+        // `no_log` is for a log id the server does not know (a crewmate that was deleted): a log it has and cannot
+        // read is `shorter`, which a client always reports.
         let Some(l) = known.iter().find(|l| l.id == pin.log) else {
             return json!({"log": pin.log, "seq": pin.seq, "status": PinStatus::NoLog, "proof": null});
         };
         let status = self.pin_status(&l.path, pin);
         let proof = match self.head(&l.path) {
-            Some(h) if h.seq > pin.seq => match self.proof_lines(&l.path, pin.seq) {
-                Some(lines) => json!({"lines": lines, "truncated": false}),
-                None => json!({"lines": [], "truncated": true}),
-            },
+            Some(h) if h.seq > pin.seq => {
+                let (lines, truncated) = self.proof_page(&l.path, pin.seq);
+                json!({"lines": lines, "truncated": truncated})
+            }
             _ => serde_json::Value::Null,
         };
         json!({"log": pin.log, "seq": pin.seq, "status": status, "proof": proof})

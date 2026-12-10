@@ -438,7 +438,8 @@ fn a_pinned_head_catches_a_cut_tail_and_a_rewritten_chain() {
         hash: "0".repeat(64),
     };
     assert_eq!(a.pin_status(&p, &old), PinStatus::AgedOut);
-    assert_eq!(a.pin_status(&log_path(&f, "c2"), &old), PinStatus::NoLog);
+    // A log with no line at all: it ends before the pin (`no_log` is for a log id the server does not know).
+    assert_eq!(a.pin_status(&log_path(&f, "c2"), &old), PinStatus::Shorter);
 }
 
 #[test]
@@ -917,13 +918,110 @@ fn an_append_that_proceeded_without_the_lock_is_marked() {
     assert_eq!(a.verify(&p, false).status, Status::Ok);
 }
 
-// A sequence number planted at the top of the range is an error, never a wrap.
+// L-d: a last line planted at the top of the range is not adopted: the audit goes on and the way back is a break.
 #[test]
-fn a_planted_max_seq_is_refused_not_wrapped() {
+fn a_planted_max_seq_does_not_turn_the_audit_off() {
     let f = fx();
     let p = log_path(&f, "c1");
     let l = json!({"ts":1,"kind":"x","seq":u64::MAX,"prev_hash":"0".repeat(64)}).to_string();
     std::fs::write(&p, format!("{l}\n")).unwrap();
     let a = Audit::new(&f.base);
-    assert!(a.try_record(Some("c1"), "tool_call", json!({})).is_err());
+    assert!(a.try_record(Some("c1"), "tool_call", json!({})).is_ok());
+    assert!(a.try_record(Some("c1"), "tool_call", json!({})).is_ok());
+    let r = a.verify(&p, false);
+    assert_eq!(r.status, Status::Broken, "{r:?}");
+    assert_eq!(r.head.map(|h| h.seq), Some(3));
+}
+
+// L-d, with a cursor: a tail far past what this process wrote is a rewrite, and the chain goes on from our own line.
+#[test]
+fn a_foreign_tail_far_past_the_cursor_is_marked_rewritten() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    write_n(&a, Some("c1"), 3);
+    let p = log_path(&f, "c1");
+    let last = lines(&p).pop().unwrap();
+    let planted =
+        json!({"ts":1,"kind":"x","seq":1_000_000u64,"prev_hash":ac::hash_line(&last)}).to_string();
+    let mut all = std::fs::read_to_string(&p).unwrap();
+    all.push_str(&format!("{planted}\n"));
+    std::fs::write(&p, all).unwrap();
+    a.record(Some("c1"), "tool_call", json!({}));
+    let ls = lines(&p);
+    let marker: Value = serde_json::from_str(&ls[ls.len() - 2]).unwrap();
+    assert_eq!(
+        (marker["reason"].as_str(), marker["expected_seq"].as_u64()),
+        (Some("rewritten"), Some(3))
+    );
+    let next: Value = serde_json::from_str(&ls[ls.len() - 1]).unwrap();
+    assert!(
+        next["seq"].as_u64().unwrap() < 10,
+        "numbered after our own line, not after the plant"
+    );
+}
+
+// N1: `no_log` is for a log the server does not know. One it has and cannot read is a change.
+#[test]
+fn a_log_the_server_has_but_cannot_read_is_shorter_never_no_log() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    enroll(&f, "c1", "builder");
+    write_n(&a, Some("c1"), 5);
+    let p = log_path(&f, "c1");
+    let known = a.logs(None, true, true);
+    let head = a.head(&p).unwrap();
+    let pin = Pin {
+        log: "crewmate:c1".into(),
+        seq: head.seq,
+        hash: head.hash,
+    };
+    assert_eq!(a.pin_result(&known, &pin)["status"], "ok");
+    // The crew user empties the log, or removes it.
+    std::fs::write(&p, "").unwrap();
+    assert_eq!(a.pin_result(&known, &pin)["status"], "shorter");
+    std::fs::remove_file(&p).unwrap();
+    assert_eq!(a.pin_result(&known, &pin)["status"], "shorter");
+    // A log id the server does not know at all.
+    let other = Pin {
+        log: "crewmate:gone".into(),
+        ..pin
+    };
+    assert_eq!(a.pin_result(&known, &other)["status"], "no_log");
+}
+
+// N3: a crewmate that pads its own log past a page does not make a proof "too long": the client reads the next page.
+#[test]
+fn a_log_padded_past_a_page_is_proven_page_by_page() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    write_n(&a, Some("c1"), 3);
+    let p = log_path(&f, "c1");
+    let first = lines(&p).remove(0);
+    let pin = Pin {
+        log: "crewmate:c1".into(),
+        seq: 1,
+        hash: ac::hash_line(&first),
+    };
+    // 100 tool calls with big inputs (the writer keeps part of each): well over three pages.
+    for _ in 0..100 {
+        a.record(
+            Some("c1"),
+            "tool_call",
+            json!({"tool_input": {"command": "x".repeat(16 * 1024)}}),
+        );
+    }
+    let head = a.head(&p).unwrap();
+    let mut at = pin;
+    let mut pages = 0;
+    let status = loop {
+        let (lines, truncated) = a.proof_page(&p, at.seq);
+        pages += 1;
+        assert!(pages <= ac::PROOF_MAX_PAGES);
+        match ac::check_proof(&at, &lines, truncated, &head) {
+            ac::Proof::Done(s) => break s,
+            ac::Proof::More(next) => at = next,
+        }
+    };
+    assert_eq!(status, PinStatus::Ok);
+    assert!(pages >= 3, "{pages} pages");
 }

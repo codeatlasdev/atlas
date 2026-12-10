@@ -147,27 +147,35 @@ describe("the proof is checked on this computer", () => {
 				})
 			).pins[1].status,
 		).toBe("changed");
-		// The crew log, checked, says it was.
-		const deletedLine = JSON.stringify({ kind: "crewmate_deleted", id: "c9", seq: head.seq + 1 });
-		// The checked proof of the crew log ends with the deletion line: the pin of that crewmate may go.
+		// The checked proof of the crew log ends with a deletion line that names the pinned line: the pin may go.
 		const last = lines[lines.length - 1];
-		const del = JSON.stringify({
-			kind: "crewmate_deleted",
-			id: "c9",
-			seq: head.seq + 1,
-			prev_hash: createHash("sha256").update(last).digest("hex"),
-		});
-		const crewHead = { log: "crew", seq: head.seq + 1, hash: createHash("sha256").update(del).digest("hex") };
-		const proven = await asked([...held, gone], {
-			heads: [crewHead],
-			pins: [
-				{ log: "crew", seq: pin.seq, status: "ok", proof: { lines: [...lines, del], truncated: false } },
-				noLog,
-			],
-		});
-		expect(proven.pins.map((p) => p.status)).toEqual(["ok", "no_log"]);
-		expect(deletedIn([deletedLine], "c9")).toBe(true);
-		expect(deletedIn([deletedLine], "c8")).toBe(false);
+		const deletion = (audit_head, seq = head.seq + 1) =>
+			JSON.stringify({
+				kind: "crewmate_deleted",
+				id: "c9",
+				seq,
+				audit_head,
+				prev_hash: createHash("sha256").update(last).digest("hex"),
+			});
+		const sha = (t) => createHash("sha256").update(t).digest("hex");
+		const decide = async (del) =>
+			(
+				await asked([...held, gone], {
+					heads: [{ log: "crew", seq: head.seq + 1, hash: sha(del) }],
+					pins: [
+						{ log: "crew", seq: pin.seq, status: "ok", proof: { lines: [...lines, del], truncated: false } },
+						noLog,
+					],
+				})
+			).pins.map((p) => p.status);
+		expect(await decide(deletion({ seq: gone.seq, hash: gone.hash }))).toEqual(["ok", "no_log"]);
+		expect(await decide(deletion({ seq: gone.seq + 5, hash: "f".repeat(64) }))).toEqual(["ok", "no_log"]);
+		// R3-2: a deletion the crew user wrote does not do it: it names another line, or no line, or is not ok.
+		expect(await decide(deletion({ seq: gone.seq, hash: "f".repeat(64) }))).toEqual(["ok", "changed"]);
+		expect(await decide(deletion({ seq: gone.seq - 1, hash: gone.hash }))).toEqual(["ok", "changed"]);
+		expect(await decide(deletion(null))).toEqual(["ok", "changed"]);
+		expect(deletedIn([deletion({ seq: gone.seq, hash: gone.hash })], "c9", gone, head.seq)).toBe(false);
+		expect(deletedIn([deletion({ seq: gone.seq, hash: gone.hash })], "c8", gone, head.seq + 1)).toBe(false);
 	});
 
 	// M1 on the client: a log re-chained from just past the pin is reported, not re-pinned in silence.
@@ -258,8 +266,10 @@ describe("owner-side pins", () => {
 		);
 		expect(cut.changes[0].status).toBe("shorter");
 		// Accepting forgets the failed pin; the next sync pins what the server has now.
-		const accepted = acceptHistory(first.pins, ["crew"]);
-		expect(accepted.some((p) => p.log === "crew")).toBe(false);
+		// R3-3: accepting pins the head they were shown, so the next sync proves from it (no unchecked re-pin).
+		const accepted = acceptHistory(first.pins, first.changes, NOW + 350);
+		expect(accepted.find((p) => p.log === "crew")).toMatchObject({ seq: heads[0].seq, hash: "e".repeat(64) });
+		expect(accepted.length).toBe(first.pins.length);
 		const after = applyHead({ heads: rewritten.heads, pins: [] }, accepted, NOW + 400);
 		expect(after.changes).toEqual([]);
 		expect(after.pins.find((p) => p.log === "crew").hash).toBe("e".repeat(64));
@@ -275,6 +285,22 @@ describe("owner-side pins", () => {
 		);
 		expect(r.changes).toEqual([]);
 		expect(r.pins.some((p) => p.log === gone.log && p.seq === gone.seq)).toBe(false);
+	});
+
+	// R3-2: a log that was dropped on a deletion and comes back is a change, not a new log to pin.
+	test("a tombstoned log that has a head again is a change and is not pinned", () => {
+		const { pins } = applyHead({ heads, pins: [] }, [], NOW);
+		const victim = pins.find((p) => p.log !== "crew");
+		const dropped = applyHead(
+			{ heads: [], pins: [{ log: victim.log, seq: victim.seq, status: "no_log" }] },
+			pins,
+			NOW + 1,
+		);
+		expect(dropped.gone).toEqual([victim.log]);
+		const back = applyHead({ heads, pins: [] }, dropped.pins, NOW + 2, dropped.gone);
+		expect(back.changes.find((c) => c.log === victim.log)).toMatchObject({ status: "changed", fresh: true });
+		expect(back.pins.some((p) => p.log === victim.log)).toBe(false);
+		expect(back.gone).toContain(victim.log);
 	});
 
 	test("pins round-trip through storage and a damaged entry is ignored", () => {

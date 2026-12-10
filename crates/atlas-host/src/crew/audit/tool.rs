@@ -124,8 +124,22 @@ pub fn run(dir: &Path, request: &str) -> Result<String> {
             .to_string())
         }
         Request::Proof { pins } => {
+            // Heads first, then the lines: the lines reach at least the head (the client reads up to it).
             let all = audit.logs(None, true, true);
-            Ok(json!({"pins": audit.pin_results(&all, &pins)}).to_string())
+            let ts = now_s();
+            let mut heads = vec![];
+            for l in &all {
+                if pins.iter().any(|p| p.log == l.id)
+                    && let Some(h) = audit.signed_head(l, ts)?
+                {
+                    heads.push(h);
+                }
+            }
+            Ok(
+                json!({"heads": heads, "pins": audit.pin_results(&all, &pins),
+                      "key_id": audit.public_keys()?.key_id})
+                .to_string(),
+            )
         }
         Request::Accept {
             log,

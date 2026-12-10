@@ -96,8 +96,10 @@ export function savePins(
 
 /** The most pins one `crew_audit_head` answers (hostd's bound): a computer with more asks in batches. */
 export const PIN_BATCH = 64;
-/** The most pages of a proof read for one pin (a page is at most 400 lines). */
-const MAX_PAGES = 256;
+/** The most pages of a proof read for one pin in one sync (a page is at most 400 lines). */
+const MAX_PAGES = 32;
+/** The most bytes of proof read for one pin in one sync: past it the pin is `too_long`. */
+const MAX_PROOF_BYTES = 8 * 1024 * 1024;
 
 /**
  * The `crew_audit_head` arguments: the head of every log (`all`, so every log is pinned on every sync) and the pins
@@ -217,12 +219,30 @@ export async function judgePin(
 	return checkProof(pin, proof, head);
 }
 
-/** Whether lines of the crew-wide log say crewmate `id` was deleted: what makes a `no_log` an answer. */
-export function deletedIn(lines: string[], id: string): boolean {
+/**
+ * Whether the lines of the crew-wide log (checked against its pin, only up to the head: what comes after was never
+ * proven) say crewmate `id` was deleted after the line `pin` names: the line carries the last line of that crewmate's
+ * own log (`audit_head`), which must be the pinned line or a later one. Mirrors `atlas_core::audit_chain::deleted_in`.
+ */
+export function deletedIn(
+	lines: string[],
+	id: string,
+	pin: { seq: number; hash: string },
+	headSeq: number,
+): boolean {
 	return lines.some((l) => {
 		try {
-			const v = JSON.parse(l) as { kind?: unknown; id?: unknown } | null;
-			return v?.kind === "crewmate_deleted" && v.id === id;
+			const v = JSON.parse(l) as {
+				kind?: unknown;
+				id?: unknown;
+				seq?: unknown;
+				audit_head?: { seq?: unknown; hash?: unknown } | null;
+			} | null;
+			if (v?.kind !== "crewmate_deleted" || v.id !== id) return false;
+			if (typeof v.seq !== "number" || v.seq > headSeq) return false;
+			const q = v.audit_head?.seq;
+			if (typeof q !== "number") return false;
+			return q > pin.seq || (q === pin.seq && v.audit_head?.hash === pin.hash);
 		} catch {
 			return false;
 		}
@@ -244,6 +264,7 @@ export async function judgePins(
 		r.pins.find((p) => p.log === log && p.seq === seq);
 	const decided: { log: string; seq: number; status: PinStatus }[] = [];
 	const read: Record<string, string[]> = {};
+	const heads: Record<string, number | undefined> = {};
 	for (const pin of pins) {
 		const server = entryOf(head, pin.log, pin.seq)?.status;
 		const h = head.heads.find((x) => x.log === pin.log);
@@ -251,8 +272,13 @@ export async function judgePins(
 		let at = { seq: pin.seq, hash: pin.hash };
 		let status: PinStatus = "too_long";
 		const lines: string[] = [];
+		let bytes = 0;
 		for (let page = 0; page < MAX_PAGES; page++) {
-			lines.push(...(proof?.lines ?? []));
+			const got = proof?.lines ?? [];
+			bytes += got.reduce((n, l) => n + l.length, 0);
+			if (bytes > MAX_PROOF_BYTES) break;
+			// Only the crew log's lines are kept: they are what a deleted crewmate's `no_log` is checked against.
+			if (pin.log === "crew") lines.push(...got);
 			const step = await judgePin(at, server, h, proof);
 			if ("status" in step) {
 				status = step.status;
@@ -262,13 +288,22 @@ export async function judgePins(
 			proof = entryOf(parseHead(await more({ log: pin.log, ...at })) ?? head, pin.log, at.seq)?.proof;
 		}
 		read[pin.log] = lines;
+		heads[pin.log] = h?.seq;
 		decided.push({ log: pin.log, seq: pin.seq, status });
 	}
 	for (const d of decided) {
 		if (d.status !== "no_log") continue;
 		const id = d.log.startsWith("crewmate:") ? d.log.slice("crewmate:".length) : null;
 		const crew = decided.find((x) => x.log === "crew");
-		if (!(id && crew?.status === "ok" && deletedIn(read.crew ?? [], id))) d.status = "changed";
+		const pin = pins.find((p) => p.log === d.log && p.seq === d.seq);
+		const crewHead = heads.crew;
+		const deleted =
+			id &&
+			pin &&
+			crew?.status === "ok" &&
+			crewHead !== undefined &&
+			deletedIn(read.crew ?? [], id, pin, crewHead);
+		if (!deleted) d.status = "changed";
 	}
 	return { heads: head.heads, pins: decided };
 }
@@ -283,6 +318,20 @@ export function keyState(
 	return stored === keyId ? "same" : "changed";
 }
 
+/** Tombstoned logs this session already told the person about. */
+const alertedGone = new Set<string>();
+
+const GONE = (host: string) => `crew:audit-gone:${host}`;
+
+function loadGone(host: string): string[] {
+	try {
+		const v: unknown = JSON.parse(localStorage.getItem(GONE(host)) ?? "[]");
+		return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+	} catch {
+		return [];
+	}
+}
+
 const KEY_ID = (host: string) => `crew:audit-key:${host}`;
 const KEY_ALERTED = (host: string) => `crew:audit-key-alerted:${host}`;
 
@@ -291,9 +340,10 @@ export function applyHead(
 	reply: unknown,
 	pins: AuditPin[],
 	nowSeconds: number,
-): { pins: AuditPin[]; changes: ChainChange[] } {
+	gone: string[] = [],
+): { pins: AuditPin[]; changes: ChainChange[]; gone: string[] } {
 	const head = parseHead(reply);
-	if (!head) return { pins, changes: [] };
+	if (!head) return { pins, changes: [], gone };
 	const changes: ChainChange[] = [];
 	const failed = new Set<string>();
 	for (const p of head.pins) {
@@ -316,6 +366,24 @@ export function applyHead(
 		.map((p) =>
 			changes.some((c) => c.log === p.log && c.seq === p.seq && c.fresh) ? { ...p, alerted: true } : p,
 		);
+	// Logs whose crewmate the crew log said was deleted: the tombstones. One that has a head again is a change, not a
+	// new log to pin: a deletion is not a way to get a rewritten log pinned without a word.
+	const tombstones = new Set([...gone, ...head.pins.filter((r) => r.status === "no_log").map((r) => r.log)]);
+	for (const h of head.heads) {
+		if (tombstones.has(h.log)) {
+			failed.add(h.log);
+			changes.push({
+				log: h.log,
+				seq: 0,
+				hash: "",
+				status: "changed",
+				head: { seq: h.seq, hash: h.hash },
+				since: nowSeconds,
+				fresh: !alertedGone.has(h.log),
+			});
+			alertedGone.add(h.log);
+		}
+	}
 	for (const h of head.heads) {
 		if (failed.has(h.log)) continue;
 		const old = next.find((p) => p.log === h.log);
@@ -325,12 +393,23 @@ export function applyHead(
 			{ log: h.log, seq: h.seq, hash: h.hash, seen: nowSeconds },
 		];
 	}
-	return { pins: next, changes };
+	return { pins: next, changes, gone: [...tombstones] };
 }
 
-/** The person accepted the new history: drop the failed pins, the next sync pins the current heads. */
-export function acceptHistory(pins: AuditPin[], logs: string[]): AuditPin[] {
-	return pins.filter((p) => !logs.includes(p.log));
+/**
+ * The person accepted `changes`: the pin of each log becomes the head they were shown (not whatever the head is by the
+ * next look: that one is proven from this one on the next sync), and a log without a head to show loses its pin.
+ */
+export function acceptHistory(pins: AuditPin[], changes: ChainChange[], nowSeconds: number): AuditPin[] {
+	const logs = changes.map((c) => c.log);
+	return [
+		...pins.filter((p) => !logs.includes(p.log)),
+		...changes.flatMap((c) =>
+			c.head && c.status !== "key_changed"
+				? [{ log: c.log, seq: c.head.seq, hash: c.head.hash, seen: nowSeconds }]
+				: [],
+		),
+	];
 }
 
 export type ChainStatus = "ok" | "partial" | "broken" | "empty";
@@ -461,8 +540,18 @@ export async function syncAuditChain(
 	const more = (pin: { log: string; seq: number; hash: string }) =>
 		call("crew_audit_head", { logs: [pin.log], pins: [pin] });
 	const now = Math.floor(Date.now() / 1000);
-	const { pins, changes } = applyHead(await judgePins(reply, known, more), loadPins(localStorage, key), now);
+	const { pins, changes, gone } = applyHead(
+		await judgePins(reply, known, more),
+		loadPins(localStorage, key),
+		now,
+		loadGone(key),
+	);
 	savePins(localStorage, key, pins);
+	try {
+		localStorage.setItem(GONE(key), JSON.stringify(gone));
+	} catch {
+		// An extra, like the pins.
+	}
 	const keyId = reply.heads.find((h) => typeof h.key_id === "string")?.key_id;
 	const stored = localStorage.getItem(KEY_ID(key));
 	const state = keyState(stored, keyId);
@@ -509,16 +598,21 @@ export async function acceptAuditChain(
 					call("crew_audit_accept", {
 						log: c.log,
 						seq: c.seq,
-						hash: c.hash,
+						hash: c.hash || "0".repeat(64),
 						new_seq: c.head.seq,
 						new_hash: c.head.hash,
 					}),
 		),
 	);
-	const logs = changes.map((c) => c.log);
-	savePins(localStorage, key, acceptHistory(loadPins(localStorage, key), logs));
-	if (changes.some((c) => c.status === "key_changed")) localStorage.removeItem(KEY_ID(key));
 	const at = Math.floor(Date.now() / 1000);
+	savePins(localStorage, key, acceptHistory(loadPins(localStorage, key), changes, at));
+	try {
+		const logs = changes.map((c) => c.log);
+		localStorage.setItem(GONE(key), JSON.stringify(loadGone(key).filter((g) => !logs.includes(g))));
+	} catch {
+		// An extra, like the pins.
+	}
+	if (changes.some((c) => c.status === "key_changed")) localStorage.removeItem(KEY_ID(key));
 	const kept = [
 		...changes.map(({ log, seq, hash, status, head }) => ({ log, seq, hash, status, head, at })),
 		...loadAccepted(key),

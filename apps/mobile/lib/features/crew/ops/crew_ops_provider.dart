@@ -3,10 +3,13 @@
 /// crew server behind one) and throws with the server's own message when it refuses.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+
 import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
 import 'package:atlas_mobile/core/protocol/host_info.dart';
@@ -202,8 +205,13 @@ final auditChainProvider = FutureProvider.autoDispose
           ],
         }),
       );
-      final r = applyHead(judged, held, now);
+      final goneKey = _goneKey(scope.device);
+      final goneBefore = [
+        for (final g in jsonDecodeList(await prefs?.getString(goneKey))) '$g',
+      ];
+      final r = applyHead(judged, held, now, goneBefore);
       await prefs?.setString(key, encodePins(r.pins));
+      await prefs?.setString(goneKey, jsonEncode(r.gone));
       // The signing key is pinned too: another key is a change of its own.
       final keyId = headKeyId(reply);
       final stored = await prefs?.getString(_keyIdKey(scope.device));
@@ -229,6 +237,8 @@ final auditChainProvider = FutureProvider.autoDispose
       ];
     });
 
+String _goneKey(MacDevice device) =>
+    'audit-gone:${device.nodeId}|${device.crewServer ?? ''}';
 String _keyIdKey(MacDevice device) =>
     'audit-key:${device.nodeId}|${device.crewServer ?? ''}';
 String _keyAlertedKey(MacDevice device) =>
@@ -262,7 +272,7 @@ Future<void> acceptAuditHistory(
       else ...{
         'log': c.log,
         'seq': c.seq,
-        'hash': c.hash,
+        'hash': c.hash.isEmpty ? '0' * 64 : c.hash,
         'new_seq': c.headSeq,
         'new_hash': c.headHash,
       },
@@ -276,7 +286,21 @@ Future<void> acceptAuditHistory(
   final held = decodePins(await prefs?.getString(key));
   await prefs?.setString(
     key,
-    encodePins(acceptHistory(held, [for (final c in changes) c.log])),
+    encodePins(
+      acceptHistory(
+        held,
+        changes,
+        DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      ),
+    ),
+  );
+  final goneKey = _goneKey(scope.device);
+  await prefs?.setString(
+    goneKey,
+    jsonEncode([
+      for (final g in jsonDecodeList(await prefs.getString(goneKey)))
+        if (!changes.any((c) => c.log == g)) g,
+    ]),
   );
   if (changes.any((c) => c.status == 'key_changed')) {
     await prefs?.remove(_keyIdKey(scope.device));
@@ -304,3 +328,14 @@ final auditVerifyProvider = FutureProvider.autoDispose
         await callCrew(ref, scope.device, 'crew_audit_verify', {'id': ?id}),
       );
     });
+
+/// A JSON list from preferences, empty when there is none or it does not read.
+List<dynamic> jsonDecodeList(String? text) {
+  if (text == null || text.isEmpty) return const [];
+  try {
+    final v = jsonDecode(text);
+    return v is List ? v : const [];
+  } on FormatException {
+    return const [];
+  }
+}

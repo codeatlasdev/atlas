@@ -153,15 +153,16 @@ fn accept(
     key_id: Option<&str>,
 ) -> Result<Value, Failure> {
     {
-        static RECENT: std::sync::Mutex<Vec<std::time::Instant>> =
+        // Per origin: a phone or a stray connection cannot use up what the owner's own computer is allowed.
+        static RECENT: std::sync::Mutex<Vec<(String, std::time::Instant)>> =
             std::sync::Mutex::new(Vec::new());
         let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
         let now = std::time::Instant::now();
-        recent.retain(|t| now.duration_since(*t) < std::time::Duration::from_secs(60));
-        if recent.len() >= MAX_ACCEPTS_PER_MINUTE {
+        recent.retain(|(_, t)| now.duration_since(*t) < std::time::Duration::from_secs(60));
+        if recent.iter().filter(|(o, _)| o == origin).count() >= MAX_ACCEPTS_PER_MINUTE {
             return Err("too many accepts in a minute: wait and try again".into());
         }
-        recent.push(now);
+        recent.push((origin.to_string(), now));
     }
     let by = super::super::actor::Actor::from_origin(origin).to_value();
     match hub.crew.audit.accept(by, log, pinned, new, key_id) {

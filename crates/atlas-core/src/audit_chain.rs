@@ -157,6 +157,8 @@ pub struct Chain {
     more_breaks: u64,
     torn: u64,
     unverified: u64,
+    /// A marker seals lines this log no longer has at its start: the segment it begins cannot be checked against it.
+    seal_unverifiable_next: bool,
 }
 
 impl Chain {
@@ -303,7 +305,7 @@ impl Chain {
                 lines: 0,
                 digests: vec![],
                 sealed_by: None,
-                seal_unverifiable: false,
+                seal_unverifiable: std::mem::take(&mut self.seal_unverifiable_next),
             });
         }
         let Some(s) = self.segs.last_mut() else {
@@ -354,6 +356,12 @@ impl Chain {
                     ok
                 }
             }
+            // The marker is the first line kept: the lines it seals were rotated out (or removed) before it. Nothing
+            // here says which, so it is not a break, and not `ok` either.
+            None if lines.is_some_and(|n| n > 0) => {
+                self.seal_unverifiable_next = true;
+                return;
+            }
             // Nothing unchained came before it: only a seal of no lines is true.
             _ => lines == Some(0),
         };
@@ -384,7 +392,7 @@ impl Chain {
         let unsealed = self
             .segs
             .iter()
-            .any(|s| !s.chained && s.sealed_by.is_none());
+            .any(|s| (!s.chained && s.sealed_by.is_none()) || s.seal_unverifiable);
         let status = if self.lines == 0 {
             Status::Empty
         } else if !self.breaks.is_empty() {
@@ -512,19 +520,39 @@ pub fn judge_pin(
     }
 }
 
-/// Whether the lines of the crew-wide log (that this client has checked against its pin) say crewmate `id` was deleted:
-/// the only thing that makes a `no_log` for `crewmate:<id>` an answer and not a log that went missing.
-pub fn deleted_in(lines: &[String], id: &str) -> bool {
+/// Whether the lines of the crew-wide log (that this client has checked against its pin, **up to `head_seq`**: what
+/// comes after the head was never proven) say crewmate `id` was deleted **after the line `pin` names**: the line
+/// carries the last line of that crewmate's own log (`audit_head`), which must be the pinned line or later. A deletion
+/// that does not name the pinned line (or anything after it) is not an answer for this pin.
+pub fn deleted_in(lines: &[String], id: &str, pin: &Pin, head_seq: u64) -> bool {
     lines.iter().any(|l| {
-        serde_json::from_str::<Value>(l)
-            .ok()
-            .is_some_and(|v| v["kind"] == "crewmate_deleted" && v["id"] == id)
+        let Some(v) = serde_json::from_str::<Value>(l).ok() else {
+            return false;
+        };
+        if v["kind"] != "crewmate_deleted"
+            || v["id"] != id
+            || v["seq"].as_u64().is_none_or(|q| q > head_seq)
+        {
+            return false;
+        }
+        match (
+            v["audit_head"]["seq"].as_u64(),
+            v["audit_head"]["hash"].as_str(),
+        ) {
+            (Some(q), _) if q > pin.seq => true,
+            (Some(q), Some(h)) => q == pin.seq && h == pin.hash,
+            _ => false,
+        }
     })
 }
 
-/// The most pages of a proof a client reads for one pin (a page is at most [`PROOF_MAX_LINES`] lines): a bound on what
-/// one pin can cost the server, far above what a log grows between two looks.
-pub const PROOF_MAX_PAGES: usize = 256;
+/// The most pages of a proof a client reads for one pin in one sync (a page is at most [`PROOF_MAX_LINES`] lines or
+/// [`PROOF_MAX_BYTES`] bytes): a bound on what one pin can cost the server and a phone's data, above what a log grows
+/// in a few days.
+pub const PROOF_MAX_PAGES: usize = 32;
+
+/// The most bytes of proof a client reads for one pin in one sync, whatever the pages: past it the pin is `too_long`.
+pub const PROOF_MAX_TOTAL_BYTES: usize = 8 * 1024 * 1024;
 
 /// One step of checking a pin against the lines a server returned.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -868,6 +896,7 @@ pub fn verify_export(text: &str, trusted: &[Vec<u8>]) -> Result<ExportReport, Ex
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     /// Lines of a chain of `n` entries, the way the writer makes them.
     fn chain(n: u64) -> Vec<String> {
@@ -1340,7 +1369,77 @@ mod tests {
             done(judge_pin(&pin, ok, Some(&short), &[], false)),
             PinStatus::Shorter
         );
-        let lines = vec![r#"{"kind":"crewmate_deleted","id":"c1","name":"x","seq":3}"#.to_string()];
-        assert!(deleted_in(&lines, "c1") && !deleted_in(&lines, "c2"));
+        let del = |id: &str, seq: u64, head: Value| {
+            vec![json!({"kind":"crewmate_deleted","id":id,"seq":seq,"audit_head":head}).to_string()]
+        };
+        let pin = Pin {
+            log: "crewmate:c1".into(),
+            seq: 7,
+            hash: "a".repeat(64),
+        };
+        // R3-2: a deletion counts for the pin only when it names the pinned line, or a later one, and is inside the
+        // part of the crew log that was proven.
+        let same = json!({"seq": 7, "hash": "a".repeat(64)});
+        assert!(deleted_in(&del("c1", 3, same.clone()), "c1", &pin, 10));
+        assert!(
+            !deleted_in(&del("c2", 3, same.clone()), "c1", &pin, 10),
+            "another crewmate"
+        );
+        assert!(
+            !deleted_in(&del("c1", 11, same), "c1", &pin, 10),
+            "after the head: never proven"
+        );
+        assert!(
+            !deleted_in(
+                &del("c1", 3, json!({"seq": 7, "hash": "b".repeat(64)})),
+                "c1",
+                &pin,
+                10
+            ),
+            "same seq, another line"
+        );
+        assert!(
+            !deleted_in(
+                &del("c1", 3, json!({"seq": 6, "hash": "a".repeat(64)})),
+                "c1",
+                &pin,
+                10
+            ),
+            "before the pin"
+        );
+        assert!(
+            !deleted_in(&del("c1", 3, Value::Null), "c1", &pin, 10),
+            "no last line named"
+        );
+        assert!(
+            deleted_in(
+                &del("c1", 3, json!({"seq": 9, "hash": "c".repeat(64)})),
+                "c1",
+                &pin,
+                10
+            ),
+            "the log went on"
+        );
+    }
+
+    // A marker that is the first line kept, its unchained lines rotated out: not broken, not ok.
+    #[test]
+    fn a_marker_as_the_first_line_kept_is_partial_not_broken() {
+        let old: Vec<String> = (1..=3)
+            .map(|i| format!(r#"{{"ts":{i},"kind":"k","seq":{i}}}"#))
+            .collect();
+        let digests: Vec<[u8; 32]> = old.iter().map(|x| line_digest(x)).collect();
+        let sealed = serde_json::json!({"from_seq": 1, "to_seq": 3, "lines": 3, "sha256": seal_digest(&digests)});
+        let marker = format!(
+            r#"{{"ts":4,"kind":"audit_chain_started","sealed":{sealed},"seq":4,"prev_hash":"{}"}}"#,
+            hash_line(&old[2])
+        );
+        let next = format!(
+            r#"{{"ts":5,"kind":"k","seq":5,"prev_hash":"{}"}}"#,
+            hash_line(&marker)
+        );
+        let r = run(&[marker, next]);
+        assert_eq!(r.status, Status::Partial, "{r:?}");
+        assert!(r.breaks.is_empty());
     }
 }

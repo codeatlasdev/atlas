@@ -34,6 +34,13 @@ fn read_gz(path: &Path) -> Vec<String> {
 }
 
 /// The files of a log from one line on (a text file's lines, or an archive's path) and the first and last `seq` kept.
+/// What a snapshot is for: the one file that holds a pinned line, or the files a page of lines comes from.
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Want {
+    First,
+    Page,
+}
+
 type Snapshot = (Vec<Result<Vec<String>, PathBuf>>, Option<u64>, Option<u64>);
 
 /// The most pins one request is answered for, and the most of one log.
@@ -150,7 +157,7 @@ impl Audit {
     /// The files of the log that can hold line `from_seq` onward, read as a snapshot under the log's locks. The live
     /// and rotated files are text read then; an archive is only named (`Err(path)`): it is immutable, so it is
     /// unpacked after the locks are let go, never while a writer or another process waits for them.
-    fn snapshot_from(&self, path: &Path, from_seq: u64) -> Snapshot {
+    fn snapshot_from(&self, path: &Path, from_seq: u64, want: Want) -> Snapshot {
         let log = self.log(path);
         let _writer = log.lock();
         let _file = super::lock_log(path);
@@ -162,16 +169,33 @@ impl Audit {
             .iter()
             .rposition(|(n, _, _)| *n <= from_seq)
             .unwrap_or(0);
-        let parts = files[start.min(files.len())..]
-            .iter()
-            .map(|(_, p, gz)| {
-                if *gz {
-                    Err(p.clone())
-                } else {
-                    Ok(jsonl::read_lines(p))
-                }
-            })
-            .collect();
+        let seq_of = |l: &String| {
+            serde_json::from_str::<serde_json::Value>(l)
+                .ok()
+                .and_then(|v| v["seq"].as_u64())
+        };
+        let mut parts: Vec<Result<Vec<String>, PathBuf>> = vec![];
+        let (mut kept_lines, mut kept_bytes) = (0usize, 0usize);
+        for (_, p, gz) in &files[start.min(files.len())..] {
+            if *gz {
+                parts.push(Err(p.clone()));
+            } else {
+                let mut lines = jsonl::read_lines(p);
+                // Numbers only grow in a chained log: the lines below `from_seq` are a prefix, found by bisection.
+                let from = lines.partition_point(|l| seq_of(l).is_some_and(|q| q < from_seq));
+                lines.drain(..from);
+                kept_lines += lines.len();
+                kept_bytes += lines.iter().map(String::len).sum::<usize>();
+                parts.push(Ok(lines));
+            }
+            // A pin needs only the file that holds its line; a page stops being read once it is full.
+            if want == Want::First
+                || kept_lines > ac::PROOF_MAX_LINES
+                || kept_bytes > ac::PROOF_MAX_BYTES
+            {
+                break;
+            }
+        }
         (parts, first, last)
     }
 
@@ -182,7 +206,7 @@ impl Audit {
     /// `NoLog`: that is for a log the server does not know. A client asks on every sync, so this must not read the
     /// whole log.
     pub(crate) fn pin_status(&self, path: &Path, pin: &Pin) -> PinStatus {
-        let (parts, first, last) = self.snapshot_from(path, pin.seq);
+        let (parts, first, last) = self.snapshot_from(path, pin.seq, Want::First);
         if first.is_none() || last.is_none() {
             return PinStatus::Shorter;
         }
@@ -201,17 +225,24 @@ impl Audit {
 
     /// One page of raw lines from `from_seq` onward for a client to check a pin against a head by itself
     /// (`atlas_core::audit_chain::check_proof`): at most [`ac::PROOF_MAX_LINES`] lines and [`ac::PROOF_MAX_BYTES`]
-    /// bytes, and `true` when the log goes on past them (the client asks again from the last line).
+    /// bytes, and `true` when the log goes on past them (the client asks again from the last line). The files are read
+    /// from the one that holds `from_seq` and no further than the page needs; inside a file the first line is found
+    /// by bisection, not by reading every line.
     pub(crate) fn proof_page(&self, path: &Path, from_seq: u64) -> (Vec<String>, bool) {
-        let (parts, _, _) = self.snapshot_from(path, from_seq);
+        let (parts, _, _) = self.snapshot_from(path, from_seq, Want::Page);
         let mut out: Vec<String> = vec![];
         let mut bytes = 0usize;
         for part in parts {
-            for l in part.unwrap_or_else(|f| read_gz(&f)) {
-                let seq = serde_json::from_str::<serde_json::Value>(&l)
+            let lines = part.unwrap_or_else(|f| read_gz(&f));
+            let seq_of = |l: &String| {
+                serde_json::from_str::<serde_json::Value>(l)
                     .ok()
-                    .and_then(|v| v["seq"].as_u64());
-                if seq.is_none_or(|q| q < from_seq) {
+                    .and_then(|v| v["seq"].as_u64())
+            };
+            // Numbers only grow in a chained log: the lines below `from_seq` are a prefix.
+            let start = lines.partition_point(|l| seq_of(l).is_some_and(|q| q < from_seq));
+            for l in lines.into_iter().skip(start) {
+                if seq_of(&l).is_none_or(|q| q < from_seq) {
                     continue;
                 }
                 if out.len() >= ac::PROOF_MAX_LINES || bytes >= ac::PROOF_MAX_BYTES {
@@ -219,6 +250,10 @@ impl Audit {
                 }
                 bytes += l.len();
                 out.push(l);
+            }
+            if out.len() >= ac::PROOF_MAX_LINES || bytes >= ac::PROOF_MAX_BYTES {
+                // Full at the end of a file: whether the log goes on is the next file's to say.
+                return (out, true);
             }
         }
         (out, false)

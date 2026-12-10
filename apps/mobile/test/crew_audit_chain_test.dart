@@ -97,8 +97,10 @@ void main() {
       now + 300,
     );
     expect(cut.changes.first.status, 'shorter');
-    final accepted = acceptHistory(first.pins, ['crew']);
-    expect(accepted.any((p) => p.log == 'crew'), isFalse);
+    // R3-3: accepting pins the head they were shown, so the next read proves from it (no unchecked re-pin).
+    final accepted = acceptHistory(first.pins, first.changes, now + 350);
+    expect(accepted.firstWhere((p) => p.log == 'crew').hash, 'e' * 64);
+    expect(accepted, hasLength(first.pins.length));
     final after = applyHead(
       _answer(rewritten['heads']! as List<Map<String, dynamic>>, const []),
       accepted,
@@ -323,25 +325,77 @@ void main() {
       // Nothing says it was deleted: a log that went missing.
       final plain = await both(lines, heads1);
       expect(plain.map((p) => p['status']), ['ok', 'changed']);
-      // The crew log, checked, says it was.
-      final del = jsonEncode({
+      // The checked proof of the crew log ends with a deletion line that names the pinned line: the pin may go.
+      String deletion(Map<String, dynamic>? auditHead) => jsonEncode({
         'kind': 'crewmate_deleted',
         'id': 'c9',
         'seq': (head['seq'] as int) + 1,
+        'audit_head': auditHead,
         'prev_hash': sha256.convert(utf8.encode(lines.last)).toString(),
       });
-      final proven = await both(
+      Future<List<dynamic>> decide(String del) async => (await both(
         [...lines, del],
         {
           'log': 'crew',
           'seq': (head['seq'] as int) + 1,
           'hash': sha256.convert(utf8.encode(del)).toString(),
         },
+      )).map((p) => p['status']).toList();
+      expect(await decide(deletion({'seq': gone.seq, 'hash': gone.hash})), [
+        'ok',
+        'no_log',
+      ]);
+      expect(await decide(deletion({'seq': gone.seq + 5, 'hash': 'f' * 64})), [
+        'ok',
+        'no_log',
+      ]);
+      // R3-2: a deletion the crew user wrote does not do it: it names another line, or no line.
+      expect(await decide(deletion({'seq': gone.seq, 'hash': 'f' * 64})), [
+        'ok',
+        'changed',
+      ]);
+      expect(await decide(deletion({'seq': gone.seq - 1, 'hash': gone.hash})), [
+        'ok',
+        'changed',
+      ]);
+      expect(await decide(deletion(null)), ['ok', 'changed']);
+      final ok = deletion({'seq': gone.seq, 'hash': gone.hash});
+      expect(
+        deletedIn([ok], 'c9', gone, head['seq'] as int),
+        isFalse,
+        reason: 'after the head',
       );
-      expect(proven.map((p) => p['status']), ['ok', 'no_log']);
-      expect(deletedIn([del], 'c9'), isTrue);
-      expect(deletedIn([del], 'c8'), isFalse);
+      expect(deletedIn([ok], 'c8', gone, (head['seq'] as int) + 1), isFalse);
     });
+
+    // R3-2: a log dropped on a deletion that has a head again is a change, not a new log to pin.
+    test(
+      'a tombstoned log that has a head again is a change and is not pinned',
+      () {
+        final pins = applyHead(_answer(heads, const []), const [], now).pins;
+        final victim = pins.firstWhere((p) => p.log != 'crew');
+        final dropped = applyHead(
+          _answer(const [], [
+            {'log': victim.log, 'seq': victim.seq, 'status': 'no_log'},
+          ]),
+          pins,
+          now + 1,
+        );
+        expect(dropped.gone, [victim.log]);
+        final back = applyHead(
+          _answer(heads, const []),
+          dropped.pins,
+          now + 2,
+          dropped.gone,
+        );
+        expect(
+          back.changes.firstWhere((c) => c.log == victim.log).status,
+          'changed',
+        );
+        expect(back.pins.any((p) => p.log == victim.log), isFalse);
+        expect(back.gone, contains(victim.log));
+      },
+    );
 
     test('aged_out and too_long are reported and keep the pin', () {
       final pins = applyHead(_answer(heads, const []), const [], now).pins;

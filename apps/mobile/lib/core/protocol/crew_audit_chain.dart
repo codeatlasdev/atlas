@@ -180,8 +180,11 @@ class ProofStep {
 /// The most pins one `crew_audit_head` answers (hostd's bound): a phone with more asks in batches.
 const pinBatch = 64;
 
-/// The most pages of a proof read for one pin (a page is at most 400 lines).
-const _maxPages = 256;
+/// The most pages of a proof read for one pin in one sync (a page is at most 400 lines).
+const _maxPages = 32;
+
+/// The most bytes of proof read for one pin in one sync: past it the pin is `too_long`.
+const _maxProofBytes = 8 * 1024 * 1024;
 
 /// What this phone decides from a page of a proof (mirrors `atlas_core::audit_chain::check_proof`): [lines] are the
 /// raw lines of the log from the pinned [seq] onward; the pinned line must be there with the pinned hash, every next
@@ -268,12 +271,22 @@ ProofStep judgePin({
   );
 }
 
-/// Whether lines of the crew-wide log say crewmate [id] was deleted: what makes a `no_log` an answer.
-bool deletedIn(List<String> lines, String id) {
+/// Whether the lines of the crew-wide log (checked against its pin, only up to the head: what comes after was never
+/// proven) say crewmate [id] was deleted after the line [pin] names: the line carries the last line of that crewmate's
+/// own log (`audit_head`), which must be the pinned line or a later one. Mirrors `atlas_core::audit_chain::deleted_in`.
+bool deletedIn(List<String> lines, String id, AuditPin pin, int headSeq) {
   for (final l in lines) {
     try {
       final v = jsonDecode(l);
-      if (v is Map && v['kind'] == 'crewmate_deleted' && v['id'] == id) {
+      if (v is! Map || v['kind'] != 'crewmate_deleted' || v['id'] != id) {
+        continue;
+      }
+      final seq = v['seq'];
+      if (seq is! int || seq > headSeq) continue;
+      final head = v['audit_head'];
+      final q = head is Map ? head['seq'] : null;
+      if (q is! int) continue;
+      if (q > pin.seq || (q == pin.seq && head['hash'] == pin.hash)) {
         return true;
       }
     } on FormatException {
@@ -327,6 +340,7 @@ Future<Map<String, dynamic>> judgePins(
 
   final decided = <Map<String, dynamic>>[];
   final read = <String, List<String>>{};
+  final headSeqs = <String, int>{};
   for (final pin in pins) {
     final entry = entryOf(reply, pin.log, pin.seq);
     final server = entry?['status'] as String?;
@@ -335,8 +349,14 @@ Future<Map<String, dynamic>> judgePins(
     var at = pin;
     var status = 'too_long';
     final seen = <String>[];
+    var bytes = 0;
     for (var page = 0; page < _maxPages; page++) {
-      seen.addAll(lines);
+      for (final l in lines) {
+        bytes += l.length;
+      }
+      if (bytes > _maxProofBytes) break;
+      // Only the crew log's lines are kept: they are what a deleted crewmate's `no_log` is checked against.
+      if (pin.log == 'crew') seen.addAll(lines);
       final step = judgePin(
         pin: at,
         server: server,
@@ -353,6 +373,7 @@ Future<Map<String, dynamic>> judgePins(
       (lines, truncated) = pageOf(entryOf(await more(at), pin.log, next.seq));
     }
     read[pin.log] = seen;
+    if (head != null) headSeqs[pin.log] = head.seq;
     decided.add({'log': pin.log, 'seq': pin.seq, 'status': status});
   }
   final crewOk = decided.any((d) => d['log'] == 'crew' && d['status'] == 'ok');
@@ -362,9 +383,15 @@ Future<Map<String, dynamic>> judgePins(
     final id = log.startsWith('crewmate:')
         ? log.substring('crewmate:'.length)
         : null;
-    if (!(id != null && crewOk && deletedIn(read['crew'] ?? const [], id))) {
-      d['status'] = 'changed';
-    }
+    final pin = pins.where((p) => p.log == log && p.seq == d['seq']);
+    final crewHead = headSeqs['crew'];
+    final deleted =
+        id != null &&
+        crewOk &&
+        pin.isNotEmpty &&
+        crewHead != null &&
+        deletedIn(read['crew'] ?? const [], id, pin.first, crewHead);
+    if (!deleted) d['status'] = 'changed';
   }
   return {'heads': heads, 'pins': decided};
 }
@@ -397,14 +424,15 @@ Map<String, dynamic> headArgs(List<AuditPin> batch, {required bool first}) => {
 
 /// Fold a `crew_audit_head` reply, judged by [judgePins], into the pins: a failed pin stays (and is reported), the others move to the new head,
 /// and a log the server no longer has loses its pin.
-({List<AuditPin> pins, List<ChainChange> changes}) applyHead(
+({List<AuditPin> pins, List<ChainChange> changes, List<String> gone}) applyHead(
   Map<String, dynamic> reply,
   List<AuditPin> pins,
-  int now,
-) {
+  int now, [
+  List<String> goneBefore = const [],
+]) {
   final heads = reply['heads'], checked = reply['pins'];
   if (heads is! List || checked is! List) {
-    return (pins: pins, changes: const []);
+    return (pins: pins, changes: const [], gone: goneBefore);
   }
   final changes = <ChainChange>[];
   final failed = <String>{};
@@ -437,6 +465,27 @@ Map<String, dynamic> headArgs(List<AuditPin> batch, {required bool first}) => {
             ? p.alert()
             : p,
   ];
+  // Logs whose crewmate the crew log said was deleted: the tombstones. One that has a head again is a change, not a new
+  // log to pin: a deletion is not a way to get a rewritten log pinned without a word.
+  final tombstones = {...goneBefore, for (final g in gone) g.$1};
+  for (final h in heads.whereType<Map>()) {
+    final log = h['log'], seq = h['seq'], hash = h['hash'];
+    if (log is! String || seq is! num || hash is! String) continue;
+    if (!tombstones.contains(log)) continue;
+    failed.add(log);
+    changes.add(
+      ChainChange(
+        log: log,
+        seq: 0,
+        hash: '',
+        status: 'changed',
+        headSeq: seq.toInt(),
+        headHash: hash,
+        since: now,
+        fresh: _alertedGone.add(log),
+      ),
+    );
+  }
   for (final h in heads.whereType<Map>()) {
     final log = h['log'], seq = h['seq'], hash = h['hash'];
     if (log is! String || seq is! num || hash is! String) continue;
@@ -451,14 +500,28 @@ Map<String, dynamic> headArgs(List<AuditPin> batch, {required bool first}) => {
       AuditPin(log: log, seq: seq.toInt(), hash: hash, seen: now),
     ];
   }
-  return (pins: next, changes: changes);
+  return (pins: next, changes: changes, gone: tombstones.toList());
 }
 
-/// The person accepted the new history: forget the pins of [logs]; the next read pins the current heads.
-List<AuditPin> acceptHistory(List<AuditPin> pins, List<String> logs) => [
-  for (final p in pins)
-    if (!logs.contains(p.log)) p,
-];
+/// Tombstoned logs this session already told the person about.
+final _alertedGone = <String>{};
+
+/// The person accepted [changes]: the pin of each log becomes the head they were shown (not whatever the head is by
+/// the next look: that one is proven from this one on the next read), and a log without a head to show loses its pin.
+List<AuditPin> acceptHistory(
+  List<AuditPin> pins,
+  List<ChainChange> changes,
+  int now,
+) {
+  final logs = {for (final c in changes) c.log};
+  return [
+    for (final p in pins)
+      if (!logs.contains(p.log)) p,
+    for (final c in changes)
+      if (c.status != 'key_changed' && c.headSeq != null && c.headHash != null)
+        AuditPin(log: c.log, seq: c.headSeq!, hash: c.headHash!, seen: now),
+  ];
+}
 
 enum ChainStatus { ok, partial, broken, empty }
 

@@ -59,8 +59,16 @@ impl Audit {
                     return Err(Refused::Invalid("not a line of that log"));
                 }
             }
-            None if log.len() > 100 => return Err(Refused::Invalid("a log name")),
-            None => {}
+            // A log the server does not have is a crewmate that was deleted: the crew log must say so.
+            None => {
+                let crew = self.lines_of(&self.path(None), true);
+                let deleted = log
+                    .strip_prefix("crewmate:")
+                    .is_some_and(|id| id.len() <= 100 && deletes(&crew, id));
+                if !deleted {
+                    return Err(Refused::Invalid("not a log of this server"));
+                }
+            }
         }
         self.record(
             None,
@@ -73,4 +81,13 @@ impl Audit {
         );
         Ok(())
     }
+}
+
+/// Whether the crew log carries a `crewmate_deleted` line for `id`.
+fn deletes(lines: &[String], id: &str) -> bool {
+    lines.iter().any(|l| {
+        serde_json::from_str::<Value>(l)
+            .ok()
+            .is_some_and(|v| v["kind"] == "crewmate_deleted" && v["id"] == id)
+    })
 }

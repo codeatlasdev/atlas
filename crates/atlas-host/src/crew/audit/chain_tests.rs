@@ -1117,3 +1117,29 @@ fn accepting_records_who_and_refuses_a_head_that_is_not_in_the_log_or_a_key_that
     );
     assert_eq!(kinds.last().map(String::as_str), Some("audit_key_accepted"));
 }
+
+// A log the server does not have can be "accepted" only when the crew log says that crewmate was deleted.
+#[test]
+fn accepting_a_log_the_server_does_not_have_needs_its_deletion_in_the_crew_log() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    let by = json!({"kind": "person"});
+    let (h, h2) = ("a".repeat(64), "b".repeat(64));
+    assert!(
+        a.accept(by.clone(), "crewmate:ghost", (1, &h), (2, &h2), None)
+            .is_err()
+    );
+    assert!(
+        a.accept(by.clone(), "nonsense", (1, &h), (2, &h2), None)
+            .is_err()
+    );
+    a.record(
+        None,
+        "crewmate_deleted",
+        json!({"id": "ghost", "audit_head": {"seq": 1, "hash": h}}),
+    );
+    assert!(
+        a.accept(by, "crewmate:ghost", (1, &h), (2, &h2), None)
+            .is_ok()
+    );
+}

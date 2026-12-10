@@ -185,6 +185,10 @@ struct PinFile {
 struct ServerPins {
     key_id: String,
     pins: Vec<PinRec>,
+    /// Logs whose pin was dropped because the crew log said the crewmate was deleted. One that comes back is a change:
+    /// a deletion is not a way to get a new log pinned without a word.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    gone: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -348,101 +352,134 @@ impl AcceptArgs {
         let path = pin_path();
         let mut file = load_pins(&path);
         let known = file.servers.entry(self.ssh_target.clone()).or_default();
-        let checked = check_pins(self.ssh, &self.ssh_target, &known.pins.clone(), None).await?;
-        let key = ask(
-            self.ssh,
-            &self.ssh_target,
-            &json!({"op": "key"}),
-            "audit key",
-        )
-        .await?;
-        let key_id = key["key_id"].as_str().unwrap_or("").to_string();
-        let wanted = |log: &str| self.logs.is_empty() || self.logs.iter().any(|l| l == log);
-        let failed: Vec<&Checked> = checked
-            .iter()
-            .filter(|c| {
-                matches!(c.status, "changed" | "shorter" | "aged_out" | "too_long")
-                    && wanted(&c.rec.log)
-            })
-            .collect();
-        let key_changed = !known.key_id.is_empty() && known.key_id != key_id && wanted("key");
-        if failed.is_empty() && !key_changed {
-            println!("{}", t!("cmd_crew_audit_accept_nothing"));
-            return Ok(());
-        }
-        let short = |h: &str| h.chars().take(12).collect::<String>();
-        for c in &failed {
-            println!(
-                "{}",
-                pin_sentence(c.status, &c.rec.log, c.rec.seq, c.rec.seen)
-            );
-            println!(
-                "  {}",
-                t!(
-                    "cmd_crew_audit_accept_pinned",
-                    seq = c.rec.seq,
-                    hash = short(&c.rec.hash),
-                    head = c.head.as_ref().map_or(0, |h| h.seq),
-                    headHash = c.head.as_ref().map_or(String::new(), |h| short(&h.hash))
-                )
-            );
-        }
-        if key_changed {
-            println!(
-                "{}",
-                t!(
-                    "cmd_crew_audit_key_changed",
-                    old = known.key_id.as_str(),
-                    new = key_id.as_str()
-                )
-            );
-        }
-        if !self.yes && !super::ask_yes_no(&t!("cmd_crew_audit_accept_prompt"), false)? {
-            println!("{}", t!("cmd_crew_audit_accept_refused"));
-            std::process::exit(1);
-        }
-        // The server first: a server that cannot record the acceptance is not accepted, and the pins stay.
-        for c in &failed {
-            let Some(h) = &c.head else { continue };
-            ask(
-                self.ssh,
-                &self.ssh_target,
-                &json!({"op": "accept", "log": c.rec.log, "seq": c.rec.seq, "hash": c.rec.hash,
-                        "new_seq": h.seq, "new_hash": h.hash}),
-                "audit accept",
-            )
-            .await?;
-        }
-        if key_changed {
-            ask(
-                self.ssh,
-                &self.ssh_target,
-                &json!({"op": "accept", "key_id": key_id}),
-                "audit accept",
-            )
-            .await?;
-            known.key_id = key_id;
-        }
-        let n = failed.len() + usize::from(key_changed);
-        for c in &failed {
-            known.pins.retain(|p| p.log != c.rec.log);
-            if let Some(h) = &c.head {
-                known.pins.push(PinRec {
-                    log: c.rec.log.clone(),
-                    seq: h.seq,
-                    hash: h.hash.clone(),
-                    seen: now(),
-                });
+        let (ssh, target) = (self.ssh, self.ssh_target.clone());
+        let ask_it = |req: Value| {
+            let target = target.clone();
+            async move { ask(ssh, &target, &req, "audit").await }
+        };
+        let n = accept_flow(&ask_it, known, &self.logs, self.yes).await?;
+        match n {
+            None => println!("{}", t!("cmd_crew_audit_accept_nothing")),
+            Some(0) => {
+                println!("{}", t!("cmd_crew_audit_accept_refused"));
+                std::process::exit(1);
             }
-        }
-        save_pins(&path, &file)?;
-        if self.json {
-            println!("{}", json!({"accepted": n}));
-        } else {
-            println!("{}", t!("cmd_crew_audit_accept_done", n = n));
+            Some(n) => {
+                save_pins(&path, &file)?;
+                if self.json {
+                    println!("{}", json!({"accepted": n}));
+                } else {
+                    println!("{}", t!("cmd_crew_audit_accept_done", n = n));
+                }
+            }
         }
         Ok(())
     }
+}
+
+/// What `accept` does with the pins in `known`: check them, list what failed (and a deleted crewmate's log that came
+/// back, and a changed key), ask unless `yes`, record each on the server and replace the pin with the head the person
+/// was shown. `None`: nothing failed; `Some(0)`: the person said no; `Some(n)`: n accepted.
+async fn accept_flow<F, Fut>(
+    ask: &F,
+    known: &mut ServerPins,
+    logs: &[String],
+    yes: bool,
+) -> Result<Option<usize>>
+where
+    F: Fn(Value) -> Fut,
+    Fut: std::future::Future<Output = Result<Value>>,
+{
+    let checked = check_pins(ask, &known.pins.clone(), None).await?;
+    let key = ask(json!({"op": "key"})).await?;
+    let key_id = key["key_id"].as_str().unwrap_or("").to_string();
+    let wanted = |log: &str| logs.is_empty() || logs.iter().any(|l| l == log);
+    let mut failed: Vec<Checked> = checked
+        .into_iter()
+        .filter(|c| {
+            matches!(c.status, "changed" | "shorter" | "aged_out" | "too_long")
+                && wanted(&c.rec.log)
+        })
+        .collect();
+    // A log that was deleted and is back.
+    for log in known.gone.clone().into_iter().filter(|l| wanted(l)) {
+        let reply =
+            ask(json!({"op": "proof", "pins": [{"log": log, "seq": 0, "hash": "0".repeat(64)}]}))
+                .await?;
+        if let Some(head) = head_of(&reply, &log) {
+            failed.push(Checked {
+                rec: PinRec {
+                    log,
+                    seq: 0,
+                    hash: "0".repeat(64),
+                    seen: now(),
+                },
+                status: "changed",
+                head: Some(head),
+            });
+        }
+    }
+    let key_changed = !known.key_id.is_empty() && known.key_id != key_id && wanted("key");
+    if failed.is_empty() && !key_changed {
+        return Ok(None);
+    }
+    let short = |h: &str| h.chars().take(12).collect::<String>();
+    for c in &failed {
+        println!(
+            "{}",
+            pin_sentence(c.status, &c.rec.log, c.rec.seq, c.rec.seen)
+        );
+        println!(
+            "  {}",
+            t!(
+                "cmd_crew_audit_accept_pinned",
+                seq = c.rec.seq,
+                hash = short(&c.rec.hash),
+                head = c.head.as_ref().map_or(0, |h| h.seq),
+                headHash = c.head.as_ref().map_or(String::new(), |h| short(&h.hash))
+            )
+        );
+    }
+    if key_changed {
+        println!(
+            "{}",
+            t!(
+                "cmd_crew_audit_key_changed",
+                old = known.key_id.as_str(),
+                new = key_id.as_str()
+            )
+        );
+    }
+    if !yes && !super::ask_yes_no(&t!("cmd_crew_audit_accept_prompt"), false)? {
+        return Ok(Some(0));
+    }
+    // The server first: a server that cannot record the acceptance is not accepted, and the pins stay.
+    for c in &failed {
+        let Some(h) = &c.head else { continue };
+        ask(
+            json!({"op": "accept", "log": c.rec.log, "seq": c.rec.seq, "hash": c.rec.hash,
+                   "new_seq": h.seq, "new_hash": h.hash}),
+        )
+        .await?;
+    }
+    if key_changed {
+        ask(json!({"op": "accept", "key_id": key_id})).await?;
+        known.key_id = key_id;
+    }
+    for c in &failed {
+        known.pins.retain(|p| p.log != c.rec.log);
+        known.gone.retain(|g| g != &c.rec.log);
+        // The accepted head becomes the pin (not whatever the head is by the next look): the next sync proves from it.
+        if let Some(h) = &c.head {
+            known.pins.push(PinRec {
+                log: c.rec.log.clone(),
+                seq: h.seq,
+                hash: h.hash.clone(),
+                seen: now(),
+            });
+        }
+    }
+    Ok(Some(failed.len() + usize::from(key_changed)))
 }
 
 impl VerifyArgs {
@@ -485,7 +522,12 @@ impl VerifyArgs {
         }
         let mut alerts = vec![];
         // Decided here, from the lines the server returned: its own verdict is only what it thinks.
-        let checked = check_pins(self.ssh, &target, &known.pins.clone(), Some(&answer)).await?;
+        let (ssh, target_for_ask) = (self.ssh, target.clone());
+        let ask_it = |req: Value| {
+            let target = target_for_ask.clone();
+            async move { ask(ssh, &target, &req, "audit").await }
+        };
+        let checked = check_pins(&ask_it, &known.pins.clone(), Some(&answer)).await?;
         for c in &checked {
             if matches!(c.status, "changed" | "shorter" | "aged_out" | "too_long") {
                 alerts.push((
@@ -494,6 +536,16 @@ impl VerifyArgs {
                     c.status.to_string(),
                     c.rec.seen,
                 ));
+                code = 1;
+            }
+        }
+        // A log whose crewmate was deleted and that is back: not a new crewmate's.
+        for l in answer["heads"].as_array().into_iter().flatten() {
+            if let Some(log) = l["log"]
+                .as_str()
+                .filter(|log| known.gone.iter().any(|g| g == log))
+            {
+                alerts.push((log.to_string(), 0, "changed".to_string(), 0));
                 code = 1;
             }
         }
@@ -552,6 +604,9 @@ impl VerifyArgs {
                 else {
                     continue;
                 };
+                if known.gone.iter().any(|g| g == log) {
+                    continue;
+                }
                 known.pins.retain(|p| p.log != log);
                 known.pins.push(PinRec {
                     log: log.into(),
@@ -568,7 +623,9 @@ impl VerifyArgs {
 
 /// What this machine decides about one pin, from what the server returned for it and never from its own verdict (see
 /// [`ac::judge_pin`]): the first page of the proof is in `reply`, the next ones are asked for through `more` (the
-/// last line of a page is the pin of the next). Gives the status and every line read, for what the crew log says.
+/// last line of a page is the pin of the next), at most [`ac::PROOF_MAX_PAGES`] pages or
+/// [`ac::PROOF_MAX_TOTAL_BYTES`] bytes (then `too_long`). Gives the status and, for the crew log only, the lines read
+/// (what the crew log says about a deleted crewmate).
 async fn decide_pin<F, Fut>(
     pin: &Pin,
     reply: &Value,
@@ -605,9 +662,15 @@ where
         .and_then(|e| serde_json::from_value::<ac::PinStatus>(e["status"].clone()).ok());
     let head = head_of(reply, &pin.log);
     let (mut lines, mut truncated) = page(&entry);
-    let (mut at, mut seen) = (pin.clone(), vec![]);
+    let (mut at, mut seen, mut bytes) = (pin.clone(), vec![], 0usize);
     for _ in 0..ac::PROOF_MAX_PAGES {
-        seen.extend(lines.iter().cloned());
+        bytes += lines.iter().map(String::len).sum::<usize>();
+        if bytes > ac::PROOF_MAX_TOTAL_BYTES {
+            break;
+        }
+        if pin.log == "crew" {
+            seen.extend(lines.iter().cloned());
+        }
         match ac::judge_pin(&at, server, head.as_ref(), &lines, truncated) {
             ac::Proof::Done(s) => return Ok((s, seen)),
             ac::Proof::More(next) => {
@@ -643,48 +706,35 @@ fn head_of(reply: &Value, log: &str) -> Option<ac::Head> {
 }
 
 /// Decide every pin this machine holds for the server. `first` is the answer of the call that already carried the first
-/// batch of pins (a `verify`); the others are asked in batches of the most the server answers. A `no_log` is an answer
-/// only for a crewmate whose deletion the (checked) crew log says; for anything else it is a change.
-async fn check_pins(
-    ssh: SshPort,
-    target: &str,
-    pins: &[PinRec],
-    first: Option<&Value>,
-) -> Result<Vec<Checked>> {
+/// batch of pins (a `verify`); the others are asked in batches of the most the server answers (`op: proof`, which
+/// carries the signed heads of those logs too). A `no_log` is an answer only for a crewmate whose deletion the crew
+/// log says (inside the part of it that was proven), naming the pinned line or a later one; for anything else it is a
+/// change.
+async fn check_pins<F, Fut>(ask: &F, pins: &[PinRec], first: Option<&Value>) -> Result<Vec<Checked>>
+where
+    F: Fn(Value) -> Fut,
+    Fut: std::future::Future<Output = Result<Value>>,
+{
     let mut results: Vec<(PinRec, ac::PinStatus, Option<ac::Head>, Vec<String>)> = vec![];
     for (i, batch) in pins.chunks(BATCH).enumerate() {
         let wanted: Vec<Pin> = batch.iter().map(PinRec::pin).collect();
         let reply = match (i, first) {
             (0, Some(r)) => r.clone(),
-            _ => {
-                ask(
-                    ssh,
-                    target,
-                    &json!({"op": "proof", "pins": wanted}),
-                    "audit proof",
-                )
-                .await?
-            }
+            _ => ask(json!({"op": "proof", "pins": wanted})).await?,
         };
         for rec in batch {
             let (status, lines) = decide_pin(&rec.pin(), &reply, |next| async move {
-                ask(
-                    ssh,
-                    target,
-                    &json!({"op": "proof", "pins": [next]}),
-                    "audit proof",
-                )
-                .await
+                ask(json!({"op": "proof", "pins": [next]})).await
             })
             .await?;
             let head = head_of(&reply, &rec.log);
             results.push((rec.clone(), status, head, lines));
         }
     }
-    let crew_lines: Option<Vec<String>> = results
+    let crew = results
         .iter()
         .find(|(r, s, ..)| r.log == "crew" && *s == ac::PinStatus::Ok)
-        .map(|(.., l)| l.clone());
+        .map(|(_, _, h, l)| (h.clone(), l.clone()));
     Ok(results
         .into_iter()
         .map(|(rec, status, head, _)| {
@@ -693,8 +743,11 @@ async fn check_pins(
                     let deleted = rec
                         .log
                         .strip_prefix("crewmate:")
-                        .zip(crew_lines.as_ref())
-                        .is_some_and(|(id, l)| ac::deleted_in(l, id));
+                        .zip(crew.as_ref())
+                        .is_some_and(|(id, (h, l))| {
+                            h.as_ref()
+                                .is_some_and(|h| ac::deleted_in(l, id, &rec.pin(), h.seq))
+                        });
                     if deleted { "no_log" } else { "changed" }
                 }
                 s => s.as_str(),
@@ -1108,6 +1161,268 @@ mod tests {
         assert!(seen.len() >= all.len());
     }
 
+    // ── against the real `--audit-tool` over a hostd directory ───────────────────────────────────────────────
+
+    /// A chained log on disk, the way the writer leaves it: each line names the hash of the one before.
+    struct Chained {
+        path: PathBuf,
+        lines: Vec<String>,
+    }
+
+    impl Chained {
+        fn new(path: PathBuf) -> Self {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            Self {
+                path,
+                lines: vec![],
+            }
+        }
+
+        fn push(&mut self, kind: &str, extra: Value) {
+            let prev = self
+                .lines
+                .last()
+                .map_or("0".repeat(64), |l| ac::hash_line(l));
+            let mut v = json!({"ts": 1_700_000_000 + self.lines.len(), "kind": kind,
+                               "seq": self.lines.len() + 1, "prev_hash": prev});
+            for (k, x) in extra.as_object().into_iter().flatten() {
+                v[k] = x.clone();
+            }
+            self.lines.push(v.to_string());
+            std::fs::write(&self.path, format!("{}\n", self.lines.join("\n"))).unwrap();
+        }
+
+        fn head(&self) -> Value {
+            json!({"seq": self.lines.len(), "hash": ac::hash_line(self.lines.last().unwrap())})
+        }
+    }
+
+    fn clone_parts(m: &(String, Chained)) -> (String, Chained) {
+        (
+            m.0.clone(),
+            Chained {
+                path: m.1.path.clone(),
+                lines: m.1.lines.clone(),
+            },
+        )
+    }
+
+    struct Hostd {
+        dir: tempfile::TempDir,
+        crew: Chained,
+        mates: Vec<(String, Chained)>,
+    }
+
+    impl Hostd {
+        fn new(mates: usize) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let mut crew = Chained::new(dir.path().join("crew-audit.jsonl"));
+            for _ in 0..3 {
+                crew.push("paused", json!({}));
+            }
+            let mates = (0..mates)
+                .map(|i| {
+                    let id = format!("m{i:03}");
+                    let cdir = dir.path().join("crew").join(&id);
+                    std::fs::create_dir_all(&cdir).unwrap();
+                    std::fs::write(
+                        cdir.join("crewmate.json"),
+                        json!({"id": id, "name": id, "role": "r", "agent": "claude", "mode": "ask", "created_at": 1})
+                            .to_string(),
+                    )
+                    .unwrap();
+                    let mut log = Chained::new(cdir.join("audit.jsonl"));
+                    for _ in 0..3 {
+                        log.push("tool_call", json!({"crewmate_id": id}));
+                    }
+                    (id, log)
+                })
+                .collect();
+            Self { dir, crew, mates }
+        }
+
+        /// One request to the real tool, as `hostd --audit-tool` takes it.
+        fn tool(&self) -> impl Fn(Value) -> std::future::Ready<Result<Value>> + '_ {
+            move |req: Value| {
+                std::future::ready(
+                    atlas_host::crew::audit_tool::run(self.dir.path(), &req.to_string())
+                        .and_then(|out| serde_json::from_str(&out).map_err(Into::into)),
+                )
+            }
+        }
+
+        /// The pins a first look makes: the head of every log.
+        fn pin_everything(&self) -> Vec<PinRec> {
+            let first = self.tool()(json!({"op": "verify"})).into_inner().unwrap();
+            first["heads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|h| PinRec {
+                    log: h["log"].as_str().unwrap().into(),
+                    seq: h["seq"].as_u64().unwrap(),
+                    hash: h["hash"].as_str().unwrap().into(),
+                    seen: 1,
+                })
+                .collect()
+        }
+
+        fn grow(&mut self) {
+            self.crew.push("resumed", json!({}));
+            for (id, log) in &mut self.mates {
+                log.push("tool_call", json!({"crewmate_id": id}));
+            }
+        }
+    }
+
+    /// Edit the third line of a log: the one the first look pinned (every log had three then).
+    fn tamper_pinned_line(path: &Path) {
+        let text = std::fs::read_to_string(path).unwrap();
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        lines[2] = lines[2].replacen("tool_call", "tool_calls", 1);
+        std::fs::write(path, format!("{}\n", lines.join("\n"))).unwrap();
+    }
+
+    async fn statuses(h: &Hostd, pins: &[PinRec]) -> Vec<(String, &'static str)> {
+        let ask = h.tool();
+        // What a `verify` sends: the first batch of pins along with the request.
+        let first = ask(json!({"op": "verify", "pins": pins.iter().take(BATCH).map(PinRec::pin).collect::<Vec<_>>()}))
+            .into_inner()
+            .unwrap();
+        check_pins(&ask, pins, Some(&first))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.rec.log, c.status))
+            .collect()
+    }
+
+    // R3-1: more than one batch of pins, decided from what the real tool answers (heads included).
+    #[tokio::test]
+    async fn every_pin_of_every_batch_is_decided_from_the_real_tools_answer() {
+        let mut h = Hostd::new(70);
+        let pins = h.pin_everything();
+        assert!(pins.len() > BATCH, "{} pins", pins.len());
+        h.grow();
+        let all = statuses(&h, &pins).await;
+        assert_eq!(all.len(), pins.len());
+        assert!(all.iter().all(|(_, s)| *s == "ok"), "{all:?}");
+        // An edit in a log of the second batch is found there too.
+        let (_, log) = h.mates.last().unwrap();
+        tamper_pinned_line(&log.path);
+        let bad: Vec<_> = statuses(&h, &pins)
+            .await
+            .into_iter()
+            .filter(|(_, s)| *s != "ok")
+            .collect();
+        assert_eq!(bad.len(), 1, "{bad:?}");
+        assert_eq!(bad[0].1, "changed");
+    }
+
+    // R3-1 and R3-3: accept records on the server, and pins the head it showed.
+    #[tokio::test]
+    async fn accept_records_on_the_server_pins_the_shown_head_and_keeps_the_other_pins() {
+        let mut h = Hostd::new(70);
+        let mut known = ServerPins {
+            pins: h.pin_everything(),
+            ..Default::default()
+        };
+        h.grow();
+        let (id, log) = h.mates.last().unwrap();
+        let target = format!("crewmate:{id}");
+        tamper_pinned_line(&log.path);
+        let text = std::fs::read_to_string(&log.path).unwrap();
+        let held = known.pins.len();
+        let n = accept_flow(&h.tool(), &mut known, &[], true).await.unwrap();
+        assert_eq!(n, Some(1));
+        assert_eq!(known.pins.len(), held, "no pin was dropped");
+        let head = text.lines().count();
+        let p = known.pins.iter().find(|p| p.log == target).unwrap();
+        assert_eq!(p.seq as usize, head, "the shown head");
+        // The server has the record, in its crew log.
+        let crew = std::fs::read_to_string(&h.crew.path).unwrap();
+        assert!(
+            crew.contains("audit_history_accepted") && crew.contains(&target),
+            "{crew}"
+        );
+        // And every pin holds now.
+        let after = statuses(&h, &known.pins).await;
+        assert!(after.iter().all(|(_, s)| *s == "ok"), "{after:?}");
+        assert_eq!(
+            accept_flow(&h.tool(), &mut known, &[], true).await.unwrap(),
+            None
+        );
+    }
+
+    // R3-2: a deletion line the crew user wrote does not make a pin go.
+    #[tokio::test]
+    async fn a_forged_deletion_does_not_drop_a_pin_and_a_log_that_comes_back_is_a_change() {
+        let mut h = Hostd::new(3);
+        let pins = h.pin_everything();
+        let (id, log) = clone_parts(&h.mates[1]);
+        let pin = pins
+            .iter()
+            .find(|p| p.log == format!("crewmate:{id}"))
+            .unwrap()
+            .clone();
+        // The crewmate's directory is moved away and a deletion that names another line is appended to the crew log.
+        let moved = h.dir.path().join("moved");
+        std::fs::rename(h.dir.path().join("crew").join(&id), &moved).unwrap();
+        h.crew.push(
+            "crewmate_deleted",
+            json!({"id": id, "audit_head": {"seq": pin.seq, "hash": "e".repeat(64)}}),
+        );
+        let forged = statuses(&h, &pins).await;
+        assert_eq!(
+            forged.iter().find(|(l, _)| *l == pin.log).map(|(_, s)| *s),
+            Some("changed"),
+            "{forged:?}"
+        );
+        // An honest deletion names the last line of that log: the pin may go.
+        let mut honest = Hostd::new(3);
+        let pins = honest.pin_everything();
+        let (id, log2) = clone_parts(&honest.mates[1]);
+        let pin = pins
+            .iter()
+            .find(|p| p.log == format!("crewmate:{id}"))
+            .unwrap()
+            .clone();
+        std::fs::remove_dir_all(honest.dir.path().join("crew").join(&id)).unwrap();
+        honest.crew.push(
+            "crewmate_deleted",
+            json!({"id": id, "audit_head": log2.head()}),
+        );
+        let ok = statuses(&honest, &pins).await;
+        assert_eq!(
+            ok.iter().find(|(l, _)| *l == pin.log).map(|(_, s)| *s),
+            Some("no_log"),
+            "{ok:?}"
+        );
+        let _ = log;
+    }
+
+    // The deleted crewmate's log is back: a tombstone makes that a change to accept.
+    #[tokio::test]
+    async fn a_deleted_crewmates_log_that_reappears_is_listed_by_accept() {
+        let h = Hostd::new(2);
+        let mut known = ServerPins {
+            pins: vec![],
+            gone: vec![format!("crewmate:{}", h.mates[0].0)],
+            ..Default::default()
+        };
+        assert_eq!(
+            accept_flow(&h.tool(), &mut known, &[], true).await.unwrap(),
+            Some(1)
+        );
+        assert!(known.gone.is_empty());
+        assert!(
+            known
+                .pins
+                .iter()
+                .any(|p| p.log == format!("crewmate:{}", h.mates[0].0))
+        );
+    }
+
     #[test]
     fn pins_survive_a_round_trip_and_a_damaged_file_is_ignored() {
         let dir = tempfile::tempdir().unwrap();
@@ -1123,10 +1438,12 @@ mod tests {
                     hash: "a".repeat(64),
                     seen: 9,
                 }],
+                gone: vec!["crewmate:x".into()],
             },
         );
         save_pins(&p, &f).unwrap();
         assert_eq!(load_pins(&p).servers["me@srv"].pins[0].seq, 4);
+        assert_eq!(load_pins(&p).servers["me@srv"].gone, ["crewmate:x"]);
         std::fs::write(&p, "{not json").unwrap();
         assert!(load_pins(&p).servers.is_empty());
     }

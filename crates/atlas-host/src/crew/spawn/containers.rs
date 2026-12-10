@@ -36,7 +36,8 @@ const DOWN_TIMEOUT: Duration = Duration::from_secs(10);
 const DAEMON_PATH: &str = "/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin";
 /// The daemon's script: `exec`, so the shell is the daemon; its log is the crewmate's own file (opened by the crewmate, never
 /// by root through a path the crewmate controls).
-const DAEMON_SCRIPT: &str = "exec dockerd-rootless.sh --exec-opt native.cgroupdriver=cgroupfs >\"$HOME/dockerd.log\" 2>&1";
+const DAEMON_SCRIPT: &str =
+    "exec dockerd-rootless.sh --exec-opt native.cgroupdriver=cgroupfs >\"$HOME/dockerd.log\" 2>&1";
 
 /// `<crewmate dir>/run/docker.sock`: where the daemon listens (`XDG_RUNTIME_DIR` is `<crewmate dir>/run`, 0700, the crewmate's).
 pub fn socket_in(dir: &str) -> String {
@@ -202,7 +203,10 @@ mod tests {
         assert!(is_socket(real.to_str().unwrap()));
         let link = t.path().join("docker.sock");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        assert!(!is_socket(link.to_str().unwrap()), "a planted link is not the daemon");
+        assert!(
+            !is_socket(link.to_str().unwrap()),
+            "a planted link is not the daemon"
+        );
         assert!(!is_socket(t.path().join("none").to_str().unwrap()));
     }
 
@@ -224,6 +228,14 @@ mod tests {
         let r = super::super::testing::rig();
         let d = Mutex::new(HashMap::new());
         assert!(up(r.server.config(), &d, "root").is_err());
-        assert!(super::super::validate::check(&super::super::protocol::Request::ContainersUp { user: "root".into() }, 10).is_err());
+        assert!(
+            super::super::validate::check(
+                &super::super::protocol::Request::ContainersUp {
+                    user: "root".into()
+                },
+                10
+            )
+            .is_err()
+        );
     }
 }

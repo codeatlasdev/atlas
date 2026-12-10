@@ -1571,7 +1571,11 @@ async fn in_its_own_namespace_a_loopback_url_is_the_crewmates_and_needs_no_liste
     }
     // Everything that is not its own loopback is judged as before: a private address, the metadata address, and the block
     // of every crewmate's address (another crewmate's namespace is a private network of this server).
-    for url in ["http://10.1.2.3/", "http://169.254.169.254/latest", "http://192.168.1.1:80/"] {
+    for url in [
+        "http://10.1.2.3/",
+        "http://169.254.169.254/latest",
+        "http://192.168.1.1:80/",
+    ] {
         assert!(r.check_url(url).await.is_err(), "{url}");
     }
     let e = r.check_url("http://198.18.0.6:3000/").await.unwrap_err();
@@ -1590,24 +1594,41 @@ async fn the_proxy_of_a_crewmate_in_a_namespace_takes_connections_from_its_own_a
     let mut r = r;
     r.runner = None;
     let net = r.net.clone().unwrap();
-    let g = Guard::start_on_gateway(&net, ME, r.rules(), r.names()).await.unwrap();
+    let g = Guard::start_on_gateway(&net, ME, r.rules(), r.names())
+        .await
+        .unwrap();
     assert_eq!(g.url(), format!("http://127.77.1.1:{}", g.port));
 
     let from = |src: std::net::Ipv4Addr| async move {
         let sock = tokio::net::TcpSocket::new_v4().unwrap();
         sock.bind(std::net::SocketAddr::from((src, 0))).unwrap();
-        let mut c = sock.connect(std::net::SocketAddr::from(([127, 77, 1, 1], g.port))).await.unwrap();
-        c.write_all(b"CONNECT 10.1.2.3:443 HTTP/1.1\r\nHost: x\r\n\r\n").await.unwrap();
+        let mut c = sock
+            .connect(std::net::SocketAddr::from(([127, 77, 1, 1], g.port)))
+            .await
+            .unwrap();
+        c.write_all(b"CONNECT 10.1.2.3:443 HTTP/1.1\r\nHost: x\r\n\r\n")
+            .await
+            .unwrap();
         let mut buf = vec![0u8; 512];
-        let n = tokio::time::timeout(Duration::from_secs(3), c.read(&mut buf)).await.ok().and_then(Result::ok).unwrap_or(0);
+        let n = tokio::time::timeout(Duration::from_secs(3), c.read(&mut buf))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(0);
         String::from_utf8_lossy(&buf[..n]).into_owned()
     };
     // Its own address is served: the proxy judges the request (a private destination is refused for its own reason).
     let mine = from(std::net::Ipv4Addr::new(127, 77, 1, 2)).await;
-    assert!(mine.contains("private, link-local or metadata address"), "served: {mine:?}");
+    assert!(
+        mine.contains("private, link-local or metadata address"),
+        "served: {mine:?}"
+    );
     // Another address is turned away before its request is read.
     let other = from(std::net::Ipv4Addr::new(127, 77, 1, 3)).await;
-    assert!(other.contains("is not that crewmate's"), "not served: {other:?}");
+    assert!(
+        other.contains("is not that crewmate's"),
+        "not served: {other:?}"
+    );
 }
 
 // The block of the crewmates' addresses reaches the proxy's judge as a denied range, whatever the owner's policy says.

@@ -758,7 +758,10 @@ impl Host for System {
     fn net_fd(&self, user: &str) -> io::Result<OwnedFd> {
         let net = netns::NetState::load(&self.net_state)?;
         let addr = net.addr_of(user).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::NotFound, "the crewmate has no network address yet")
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "the crewmate has no network address yet",
+            )
         })?;
         let res = self.resolvers_split();
         self.nets.ensure(user, &addr, &res)?;
@@ -903,7 +906,16 @@ impl System {
         let iface = format!("{}+", netns::HOST_IF_PREFIX);
         for rule in [
             vec!["-i", &iface, "-j", "ACCEPT"],
-            vec!["-o", &iface, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"],
+            vec![
+                "-o",
+                &iface,
+                "-m",
+                "conntrack",
+                "--ctstate",
+                "RELATED,ESTABLISHED",
+                "-j",
+                "ACCEPT",
+            ],
         ] {
             let mut check = vec!["-C", "DOCKER-USER"];
             check.extend(&rule);
@@ -2454,8 +2466,14 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         sb.system.net(A).unwrap();
         assert_eq!(sb.system.net_info(A).unwrap(), None);
         sb.system.egress().unwrap();
-        assert!(!sb.system.net_rules.exists(), "no table of the namespace mode");
-        assert!(sb.rules().contains("ip daddr 127.0.0.0/8 drop"), "the old chain is what runs");
+        assert!(
+            !sb.system.net_rules.exists(),
+            "no table of the namespace mode"
+        );
+        assert!(
+            sb.rules().contains("ip daddr 127.0.0.0/8 drop"),
+            "the old chain is what runs"
+        );
         assert!(sb.system.net_fd(A).is_err(), "no namespace to hand out");
     }
 
@@ -2474,17 +2492,41 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         assert_eq!(ia.prefix.as_deref(), Some("198.18.0.0/15"));
         sb.system.egress().unwrap();
         let old = sb.rules();
-        assert!(old.contains("table inet atlas_crew") && old.contains("ip daddr 127.0.0.1 tcp dport 47631 accept"));
+        assert!(
+            old.contains("table inet atlas_crew")
+                && old.contains("ip daddr 127.0.0.1 tcp dport 47631 accept")
+        );
         let net = std::fs::read_to_string(&sb.system.net_rules).unwrap();
-        assert!(net.contains("table inet atlas_crew_net") && net.contains("chain fwd_aaaaaaaaaaaa"), "{net}");
-        assert!(net.contains("ip daddr 198.18.0.1 tcp dport 47631 accept"), "{net}");
+        assert!(
+            net.contains("table inet atlas_crew_net") && net.contains("chain fwd_aaaaaaaaaaaa"),
+            "{net}"
+        );
+        assert!(
+            net.contains("ip daddr 198.18.0.1 tcp dport 47631 accept"),
+            "{net}"
+        );
         // Both files were checked with `nft -c` before they replaced anything.
         let calls = sb.nft_calls();
-        assert!(calls.iter().any(|c| c.starts_with("-c -f") && c.contains("netns.nft")), "{calls:?}");
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.starts_with("-c -f") && c.contains("netns.nft")),
+            "{calls:?}"
+        );
         // A deleted crewmate gives its address back and leaves the table.
         sb.system.net_remove(A).unwrap();
         sb.system.egress().unwrap();
-        assert_eq!(sb.system.net_info(A).unwrap().unwrap().gateway.unwrap().to_string(), "198.18.0.1", "the freed slot is the next one's");
+        assert_eq!(
+            sb.system
+                .net_info(A)
+                .unwrap()
+                .unwrap()
+                .gateway
+                .unwrap()
+                .to_string(),
+            "198.18.0.1",
+            "the freed slot is the next one's"
+        );
     }
 
     // The namespace's descriptor goes to the spawn helper (root) and to nobody else: the crew user (hostd) asks for where a
@@ -2495,14 +2537,22 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         turn_on(&sb, false);
         let svc = Service::new(cfg(), 990, Box::new(sb.system));
         let (r, fd) = svc.handle_from(990, ProvRequest::NetnsFd { user: A.into() });
-        assert!(matches!(r, ProvResponse::Error { ref reason } if reason.contains("spawn helper")), "{r:?}");
+        assert!(
+            matches!(r, ProvResponse::Error { ref reason } if reason.contains("spawn helper")),
+            "{r:?}"
+        );
         assert!(fd.is_none());
         let (r, _) = svc.handle_from(990, ProvRequest::NetInfo { user: A.into() });
         match r {
             ProvResponse::Net(i) => assert!(i.enabled && i.gateway.is_some() && i.peer.is_some()),
             other => panic!("{other:?}"),
         }
-        let (r, _) = svc.handle_from(990, ProvRequest::NetInfo { user: "root".into() });
+        let (r, _) = svc.handle_from(
+            990,
+            ProvRequest::NetInfo {
+                user: "root".into(),
+            },
+        );
         assert!(matches!(r, ProvResponse::Error { .. }));
     }
 
@@ -2533,7 +2583,11 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         std::fs::write(std::path::Path::new(&bin).join("has-docker"), "").unwrap();
         sb.system.egress().unwrap();
         sb.system.egress().unwrap();
-        let inserts = std::fs::read_to_string(&log).unwrap().lines().filter(|l| l.contains(" -I DOCKER-USER ")).count();
+        let inserts = std::fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .filter(|l| l.contains(" -I DOCKER-USER "))
+            .count();
         assert_eq!(inserts, 2, "{}", std::fs::read_to_string(&log).unwrap());
     }
 
@@ -2545,7 +2599,11 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         let bin = sb.system.sbin[0].clone();
         let log = std::path::Path::new(&bin).join("usermod.log");
         let um = std::path::Path::new(&bin).join("usermod");
-        std::fs::write(&um, format!("#!/bin/sh\necho \"$*\" >> {}\n", log.display())).unwrap();
+        std::fs::write(
+            &um,
+            format!("#!/bin/sh\necho \"$*\" >> {}\n", log.display()),
+        )
+        .unwrap();
         std::fs::set_permissions(&um, std::fs::Permissions::from_mode(0o755)).unwrap();
         turn_on(&sb, false);
         sb.system.net(A).unwrap();
@@ -2553,7 +2611,9 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         turn_on(&sb, true);
         sb.system.net(A).unwrap();
         let said = std::fs::read_to_string(&log).unwrap();
-        assert_eq!(said.trim(), format!("--add-subuids 600000-665535 --add-subgids 600000-665535 {A}"));
+        assert_eq!(
+            said.trim(),
+            format!("--add-subuids 600000-665535 --add-subgids 600000-665535 {A}")
+        );
     }
-
 }

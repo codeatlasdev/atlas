@@ -342,8 +342,7 @@ impl Server {
         if matches!(
             req,
             Request::Spawn(_) | Request::Git(_) | Request::ContainersUp { .. }
-        )
-            && let Err(e) = (self.cfg.egress)()
+        ) && let Err(e) = (self.cfg.egress)()
         {
             return (
                 Response::Error {
@@ -374,15 +373,17 @@ impl Server {
             } => (self.set_user_memory_cap(&user, bytes, source), None),
             Request::MemoryCap => (Response::MemoryCap(self.cfg.memory.status()), None),
             Request::Git(g) => git::run(&self.cfg, &g),
-            Request::ContainersUp { user } => match super::containers::up(&self.cfg, &self.daemons, &user) {
-                Ok(()) => (Response::Done, None),
-                Err(e) => (
-                    Response::Error {
-                        reason: format!("containers: {e}"),
-                    },
-                    None,
-                ),
-            },
+            Request::ContainersUp { user } => {
+                match super::containers::up(&self.cfg, &self.daemons, &user) {
+                    Ok(()) => (Response::Done, None),
+                    Err(e) => (
+                        Response::Error {
+                            reason: format!("containers: {e}"),
+                        },
+                        None,
+                    ),
+                }
+            }
             Request::ContainersDown { user } => {
                 super::containers::down(&self.daemons, &user);
                 (Response::Done, None)

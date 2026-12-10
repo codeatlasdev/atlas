@@ -611,7 +611,11 @@ impl AtlasCommand for ContainersArgs {
                 )
             );
         }
-        let line = o.stdout.lines().rev().find(|l| l.trim_start().starts_with('{'));
+        let line = o
+            .stdout
+            .lines()
+            .rev()
+            .find(|l| l.trim_start().starts_with('{'));
         if self.json {
             println!("{}", line.unwrap_or("{}"));
             return Ok(());
@@ -623,9 +627,17 @@ impl AtlasCommand for ContainersArgs {
         println!(
             "\x1b[32m✓\x1b[0m {}",
             if on {
-                t!("cmd_crew_containers_on", crewmate = name.as_str(), target = self.ssh_target.as_str())
+                t!(
+                    "cmd_crew_containers_on",
+                    crewmate = name.as_str(),
+                    target = self.ssh_target.as_str()
+                )
             } else {
-                t!("cmd_crew_containers_off", crewmate = name.as_str(), target = self.ssh_target.as_str())
+                t!(
+                    "cmd_crew_containers_off",
+                    crewmate = name.as_str(),
+                    target = self.ssh_target.as_str()
+                )
             }
         );
         Ok(())

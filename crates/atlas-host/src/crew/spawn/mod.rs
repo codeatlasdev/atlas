@@ -29,9 +29,9 @@
 pub mod cgroup;
 #[cfg(unix)]
 pub mod client;
-pub mod egress;
 #[cfg(unix)]
 pub mod containers;
+pub mod egress;
 #[cfg(unix)]
 pub mod exec;
 #[cfg(unix)]

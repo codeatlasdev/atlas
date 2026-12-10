@@ -22,12 +22,12 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::layout::{GUARD_PORTS, HOOK_PORT};
-use super::provision::{
-    Policy, NEVER, NEVER6, deny_rules, dns_rules, port_rules,
-};
+use super::provision::{NEVER, NEVER6, Policy, deny_rules, dns_rules, port_rules};
 use super::validate::{Refused, slug_of};
 
-pub use super::layout::{FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_RULES_FILE, NET_STATE_FILE, NET_TABLE};
+pub use super::layout::{
+    FORWARD_SYSCTL_FILE, HOST_IF_PREFIX, NAT_TABLE, NET_RULES_FILE, NET_STATE_FILE, NET_TABLE,
+};
 /// RFC 2544's benchmark range: never routed on the internet, in none of [`NEVER`], not used by a cloud's own network.
 pub const DEFAULT_PREFIX: &str = "198.18.0.0/15";
 /// The crewmate's side of its veth, inside its namespace.
@@ -159,17 +159,27 @@ impl NetState {
         let state: Self = serde_json::from_str(&text).map_err(|e| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("{}: {e} (remove the file to turn namespaces off)", path.display()),
+                format!(
+                    "{}: {e} (remove the file to turn namespaces off)",
+                    path.display()
+                ),
             )
         })?;
         if state.version != Self::VERSION {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("{}: version {} is not one this service reads", path.display(), state.version),
+                format!(
+                    "{}: version {} is not one this service reads",
+                    path.display(),
+                    state.version
+                ),
             ));
         }
         state.prefix().map_err(|e| {
-            io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", path.display()))
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: {e}", path.display()),
+            )
         })?;
         Ok(state)
     }
@@ -192,9 +202,9 @@ impl NetState {
         }
         let taken: std::collections::BTreeSet<u32> = self.slots.values().copied().collect();
         let max = self.prefix()?.slots();
-        let slot = (0..max).find(|s| !taken.contains(s)).ok_or_else(|| {
-            format!("all {max} addresses of {} are taken", self.prefix)
-        })?;
+        let slot = (0..max)
+            .find(|s| !taken.contains(s))
+            .ok_or_else(|| format!("all {max} addresses of {} are taken", self.prefix))?;
         self.slots.insert(user.to_string(), slot);
         Ok(slot)
     }
@@ -239,7 +249,9 @@ pub type NetUser = (String, Policy, NetAddr);
 /// capture proxy are the input chain's (its own gateway address, those two ports, nothing else of this machine), and
 /// the chain also drops the crewmates' own block, so no crewmate reaches another by its address.
 pub fn netns_ruleset(users: &[NetUser], prefix: &Prefix) -> String {
-    let mut out = format!("table inet {NET_TABLE}\ndelete table inet {NET_TABLE}\ntable inet {NET_TABLE} {{\n");
+    let mut out = format!(
+        "table inet {NET_TABLE}\ndelete table inet {NET_TABLE}\ntable inet {NET_TABLE} {{\n"
+    );
     for (user, policy, addr) in users {
         let chain = chain_suffix(user);
         out.push_str(&format!("  chain fwd_{chain} {{\n"));
@@ -296,7 +308,9 @@ pub fn netns_ruleset(users: &[NetUser], prefix: &Prefix) -> String {
             .collect();
         out.push_str(&format!("    iifname vmap {{ {} }}\n", map.join(", ")));
     }
-    out.push_str(&format!("    iifname \"{HOST_IF_PREFIX}*\" drop\n  }}\n}}\n"));
+    out.push_str(&format!(
+        "    iifname \"{HOST_IF_PREFIX}*\" drop\n  }}\n}}\n"
+    ));
     out.push_str(&format!(
         "table ip {NAT_TABLE}\ndelete table ip {NAT_TABLE}\ntable ip {NAT_TABLE} {{\n  chain postrouting {{\n    type nat hook postrouting priority 100; policy accept;\n    ip saddr {prefix} oifname != \"{HOST_IF_PREFIX}*\" masquerade\n  }}\n}}\n"
     ));
@@ -304,7 +318,8 @@ pub fn netns_ruleset(users: &[NetUser], prefix: &Prefix) -> String {
 }
 
 fn chain_suffix(user: &str) -> String {
-    user.trim_start_matches(super::validate::USER_PREFIX).to_string()
+    user.trim_start_matches(super::validate::USER_PREFIX)
+        .to_string()
 }
 
 // ---- resolvers --------------------------------------------------------------------------------
@@ -354,7 +369,11 @@ pub fn resolvers_of(etc: &str, resolved: Option<&str>) -> Resolvers {
 /// says nothing: only connected and static routes count.
 pub fn route_overlap(prefix: &Prefix, proc_net_route: &str) -> Option<String> {
     // The kernel prints the address's four bytes as one native-endian number.
-    let hex = |s: &str| u32::from_str_radix(s, 16).ok().map(|n| u32::from_be_bytes(n.to_ne_bytes()));
+    let hex = |s: &str| {
+        u32::from_str_radix(s, 16)
+            .ok()
+            .map(|n| u32::from_be_bytes(n.to_ne_bytes()))
+    };
     for line in proc_net_route.lines().skip(1) {
         let f: Vec<&str> = line.split_whitespace().collect();
         let (Some(iface), Some(dest), Some(mask_f)) = (f.first(), f.get(1), f.get(7)) else {
@@ -421,7 +440,10 @@ pub fn setup(opts: &SetupOpts, state_path: &Path) -> Result<Vec<String>, String>
             state.prefix
         ));
     }
-    let keep_old = |state: &mut NetState, why: String, said: &mut Vec<String>| -> Result<(), String> {
+    let keep_old = |state: &mut NetState,
+                    why: String,
+                    said: &mut Vec<String>|
+     -> Result<(), String> {
         state.enabled = false;
         state.save(state_path).map_err(|e| e.to_string())?;
         said.push(format!(
@@ -457,7 +479,11 @@ pub fn setup(opts: &SetupOpts, state_path: &Path) -> Result<Vec<String>, String>
         return Ok(said);
     }
     if let Err(e) = enable_forwarding() {
-        keep_old(&mut state, format!("cannot let new interfaces forward: {e}"), &mut said)?;
+        keep_old(
+            &mut state,
+            format!("cannot let new interfaces forward: {e}"),
+            &mut said,
+        )?;
         return Ok(said);
     }
     state.enabled = true;
@@ -498,8 +524,12 @@ fn selftest(prefix: &Prefix) -> Result<(), String> {
         host_if: "vh-selftest00".to_string(),
     };
     let user = "atlas-cm-5e1f7e570000";
-    let rules = netns_ruleset(&[(user.to_string(), Policy::default(), addr.clone())], prefix);
-    let dir = std::env::temp_dir().join(format!("atlas-crew-netns-selftest-{}", std::process::id()));
+    let rules = netns_ruleset(
+        &[(user.to_string(), Policy::default(), addr.clone())],
+        prefix,
+    );
+    let dir =
+        std::env::temp_dir().join(format!("atlas-crew-netns-selftest-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join("rules.nft");
     std::fs::write(&file, rules).map_err(|e| e.to_string())?;
@@ -547,10 +577,16 @@ pub mod fdstore {
     /// Hand `fd` to systemd under `name`. Needs `NOTIFY_SOCKET` (set when the unit has a file descriptor store).
     pub fn store(name: &str, fd: RawFd) -> io::Result<()> {
         let path = std::env::var("NOTIFY_SOCKET").map_err(|_| {
-            io::Error::new(io::ErrorKind::NotFound, "not started by systemd with a file descriptor store")
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "not started by systemd with a file descriptor store",
+            )
         })?;
         if !path.starts_with('/') {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "an abstract NOTIFY_SOCKET"));
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "an abstract NOTIFY_SOCKET",
+            ));
         }
         let sock = UnixDatagram::unbound()?;
         sock.connect(&path)?;
@@ -574,8 +610,12 @@ pub mod fdstore {
     /// alone (the listening socket is the first, fd 3).
     pub fn recovered() -> Vec<(String, OwnedFd)> {
         let (Some(pid), Some(n), Some(names)) = (
-            std::env::var("LISTEN_PID").ok().and_then(|v| v.parse::<u32>().ok()),
-            std::env::var("LISTEN_FDS").ok().and_then(|v| v.parse::<usize>().ok()),
+            std::env::var("LISTEN_PID")
+                .ok()
+                .and_then(|v| v.parse::<u32>().ok()),
+            std::env::var("LISTEN_FDS")
+                .ok()
+                .and_then(|v| v.parse::<usize>().ok()),
             std::env::var("LISTEN_FDNAMES").ok(),
         ) else {
             return vec![];
@@ -608,7 +648,12 @@ fn run_tool(argv: &[&str]) -> io::Result<()> {
         .iter()
         .map(|d| format!("{d}/{}", argv[0]))
         .find(|p| Path::new(p).is_file())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{} is not installed", argv[0])))?;
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{} is not installed", argv[0]),
+            )
+        })?;
     let out = std::process::Command::new(bin)
         .args(&argv[1..])
         .env_clear()
@@ -702,7 +747,10 @@ mod linux {
 
     /// What `ip` runs, in order, to connect a namespace: `host` in the host's namespace, `inner` inside the crewmate's.
     /// `own_pid` is the process whose namespace the host end of the veth moves to.
-    pub fn build_veth_commands(addr: &NetAddr, own_pid: u32) -> (Vec<Vec<String>>, Vec<Vec<String>>) {
+    pub fn build_veth_commands(
+        addr: &NetAddr,
+        own_pid: u32,
+    ) -> (Vec<Vec<String>>, Vec<Vec<String>>) {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         let gw = format!("{}/30", addr.gateway);
         let peer = format!("{}/30", addr.peer);
@@ -729,7 +777,14 @@ mod linux {
             s(&["ip", "link", "set", "lo", "up"]),
             s(&["ip", "addr", "add", &peer, "dev", PEER_IF]),
             s(&["ip", "link", "set", PEER_IF, "up"]),
-            s(&["ip", "route", "add", "default", "via", &addr.gateway.to_string()]),
+            s(&[
+                "ip",
+                "route",
+                "add",
+                "default",
+                "via",
+                &addr.gateway.to_string(),
+            ]),
         ];
         (host, inner)
     }
@@ -829,7 +884,12 @@ mod linux {
             self.held
                 .lock()
                 .get(user)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no namespace for this crewmate yet"))?
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "no namespace for this crewmate yet",
+                    )
+                })?
                 .fd
                 .try_clone()
         }
@@ -856,7 +916,6 @@ mod linux {
     fn link_exists(name: &str) -> bool {
         Path::new("/sys/class/net").join(name).exists()
     }
-
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -937,50 +996,55 @@ mod dns {
             for sock in udp {
                 sock.set_read_timeout(Some(POLL))?;
                 let (stop, up, inflight) = (stop.clone(), upstream.clone(), inflight.clone());
-                std::thread::Builder::new().name("crew-dns-udp".into()).spawn(move || {
-                    let mut buf = [0u8; 4096];
-                    while !stop.load(Ordering::SeqCst) {
-                        let Ok((n, from)) = sock.recv_from(&mut buf) else {
-                            continue;
-                        };
-                        if inflight.fetch_add(1, Ordering::SeqCst) >= MAX_INFLIGHT {
-                            inflight.fetch_sub(1, Ordering::SeqCst);
-                            continue;
-                        }
-                        let (q, up, inflight) = (buf[..n].to_vec(), up.clone(), inflight.clone());
-                        let Ok(reply_sock) = sock.try_clone() else {
-                            inflight.fetch_sub(1, Ordering::SeqCst);
-                            continue;
-                        };
-                        std::thread::spawn(move || {
-                            if let Ok(answer) = up.udp(&q) {
-                                let _ = reply_sock.send_to(&answer, from);
+                std::thread::Builder::new()
+                    .name("crew-dns-udp".into())
+                    .spawn(move || {
+                        let mut buf = [0u8; 4096];
+                        while !stop.load(Ordering::SeqCst) {
+                            let Ok((n, from)) = sock.recv_from(&mut buf) else {
+                                continue;
+                            };
+                            if inflight.fetch_add(1, Ordering::SeqCst) >= MAX_INFLIGHT {
+                                inflight.fetch_sub(1, Ordering::SeqCst);
+                                continue;
                             }
-                            inflight.fetch_sub(1, Ordering::SeqCst);
-                        });
-                    }
-                })?;
+                            let (q, up, inflight) =
+                                (buf[..n].to_vec(), up.clone(), inflight.clone());
+                            let Ok(reply_sock) = sock.try_clone() else {
+                                inflight.fetch_sub(1, Ordering::SeqCst);
+                                continue;
+                            };
+                            std::thread::spawn(move || {
+                                if let Ok(answer) = up.udp(&q) {
+                                    let _ = reply_sock.send_to(&answer, from);
+                                }
+                                inflight.fetch_sub(1, Ordering::SeqCst);
+                            });
+                        }
+                    })?;
             }
             for listener in tcp {
                 listener.set_nonblocking(true)?;
                 let (stop, up, inflight) = (stop.clone(), upstream.clone(), inflight.clone());
-                std::thread::Builder::new().name("crew-dns-tcp".into()).spawn(move || {
-                    while !stop.load(Ordering::SeqCst) {
-                        let Ok((conn, _)) = listener.accept() else {
-                            std::thread::sleep(Duration::from_millis(100));
-                            continue;
-                        };
-                        if inflight.fetch_add(1, Ordering::SeqCst) >= MAX_INFLIGHT {
-                            inflight.fetch_sub(1, Ordering::SeqCst);
-                            continue;
+                std::thread::Builder::new()
+                    .name("crew-dns-tcp".into())
+                    .spawn(move || {
+                        while !stop.load(Ordering::SeqCst) {
+                            let Ok((conn, _)) = listener.accept() else {
+                                std::thread::sleep(Duration::from_millis(100));
+                                continue;
+                            };
+                            if inflight.fetch_add(1, Ordering::SeqCst) >= MAX_INFLIGHT {
+                                inflight.fetch_sub(1, Ordering::SeqCst);
+                                continue;
+                            }
+                            let (up, inflight) = (up.clone(), inflight.clone());
+                            std::thread::spawn(move || {
+                                let _ = pipe(conn, &*up);
+                                inflight.fetch_sub(1, Ordering::SeqCst);
+                            });
                         }
-                        let (up, inflight) = (up.clone(), inflight.clone());
-                        std::thread::spawn(move || {
-                            let _ = pipe(conn, &*up);
-                            inflight.fetch_sub(1, Ordering::SeqCst);
-                        });
-                    }
-                })?;
+                    })?;
             }
             Ok(Self { stop })
         }
@@ -1134,9 +1198,18 @@ mod tests {
     fn a_prefix_gives_every_crewmate_its_own_pair_of_addresses() {
         let p = Prefix::parse(DEFAULT_PREFIX).unwrap();
         assert_eq!(p.slots(), 32768);
-        assert_eq!(p.pair(0), Some(("198.18.0.1".parse().unwrap(), "198.18.0.2".parse().unwrap())));
-        assert_eq!(p.pair(1), Some(("198.18.0.5".parse().unwrap(), "198.18.0.6".parse().unwrap())));
-        assert_eq!(p.pair(32767).unwrap().1, "198.19.255.254".parse::<Ipv4Addr>().unwrap());
+        assert_eq!(
+            p.pair(0),
+            Some(("198.18.0.1".parse().unwrap(), "198.18.0.2".parse().unwrap()))
+        );
+        assert_eq!(
+            p.pair(1),
+            Some(("198.18.0.5".parse().unwrap(), "198.18.0.6".parse().unwrap()))
+        );
+        assert_eq!(
+            p.pair(32767).unwrap().1,
+            "198.19.255.254".parse::<Ipv4Addr>().unwrap()
+        );
         assert!(p.pair(32768).is_none());
         assert!(p.contains("198.19.4.4".parse().unwrap()));
         assert!(!p.contains("198.20.0.1".parse().unwrap()));
@@ -1144,7 +1217,14 @@ mod tests {
 
     #[test]
     fn a_prefix_that_is_not_a_block_or_too_small_or_too_big_is_refused() {
-        for bad in ["198.18.0.1/15", "198.18.0.0", "198.18.0.0/27", "198.18.0.0/7", "x/15", "198.18.0.0/x"] {
+        for bad in [
+            "198.18.0.1/15",
+            "198.18.0.0",
+            "198.18.0.0/27",
+            "198.18.0.0/7",
+            "x/15",
+            "198.18.0.0/x",
+        ] {
             assert!(Prefix::parse(bad).is_err(), "{bad}");
         }
         assert_eq!(Prefix::parse("10.99.0.0/16").unwrap().slots(), 16384);
@@ -1164,7 +1244,10 @@ mod tests {
         assert_eq!(addr.host_if, "vh-bbbbbbbbbbbb");
         assert_eq!(addr.host_if.len(), 15, "the longest name Linux takes");
         assert_eq!(addr.gateway.to_string(), "198.18.0.5");
-        assert_eq!(s.subids_of(&b), Some((SUBID_BASE + SUBID_COUNT, SUBID_COUNT)));
+        assert_eq!(
+            s.subids_of(&b),
+            Some((SUBID_BASE + SUBID_COUNT, SUBID_COUNT))
+        );
     }
 
     #[test]
@@ -1184,7 +1267,11 @@ mod tests {
     fn the_state_file_is_owner_only_survives_a_reload_and_a_bad_one_is_not_the_default() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("netns.json");
-        assert_eq!(NetState::load(&path).unwrap(), NetState::default(), "no file: namespaces off");
+        assert_eq!(
+            NetState::load(&path).unwrap(),
+            NetState::default(),
+            "no file: namespaces off"
+        );
         assert!(!enabled_in(&path).unwrap());
         let mut s = NetState {
             enabled: true,
@@ -1193,12 +1280,18 @@ mod tests {
         s.slot_for(&user('a')).unwrap();
         s.save(&path).unwrap();
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         assert_eq!(NetState::load(&path).unwrap(), s);
         assert!(enabled_in(&path).unwrap());
         std::fs::write(&path, "{not json").unwrap();
         assert!(NetState::load(&path).is_err());
-        assert!(enabled_in(&path).is_err(), "a file that cannot be read never means 'off'");
+        assert!(
+            enabled_in(&path).is_err(),
+            "a file that cannot be read never means 'off'"
+        );
     }
 
     #[test]
@@ -1215,23 +1308,61 @@ mod tests {
         // The tables are replaced whole.
         assert!(rules.starts_with("table inet atlas_crew_net\ndelete table inet atlas_crew_net\n"));
         // Each crewmate: its own chains.
-        for chain in ["fwd_aaaaaaaaaaaa", "in_aaaaaaaaaaaa", "fwd_bbbbbbbbbbbb", "in_bbbbbbbbbbbb"] {
+        for chain in [
+            "fwd_aaaaaaaaaaaa",
+            "in_aaaaaaaaaaaa",
+            "fwd_bbbbbbbbbbbb",
+            "in_bbbbbbbbbbbb",
+        ] {
             assert!(rules.contains(&format!("chain {chain} {{")), "{chain}");
         }
         // Dispatch by interface, and no crewmate to another crewmate.
         assert!(rules.contains(r#"iifname vmap { "vh-aaaaaaaaaaaa" : jump fwd_aaaaaaaaaaaa, "vh-bbbbbbbbbbbb" : jump fwd_bbbbbbbbbbbb }"#));
-        let first_forward_rule = rules.split("chain forward {").nth(1).unwrap().lines().nth(2).unwrap();
-        assert_eq!(first_forward_rule.trim(), r#"iifname "vh-*" oifname "vh-*" drop"#);
+        let first_forward_rule = rules
+            .split("chain forward {")
+            .nth(1)
+            .unwrap()
+            .lines()
+            .nth(2)
+            .unwrap();
+        assert_eq!(
+            first_forward_rule.trim(),
+            r#"iifname "vh-*" oifname "vh-*" drop"#
+        );
         // Its own gateway address, the hook port and the capture proxy's ports, then nothing else of this machine.
-        let ina = rules.split("chain in_aaaaaaaaaaaa {").nth(1).unwrap().split('}').next().unwrap();
-        assert!(ina.contains("ip daddr 198.18.0.1 tcp dport 47631 accept"), "{ina}");
-        assert!(ina.contains("ip daddr 198.18.0.1 tcp dport 47640-47671 accept"), "{ina}");
-        assert!(!ina.contains("198.18.0.5"), "another crewmate's gateway is not its own: {ina}");
+        let ina = rules
+            .split("chain in_aaaaaaaaaaaa {")
+            .nth(1)
+            .unwrap()
+            .split('}')
+            .next()
+            .unwrap();
+        assert!(
+            ina.contains("ip daddr 198.18.0.1 tcp dport 47631 accept"),
+            "{ina}"
+        );
+        assert!(
+            ina.contains("ip daddr 198.18.0.1 tcp dport 47640-47671 accept"),
+            "{ina}"
+        );
+        assert!(
+            !ina.contains("198.18.0.5"),
+            "another crewmate's gateway is not its own: {ina}"
+        );
         assert!(ina.trim_end().ends_with("drop"), "{ina}");
         // The crewmates' own block is private to the crewmate: no crewmate reaches another by address or the gateway.
-        let fa = rules.split("chain fwd_aaaaaaaaaaaa {").nth(1).unwrap().split("chain in_").next().unwrap();
+        let fa = rules
+            .split("chain fwd_aaaaaaaaaaaa {")
+            .nth(1)
+            .unwrap()
+            .split("chain in_")
+            .next()
+            .unwrap();
         assert!(fa.contains("198.18.0.0/15"), "{fa}");
-        assert!(!fa.contains("127.0.0.1"), "namespace mode has no loopback rule: {fa}");
+        assert!(
+            !fa.contains("127.0.0.1"),
+            "namespace mode has no loopback rule: {fa}"
+        );
         // NAT for the block.
         assert!(rules.contains("ip saddr 198.18.0.0/15 oifname != \"vh-*\" masquerade"));
         // No crewmates: still loadable (a table with chains that fall through).
@@ -1252,9 +1383,22 @@ mod tests {
             tcp_ports: vec![22, 80, 443, 8080],
             ..Default::default()
         };
-        let rules = netns_ruleset(&[(a.clone(), policy, s.addr_of(&a).unwrap())], &s.prefix().unwrap());
-        let chain = rules.split("chain fwd_aaaaaaaaaaaa {").nth(1).unwrap().split("chain in_").next().unwrap();
-        let at = |needle: &str| chain.find(needle).unwrap_or_else(|| panic!("{needle} in {chain}"));
+        let rules = netns_ruleset(
+            &[(a.clone(), policy, s.addr_of(&a).unwrap())],
+            &s.prefix().unwrap(),
+        );
+        let chain = rules
+            .split("chain fwd_aaaaaaaaaaaa {")
+            .nth(1)
+            .unwrap()
+            .split("chain in_")
+            .next()
+            .unwrap();
+        let at = |needle: &str| {
+            chain
+                .find(needle)
+                .unwrap_or_else(|| panic!("{needle} in {chain}"))
+        };
         let (deny, ssh, est, dns, allow, never, ports, drop) = (
             at("ip daddr { 203.0.113.7 } reject"),
             at("tcp dport 22 reject with tcp reset"),
@@ -1265,7 +1409,16 @@ mod tests {
             at("tcp dport { 22, 80, 443, 8080 } accept"),
             chain.rfind("    drop").unwrap(),
         );
-        assert!(deny < ssh && ssh < est && est < dns && dns < allow && allow < never && never < ports && ports < drop, "{chain}");
+        assert!(
+            deny < ssh
+                && ssh < est
+                && est < dns
+                && dns < allow
+                && allow < never
+                && never < ports
+                && ports < drop,
+            "{chain}"
+        );
     }
 
     #[test]
@@ -1276,16 +1429,27 @@ mod tests {
             Some("nameserver 1.1.1.1\nnameserver fe80::1%eth0\nnameserver 192.168.15.1\n"),
         );
         assert_eq!(r.listen, vec!["127.0.0.53".parse::<Ipv4Addr>().unwrap()]);
-        assert_eq!(r.upstream, ["1.1.1.1", "192.168.15.1"].map(|a| a.parse::<Ipv4Addr>().unwrap()).to_vec());
+        assert_eq!(
+            r.upstream,
+            ["1.1.1.1", "192.168.15.1"]
+                .map(|a| a.parse::<Ipv4Addr>().unwrap())
+                .to_vec()
+        );
         // A machine with real servers in /etc/resolv.conf: the crewmate asks them directly, nothing to forward.
-        let r = resolvers_of("nameserver 10.0.0.2\nnameserver 8.8.8.8\n", Some("nameserver 1.1.1.1\n"));
+        let r = resolvers_of(
+            "nameserver 10.0.0.2\nnameserver 8.8.8.8\n",
+            Some("nameserver 1.1.1.1\n"),
+        );
         assert!(r.listen.is_empty());
         assert_eq!(r.upstream.len(), 2);
         // Only a loopback resolver and no list behind it: nothing to forward to.
         let r = resolvers_of("nameserver 127.0.0.1\n", None);
         assert_eq!((r.listen.len(), r.upstream.len()), (1, 0));
         // Two loopback addresses are both answered.
-        let r = resolvers_of("nameserver 127.0.0.53\nnameserver 127.0.0.1\n", Some("nameserver 9.9.9.9\n"));
+        let r = resolvers_of(
+            "nameserver 127.0.0.53\nnameserver 127.0.0.1\n",
+            Some("nameserver 9.9.9.9\n"),
+        );
         assert_eq!(r.listen.len(), 2);
     }
 
@@ -1295,7 +1459,10 @@ mod tests {
             eth0\t00000000\t010FA8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n\
             eth0\t000FA8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n\
             docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n";
-        assert_eq!(route_overlap(&Prefix::parse(DEFAULT_PREFIX).unwrap(), table), None);
+        assert_eq!(
+            route_overlap(&Prefix::parse(DEFAULT_PREFIX).unwrap(), table),
+            None
+        );
         let hit = route_overlap(&Prefix::parse("192.168.0.0/16").unwrap(), table).unwrap();
         assert_eq!(hit, "192.168.15.0/24 on eth0");
         // A block that holds a route is as bad as one inside it.
@@ -1334,10 +1501,12 @@ mod tests {
         let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
         let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
         let (uaddr, taddr) = (udp.local_addr().unwrap(), tcp.local_addr().unwrap());
-        let _fw = DnsForwarder::serve(vec![udp], vec![tcp], Arc::new(Direct { servers, port })).unwrap();
+        let _fw =
+            DnsForwarder::serve(vec![udp], vec![tcp], Arc::new(Direct { servers, port })).unwrap();
 
         let c = UdpSocket::bind("127.0.0.1:0").unwrap();
-        c.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        c.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
         c.send_to(b"who is example.com", uaddr).unwrap();
         let mut buf = [0u8; 64];
         let n = c.recv(&mut buf).unwrap();
@@ -1345,7 +1514,8 @@ mod tests {
 
         use std::io::{Read, Write};
         let mut t = std::net::TcpStream::connect(taddr).unwrap();
-        t.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        t.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
         t.write_all(b"tcp query").unwrap();
         let mut out = vec![0u8; 9];
         t.read_exact(&mut out).unwrap();
@@ -1358,9 +1528,15 @@ mod tests {
         let servers = std::sync::Arc::new(parking_lot::Mutex::new(vec![]));
         let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
         let addr = udp.local_addr().unwrap();
-        let _fw = DnsForwarder::serve(vec![udp], vec![], std::sync::Arc::new(Direct { servers, port: 53 })).unwrap();
+        let _fw = DnsForwarder::serve(
+            vec![udp],
+            vec![],
+            std::sync::Arc::new(Direct { servers, port: 53 }),
+        )
+        .unwrap();
         let c = UdpSocket::bind("127.0.0.1:0").unwrap();
-        c.set_read_timeout(Some(std::time::Duration::from_millis(600))).unwrap();
+        c.set_read_timeout(Some(std::time::Duration::from_millis(600)))
+            .unwrap();
         c.send_to(b"x", addr).unwrap();
         assert!(c.recv(&mut [0u8; 8]).is_err());
     }
@@ -1376,16 +1552,29 @@ mod tests {
             inner[0].join(" "),
             "ip link add vc type veth peer name vh-aaaaaaaaaaaa netns 4242"
         );
-        assert!(inner.iter().any(|c| c.join(" ") == "ip route add default via 198.18.0.1"));
-        assert!(inner.iter().any(|c| c.join(" ") == "ip addr add 198.18.0.2/30 dev vc"));
-        assert_eq!(host[0].join(" "), "ip addr add 198.18.0.1/30 dev vh-aaaaaaaaaaaa");
+        assert!(
+            inner
+                .iter()
+                .any(|c| c.join(" ") == "ip route add default via 198.18.0.1")
+        );
+        assert!(
+            inner
+                .iter()
+                .any(|c| c.join(" ") == "ip addr add 198.18.0.2/30 dev vc")
+        );
+        assert_eq!(
+            host[0].join(" "),
+            "ip addr add 198.18.0.1/30 dev vh-aaaaaaaaaaaa"
+        );
     }
 
     /// Needs root (a namespace, a veth): runs in the real-systemd end-to-end job and on a root shell.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_real_namespace_has_its_own_loopback_a_veth_and_answers_on_its_stub() {
-        if atlas_core::sys::euid() != 0 || !Path::new("/usr/sbin/ip").exists() && !Path::new("/sbin/ip").exists() {
+        if atlas_core::sys::euid() != 0
+            || !Path::new("/usr/sbin/ip").exists() && !Path::new("/sbin/ip").exists()
+        {
             eprintln!("skipped: needs root and iproute2");
             return;
         }
@@ -1403,21 +1592,41 @@ mod tests {
         ns.ensure(&user, &addr, &res).unwrap();
         let fd = ns.fd(&user).unwrap();
         let listing = sys::in_namespace(&fd, || {
-            let out = std::process::Command::new("ip").args(["-br", "addr"]).output()?;
+            let out = std::process::Command::new("ip")
+                .args(["-br", "addr"])
+                .output()?;
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         })
         .unwrap();
-        assert!(listing.contains("lo ") && listing.contains("vc@") && listing.contains("198.18.0.2/30"), "{listing}");
-        assert!(!listing.contains("eth") && !listing.contains("docker"), "nothing of the host: {listing}");
+        assert!(
+            listing.contains("lo ") && listing.contains("vc@") && listing.contains("198.18.0.2/30"),
+            "{listing}"
+        );
+        assert!(
+            !listing.contains("eth") && !listing.contains("docker"),
+            "nothing of the host: {listing}"
+        );
         // The host end exists and is addressed.
-        let host = std::process::Command::new("ip").args(["-br", "addr", "show", &addr.host_if]).output().unwrap();
+        let host = std::process::Command::new("ip")
+            .args(["-br", "addr", "show", &addr.host_if])
+            .output()
+            .unwrap();
         assert!(String::from_utf8_lossy(&host.stdout).contains("198.18.0.1/30"));
         // Its own loopback: a server on 127.0.0.1 in it is not on the host's.
         let l = sys::in_namespace(&fd, || std::net::TcpListener::bind("127.0.0.1:0")).unwrap();
         let port = l.local_addr().unwrap().port();
-        assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err(), "the host's loopback is not the crewmate's");
-        sys::in_namespace(&fd, || std::net::TcpStream::connect(("127.0.0.1", port)).map(|_| ())).unwrap();
+        assert!(
+            std::net::TcpStream::connect(("127.0.0.1", port)).is_err(),
+            "the host's loopback is not the crewmate's"
+        );
+        sys::in_namespace(&fd, || {
+            std::net::TcpStream::connect(("127.0.0.1", port)).map(|_| ())
+        })
+        .unwrap();
         ns.remove(&user, Some(&addr)).unwrap();
-        assert!(!Path::new("/sys/class/net").join(&addr.host_if).exists(), "the veth goes with the crewmate");
+        assert!(
+            !Path::new("/sys/class/net").join(&addr.host_if).exists(),
+            "the veth goes with the crewmate"
+        );
     }
 }

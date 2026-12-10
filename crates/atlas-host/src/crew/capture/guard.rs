@@ -116,7 +116,8 @@ impl DenyNames {
         }
         let mut out = egress.clone();
         if !self.extra.is_empty() {
-            out.hosts.insert("(the crewmates' network)".to_string(), self.extra.clone());
+            out.hosts
+                .insert("(the crewmates' network)".to_string(), self.extra.clone());
         }
         for name in names {
             let cached = self.seen.lock().get(name).cloned();

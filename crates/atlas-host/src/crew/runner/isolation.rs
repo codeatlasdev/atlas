@@ -177,7 +177,10 @@ impl Ctx {
         {
             env.push((
                 "DOCKER_HOST".to_string(),
-                format!("unix://{}", crate::crew::containers::socket_of(&iso.dir()).display()),
+                format!(
+                    "unix://{}",
+                    crate::crew::containers::socket_of(&iso.dir()).display()
+                ),
             ));
         }
         env

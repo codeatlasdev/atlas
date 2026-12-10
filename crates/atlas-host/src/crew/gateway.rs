@@ -97,7 +97,10 @@ impl Gateways {
                 && let Err(e) = self.ensure(&iso.user, gateway)
             {
                 // i18n-ignore: log
-                eprintln!("atlas crew: cannot listen for {} on {gateway}: {e}", iso.user);
+                eprintln!(
+                    "atlas crew: cannot listen for {} on {gateway}: {e}",
+                    iso.user
+                );
             }
         }
     }
@@ -124,8 +127,14 @@ mod tests {
         let port = l.local_addr().unwrap().port();
         let accept = tokio::spawn(async move { l.accept().await.map(|_| ()) });
         // Not on the usual loopback address.
-        assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err());
-        tokio::net::TcpStream::connect(("127.77.0.1", port)).await.unwrap();
+        assert!(
+            tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .is_err()
+        );
+        tokio::net::TcpStream::connect(("127.77.0.1", port))
+            .await
+            .unwrap();
         accept.await.unwrap().unwrap();
     }
 

@@ -64,7 +64,9 @@ pub fn run() -> i32 {
     };
     let Some(real) = find_real(&name, &path, &me) else {
         // i18n-ignore: stderr of the docker shim, read in the agent's log
-        eprintln!("{name}: the docker CLI is not installed on this server (`atlas crew install --containers` checks it)");
+        eprintln!(
+            "{name}: the docker CLI is not installed on this server (`atlas crew install --containers` checks it)"
+        );
         return 127;
     };
     // tree-access: becomes the real docker as the crewmate; never run by hostd
@@ -92,7 +94,12 @@ fn tell_the_owner(args: &[String]) {
     // The first words only: what it ran, not what it passed (a compose file's path, an image).
     let what: Vec<&str> = args.iter().take(2).map(String::as_str).collect();
     let body = serde_json::json!({"pane_key": ep.pane_key, "command": what.join(" ")});
-    let _ = ask_route(&ep, "containers_needed", &body.to_string(), Duration::from_secs(5));
+    let _ = ask_route(
+        &ep,
+        "containers_needed",
+        &body.to_string(),
+        Duration::from_secs(5),
+    );
 }
 
 #[cfg(test)]
@@ -102,7 +109,11 @@ mod tests {
 
     #[test]
     fn it_is_recognised_by_the_name_it_was_started_under() {
-        for yes in ["docker", "/usr/local/lib/atlas-crew/engines/docker", "docker-compose"] {
+        for yes in [
+            "docker",
+            "/usr/local/lib/atlas-crew/engines/docker",
+            "docker-compose",
+        ] {
             assert!(invoked_as(Some(OsStr::new(yes))), "{yes}");
         }
         for no in ["atlas", "dockerd", "gh", "docker-credential-x"] {

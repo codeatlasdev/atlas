@@ -55,7 +55,13 @@ pub(crate) async fn ensure(hub: &Hub, id: &str) -> Result<(), String> {
     {
         let client = crate::crew::spawn::client::Client::at(&setup.socket);
         let user = iso.user.clone();
-        let started = hub.crew.containers.up.lock().insert(id.to_string(), Instant::now()).is_none();
+        let started = hub
+            .crew
+            .containers
+            .up
+            .lock()
+            .insert(id.to_string(), Instant::now())
+            .is_none();
         tokio::task::spawn_blocking(move || client.containers_up(&user))
             .await
             .map_err(|e| e.to_string())?
@@ -64,7 +70,9 @@ pub(crate) async fn ensure(hub: &Hub, id: &str) -> Result<(), String> {
                 format!("the container daemon of this crewmate could not start: {e}")
             })?;
         if started {
-            hub.crew.audit.record(Some(id), "containers_started", json!({}));
+            hub.crew
+                .audit
+                .record(Some(id), "containers_started", json!({}));
         }
         Ok(())
     }
@@ -88,9 +96,12 @@ pub(crate) fn needed(hub: &Hub, id: &str, body: &serde_json::Value) {
         .filter(|c| !c.is_control())
         .take(40)
         .collect();
-    hub.crew.audit.record(Some(id), "containers_needed", json!({ "command": command }));
+    hub.crew
+        .audit
+        .record(Some(id), "containers_needed", json!({ "command": command }));
     hub.broadcast(
-        json!({"ev": "containers_needed", "crewmate_id": id, "crewmate": crewmate.name}).to_string(),
+        json!({"ev": "containers_needed", "crewmate_id": id, "crewmate": crewmate.name})
+            .to_string(),
     );
     crate::crew::notify::notify(
         hub,
@@ -120,7 +131,9 @@ pub(crate) async fn stop(hub: &Hub, id: &str, why: &str) {
         let _ = tokio::task::spawn_blocking(move || client.containers_down(&user)).await;
     }
     if was_up {
-        hub.crew.audit.record(Some(id), "containers_stopped", json!({"why": why}));
+        hub.crew
+            .audit
+            .record(Some(id), "containers_stopped", json!({"why": why}));
     }
 }
 

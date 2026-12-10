@@ -278,7 +278,12 @@ impl AtlasCommand for HostdArgs {
             let found: Vec<&Value> = all
                 .into_iter()
                 .flatten()
-                .filter(|m| m["id"] == args[0] || m["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&args[0])))
+                .filter(|m| {
+                    m["id"] == args[0]
+                        || m["name"]
+                            .as_str()
+                            .is_some_and(|n| n.eq_ignore_ascii_case(&args[0]))
+                })
                 .collect();
             let [one] = found.as_slice() else {
                 // i18n-ignore: hidden machine interface, read by `atlas crew containers`

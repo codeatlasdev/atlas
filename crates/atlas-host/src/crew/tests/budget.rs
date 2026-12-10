@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::attachments::{daemon_with_telegram, fake_telegram, wait_for};
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, use_agent_bin,
+    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, stop_daemon, use_agent_bin,
     wait_task_state,
 };
 use crate::HostClient;
@@ -1066,13 +1066,6 @@ async fn the_budget_section_is_checked_scoped_kept_with_the_rules_and_audited() 
 
 // ── rebuilt from the files ───────────────────────────────────────────────────────────────────────────────────
 
-/// Stop `client`'s daemon and wait until its socket is gone, so the next `daemon` binds a new one.
-async fn stop(client: HostClient) {
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
-}
-
 // The counters are not kept in memory only: a restarted hostd finds today's tokens in `usage.jsonl` and today's tasks
 // in the task log, and a raise (a file of its own) is still there.
 #[tokio::test(flavor = "multi_thread")]
@@ -1101,7 +1094,7 @@ async fn a_restart_rebuilds_the_days_counters_from_the_usage_and_task_files() {
         )
         .await
         .unwrap();
-    stop(client).await;
+    stop_daemon(client, &dir).await;
 
     // What the dead daemon left: 110 tokens of today, and two tasks that started today.
     let store = CrewStore::new(&dir);

@@ -40,7 +40,7 @@ pub(crate) fn launch_argv(
     argv
 }
 
-/// The outcome of a run that never started its agent because the daemon was stopping: not an end of the task, which stays
+/// The outcome of a run that never started its agent, or whose agent the stop ended, because the daemon was stopping: not an end of the task, which stays
 /// as it was stored (`running`) and is resumed by the next daemon (`runner::recover`).
 const SHUTTING_DOWN: &str = "hostd is stopping";
 
@@ -344,6 +344,12 @@ async fn run_pty_inner(
 
     // Clean up session.
     hub.sessions.lock().remove(&pty_id);
+
+    // An agent that died while the daemon was stopping was ended by the stop (`kill_all`, which sets `closing` before it
+    // signals anything): that is not the end of its task. Written `failed`, the task would not be resumed.
+    if outcome.is_err() && hub.is_closing() {
+        return (Err(SHUTTING_DOWN.into()), vec![]);
+    }
 
     (outcome, steps)
 }

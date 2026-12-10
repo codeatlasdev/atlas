@@ -219,6 +219,9 @@ impl CrewHub {
 
     pub(crate) fn start(self: &Arc<Self>, hub: std::sync::Weak<Hub>) {
         let _ = self.hub_ref.set(hub.clone());
+        // Before anything that can start a task (telegram, the schedule): a crewmate left with containers on by the build that
+        // offered them has them off, with a line, so none of its tasks fails on it.
+        super::containers::clear_unavailable(&self.store, &self.audit);
         #[cfg(all(test, unix))]
         TEST_HUBS.lock().push((self.dir.clone(), hub.clone()));
         // Uploads abandoned before this start (an app killed mid-send) are thrown away now, not at the next
@@ -230,8 +233,6 @@ impl CrewHub {
         // The routines of a crewmate saved before triggers took over are schedule triggers from here on: the one
         // scheduler (`triggers::start`) is the only ticker.
         triggers::migrate_routines(&self.store, &self.audit);
-        // A crewmate left with containers on by the build that offered them: off, with a line, so its tasks do not fail on it.
-        super::containers::clear_unavailable(&self.store, &self.audit);
         triggers::start(hub.clone());
         // A wait the last process left open is over: close its record, remember the call (`approval_records`).
         self.approvals

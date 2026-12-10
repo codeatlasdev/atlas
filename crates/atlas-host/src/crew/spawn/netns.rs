@@ -206,15 +206,15 @@ impl NetState {
         Ok(state)
     }
 
-    /// Hold the file's lock (`<path>.lock`, `flock`) until the guard is dropped. Whoever reads the state, changes it and writes it
+    /// Hold the file's lock (`netns.lock` beside it, `flock`) until the guard is dropped. Whoever reads the state, changes it and writes it
     /// back (the provisioning service for every crewmate, `crew install`'s `--net-setup`) takes it first, so two of them never
     /// write back an older address or range counter over the other's.
     pub fn lock(path: &Path) -> io::Result<NetLock> {
         use std::os::fd::AsRawFd;
-        let mut lock = path.as_os_str().to_owned();
-        lock.push(".lock");
-        // Root's alone: a crewmate that could open this file could hold the lock and freeze the provisioning service. An older
-        // 0644 one is tightened too.
+        // A name of its own (the first build with a lock used `netns.json.lock`, created 0644): a crewmate that opened that one keeps a
+        // descriptor of it across an update, and has nothing to do with this inode.
+        let lock = path.with_extension("lock");
+        // Root's alone: a crewmate that could open this file could hold the lock and freeze the provisioning service.
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         let file = std::fs::OpenOptions::new()
             .create(true)
@@ -222,7 +222,8 @@ impl NetState {
             .write(true)
             .mode(0o600)
             .open(&lock)?;
-        std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o600))?;
+        // On the descriptor, not the path: nothing can be swapped in between.
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
         // SAFETY: flock on a descriptor this function owns.
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
             return Err(io::Error::last_os_error());
@@ -1388,7 +1389,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("netns.json");
-        let lock = dir.path().join("netns.json.lock");
+        let lock = dir.path().join("netns.lock");
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         drop(NetState::lock(&path).unwrap());
         assert_eq!(mode(&lock), 0o600);

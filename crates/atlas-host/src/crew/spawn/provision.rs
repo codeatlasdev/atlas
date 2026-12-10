@@ -843,23 +843,42 @@ impl System {
     /// Remove from `/etc/subuid` and `/etc/subgid` every range of a crewmate user that lies outside the block this service hands out
     /// ([`netns::SUBID_BASE`] to 2^31): the slot-based ranges (from 600 000 up) of the build that offered containers. Those
     /// overlap what a person's account can be given, and no code of this build owns them. A person's lines and ranges inside the
-    /// block are never touched. `usermod`'s failure is returned.
+    /// block are never touched.
+    ///
+    /// A line of a user that no longer exists cannot be given to `usermod`: it is cut out of the file, which is rewritten whole (a
+    /// temporary file of the same owner and mode, renamed over it). A failure for one line does not stop the others; the failures
+    /// come back as one error, so they are logged once.
     pub fn purge_legacy_subids(&self) -> io::Result<()> {
+        if !self.subids_enabled {
+            return Ok(());
+        }
+        let users = self.users().unwrap_or_default();
+        let mut failed = vec![];
         for (file, del) in [
             (&self.subuid, "--del-subuids"),
             (&self.subgid, "--del-subgids"),
         ] {
             let text = std::fs::read_to_string(file).unwrap_or_default();
-            for (user, start, count) in netns::legacy_subid_lines(&text) {
-                if !self.subids_enabled {
-                    continue;
-                }
+            let (gone, present): (Vec<_>, Vec<_>) = netns::legacy_subid_lines(&text)
+                .into_iter()
+                .partition(|(user, _, _)| !users.iter().any(|u| u == user));
+            for (user, start, count) in present {
                 let range = format!("{start}-{}", start.saturating_add(count).saturating_sub(1));
-                self.run(&["usermod", del, &range, &user])
-                    .map_err(|e| io::Error::other(format!("usermod {del} {range} {user}: {e}")))?;
+                if let Err(e) = self.run(&["usermod", del, &range, &user]) {
+                    failed.push(format!("usermod {del} {range} {user}: {e}"));
+                }
+            }
+            if !gone.is_empty()
+                && let Err(e) = rewrite_without(file, &text, &gone)
+            {
+                failed.push(format!("{}: {e}", file.display()));
             }
         }
-        Ok(())
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(io::Error::other(failed.join("; ")))
+        }
     }
 
     /// The machine's resolvers split for a namespace: what a crewmate's `resolv.conf` names on loopback, and where those
@@ -1148,6 +1167,8 @@ impl Service {
         let system = System::new(cfg.clone());
         // A state file from the build that offered containers loses that switch (#1003).
         let _ = netns::drop_legacy_containers(&system.net_state);
+        // (the lock file of the first build that had one, created world-readable)
+        let _ = std::fs::remove_file(system.net_state.with_extension("json.lock"));
         // ... and the subuid ranges it wrote into /etc/subuid and /etc/subgid.
         if let Err(e) = system.purge_legacy_subids() {
             // i18n-ignore: log
@@ -1373,6 +1394,34 @@ impl ProvClient {
             ))),
         }
     }
+}
+
+/// `file` (whose text is `text`) without the lines `name:start:count` of `gone`: written whole to a temporary file beside it with
+/// the same owner and mode, then renamed over it.
+fn rewrite_without(file: &Path, text: &str, gone: &[(String, u32, u32)]) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let meta = std::fs::metadata(file)?;
+    let kept: String = text
+        .split_inclusive('\n')
+        .filter(|l| {
+            !gone
+                .iter()
+                .any(|(n, s, c)| l.trim_end() == format!("{n}:{s}:{c}"))
+        })
+        .collect();
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(".atlas-new");
+    let tmp = PathBuf::from(tmp);
+    let result = (|| {
+        std::fs::write(&tmp, kept.as_bytes())?;
+        std::os::unix::fs::chown(&tmp, Some(meta.uid()), Some(meta.gid()))?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(meta.mode() & 0o7777))?;
+        std::fs::rename(&tmp, file)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 /// Tries of a `useradd`/`userdel` whose lock on `/etc/passwd` or `/etc/group` is busy (~3 s in all).
@@ -2632,41 +2681,73 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
     }
 
     // The slot-based subuid ranges the build that offered containers wrote (from 600000) are taken back at start: they overlap
-    // what a person's account is given. Only crewmate users' lines outside this service's block go; nobody else's.
+    // what a person's account is given. Only crewmate users' lines outside this service's block go; nobody else's. One failing
+    // `usermod` does not stop the rest, and a line of a user that is gone is cut out of the file itself.
     #[test]
-    fn legacy_subuid_ranges_of_crewmates_are_removed_and_nothing_else() {
+    fn legacy_subuid_ranges_of_crewmates_are_removed_past_a_failure_and_a_missing_user_and_nothing_else()
+     {
+        use std::os::unix::fs::PermissionsExt;
         let mut sb = sandbox(&[A, B]);
         sb.system.subids_enabled = true;
         let bin = sb.system.sbin[0].clone();
         let log = std::path::Path::new(&bin).join("usermod.log");
         let um = std::path::Path::new(&bin).join("usermod");
+        // `usermod` fails for A, as it does for a user it cannot find, and works for B.
         std::fs::write(
             &um,
-            format!("#!/bin/sh\necho \"$*\" >> {}\n", log.display()),
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {}\ncase \"$*\" in *{A}) echo 'no such user' >&2; exit 1;; esac\n",
+                log.display()
+            ),
         )
         .unwrap();
         std::fs::set_permissions(&um, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let gone = "atlas-cm-dddddddddddd";
         let inside = netns::SUBID_BASE;
         std::fs::write(
             &sb.system.subuid,
-            format!("alice:100000:65536\n{A}:600000:65536\n{B}:{inside}:65536\n"),
+            format!(
+                "alice:100000:65536\n{A}:600000:65536\n{gone}:665536:65536\n{B}:731072:65536\ncarol:{inside}:65536\n"
+            ),
         )
         .unwrap();
+        std::fs::set_permissions(&sb.system.subuid, std::fs::Permissions::from_mode(0o644))
+            .unwrap();
         std::fs::write(
             &sb.system.subgid,
-            format!("{A}:600000:65536\nbob:165536:65536\n"),
+            format!("{gone}:665536:65536\nbob:165536:65536\n"),
         )
         .unwrap();
-        sb.system.purge_legacy_subids().unwrap();
+        let e = sb.system.purge_legacy_subids().unwrap_err().to_string();
+        // A's failure is reported (once, with the others of this run), and B's line was still handled.
+        assert_eq!(e.matches(A).count(), 1, "{e}");
         let said = std::fs::read_to_string(&log).unwrap();
-        let lines: Vec<&str> = said.lines().collect();
-        assert_eq!(
-            lines,
-            [
-                format!("--del-subuids 600000-665535 {A}"),
-                format!("--del-subgids 600000-665535 {A}"),
-            ],
+        assert!(
+            said.contains(&format!("--del-subuids 731072-796607 {B}")),
             "{said}"
         );
+        assert!(
+            !said.contains(gone),
+            "usermod was asked about a user that is gone: {said}"
+        );
+        let uid_text = std::fs::read_to_string(&sb.system.subuid).unwrap();
+        assert!(!uid_text.contains(gone), "{uid_text}");
+        for kept in [
+            "alice:100000:65536",
+            &format!("{A}:600000:65536"),
+            &format!("carol:{inside}:65536"),
+        ] {
+            assert!(uid_text.contains(kept), "{kept} in {uid_text}");
+        }
+        assert_eq!(
+            std::fs::metadata(&sb.system.subuid)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o644
+        );
+        let gid_text = std::fs::read_to_string(&sb.system.subgid).unwrap();
+        assert_eq!(gid_text, "bob:165536:65536\n");
     }
 }

@@ -671,9 +671,9 @@ class CrewStore {
 	// ─── audit chain (R14) ─────────────────────────────────────────────────────
 
 	/**
-	 * The owner-side pins of the audit: on every sync, ask for the head of the crew-wide log and of the selected
-	 * crewmate's, give back the heads this computer remembers, and keep what the server says (`applyHead`). A log the
-	 * server no longer holds a pinned line of is a loud chip and one notification: the history was cut or rewritten.
+	 * The owner-side pins of the audit: on every sync, ask for the head of every log, give back the heads this computer
+	 * remembers, check the lines the server returns for each (`judgePins`) and keep the heads. A log the server no
+	 * longer proves a pinned line of is a loud chip and one notification: the history was cut or rewritten.
 	 */
 	async checkAuditChain(key: string, force = false): Promise<void> {
 		if (!this.servers.find((h) => h.key === key)?.auditChainCap) return;
@@ -682,17 +682,12 @@ class CrewStore {
 		const at = Date.now();
 		if (!force && at - (this.#chainChecked.get(key) ?? 0) < 60_000) return;
 		this.#chainChecked.set(key, at);
-		const logs = ["crew"];
-		if (this.selected?.hostKey === key) logs.push(`crewmate:${this.selected.crewmateId}`);
 		// The pin logic is loaded on first use: the startup bundle does not carry it.
 		const { syncAuditChain } = await import("#lib/crew/settings/auditChain.ts");
-		const changes = await syncAuditChain(key, logs, (cmd, args) =>
-			hostCall(cmd, { ...hostArgs(key), ...args }),
-		);
+		const changes = await syncAuditChain(key, (cmd, args) => hostCall(cmd, { ...hostArgs(key), ...args }));
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (!changes || idx < 0) return;
-		const kept = (this.servers[idx].auditChanges ?? []).filter((c) => !logs.includes(c.log));
-		this.servers[idx] = { ...this.servers[idx], auditChanges: [...kept, ...changes] };
+		this.servers[idx] = { ...this.servers[idx], auditChanges: changes };
 	}
 
 	/**

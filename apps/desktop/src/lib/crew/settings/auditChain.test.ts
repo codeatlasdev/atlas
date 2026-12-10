@@ -2,6 +2,7 @@
 // Contract (R14, #711): the Audit section and the store read the real `crew_audit_verify` and `crew_audit_head` replies.
 // The fixture is written by the Rust serializer (UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::audit_chain),
 // never by hand.
+import { createHash } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 import fixture from "../../../../../../testdata/crew/crew_audit_chain.json" with { type: "json" };
 import proofFixture from "../../../../../../testdata/crew/crew_audit_proof.json" with { type: "json" };
@@ -9,6 +10,7 @@ import {
 	acceptHistory,
 	applyHead,
 	checkProof,
+	deletedIn,
 	judgePins,
 	keyState,
 	hasAuditChainCap,
@@ -46,44 +48,126 @@ describe("the real replies", () => {
 describe("the proof is checked on this computer", () => {
 	const { pin, lines, head } = proofFixture;
 	const proof = { lines, truncated: false };
+	const status = async (p, pr, h) => (await checkProof(p, pr, h)).status;
 
 	test("the real lines from the pin to the head prove it", async () => {
-		expect(await checkProof(pin, proof, head)).toBe("ok");
-		expect(await checkProof(pin, { lines: [], truncated: false }, pin)).toBe("ok");
+		expect(await status(pin, proof, head)).toBe("ok");
+		expect(await status(pin, { lines: [], truncated: false }, pin)).toBe("ok");
+		// The log grew while the proof was read: lines after the head are not looked at.
+		expect(await status(pin, { lines: [...lines, lines[lines.length - 1]], truncated: false }, head)).toBe(
+			"ok",
+		);
 	});
 
 	test("an edited, dropped or re-chained line is a change, whatever the server says", async () => {
 		const edited = [lines[0], lines[1].replace('"seq"', '"x":1,"seq"'), ...lines.slice(2)];
-		expect(await checkProof(pin, { lines: edited, truncated: false }, head)).toBe("changed");
-		expect(await checkProof(pin, { lines: [lines[0], lines[2]], truncated: false }, head)).toBe("changed");
-		expect(await checkProof({ ...pin, hash: "0".repeat(64) }, proof, head)).toBe("changed");
-		expect(await checkProof(pin, proof, { ...head, hash: "0".repeat(64) })).toBe("changed");
-		expect(await checkProof(pin, { lines: [], truncated: false }, head)).toBe("changed");
+		expect(await status(pin, { lines: edited, truncated: false }, head)).toBe("changed");
+		expect(await status(pin, { lines: [lines[0], lines[2]], truncated: false }, head)).toBe("changed");
+		expect(await status({ ...pin, hash: "0".repeat(64) }, proof, head)).toBe("changed");
+		expect(await status(pin, proof, { ...head, hash: "0".repeat(64) })).toBe("changed");
+		expect(await status(pin, { lines: [], truncated: false }, head)).toBe("changed");
 	});
 
-	test("more lines than a proof carries is not ok", async () => {
-		expect(await checkProof(pin, { lines: [], truncated: true }, head)).toBe("too_long");
+	// L-a: the link cannot be taken off a line that follows a chained one.
+	test("a line without prev_hash after a chained pin is a change", async () => {
+		const stripped = lines.map((l, i) => {
+			if (i !== 1) return l;
+			const v = JSON.parse(l);
+			delete v.prev_hash;
+			return JSON.stringify(v);
+		});
+		expect(await status(pin, { lines: stripped, truncated: false }, head)).toBe("changed");
 	});
 
-	test("judgePins replaces an ok that has no proof, keeps no_log and aged_out", async () => {
-		const pins = [{ ...pin, seen: NOW }];
-		const heads = [{ log: pin.log, seq: head.seq, hash: head.hash }];
-		const ask = (status, p) =>
-			judgePins({ heads, pins: [{ log: pin.log, seq: pin.seq, status, proof: p }] }, pins);
-		expect((await ask("ok", proof)).pins[0].status).toBe("ok");
-		expect((await ask("ok", null)).pins[0].status).toBe("changed");
-		expect((await ask("ok", { lines: lines.slice(0, 2), truncated: false })).pins[0].status).toBe("changed");
-		expect((await ask("ok", { lines: [], truncated: true })).pins[0].status).toBe("too_long");
-		expect((await ask("aged_out", null)).pins[0].status).toBe("aged_out");
-		expect((await ask("no_log", null)).pins[0].status).toBe("no_log");
-		const cut = await judgePins(
-			{
-				heads: [{ log: pin.log, seq: pin.seq - 1, hash: "a".repeat(64) }],
-				pins: [{ log: pin.log, seq: pin.seq, status: "ok" }],
-			},
-			pins,
-		);
+	// N3: a page that stops short is asked to go on, from its last line; one that gets nowhere is too long.
+	test("a good page that stops short of the head is more, a page that gets nowhere is too_long", async () => {
+		const step = await checkProof(pin, { lines: lines.slice(0, 2), truncated: true }, head);
+		expect(step.more.seq).toBe(pin.seq + 1);
+		expect(await status(pin, { lines: lines.slice(0, 1), truncated: true }, head)).toBe("too_long");
+		expect(await status(pin, { lines: [], truncated: true }, head)).toBe("too_long");
+	});
+
+	const asked = (pins, reply, more = async () => ({ heads: [], pins: [] })) => judgePins(reply, pins, more);
+	const held = [{ ...pin, seen: NOW }];
+	const heads = [{ log: pin.log, seq: head.seq, hash: head.hash }];
+	const one = (st, p) => ({ heads, pins: [{ log: pin.log, seq: pin.seq, status: st, proof: p }] });
+
+	test("judgePins replaces an ok that has no proof, keeps aged_out and reads pages", async () => {
+		expect((await asked(held, one("ok", proof))).pins[0].status).toBe("ok");
+		expect((await asked(held, one("ok", null))).pins[0].status).toBe("changed");
+		expect(
+			(await asked(held, one("ok", { lines: lines.slice(0, 2), truncated: false }))).pins[0].status,
+		).toBe("changed");
+		expect((await asked(held, one("ok", { lines: [], truncated: true }))).pins[0].status).toBe("too_long");
+		expect((await asked(held, one("aged_out", null))).pins[0].status).toBe("aged_out");
+		const cut = await asked(held, {
+			heads: [{ log: pin.log, seq: pin.seq - 1, hash: "a".repeat(64) }],
+			pins: [{ log: pin.log, seq: pin.seq, status: "ok" }],
+		});
 		expect(cut.pins[0].status).toBe("shorter");
+		// A page at a time: the next page is asked for with the last line of the one before.
+		const pages = [];
+		const paged = await asked(
+			held,
+			one("ok", { lines: lines.slice(0, 2), truncated: true }),
+			async (next) => {
+				pages.push(next.seq);
+				return {
+					heads: [],
+					pins: [
+						{
+							log: next.log,
+							seq: next.seq,
+							status: "ok",
+							proof: { lines: lines.slice(1), truncated: false },
+						},
+					],
+				};
+			},
+		);
+		expect(paged.pins[0].status).toBe("ok");
+		expect(pages).toEqual([pin.seq + 1]);
+	});
+
+	// N1: a server that wants a pin to vanish only has to leave it out, or answer no_log.
+	test("a pin the server left out, or gave no head for, is a change; no_log needs the crew log's deletion line", async () => {
+		expect((await asked(held, { heads, pins: [] })).pins[0].status).toBe("changed");
+		expect(
+			(await asked(held, { heads: [], pins: [{ log: pin.log, seq: pin.seq, status: "ok", proof }] })).pins[0]
+				.status,
+		).toBe("changed");
+		const gone = { log: "crewmate:c9", seq: 4, hash: "e".repeat(64), seen: NOW };
+		const noLog = { log: gone.log, seq: gone.seq, status: "no_log" };
+		// Nothing says it was deleted: a log that went missing.
+		expect(
+			(
+				await asked([...held, gone], {
+					heads,
+					pins: [{ log: pin.log, seq: pin.seq, status: "ok", proof }, noLog],
+				})
+			).pins[1].status,
+		).toBe("changed");
+		// The crew log, checked, says it was.
+		const deletedLine = JSON.stringify({ kind: "crewmate_deleted", id: "c9", seq: head.seq + 1 });
+		// The checked proof of the crew log ends with the deletion line: the pin of that crewmate may go.
+		const last = lines[lines.length - 1];
+		const del = JSON.stringify({
+			kind: "crewmate_deleted",
+			id: "c9",
+			seq: head.seq + 1,
+			prev_hash: createHash("sha256").update(last).digest("hex"),
+		});
+		const crewHead = { log: "crew", seq: head.seq + 1, hash: createHash("sha256").update(del).digest("hex") };
+		const proven = await asked([...held, gone], {
+			heads: [crewHead],
+			pins: [
+				{ log: "crew", seq: pin.seq, status: "ok", proof: { lines: [...lines, del], truncated: false } },
+				noLog,
+			],
+		});
+		expect(proven.pins.map((p) => p.status)).toEqual(["ok", "no_log"]);
+		expect(deletedIn([deletedLine], "c9")).toBe(true);
+		expect(deletedIn([deletedLine], "c8")).toBe(false);
 	});
 
 	// M1 on the client: a log re-chained from just past the pin is reported, not re-pinned in silence.
@@ -121,12 +205,15 @@ describe("owner-side pins", () => {
 		expect(r.pins.every((p) => p.seen === NOW && p.hash.length === 64)).toBe(true);
 	});
 
-	test("the arguments carry only the pins of the logs asked about", () => {
+	// L6: every log is pinned on every sync, in batches of what the server answers.
+	test("the arguments ask for every head with the first batch of pins", () => {
 		const { pins } = applyHead({ heads, pins: [] }, [], NOW);
-		const args = headArgs(["crew"], pins);
-		expect(args.logs).toEqual(["crew"]);
-		expect(args.pins.every((p) => p.log === "crew")).toBe(true);
-		expect(Object.keys(args.pins[0]).sort()).toEqual(["hash", "log", "seq"]);
+		const first = headArgs(pins, true);
+		expect(first.all).toBe(true);
+		expect(Object.keys(first.pins[0]).sort()).toEqual(["hash", "log", "seq"]);
+		const next = headArgs(pins, false);
+		expect(next.all).toBeUndefined();
+		expect(next.logs.sort()).toEqual(pins.map((p) => p.log).sort());
 	});
 
 	test("a pin the server holds moves to the new head", () => {

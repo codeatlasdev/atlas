@@ -174,18 +174,35 @@ final auditChainProvider = FutureProvider.autoDispose
       final prefs = _prefs();
       final key = _pinsKey(scope.device);
       final held = decodePins(await prefs?.getString(key));
-      final logs = [
-        'crew',
-        if (scope.crewmateId != null) 'crewmate:${scope.crewmateId}',
-      ];
-      final reply = await callCrew(
-        ref,
-        scope.device,
-        'crew_audit_head',
-        headArgs(logs, held),
-      );
+      // Every log is pinned on every read; the pins go in batches of what hostd answers.
+      final heads = <Map<dynamic, dynamic>>[];
+      final answered = <dynamic>[];
+      for (var i = 0; i == 0 || i < held.length; i += pinBatch) {
+        final batch = held.skip(i).take(pinBatch).toList();
+        final r = await callCrew(
+          ref,
+          scope.device,
+          'crew_audit_head',
+          headArgs(batch, first: i == 0),
+        );
+        for (final h in (r['heads'] as List? ?? const []).whereType<Map>()) {
+          if (!heads.any((x) => x['log'] == h['log'])) heads.add(h);
+        }
+        answered.addAll(r['pins'] as List? ?? const []);
+      }
+      final reply = {'heads': heads, 'pins': answered};
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      final r = applyHead(judgePins(reply, held), held, now);
+      final judged = await judgePins(
+        reply,
+        held,
+        (next) => callCrew(ref, scope.device, 'crew_audit_head', {
+          'logs': [next.log],
+          'pins': [
+            {'log': next.log, 'seq': next.seq, 'hash': next.hash},
+          ],
+        }),
+      );
+      final r = applyHead(judged, held, now);
       await prefs?.setString(key, encodePins(r.pins));
       // The signing key is pinned too: another key is a change of its own.
       final keyId = headKeyId(reply);
@@ -205,6 +222,7 @@ final auditChainProvider = FutureProvider.autoDispose
           seq: 0,
           hash: '',
           status: 'key_changed',
+          keyId: keyId,
           since: now,
           fresh: fresh,
         ),
@@ -235,16 +253,19 @@ Future<void> acceptAuditHistory(
   List<ChainChange> changes,
 ) async {
   for (final c in changes) {
-    if (c.status == 'key_changed' || c.headSeq == null || c.headHash == null) {
-      continue;
-    }
+    final isKey = c.status == 'key_changed';
+    if (!isKey && (c.headSeq == null || c.headHash == null)) continue;
     final mux = await requireMuxOf(ref, scope.device);
     final resp = await mux.call('crew_audit_accept', {
-      'log': c.log,
-      'seq': c.seq,
-      'hash': c.hash,
-      'new_seq': c.headSeq,
-      'new_hash': c.headHash,
+      if (isKey)
+        'key_id': c.keyId
+      else ...{
+        'log': c.log,
+        'seq': c.seq,
+        'hash': c.hash,
+        'new_seq': c.headSeq,
+        'new_hash': c.headHash,
+      },
     });
     if (resp['ok'] != true) {
       throw StateError(resp['error'] as String? ?? 'the server refused');

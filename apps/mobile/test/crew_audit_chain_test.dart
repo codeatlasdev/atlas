@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart';
@@ -40,31 +41,28 @@ void main() {
     expect(r.pins.map((p) => p.log).toSet(), {for (final h in heads) h['log']});
   });
 
-  test(
-    'a pin the server holds moves on; arguments carry only the logs asked',
-    () {
-      final first = applyHead(_answer(heads, const []), const [], now).pins;
-      final args = headArgs(['crew'], first);
-      expect(args['logs'], ['crew']);
-      expect(
-        (args['pins'] as List).every((p) => (p as Map)['log'] == 'crew'),
-        isTrue,
-      );
-      final grown = [
-        for (final h in heads)
-          {...h, 'seq': (h['seq'] as int) + 2, 'hash': 'f' * 64},
-      ];
-      final ok = [
-        for (final p in first) {'log': p.log, 'seq': p.seq, 'status': 'ok'},
-      ];
-      final r = applyHead(_answer(grown, ok), first, now + 60);
-      expect(r.changes, isEmpty);
-      expect(
-        r.pins.firstWhere((p) => p.log == grown.first['log']).seq,
-        grown.first['seq'],
-      );
-    },
-  );
+  test('a pin the server holds moves on; every head is asked for', () {
+    final first = applyHead(_answer(heads, const []), const [], now).pins;
+    // L6: every log is pinned on every read, in batches of what the server answers.
+    final args = headArgs(first, first: true);
+    expect(args['all'], isTrue);
+    expect((args['pins'] as List), hasLength(first.length));
+    expect(headArgs(first, first: false)['all'], isNull);
+    expect(headArgs(first, first: false)['logs'], isNotEmpty);
+    final grown = [
+      for (final h in heads)
+        {...h, 'seq': (h['seq'] as int) + 2, 'hash': 'f' * 64},
+    ];
+    final ok = [
+      for (final p in first) {'log': p.log, 'seq': p.seq, 'status': 'ok'},
+    ];
+    final r = applyHead(_answer(grown, ok), first, now + 60);
+    expect(r.changes, isEmpty);
+    expect(
+      r.pins.firstWhere((p) => p.log == grown.first['log']).seq,
+      grown.first['seq'],
+    );
+  });
 
   // A log the server re-chained or cut is reported against the stored pin, notifies once and the warning stays.
   test('a changed or cut log is reported, fresh once, and keeps its pin until accepted', () {
@@ -130,10 +128,12 @@ void main() {
       truncated: truncated,
       headSeq: head['seq'] as int,
       headHash: headHash ?? head['hash'] as String,
-    );
+    ).status!;
 
     test('the real lines from the pin to the head prove it', () {
       expect(check(), 'ok');
+      // The log grew while the proof was read: lines after the head are not looked at.
+      expect(check(use: [...lines, lines.last]), 'ok');
     });
 
     test('an edited, dropped or re-chained line is a change', () {
@@ -153,51 +153,195 @@ void main() {
       expect(check(use: const []), 'changed');
     });
 
-    test('more lines than a proof carries is not ok', () {
+    // L-a: the link cannot be taken off a line that follows a chained one.
+    test('a line without prev_hash after a chained pin is a change', () {
+      final stripped = [
+        for (final (i, l) in lines.indexed)
+          if (i == 1)
+            jsonEncode(
+              (jsonDecode(l) as Map<String, dynamic>)..remove('prev_hash'),
+            )
+          else
+            l,
+      ];
+      expect(check(use: stripped), 'changed');
+    });
+
+    // N3: a page that stops short is asked to go on from its last line; one that gets nowhere is too long.
+    test('a good page that stops short of the head is more, one that gets nowhere is too_long', () {
+      final step = checkProof(
+        seq: pin['seq'] as int,
+        hash: pin['hash'] as String,
+        lines: lines.take(2).toList(),
+        truncated: true,
+        headSeq: head['seq'] as int,
+        headHash: head['hash'] as String,
+      );
+      expect(step.next?.seq, (pin['seq'] as int) + 1);
+      expect(check(use: lines.take(1).toList(), truncated: true), 'too_long');
       expect(check(use: const [], truncated: true), 'too_long');
     });
 
-    test(
-      'judgePins replaces an ok that has no proof, keeps no_log and aged_out',
-      () {
-        final held = [
-          AuditPin(
-            log: pin['log'] as String,
-            seq: pin['seq'] as int,
-            hash: pin['hash'] as String,
-            seen: now,
-          ),
-        ];
-        final heads = [
-          {'log': pin['log'], 'seq': head['seq'], 'hash': head['hash']},
-        ];
-        String ask(String status, Object? p) =>
-            ((judgePins({
-                              'heads': heads,
-                              'pins': [
-                                {
-                                  'log': pin['log'],
-                                  'seq': pin['seq'],
-                                  'status': status,
-                                  'proof': p,
-                                },
-                              ],
-                            }, held)['pins']
-                            as List)
-                        .first
-                    as Map)['status']
-                as String;
-        expect(ask('ok', {'lines': lines, 'truncated': false}), 'ok');
-        expect(ask('ok', null), 'changed');
-        expect(
-          ask('ok', {'lines': lines.take(2).toList(), 'truncated': false}),
-          'changed',
-        );
-        expect(ask('ok', {'lines': <String>[], 'truncated': true}), 'too_long');
-        expect(ask('aged_out', null), 'aged_out');
-        expect(ask('no_log', null), 'no_log');
-      },
-    );
+    final held = [
+      AuditPin(
+        log: pin['log'] as String,
+        seq: pin['seq'] as int,
+        hash: pin['hash'] as String,
+        seen: now,
+      ),
+    ];
+    final heads1 = {
+      'log': pin['log'],
+      'seq': head['seq'],
+      'hash': head['hash'],
+    };
+    Map<String, dynamic> one(String status, Object? p) => {
+      'heads': [heads1],
+      'pins': [
+        {'log': pin['log'], 'seq': pin['seq'], 'status': status, 'proof': p},
+      ],
+    };
+    Future<List> judged(
+      List<AuditPin> pins,
+      Map<String, dynamic> reply, [
+      Future<Map<String, dynamic>> Function(AuditPin)? more,
+    ]) async =>
+        (await judgePins(
+              reply,
+              pins,
+              more ?? (_) async => {'pins': []},
+            ))['pins']
+            as List;
+    Future<String> ask(
+      List<AuditPin> pins,
+      Map<String, dynamic> reply, [
+      Future<Map<String, dynamic>> Function(AuditPin)? more,
+    ]) async => (await judged(pins, reply, more)).first['status'] as String;
+
+    test('judgePins replaces an ok that has no proof, keeps aged_out and reads pages', () async {
+      expect(
+        await ask(held, one('ok', {'lines': lines, 'truncated': false})),
+        'ok',
+      );
+      expect(await ask(held, one('ok', null)), 'changed');
+      expect(
+        await ask(
+          held,
+          one('ok', {'lines': lines.take(2).toList(), 'truncated': false}),
+        ),
+        'changed',
+      );
+      expect(
+        await ask(held, one('ok', {'lines': <String>[], 'truncated': true})),
+        'too_long',
+      );
+      expect(await ask(held, one('aged_out', null)), 'aged_out');
+      expect(
+        await ask(held, {
+          'heads': [
+            {
+              'log': pin['log'],
+              'seq': (pin['seq'] as int) - 1,
+              'hash': 'a' * 64,
+            },
+          ],
+          'pins': [
+            {'log': pin['log'], 'seq': pin['seq'], 'status': 'ok'},
+          ],
+        }),
+        'shorter',
+      );
+      final asked = <int>[];
+      final paged = await ask(
+        held,
+        one('ok', {'lines': lines.take(2).toList(), 'truncated': true}),
+        (next) async {
+          asked.add(next.seq);
+          return {
+            'pins': [
+              {
+                'log': next.log,
+                'seq': next.seq,
+                'status': 'ok',
+                'proof': {'lines': lines.skip(1).toList(), 'truncated': false},
+              },
+            ],
+          };
+        },
+      );
+      expect(paged, 'ok');
+      expect(asked, [(pin['seq'] as int) + 1]);
+    });
+
+    // N1: a server that wants a pin to vanish only has to leave it out, or answer no_log.
+    test('a pin the server left out, or gave no head for, is a change; no_log needs the deletion line', () async {
+      expect(
+        await ask(held, {
+          'heads': [heads1],
+          'pins': [],
+        }),
+        'changed',
+      );
+      expect(
+        await ask(held, {
+          'heads': [],
+          'pins': [
+            {
+              'log': pin['log'],
+              'seq': pin['seq'],
+              'status': 'ok',
+              'proof': {'lines': lines, 'truncated': false},
+            },
+          ],
+        }),
+        'changed',
+      );
+      final gone = AuditPin(
+        log: 'crewmate:c9',
+        seq: 4,
+        hash: 'e' * 64,
+        seen: now,
+      );
+      Future<List> both(
+        List<String> crewLines,
+        Map<String, dynamic> crewHead,
+      ) => judged(
+        [...held, gone],
+        {
+          'heads': [crewHead],
+          'pins': [
+            {
+              'log': 'crew',
+              'seq': pin['seq'],
+              'status': 'ok',
+              'proof': {'lines': crewLines, 'truncated': false},
+            },
+            {'log': gone.log, 'seq': gone.seq, 'status': 'no_log'},
+          ],
+        },
+      );
+      // Nothing says it was deleted: a log that went missing.
+      final plain = await both(lines, heads1);
+      expect(plain.map((p) => p['status']), ['ok', 'changed']);
+      // The crew log, checked, says it was.
+      final del = jsonEncode({
+        'kind': 'crewmate_deleted',
+        'id': 'c9',
+        'seq': (head['seq'] as int) + 1,
+        'prev_hash': sha256.convert(utf8.encode(lines.last)).toString(),
+      });
+      final proven = await both(
+        [...lines, del],
+        {
+          'log': 'crew',
+          'seq': (head['seq'] as int) + 1,
+          'hash': sha256.convert(utf8.encode(del)).toString(),
+        },
+      );
+      expect(proven.map((p) => p['status']), ['ok', 'no_log']);
+      expect(deletedIn([del], 'c9'), isTrue);
+      expect(deletedIn([del], 'c8'), isFalse);
+    });
 
     test('aged_out and too_long are reported and keep the pin', () {
       final pins = applyHead(_answer(heads, const []), const [], now).pins;

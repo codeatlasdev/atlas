@@ -45,6 +45,8 @@ export interface ChainChange {
 	status: "changed" | "shorter" | "aged_out" | "too_long" | "key_changed";
 	/** The head the server reports now, what accepting would pin. */
 	head?: { seq: number; hash: string };
+	/** For `key_changed`: the key the server signs with now. */
+	keyId?: string;
 	/** When this machine saw the line (unix seconds). */
 	since: number;
 	/** The first time this change is reported: the one that notifies. */
@@ -92,12 +94,18 @@ export function savePins(
 	}
 }
 
-/** The `crew_audit_head` arguments: the logs to take the head of, and every pin this machine holds for them. */
-export function headArgs(logs: string[], pins: AuditPin[]) {
-	return {
-		logs,
-		pins: pins.filter((p) => logs.includes(p.log)).map(({ log, seq, hash }) => ({ log, seq, hash })),
-	};
+/** The most pins one `crew_audit_head` answers (hostd's bound): a computer with more asks in batches. */
+export const PIN_BATCH = 64;
+/** The most pages of a proof read for one pin (a page is at most 400 lines). */
+const MAX_PAGES = 256;
+
+/**
+ * The `crew_audit_head` arguments: the head of every log (`all`, so every log is pinned on every sync) and the pins
+ * of `batch`. The next batches ask for the heads of the logs they carry.
+ */
+export function headArgs(batch: AuditPin[], first: boolean) {
+	const pins = batch.map(({ log, seq, hash }) => ({ log, seq, hash }));
+	return first ? { all: true, pins } : { logs: [...new Set(pins.map((p) => p.log))], pins };
 }
 
 interface ProofLines {
@@ -137,53 +145,132 @@ function seqOf(line: string): number | null {
 	}
 }
 
+/** One step of checking a pin: decided, or good so far and the next page starts at this line. */
+export type Step = { status: PinStatus } | { more: { seq: number; hash: string } };
+
 /**
- * What this computer decides from a proof, mirroring `atlas_core::audit_chain::check_proof`: `lines` are the raw lines
- * of the log from the pinned `seq` to the head; the pinned line must be there with the pinned hash, every next line
- * the next `seq` naming the hash of the one before it, and the last must be the head.
+ * What this computer decides from a page of a proof, mirroring `atlas_core::audit_chain::check_proof`: `lines` are
+ * the raw lines of the log from the pinned `seq` onward; the pinned line must be there with the pinned hash, every
+ * next line the next `seq` naming the hash of the one before it (never without that link after a chained line), and
+ * the line at the head's `seq` must be the head (lines after it are not looked at). A page the server says has more
+ * that is good but stops short is `more`; one that gets nowhere is `too_long`.
  */
 export async function checkProof(
 	pin: { seq: number; hash: string },
 	proof: ProofLines | null | undefined,
 	head: { seq: number; hash: string },
-): Promise<"ok" | "changed" | "too_long"> {
-	if (proof?.truncated) return "too_long";
+): Promise<Step> {
 	const lines = proof?.lines ?? [];
-	if (!lines.length) return head.seq === pin.seq && head.hash === pin.hash ? "ok" : "changed";
-	if (seqOf(lines[0]) !== pin.seq || (await sha256Hex(lines[0])) !== pin.hash) return "changed";
+	const truncated = proof?.truncated === true;
+	if (!lines.length) {
+		return {
+			status: truncated ? "too_long" : head.seq === pin.seq && head.hash === pin.hash ? "ok" : "changed",
+		};
+	}
+	if (seqOf(lines[0]) !== pin.seq || (await sha256Hex(lines[0])) !== pin.hash) return { status: "changed" };
 	let seq = pin.seq;
 	let hash = pin.hash;
+	let chained = linkOf(lines[0]) !== undefined;
 	for (const l of lines.slice(1)) {
-		let prev: unknown;
-		try {
-			prev = (JSON.parse(l) as { prev_hash?: unknown } | null)?.prev_hash;
-		} catch {
-			return "changed";
+		if (seq >= head.seq) break;
+		const link = linkOf(l);
+		if (seqOf(l) !== seq + 1 || link === null || (link !== undefined && link !== hash)) {
+			return { status: "changed" };
 		}
-		if (seqOf(l) !== seq + 1 || (typeof prev === "string" && prev !== hash)) return "changed";
+		// A line with no link after one that has it: someone took the link off.
+		if (link === undefined && chained) return { status: "changed" };
+		chained = link !== undefined;
 		seq += 1;
 		hash = await sha256Hex(l);
 	}
-	return seq === head.seq && hash === head.hash ? "ok" : "changed";
+	if (seq === head.seq) return { status: hash === head.hash ? "ok" : "changed" };
+	if (truncated && seq > pin.seq && seq < head.seq) return { more: { seq, hash } };
+	return { status: truncated ? "too_long" : "changed" };
+}
+
+/** `prev_hash` of a line: the hash, `undefined` when it has none, `null` when the line does not read. */
+function linkOf(line: string): string | undefined | null {
+	try {
+		const v = (JSON.parse(line) as { prev_hash?: unknown } | null)?.prev_hash;
+		return typeof v === "string" ? v : undefined;
+	} catch {
+		return null;
+	}
 }
 
 /**
- * The reply with every pin's status decided here: `no_log` and `aged_out` are the server's to say (nothing to check),
- * the rest comes from the lines it returned. A server that answers `ok` without lines that prove it is `changed`.
+ * What this computer decides about one pin it sent, mirroring `atlas_core::audit_chain::judge_pin`: a pin the server
+ * left out of its answer, or gave no head for, is `changed` (a server that wants a pin to vanish only has to leave it
+ * out); `no_log` and `aged_out` are returned as they are (see `deletedIn`), the rest comes from the lines.
  */
-export async function judgePins(reply: unknown, pins: AuditPin[]): Promise<unknown> {
-	const head = parseHead(reply);
-	if (!head) return reply;
-	const judged = await Promise.all(
-		head.pins.map(async (p) => {
-			const h = head.heads.find((x) => x.log === p.log);
-			const pin = pins.find((x) => x.log === p.log && x.seq === p.seq);
-			if (p.status === "no_log" || p.status === "aged_out" || !h || !pin) return p;
-			if (h.seq < pin.seq) return { ...p, status: "shorter" as const };
-			return { ...p, status: await checkProof(pin, p.proof, h) };
-		}),
-	);
-	return { ...head, pins: judged };
+export async function judgePin(
+	pin: { seq: number; hash: string },
+	server: PinStatus | undefined,
+	head: { seq: number; hash: string } | undefined,
+	proof: ProofLines | null | undefined,
+): Promise<Step> {
+	if (!server) return { status: "changed" };
+	if (server === "no_log") return { status: "no_log" };
+	if (!head) return { status: "changed" };
+	if (server === "aged_out") return { status: "aged_out" };
+	if (head.seq < pin.seq) return { status: "shorter" };
+	return checkProof(pin, proof, head);
+}
+
+/** Whether lines of the crew-wide log say crewmate `id` was deleted: what makes a `no_log` an answer. */
+export function deletedIn(lines: string[], id: string): boolean {
+	return lines.some((l) => {
+		try {
+			const v = JSON.parse(l) as { kind?: unknown; id?: unknown } | null;
+			return v?.kind === "crewmate_deleted" && v.id === id;
+		} catch {
+			return false;
+		}
+	});
+}
+
+/**
+ * The reply with the status of every pin in `pins` decided here and never taken from the server: one entry for each
+ * pin sent (a missing answer is `changed`), the proof read page by page through `more` (the last line of a page is
+ * the pin of the next), a `no_log` kept only for a crewmate the crew log says was deleted.
+ */
+export async function judgePins(
+	reply: unknown,
+	pins: AuditPin[],
+	more: (pin: { log: string; seq: number; hash: string }) => Promise<unknown>,
+): Promise<unknown> {
+	const head = parseHead(reply) ?? { heads: [], pins: [] };
+	const entryOf = (r: HeadReply, log: string, seq: number) =>
+		r.pins.find((p) => p.log === log && p.seq === seq);
+	const decided: { log: string; seq: number; status: PinStatus }[] = [];
+	const read: Record<string, string[]> = {};
+	for (const pin of pins) {
+		const server = entryOf(head, pin.log, pin.seq)?.status;
+		const h = head.heads.find((x) => x.log === pin.log);
+		let proof = entryOf(head, pin.log, pin.seq)?.proof;
+		let at = { seq: pin.seq, hash: pin.hash };
+		let status: PinStatus = "too_long";
+		const lines: string[] = [];
+		for (let page = 0; page < MAX_PAGES; page++) {
+			lines.push(...(proof?.lines ?? []));
+			const step = await judgePin(at, server, h, proof);
+			if ("status" in step) {
+				status = step.status;
+				break;
+			}
+			at = step.more;
+			proof = entryOf(parseHead(await more({ log: pin.log, ...at })) ?? head, pin.log, at.seq)?.proof;
+		}
+		read[pin.log] = lines;
+		decided.push({ log: pin.log, seq: pin.seq, status });
+	}
+	for (const d of decided) {
+		if (d.status !== "no_log") continue;
+		const id = d.log.startsWith("crewmate:") ? d.log.slice("crewmate:".length) : null;
+		const crew = decided.find((x) => x.log === "crew");
+		if (!(id && crew?.status === "ok" && deletedIn(read.crew ?? [], id))) d.status = "changed";
+	}
+	return { heads: head.heads, pins: decided };
 }
 
 /** The signing key against the one first seen on this server: `first` (nothing stored yet), `same`, `changed`. */
@@ -354,26 +441,35 @@ export function changeText(c: ChainChange, locale: string): { title: string; bod
  */
 export async function syncAuditChain(
 	key: string,
-	logs: string[],
 	call: (cmd: string, args: Record<string, unknown>) => Promise<unknown>,
 ): Promise<ChainChange[] | null> {
-	let reply: unknown;
 	const known = loadPins(localStorage, key);
+	let reply: HeadReply = { heads: [], pins: [] };
 	try {
-		reply = await call("crew_audit_head", headArgs(logs, known));
+		// Every log is pinned on every sync; the pins go in batches of what hostd answers.
+		for (let i = 0; i === 0 || i < known.length; i += PIN_BATCH) {
+			const r = parseHead(await call("crew_audit_head", headArgs(known.slice(i, i + PIN_BATCH), i === 0)));
+			if (!r) return null;
+			reply = {
+				heads: [...reply.heads, ...r.heads.filter((h) => !reply.heads.some((x) => x.log === h.log))],
+				pins: [...reply.pins, ...r.pins],
+			};
+		}
 	} catch {
 		return null;
 	}
+	const more = (pin: { log: string; seq: number; hash: string }) =>
+		call("crew_audit_head", { logs: [pin.log], pins: [pin] });
 	const now = Math.floor(Date.now() / 1000);
-	const { pins, changes } = applyHead(await judgePins(reply, known), loadPins(localStorage, key), now);
+	const { pins, changes } = applyHead(await judgePins(reply, known, more), loadPins(localStorage, key), now);
 	savePins(localStorage, key, pins);
-	const keyId = parseHead(reply)?.heads.find((h) => typeof h.key_id === "string")?.key_id;
+	const keyId = reply.heads.find((h) => typeof h.key_id === "string")?.key_id;
 	const stored = localStorage.getItem(KEY_ID(key));
 	const state = keyState(stored, keyId);
 	if (state === "first" && keyId) localStorage.setItem(KEY_ID(key), keyId);
 	if (state === "changed" && keyId) {
 		const alerted = localStorage.getItem(KEY_ALERTED(key)) === keyId;
-		changes.push({ log: "key", seq: 0, hash: "", status: "key_changed", since: now, fresh: !alerted });
+		changes.push({ log: "key", seq: 0, hash: "", status: "key_changed", keyId, since: now, fresh: !alerted });
 		localStorage.setItem(KEY_ALERTED(key), keyId);
 	}
 	for (const c of changes.filter((c) => c.fresh)) {
@@ -406,17 +502,18 @@ export async function acceptAuditChain(
 	call: (cmd: string, args: Record<string, unknown>) => Promise<unknown>,
 ): Promise<void> {
 	await Promise.all(
-		changes
-			.filter((c) => c.status !== "key_changed" && c.head)
-			.map((c) =>
-				call("crew_audit_accept", {
-					log: c.log,
-					seq: c.seq,
-					hash: c.hash,
-					new_seq: c.head?.seq,
-					new_hash: c.head?.hash,
-				}),
-			),
+		changes.map((c) =>
+			c.status === "key_changed"
+				? call("crew_audit_accept", { key_id: c.keyId })
+				: c.head &&
+					call("crew_audit_accept", {
+						log: c.log,
+						seq: c.seq,
+						hash: c.hash,
+						new_seq: c.head.seq,
+						new_hash: c.head.hash,
+					}),
+		),
 	);
 	const logs = changes.map((c) => c.log);
 	savePins(localStorage, key, acceptHistory(loadPins(localStorage, key), logs));

@@ -96,6 +96,7 @@ class ChainChange {
     required this.fresh,
     this.headSeq,
     this.headHash,
+    this.keyId,
   });
 
   final String log;
@@ -108,6 +109,9 @@ class ChainChange {
   /// The head the server reports now: what accepting would pin.
   final int? headSeq;
   final String? headHash;
+
+  /// For `key_changed`: the key the server signs with now.
+  final String? keyId;
 
   /// When this phone saw the line (unix seconds).
   final int since;
@@ -164,11 +168,27 @@ int? _seqOf(String line) {
   }
 }
 
-/// What this phone decides from a proof (mirrors `atlas_core::audit_chain::check_proof`): [lines] are the raw lines of
-/// the log from the pinned [seq] to the head; the pinned line must be there with the pinned hash, every next line the
-/// next `seq` naming the hash of the one before it, and the last must be the head. Returns `ok`, `changed` or
-/// `too_long`.
-String checkProof({
+/// One step of checking a pin: decided ([status]), or good so far and the next page starts at [next].
+class ProofStep {
+  const ProofStep.done(String this.status) : next = null;
+  const ProofStep.more(({int seq, String hash}) this.next) : status = null;
+
+  final String? status;
+  final ({int seq, String hash})? next;
+}
+
+/// The most pins one `crew_audit_head` answers (hostd's bound): a phone with more asks in batches.
+const pinBatch = 64;
+
+/// The most pages of a proof read for one pin (a page is at most 400 lines).
+const _maxPages = 256;
+
+/// What this phone decides from a page of a proof (mirrors `atlas_core::audit_chain::check_proof`): [lines] are the
+/// raw lines of the log from the pinned [seq] onward; the pinned line must be there with the pinned hash, every next
+/// line the next `seq` naming the hash of the one before it (never without that link after a chained line), and the
+/// line at [headSeq] must be the head (lines after it are not looked at). A page the server says has more that is good
+/// but stops short is [ProofStep.more]; one that gets nowhere is `too_long`.
+ProofStep checkProof({
   required int seq,
   required String hash,
   required List<String> lines,
@@ -176,77 +196,177 @@ String checkProof({
   required int headSeq,
   required String headHash,
 }) {
-  if (truncated) return 'too_long';
   if (lines.isEmpty) {
-    return headSeq == seq && headHash == hash ? 'ok' : 'changed';
+    return ProofStep.done(
+      truncated
+          ? 'too_long'
+          : headSeq == seq && headHash == hash
+          ? 'ok'
+          : 'changed',
+    );
   }
   if (_seqOf(lines.first) != seq || _sha256Hex(lines.first) != hash) {
-    return 'changed';
+    return const ProofStep.done('changed');
   }
   var at = seq;
   var prev = hash;
+  var chained = _linkOf(lines.first) != null;
   for (final l in lines.skip(1)) {
-    Object? link;
-    try {
-      final v = jsonDecode(l);
-      link = v is Map ? v['prev_hash'] : null;
-    } on FormatException {
-      return 'changed';
+    if (at >= headSeq) break;
+    final (link, readable) = _linkOfChecked(l);
+    if (!readable || _seqOf(l) != at + 1 || (link != null && link != prev)) {
+      return const ProofStep.done('changed');
     }
-    if (_seqOf(l) != at + 1 || (link is String && link != prev)) {
-      return 'changed';
-    }
+    // A line with no link after one that has it: someone took the link off.
+    if (link == null && chained) return const ProofStep.done('changed');
+    chained = link != null;
     at += 1;
     prev = _sha256Hex(l);
   }
-  return at == headSeq && prev == headHash ? 'ok' : 'changed';
+  if (at == headSeq) return ProofStep.done(prev == headHash ? 'ok' : 'changed');
+  if (truncated && at > seq && at < headSeq) {
+    return ProofStep.more((seq: at, hash: prev));
+  }
+  return ProofStep.done(truncated ? 'too_long' : 'changed');
 }
 
-/// The reply with every pin's status decided here: `no_log` and `aged_out` are the server's to say (nothing to check),
-/// the rest comes from the lines it returned. A server that answers `ok` without lines that prove it is `changed`.
-Map<String, dynamic> judgePins(
+String? _linkOf(String line) => _linkOfChecked(line).$1;
+
+/// `prev_hash` of a line and whether the line reads at all.
+(String?, bool) _linkOfChecked(String line) {
+  try {
+    final v = jsonDecode(line);
+    final link = v is Map ? v['prev_hash'] : null;
+    return (link is String ? link : null, true);
+  } on FormatException {
+    return (null, false);
+  }
+}
+
+/// What this phone decides about one pin it sent (mirrors `atlas_core::audit_chain::judge_pin`): a pin the server left
+/// out of its answer, or gave no head for, is `changed` (a server that wants a pin to vanish only has to leave it
+/// out); `no_log` and `aged_out` come back as they are (see [deletedIn]), the rest comes from the lines.
+ProofStep judgePin({
+  required AuditPin pin,
+  required String? server,
+  required ({int seq, String hash})? head,
+  required List<String> lines,
+  required bool truncated,
+}) {
+  if (server == null) return const ProofStep.done('changed');
+  if (server == 'no_log') return const ProofStep.done('no_log');
+  if (head == null) return const ProofStep.done('changed');
+  if (server == 'aged_out') return const ProofStep.done('aged_out');
+  if (head.seq < pin.seq) return const ProofStep.done('shorter');
+  return checkProof(
+    seq: pin.seq,
+    hash: pin.hash,
+    lines: lines,
+    truncated: truncated,
+    headSeq: head.seq,
+    headHash: head.hash,
+  );
+}
+
+/// Whether lines of the crew-wide log say crewmate [id] was deleted: what makes a `no_log` an answer.
+bool deletedIn(List<String> lines, String id) {
+  for (final l in lines) {
+    try {
+      final v = jsonDecode(l);
+      if (v is Map && v['kind'] == 'crewmate_deleted' && v['id'] == id) {
+        return true;
+      }
+    } on FormatException {
+      continue;
+    }
+  }
+  return false;
+}
+
+/// The reply with the status of every pin in [pins] decided here and never taken from the server: one entry for each
+/// pin sent (a missing answer is `changed`), the proof read page by page through [more] (the last line of a page is the
+/// pin of the next), a `no_log` kept only for a crewmate the crew log says was deleted.
+Future<Map<String, dynamic>> judgePins(
   Map<String, dynamic> reply,
   List<AuditPin> pins,
-) {
-  final heads = reply['heads'], checked = reply['pins'];
-  if (heads is! List || checked is! List) return reply;
-  return {
-    ...reply,
-    'pins': [
-      for (final p in checked.whereType<Map>())
-        () {
-          final log = p['log'], seq = p['seq'], status = p['status'];
-          final head = heads.whereType<Map>().where((h) => h['log'] == log);
-          final held = pins.where((x) => x.log == log && x.seq == seq);
-          if (log is! String ||
-              seq is! num ||
-              status == 'no_log' ||
-              status == 'aged_out' ||
-              head.isEmpty ||
-              held.isEmpty) {
-            return p;
-          }
-          final hs = head.first['seq'], hh = head.first['hash'];
-          if (hs is! num || hh is! String) return p;
-          if (hs < seq) return {...p, 'status': 'shorter'};
-          final proof = p['proof'];
-          final lines = proof is Map && proof['lines'] is List
-              ? [for (final l in proof['lines'] as List) '$l']
-              : <String>[];
-          return {
-            ...p,
-            'status': checkProof(
-              seq: seq.toInt(),
-              hash: held.first.hash,
-              lines: lines,
-              truncated: proof is Map && proof['truncated'] == true,
-              headSeq: hs.toInt(),
-              headHash: hh,
-            ),
-          };
-        }(),
-    ],
-  };
+  Future<Map<String, dynamic>> Function(AuditPin next) more,
+) async {
+  Map<dynamic, dynamic>? entryOf(Map<String, dynamic> r, String log, int seq) {
+    final checked = r['pins'];
+    if (checked is! List) return null;
+    for (final e in checked.whereType<Map>()) {
+      if (e['log'] == log && e['seq'] == seq) return e;
+    }
+    return null;
+  }
+
+  final heads = reply['heads'];
+  ({int seq, String hash})? headOf(String log) {
+    if (heads is! List) return null;
+    for (final h in heads.whereType<Map>()) {
+      final seq = h['seq'], hash = h['hash'];
+      if (h['log'] == log && seq is num && hash is String) {
+        return (seq: seq.toInt(), hash: hash);
+      }
+    }
+    return null;
+  }
+
+  (List<String>, bool) pageOf(Map<dynamic, dynamic>? e) {
+    final proof = e?['proof'];
+    if (proof is! Map) return (const <String>[], false);
+    final lines = proof['lines'];
+    return (
+      [
+        if (lines is List)
+          for (final l in lines) '$l',
+      ],
+      proof['truncated'] == true,
+    );
+  }
+
+  final decided = <Map<String, dynamic>>[];
+  final read = <String, List<String>>{};
+  for (final pin in pins) {
+    final entry = entryOf(reply, pin.log, pin.seq);
+    final server = entry?['status'] as String?;
+    final head = headOf(pin.log);
+    var (lines, truncated) = pageOf(entry);
+    var at = pin;
+    var status = 'too_long';
+    final seen = <String>[];
+    for (var page = 0; page < _maxPages; page++) {
+      seen.addAll(lines);
+      final step = judgePin(
+        pin: at,
+        server: server,
+        head: head,
+        lines: lines,
+        truncated: truncated,
+      );
+      if (step.status != null) {
+        status = step.status!;
+        break;
+      }
+      final next = step.next!;
+      at = AuditPin(log: pin.log, seq: next.seq, hash: next.hash, seen: 0);
+      (lines, truncated) = pageOf(entryOf(await more(at), pin.log, next.seq));
+    }
+    read[pin.log] = seen;
+    decided.add({'log': pin.log, 'seq': pin.seq, 'status': status});
+  }
+  final crewOk = decided.any((d) => d['log'] == 'crew' && d['status'] == 'ok');
+  for (final d in decided) {
+    if (d['status'] != 'no_log') continue;
+    final log = d['log'] as String;
+    final id = log.startsWith('crewmate:')
+        ? log.substring('crewmate:'.length)
+        : null;
+    if (!(id != null && crewOk && deletedIn(read['crew'] ?? const [], id))) {
+      d['status'] = 'changed';
+    }
+  }
+  return {'heads': heads, 'pins': decided};
 }
 
 /// The signing key against the one first seen on this server: `none`, `first`, `same` or `changed`.
@@ -266,12 +386,12 @@ String? headKeyId(Map<String, dynamic> reply) {
   return null;
 }
 
-/// The `crew_audit_head` arguments: the logs to take the head of, and every pin held for them.
-Map<String, dynamic> headArgs(List<String> logs, List<AuditPin> pins) => {
-  'logs': logs,
+/// The `crew_audit_head` arguments: the head of every log (`all`, so every log is pinned on every read) with the first
+/// batch of pins; the next batches ask for the heads of the logs they carry.
+Map<String, dynamic> headArgs(List<AuditPin> batch, {required bool first}) => {
+  if (first) 'all': true else 'logs': {for (final p in batch) p.log}.toList(),
   'pins': [
-    for (final p in pins)
-      if (logs.contains(p.log)) {'log': p.log, 'seq': p.seq, 'hash': p.hash},
+    for (final p in batch) {'log': p.log, 'seq': p.seq, 'hash': p.hash},
   ],
 };
 

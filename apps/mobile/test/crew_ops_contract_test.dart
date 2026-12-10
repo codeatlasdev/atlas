@@ -141,7 +141,8 @@ void main() {
     });
 
     test('a secret value never reaches the phone, only its name', () {
-      final raw = File('../../testdata/crew/crewmate_audit.json').readAsStringSync();
+      final raw = File('../../testdata/crew/crewmate_audit.json')
+          .readAsStringSync();
       expect(raw, isNot(contains('ghp_')));
     });
 

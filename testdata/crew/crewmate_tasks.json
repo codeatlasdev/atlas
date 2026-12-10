@@ -11,7 +11,8 @@
       "started_at": 1761212900,
       "state": "done",
       "summarized": false,
-      "ts": 1761213000
+      "ts": 1761213000,
+      "waited_s": 0
     },
     {
       "action": {
@@ -52,6 +53,7 @@
       "state": "queued",
       "summarized": false,
       "ts": 1761213200,
+      "waited_s": 0,
       "waiting_for": "server busy"
     },
     {
@@ -76,7 +78,8 @@
       "spoken": "",
       "state": "running",
       "summarized": false,
-      "ts": 1761213300
+      "ts": 1761213300,
+      "waited_s": 0
     },
     {
       "chain": [
@@ -101,7 +104,8 @@
       "started_by": "delegated",
       "state": "running",
       "summarized": false,
-      "ts": 1761213410
+      "ts": 1761213410,
+      "waited_s": 0
     },
     {
       "id": "task-builder",
@@ -116,7 +120,8 @@
       "spoken": "",
       "state": "running",
       "summarized": false,
-      "ts": 1761213400
+      "ts": 1761213400,
+      "waited_s": 0
     },
     {
       "action": {
@@ -147,7 +152,8 @@
       "started_by": "delegated",
       "state": "waiting_action",
       "summarized": false,
-      "ts": 1761213420
+      "ts": 1761213420,
+      "waited_s": 0
     }
   ]
 }

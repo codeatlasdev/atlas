@@ -80,7 +80,8 @@
         "spoken": "",
         "state": "done",
         "summarized": false,
-        "ts": 1700000000
+        "ts": 1700000000,
+        "waited_s": 0
       },
       {
         "id": "task-state",
@@ -89,7 +90,8 @@
         "spoken": "",
         "state": "from_the_future",
         "summarized": false,
-        "ts": 1700000000
+        "ts": 1700000000,
+        "waited_s": 0
       },
       {
         "action": {
@@ -106,7 +108,8 @@
         "spoken": "",
         "state": "waiting_action",
         "summarized": false,
-        "ts": 1700000000
+        "ts": 1700000000,
+        "waited_s": 0
       },
       {
         "action": {
@@ -124,7 +127,8 @@
         "spoken": "",
         "state": "waiting_action",
         "summarized": false,
-        "ts": 1700000000
+        "ts": 1700000000,
+        "waited_s": 0
       },
       {
         "id": "task-origin",
@@ -139,7 +143,8 @@
         "spoken": "",
         "state": "running",
         "summarized": false,
-        "ts": 1700000000
+        "ts": 1700000000,
+        "waited_s": 0
       }
     ]
   },

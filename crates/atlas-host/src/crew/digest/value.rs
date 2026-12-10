@@ -482,6 +482,7 @@ fn approvals(
         .filter(|l| l["event"] != approval_records::CUT)
         .filter_map(|l| l["created_at"].as_u64())
         .min();
+    // tree-access: size of hostd's own approvals.jsonl in the crew store, never a crewmate's tree
     let possibly_cut = cut || std::fs::metadata(&path).is_ok_and(|m| m.len() > UNMARKED_CUT_BYTES);
     let covered_from = first.filter(|f| possibly_cut && *f > w.from);
     let mut d = Decided::default();

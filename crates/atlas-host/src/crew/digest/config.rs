@@ -146,6 +146,7 @@ impl Files {
     }
 
     pub(crate) fn read(&self) -> Read {
+        // tree-access: hostd's own digest folder under the crew store, never a crewmate's tree
         match std::fs::read(self.dir.join(CONFIG)) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Read::Missing,
             Err(e) => Read::Unusable(e.to_string()),
@@ -163,6 +164,7 @@ impl Files {
     /// at the moment it is enabled, with no back-fill. A digest that is gone loses its clock, so one made again later
     /// begins again.
     pub(crate) fn write(&self, config: &Config, now: u64) -> std::io::Result<()> {
+        // tree-access: hostd's own digest folder under the crew store, never a crewmate's tree
         std::fs::create_dir_all(&self.dir)?;
         let mut state = self.state();
         state.retain(|id, _| config.digests.iter().any(|e| &e.id == id));
@@ -178,6 +180,7 @@ impl Files {
 
     /// Each digest's last period end (unix seconds).
     pub(crate) fn state(&self) -> BTreeMap<String, u64> {
+        // tree-access: hostd's own digest folder under the crew store, never a crewmate's tree
         std::fs::read(self.dir.join(STATE))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
@@ -185,6 +188,7 @@ impl Files {
     }
 
     pub(crate) fn write_state(&self, state: &BTreeMap<String, u64>) -> std::io::Result<()> {
+        // tree-access: hostd's own digest folder under the crew store, never a crewmate's tree
         std::fs::create_dir_all(&self.dir)?;
         paths::write_private(
             &self.dir.join(STATE),
@@ -195,6 +199,7 @@ impl Files {
     /// Append what was made for the period ending `until`: `{id, until, sent, reason?, report}`. Durable; the file is
     /// cut back to its newest half past 1 MiB (no mark: it is a list of what was sent, not a count).
     pub(crate) fn record(&self, line: &Value) -> std::io::Result<()> {
+        // tree-access: hostd's own digest folder under the crew store, never a crewmate's tree
         std::fs::create_dir_all(&self.dir)?;
         let path = self.dir.join(HISTORY);
         let len = jsonl::append_line(&path, &line.to_string(), true)?;

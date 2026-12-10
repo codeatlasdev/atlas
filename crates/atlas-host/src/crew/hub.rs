@@ -218,6 +218,10 @@ impl CrewHub {
         // Uploads abandoned before this start (an app killed mid-send) are thrown away now, not at the next
         // upload of their crewmate, which may never come.
         super::attachments::sweep_stale_uploads(&self.store);
+        // The folder of a crewmate whose delete was cut short by a crash: removed off the async runtime, a big one
+        // takes a while.
+        let hub_crew = self.clone();
+        std::thread::spawn(move || hub_crew.store.sweep_deleted());
         super::voice::sweep_at_start(&self.dir);
         self.telegram.set_hub(hub.clone());
         self.telegram.clone().start();

@@ -347,6 +347,31 @@ fn deleting_a_crewmate_never_fails_while_its_task_log_is_in_use() {
     }
 }
 
+// A delete cut short by a crash leaves its folder in `crew-deleted/`: the sweep at start removes it, and a link inside
+// is unlinked, never followed.
+#[cfg(unix)]
+#[test]
+fn the_sweep_at_start_removes_what_a_cut_short_delete_left_and_follows_no_link() {
+    let (t, s) = store();
+    let outside = t.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep.txt"), "mine").unwrap();
+    let trash = t.path().join(TRASH);
+    let left = trash.join("c-1-0");
+    std::fs::create_dir_all(left.join("runs")).unwrap();
+    std::fs::write(left.join("runs").join("t.jsonl"), "x").unwrap();
+    std::os::unix::fs::symlink(&outside, left.join("link")).unwrap();
+    std::os::unix::fs::symlink(&outside, trash.join("c-2-0")).unwrap();
+
+    s.sweep_deleted();
+
+    assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 0);
+    assert_eq!(
+        std::fs::read_to_string(outside.join("keep.txt")).unwrap(),
+        "mine"
+    );
+}
+
 // #295 with #297: deleting a crewmate drops its index (no tasks are read back from memory), and a late
 // step from a runner that was still going writes nothing and does not recreate `crew/<id>/`.
 #[test]

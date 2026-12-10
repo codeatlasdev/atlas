@@ -986,6 +986,36 @@ impl CrewStore {
         }
     }
 
+    /// Remove what a crash left in `crew-deleted/` between the rename and the removal of a delete. Blocking: the
+    /// server runs it on a thread of its own. A link is unlinked, never followed, so nothing outside is removed.
+    pub(crate) fn sweep_deleted(&self) {
+        let trash = self.base.join(TRASH);
+        // A `crew-deleted` that is itself a link is not ours to empty.
+        if !std::fs::symlink_metadata(&trash).is_ok_and(|m| m.is_dir()) {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(&trash) else {
+            return;
+        };
+        for e in rd.filter_map(Result::ok) {
+            let path = e.path();
+            let res = if e.file_type().is_ok_and(|t| t.is_dir()) {
+                std::fs::remove_dir_all(&path)
+            } else {
+                std::fs::remove_file(&path)
+            };
+            match res {
+                // i18n-ignore: log
+                Ok(()) => eprintln!(
+                    "atlas crew: removed {}, left by a delete that was cut short",
+                    path.display()
+                ),
+                // i18n-ignore: log
+                Err(err) => eprintln!("atlas crew: cannot remove {}: {err}", path.display()),
+            }
+        }
+    }
+
     /// Move `dir` to a name nothing resolves: `Ok(None)` when there is no such folder.
     fn set_aside(&self, dir: &Path, id: &str) -> io::Result<Option<PathBuf>> {
         static NTH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

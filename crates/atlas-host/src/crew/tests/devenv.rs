@@ -735,6 +735,13 @@ async fn the_gate_is_said_not_run_only_when_the_profile_has_one() {
 
 // ── #992: the gate is hostd's run, not the agent's turn ────────────────────────────────────────
 
+/// The gate's command holds the test's temp directory (the file that lets it end): a fixed one in the fixture.
+fn pin_gate_command(mut task: Value) -> Value {
+    task["review"]["gate"]["command"] =
+        json!("while [ ! -f /tmp/go ]; do sleep 0.1; done; echo the-late-gate-says-no; exit 3");
+    task
+}
+
 /// The JSON an MCP tool answered (its one text block).
 fn tool_json(r: &Value) -> Value {
     serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap()
@@ -819,7 +826,7 @@ async fn a_gate_that_outlives_the_tool_call_wait_is_recorded_after_the_turn_ends
     assert!(done["review"]["gate"]["exit_code"].is_null(), "{done}");
     super::contract::check(
         "crewmate_task_review_gate_running.json",
-        &pinned_task(&done),
+        &pin_gate_command(pinned_task(&done)),
     );
     assert!(audit_of(&client, &id, "gate_run").await.is_empty());
     let status = |wait: bool| {
@@ -878,7 +885,7 @@ async fn a_gate_that_outlives_the_tool_call_wait_is_recorded_after_the_turn_ends
     assert_eq!(gate_after["heavy"], true);
     super::contract::check(
         "crewmate_task_review_gate_filled.json",
-        &pinned_task(&after),
+        &pin_gate_command(pinned_task(&after)),
     );
     // Asking again once it ended answers the same result, and with no run_id the task's latest.
     let again = tool_json(

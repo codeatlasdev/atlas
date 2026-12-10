@@ -1436,6 +1436,8 @@ async fn a_child_keeps_the_restrictions_of_its_parent_as_they_were_when_it_was_m
     );
     r.allow(&[(&a, &b)]).await;
     deny_deploy_for(&r, &a).await;
+    // The child's turn is running while its calls are decided (a finished task makes none).
+    r.plan(&b, "hold b-go\nreply '\"ok\"'");
     let parent = r.running(&a, |_| {});
     let told = r
         .tool(
@@ -2180,6 +2182,8 @@ async fn a_delegation_carries_the_origin_rules_and_repo_rules_of_a_running_sibli
     }))
     .unwrap();
     r.hub.crew.policy.set_repo_rules(&sibling, vec![repo_rule]);
+    // The child's turn is running while its calls are decided (a finished task makes none).
+    r.plan(&b, "hold b-go\nreply '\"ok\"'");
 
     let told = r
         .tool(

@@ -5,6 +5,8 @@
 //! its provider keys kept. Opened as the crewmate's own user, the same path reads only what the crewmate could already read. The
 //! reader is `head` under `sh`, both from pinned directories, `test -f` first (a FIFO or a device, `/dev/zero`, is never opened), at
 //! most [`READ_MAX`] + 1 bytes (`RLIMIT_FSIZE` as well), a deadline that ends the process group, and the bytes in an anonymous file.
+//! A crewmate can make its own read slow (a file on a stalled mount, a path it keeps swapping): that costs its own turn the 10 s
+//! deadline and nothing else, so it is accepted as a denial of service of itself, not of hostd or of another crewmate.
 //! The helper adds no libc of its own for this: it is [`super::git`]'s process model with a different, fixed command.
 
 use std::io::{self, Seek, SeekFrom};

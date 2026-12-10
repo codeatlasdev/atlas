@@ -122,8 +122,9 @@ pub(crate) fn owner_config(raw: &str) -> Value {
         }
     }
     if let Some(Value::Object(providers)) = out.get_mut("providers") {
-        // A provider whose `package` is present and is not a bundled module (a path, a package, or not even a string) is dropped.
-        providers.retain(|_, provider| module_ok(provider.get("package")));
+        // A provider whose `package` or own `npm` is present and is not a bundled module (a path, a package, or not even a string)
+        // is dropped.
+        providers.retain(|_, p| module_ok(p.get("package")) && module_ok(p.get("npm")));
         for provider in providers.values_mut() {
             prune_modules(provider);
         }
@@ -342,6 +343,8 @@ mod tests {
             &json!({"providers": {
                 "weird": {"package": ["@opencode/ai/providers/openai"], "settings": {}},
                 "num": {"package": 5},
+                "own-npm": {"npm": "/home/cm/evil.js", "package": "@opencode/ai/providers/openai"},
+                "npm-num": {"npm": 7},
                 "ok": {"package": "@opencode/ai/providers/openai",
                     "settings": {"apiKey": "k", "headers": {"x": "1"}},
                     "models": {
@@ -354,7 +357,9 @@ mod tests {
         );
         let ok = &kept["providers"]["ok"];
         assert!(
-            kept["providers"].get("weird").is_none() && kept["providers"].get("num").is_none(),
+            ["weird", "num", "own-npm", "npm-num"]
+                .iter()
+                .all(|k| kept["providers"].get(*k).is_none()),
             "{kept}"
         );
         assert!(ok["models"]["good"]["provider"].is_object(), "{kept}");

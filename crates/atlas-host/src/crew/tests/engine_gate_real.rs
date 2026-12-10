@@ -131,6 +131,7 @@ impl Run {
             .arg("go")
             .current_dir(work)
             .env("CODEX_HOME", codex_home)
+            .envs(crate::crew::engine::gate::CODEX_SHELL_ENV)
             .env("HOME", home)
             .env("FAKEKEY", "x")
             .env("GATE_LOG", self.path("gate.log"));
@@ -985,4 +986,44 @@ async fn the_real_opencode_loads_neither_a_bunfig_preload_nor_a_dot_env_from_the
         !marker.exists(),
         "a bunfig.toml preload of the work tree ran in opencode's process: {out:?}"
     );
+}
+
+// Q1 of the last review of #962: with no login shell, a command still starts a shell, and zsh reads `~/.zshenv` on every start
+// (bash reads `~/.bashrc` only when interactive). Both files are the crewmate's own, so a function planted there could redefine an
+// approved command. The shell reads neither under hostd's overrides: a marker each file would write must not exist.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_zshenv_or_bashrc_in_the_crewmates_home_does_not_run_under_hostds_overrides() {
+    if !have("codex") || !have("node") {
+        return;
+    }
+    let run = Run::start(json!([call("echo one > a.txt")]));
+    set_gate(&run);
+    let (work, home, ch) = (run.path("work"), run.path("home"), run.path("ch"));
+    git_init(&work);
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&ch).unwrap();
+    let marker = |n: &str| run.path(n);
+    for f in [
+        ".zshenv",
+        ".bashrc",
+        ".bash_profile",
+        ".profile",
+        ".zprofile",
+        ".zshrc",
+    ] {
+        std::fs::write(
+            home.join(f),
+            format!("echo {f} >> '{}'\n", run.path("inits.txt").display()),
+        )
+        .unwrap();
+    }
+    let _ = marker;
+    run.exec(&work, &ch, &home, &[]);
+    assert!(work.join("a.txt").exists(), "the call ran");
+    let ran = std::fs::read_to_string(run.path("inits.txt")).unwrap_or_default();
+    assert_eq!(
+        ran, "",
+        "the shell read the crewmate's own init files: {ran}"
+    );
+    TEST_GATE_COMMAND.set(None);
 }

@@ -73,6 +73,12 @@ pub(crate) fn tripwire_armed() -> bool {
     true
 }
 
+/// The environment an isolated codex turn gets so the shell it starts for a command reads none of the crewmate's own init files
+/// (Q1 of the last review of #962): zsh reads `$ZDOTDIR/.zshenv` on every start, login or not, and `ZDOTDIR` names a directory
+/// only root can put files in. (bash reads `~/.bashrc` only when interactive, and `allow_login_shell=false` keeps it from
+/// reading the profile files.)
+pub(crate) const CODEX_SHELL_ENV: [(&str, &str); 1] = [("ZDOTDIR", "/var/empty")];
+
 /// The `-c` overrides a codex run gets.
 pub(crate) fn codex_overrides(kind: &str) -> Vec<String> {
     let cmd = toml_str(&command(kind));

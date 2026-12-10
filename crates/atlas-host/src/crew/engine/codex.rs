@@ -73,6 +73,9 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
             ));
         }
         cmd.env("CODEX_HOME", home.to_string_lossy());
+        for (k, v) in super::gate::CODEX_SHELL_ENV {
+            cmd.env(k, v);
+        }
     }
     cmd.args(exec_args(
         ctx.session.session_id.as_deref(),

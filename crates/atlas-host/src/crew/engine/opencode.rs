@@ -144,11 +144,11 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
 
 /// The model and providers of the owner's `OPENCODE_CONFIG` file, at most 64 KiB, or `None` when it cannot be read.
 fn read_owner_config(path: &str) -> Option<Value> {
-    // tree-access: the owner's own file, named by his secret; only its model and providers are kept and the file itself is never run
-    let meta = std::fs::metadata(path)
-        .ok()
-        .filter(|m| m.is_file() && m.len() <= 64 * 1024)?;
-    let _ = meta;
+    // tree-access: the owner's own file, named by his secret; its size is checked first and only its model and providers are kept
+    let meta = std::fs::metadata(path).ok()?; // tree-access: metadata of the owner's own file
+    if !meta.is_file() || meta.len() > 64 * 1024 {
+        return None;
+    }
     // tree-access: the owner's own file, named by his secret
     let raw = std::fs::read_to_string(path).ok()?;
     Some(super::opencode_home::owner_config(&raw))

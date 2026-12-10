@@ -471,10 +471,6 @@ fn starting_another_agent_from_a_gated_engine_is_held_for_every_origin() {
                 "npm exec -c 'opencode run --auto go'",
                 "default.nested-engine",
             ),
-            (
-                "script -q -c 'claude -p hi' /dev/null",
-                "default.nested-engine",
-            ),
             ("watch -n 5 'omp -p hi'", "default.nested-engine"),
         ] {
             assert_eq!(

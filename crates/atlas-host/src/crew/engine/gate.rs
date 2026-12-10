@@ -89,6 +89,9 @@ pub(crate) fn codex_overrides(kind: &str) -> Vec<String> {
         // The two tools no hook sees: removed (measured: gone from the tools the model is sent).
         "web_search=\"disabled\"".to_string(),
         "features.multi_agent=false".to_string(),
+        // No shell snapshot (O3 of the final review): codex writes `shell_snapshots/<id>.sh` where the crewmate can write and
+        // sources it in every command it runs, so a function planted there could redefine an approved command.
+        "features.shell_snapshot=false".to_string(),
         format!(
             "hooks.UserPromptSubmit=[{{hooks=[{}]}}]",
             hook(READY_TIMEOUT)
@@ -434,11 +437,12 @@ mod tests {
             .filter(|s| *s == "-c")
             .map(|s| s.as_str())
             .collect();
-        assert_eq!(flags.len(), 5);
+        assert_eq!(flags.len(), 6);
         let all = v.join("\n");
         assert!(all.contains("features.hooks=true"), "{all}");
         assert!(all.contains("web_search=\"disabled\""), "{all}");
         assert!(all.contains("features.multi_agent=false"), "{all}");
+        assert!(all.contains("features.shell_snapshot=false"), "{all}");
         assert!(
             all.contains(&format!(
                 "timeout={}",

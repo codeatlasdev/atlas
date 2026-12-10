@@ -734,7 +734,7 @@ impl State {
         // patch resolved against the turn's work directory and compared whole (O2 of the final review: an allow for `pre-commit`
         // must not cover `.git/hooks/pre-commit`).
         if let Some(files) = key.strip_prefix("apply_patch@stream:") {
-            let shown: Vec<String> = files.split('\0').map(|f| lexical(f)).collect();
+            let shown: Vec<String> = files.split('\0').map(lexical).collect();
             let paid = t.allowed.iter_mut().find(|(k, n)| {
                 **n > 0
                     && k.strip_prefix("apply_patch:").is_some_and(|written| {

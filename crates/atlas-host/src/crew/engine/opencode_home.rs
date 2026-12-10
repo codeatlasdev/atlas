@@ -102,6 +102,7 @@ pub(crate) fn owner_config(raw: &str) -> Value {
     out
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 /// `opencode.json` as hostd renders it: the owner's model and providers first, then the engine settings over them.
 pub(crate) fn merged(engine: &EngineConfig, owner: Option<&Value>) -> Value {
     let mut out = owner.cloned().unwrap_or_else(|| json!({}));

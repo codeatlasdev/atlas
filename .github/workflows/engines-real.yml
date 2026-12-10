@@ -43,7 +43,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Both engines come from the pinned release artifacts of the vendors' own npm registry (the platform tarballs their installers
+      # `@opencode/cli-linux-x64` is published by the same maintainer as `opencode-ai` (thdxr; repository github.com/anomalyco/opencode), checked
+      # on the registry. Both engines come from the pinned release artifacts of the vendors' own npm registry (the platform tarballs their installers
       # fetch), checked against a sha256 written here: no package manager runs at job time, and moving a version means moving its sum.
       - name: Install codex and opencode (pinned, hash-checked)
         env:

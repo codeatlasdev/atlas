@@ -405,6 +405,45 @@ async fn a_plugin_planted_in_the_codex_homes_tmp_plugins_cache_is_not_loaded() {
     TEST_GATE_COMMAND.set(None);
 }
 
+// O3 of the final review of #962: codex writes `shell_snapshots/<id>.sh` into its home (crewmate-writable) and sources it in every
+// command it runs, so a function planted there redefines an approved command. hostd turns the feature off (`features.shell_snapshot`,
+// listed by `codex features list`). The control turns it back on for one run and the directory appears; with hostd's overrides it
+// does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_codex_writes_no_shell_snapshot_under_hostds_overrides() {
+    if !have("codex") || !have("node") {
+        return;
+    }
+    for (snapshot, extra) in [
+        (
+            true,
+            vec!["-c".to_string(), "features.shell_snapshot=true".to_string()],
+        ),
+        (false, vec![]),
+    ] {
+        let run = Run::start(json!([call("echo one > a.txt"), call("echo two > b.txt")]));
+        set_gate(&run);
+        let (work, home, ch) = (run.path("work"), run.path("home"), run.path("ch"));
+        git_init(&work);
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&ch).unwrap();
+        run.exec(&work, &ch, &home, &extra);
+        assert!(work.join("b.txt").exists(), "the calls ran");
+        // The snapshot is removed after use: what stays is the directory codex made for it.
+        assert_eq!(
+            ch.join("shell_snapshots").exists(),
+            snapshot,
+            "{}",
+            if snapshot {
+                "the control: codex makes a shell snapshot when the feature is on"
+            } else {
+                "hostd's overrides must turn shell snapshots off"
+            }
+        );
+    }
+    TEST_GATE_COMMAND.set(None);
+}
+
 // C9: `write_stdin` types into a process an earlier call started and no hook sees it. Pinned so the day codex hooks it (or
 // the day it stops being possible) this says so: today the hook saw one call, and the typed line ran. What hostd does about it
 // is to hold the start of the shell (`policy::stdin`, `default.stdin-interpreter`, tested in `engine_gate.rs`).

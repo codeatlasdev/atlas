@@ -169,8 +169,7 @@ fn empty_dir(dir: &Path, name: &str) -> std::io::Result<()> {
     // tree-access: a trait for the mode of hostd's own directory below
     use std::os::unix::fs::PermissionsExt;
     let at = dir.join(name);
-    // SAFETY: geteuid has no preconditions and cannot fail.
-    let me = unsafe { libc::geteuid() };
+    let me = atlas_core::sys::euid();
     if stat(&at).is_some_and(|s| s.is_dir && s.uid == me && s.mode & 0o022 == 0) {
         return Ok(());
     }
@@ -214,8 +213,7 @@ pub(crate) fn render(_dir: &Path, _engine: &EngineConfig) -> std::io::Result<()>
 /// directories nobody but hostd can write in. Reads metadata only, never follows a link.
 #[cfg(unix)]
 pub(crate) fn sealed(dir: &Path) -> bool {
-    // SAFETY: geteuid has no preconditions and cannot fail.
-    let me = unsafe { libc::geteuid() };
+    let me = atlas_core::sys::euid();
     sealed_for(dir, me, stat)
 }
 
@@ -323,8 +321,9 @@ mod tests {
     }
 
     fn sealed_with(m: &HashMap<String, Stat>) -> bool {
+        // `Path::join` writes a backslash on Windows: the table is keyed by the POSIX spelling.
         sealed_for(Path::new("/x/crew-runtime/codex-home"), HOSTD, |p| {
-            m.get(p.to_str().unwrap()).copied()
+            m.get(&p.to_str().unwrap().replace('\\', "/")).copied()
         })
     }
 
@@ -344,6 +343,15 @@ mod tests {
         let mut m = sealed_home();
         m.remove(&key(path));
         sealed_with(&m)
+    }
+
+    // Isolation (a Linux user per crewmate) exists only on Unix. Where it does not, no directory is sealed, so an unattended task
+    // on codex there is never held to be safe: the answer is "not sealed" (fail closed), whatever the directory looks like.
+    #[cfg(not(unix))]
+    #[test]
+    fn off_unix_nothing_is_sealed() {
+        let t = tempfile::tempdir().unwrap();
+        assert!(!sealed(t.path()));
     }
 
     // What provisioning makes (`crew:crewmate 1770`) with what `render` writes is a seal.

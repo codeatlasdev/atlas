@@ -81,8 +81,7 @@ pub(crate) fn render(_dir: &Path, _engine: &EngineConfig) -> std::io::Result<()>
 pub(crate) fn sealed(dir: &Path) -> bool {
     // tree-access: a trait for reading the metadata of hostd's own directory, no path is opened here
     use std::os::unix::fs::MetadataExt;
-    // SAFETY: geteuid has no preconditions and cannot fail.
-    let me = unsafe { libc::geteuid() };
+    let me = atlas_core::sys::euid();
     let ours = |p: &Path, want_dir: bool| {
         // tree-access: metadata of hostd's own directory and file, never their content, never through a link
         std::fs::symlink_metadata(p).is_ok_and(|m| {

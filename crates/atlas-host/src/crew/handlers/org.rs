@@ -289,12 +289,7 @@ fn team_delete(hub: &Hub, id: &str, origin: &str) -> Result<Value, Failure> {
 fn org_set(hub: &Hub, id: &str, change: OrgChange, origin: &str) -> Result<Value, Failure> {
     // A phone may put a crewmate in a team (more rules bind it), not take it out of one whose rules bind.
     if let Some(to) = &change.team
-        && hub
-            .crew
-            .store
-            .try_team_of(id)
-            .as_ref()
-            .map_or(true, |now| now != to)
+        && hub.crew.store.try_team_of(id).as_ref() != Ok(to)
     {
         leave_allowed(hub, id, origin)?;
     }

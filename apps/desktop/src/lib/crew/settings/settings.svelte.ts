@@ -12,7 +12,7 @@ import { AutosaveField } from "#lib/crew/settings/autosaveField.svelte.ts";
 import { isDirty, updateSavedRef } from "#lib/crew/settings/autosave.ts";
 import { upsertTrigger, withTriggerEnabled, withoutTrigger } from "#lib/crew/settings/triggers.ts";
 import type { AuditEntry } from "#lib/crew/settings/audit.ts";
-import { parseVerify, type VerifyReply } from "#lib/crew/settings/auditChain.ts";
+import type { VerifyReply } from "#lib/crew/settings/auditChain.ts";
 import { EMPTY_USAGE_TOTALS, usageBuckets, usageTotals } from "#lib/crew/settings/usage.ts";
 
 export type ShortReplies = "crew" | "on" | "off";
@@ -135,7 +135,9 @@ export class CrewmateSettings {
 		this.chainBusy = true;
 		this.chainError = "";
 		try {
-			this.chain = parseVerify(await crew.verifyAuditChain());
+			this.chain = (await import("#lib/crew/settings/auditChain.ts")).parseVerify(
+				await crew.verifyAuditChain(),
+			);
 		} catch (e) {
 			this.chain = null;
 			this.chainError = errText(e);

@@ -22,16 +22,7 @@ import type { CrewmateLook } from "#lib/crew/look.ts";
 import { hostCall } from "#lib/host.ts";
 import { withCommandId } from "#lib/crew/commandId.ts";
 import { parseAudit, type AuditEntry } from "#lib/crew/settings/audit.ts";
-import {
-	acceptHistory,
-	applyHead,
-	changeText,
-	headArgs,
-	hasAuditChainCap,
-	loadPins,
-	savePins,
-	type ChainChange,
-} from "#lib/crew/settings/auditChain.ts";
+import type { ChainChange } from "#lib/crew/settings/auditChain.ts";
 import { toast } from "@codeatlasdev/ui";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
 import { errText } from "#lib/api.ts";
@@ -689,6 +680,8 @@ class CrewStore {
 	async checkAuditChain(key: string, force = false): Promise<void> {
 		const entry = this.servers.find((h) => h.key === key);
 		if (!entry?.auditChainCap) return;
+		// Loaded on first use: the startup bundle does not carry the pin logic.
+		const chain = await import("#lib/crew/settings/auditChain.ts");
 		// Reading a log to check a pin costs the server a file read: a sync that is not a person opening the audit
 		// does it at most once a minute per server.
 		const at = Date.now();
@@ -700,19 +693,23 @@ class CrewStore {
 		try {
 			reply = await hostCall("crew_audit_head", {
 				...hostArgs(key),
-				...headArgs(logs, loadPins(localStorage, key)),
+				...chain.headArgs(logs, chain.loadPins(localStorage, key)),
 			});
 		} catch {
 			return; // Unreachable or refused: a sync never fails for this.
 		}
-		const { pins, changes } = applyHead(reply, loadPins(localStorage, key), Math.floor(Date.now() / 1000));
-		savePins(localStorage, key, pins);
+		const { pins, changes } = chain.applyHead(
+			reply,
+			chain.loadPins(localStorage, key),
+			Math.floor(Date.now() / 1000),
+		);
+		chain.savePins(localStorage, key, pins);
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (idx < 0) return;
 		const kept = (this.servers[idx].auditChanges ?? []).filter((c) => !logs.includes(c.log));
 		this.servers[idx] = { ...this.servers[idx], auditChanges: [...kept, ...changes] };
 		for (const c of changes.filter((c) => c.fresh)) {
-			const text = changeText(c, appLocale());
+			const text = chain.changeText(c, appLocale());
 			toast.error(`${text.title}. ${text.body}`);
 			void invoke("agent_notify", { title: text.title, body: text.body, sound: false }).catch(() => {});
 		}
@@ -722,8 +719,9 @@ class CrewStore {
 	async acceptAuditHistory(key: string): Promise<void> {
 		const entry = this.servers.find((h) => h.key === key);
 		if (!entry) return;
+		const chain = await import("#lib/crew/settings/auditChain.ts");
 		const logs = (entry.auditChanges ?? []).map((c) => c.log);
-		savePins(localStorage, key, acceptHistory(loadPins(localStorage, key), logs));
+		chain.savePins(localStorage, key, chain.acceptHistory(chain.loadPins(localStorage, key), logs));
 		const idx = this.servers.findIndex((h) => h.key === key);
 		this.servers[idx] = { ...this.servers[idx], auditChanges: [] };
 		await this.checkAuditChain(key, true);
@@ -878,7 +876,7 @@ class CrewStore {
 			approvalRecordsCap = hasApprovalRecordsCap(caps);
 			startGateCap = hasStartGate(caps);
 			runCap = hasRunEvents(caps);
-			auditChainCap = hasAuditChainCap(caps);
+			auditChainCap = Array.isArray(caps) && caps.includes("crew_audit_chain");
 		} catch {
 			return;
 		}

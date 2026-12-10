@@ -310,10 +310,12 @@ fn deny_line(hub: &Hub, crewmate_id: &str, task: Option<&str>, name: &str, why: 
     // by a rule, a revoke or a pause is what an owner looks for, and is always written.
     let counted = matches!(why.code, UNKNOWN | NO_TASK);
     let key = task.map_or_else(|| format!("-:{crewmate_id}"), str::to_string);
-    let fields = match counted
-        .then(|| hub.crew.secrets.denied_line(&key, hub.crew.audit.now()))
-        .unwrap_or(Some(true))
-    {
+    let line = if counted {
+        hub.crew.secrets.denied_line(&key, hub.crew.audit.now())
+    } else {
+        Some(true)
+    };
+    let fields = match line {
         Some(true) => {
             json!({"task_id": task, "name": name, "reason": why.code, "rule": why.args.get("rule")})
         }

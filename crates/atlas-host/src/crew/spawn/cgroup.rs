@@ -285,6 +285,19 @@ mod linux {
             })
         }
 
+        /// End every process in `user`'s leaf at once (`cgroup.kill`): what a container's processes run as (a subuid, not the
+        /// crewmate's uid) is in the leaf the daemon joined, so a kill by uid alone leaves them. A user with no leaf, or a
+        /// kernel before 5.14 (no `cgroup.kill`), is nothing to do.
+        pub fn kill_leaf(&self, user: &str) -> io::Result<()> {
+            let Some(name) = leaf_name(user) else {
+                return Ok(());
+            };
+            match std::fs::write(self.root.join(name).join("cgroup.kill"), "1") {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        }
+
         /// The cap new and existing leaves run under.
         pub fn cap(&self) -> u64 {
             *self.cap.lock()

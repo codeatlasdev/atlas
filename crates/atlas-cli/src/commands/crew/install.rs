@@ -70,9 +70,9 @@ pub struct InstallArgs {
     /// out of their reach, and two crewmates share one port space.
     #[arg(long)]
     pub no_namespaces: bool,
-    /// Let crewmates have containers: installs `uidmap` and `slirp4netns` and checks Docker's rootless parts are there. Which
-    /// crewmate has them is the owner's switch (`atlas crew containers`).
-    #[arg(long)]
+    /// Refused for now: crewmates' own rootless Docker needs its daemons in a unit of their own, tracked in
+    /// <https://github.com/codeatlasdev/atlas/issues/1003>. Kept so the refusal can say why.
+    #[arg(long, hide = true)]
     pub containers: bool,
     /// What stdout carries: `text` (`step: <key>` markers, for people and old clients) or `json` (one
     /// event per line: kind, code, args, message; never translated). Atlas Desktop reads only `json`.
@@ -198,7 +198,17 @@ pub(super) fn swap_outcome(code: i32, stderr: &str, target: &str) -> Result<()> 
     }
 }
 
+/// `--containers` is refused until the container daemons have a unit of their own (#1003): the one unit that exists would have to
+/// give up three of the helper's protections for every crewmate of the server.
+fn refuse_containers(args: &InstallArgs) -> Result<()> {
+    if args.containers {
+        bail!("{}", t!("cmd_crew_install_containers_unavailable"));
+    }
+    Ok(())
+}
+
 async fn run_install(args: InstallArgs) -> Result<()> {
+    refuse_containers(&args)?;
     let host = host_from_target(&args.ssh_target).to_owned();
     let r = Remote::crew(&args.ssh_target, args.port).with_identity(args.identity.clone());
     // The key is looked up first: a person without one is told before anything is installed.
@@ -348,7 +358,6 @@ async fn run_install(args: InstallArgs) -> Result<()> {
     let net_opts = isolation::NetOpts {
         prefix: args.net_prefix.clone(),
         off: args.no_namespaces,
-        containers: args.containers,
     };
     for action in isolation::install_actions_with(
         &account,
@@ -683,6 +692,33 @@ sudo chown {user}:{user} "$f""#,
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn install_with_containers_is_refused_with_the_cause_and_the_issue_before_anything_is_touched()
+    {
+        let mut args = InstallArgs {
+            ssh_target: "ubuntu@example.com".into(),
+            yes: true,
+            port: 22,
+            identity: None,
+            sudo_password_stdin: true,
+            binary: None,
+            browsers: false,
+            voice: false,
+            voice_model: "small".into(),
+            net_prefix: None,
+            no_namespaces: false,
+            containers: false,
+            progress: Progress::Text,
+        };
+        assert!(refuse_containers(&args).is_ok());
+        args.containers = true;
+        let e = refuse_containers(&args).unwrap_err().to_string();
+        assert!(
+            e.contains("issues/1003") && e.contains("unit of their own"),
+            "{e}"
+        );
+    }
+
     use super::*;
 
     #[test]

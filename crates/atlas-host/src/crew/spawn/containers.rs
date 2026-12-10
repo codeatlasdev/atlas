@@ -115,6 +115,8 @@ fn start(cfg: &Config, user: &str, dir: &str) -> io::Result<Child> {
              (`atlas crew install` turns it on when the server can)",
         )
     })?;
+    // The range its containers map, given now and to this crewmate only.
+    super::provision::ProvClient::at(super::layout::provision_socket_path()).subids(user)?;
     #[cfg(target_os = "linux")]
     let leaf = cfg.memory.leaf(user)?;
     #[cfg(target_os = "linux")]

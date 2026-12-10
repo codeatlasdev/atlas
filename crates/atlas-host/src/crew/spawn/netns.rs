@@ -33,8 +33,10 @@ pub use super::layout::{
 pub const DEFAULT_PREFIX: &str = "198.18.0.0/15";
 /// The crewmate's side of its veth, inside its namespace.
 pub const PEER_IF: &str = "vc";
-/// First uid of the ranges rootless containers map (`/etc/subuid`), one 65 536-wide block per slot.
-pub const SUBID_BASE: u32 = 600_000;
+/// First uid of the ranges rootless containers map (`/etc/subuid`): 2^31, above every `SUB_UID_MAX` a distribution ships
+/// (`/etc/login.defs` allows 600 100 000 by default, and a human user's range is cut from the bottom of it), so a crewmate's
+/// range cannot overlap a person's. One 65 536-wide block per crewmate that has containers, never given to another.
+pub const SUBID_BASE: u32 = 2_147_483_648;
 /// Width of one crewmate's subuid/subgid range.
 pub const SUBID_COUNT: u32 = 65_536;
 
@@ -129,9 +131,18 @@ pub struct NetState {
     /// Slot of every crewmate that has one. Freed when the crewmate is deleted.
     #[serde(default)]
     pub slots: BTreeMap<String, u32>,
-    /// Whether rootless containers are installed: every crewmate then gets a subuid/subgid range at provisioning.
+    /// Whether rootless containers are installed on this server: a crewmate that has them turned on is then given a subuid/subgid
+    /// range, and no other crewmate is.
     #[serde(default)]
     pub containers: bool,
+    /// The range index (a block of [`SUBID_COUNT`] above [`SUBID_BASE`]) of every crewmate that was given one. Kept after the
+    /// crewmate is deleted: an index is never given twice, so a later crewmate cannot own files or processes the earlier one
+    /// left in a container.
+    #[serde(default)]
+    pub subid_ranges: BTreeMap<String, u32>,
+    /// The next index no crewmate has had.
+    #[serde(default)]
+    pub subid_next: u32,
 }
 
 impl Default for NetState {
@@ -142,6 +153,8 @@ impl Default for NetState {
             prefix: DEFAULT_PREFIX.to_string(),
             slots: BTreeMap::new(),
             containers: false,
+            subid_ranges: BTreeMap::new(),
+            subid_next: 0,
         }
     }
 }
@@ -221,11 +234,54 @@ impl NetState {
         })
     }
 
-    /// The subuid/subgid range of `user`: `(start, count)`.
+    /// The subuid/subgid range of `user`: `(start, count)`, when it was given one.
     pub fn subids_of(&self, user: &str) -> Option<(u32, u32)> {
-        let slot = *self.slots.get(user)?;
-        Some((SUBID_BASE + slot * SUBID_COUNT, SUBID_COUNT))
+        let index = *self.subid_ranges.get(user)?;
+        Some((SUBID_BASE + index * SUBID_COUNT, SUBID_COUNT))
     }
+
+    /// The range of `user`: the one it has, else the next that no crewmate ever had and that overlaps none of `taken`
+    /// (`(start, count)` pairs already in `/etc/subuid` and `/etc/subgid` for someone else).
+    pub fn subids_for(&mut self, user: &str, taken: &[(u32, u32)]) -> Result<(u32, u32), String> {
+        slug_of(user).map_err(|e| e.to_string())?;
+        if let Some(r) = self.subids_of(user) {
+            return Ok(r);
+        }
+        let last = (u32::MAX - SUBID_BASE) / SUBID_COUNT;
+        let mut index = self.subid_next;
+        while index < last {
+            let start = SUBID_BASE + index * SUBID_COUNT;
+            let end = start + SUBID_COUNT;
+            index += 1;
+            if taken
+                .iter()
+                .any(|(s, c)| *s < end && start < s.saturating_add(*c))
+            {
+                continue;
+            }
+            self.subid_ranges.insert(user.to_string(), index - 1);
+            self.subid_next = index;
+            return Ok((start, SUBID_COUNT));
+        }
+        Err("all the subuid ranges above 2^31 are used".to_string())
+    }
+}
+
+/// The ranges `/etc/subuid` or `/etc/subgid` (`name:start:count` lines) give to anyone but `except`.
+pub fn subid_ranges_of(text: &str, except: &str) -> Vec<(u32, u32)> {
+    text.lines()
+        .filter_map(|l| {
+            let mut f = l.split(':');
+            let (name, start, count) = (f.next()?, f.next()?, f.next()?);
+            (name != except).then_some((start.trim().parse().ok()?, count.trim().parse().ok()?))
+        })
+        .collect()
+}
+
+/// Whether the file gives `user` exactly `(start, count)`.
+pub fn has_subid_range(text: &str, user: &str, start: u32, count: u32) -> bool {
+    text.lines()
+        .any(|l| l.trim() == format!("{user}:{start}:{count}"))
 }
 
 /// Whether the server runs crewmates in namespaces, as the spawn helper asks it for every spawn. Unreadable counts as on
@@ -1353,8 +1409,50 @@ mod tests {
         assert_eq!(addr.gateway.to_string(), "198.18.0.5");
         assert_eq!(
             s.subids_of(&b),
-            Some((SUBID_BASE + SUBID_COUNT, SUBID_COUNT))
+            None,
+            "a crewmate with no containers has no range"
         );
+    }
+
+    #[test]
+    fn subuid_ranges_start_above_every_distribution_maximum_and_are_never_given_twice() {
+        let mut s = NetState::default();
+        let (a, b, c) = (user('a'), user('b'), user('c'));
+        let first = s.subids_for(&a, &[]).unwrap();
+        assert!(first.0 > 600_100_000 * 3, "above SUB_UID_MAX: {first:?}");
+        assert_eq!(
+            s.subids_for(&a, &[]).unwrap(),
+            first,
+            "asking again changes nothing"
+        );
+        let second = s.subids_for(&b, &[]).unwrap();
+        assert_eq!(second.0, first.0 + SUBID_COUNT);
+        // The crewmate is deleted (its slot is freed): its range is not handed to the next one.
+        s.slots.remove(&a);
+        let third = s.subids_for(&c, &[]).unwrap();
+        assert_eq!(third.0, second.0 + SUBID_COUNT, "the first range came back");
+        // The state keeps the counter across a reload.
+        let reloaded: NetState = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(reloaded.subid_next, 3);
+    }
+
+    #[test]
+    fn a_range_that_overlaps_one_in_etc_subuid_is_skipped_and_the_users_own_lines_are_not_taken() {
+        let mut s = NetState::default();
+        let a = user('a');
+        let etc = format!(
+            "alice:100000:65536\n{a}:{SUBID_BASE}:{SUBID_COUNT}\nbob:{}:10\nnot a line\n",
+            SUBID_BASE + 5
+        );
+        let taken = subid_ranges_of(&etc, &a);
+        assert_eq!(taken, vec![(100_000, 65_536), (SUBID_BASE + 5, 10)]);
+        // bob's 10 ids fall inside the first block: the crewmate gets the next one.
+        assert_eq!(
+            s.subids_for(&a, &taken).unwrap().0,
+            SUBID_BASE + SUBID_COUNT
+        );
+        assert!(has_subid_range(&etc, &a, SUBID_BASE, SUBID_COUNT));
+        assert!(!has_subid_range(&etc, &a, SUBID_BASE + 1, SUBID_COUNT));
     }
 
     #[test]

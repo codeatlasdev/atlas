@@ -180,6 +180,15 @@ impl Memory {
         }
     }
 
+    /// End everything in `user`'s leaf (containers' processes run as subuids of the crewmate, not as its uid).
+    fn kill_leaf(&self, user: &str) -> io::Result<()> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::On(pool) => pool.kill_leaf(user),
+            _ => Ok(()),
+        }
+    }
+
     fn status(&self) -> cgroup::Status {
         match self {
             #[cfg(target_os = "linux")]
@@ -584,6 +593,12 @@ impl Server {
                 reason: "refusing to reap uid 0".into(),
             };
         }
+        // The leaf first: a container's processes are the crewmate's subuids, which `kill_uid` does not see.
+        if let Err(e) = self.cfg.memory.kill_leaf(user) {
+            return Response::Error {
+                reason: format!("ending the crewmate's cgroup: {e}"),
+            };
+        }
         match kill_uid(ids.uid) {
             // What was ours is now dead; the reaper collects the exits.
             Ok(_) => Response::Done,
@@ -669,6 +684,12 @@ fn proc_cwd(pid: u32) -> io::Result<String> {
 /// and the kill is the same tiny window any `kill(pid)` has, and nothing is addressed by group.
 #[cfg(target_os = "linux")]
 pub fn pids_of_uid(uid: u32) -> io::Result<Vec<u32>> {
+    pids_where(|u| u == uid)
+}
+
+/// Every pid whose real uid `wanted` says yes to.
+#[cfg(target_os = "linux")]
+pub fn pids_where(wanted: impl Fn(u32) -> bool) -> io::Result<Vec<u32>> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir("/proc")? {
         let Ok(entry) = entry else { continue };
@@ -682,7 +703,7 @@ pub fn pids_of_uid(uid: u32) -> io::Result<Vec<u32>> {
         let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
             continue;
         };
-        if status_uid(&status) == Some(uid) {
+        if status_uid(&status).is_some_and(&wanted) {
             out.push(pid);
         }
     }
@@ -699,11 +720,39 @@ pub fn status_uid(status: &str) -> Option<u32> {
 }
 
 #[cfg(not(target_os = "linux"))]
+pub fn pids_where(_wanted: impl Fn(u32) -> bool) -> io::Result<Vec<u32>> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "scanning processes by user needs /proc (Linux)",
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn pids_of_uid(_uid: u32) -> io::Result<Vec<u32>> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "scanning processes by user needs /proc (Linux)",
     ))
+}
+
+/// SIGKILL every process whose uid is in `start..start + count`: the ids a crewmate's containers run as (its subuid range),
+/// which a kill by the crewmate's own uid does not reach. Never a range that holds uid 0 or the caller's own user.
+pub fn kill_uid_range(start: u32, count: u32) -> io::Result<usize> {
+    let end = start.saturating_add(count);
+    if start == 0 || (start..end).contains(&atlas_core::sys::euid()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "refusing to kill a range that holds uid 0 or the caller's own user",
+        ));
+    }
+    let me = std::process::id();
+    let mut n = 0;
+    for pid in pids_where(|u| (start..end).contains(&u))? {
+        if pid != me && pid != 0 && pid <= i32::MAX as u32 && atlas_core::sys::force_kill(pid) {
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 /// SIGKILL every process of `uid`; returns how many were signalled. Never uid 0, never the caller's own
@@ -849,6 +898,24 @@ mod tests {
 
     // Incident class: kill_uid runs as root. uid 0 and our own pid are never killed, whatever the
     // caller computed.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn kill_uid_range_ends_what_runs_in_the_range_and_refuses_root_and_the_callers_own_user() {
+        assert!(kill_uid_range(0, 10).is_err());
+        let me = atlas_core::sys::euid();
+        assert!(kill_uid_range(me.saturating_sub(5).max(1), 10).is_err());
+        // A range above every user of this machine holds nothing: nothing of ours is signalled.
+        let mut sibling = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        assert_eq!(kill_uid_range(2_147_483_648, 65_536).unwrap(), 0);
+        let alive = sibling.try_wait().unwrap().is_none();
+        let _ = sibling.kill();
+        let _ = sibling.wait();
+        assert!(alive);
+    }
+
     #[test]
     fn kill_uid_never_touches_root_or_the_caller() {
         assert_eq!(kill_uid(0).unwrap_err().kind(), io::ErrorKind::InvalidInput);

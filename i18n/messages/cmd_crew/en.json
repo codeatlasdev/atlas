@@ -146,6 +146,7 @@
 	],
 	"cmd_crew_imported": "Imported into {target}. Sign agents in with `atlas crew login` if this server has none.",
 	"cmd_crew_install_binary_failed": "Installing the binary on {target} failed: {reason}",
+	"cmd_crew_install_containers_unavailable": "`--containers` is not available yet: crewmates' own Docker needs its daemons in a unit of their own, and the one helper unit would have to give up three of its protections for every crewmate of the server. Tracked in https://github.com/codeatlasdev/atlas/issues/1003",
 	"cmd_crew_install_ready": "Crew server ready: {account}. Add it in Atlas Desktop → Crew, then sign the agents in (`atlas crew login <agent>`).",
 	"cmd_crew_installer_failed": "the installer failed",
 	"cmd_crew_key_missing": "The SSH key {path} does not exist",

@@ -1775,7 +1775,7 @@ async fn a_lease_made_as_its_secret_is_revoked_is_not_handed_out() {
         lease,
         LEASED,
         (Via::Exec, Delivery::Lease, None),
-        || false,
+        || Err(secrets::revoked("NPM_TOKEN")),
     )
     .err()
     .expect("a revoked secret was handed out");
@@ -1850,6 +1850,170 @@ async fn refusals_of_one_task_are_capped_in_the_audit() {
     let n = lines["entries"].as_array().unwrap().len();
     assert_eq!(n, 51, "{lines}");
     assert!(lines.to_string().contains("denied_capped"), "{lines}");
+
+    // What a rule refuses is always written, however many made-up names came first: an owner looks for it.
+    set(&rig.client, &rig.id, "DEPLOY_KEY", ENVY, None).await;
+    policy(
+        &rig,
+        json!([{"id": "no-deploy", "label": "no deploy keys", "match": {"tool": ["secret.read"], "paths": ["DEPLOY_*"]},
+                "effect": "deny", "reason": "deploy keys are for people"}]),
+    )
+    .await;
+    let (status, _) = read_secret(&rig, &pane, "DEPLOY_KEY", "exec").await;
+    assert_eq!(status, 403);
+    let lines = rig.audit("secret_denied").await;
+    assert!(
+        lines.iter().any(|l| l["rule"] == "no-deploy"),
+        "the refusal by a rule was not written: {lines:?}"
+    );
+
+    // The count of one task (or of a crewmate with none) does not last for ever.
+    let hub = hub(&rig).await;
+    for n in 0..60 {
+        let (status, _) = read_secret(&rig, "", &format!("GONE{n}"), "exec").await;
+        assert_eq!(status, 422);
+    }
+    let count = || async {
+        rig.client
+            .call(
+                "crewmate_audit",
+                json!({"id": rig.id, "kind": "secret_denied", "limit": 1000}),
+            )
+            .await
+            .unwrap()["entries"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    let before = count().await;
+    let (status, _) = read_secret(&rig, "", "GONE-LATER", "exec").await;
+    assert_eq!(status, 422);
+    assert_eq!(count().await, before, "over the cap");
+    hub.crew
+        .audit
+        .skew
+        .store(601, std::sync::atomic::Ordering::Relaxed);
+    let (status, _) = read_secret(&rig, "", "GONE-AFTER", "exec").await;
+    assert_eq!(status, 422);
+    assert_eq!(
+        count().await,
+        before + 1,
+        "the count of a crewmate with no task never expired"
+    );
+}
+
+// The stranger's text can start a task with no taint at all (a trigger with `allow_auto`): that task, naming the pane of
+// the owner's running task, is still a stranger's, and a rule scoped to automatic tasks reaches it too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_task_of_another_origin_binds_the_pane_it_names() {
+    use crate::crew::policy::Origin;
+    let rig = rig("claude", "bypass").await;
+    set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
+    let hub = hub(&rig).await;
+    let owners = task(&rig, "t-owner", |t| t.started_by = Some(Origin::Owner)).await;
+    let (status, body) = read_secret(&rig, &owners, "NPM_TOKEN", "exec").await;
+    assert_eq!(status, 200, "{body}");
+
+    // A stranger's task without a taint.
+    task(&rig, "t-stranger", |t| {
+        t.started_by = Some(Origin::Stranger)
+    })
+    .await;
+    let (status, body) = read_secret(&rig, &owners, "NPM_TOKEN", "exec").await;
+    assert_eq!(
+        (status, body["args"]["rule"].as_str()),
+        (403, Some("default.secret-stranger")),
+        "{body}"
+    );
+    hub.crew
+        .runners
+        .test_set_running(&rig.id, "t-stranger", false);
+    let mut ended = Task::new("test", "look");
+    ended.id = "t-stranger".into();
+    ended.state = crate::crew::store::TaskState::Done;
+    CrewStore::new(&rig.dir)
+        .append_task(&rig.id, &ended)
+        .unwrap();
+    let (status, body) = read_secret(&rig, &owners, "NPM_TOKEN", "exec").await;
+    assert_eq!(status, 200, "the stranger's task ended: {body}");
+
+    // A rule of the owner for automatic tasks.
+    policy(
+        &rig,
+        json!([{"id": "no-auto", "label": "automatic tasks read nothing", "match": {"tool": ["secret.read"]},
+                "applies_to": {"origin": "automatic"}, "effect": "deny", "reason": "unattended work reads no secret"}]),
+    )
+    .await;
+    task(&rig, "t-auto", |t| t.started_by = Some(Origin::Automatic)).await;
+    let (status, body) = read_secret(&rig, &owners, "NPM_TOKEN", "exec").await;
+    assert_eq!(
+        (status, body["args"]["rule"].as_str()),
+        (403, Some("no-auto")),
+        "{body}"
+    );
+}
+
+// A delegated child is bound by the deny its parent was bound by, for a read as for any call.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delegated_child_keeps_its_parents_deny_on_secret_reads() {
+    use crate::crew::store::{Inherited, Level, Mode};
+    let rig = rig("claude", "bypass").await;
+    set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
+    let rule: crate::crew::policy::Rule = serde_json::from_value(json!({
+        "id": "parent-no-secrets", "label": "no secrets", "match": {"tool": ["secret.read"]},
+        "effect": "deny", "reason": "the parent was not allowed to read secrets"
+    }))
+    .unwrap();
+    let child = task(&rig, "t-child", |t| {
+        t.source = "delegation".into();
+        t.started_by = Some(crate::crew::policy::Origin::Delegated);
+        t.run.inherited = Some(Inherited {
+            mode: Mode::Bypass,
+            levels: vec![Level {
+                origin: crate::crew::policy::Origin::Owner,
+                engine: "claude".into(),
+                rules: vec![rule],
+            }],
+            unreadable: None,
+        });
+    })
+    .await;
+    let (status, body) = read_secret(&rig, &child, "NPM_TOKEN", "exec").await;
+    assert_eq!(
+        (status, body["args"]["rule"].as_str()),
+        (403, Some("parent-no-secrets")),
+        "{body}"
+    );
+    assert!(!body.to_string().contains(LEASED));
+}
+
+// A read held for the owner can wait a long while: when its task has ended by the time the owner says yes, no lease is made.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_read_approved_after_its_task_ended_issues_no_lease() {
+    let rig = rig("claude", "bypass").await;
+    set(&rig.client, &rig.id, "NPM_TOKEN", LEASED, None).await;
+    policy(
+        &rig,
+        json!([{"id": "ask-npm", "label": "ask for npm", "match": {"tool": ["secret.read"], "paths": ["NPM_*"]},
+                "effect": "hold", "reason": "publishing needs a person"}]),
+    )
+    .await;
+    let pane = task(&rig, "t1", |_| {}).await;
+    let hub = hub(&rig).await;
+    let held = issue_in_background(&hub, &rig.id, &pane, "NPM_TOKEN");
+    let ev = rig.wait_pending().await;
+    hub.crew.runners.test_set_running(&rig.id, "t1", false);
+    rig.answer(&ev, true, None, None).await;
+    let err = held.await.unwrap().unwrap_err();
+    assert_eq!(err.code, "crew.secret.no_task", "{err:?}");
+    assert_eq!(
+        hub.crew
+            .secrets
+            .count(hub.crew.audit.now(), "crewmate", &rig.id, "NPM_TOKEN"),
+        0
+    );
+    let reads = rig.audit("secret_read").await;
+    assert!(reads.is_empty(), "{reads:?}");
 }
 
 // The phone may tighten a group secret, never loosen it: a secret moved into every member's environment, or one an agent

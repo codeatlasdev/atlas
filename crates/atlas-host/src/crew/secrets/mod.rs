@@ -69,7 +69,7 @@ pub(crate) fn unknown(name: &str) -> Coded {
     )
 }
 
-fn revoked(name: &str) -> Coded {
+pub(crate) fn revoked(name: &str) -> Coded {
     Coded::new(
         REVOKED,
         json!({"name": name}),
@@ -175,11 +175,14 @@ pub(crate) struct Broker {
     leases: Mutex<Vec<Lease>>,
     seq: std::sync::atomic::AtomicU64,
     /// Refusals audited per task: an agent that asks again and again does not push its own history out of the audit.
-    denied: Mutex<std::collections::HashMap<String, usize>>,
+    denied: Mutex<std::collections::HashMap<String, (usize, u64)>>,
 }
 
-/// How many `secret_denied` lines one task gets; the next one says the rest are not written.
+/// How many `secret_denied` lines for a name that is not there (or a task that is not running) one task gets in a window;
+/// the next one says the rest are not written. A refusal by a rule, a revoke or a pause is always written.
 const MAX_DENIED_LINES: usize = 50;
+/// How long the count of one task (or, with no task, one crewmate) lasts, in seconds.
+const DENIED_WINDOW_S: u64 = 600;
 
 impl Broker {
     fn add(&self, now: u64, mut lease: Lease) -> Lease {
@@ -191,11 +194,12 @@ impl Broker {
         lease
     }
 
-    /// Whether the task's next refusal still gets a line of its own: `Some(true)` it does, `Some(false)` it is the one that
-    /// says the rest are not written, `None` it is not written at all.
-    fn denied_line(&self, task: &str) -> Option<bool> {
+    /// Whether the next refusal of `key` (a task, or `-:<crewmate>` with none) still gets a line of its own: `Some(true)` it
+    /// does, `Some(false)` it is the one that says the rest are not written, `None` it is not written at all.
+    fn denied_line(&self, key: &str, now: u64) -> Option<bool> {
         let mut m = self.denied.lock();
-        let n = m.entry(task.to_string()).or_default();
+        m.retain(|_, (_, since)| now.saturating_sub(*since) < DENIED_WINDOW_S);
+        let (n, _) = m.entry(key.to_string()).or_insert((0, now));
         *n += 1;
         match *n {
             n if n <= MAX_DENIED_LINES => Some(true),
@@ -302,9 +306,14 @@ pub(crate) fn live_task(hub: &Hub, crewmate_id: &str, pane_key: &str) -> Result<
 }
 
 fn deny_line(hub: &Hub, crewmate_id: &str, task: Option<&str>, name: &str, why: &Coded) {
-    // A refusal with no task (a leftover process, a made-up pane) counts against the crewmate.
+    // Only the refusals an agent can make up at will are counted: a name that is not there, a task that is not running. One
+    // by a rule, a revoke or a pause is what an owner looks for, and is always written.
+    let counted = matches!(why.code, UNKNOWN | NO_TASK);
     let key = task.map_or_else(|| format!("-:{crewmate_id}"), str::to_string);
-    let fields = match hub.crew.secrets.denied_line(&key) {
+    let fields = match counted
+        .then(|| hub.crew.secrets.denied_line(&key, hub.crew.audit.now()))
+        .unwrap_or(Some(true))
+    {
         Some(true) => {
             json!({"task_id": task, "name": name, "reason": why.code, "rule": why.args.get("rule")})
         }
@@ -403,13 +412,14 @@ async fn issue_for(
         },
         &found.value,
         (via, found.delivery, rule.as_deref()),
-        // Looked at again once the lease is in the book: a revoke that lands from here on ends it (`end_secret`), one that
-        // landed before is seen here.
+        // Looked at again once the lease is in the book (a read held for the owner can wait a long while): a revoke that
+        // lands from here on ends it (`end_secret`), one that landed before, and the end of its task, are seen here.
         || {
-            !matches!(
-                hub.crew.store.lookup_secret(crewmate_id, name),
-                Lookup::Revoked | Lookup::Unknown
-            )
+            live_task(hub, crewmate_id, pane_key)?;
+            match hub.crew.store.lookup_secret(crewmate_id, name) {
+                Lookup::Revoked | Lookup::Unknown => Err(revoked(name)),
+                Lookup::Found(_) => Ok(()),
+            }
         },
     )
 }
@@ -466,7 +476,7 @@ pub(crate) async fn issue_github(
         },
         &token.value,
         (via, Delivery::Lease, rule.as_deref()),
-        || true,
+        || live_task(hub, crewmate_id, pane_key).map(|_| ()),
     )
 }
 
@@ -548,12 +558,12 @@ pub(crate) fn record_read(
     lease: Lease,
     value: &str,
     (via, delivery, rule): (Via, Delivery, Option<&str>),
-    still_allowed: impl FnOnce() -> bool,
+    still_allowed: impl FnOnce() -> Result<(), Coded>,
 ) -> Result<Issued, Coded> {
     let lease = hub.crew.secrets.add(lease.issued_at, lease);
-    if !still_allowed() {
+    if let Err(e) = still_allowed() {
         hub.crew.secrets.drop_lease(&lease.id);
-        return Err(revoked(&lease.name));
+        return Err(e);
     }
     // Scrubbed from the moment it exists, before any output can carry it.
     hub.crew.audit.note_minted(

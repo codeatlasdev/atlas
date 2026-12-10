@@ -90,7 +90,9 @@ fn unreadable(why: &str) -> Inherited {
 /// `deny` and `hold` rules said of the same call when the child was made. A delegated task with no record of them is
 /// held on every call.
 pub(crate) fn restrict(own: Option<Hit>, task: Option<&Task>, call: &Call) -> Option<Hit> {
-    let Some(task) = task.filter(|t| t.source == SOURCE) else {
+    // A delegated task, or any task that carries what bound others (`standing` copies the rules of a crewmate's other running
+    // tasks onto the one a call names).
+    let Some(task) = task.filter(|t| t.source == SOURCE || t.run.inherited.is_some()) else {
         return own;
     };
     let missing = unreadable("this delegated task has no record of what bound it");
@@ -184,8 +186,8 @@ pub(crate) fn standing_of(hub: &Hub, from: &Crewmate, claimed: Task) -> Task {
 
 /// The task a delegation of `claimed`'s crewmate derives from. Every task of a crewmate runs under one token and one
 /// Linux user, so the pane key of a request names a task the caller may not be; the child therefore inherits the worst of
-/// the crewmate's running tasks: the deepest depth, every crewmate of any chain, the taint of any of them and the
-/// narrowest restrictions. `claimed` still is the parent in every record (its id, and the wait).
+/// the crewmate's running tasks: the deepest depth, every crewmate of any chain, the taint of any of them, the
+/// least trusted origin and the narrowest restrictions. `claimed` still is the parent in every record (its id, and the wait).
 ///
 /// A sibling also brings **its own** standing: one copied level of its restrictions, judged for the origin it was started with
 /// and with its repository's rules, so claiming the owner's pane does not drop what binds an automatic task.
@@ -196,6 +198,7 @@ pub(crate) fn standing(
     claimed: Task,
 ) -> Task {
     let mut eff = claimed;
+    let mut worst = eff.origin();
     let mut inherited = carried(&eff);
     let project = approval::project_key_of(from);
     for t in running.into_iter().filter(|t| t.id != eff.id) {
@@ -216,6 +219,11 @@ pub(crate) fn standing(
             }),
             Err(why) => Some(unreadable(&why)),
         };
+        // The origin too: a task a stranger's text started (a trigger with `allow_auto` carries no taint) that names the
+        // owner's running task is still judged as the stranger's.
+        if worse(t.origin(), worst) {
+            worst = t.origin();
+        }
         eff.run.depth = eff.run.depth.max(t.run.depth);
         if eff.run.taint.is_none() {
             eff.run.taint = t.taint();
@@ -238,5 +246,18 @@ pub(crate) fn standing(
         }
     }
     eff.run.inherited = inherited;
+    eff.started_by = Some(worst);
     eff
+}
+
+/// Whether `a` is a less trusted way to start a task than `b`: stranger, then delegated, then automatic, then the owner.
+fn worse(a: crate::crew::policy::Origin, b: crate::crew::policy::Origin) -> bool {
+    use crate::crew::policy::Origin::*;
+    let rank = |o| match o {
+        Owner => 0,
+        Automatic => 1,
+        Delegated => 2,
+        Stranger => 3,
+    };
+    rank(a) > rank(b)
 }

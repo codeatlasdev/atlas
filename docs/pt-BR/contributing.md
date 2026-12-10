@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "371bcd14fe55ba9712abb85bb380700137e5db79"
+source_sha: "1dd8dc503bfc61cecf8ca4f242507ea0c4b022ec"
 translation: machine
 ---
 
@@ -97,7 +97,7 @@ Todo comando é um script do `package.json` da raiz, então `bun run <nome>` a p
 | `bun run dup` | duplicação do jscpd em Rust, TypeScript, Svelte, Astro e Dart (o `lib/` do app de celular, sem os bindings gerados); mantenha em 1,5% ou menos (configuração: `.jscpd.json`) |
 | `bun run lint:workflows` | actionlint e zizmor sobre `.github/` (também parte do `bun run check`) |
 | `bun run pr:merge <pr> [--subject s] [--dry-run] [--json]` | squash merge de mantenedor: recusa um PR desatualizado, vermelho ou com título errado, escreve `Closes #N` a partir das issues vinculadas ao PR (`CONTRIBUTING.md#pull-request-flow-and-who-merges`) |
-| `bun run land add <pr…>` / `list` / `run [--dry-run]` | a fila de land, para agentes e mantenedores: um PR por vez, faz merge da base num branch desatualizado (resolvendo só um conflito de `source_sha:` de página pt-BR), roda de novo jobs que perderam o runner, espera todos os checks e marca o PR como `ready` com a linha `bun run pr:merge <pr>` para um mantenedor. Nunca faz merge. Estado em `~/.atlas/work/`, então `run` retoma depois de um reboot |
+| `bun run land add <pr…>` / `list` / `run [--dry-run]` | a fila de land, para agentes e mantenedores: um PR por vez, faz merge da base num branch desatualizado (resolvendo só um conflito de `source_sha:` de página pt-BR), roda de novo jobs que perderam o runner, espera todos os checks e marca o PR como `ready` com a linha `bun run pr:merge <pr>` para um mantenedor. Nunca faz merge; `add` num PR bloqueado tenta de novo. Estado em `~/.atlas/work/`, então `run` retoma depois de um reboot |
 | `bun run desktop:dev` / `desktop:build` / `desktop:build:app` / `desktop:check` / `desktop:test` / `desktop:link` | roda o app com hot reload, gera o bundle, gera só um `.app` de debug, verifica o frontend, roda os testes do frontend (instala antes), liga o bundle de debug |
 | `bun run mobile:check` | `scripts/mobile-check.sh`: Flutter analyze e test para `apps/mobile` (também parte do `bun run check`; ignorado quando o Flutter não existe) |
 | `bun run mobile:lab` | valida uma branch no seu celular ao lado do seu Atlas de verdade: um hostd sombra mais o app Atlas Dev, sem nunca tocar na sua instalação (veja [Atlas Mobile](mobile.md#lab-lane-validar-uma-branch-sem-tocar-na-sua-instalação), seção "Lab lane") |

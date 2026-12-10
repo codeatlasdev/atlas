@@ -1,6 +1,6 @@
 // bun run land <add|remove|list|run> …: the land queue of this repo, one pull request at a time.
 //
-//   bun run land add <pr…> [--front]   queue PRs (idempotent; --front puts them next)
+//   bun run land add <pr…> [--front]   queue PRs (idempotent; a blocked PR is tried again; --front puts them next)
 //   bun run land remove <pr…>          take PRs out of the queue
 //   bun run land list [--json]         the queue with each entry's status and reason
 //   bun run land run [--dry-run]       prepare the queue until nothing is left to do, then exit
@@ -31,7 +31,7 @@ import {
 	unlinkSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { classify, fetchJobs } from "./ci-lost-runner";
 import { ghCommand, ghOut, run } from "./gh";
 import {
@@ -122,7 +122,7 @@ function lock(repo: string): () => void {
 
 // ---------- GitHub ----------
 
-type View = {
+export type View = {
 	number: number;
 	state: PrFacts["state"];
 	isDraft: boolean;
@@ -212,22 +212,22 @@ async function ciRed(
 // ---------- updating a branch ----------
 
 /** The worktree the queue merges in: next to this checkout, never the checkout itself (other agents work there). */
-async function landTree(): Promise<string> {
-	const dir = resolve(ROOT, "..", `${ROOT.split("/").pop()}-land`);
+async function landTree(root: string): Promise<string> {
+	const dir = resolve(root, "..", `${basename(root)}-land`);
 	if (!existsSync(join(dir, ".git")))
-		await gitOk(ROOT, "worktree", "add", "--detach", dir, "origin/main");
+		await gitOk(root, "worktree", "add", "--detach", dir, "origin/main");
 	return dir;
 }
 
 /** Merges the base into the PR's branch and pushes. Returns null when pushed, or why it could not. */
-async function update(v: View): Promise<string | null> {
+export async function update(v: View, root = ROOT): Promise<string | null> {
 	if (
 		v.headRepositoryOwner &&
 		v.headRepositoryOwner.login !==
 			(await ghOut("repo", "view", "--json", "owner", "-q", ".owner.login"))
 	)
 		return "a fork's branch: its owner merges the base";
-	const wt = await landTree();
+	const wt = await landTree(root);
 	await git(wt, "merge", "--abort");
 	await gitOk(wt, "fetch", "--quiet", "origin", v.baseRefName, v.headRefName);
 	await gitOk(wt, "checkout", "--quiet", "--detach", `origin/${v.headRefName}`);
@@ -400,67 +400,73 @@ function usage(msg: string): never {
 	process.exit(2);
 }
 
-const [cmd, ...rest] = process.argv.slice(2);
-const flags = new Set(rest.filter((a) => a.startsWith("--")));
-const prs = rest
-	.filter((a) => /^#?\d+$/.test(a))
-	.map((a) => Number(a.replace("#", "")));
-const repo = await ghOut(
-	"repo",
-	"view",
-	"--json",
-	"nameWithOwner",
-	"-q",
-	".nameWithOwner",
-);
-const s = load(repo);
+if (import.meta.main) await main();
 
-if (cmd === "add") {
-	if (!prs.length) usage("which pull requests?");
-	const live: Entry["status"][] = ["queued", "blocked", "ready"];
-	const fresh = prs.filter(
-		(p) => !s.entries.some((e) => e.pr === p && live.includes(e.status)),
+async function main() {
+	const [cmd, ...rest] = process.argv.slice(2);
+	const flags = new Set(rest.filter((a) => a.startsWith("--")));
+	const prs = rest
+		.filter((a) => /^#?\d+$/.test(a))
+		.map((a) => Number(a.replace("#", "")));
+	const repo = await ghOut(
+		"repo",
+		"view",
+		"--json",
+		"nameWithOwner",
+		"-q",
+		".nameWithOwner",
 	);
-	const items: Entry[] = fresh.map((pr) => ({
-		pr,
-		status: "queued",
-		reruns: 0,
-		added: now(),
-	}));
-	s.entries = s.entries.filter((e) => !fresh.includes(e.pr));
-	s.entries = flags.has("--front")
-		? [...items, ...s.entries]
-		: [...s.entries, ...items];
-	save(s);
-	for (const p of fresh) event(repo, { pr: p, status: "queued" });
-	console.log(
-		`queued: ${fresh.map((p) => `#${p}`).join(" ") || "nothing new"}`,
-	);
-} else if (cmd === "remove") {
-	s.entries = s.entries.filter((e) => !prs.includes(e.pr));
-	save(s);
-	for (const p of prs) event(repo, { pr: p, status: "removed" });
-} else if (cmd === "list") {
-	if (flags.has("--json")) console.log(JSON.stringify(s, null, 2));
-	else
-		for (const e of s.entries)
-			console.log(`#${e.pr}\t${e.status}\t${e.reason ?? ""}`);
-} else if (cmd === "run") {
-	const release = lock(repo);
-	process.on("SIGINT", () => (release(), process.exit(130)));
-	process.on("SIGTERM", () => (release(), process.exit(143)));
-	try {
-		for (;;) {
-			const r = await step(s, flags.has("--dry-run"));
-			save(s);
-			if (r === "idle" || flags.has("--dry-run")) break;
-			await Bun.sleep(POLL_MS);
-		}
-		const left = s.entries.filter((e) => e.status === "blocked");
-		say(
-			`DONE${left.length ? `; blocked: ${left.map((e) => `#${e.pr} (${e.reason})`).join(", ")}` : ""}`,
+	const s = load(repo);
+
+	if (cmd === "add") {
+		if (!prs.length) usage("which pull requests?");
+		// Adding a blocked PR again asks for a new try (its head may not have moved: a fix in the queue itself, a
+		// conflict resolved some other way); queued and ready ones are already in play.
+		const live: Entry["status"][] = ["queued", "ready"];
+		const fresh = prs.filter(
+			(p) => !s.entries.some((e) => e.pr === p && live.includes(e.status)),
 		);
-	} finally {
-		release();
-	}
-} else usage(cmd ? `unknown command ${cmd}` : "which command?");
+		const items: Entry[] = fresh.map((pr) => ({
+			pr,
+			status: "queued",
+			reruns: 0,
+			added: now(),
+		}));
+		s.entries = s.entries.filter((e) => !fresh.includes(e.pr));
+		s.entries = flags.has("--front")
+			? [...items, ...s.entries]
+			: [...s.entries, ...items];
+		save(s);
+		for (const p of fresh) event(repo, { pr: p, status: "queued" });
+		console.log(
+			`queued: ${fresh.map((p) => `#${p}`).join(" ") || "nothing new"}`,
+		);
+	} else if (cmd === "remove") {
+		s.entries = s.entries.filter((e) => !prs.includes(e.pr));
+		save(s);
+		for (const p of prs) event(repo, { pr: p, status: "removed" });
+	} else if (cmd === "list") {
+		if (flags.has("--json")) console.log(JSON.stringify(s, null, 2));
+		else
+			for (const e of s.entries)
+				console.log(`#${e.pr}\t${e.status}\t${e.reason ?? ""}`);
+	} else if (cmd === "run") {
+		const release = lock(repo);
+		process.on("SIGINT", () => (release(), process.exit(130)));
+		process.on("SIGTERM", () => (release(), process.exit(143)));
+		try {
+			for (;;) {
+				const r = await step(s, flags.has("--dry-run"));
+				save(s);
+				if (r === "idle" || flags.has("--dry-run")) break;
+				await Bun.sleep(POLL_MS);
+			}
+			const left = s.entries.filter((e) => e.status === "blocked");
+			say(
+				`DONE${left.length ? `; blocked: ${left.map((e) => `#${e.pr} (${e.reason})`).join(", ")}` : ""}`,
+			);
+		} finally {
+			release();
+		}
+	} else usage(cmd ? `unknown command ${cmd}` : "which command?");
+}

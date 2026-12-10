@@ -133,26 +133,35 @@ export function landable(
 	);
 }
 
-const CONFLICT = /^<{7} [^\n]*\n([\s\S]*?)^={7}\n([\s\S]*?)^>{7} [^\n]*\n/gm;
-const SOURCE_SHA = /^source_sha: *[0-9a-f]*$/;
+// A conflict hunk in any of git's styles: `merge` (ours ======= theirs), `diff3` and `zdiff3` (ours ||||||| base
+// ======= theirs; zdiff3 is common as a global setting).
+const CONFLICT =
+	/^<{7} [^\n]*\n([\s\S]*?)(?:^\|{7}[^\n]*\n([\s\S]*?))?^={7}\n([\s\S]*?)^>{7} [^\n]*\n/gm;
+// docs/pt-BR pages write the sha quoted (`source_sha: "4ec6…"`); unquoted is accepted too.
+const SOURCE_SHA = /^source_sha: *("?)[0-9a-f]*\1$/;
 
 /**
  * The one conflict the queue resolves itself (docs/AGENTS.md: a pt-BR page records the English it translates):
  * when every conflict hunk of a docs/pt-BR page only disagrees on its `source_sha:` line, the answer is the hash of the
- * merged English page. Any other hunk returns null: a person (or the PR's owner) resolves it.
+ * merged English page, written in the page's own quoting. Any other hunk returns null: a person (or the PR's owner)
+ * resolves it.
  */
 export function resolveSourceSha(
 	text: string,
 	englishSha: string,
 ): string | null {
 	let ok = true;
-	const out = text.replace(CONFLICT, (_m, ours: string, theirs: string) => {
-		const lines = [...ours.split("\n"), ...theirs.split("\n")].filter(
-			(l) => l !== "",
-		);
-		if (!lines.length || !lines.every((l) => SOURCE_SHA.test(l))) ok = false;
-		return `source_sha: ${englishSha}\n`;
-	});
+	const out = text.replace(
+		CONFLICT,
+		(_m, ours: string, base: string | undefined, theirs: string) => {
+			const lines = [ours, base ?? "", theirs]
+				.flatMap((s) => s.split("\n"))
+				.filter((l) => l !== "");
+			if (!lines.length || !lines.every((l) => SOURCE_SHA.test(l))) ok = false;
+			const quote = lines.some((l) => l.includes('"')) ? '"' : "";
+			return `source_sha: ${quote}${englishSha}${quote}\n`;
+		},
+	);
 	return ok && out !== text ? out : null;
 }
 

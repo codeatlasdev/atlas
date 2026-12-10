@@ -179,6 +179,25 @@ describe("resolveSourceSha", () => {
 		);
 	});
 
+	// zdiff3/diff3 (a common global git setting) add the merge base between ours and theirs.
+	test("a zdiff3 hunk with the base section is resolved the same way", () => {
+		const text =
+			"---\n<<<<<<< HEAD\nsource_sha: 22\n||||||| 9243a48\nsource_sha: 11\n=======\nsource_sha: 33\n>>>>>>> main\n---\n";
+		expect(resolveSourceSha(text, "ff")).toBe("---\nsource_sha: ff\n---\n");
+	});
+
+	test("a quoted sha, the form docs/pt-BR pages use, stays quoted", () => {
+		const text =
+			'<<<<<<< HEAD\nsource_sha: "22"\n||||||| base\nsource_sha: "11"\n=======\nsource_sha: "33"\n>>>>>>> main\n';
+		expect(resolveSourceSha(text, "ff")).toBe('source_sha: "ff"\n');
+	});
+
+	test("a zdiff3 hunk whose base touches another line is left to a person", () => {
+		const text =
+			"<<<<<<< HEAD\nsource_sha: 22\n||||||| base\nsource_sha: 11\ntitle: A\n=======\nsource_sha: 33\n>>>>>>> main\n";
+		expect(resolveSourceSha(text, "ff")).toBeNull();
+	});
+
 	test("any hunk touching another line is left to a person", () => {
 		const text = page(
 			"<<<<<<< HEAD\nsource_sha: 11\ntitle: A\n=======\nsource_sha: 22\ntitle: B\n>>>>>>> main\n",

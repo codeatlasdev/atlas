@@ -43,14 +43,21 @@ jobs:
         with:
           persist-credentials: false
 
-      # opencode: the release asset of the pinned version (the npm tarball the vendor's own installer fetches), checked against a
-      # sha256 written here, never `curl | bash`. Moving the version means moving the sum.
-      - name: Install codex and opencode (pinned)
+      # Both engines come from the pinned release artifacts of the vendors' own npm registry (the platform tarballs their installers
+      # fetch), checked against a sha256 written here: no package manager runs at job time, and moving a version means moving its sum.
+      - name: Install codex and opencode (pinned, hash-checked)
         env:
+          CODEX_SHA256: 48a5ee5dba98c7745a48b8d72af84f91880fec5856269627328fd564f60d41a7
           OPENCODE_SHA256: 08221eb6a781354e9be3b3918ab5b7d91aff2f20739e7e2e0af81bcdc0822c8a
-        # An exact version of the vendor's own package, installed for this job only; the job has no secrets and a read-only token.
-        run: | # zizmor: ignore[adhoc-packages]
-          npm install --global "@openai/codex@${CODEX_VERSION}"
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/codex.tgz "https://registry.npmjs.org/@openai/codex/-/codex-${CODEX_VERSION}-linux-x64.tgz"
+          echo "${CODEX_SHA256}  /tmp/codex.tgz" | sha256sum --check -
+          mkdir -p "$HOME/engines/codex"
+          tar -xzf /tmp/codex.tgz -C "$HOME/engines/codex" --strip-components=1
+          vendor="$HOME/engines/codex/vendor/x86_64-unknown-linux-musl"
+          echo "$vendor/bin" >> "$GITHUB_PATH"
+          echo "$vendor/codex-path" >> "$GITHUB_PATH"
           curl -fsSL -o /tmp/opencode.tgz "https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-${OPENCODE_VERSION}.tgz"
           echo "${OPENCODE_SHA256}  /tmp/opencode.tgz" | sha256sum --check -
           mkdir -p "$HOME/.opencode/bin"

@@ -267,6 +267,14 @@ impl Ledger {
             .stopped = Some(minutes);
     }
 
+    /// `task` was stopped for its wall-time limit and nobody took the name yet.
+    pub(super) fn wall_stopped(&self, task_id: &str) -> bool {
+        self.walls
+            .lock()
+            .get(task_id)
+            .is_some_and(|w| w.stopped.is_some())
+    }
+
     /// The limit that stopped `task`, once: the task is over, nothing of it is kept.
     pub(crate) fn take_wall_stop(&self, task_id: &str) -> Option<u32> {
         self.walls.lock().remove(task_id).and_then(|w| w.stopped)

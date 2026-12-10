@@ -57,9 +57,13 @@ exec "$@"
 
 impl World {
     fn new() -> Self {
-        let w = Self {
-            tmp: tempfile::tempdir().unwrap(),
-        };
+        Self::in_dir(tempfile::tempdir().unwrap())
+    }
+
+    /// The same world rooted at `tmp`, wherever that is (an isolated crewmate's `TMPDIR` lives under `/var/lib`, a
+    /// path the fake ssh rewrites into the root).
+    fn in_dir(tmp: tempfile::TempDir) -> Self {
+        let w = Self { tmp };
         for d in [
             "bin",
             "lib/atlas-crew",
@@ -206,7 +210,7 @@ else set -- $files; cp "$1" "$2"; fi"#,
         // The fake ssh: run the last argument (`bash -c '<script>'`) on the simulated server.
         w.write_exec(
             "bin-ssh/ssh",
-                "#!/bin/sh\n[ \"$1\" = -G ] && { if [ -f \"$ROOT/identity\" ]; then echo \"identityfile $(cat \"$ROOT/identity\")\"; else echo 'identityfile ~/.ssh/id_ed25519'; fi; exit 0; }\nfor a; do last=$a; done\n[ -f \"$ROOT/ssh-down\" ] && { echo 'ssh: connect refused' >&2; exit 255; }\nR=\"$ROOT\"\nexport PATH=\"$R/bin\"\nscript=$(printf '%s' \"$last\" | sed -e \"s#/usr/local/lib/atlas-crew#$R/lib/atlas-crew#g\" -e \"s#/usr/local/lib/atlas-bot#$R/lib/atlas-bot#g\" -e \"s#/etc/systemd/system#$R/etc/systemd/system#g\" -e \"s#/etc/atlas-crew#$R/etc/atlas-crew#g\" -e \"s#/etc/sysctl.d#$R/etc/sysctl.d#g\" -e \"s#/proc/sys#$R/proc/sys#g\" -e \"s#/run/atlas-crew#$R/run/atlas-crew#g\" -e \"s#/run/systemd/system#$R/run/systemd/system#g\" -e \"s#/var/lib#$R/var/lib#g\")\nif [ -f \"$R/ssh-drop-after\" ] && printf '%s' \"$script\" | grep -q \"$(cat \"$R/ssh-drop-after\")\"; then\n  /bin/sh -c \"$script\"; echo run >> \"$R/log/dropped-runs\"; echo 'ssh: connection reset' >&2; exit 255\nfi\nexec /bin/sh -c \"$script\"\n"
+                "#!/bin/sh\n[ \"$1\" = -G ] && { if [ -f \"$ROOT/identity\" ]; then echo \"identityfile $(cat \"$ROOT/identity\")\"; else echo 'identityfile ~/.ssh/id_ed25519'; fi; exit 0; }\nfor a; do last=$a; done\n[ -f \"$ROOT/ssh-down\" ] && { echo 'ssh: connect refused' >&2; exit 255; }\nR=\"$ROOT\"\nexport PATH=\"$R/bin\"\nscript=$(printf '%s' \"$last\" | sed -e \"s#/usr/local/lib/atlas-crew#@R@/lib/atlas-crew#g\" -e \"s#/usr/local/lib/atlas-bot#@R@/lib/atlas-bot#g\" -e \"s#/etc/systemd/system#@R@/etc/systemd/system#g\" -e \"s#/etc/atlas-crew#@R@/etc/atlas-crew#g\" -e \"s#/etc/sysctl.d#@R@/etc/sysctl.d#g\" -e \"s#/proc/sys#@R@/proc/sys#g\" -e \"s#/run/atlas-crew#@R@/run/atlas-crew#g\" -e \"s#/run/systemd/system#@R@/run/systemd/system#g\" -e \"s#/var/lib#@R@/var/lib#g\" -e \"s#@R@#$R#g\")\nif [ -f \"$R/ssh-drop-after\" ] && printf '%s' \"$script\" | grep -q \"$(cat \"$R/ssh-drop-after\")\"; then\n  /bin/sh -c \"$script\"; echo run >> \"$R/log/dropped-runs\"; echo 'ssh: connection reset' >&2; exit 255\nfi\nexec /bin/sh -c \"$script\"\n"
         );
         w
     }
@@ -671,6 +675,24 @@ fn install_on_a_host_missing_tools_speaks_the_display_language() {
         assert!(t.contains(&want), "{want}: {t}");
     }
     assert!(!w.exists("lib/atlas-crew/atlas.new"));
+}
+
+// Before: the fake ssh rewrote the server's paths into the root one pattern after another, so a root that itself
+// contains `/var/lib` (every isolated crewmate's TMPDIR, `/var/lib/atlas-cm/<slug>/tmp`) was rewritten a second time and
+// the check reported "no /run/systemd/system" (#1044). The paths are rewritten once now.
+#[test]
+fn the_simulated_server_works_under_a_root_that_contains_a_rewritten_path() {
+    let outer = tempfile::tempdir().unwrap();
+    let parent = outer.path().join("var/lib/atlas-cm/abc/tmp");
+    std::fs::create_dir_all(&parent).unwrap();
+    let w = World::in_dir(tempfile::Builder::new().tempdir_in(&parent).unwrap());
+    let bin = w.atlas_file("9.9.9", true);
+    let o = w.atlas(
+        &["install", "me@srv", "--binary", bin.to_str().unwrap()],
+        "",
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(w.exists("lib/atlas-crew/atlas"));
 }
 
 #[test]

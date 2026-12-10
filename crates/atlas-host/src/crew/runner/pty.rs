@@ -293,6 +293,14 @@ async fn run_pty_inner(
     if hub.is_closing() {
         return (Err(SHUTTING_DOWN.into()), vec![]);
     }
+    // The agent runs from here, under the task's wall-time limit (`budget::wall`: it ends the agent through the session).
+    // Watched from before the spawn, so a clock that passes the limit while the agent starts is seen by the guard.
+    let wall = crate::crew::budget::wall::guard(
+        hub,
+        &crewmate.id,
+        &task.id,
+        task.run.budget.as_ref().and_then(|b| b.wall_minutes),
+    );
     // Spawn the pty.
     let scroll = paths::scrollback_dir(&hub.dir);
     #[cfg(unix)]
@@ -317,6 +325,10 @@ async fn run_pty_inner(
     if let Some(pause) = pause {
         tokio::time::sleep(pause).await;
     }
+    // The limit that was reached before the session was registered found nothing to kill (as a cancel does, below).
+    if crate::crew::budget::wall::stopped(hub, &task.id) {
+        session.kill().await;
+    }
     // A cancel that landed between the check above and the session's registration found nothing to kill: the
     // store has it, so the agent is stopped here rather than left running over a cancelled task.
     if super::outcome::was_cancelled(hub, &crewmate.id, &task.id) {
@@ -325,13 +337,7 @@ async fn run_pty_inner(
         return (Err("cancelled before the agent started".into()), vec![]);
     }
 
-    // Wait for completion, under the task's wall-time limit (`budget::wall`: it ends the agent through the session).
-    let wall = crate::crew::budget::wall::guard(
-        hub,
-        &crewmate.id,
-        &task.id,
-        task.run.budget.as_ref().and_then(|b| b.wall_minutes),
-    );
+    // Wait for completion (the task's wall-time limit watches it: `wall` above).
     let (outcome, steps) =
         wait_for_outcome(hub, agent_rx, &session, pane_key, &crewmate.id, task).await;
     drop(wall);

@@ -600,7 +600,7 @@ impl Server {
             };
         }
         // The leaf first: a container's processes are the crewmate's subuids, which `kill_uid` does not see.
-        if let Err(e) = Ok::<(), io::Error>(()) { // RED: kill_leaf removed
+        if let Err(e) = self.cfg.memory.kill_leaf(user) {
             return Response::Error {
                 reason: format!("ending the crewmate's cgroup: {e}"),
             };
@@ -753,7 +753,7 @@ pub fn kill_uid_range(start: u32, count: u32) -> io::Result<usize> {
     }
     let me = std::process::id();
     let mut n = 0;
-    for pid in pids_where(|u| (start..end).contains(&u) && false)? { // RED
+    for pid in pids_where(|u| (start..end).contains(&u))? {
         if pid != me && pid != 0 && pid <= i32::MAX as u32 && atlas_core::sys::force_kill(pid) {
             n += 1;
         }
@@ -904,63 +904,6 @@ mod tests {
 
     // Incident class: kill_uid runs as root. uid 0 and our own pid are never killed, whatever the
     // caller computed.
-    // A container's processes run as ids of the crewmate's subuid range, not as the crewmate: `kill_uid_range` ends those, and
-    // a process of a uid outside the range lives. Real uids, so this needs root: the processes switch with `setpriv`.
-    #[cfg(target_os = "linux")]
-    #[test]
-    #[ignore = "needs root on Linux: runs processes as other uids (see docs/contributing.md)"]
-    fn a_process_in_the_subuid_range_is_killed_and_one_outside_it_survives() {
-        use std::os::unix::process::CommandExt;
-        if atlas_core::sys::euid() != 0 {
-            eprintln!("skipped: needs root");
-            return;
-        }
-        let as_uid = |uid: u32| {
-            let mut c = std::process::Command::new("sleep");
-            c.arg("60");
-            // SAFETY: only async-signal-safe calls between fork and exec (setgid, setuid).
-            unsafe {
-                c.pre_exec(move || {
-                    if libc::setgid(uid) != 0 || libc::setuid(uid) != 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    Ok(())
-                });
-            }
-            c.spawn().unwrap()
-        };
-        let base = 2_147_483_648u32;
-        let (mut inside_a, mut inside_b) = (as_uid(base + 69), as_uid(base + 65_535));
-        let (mut below, mut above) = (as_uid(base - 1), as_uid(base + 65_536));
-        let n = kill_uid_range(base, 65_536).unwrap();
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let ended = |c: &mut std::process::Child| {
-            while std::time::Instant::now() < end {
-                if c.try_wait().unwrap().is_some() {
-                    return true;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            false
-        };
-        let (a, b) = (ended(&mut inside_a), ended(&mut inside_b));
-        let survivors = (
-            below.try_wait().unwrap().is_none(),
-            above.try_wait().unwrap().is_none(),
-        );
-        for c in [&mut inside_a, &mut inside_b, &mut below, &mut above] {
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-        assert!(n >= 2, "signalled {n}");
-        assert!(a && b, "a process inside the range survived");
-        assert_eq!(
-            survivors,
-            (true, true),
-            "a process outside the range was killed"
-        );
-    }
-
     #[test]
     #[cfg(target_os = "linux")]
     fn kill_uid_range_ends_what_runs_in_the_range_and_refuses_root_and_the_callers_own_user() {

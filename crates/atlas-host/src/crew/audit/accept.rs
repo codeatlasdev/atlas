@@ -1,0 +1,76 @@
+//! The owner's acceptance of a history or a signing key that no longer matched what their machine saw: one durable
+//! line in the crew-wide log (`audit_history_accepted`, `audit_key_accepted`), so accepting never erases the evidence.
+//! Only what is true is recorded: the log exists and the head the owner names is a line of it, the key is the one the
+//! server signs with now.
+
+use atlas_core::audit_chain::{Pin, PinStatus};
+use serde_json::{Value, json};
+
+use super::Audit;
+
+/// Why an acceptance was not recorded.
+pub(crate) enum Refused {
+    /// The request does not describe something true.
+    Invalid(&'static str),
+    /// The signing key could not be read.
+    Key(std::io::Error),
+}
+
+fn hex64(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+impl Audit {
+    /// Record that `by` accepted: the head `new` of `log` instead of the line `pinned` they held, or (`key_id`) the key
+    /// the server signs with.
+    pub(crate) fn accept(
+        &self,
+        by: Value,
+        log: &str,
+        pinned: (u64, &str),
+        new: (u64, &str),
+        key_id: Option<&str>,
+    ) -> Result<(), Refused> {
+        if let Some(key_id) = key_id {
+            let current = self.public_keys().map_err(Refused::Key)?.key_id;
+            if key_id != current {
+                return Err(Refused::Invalid("not the key this server signs with"));
+            }
+            self.record(
+                None,
+                "audit_key_accepted",
+                json!({"by": by, "key_id": key_id}),
+            );
+            return Ok(());
+        }
+        if !hex64(pinned.1) || !hex64(new.1) {
+            return Err(Refused::Invalid("two SHA-256 hashes"));
+        }
+        // A log that is gone (a deleted crewmate) is accepted by name: there is nothing of it to check. One the server
+        // has must hold the head the owner names.
+        match self.logs(None, true, true).iter().find(|l| l.id == log) {
+            Some(l) => {
+                let head = Pin {
+                    log: log.to_string(),
+                    seq: new.0,
+                    hash: new.1.to_string(),
+                };
+                if self.pin_status(&l.path, &head) != PinStatus::Ok {
+                    return Err(Refused::Invalid("not a line of that log"));
+                }
+            }
+            None if log.len() > 100 => return Err(Refused::Invalid("a log name")),
+            None => {}
+        }
+        self.record(
+            None,
+            "audit_history_accepted",
+            json!({
+                "by": by,
+                "log": log, "pinned_seq": pinned.0, "pinned_hash": pinned.1,
+                "new_head": {"seq": new.0, "hash": new.1},
+            }),
+        );
+        Ok(())
+    }
+}

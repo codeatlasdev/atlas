@@ -28,6 +28,7 @@
 //! The recorders live where the facts are: [`observe`] watches the agent hub for tool calls and
 //! approvals, the runner records task lifecycle, the handlers record changes.
 
+mod accept;
 mod chain;
 #[cfg(test)]
 mod chain_tests;
@@ -48,6 +49,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use serde_json::{Map, Value};
 
+pub(crate) use accept::Refused;
 pub(crate) use changes::{digest, output_digest};
 #[cfg(all(test, unix))]
 pub(crate) use export::head_payload;

@@ -51,6 +51,26 @@ enum Request {
         #[serde(default)]
         rotate: bool,
     },
+    /// The next page of the proof of pins (a client asks again from the last line of a page).
+    Proof {
+        #[serde(default)]
+        pins: Vec<Pin>,
+    },
+    /// The owner accepted a history (`log`, the pinned line, the head) or a signing key (`key_id`) at this machine.
+    Accept {
+        #[serde(default)]
+        log: String,
+        #[serde(default)]
+        seq: u64,
+        #[serde(default)]
+        hash: String,
+        #[serde(default)]
+        new_seq: u64,
+        #[serde(default)]
+        new_hash: String,
+        #[serde(default)]
+        key_id: Option<String>,
+    },
 }
 
 fn yes() -> bool {
@@ -82,19 +102,17 @@ pub fn run(dir: &Path, request: &str) -> Result<String> {
                 .map(|l| json!({"log": l.id, "name": l.name, "report": audit.verify(&l.path, archives)}))
                 .collect();
             let ts = now_s();
+            // The head of every log asked about and of every log a pin is held for: a pin with no head is a change.
             let mut heads = vec![];
-            for l in &logs {
-                if let Some(h) = audit.signed_head(l, ts)? {
+            for l in audit.logs(None, true, true) {
+                if (logs.iter().any(|x| x.id == l.id) || pins.iter().any(|p| p.log == l.id))
+                    && let Some(h) = audit.signed_head(&l, ts)?
+                {
                     heads.push(h);
                 }
             }
             let all = audit.logs(None, true, true);
-            let mut seen = std::collections::HashSet::new();
-            let checked: Vec<Value> = pins
-                .iter()
-                .filter(|p| seen.insert((p.log.clone(), p.seq)))
-                .map(|p| audit.pin_result(&all, p))
-                .collect();
+            let checked = audit.pin_results(&all, &pins);
             let key = audit.public_keys()?;
             Ok(json!({
                 "logs": reports,
@@ -104,6 +122,31 @@ pub fn run(dir: &Path, request: &str) -> Result<String> {
                 "isolated": isolated_here(),
             })
             .to_string())
+        }
+        Request::Proof { pins } => {
+            let all = audit.logs(None, true, true);
+            Ok(json!({"pins": audit.pin_results(&all, &pins)}).to_string())
+        }
+        Request::Accept {
+            log,
+            seq,
+            hash,
+            new_seq,
+            new_hash,
+            key_id,
+        } => {
+            let by = crate::crew::actor::Actor::from_origin("cli").to_value();
+            match audit.accept(
+                by,
+                &log,
+                (seq, &hash),
+                (new_seq, &new_hash),
+                key_id.as_deref(),
+            ) {
+                Ok(()) => Ok(json!({}).to_string()),
+                Err(super::Refused::Key(e)) => Err(e.into()),
+                Err(super::Refused::Invalid(what)) => Err(anyhow::anyhow!(what)),
+            }
         }
         Request::Export {
             crewmates,

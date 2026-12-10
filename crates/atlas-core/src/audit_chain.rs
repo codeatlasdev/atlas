@@ -476,6 +476,52 @@ pub fn pin_status(
 pub const PROOF_MAX_LINES: usize = 400;
 pub const PROOF_MAX_BYTES: usize = 256 * 1024;
 
+impl PinStatus {
+    /// The word on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Changed => "changed",
+            Self::Shorter => "shorter",
+            Self::AgedOut => "aged_out",
+            Self::NoLog => "no_log",
+            Self::TooLong => "too_long",
+        }
+    }
+}
+
+/// What a client decides about one pin it sent, from what came back for it: `server` is the verdict the server gave
+/// that pin (`None`: it left the pin out of its answer), `head` the signed head it gave for the pin's log (`None`:
+/// none), and `lines`/`truncated` the first page of the proof. A pin with no answer or no head is `Changed`: a server
+/// that wants a pin to vanish only has to leave it out. `NoLog` is returned as it is (the caller decides what a log
+/// that is gone means: [`deleted_in`]); `AgedOut` too, which a client reports.
+pub fn judge_pin(
+    pin: &Pin,
+    server: Option<PinStatus>,
+    head: Option<&Head>,
+    lines: &[String],
+    truncated: bool,
+) -> Proof {
+    match (server, head) {
+        (None, _) => Proof::Done(PinStatus::Changed),
+        (Some(PinStatus::NoLog), _) => Proof::Done(PinStatus::NoLog),
+        (_, None) => Proof::Done(PinStatus::Changed),
+        (Some(PinStatus::AgedOut), _) => Proof::Done(PinStatus::AgedOut),
+        (_, Some(h)) if h.seq < pin.seq => Proof::Done(PinStatus::Shorter),
+        (_, Some(h)) => check_proof(pin, lines, truncated, h),
+    }
+}
+
+/// Whether the lines of the crew-wide log (that this client has checked against its pin) say crewmate `id` was deleted:
+/// the only thing that makes a `no_log` for `crewmate:<id>` an answer and not a log that went missing.
+pub fn deleted_in(lines: &[String], id: &str) -> bool {
+    lines.iter().any(|l| {
+        serde_json::from_str::<Value>(l)
+            .ok()
+            .is_some_and(|v| v["kind"] == "crewmate_deleted" && v["id"] == id)
+    })
+}
+
 /// The most pages of a proof a client reads for one pin (a page is at most [`PROOF_MAX_LINES`] lines): a bound on what
 /// one pin can cost the server, far above what a log grows between two looks.
 pub const PROOF_MAX_PAGES: usize = 256;
@@ -1238,5 +1284,66 @@ mod tests {
                 .any(|s| s.kind == "unchained" && s.seal_unverifiable),
             "{r:?}"
         );
+    }
+
+    #[test]
+    fn a_pin_the_server_left_out_or_gave_no_head_for_is_a_change_and_a_deleted_crewmate_needs_its_line()
+     {
+        let l = chain(4);
+        let pin = Pin {
+            log: "crew".into(),
+            seq: 2,
+            hash: hash_line(&l[1]),
+        };
+        let head = Head {
+            seq: 4,
+            hash: hash_line(&l[3]),
+        };
+        let done = |p: Proof| match p {
+            Proof::Done(s) => s,
+            Proof::More(_) => panic!(),
+        };
+        let ok = Some(PinStatus::Ok);
+        assert_eq!(
+            done(judge_pin(&pin, ok, Some(&head), &l[1..], false)),
+            PinStatus::Ok
+        );
+        assert_eq!(
+            done(judge_pin(&pin, None, Some(&head), &l[1..], false)),
+            PinStatus::Changed
+        );
+        assert_eq!(
+            done(judge_pin(&pin, ok, None, &l[1..], false)),
+            PinStatus::Changed
+        );
+        // A server that says ok with no lines to show for it.
+        assert_eq!(
+            done(judge_pin(&pin, ok, Some(&head), &[], false)),
+            PinStatus::Changed
+        );
+        assert_eq!(
+            done(judge_pin(
+                &pin,
+                Some(PinStatus::AgedOut),
+                Some(&head),
+                &[],
+                false
+            )),
+            PinStatus::AgedOut
+        );
+        assert_eq!(
+            done(judge_pin(&pin, Some(PinStatus::NoLog), None, &[], false)),
+            PinStatus::NoLog
+        );
+        let short = Head {
+            seq: 1,
+            hash: "0".repeat(64),
+        };
+        assert_eq!(
+            done(judge_pin(&pin, ok, Some(&short), &[], false)),
+            PinStatus::Shorter
+        );
+        let lines = vec![r#"{"kind":"crewmate_deleted","id":"c1","name":"x","seq":3}"#.to_string()];
+        assert!(deleted_in(&lines, "c1") && !deleted_in(&lines, "c2"));
     }
 }

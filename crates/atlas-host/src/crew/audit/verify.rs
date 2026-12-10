@@ -33,6 +33,10 @@ fn read_gz(path: &Path) -> Vec<String> {
     jsonl::lines(r).map(|l| l.text).collect()
 }
 
+/// The most pins one request is answered for, and the most of one log.
+pub(super) const MAX_PINS: usize = 64;
+const MAX_PINS_PER_LOG: usize = 8;
+
 impl Audit {
     /// The logs of this server: the crew-wide one, the phones' and one per crewmate. `crewmates` (ids) narrows the
     /// crewmates to those; `None` means every one. Missing files are still listed (an empty log verifies as such).
@@ -140,10 +144,6 @@ impl Audit {
         files
     }
 
-    fn file_lines(&self, p: &Path, gz: bool) -> Vec<String> {
-        if gz { read_gz(p) } else { jsonl::read_lines(p) }
-    }
-
     /// The files of the log that can hold line `from_seq` onward, read as a snapshot under the log's locks. The live
     /// and rotated files are text read then; an archive is only named (`Err(path)`): it is immutable, so it is
     /// unpacked after the locks are let go, never while a writer or another process waits for them.
@@ -223,6 +223,23 @@ impl Audit {
             }
         }
         (out, false)
+    }
+
+    /// The answers to a client's pins: each distinct pin once, at most [`MAX_PINS_PER_LOG`] of a log and [`MAX_PINS`] in
+    /// all (every pin costs a read of the log's files; a client holds one per log and asks in batches).
+    pub(crate) fn pin_results(&self, known: &[LogInfo], pins: &[Pin]) -> Vec<serde_json::Value> {
+        let mut seen = std::collections::HashSet::new();
+        let mut per_log: std::collections::HashMap<&str, usize> = Default::default();
+        pins.iter()
+            .filter(|p| seen.insert((p.log.as_str(), p.seq)))
+            .filter(|p| {
+                let n = per_log.entry(p.log.as_str()).or_default();
+                *n += 1;
+                *n <= MAX_PINS_PER_LOG
+            })
+            .take(MAX_PINS)
+            .map(|p| self.pin_result(known, p))
+            .collect()
     }
 
     /// What a client holding `pin` is told: the server's verdict, and the raw lines from the pinned `seq` to the head

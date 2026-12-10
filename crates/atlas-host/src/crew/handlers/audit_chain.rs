@@ -8,7 +8,7 @@ use atlas_core::audit_chain::Pin;
 use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
-use super::super::audit::LogInfo;
+use super::super::audit::{LogInfo, Refused};
 use super::super::store::now_s;
 use crate::protocol::{Failure, HostCmd};
 use crate::server::Hub;
@@ -37,10 +37,6 @@ fn keys_exposed(hub: &Hub) -> bool {
     hub.crew.store.isolation().is_none() && !hub.crew.store.list_crewmates().is_empty()
 }
 
-/// The most pins one request is answered for, and the most of one log: every pin costs the server a read of the log's
-/// files, so a client asks in batches of this size (it holds one pin per log).
-pub const MAX_PINS: usize = 64;
-const MAX_PINS_PER_LOG: usize = 8;
 /// The most logs a request takes the head of (a client asks for every log in one call, L6).
 const MAX_LOGS: usize = 512;
 /// The owner accepts by hand: more than this in a minute is a script, not a person.
@@ -142,37 +138,20 @@ fn head(hub: &Hub, logs: &[String], pins: &[Pin], all: bool) -> Result<Value, Fa
             heads.push(h);
         }
     }
-    let mut seen = std::collections::HashSet::new();
-    let mut per_log: std::collections::HashMap<&str, usize> = Default::default();
-    let checked: Vec<Value> = pins
-        .iter()
-        .filter(|p| seen.insert((p.log.as_str(), p.seq)))
-        .filter(|p| {
-            let n = per_log.entry(p.log.as_str()).or_default();
-            *n += 1;
-            *n <= MAX_PINS_PER_LOG
-        })
-        .take(MAX_PINS)
-        .map(|p| hub.crew.audit.pin_result(&known, p))
-        .collect();
+    let checked = hub.crew.audit.pin_results(&known, pins);
     Ok(json!({"heads": heads, "pins": checked}))
 }
 
-/// The owner accepted a history that no longer matched what their computer saw (or a changed signing key): one durable
-/// line in the crew-wide log says who, which log, which pinned line and the head they accepted, so accepting never
-/// erases the evidence. Only what is true is recorded: the log exists and the head they name is a line of it, the key
-/// is the one the server signs with now, and no more than a person's handful a minute.
+/// The owner accepted a history (or a changed signing key): `Audit::accept` records it if it is true, and no more than a
+/// person's handful a minute are taken.
 fn accept(
     hub: &Hub,
     origin: &str,
     log: &str,
-    (seq, hash): (u64, &str),
-    (new_seq, new_hash): (u64, &str),
+    pinned: (u64, &str),
+    new: (u64, &str),
     key_id: Option<&str>,
 ) -> Result<Value, Failure> {
-    let hex64 = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
-    let invalid =
-        |what: &str| Failure::from(crate::protocol::invalid_argument("log", "invalid", what));
     {
         static RECENT: std::sync::Mutex<Vec<std::time::Instant>> =
             std::sync::Mutex::new(Vec::new());
@@ -185,51 +164,13 @@ fn accept(
         recent.push(now);
     }
     let by = super::super::actor::Actor::from_origin(origin).to_value();
-    if let Some(key_id) = key_id {
-        let current = hub
-            .crew
-            .audit
-            .public_keys()
-            .map_err(|e| Failure::Coded(key_unavailable(&e)))?
-            .key_id;
-        if key_id != current {
-            return Err(invalid("not the key this server signs with"));
+    match hub.crew.audit.accept(by, log, pinned, new, key_id) {
+        Ok(()) => Ok(json!({})),
+        Err(Refused::Key(e)) => Err(Failure::Coded(key_unavailable(&e))),
+        Err(Refused::Invalid(what)) => {
+            Err(crate::protocol::invalid_argument("log", "invalid", what).into())
         }
-        hub.crew.audit.record(
-            None,
-            "audit_key_accepted",
-            json!({"by": by, "key_id": key_id}),
-        );
-        return Ok(json!({}));
     }
-    if !hex64(hash) || !hex64(new_hash) {
-        return Err(invalid("two SHA-256 hashes"));
-    }
-    // A log that is gone (a deleted crewmate) can be accepted by name: there is nothing of it to check. One the server
-    // has must hold the head the owner names.
-    let known = hub.crew.audit.logs(None, true, true);
-    if let Some(l) = known.iter().find(|l| l.id == log) {
-        let head = Pin {
-            log: log.to_string(),
-            seq: new_seq,
-            hash: new_hash.to_string(),
-        };
-        if hub.crew.audit.pin_status(&l.path, &head) != atlas_core::audit_chain::PinStatus::Ok {
-            return Err(invalid("not a line of that log"));
-        }
-    } else if log.len() > 100 {
-        return Err(invalid("a log name"));
-    }
-    hub.crew.audit.record(
-        None,
-        "audit_history_accepted",
-        json!({
-            "by": by,
-            "log": log, "pinned_seq": seq, "pinned_hash": hash,
-            "new_head": {"seq": new_seq, "hash": new_hash},
-        }),
-    );
-    Ok(json!({}))
 }
 
 fn key(hub: &Hub) -> Result<Value, Failure> {

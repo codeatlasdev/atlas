@@ -1025,3 +1025,95 @@ fn a_log_padded_past_a_page_is_proven_page_by_page() {
     assert_eq!(status, PinStatus::Ok);
     assert!(pages >= 3, "{pages} pages");
 }
+
+// L-b: what one request can make the server read is bounded.
+#[test]
+fn a_request_with_many_pins_is_answered_for_a_bounded_few() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    enroll(&f, "c1", "builder");
+    write_n(&a, Some("c1"), 20);
+    let known = a.logs(None, true, true);
+    let pins: Vec<Pin> = (1..=200)
+        .map(|seq| Pin {
+            log: "crewmate:c1".into(),
+            seq,
+            hash: "a".repeat(64),
+        })
+        .collect();
+    assert_eq!(a.pin_results(&known, &pins).len(), 8, "eight of one log");
+    let many: Vec<Pin> = (0..100)
+        .map(|i| Pin {
+            log: format!("crewmate:x{i}"),
+            seq: 1,
+            hash: "a".repeat(64),
+        })
+        .collect();
+    assert_eq!(a.pin_results(&known, &many).len(), ac_max_pins());
+    // The same pin twice is asked once.
+    assert_eq!(
+        a.pin_results(&known, &[pins[0].clone(), pins[0].clone()])
+            .len(),
+        1
+    );
+}
+
+fn ac_max_pins() -> usize {
+    super::verify::MAX_PINS
+}
+
+// L-c: only what is true is recorded, by whom, and the key counts.
+#[test]
+fn accepting_records_who_and_refuses_a_head_that_is_not_in_the_log_or_a_key_that_is_not_ours() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    write_n(&a, None, 4);
+    let crew = a.path(None);
+    let head = a.head(&crew).unwrap();
+    let by = json!({"kind": "person", "by": "cli"});
+    let old = "a".repeat(64);
+    assert!(
+        a.accept(by.clone(), "crew", (2, &old), (head.seq, &head.hash), None)
+            .is_ok()
+    );
+    assert!(
+        a.accept(
+            by.clone(),
+            "crew",
+            (2, &old),
+            (head.seq, &"b".repeat(64)),
+            None
+        )
+        .is_err()
+    );
+    assert!(
+        a.accept(
+            by.clone(),
+            "crew",
+            (2, "short"),
+            (head.seq, &head.hash),
+            None
+        )
+        .is_err()
+    );
+    let key = a.public_keys().unwrap().key_id;
+    assert!(
+        a.accept(by.clone(), "", (0, ""), (0, ""), Some("SHA256:other"))
+            .is_err()
+    );
+    assert!(a.accept(by, "", (0, ""), (0, ""), Some(&key)).is_ok());
+    let kinds: Vec<String> = lines(&crew)
+        .iter()
+        .map(|l| {
+            serde_json::from_str::<Value>(l).unwrap()["kind"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert!(
+        kinds.contains(&"audit_history_accepted".to_string()),
+        "{kinds:?}"
+    );
+    assert_eq!(kinds.last().map(String::as_str), Some("audit_key_accepted"));
+}

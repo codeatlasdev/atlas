@@ -640,7 +640,7 @@ pub(crate) fn collect(inp: &Inputs, scope: &Scope, window: Window) -> Result<Rep
     // Newest failure first; the rest are counted, never silently dropped.
     tasks
         .failed_list
-        .sort_by(|a, b| b.finished_at.cmp(&a.finished_at));
+        .sort_by_key(|a| std::cmp::Reverse(a.finished_at));
     tasks.failed_more = tasks.failed_list.len().saturating_sub(FAILED_LISTED) as u32;
     tasks.failed_list.truncate(FAILED_LISTED);
     for f in &mut tasks.failed_list {

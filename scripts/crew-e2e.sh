@@ -1027,6 +1027,8 @@ echo "helper gone: task refused, nothing ran as the crew user; helper back: task
 # namespaces on over the same server and its existing crewmates. B serves on 127.0.0.1:47778: the listener is in B's namespace
 # (not in the server's table, not in A's), A cannot connect to it, and A can serve the same port itself at the same time.
 say "13. network namespaces: install over the server, a crewmate's own loopback"
+# A namespace made from now on takes IPv6 from `default` (a container may start with it off, as `lo` above): B's second listener is on ::1.
+srv sysctl -qw net.ipv6.conf.default.disable_ipv6=0 || true
 atlas crew install "$TARGET" --port "$PORT" --yes --binary "$WORK/atlas-second" 2>&1 | tee "$OUT/install-3.log"
 grep -q 'Crew server ready' "$OUT/install-3.log" || fail "the install with namespaces did not report the crew server ready"
 srv test -f /etc/atlas-crew/netns.json || fail "the install with namespaces wrote no /etc/atlas-crew/netns.json"

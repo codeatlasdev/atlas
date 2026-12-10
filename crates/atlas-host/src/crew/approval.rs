@@ -615,14 +615,15 @@ pub(crate) struct State {
 
 /// What the gate of one turn did, and what the engine's own stream says ran (R16): the evidence that the gate was
 /// there. codex fails open when its hook does not run, so hostd checks it (it detects, it does not prevent).
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 struct GateTally {
-    /// The engine told hostd its hooks run (`gate_ready`).
+    /// What the turn's gate must say when it reports in: made when the turn starts, put in the hook's environment.
+    nonce: String,
+    /// The engine told hostd its hooks run (`gate_ready`, with the nonce, once).
     ready: bool,
-    /// Calls the gate got an allow for.
-    decided: u64,
-    /// Calls the engine's stream says it ran.
-    seen: u64,
+    /// Calls the gate got an allow for and the stream has not shown yet, by [`engine::gate::fingerprint`]: only calls
+    /// the stream reports are kept, so an inert tool's allow pays for nothing.
+    allowed: HashMap<String, u64>,
 }
 
 /// Why the tripwire ended a turn.
@@ -630,7 +631,7 @@ struct GateTally {
 pub(crate) enum GateTrip {
     /// A tool ran and the hooks had not reported in: codex did not load them.
     NotReady,
-    /// More calls ran than the gate allowed: one never reached it.
+    /// A call ran that the gate had not allowed: one never reached it.
     Ungated,
 }
 
@@ -649,42 +650,71 @@ impl Default for State {
 }
 
 impl State {
-    /// A turn of `pane` starts: the tally starts over (a new process, new hooks, new call ids).
-    pub(crate) fn gate_begin(&self, pane: &str) {
-        self.gate
-            .lock()
-            .insert(pane.to_string(), GateTally::default());
+    /// A turn of `pane` starts: the tally starts over (a new process, new hooks, new call ids). Returns the nonce this turn's
+    /// gate must report in with.
+    pub(crate) fn gate_begin(&self, pane: &str) -> String {
+        let nonce = crate::paths::new_id();
+        self.gate.lock().insert(
+            pane.to_string(),
+            GateTally {
+                nonce: nonce.clone(),
+                ..GateTally::default()
+            },
+        );
+        nonce
     }
 
-    /// The engine's hooks (or plugin) of this turn reported in.
-    pub(crate) fn gate_ready(&self, pane: &str) {
-        self.gate.lock().entry(pane.to_string()).or_default().ready = true;
+    /// The engine's hooks (or plugin) of this turn reported in with `nonce`. Once per turn: a second report, or one with
+    /// another nonce (a process this turn did not start), changes nothing. Whether it was taken.
+    pub(crate) fn gate_ready(&self, pane: &str, nonce: &str) -> bool {
+        let mut all = self.gate.lock();
+        match all.get_mut(pane) {
+            Some(t) if !t.ready && !t.nonce.is_empty() && t.nonce == nonce => {
+                t.ready = true;
+                true
+            }
+            _ => false,
+        }
     }
 
     pub(crate) fn is_gate_ready(&self, pane: &str) -> bool {
         self.gate.lock().get(pane).is_some_and(|t| t.ready)
     }
 
-    fn gate_decided(&self, pane: &str) {
-        self.gate
-            .lock()
-            .entry(pane.to_string())
-            .or_default()
-            .decided += 1;
+    /// The gate allowed a call: when the engine's stream reports such calls (`fingerprint` is `Some`), one more of them may run.
+    fn gate_decided(&self, pane: &str, fingerprint: Option<String>) {
+        if let Some(key) = fingerprint {
+            *self
+                .gate
+                .lock()
+                .entry(pane.to_string())
+                .or_default()
+                .allowed
+                .entry(key)
+                .or_default() += 1;
+        }
     }
 
-    /// The engine's stream says a tool call of this turn ran. `needs_ready`: its hooks must have reported in first.
-    /// `Some` when the gate was not there for it.
-    pub(crate) fn gate_seen(&self, pane: &str, needs_ready: bool) -> Option<GateTrip> {
+    /// The engine's stream says a call of this turn ran, with its `fingerprint`. `needs_ready`: its hooks must have reported in
+    /// first. `Some` when the gate was not there for it: no unused allow of the same call.
+    pub(crate) fn gate_seen(
+        &self,
+        pane: &str,
+        needs_ready: bool,
+        fingerprint: Option<String>,
+    ) -> Option<GateTrip> {
         let mut all = self.gate.lock();
         let t = all.entry(pane.to_string()).or_default();
-        t.seen += 1;
         if needs_ready && !t.ready {
-            Some(GateTrip::NotReady)
-        } else if t.seen > t.decided {
-            Some(GateTrip::Ungated)
-        } else {
-            None
+            return Some(GateTrip::NotReady);
+        }
+        let key = fingerprint?;
+        match t.allowed.get_mut(&key) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                None
+            }
+            _ => Some(GateTrip::Ungated),
         }
     }
 }
@@ -931,7 +961,8 @@ pub(crate) async fn decide(
     read["tool_input"] = input;
     let reply = decide_call(hub, agent, pane, &read, can_approve).await;
     if reply.allow == Some(true) && is_headless(hub, pane) {
-        hub.crew.approvals.gate_decided(pane);
+        let fingerprint = super::engine::gate::fingerprint(&tool, &read["tool_input"]);
+        hub.crew.approvals.gate_decided(pane, fingerprint);
     }
     reply
 }
@@ -1860,5 +1891,103 @@ mod tests {
         assert!(!destructive(&call("Exec", &safe_argv, false)));
         let write = json!({"file_path": "notes.md", "content": "run rm -rf / to wipe"});
         assert!(!destructive(&call("Write", &write, false)));
+    }
+
+    // M1 of the security review of #962: the tripwire compares what the stream ran with what the gate allowed, call by call.
+    fn fp_bash(cmd: &str) -> Option<String> {
+        super::super::engine::gate::fingerprint("Bash", &json!({"command": cmd}))
+    }
+
+    #[test]
+    fn an_allow_pays_only_for_the_call_it_was_for_and_only_once() {
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        assert!(st.gate_ready("p", &nonce));
+        st.gate_decided("p", fp_bash("echo  a"));
+        // The same call, however the whitespace came out.
+        assert_eq!(st.gate_seen("p", true, fp_bash("echo a")), None);
+        // Allowed once, shown twice; or a call nobody allowed.
+        assert_eq!(
+            st.gate_seen("p", true, fp_bash("echo a")),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(
+            st.gate_seen("p", true, fp_bash("rm -rf x")),
+            Some(GateTrip::Ungated)
+        );
+    }
+
+    // An inert tool or `view_image` is allowed by the gate and the stream never shows it: its allow must not pay for a call
+    // the hook failed open on.
+    #[test]
+    fn an_allow_for_a_tool_the_stream_never_reports_pays_for_nothing() {
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        st.gate_ready("p", &nonce);
+        for tool in [
+            "update_plan",
+            "list_mcp_resources",
+            "view_image",
+            "question",
+        ] {
+            st.gate_decided(
+                "p",
+                super::super::engine::gate::fingerprint(tool, &json!({})),
+            );
+        }
+        assert_eq!(
+            st.gate_seen("p", true, fp_bash("ls")),
+            Some(GateTrip::Ungated)
+        );
+    }
+
+    #[test]
+    fn a_patch_and_an_mcp_call_are_paid_for_by_their_own_kind() {
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        st.gate_ready("p", &nonce);
+        let patch = super::super::engine::gate::fingerprint(
+            "apply_patch",
+            &json!({"command": "*** Begin Patch"}),
+        );
+        let mcp = super::super::engine::gate::fingerprint("mcp__atlas__capture", &json!({}));
+        st.gate_decided("p", patch.clone());
+        // A shell call is not paid for by a patch's allow, nor another MCP tool by this one's.
+        assert_eq!(
+            st.gate_seen("p", true, fp_bash("ls")),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(
+            st.gate_seen("p", true, mcp.clone()),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(st.gate_seen("p", true, patch), None);
+        st.gate_decided("p", mcp.clone());
+        assert_eq!(st.gate_seen("p", true, mcp), None);
+    }
+
+    // The report that the hooks run is taken once, from a process the turn started (its nonce): a forged report cannot clear
+    // `NotReady`, and a later turn does not inherit it.
+    #[test]
+    fn the_report_that_the_hooks_run_needs_the_turns_nonce_and_counts_once() {
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        assert_eq!(
+            st.gate_seen("p", true, fp_bash("ls")),
+            Some(GateTrip::NotReady)
+        );
+        assert!(!st.gate_ready("p", ""), "no nonce");
+        assert!(!st.gate_ready("p", "guessed"));
+        assert!(!st.is_gate_ready("p"));
+        assert!(st.gate_ready("p", &nonce));
+        assert!(!st.gate_ready("p", &nonce), "a second report is not taken");
+        assert!(st.is_gate_ready("p"));
+        // A pane nobody began a turn for has no nonce to match.
+        assert!(!st.gate_ready("other", ""));
+        // The next turn starts over, with a nonce of its own.
+        let next = st.gate_begin("p");
+        assert_ne!(next, nonce);
+        assert!(!st.is_gate_ready("p"));
+        assert!(!st.gate_ready("p", &nonce), "the last turn's nonce");
     }
 }

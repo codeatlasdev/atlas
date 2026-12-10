@@ -17,7 +17,7 @@ use crate::crew::engine::gate::TEST_GATE_COMMAND;
 const HOOK: &str = r#"
 import fs from "node:fs";
 const ev = JSON.parse(fs.readFileSync(0, "utf8"));
-const { ATLAS_HOOK_PORT: port, ATLAS_HOOK_TOKEN: token, ATLAS_PANE_KEY: pane, ATLAS_CREWMATE_ID: id } = process.env;
+const { ATLAS_HOOK_PORT: port, ATLAS_HOOK_TOKEN: token, ATLAS_PANE_KEY: pane, ATLAS_CREWMATE_ID: id, ATLAS_GATE_NONCE: nonce } = process.env;
 async function post(path, body) {
   const r = await fetch(`http://127.0.0.1:${port}${path}`, {
     method: "POST",
@@ -27,7 +27,7 @@ async function post(path, body) {
   return [r.status, await r.text()];
 }
 if (ev.hook_event_name === "UserPromptSubmit") {
-  await post(`/crew/${id}/gate_ready`, { pane_key: pane });
+  await post(`/crew/${id}/gate_ready`, { pane_key: pane, nonce });
   process.exit(0);
 }
 const [status, text] = await post("/hook/codex/decision", {
@@ -55,20 +55,25 @@ const command = (event) => {
   return null;
 };
 const outFile = argv[argv.indexOf("--output-last-message") + 1];
-const hook = (cmd, event) => spawnSync("sh", ["-c", cmd], { input: JSON.stringify(event), encoding: "utf8", env: process.env });
+const hook = (cmd, event, env = process.env) => spawnSync("sh", ["-c", cmd], { input: JSON.stringify(event), encoding: "utf8", env });
 const log = (name, line) => fs.appendFileSync(`${plan.dir}/${name}`, line + "\n");
 const emit = (o) => console.log(JSON.stringify(o));
 emit({ type: "thread.started", thread_id: "t1" });
 const ready = command("UserPromptSubmit");
-if (ready && !plan.skip_ready) hook(ready, { hook_event_name: "UserPromptSubmit", prompt: "x" });
+// `forge_ready`: a process this turn did not start reports in, with a nonce it guessed.
+if (ready && !plan.skip_ready) hook(ready, { hook_event_name: "UserPromptSubmit", prompt: "x" }, plan.forge_ready ? { ...process.env, ATLAS_GATE_NONCE: "guessed" } : process.env);
 const pre = command("PreToolUse");
 plan.calls.forEach((c, i) => {
   if (pre && !c.skip_hook) {
-    const r = hook(pre, { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: c.cmd }, tool_use_id: `call_${i}` });
+    const tool = c.tool || "Bash";
+    const r = hook(pre, { hook_event_name: "PreToolUse", tool_name: tool, tool_input: tool === "Bash" ? { command: c.cmd } : {}, tool_use_id: `call_${i}` });
     // codex blocks on exit 2 and on nothing else.
     if (r.status === 2) { log("blocked.log", `${c.cmd} :: ${r.stderr.trim()}`); return; }
   }
-  const item = { id: `item_${i}`, type: "command_execution", command: `/bin/sh -lc '${c.cmd}'`, aggregated_output: "", exit_code: null, status: "in_progress" };
+  // A call the stream never reports (an inert tool): the gate decided it and nothing ran.
+  if (c.no_stream) return;
+  const shq = (t) => `'${t.replace(/'/g, "'\\''")}'`;
+  const item = { id: `item_${i}`, type: "command_execution", command: `/bin/sh -lc ${shq(c.cmd)}`, aggregated_output: "", exit_code: null, status: "in_progress" };
   emit({ type: "item.started", item });
   log("ran.log", c.cmd);
   emit({ type: "item.completed", item: { ...item, exit_code: 0, status: "completed" } });
@@ -424,6 +429,44 @@ async fn a_call_that_never_reached_the_hook_fails_the_task_and_is_audited() {
         (a[0]["why"].as_str(), a[0]["engine"].as_str()),
         (Some("ungated_call"), Some("codex"))
     );
+    rig.finish().await;
+}
+
+// M1 of the security review of #962: a hooks report with a nonce that is not the turn's (a process the turn did not start, a
+// forged post) does not stand for "the hooks run".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_that_the_hooks_run_with_the_wrong_nonce_does_not_count() {
+    if !have_node() {
+        return;
+    }
+    let rig = Rig::new(json!([{"cmd": "echo one"}]), json!({"forge_ready": true})).await;
+    let id = rig.crewmate("auto").await;
+    let task = rig.task(&id).await;
+    wait_task_state(&rig.client, &id, &task, "failed", atlas_core::scaling::HANG).await;
+    let a = rig.audit(&id, "gate_bypassed").await;
+    assert_eq!(a[0]["why"], "not_ready", "{a:?}");
+    rig.finish().await;
+}
+
+// M1: an allow for a tool the stream never reports (an inert one) does not pay for a later call the hook never saw.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_allow_for_an_inert_tool_does_not_pay_for_a_call_that_skipped_the_hook() {
+    if !have_node() {
+        return;
+    }
+    let rig = Rig::new(
+        json!([
+            {"cmd": "", "tool": "update_plan", "no_stream": true},
+            {"cmd": "echo two", "skip_hook": true}
+        ]),
+        json!({}),
+    )
+    .await;
+    let id = rig.crewmate("auto").await;
+    let task = rig.task(&id).await;
+    wait_task_state(&rig.client, &id, &task, "failed", atlas_core::scaling::HANG).await;
+    let a = rig.audit(&id, "gate_bypassed").await;
+    assert_eq!(a[0]["why"], "ungated_call", "{a:?}");
     rig.finish().await;
 }
 

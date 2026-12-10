@@ -143,6 +143,9 @@ pub struct TurnCtx<'a> {
     pub hook_token: &'a str,
     /// PTY pane key for permission prompts (`crew:<id>:<task_id>`).
     pub pane_key: &'a str,
+    /// What this turn's gate must say when it reports in (`approval::State::gate_begin`): a hook or plugin that did not start
+    /// from this turn's environment cannot (R16). Empty for an engine with no gate.
+    pub gate_nonce: &'a str,
     /// Crewmate-scoped secrets, forwarded as env vars (hostd's `ATLAS_*` always win over them).
     pub extra_env: &'a BTreeMap<String, String>,
     pub work_dir: &'a str,
@@ -176,6 +179,9 @@ impl TurnCtx<'_> {
         }
         for (k, v) in self.atlas_env() {
             cmd.env(k, v);
+        }
+        if !self.gate_nonce.is_empty() {
+            cmd.env("ATLAS_GATE_NONCE", self.gate_nonce);
         }
         cmd
     }

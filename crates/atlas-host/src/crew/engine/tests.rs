@@ -142,6 +142,9 @@ async fn run_kind_edited(
         model: None,
     };
     let crewmate_dir = tmp.path().join("crewmate");
+    if matches!(at, Where::Helper) && kind == "codex" {
+        provisioned_runtime(&crewmate_dir);
+    }
     let out = run_turn(TurnCtx {
         engine: &engine,
         session: CrewmateSession::default(),
@@ -151,6 +154,7 @@ async fn run_kind_edited(
         hook_port: HOOK_PORT,
         hook_token: HOOK_TOKEN,
         pane_key: PANE_KEY,
+        gate_nonce: "",
         extra_env: &extra_env,
         work_dir: work.to_str().unwrap(),
         tools: None,
@@ -455,6 +459,7 @@ async fn try_start_hanging_isolated_turn(timeout: Option<std::time::Duration>) -
                 hook_port: HOOK_PORT,
                 hook_token: HOOK_TOKEN,
                 pane_key: PANE_KEY,
+                gate_nonce: "",
                 extra_env: &env,
                 work_dir: &work,
                 tools: None,
@@ -573,6 +578,7 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
     );
     let exec = Exec::isolated(rig.client.clone(), crate::crew::spawn::testing::USER.into());
     let runtime = tmp.path().join("crew-runtime");
+    provisioned_runtime(&runtime);
     let work = rig.work();
     let engine = EngineConfig {
         kind: "codex".into(),
@@ -590,6 +596,7 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
         hook_port: HOOK_PORT,
         hook_token: HOOK_TOKEN,
         pane_key: PANE_KEY,
+        gate_nonce: "",
         extra_env: &env,
         work_dir: &work.to_string_lossy(),
         tools: None,
@@ -605,6 +612,70 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
         "the reply file is {path:?}, not directly in the crewmate's work tree {work:?}"
     );
     assert!(!path.exists(), "the reply file is left behind");
+}
+
+/// `crew-runtime/` with the `codex-home` provisioning makes in it (`crew:crewmate 0750` and `1770`): what an isolated codex turn
+/// renders hostd's files into.
+fn provisioned_runtime(runtime: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let home = runtime.join("codex-home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::set_permissions(runtime, std::fs::Permissions::from_mode(0o750)).unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o1770)).unwrap();
+}
+
+// M2 of the security review of #962: when hostd cannot make the sealed codex home (the root helper is older than the directory,
+// or the crewmate filled the disk), the turn does not run in the crewmate's own `~/.codex`: it fails and says why, and the
+// engine never starts.
+#[tokio::test]
+async fn an_isolated_codex_turn_does_not_fall_back_to_the_crewmates_own_home() {
+    let _lock = crate::crew::runner::TEST_BIN_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+    let rig = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let started = tmp.path().join("started");
+    rig.engine(
+        "codex",
+        &format!("echo started > \"{}\"", started.display()),
+    );
+    let exec = Exec::isolated(rig.client.clone(), crate::crew::spawn::testing::USER.into());
+    // No codex-home in it: nothing for hostd to render into.
+    let runtime = tmp.path().join("crew-runtime");
+    std::fs::create_dir_all(&runtime).unwrap();
+    let engine = EngineConfig {
+        kind: "codex".into(),
+        provider: None,
+        base_url: None,
+        model: None,
+    };
+    let env = BTreeMap::new();
+    let work = rig.work();
+    let err = run_turn(TurnCtx {
+        engine: &engine,
+        session: CrewmateSession::default(),
+        prompt: "go",
+        crewmate_dir: &runtime,
+        crewmate_id: "c1",
+        hook_port: HOOK_PORT,
+        hook_token: HOOK_TOKEN,
+        pane_key: PANE_KEY,
+        gate_nonce: "",
+        extra_env: &env,
+        work_dir: &work.to_string_lossy(),
+        tools: None,
+        cancel: &TurnCancel::new(),
+        exec: &exec,
+    })
+    .await
+    .err()
+    .expect("the turn must fail");
+    assert!(err.contains("sealed codex home"), "{err}");
+    assert!(
+        !started.exists(),
+        "codex started in the crewmate's own home"
+    );
 }
 
 // ─── Tool calls from each engine's own output ────────────────────────────────────────────────────────────
@@ -690,6 +761,7 @@ async fn replay(kind: &str, stream: &str) -> (super::TurnResult, Vec<Call>) {
         hook_port: HOOK_PORT,
         hook_token: HOOK_TOKEN,
         pane_key: PANE_KEY,
+        gate_nonce: "",
         extra_env: &BTreeMap::new(),
         work_dir: work.to_str().unwrap(),
         tools: Some(&sink),

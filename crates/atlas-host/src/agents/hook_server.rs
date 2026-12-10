@@ -405,9 +405,11 @@ fn handle_gate_ready(
 ) -> (&'static str, String) {
     match task_of_pane(hub, crewmate_id, v, "gate_ready") {
         Ok(_) => {
-            hub.crew
-                .approvals
-                .gate_ready(v["pane_key"].as_str().unwrap_or_default());
+            // Taken once per turn and only with the turn's nonce (`approval::State::gate_ready`): a refused report is not told apart.
+            hub.crew.approvals.gate_ready(
+                v["pane_key"].as_str().unwrap_or_default(),
+                v["nonce"].as_str().unwrap_or_default(),
+            );
             ("204 No Content", String::new())
         }
         Err(e) => e,

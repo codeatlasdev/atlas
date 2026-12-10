@@ -263,7 +263,7 @@ impl Turn<'_> {
         let work_dir = std::path::Path::new(self.work_dir);
         // R16: hostd's gate stands in front of codex and opencode. A fresh tally per turn (a new process, new call ids);
         // codex fails open when its hook does not run, so the engine's own stream is checked against what the gate decided.
-        hub.crew.approvals.gate_begin(self.pane_key);
+        let gate_nonce = hub.crew.approvals.gate_begin(self.pane_key);
         let watch_gate = engine::gate_of(&self.engine_cfg.kind) == Some("pre_tool_use_hook")
             && engine::gate::tripwire_armed();
         let tripped: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
@@ -295,7 +295,15 @@ impl Turn<'_> {
                 finished_calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
             if watch_gate && let Some(tool) = ran {
-                match hub.crew.approvals.gate_seen(self.pane_key, true) {
+                let (name, input) = match &ev {
+                    engine::ToolEvent::Started { tool, input, .. }
+                    | engine::ToolEvent::Finished { tool, input, .. } => (*tool, *input),
+                };
+                match hub.crew.approvals.gate_seen(
+                    self.pane_key,
+                    true,
+                    engine::gate::fingerprint(name, input),
+                ) {
                     Some(crate::crew::approval::GateTrip::NotReady) => trip("not_ready", tool),
                     Some(crate::crew::approval::GateTrip::Ungated) => trip("ungated_call", tool),
                     None => {}
@@ -373,6 +381,7 @@ impl Turn<'_> {
             hook_port: self.hook.0,
             hook_token: self.hook.1,
             pane_key: self.pane_key,
+            gate_nonce: &gate_nonce,
             extra_env: &env,
             work_dir: self.work_dir,
             tools: Some(&tools),

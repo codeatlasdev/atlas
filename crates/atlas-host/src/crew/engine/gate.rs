@@ -44,7 +44,14 @@ pub(crate) fn command(kind: &str) -> String {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "atlas".into());
-    format!("{} crew gate {kind}", shell_quote(&exe))
+    format!("{} crew gate {kind}", shell_quote(installed_path(&exe)))
+}
+
+/// Where the running executable is installed: Linux reports `<path> (deleted)` once an update replaced the file, and the
+/// new binary is at `<path>`. A hook command naming the deleted path does not exist, and codex lets a call run when its hook
+/// cannot start (L1 of the review of #962).
+fn installed_path(exe: &str) -> &str {
+    exe.strip_suffix(" (deleted)").unwrap_or(exe)
 }
 
 /// `s` as one word of a POSIX shell line.
@@ -159,7 +166,7 @@ async function ready() {{
     await fetch(`http://127.0.0.1:${{port}}/crew/${{id}}/gate_ready`, {{
       method: "POST",
       headers: {{ "Content-Type": "application/json", "x-atlas-hook-token": token }},
-      body: JSON.stringify({{ pane_key: pane }}),
+      body: JSON.stringify({{ pane_key: pane, nonce: process.env.ATLAS_GATE_NONCE || "" }}),
       signal: AbortSignal.timeout(10000),
     }});
   }} catch (_) {{}}
@@ -269,6 +276,28 @@ pub(crate) fn normalized(tool: &str, input: &Value) -> (String, Value) {
     }
 }
 
+/// What the tripwire compares between a call hostd allowed and a call the engine's stream says ran (M1 of the review of
+/// #962): the shell by its command (whitespace collapsed), a patch by its kind, an MCP call by its tool. `tool` and `input`
+/// are the call as [`normalized`] reads it (the hook's) or as the stream reports it. `None` for a call the stream never
+/// reports (an inert tool, `view_image`), which must not pay for one that does run.
+pub(crate) fn fingerprint(tool: &str, input: &Value) -> Option<String> {
+    let (tool, input) = normalized(tool, input);
+    match tool.as_str() {
+        "Bash" => {
+            let cmd = input["command"]
+                .as_str()
+                .or_else(|| input["cmd"].as_str())?;
+            Some(format!(
+                "Bash:{}",
+                cmd.split_whitespace().collect::<Vec<_>>().join(" ")
+            ))
+        }
+        "apply_patch" => Some("apply_patch".into()),
+        t if t.starts_with("mcp") || t.contains("__") => Some(format!("mcp:{t}")),
+        _ => None,
+    }
+}
+
 /// The patch of a command that is nothing but `apply_patch <<'EOF' ... EOF`: how codex's shell gives it a patch.
 /// Anything chained after the heredoc, or before the program, is not a lone patch and stays a shell command.
 fn lone_patch(cmd: &str) -> Option<&str> {
@@ -288,6 +317,18 @@ fn lone_patch(cmd: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hook_command_names_the_installed_path_after_an_update_replaced_the_binary() {
+        assert_eq!(
+            installed_path("/usr/local/lib/atlas-crew/atlas (deleted)"),
+            "/usr/local/lib/atlas-crew/atlas"
+        );
+        assert_eq!(
+            installed_path("/usr/local/lib/atlas-crew/atlas"),
+            "/usr/local/lib/atlas-crew/atlas"
+        );
+    }
 
     #[test]
     fn a_lone_apply_patch_heredoc_is_a_patch_and_anything_else_stays_a_shell_command() {

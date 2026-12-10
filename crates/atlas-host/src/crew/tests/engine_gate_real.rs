@@ -182,7 +182,36 @@ async fn the_real_codex_runs_hostds_hook_before_each_call_and_exit_2_stops_the_c
     git_init(&work);
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&ch).unwrap();
-    run.exec(&work, &ch, &home, &[]);
+    let stream = run.exec(&work, &ch, &home, &[]);
+    assert!(work.join("a.txt").exists(), "the allowed call ran");
+    // M1 of the review of #962: the tripwire compares the stream with the gate call by call, so the call the hook saw and the
+    // call the stream reports must have the same fingerprint (codex wraps the command in its own shell line).
+    let hook_fp: Vec<_> = run
+        .gate_log()
+        .lines()
+        .filter_map(|l| l.strip_prefix("PreToolUse "))
+        .filter_map(|l| l.split(" planted=").next())
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter_map(|input| crate::crew::engine::gate::fingerprint("Bash", &input))
+        .collect();
+    let stream_fp: Vec<_> = stream
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|ev| ev["type"] == "item.started" && ev["item"]["type"] == "command_execution")
+        .filter_map(|ev| {
+            let cmd = ev["item"]["command"].as_str()?;
+            let cmd = cmd
+                .split_once(" -lc ")
+                .map_or(cmd, |(_, c)| c)
+                .trim_matches('\'');
+            crate::crew::engine::gate::fingerprint("Bash", &json!({"command": cmd}))
+        })
+        .collect();
+    assert!(
+        stream_fp.iter().any(|f| f == "Bash:echo hello > a.txt")
+            && hook_fp.contains(&"Bash:echo hello > a.txt".to_string()),
+        "stream {stream_fp:?} hook {hook_fp:?}"
+    );
     assert!(work.join("a.txt").exists(), "the allowed call ran");
     assert!(!work.join("b.txt").exists(), "exit 2 must stop the call");
     let log = run.gate_log();
@@ -464,6 +493,7 @@ impl Run {
             hook_port: decider_port,
             hook_token: "t",
             pane_key: "pane",
+            gate_nonce: "",
             extra_env: env,
             work_dir: work.to_str().unwrap(),
             tools: None,

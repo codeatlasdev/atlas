@@ -60,7 +60,8 @@ pub fn decide(
         Some("UserPromptSubmit") => {
             // Only a report that the hooks run. Whatever happens, the prompt goes on: the tripwire is hostd's.
             if let Some(ep) = Endpoint::from_env(&env) {
-                let body = json!({"pane_key": ep.pane_key}).to_string();
+                let body =
+                    json!({"pane_key": ep.pane_key, "nonce": env("ATLAS_GATE_NONCE")}).to_string();
                 let _ = post(
                     &ep,
                     &format!("/crew/{}/gate_ready", ep.crewmate),

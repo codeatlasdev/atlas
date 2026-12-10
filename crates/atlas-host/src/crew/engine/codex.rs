@@ -272,24 +272,55 @@ fn mcp_name(item: &Value) -> String {
     )
 }
 
-/// The command a model wrote, from the `<shell> -lc '<command>'` line codex reports it as, so the step and
-/// the audit read like a terminal agent's hook (`Bash ls -1`) and the guards match the command itself.
-/// Anything else is returned as it is.
-fn unwrap_shell(line: &str) -> &str {
+/// The command a model wrote, from the `<shell> -lc <command>` line codex reports it as (the command is one shell word, quoted
+/// the way a shell would), so the step and the audit read like a terminal agent's hook (`Bash ls -1`), the guards match the
+/// command itself, and the tripwire can tell the call the hook saw from the call the stream shows (M1 of the review of
+/// #962). Anything that is not one such word is returned as it is.
+fn unwrap_shell(line: &str) -> String {
     let Some((shell, rest)) = line.split_once(" -lc ") else {
-        return line;
+        return line.to_string();
     };
     let shell = shell.rsplit('/').next().unwrap_or(shell);
-    let inner = ['\'', '"'].iter().find_map(|q| {
-        rest.strip_prefix(*q)
-            .and_then(|r| r.strip_suffix(*q))
-            // A quote inside would end it early: the wrapper is not one command line then.
-            .filter(|r| !r.contains(*q))
-    });
-    match inner {
+    match unquote_word(rest) {
         Some(cmd) if shell.ends_with("sh") => cmd,
-        _ => line,
+        _ => line.to_string(),
     }
+}
+
+/// `s` as a POSIX shell reads it when it is exactly one word: single quotes, double quotes (with a backslash before `$`, a
+/// backtick, `"`, a backslash and a newline), a backslash, and plain characters. `None` when it is more than one word or a
+/// quote is open.
+fn unquote_word(s: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            c if c.is_whitespace() => return None,
+            '\'' => loop {
+                match chars.next()? {
+                    '\'' => break,
+                    c => out.push(c),
+                }
+            },
+            '"' => loop {
+                match chars.next()? {
+                    '"' => break,
+                    '\\' => match chars.next()? {
+                        e @ ('$' | '`' | '"' | '\\') => out.push(e),
+                        '\n' => {}
+                        other => {
+                            out.push('\\');
+                            out.push(other);
+                        }
+                    },
+                    c => out.push(c),
+                }
+            },
+            '\\' => out.push(chars.next()?),
+            c => out.push(c),
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -300,12 +331,20 @@ mod tests {
     fn the_shell_wrapper_codex_reports_is_taken_off() {
         assert_eq!(unwrap_shell("/bin/zsh -lc 'ls -1'"), "ls -1");
         assert_eq!(unwrap_shell("bash -lc \"cargo test\""), "cargo test");
-        // Not a wrapper, or not one command line: as reported.
-        assert_eq!(unwrap_shell("ls -1"), "ls -1");
+        // A command with quotes of its own is quoted the way a shell would: it comes back as the model wrote it.
+        assert_eq!(unwrap_shell("sh -lc 'echo '\\''x'\\'''"), "echo 'x'");
         assert_eq!(
-            unwrap_shell("sh -lc 'echo '\\''x'\\'''"),
-            "sh -lc 'echo '\\''x'\\'''"
+            unwrap_shell("/bin/zsh -lc 'bash -c '\\''echo ok'\\'''"),
+            "bash -c 'echo ok'"
         );
+        assert_eq!(
+            unwrap_shell("bash -lc \"echo \\\"$HOME\\\"\""),
+            "echo \"$HOME\""
+        );
+        // Not a wrapper, or not one word: as reported.
+        assert_eq!(unwrap_shell("ls -1"), "ls -1");
+        assert_eq!(unwrap_shell("sh -lc 'echo ' x"), "sh -lc 'echo ' x");
+        assert_eq!(unwrap_shell("sh -lc 'unterminated"), "sh -lc 'unterminated");
         assert_eq!(unwrap_shell("python -lc 'x'"), "python -lc 'x'");
     }
 }

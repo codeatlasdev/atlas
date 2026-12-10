@@ -886,6 +886,29 @@ async fn a_terminal_task_over_its_wall_time_is_stopped_too() {
     r.client.call("shutdown", json!({})).await.ok();
 }
 
+// Incident (PR #981, Linux CI): the terminal agent's guard was created after the agent, so a clock that moved past the
+// limit between the spawn and the guard (a loaded runner; here a pause the runner takes after the spawn) was the
+// guard's own start: it never saw the limit pass, and the task ran on past it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_task_whose_limit_passes_while_its_agent_starts_is_still_stopped() {
+    let r = Rig::new(|tmp| Engine::Terminal(fake_agent(tmp, "claude", &hanging(tmp)))).await;
+    let id = create_crewmate(&r.client, "Ana").await;
+    r.limit(&id, json!({"wall_minutes_per_task": 1})).await;
+    *crate::crew::runner::TEST_PAUSE_AFTER_SPAWN.lock() = Some(Duration::from_secs(2));
+    let task = r.task(&id).await;
+    wait_task_state(&r.client, &id, &task, "running", atlas_core::scaling::HANG).await;
+    let child = recorded_pid(&r.tmp().join("child.pid")).await;
+    r.advance(61);
+    let failed = wait_task_state(&r.client, &id, &task, "failed", atlas_core::scaling::HANG).await;
+    *crate::crew::runner::TEST_PAUSE_AFTER_SPAWN.lock() = None;
+    assert_eq!(failed["error_code"], "crew.budget.wall_time", "{failed}");
+    assert!(
+        wait_gone(child).await,
+        "the stop left the agent's child {child} running"
+    );
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
 // Time a task spends parked on a card for a person is not run time: a task that waited ten minutes for an answer is
 // stopped one minute after it runs again, not at once.
 #[tokio::test(flavor = "multi_thread")]

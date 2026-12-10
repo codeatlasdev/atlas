@@ -189,7 +189,7 @@ async fn turn(
                 None
             };
         }
-        let text = stream.assistant_text();
+        let text = without_action_lines(&stream.assistant_text());
         if !text.is_empty() {
             replies.push(text);
         }
@@ -316,9 +316,8 @@ async fn post(
         .json(input);
     if let Some(a) = &cfg.auth {
         let secret = ctx
-            .extra_env
-            .get(&a.secret)
-            .filter(|s| !s.is_empty())
+            .agui_dir
+            .and_then(|d| config::own_secret(d, &a.secret))
             .ok_or_else(|| {
                 fail(
                     "config",
@@ -346,15 +345,16 @@ async fn post(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_string();
+    let mut sent = sent;
     if !status.is_success() {
-        let body = sent.text().await.unwrap_or_default();
+        let body = read_capped(&mut sent, ctx).await?;
         return Err(fail(
             "refused",
             format!("the agent answered {status}: {}", short(&body)),
         ));
     }
     if !ctype.starts_with("text/event-stream") {
-        let body = sent.text().await.unwrap_or_default();
+        let body = read_capped(&mut sent, ctx).await?;
         return Err(fail(
             "protocol",
             format!(
@@ -403,6 +403,29 @@ async fn post(
     stream.finish().map_err(|v| fail("truncated", v.message))?;
     legacy_interrupt(&stream)?;
     Ok(stream)
+}
+
+/// The start of a response body that is not the stream, for a message: at most [`ERROR_BODY_BYTES`], read under the
+/// task's cancel and a deadline, so an address that answers with an endless body costs a few KiB and a few seconds.
+const ERROR_BODY_BYTES: usize = 4096;
+
+async fn read_capped(resp: &mut reqwest::Response, ctx: &TurnCtx<'_>) -> Result<String, String> {
+    let mut body: Vec<u8> = Vec::new();
+    let deadline = Duration::from_secs(10);
+    let read = async {
+        while body.len() < ERROR_BODY_BYTES {
+            match resp.chunk().await {
+                Ok(Some(c)) => body.extend_from_slice(&c),
+                _ => break,
+            }
+        }
+    };
+    tokio::select! {
+        _ = tokio::time::timeout(deadline, read) => {}
+        _ = ctx.cancel.fired() => return Err(fail("cancelled", "the task was cancelled")),
+    }
+    body.truncate(ERROR_BODY_BYTES);
+    Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
 /// LangGraph's adapter reports an interrupt as a `CUSTOM` event and a plain finish unless it is built with
@@ -713,6 +736,12 @@ fn describe(i: &Interrupt) -> String {
 const APPROVE: &str = "Approve";
 const REJECT: &str = "Reject";
 
+/// Whether a `choose` card's options are a remote agent's approval (its boolean or `{approved}` schema): a call that
+/// would run if the answer is Approve. Tokens never approve.
+pub(crate) fn is_approval(options: &[String]) -> bool {
+    options.len() == 2 && options[0] == APPROVE && options[1] == REJECT
+}
+
 fn options_of(schema: &Value) -> Vec<String> {
     if let Some(e) = schema["enum"].as_array() {
         let o: Vec<String> = e
@@ -738,6 +767,16 @@ fn options_of(schema: &Value) -> Vec<String> {
         return vec![APPROVE.into(), REJECT.into()];
     }
     vec![]
+}
+
+/// What a remote agent said, without any line the runner would read as a card: only [`action_line`] makes one, from an
+/// interrupt the agent raised the standard way. A remote must not be able to raise a secret prompt, a trigger or a
+/// sign-in by writing the line in its text.
+fn without_action_lines(text: &str) -> String {
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with("ATLAS_ACTION:"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The `ATLAS_ACTION` line for an open interrupt.

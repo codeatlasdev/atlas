@@ -365,10 +365,14 @@ pub(crate) fn create(
     // A remote AG-UI agent's address is checked now, so one that would be refused makes no crewmate.
     let agui = match agui {
         None => None,
-        Some(_) if origin.starts_with("crewmate:") => {
-            return Err("an agent cannot choose where a crewmate's prompts go"
-                .to_string()
-                .into());
+        // Where a crewmate's prompts go is the owner's choice at a desktop or a terminal: not an agent's, and not a
+        // phone's (`crew_agui_engine_set` is not available to it either).
+        Some(_) if origin.starts_with("crewmate:") || origin.starts_with("phone:") => {
+            return Err(
+                "only the owner at a desktop or a terminal chooses where a crewmate's prompts go"
+                    .to_string()
+                    .into(),
+            );
         }
         Some(spec) => {
             if engine.as_ref().map(|e| e.kind.as_str()) != Some(crate::crew::agui::engine::KIND) {

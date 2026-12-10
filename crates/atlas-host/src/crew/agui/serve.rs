@@ -634,7 +634,19 @@ fn plan_answer(ctx: &Ctx<'_>, resume: &[super::types::ResumeEntry]) -> Result<Pl
         .task(ctx.crewmate_id, task_id)
         .filter(|t| t.state == TaskState::WaitingAction)
         .ok_or_else(|| bad("no interrupt of that id is open"))?;
+    // A token answers the cards of the tasks it started and no others: a task the owner, a schedule or Telegram started
+    // runs with a trust the token never had, and its free-text answer is a prompt.
+    if task.source != format!("agui:{}", ctx.token.id) {
+        return Err(bad(
+            "that interrupt belongs to a task this token did not start",
+        ));
+    }
     let (options, kind) = match &task.action {
+        Some(TaskAction::Choose { options, .. }) if super::engine::is_approval(options) => {
+            return Err(bad(
+                "that interrupt approves something: only the owner in Atlas answers it",
+            ));
+        }
         Some(TaskAction::Choose { options, .. }) => (Some(options.clone()), "choose"),
         Some(TaskAction::Input { .. }) => (None, "input"),
         _ => {
@@ -708,7 +720,7 @@ async fn execute(ctx: &Ctx<'_>, plan: Plan) -> Result<(String, u64), Fail> {
             let crewmate = store
                 .load_crewmate(ctx.crewmate_id)
                 .map_err(|_| Fail::new("404 Not Found", "not_found", "no such crewmate"))?;
-            let mut task = Task::new("agui", prompt);
+            let mut task = Task::new(format!("agui:{}", ctx.token.id), prompt);
             if ctx.token.trusted {
                 task.started_by = Some(Origin::Automatic);
             } else {
@@ -827,6 +839,9 @@ impl Source for TaskSource<'_> {
             return Settled::default();
         };
         let card = match &t.action {
+            Some(TaskAction::Choose { options, .. }) if super::engine::is_approval(options) => {
+                Some(Card::Owner)
+            }
             Some(TaskAction::Choose { question, options }) => Some(Card::Choose {
                 question: question.clone(),
                 options: options.clone(),

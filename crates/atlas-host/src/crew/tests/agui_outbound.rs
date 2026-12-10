@@ -349,7 +349,10 @@ async fn a_run_streams_as_a_verified_ag_ui_run_with_its_interrupt_and_its_contin
         stored.prompt, "send it",
         "only the newest user message is the task"
     );
-    assert_eq!(stored.source, "agui");
+    assert_eq!(
+        stored.source,
+        format!("agui:{}", tok["id"].as_str().unwrap())
+    );
     assert_eq!(
         stored.origin(),
         crate::crew::policy::Origin::Automatic,
@@ -498,6 +501,73 @@ async fn a_card_the_owner_alone_may_answer_is_opaque_and_unanswerable() {
         rig.hub.crew.store.task(&rig.id, &task.id).unwrap().state,
         crate::crew::store::TaskState::WaitingAction
     );
+    rig.finish().await;
+}
+
+// A token answers the cards of the tasks it started, and nothing else: a task the owner, Telegram or a schedule started
+// runs with a trust the token never had, and a free-text answer is a prompt. A remote agent's Approve or Reject is an
+// approval, and tokens never approve.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_answers_only_the_cards_of_tasks_it_started_and_never_an_approval() {
+    use crate::crew::store::{Task, TaskAction, TaskState};
+    let rig = Rig::new().await;
+    let (tok, act) = rig.token(&["act"], &[&rig.id], false).await;
+    let (_, other) = rig.token(&["act"], &[&rig.id], false).await;
+    let tid = tok["id"].as_str().unwrap().to_string();
+    let parked = |source: String, action: TaskAction| {
+        let mut t = Task::new(source, "p");
+        t.state = TaskState::WaitingAction;
+        t.action = Some(action);
+        rig.hub.crew.store.append_task(&rig.id, &t).unwrap();
+        rig.hub.broadcast_task(&rig.id, &t);
+        t
+    };
+    let input = || TaskAction::Input {
+        label: "Which invoice?".into(),
+        reason: "r".into(),
+        placeholder: None,
+    };
+    let answer = |t: &Task, v: &str| {
+        json!({"threadId": "t", "runId": "r", "messages": [], "resume": [
+            {"interruptId": format!("card:{}", t.id), "status": "resolved", "payload": v}]})
+    };
+    let owners = parked("desktop".into(), input());
+    let mine = parked(format!("agui:{tid}"), input());
+    let approval = parked(
+        format!("agui:{tid}"),
+        TaskAction::Choose {
+            question: "Delete the production database?".into(),
+            options: vec!["Approve".into(), "Reject".into()],
+        },
+    );
+    for (who, t, why) in [
+        (&act, &owners, "a task the owner started"),
+        (&other, &mine, "a task another token started"),
+        (&act, &approval, "an approval"),
+    ] {
+        let r = post(
+            &rig.addr,
+            &rig.path(),
+            Some(who),
+            &answer(t, "INV-1"),
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(r.status, 422, "{why}: {}", r.body);
+        assert_eq!(
+            rig.hub.crew.store.task(&rig.id, &t.id).unwrap().state,
+            TaskState::WaitingAction,
+            "{why}: the card stayed"
+        );
+    }
+    // And it does not even learn what the approval is about: an opaque owner action, like a secret.
+    let watch = json!({"threadId": "t", "runId": "r", "messages": [], "forwardedProps": {"dev.atlas": {"attach": approval.id}}});
+    let (_, read) = rig.token(&["read"], &[&rig.id], false).await;
+    let r = post(&rig.addr, &rig.path(), Some(&read), &watch, &[], None).await;
+    assert_eq!(r.status, 200);
+    assert!(!r.body.contains("production database"), "{}", r.body);
+    assert!(r.body.contains("dev.atlas.owner_action"), "{}", r.body);
     rig.finish().await;
 }
 

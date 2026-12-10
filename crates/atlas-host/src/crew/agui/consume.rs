@@ -140,7 +140,13 @@ pub(crate) struct Stream {
     /// Ids of messages the consumer already holds (the history it sent). A `MESSAGES_SNAPSHOT` restates them; they are
     /// not what this run said.
     pub known: HashSet<String>,
+    /// Bytes of message text and tool arguments held so far: bounded by [`MAX_HELD_BYTES`].
+    held: usize,
 }
+
+/// What one stream may make hostd hold of message text and tool arguments (the 1 MiB event limit bounds one event, not
+/// a stream of them): past it the turn fails as a protocol failure instead of growing until the turn's time limit.
+pub(crate) const MAX_HELD_BYTES: usize = 4 * 1024 * 1024;
 
 impl Default for Stream {
     fn default() -> Self {
@@ -169,7 +175,22 @@ impl Stream {
             warnings: vec![],
             legacy_interrupt: false,
             known: HashSet::new(),
+            held: 0,
         }
+    }
+
+    fn hold(&mut self, n: usize) -> Result<(), Violation> {
+        self.held += n;
+        if self.held > MAX_HELD_BYTES {
+            return Err(violation(
+                "budget",
+                format!(
+                    "the run sent more than {} MiB of text and tool arguments: over the budget",
+                    MAX_HELD_BYTES >> 20
+                ),
+            ));
+        }
+        Ok(())
     }
 
     /// Take one decoded payload. Returns the events that took effect, in long form (a chunk is expanded into its
@@ -694,6 +715,7 @@ impl Stream {
             }
             Body::TextMessageContent { message_id, delta } => {
                 self.same_owner(self.text_open.get(message_id), &sub, message_id, "message")?;
+                self.hold(delta.len())?;
                 if let Some(Content::Text(t)) = self
                     .messages
                     .iter_mut()
@@ -754,6 +776,7 @@ impl Stream {
                     tool_call_id,
                     "tool call",
                 )?;
+                self.hold(delta.len())?;
                 if let Some(c) = self.calls.iter_mut().rev().find(|c| &c.id == tool_call_id) {
                     c.args.push_str(delta);
                 }

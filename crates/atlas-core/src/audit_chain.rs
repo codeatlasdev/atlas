@@ -1231,12 +1231,9 @@ mod tests {
             seq: 2,
             hash: hash_line(&l[1]),
         };
-        let strip = |s: &str| {
-            let mut v: Value = serde_json::from_str(s).unwrap();
-            v.as_object_mut().unwrap().remove("prev_hash");
-            v.to_string()
-        };
-        l[3] = strip(&l[3]);
+        let mut v: Value = serde_json::from_str(&l[3]).unwrap();
+        v.as_object_mut().unwrap().remove("prev_hash");
+        l[3] = v.to_string();
         let head = Head {
             seq: 6,
             hash: hash_line(&l[5]),

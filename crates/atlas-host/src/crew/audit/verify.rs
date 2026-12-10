@@ -33,6 +33,9 @@ fn read_gz(path: &Path) -> Vec<String> {
     jsonl::lines(r).map(|l| l.text).collect()
 }
 
+/// The files of a log from one line on (a text file's lines, or an archive's path) and the first and last `seq` kept.
+type Snapshot = (Vec<Result<Vec<String>, PathBuf>>, Option<u64>, Option<u64>);
+
 /// The most pins one request is answered for, and the most of one log.
 pub(super) const MAX_PINS: usize = 64;
 const MAX_PINS_PER_LOG: usize = 8;
@@ -147,11 +150,7 @@ impl Audit {
     /// The files of the log that can hold line `from_seq` onward, read as a snapshot under the log's locks. The live
     /// and rotated files are text read then; an archive is only named (`Err(path)`): it is immutable, so it is
     /// unpacked after the locks are let go, never while a writer or another process waits for them.
-    fn snapshot_from(
-        &self,
-        path: &Path,
-        from_seq: u64,
-    ) -> (Vec<Result<Vec<String>, PathBuf>>, Option<u64>, Option<u64>) {
+    fn snapshot_from(&self, path: &Path, from_seq: u64) -> Snapshot {
         let log = self.log(path);
         let _writer = log.lock();
         let _file = super::lock_log(path);

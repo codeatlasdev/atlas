@@ -1031,6 +1031,9 @@ say "13. network namespaces: install over the server, a crewmate's own loopback"
 srv sysctl -qw net.ipv6.conf.default.disable_ipv6=0 || true
 atlas crew install "$TARGET" --port "$PORT" --yes --binary "$WORK/atlas-second" 2>&1 | tee "$OUT/install-3.log"
 grep -q 'Crew server ready' "$OUT/install-3.log" || fail "the install with namespaces did not report the crew server ready"
+# An install links the engines it just installed over `engines/claude`, which was the fake: put it back.
+srv rm -f /usr/local/lib/atlas-crew/engines/claude
+docker exec -i "$NAME" sh -c 'cat > /usr/local/lib/atlas-crew/engines/claude && chmod 0755 /usr/local/lib/atlas-crew/engines/claude' <scripts/crew-e2e/fake-claude.sh
 srv test -f /etc/atlas-crew/netns.json || fail "the install with namespaces wrote no /etc/atlas-crew/netns.json"
 [[ $(srv systemctl is-active atlas-crew-net) == active || $(srv systemctl is-enabled atlas-crew-net) == enabled ]] || fail "atlas-crew-net.service is not enabled"
 until_true 60 "hostd to answer again" hostd info

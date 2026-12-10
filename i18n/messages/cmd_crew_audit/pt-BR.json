@@ -1,4 +1,9 @@
 {
+	"cmd_crew_audit_accept_done": "{n} mudança(s) aceita(s) e registrada(s) no servidor.",
+	"cmd_crew_audit_accept_nothing": "Nada a aceitar: todos os pins de auditoria deste computador seguem valendo.",
+	"cmd_crew_audit_accept_pinned": "linha {seq} fixada ({hash}); o log do servidor agora termina na linha {head} ({headHash})",
+	"cmd_crew_audit_accept_prompt": "Aceitar isto como a nova referência deste computador? Fica registrado no log de auditoria do servidor. [s/N] ",
+	"cmd_crew_audit_accept_refused": "Nada foi aceito.",
 	"cmd_crew_audit_answer_unreadable": "{target}: não foi possível ler a resposta do servidor",
 	"cmd_crew_audit_bad_key": "Isso não é uma chave pública ssh-ed25519, um arquivo com uma, nem uma impressão digital SHA256:.",
 	"cmd_crew_audit_break": "a cadeia quebra na linha {seq}: {reason} (próxima linha {next})",

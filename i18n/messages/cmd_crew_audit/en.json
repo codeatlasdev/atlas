@@ -1,4 +1,9 @@
 {
+	"cmd_crew_audit_accept_done": "Accepted {n} change(s) and recorded them on the server.",
+	"cmd_crew_audit_accept_nothing": "Nothing to accept: every audit pin of this machine holds.",
+	"cmd_crew_audit_accept_pinned": "pinned line {seq} ({hash}); the server's log now ends at line {head} ({headHash})",
+	"cmd_crew_audit_accept_prompt": "Accept this as the new baseline of this machine? It is recorded in the server's audit log. [y/N] ",
+	"cmd_crew_audit_accept_refused": "Nothing was accepted.",
 	"cmd_crew_audit_answer_unreadable": "{target}: the server's answer does not read",
 	"cmd_crew_audit_bad_key": "That is not an ssh-ed25519 public key, a file holding one, or a SHA256: fingerprint.",
 	"cmd_crew_audit_break": "the chain breaks at line {seq}: {reason} (next line {next})",

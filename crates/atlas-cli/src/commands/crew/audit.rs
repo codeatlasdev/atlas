@@ -40,6 +40,8 @@ pub enum AuditCommands {
     Export(AuditExportArgs),
     /// Show the public key a server signs its audit with (the line `ssh-keygen -Y verify` needs), or rotate it
     Key(KeyArgs),
+    /// Accept a server's changed audit history (or key) as the new baseline of this machine, and record it on the server
+    Accept(AcceptArgs),
 }
 
 #[derive(Debug, Args)]
@@ -144,12 +146,30 @@ pub struct KeyArgs {
     pub json: bool,
 }
 
+#[derive(Debug, Args)]
+pub struct AcceptArgs {
+    /// SSH target for the crew server (e.g. user@hostname or hostname)
+    pub ssh_target: String,
+    #[command(flatten)]
+    pub ssh: SshPort,
+    /// Only this log (`crew`, `mobile` or `crewmate:<id>`; repeat for several); default every one that changed
+    #[arg(long = "log", value_name = "LOG")]
+    pub logs: Vec<String>,
+    /// Do not ask: accept what is listed
+    #[arg(long, short = 'y')]
+    pub yes: bool,
+    /// Print what was accepted as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
 impl AtlasCommand for AuditArgs {
     async fn run(self) -> Result<()> {
         match self.command {
             AuditCommands::Verify(a) => a.run().await,
             AuditCommands::Export(a) => a.run().await,
             AuditCommands::Key(a) => a.run().await,
+            AuditCommands::Accept(a) => a.run().await,
         }
     }
 }
@@ -175,6 +195,19 @@ struct PinRec {
     /// When this machine saw it (unix seconds).
     seen: u64,
 }
+
+impl PinRec {
+    fn pin(&self) -> Pin {
+        Pin {
+            log: self.log.clone(),
+            seq: self.seq,
+            hash: self.hash.clone(),
+        }
+    }
+}
+
+/// The most pins a server answers in one call (`atlas_host::crew::audit`'s bound): a machine asks in batches of this.
+const BATCH: usize = 64;
 
 fn pin_path() -> PathBuf {
     atlas_core::paths::atlas_home().join("crew-audit-pins.json")
@@ -286,6 +319,132 @@ fn exit_for(code: i32) -> Result<()> {
     Ok(())
 }
 
+/// What a failed pin says to the person.
+fn pin_sentence(status: &str, log: &str, seq: u64, since: u64) -> String {
+    match status {
+        "aged_out" | "too_long" => t!(
+            "cmd_crew_audit_pin_unverified",
+            log = log,
+            seq = seq,
+            since = since
+        ),
+        "shorter" => t!(
+            "cmd_crew_audit_pin_shorter",
+            log = log,
+            seq = seq,
+            since = since
+        ),
+        _ => t!(
+            "cmd_crew_audit_pin_changed",
+            log = log,
+            seq = seq,
+            since = since
+        ),
+    }
+}
+
+impl AcceptArgs {
+    async fn run(self) -> Result<()> {
+        let path = pin_path();
+        let mut file = load_pins(&path);
+        let known = file.servers.entry(self.ssh_target.clone()).or_default();
+        let checked = check_pins(self.ssh, &self.ssh_target, &known.pins.clone(), None).await?;
+        let key = ask(
+            self.ssh,
+            &self.ssh_target,
+            &json!({"op": "key"}),
+            "audit key",
+        )
+        .await?;
+        let key_id = key["key_id"].as_str().unwrap_or("").to_string();
+        let wanted = |log: &str| self.logs.is_empty() || self.logs.iter().any(|l| l == log);
+        let failed: Vec<&Checked> = checked
+            .iter()
+            .filter(|c| {
+                matches!(c.status, "changed" | "shorter" | "aged_out" | "too_long")
+                    && wanted(&c.rec.log)
+            })
+            .collect();
+        let key_changed = !known.key_id.is_empty() && known.key_id != key_id && wanted("key");
+        if failed.is_empty() && !key_changed {
+            println!("{}", t!("cmd_crew_audit_accept_nothing"));
+            return Ok(());
+        }
+        let short = |h: &str| h.chars().take(12).collect::<String>();
+        for c in &failed {
+            println!(
+                "{}",
+                pin_sentence(c.status, &c.rec.log, c.rec.seq, c.rec.seen)
+            );
+            println!(
+                "  {}",
+                t!(
+                    "cmd_crew_audit_accept_pinned",
+                    seq = c.rec.seq,
+                    hash = short(&c.rec.hash),
+                    head = c.head.as_ref().map_or(0, |h| h.seq),
+                    headHash = c.head.as_ref().map_or(String::new(), |h| short(&h.hash))
+                )
+            );
+        }
+        if key_changed {
+            println!(
+                "{}",
+                t!(
+                    "cmd_crew_audit_key_changed",
+                    old = known.key_id.as_str(),
+                    new = key_id.as_str()
+                )
+            );
+        }
+        if !self.yes && !super::ask_yes_no(&t!("cmd_crew_audit_accept_prompt"), false)? {
+            println!("{}", t!("cmd_crew_audit_accept_refused"));
+            std::process::exit(1);
+        }
+        // The server first: a server that cannot record the acceptance is not accepted, and the pins stay.
+        for c in &failed {
+            let Some(h) = &c.head else { continue };
+            ask(
+                self.ssh,
+                &self.ssh_target,
+                &json!({"op": "accept", "log": c.rec.log, "seq": c.rec.seq, "hash": c.rec.hash,
+                        "new_seq": h.seq, "new_hash": h.hash}),
+                "audit accept",
+            )
+            .await?;
+        }
+        if key_changed {
+            ask(
+                self.ssh,
+                &self.ssh_target,
+                &json!({"op": "accept", "key_id": key_id}),
+                "audit accept",
+            )
+            .await?;
+            known.key_id = key_id;
+        }
+        let n = failed.len() + usize::from(key_changed);
+        for c in &failed {
+            known.pins.retain(|p| p.log != c.rec.log);
+            if let Some(h) = &c.head {
+                known.pins.push(PinRec {
+                    log: c.rec.log.clone(),
+                    seq: h.seq,
+                    hash: h.hash.clone(),
+                    seen: now(),
+                });
+            }
+        }
+        save_pins(&path, &file)?;
+        if self.json {
+            println!("{}", json!({"accepted": n}));
+        } else {
+            println!("{}", t!("cmd_crew_audit_accept_done", n = n));
+        }
+        Ok(())
+    }
+}
+
 impl VerifyArgs {
     async fn run(self) -> Result<()> {
         if let Some(file) = &self.file {
@@ -299,7 +458,7 @@ impl VerifyArgs {
         let request = json!({
             "op": "verify", "crewmates": crewmates, "crew": crew, "mobile": mobile,
             "archives": self.select.archives,
-            "pins": known.pins.iter().map(|p| Pin { log: p.log.clone(), seq: p.seq, hash: p.hash.clone() }).collect::<Vec<_>>(),
+            "pins": known.pins.iter().take(BATCH).map(PinRec::pin).collect::<Vec<_>>(),
         });
         let answer = ask(self.ssh, &target, &request, "audit verify").await?;
         let mut code = 0;
@@ -325,18 +484,15 @@ impl VerifyArgs {
             code = 1;
         }
         let mut alerts = vec![];
-        for p in answer["pins"].as_array().into_iter().flatten() {
-            let rec = known.pins.iter().find(|k| {
-                Some(k.log.as_str()) == p["log"].as_str() && Some(k.seq) == p["seq"].as_u64()
-            });
-            // Decided here, from the lines the server returned: its own verdict is only what it thinks.
-            let status = rec.map_or("no_log", |r| local_pin_status(r, p, &answer["heads"]));
-            if matches!(status, "changed" | "shorter" | "aged_out" | "too_long") {
+        // Decided here, from the lines the server returned: its own verdict is only what it thinks.
+        let checked = check_pins(self.ssh, &target, &known.pins.clone(), Some(&answer)).await?;
+        for c in &checked {
+            if matches!(c.status, "changed" | "shorter" | "aged_out" | "too_long") {
                 alerts.push((
-                    p["log"].as_str().unwrap_or("").to_string(),
-                    p["seq"].as_u64().unwrap_or(0),
-                    status.to_string(),
-                    rec.map_or(0, |r| r.seen),
+                    c.rec.log.clone(),
+                    c.rec.seq,
+                    c.status.to_string(),
+                    c.rec.seen,
                 ));
                 code = 1;
             }
@@ -350,7 +506,9 @@ impl VerifyArgs {
         if self.json {
             println!(
                 "{}",
-                json!({"logs": answer["logs"], "pins": answer["pins"], "key_id": key_id, "key_changed": key_changed,
+                json!({"logs": answer["logs"],
+                       "pins": checked.iter().map(|c| json!({"log": c.rec.log, "seq": c.rec.seq, "status": c.status})).collect::<Vec<_>>(),
+                       "key_id": key_id, "key_changed": key_changed,
                        "isolated": answer["isolated"], "exit": code})
             );
         } else {
@@ -360,28 +518,7 @@ impl VerifyArgs {
             for (log, seq, status, seen) in &alerts {
                 println!(
                     "\x1b[31m!\x1b[0m {}",
-                    if status == "aged_out" || status == "too_long" {
-                        t!(
-                            "cmd_crew_audit_pin_unverified",
-                            log = log.as_str(),
-                            seq = *seq,
-                            since = *seen
-                        )
-                    } else if status == "shorter" {
-                        t!(
-                            "cmd_crew_audit_pin_shorter",
-                            log = log.as_str(),
-                            seq = *seq,
-                            since = *seen
-                        )
-                    } else {
-                        t!(
-                            "cmd_crew_audit_pin_changed",
-                            log = log.as_str(),
-                            seq = *seq,
-                            since = *seen
-                        )
-                    }
+                    pin_sentence(status, log, *seq, *seen)
                 );
             }
             if key_changed {
@@ -403,6 +540,12 @@ impl VerifyArgs {
         // Remember the heads (never over a change: a pin that failed stays, so the next run says so again).
         if !self.no_pin && alerts.is_empty() && !key_changed {
             known.key_id = key_id;
+            // A crewmate the crew log says was deleted: its pin goes with it.
+            known.pins.retain(|p| {
+                !checked
+                    .iter()
+                    .any(|c| c.status == "no_log" && c.rec.log == p.log)
+            });
             for h in answer["heads"].as_array().into_iter().flatten() {
                 let (Some(log), Some(seq), Some(hash)) =
                     (h["log"].as_str(), h["seq"].as_u64(), h["hash"].as_str())
@@ -423,50 +566,142 @@ impl VerifyArgs {
     }
 }
 
-/// What this machine decides about a pin from the lines the server returned (never from the server's own verdict):
-/// `ok`, `changed`, `shorter` (the log ends before the pinned line), `aged_out` (the pinned line is older than anything
-/// the server keeps: it may be retention or a log rewritten from just past it, so it is reported), `too_long` (more
-/// lines than a proof carries) or `no_log`.
-fn local_pin_status(rec: &PinRec, entry: &Value, heads: &Value) -> &'static str {
-    let Some(h) = heads
-        .as_array()
+/// What this machine decides about one pin, from what the server returned for it and never from its own verdict (see
+/// [`ac::judge_pin`]): the first page of the proof is in `reply`, the next ones are asked for through `more` (the
+/// last line of a page is the pin of the next). Gives the status and every line read, for what the crew log says.
+async fn decide_pin<F, Fut>(
+    pin: &Pin,
+    reply: &Value,
+    mut more: F,
+) -> Result<(ac::PinStatus, Vec<String>)>
+where
+    F: FnMut(Pin) -> Fut,
+    Fut: std::future::Future<Output = Result<Value>>,
+{
+    let of = |r: &Value, p: &Pin| {
+        r["pins"].as_array().and_then(|a| {
+            a.iter()
+                .find(|e| e["log"] == p.log.as_str() && e["seq"] == p.seq)
+                .cloned()
+        })
+    };
+    let page = |e: &Option<Value>| -> (Vec<String>, bool) {
+        let lines = e.as_ref().map_or_else(Vec::new, |e| {
+            e["proof"]["lines"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|l| l.as_str().map(str::to_string))
+                .collect()
+        });
+        (
+            lines,
+            e.as_ref().is_some_and(|e| e["proof"]["truncated"] == true),
+        )
+    };
+    let entry = of(reply, pin);
+    let server = entry
+        .as_ref()
+        .and_then(|e| serde_json::from_value::<ac::PinStatus>(e["status"].clone()).ok());
+    let head = head_of(reply, &pin.log);
+    let (mut lines, mut truncated) = page(&entry);
+    let (mut at, mut seen) = (pin.clone(), vec![]);
+    for _ in 0..ac::PROOF_MAX_PAGES {
+        seen.extend(lines.iter().cloned());
+        match ac::judge_pin(&at, server, head.as_ref(), &lines, truncated) {
+            ac::Proof::Done(s) => return Ok((s, seen)),
+            ac::Proof::More(next) => {
+                let r = more(next.clone()).await?;
+                (lines, truncated) = page(&of(&r, &next));
+                at = next;
+            }
+        }
+    }
+    Ok((ac::PinStatus::TooLong, seen))
+}
+
+/// A pin of this machine and what the server's answer makes of it.
+struct Checked {
+    rec: PinRec,
+    /// `ok`, `changed`, `shorter`, `aged_out`, `too_long`, or `no_log` (a crewmate the crew log says was deleted).
+    status: &'static str,
+    /// The head the server reported for the log.
+    head: Option<ac::Head>,
+}
+
+fn head_of(reply: &Value, log: &str) -> Option<ac::Head> {
+    reply["heads"]
+        .as_array()?
+        .iter()
+        .find(|h| h["log"] == log)
+        .and_then(|h| {
+            Some(ac::Head {
+                seq: h["seq"].as_u64()?,
+                hash: h["hash"].as_str()?.to_string(),
+            })
+        })
+}
+
+/// Decide every pin this machine holds for the server. `first` is the answer of the call that already carried the first
+/// batch of pins (a `verify`); the others are asked in batches of the most the server answers. A `no_log` is an answer
+/// only for a crewmate whose deletion the (checked) crew log says; for anything else it is a change.
+async fn check_pins(
+    ssh: SshPort,
+    target: &str,
+    pins: &[PinRec],
+    first: Option<&Value>,
+) -> Result<Vec<Checked>> {
+    let mut results: Vec<(PinRec, ac::PinStatus, Option<ac::Head>, Vec<String>)> = vec![];
+    for (i, batch) in pins.chunks(BATCH).enumerate() {
+        let wanted: Vec<Pin> = batch.iter().map(PinRec::pin).collect();
+        let reply = match (i, first) {
+            (0, Some(r)) => r.clone(),
+            _ => {
+                ask(
+                    ssh,
+                    target,
+                    &json!({"op": "proof", "pins": wanted}),
+                    "audit proof",
+                )
+                .await?
+            }
+        };
+        for rec in batch {
+            let (status, lines) = decide_pin(&rec.pin(), &reply, |next| async move {
+                ask(
+                    ssh,
+                    target,
+                    &json!({"op": "proof", "pins": [next]}),
+                    "audit proof",
+                )
+                .await
+            })
+            .await?;
+            let head = head_of(&reply, &rec.log);
+            results.push((rec.clone(), status, head, lines));
+        }
+    }
+    let crew_lines: Option<Vec<String>> = results
+        .iter()
+        .find(|(r, s, ..)| r.log == "crew" && *s == ac::PinStatus::Ok)
+        .map(|(.., l)| l.clone());
+    Ok(results
         .into_iter()
-        .flatten()
-        .find(|h| h["log"] == entry["log"])
-    else {
-        return "no_log";
-    };
-    let (Some(hs), Some(hh)) = (h["seq"].as_u64(), h["hash"].as_str()) else {
-        return "no_log";
-    };
-    match entry["status"].as_str() {
-        Some("no_log") => return "no_log",
-        Some("aged_out") => return "aged_out",
-        _ => {}
-    }
-    if hs < rec.seq {
-        return "shorter";
-    }
-    let lines: Vec<String> = entry["proof"]["lines"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|l| l.as_str().map(str::to_string))
-        .collect();
-    let pin = Pin {
-        log: rec.log.clone(),
-        seq: rec.seq,
-        hash: rec.hash.clone(),
-    };
-    let head = ac::Head {
-        seq: hs,
-        hash: hh.to_string(),
-    };
-    match ac::check_proof(&pin, &lines, entry["proof"]["truncated"] == true, &head) {
-        ac::PinStatus::Ok => "ok",
-        ac::PinStatus::TooLong => "too_long",
-        _ => "changed",
-    }
+        .map(|(rec, status, head, _)| {
+            let status = match status {
+                ac::PinStatus::NoLog => {
+                    let deleted = rec
+                        .log
+                        .strip_prefix("crewmate:")
+                        .zip(crew_lines.as_ref())
+                        .is_some_and(|(id, l)| ac::deleted_in(l, id));
+                    if deleted { "no_log" } else { "changed" }
+                }
+                s => s.as_str(),
+            };
+            Checked { rec, status, head }
+        })
+        .collect())
 }
 
 /// The keys to trust for `--key`: a public key line, a file holding one, or a `SHA256:` fingerprint (then the key the
@@ -780,29 +1015,38 @@ mod tests {
         assert!(check_file(&file, Some("not a key")).is_err());
     }
 
-    // M2: the pin is judged by the lines, not by the server's word.
-    #[test]
-    fn a_pin_is_judged_from_the_proof_and_a_server_saying_ok_is_not_believed() {
-        let proof: Value = serde_json::from_str(
+    fn proof_fixture() -> Value {
+        serde_json::from_str(
             &std::fs::read_to_string(
                 Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join("../../testdata/crew/crew_audit_proof.json"),
             )
             .unwrap(),
         )
-        .unwrap();
-        let pin = &proof["pin"];
-        let rec = PinRec {
+        .unwrap()
+    }
+
+    async fn judged(pin: &Pin, reply: &Value) -> ac::PinStatus {
+        decide_pin(pin, reply, |_| async { Ok(json!({"pins": []})) })
+            .await
+            .unwrap()
+            .0
+    }
+
+    // M2: the pin is judged by the lines, not by the server's word.
+    #[tokio::test]
+    async fn a_pin_is_judged_from_the_proof_and_a_server_saying_ok_is_not_believed() {
+        let proof = proof_fixture();
+        let pin = Pin {
             log: "crew".into(),
-            seq: pin["seq"].as_u64().unwrap(),
-            hash: pin["hash"].as_str().unwrap().into(),
-            seen: 1,
+            seq: proof["pin"]["seq"].as_u64().unwrap(),
+            hash: proof["pin"]["hash"].as_str().unwrap().into(),
         };
         let heads =
             json!([{"log": "crew", "seq": proof["head"]["seq"], "hash": proof["head"]["hash"]}]);
-        let entry = json!({"log": "crew", "seq": rec.seq, "status": "ok",
-                           "proof": {"lines": proof["lines"], "truncated": false}});
-        assert_eq!(local_pin_status(&rec, &entry, &heads), "ok");
+        let reply = |status: &str, p: Value| json!({"heads": heads, "pins": [{"log": "crew", "seq": pin.seq, "status": status, "proof": p}]});
+        let ok = reply("ok", json!({"lines": proof["lines"], "truncated": false}));
+        assert_eq!(judged(&pin, &ok).await, ac::PinStatus::Ok);
         // One line of the proof edited, the server still says ok: changed.
         let mut lines = proof["lines"].as_array().unwrap().clone();
         lines[1] = json!(lines[1].as_str().unwrap().replacen(
@@ -810,12 +1054,58 @@ mod tests {
             "\"kind\":\"x\",\"k2\":",
             1
         ));
-        let bad = json!({"log": "crew", "seq": rec.seq, "status": "ok", "proof": {"lines": lines, "truncated": false}});
-        assert_eq!(local_pin_status(&rec, &bad, &heads), "changed");
-        let long = json!({"log": "crew", "seq": rec.seq, "status": "ok", "proof": {"lines": [], "truncated": true}});
-        assert_eq!(local_pin_status(&rec, &long, &heads), "too_long");
-        let aged = json!({"log": "crew", "seq": rec.seq, "status": "aged_out", "proof": null});
-        assert_eq!(local_pin_status(&rec, &aged, &heads), "aged_out");
+        let bad = reply("ok", json!({"lines": lines, "truncated": false}));
+        assert_eq!(judged(&pin, &bad).await, ac::PinStatus::Changed);
+        assert_eq!(
+            judged(&pin, &reply("aged_out", Value::Null)).await,
+            ac::PinStatus::AgedOut
+        );
+        // N1: a pin the server leaves out, or a log with no head, is a change; so is an ok with nothing behind it.
+        let left_out = json!({"heads": heads, "pins": []});
+        assert_eq!(judged(&pin, &left_out).await, ac::PinStatus::Changed);
+        let no_head = json!({"heads": [], "pins": [{"log": "crew", "seq": pin.seq, "status": "ok", "proof": Value::Null}]});
+        assert_eq!(judged(&pin, &no_head).await, ac::PinStatus::Changed);
+        assert_eq!(
+            judged(&pin, &reply("ok", Value::Null)).await,
+            ac::PinStatus::Changed
+        );
+    }
+
+    // N3: a proof of several pages is read page by page, each asked for with the last line of the one before.
+    #[tokio::test]
+    async fn a_proof_over_several_pages_is_followed_to_the_head() {
+        let proof = proof_fixture();
+        let all: Vec<String> = proof["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l.as_str().unwrap().to_string())
+            .collect();
+        let pin = Pin {
+            log: "crew".into(),
+            seq: proof["pin"]["seq"].as_u64().unwrap(),
+            hash: proof["pin"]["hash"].as_str().unwrap().into(),
+        };
+        assert!(all.len() >= 3);
+        let heads =
+            json!([{"log": "crew", "seq": proof["head"]["seq"], "hash": proof["head"]["hash"]}]);
+        // The server's pages are two lines; the first is in the answer, the rest come when asked for.
+        let first = json!({"heads": heads, "pins": [{"log": "crew", "seq": pin.seq, "status": "ok",
+            "proof": {"lines": &all[..2], "truncated": true}}]});
+        let asked = std::sync::Mutex::new(vec![]);
+        let (status, seen) = decide_pin(&pin, &first, |next| {
+            asked.lock().unwrap().push(next.seq);
+            let from = (next.seq - pin.seq) as usize;
+            let end = (from + 2).min(all.len());
+            let page = json!({"pins": [{"log": "crew", "seq": next.seq, "status": "ok",
+                "proof": {"lines": &all[from..end], "truncated": end < all.len()}}]});
+            async move { Ok(page) }
+        })
+        .await
+        .unwrap();
+        assert_eq!(status, ac::PinStatus::Ok);
+        assert_eq!(asked.lock().unwrap().first(), Some(&(pin.seq + 1)));
+        assert!(seen.len() >= all.len());
     }
 
     #[test]

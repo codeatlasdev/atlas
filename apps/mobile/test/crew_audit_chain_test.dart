@@ -8,9 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:atlas_mobile/core/protocol/crew_audit_chain.dart';
 
-Map<String, dynamic> _fixture() =>
-    jsonDecode(File('../../testdata/crew/crew_audit_chain.json').readAsStringSync())
-        as Map<String, dynamic>;
+Map<String, dynamic> _fixture() => jsonDecode(
+  File('../../testdata/crew/crew_audit_chain.json').readAsStringSync(),
+) as Map<String, dynamic>;
 
 Map<String, dynamic> _answer(
   List<Map<String, dynamic>> heads,
@@ -98,7 +98,7 @@ void main() {
       first.pins,
       now + 300,
     );
-    expect(cut.changes.first.shorter, isTrue);
+    expect(cut.changes.first.status, 'shorter');
     final accepted = acceptHistory(first.pins, ['crew']);
     expect(accepted.any((p) => p.log == 'crew'), isFalse);
     final after = applyHead(
@@ -109,6 +109,123 @@ void main() {
     expect(after.changes, isEmpty);
     expect(after.pins.firstWhere((p) => p.log == 'crew').hash, 'e' * 64);
   });
+
+  // M2: a pin is judged from the lines the server returned, never from the verdict it states.
+  group('the proof is checked on this phone', () {
+    final proof = jsonDecode(
+      File('../../testdata/crew/crew_audit_proof.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final pin = proof['pin'] as Map;
+    final head = proof['head'] as Map;
+    final lines = [for (final l in proof['lines'] as List) '$l'];
+    String check({
+      List<String>? use,
+      bool truncated = false,
+      String? hash,
+      String? headHash,
+    }) => checkProof(
+      seq: pin['seq'] as int,
+      hash: hash ?? pin['hash'] as String,
+      lines: use ?? lines,
+      truncated: truncated,
+      headSeq: head['seq'] as int,
+      headHash: headHash ?? head['hash'] as String,
+    );
+
+    test('the real lines from the pin to the head prove it', () {
+      expect(check(), 'ok');
+    });
+
+    test('an edited, dropped or re-chained line is a change', () {
+      expect(
+        check(
+          use: [
+            lines[0],
+            lines[1].replaceFirst('"seq"', '"x":1,"seq"'),
+            ...lines.skip(2),
+          ],
+        ),
+        'changed',
+      );
+      expect(check(use: [lines[0], lines[2]]), 'changed');
+      expect(check(hash: '0' * 64), 'changed');
+      expect(check(headHash: '0' * 64), 'changed');
+      expect(check(use: const []), 'changed');
+    });
+
+    test('more lines than a proof carries is not ok', () {
+      expect(check(use: const [], truncated: true), 'too_long');
+    });
+
+    test(
+      'judgePins replaces an ok that has no proof, keeps no_log and aged_out',
+      () {
+        final held = [
+          AuditPin(
+            log: pin['log'] as String,
+            seq: pin['seq'] as int,
+            hash: pin['hash'] as String,
+            seen: now,
+          ),
+        ];
+        final heads = [
+          {'log': pin['log'], 'seq': head['seq'], 'hash': head['hash']},
+        ];
+        String ask(String status, Object? p) =>
+            ((judgePins({
+                              'heads': heads,
+                              'pins': [
+                                {
+                                  'log': pin['log'],
+                                  'seq': pin['seq'],
+                                  'status': status,
+                                  'proof': p,
+                                },
+                              ],
+                            }, held)['pins']
+                            as List)
+                        .first
+                    as Map)['status']
+                as String;
+        expect(ask('ok', {'lines': lines, 'truncated': false}), 'ok');
+        expect(ask('ok', null), 'changed');
+        expect(
+          ask('ok', {'lines': lines.take(2).toList(), 'truncated': false}),
+          'changed',
+        );
+        expect(ask('ok', {'lines': <String>[], 'truncated': true}), 'too_long');
+        expect(ask('aged_out', null), 'aged_out');
+        expect(ask('no_log', null), 'no_log');
+      },
+    );
+
+    test('aged_out and too_long are reported and keep the pin', () {
+      final pins = applyHead(_answer(heads, const []), const [], now).pins;
+      final crew = pins.firstWhere((p) => p.log == 'crew');
+      for (final status in ['aged_out', 'too_long']) {
+        final r = applyHead(
+          _answer(heads, [
+            {'log': 'crew', 'seq': crew.seq, 'status': status},
+          ]),
+          pins,
+          now + 1,
+        );
+        expect(r.changes.first.status, status);
+        expect(r.changes.first.fresh, isTrue);
+        expect(r.pins.firstWhere((p) => p.log == 'crew').hash, crew.hash);
+      }
+    });
+  });
+
+  test(
+    'the signing key is pinned: another key is a change, no key is nothing',
+    () {
+      expect(keyState(null, null), 'none');
+      expect(keyState(null, 'SHA256:a'), 'first');
+      expect(keyState('SHA256:a', 'SHA256:a'), 'same');
+      expect(keyState('SHA256:a', 'SHA256:b'), 'changed');
+    },
+  );
 
   test('pins round-trip through storage and damage is ignored', () {
     final pins = applyHead(_answer(heads, const []), const [], now).pins;

@@ -263,6 +263,32 @@ class _ChainBanner extends ConsumerStatefulWidget {
 class _ChainBannerState extends ConsumerState<_ChainBanner> {
   bool _verify = false;
 
+  /// Accepting is two steps: the person sees what they are accepting, then confirms.
+  bool _confirming = false;
+  String? _acceptError;
+
+  String _statusLabel(String status) {
+    final l = context.l10n;
+    return switch (status) {
+      'changed' => l.mobile_crew_audit_chain_status_changed,
+      'shorter' => l.mobile_crew_audit_chain_status_shorter,
+      'aged_out' => l.mobile_crew_audit_chain_status_aged_out,
+      'too_long' => l.mobile_crew_audit_chain_status_too_long,
+      _ => l.mobile_crew_audit_chain_status_key_changed,
+    };
+  }
+
+  String _short(String h) => h.length > 12 ? h.substring(0, 12) : h;
+
+  Future<void> _accept(List<ChainChange> changes) async {
+    try {
+      await acceptAuditHistory(ref, widget.scope, changes);
+      if (mounted) setState(() => _confirming = false);
+    } on Object catch (e) {
+      if (mounted) setState(() => _acceptError = '$e');
+    }
+  }
+
   String _summary(ChainReport r) {
     final l = context.l10n;
     return switch (r.status) {
@@ -319,12 +345,56 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => acceptAuditHistory(ref, scope, changes),
+                    onPressed: () => setState(() => _confirming = !_confirming),
                     child: Text(context.l10n.mobile_crew_audit_chain_accept),
                   ),
+                  if (_confirming) ...[
+                    Text(
+                      context.l10n.mobile_crew_audit_chain_accept_title,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    for (final x in changes)
+                      Text(
+                        '${x.headSeq == null ? x.log : context.l10n.mobile_crew_audit_chain_accept_row(x.log, x.seq, _short(x.hash), x.headSeq!, _short(x.headHash ?? ''))}\n${_statusLabel(x.status)}',
+                        style: TextStyle(color: c.muted),
+                      ),
+                    Text(
+                      context.l10n.mobile_crew_audit_chain_accept_hint,
+                      style: TextStyle(color: c.muted),
+                    ),
+                    if (_acceptError != null)
+                      Text(_acceptError!, style: TextStyle(color: c.error)),
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: () => _accept(changes),
+                          child: Text(
+                            context.l10n.mobile_crew_audit_chain_accept_confirm,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() => _confirming = false),
+                          child: Text(context.l10n.common_action_cancel),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
-            ),
+            )
+          else
+            for (final a
+                in (ref.watch(auditAcceptedProvider(scope)).value ??
+                        const <AcceptedHistory>[])
+                    .take(3))
+              Text(
+                context.l10n.mobile_crew_audit_chain_accepted_before(
+                  a.log,
+                  a.seq,
+                  _time(a.at),
+                ),
+                style: TextStyle(color: c.muted),
+              ),
           Row(
             children: [
               Expanded(

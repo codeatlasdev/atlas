@@ -185,17 +185,71 @@ final auditChainProvider = FutureProvider.autoDispose
         headArgs(logs, held),
       );
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      final r = applyHead(reply, held, now);
+      final r = applyHead(judgePins(reply, held), held, now);
       await prefs?.setString(key, encodePins(r.pins));
-      return r.changes;
+      // The signing key is pinned too: another key is a change of its own.
+      final keyId = headKeyId(reply);
+      final stored = await prefs?.getString(_keyIdKey(scope.device));
+      final state = keyState(stored, keyId);
+      if (state == 'first') {
+        await prefs?.setString(_keyIdKey(scope.device), keyId!);
+      }
+      if (state != 'changed') return r.changes;
+      final alertedKey = _keyAlertedKey(scope.device);
+      final fresh = await prefs?.getString(alertedKey) != keyId;
+      await prefs?.setString(alertedKey, keyId!);
+      return [
+        ...r.changes,
+        ChainChange(
+          log: 'key',
+          seq: 0,
+          hash: '',
+          status: 'key_changed',
+          since: now,
+          fresh: fresh,
+        ),
+      ];
     });
 
-/// The person accepted a changed history: forget the failed pins; the next read pins the current heads.
+String _keyIdKey(MacDevice device) =>
+    'audit-key:${device.nodeId}|${device.crewServer ?? ''}';
+String _keyAlertedKey(MacDevice device) =>
+    'audit-key-alerted:${device.nodeId}|${device.crewServer ?? ''}';
+String _acceptedKey(MacDevice device) =>
+    'audit-accepted:${device.nodeId}|${device.crewServer ?? ''}';
+
+/// The histories the person accepted on this phone, newest first.
+final auditAcceptedProvider = FutureProvider.autoDispose
+    .family<List<AcceptedHistory>, AuditScope>((ref, scope) async {
+      return decodeAccepted(
+        await _prefs()?.getString(_acceptedKey(scope.device)),
+      );
+    });
+
+/// The person confirmed a changed history: the server records who accepted it (`crew_audit_accept`; a server that
+/// cannot is not accepted and the warning stays), then this phone forgets the failed pins (the next read pins the
+/// current heads) and keeps what it accepted.
 Future<void> acceptAuditHistory(
   WidgetRef ref,
   AuditScope scope,
   List<ChainChange> changes,
 ) async {
+  for (final c in changes) {
+    if (c.status == 'key_changed' || c.headSeq == null || c.headHash == null) {
+      continue;
+    }
+    final mux = await requireMuxOf(ref, scope.device);
+    final resp = await mux.call('crew_audit_accept', {
+      'log': c.log,
+      'seq': c.seq,
+      'hash': c.hash,
+      'new_seq': c.headSeq,
+      'new_hash': c.headHash,
+    });
+    if (resp['ok'] != true) {
+      throw StateError(resp['error'] as String? ?? 'the server refused');
+    }
+  }
   final prefs = _prefs();
   final key = _pinsKey(scope.device);
   final held = decodePins(await prefs?.getString(key));
@@ -203,7 +257,19 @@ Future<void> acceptAuditHistory(
     key,
     encodePins(acceptHistory(held, [for (final c in changes) c.log])),
   );
+  if (changes.any((c) => c.status == 'key_changed')) {
+    await prefs?.remove(_keyIdKey(scope.device));
+  }
+  final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  await prefs?.setString(
+    _acceptedKey(scope.device),
+    encodeAccepted([
+      for (final c in changes) AcceptedHistory(log: c.log, seq: c.seq, at: now),
+      ...decodeAccepted(await prefs.getString(_acceptedKey(scope.device))),
+    ]),
+  );
   ref.invalidate(auditChainProvider(scope));
+  ref.invalidate(auditAcceptedProvider(scope));
 }
 
 /// `crew_audit_verify` for [scope] (a crewmate's log, or every log with no id): read when the person asks.

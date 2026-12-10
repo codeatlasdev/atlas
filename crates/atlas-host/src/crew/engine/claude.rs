@@ -29,10 +29,18 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         // The resource tools read a server's resources with no `mcp__` name and no prompt: hostd decides what an agent
         // reads from a server only through its tools. (`=` form: the flag takes a list and would swallow the prompt.)
         .arg("--disallowedTools=ListMcpResourcesTool,ReadMcpResourceTool")
+        // No settings file at all (an empty list of sources: not the work tree's `.claude/settings.json` or
+        // `settings.local.json`, not the crewmate's `~/.claude/settings.json`). Claude runs a call that a
+        // `permissions.allow` rule or a `PreToolUse` hook allows without asking the prompt tool, so a repo
+        // (a stranger's branch) or the agent itself could take its calls out of hostd's decision (#1006). Sign-in
+        // (`~/.claude/.credentials.json`) and the sessions stay where claude keeps them; only managed policy,
+        // which the crewmate cannot write, still applies.
+        .arg("--setting-sources")
+        .arg("")
         .arg("--permission-mode")
         .arg("default")
         .arg("--permission-prompt-tool")
-        .arg("atlas:approve");
+        .arg("mcp__atlas__approve");
 
     if let Some(sid) = &ctx.session.session_id {
         cmd.arg("--resume").arg(sid);

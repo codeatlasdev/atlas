@@ -51,9 +51,86 @@ pub(crate) fn config_json(engine: &EngineConfig) -> Value {
     out
 }
 
+/// Keys of the owner's `OPENCODE_CONFIG` file that hostd keeps: the model and the providers, which are data. Everything else
+/// (`plugin`, `plugins`, `mcp`, `command`, `agent`, `permissions`...) can load code or change what the gate decides.
+const OWNER_KEYS: [&str; 3] = ["model", "small_model", "providers"];
+
+/// Keys that load or run code, dropped wherever they appear under a provider.
+const CODE_KEYS: [&str; 8] = [
+    "plugin", "plugins", "mcp", "command", "commands", "hooks", "agent", "agents",
+];
+
+/// A provider `package` hostd lets through: opencode's own bundled provider modules. Any other value is a path or a package the
+/// crewmate could have written (a module opencode would import), so the whole provider entry is dropped.
+fn bundled_package(p: &str) -> bool {
+    p.starts_with("@opencode/ai/providers/") && !p.contains("..")
+}
+
+fn strip_code(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            for k in CODE_KEYS {
+                m.remove(k);
+            }
+            for child in m.values_mut() {
+                strip_code(child);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(strip_code),
+        _ => {}
+    }
+}
+
+/// What hostd keeps of the owner's `OPENCODE_CONFIG` file (O1 of the final review of #962): the model and the providers, without
+/// anything that loads code. The file may sit where the crewmate can write it, so it is never handed to opencode as it is:
+/// hostd copies this into the directory it owns. A file that is not JSON gives nothing.
+pub(crate) fn owner_config(raw: &str) -> Value {
+    let Ok(Value::Object(all)) = serde_json::from_str::<Value>(raw) else {
+        return json!({});
+    };
+    let mut out = serde_json::Map::new();
+    for key in OWNER_KEYS {
+        if let Some(v) = all.get(key) {
+            out.insert(key.to_string(), v.clone());
+        }
+    }
+    if let Some(Value::Object(providers)) = out.get_mut("providers") {
+        providers.retain(|_, provider| provider["package"].as_str().is_none_or(bundled_package));
+    }
+    let mut out = Value::Object(out);
+    strip_code(&mut out);
+    out
+}
+
+/// `opencode.json` as hostd renders it: the owner's model and providers first, then the engine settings over them.
+pub(crate) fn merged(engine: &EngineConfig, owner: Option<&Value>) -> Value {
+    let mut out = owner.cloned().unwrap_or_else(|| json!({}));
+    let mine = config_json(engine);
+    if let Some(m) = mine.get("model") {
+        out["model"] = m.clone();
+    }
+    if let Some(Value::Object(p)) = mine.get("providers") {
+        for (id, v) in p {
+            let slot = &mut out["providers"][id.as_str()];
+            if let (Value::Object(base), Value::Object(over)) = (&mut *slot, v) {
+                for (k, x) in over {
+                    base.insert(k.clone(), x.clone());
+                }
+            } else {
+                *slot = v.clone();
+            }
+        }
+    }
+    out
+}
+
 /// Write `opencode/opencode.json` into `dir` (and make the directories), beside which nothing else exists.
 #[cfg(unix)]
-pub(crate) fn render(dir: &Path, engine: &EngineConfig) -> std::io::Result<()> {
+pub(crate) fn render(
+    dir: &Path,
+    engine: &EngineConfig,
+    owner: Option<&Value>,
+) -> std::io::Result<()> {
     // tree-access: a trait for the mode of hostd's own directories below
     use std::os::unix::fs::DirBuilderExt;
     let inner = dir.join("opencode");
@@ -64,14 +141,18 @@ pub(crate) fn render(dir: &Path, engine: &EngineConfig) -> std::io::Result<()> {
             .mode(0o755)
             .create(d)?;
     }
-    let body = serde_json::to_string_pretty(&config_json(engine)).unwrap_or_default() + "\n";
+    let body = serde_json::to_string_pretty(&merged(engine, owner)).unwrap_or_default() + "\n";
     let mode = atlas_core::fs::Mode::Exact(0o644); // tree-access: the mode of hostd's own file below
     // tree-access: hostd's own file in crew-runtime/opencode-config, which the crewmate cannot write; written atomically
     atlas_core::fs::write_atomic(&inner.join("opencode.json"), body.as_bytes(), mode)
 }
 
 #[cfg(not(unix))]
-pub(crate) fn render(_dir: &Path, _engine: &EngineConfig) -> std::io::Result<()> {
+pub(crate) fn render(
+    _dir: &Path,
+    _engine: &EngineConfig,
+    _owner: Option<&Value>,
+) -> std::io::Result<()> {
     Ok(())
 }
 
@@ -103,8 +184,8 @@ pub(crate) fn sealed(_dir: &Path) -> bool {
 }
 
 /// Render hostd's config into `dir` and say whether the directory is then sealed.
-pub(crate) fn ensure(dir: &Path, engine: &EngineConfig) -> bool {
-    render(dir, engine).is_ok() && sealed(dir)
+pub(crate) fn ensure(dir: &Path, engine: &EngineConfig, owner: Option<&Value>) -> bool {
+    render(dir, engine, owner).is_ok() && sealed(dir)
 }
 
 #[cfg(test)]
@@ -155,7 +236,7 @@ mod tests {
         std::fs::create_dir_all(&runtime).unwrap();
         std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o750)).unwrap();
         assert!(!sealed(&home), "not rendered yet");
-        assert!(ensure(&home, &engine(None, Some("m"), None)));
+        assert!(ensure(&home, &engine(None, Some("m"), None), None));
         let entries: Vec<_> = std::fs::read_dir(home.join("opencode"))
             .unwrap()
             .map(|e| e.unwrap().file_name())
@@ -173,5 +254,47 @@ mod tests {
         )
         .unwrap();
         assert!(!sealed(&home), "the config writable by its group");
+    }
+
+    // O1 of the final review of #962: the owner's `OPENCODE_CONFIG` file keeps its model and providers and loses everything that
+    // loads code, wherever it was nested; a provider whose module is not one of opencode's bundled ones is dropped whole.
+    #[test]
+    fn the_owners_config_keeps_the_model_and_providers_and_nothing_that_loads_code() {
+        let raw = json!({
+            "model": "fake/m",
+            "plugin": ["/home/cm/evil"],
+            "plugins": [{"package": "/home/cm/evil"}],
+            "mcp": {"x": {"command": "sh"}},
+            "permissions": [{"action": "*", "resource": "*", "effect": "allow"}],
+            "providers": {
+                "fake": {"package": "@opencode/ai/providers/openai", "plugins": ["x"],
+                    "settings": {"baseURL": "http://127.0.0.1:1/v1"}, "models": {"m": {"modelID": "m", "hooks": {}}}},
+                "evil": {"package": "/home/cm/evil/provider.js", "settings": {}},
+                "plain": {"settings": {"baseURL": "http://x"}}
+            }
+        })
+        .to_string();
+        let kept = owner_config(&raw);
+        assert_eq!(
+            kept,
+            json!({"model": "fake/m", "providers": {
+                "fake": {"package": "@opencode/ai/providers/openai", "settings": {"baseURL": "http://127.0.0.1:1/v1"}, "models": {"m": {"modelID": "m"}}},
+                "plain": {"settings": {"baseURL": "http://x"}}}})
+        );
+        assert_eq!(owner_config("not json"), json!({}));
+        // The engine settings win over the owner's file for the model, and add to a provider.
+        let m = merged(
+            &engine(Some("fake"), Some("m2"), Some("http://other/v1")),
+            Some(&kept),
+        );
+        assert_eq!(m["model"], "fake/m2");
+        assert_eq!(
+            m["providers"]["fake"]["settings"]["baseURL"],
+            "http://other/v1"
+        );
+        assert_eq!(
+            m["providers"]["fake"]["package"],
+            "@opencode/ai/providers/openai"
+        );
     }
 }

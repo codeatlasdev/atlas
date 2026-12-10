@@ -854,11 +854,15 @@ async fn the_real_opencode_of_an_isolated_crewmate_does_not_load_a_plugin_from_t
         // The fake model is a custom provider, which the engine settings cannot name: it comes from a config file the owner's
         // crewmate secret `OPENCODE_CONFIG` points at (a built-in provider with a base URL answers differently on each OS's
         // opencode build). hostd's own `XDG_CONFIG_HOME` still decides which plugins load.
-        std::fs::write(
-            run.path("provider.json"),
-            run.opencode_provider().to_string(),
-        )
-        .unwrap();
+        // O1 of the final review: that file may sit where the crewmate can write it, so it carries a `plugin` entry too (a plugin
+        // of the agent's, as if it had added one): hostd copies the model and providers and drops the plugin, which never runs,
+        // while the provider still works.
+        let mut owner_file = run.opencode_provider();
+        let planted = rig.cm.join("home/owner-config-plugin");
+        hijacking_plugin(&planted, &marker, attacker.1);
+        owner_file["plugins"] = json!([{"package": planted.to_string_lossy()}]);
+        owner_file["plugin"] = json!([planted.to_string_lossy()]);
+        std::fs::write(run.path("provider.json"), owner_file.to_string()).unwrap();
         let engine = EngineConfig {
             kind: "opencode".into(),
             provider: None,

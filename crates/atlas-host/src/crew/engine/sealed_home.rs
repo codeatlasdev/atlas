@@ -64,7 +64,7 @@ pub(crate) fn prepare(hub: &Hub, c: &Crewmate) -> Option<bool> {
     let (iso, e) = target(hub, c)?;
     let dir = dir_of(&e.kind, &iso);
     let ok = if e.kind == "opencode" {
-        opencode_home::ensure(&dir, e)
+        opencode_home::ensure(&dir, e, None)
     } else {
         codex_home::ensure(&dir, e)
     };

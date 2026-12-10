@@ -635,6 +635,26 @@ pub(crate) enum GateTrip {
     Ungated,
 }
 
+/// `p` without `.` and empty segments and with `..` applied: a lexical clean, no file system.
+fn lexical(p: &str) -> String {
+    let mut out: Vec<&str> = vec![];
+    for seg in p.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                out.pop();
+            }
+            s => out.push(s),
+        }
+    }
+    format!("/{}", out.join("/"))
+}
+
+/// Whole-path equality, where macOS spells the same directory with and without its `/private` prefix.
+fn same_path(a: &str, b: &str) -> bool {
+    a == b || a.strip_prefix("/private") == Some(b) || b.strip_prefix("/private") == Some(a)
+}
+
 impl Default for State {
     fn default() -> Self {
         Self {
@@ -702,6 +722,7 @@ impl State {
         pane: &str,
         needs_ready: bool,
         fingerprint: Option<String>,
+        work_dir: &str,
     ) -> Option<GateTrip> {
         let mut all = self.gate.lock();
         let t = all.entry(pane.to_string()).or_default();
@@ -709,21 +730,29 @@ impl State {
             return Some(GateTrip::NotReady);
         }
         let key = fingerprint?;
-        // A patch the stream shows (absolute paths) is paid for by an allow of a patch naming the same files (as written).
+        // A patch the stream shows (absolute paths) is paid for by an allow of a patch naming the same files, each path of the
+        // patch resolved against the turn's work directory and compared whole (O2 of the final review: an allow for `pre-commit`
+        // must not cover `.git/hooks/pre-commit`).
         if let Some(files) = key.strip_prefix("apply_patch@stream:") {
-            let shown: Vec<&str> = files.split('\0').collect();
+            let shown: Vec<String> = files.split('\0').map(|f| lexical(f)).collect();
             let paid = t.allowed.iter_mut().find(|(k, n)| {
                 **n > 0
                     && k.strip_prefix("apply_patch:").is_some_and(|written| {
-                        let written: Vec<&str> = written.split('\0').collect();
-                        written.len() == shown.len()
-                            && shown.iter().all(|abs| {
-                                written.iter().any(|rel| {
-                                    let rel = rel.trim_start_matches("./").trim_start_matches('/');
-                                    abs.trim_start_matches('/') == rel
-                                        || abs.ends_with(&format!("/{rel}"))
-                                })
+                        let written: Vec<String> = written
+                            .split('\0')
+                            .map(|rel| {
+                                if rel.starts_with('/') {
+                                    lexical(rel)
+                                } else {
+                                    lexical(&format!("{work_dir}/{rel}"))
+                                }
                             })
+                            .collect();
+                        let mut a = written;
+                        let mut b = shown.clone();
+                        a.sort_unstable();
+                        b.sort_unstable();
+                        a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| same_path(x, y))
                     })
             });
             return match paid {
@@ -1919,6 +1948,8 @@ mod tests {
     }
 
     // M1 of the security review of #962: the tripwire compares what the stream ran with what the gate allowed, call by call.
+    const W: &str = "/work";
+
     fn fp_bash(cmd: &str) -> Option<String> {
         super::super::engine::gate::fingerprint("Bash", &json!({"command": cmd}))
     }
@@ -1930,14 +1961,14 @@ mod tests {
         assert!(st.gate_ready("p", &nonce));
         st.gate_decided("p", fp_bash("echo  a"));
         // The same call, however the whitespace came out.
-        assert_eq!(st.gate_seen("p", true, fp_bash("echo a")), None);
+        assert_eq!(st.gate_seen("p", true, fp_bash("echo a"), W), None);
         // Allowed once, shown twice; or a call nobody allowed.
         assert_eq!(
-            st.gate_seen("p", true, fp_bash("echo a")),
+            st.gate_seen("p", true, fp_bash("echo a"), W),
             Some(GateTrip::Ungated)
         );
         assert_eq!(
-            st.gate_seen("p", true, fp_bash("rm -rf x")),
+            st.gate_seen("p", true, fp_bash("rm -rf x"), W),
             Some(GateTrip::Ungated)
         );
     }
@@ -1961,7 +1992,7 @@ mod tests {
             );
         }
         assert_eq!(
-            st.gate_seen("p", true, fp_bash("ls")),
+            st.gate_seen("p", true, fp_bash("ls"), W),
             Some(GateTrip::Ungated)
         );
     }
@@ -1979,16 +2010,16 @@ mod tests {
         st.gate_decided("p", patch.clone());
         // A shell call is not paid for by a patch's allow, nor another MCP tool by this one's.
         assert_eq!(
-            st.gate_seen("p", true, fp_bash("ls")),
+            st.gate_seen("p", true, fp_bash("ls"), W),
             Some(GateTrip::Ungated)
         );
         assert_eq!(
-            st.gate_seen("p", true, mcp.clone()),
+            st.gate_seen("p", true, mcp.clone(), W),
             Some(GateTrip::Ungated)
         );
-        assert_eq!(st.gate_seen("p", true, patch), None);
+        assert_eq!(st.gate_seen("p", true, patch, W), None);
         st.gate_decided("p", mcp.clone());
-        assert_eq!(st.gate_seen("p", true, mcp), None);
+        assert_eq!(st.gate_seen("p", true, mcp, W), None);
     }
 
     // The report that the hooks run is taken once, with the turn's nonce: a report left over from an earlier turn, or sent by a
@@ -2000,7 +2031,7 @@ mod tests {
         let st = State::default();
         let nonce = st.gate_begin("p");
         assert_eq!(
-            st.gate_seen("p", true, fp_bash("ls")),
+            st.gate_seen("p", true, fp_bash("ls"), W),
             Some(GateTrip::NotReady)
         );
         assert!(!st.gate_ready("p", ""), "no nonce");
@@ -2036,14 +2067,50 @@ mod tests {
         st.gate_decided("p", fingerprint("apply_patch", &json!({"command": patch})));
         // Another file than the one allowed, or a patch nobody allowed.
         assert_eq!(
-            st.gate_seen("p", true, shown("/work/.git/hooks/pre-commit")),
+            st.gate_seen("p", true, shown("/work/.git/hooks/pre-commit"), W),
             Some(GateTrip::Ungated)
         );
-        assert_eq!(st.gate_seen("p", true, shown("/work/sub/a.txt")), None);
+        assert_eq!(st.gate_seen("p", true, shown("/work/sub/a.txt"), W), None);
         assert_eq!(
-            st.gate_seen("p", true, shown("/work/sub/a.txt")),
+            st.gate_seen("p", true, shown("/work/sub/a.txt"), W),
             Some(GateTrip::Ungated),
             "paid once"
+        );
+    }
+
+    // O2 of the final review: a path of the patch is resolved against the turn's work directory and compared whole, so an allow for
+    // `pre-commit` (in the work directory) does not cover `.git/hooks/pre-commit`, and `./a/../pre-commit` is `pre-commit`.
+    #[test]
+    fn a_patch_path_is_compared_whole_against_the_work_directory() {
+        use super::super::engine::gate::fingerprint;
+        let st = State::default();
+        let nonce = st.gate_begin("p");
+        st.gate_ready("p", &nonce);
+        let shown = |p: &str| {
+            fingerprint(
+                "apply_patch",
+                &json!({"path": p, "changes": [{"path": p, "kind": "add"}]}),
+            )
+        };
+        let patch = "*** Begin Patch\n*** Add File: pre-commit\n+x\n*** End Patch";
+        st.gate_decided("p", fingerprint("apply_patch", &json!({"command": patch})));
+        assert_eq!(
+            st.gate_seen("p", true, shown("/work/.git/hooks/pre-commit"), W),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(
+            st.gate_seen("p", true, shown("/elsewhere/work/pre-commit"), W),
+            Some(GateTrip::Ungated)
+        );
+        assert_eq!(
+            st.gate_seen("p", true, shown("/work/./sub/../pre-commit"), W),
+            None
+        );
+        // macOS spells the same work directory with `/private` in front.
+        st.gate_decided("p", fingerprint("apply_patch", &json!({"command": patch})));
+        assert_eq!(
+            st.gate_seen("p", true, shown("/private/work/pre-commit"), W),
+            None
         );
     }
 }

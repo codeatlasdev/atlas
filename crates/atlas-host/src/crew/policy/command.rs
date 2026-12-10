@@ -254,6 +254,31 @@ impl Reader<'_> {
                     )
                 }
                 "firejail" => argv = skip_options(&argv[1..], &[]),
+                // `npx -c 'line'`, `npm exec -c 'line'`, `script -c 'line'`: a shell line, read like `sh -c`.
+                "npx" | "script" => {
+                    if let Some(line) = option_value(&argv, &["-c", "--call", "--command"]) {
+                        self.line(&line, depth + 1, dir);
+                        return;
+                    }
+                    if name == "script" {
+                        return;
+                    }
+                    argv = skip_options(&argv[1..], &["-p", "--package"]);
+                }
+                "npm" if argv.get(1).is_some_and(|a| a == "exec") => {
+                    if let Some(line) = option_value(&argv, &["-c", "--call"]) {
+                        self.line(&line, depth + 1, dir);
+                    }
+                    return;
+                }
+                // `watch [-n 2] 'line'`: the words after its options are the line it runs.
+                "watch" => {
+                    let rest = skip_options(&argv[1..], &["-n", "--interval", "-q", "--equexit"]);
+                    if !rest.is_empty() {
+                        self.line(&rest.join(" "), depth + 1, dir);
+                    }
+                    return;
+                }
                 // `busybox sh`: the applet is the program.
                 "busybox" | "toybox" => argv = argv[1..].to_vec(),
                 "nice" => argv = skip_options(&argv[1..], &["-n", "--adjustment"]),
@@ -911,6 +936,12 @@ mod tests {
             "strace -f -o /tmp/x git push origin main",
             "rlwrap git push origin main",
             "firejail --net=none git push origin main",
+            "npx -c 'git push origin main'",
+            "npm exec -c 'git push origin main'",
+            "npm exec --call='git push origin main'",
+            "script -q -c 'git push origin main' /dev/null",
+            "watch -n 5 'git push origin main'",
+            "watch git push origin main",
         ] {
             assert!(
                 has(line, &["git", "push", "origin", "main"])

@@ -303,6 +303,7 @@ impl Turn<'_> {
                     self.pane_key,
                     true,
                     engine::gate::fingerprint(name, input),
+                    self.work_dir,
                 ) {
                     Some(crate::crew::approval::GateTrip::NotReady) => trip("not_ready", tool),
                     Some(crate::crew::approval::GateTrip::Ungated) => trip("ungated_call", tool),

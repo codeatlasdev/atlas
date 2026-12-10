@@ -465,6 +465,17 @@ fn starting_another_agent_from_a_gated_engine_is_held_for_every_origin() {
             ("flock /tmp/l codex exec x", "default.nested-engine"),
             ("strace -f -o /tmp/t claude -p hi", "default.nested-engine"),
             ("unshare -n codex exec x", "default.nested-engine"),
+            // O4 of the final review: a shell line some runners take with `-c`.
+            ("npx -c 'codex exec x'", "default.nested-engine"),
+            (
+                "npm exec -c 'opencode run --auto go'",
+                "default.nested-engine",
+            ),
+            (
+                "script -q -c 'claude -p hi' /dev/null",
+                "default.nested-engine",
+            ),
+            ("watch -n 5 'omp -p hi'", "default.nested-engine"),
         ] {
             assert_eq!(
                 verdict("codex", origin, line),
@@ -518,6 +529,10 @@ fn env_split_string_and_the_other_wrappers_do_not_hide_what_they_run() {
         "nsenter -t 1 -n python3",
         "rlwrap sh",
         "firejail --net=none bash -i",
+        "npx -c 'bash -i'",
+        "npm exec -c 'python3'",
+        "script -q -c bash /dev/null",
+        "watch -n 2 'sh'",
     ] {
         assert_eq!(
             verdict("codex", line),

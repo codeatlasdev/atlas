@@ -42,9 +42,19 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // An isolated crewmate's opencode loads plugins and config only from a directory hostd owns (`opencode_home`): a plugin in
     // its own `~/.config/opencode` runs in opencode's process before ours and could answer for it. A directory hostd cannot
     // render is no reason to run in the crewmate's own: the turn fails and says why.
+    // The owner's `OPENCODE_CONFIG` secret (a custom provider) is never handed over: the file may sit where the crewmate can write
+    // it, and a `plugin` entry in it would run in opencode's process. hostd keeps its model and providers in the directory it
+    // owns (`opencode_home::owner_config`). `OPENCODE_CONFIG_DIR` would replace that directory, so it never reaches the engine.
+    cmd.env.remove("OPENCODE_CONFIG_DIR");
+    let owner_file = if ctx.exec.is_isolated() {
+        cmd.env.remove("OPENCODE_CONFIG")
+    } else {
+        None
+    };
     if ctx.exec.is_isolated() {
+        let owner = owner_file.as_deref().and_then(read_owner_config);
         let home = super::opencode_home::dir(ctx.crewmate_dir);
-        if !super::opencode_home::ensure(&home, ctx.engine) {
+        if !super::opencode_home::ensure(&home, ctx.engine, owner.as_ref()) {
             return Err(format!(
                 "opencode: hostd could not make the sealed config directory {}; the turn did not start",
                 home.display()
@@ -130,6 +140,18 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         },
         usage: (usage.input_tokens.is_some() || usage.output_tokens.is_some()).then_some(usage),
     })
+}
+
+/// The model and providers of the owner's `OPENCODE_CONFIG` file, at most 64 KiB, or `None` when it cannot be read.
+fn read_owner_config(path: &str) -> Option<Value> {
+    // tree-access: the owner's own file, named by his secret; only its model and providers are kept and the file itself is never run
+    let meta = std::fs::metadata(path)
+        .ok()
+        .filter(|m| m.is_file() && m.len() <= 64 * 1024)?;
+    let _ = meta;
+    // tree-access: the owner's own file, named by his secret
+    let raw = std::fs::read_to_string(path).ok()?;
+    Some(super::opencode_home::owner_config(&raw))
 }
 
 /// Tell `sink` of a finished tool call: a `tool_use` event whose part is `completed` or `error` (the

@@ -1231,6 +1231,22 @@ async fn a_github_token_request_names_its_task_and_its_token_is_scrubbed() {
         "{body}"
     );
     assert!(!body.to_string().contains(&token));
+    // The refused token is in the audit like any refused read.
+    let lines = client
+        .call(
+            "crewmate_audit",
+            json!({"id": id, "kind": "secret_denied", "limit": 10}),
+        )
+        .await
+        .unwrap();
+    assert!(
+        lines["entries"].as_array().unwrap().iter().any(|l| {
+            l["name"] == "github:acme/web"
+                && l["reason"] == "crew.secret.denied"
+                && l["rule"] == "no-gh"
+        }),
+        "{lines}"
+    );
 }
 
 // A multi-line secret (a PEM) is scrubbed line by line too: an agent that prints one line of a key leaks it.
@@ -1633,6 +1649,14 @@ async fn only_a_task_the_runner_holds_reads() {
         (status, body["code"].as_str()),
         (422, Some("crew.secret.no_task")),
         "{body}"
+    );
+    // ... and the helper's refusal is in the audit as the other reads' are.
+    let lines = rig.audit("secret_denied").await;
+    assert!(
+        lines
+            .iter()
+            .any(|l| l["name"] == "git_credential" && l["reason"] == "crew.secret.no_task"),
+        "{lines:?}"
     );
 }
 

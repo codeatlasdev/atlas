@@ -315,7 +315,7 @@ pub(crate) fn live_task(hub: &Hub, crewmate_id: &str, pane_key: &str) -> Result<
         .ok_or_else(no_task)
 }
 
-fn deny_line(hub: &Hub, crewmate_id: &str, task: Option<&str>, name: &str, why: &Coded) {
+pub(crate) fn deny_line(hub: &Hub, crewmate_id: &str, task: Option<&str>, name: &str, why: &Coded) {
     let now = hub.crew.audit.now();
     let key = task.map_or_else(|| format!("-:{crewmate_id}"), str::to_string);
     let mut fields = json!({

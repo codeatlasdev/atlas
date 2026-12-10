@@ -108,7 +108,10 @@ pub(crate) async fn credential_reply(
     let pane_key = v["pane_key"].as_str().unwrap_or_default();
     let task = match crate::crew::secrets::live_task(hub, crewmate_id, pane_key) {
         Ok(t) => t,
-        Err(c) => return crate::crew::secrets::route::refusal(&c),
+        Err(c) => {
+            crate::crew::secrets::deny_line(hub, crewmate_id, None, "git_credential", &c);
+            return crate::crew::secrets::route::refusal(&c);
+        }
     };
     if !v["host"]
         .as_str()
@@ -150,6 +153,7 @@ pub(crate) async fn credential_reply(
                 json!({"username": USERNAME, "password": t.value, "expires_at": t.expires_at})
                     .to_string(),
             ),
+            // `issue` wrote the refusal's line already.
             Err(c) => crate::crew::secrets::route::refusal(&c),
         };
     }
@@ -169,7 +173,18 @@ pub(crate) async fn credential_reply(
             json!({"username": USERNAME, "password": t.value, "expires_at": t.expires_at})
                 .to_string(),
         ),
-        Err(c) => crate::crew::secrets::route::refusal(&c),
+        Err(c) => {
+            // As a read through `secrets::issue`: the owner finds a refused token (a rule on `github:<repo>`, the app down) in
+            // the audit.
+            crate::crew::secrets::deny_line(
+                hub,
+                crewmate_id,
+                Some(&task),
+                &format!("github:{repo}"),
+                &c,
+            );
+            crate::crew::secrets::route::refusal(&c)
+        }
     }
 }
 

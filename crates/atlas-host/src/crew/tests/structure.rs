@@ -33,6 +33,18 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "the digest of a crewmate's memory.md kept next to its audit in the crew store, and its memory read through the store",
     ),
     (
+        "crew/audit/chain.rs",
+        "reads the end of hostd's own audit log files under the hostd dir",
+    ),
+    (
+        "crew/audit/key.rs",
+        "hostd's own audit signing key file under the hostd dir",
+    ),
+    (
+        "crew/audit/verify.rs",
+        "reads hostd's own audit log and archive files under the hostd dir",
+    ),
+    (
         "crew/audit/redact.rs",
         "hostd's own hook endpoint file, read to redact the token",
     ),

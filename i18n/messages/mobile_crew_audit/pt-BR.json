@@ -22,6 +22,8 @@
 	"mobile_crew_audit_chain_changed": "O histórico de auditoria do servidor mudou desde {since}",
 	"mobile_crew_audit_chain_empty": "Nada para verificar ainda",
 	"mobile_crew_audit_chain_exposed": "Alguns crewmates rodam como o usuário do crew e podem ler a chave que assina a auditoria",
+	"mobile_crew_audit_chain_notice_deleted": "O crewmate {id} foi apagado; o log dele não está mais fixado.",
+	"mobile_crew_audit_chain_notice_deleted_unproven": "O crewmate {id} foi apagado depois de linhas que este celular nunca conferiu; o log dele não está mais fixado. Veja a linha de remoção no log do crew.",
 	"mobile_crew_audit_chain_ok": "A cadeia está íntegra (as linhas mais antigas já saíram)",
 	"mobile_crew_audit_chain_ok_from_start": "A cadeia está íntegra desde a primeira linha",
 	"mobile_crew_audit_chain_partial": "Íntegra, mas as linhas {from} a {to} foram escritas por um Atlas mais antigo e não são encadeadas",

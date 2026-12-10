@@ -18,6 +18,8 @@
 	"cmd_crew_audit_key_new": "Trust on first use of the audit key",
 	"cmd_crew_audit_log_line": "One log of 'atlas crew audit verify'",
 	"cmd_crew_audit_no_signature": "Error: a countersign was asked for a file with no signature",
+	"cmd_crew_audit_notice_deleted": "atlas crew audit verify: a pin dropped because the crew log says the crewmate was deleted",
+	"cmd_crew_audit_notice_deleted_unproven": "atlas crew audit verify: the deletion names a later line of the log than the pinned one",
 	"cmd_crew_audit_ok": "Status of an audit log whose hash chain verifies (atlas crew audit verify)",
 	"cmd_crew_audit_partial": "Status of an audit log with lines an older Atlas wrote, not chained",
 	"cmd_crew_audit_pin_changed": "A pinned audit head no longer matches",

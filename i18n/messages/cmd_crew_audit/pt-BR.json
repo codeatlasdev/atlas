@@ -18,6 +18,8 @@
 	"cmd_crew_audit_key_new": "Primeira vez: a chave de auditoria do servidor é {key}. Compare com a impressão digital que o dono do servidor informar.",
 	"cmd_crew_audit_log_line": "{log}: {status}, linhas {first} a {last} ({lines} no total)",
 	"cmd_crew_audit_no_signature": "a exportação não tem assinatura",
+	"cmd_crew_audit_notice_deleted": "O crewmate {id} foi apagado; o log dele não está mais fixado.",
+	"cmd_crew_audit_notice_deleted_unproven": "O crewmate {id} foi apagado depois de linhas que este computador nunca conferiu; o log dele não está mais fixado. Veja a linha de remoção no log do crew.",
 	"cmd_crew_audit_ok": "íntegro",
 	"cmd_crew_audit_partial": "parcialmente encadeado",
 	"cmd_crew_audit_pin_changed": "O histórico de auditoria do servidor mudou desde que esta máquina o viu ({since}): a linha {seq} de {log} não é a que foi vista.",

@@ -18,6 +18,8 @@
 	"cmd_crew_audit_key_new": "First time seen: the server's audit key is {key}. Compare it with the fingerprint the server's owner gives you.",
 	"cmd_crew_audit_log_line": "{log}: {status}, lines {first} to {last} ({lines} in all)",
 	"cmd_crew_audit_no_signature": "the export has no signature",
+	"cmd_crew_audit_notice_deleted": "Crewmate {id} was deleted; its log is no longer pinned.",
+	"cmd_crew_audit_notice_deleted_unproven": "Crewmate {id} was deleted after lines this machine never checked; its log is no longer pinned. Look at the crew log's deletion line.",
 	"cmd_crew_audit_ok": "intact",
 	"cmd_crew_audit_partial": "partly chained",
 	"cmd_crew_audit_pin_changed": "The server's audit history changed since this machine last saw it ({since}): {log} line {seq} is not what was seen.",

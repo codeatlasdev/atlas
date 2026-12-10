@@ -212,6 +212,16 @@ final auditChainProvider = FutureProvider.autoDispose
       final r = applyHead(judged, held, now, goneBefore);
       await prefs?.setString(key, encodePins(r.pins));
       await prefs?.setString(goneKey, jsonEncode(r.gone));
+      if (r.notices.isNotEmpty) {
+        final noticesKey = _noticesKey(scope.device);
+        final before = decodeNotices(await prefs?.getString(noticesKey), now);
+        await prefs?.setString(
+          noticesKey,
+          jsonEncode([
+            for (final n in [...r.notices, ...before].take(20)) n.toJson(),
+          ]),
+        );
+      }
       // The signing key is pinned too: another key is a change of its own.
       final keyId = headKeyId(reply);
       final stored = await prefs?.getString(_keyIdKey(scope.device));
@@ -237,6 +247,8 @@ final auditChainProvider = FutureProvider.autoDispose
       ];
     });
 
+String _noticesKey(MacDevice device) =>
+    'audit-notices:${device.nodeId}|${device.crewServer ?? ''}';
 String _goneKey(MacDevice device) =>
     'audit-gone:${device.nodeId}|${device.crewServer ?? ''}';
 String _keyIdKey(MacDevice device) =>
@@ -245,6 +257,18 @@ String _keyAlertedKey(MacDevice device) =>
     'audit-key-alerted:${device.nodeId}|${device.crewServer ?? ''}';
 String _acceptedKey(MacDevice device) =>
     'audit-accepted:${device.nodeId}|${device.crewServer ?? ''}';
+
+/// The pins dropped by a deletion in the last week, newest first: said on the audit screen, nothing to accept.
+final auditNoticesProvider = FutureProvider.autoDispose
+    .family<List<ChainNotice>, AuditScope>((ref, scope) async {
+      // Read again after every look at the pins (that is what writes them).
+      await ref.watch(auditChainProvider(scope).future);
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      return decodeNotices(
+        await _prefs()?.getString(_noticesKey(scope.device)),
+        now,
+      );
+    });
 
 /// The histories the person accepted on this phone, newest first.
 final auditAcceptedProvider = FutureProvider.autoDispose

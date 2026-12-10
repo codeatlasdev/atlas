@@ -525,24 +525,20 @@ pub fn judge_pin(
 /// carries the last line of that crewmate's own log (`audit_head`), which must be the pinned line or later. A deletion
 /// that does not name the pinned line (or anything after it) is not an answer for this pin.
 pub fn deleted_in(lines: &[String], id: &str, pin: &Pin, head_seq: u64) -> bool {
-    lines.iter().any(|l| {
-        let Some(v) = serde_json::from_str::<Value>(l).ok() else {
-            return false;
-        };
-        if v["kind"] != "crewmate_deleted"
-            || v["id"] != id
-            || v["seq"].as_u64().is_none_or(|q| q > head_seq)
-        {
-            return false;
+    deletion_head(lines, id, pin, head_seq).is_some()
+}
+
+/// [`deleted_in`], and the `seq` of the last line of the crewmate's log that the deletion names (`audit_head`). When it
+/// is later than the pinned line, lines this machine never checked went with the log: a client says so.
+pub fn deletion_head(lines: &[String], id: &str, pin: &Pin, head_seq: u64) -> Option<u64> {
+    lines.iter().find_map(|l| {
+        let v = serde_json::from_str::<Value>(l).ok()?;
+        if v["kind"] != "crewmate_deleted" || v["id"] != id || v["seq"].as_u64()? > head_seq {
+            return None;
         }
-        match (
-            v["audit_head"]["seq"].as_u64(),
-            v["audit_head"]["hash"].as_str(),
-        ) {
-            (Some(q), _) if q > pin.seq => true,
-            (Some(q), Some(h)) => q == pin.seq && h == pin.hash,
-            _ => false,
-        }
+        let q = v["audit_head"]["seq"].as_u64()?;
+        let same_line = q == pin.seq && v["audit_head"]["hash"].as_str() == Some(pin.hash.as_str());
+        (q > pin.seq || same_line).then_some(q)
     })
 }
 

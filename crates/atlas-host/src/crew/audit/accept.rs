@@ -61,10 +61,13 @@ impl Audit {
             }
             // A log the server does not have is a crewmate that was deleted: the crew log must say so.
             None => {
-                let crew = self.lines_of(&self.path(None), true);
-                let deleted = log
-                    .strip_prefix("crewmate:")
-                    .is_some_and(|id| id.len() <= 100 && deletes(&crew, id));
+                // The live and rotated files first; the archives (unpacked) only when the line is not there.
+                let id = log.strip_prefix("crewmate:").filter(|id| id.len() <= 100);
+                let crew = self.path(None);
+                let deleted = id.is_some_and(|id| {
+                    deletes(&self.lines_of(&crew, false), id)
+                        || deletes(&self.lines_of(&crew, true), id)
+                });
                 if !deleted {
                     return Err(Refused::Invalid("not a log of this server"));
                 }

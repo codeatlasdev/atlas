@@ -303,6 +303,68 @@ describe("owner-side pins", () => {
 		expect(back.gone).toContain(victim.log);
 	});
 
+	// R4-2: a history far past the pin is proven over a few syncs, each keeping what it proved: no Accept.
+	test("a log thousands of lines past the pin is proven over a few syncs", async () => {
+		const sha = (t) => createHash("sha256").update(t).digest("hex");
+		const N = 14_000;
+		const chain = [];
+		let prev = "0".repeat(64);
+		for (let i = 1; i <= N; i++) {
+			const l = JSON.stringify({ kind: "k", seq: i, prev_hash: prev });
+			chain.push(l);
+			prev = sha(l);
+		}
+		const head = { log: "crew", seq: N, hash: prev };
+		// What hostd answers for a pin: a page of 400 lines from it, `truncated` when more follows.
+		const page = (p) => {
+			const lines = chain.slice(p.seq - 1, p.seq - 1 + 400);
+			return {
+				heads: [head],
+				pins: [
+					{
+						log: p.log,
+						seq: p.seq,
+						status: "ok",
+						proof: { lines, truncated: p.seq - 1 + 400 < N },
+					},
+				],
+			};
+		};
+		let pins = [{ log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW }];
+		let syncs = 0;
+		while (pins[0].seq < N) {
+			syncs++;
+			expect(syncs).toBeLessThan(6);
+			const judged = await judgePins(page(pins[0]), pins, async (next) => page(next));
+			const r = applyHead(judged, pins, NOW + syncs);
+			expect(r.changes).toEqual([]);
+			expect(r.pins[0].seq).toBeGreaterThan(pins[0].seq);
+			pins = r.pins;
+		}
+		expect(syncs).toBe(2);
+		expect(pins[0].hash).toBe(prev);
+		// A forged line in the second part is still found.
+		chain[13_500] = chain[13_500].replace('"k"', '"x"');
+		const start = [{ log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW }];
+		const first = applyHead(await judgePins(page(start[0]), start, async (n) => page(n)), start, NOW);
+		const second = await judgePins(page(first.pins[0]), first.pins, async (n) => page(n));
+		expect(second.pins[0].status).toBe("changed");
+	});
+
+	// Info: a pin dropped by a deletion is said, and says when lines never checked went with it.
+	test("a pin dropped by a deletion leaves a notice, loud when the deletion names a later line", () => {
+		const { pins } = applyHead({ heads, pins: [] }, [], NOW);
+		const victim = pins.find((p) => p.log !== "crew");
+		const drop = (unproven) =>
+			applyHead(
+				{ heads: [], pins: [{ log: victim.log, seq: victim.seq, status: "no_log", unproven }] },
+				pins,
+				NOW + 1,
+			);
+		expect(drop(false).notices).toEqual([{ log: victim.log, unproven: false, at: NOW + 1 }]);
+		expect(drop(true).notices[0].unproven).toBe(true);
+	});
+
 	test("pins round-trip through storage and a damaged entry is ignored", () => {
 		const store = new Map();
 		const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };

@@ -425,6 +425,103 @@ void main() {
     },
   );
 
+  // R4-2: a history far past the pin is proven over a few reads, each keeping what it proved: no Accept.
+  test(
+    'a log thousands of lines past the pin is proven over a few reads',
+    () async {
+      const n = 14000;
+      final chain = <String>[];
+      var prev = '0' * 64;
+      for (var i = 1; i <= n; i++) {
+        final l = jsonEncode({'kind': 'k', 'seq': i, 'prev_hash': prev});
+        chain.add(l);
+        prev = sha256.convert(utf8.encode(l)).toString();
+      }
+      final head = {'log': 'crew', 'seq': n, 'hash': prev};
+      Map<String, dynamic> page(AuditPin p) => {
+        'heads': [head],
+        'pins': [
+          {
+            'log': p.log,
+            'seq': p.seq,
+            'status': 'ok',
+            'proof': {
+              'lines': chain.skip(p.seq - 1).take(400).toList(),
+              'truncated': p.seq - 1 + 400 < n,
+            },
+          },
+        ],
+      };
+      var pins = [
+        AuditPin(
+          log: 'crew',
+          seq: 1,
+          hash: sha256.convert(utf8.encode(chain.first)).toString(),
+          seen: now,
+        ),
+      ];
+      var reads = 0;
+      while (pins.first.seq < n) {
+        reads++;
+        expect(reads, lessThan(6));
+        final judged = await judgePins(
+          page(pins.first),
+          pins,
+          (next) async => page(next),
+        );
+        final r = applyHead(judged, pins, now + reads);
+        expect(r.changes, isEmpty);
+        expect(r.pins.first.seq, greaterThan(pins.first.seq));
+        pins = r.pins;
+      }
+      expect(reads, 2);
+      expect(pins.first.hash, prev);
+    },
+  );
+
+  // A pin dropped by a deletion is said, and says when lines never checked went with it.
+  test('a pin dropped by a deletion leaves a notice, loud when it names a later line', () {
+    final pins = applyHead(_answer(heads, const []), const [], now).pins;
+    final victim = pins.firstWhere((p) => p.log != 'crew');
+    for (final unproven in [false, true]) {
+      final r = applyHead(
+        _answer(const [], [
+          {
+            'log': victim.log,
+            'seq': victim.seq,
+            'status': 'no_log',
+            'unproven': unproven,
+          },
+        ]),
+        pins,
+        now + 1,
+      );
+      expect(r.notices, hasLength(1));
+      expect(
+        (r.notices.first.log, r.notices.first.unproven),
+        (victim.log, unproven),
+      );
+    }
+    expect(
+      decodeNotices(
+        jsonEncode([
+          ChainNotice(log: 'crewmate:x', unproven: true, at: now).toJson(),
+        ]),
+        now + 100,
+      ),
+      hasLength(1),
+    );
+    expect(
+      decodeNotices(
+        jsonEncode([
+          ChainNotice(log: 'crewmate:x', unproven: true, at: now).toJson(),
+        ]),
+        now + 8 * 86400,
+      ),
+      isEmpty,
+    );
+  });
+
   test('pins round-trip through storage and damage is ignored', () {
     final pins = applyHead(_answer(heads, const []), const [], now).pins;
     expect(

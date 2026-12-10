@@ -11,6 +11,8 @@
 	"crew_settings_audit_chain_changed_title": "The server's audit history changed",
 	"crew_settings_audit_chain_empty": "Nothing to verify yet",
 	"crew_settings_audit_chain_exposed": "Some crewmates run as the crew user and can read the key that signs the audit",
+	"crew_settings_audit_chain_notice_deleted": "Crewmate {id} was deleted; its log is no longer pinned.",
+	"crew_settings_audit_chain_notice_deleted_unproven": "Crewmate {id} was deleted after lines this computer never checked; its log is no longer pinned. Look at the deletion line in the crew log.",
 	"crew_settings_audit_chain_ok": "The chain is intact (older lines have aged out)",
 	"crew_settings_audit_chain_ok_from_start": "The chain is intact from the first line",
 	"crew_settings_audit_chain_partial": "Intact, but lines {from} to {to} were written by an older Atlas and are not chained",

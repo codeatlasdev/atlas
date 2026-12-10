@@ -30,7 +30,11 @@ export interface AuditPin {
 	alerted?: boolean;
 }
 
-export type PinStatus = "ok" | "changed" | "shorter" | "aged_out" | "too_long" | "no_log";
+/**
+ * `more` is not a failure: the sync proved the pin part of the way (`next`, the line it got to, is the pin from now on)
+ * or has to wait for another log to be proven first (no `next`).
+ */
+export type PinStatus = "ok" | "changed" | "shorter" | "aged_out" | "too_long" | "no_log" | "more";
 
 /**
  * A pinned line that is not provably in the server's log any more: `changed` (re-chained or edited), `shorter` (cut),
@@ -51,6 +55,18 @@ export interface ChainChange {
 	since: number;
 	/** The first time this change is reported: the one that notifies. */
 	fresh: boolean;
+}
+
+/**
+ * A pin dropped because the crew log says the crewmate was deleted: a notice, not an alert (nothing to accept).
+ * `unproven`: the deletion names a later line of the log than the pinned one, so lines this computer never checked
+ * went with it.
+ */
+export interface ChainNotice {
+	log: string;
+	unproven: boolean;
+	/** Unix seconds. */
+	at: number;
 }
 
 /** A history the person accepted, kept on this computer next to the pins. */
@@ -117,7 +133,16 @@ interface ProofLines {
 
 interface HeadReply {
 	heads: { log: string; seq: number; hash: string; key_id?: string }[];
-	pins: { log: string; seq: number; status: PinStatus; proof?: ProofLines | null }[];
+	pins: {
+		log: string;
+		seq: number;
+		status: PinStatus;
+		proof?: ProofLines | null;
+		/** `more`: the line this computer proved up to. */
+		next?: { seq: number; hash: string };
+		/** `no_log`: lines this computer never checked went with the deleted log. */
+		unproven?: boolean;
+	}[];
 }
 
 function parseHead(reply: unknown): HeadReply | null {
@@ -230,7 +255,20 @@ export function deletedIn(
 	pin: { seq: number; hash: string },
 	headSeq: number,
 ): boolean {
-	return lines.some((l) => {
+	return deletionHead(lines, id, pin, headSeq) !== null;
+}
+
+/**
+ * `deletedIn`, and the `seq` of the last line of the crewmate's log that the deletion names (`audit_head`): when it is
+ * later than the pinned line, lines this computer never checked went with the log.
+ */
+export function deletionHead(
+	lines: string[],
+	id: string,
+	pin: { seq: number; hash: string },
+	headSeq: number,
+): number | null {
+	for (const l of lines) {
 		try {
 			const v = JSON.parse(l) as {
 				kind?: unknown;
@@ -238,15 +276,16 @@ export function deletedIn(
 				seq?: unknown;
 				audit_head?: { seq?: unknown; hash?: unknown } | null;
 			} | null;
-			if (v?.kind !== "crewmate_deleted" || v.id !== id) return false;
-			if (typeof v.seq !== "number" || v.seq > headSeq) return false;
+			if (v?.kind !== "crewmate_deleted" || v.id !== id) continue;
+			if (typeof v.seq !== "number" || v.seq > headSeq) continue;
 			const q = v.audit_head?.seq;
-			if (typeof q !== "number") return false;
-			return q > pin.seq || (q === pin.seq && v.audit_head?.hash === pin.hash);
+			if (typeof q !== "number") continue;
+			if (q > pin.seq || (q === pin.seq && v.audit_head?.hash === pin.hash)) return q;
 		} catch {
-			return false;
+			continue;
 		}
-	});
+	}
+	return null;
 }
 
 /**
@@ -262,7 +301,13 @@ export async function judgePins(
 	const head = parseHead(reply) ?? { heads: [], pins: [] };
 	const entryOf = (r: HeadReply, log: string, seq: number) =>
 		r.pins.find((p) => p.log === log && p.seq === seq);
-	const decided: { log: string; seq: number; status: PinStatus }[] = [];
+	const decided: {
+		log: string;
+		seq: number;
+		status: PinStatus;
+		next?: { seq: number; hash: string };
+		unproven?: boolean;
+	}[] = [];
 	const read: Record<string, string[]> = {};
 	const heads: Record<string, number | undefined> = {};
 	for (const pin of pins) {
@@ -271,12 +316,12 @@ export async function judgePins(
 		let proof = entryOf(head, pin.log, pin.seq)?.proof;
 		let at = { seq: pin.seq, hash: pin.hash };
 		let status: PinStatus = "too_long";
+		let next: { seq: number; hash: string } | undefined;
 		const lines: string[] = [];
 		let bytes = 0;
-		for (let page = 0; page < MAX_PAGES; page++) {
+		for (let page = 1; ; page++) {
 			const got = proof?.lines ?? [];
 			bytes += got.reduce((n, l) => n + l.length, 0);
-			if (bytes > MAX_PROOF_BYTES) break;
 			// Only the crew log's lines are kept: they are what a deleted crewmate's `no_log` is checked against.
 			if (pin.log === "crew") lines.push(...got);
 			const step = await judgePin(at, server, h, proof);
@@ -284,26 +329,33 @@ export async function judgePins(
 				status = step.status;
 				break;
 			}
+			// One sync reads a bounded part of a log; what was proven by then is kept as the pin, and the next sync
+			// goes on from it, so a long history is proven over a few syncs and is never `too_long` for being long.
+			if (page >= MAX_PAGES || bytes > MAX_PROOF_BYTES) {
+				status = "more";
+				next = step.more;
+				break;
+			}
 			at = step.more;
 			proof = entryOf(parseHead(await more({ log: pin.log, ...at })) ?? head, pin.log, at.seq)?.proof;
 		}
 		read[pin.log] = lines;
 		heads[pin.log] = h?.seq;
-		decided.push({ log: pin.log, seq: pin.seq, status });
+		decided.push({ log: pin.log, seq: pin.seq, status, next });
 	}
+	const crew = decided.find((x) => x.log === "crew");
 	for (const d of decided) {
 		if (d.status !== "no_log") continue;
 		const id = d.log.startsWith("crewmate:") ? d.log.slice("crewmate:".length) : null;
-		const crew = decided.find((x) => x.log === "crew");
 		const pin = pins.find((p) => p.log === d.log && p.seq === d.seq);
 		const crewHead = heads.crew;
-		const deleted =
-			id &&
-			pin &&
-			crew?.status === "ok" &&
-			crewHead !== undefined &&
-			deletedIn(read.crew ?? [], id, pin, crewHead);
-		if (!deleted) d.status = "changed";
+		const named =
+			id && pin && crew?.status === "ok" && crewHead !== undefined
+				? deletionHead(read.crew ?? [], id, pin, crewHead)
+				: null;
+		if (named !== null && pin) d.unproven = named !== pin.seq;
+		// The crew log is only proven part of the way: this decision waits for a later sync.
+		else d.status = crew?.status === "more" ? "more" : "changed";
 	}
 	return { heads: head.heads, pins: decided };
 }
@@ -320,6 +372,21 @@ export function keyState(
 
 /** Tombstoned logs this session already told the person about. */
 const alertedGone = new Set<string>();
+
+const NOTICES = (host: string) => `crew:audit-notices:${host}`;
+/** How long a notice of a deletion stays on the Audit section (seconds). */
+const NOTICE_TTL = 7 * 86400;
+
+export function loadNotices(host: string, nowSeconds: number): ChainNotice[] {
+	try {
+		const v: unknown = JSON.parse(localStorage.getItem(NOTICES(host)) ?? "[]");
+		return Array.isArray(v)
+			? (v as ChainNotice[]).filter((n) => typeof n?.log === "string" && n.at > nowSeconds - NOTICE_TTL)
+			: [];
+	} catch {
+		return [];
+	}
+}
 
 const GONE = (host: string) => `crew:audit-gone:${host}`;
 
@@ -341,13 +408,15 @@ export function applyHead(
 	pins: AuditPin[],
 	nowSeconds: number,
 	gone: string[] = [],
-): { pins: AuditPin[]; changes: ChainChange[]; gone: string[] } {
+): { pins: AuditPin[]; changes: ChainChange[]; gone: string[]; notices: ChainNotice[] } {
 	const head = parseHead(reply);
-	if (!head) return { pins, changes: [], gone };
+	if (!head) return { pins, changes: [], gone, notices: [] };
 	const changes: ChainChange[] = [];
 	const failed = new Set<string>();
+	// Logs proven part of the way (or waiting on another log): their head is not pinned yet.
+	const waiting = new Set(head.pins.filter((p) => p.status === "more").map((p) => p.log));
 	for (const p of head.pins) {
-		if (p.status === "ok" || p.status === "no_log") continue;
+		if (p.status === "ok" || p.status === "no_log" || p.status === "more") continue;
 		const pin = pins.find((x) => x.log === p.log && x.seq === p.seq);
 		const h = head.heads.find((x) => x.log === p.log);
 		failed.add(p.log);
@@ -363,9 +432,15 @@ export function applyHead(
 	}
 	let next = pins
 		.filter((p) => !head.pins.some((r) => r.log === p.log && r.seq === p.seq && r.status === "no_log"))
-		.map((p) =>
-			changes.some((c) => c.log === p.log && c.seq === p.seq && c.fresh) ? { ...p, alerted: true } : p,
-		);
+		.map((p) => {
+			// What this computer proved of a long history is the pin from now on.
+			const prog = head.pins.find((r) => r.log === p.log && r.seq === p.seq && r.status === "more")?.next;
+			if (prog) return { ...p, seq: prog.seq, hash: prog.hash, alerted: undefined };
+			return changes.some((c) => c.log === p.log && c.seq === p.seq && c.fresh) ? { ...p, alerted: true } : p;
+		});
+	const notices: ChainNotice[] = head.pins
+		.filter((r) => r.status === "no_log")
+		.map((r) => ({ log: r.log, unproven: r.unproven === true, at: nowSeconds }));
 	// Logs whose crewmate the crew log said was deleted: the tombstones. One that has a head again is a change, not a
 	// new log to pin: a deletion is not a way to get a rewritten log pinned without a word.
 	const tombstones = new Set([...gone, ...head.pins.filter((r) => r.status === "no_log").map((r) => r.log)]);
@@ -385,7 +460,7 @@ export function applyHead(
 		}
 	}
 	for (const h of head.heads) {
-		if (failed.has(h.log)) continue;
+		if (failed.has(h.log) || waiting.has(h.log)) continue;
 		const old = next.find((p) => p.log === h.log);
 		if (old && old.seq === h.seq && old.hash === h.hash) continue;
 		next = [
@@ -393,7 +468,7 @@ export function applyHead(
 			{ log: h.log, seq: h.seq, hash: h.hash, seen: nowSeconds },
 		];
 	}
-	return { pins: next, changes, gone: [...tombstones] };
+	return { pins: next, changes, gone: [...tombstones], notices };
 }
 
 /**
@@ -540,7 +615,7 @@ export async function syncAuditChain(
 	const more = (pin: { log: string; seq: number; hash: string }) =>
 		call("crew_audit_head", { logs: [pin.log], pins: [pin] });
 	const now = Math.floor(Date.now() / 1000);
-	const { pins, changes, gone } = applyHead(
+	const { pins, changes, gone, notices } = applyHead(
 		await judgePins(reply, known, more),
 		loadPins(localStorage, key),
 		now,
@@ -549,6 +624,9 @@ export async function syncAuditChain(
 	savePins(localStorage, key, pins);
 	try {
 		localStorage.setItem(GONE(key), JSON.stringify(gone));
+		if (notices.length) {
+			localStorage.setItem(NOTICES(key), JSON.stringify([...notices, ...loadNotices(key, now)].slice(0, 20)));
+		}
 	} catch {
 		// An extra, like the pins.
 	}

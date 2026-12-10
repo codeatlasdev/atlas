@@ -325,6 +325,23 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          for (final n
+              in ref.watch(auditNoticesProvider(scope)).value ??
+                  const <ChainNotice>[])
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.sm),
+              child: Text(
+                n.unproven
+                    ? context.l10n
+                          .mobile_crew_audit_chain_notice_deleted_unproven(
+                            n.log.replaceFirst('crewmate:', ''),
+                          )
+                    : context.l10n.mobile_crew_audit_chain_notice_deleted(
+                        n.log.replaceFirst('crewmate:', ''),
+                      ),
+                style: TextStyle(color: n.unproven ? c.error : c.muted),
+              ),
+            ),
           if (changes.isNotEmpty)
             AtlasCard(
               margin: const EdgeInsets.only(bottom: Space.sm),

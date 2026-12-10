@@ -16,7 +16,12 @@
 		type AuditGroup,
 	} from "#lib/crew/settings/audit.ts";
 	import { crew as crewStore } from "#lib/stores/crew.svelte.ts";
-	import { chainSummary, changeStatusLabel, loadAccepted } from "#lib/crew/settings/auditChain.ts";
+	import {
+		chainSummary,
+		changeStatusLabel,
+		loadAccepted,
+		loadNotices,
+	} from "#lib/crew/settings/auditChain.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -28,6 +33,11 @@
 	// A pinned line the server no longer holds: the history was cut or rewritten since this computer saw it.
 	const changes = $derived(server?.auditChanges ?? []);
 	const mine = $derived(settings.chain?.logs[0]);
+	// A pin dropped because the crewmate was deleted: said here for a week, nothing to accept.
+	const notices = $derived.by(() => {
+		void changes;
+		return server ? loadNotices(server.key, Math.floor(Date.now() / 1000)) : [];
+	});
 	// Accepting is two steps: the person sees what they are accepting, then confirms.
 	let confirming = $state(false);
 	let acceptError = $state("");
@@ -97,6 +107,16 @@
 		{m.crew_settings_audit_section_written_by_the_crew_server({ name: crewmate.name })}
 	</p>
 
+	{#each notices as n (n.log + n.at)}
+		<div class="chain" class:chain-bad={n.unproven} role={n.unproven ? "alert" : "status"}>
+			{#if n.unproven}<ShieldAlert size={14} />{:else}<ShieldCheck size={14} />{/if}
+			<span>
+				{n.unproven
+					? m.crew_settings_audit_chain_notice_deleted_unproven({ id: n.log.replace("crewmate:", "") })
+					: m.crew_settings_audit_chain_notice_deleted({ id: n.log.replace("crewmate:", "") })}
+			</span>
+		</div>
+	{/each}
 	{#if changes.length}
 		<div class="chain chain-bad" role="alert">
 			<ShieldAlert size={14} />

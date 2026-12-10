@@ -22,6 +22,8 @@
 	"mobile_crew_audit_chain_changed": "The server's audit history changed since {since}",
 	"mobile_crew_audit_chain_empty": "Nothing to verify yet",
 	"mobile_crew_audit_chain_exposed": "Some crewmates run as the crew user and can read the key that signs the audit",
+	"mobile_crew_audit_chain_notice_deleted": "Crewmate {id} was deleted; its log is no longer pinned.",
+	"mobile_crew_audit_chain_notice_deleted_unproven": "Crewmate {id} was deleted after lines this phone never checked; its log is no longer pinned. Look at the deletion line in the crew log.",
 	"mobile_crew_audit_chain_ok": "The chain is intact (older lines have aged out)",
 	"mobile_crew_audit_chain_ok_from_start": "The chain is intact from the first line",
 	"mobile_crew_audit_chain_partial": "Intact, but lines {from} to {to} were written by an older Atlas and are not chained",

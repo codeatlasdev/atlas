@@ -22,6 +22,8 @@
 	"mobile_crew_audit_chain_changed": "Audit screen banner: a pinned audit line is not what this phone saw",
 	"mobile_crew_audit_chain_empty": "Audit screen: a log with no lines",
 	"mobile_crew_audit_chain_exposed": "Audit screen: key custody warning",
+	"mobile_crew_audit_chain_notice_deleted": "Audit screen: a pin dropped because the crew log says the crewmate was deleted",
+	"mobile_crew_audit_chain_notice_deleted_unproven": "Audit screen: the deletion names a later line of the log than the pinned one",
 	"mobile_crew_audit_chain_ok": "Audit screen: the hash chain verifies from the oldest line kept",
 	"mobile_crew_audit_chain_ok_from_start": "Audit screen: the hash chain verifies and reaches the first line",
 	"mobile_crew_audit_chain_partial": "Audit screen: lines an older hostd wrote, not yet sealed",

@@ -11,6 +11,8 @@
 	"crew_settings_audit_chain_changed_title": "Notification title when a pinned audit head no longer matches",
 	"crew_settings_audit_chain_empty": "Audit section: a log with no lines",
 	"crew_settings_audit_chain_exposed": "Audit section: key custody warning",
+	"crew_settings_audit_chain_notice_deleted": "Audit section: a pin dropped because the crew log says the crewmate was deleted",
+	"crew_settings_audit_chain_notice_deleted_unproven": "Audit section: the deletion names a later line of the log than the pinned one",
 	"crew_settings_audit_chain_ok": "Audit section: the hash chain verifies from the oldest line kept",
 	"crew_settings_audit_chain_ok_from_start": "Audit section: the hash chain verifies and reaches the first line",
 	"crew_settings_audit_chain_partial": "Audit section: lines an older hostd wrote, not yet sealed",

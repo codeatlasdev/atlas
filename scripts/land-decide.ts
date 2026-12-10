@@ -150,6 +150,9 @@ export function resolveSourceSha(
 	text: string,
 	englishSha: string,
 ): string | null {
+	// A Windows checkout (core.autocrlf) gives CRLF lines; resolve on LF and give the page its own line ends back.
+	const crlf = text.includes("\r\n");
+	if (crlf) text = text.replaceAll("\r\n", "\n");
 	let ok = true;
 	const out = text.replace(
 		CONFLICT,
@@ -162,7 +165,8 @@ export function resolveSourceSha(
 			return `source_sha: ${quote}${englishSha}${quote}\n`;
 		},
 	);
-	return ok && out !== text ? out : null;
+	if (!ok || out === text) return null;
+	return crlf ? out.replaceAll("\n", "\r\n") : out;
 }
 
 /** The English page a pt-BR page translates: docs/pt-BR/x.md → docs/x.md. Null for any other path. */

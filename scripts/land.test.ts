@@ -159,5 +159,10 @@ test("a merge that breaks the changelog lint is not pushed", async () => {
 
 	git(root, "fetch", "-q", "origin");
 	expect(git(root, "rev-parse", "origin/feat/z")).toBe(before);
-	expect(readFileSync(join(base, "repo-land", "src.txt"), "utf8")).toBe("z\n");
+	expect(
+		readFileSync(join(base, "repo-land", "src.txt"), "utf8").replaceAll(
+			"\r\n",
+			"\n",
+		),
+	).toBe("z\n");
 });

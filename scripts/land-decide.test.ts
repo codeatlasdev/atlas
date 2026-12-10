@@ -192,6 +192,14 @@ describe("resolveSourceSha", () => {
 		expect(resolveSourceSha(text, "ff")).toBe('source_sha: "ff"\n');
 	});
 
+	test("a CRLF checkout (Windows core.autocrlf) is resolved and keeps its CRLF line ends", () => {
+		const text =
+			'---\r\n<<<<<<< HEAD\r\nsource_sha: "22"\r\n||||||| base\r\nsource_sha: "11"\r\n=======\r\nsource_sha: "33"\r\n>>>>>>> main\r\n---\r\n';
+		expect(resolveSourceSha(text, "ff")).toBe(
+			'---\r\nsource_sha: "ff"\r\n---\r\n',
+		);
+	});
+
 	test("a zdiff3 hunk whose base touches another line is left to a person", () => {
 		const text =
 			"<<<<<<< HEAD\nsource_sha: 22\n||||||| base\nsource_sha: 11\ntitle: A\n=======\nsource_sha: 33\n>>>>>>> main\n";

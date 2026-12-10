@@ -48,7 +48,8 @@ jobs:
       - name: Install codex and opencode (pinned)
         env:
           OPENCODE_SHA256: 08221eb6a781354e9be3b3918ab5b7d91aff2f20739e7e2e0af81bcdc0822c8a
-        run: |
+        # An exact version of the vendor's own package, installed for this job only; the job has no secrets and a read-only token.
+        run: | # zizmor: ignore[adhoc-packages]
           npm install --global "@openai/codex@${CODEX_VERSION}"
           curl -fsSL -o /tmp/opencode.tgz "https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-${OPENCODE_VERSION}.tgz"
           echo "${OPENCODE_SHA256}  /tmp/opencode.tgz" | sha256sum --check -

@@ -219,6 +219,7 @@ impl Pending {
         fired.retain(|_, at| now.duration_since(*at).is_ok_and(|d| d < keep));
         taken.retain(|p| {
             !fired.get(p).is_some_and(|at| {
+                // tree-access: a path under the one the owner confirmed in the trigger card (L3 in docs/crew.md, not covered)
                 std::fs::symlink_metadata(p)
                     .and_then(|m| m.modified())
                     .is_ok_and(|changed| changed <= *at)

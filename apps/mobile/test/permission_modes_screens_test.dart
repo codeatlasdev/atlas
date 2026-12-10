@@ -458,6 +458,8 @@ void main() {
       expect(saved['allow_bypass'], isTrue);
 
       // Turning Bypass off falls the default back to Ask, and the option goes.
+      await t.ensureVisible(find.byKey(const Key('crew-allow-bypass')));
+      await settle(t);
       await t.tap(find.byKey(const Key('crew-allow-bypass')));
       await settle(t);
       saved = _computer.calls('crew_settings_set').last;

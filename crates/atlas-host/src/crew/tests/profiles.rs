@@ -739,7 +739,8 @@ async fn a_pin_is_checked_only_for_a_profile_that_asks_for_rust_and_a_project_wi
         "[toolchain]\nchannel = \"1.100.0\"\n",
     )
     .unwrap();
-    write_profile(&proj, "toolchain:\n  - sh -c true\n");
+    // `env` is in /usr/bin on Linux and macOS: the helper's pinned directories hold no /bin.
+    write_profile(&proj, "toolchain:\n  - env true\n");
     let task = send(&h.client, &id, "go").await;
     wait_task_state(&h.client, &id, &task, "done", HANG).await;
     assert!(marker.exists());

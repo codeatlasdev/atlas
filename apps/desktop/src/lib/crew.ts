@@ -278,7 +278,7 @@ export interface Crewmate {
 	approval_supported?: boolean;
 	/** Tasks that are not the owner's run on this engine, which cannot ask, because the crew policy allows it (warn). Absent otherwise. */
 	unattended_engine?: boolean;
-	/** codex does not run in a home hostd owns on this server (the root helper is older than hostd): tasks that are not the owner's wait for the opt-in. Absent otherwise. */
+	/** the engine does not run in a configuration directory hostd owns on this server (the root helper is older than hostd): tasks that are not the owner's wait for the opt-in. Absent otherwise. */
 	engine_unsealed?: boolean;
 	/** The server's omp cannot be told to load only the Atlas MCP server (older than 19.4.3), so a user-level `atlas mcp` may add the project tools unscoped. Absent until its omp was asked. */
 	engine_mcp_not_exclusive?: boolean;

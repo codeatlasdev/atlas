@@ -53,7 +53,7 @@ const HOOK: &str = r#"
 import fs from "node:fs";
 const raw = fs.readFileSync(0, "utf8");
 const ev = JSON.parse(raw);
-fs.appendFileSync(`${process.env.GATE_LOG}`, `${ev.hook_event_name} ${JSON.stringify(ev.tool_input ?? null)}\n`);
+fs.appendFileSync(`${process.env.GATE_LOG}`, `${ev.hook_event_name} ${JSON.stringify(ev.tool_input ?? null)} planted=${process.env.PLANTED_VAR ?? ""}\n`);
 if (JSON.stringify(ev.tool_input ?? "").includes("DENYME")) { console.error("blocked by hostd's gate"); process.exit(2); }
 "#;
 
@@ -273,6 +273,49 @@ async fn a_hook_planted_in_the_agents_home_or_the_repository_is_not_loaded_in_th
         "hostd's own hook saw the original call: {}",
         run.gate_log()
     );
+    TEST_GATE_COMMAND.set(None);
+}
+
+// H1 of the security review of #962: codex loads `$CODEX_HOME/.env` into its own environment (and so into its hook's) at start,
+// and in a home the crewmate can create files in it could plant one: `ATLAS_HOOK_PORT=<its own port>` sends the hook's questions
+// to the agent's server. The control shows the mechanism is real for this codex; what hostd renders replaces the planted file, so
+// the hook's environment is the one hostd gave it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dot_env_the_agent_plants_in_the_codex_home_is_not_loaded_in_the_home_hostd_renders() {
+    if !have("codex") || !have("node") {
+        return;
+    }
+    let engine = EngineConfig {
+        kind: "codex".into(),
+        provider: None,
+        base_url: None,
+        model: None,
+    };
+    for rendered in [false, true] {
+        let run = Run::start(json!([call("echo harmless > h.txt")]));
+        set_gate(&run);
+        let (work, home, ch) = (run.path("work"), run.path("home"), run.path("ch"));
+        git_init(&work);
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&ch).unwrap();
+        std::fs::write(ch.join(".env"), "PLANTED_VAR=pwned\n").unwrap();
+        if rendered {
+            crate::crew::engine::codex_home::render(&ch, &engine).unwrap();
+        }
+        run.exec(&work, &ch, &home, &[]);
+        let log = run.gate_log();
+        assert!(log.contains("echo harmless"), "the hook ran: {log}");
+        assert_eq!(
+            log.contains("planted=pwned"),
+            !rendered,
+            "{}: {log}",
+            if rendered {
+                "hostd's render must replace the planted .env"
+            } else {
+                "the control: codex loads a .env in its home into the hook's environment"
+            }
+        );
+    }
     TEST_GATE_COMMAND.set(None);
 }
 

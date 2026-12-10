@@ -144,25 +144,26 @@ pub fn lines(helpers: &[Helper], hostd: Option<&str>, fix: &str) -> Vec<String> 
     out
 }
 
-/// The crewmates whose codex has no sealed home on the server, from hostd's `info` (`engine_unsealed`, R16): empty
-/// when hostd names none, or is a version that does not say.
+/// The crewmates whose engine has no sealed configuration directory on the server, from hostd's `info`
+/// (`engine_unsealed`, an object of crewmate id to engine, R16): `"<id> (<engine>)"` each; empty when hostd names none, or
+/// is a version that does not say.
 pub fn unsealed(hostd: Option<&Value>) -> Vec<String> {
     hostd
-        .and_then(|h| h["engine_unsealed"].as_array())
-        .map(|ids| {
-            ids.iter()
-                .filter_map(|id| id.as_str().map(str::to_owned))
+        .and_then(|h| h["engine_unsealed"].as_object())
+        .map(|m| {
+            m.iter()
+                .map(|(id, engine)| format!("{id} ({})", engine.as_str().unwrap_or("?")))
                 .collect()
         })
         .unwrap_or_default()
 }
 
 /// The line `status` prints for a person when `unsealed` is not empty: what is held, why, and the command that
-/// gives the helper the code that makes the home.
+/// gives the helper the code that makes the directory.
 pub fn unsealed_line(unsealed: &[String], fix: &str) -> Option<String> {
     (!unsealed.is_empty()).then(|| {
         t!(
-            "cmd_crew_codex_unsealed",
+            "cmd_crew_engine_unsealed",
             crewmates = unsealed.join(", "),
             command = fix
         )
@@ -313,18 +314,20 @@ mod tests {
     // `atlas crew status` after an update that did not reach the root helper: hostd names the crewmates, the CLI
     // says what is held and what to run, and the JSON carries the ids for a script.
     #[test]
-    fn a_codex_without_a_sealed_home_is_named_with_the_command_and_a_clean_server_says_nothing() {
-        let hostd = serde_json::json!({"version": "1.5.0", "engine_unsealed": ["cm-a", "cm-b"]});
+    fn an_engine_without_a_sealed_directory_is_named_with_the_command_and_a_clean_server_says_nothing()
+     {
+        let hostd = serde_json::json!({"version": "1.5.0", "engine_unsealed": {"cm-a": "codex", "cm-b": "opencode"}});
         let ids = unsealed(Some(&hostd));
-        assert_eq!(ids, ["cm-a", "cm-b"]);
+        assert_eq!(ids, ["cm-a (codex)", "cm-b (opencode)"]);
         let line = unsealed_line(&ids, "atlas crew install me@box").unwrap();
         assert!(
-            line.contains("cm-a, cm-b") && line.contains("`atlas crew install me@box`"),
+            line.contains("cm-a (codex), cm-b (opencode)")
+                && line.contains("`atlas crew install me@box`"),
             "{line}"
         );
         for clean in [
             Some(serde_json::json!({"version": "1.5.0"})),
-            Some(serde_json::json!({"engine_unsealed": []})),
+            Some(serde_json::json!({"engine_unsealed": {}})),
             None,
         ] {
             let ids = unsealed(clean.as_ref());

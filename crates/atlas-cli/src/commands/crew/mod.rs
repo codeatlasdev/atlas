@@ -495,7 +495,7 @@ impl AtlasCommand for StatusArgs {
                 },
                 "helpers": helpers::json(&helpers, server.as_deref()),
                 // The crewmates whose codex has no sealed home: their tasks that are not the owner's wait for the opt-in.
-                "codex_unsealed": &unsealed,
+                "engine_unsealed": &unsealed,
                 // What to run to bring what is behind up to date; empty when nothing is.
                 "fix": if behind || !unsealed.is_empty() { vec![fix] } else { vec![] },
             });

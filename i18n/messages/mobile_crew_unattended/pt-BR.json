@@ -1,5 +1,5 @@
 {
-	"mobile_crew_unattended_codex_unsealed": "O codex não tem home selado neste servidor (uma atualização que não chegou ao helper), então tarefas que não são suas ficam retidas até allow_unattended_engines ser ativado. Rode atlas crew install para este servidor, em um terminal, para criá-lo.",
+	"mobile_crew_unattended_engine_unsealed": "O engine deste crewmate não roda em um diretório de configuração do hostd neste servidor (uma atualização que não chegou ao helper), então tarefas que não são suas ficam retidas até allow_unattended_engines ser ativado. Rode atlas crew update para este servidor, em um terminal, para criá-lo.",
 	"mobile_crew_unattended_hint": "Um agendamento, outro crewmate ou um evento externo a iniciou, e nada na política do crew consegue conter o que o {engine} faz. Para permitir essas tarefas, ative allow_unattended_engines na política do crew e toque em Tentar novamente.",
 	"mobile_crew_unattended_title": "{engine} não consegue perguntar, então esta tarefa não começou",
 	"mobile_crew_unattended_warning": "Este engine não consegue perguntar, e o crew deixa tarefas que não são suas (agendamentos, outros crewmates, eventos externos) rodarem aqui sem aprovação e sem checagem da política (allow_unattended_engines)."

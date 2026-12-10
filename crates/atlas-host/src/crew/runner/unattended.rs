@@ -34,7 +34,7 @@ pub(crate) fn engine_of(c: &Crewmate) -> &str {
 /// Whether `crewmate` runs unattended work the crew allowed: an engine that cannot ask, with the opt-in on. What
 /// clients show as a warning.
 pub(crate) fn warns(hub: &Hub, crewmate: &Crewmate) -> bool {
-    !approval::unattended_ok(hub, crewmate) && hub.crew.policy.allow_unattended_engines()
+    !approval::unattended_ok_unrendered(hub, crewmate) && hub.crew.policy.allow_unattended_engines()
 }
 
 /// May `task` start on `crewmate`? `true`: yes. `false`: it was parked and the owner's answer or a cancel ended the

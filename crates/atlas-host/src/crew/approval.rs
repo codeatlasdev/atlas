@@ -525,11 +525,21 @@ pub(crate) fn can_ask(c: &Crewmate) -> bool {
 
 /// Whether a task that is not the owner's (a schedule, a delegation, a stranger's text) may run on the crewmate without
 /// the A3 opt-in, because nothing the agent does can take its calls out of hostd's decision: it asks by itself, or
-/// its gate cannot be removed by it. opencode's plugin runs last among plugins and a repository's own are not loaded
-/// (`OPENCODE_DISABLE_PROJECT_CONFIG`); codex's hook is only out of the agent's reach in a `CODEX_HOME` hostd owns the
-/// files of, which an isolated crewmate has once provisioning made the directory (`engine::codex_home`). The
-/// crewmate that is not isolated runs under the gate for the owner's tasks and under the A3 rules for the rest.
+/// its gate cannot be removed by it. Neither codex's hook nor opencode's plugin is that where the agent can write the
+/// configuration they are loaded from: they are out of its reach in a `CODEX_HOME` and an opencode `XDG_CONFIG_HOME` that
+/// hostd owns (`engine::sealed_home`), which an isolated crewmate has. The crewmate that is not isolated runs under the
+/// gate for the owner's tasks and under the A3 rules for the rest.
 pub(crate) fn unattended_ok(hub: &Hub, c: &Crewmate) -> bool {
+    unattended(hub, c, true)
+}
+
+/// [`unattended_ok`] that never writes (the crewmate list asks it): a home that is not sealed yet is not rendered, only
+/// reported.
+pub(crate) fn unattended_ok_unrendered(hub: &Hub, c: &Crewmate) -> bool {
+    unattended(hub, c, false)
+}
+
+fn unattended(hub: &Hub, c: &Crewmate, render: bool) -> bool {
     let Some(e) = &c.engine else {
         return can_ask(c);
     };
@@ -537,8 +547,14 @@ pub(crate) fn unattended_ok(hub: &Hub, c: &Crewmate) -> bool {
         return true;
     }
     match super::engine::gate_of(&e.kind) {
-        Some("plugin") => true,
-        Some("pre_tool_use_hook") => super::engine::codex_home::seal_of(hub, c) == Some(true),
+        // codex's hook and opencode's plugin both run where the agent can write its own configuration (a hook or a
+        // plugin of its own comes before or beside them), so both are out of its reach only in a directory hostd owns
+        // (`engine::sealed_home`).
+        Some("pre_tool_use_hook" | "plugin") => {
+            // Looked at first, rendered only when it is not sealed yet (a crewmate's first task, before any turn).
+            super::engine::sealed_home::is_sealed(hub, c) == Some(true)
+                || (render && super::engine::sealed_home::prepare(hub, c) == Some(true))
+        }
         _ => false,
     }
 }

@@ -13,6 +13,8 @@ pub(crate) mod launch;
 pub mod omp;
 pub(crate) mod omp_mcp;
 pub mod opencode;
+pub(crate) mod opencode_home;
+pub(crate) mod sealed_home;
 
 pub use launch::{Exec, TurnCtx};
 // The codex argv tests (crew/tests/engines.rs, unix-only) build their own server.

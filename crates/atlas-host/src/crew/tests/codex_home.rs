@@ -142,7 +142,7 @@ async fn a_codex_home_the_helper_cannot_make_is_named_by_the_list_and_info_and_h
     let hub = hub_of(&dir).await;
     // Deterministic: the start's own repair ran or is running; this one finishes before the assertions.
     let h = hub.clone();
-    tokio::task::spawn_blocking(move || crate::crew::engine::codex_home::repair(&h))
+    tokio::task::spawn_blocking(move || crate::crew::engine::sealed_home::repair(&h))
         .await
         .unwrap();
 
@@ -155,7 +155,11 @@ async fn a_codex_home_the_helper_cannot_make_is_named_by_the_list_and_info_and_h
     payload["id"] = json!("crewmate-fixture");
     super::contract::check("crewmate_unsealed.json", &payload);
     let info = client.call("info", json!({})).await.unwrap();
-    assert_eq!(info["engine_unsealed"], json!([id]), "{info}");
+    assert_eq!(
+        info["engine_unsealed"],
+        json!({ id.clone(): "codex" }),
+        "{info}"
+    );
     let cm = hub.crew.store.load_crewmate(&id).unwrap();
     assert!(!crate::crew::approval::unattended_ok(&hub, &cm));
     // Another engine of the crew is not named.
@@ -169,7 +173,7 @@ async fn a_codex_home_the_helper_cannot_make_is_named_by_the_list_and_info_and_h
     // The helper is new now: the file is gone and the next repair (a restart) makes the home.
     std::fs::remove_file(home_of(&r, &id)).unwrap();
     let h = hub.clone();
-    tokio::task::spawn_blocking(move || crate::crew::engine::codex_home::repair(&h))
+    tokio::task::spawn_blocking(move || crate::crew::engine::sealed_home::repair(&h))
         .await
         .unwrap();
     assert!(clean(&client, &id).await);

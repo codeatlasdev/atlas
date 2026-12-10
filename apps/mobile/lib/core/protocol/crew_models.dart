@@ -288,7 +288,7 @@ class CrewmateEntry {
   /// (`allow_unattended_engines`): a warning is shown.
   final bool unattendedEngine;
 
-  /// Its codex does not run in a home hostd owns (the root helper is older than hostd): tasks that are not the owner's
+  /// Its engine does not run in a configuration directory hostd owns (the root helper is older than hostd): tasks that are not the owner's
   /// wait for the opt-in. A warning is shown.
   final bool engineUnsealed;
 

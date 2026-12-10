@@ -93,7 +93,7 @@ class _CrewmateModeControlState extends ConsumerState<CrewmateModeControl> {
           Padding(
             padding: const EdgeInsets.only(top: Space.sm),
             child: Text(
-              l.mobile_crew_unattended_codex_unsealed,
+              l.mobile_crew_unattended_engine_unsealed,
               style: Theme.of(context).textTheme.bodySmall!
                   .copyWith(color: c.warning),
             ),

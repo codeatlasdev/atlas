@@ -64,7 +64,7 @@ void main() {
       expect(by['crewmate-opencode']!.approvalSupported, isTrue);
     });
 
-    test('a codex with no sealed home is told, and a sealed one is not', () {
+    test('an engine with no sealed directory is told, and a sealed one is not', () {
       // Written by `crew::tests::codex_home` from a real list: an isolated codex whose home the helper could not make.
       final unsealed = CrewmateEntry.fromJson(
         (_fixture('crewmate_unsealed.json')).cast(),

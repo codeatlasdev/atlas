@@ -1,5 +1,5 @@
 {
-	"mobile_crew_unattended_codex_unsealed": "Warning under a crewmate's permission mode when its codex does not run in a home hostd owns, because the root helper that makes it is older than hostd. allow_unattended_engines is the crew policy setting and atlas crew install a command, keep both as they are.",
+	"mobile_crew_unattended_engine_unsealed": "Warning under a crewmate's permission mode when its engine (codex or opencode) does not run in a configuration directory hostd owns, because the root helper is older than hostd. allow_unattended_engines is the crew policy setting and atlas crew update a command, keep both as they are.",
 	"mobile_crew_unattended_hint": "Body of that card: why it waits and how to opt in. {engine} is the engine's name; allow_unattended_engines is the crew policy setting, keep it as it is.",
 	"mobile_crew_unattended_title": "Title of the card of a task that did not start because its engine cannot ask for approval and the task is not the owner's. {engine} is the engine's name.",
 	"mobile_crew_unattended_warning": "Reason shown under a crewmate's fixed permission mode when its engine cannot ask and the crew policy lets tasks that are not the owner's run on it anyway. allow_unattended_engines is the crew policy setting, keep it as it is."

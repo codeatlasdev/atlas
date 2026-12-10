@@ -61,14 +61,18 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     };
 
     let mut cmd = ctx.command(&program("codex"));
-    // An isolated crewmate runs in a CODEX_HOME hostd owns the important files of (`codex_home`): its own `~/.codex`
-    // cannot give codex a hook or trust a project. Without the directory (the root helper is older) the run goes on
-    // in the crewmate's own home and `approval::unattended_ok` says no.
+    // An isolated crewmate runs in a CODEX_HOME hostd owns everything codex reads as configuration of (`codex_home`): its own
+    // `~/.codex` cannot give codex a hook or trust a project. A home hostd cannot render (the crewmate filled the disk,
+    // the root helper is older than the directory) is no reason to run in the crewmate's own: the turn fails and says why.
     if isolated {
         let home = super::codex_home::dir(ctx.crewmate_dir);
-        if super::codex_home::ensure(&home, ctx.engine) {
-            cmd.env("CODEX_HOME", home.to_string_lossy());
+        if !super::codex_home::ensure(&home, ctx.engine) {
+            return Err(format!(
+                "codex: hostd could not make the sealed codex home {} (the root helper may be older than hostd: run atlas crew update); the turn did not start",
+                home.display()
+            ));
         }
+        cmd.env("CODEX_HOME", home.to_string_lossy());
     }
     cmd.args(exec_args(
         ctx.session.session_id.as_deref(),

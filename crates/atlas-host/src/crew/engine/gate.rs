@@ -185,7 +185,9 @@ export default {{
     }});
     await ctx.permission.hook("evaluate", async (event) => {{
       const id = event.source && event.source.id;
-      const decided = id ? allowed.has(id) : (inflight.get(event.sessionID) || 0) > 0;
+      // A check with no call id of its own (an edit's) belongs to the one call in flight in its session: with several
+      // in flight it cannot be told which, and nothing decided it (L3 of the review).
+      const decided = id ? allowed.has(id) : (inflight.get(event.sessionID) || 0) === 1;
       if (decided) {{
         event.effect = "allow";
       }} else {{

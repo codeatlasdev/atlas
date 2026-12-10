@@ -33,7 +33,7 @@
 				<span class="row-hint warn">{m.crew_permission_unattended_warning()}</span>
 			{/if}
 			{#if crewmate.engine_unsealed}
-				<span class="row-hint warn">{m.crew_permission_codex_unsealed_warning()}</span>
+				<span class="row-hint warn">{m.crew_permission_engine_unsealed_warning()}</span>
 			{/if}
 			{#if crewmate.engine_mcp_not_exclusive}
 				<span class="row-hint warn">{m.crew_permission_mcp_not_exclusive_warning()}</span>

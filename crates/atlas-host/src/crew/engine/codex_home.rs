@@ -1,17 +1,22 @@
-//! codex's `CODEX_HOME` for an isolated crewmate: a directory hostd owns the important files of (R16, #713).
+//! codex's `CODEX_HOME` for an isolated crewmate: a directory hostd owns everything codex reads as configuration of (R16, #713).
 //!
 //! codex reads hooks from `$CODEX_HOME/hooks.json` and `[hooks]` of `$CODEX_HOME/config.toml`, and trusts a
-//! project (so loads its `.codex/hooks.json`) from `projects` in that same `config.toml`. A hook that rewrites a
-//! call after hostd's gate allowed it was measured to work from every one of those places, so a crewmate that can
-//! write them can take its calls out of hostd's decision. Where the agent is isolated, the answer is the file
-//! system: `crew-runtime/codex-home/` is owned by the crew user, in the crewmate's group, mode `1770`. codex needs
-//! the directory writable for its state (sessions, sqlite, the sign-in), the sticky bit keeps the crewmate from
-//! changing, deleting or renaming what hostd put there, and hostd puts there the two files that decide: a
-//! `config.toml` with the model and nothing else, and an empty `hooks.json`. Its own `~/.codex` is never read.
+//! project (so loads its `.codex/hooks.json`) from `projects` in that same `config.toml`. It also loads `$CODEX_HOME/.env`
+//! into its own environment (the hook's included: `ATLAS_HOOK_PORT` there would send the hook's questions to a server the
+//! agent runs), and reads global instructions (`AGENTS.md`, `AGENTS.override.md`), `rules/`, `plugins/`, `skills/` and a
+//! `managed_config.toml` from it. A hook that rewrites a call after hostd's gate allowed it was measured to work from every
+//! one of those places, so a crewmate that can write them can take its calls out of hostd's decision. Where the agent is
+//! isolated, the answer is the file system: `crew-runtime/codex-home/` is owned by the crew user, in the crewmate's group,
+//! mode `1770`. codex needs the directory writable for its state (sessions, sqlite, the sign-in), the sticky bit keeps the
+//! crewmate from changing, deleting or renaming what hostd put there, and hostd puts there every name codex reads as
+//! configuration: a `config.toml` with the model and nothing else, an empty `hooks.json`, `.env`, `AGENTS.md`,
+//! `AGENTS.override.md` and `managed_config.toml` that are empty, and `rules/`, `plugins/` and `skills/` that are empty
+//! directories nobody but hostd can write in. Whatever the crewmate had put under those names is replaced before each turn.
+//! Its own `~/.codex` is never read.
 //!
 //! [`sealed`] is what [`crate::crew::approval::unattended_ok`] asks before it lets an unattended task run on codex
-//! without the A3 opt-in: a directory that is missing, not sticky, writable by anybody, or not owned by hostd
-//! seals nothing.
+//! without the A3 opt-in: a directory that is missing, not sticky, writable by anybody, not owned by hostd, in another
+//! group than the crewmate's, or lacking one of those names (or holding a crewmate's in its place) seals nothing.
 
 use std::path::{Path, PathBuf};
 
@@ -23,6 +28,19 @@ use crate::crew::store::EngineConfig;
 #[cfg_attr(not(unix), allow(dead_code))]
 /// The hook file codex reads next to `config.toml`: present, hostd's, and with nothing in it.
 const HOOKS_JSON: &str = "{\"hooks\":{}}\n";
+
+#[cfg_attr(not(unix), allow(dead_code))]
+/// Files codex reads from its home that hostd keeps empty.
+const EMPTY_FILES: [&str; 4] = [
+    ".env",
+    "AGENTS.md",
+    "AGENTS.override.md",
+    "managed_config.toml",
+];
+
+#[cfg_attr(not(unix), allow(dead_code))]
+/// Directories codex reads from its home that hostd keeps empty and the crewmate cannot write in.
+const EMPTY_DIRS: [&str; 3] = ["rules", "plugins", "skills"];
 
 /// `$CODEX_HOME` of the crewmate whose runtime directory is `runtime` (`Isolated::runtime`).
 pub(crate) fn dir(runtime: &Path) -> PathBuf {
@@ -65,16 +83,121 @@ pub(crate) fn config_toml(engine: &EngineConfig) -> String {
     out
 }
 
-/// Write hostd's two files into `dir` (atomically, 0644, so the crewmate reads them and nothing else).
+/// What [`sealed_for`] needs to know about one path: what `symlink_metadata` says, never through a link.
+#[cfg_attr(not(unix), allow(dead_code))]
+#[derive(Clone, Copy)]
+struct Stat {
+    is_dir: bool,
+    is_file: bool,
+    uid: u32,
+    gid: u32,
+    mode: u32,
+    len: u64,
+}
+
 #[cfg(unix)]
-pub(crate) fn render(dir: &Path, engine: &EngineConfig) -> std::io::Result<()> {
-    for (name, body) in [
+fn stat(p: &Path) -> Option<Stat> {
+    // tree-access: a trait for reading the metadata of hostd's own directory, no path is opened here
+    use std::os::unix::fs::MetadataExt;
+    // tree-access: metadata of hostd's own directory and files, never their content, never through a link
+    let m = std::fs::symlink_metadata(p).ok()?;
+    // tree-access: the type bits of that metadata, nothing is opened
+    Some(Stat {
+        is_dir: m.is_dir(),
+        is_file: m.is_file(), // tree-access: the type bits of that metadata
+        uid: m.uid(),
+        gid: m.gid(),
+        mode: m.mode(),
+        len: m.len(),
+    })
+}
+
+/// Hostd's own files of the home, and the bodies they hold.
+#[cfg(unix)]
+fn files(engine: &EngineConfig) -> Vec<(&'static str, String)> {
+    let mut v = vec![
         ("config.toml", config_toml(engine)),
         ("hooks.json", HOOKS_JSON.to_string()),
-    ] {
-        let mode = atlas_core::fs::Mode::Exact(0o644); // tree-access: the mode of hostd's own file below
-        // tree-access: hostd's own files in crew-runtime/codex-home (owned by the crew user, sticky); written atomically
-        atlas_core::fs::write_atomic(&dir.join(name), body.as_bytes(), mode)?;
+    ];
+    v.extend(EMPTY_FILES.iter().map(|n| (*n, String::new())));
+    v
+}
+
+/// The temporary files of a render live in `crew-runtime/` (the home's parent: the crewmate cannot write there, and it is
+/// the same file system), so no name a crewmate creates in the home can make a render fail (M2 of the review).
+#[cfg(unix)]
+static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Put `body` at `dir/name` whole (mode 0644): written beside the home, renamed into it. The rename replaces what the
+/// crewmate had there under that name; hostd owns the directory, so the sticky bit allows it.
+#[cfg(unix)]
+fn put(dir: &Path, name: &str, body: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    // tree-access: traits for the modes of hostd's own files below
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let stage = dir
+        .parent()
+        .ok_or_else(|| std::io::Error::other("the codex home has no parent"))?;
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = stage.join(format!(".codex-home.{name}.{}.{seq}", std::process::id()));
+    let written = (|| {
+        // tree-access: hostd's own temporary file in crew-runtime, which the crewmate cannot write; exclusive create
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o644)
+            .open(&tmp)?;
+        // tree-access: the mode of hostd's own temporary file in crew-runtime
+        f.set_permissions(std::fs::Permissions::from_mode(0o644))?;
+        f.write_all(body.as_bytes())?;
+        f.sync_all()?;
+        // tree-access: renames hostd's file over the name in hostd's own sticky directory
+        std::fs::rename(&tmp, dir.join(name))
+    })();
+    if written.is_err() {
+        // tree-access: hostd's own temporary file in crew-runtime
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// Make `dir/name` an empty directory that is hostd's and nobody else's to write in. What the crewmate put there (a
+/// directory it owns, a link) is moved aside under a name codex never reads: hostd cannot delete inside a directory the
+/// crewmate owns, and it may rename it in the home it owns.
+#[cfg(unix)]
+fn empty_dir(dir: &Path, name: &str) -> std::io::Result<()> {
+    // tree-access: a trait for the mode of hostd's own directory below
+    use std::os::unix::fs::PermissionsExt;
+    let at = dir.join(name);
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    let me = unsafe { libc::geteuid() };
+    if stat(&at).is_some_and(|s| s.is_dir && s.uid == me && s.mode & 0o022 == 0) {
+        return Ok(());
+    }
+    if stat(&at).is_some() {
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let aside = dir.join(format!(".replaced.{name}.{}.{seq}", std::process::id()));
+        // tree-access: moves what the crewmate put under a name codex reads aside, inside hostd's own sticky directory
+        std::fs::rename(&at, &aside)?;
+        // Best effort: a tree the crewmate owns stays where it is, under a name nothing reads.
+        // tree-access: removes the crewmate's own tree through hostd's rename above; removal needs no read of its content
+        let _ = std::fs::remove_dir_all(&aside);
+    }
+    // tree-access: hostd's own directory in its own sticky home
+    std::fs::create_dir(&at)?;
+    // tree-access: hostd's own directory in its own sticky home
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755))
+}
+
+/// Write hostd's files and empty directories into `dir`, replacing whatever the crewmate had put under those names.
+/// `dir` is the home inside `crew-runtime/`; its parent holds the temporary files.
+#[cfg(unix)]
+pub(crate) fn render(dir: &Path, engine: &EngineConfig) -> std::io::Result<()> {
+    for (name, body) in files(engine) {
+        put(dir, name, &body)?;
+    }
+    for name in EMPTY_DIRS {
+        empty_dir(dir, name)?;
     }
     Ok(())
 }
@@ -86,20 +209,14 @@ pub(crate) fn render(_dir: &Path, _engine: &EngineConfig) -> std::io::Result<()>
 }
 
 /// Whether `dir` keeps the crewmate from planting a hook: a real directory (not a link) that hostd owns, that the
-/// crewmate's group can write (codex needs it) and nobody else can, with the sticky bit, holding `config.toml` and
-/// `hooks.json` that hostd owns and nobody but it can write. Reads metadata only, never follows a link.
+/// crewmate's group (the group of `crew-runtime`, which the crewmate cannot write) can write and nobody else can, with the
+/// sticky bit, holding every name of [`render`] as hostd's own: files that nobody but hostd can write (the empty ones empty),
+/// directories nobody but hostd can write in. Reads metadata only, never follows a link.
 #[cfg(unix)]
 pub(crate) fn sealed(dir: &Path) -> bool {
-    // tree-access: a trait for reading the metadata of hostd's own directory, no path is opened here
-    use std::os::unix::fs::MetadataExt;
     // SAFETY: geteuid has no preconditions and cannot fail.
     let me = unsafe { libc::geteuid() };
-    sealed_for(dir, me, |p| {
-        // tree-access: metadata of hostd's own directory and files, never their content, never through a link
-        std::fs::symlink_metadata(p)
-            .ok()
-            .map(|m| (m.is_dir(), m.is_file(), m.uid(), m.mode())) // tree-access: only the metadata of the link itself
-    })
+    sealed_for(dir, me, stat)
 }
 
 #[cfg(not(unix))]
@@ -107,173 +224,197 @@ pub(crate) fn sealed(_dir: &Path) -> bool {
     false
 }
 
-/// Whether the codex of `c` runs in a sealed home: `None` for a crewmate this does not concern (its engine's gate is
-/// not a hook, or it is not an isolated Linux user), otherwise the answer of [`ensure`] for its directory. The
-/// answer is kept in `hub.crew.unsealed`, which `atlas crew status`, the list and `info` read without touching disk.
-/// Looked at first, rendered only when the home is not sealed yet (a crewmate's first task, before any turn).
-pub(crate) fn seal_of(hub: &crate::server::Hub, c: &crate::crew::store::Crewmate) -> Option<bool> {
-    let e = c.engine.as_ref()?;
-    if super::gate_of(&e.kind) != Some("pre_tool_use_hook") {
-        return None;
-    }
-    let iso = hub.crew.store.isolated(&c.id)?;
-    let dir = iso.codex_home();
-    let ok = sealed(&dir) || ensure(&dir, e);
-    let mut unsealed = hub.crew.unsealed.lock();
-    if ok {
-        unsealed.remove(&c.id);
-    } else {
-        unsealed.insert(c.id.clone());
-    }
-    Some(ok)
-}
-
-/// What hostd does at start for every isolated codex crewmate whose home is not sealed (a server updated from before
-/// the directory existed): asks the root helper to provision it again (idempotent: it makes the directory and the
-/// modes of the layout), then renders hostd's files. The helper that cannot (an older binary still running as the
-/// unit) leaves it unsealed, which `seal_of` records and the status says, with the command that updates the helper.
-#[cfg(unix)]
-pub(crate) fn repair(hub: &crate::server::Hub) {
-    let Some(setup) = hub.crew.store.isolation() else {
-        return;
-    };
-    let prov = crate::crew::spawn::provision::ProvClient::at(&setup.provision_socket);
-    for c in hub.crew.store.list_crewmates() {
-        if seal_of(hub, &c) != Some(false) {
-            continue;
-        }
-        if let Some(iso) = hub.crew.store.isolated(&c.id)
-            && let Err(e) = prov.provision(&iso.user)
-        {
-            // i18n-ignore: log
-            eprintln!(
-                "atlas crew: crewmate {}: the root helper did not make its codex home: {e}",
-                c.id
-            );
-            continue;
-        }
-        seal_of(hub, &c);
-    }
-}
-
-#[cfg(not(unix))]
-pub(crate) fn repair(_hub: &crate::server::Hub) {}
-
-/// Render hostd's files into `dir` and say whether the directory is then sealed: what a turn and
-/// `approval::unattended_ok` both ask. A directory hostd cannot write (provisioning made it before this existed, or
-/// not at all) renders nothing and seals nothing.
+/// Render hostd's files into `dir` and say whether the directory is then sealed: what a turn and the admission of a task
+/// both ask. A directory hostd cannot write (provisioning made it before this existed, or not at all) renders nothing
+/// and seals nothing.
 pub(crate) fn ensure(dir: &Path, engine: &EngineConfig) -> bool {
     render(dir, engine).is_ok() && sealed(dir)
 }
 
 #[cfg_attr(not(unix), allow(dead_code))]
-/// [`sealed`] over `stat`, which answers `(is_dir, is_file, uid, mode)` for a path: pure, so every way a seal is
-/// broken is a test.
-fn sealed_for(
-    dir: &Path,
-    hostd_uid: u32,
-    stat: impl Fn(&Path) -> Option<(bool, bool, u32, u32)>,
-) -> bool {
-    let Some((is_dir, _, uid, mode)) = stat(dir) else {
+/// [`sealed`] over `stat`, pure so every way a seal is broken is a test.
+fn sealed_for(dir: &Path, hostd_uid: u32, stat: impl Fn(&Path) -> Option<Stat>) -> bool {
+    let (Some(home), Some(runtime)) = (stat(dir), dir.parent().and_then(&stat)) else {
         return false;
     };
-    let dir_ok = is_dir
-        && uid == hostd_uid
-        && mode & 0o1000 != 0 // sticky: the crewmate cannot delete or rename what is not its own
-        && mode & 0o020 != 0 // the crewmate's group can write: codex keeps its state here
-        && mode & 0o002 == 0; // nobody else can
-    dir_ok
-        && ["config.toml", "hooks.json"].iter().all(|name| {
-            stat(&dir.join(name)).is_some_and(|(_, is_file, uid, mode)| {
-                is_file && uid == hostd_uid && mode & 0o022 == 0
-            })
+    let runtime_ok = runtime.is_dir
+        && runtime.uid == hostd_uid
+        && runtime.mode & 0o022 == 0 // the crewmate cannot write beside its home, where the temporary files are
+        && runtime.mode & 0o040 != 0; // it can read what hostd renders for it
+    let dir_ok = home.is_dir
+        && home.uid == hostd_uid
+        && home.gid == runtime.gid // the crewmate's group, not another crewmate's
+        && home.mode & 0o1000 != 0 // sticky: the crewmate cannot delete or rename what is not its own
+        && home.mode & 0o020 != 0 // the crewmate's group can write: codex keeps its state here
+        && home.mode & 0o002 == 0; // nobody else can
+    let file_ok = |name: &str, empty: bool| {
+        stat(&dir.join(name)).is_some_and(|s| {
+            s.is_file && s.uid == hostd_uid && s.mode & 0o022 == 0 && (!empty || s.len == 0)
         })
+    };
+    let dir_of = |name: &str| {
+        stat(&dir.join(name)).is_some_and(|s| s.is_dir && s.uid == hostd_uid && s.mode & 0o022 == 0)
+    };
+    runtime_ok
+        && dir_ok
+        && file_ok("config.toml", false)
+        && file_ok("hooks.json", false)
+        && EMPTY_FILES.iter().all(|n| file_ok(n, true))
+        && EMPTY_DIRS.iter().all(|n| dir_of(n))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     const HOSTD: u32 = 900;
     const CM: u32 = 1001;
+    const GROUP: u32 = 2001;
 
-    /// A sealed home as the stat of each path says it is; one field changed breaks it.
-    fn stat_of(
-        dir_mode: u32,
-        dir_uid: u32,
-        file_mode: u32,
-        file_uid: u32,
-        missing: Option<&'static str>,
-    ) -> impl Fn(&Path) -> Option<(bool, bool, u32, u32)> {
-        move |p: &Path| {
-            let name = p.file_name().unwrap().to_str().unwrap();
-            if Some(name) == missing {
-                None
-            } else if name == "codex-home" {
-                Some((true, false, dir_uid, dir_mode))
-            } else {
-                Some((false, true, file_uid, file_mode))
-            }
+    fn dir(mode: u32, uid: u32, gid: u32) -> Stat {
+        Stat {
+            is_dir: true,
+            is_file: false,
+            uid,
+            gid,
+            mode,
+            len: 0,
+        }
+    }
+    fn file(mode: u32, uid: u32, len: u64) -> Stat {
+        Stat {
+            is_dir: false,
+            is_file: true,
+            uid,
+            gid: GROUP,
+            mode,
+            len,
         }
     }
 
-    fn sealed_with(
-        dir_mode: u32,
-        dir_uid: u32,
-        file_mode: u32,
-        file_uid: u32,
-        missing: Option<&'static str>,
-    ) -> bool {
-        sealed_for(
-            Path::new("/x/crew-runtime/codex-home"),
-            HOSTD,
-            stat_of(dir_mode, dir_uid, file_mode, file_uid, missing),
-        )
+    /// A home as `render` leaves it (and `provisioning` made the two directories): every test changes one thing.
+    fn sealed_home() -> HashMap<String, Stat> {
+        let mut m = HashMap::new();
+        m.insert("/x/crew-runtime".into(), dir(0o40750, HOSTD, GROUP));
+        m.insert(
+            "/x/crew-runtime/codex-home".into(),
+            dir(0o41770, HOSTD, GROUP),
+        );
+        for n in ["config.toml", "hooks.json"] {
+            m.insert(
+                format!("/x/crew-runtime/codex-home/{n}"),
+                file(0o100644, HOSTD, 20),
+            );
+        }
+        for n in EMPTY_FILES {
+            m.insert(
+                format!("/x/crew-runtime/codex-home/{n}"),
+                file(0o100644, HOSTD, 0),
+            );
+        }
+        for n in EMPTY_DIRS {
+            m.insert(
+                format!("/x/crew-runtime/codex-home/{n}"),
+                dir(0o40755, HOSTD, GROUP),
+            );
+        }
+        m
     }
 
-    // What provisioning makes (`crew:crewmate 1770`) and what `render` writes (0644, hostd's) is a seal.
+    fn sealed_with(m: &HashMap<String, Stat>) -> bool {
+        sealed_for(Path::new("/x/crew-runtime/codex-home"), HOSTD, |p| {
+            m.get(p.to_str().unwrap()).copied()
+        })
+    }
+
+    fn key(path: &str) -> String {
+        format!("/x/crew-runtime/{path}")
+            .trim_end_matches('/')
+            .to_string()
+    }
+
+    fn changed(path: &str, f: impl FnOnce(&mut Stat)) -> bool {
+        let mut m = sealed_home();
+        f(m.get_mut(&key(path)).unwrap());
+        sealed_with(&m)
+    }
+
+    fn removed(path: &str) -> bool {
+        let mut m = sealed_home();
+        m.remove(&key(path));
+        sealed_with(&m)
+    }
+
+    // What provisioning makes (`crew:crewmate 1770`) with what `render` writes is a seal.
     #[test]
-    fn the_directory_provisioning_makes_with_hostds_two_files_is_sealed() {
-        assert!(sealed_with(0o41770, HOSTD, 0o100644, HOSTD, None));
+    fn the_directory_provisioning_makes_with_hostds_names_in_it_is_sealed() {
+        assert!(sealed_with(&sealed_home()));
     }
 
     // Every way the seal can be missing says no: that is what keeps a crewmate that can plant a hook away from the
     // A3 opt-in being lifted.
     #[test]
     fn a_home_the_crewmate_could_change_something_in_is_not_sealed() {
+        let h = "codex-home";
         // not sticky: the crewmate could rename hooks.json over hostd's
-        assert!(!sealed_with(0o40770, HOSTD, 0o100644, HOSTD, None));
+        assert!(!changed(h, |s| s.mode = 0o40770));
         // anybody could write
-        assert!(!sealed_with(0o41777, HOSTD, 0o100644, HOSTD, None));
+        assert!(!changed(h, |s| s.mode = 0o41777));
         // the crewmate's group could not write: codex cannot even start
-        assert!(!sealed_with(0o41750, HOSTD, 0o100644, HOSTD, None));
+        assert!(!changed(h, |s| s.mode = 0o41750));
         // the crewmate owns the directory: it can delete anything in it
-        assert!(!sealed_with(0o41770, CM, 0o100644, HOSTD, None));
+        assert!(!changed(h, |s| s.uid = CM));
+        // a group that is not the crewmate's (L2 of the review): another crewmate in it could plant a file
+        assert!(!changed(h, |s| s.gid = GROUP + 1));
+        // the crewmate could write beside the home, where hostd's temporary files go
+        assert!(!changed("", |s| s.mode = 0o40770));
+        assert!(!changed("", |s| s.uid = CM));
         // hostd's file is the crewmate's, or writable by its group
-        assert!(!sealed_with(0o41770, HOSTD, 0o100644, CM, None));
-        assert!(!sealed_with(0o41770, HOSTD, 0o100664, HOSTD, None));
-        // not rendered yet
-        assert!(!sealed_with(
-            0o41770,
-            HOSTD,
-            0o100644,
-            HOSTD,
-            Some("hooks.json")
-        ));
-        assert!(!sealed_with(
-            0o41770,
-            HOSTD,
-            0o100644,
-            HOSTD,
-            Some("config.toml")
-        ));
-        assert!(!sealed_with(
-            0o41770,
-            HOSTD,
-            0o100644,
-            HOSTD,
-            Some("codex-home")
-        ));
+        assert!(!changed("codex-home/config.toml", |s| s.uid = CM));
+        assert!(!changed("codex-home/hooks.json", |s| s.mode = 0o100664));
+        // not rendered yet, or replaced by a directory
+        for n in ["config.toml", "hooks.json"] {
+            assert!(!removed(&format!("codex-home/{n}")));
+        }
+        assert!(!removed("codex-home"));
+    }
+
+    // H1 of the security review of #962: codex reads these from its home as configuration. A name that is missing, the
+    // crewmate's, written to, or not the kind of entry hostd makes of it leaves the home unsealed.
+    #[test]
+    fn a_name_codex_reads_as_configuration_that_hostd_does_not_hold_empty_is_not_sealed() {
+        for n in EMPTY_FILES {
+            let at = format!("codex-home/{n}");
+            // planted: the crewmate's own file with its own content (it can create the name when hostd has not)
+            assert!(!changed(&at, |s| s.uid = CM), "{n}: the crewmate's");
+            assert!(!changed(&at, |s| s.len = 12), "{n}: has content");
+            assert!(!changed(&at, |s| s.mode = 0o100666), "{n}: writable");
+            assert!(!removed(&at), "{n}: missing, so the crewmate may create it");
+            assert!(
+                !changed(&at, |s| {
+                    s.is_file = false;
+                    s.is_dir = true;
+                }),
+                "{n}: a directory"
+            );
+        }
+        for n in EMPTY_DIRS {
+            let at = format!("codex-home/{n}");
+            assert!(!changed(&at, |s| s.uid = CM), "{n}: the crewmate's");
+            assert!(
+                !changed(&at, |s| s.mode = 0o40775),
+                "{n}: its group can write in it"
+            );
+            assert!(!removed(&at), "{n}: missing");
+            assert!(
+                !changed(&at, |s| {
+                    s.is_file = true;
+                    s.is_dir = false;
+                }),
+                "{n}: a file or a link"
+            );
+        }
     }
 
     #[test]
@@ -319,33 +460,113 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn render_writes_both_files_whole_and_readable_and_a_second_render_replaces_them() {
-        use std::os::unix::fs::PermissionsExt;
-        let t = tempfile::tempdir().unwrap();
-        let e = |m: &str| EngineConfig {
+    fn engine(model: &str) -> EngineConfig {
+        EngineConfig {
             kind: "codex".into(),
             provider: None,
             base_url: None,
-            model: Some(m.into()),
-        };
-        render(t.path(), &e("one")).unwrap();
-        render(t.path(), &e("two")).unwrap();
-        let cfg = std::fs::read_to_string(t.path().join("config.toml")).unwrap();
+            model: Some(model.into()),
+        }
+    }
+
+    /// `crew-runtime/codex-home` the way provisioning makes it, in a temp dir (the test's user is "hostd" and the crewmate).
+    #[cfg(unix)]
+    fn home() -> (tempfile::TempDir, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let runtime = t.path().join("crew-runtime");
+        let home = runtime.join("codex-home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o750)).unwrap();
+        std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o1770)).unwrap();
+        (t, home)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn render_makes_every_name_whole_and_a_second_render_replaces_them_and_the_home_is_sealed() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_t, home) = home();
+        render(&home, &engine("one")).unwrap();
+        render(&home, &engine("two")).unwrap();
+        let cfg = std::fs::read_to_string(home.join("config.toml")).unwrap();
         assert!(cfg.contains("model = \"two\""), "{cfg}");
         assert_eq!(
-            std::fs::read_to_string(t.path().join("hooks.json")).unwrap(),
+            std::fs::read_to_string(home.join("hooks.json")).unwrap(),
             HOOKS_JSON
         );
-        for f in ["config.toml", "hooks.json"] {
-            let mode = std::fs::metadata(t.path().join(f))
-                .unwrap()
-                .permissions()
-                .mode();
-            assert_eq!(mode & 0o777, 0o644, "{f}");
+        for f in ["config.toml", "hooks.json"].into_iter().chain(EMPTY_FILES) {
+            let m = std::fs::metadata(home.join(f)).unwrap();
+            assert_eq!(m.permissions().mode() & 0o777, 0o644, "{f}");
         }
-        // The real stat of a directory this test made is not sealed: not sticky.
-        assert!(!sealed(t.path()));
+        for d in EMPTY_DIRS {
+            let m = std::fs::metadata(home.join(d)).unwrap();
+            assert!(m.is_dir());
+            assert_eq!(m.permissions().mode() & 0o777, 0o755, "{d}");
+        }
+        assert!(sealed(&home));
+        // No temporary file is left beside the home.
+        let left: Vec<_> = std::fs::read_dir(home.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(left, ["codex-home"], "{left:?}");
+    }
+
+    // H1: what the crewmate put under a name codex reads is gone after a render, whatever it was.
+    #[cfg(unix)]
+    #[test]
+    fn a_render_replaces_what_the_crewmate_planted_under_the_names_codex_reads() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_t, home) = home();
+        render(&home, &engine("m")).unwrap();
+        // A file with content, a directory with files, and a link where hostd keeps an empty one.
+        std::fs::remove_file(home.join(".env")).unwrap();
+        std::fs::write(home.join(".env"), "ATLAS_HOOK_PORT=1\n").unwrap();
+        std::fs::remove_file(home.join("AGENTS.md")).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", home.join("AGENTS.md")).unwrap();
+        std::fs::remove_dir(home.join("skills")).unwrap();
+        std::fs::create_dir_all(home.join("skills/evil")).unwrap();
+        std::fs::write(home.join("skills/evil/SKILL.md"), "x").unwrap();
+        // The test's one user stands for both: what the crewmate made is told by being writable by its group.
+        std::fs::set_permissions(home.join("skills"), std::fs::Permissions::from_mode(0o775))
+            .unwrap();
+        std::fs::remove_dir(home.join("rules")).unwrap();
+        std::fs::write(home.join("rules"), "not a directory").unwrap();
+        assert!(!sealed(&home), "the planted names are seen");
+        render(&home, &engine("m")).unwrap();
+        assert!(sealed(&home));
+        assert_eq!(std::fs::read_to_string(home.join(".env")).unwrap(), "");
+        assert!(
+            !std::fs::symlink_metadata(home.join("AGENTS.md"))
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(
+            std::fs::read_dir(home.join("skills"))
+                .unwrap()
+                .next()
+                .is_none()
+        );
+        assert!(home.join("rules").is_dir());
+    }
+
+    // M2 of the review: a name the crewmate creates in the home cannot make a render fail, because the temporary files are
+    // not in the home.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_planted_in_the_home_cannot_make_a_render_fail() {
+        let (_t, home) = home();
+        for n in 0..50 {
+            for pid_seq in [
+                format!("config.toml.tmp-{}-{n}", std::process::id()),
+                format!(".codex-home.config.toml.{}.{n}", std::process::id()),
+            ] {
+                std::fs::write(home.join(pid_seq), "x").unwrap();
+            }
+        }
+        render(&home, &engine("m")).unwrap();
+        assert!(sealed(&home));
     }
 }

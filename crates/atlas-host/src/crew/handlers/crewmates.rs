@@ -249,7 +249,7 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         }
         // A codex that does not run in a sealed home of hostd's (a server updated without the root helper that makes it):
         // its tasks that are not the owner's wait for the A3 opt-in. Absent otherwise.
-        if crate::crew::engine::codex_home::seal_of(hub, &b) == Some(false) {
+        if crate::crew::engine::sealed_home::is_sealed(hub, &b) == Some(false) {
             v["engine_unsealed"] = json!(true);
         }
         // What it may spend per day and per task, what it used today, and whether a daily limit is used up
@@ -398,6 +398,9 @@ pub(crate) fn create(
         return Err(format!("save_crewmate: {e}").into());
     }
     let _ = hub.crew.store.write_memory(&id, "");
+    // codex's and opencode's configuration directories are rendered now, so the crewmate is sealed before its first task and
+    // the list does not warn about a directory nobody has made yet.
+    crate::crew::engine::sealed_home::prepare(hub, &crewmate);
     if let Some(g) = &group {
         let placed = hub
             .crew

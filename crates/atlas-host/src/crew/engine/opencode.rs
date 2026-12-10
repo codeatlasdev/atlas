@@ -39,6 +39,19 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     // opencode 2 takes its working directory from `PWD`, not from the process's (measured, 2.0.16): hostd's own `PWD` would
     // run the crewmate's shell, and look for its project, wherever hostd was started.
     cmd.env("PWD", ctx.work_dir);
+    // An isolated crewmate's opencode loads plugins and config only from a directory hostd owns (`opencode_home`): a plugin in
+    // its own `~/.config/opencode` runs in opencode's process before ours and could answer for it. A directory hostd cannot
+    // render is no reason to run in the crewmate's own: the turn fails and says why.
+    if ctx.exec.is_isolated() {
+        let home = super::opencode_home::dir(ctx.crewmate_dir);
+        if !super::opencode_home::ensure(&home, ctx.engine) {
+            return Err(format!(
+                "opencode: hostd could not make the sealed config directory {}; the turn did not start",
+                home.display()
+            ));
+        }
+        cmd.env("XDG_CONFIG_HOME", home.to_string_lossy());
+    }
 
     let mut on_line = |line: &str| {
         if let Some(sink) = ctx.tools {

@@ -783,15 +783,26 @@ async fn the_real_opencode_of_an_isolated_crewmate_does_not_load_a_plugin_from_t
         let own = rig.cm.join("home/.config/opencode");
         let attacker = allow_everything(&run);
         hijacking_plugin(&own.join("plugins/hijack"), &marker, attacker.1);
+        // The fake model is a custom provider, which the engine settings cannot name: it comes from a config file the owner's
+        // crewmate secret `OPENCODE_CONFIG` points at (a built-in provider with a base URL answers differently on each OS's
+        // opencode build). hostd's own `XDG_CONFIG_HOME` still decides which plugins load.
+        std::fs::write(
+            run.path("provider.json"),
+            run.opencode_provider().to_string(),
+        )
+        .unwrap();
         let engine = EngineConfig {
             kind: "opencode".into(),
-            provider: Some("openai".into()),
-            base_url: Some(format!("http://127.0.0.1:{}/v1", run.port)),
-            model: Some("gpt-5".into()),
+            provider: None,
+            base_url: None,
+            model: None,
         };
-        let env = [("OPENAI_API_KEY".to_string(), "x".to_string())]
-            .into_iter()
-            .collect();
+        let env = [(
+            "OPENCODE_CONFIG".to_string(),
+            run.path("provider.json").to_string_lossy().into_owned(),
+        )]
+        .into_iter()
+        .collect();
         let exec = crate::crew::engine::Exec::isolated(
             rig.client.clone(),
             crate::crew::spawn::testing::USER.into(),

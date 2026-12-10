@@ -949,12 +949,29 @@ async fn another_tasks_session_saved_meanwhile_neither_becomes_the_pin_nor_is_wi
         tokio::task::block_in_place(|| {
             let end = std::time::Instant::now() + atlas_core::scaling::HANG;
             while store.load_session(&id).session_id.as_deref() != Some("sess-b") {
-                assert!(std::time::Instant::now() < end, "B never saved its session");
+                assert!(
+                    std::time::Instant::now() < end,
+                    "B never saved its session; the tasks: {:?}",
+                    store
+                        .read_tasks(&id, 10)
+                        .iter()
+                        .map(|t| (t.prompt.clone(), t.state, t.error.clone()))
+                        .collect::<Vec<_>>()
+                );
                 std::thread::sleep(Duration::from_millis(10));
             }
         });
     }));
+    // B runs (and waits) before A starts: two worktrees are never made at the same moment.
     let b = rig.send("HOLD-B").await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &b,
+        "running",
+        atlas_core::scaling::HANG,
+    )
+    .await;
     let a = rig.send("TASK-A").await;
     let card = rig.suspended(&a, None).await;
     wait_task_state(

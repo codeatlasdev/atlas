@@ -1036,11 +1036,16 @@ impl CrewStore {
     pub fn delete_crewmate_dir(&self, id: &str) -> io::Result<()> {
         let mut deleted = DELETED.lock();
         deleted.push((self.base.clone(), id.to_string()));
-        // The index of its task log goes with it (its lock is taken after `DELETED`, as by every write).
-        if let Some(logs) = tasklog::LOGS.lock().as_mut() {
+        // The index of its task log goes with it. Its lock is taken after `DELETED`, as by every write, and held while the
+        // directory is removed: a save of `tasks.idx` that ran meanwhile made a file in a directory being emptied
+        // (`Directory not empty`, seen under load when a task of a deleted crewmate was cancelled).
+        let mut logs = tasklog::LOGS.lock();
+        if let Some(logs) = logs.as_mut() {
             logs.remove(&self.tasks_path(id));
         }
-        match std::fs::remove_dir_all(self.crewmate_dir(id)) {
+        let removed = std::fs::remove_dir_all(self.crewmate_dir(id));
+        drop(logs);
+        match removed {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         }

@@ -503,12 +503,21 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     let _running = guard;
                     let task_id = task.id.clone();
                     run_one(&hub, &crewmate, task).await;
-                    // The rules the task's repository added end with it.
-                    hub.crew.policy.forget_repo_rules(&task_id);
-                    // What it started in its work tree stops first (any end), then the tree itself goes.
+                    // A run that ended parked on a suspended call keeps the rules its repository added and the worktree it had
+                    // of its own: the call is decided again under them, and the resumed run continues in that tree. They go
+                    // with the card (`suspend::release_kept`) or when the resumed run ends.
+                    let parked = hub.crew.approvals.take_kept(&task_id);
+                    if !parked {
+                        // The rules the task's repository added end with it.
+                        hub.crew.policy.forget_repo_rules(&task_id);
+                    }
+                    // What it started in its work tree stops first (any end), then the tree itself goes. A parked task's
+                    // services stop too: nothing of it runs while it waits, and the resumed run adopts the profile again.
                     crate::crew::devenv::release(&hub, &task_id).await;
-                    // The worktree a task of its own had goes with it, before the next one may take its place.
-                    tree::release(&hub, &crewmate, &task_id).await;
+                    if !parked {
+                        // The worktree a task of its own had goes with it, before the next one may take its place.
+                        tree::release(&hub, &crewmate, &task_id).await;
+                    }
                 });
             }
         }

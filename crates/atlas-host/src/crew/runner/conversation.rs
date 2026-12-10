@@ -281,7 +281,7 @@ impl Turn<'_> {
         // Registered for the length of the turn: a cancel or a pause fires it (`runner::cancel_with`).
         // `cancel_with` stores `Cancelled` before it looks the handle up, so one that landed before
         // this registration is seen here instead of being lost.
-        let cancel = engine::TurnCancel::new();
+        let cancel = engine::TurnCancel::for_turn();
         // Calls an earlier turn left open are not running any more: this turn's ends are for this turn's starts.
         hub.crew.journal.forget(&task_id);
         let _registered = TurnRegistration::new(hub, &task_id, cancel.clone());

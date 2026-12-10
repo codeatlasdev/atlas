@@ -549,6 +549,9 @@ pub(crate) struct State {
     /// The engine session of the turn each task just ran, by task id: what a suspension pins. The crewmate's `session.json` is
     /// one file for all its tasks and another task may have saved over it.
     turn_sessions: Mutex<HashMap<String, super::store::CrewmateSession>>,
+    /// Tasks whose run ended parked on a card of a suspended call: what they hold (the repository's rules, a work tree of their
+    /// own) stays until the card ends (`runner::suspend::release_kept`), not with the run.
+    kept: Mutex<std::collections::HashSet<String>>,
     /// One-shot tickets of the resumed turn of a task (by pane key): the call the owner allowed while it was suspended.
     tickets: Mutex<HashMap<String, Vec<Ticket>>>,
 }
@@ -564,6 +567,7 @@ impl Default for State {
             changed: watch::channel(Change::default()).0,
             suspensions: Mutex::default(),
             turn_sessions: Mutex::default(),
+            kept: Mutex::default(),
             tickets: Mutex::default(),
         }
     }
@@ -625,6 +629,15 @@ impl State {
         }
         all.insert(task.to_string(), s);
         true
+    }
+
+    pub(crate) fn keep(&self, task: &str) {
+        self.kept.lock().insert(task.to_string());
+    }
+
+    /// Whether the run of `task` that just ended parked it on a suspended call (taken).
+    pub(crate) fn take_kept(&self, task: &str) -> bool {
+        self.kept.lock().remove(task)
     }
 
     pub(crate) fn set_turn_session(&self, task: &str, s: super::store::CrewmateSession) {
@@ -702,6 +715,9 @@ pub(crate) struct Ticket {
     pub rail: Option<String>,
     pub rule: Option<String>,
     pub by: String,
+    /// The work tree the owner allowed it in ([`runner::suspend::tree_state`](super::runner::suspend::tree_state)): the call
+    /// uses the ticket only if the tree is still the same when it is made. `None`: no Git tree.
+    pub tree: Option<String>,
 }
 
 /// The text to put before a turn's prompt: the [`fragment`] when the agent was not told the current mode yet,
@@ -897,6 +913,8 @@ pub(crate) async fn decide(
     hub: &Arc<Hub>,
     agent: &str,
     pane: &str,
+    // The secret of the turn that makes the call (`engine::TurnCancel::for_turn`), as its hook channel sent it.
+    turn: Option<&str>,
     payload: &Value,
     can_approve: bool,
 ) -> Reply {
@@ -912,7 +930,7 @@ pub(crate) async fn decide(
     let task_id = pane.splitn(3, ':').nth(2).unwrap_or_default().to_string();
     // A call of an engine's pane whose task has no running turn is not that task's call (the crewmate's hook token opens every
     // one of its panes): nothing is decided, held or ticketed for it.
-    if !super::runner::suspend::turn_is_live(hub, &crewmate_id, &task_id) {
+    if !super::runner::suspend::turn_is_calling(hub, &crewmate_id, &task_id, turn) {
         return Reply::deny(
             "this task has no running turn that could be making this call: the call is refused"
                 .into(),
@@ -979,7 +997,21 @@ pub(crate) async fn decide(
 
     let auto = classify_pane(hub, pane, payload);
     // The call the owner allowed while the task was suspended, made again by the resumed turn: one use.
-    if let Some(t) = ticket_for(hub, pane, &tool, payload, &auto) {
+    let ticket = match ticket_for(hub, pane, &tool, payload, &auto) {
+        Some(t) if ticket_tree_holds(hub, &crewmate_id, &task_id, &t).await => Some(t),
+        Some(t) => {
+            // The files changed between the owner's answer and this call (the agent, or a sibling of the same user): that answer
+            // was about other files. The call is held again, as any other.
+            hub.crew.audit.record(
+                Some(&crewmate_id),
+                "approval_ticket_void",
+                json!({"task_id": task_id, "req": t.req, "tool": tool, "why": "tree_changed_before_call"}),
+            );
+            None
+        }
+        None => None,
+    };
+    if let Some(t) = ticket {
         record(
             true,
             "ticket",
@@ -1367,6 +1399,20 @@ pub(crate) async fn decide(
             .push(s);
     }
     finish(hub, agent, pane, reply)
+}
+
+/// Whether the work tree is as it was when the owner allowed the call `t` covers.
+async fn ticket_tree_holds(hub: &Hub, crewmate_id: &str, task_id: &str, t: &Ticket) -> bool {
+    let Some(expected) = &t.tree else {
+        return true;
+    };
+    let Ok(crewmate) = hub.crew.store.load_crewmate(crewmate_id) else {
+        return false;
+    };
+    super::runner::suspend::tree_state(hub, &crewmate, task_id)
+        .await
+        .as_ref()
+        == Some(expected)
 }
 
 /// The ticket of the resumed turn of `pane` that covers this call, taken: the call is held by the same rail or rule it was

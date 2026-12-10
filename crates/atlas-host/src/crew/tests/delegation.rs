@@ -247,7 +247,6 @@ impl Rig {
     /// claude's `atlas:approve` for a command of `task` of `id`.
     fn approve(&self, id: &str, task: &str, command: &str) -> tokio::task::JoinHandle<Value> {
         let (dir, id, task) = (self.dir.clone(), id.to_string(), task.to_string());
-        super::fixture::register_turn(&dir, &task);
         let args = json!({"tool_name": "Bash", "tool_input": {"command": command}});
         tokio::spawn(async move {
             let r = crate::crew::mcp::call_for_test(
@@ -1450,6 +1449,11 @@ async fn a_child_keeps_the_restrictions_of_its_parent_as_they_were_when_it_was_m
         .unwrap();
     let child = told["task"].as_str().unwrap().to_string();
 
+    // The child's turn is running (held) before its parent's crewmate goes away: no setup of it races the deletion.
+    eventually("the child runs", || async {
+        (r.task(&b, &child).await["state"] == "running").then_some(())
+    })
+    .await;
     // The owner clears the parent's file and the parent's crewmate goes away: the child is bound all the same.
     r.client
         .call(

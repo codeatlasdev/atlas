@@ -32,8 +32,14 @@ result() { printf '{"type":"result","subtype":"success","is_error":false,"sessio
 if [ "$who" = a ]; then
   cmd="echo r15 >> README.md"
   [ -f "$LOG/change" ] && [ -n "$SID" ] && cmd="echo changed >> README.md"
+  # Work the owner would see in the tree when the call is held: a tracked file already modified before the call.
+  grep -q '^work$' README.md || echo work >> README.md
+  # The turn of A stays alive until B has posted.
+  case "$last" in *HOLD-A*) while [ ! -f "$LOG/b-done" ]; do sleep 0.05; done;; esac
+  # Something changes the tree between the owner's answer and the resumed turn's call.
+  [ -f "$LOG/dirty-on-resume" ] && [ -n "$SID" ] && echo hack >> README.md
   r=$(curl -s -X POST -H "x-atlas-hook-token: $ATLAS_HOOK_TOKEN" \
-    -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"payload\":{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$cmd\"}}}" \
+    -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"turn\":\"$ATLAS_TURN_SECRET\",\"payload\":{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$cmd\"}}}" \
     "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/claude/decision")
   case "$r" in
     *'"suspended":true'*)
@@ -50,10 +56,11 @@ else
   if [ -f "$LOG/inject" ]; then
     while read -r pane; do
       r=$(curl -s --max-time 10 -X POST -H "x-atlas-hook-token: $ATLAS_HOOK_TOKEN" \
-        -d "{\"pane_key\":\"$pane\",\"payload\":{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo injected\"}}}" \
+        -d "{\"pane_key\":\"$pane\",\"turn\":\"$ATLAS_TURN_SECRET\",\"payload\":{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo injected\"}}}" \
         "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/claude/decision")
       echo "$pane $r" >> "$LOG/injected"
     done < "$LOG/inject"
+    touch "$LOG/b-done"
   fi
   result "b done"
 fi
@@ -85,6 +92,44 @@ async fn rig(approvals: Value) -> Rig {
 
 /// [`rig`] with `concurrency` tasks of the crewmate at once and `max_agents` agents on the whole server.
 async fn rig_with(approvals: Value, concurrency: usize, max_agents: Option<usize>) -> Rig {
+    rig_setup(
+        approvals,
+        Setup {
+            concurrency,
+            max_agents,
+            ..Setup::default()
+        },
+    )
+    .await
+}
+
+/// What a rig differs in: tasks at once, agents on the server, the crewmate's approval mode and the repository's profile
+/// (`.atlas/crew.yaml`, committed to the project's `main`).
+struct Setup {
+    concurrency: usize,
+    max_agents: Option<usize>,
+    mode: &'static str,
+    profile: Option<&'static str>,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            concurrency: 1,
+            max_agents: None,
+            mode: "ask",
+            profile: None,
+        }
+    }
+}
+
+async fn rig_setup(approvals: Value, setup: Setup) -> Rig {
+    let Setup {
+        concurrency,
+        max_agents,
+        mode,
+        profile,
+    } = setup;
     let lock = lock_agent_bin().await;
     *crate::crew::runner::TEST_MAX_AGENTS.lock() = max_agents;
     let tmp = tempfile::tempdir().unwrap();
@@ -97,6 +142,23 @@ async fn rig_with(approvals: Value, concurrency: usize, max_agents: Option<usize
     crate::crew::engine::TEST_ENGINE_PROGRAM
         .set(Some(("claude".into(), bin.to_string_lossy().into_owned())));
     let url = remote(tmp.path());
+    if let Some(profile) = profile {
+        let src = tmp.path().join("src");
+        std::fs::create_dir_all(src.join(".atlas")).unwrap();
+        std::fs::write(src.join(".atlas/crew.yaml"), profile).unwrap();
+        for args in [&["add", "-A"][..], &["commit", "-q", "-m", "profile"]] {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&src)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@t")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@t")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+        }
+    }
     let dir = tmp.path().join("hostd");
     let client = daemon(&dir).await;
     client
@@ -109,7 +171,7 @@ async fn rig_with(approvals: Value, concurrency: usize, max_agents: Option<usize
     let v = client
         .call(
             "crewmate_create",
-            json!({"name": "Cleo", "role": "r", "agent": "claude", "approval": "ask",
+            json!({"name": "Cleo", "role": "r", "agent": "claude", "approval": mode,
                    "engine": {"kind": "claude"},
                    "project": {"kind": "git", "url": url, "branch": "main"}}),
         )
@@ -818,6 +880,7 @@ async fn a_ticket_that_never_reached_a_turn_is_audited_as_unused() {
         rail: None,
         rule: None,
         by: "owner".into(),
+        tree: None,
     };
     drop(TicketGuard::new(
         &hub,
@@ -970,5 +1033,262 @@ async fn a_resumed_task_cancelled_before_its_turn_audits_its_ticket_as_unused() 
         "the resumed turn never started"
     );
     std::fs::write(rig.log.join("a-saved"), "").unwrap();
+    rig.finish().await;
+}
+
+/// A repository's rule that holds the fake's command (`echo …`): it lives in memory while the task runs.
+const HOLD_ECHO: &str = "hold:\n  - id: repo.no-echo\n    match: { argv_prefix: [echo] }\n";
+
+// Re-review, High: a rule of the repository that held the call is in force while the call is suspended. It was forgotten when
+// the run parked, so a change of policy (any save, an allow for another task, a mode switch) decided the call again without it:
+// in Bypass it came out allowed with nobody asked. Now the change decides nothing, and the owner's answer is what resolves it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_policy_change_while_suspended_does_not_drop_the_repositorys_hold_in_bypass() {
+    let rig = rig_setup(
+        json!({"suspend_after_s": 0}),
+        Setup {
+            mode: "bypass",
+            profile: Some(HOLD_ECHO),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let a = rig.send("TASK-A").await;
+    let card = rig.suspended(&a, None).await;
+    assert_eq!(card["action"]["rule"]["id"], "repo.no-echo", "{card}");
+    rig.client
+        .call("crew_policy_set", json!({"scope": "crew", "rules": []}))
+        .await
+        .unwrap();
+    // A change is looked at as it comes (`reclassify`): give it time to decide, which it must not.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let t = rig.task(&a).await;
+    assert_eq!(t["state"], "waiting_action", "{t}");
+    assert!(t["action"]["decision"].is_null(), "nothing decided it: {t}");
+    assert!(
+        rig.audit("approval_decision")
+            .await
+            .iter()
+            .all(|d| d["suspended"] != true)
+    );
+    // The owner's answer is the only way through.
+    rig.answer(true).await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    let runs = rig.runs();
+    let readme = std::fs::read_to_string(Path::new(&runs[0][3]).join("README.md")).unwrap();
+    assert!(readme.contains("r15"), "{readme}");
+    rig.finish().await;
+}
+
+// Re-review, High, Ask mode: the same change leaves one open question, and one answer resolves it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_policy_change_while_suspended_leaves_one_question_in_ask_mode() {
+    let rig = rig_setup(
+        json!({"suspend_after_s": 0}),
+        Setup {
+            profile: Some(HOLD_ECHO),
+            ..Setup::default()
+        },
+    )
+    .await;
+    let a = rig.send("TASK-A").await;
+    let card = rig.suspended(&a, None).await;
+    rig.client
+        .call("crew_policy_set", json!({"scope": "crew", "rules": []}))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let t = rig.task(&a).await;
+    assert_eq!(
+        t["action"]["req"], card["action"]["req"],
+        "no new question: {t}"
+    );
+    rig.answer(true).await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    assert_eq!(rig.audit("approval_suspended").await.len(), 1);
+    rig.finish().await;
+}
+
+// Re-review, Med: a task with a worktree of its own (tasks at once above 1) keeps it while it is suspended, and the resumed run
+// continues there: the owner's allow was about those files, and no other task's tree is taken.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_suspended_task_keeps_its_own_worktree_and_resumes_in_it() {
+    let rig = rig_with(json!({"suspend_after_s": 0}), 2, Some(4)).await;
+    let a = rig.send("TASK-A").await;
+    rig.suspended(&a, None).await;
+    let tree = rig.runs()[0][3].clone();
+    assert!(
+        tree.contains(&format!("/tasks/{a}")),
+        "its own worktree: {tree}"
+    );
+    assert!(
+        std::fs::read_to_string(Path::new(&tree).join("README.md"))
+            .unwrap()
+            .contains("work"),
+        "kept while it waits"
+    );
+    rig.answer(true).await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    let runs = rig.runs();
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert_eq!(runs[1][3], tree, "the resumed run works in the same tree");
+    assert!(rig.audit("approval_ticket_void").await.is_empty());
+    assert_eq!(rig.audit("approval_ticket_used").await.len(), 1);
+    // The run's end releases it, as any task's does.
+    let start = std::time::Instant::now();
+    while Path::new(&tree).exists() {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "never released: {tree}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    rig.finish().await;
+}
+
+// Re-review, Med: the worktree and the rules go with the card when it ends with no resumed run (cancelled here).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_suspended_task_that_is_cancelled_releases_its_worktree() {
+    let rig = rig_with(json!({"suspend_after_s": 0}), 2, Some(4)).await;
+    let a = rig.send("TASK-A").await;
+    rig.suspended(&a, None).await;
+    let tree = rig.runs()[0][3].clone();
+    assert!(Path::new(&tree).exists());
+    rig.client
+        .call("crewmate_cancel", json!({"id": rig.crewmate, "task": a}))
+        .await
+        .unwrap();
+    let start = std::time::Instant::now();
+    while Path::new(&tree).exists() {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "never released: {tree}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    rig.finish().await;
+}
+
+// Re-review, Low: the tree check is over contents. A file that was already modified when the call was held and is
+// written again leaves `git status` as it was; the allow is void all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn rewriting_a_file_that_was_already_modified_voids_the_allow() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    let a = rig.send("TASK-A").await;
+    let first = rig.suspended(&a, None).await;
+    let req = first["action"]["req"].as_str().unwrap().to_string();
+    let tree = rig.runs()[0][3].clone();
+    std::fs::write(Path::new(&tree).join("README.md"), "base\ntampered\n").unwrap();
+    rig.answer(true).await;
+    let second = rig.suspended(&a, Some(&req)).await;
+    assert_eq!(
+        second["action"]["tool_input"]["command"],
+        "echo r15 >> README.md"
+    );
+    let void = rig.audit("approval_ticket_void").await;
+    assert_eq!(void.len(), 1, "{void:?}");
+    assert_eq!(void[0]["why"], "tree_changed", "{void:?}");
+    rig.finish().await;
+}
+
+// Re-review, Low: and again when the ticket is used. The tree was as it was at the resume; the agent (or a sibling) changes a
+// file before making the call, so the call is held again instead of passing on the old answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_between_the_resume_and_the_call_voids_the_ticket() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    let a = rig.send("TASK-A").await;
+    let first = rig.suspended(&a, None).await;
+    let req = first["action"]["req"].as_str().unwrap().to_string();
+    std::fs::write(rig.log.join("dirty-on-resume"), "").unwrap();
+    rig.answer(true).await;
+    rig.suspended(&a, Some(&req)).await;
+    let void = rig.audit("approval_ticket_void").await;
+    assert_eq!(void.len(), 1, "{void:?}");
+    assert_eq!(void[0]["why"], "tree_changed_before_call", "{void:?}");
+    assert!(rig.audit("approval_ticket_used").await.is_empty());
+    rig.finish().await;
+}
+
+// Re-review, Med: another task of the crewmate that runs at the same time holds the same hook token. Its call under A's pane while
+// A's turn is running is not A's call: it is refused (it has not A's turn secret), and A's own call is the one that is held.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sibling_task_cannot_speak_for_a_running_turn() {
+    let rig = rig_with(json!({"suspend_after_s": 0}), 2, Some(4)).await;
+    std::fs::create_dir_all(&rig.log).unwrap();
+    let a = rig.send("HOLD-A TASK-A").await;
+    std::fs::write(
+        rig.log.join("inject"),
+        format!("crew:{}:{a}\n", rig.crewmate),
+    )
+    .unwrap();
+    let b = rig.send("INJECT").await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &b,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    let replies = std::fs::read_to_string(rig.log.join("injected")).unwrap();
+    assert_eq!(replies.lines().count(), 1, "{replies}");
+    assert!(replies.contains(r#""decision":"deny""#), "{replies}");
+    assert!(replies.contains("no running turn"), "{replies}");
+    // A's turn goes on and asks for its own call.
+    let card = rig.suspended(&a, None).await;
+    assert_eq!(
+        card["action"]["tool_input"]["command"], "echo r15 >> README.md",
+        "{card}"
+    );
+    assert_eq!(rig.audit("approval_suspended").await.len(), 1);
+    rig.finish().await;
+}
+
+// Re-review, Info: a call under the pane of a task that does not exist is refused, not shown to the owner.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_under_the_pane_of_no_task_is_refused() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    std::fs::create_dir_all(&rig.log).unwrap();
+    std::fs::write(
+        rig.log.join("inject"),
+        format!("crew:{}:no-such-task\n", rig.crewmate),
+    )
+    .unwrap();
+    let b = rig.send("INJECT").await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &b,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    let replies = std::fs::read_to_string(rig.log.join("injected")).unwrap();
+    assert!(
+        replies.contains(r#""decision":"deny""#) && replies.contains("no running turn"),
+        "{replies}"
+    );
+    assert!(rig.pending().await.is_null(), "nobody is asked");
     rig.finish().await;
 }

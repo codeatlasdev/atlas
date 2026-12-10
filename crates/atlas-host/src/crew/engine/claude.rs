@@ -10,6 +10,15 @@ use crate::crew::store::{CrewmateSession, UsageRecord};
 use super::{ToolEvent, ToolSink, TurnCtx, TurnResult, launch, program, tool_result_text};
 
 pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
+    let path = mcp_config_path(&ctx);
+    let ended = run_turn(ctx).await;
+    // It names this turn's secret: nothing keeps it once the turn is over.
+    // tree-access: hostd's own engine file in ctx.crewmate_dir (crew-runtime under isolation, which the crewmate cannot write)
+    let _ = std::fs::remove_file(path);
+    ended
+}
+
+async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     let mcp_config_path = write_mcp_config(&ctx)?;
 
     // Always ask mode, said explicitly, and never a bypass flag: hostd decides every call that needs a decision
@@ -107,18 +116,25 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     })
 }
 
-/// Write `<crewmate_dir>/mcp-config.json` for the claude `--mcp-config` flag and return its path.
+/// `<crewmate_dir>/mcp-config.<task>.json`: one file per task, because it names the turn's own pane and secret and a crewmate's
+/// tasks may run at once (one shared file let a turn start with another's).
+fn mcp_config_path(ctx: &TurnCtx<'_>) -> std::path::PathBuf {
+    let task = ctx.pane_key.rsplit(':').next().unwrap_or("turn");
+    ctx.crewmate_dir.join(format!("mcp-config.{task}.json"))
+}
+
+/// Write the MCP config for the claude `--mcp-config` flag and return its path.
 fn write_mcp_config(ctx: &TurnCtx<'_>) -> Result<std::path::PathBuf, String> {
     // tree-access: ctx.crewmate_dir is hostd's own (crew-runtime under isolation, which the crewmate cannot write)
     std::fs::create_dir_all(ctx.crewmate_dir)
         .map_err(|e| format!("claude: create crewmate_dir: {e}"))?;
 
-    let json = serde_json::to_string_pretty(&ctx.mcp_server().claude_json())
+    let json = serde_json::to_string_pretty(&ctx.mcp_server_with_turn().claude_json())
         .map_err(|e| format!("claude: serialize mcp config: {e}"))?;
 
-    let path = ctx.crewmate_dir.join("mcp-config.json");
+    let path = mcp_config_path(ctx);
     // tree-access: ctx.crewmate_dir is hostd's own (crew-runtime under isolation, which the crewmate cannot write)
-    std::fs::write(&path, json).map_err(|e| format!("claude: write mcp-config.json: {e}"))?;
+    std::fs::write(&path, json).map_err(|e| format!("claude: write {}: {e}", path.display()))?;
     Ok(path)
 }
 

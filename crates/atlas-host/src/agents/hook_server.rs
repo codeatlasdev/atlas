@@ -299,7 +299,9 @@ async fn crew_decision(
         .as_str()
         .filter(|p| crate::crew::pane::is_crewmate_pane(p))?;
     let hub = crew_hub?.upgrade()?;
-    let reply = crate::crew::approval::decide(&hub, agent, pane, &v["payload"], can_approve).await;
+    let turn = v["turn"].as_str();
+    let reply =
+        crate::crew::approval::decide(&hub, agent, pane, turn, &v["payload"], can_approve).await;
     Some(("200 OK", reply.body()))
 }
 

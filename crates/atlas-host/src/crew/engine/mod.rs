@@ -80,6 +80,10 @@ pub(crate) fn suspends(kind: &str) -> bool {
 pub(crate) struct TurnCancel {
     kill: tokio::sync::watch::Sender<bool>,
     stop: tokio::sync::watch::Sender<bool>,
+    /// What only this turn's own hook channel knows (`ATLAS_TURN_SECRET` of its engine and MCP server): the decision route
+    /// accepts a call under this task's pane only with it, so another task of the crewmate, which holds the same hook token,
+    /// cannot speak for this turn. `None`: a handle that is not a turn's (a stop, a login, a test's).
+    secret: Option<std::sync::Arc<str>>,
 }
 
 impl TurnCancel {
@@ -87,7 +91,21 @@ impl TurnCancel {
         Self {
             kill: tokio::sync::watch::channel(false).0,
             stop: tokio::sync::watch::channel(false).0,
+            secret: None,
         }
+    }
+
+    /// The handle of one turn of a task: with a secret of its own.
+    pub(crate) fn for_turn() -> Self {
+        let secret = crate::paths::random_hex(24).unwrap_or_else(|_| crate::paths::new_id());
+        Self {
+            secret: Some(secret.into()),
+            ..Self::new()
+        }
+    }
+
+    pub(crate) fn secret(&self) -> Option<&str> {
+        self.secret.as_deref()
     }
 
     /// End the turn: its process tree is killed.

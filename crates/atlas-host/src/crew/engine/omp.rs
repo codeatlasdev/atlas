@@ -370,6 +370,8 @@ export default function atlasApproval(pi) {{
     const PORT  = process.env.ATLAS_HOOK_PORT  || "{port}";
     const TOKEN = process.env.ATLAS_HOOK_TOKEN || "{token}";
     const PANE  = process.env.ATLAS_PANE_KEY   || "{pane}";
+    // This turn's own secret, from its env only (a file of the crewmate's is shared by its tasks).
+    const TURN  = process.env.ATLAS_TURN_SECRET || "";
 
     pi.on("tool_call", async (event) => {{
         // Fail-closed: the tool runs only on an explicit "allow"; every other end blocks it and says which.
@@ -385,6 +387,7 @@ export default function atlasApproval(pi) {{
                     }},
                     body: JSON.stringify({{
                         pane_key: PANE,
+                        turn: TURN,
                         payload: {{ tool_name: event.toolName, tool_input: event.input }},
                     }}),
                     // Longer than hostd's own wait, which answers first (and audits it).

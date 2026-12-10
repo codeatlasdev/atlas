@@ -157,13 +157,18 @@ pub struct TurnCtx<'a> {
 impl TurnCtx<'_> {
     /// The env hostd owns for this turn. The one list of these names and values: the agent, the
     /// approval extension and the MCP server all read them, so a crewmate secret must never replace them.
-    pub fn atlas_env(&self) -> [(&'static str, String); 5] {
+    pub fn atlas_env(&self) -> [(&'static str, String); 6] {
         [
             ("ATLAS_HOOK_PORT", self.hook_port.to_string()),
             ("ATLAS_HOOK_TOKEN", self.hook_token.to_string()),
             ("ATLAS_CREWMATE_ID", self.crewmate_id.to_string()),
             ("ATLAS_PANE_KEY", self.pane_key.to_string()),
             ("ATLAS_HOOK_DECISION_SECS", "1800".to_string()),
+            // This turn's own: its decisions are tied to it (`TurnCancel::for_turn`). Empty for a handle that is not a turn's.
+            (
+                "ATLAS_TURN_SECRET",
+                self.cancel.secret().unwrap_or_default().to_string(),
+            ),
         ]
     }
 
@@ -200,6 +205,16 @@ impl TurnCtx<'_> {
 
     /// The atlas MCP server for this crewmate (`atlas mcp --crewmate <id>`), described once.
     pub fn mcp_server(&self) -> McpServer {
+        self.mcp_server_with(false)
+    }
+
+    /// [`TurnCtx::mcp_server`] with this turn's secret, for the one server that asks the decision route (claude's permission
+    /// tool). Every other engine's MCP file is shared by the crewmate's tasks and never carries it.
+    pub fn mcp_server_with_turn(&self) -> McpServer {
+        self.mcp_server_with(true)
+    }
+
+    fn mcp_server_with(&self, turn: bool) -> McpServer {
         let (command, args) = self.mcp_command();
         McpServer {
             command,
@@ -209,6 +224,7 @@ impl TurnCtx<'_> {
                 .atlas_env()
                 .into_iter()
                 .filter(|(k, _)| *k != "ATLAS_HOOK_DECISION_SECS")
+                .filter(|(k, _)| turn || *k != "ATLAS_TURN_SECRET")
                 .map(|(k, v)| (k.to_string(), v))
                 .collect(),
         }

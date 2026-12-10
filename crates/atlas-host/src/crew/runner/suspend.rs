@@ -85,11 +85,31 @@ pub(crate) fn turn_is_live(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool 
         .store
         .load_crewmate(crewmate_id)
         .is_ok_and(|c| c.engine.is_some());
-    if !engine {
-        return true;
+    !engine || hub.crew.turn_cancels.lock().contains_key(task_id)
+}
+
+/// [`turn_is_live`] and the call comes from that turn: it presents the turn's own secret (`engine::TurnCancel::for_turn`, given
+/// to its engine and MCP server only). The crewmate's hook token opens the route for every pane of the crewmate, so a command of
+/// a sibling task that is running too cannot be told from the turn without it. A turn registered with no secret (a test's) needs
+/// none. [INFERENCE] A sibling of the same Linux user can read another process's environment unless the host restricts it
+/// (`ptrace_scope`, `hidepid`): binding the hook call to the process (#972) is the stronger layer.
+pub(crate) fn turn_is_calling(
+    hub: &Hub,
+    crewmate_id: &str,
+    task_id: &str,
+    presented: Option<&str>,
+) -> bool {
+    if !turn_is_live(hub, crewmate_id, task_id) {
+        return false;
     }
-    hub.crew.store.task(crewmate_id, task_id).is_none()
-        || hub.crew.turn_cancels.lock().contains_key(task_id)
+    let cancel = hub.crew.turn_cancels.lock().get(task_id).cloned();
+    match cancel.as_ref().and_then(|c| c.secret()) {
+        Some(secret) => crate::crew::store::constant_time_eq(
+            secret.as_bytes(),
+            presented.unwrap_or_default().as_bytes(),
+        ),
+        None => true,
+    }
 }
 
 /// May a held call of `pane`'s task end the run? Only a headless engine that resumes its sessions (`suspend` in
@@ -305,6 +325,8 @@ pub(super) async fn after_turn(
     if holds_queue {
         super::hold_queue(hub, &crewmate.id, &task.id);
     }
+    // The repository's rules and the task's own worktree stay while it waits (see `release_kept`).
+    hub.crew.approvals.keep(&task.id);
     // Nobody saw the live prompt: tell the owner through the one notification path.
     if call.nobody {
         crate::crew::notify::notify(
@@ -319,23 +341,48 @@ pub(super) async fn after_turn(
     After::Parked
 }
 
-/// The state of the task's Git work tree: `<HEAD>:<hash of git status --porcelain>`. `None` for a task with no Git tree (a folder,
-/// no project) or when git cannot say.
-async fn tree_state(hub: &Hub, crewmate: &Crewmate, task_id: &str) -> Option<String> {
+/// The state of the task's Git work tree: `<HEAD>:<hash of its contents>`, the hash over `git diff HEAD --binary` (what tracked
+/// files hold, staged or not) and the blob id of every untracked file that is not ignored. Contents, not paths: a file that
+/// was already modified when the call was held and is written again changes it. Not covered: ignored files (`node_modules`,
+/// `.env`), the shared `.git` (hooks, config) and anything outside the tree. `None` for a task with no Git tree (a folder, no
+/// project) or when git cannot say.
+pub(crate) async fn tree_state(hub: &Hub, crewmate: &Crewmate, task_id: &str) -> Option<String> {
     use sha2::{Digest, Sha256};
     if !matches!(crewmate.project, Some(ProjectRef::Git { .. })) {
         return None;
     }
     let dir = approval::work_dir_of(hub, crewmate, Some(task_id));
     let git = hub.crew.store.git_in(&dir);
-    let head = crate::crew::project::git_out(&git, Some(&dir), &["rev-parse", "HEAD"], false)
-        .await
-        .ok()?;
-    let status = crate::crew::project::git_out(&git, Some(&dir), &["status", "--porcelain"], false)
-        .await
-        .ok()?;
-    let h = Sha256::digest(status.as_bytes());
-    Some(format!("{}:{}", head.trim(), hex::encode(&h[..8])))
+    let run = |args: &'static [&'static str]| {
+        let (git, dir) = (&git, &dir);
+        async move {
+            crate::crew::project::git_out(git, Some(dir), args, false)
+                .await
+                .ok()
+        }
+    };
+    let head = run(&["rev-parse", "HEAD"]).await?;
+    let diff = run(&["diff", "HEAD", "--binary"]).await?;
+    let untracked = run(&["ls-files", "-z", "-o", "--exclude-standard"]).await?;
+    let mut h = Sha256::new();
+    h.update(diff.as_bytes());
+    // Every path is hashed by its blob id, in the order git lists them (`-z`: names are never quoted).
+    let files: Vec<&str> = untracked.split('\0').filter(|l| !l.is_empty()).collect();
+    for chunk in files.chunks(200) {
+        let mut args: Vec<&str> = vec!["hash-object", "--"];
+        args.extend(chunk.iter().copied());
+        let ids = crate::crew::project::git_out(&git, Some(&dir), &args, false)
+            .await
+            .ok()?;
+        h.update(b"\0");
+        h.update(ids.as_bytes());
+    }
+    h.update(untracked.as_bytes());
+    Some(format!(
+        "{}:{}",
+        head.trim(),
+        hex::encode(&h.finalize()[..12])
+    ))
 }
 
 /// Empty the crewmate's `session.json` if it still holds `pin`'s session.
@@ -794,7 +841,19 @@ fn expire(hub: &Arc<Hub>, crewmate_id: &str, task: &Task, prompt: &Prompt) {
         vec![],
     );
     hub.crew.approvals.forget(&pane);
+    release_kept(hub.clone(), crewmate_id.to_string(), t.id.clone());
     crate::crew::triggers::on_task_finished(hub, crewmate_id, &t.id, t.state);
+}
+
+/// The card of a suspended task ended with no resumed run (expired, cancelled): what the parked run kept goes now, as it
+/// would have at the end of the run: the repository's rules, and the worktree it had of its own.
+fn release_kept(hub: Arc<Hub>, crewmate_id: String, task_id: String) {
+    tokio::spawn(async move {
+        hub.crew.policy.forget_repo_rules(&task_id);
+        if let Ok(crewmate) = hub.crew.store.load_crewmate(&crewmate_id) {
+            super::tree::release(&hub, &crewmate, &task_id).await;
+        }
+    });
 }
 
 /// The suspended task of `crewmate_id` that `task_id` names was cancelled: it ends like any cancelled task. `false`: it is
@@ -821,6 +880,9 @@ pub(crate) fn cancel_card(hub: &Hub, crewmate_id: &str, task_id: &str) -> bool {
         Ok(())
     });
     hub.crew.approvals.forget(&pane::key(crewmate_id, &task.id));
+    if let Some(h) = hub.crew.hub_arc() {
+        release_kept(h, crewmate_id.to_string(), task_id.to_string());
+    }
     if let Ok(Some((t, ()))) = ended {
         audit_task(hub, crewmate_id, "task_finished", &t);
         hub.broadcast_task(crewmate_id, &t);
@@ -874,6 +936,13 @@ pub(crate) fn reopen_all(hub: &Arc<Hub>) {
             let Some(prompt) = opened else {
                 continue;
             };
+            // The repository's rules that held the call are in force again (they lived in memory): without them a change
+            // of policy while it waits could decide the call as if nothing held it.
+            if let Ok(Some(p)) =
+                crate::crew::profile::read(&approval::work_dir_of(hub, &c, Some(&task.id)))
+            {
+                hub.crew.policy.set_repo_rules(&task.id, p.rules);
+            }
             if *holds_queue {
                 super::hold_queue(hub, &c.id, &task.id);
             }
@@ -994,6 +1063,7 @@ pub(super) async fn resume_from_card(
     // The tree is not what it was when the run ended: the files the call runs may be others now, so the owner's allow does not
     // stand and the call is asked again if the agent still wants it.
     let changed = tree.is_some() && tree_state(hub, crewmate, &task.id).await != tree;
+    let tree_now = tree;
     if d.allow && changed {
         hub.crew.audit.record(
             Some(&crewmate.id),
@@ -1019,6 +1089,7 @@ pub(super) async fn resume_from_card(
                 .and_then(|r| r["id"].as_str())
                 .map(str::to_string),
             by: d.by.clone(),
+            tree: tree_now,
         });
         prompt = format!(
             "The server paused your run while this call waited for the owner, and the owner allowed it:\n  {summary}\nCheck the work tree first: it may have changed meanwhile. Then run exactly that call and continue the task."

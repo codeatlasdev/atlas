@@ -68,7 +68,8 @@ describe("the proof is checked on this computer", () => {
 	test("judgePins replaces an ok that has no proof, keeps no_log and aged_out", async () => {
 		const pins = [{ ...pin, seen: NOW }];
 		const heads = [{ log: pin.log, seq: head.seq, hash: head.hash }];
-		const ask = (status, p) => judgePins({ heads, pins: [{ log: pin.log, seq: pin.seq, status, proof: p }] }, pins);
+		const ask = (status, p) =>
+			judgePins({ heads, pins: [{ log: pin.log, seq: pin.seq, status, proof: p }] }, pins);
 		expect((await ask("ok", proof)).pins[0].status).toBe("ok");
 		expect((await ask("ok", null)).pins[0].status).toBe("changed");
 		expect((await ask("ok", { lines: lines.slice(0, 2), truncated: false })).pins[0].status).toBe("changed");
@@ -76,7 +77,10 @@ describe("the proof is checked on this computer", () => {
 		expect((await ask("aged_out", null)).pins[0].status).toBe("aged_out");
 		expect((await ask("no_log", null)).pins[0].status).toBe("no_log");
 		const cut = await judgePins(
-			{ heads: [{ log: pin.log, seq: pin.seq - 1, hash: "a".repeat(64) }], pins: [{ log: pin.log, seq: pin.seq, status: "ok" }] },
+			{
+				heads: [{ log: pin.log, seq: pin.seq - 1, hash: "a".repeat(64) }],
+				pins: [{ log: pin.log, seq: pin.seq, status: "ok" }],
+			},
 			pins,
 		);
 		expect(cut.pins[0].status).toBe("shorter");
@@ -87,7 +91,10 @@ describe("the proof is checked on this computer", () => {
 		const { pins } = applyHead({ heads: fixture.head.heads, pins: [] }, [], NOW);
 		for (const status of ["aged_out", "too_long"]) {
 			const r = applyHead(
-				{ heads: fixture.head.heads, pins: [{ log: "crew", seq: pins.find((p) => p.log === "crew").seq, status }] },
+				{
+					heads: fixture.head.heads,
+					pins: [{ log: "crew", seq: pins.find((p) => p.log === "crew").seq, status }],
+				},
 				pins,
 				NOW + 1,
 			);

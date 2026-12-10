@@ -16,11 +16,7 @@
 		type AuditGroup,
 	} from "#lib/crew/settings/audit.ts";
 	import { crew as crewStore } from "#lib/stores/crew.svelte.ts";
-	import {
-		chainSummary,
-		changeStatusLabel,
-		loadAccepted,
-	} from "#lib/crew/settings/auditChain.ts";
+	import { chainSummary, changeStatusLabel, loadAccepted } from "#lib/crew/settings/auditChain.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 

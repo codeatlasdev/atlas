@@ -232,7 +232,9 @@ async fn the_chain_commands_verify_sign_and_check_the_pins_a_client_keeps() {
             e["seq"] = json!(5 + i as u64);
             e["crewmate_id"] = json!("crewmate-1");
             e["prev_hash"] = json!(prev);
-            let t = e.to_string();
+            // Keys sorted: the file does not depend on serde_json's `preserve_order` (another crate of the workspace may turn it on).
+            let sorted: std::collections::BTreeMap<_, _> = e.as_object().unwrap().iter().collect();
+            let t = serde_json::to_string(&sorted).unwrap();
             prev = ac::hash_line(&t);
             out.push(t);
         }

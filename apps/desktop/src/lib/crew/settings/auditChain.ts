@@ -187,7 +187,10 @@ export async function judgePins(reply: unknown, pins: AuditPin[]): Promise<unkno
 }
 
 /** The signing key against the one first seen on this server: `first` (nothing stored yet), `same`, `changed`. */
-export function keyState(stored: string | null, keyId: string | undefined): "none" | "first" | "same" | "changed" {
+export function keyState(
+	stored: string | null,
+	keyId: string | undefined,
+): "none" | "first" | "same" | "changed" {
 	if (!keyId) return "none";
 	if (!stored) return "first";
 	return stored === keyId ? "same" : "changed";

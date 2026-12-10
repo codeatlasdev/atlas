@@ -559,6 +559,13 @@ pub fn proven_deletions(lines: &[String], proven_seq: u64) -> Vec<String> {
         .collect()
 }
 
+/// The crewmate a `crewmate_deleted` line names (a client keeps such lines by id, and drops them when the id's log is
+/// seen again: a deletion that did not happen, or an id that was reused).
+pub fn deletion_id(line: &str) -> Option<String> {
+    let v = serde_json::from_str::<Value>(line).ok()?;
+    (v["kind"] == "crewmate_deleted").then(|| v["id"].as_str().map(str::to_string))?
+}
+
 /// The most pages of a proof a client reads for one pin in one sync (a page is at most [`PROOF_MAX_LINES`] lines or
 /// [`PROOF_MAX_BYTES`] bytes): a bound on what one pin can cost the server and a phone's data, above what a log grows
 /// in a few days.

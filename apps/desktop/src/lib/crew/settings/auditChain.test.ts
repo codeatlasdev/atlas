@@ -383,37 +383,72 @@ describe("owner-side pins", () => {
 		expect(drop(true).notices[0].unproven).toBe(true);
 	});
 
-	// R5-2: a deletion proven in an earlier sync still answers the `no_log` of a later one, as a deletion.
-	test("a deletion proven in an earlier sync still answers a later no_log", async () => {
+	// R5-2: a deletion found in the lines proven so far answers the no_log even while the crew log is only `more`.
+	test("a deletion in the part of the crew log proven so far answers the no_log while it is still more", async () => {
 		const N = 20_000;
 		const H = "e".repeat(64);
-		const { chain, head, page } = longChain(N, {
+		const { chain, page } = longChain(N, {
 			4: { kind: "crewmate_deleted", id: "c9", audit_head: { seq: 4, hash: H } },
 		});
 		const mate = { log: "crewmate:c9", seq: 4, hash: H, seen: NOW };
 		const crewPin = { log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW };
-		const mateHead = { log: mate.log, seq: 4, hash: H };
-		const reply1 = page(crewPin);
-		reply1.heads.push(mateHead);
-		reply1.pins.push({ log: mate.log, seq: 4, status: "ok", proof: null });
-		const first = await judgePins(reply1, [crewPin, mate], async (n) => page(n));
-		expect(first.pins.map((p) => p.status)).toEqual(["more", "ok"]);
-		expect(first.deletions).toHaveLength(1);
-		const r1 = applyHead(first, [crewPin, mate], NOW + 1);
-		// Its log goes now; the crew pin is past the deletion line, and this sync only reads what follows.
-		const reply2 = page(r1.pins.find((p) => p.log === "crew"));
-		reply2.pins.push({ log: mate.log, seq: 4, status: "no_log" });
-		const second = await judgePins(reply2, r1.pins, async (n) => page(n), first.deletions);
-		expect(second.pins.map((p) => p.status)).toEqual(["ok", "no_log"]);
-		expect(second.pins[1].unproven).toBe(false);
-		const r2 = applyHead(second, r1.pins, NOW + 2);
-		expect(r2.notices).toEqual([{ log: mate.log, unproven: false, at: NOW + 2 }]);
-		expect(r2.changes).toEqual([]);
-		// Without what the earlier sync kept it would be a change: the deletion line is not in this sync's lines.
-		const lost = await judgePins(reply2, r1.pins, async (n) => page(n), []);
-		expect(lost.pins[1].status).toBe("changed");
-		expect(provenDeletions([chain[3]], 3)).toEqual([]);
-		expect(head.seq).toBe(N);
+		const reply = page(crewPin);
+		// Its log is gone: no head, `no_log`.
+		reply.pins.push({ log: mate.log, seq: 4, status: "no_log" });
+		const first = await judgePins(reply, [crewPin, mate], async (n) => page(n));
+		expect(first.pins.map((p) => p.status)).toEqual(["more", "no_log"]);
+		expect(first.pins[1].unproven).toBe(false);
+		expect(first.keep).toEqual([]);
+		const r = applyHead(first, [crewPin, mate], NOW + 1);
+		expect(r.notices).toEqual([{ log: mate.log, unproven: false, at: NOW + 1 }]);
+		expect(r.changes).toEqual([]);
+	});
+
+	// R6-1: a deletion planted while the crewmate's log is alive is not kept, is said, and cannot answer a later no_log.
+	test("a deletion planted while the log is alive is not kept and is said", async () => {
+		const H = "e".repeat(64);
+		const { chain, page } = longChain(1000, {
+			4: { kind: "crewmate_deleted", id: "c9", audit_head: { seq: 999_999, hash: "f".repeat(64) } },
+		});
+		const mate = { log: "crewmate:c9", seq: 4, hash: H, seen: NOW };
+		const crewPin = { log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW };
+		const reply = page(crewPin);
+		reply.heads.push({ log: mate.log, seq: 4, hash: H });
+		reply.pins.push({ log: mate.log, seq: 4, status: "ok", proof: null });
+		const first = await judgePins(reply, [crewPin, mate], async (n) => page(n));
+		expect(first.contradicted).toEqual(["c9"]);
+		expect(first.keep).toEqual([]);
+		// Later its log goes: with nothing kept, that is a change.
+		const moved = applyHead(first, [crewPin, mate], NOW + 1).pins;
+		const gone = page(moved.find((p) => p.log === "crew"));
+		gone.pins.push({ log: mate.log, seq: 4, status: "no_log" });
+		const later = await judgePins(gone, moved, async (n) => page(n), first.keep);
+		expect(later.pins.find((p) => p.log === mate.log).status).toBe("changed");
+	});
+
+	// R6-1: a kept line is dropped when its id's log shows a head again, so it cannot match a reused id.
+	test("a kept deletion line is dropped when its id is seen again and cannot match the reused id", async () => {
+		const stale = JSON.stringify({
+			kind: "crewmate_deleted",
+			id: "ghost",
+			seq: 2,
+			audit_head: { seq: 1, hash: "a".repeat(64) },
+		});
+		const { chain, page } = longChain(10);
+		const crewPin = { log: "crew", seq: 1, hash: sha(chain[0]), seen: NOW };
+		const reply = page(crewPin);
+		reply.heads.push({ log: "crewmate:ghost", seq: 3, hash: "b".repeat(64) });
+		const seen = await judgePins(reply, [crewPin], async (n) => page(n), [stale]);
+		expect(seen.keep).toEqual([]);
+		// The reused id's log goes without a deletion line: the old line must not answer for it.
+		const ghost = { log: "crewmate:ghost", seq: 3, hash: "b".repeat(64), seen: NOW };
+		const gone = page(crewPin);
+		gone.pins.push({ log: ghost.log, seq: 3, status: "no_log" });
+		const later = await judgePins(gone, [crewPin, ghost], async (n) => page(n), seen.keep);
+		expect(later.pins[1].status).toBe("changed");
+		// A line that has not been contradicted is kept, and one that matched is spent.
+		const kept = await judgePins(page(crewPin), [crewPin], async (n) => page(n), [stale]);
+		expect(kept.keep).toEqual([stale]);
 	});
 
 	// R5-1: a writer that outpaces the syncs leaves the log in `more` with a gap that does not shrink: a chip says so.
@@ -431,11 +466,15 @@ describe("owner-side pins", () => {
 		expect(j2.pins[0].status).toBe("more");
 		const b2 = updateBehind(b1.recs, j2.pins, NOW + 60);
 		expect(b2.shown).toEqual([{ log: "crew", gap: j2.pins[0].gap }]);
+		// R6: told once, when it first becomes behind.
+		expect(b2.fresh).toEqual(b2.shown);
+		expect(updateBehind(b2.recs, j2.pins, NOW + 120).fresh).toEqual([]);
 		expect(j2.pins[0].gap).toBeGreaterThan(j1.pins[0].gap);
 		// Caught up: it drops out.
 		expect(updateBehind(b2.recs, [{ log: "crew", status: "ok" }], NOW + 120)).toEqual({
 			recs: [],
 			shown: [],
+			fresh: [],
 		});
 		expect(isBehind(1, NOW, NOW + 90_000, 1)).toBe(true);
 	});

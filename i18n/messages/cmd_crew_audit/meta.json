@@ -11,6 +11,7 @@
 	"cmd_crew_audit_broken": "Status of an audit log whose hash chain fails",
 	"cmd_crew_audit_cannot_sign": "Error: the owner's key did not sign",
 	"cmd_crew_audit_counter_valid": "The owner's own signature over an export",
+	"cmd_crew_audit_deleted_alive": "atlas crew audit verify: a crewmate_deleted line for a crewmate whose log still exists",
 	"cmd_crew_audit_empty": "Status of an audit log with no lines",
 	"cmd_crew_audit_exported": "Export written",
 	"cmd_crew_audit_exposed": "Audit key custody warning",

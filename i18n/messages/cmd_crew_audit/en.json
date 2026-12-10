@@ -11,6 +11,7 @@
 	"cmd_crew_audit_broken": "BROKEN",
 	"cmd_crew_audit_cannot_sign": "ssh-keygen could not sign with {key}",
 	"cmd_crew_audit_counter_valid": "Countersignature valid, made by key {key}.",
+	"cmd_crew_audit_deleted_alive": "The crew log says crewmate {id} was deleted, but its log is still there. Someone wrote that line: look at the crew log.",
 	"cmd_crew_audit_empty": "empty",
 	"cmd_crew_audit_exported": "Exported the audit of {target} to {path}",
 	"cmd_crew_audit_exposed": "Some crewmates run as the crew user and can read the audit key: the signature protects against everyone but them.",

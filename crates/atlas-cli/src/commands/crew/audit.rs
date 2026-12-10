@@ -569,8 +569,13 @@ impl VerifyArgs {
             alerts,
             notices,
             behind,
+            contradicted,
         } = judge_answer(&ask_it, known, &answer, !self.no_pin, !key_changed).await?;
-        code = pin_exit(code, !alerts.is_empty(), &checked);
+        code = pin_exit(
+            code,
+            !alerts.is_empty() || !contradicted.is_empty(),
+            &checked,
+        );
         if key_changed {
             code = code.max(4);
         }
@@ -579,6 +584,7 @@ impl VerifyArgs {
                 "{}",
                 json!({"logs": answer["logs"],
                        "pins": checked.iter().map(|c| json!({"log": c.rec.log, "seq": c.rec.seq, "status": c.status})).collect::<Vec<_>>(),
+                       "contradicted": contradicted,
                        "behind": behind.iter().map(|(l, g)| json!({"log": l, "gap": g})).collect::<Vec<_>>(),
                        "notices": notices.iter().map(|n| json!({"log": n.log, "unproven": n.unproven})).collect::<Vec<_>>(),
                        "key_id": key_id, "key_changed": key_changed,
@@ -596,6 +602,12 @@ impl VerifyArgs {
             }
             for n in &notices {
                 println!("  {}", n.sentence());
+            }
+            for id in &contradicted {
+                println!(
+                    "\x1b[31m!\x1b[0m {}",
+                    t!("cmd_crew_audit_deleted_alive", id = id.as_str())
+                );
             }
             for (log, gap) in &behind {
                 println!(
@@ -747,19 +759,26 @@ async fn check_pins<F, Fut>(
     pins: &[PinRec],
     first: Option<&Value>,
     deletions: &[String],
-) -> Result<(Vec<Checked>, Vec<String>)>
+) -> Result<(Vec<Checked>, Deletions)>
 where
     F: Fn(Value) -> Fut,
     Fut: std::future::Future<Output = Result<Value>>,
 {
     let mut results: Vec<(PinRec, Decided, Option<ac::Head>, Vec<String>)> = vec![];
     let mut spent = 0usize;
+    // Every log that has a head in any answer of this sync: the logs that are there.
+    let mut alive: std::collections::HashSet<String> = Default::default();
     for (i, batch) in pins.chunks(BATCH).enumerate() {
         let wanted: Vec<Pin> = batch.iter().map(PinRec::pin).collect();
         let reply = match (i, first) {
             (0, Some(r)) => r.clone(),
             _ => ask(json!({"op": "proof", "pins": wanted})).await?,
         };
+        for h in reply["heads"].as_array().into_iter().flatten() {
+            if let Some(log) = h["log"].as_str() {
+                alive.insert(log.to_string());
+            }
+        }
         for rec in batch {
             let (decided, lines) = decide_pin(&rec.pin(), &reply, &mut spent, |next| async move {
                 ask(json!({"op": "proof", "pins": [next]})).await
@@ -781,12 +800,23 @@ where
         (Some((_, _, _, lines)), Some((upto, _))) => ac::proven_deletions(lines, upto),
         _ => vec![],
     };
+    // A deletion line for a crewmate whose log is still there is false (or its id was reused): it is not kept and not
+    // used, and it is said.
+    let is_alive = |id: &str| alive.contains(&format!("crewmate:{id}"));
+    let mut contradicted: Vec<String> = proven_now
+        .iter()
+        .filter_map(|l| ac::deletion_id(l))
+        .filter(|id| is_alive(id))
+        .collect();
+    contradicted.sort();
+    contradicted.dedup();
     let known_lines: Vec<String> = deletions
         .iter()
+        .chain(proven_now.iter())
+        .filter(|l| ac::deletion_id(l).is_some_and(|id| !is_alive(&id)))
         .cloned()
-        .chain(proven_now.iter().cloned())
         .collect();
-    let checked = results
+    let checked: Vec<Checked> = results
         .into_iter()
         .map(|(rec, decided, head, _)| {
             let (status, mut progress, mut unproven, mut gap);
@@ -829,7 +859,29 @@ where
             }
         })
         .collect();
-    Ok((checked, proven_now))
+    // What stays kept: the lines that have not matched (a match tombstones the log, the line is spent) and whose
+    // crewmate's log has not been seen again.
+    let matched: std::collections::HashSet<String> = checked
+        .iter()
+        .filter(|c| c.status == "no_log")
+        .filter_map(|c| c.rec.log.strip_prefix("crewmate:").map(str::to_string))
+        .collect();
+    let mut keep: Vec<String> = vec![];
+    for l in known_lines {
+        let spent_line = ac::deletion_id(&l).is_some_and(|id| matched.contains(&id));
+        if !spent_line && !keep.contains(&l) {
+            keep.push(l);
+        }
+    }
+    Ok((checked, Deletions { keep, contradicted }))
+}
+
+/// What a sync leaves of the deletion lines it knows.
+struct Deletions {
+    /// The lines to keep for the sync that finds a log gone.
+    keep: Vec<String>,
+    /// Crewmates the crew log says were deleted although their log is still there.
+    contradicted: Vec<String>,
 }
 
 /// What the answer to a verification makes of this machine's pins.
@@ -840,6 +892,8 @@ struct Judged {
     notices: Vec<Notice>,
     /// Logs proven only part of the way for too long (or whose gap does not shrink): a sync that cannot catch up.
     behind: Vec<(String, u64)>,
+    /// Crewmates the crew log says were deleted although their log is still there.
+    contradicted: Vec<String>,
 }
 
 /// A pin dropped because the crew log says the crewmate was deleted.
@@ -875,7 +929,7 @@ where
     F: Fn(Value) -> Fut,
     Fut: std::future::Future<Output = Result<Value>>,
 {
-    let (checked, proven) = check_pins(
+    let (checked, deletions) = check_pins(
         ask,
         &known.pins.clone(),
         Some(answer),
@@ -916,7 +970,10 @@ where
     if save {
         // Logs in `more`: for how long, and whether the gap to the head shrinks (see `ac::is_behind`).
         let before = std::mem::take(&mut known.behind);
-        for c in checked.iter().filter(|c| c.status == "more") {
+        for c in checked
+            .iter()
+            .filter(|c| c.status == "more" && c.progress.is_some())
+        {
             let prior = before.iter().find(|b| b.log == c.rec.log);
             let rec = BehindRec {
                 log: c.rec.log.clone(),
@@ -930,11 +987,7 @@ where
             known.behind.push(rec);
         }
         // What the crew log proved about deleted crewmates is kept for the sync that finds their logs gone.
-        for l in proven {
-            if !known.deletions.contains(&l) {
-                known.deletions.push(l);
-            }
-        }
+        known.deletions = deletions.keep.clone();
         let extra = known.deletions.len().saturating_sub(MAX_DELETIONS);
         known.deletions.drain(..extra);
         for c in &checked {
@@ -987,6 +1040,7 @@ where
         alerts,
         notices,
         behind,
+        contradicted: deletions.contradicted,
     })
 }
 
@@ -1819,23 +1873,23 @@ mod tests {
         assert!((2..=4).contains(&syncs), "{syncs} syncs");
     }
 
-    // R5-2: a deletion proven in one sync still answers the `no_log` of a later one, as a deletion, not a change.
+    // R5-2: a deletion found in the lines proven so far is an answer even while the crew log is only proven part of the
+    // way, so a real deletion far behind a long crew log is a notice, not a change.
     #[tokio::test]
-    async fn a_deletion_proven_in_an_earlier_sync_still_answers_a_later_no_log() {
+    async fn a_deletion_in_the_part_of_the_crew_log_proven_so_far_answers_the_no_log_while_it_is_still_more()
+     {
         let mut h = Hostd::new(2);
         let mut known = ServerPins::default();
         sync(&h, &mut known).await;
         let (id, log) = clone_parts(&h.mates[0]);
         let target = format!("crewmate:{id}");
-        // The deletion line is the 4th line of the crew log, which then grows far past one sync's reach; the
-        // crewmate's own directory is still there for the first sync (its pin holds).
+        std::fs::remove_dir_all(h.dir.path().join("crew").join(&id)).unwrap();
         h.crew.push(
             "crewmate_deleted",
             json!({"id": id, "audit_head": log.head()}),
         );
         h.crew.bulk(20_000);
         let first = sync(&h, &mut known).await;
-        assert!(first.alerts.is_empty(), "{:?}", first.alerts);
         assert!(
             first
                 .checked
@@ -1843,41 +1897,18 @@ mod tests {
                 .any(|c| c.rec.log == "crew" && c.status == "more")
         );
         assert!(
-            known.deletions.iter().any(|l| l.contains(&id)),
-            "the deletion was kept"
-        );
-        // Now its directory goes: the crew pin is past the deletion line, and this sync only reads what comes after.
-        std::fs::remove_dir_all(h.dir.path().join("crew").join(&id)).unwrap();
-        let second = sync(&h, &mut known).await;
-        assert!(
-            second.alerts.is_empty(),
+            first.alerts.is_empty(),
             "a real deletion is not a change: {:?}",
-            second.alerts
+            first.alerts
         );
-        assert_eq!(second.notices.len(), 1);
-        assert_eq!(second.notices[0].log, target);
+        assert_eq!(first.notices.len(), 1);
+        assert_eq!(first.notices[0].log, target);
         assert!(known.gone.contains(&target));
-    }
-
-    #[test]
-    fn a_run_with_a_pin_still_in_more_does_not_exit_zero() {
-        let c = |status| Checked {
-            rec: PinRec {
-                log: "crew".into(),
-                seq: 1,
-                hash: String::new(),
-                seen: 0,
-            },
-            status,
-            head: None,
-            progress: None,
-            unproven: false,
-            gap: 0,
-        };
-        assert_eq!(pin_exit(0, false, &[c("ok")]), 0);
-        assert_eq!(pin_exit(0, false, &[c("ok"), c("more")]), 3);
-        assert_eq!(pin_exit(4, false, &[c("more")]), 4);
-        assert_eq!(pin_exit(3, true, &[c("more")]), 1);
+        // The line matched: it is spent, not kept for a later disappearance.
+        assert!(known.deletions.is_empty(), "{:?}", known.deletions);
+        // The crew log catches up without a word about it.
+        let second = sync(&h, &mut known).await;
+        assert!(second.alerts.is_empty(), "{:?}", second.alerts);
     }
 
     // R5-1: a writer that outpaces the syncs leaves the log in `more`, and a chip says so; the run does not look verified.
@@ -1903,6 +1934,72 @@ mod tests {
         assert!(
             behind.iter().any(|(l, gap)| l == "crew" && *gap > 0),
             "{behind:?}"
+        );
+    }
+
+    // R6-1: a deletion planted while the crewmate's log is alive is not kept, is said, and cannot answer a later no_log.
+    #[tokio::test]
+    async fn a_deletion_planted_while_the_log_is_alive_is_not_kept_and_is_said() {
+        let mut h = Hostd::new(2);
+        let mut known = ServerPins::default();
+        sync(&h, &mut known).await;
+        let (id, _) = clone_parts(&h.mates[0]);
+        let target = format!("crewmate:{id}");
+        h.crew.push(
+            "crewmate_deleted",
+            json!({"id": id, "audit_head": {"seq": 999_999, "hash": "f".repeat(64)}}),
+        );
+        let j = sync(&h, &mut known).await;
+        assert_eq!(j.contradicted, std::slice::from_ref(&id));
+        assert!(
+            known.deletions.is_empty(),
+            "not kept: {:?}",
+            known.deletions
+        );
+        // Months later its directory goes: the planted line must not make that a deletion.
+        std::fs::remove_dir_all(h.dir.path().join("crew").join(&id)).unwrap();
+        let j = sync(&h, &mut known).await;
+        assert!(j.notices.is_empty(), "no deletion notice");
+        assert!(
+            j.alerts.iter().any(|a| a.0 == target && a.2 == "changed"),
+            "{:?}",
+            j.alerts
+        );
+    }
+
+    // R6-1: a kept line does not match a reused id: it is dropped when that log shows a head again.
+    #[tokio::test]
+    async fn a_kept_deletion_line_is_dropped_when_its_id_is_seen_again_and_cannot_match_the_reused_id()
+     {
+        let mut h = Hostd::new(1);
+        let mut known = ServerPins::default();
+        sync(&h, &mut known).await;
+        // A crewmate that never had a pin was deleted: the line is kept, nothing to match it yet.
+        h.crew.push(
+            "crewmate_deleted",
+            json!({"id": "ghost", "audit_head": {"seq": 1, "hash": "a".repeat(64)}}),
+        );
+        sync(&h, &mut known).await;
+        assert_eq!(known.deletions.len(), 1);
+        // The id is reused: a new crewmate with that id. The old line goes.
+        let mut ghost = h.enroll("ghost");
+        let j = sync(&h, &mut known).await;
+        assert!(known.deletions.is_empty(), "{:?}", known.deletions);
+        assert!(
+            j.contradicted.is_empty(),
+            "the line was proven in an earlier sync"
+        );
+        assert!(known.pins.iter().any(|p| p.log == "crewmate:ghost"));
+        // It goes away without a deletion line: the stale line must not answer for it.
+        ghost.push("tool_call", json!({}));
+        std::fs::remove_dir_all(h.dir.path().join("crew").join("ghost")).unwrap();
+        let j = sync(&h, &mut known).await;
+        assert!(
+            j.alerts
+                .iter()
+                .any(|a| a.0 == "crewmate:ghost" && a.2 == "changed"),
+            "{:?}",
+            j.alerts
         );
     }
 

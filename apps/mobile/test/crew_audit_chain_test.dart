@@ -570,17 +570,55 @@ void main() {
     );
   });
 
-  // R5-2: a deletion proven in an earlier read still answers the `no_log` of a later one, as a deletion.
+  // R5-2: a deletion found in the lines proven so far answers the no_log even while the crew log is only `more`.
+  test('a deletion in the part of the crew log proven so far answers the no_log while it is still more', () async {
+    const n = 20000;
+    final h = 'e' * 64;
+    final big = _longChain(n, {
+      4: {
+        'kind': 'crewmate_deleted',
+        'id': 'c9',
+        'audit_head': {'seq': 4, 'hash': h},
+      },
+    });
+    final mate = AuditPin(log: 'crewmate:c9', seq: 4, hash: h, seen: now);
+    final crewPin = AuditPin(
+      log: 'crew',
+      seq: 1,
+      hash: _sha(big.chain.first),
+      seen: now,
+    );
+    final reply = big.page(crewPin);
+    // Its log is gone: no head, `no_log`.
+    (reply['pins'] as List).add({
+      'log': mate.log,
+      'seq': 4,
+      'status': 'no_log',
+    });
+    final first = await judgePins(reply, [
+      crewPin,
+      mate,
+    ], (next) async => big.page(next));
+    expect(
+      [for (final p in first['pins'] as List) p['status']],
+      ['more', 'no_log'],
+    );
+    expect(first['keep'] as List, isEmpty);
+    final r = applyHead(first, [crewPin, mate], now + 1);
+    expect(r.notices.single.unproven, isFalse);
+    expect(r.changes, isEmpty);
+  });
+
+  // R6-1: a deletion planted while the crewmate's log is alive is not kept, is said, and cannot answer a later no_log.
   test(
-    'a deletion proven in an earlier read still answers a later no_log',
+    'a deletion planted while the log is alive is not kept and is said',
     () async {
-      const n = 20000;
       final h = 'e' * 64;
-      final big = _longChain(n, {
+      final big = _longChain(1000, {
         4: {
           'kind': 'crewmate_deleted',
           'id': 'c9',
-          'audit_head': {'seq': 4, 'hash': h},
+          'audit_head': {'seq': 999999, 'hash': 'f' * 64},
         },
       });
       final mate = AuditPin(log: 'crewmate:c9', seq: 4, hash: h, seen: now);
@@ -590,53 +628,99 @@ void main() {
         hash: _sha(big.chain.first),
         seen: now,
       );
-      final reply1 = big.page(crewPin);
-      (reply1['heads'] as List).add({'log': mate.log, 'seq': 4, 'hash': h});
-      (reply1['pins'] as List).add({
+      final reply = big.page(crewPin);
+      (reply['heads'] as List).add({'log': mate.log, 'seq': 4, 'hash': h});
+      (reply['pins'] as List).add({
         'log': mate.log,
         'seq': 4,
         'status': 'ok',
         'proof': null,
       });
-      final first = await judgePins(reply1, [
+      final first = await judgePins(reply, [
         crewPin,
         mate,
       ], (next) async => big.page(next));
-      expect(
-        [for (final p in first['pins'] as List) p['status']],
-        ['more', 'ok'],
-      );
-      expect(first['deletions'] as List, hasLength(1));
-      final r1 = applyHead(first, [crewPin, mate], now + 1);
-      // Its log goes now; the crew pin is past the deletion line, and this read only sees what follows.
-      final reply2 = big.page(r1.pins.firstWhere((p) => p.log == 'crew'));
-      (reply2['pins'] as List).add({
+      expect(first['contradicted'], ['c9']);
+      expect(first['keep'] as List, isEmpty);
+      // Later its log goes: with nothing kept, that is a change.
+      final moved = applyHead(first, [crewPin, mate], now + 1).pins;
+      final gone = big.page(moved.firstWhere((p) => p.log == 'crew'));
+      (gone['pins'] as List).add({
         'log': mate.log,
         'seq': 4,
         'status': 'no_log',
       });
-      final second = await judgePins(
-        reply2,
-        r1.pins,
+      final later = await judgePins(
+        gone,
+        moved,
         (next) async => big.page(next),
-        [for (final d in first['deletions'] as List) '$d'],
+        [for (final k in first['keep'] as List) '$k'],
       );
       expect(
-        [for (final p in second['pins'] as List) p['status']],
-        ['ok', 'no_log'],
+        (later['pins'] as List).firstWhere(
+          (p) => p['log'] == mate.log,
+        )['status'],
+        'changed',
       );
-      final r2 = applyHead(second, r1.pins, now + 2);
-      expect(r2.notices.single.unproven, isFalse);
-      expect(r2.changes, isEmpty);
-      // Without what the earlier read kept, it would be a change.
-      final lost = await judgePins(
-        reply2,
-        r1.pins,
-        (next) async => big.page(next),
-      );
-      expect((lost['pins'] as List).last['status'], 'changed');
     },
   );
+
+  // R6-1: a kept line is dropped when its id's log shows a head again, so it cannot match a reused id.
+  test('a kept deletion line is dropped when its id is seen again and cannot match the reused id', () async {
+    final stale = jsonEncode({
+      'kind': 'crewmate_deleted',
+      'id': 'ghost',
+      'seq': 2,
+      'audit_head': {'seq': 1, 'hash': 'a' * 64},
+    });
+    final big = _longChain(10);
+    final crewPin = AuditPin(
+      log: 'crew',
+      seq: 1,
+      hash: _sha(big.chain.first),
+      seen: now,
+    );
+    final reply = big.page(crewPin);
+    (reply['heads'] as List).add({
+      'log': 'crewmate:ghost',
+      'seq': 3,
+      'hash': 'b' * 64,
+    });
+    final seen = await judgePins(
+      reply,
+      [crewPin],
+      (next) async => big.page(next),
+      [stale],
+    );
+    expect(seen['keep'] as List, isEmpty);
+    final ghost = AuditPin(
+      log: 'crewmate:ghost',
+      seq: 3,
+      hash: 'b' * 64,
+      seen: now,
+    );
+    final gone = big.page(crewPin);
+    (gone['pins'] as List).add({
+      'log': ghost.log,
+      'seq': 3,
+      'status': 'no_log',
+    });
+    final later = await judgePins(
+      gone,
+      [crewPin, ghost],
+      (next) async => big.page(next),
+      [for (final k in seen['keep'] as List) '$k'],
+    );
+    expect((later['pins'] as List).last['status'], 'changed');
+    // A line not contradicted is kept.
+    final kept = await judgePins(
+      big.page(crewPin),
+      [crewPin],
+      (next) async => big.page(next),
+      [stale],
+    );
+    expect(kept['keep'], [stale]);
+  });
 
   // R5-1: a writer that outpaces the reads leaves the log in `more` with a gap that does not shrink: a banner says so.
   test(

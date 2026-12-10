@@ -213,11 +213,7 @@ final auditChainProvider = FutureProvider.autoDispose
       );
       // What the crew log proved about deleted crewmates is kept for the read that finds their logs gone; and which
       // logs stay short of their head, for how long (the banner: nothing to accept, it clears when they catch up).
-      final kept = [
-        ...deletions,
-        for (final d in judged['deletions'] as List)
-          if (!deletions.contains(d)) '$d',
-      ];
+      final kept = [for (final d in judged['keep'] as List) '$d'];
       await prefs?.setString(
         deletionsKey,
         jsonEncode(
@@ -253,14 +249,31 @@ final auditChainProvider = FutureProvider.autoDispose
       final r = applyHead(judged, held, now, goneBefore);
       await prefs?.setString(key, encodePins(r.pins));
       await prefs?.setString(goneKey, jsonEncode(r.gone));
-      if (r.notices.isNotEmpty) {
+      // A deletion the crew log claims for a crewmate whose log is still there: loud.
+      final lies = [
+        for (final id in judged['contradicted'] as List)
+          ChainNotice(
+            log: 'crewmate:$id',
+            unproven: true,
+            contradicted: true,
+            at: now,
+          ),
+      ];
+      final newNotices = [...r.notices, ...lies];
+      if (newNotices.isNotEmpty) {
         final noticesKey = _noticesKey(scope.device);
         final before = decodeNotices(await prefs?.getString(noticesKey), now);
+        final all = <ChainNotice>[];
+        for (final n in [...newNotices, ...before]) {
+          if (!all.any(
+            (x) => x.log == n.log && x.contradicted == n.contradicted,
+          )) {
+            all.add(n);
+          }
+        }
         await prefs?.setString(
           noticesKey,
-          jsonEncode([
-            for (final n in [...r.notices, ...before].take(20)) n.toJson(),
-          ]),
+          jsonEncode([for (final n in all.take(20)) n.toJson()]),
         );
       }
       // The signing key is pinned too: another key is a change of its own.

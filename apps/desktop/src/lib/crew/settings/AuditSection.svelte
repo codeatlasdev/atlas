@@ -123,9 +123,11 @@
 		<div class="chain" class:chain-bad={n.unproven} role={n.unproven ? "alert" : "status"}>
 			{#if n.unproven}<ShieldAlert size={14} />{:else}<ShieldCheck size={14} />{/if}
 			<span>
-				{n.unproven
-					? m.crew_settings_audit_chain_notice_deleted_unproven({ id: n.log.replace("crewmate:", "") })
-					: m.crew_settings_audit_chain_notice_deleted({ id: n.log.replace("crewmate:", "") })}
+				{n.contradicted
+					? m.crew_settings_audit_chain_notice_deleted_alive({ id: n.log.replace("crewmate:", "") })
+					: n.unproven
+						? m.crew_settings_audit_chain_notice_deleted_unproven({ id: n.log.replace("crewmate:", "") })
+						: m.crew_settings_audit_chain_notice_deleted({ id: n.log.replace("crewmate:", "") })}
 			</span>
 		</div>
 	{/each}

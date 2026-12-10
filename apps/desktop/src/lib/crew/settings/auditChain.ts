@@ -65,6 +65,8 @@ export interface ChainChange {
 export interface ChainNotice {
 	log: string;
 	unproven: boolean;
+	/** The crew log says the crewmate was deleted, but its log is still there: someone wrote that line. */
+	contradicted?: boolean;
 	/** Unix seconds. */
 	at: number;
 }
@@ -328,16 +330,28 @@ export function updateBehind(
 	before: BehindRec[],
 	judged: { log: string; status: string; gap?: number }[],
 	now: number,
-): { recs: BehindRec[]; shown: BehindLog[] } {
+): { recs: BehindRec[]; shown: BehindLog[]; fresh: BehindLog[] } {
 	const recs: BehindRec[] = [];
 	const shown: BehindLog[] = [];
+	const fresh: BehindLog[] = [];
 	for (const p of judged.filter((p) => p.status === "more" && p.gap !== undefined)) {
 		const prior = before.find((b) => b.log === p.log);
-		const rec = { log: p.log, since: prior?.since ?? now, syncs: (prior?.syncs ?? 0) + 1, gap: p.gap ?? 0 };
-		if (isBehind(rec.syncs, rec.since, now, rec.gap, prior?.gap)) shown.push({ log: rec.log, gap: rec.gap });
+		const rec: BehindRec = {
+			log: p.log,
+			since: prior?.since ?? now,
+			syncs: (prior?.syncs ?? 0) + 1,
+			gap: p.gap ?? 0,
+			alerted: prior?.alerted,
+		};
+		if (isBehind(rec.syncs, rec.since, now, rec.gap, prior?.gap)) {
+			shown.push({ log: rec.log, gap: rec.gap });
+			// Told once, when it first becomes behind: a chip alone never reaches anyone who is not looking.
+			if (!rec.alerted) fresh.push({ log: rec.log, gap: rec.gap });
+			rec.alerted = true;
+		}
 		recs.push(rec);
 	}
-	return { recs, shown };
+	return { recs, shown, fresh };
 }
 
 /** Mirrors `atlas_core::audit_chain::is_behind`. */
@@ -420,7 +434,23 @@ export async function judgePins(
 	const crew = decided.find((x) => x.log === "crew");
 	const provenTo = crew?.status === "ok" ? heads.crew : crew?.status === "more" ? crew.next?.seq : undefined;
 	const provenNow = provenTo === undefined ? [] : provenDeletions(read.crew ?? [], provenTo);
-	const lines = [...deletions, ...provenNow];
+	// A deletion line for a crewmate whose log is still there is false (or its id was reused): it is not kept, not used,
+	// and it is said.
+	const alive = new Set(head.heads.map((h) => h.log));
+	const idOf = (l: string): string | null => {
+		try {
+			const v = JSON.parse(l) as { id?: unknown } | null;
+			return typeof v?.id === "string" ? v.id : null;
+		} catch {
+			return null;
+		}
+	};
+	const isAlive = (l: string) => {
+		const id = idOf(l);
+		return id !== null && alive.has(`crewmate:${id}`);
+	};
+	const contradicted = [...new Set(provenNow.filter(isAlive).map((l) => idOf(l) as string))];
+	const lines = [...deletions, ...provenNow].filter((l) => !isAlive(l));
 	for (const d of decided) {
 		if (d.status !== "no_log") continue;
 		const id = d.log.startsWith("crewmate:") ? d.log.slice("crewmate:".length) : null;
@@ -431,7 +461,16 @@ export async function judgePins(
 		// Not in the part proven so far, and the crew log has more: this decision waits for a later sync.
 		else d.status = crew?.status === "more" ? "more" : "changed";
 	}
-	return { heads: head.heads, pins: decided, deletions: provenNow };
+	// What stays kept: the lines that have not matched (a match tombstones the log: the line is spent) and whose
+	// crewmate's log has not been seen again.
+	const matched = new Set(
+		decided.filter((d) => d.status === "no_log").map((d) => d.log.slice("crewmate:".length)),
+	);
+	const keep = [...new Set(lines)].filter((l) => {
+		const id = idOf(l);
+		return id !== null && !matched.has(id);
+	});
+	return { heads: head.heads, pins: decided, keep, contradicted };
 }
 
 /** The signing key against the one first seen on this server: `first` (nothing stored yet), `same`, `changed`. */
@@ -446,6 +485,8 @@ export function keyState(
 
 /** Tombstoned logs this session already told the person about. */
 const alertedGone = new Set<string>();
+/** Crewmates whose false deletion line this session already told the person about. */
+const alertedLies = new Set<string>();
 
 const NOTICES = (host: string) => `crew:audit-notices:${host}`;
 /** How long a notice of a deletion stays on the Audit section (seconds). */
@@ -483,6 +524,8 @@ export interface BehindRec {
 	since: number;
 	syncs: number;
 	gap: number;
+	/** The person was notified when this log first became behind. */
+	alerted?: boolean;
 }
 
 /** Logs the last sync could not catch up on: a chip says so (nothing to accept; it clears when they catch up). */
@@ -726,30 +769,48 @@ export async function syncAuditChain(
 	const more = (pin: { log: string; seq: number; hash: string }) =>
 		call("crew_audit_head", { logs: [pin.log], pins: [pin] });
 	const now = Math.floor(Date.now() / 1000);
+	let behindNow: BehindLog[] = [];
 	const deletions = loadList(DELETIONS(key), (x): x is string => typeof x === "string");
 	const judged = (await judgePins(reply, known, more, deletions)) as {
 		pins: { log: string; status: string; gap?: number }[];
-		deletions: string[];
+		keep: string[];
+		contradicted: string[];
 	};
 	const { pins, changes, gone, notices } = applyHead(judged, loadPins(localStorage, key), now, loadGone(key));
+	// A deletion the crew log claims for a crewmate whose log is still there: loud, once.
+	const lies: ChainNotice[] = judged.contradicted.map((id) => ({
+		log: `crewmate:${id}`,
+		unproven: true,
+		contradicted: true,
+		at: now,
+	}));
+	notices.push(...lies);
 	savePins(localStorage, key, pins);
 	try {
 		localStorage.setItem(GONE(key), JSON.stringify(gone));
 		// What the crew log proved about deleted crewmates is kept for the sync that finds their logs gone.
-		const kept = [...deletions, ...judged.deletions.filter((l) => !deletions.includes(l))].slice(
-			-MAX_DELETIONS,
-		);
-		localStorage.setItem(DELETIONS(key), JSON.stringify(kept));
+		localStorage.setItem(DELETIONS(key), JSON.stringify(judged.keep.slice(-MAX_DELETIONS)));
 		// Logs in `more`: for how long, and whether the gap to the head shrinks (`isBehind`).
 		const before = loadList(
 			BEHIND(key),
 			(x): x is BehindRec => !!x && typeof (x as BehindRec).log === "string",
 		);
-		const { recs, shown } = updateBehind(before, judged.pins, now);
+		const { recs, shown, fresh } = updateBehind(before, judged.pins, now);
+		behindNow = fresh;
 		localStorage.setItem(BEHIND(key), JSON.stringify(recs));
 		localStorage.setItem(BEHIND_SHOWN(key), JSON.stringify(shown));
 		if (notices.length) {
-			localStorage.setItem(NOTICES(key), JSON.stringify([...notices, ...loadNotices(key, now)].slice(0, 20)));
+			localStorage.setItem(
+				NOTICES(key),
+				JSON.stringify(
+					[...notices, ...loadNotices(key, now)]
+						.filter(
+							(n, i, all) =>
+								all.findIndex((x) => x.log === n.log && !!x.contradicted === !!n.contradicted) === i,
+						)
+						.slice(0, 20),
+				),
+			);
 		}
 	} catch {
 		// An extra, like the pins.
@@ -762,6 +823,26 @@ export async function syncAuditChain(
 		const alerted = localStorage.getItem(KEY_ALERTED(key)) === keyId;
 		changes.push({ log: "key", seq: 0, hash: "", status: "key_changed", keyId, since: now, fresh: !alerted });
 		localStorage.setItem(KEY_ALERTED(key), keyId);
+	}
+	for (const b of behindNow) {
+		const body = m.crew_settings_audit_chain_behind({ log: b.log, gap: b.gap });
+		toast.error(body);
+		void invoke("agent_notify", {
+			title: m.crew_settings_audit_chain_changed_title(),
+			body,
+			sound: false,
+		}).catch(() => {});
+	}
+	for (const n of lies.filter((n) => !alertedLies.has(n.log))) {
+		alertedLies.add(n.log);
+		const id = n.log.slice("crewmate:".length);
+		const body = m.crew_settings_audit_chain_notice_deleted_alive({ id });
+		toast.error(body);
+		void invoke("agent_notify", {
+			title: m.crew_settings_audit_chain_changed_title(),
+			body,
+			sound: false,
+		}).catch(() => {});
 	}
 	for (const c of changes.filter((c) => c.fresh)) {
 		const text = changeText(c, appLocale());

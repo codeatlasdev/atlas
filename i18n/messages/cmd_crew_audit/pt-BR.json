@@ -11,6 +11,7 @@
 	"cmd_crew_audit_broken": "QUEBRADO",
 	"cmd_crew_audit_cannot_sign": "o ssh-keygen não conseguiu assinar com {key}",
 	"cmd_crew_audit_counter_valid": "Contra-assinatura válida, feita pela chave {key}.",
+	"cmd_crew_audit_deleted_alive": "O log do crew diz que o crewmate {id} foi apagado, mas o log dele ainda está lá. Alguém escreveu essa linha: veja o log do crew.",
 	"cmd_crew_audit_empty": "vazio",
 	"cmd_crew_audit_exported": "Auditoria de {target} exportada para {path}",
 	"cmd_crew_audit_exposed": "Alguns crewmates rodam como o usuário do crew e podem ler a chave de auditoria: a assinatura protege contra todos, menos eles.",

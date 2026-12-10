@@ -341,7 +341,11 @@ class _ChainBannerState extends ConsumerState<_ChainBanner> {
             Padding(
               padding: const EdgeInsets.only(bottom: Space.sm),
               child: Text(
-                n.unproven
+                n.contradicted
+                    ? context.l10n.mobile_crew_audit_chain_notice_deleted_alive(
+                        n.log.replaceFirst('crewmate:', ''),
+                      )
+                    : n.unproven
                     ? context.l10n
                           .mobile_crew_audit_chain_notice_deleted_unproven(
                             n.log.replaceFirst('crewmate:', ''),

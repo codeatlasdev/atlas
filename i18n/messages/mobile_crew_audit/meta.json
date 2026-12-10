@@ -24,6 +24,7 @@
 	"mobile_crew_audit_chain_empty": "Audit screen: a log with no lines",
 	"mobile_crew_audit_chain_exposed": "Audit screen: key custody warning",
 	"mobile_crew_audit_chain_notice_deleted": "Audit screen: a pin dropped because the crew log says the crewmate was deleted",
+	"mobile_crew_audit_chain_notice_deleted_alive": "Audit screen: a crewmate_deleted line for a crewmate whose log still exists",
 	"mobile_crew_audit_chain_notice_deleted_unproven": "Audit screen: the deletion names a later line of the log than the pinned one",
 	"mobile_crew_audit_chain_ok": "Audit screen: the hash chain verifies from the oldest line kept",
 	"mobile_crew_audit_chain_ok_from_start": "Audit screen: the hash chain verifies and reaches the first line",

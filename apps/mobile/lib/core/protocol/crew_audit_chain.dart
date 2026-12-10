@@ -128,13 +128,22 @@ class ChainNotice {
     required this.log,
     required this.unproven,
     required this.at,
+    this.contradicted = false,
   });
 
   final String log;
   final bool unproven;
   final int at;
 
-  Map<String, dynamic> toJson() => {'log': log, 'unproven': unproven, 'at': at};
+  /// The crew log says the crewmate was deleted, but its log is still there: someone wrote that line.
+  final bool contradicted;
+
+  Map<String, dynamic> toJson() => {
+    'log': log,
+    'unproven': unproven,
+    'at': at,
+    if (contradicted) 'contradicted': true,
+  };
 
   static ChainNotice? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -562,7 +571,34 @@ Future<Map<String, dynamic>> judgePins(
   final provenNow = provenTo == null
       ? <String>[]
       : provenDeletions(read['crew'] ?? const [], provenTo);
-  final known = [...deletions, ...provenNow];
+  // A deletion line for a crewmate whose log is still there is false (or its id was reused): it is not kept, not used,
+  // and it is said.
+  final alive = <String>{
+    for (final h in (heads is List ? heads : const []).whereType<Map>())
+      if (h['log'] is String) h['log'] as String,
+  };
+  String? idOf(String l) {
+    try {
+      final v = jsonDecode(l);
+      return v is Map && v['id'] is String ? v['id'] as String : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  bool isAlive(String l) {
+    final id = idOf(l);
+    return id != null && alive.contains('crewmate:$id');
+  }
+
+  final contradicted = {
+    for (final l in provenNow)
+      if (isAlive(l)) idOf(l)!,
+  }.toList();
+  final known = [
+    for (final l in [...deletions, ...provenNow])
+      if (!isAlive(l)) l,
+  ];
   for (final d in decided) {
     if (d['status'] != 'no_log') continue;
     final log = d['log'] as String;
@@ -580,7 +616,24 @@ Future<Map<String, dynamic>> judgePins(
       d['status'] = crew?['status'] == 'more' ? 'more' : 'changed';
     }
   }
-  return {'heads': heads, 'pins': decided, 'deletions': provenNow};
+  // What stays kept: the lines that have not matched (a match tombstones the log: the line is spent) and whose
+  // crewmate's log has not been seen again.
+  final matched = {
+    for (final d in decided)
+      if (d['status'] == 'no_log')
+        (d['log'] as String).substring('crewmate:'.length),
+  };
+  final keep = <String>[];
+  for (final l in known) {
+    final id = idOf(l);
+    if (id != null && !matched.contains(id) && !keep.contains(l)) keep.add(l);
+  }
+  return {
+    'heads': heads,
+    'pins': decided,
+    'keep': keep,
+    'contradicted': contradicted,
+  };
 }
 
 /// The signing key against the one first seen on this server: `none`, `first`, `same` or `changed`.

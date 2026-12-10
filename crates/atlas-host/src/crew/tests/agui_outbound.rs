@@ -868,8 +868,7 @@ async fn connections_that_drip_do_not_lock_out_an_authenticated_request() {
         s.write_all(b"P").await.unwrap();
         drips.push(s);
     }
-    // Past the age under which an unauthenticated connection is not let go for a newcomer.
-    tokio::time::sleep(Duration::from_millis(700)).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
     let r = post(
         &rig.addr,
         &rig.path(),
@@ -1323,50 +1322,6 @@ async fn one_token_cannot_hold_every_place() {
     .await;
     assert_eq!(r.status, 200, "another token was kept out: {}", r.body);
     drop(held);
-    rig.finish().await;
-}
-
-// A connection that is being read is not let go for a newcomer: only one that has had time to say who it is (and has not)
-// is. A burst of newcomers cannot push out a slow client mid-head.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_young_unauthenticated_connection_is_not_let_go_for_a_newcomer() {
-    let rig = Rig::new().await;
-    let (_, act) = rig.token(&["act"], &[&rig.id], true).await;
-    let mut young = vec![];
-    for _ in 0..16 {
-        let mut s = TcpStream::connect(&rig.addr).await.unwrap();
-        s.write_all(b"P").await.unwrap();
-        young.push(s);
-    }
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    // All sixteen are younger than the age that makes one fair game: the newcomer is the one turned away.
-    let mut s = TcpStream::connect(&rig.addr).await.unwrap();
-    let body = rig.input("hello").to_string();
-    let req = format!(
-        "POST {} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {act}\r\nContent-Length: {}\r\n\r\n{body}",
-        rig.path(),
-        body.len()
-    );
-    s.write_all(req.as_bytes()).await.unwrap();
-    let mut b = [0u8; 16];
-    let n = tokio::time::timeout(Duration::from_secs(1), s.read(&mut b))
-        .await
-        .expect("the newcomer was neither served nor closed")
-        .unwrap_or(0);
-    assert_eq!(n, 0, "a connection being read was let go for a newcomer");
-    // Once they are old enough, a newcomer gets in.
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    let r = post(
-        &rig.addr,
-        &rig.path(),
-        Some(&act),
-        &rig.input("hello"),
-        &[],
-        Some(2),
-    )
-    .await;
-    assert_eq!(r.status, 200, "{}", r.body);
-    drop(young);
     rig.finish().await;
 }
 

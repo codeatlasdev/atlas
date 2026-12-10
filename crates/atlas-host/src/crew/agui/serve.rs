@@ -68,8 +68,8 @@ const MAX_STREAMS_TOTAL: usize = 48;
 const MAX_UNAUTHENTICATED: usize = 16;
 /// How long a connection may take to send its head before it has said who it is.
 const HEAD_DEADLINE: Duration = Duration::from_secs(3);
-/// How long an unauthenticated connection is safe from being let go for a newcomer.
-const EVICT_AFTER: Duration = Duration::from_millis(500);
+/// Places a single source address may hold among the connections that have not said who they are.
+const MAX_UNAUTHENTICATED_PER_IP: usize = 4;
 /// Refusals are written to the audit at most this often; the others are counted into the next line.
 const REFUSAL_AUDIT_EVERY: Duration = if cfg!(test) {
     Duration::from_secs(3)
@@ -167,7 +167,8 @@ pub(crate) struct Agui {
     /// When a refusal was last written to the audit, and how many came since.
     refusals: Mutex<(Option<Instant>, u64)>,
     /// The connections that have not authenticated, oldest first: each can be told to go.
-    unauthenticated: Mutex<std::collections::VecDeque<(u64, Instant, Arc<tokio::sync::Notify>)>>,
+    unauthenticated:
+        Mutex<std::collections::VecDeque<(u64, std::net::IpAddr, Arc<tokio::sync::Notify>)>>,
     next_connection: std::sync::atomic::AtomicU64,
     /// The cap of authenticated connections.
     streams: Arc<tokio::sync::Semaphore>,
@@ -298,33 +299,36 @@ impl Agui {
         });
     }
 
-    /// A connection that has not said who it is takes a place among the unauthenticated; when they are over the cap
-    /// the oldest is told to go. `left()` when it authenticates or ends.
-    fn arrive(self: &Arc<Self>) -> Option<Arrival> {
+    /// A connection that has not said who it is takes a place among the unauthenticated, and is always let in: a source
+    /// that already holds its share (4) lets its own oldest go, and over the total (16) the oldest of all does. So one
+    /// source, at any pace, cannot keep another out. Behind a reverse proxy every connection has the proxy's address:
+    /// the proxy's own limits are what protects the endpoint there. `left()` when it authenticates or ends.
+    fn arrive(self: &Arc<Self>, ip: std::net::IpAddr) -> Arrival {
         let id = self
             .next_connection
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let evicted = Arc::new(tokio::sync::Notify::new());
         let mut q = self.unauthenticated.lock();
-        if q.len() >= MAX_UNAUTHENTICATED {
-            // Only a connection that has had time to say who it is can be let go: a burst of newcomers cannot push
-            // out one that is being read, and one that only holds a place is not kept for ever.
-            if q.front()
-                .is_some_and(|(_, at, _)| at.elapsed() >= EVICT_AFTER)
-                && let Some((_, _, oldest)) = q.pop_front()
-            {
-                oldest.notify_one();
+        let release =
+            if q.iter().filter(|(_, from, _)| *from == ip).count() >= MAX_UNAUTHENTICATED_PER_IP {
+                q.iter().position(|(_, from, _)| *from == ip)
+            } else if q.len() >= MAX_UNAUTHENTICATED {
+                Some(0)
             } else {
-                return None;
-            }
+                None
+            };
+        if let Some(at) = release
+            && let Some((_, _, oldest)) = q.remove(at)
+        {
+            oldest.notify_one();
         }
-        q.push_back((id, Instant::now(), evicted.clone()));
-        Some(Arrival {
+        q.push_back((id, ip, evicted.clone()));
+        Arrival {
             agui: self.clone(),
             id,
             evicted,
             here: true,
-        })
+        }
     }
 
     /// A refusal for the audit: the first in each window is written; the others are counted and written as one line
@@ -554,10 +558,12 @@ async fn connection(
 ) -> std::io::Result<()> {
     let started = Instant::now();
     let deadline = started + REQUEST_DEADLINE;
-    // Over the cap with none old enough to let go: closed unserved.
-    let Some(mut arrival) = agui.arrive() else {
-        return Ok(());
-    };
+    let peer = sock
+        .peer_addr()
+        .map_or(std::net::IpAddr::from([0, 0, 0, 0]), |a| {
+            a.ip().to_canonical()
+        });
+    let mut arrival = agui.arrive(peer);
     let head = tokio::select! {
         h = read_head(&mut sock, started + HEAD_DEADLINE) => h,
         // Let go for a newer connection: nothing is said to it.
@@ -1416,4 +1422,51 @@ async fn put(sock: &mut TcpStream, bytes: &[u8], deadline: Duration) -> bool {
         tokio::time::timeout(deadline, sock.write_all(bytes)).await,
         Ok(Ok(()))
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ip(s: &str) -> std::net::IpAddr {
+        s.parse().unwrap()
+    }
+
+    // Callers with no token cannot keep a real client out by churning connections: one source holds at most a few of
+    // the places for connections that have not said who they are, whatever the pace, so another source always gets in.
+    #[tokio::test]
+    async fn one_source_cannot_keep_another_out_of_the_unauthenticated_places() {
+        let dir = tempfile::tempdir().unwrap();
+        let agui = Arc::new(Agui::new(dir.path()));
+        let mut mine = vec![];
+        for _ in 0..500 {
+            // As fast as it can open them, with no pause for any age.
+            mine.push(agui.arrive(ip("203.0.113.9")));
+        }
+        let held = agui.unauthenticated.lock().len();
+        assert!(held <= 4, "one source holds {held} places");
+        // Another source arrives in the middle of the flood, and is served (not turned away).
+        let other = agui.arrive(ip("198.51.100.7"));
+        assert!(
+            agui.unauthenticated
+                .lock()
+                .iter()
+                .any(|(id, _, _)| *id == other.id),
+            "another source was turned away"
+        );
+        // A flood from many sources still never exceeds the total.
+        let mut many = vec![];
+        for i in 0..200u32 {
+            many.push(agui.arrive(std::net::IpAddr::from([10, 0, (i >> 8) as u8, i as u8])));
+        }
+        assert!(agui.unauthenticated.lock().len() <= MAX_UNAUTHENTICATED);
+        // And a newcomer is always let in, the oldest of its own source or of all making room.
+        let last = agui.arrive(ip("192.0.2.1"));
+        assert!(
+            agui.unauthenticated
+                .lock()
+                .iter()
+                .any(|(id, _, _)| *id == last.id)
+        );
+    }
 }

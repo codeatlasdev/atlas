@@ -25,14 +25,29 @@ pub(super) fn secrets_of(store: &CrewStore, crewmate_id: &str) -> Vec<(String, S
 /// Whether an env variable of the agent env files is a secret by its name: provider keys and tokens, not a model name
 /// or a base URL (which are configuration, and would damage every audit line they appear in).
 fn secret_name(name: &str) -> bool {
-    let n = name.to_ascii_uppercase();
-    // By word, so a PATH is not a PAT: KEY, TOKEN, SECRET, PASS(WORD), CRED(ENTIAL), AUTH in any spelling (APIKEY too).
-    n.split('_').any(|w| {
-        w == "PAT"
-            || ["KEY", "TOKEN", "SECRET", "PASS", "CRED", "AUTH"]
-                .iter()
-                .any(|k| w.contains(k))
-    })
+    // Whole words, so GIT_AUTHOR_NAME, BYPASS_X and KEYBOARD_X are configuration and OPENAI_APIKEY, GH_PAT and
+    // DB_PASSWORD are secrets. PATH is not a PAT.
+    const WORDS: &[&str] = &[
+        "KEY",
+        "APIKEY",
+        "ACCESSKEY",
+        "PRIVATEKEY",
+        "TOKEN",
+        "SECRET",
+        "PASS",
+        "PASSWORD",
+        "PASSWD",
+        "CRED",
+        "CREDS",
+        "CREDENTIAL",
+        "CREDENTIALS",
+        "AUTH",
+        "AUTHORIZATION",
+        "PAT",
+    ];
+    name.to_ascii_uppercase()
+        .split('_')
+        .any(|w| WORDS.contains(&w))
 }
 
 /// What the agent env files held when last read: their names, sizes and times, and the secrets they gave.

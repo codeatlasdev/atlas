@@ -802,11 +802,11 @@ fn a_provider_key_of_the_agent_env_files_is_scrubbed_too() {
     std::fs::create_dir_all(f.base.join("agent-env")).unwrap();
     std::fs::write(
         f.base.join("agent-env/omp.env"),
-        "# comment\nOPENROUTER_API_KEY=\"sk-or-1234567890abcdef\"\nSHORT=ab\nMODEL=claude-opus-latest\nBASE_URL=https://openrouter.ai/api/v1\nOPENAI_APIKEY=oa-9999999999999999\nGH_PAT=ghp_1111111111111111\nPATH=/usr/local/bin:/usr/bin\n",
+        "# comment\nOPENROUTER_API_KEY=\"sk-or-1234567890abcdef\"\nSHORT=ab\nMODEL=claude-opus-latest\nBASE_URL=https://openrouter.ai/api/v1\nOPENAI_APIKEY=oa-9999999999999999\nGH_PAT=ghp_1111111111111111\nPATH=/usr/local/bin:/usr/bin\nDB_PASSWORD=pw-777777777777\nGIT_AUTHOR_NAME=Ada-Lovelace-Long\nBYPASS_X=bypass-value-12\nKEYBOARD_X=keyboard-value-1\n",
     )
     .unwrap();
     let a = Audit::new(&f.base);
-    let said = "the key is sk-or-1234567890abcdef, and ab stays; model claude-opus-latest at https://openrouter.ai/api/v1; oa-9999999999999999 and ghp_1111111111111111 on /usr/local/bin:/usr/bin";
+    let said = "the key is sk-or-1234567890abcdef, and ab stays; model claude-opus-latest at https://openrouter.ai/api/v1; oa-9999999999999999 and ghp_1111111111111111 on /usr/local/bin:/usr/bin; pw-777777777777; Ada-Lovelace-Long, bypass-value-12, keyboard-value-1";
     for out in [a.scrubbed("c0", said), a.scrubbed_full("c0", said)] {
         assert!(!out.contains("sk-or-1234567890abcdef"), "{out}");
         assert!(
@@ -816,6 +816,14 @@ fn a_provider_key_of_the_agent_env_files_is_scrubbed_too() {
         // Names that say key, token, secret, pass, credential or auth in any spelling are secrets (OPENAI_APIKEY, a PAT).
         assert!(
             !out.contains("oa-9999999999999999") && !out.contains("ghp_1111111111111111"),
+            "{out}"
+        );
+        // Names are read as whole words: a DB_PASSWORD is a secret, a GIT_AUTHOR_NAME, a BYPASS_X and a KEYBOARD_X are not.
+        assert!(!out.contains("pw-777777777777"), "{out}");
+        assert!(
+            out.contains("Ada-Lovelace-Long")
+                && out.contains("bypass-value-12")
+                && out.contains("keyboard-value-1"),
             "{out}"
         );
         // Only what is named like a secret is one: a model name, a base URL and a PATH are configuration.

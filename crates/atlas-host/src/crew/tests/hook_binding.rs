@@ -629,3 +629,76 @@ async fn an_ended_tasks_pane_cannot_set_ui_and_a_running_ones_can() {
     assert!(store.task(&id, &task).unwrap().ui);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// N1 of the third review: a helper that never answers is a read timeout (`WouldBlock` too), not `Busy`. It is refused after one
+// try with its own reason, not retried eight times as if it were busy.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_helper_that_never_answers_is_refused_after_one_try_with_its_own_reason() {
+    use crate::crew::spawn::protocol::{CAP_PEER_TASK, Request, Response};
+    use crate::crew::spawn::wire;
+    let r = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let hostd = tmp.path().join("hostd");
+    let mut setup = r.setup();
+    setup.socket = tmp.path().join("hung-helper.sock");
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let listener = std::os::unix::net::UnixListener::bind(&setup.socket).unwrap();
+    let n = asked.clone();
+    std::thread::spawn(move || {
+        for conn in listener.incoming().flatten() {
+            let n = n.clone();
+            std::thread::spawn(move || {
+                while let Ok(Some(f)) = wire::recv::<Request>(&conn) {
+                    match f.msg {
+                        Request::Version => {
+                            let v = Response::Version {
+                                version: "1.5.0-alpha.29".into(),
+                                caps: vec![CAP_PEER_TASK.into()],
+                                warnings: vec![],
+                            };
+                            if wire::send(&conn, &v, &[]).is_err() {
+                                return;
+                            }
+                        }
+                        // Hung: read the request and never answer.
+                        Request::PeerTask { .. } => {
+                            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            std::thread::sleep(std::time::Duration::from_secs(60));
+                            return;
+                        }
+                        _ => return,
+                    }
+                }
+            });
+        }
+    });
+    let client = daemon_with(&hostd, Some(setup)).await;
+    let a = create(&client, "A").await;
+    let (port, ta) = hook_of(&hostd, &a).await;
+    let ev =
+        json!({"pane_key": format!("crew:{a}:t1"), "payload": {"event": "agent_end", "text": "x"}});
+    assert_eq!(post(&port, &ta, "/hook/claude", &ev).await, 403);
+    assert_eq!(
+        asked.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "a timeout is not retried"
+    );
+    let start = std::time::Instant::now();
+    loop {
+        let seen = reasons(&audit(&client, Some(&a), "hook_refused").await);
+        if !seen.is_empty() {
+            assert!(
+                seen.iter().all(|r| r.starts_with("helper_error"))
+                    && !seen.iter().any(|r| r == "helper_busy"),
+                "{seen:?}"
+            );
+            break;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "no refusal audited"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    client.call("shutdown", json!({})).await.ok();
+}

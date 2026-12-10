@@ -147,7 +147,7 @@ impl Binder {
                 Ok(Ok(f)) => break f,
                 // The helper runs as many lookups as it allows (every crewmate counts): a lookup takes milliseconds, so a
                 // call tries again a few times before it is refused.
-                Ok(Err(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                Ok(Err(e)) if crate::crew::spawn::client::is_busy(&e) => {
                     tries += 1;
                     if tries >= BUSY_TRIES {
                         return Verdict::Refuse("helper_busy".into());
@@ -155,8 +155,15 @@ impl Binder {
                     tokio::time::sleep(BUSY_PAUSE).await;
                 }
                 Ok(Err(e)) => {
-                    // The helper may have been replaced by an older one: ask what it can do again on the next call.
-                    *self.mode.lock() = Mode::Unknown;
+                    // An older helper (one that was replaced, or that does not know the request and closes the connection)
+                    // is found out by asking what it can do again on the next call. A timeout or another failure is not
+                    // that: it is refused, and does not make every call after it ask again.
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::InvalidData
+                    ) {
+                        *self.mode.lock() = Mode::Unknown;
+                    }
                     return Verdict::Refuse(format!("helper_error: {e}"));
                 }
                 Err(e) => return Verdict::Refuse(format!("helper_error: {e}")),

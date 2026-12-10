@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "aacfa1c1ece935714f8e6e48ae773c218b462449"
+source_sha: "4a84dbb1bcbf14f97a27aec70b9fe17a6c51e5af"
 translation: machine
 ---
 
@@ -1310,7 +1310,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `delegation_decided` | o dono respondeu a uma delegação retida, no destinatário | `task_id`, `from_crewmate`, `decision` (`allow`, `deny`), `by`, `actor` |
 | `refusal_overridden` | o dono do crew server aceitou o trabalho recusado | `task_id` |
 | `capture_sandbox` | o Chromium de uma captura iniciou sem o sandbox dele | `chromium_sandbox` (`false`), `reason`, `required` (a política do crew), `refused` (`true` quando a política exigia o sandbox e a captura foi recusada por isso) |
-| `hook_refused` | um pedido com o token próprio de um crewmate foi recusado porque o processo que o fez não é a tarefa viva que a chave de painel nomeia ([#951](https://github.com/codeatlasdev/atlas/issues/951)) | `code` (`crew.hook_binding.refused`), `reason` (`other_task`, `no_live_task`, `no_connection`, `several_tasks`, `other_crewmate`, `malformed_claim` ou `helper_error: …`), `route`, `claimed` (a tarefa que o painel nomeou) |
+| `hook_refused` | um pedido com o token próprio de um crewmate foi recusado porque o processo que o fez não é a tarefa viva que a chave de painel nomeia ([#951](https://github.com/codeatlasdev/atlas/issues/951)) | `code` (`crew.hook_binding.refused`), `reason` (`other_task`, `no_live_task`, `no_connection`, `several_tasks`, `other_crewmate`, `malformed_claim`, `unparsable_body` (o corpo não é um único objeto JSON), `busy` (os lugares de consulta deste crewmate ficaram cheios), `helper_busy` (o helper ficou no seu limite) ou `helper_error: …`), `route`, `claimed` (a tarefa que o painel nomeou) |
 | `egress_applied` | as [regras de egress](#egress-por-crewmate) de um crewmate foram gravadas e o conjunto difere do anterior (mudança de política, início de tarefa, renovação) | `ssh`, `hosts` (`{nome: [endereços]}`), `ports`, `unresolved` (nomes que não resolveram desta vez), `why` (`policy`, `task`, `refresh`) |
 | `leftover_saved` | uma tarefa começou e achou mudanças ou commits que a anterior deixou na árvore: foram commitados num branch | `task_id` (a nova tarefa), `branch` (`crew/<id do crewmate>/leftover-<id da tarefa>`), `left_by` (a tarefa que os deixou) |
 | `leftover_pruned` | uma tarefa começou e um branch de sobras não era mais mantido (30 dias e a tarefa terminada, ou além dos 50 mais recentes do crewmate): foi apagado | `task_id` (a tarefa que o deixou), `branch` |

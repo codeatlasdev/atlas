@@ -222,10 +222,7 @@ impl Client {
                 holders,
                 tasks,
             }),
-            Response::Busy => Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "the spawn helper is running as many hook lookups as it allows",
-            )),
+            Response::Busy => Err(io::Error::other(HelperBusy)),
             other => Err(unexpected(other)),
         }
     }
@@ -310,6 +307,24 @@ const GIVE_UP: Duration = Duration::from_secs(30);
 /// The helper answers `Error{ "unknown session N" }` for a session it does not have (after a restart).
 pub fn is_unknown_session(e: &io::Error) -> bool {
     e.to_string().starts_with("unknown session")
+}
+
+/// The helper's typed answer that it runs as many hook lookups as it allows. Its own error type, matched by [`is_busy`]: an
+/// error kind would not do, because a read that times out (a helper that hangs) is `WouldBlock` too.
+#[derive(Debug)]
+pub struct HelperBusy;
+
+impl std::fmt::Display for HelperBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the spawn helper is running as many hook lookups as it allows")
+    }
+}
+
+impl std::error::Error for HelperBusy {}
+
+/// Whether `e` is the helper's `Busy` answer, and nothing else.
+pub fn is_busy(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<HelperBusy>())
 }
 
 fn unexpected(r: Response) -> io::Error {

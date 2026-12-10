@@ -1259,6 +1259,16 @@ async fn a_sibling_task_cannot_speak_for_a_running_turn() {
         format!("crew:{}:{a}\n", rig.crewmate),
     )
     .unwrap();
+    // A's engine has started (and took the session it starts from) before B ends and saves a session of its own: the
+    // crewmate's tasks share `session.json`, so a turn that started after B's save would resume B's session.
+    let start = std::time::Instant::now();
+    while !rig.runs().iter().any(|r| r[0] == "a") {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "A never started"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let b = rig.send("INJECT").await;
     wait_task_state(
         &rig.client,

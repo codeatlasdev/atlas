@@ -280,7 +280,7 @@ async fn the_endpoint_is_off_by_default_and_every_request_needs_a_live_token_tha
     assert_eq!(r.status, 401);
     // Refusals are on the audit with the reason and never the token: the first of a window as it is, the others
     // counted into one line when the window ends (a flood does not rotate the real entries out).
-    tokio::time::sleep(Duration::from_millis(2500)).await;
+    tokio::time::sleep(Duration::from_millis(3500)).await;
     let audit = rig
         .client
         .call(
@@ -872,7 +872,7 @@ async fn a_flood_of_refusals_is_counted_not_written_each() {
         assert_eq!(r.status, 401);
     }
     // The count of the window is written when it ends.
-    tokio::time::sleep(Duration::from_millis(2500)).await;
+    tokio::time::sleep(Duration::from_millis(3500)).await;
     let audit = rig
         .client
         .call(
@@ -974,5 +974,120 @@ async fn the_parent_run_of_an_unreachable_crewmate_is_not_named() {
     let r = post(&rig.addr, &rig.path(), Some(&read), &watch, &[], None).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(!r.body.contains("secret-parent-task-id"), "{}", r.body);
+    rig.finish().await;
+}
+
+// A count of refusals not yet written is not lost with the listener or with hostd: turning the endpoint off writes it,
+// and so does hostd's own shutdown.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_pending_refusal_count_is_written_when_the_listener_stops_and_when_hostd_does() {
+    let flood = |rig: &Rig| {
+        let (addr, path, body) = (rig.addr.clone(), rig.path(), rig.input("x"));
+        async move {
+            for _ in 0..20 {
+                let r = post(&addr, &path, Some("atlas_agui_nope"), &body, &[], None).await;
+                assert_eq!(r.status, 401);
+            }
+        }
+    };
+    let counted = |hub: &std::sync::Arc<crate::server::Hub>| -> u64 {
+        hub.crew
+            .audit
+            .read(
+                None,
+                &crate::crew::audit::Query {
+                    since: None,
+                    limit: 100,
+                    kind: Some("agui_request_refused".into()),
+                },
+            )
+            .iter()
+            .map(|e| 1 + e["suppressed"].as_u64().unwrap_or(0))
+            .sum()
+    };
+    let rig = Rig::new().await;
+    flood(&rig).await;
+    // The window (3 s in tests) has not ended: only the first refusal is written so far.
+    assert!(counted(&rig.hub) < 20);
+    rig.client
+        .call("crew_agui_set", json!({"enabled": false}))
+        .await
+        .unwrap();
+    assert!(
+        counted(&rig.hub) >= 20,
+        "the count was lost when the listener stopped: {}",
+        counted(&rig.hub)
+    );
+    // And at hostd's shutdown.
+    rig.client
+        .call("crew_agui_set", json!({"enabled": true, "port": 0}))
+        .await
+        .unwrap();
+    let on = rig.client.call("crew_agui_get", json!({})).await.unwrap();
+    let addr = on["listener"]["addr"].as_str().unwrap().to_string();
+    let before = counted(&rig.hub);
+    for _ in 0..20 {
+        let r = post(
+            &addr,
+            &rig.path(),
+            Some("atlas_agui_nope"),
+            &rig.input("x"),
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(r.status, 401);
+    }
+    rig.client.call("shutdown", json!({})).await.ok();
+    let mut after = 0;
+    for _ in 0..100 {
+        after = counted(&rig.hub);
+        if after >= before + 20 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(
+        after >= before + 20,
+        "the count was lost at shutdown: {before} -> {after}"
+    );
+    crate::crew::engine::set_test_engine_bin(None);
+    drop(rig.tmp);
+}
+
+// What the client sent that hostd does not use is named in the audit, not silently dropped.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_start_sent_and_hostd_does_not_use_is_named_in_the_audit() {
+    let rig = Rig::new().await;
+    let (_, act) = rig.token(&["act"], &[&rig.id], true).await;
+    let mut body = rig.input("go");
+    body["messages"] = json!([
+        {"id": "u0", "role": "user", "content": "old"},
+        {"id": "u1", "role": "user", "content": "go"}
+    ]);
+    body["context"] = json!([{"description": "d", "value": "v"}]);
+    body["forwardedProps"] = json!({"custom": 1, "dev.atlas": {}});
+    let r = post(&rig.addr, &rig.path(), Some(&act), &body, &[], Some(1)).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let audit = rig
+        .client
+        .call(
+            "crewmate_audit",
+            json!({"id": rig.id, "kind": "agui_input_ignored", "limit": 5}),
+        )
+        .await
+        .unwrap();
+    let e = &audit["entries"][0];
+    let mut fields: Vec<_> = e["fields"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{audit}"))
+        .iter()
+        .filter_map(|f| f.as_str())
+        .collect();
+    fields.sort();
+    assert_eq!(
+        fields,
+        ["context", "forwardedProps", "history", "state", "tools"]
+    );
     rig.finish().await;
 }

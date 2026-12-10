@@ -50,7 +50,7 @@ const WRITE_DEADLINE: Duration = Duration::from_secs(30);
 const MAX_CONNECTIONS: usize = 64;
 /// Refusals are written to the audit at most this often; the others are counted into the next line.
 const REFUSAL_AUDIT_EVERY: Duration = if cfg!(test) {
-    Duration::from_secs(1)
+    Duration::from_secs(3)
 } else {
     Duration::from_secs(10)
 };
@@ -195,6 +195,7 @@ impl Agui {
     /// Stop the listener there is and start the one the config asks for. A bind that fails is the status's error,
     /// not a failure of whoever changed the config.
     fn apply(self: &Arc<Self>) {
+        self.flush();
         if let Some(stop) = self.stop.lock().take() {
             let _ = stop.send(());
         }
@@ -271,17 +272,10 @@ impl Agui {
         if !due {
             g.1 += 1;
             if g.1 == 1 {
-                let (me, hub) = (self.clone(), hub.clone());
+                let me = self.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(REFUSAL_AUDIT_EVERY).await;
-                    let n = std::mem::take(&mut me.refusals.lock().1);
-                    if n > 0 {
-                        hub.crew.audit.record(
-                            None,
-                            "agui_request_refused",
-                            json!({"reason": "flood", "suppressed": n}),
-                        );
-                    }
+                    me.flush();
                 });
             }
             return;
@@ -293,6 +287,22 @@ impl Agui {
             "agui_request_refused",
             json!({"reason": reason, "suppressed": 0}),
         );
+    }
+
+    /// Write the refusals counted and not yet written: when their window ends, when the listener stops and when hostd
+    /// does, so a count is never lost with the process.
+    pub(crate) fn flush(&self) {
+        let n = std::mem::take(&mut self.refusals.lock().1);
+        if n == 0 {
+            return;
+        }
+        if let Some(hub) = self.hub.get().and_then(std::sync::Weak::upgrade) {
+            hub.crew.audit.record(
+                None,
+                "agui_request_refused",
+                json!({"reason": "flood", "suppressed": n}),
+            );
+        }
     }
 }
 

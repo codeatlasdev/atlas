@@ -899,11 +899,13 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
                 // explicitly: open client connections and blocked reader threads must not
                 // keep a retired daemon alive, and nothing here may signal the children.
                 drop(listener);
+                hub.crew.agui.flush();
                 hub.stop_lsp().await;
                 std::process::exit(0);
             }
         }
     }
+    hub.crew.agui.flush();
     hub.kill_all().await;
     let _ = ipc::remove_stale(&sock);
     drop(listener);

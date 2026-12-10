@@ -750,7 +750,7 @@ mod tests {
         assert!(err.starts_with("locate: HTTP error: "), "{err}");
     }
 
-    /// What `atlas:approve` tells Claude Code for hostd's reply to the prompt.
+    /// What `mcp__atlas__approve` tells Claude Code for hostd's reply to the prompt.
     async fn approve_behavior(reply: &'static str) -> Value {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let env = answering("200 OK", reply).await;
@@ -765,7 +765,7 @@ mod tests {
     }
 
     // #524 review of the same class: an approval nobody answered (no one could, or the 30 minutes ran out) came
-    // back from hostd as `{"decision":null}` and `atlas:approve` ALLOWED the tool, so a headless Claude crewmate
+    // back from hostd as `{"decision":null}` and `mcp__atlas__approve` ALLOWED the tool, so a headless Claude crewmate
     // with `approval: ask` ran every command nobody was there to approve. Only an explicit allow allows.
     #[tokio::test]
     async fn only_an_explicit_allow_lets_a_headless_claude_tool_run() {

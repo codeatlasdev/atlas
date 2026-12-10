@@ -2,7 +2,7 @@
 //!
 //! The agent is always launched in ask mode, explicitly, and never with its bypass flags (`engine::claude`,
 //! `engine::omp`, `triggers::yolo_for`), so each call that needs a decision reaches hostd: claude through its
-//! permission-prompt tool (`atlas:approve`), omp through the approval extension, a terminal agent through its
+//! permission-prompt tool (`mcp__atlas__approve`), omp through the approval extension, a terminal agent through its
 //! hook. All of them end in [`decide`], in this order:
 //!
 //! 1. the **rails** no mode removes: protected paths (`.git` internals, agent config, shell rc files, `.env*`,

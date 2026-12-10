@@ -48,7 +48,7 @@ impl Hostd {
         v["id"].as_str().unwrap().to_string()
     }
 
-    /// What claude's `atlas:approve` tool says for this call of `task`.
+    /// What claude's `mcp__atlas__approve` tool says for this call of `task`.
     fn approve(&self, id: &str, task: &str, input: Value) -> tokio::task::JoinHandle<Value> {
         let (dir, id, pane) = (
             self.dir.clone(),

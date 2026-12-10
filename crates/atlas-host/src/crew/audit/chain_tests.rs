@@ -878,6 +878,45 @@ fn failed_writes_are_counted_and_the_next_good_write_says_so() {
     assert_eq!(a.verify(&p, false).status, Status::Ok);
 }
 
+// L4: an append that went on without the lock (another process held it too long) leaves a marker in the log.
+#[test]
+fn an_append_that_proceeded_without_the_lock_is_marked() {
+    let f = fx();
+    let a = Audit::new(&f.base);
+    write_n(&a, Some("c1"), 2);
+    let p = log_path(&f, "c1");
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(p.with_extension("lock"))
+        .unwrap();
+    assert!(atlas_core::sys::try_lock(&held).unwrap());
+    a.record(Some("c1"), "tool_call", json!({}));
+    drop(held);
+    a.record(Some("c1"), "tool_call", json!({}));
+    let kinds: Vec<String> = lines(&p)
+        .iter()
+        .map(|l| {
+            serde_json::from_str::<Value>(l).unwrap()["kind"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "tool_call",
+            "tool_call",
+            "tool_call",
+            "audit_lock_skipped",
+            "tool_call"
+        ]
+    );
+    assert_eq!(a.verify(&p, false).status, Status::Ok);
+}
+
 // A sequence number planted at the top of the range is an error, never a wrap.
 #[test]
 fn a_planted_max_seq_is_refused_not_wrapped() {

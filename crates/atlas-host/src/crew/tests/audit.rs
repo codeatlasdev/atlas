@@ -329,7 +329,13 @@ async fn configuration_changes_pause_and_the_crewmates_life_are_on_record() {
         .collect();
     assert_eq!(
         kinds,
-        ["crewmate_created", "paused", "resumed", "crewmate_deleted"],
+        [
+            "audit_key_created", // the signing key exists from the start of a crew host
+            "crewmate_created",
+            "paused",
+            "resumed",
+            "crewmate_deleted"
+        ],
         "{crew:#?}"
     );
     let deleted = &crew[0];

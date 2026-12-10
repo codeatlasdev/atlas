@@ -154,6 +154,9 @@ async fn audit_fixtures_are_real_payloads() {
             if e["task_id"].is_string() {
                 e["task_id"] = json!("task-fixture");
             }
+            if e["key_id"].is_string() {
+                e["key_id"] = json!("SHA256:fixture"); // a fresh random key per run
+            }
             e["ts"] = json!(0);
             e["seq"] = json!(0);
             e["prev_hash"] = json!("0".repeat(64)); // varies with the clock and the ids

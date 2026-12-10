@@ -37,6 +37,7 @@ void main() {
     test('the crew-wide audit parses its own kinds, newest first', () {
       final entries = parseAudit(_fixture('crew_audit.json'));
       expect(entries.map((e) => e.kind).toSet(), {
+        'audit_key_created',
         'resumed',
         'paused',
         'crewmate_created',

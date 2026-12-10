@@ -128,14 +128,22 @@ impl Audit {
     /// (`crew::delegation`, a chain trigger's `{{result}}`). Exact values only: a secret split, encoded or paraphrased
     /// passes, and so does anything that is not in the crewmate's `secrets.json`.
     pub(crate) fn scrubbed_full(&self, crewmate: &str, text: &str) -> String {
-        let secrets = redact::secrets_of(&self.store, crewmate);
+        let secrets = self.secrets_for(crewmate);
         redact::replace_secrets(text, &secrets, &redact::hook_token(&self.base))
+    }
+
+    /// The crewmate's secrets and the provider keys of the agent env files, longest first.
+    fn secrets_for(&self, crewmate: &str) -> Vec<(String, String)> {
+        let mut v = redact::secrets_of(&self.store, crewmate);
+        v.extend(redact::agent_env_secrets(&self.base));
+        v.sort_by_key(|(_, val)| std::cmp::Reverse(val.len()));
+        v
     }
 
     /// `text` as the audit would store it: the crewmate's secrets and the hook token replaced, capped.
     pub(crate) fn scrubbed(&self, crewmate: &str, text: &str) -> String {
         let mut v = Value::String(text.to_string());
-        let secrets = redact::secrets_of(&self.store, crewmate);
+        let secrets = self.secrets_for(crewmate);
         redact::scrub(&mut v, &secrets, &redact::hook_token(&self.base));
         match v {
             Value::String(s) => s,
@@ -227,9 +235,10 @@ impl Audit {
             entry.extend(f);
         }
         let mut entry = Value::Object(entry);
-        let secrets = crewmate
-            .map(|id| redact::secrets_of(&self.store, id))
-            .unwrap_or_default();
+        let secrets = match crewmate {
+            Some(id) => self.secrets_for(id),
+            None => redact::agent_env_secrets(&self.base),
+        };
         redact::scrub(&mut entry, &secrets, &redact::hook_token(&self.base));
 
         let log = self.log(&path);

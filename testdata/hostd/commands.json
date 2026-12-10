@@ -118,6 +118,7 @@
     },
     "crew_agui_set": {
       "optional": [
+        "allow_remote",
         "bind",
         "cors_origins",
         "enabled",

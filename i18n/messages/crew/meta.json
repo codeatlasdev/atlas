@@ -1,9 +1,11 @@
 {
 	"crew_agui_endpoint_address": "Label of the bind address field of the AG-UI endpoint",
 	"crew_agui_endpoint_apply": "Button that applies the address and port of the AG-UI endpoint",
+	"crew_agui_endpoint_cleartext": "Warning under the AG-UI endpoint address when it is not this computer",
 	"crew_agui_endpoint_description": "Description of the AG-UI endpoint group",
 	"crew_agui_endpoint_listening": "Status of the AG-UI endpoint when it runs; addr is host:port",
 	"crew_agui_endpoint_port": "Label of the port field of the AG-UI endpoint",
+	"crew_agui_endpoint_remote": "Label of the checkbox that lets the AG-UI endpoint listen on an address that is not this computer",
 	"crew_agui_endpoint_serve": "Label of the switch that turns the AG-UI endpoint on",
 	"crew_agui_endpoint_serve_hint": "Hint under the AG-UI endpoint switch",
 	"crew_agui_endpoint_stopped": "Status of the AG-UI endpoint when it is off",

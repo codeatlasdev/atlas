@@ -57,7 +57,7 @@ pub(crate) fn engine_get(hub: &Hub, id: &str) -> Result<Value, String> {
 fn config_from(
     before: Option<config::Config>,
     a: &EngineSet,
-    hook_port: u16,
+    own_ports: &[u16],
 ) -> Result<config::Config, String> {
     let mut c = before.unwrap_or_else(|| config::Config::new(a.url.clone()));
     c.url = a.url.clone();
@@ -86,7 +86,7 @@ fn config_from(
     if let Some(n) = a.idle_secs {
         c.idle_secs = n;
     }
-    c.validate(hook_port)?;
+    c.validate(own_ports)?;
     Ok(c)
 }
 
@@ -114,13 +114,13 @@ pub(crate) fn spec_check(hub: &Hub, spec: &Value) -> Result<EngineSet, String> {
         state_bytes: None,
         idle_secs: None,
     };
-    config_from(None, &a, *hub.agents.port.lock())?;
+    config_from(None, &a, &own_ports(hub))?;
     Ok(a)
 }
 
 /// Writes the settings `spec_check` accepted into the new crewmate's file and audits it, as `crew_agui_engine_set`.
 pub(crate) fn spec_apply(hub: &Hub, id: &str, a: EngineSet, origin: &str) -> Result<(), String> {
-    let c = config_from(None, &a, *hub.agents.port.lock())?;
+    let c = config_from(None, &a, &own_ports(hub))?;
     let dir = hub.crew.store.crewmate_dir(id);
     config::save_config(&dir, &c).map_err(|e| format!("{}: {e}", config::ENGINE_FILE))?;
     hub.crew.audit.record(
@@ -137,6 +137,17 @@ pub(crate) fn spec_apply(hub: &Hub, id: &str, a: EngineSet, origin: &str) -> Res
     Ok(())
 }
 
+/// hostd's own loopback ports an agent address must not be: its hook port, and the AG-UI listener's (the one it is
+/// bound to, or the one it is set to).
+fn own_ports(hub: &Hub) -> Vec<u16> {
+    let a = &hub.crew.agui;
+    let bound = a
+        .status()
+        .addr
+        .and_then(|x| x.rsplit(':').next().and_then(|p| p.parse().ok()));
+    vec![*hub.agents.port.lock(), bound.unwrap_or(a.config().port)]
+}
+
 /// `CrewAguiEngineSet`
 pub(crate) fn engine_set(hub: &Hub, a: EngineSet, origin: &str) -> Result<Value, String> {
     if origin.starts_with("crewmate:") {
@@ -145,7 +156,7 @@ pub(crate) fn engine_set(hub: &Hub, a: EngineSet, origin: &str) -> Result<Value,
     crewmate_with_agui(hub, &a.id)?;
     let dir = hub.crew.store.crewmate_dir(&a.id);
     let before = config::load_config(&dir).ok();
-    let c = config_from(before.clone(), &a, *hub.agents.port.lock())?;
+    let c = config_from(before.clone(), &a, &own_ports(hub))?;
     config::save_config(&dir, &c).map_err(|e| format!("{}: {e}", config::ENGINE_FILE))?;
     hub.crew.audit.record(
         Some(&a.id),
@@ -181,6 +192,7 @@ pub(crate) fn get(hub: &Hub) -> Value {
     json!({
         "listener": {
             "enabled": c.enabled, "bind": c.bind, "port": c.port, "cors_origins": c.cors_origins,
+            "allow_remote": c.allow_remote,
             "running": s.running, "addr": s.addr, "error": s.error,
         },
         "tokens": a.tokens.public(),
@@ -194,10 +206,14 @@ pub(crate) fn set(
     bind: Option<String>,
     port: Option<u16>,
     cors_origins: Option<Vec<String>>,
+    allow_remote: Option<bool>,
     origin: &str,
 ) -> Result<Value, String> {
     owner_only(origin)?;
     let mut c: ListenerConfig = hub.crew.agui.config();
+    if let Some(v) = allow_remote {
+        c.allow_remote = v;
+    }
     if let Some(v) = enabled {
         c.enabled = v;
     }
@@ -214,7 +230,7 @@ pub(crate) fn set(
     hub.crew.audit.record(
         None,
         "agui_listener_set",
-        json!({"enabled": c.enabled, "bind": c.bind, "port": c.port, "device": origin}),
+        json!({"enabled": c.enabled, "bind": c.bind, "port": c.port, "allow_remote": c.allow_remote, "device": origin}),
     );
     Ok(get(hub))
 }

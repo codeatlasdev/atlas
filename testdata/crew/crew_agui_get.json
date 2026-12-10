@@ -1,6 +1,7 @@
 {
   "listener": {
     "addr": "127.0.0.1:4780",
+    "allow_remote": false,
     "bind": "127.0.0.1",
     "cors_origins": [],
     "enabled": true,

@@ -1,9 +1,11 @@
 {
 	"crew_agui_endpoint_address": "Endereço",
 	"crew_agui_endpoint_apply": "Aplicar",
+	"crew_agui_endpoint_cleartext": "Este endpoint fala HTTP simples: os tokens dele cruzam a rede sem criptografia. Coloque um proxy HTTPS na frente.",
 	"crew_agui_endpoint_description": "Permite que clientes AG-UI iniciem e acompanhem execuções dos crewmates com um token. Desligado até você ligar.",
 	"crew_agui_endpoint_listening": "Escutando em {addr}",
 	"crew_agui_endpoint_port": "Porta",
+	"crew_agui_endpoint_remote": "Permitir outros computadores",
 	"crew_agui_endpoint_serve": "Servir execuções dos crewmates por AG-UI",
 	"crew_agui_endpoint_serve_hint": "Escuta no endereço abaixo, na máquina que executa o crew. Coloque seu proxy HTTPS na frente.",
 	"crew_agui_endpoint_stopped": "Não está escutando",

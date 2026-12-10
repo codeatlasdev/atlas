@@ -2,9 +2,11 @@
   "pt-BR": {
     "crew_agui_endpoint_address": "3b5a53b6d058",
     "crew_agui_endpoint_apply": "417cf9c08b0b",
+    "crew_agui_endpoint_cleartext": "b10f1044f335",
     "crew_agui_endpoint_description": "7a03e3c7a37d",
     "crew_agui_endpoint_listening": "814fdec613c3",
     "crew_agui_endpoint_port": "bbee5ccbb1ef",
+    "crew_agui_endpoint_remote": "b7568cd0c46e",
     "crew_agui_endpoint_serve": "faa84959c472",
     "crew_agui_endpoint_serve_hint": "3a66ae313506",
     "crew_agui_endpoint_stopped": "88cad975f929",

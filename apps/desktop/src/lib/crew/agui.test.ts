@@ -12,7 +12,8 @@ tauriMock("@tauri-apps/api/core", () => ({
 	},
 }));
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
-const { liveTokens, parseEndpoint, parseEngine, parseToken, useAgent } = await import("./agui.ts");
+const { isLoopback, liveTokens, parseEndpoint, parseEngine, parseToken, useAgent } =
+	await import("./agui.ts");
 
 describe("what the crew server says about AG-UI", () => {
 	test("an endpoint reply is read as hostd writes it, and a reply from a server without the command is an empty, off endpoint", () => {
@@ -44,6 +45,7 @@ describe("what the crew server says about AG-UI", () => {
 			enabled: true,
 			bind: "127.0.0.1",
 			port: 4780,
+			allowRemote: false,
 			running: true,
 			addr: "127.0.0.1:4780",
 			error: undefined,
@@ -108,5 +110,10 @@ describe("what the crew server says about AG-UI", () => {
 		expect(update.args).toEqual({ host: "ssh:crew", id: "c1", engine: { kind: "agui" } });
 		expect(calls.map((c) => c.cmd)).toEqual(["crewmate_update", "crew_agui_engine_set"]);
 		expect(calls[1].args.auth).toEqual({ header: "Authorization", scheme: "Bearer", secret: "AGENT_TOKEN" });
+	});
+
+	test("only this computer is loopback: anything else shows the cleartext warning", () => {
+		for (const b of ["127.0.0.1", "127.1.2.3", "localhost", "::1", "[::1]"]) expect(isLoopback(b)).toBe(true);
+		for (const b of ["0.0.0.0", "192.168.1.20", "::", "example.com", ""]) expect(isLoopback(b)).toBe(false);
 	});
 });

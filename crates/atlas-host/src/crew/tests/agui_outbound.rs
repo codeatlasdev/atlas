@@ -278,7 +278,9 @@ async fn the_endpoint_is_off_by_default_and_every_request_needs_a_live_token_tha
     );
     let r = post(&rig.addr, &rig.path(), Some(&secret), &body, &[], None).await;
     assert_eq!(r.status, 401);
-    // Every refusal is on the audit, with the reason and never the token.
+    // Refusals are on the audit with the reason and never the token: the first of a window as it is, the others
+    // counted into one line when the window ends (a flood does not rotate the real entries out).
+    tokio::time::sleep(Duration::from_millis(2500)).await;
     let audit = rig
         .client
         .call(
@@ -287,15 +289,15 @@ async fn the_endpoint_is_off_by_default_and_every_request_needs_a_live_token_tha
         )
         .await
         .unwrap();
-    let reasons: Vec<_> = audit["entries"]
-        .as_array()
-        .unwrap()
+    let entries = audit["entries"].as_array().unwrap();
+    assert!(entries.iter().any(|e| e["reason"] == "token"), "{audit}");
+    let counted: u64 = entries
         .iter()
-        .map(|e| e["reason"].as_str().unwrap_or_default().to_string())
-        .collect();
+        .map(|e| 1 + e["suppressed"].as_u64().unwrap_or(0))
+        .sum();
     assert!(
-        reasons.contains(&"token".to_string()) && reasons.contains(&"revoked".to_string()),
-        "{reasons:?}"
+        counted >= 4,
+        "three refused tokens and a revoked one: {counted}"
     );
     assert!(!audit.to_string().contains(&secret));
     rig.finish().await;
@@ -707,20 +709,24 @@ async fn a_token_has_four_open_streams_and_revoking_ends_them() {
     }
     let fifth = fifth.expect("the fifth stream was never refused");
     assert!(fifth.headers.to_lowercase().contains("retry-after"));
-    // Revoking cuts the token's streams within a keep-alive.
+    // Revoking cuts the token's open streams at once, not at the next keep-alive.
     rig.client
         .call("crew_agui_token_revoke", json!({"id": tok["id"]}))
         .await
         .unwrap();
-    rig.hub
-        .crew
-        .agui
-        .tokens
-        .live(tok["id"].as_str().unwrap(), crate::crew::now_s());
-    rig.finish().await;
     for o in open {
-        o.abort();
+        let r = tokio::time::timeout(Duration::from_secs(3), o)
+            .await
+            .expect("a revoked token's stream stayed open")
+            .unwrap();
+        // One of the four may have lost its slot to the probes above: it is a 429 and was never open.
+        assert!(r.status == 200 || r.status == 429, "{}", r.status);
+        assert!(
+            !r.body.contains("RUN_FINISHED"),
+            "the stream ends with no terminal event: a truncation, not an invented finish"
+        );
     }
+    rig.finish().await;
 }
 
 // The new commands: scopes on a phone, and an agent cannot manage the endpoint.
@@ -801,5 +807,172 @@ async fn the_official_ag_ui_client_runs_a_crewmate_end_to_end() {
     assert_eq!(seen["second"]["outcome"]["type"], "success");
     assert_eq!(seen["watch"]["types"][0], "RUN_STARTED");
     assert_eq!(seen["reconnect"]["types"][0], "RUN_STARTED");
+    rig.finish().await;
+}
+
+// The listener answers who the caller is before it reads what the caller sends: a bad token with a promised body that
+// never comes is refused at once, and holds nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bad_token_is_refused_before_its_body_is_read() {
+    let rig = Rig::new().await;
+    let mut s = TcpStream::connect(&rig.addr).await.unwrap();
+    let head = format!(
+        "POST {} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer atlas_agui_nope\r\nContent-Length: 200000\r\n\r\n",
+        rig.path()
+    );
+    s.write_all(head.as_bytes()).await.unwrap();
+    let mut buf = vec![0u8; 512];
+    let n = tokio::time::timeout(Duration::from_secs(2), s.read(&mut buf))
+        .await
+        .expect("the listener waited for a body it had no use for")
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&buf[..n]).contains("401"),
+        "{}",
+        String::from_utf8_lossy(&buf[..n])
+    );
+    rig.finish().await;
+}
+
+// Not every connection is served: past the cap a new one is closed, so unauthenticated clients cannot take every file
+// descriptor of hostd.
+#[tokio::test(flavor = "multi_thread")]
+async fn connections_are_capped() {
+    let rig = Rig::new().await;
+    let mut held = vec![];
+    for _ in 0..64 {
+        held.push(TcpStream::connect(&rig.addr).await.unwrap());
+    }
+    // Let the listener take them all, then one more.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut extra = TcpStream::connect(&rig.addr).await.unwrap();
+    let mut b = [0u8; 8];
+    let r = tokio::time::timeout(Duration::from_secs(3), extra.read(&mut b))
+        .await
+        .expect("the connection over the cap was served");
+    assert!(matches!(r, Ok(0) | Err(_)), "{r:?}");
+    drop(held);
+    rig.finish().await;
+}
+
+// A flood of refusals does not rotate the real entries out of the audit: they are counted, and written at a rate.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_flood_of_refusals_is_counted_not_written_each() {
+    let rig = Rig::new().await;
+    for _ in 0..40 {
+        let r = post(
+            &rig.addr,
+            &rig.path(),
+            Some("atlas_agui_nope"),
+            &rig.input("x"),
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(r.status, 401);
+    }
+    // The count of the window is written when it ends.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let audit = rig
+        .client
+        .call(
+            "crew_audit",
+            json!({"kind": "agui_request_refused", "limit": 100}),
+        )
+        .await
+        .unwrap();
+    let entries = audit["entries"].as_array().unwrap();
+    assert!(
+        entries.len() <= 3,
+        "{} lines for 40 refusals",
+        entries.len()
+    );
+    let counted: u64 = entries
+        .iter()
+        .map(|e| 1 + e["suppressed"].as_u64().unwrap_or(0))
+        .sum();
+    assert!(
+        counted >= 30,
+        "the refusals were not all accounted for: {counted}"
+    );
+    rig.finish().await;
+}
+
+// The endpoint speaks plain HTTP, so a bind that is not this computer is something the owner says twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bind_that_is_not_loopback_needs_allow_remote() {
+    let tmp = tempfile::tempdir().unwrap();
+    let client = daemon(&tmp.path().join("hostd")).await;
+    for bind in ["0.0.0.0", "192.168.1.20", "::"] {
+        let r = client
+            .call(
+                "crew_agui_set",
+                json!({"enabled": true, "bind": bind, "port": 0}),
+            )
+            .await;
+        assert!(r.is_err(), "{bind} was accepted without allow_remote");
+    }
+    let g = client.call("crew_agui_get", json!({})).await.unwrap();
+    assert_eq!(g["listener"]["enabled"], false, "{g}");
+    assert_eq!(g["listener"]["allow_remote"], false);
+    let ok = client
+        .call(
+            "crew_agui_set",
+            json!({"enabled": true, "bind": "127.0.0.1", "port": 0, "allow_remote": false}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok["listener"]["running"], true, "{ok}");
+    let remote = client
+        .call(
+            "crew_agui_set",
+            json!({"bind": "0.0.0.0", "port": 0, "allow_remote": true}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(remote["listener"]["bind"], "0.0.0.0");
+    // And taking allow_remote back while it is bound there is refused: the bind would no longer be allowed.
+    assert!(
+        client
+            .call("crew_agui_set", json!({"allow_remote": false}))
+            .await
+            .is_err()
+    );
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// The endpoint's own files are not a crewmate's: nothing of it lives among the crewmates of the store.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_endpoints_files_are_not_in_the_crewmate_store() {
+    let rig = Rig::new().await;
+    rig.token(&["read"], &[&rig.id], false).await;
+    let hostd = rig.tmp.path().join("hostd");
+    assert!(hostd.join("agui/tokens.json").is_file(), "tokens.json");
+    assert!(
+        !hostd.join("crew/agui").exists(),
+        "agui/ among the crewmates"
+    );
+    rig.finish().await;
+}
+
+// The parent of a chained task is named only when the token reaches the parent's crewmate: a run id of a crewmate it
+// cannot see is not its to learn.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_parent_run_of_an_unreachable_crewmate_is_not_named() {
+    use crate::crew::store::{Task, TaskState};
+    let rig = Rig::new().await;
+    let (_, read) = rig.token(&["read"], &[&rig.id], false).await;
+    let mut t = Task::new("chain", "child");
+    t.state = TaskState::Done;
+    t.run.parent = Some(crate::crew::store::run::RunParent {
+        crewmate: "someone-else".into(),
+        task: "secret-parent-task-id".into(),
+    });
+    rig.hub.crew.store.append_task(&rig.id, &t).unwrap();
+    rig.hub.broadcast_task(&rig.id, &t);
+    let watch = json!({"threadId": "t", "runId": "r", "messages": [], "forwardedProps": {"dev.atlas": {"attach": t.id}}});
+    let r = post(&rig.addr, &rig.path(), Some(&read), &watch, &[], None).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(!r.body.contains("secret-parent-task-id"), "{}", r.body);
     rig.finish().await;
 }

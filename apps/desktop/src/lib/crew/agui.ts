@@ -27,6 +27,8 @@ export interface AguiListener {
 	enabled: boolean;
 	bind: string;
 	port: number;
+	/** The owner said the endpoint may listen on an address that is not this computer (it speaks plain HTTP). */
+	allowRemote: boolean;
 	running: boolean;
 	addr?: string;
 	error?: string;
@@ -82,6 +84,7 @@ export function parseEndpoint(r: unknown): AguiEndpoint {
 			enabled: l.enabled === true,
 			bind: str(l.bind) ?? "127.0.0.1",
 			port: num(l.port) ?? 4780,
+			allowRemote: l.allow_remote === true,
 			running: l.running === true,
 			addr: str(l.addr),
 			error: str(l.error),
@@ -115,7 +118,7 @@ export async function loadEndpoint(hostKey: string): Promise<AguiEndpoint> {
 /** Turn the endpoint on or off, or move it. Left-out fields stay as they are. */
 export async function setListener(
 	hostKey: string,
-	patch: { enabled?: boolean; bind?: string; port?: number },
+	patch: { enabled?: boolean; bind?: string; port?: number; allow_remote?: boolean },
 ): Promise<AguiEndpoint> {
 	return parseEndpoint(await hostCall("crew_agui_set", { host: hostKey, ...patch }));
 }
@@ -164,4 +167,10 @@ export async function useAgent(
 ): Promise<AguiEngine> {
 	await hostCall("crewmate_update", { host: hostKey, id, engine: { kind: "agui" } });
 	return setEngine(hostKey, id, { url, secret: secret || undefined });
+}
+
+/** Whether an address the endpoint is bound to is this computer: anything else needs `allow_remote` and an HTTPS proxy. */
+export function isLoopback(bind: string): boolean {
+	const b = bind.trim().toLowerCase();
+	return b === "localhost" || b === "::1" || b === "[::1]" || /^127(\.\d{1,3}){3}$/.test(b);
 }

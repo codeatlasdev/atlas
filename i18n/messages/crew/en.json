@@ -1,9 +1,11 @@
 {
 	"crew_agui_endpoint_address": "Address",
 	"crew_agui_endpoint_apply": "Apply",
+	"crew_agui_endpoint_cleartext": "This endpoint speaks plain HTTP: its tokens cross the network in the clear. Put an HTTPS proxy in front of it.",
 	"crew_agui_endpoint_description": "Lets AG-UI clients start and watch crewmate runs with a token. Off until you turn it on.",
 	"crew_agui_endpoint_listening": "Listening on {addr}",
 	"crew_agui_endpoint_port": "Port",
+	"crew_agui_endpoint_remote": "Allow other computers",
 	"crew_agui_endpoint_serve": "Serve crewmate runs over AG-UI",
 	"crew_agui_endpoint_serve_hint": "Listens on the address below, on the machine that runs the crew. Put your HTTPS proxy in front of it.",
 	"crew_agui_endpoint_stopped": "Not listening",

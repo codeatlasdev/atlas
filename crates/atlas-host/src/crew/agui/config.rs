@@ -95,9 +95,10 @@ impl Config {
             .unwrap_or_default()
     }
 
-    /// Check every field; `hook_port` is hostd's own loopback port, which an agent address must not be.
-    pub(crate) fn validate(&self, hook_port: u16) -> Result<(), String> {
-        check_url(&self.url, hook_port)?;
+    /// Check every field; `own_ports` are hostd's own loopback ports (its hook port, the AG-UI listener's), which an
+    /// agent address must not be.
+    pub(crate) fn validate(&self, own_ports: &[u16]) -> Result<(), String> {
+        check_url(&self.url, own_ports)?;
         if let Some(a) = &self.auth {
             let token = |s: &str| {
                 !s.is_empty()
@@ -127,9 +128,19 @@ impl Config {
     }
 }
 
+/// Whether an address the agent's name resolved to (or a literal one) is not an agent: link-local (the metadata
+/// service) or unspecified, an IPv4 address inside an IPv6 one counted as the IPv4 address it is.
+pub(crate) fn ip_refused(ip: std::net::IpAddr) -> bool {
+    match ip.to_canonical() {
+        std::net::IpAddr::V4(a) => a.is_link_local() || a.is_unspecified(),
+        std::net::IpAddr::V6(a) => (a.segments()[0] & 0xffc0) == 0xfe80 || a.is_unspecified(),
+    }
+}
+
 /// An agent address: `https`, or `http` for a loopback host (a local LangGraph or Mastra agent); no credentials in
-/// it, nothing that is not a name or an address, never a link-local or metadata address, never hostd's own port.
-pub(crate) fn check_url(raw: &str, hook_port: u16) -> Result<(), String> {
+/// it, nothing that is not a name or an address, never a link-local or metadata address, never one of hostd's own
+/// ports (`own_ports`: its hook port and the AG-UI listener's).
+pub(crate) fn check_url(raw: &str, own_ports: &[u16]) -> Result<(), String> {
     if raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("the address has a space or a control character".into());
     }
@@ -138,10 +149,14 @@ pub(crate) fn check_url(raw: &str, hook_port: u16) -> Result<(), String> {
         return Err("the address must not carry a user name or password".into());
     }
     let host = u.host().ok_or("the address has no host")?;
+    let ip = match &host {
+        url::Host::Domain(_) => None,
+        url::Host::Ipv4(a) => Some(std::net::IpAddr::V4(*a)),
+        url::Host::Ipv6(a) => Some(std::net::IpAddr::V6(*a)),
+    };
     let loopback = match &host {
         url::Host::Domain(d) => d.eq_ignore_ascii_case("localhost"),
-        url::Host::Ipv4(a) => a.is_loopback(),
-        url::Host::Ipv6(a) => a.is_loopback(),
+        _ => ip.is_some_and(|a| a.to_canonical().is_loopback()),
     };
     match u.scheme() {
         "https" => {}
@@ -149,15 +164,13 @@ pub(crate) fn check_url(raw: &str, hook_port: u16) -> Result<(), String> {
         "http" => return Err("an http address is allowed for a loopback host only".into()),
         _ => return Err("the address must be https".into()),
     }
-    let link_local = match &host {
-        url::Host::Ipv4(a) => a.is_link_local() || a.is_unspecified(),
-        url::Host::Ipv6(a) => (a.segments()[0] & 0xffc0) == 0xfe80 || a.is_unspecified(),
-        url::Host::Domain(_) => false,
-    };
-    if link_local {
+    if ip.is_some_and(ip_refused) {
         return Err("a link-local or unspecified address is not an agent".into());
     }
-    if loopback && u.port_or_known_default() == Some(hook_port) && hook_port != 0 {
+    if loopback
+        && u.port_or_known_default()
+            .is_some_and(|p| p != 0 && own_ports.contains(&p))
+    {
         return Err("that port is hostd's own".into());
     }
     Ok(())
@@ -322,7 +335,7 @@ mod tests {
             "http://localhost:3000/agui",
             "http://[::1]:9000/",
         ] {
-            assert!(check_url(ok, 4747).is_ok(), "{ok}");
+            assert!(check_url(ok, &[4747, 4780]).is_ok(), "{ok}");
         }
         for (bad, why) in [
             ("http://agents.example.com/a", "http"),
@@ -330,11 +343,43 @@ mod tests {
             ("https://user:pw@example.com/", "user"),
             ("https://169.254.169.254/latest", "link-local"),
             ("http://127.0.0.1:4747/hook", "own"),
+            ("http://127.0.0.1:4780/agui/crewmates/x", "own"),
+            ("https://[::ffff:169.254.169.254]/latest", "link-local"),
+            ("http://[::ffff:127.0.0.1]:4747/hook", "own"),
+            ("https://0.0.0.0/x", "link-local"),
             ("https://exa mple.com/", "space"),
             ("not a url", "space"),
         ] {
-            let e = check_url(bad, 4747).unwrap_err();
+            let e = check_url(bad, &[4747, 4780]).unwrap_err();
             assert!(e.contains(why), "{bad}: {e}");
+        }
+    }
+
+    // What a name resolves to is checked when the request is made, not only when the address was set: a name can be
+    // made to point at the metadata service later (DNS rebinding), and an IPv4 address inside an IPv6 one is the IPv4
+    // address.
+    #[test]
+    fn a_resolved_address_that_is_link_local_or_unspecified_is_refused_whatever_its_form() {
+        for bad in [
+            "169.254.169.254",
+            "::ffff:169.254.169.254",
+            "fe80::1",
+            "0.0.0.0",
+            "::",
+        ] {
+            let ip: std::net::IpAddr = bad.parse().unwrap();
+            assert!(ip_refused(ip), "{bad}");
+        }
+        for ok in [
+            "93.184.216.34",
+            "10.0.0.5",
+            "192.168.1.9",
+            "127.0.0.1",
+            "::1",
+            "2606:2800:220:1::1",
+        ] {
+            let ip: std::net::IpAddr = ok.parse().unwrap();
+            assert!(!ip_refused(ip), "{ok}");
         }
     }
 

@@ -7,6 +7,7 @@
 	import Row from "#lib/settings/Row.svelte";
 	import {
 		createToken,
+		isLoopback,
 		liveTokens,
 		loadEndpoint,
 		revokeToken,
@@ -24,6 +25,7 @@
 	let busy = $state(false);
 	let bind = $state("");
 	let port = $state("");
+	let allowRemote = $state(false);
 	let name = $state("");
 	let act = $state(false);
 	let trusted = $state(false);
@@ -34,6 +36,7 @@
 		endpoint = e;
 		bind = e.listener.bind;
 		port = String(e.listener.port);
+		allowRemote = e.listener.allowRemote;
 	}
 
 	onMount(() => {
@@ -55,7 +58,15 @@
 
 	const toggle = (enabled: boolean) => run(async () => take(await setListener(hostKey, { enabled })));
 	const apply = () =>
-		run(async () => take(await setListener(hostKey, { bind: bind.trim(), port: Number(port) })));
+		run(async () =>
+			take(
+				await setListener(hostKey, {
+					bind: bind.trim(),
+					port: Number(port),
+					allow_remote: allowRemote,
+				}),
+			),
+		);
 	const create = () =>
 		run(async () => {
 			const scopes: AguiScope[] = act ? ["read", "act"] : ["read"];
@@ -115,6 +126,13 @@
 					{m.crew_agui_endpoint_apply()}
 				</Button>
 			</div>
+			<label class="check">
+				<input type="checkbox" bind:checked={allowRemote} />
+				{m.crew_agui_endpoint_remote()}
+			</label>
+			{#if !isLoopback(bind) || allowRemote}
+				<p class="warn" role="note">{m.crew_agui_endpoint_cleartext()}</p>
+			{/if}
 		{/snippet}
 	</Row>
 	<Row
@@ -211,6 +229,11 @@
 		gap: 4px;
 		align-items: center;
 		font-size: 12px;
+	}
+	.warn {
+		margin: 6px 0 0;
+		font-size: 12px;
+		color: var(--ca-semantic-error, #ef4444);
 	}
 	.secret {
 		margin: 0 0 6px;

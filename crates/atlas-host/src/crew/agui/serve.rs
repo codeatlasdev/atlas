@@ -37,8 +37,23 @@ use crate::server::Hub;
 
 const MAX_BODY: usize = 256 * 1024;
 const MAX_HEAD: usize = 16 * 1024;
-const READ_DEADLINE: Duration = Duration::from_secs(10);
+/// One request, head and body together, from the first byte: a client that drips a byte at a time does not hold a
+/// connection longer than this.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
+/// How often an open stream asks whether its token still opens anything, and the longest a write may take: a client
+/// that stops reading holds no slot for ever.
+const LIVE_CHECK: Duration = Duration::from_secs(1);
+const WRITE_DEADLINE: Duration = Duration::from_secs(30);
+/// Connections served at once, all tokens together: past it a new one is closed unserved, so callers with no token
+/// cannot use every file descriptor of hostd.
+const MAX_CONNECTIONS: usize = 64;
+/// Refusals are written to the audit at most this often; the others are counted into the next line.
+const REFUSAL_AUDIT_EVERY: Duration = if cfg!(test) {
+    Duration::from_secs(1)
+} else {
+    Duration::from_secs(10)
+};
 const MAX_STREAMS: usize = 4;
 const STARTS_PER_HOUR: usize = 30;
 /// Where the listener is when the owner turns it on and names no port.
@@ -56,6 +71,10 @@ pub(crate) struct ListenerConfig {
     /// Browser origins that may call the endpoint (CORS); none by default.
     #[serde(default)]
     pub cors_origins: Vec<String>,
+    /// The owner said the endpoint may listen on an address that is not this computer. It speaks plain HTTP: put an
+    /// HTTPS proxy in front of it, or the tokens cross the network in the clear.
+    #[serde(default)]
+    pub allow_remote: bool,
 }
 
 fn default_bind() -> String {
@@ -72,15 +91,23 @@ impl Default for ListenerConfig {
             bind: default_bind(),
             port: DEFAULT_PORT,
             cors_origins: vec![],
+            allow_remote: false,
         }
     }
 }
 
 impl ListenerConfig {
     pub(crate) fn validate(&self) -> Result<(), String> {
-        self.bind
+        let ip = self
+            .bind
             .parse::<std::net::IpAddr>()
             .map_err(|_| "bind must be an IP address".to_string())?;
+        if !ip.to_canonical().is_loopback() && !self.allow_remote {
+            return Err(
+                "this endpoint speaks plain HTTP: a bind that is not this computer needs allow_remote, and an HTTPS proxy in front of it"
+                    .into(),
+            );
+        }
         if self.cors_origins.len() > 16
             || self.cors_origins.iter().any(|o| {
                 !(o.starts_with("http://") || o.starts_with("https://")) || o.ends_with('/')
@@ -113,13 +140,16 @@ pub(crate) struct Agui {
     config: Mutex<ListenerConfig>,
     status: Mutex<ListenerStatus>,
     usage: Mutex<HashMap<String, Usage>>,
+    /// When a refusal was last written to the audit, and how many came since.
+    refusals: Mutex<(Option<Instant>, u64)>,
     stop: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     hub: std::sync::OnceLock<std::sync::Weak<Hub>>,
 }
 
 impl Agui {
     pub(crate) fn new(crew_dir: &std::path::Path) -> Self {
-        let dir = crew_dir.join("crew").join("agui");
+        // Beside the crewmate store, not in it: a folder among the crewmates is read as one.
+        let dir = crew_dir.join("agui");
         let config = std::fs::read(dir.join("listener.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
@@ -130,6 +160,7 @@ impl Agui {
             config: Mutex::new(config),
             status: Mutex::default(),
             usage: Mutex::default(),
+            refusals: Mutex::new((None, 0)),
             stop: Mutex::default(),
             hub: std::sync::OnceLock::new(),
         }
@@ -200,14 +231,28 @@ impl Agui {
             addr: listener.local_addr().ok().map(|a| a.to_string()),
             error: None,
         };
+        let permits = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
         tokio::spawn(async move {
             loop {
                 tokio::select! {
                     _ = &mut rx => return,
                     accepted = listener.accept() => {
-                        let Ok((sock, _)) = accepted else { continue };
+                        let sock = match accepted {
+                            Ok((sock, _)) => sock,
+                            Err(_) => {
+                                // Out of descriptors or a reset: wait, never spin, never leave the loop.
+                                tokio::time::sleep(Duration::from_millis(100)).await;
+                                continue;
+                            }
+                        };
+                        let Ok(permit) = permits.clone().try_acquire_owned() else {
+                            // Over the cap: closed unserved.
+                            drop(sock);
+                            continue;
+                        };
                         let (me, hub, cfg) = (me.clone(), hub.clone(), me.config());
                         tokio::spawn(async move {
+                            let _permit = permit;
                             if let Some(hub) = hub.upgrade() {
                                 let _ = connection(&me, &hub, &cfg, sock).await;
                             }
@@ -216,6 +261,38 @@ impl Agui {
                 }
             }
         });
+    }
+
+    /// A refusal for the audit: the first in each window is written; the others are counted and written as one line
+    /// when the window ends, so a flood cannot rotate the real entries out of the audit.
+    fn audit_refusal(self: &Arc<Self>, hub: &Arc<Hub>, reason: &str) {
+        let mut g = self.refusals.lock();
+        let due = g.0.is_none_or(|t| t.elapsed() >= REFUSAL_AUDIT_EVERY);
+        if !due {
+            g.1 += 1;
+            if g.1 == 1 {
+                let (me, hub) = (self.clone(), hub.clone());
+                tokio::spawn(async move {
+                    tokio::time::sleep(REFUSAL_AUDIT_EVERY).await;
+                    let n = std::mem::take(&mut me.refusals.lock().1);
+                    if n > 0 {
+                        hub.crew.audit.record(
+                            None,
+                            "agui_request_refused",
+                            json!({"reason": "flood", "suppressed": n}),
+                        );
+                    }
+                });
+            }
+            return;
+        }
+        g.0 = Some(Instant::now());
+        drop(g);
+        hub.crew.audit.record(
+            None,
+            "agui_request_refused",
+            json!({"reason": reason, "suppressed": 0}),
+        );
     }
 }
 
@@ -226,6 +303,9 @@ struct Request {
     path: String,
     headers: HashMap<String, String>,
     body: Vec<u8>,
+    /// What the head promised, and the part of the body that came with it.
+    len: usize,
+    early: Vec<u8>,
 }
 
 enum ReadErr {
@@ -234,7 +314,23 @@ enum ReadErr {
     Bad,
 }
 
-async fn read_request(sock: &mut TcpStream) -> Result<Request, ReadErr> {
+async fn read_some(
+    sock: &mut TcpStream,
+    tmp: &mut [u8],
+    deadline: Instant,
+) -> Result<usize, ReadErr> {
+    let n = tokio::time::timeout_at(deadline.into(), sock.read(tmp))
+        .await
+        .map_err(|_| ReadErr::Closed)?
+        .map_err(|_| ReadErr::Closed)?;
+    if n == 0 {
+        return Err(ReadErr::Closed);
+    }
+    Ok(n)
+}
+
+/// The request line and headers, and nothing of the body: who is calling is decided before the body is read.
+async fn read_head(sock: &mut TcpStream, deadline: Instant) -> Result<Request, ReadErr> {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];
     let head_end = loop {
@@ -244,13 +340,7 @@ async fn read_request(sock: &mut TcpStream) -> Result<Request, ReadErr> {
         if buf.len() > MAX_HEAD {
             return Err(ReadErr::TooLarge);
         }
-        let n = tokio::time::timeout(READ_DEADLINE, sock.read(&mut tmp))
-            .await
-            .map_err(|_| ReadErr::Closed)?
-            .map_err(|_| ReadErr::Closed)?;
-        if n == 0 {
-            return Err(ReadErr::Closed);
-        }
+        let n = read_some(sock, &mut tmp, deadline).await?;
         buf.extend_from_slice(&tmp[..n]);
     };
     let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
@@ -276,24 +366,31 @@ async fn read_request(sock: &mut TcpStream) -> Result<Request, ReadErr> {
     if len > MAX_BODY {
         return Err(ReadErr::TooLarge);
     }
-    let mut body = buf[head_end..].to_vec();
-    while body.len() < len {
-        let n = tokio::time::timeout(READ_DEADLINE, sock.read(&mut tmp))
-            .await
-            .map_err(|_| ReadErr::Closed)?
-            .map_err(|_| ReadErr::Closed)?;
-        if n == 0 {
-            return Err(ReadErr::Closed);
-        }
-        body.extend_from_slice(&tmp[..n]);
-    }
-    body.truncate(len);
     Ok(Request {
         method,
         path,
         headers,
-        body,
+        body: Vec::new(),
+        len,
+        early: buf[head_end..].to_vec(),
     })
+}
+
+/// The body the head promised, within what is left of the request's time.
+async fn read_body(
+    sock: &mut TcpStream,
+    req: &mut Request,
+    deadline: Instant,
+) -> Result<(), ReadErr> {
+    let mut body = std::mem::take(&mut req.early);
+    let mut tmp = [0u8; 4096];
+    while body.len() < req.len {
+        let n = read_some(sock, &mut tmp, deadline).await?;
+        body.extend_from_slice(&tmp[..n]);
+    }
+    body.truncate(req.len);
+    req.body = body;
+    Ok(())
 }
 
 fn cors(cfg: &ListenerConfig, req: &Request) -> String {
@@ -337,7 +434,8 @@ async fn connection(
     cfg: &ListenerConfig,
     mut sock: TcpStream,
 ) -> std::io::Result<()> {
-    let req = match read_request(&mut sock).await {
+    let deadline = Instant::now() + REQUEST_DEADLINE;
+    let mut req = match read_head(&mut sock, deadline).await {
         Ok(r) => r,
         Err(ReadErr::TooLarge) => {
             refuse(
@@ -402,10 +500,13 @@ async fn connection(
     let token = match agui.tokens.authenticate(&presented, now) {
         Ok(t) => t,
         Err(why) => {
-            hub.crew.audit.record(
-                None,
-                "agui_request_refused",
-                json!({"reason": match why { Refused::Unknown => "token", Refused::Revoked => "revoked", Refused::Expired => "expired" }}),
+            agui.audit_refusal(
+                hub,
+                match why {
+                    Refused::Unknown => "token",
+                    Refused::Revoked => "revoked",
+                    Refused::Expired => "expired",
+                },
             );
             refuse(
                 &mut sock,
@@ -425,6 +526,18 @@ async fn connection(
             "404 Not Found",
             "not_found",
             "no such crewmate",
+            &cors,
+        )
+        .await;
+        return Ok(());
+    }
+    // Only now, for a caller that is known and may be here, the body.
+    if read_body(&mut sock, &mut req, deadline).await.is_err() {
+        refuse(
+            &mut sock,
+            "408 Request Timeout",
+            "timeout",
+            "the request body did not arrive in time",
             &cors,
         )
         .await;
@@ -550,9 +663,17 @@ impl Fail {
 }
 
 enum Plan {
-    Start { prompt: String },
-    Answer { task: String, value: String },
-    Watch { task: String },
+    Start {
+        prompt: String,
+        ignored: Vec<&'static str>,
+    },
+    Answer {
+        task: String,
+        value: String,
+    },
+    Watch {
+        task: String,
+    },
 }
 
 impl Plan {
@@ -613,7 +734,29 @@ fn plan(
             "the message is too long",
         ));
     }
-    Ok(Plan::Start { prompt })
+    // What the client sent that hostd does not use (it owns the session): named in the audit, not silently dropped.
+    let mut ignored = vec![];
+    if input.messages.len() > 1 {
+        ignored.push("history");
+    }
+    if input.tools.as_ref().is_some_and(|t| !t.is_empty()) {
+        ignored.push("tools");
+    }
+    if input.context.as_ref().is_some_and(|c| !c.is_empty()) {
+        ignored.push("context");
+    }
+    if input.state.as_ref().is_some_and(|v| !v.is_null()) {
+        ignored.push("state");
+    }
+    if input
+        .forwarded_props
+        .as_ref()
+        .and_then(Value::as_object)
+        .is_some_and(|o| o.keys().any(|k| k != "dev.atlas"))
+    {
+        ignored.push("forwardedProps");
+    }
+    Ok(Plan::Start { prompt, ignored })
 }
 
 fn plan_answer(ctx: &Ctx<'_>, resume: &[super::types::ResumeEntry]) -> Result<Plan, Fail> {
@@ -700,7 +843,7 @@ async fn execute(ctx: &Ctx<'_>, plan: Plan) -> Result<(String, u64), Fail> {
             );
             Ok((task, 0))
         }
-        Plan::Start { prompt } => {
+        Plan::Start { prompt, ignored } => {
             let store = &hub.crew.store;
             if let Err(hold) = hub.crew.may_start(ctx.crewmate_id) {
                 return Err(Fail::new(
@@ -738,6 +881,13 @@ async fn execute(ctx: &Ctx<'_>, plan: Plan) -> Result<(String, u64), Fail> {
             crate::crew::runner::enqueue(hub, store, &crewmate, task);
             hub.broadcast(crate::crew::events::task(ctx.crewmate_id, None));
             audit("start", &id);
+            if !ignored.is_empty() {
+                hub.crew.audit.record(
+                    Some(ctx.crewmate_id),
+                    "agui_input_ignored",
+                    json!({"token": ctx.token.prefix, "task_id": id, "fields": ignored}),
+                );
+            }
             Ok((id, 0))
         }
         Plan::Answer { task, value } => {
@@ -821,6 +971,8 @@ struct TaskSource<'a> {
     hub: &'a Hub,
     crewmate: &'a str,
     task: &'a str,
+    /// Who is reading: a parent run is named only when its crewmate is one the token reaches.
+    token: &'a Token,
 }
 
 impl Source for TaskSource<'_> {
@@ -831,6 +983,7 @@ impl Source for TaskSource<'_> {
             .task(self.crewmate, self.task)?
             .run
             .parent
+            .filter(|p| self.token.reaches(&p.crewmate))
             .map(|p| p.task)
     }
 
@@ -900,6 +1053,7 @@ async fn stream_task(
         hub,
         crewmate: ctx.crewmate_id,
         task: task_id,
+        token: ctx.token,
     };
     let mut proj = Projector::new(ctx.crewmate_id, task_id);
     let mut batches: Vec<(u64, Vec<Event>)> = vec![];
@@ -954,12 +1108,12 @@ async fn stream_task(
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\nConnection: close\r\n{}\r\n",
         ctx.cors
     );
-    if sock.write_all(head.as_bytes()).await.is_err() {
+    if !put(&mut sock, head.as_bytes()).await {
         return;
     }
     let mut ended = false;
     for (seq, e) in &out {
-        if sock.write_all(frame(*seq, e).as_bytes()).await.is_err() {
+        if !live(ctx) || !put(&mut sock, frame(*seq, e).as_bytes()).await {
             return;
         }
         ended = terminal(e);
@@ -970,8 +1124,20 @@ async fn stream_task(
         let _ = sock.shutdown().await;
         return;
     }
-    let mut tick = tokio::time::interval(KEEP_ALIVE);
-    tick.tick().await;
+    let mut keep_alive = tokio::time::interval(KEEP_ALIVE);
+    keep_alive.tick().await;
+    let mut check = tokio::time::interval(LIVE_CHECK);
+    check.tick().await;
+    // A stream does not outlive the longest turn a task may take.
+    let ends = tokio::time::sleep(crate::crew::engine::turn_timeout());
+    tokio::pin!(ends);
+    let dropped = |reason: &str| {
+        hub.crew.audit.record(
+            Some(ctx.crewmate_id),
+            "agui_stream_dropped",
+            json!({"token": ctx.token.prefix, "task_id": task_id, "reason": reason}),
+        );
+    };
     loop {
         tokio::select! {
             fed = rx.recv() => {
@@ -994,7 +1160,13 @@ async fn stream_task(
                 seen = fed.seq;
                 let evs = proj.push(fed.seq, &fed.event, &src);
                 for e in &evs {
-                    if sock.write_all(frame(fed.seq, e).as_bytes()).await.is_err() {
+                    // A token revoked meanwhile gets no further event.
+                    if !live(ctx) {
+                        dropped("token");
+                        return;
+                    }
+                    if !put(&mut sock, frame(fed.seq, e).as_bytes()).await {
+                        dropped("write");
                         return;
                     }
                     if terminal(e) {
@@ -1002,23 +1174,36 @@ async fn stream_task(
                         return;
                     }
                 }
-                if !ctx.agui.tokens.live(&ctx.token.id, crate::crew::now_s()) {
+            }
+            _ = check.tick() => {
+                if !live(ctx) {
+                    dropped("token");
                     return;
                 }
             }
-            _ = tick.tick() => {
-                if !ctx.agui.tokens.live(&ctx.token.id, crate::crew::now_s()) {
-                    hub.crew.audit.record(
-                        Some(ctx.crewmate_id),
-                        "agui_stream_dropped",
-                        json!({"token": ctx.token.prefix, "task_id": task_id, "reason": "token"}),
-                    );
+            _ = keep_alive.tick() => {
+                if !put(&mut sock, b": keep-alive\n\n").await {
+                    dropped("write");
                     return;
                 }
-                if sock.write_all(b": keep-alive\n\n").await.is_err() {
-                    return;
-                }
+            }
+            _ = &mut ends => {
+                dropped("lifetime");
+                return;
             }
         }
     }
+}
+
+/// Whether the stream's token still opens anything.
+fn live(ctx: &Ctx<'_>) -> bool {
+    ctx.agui.tokens.live(&ctx.token.id, crate::crew::now_s())
+}
+
+/// A write that gives up: a client that stops reading holds nothing for longer than [`WRITE_DEADLINE`].
+async fn put(sock: &mut TcpStream, bytes: &[u8]) -> bool {
+    matches!(
+        tokio::time::timeout(WRITE_DEADLINE, sock.write_all(bytes)).await,
+        Ok(Ok(()))
+    )
 }

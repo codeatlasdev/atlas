@@ -139,9 +139,9 @@ pub(crate) async fn handle_coded(
             bind,
             port,
             cors_origins,
-        } => {
-            handlers::agui::set(hub, enabled, bind, port, cors_origins, origin).map_err(Into::into)
-        }
+            allow_remote,
+        } => handlers::agui::set(hub, enabled, bind, port, cors_origins, allow_remote, origin)
+            .map_err(Into::into),
         HostCmd::CrewAguiTokenCreate {
             name,
             scopes,

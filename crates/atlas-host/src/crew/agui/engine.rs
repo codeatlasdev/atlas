@@ -146,7 +146,7 @@ async fn turn(
     let tools = advertised(cfg);
     let mut replies: Vec<String> = vec![];
     let mut usage: Vec<TokenUsage> = vec![];
-    let client = http_client()?;
+    let client = client_for(cfg).await?;
 
     for _ in 0..MAX_RUNS {
         thread.runs += 1;
@@ -267,14 +267,56 @@ async fn turn(
 // ── the request ──────────────────────────────────────────────────────────────
 
 fn http_client() -> Result<reqwest::Client, String> {
+    client_builder().build().map_err(|e| fail("config", e))
+}
+
+fn client_builder() -> reqwest::ClientBuilder {
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
         // A redirect would carry the credential to another place: it is an error, not a hop.
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))
         .user_agent(concat!("atlas-hostd/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|e| fail("config", e))
+}
+
+/// The client for the agent's address, made now: what the name resolves to is checked when the request is made (the
+/// address was checked when it was set, and a name can point somewhere else since) and the client connects to exactly
+/// those addresses, so the check and the connection cannot disagree.
+async fn client_for(cfg: &Config) -> Result<reqwest::Client, String> {
+    let url = url::Url::parse(&cfg.url).map_err(|_| fail("config", "the address is not a URL"))?;
+    let mut builder = client_builder();
+    match url.host() {
+        Some(url::Host::Domain(name)) if !name.eq_ignore_ascii_case("localhost") => {
+            let port = url.port_or_known_default().unwrap_or(443);
+            let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((name, port))
+                .await
+                .map_err(|e| fail("unreachable", format!("{name} does not resolve: {e}")))?
+                .collect();
+            if addrs.is_empty() || addrs.iter().any(|a| config::ip_refused(a.ip())) {
+                return Err(fail(
+                    "refused",
+                    format!(
+                        "{name} resolves to an address that is not an agent (link-local or unspecified)"
+                    ),
+                ));
+            }
+            builder = builder.resolve_to_addrs(name, &addrs);
+        }
+        Some(url::Host::Ipv4(a)) if config::ip_refused(std::net::IpAddr::V4(a)) => {
+            return Err(fail(
+                "refused",
+                "a link-local or unspecified address is not an agent",
+            ));
+        }
+        Some(url::Host::Ipv6(a)) if config::ip_refused(std::net::IpAddr::V6(a)) => {
+            return Err(fail(
+                "refused",
+                "a link-local or unspecified address is not an agent",
+            ));
+        }
+        _ => {}
+    }
+    builder.build().map_err(|e| fail("config", e))
 }
 
 /// The tools hostd offers: the Atlas frontend tools, or none.

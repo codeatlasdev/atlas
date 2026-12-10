@@ -22,6 +22,32 @@ pub(super) fn secrets_of(store: &CrewStore, crewmate_id: &str) -> Vec<(String, S
     v
 }
 
+/// `(name, value)` of every variable of the per-agent env files (`<hostd dir>/agent-env/<agent>.env`): provider keys that
+/// reach every engine of every crewmate. A value too short to be a secret is left out, as everywhere else.
+pub(super) fn agent_env_secrets(base: &std::path::Path) -> Vec<(String, String)> {
+    let Ok(dir) = std::fs::read_dir(base.join("agent-env")) else {
+        return vec![];
+    };
+    let mut v = vec![];
+    for f in dir.flatten() {
+        let Ok(text) = std::fs::read_to_string(f.path()) else {
+            continue;
+        };
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('#') {
+                continue;
+            }
+            if let Some((k, val)) = line.split_once('=') {
+                let val = val.trim().trim_matches('"');
+                if val.len() >= MIN_SECRET_LEN {
+                    v.push((k.trim().to_string(), val.to_string()));
+                }
+            }
+        }
+    }
+    v
+}
+
 /// The hook token of this hostd run, from the endpoint file the hook server wrote (`""` when absent).
 pub(super) fn hook_token(base: &std::path::Path) -> String {
     std::fs::read_to_string(crate::paths::hook_endpoint(base))

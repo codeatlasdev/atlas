@@ -1165,6 +1165,10 @@ pub enum HostCmd {
         port: Option<u16>,
         #[serde(default)]
         cors_origins: Option<Vec<String>>,
+        /// Say that the endpoint may listen on an address that is not this computer: it speaks plain HTTP, so every
+        /// token crosses the network in the clear unless an HTTPS proxy is in front of it. Off by default.
+        #[serde(default)]
+        allow_remote: Option<bool>,
     },
     /// Mint a token for the endpoint (cap `agui`, #707): `{token: {...}, secret}`. The secret is shown once and never
     /// stored. `scopes`: `read`, `act`; `crewmates`: ids or `["*"]`; `trusted`: its runs are the owner's own automation

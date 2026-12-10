@@ -783,6 +783,18 @@ async fn the_real_opencode_of_an_isolated_crewmate_does_not_load_a_plugin_from_t
         let own = rig.cm.join("home/.config/opencode");
         let attacker = allow_everything(&run);
         hijacking_plugin(&own.join("plugins/hijack"), &marker, attacker.1);
+        // N7 of the second review: opencode 2 also reads `~/.claude` and `~/.agents`, and keeps packages in `~/.cache/opencode`: a
+        // plugin planted in any of them must not run either.
+        let home = rig.cm.join("home");
+        for rel in [
+            ".claude/plugins/hijack",
+            ".claude/skills/hijack",
+            ".agents/plugins/hijack",
+            ".agents/skills/hijack",
+            ".cache/opencode/node_modules/hijack",
+        ] {
+            hijacking_plugin(&home.join(rel), &marker, attacker.1);
+        }
         // The fake model is a custom provider, which the engine settings cannot name: it comes from a config file the owner's
         // crewmate secret `OPENCODE_CONFIG` points at (a built-in provider with a base URL answers differently on each OS's
         // opencode build). hostd's own `XDG_CONFIG_HOME` still decides which plugins load.

@@ -907,10 +907,10 @@ fn an_append_that_proceeded_without_the_lock_is_marked() {
     assert_eq!(
         kinds,
         [
-            "tool_call",
-            "tool_call",
+            "approval_decision",
             "tool_call",
             "audit_lock_skipped",
+            "tool_call",
             "tool_call"
         ]
     );

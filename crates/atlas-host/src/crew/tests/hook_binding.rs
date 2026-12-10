@@ -208,19 +208,14 @@ async fn a_task_cannot_act_as_its_sibling_and_its_own_calls_are_served() {
     );
     // A process that is no task's: this test's own, holding a connection to the hook port.
     assert_eq!(post(&port, &ta, "/hook/claude", &ev("t1")).await, 403);
-    // Another crewmate's process holding A's token is not A's task.
+    // Another crewmate's process holding A's token is not A's task (the helper reads only A's agents: it descends from none).
     assert_eq!(
         post_as_task(&r, &b, "t1", tok, "/hook/claude", &ev("t1")).await,
         403
     );
 
     let refused = reasons(&audit(&client, Some(&a), "hook_refused").await);
-    for code in [
-        "other_task",
-        "malformed_claim",
-        "no_live_task",
-        "other_crewmate",
-    ] {
+    for code in ["other_task", "malformed_claim", "no_live_task"] {
         assert!(
             refused.iter().any(|c| c == code),
             "{code} not in {refused:?}"

@@ -623,58 +623,52 @@ mod tests {
         assert!(warn.is_some_and(|w| w.contains("another boot")));
     }
 
-    // F3, with the real /proc of this process: a flood of descriptors cannot make a lookup cost more than its budget, and
-    // costs a crewmate other than the flooder nothing at all.
+    // F3, with the real /proc: a flood of descriptors cannot make a lookup cost more than its budget, and costs a user other
+    // than the flooder nothing. The flooder is a child process (not this test process: its descriptors are shared with
+    // every test running beside it).
     #[cfg(target_os = "linux")]
     #[test]
     fn a_flood_of_descriptors_is_refused_and_costs_another_user_nothing() {
-        use std::os::fd::AsRawFd;
+        use std::io::Read;
         let me = atlas_core::sys::euid();
-        let (r, _w) = std::io::pipe().unwrap();
-        // As many descriptors as the limit allows, up to 20 000: the flooder is this process.
-        let mut keep = vec![];
-        while keep.len() < 20_000 {
-            // SAFETY: duplicating a descriptor we own.
-            let fd = unsafe { libc::dup(r.as_raw_fd()) };
-            if fd < 0 {
-                break;
-            }
-            keep.push(fd);
-        }
-        assert!(
-            keep.len() > 300,
-            "the test needs a few hundred descriptors, got {}",
-            keep.len()
-        );
-        let inode = {
-            use std::os::unix::fs::MetadataExt;
-            // The inode of the pipe, as `socket:[inode]` would name a socket: nothing matches, so every descriptor is read.
-            std::fs::metadata(format!("/proc/self/fd/{}", r.as_raw_fd()))
-                .unwrap()
-                .ino()
+        let Some(py) = super::super::testing::tool("python3") else {
+            return;
         };
+        let mut flooder = std::process::Command::new(py)
+            .args([
+                "-c",
+                "import os,time\nfor _ in range(500): os.dup(0)\nprint('ready', flush=True)\ntime.sleep(60)",
+            ])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = flooder.stdout.take().unwrap();
+        let mut buf = [0u8; 6];
+        out.read_exact(&mut buf).unwrap();
+        let held = std::fs::read_dir(format!("/proc/{}/fd", flooder.id()))
+            .unwrap()
+            .count();
+        assert!(held > 400, "the flooder holds {held}");
+        // An inode no descriptor names, so every descriptor of the user is read until the budget says stop.
+        let nobody = u64::MAX;
         let budget = |fds| Budget {
-            deadline: std::time::Instant::now() + LOOKUP_TIME,
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(30),
             max_fds: fds,
         };
-        // Past the descriptor cap: refused, having read about that many and no more.
-        let e = holders_of(me, inode, budget(keep.len() / 2)).unwrap_err();
+        let e = holders_of(me, nobody, budget(held / 2)).unwrap_err();
         assert!(e.to_string().contains("budget"), "{e}");
-        // Past the deadline: refused.
         let late = Budget {
             deadline: std::time::Instant::now() - std::time::Duration::from_millis(1),
             max_fds: usize::MAX,
         };
-        assert!(holders_of(me, inode, late).is_err());
-        // Another user: no process of theirs is looked into, so no descriptor is read and the flood is not felt.
+        assert!(holders_of(me, nobody, late).is_err());
+        // Another user: none of the flooder's descriptors are read, so the flood is not felt.
         let t = std::time::Instant::now();
         let (holders, scanned) =
-            holders_of(me.wrapping_add(1), inode, budget(MAX_FDS_SCANNED)).unwrap();
+            holders_of(me.wrapping_add(1), nobody, budget(MAX_FDS_SCANNED)).unwrap();
         assert_eq!((holders.len(), scanned), (0, 0));
         assert!(t.elapsed() < LOOKUP_TIME, "{:?}", t.elapsed());
-        for fd in keep {
-            // SAFETY: closing descriptors this test opened.
-            unsafe { libc::close(fd) };
-        }
+        let _ = flooder.kill();
+        let _ = flooder.wait();
     }
 }

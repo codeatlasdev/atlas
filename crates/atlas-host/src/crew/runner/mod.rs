@@ -97,6 +97,8 @@ pub(crate) use action::TEST_PARK_DELAY;
 #[cfg(all(test, unix))]
 #[cfg(all(test, unix))]
 pub(crate) use action::parse_atlas_action;
+#[cfg(test)]
+pub(crate) use testing::TEST_AFTER_SESSION_SAVED;
 #[cfg(all(test, unix))]
 pub(crate) use testing::{
     TEST_BIN_LOCK, TEST_FORCE_GITHUB_AUTH, TEST_GITHUB_LOGGED_IN, TEST_PAUSE_AFTER_SPAWN,

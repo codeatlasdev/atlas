@@ -44,6 +44,8 @@ if [ "$who" = a ]; then
     *) result "unexpected: $r";;
   esac
 else
+  # A task that ends once `a-saved` exists: it outlives the suspension of A, to save its own session after A's.
+  case "$last" in *HOLD-B*) while [ ! -f "$LOG/a-saved" ]; do sleep 0.05; done;; esac
   # A command of this task (it holds the crewmate's hook token) puts a call under the pane of another task.
   if [ -f "$LOG/inject" ]; then
     while read -r pane; do
@@ -70,13 +72,21 @@ struct Rig {
 impl Drop for Rig {
     fn drop(&mut self) {
         crate::crew::engine::TEST_ENGINE_PROGRAM.set(None);
+        *crate::crew::runner::TEST_MAX_AGENTS.lock() = None;
+        *crate::crew::runner::TEST_AFTER_SESSION_SAVED.lock() = None;
     }
 }
 
 /// A hostd with a crewmate of a git project (so a second task has a tree of its own) on the fake claude, the crew's
 /// policy making a held call suspend at once (`approvals`).
 async fn rig(approvals: Value) -> Rig {
+    rig_with(approvals, 1, None).await
+}
+
+/// [`rig`] with `concurrency` tasks of the crewmate at once and `max_agents` agents on the whole server.
+async fn rig_with(approvals: Value, concurrency: usize, max_agents: Option<usize>) -> Rig {
     let lock = lock_agent_bin().await;
+    *crate::crew::runner::TEST_MAX_AGENTS.lock() = max_agents;
     let tmp = tempfile::tempdir().unwrap();
     let log = tmp.path().join("log");
     let bin = fake_agent(
@@ -106,6 +116,13 @@ async fn rig(approvals: Value) -> Rig {
         .await
         .unwrap();
     let crewmate = v["id"].as_str().unwrap().to_string();
+    client
+        .call(
+            "crewmate_limits_set",
+            json!({"id": crewmate, "concurrency": concurrency}),
+        )
+        .await
+        .unwrap();
     Rig {
         _lock: lock,
         log,
@@ -849,5 +866,109 @@ async fn an_allow_does_not_stand_when_the_work_tree_changed_while_it_waited() {
     assert!(rig.audit("approval_ticket_used").await.is_empty());
     let readme = std::fs::read_to_string(Path::new(&dir).join("README.md")).unwrap();
     assert!(!readme.contains("r15"), "nothing ran: {readme}");
+    rig.finish().await;
+}
+
+// Review F2, through the runner with two tasks at once: B saves its own session over the crewmate's `session.json` after A's
+// turn saved its and before the runner parks A. A's card pins A's own session, and the release of A's session does not wipe B's.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_tasks_session_saved_meanwhile_neither_becomes_the_pin_nor_is_wiped() {
+    let rig = rig_with(json!({"suspend_after_s": 0}), 2, Some(4)).await;
+    let store = crate::crew::store::CrewStore::new(&rig.dir);
+    let (id, log) = (rig.crewmate.clone(), rig.log.clone());
+    // A's session was just saved: let B (waiting for it) end and save its own, and go on only once the file holds B's.
+    *crate::crew::runner::TEST_AFTER_SESSION_SAVED.lock() = Some(std::sync::Arc::new(move |s| {
+        if s.session_id.as_deref() != Some("sess-a") {
+            return;
+        }
+        std::fs::write(log.join("a-saved"), "").unwrap();
+        // Blocks this worker for as long as B takes: its queue moves to another one (`block_in_place`), or B could starve.
+        tokio::task::block_in_place(|| {
+            let end = std::time::Instant::now() + atlas_core::scaling::HANG;
+            while store.load_session(&id).session_id.as_deref() != Some("sess-b") {
+                assert!(std::time::Instant::now() < end, "B never saved its session");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+    }));
+    let b = rig.send("HOLD-B").await;
+    let a = rig.send("TASK-A").await;
+    let card = rig.suspended(&a, None).await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &b,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    assert_eq!(card["action"]["session"]["id"], "sess-a", "{card}");
+    let kept = crate::crew::store::CrewStore::new(&rig.dir).load_session(&rig.crewmate);
+    assert_eq!(
+        kept.session_id.as_deref(),
+        Some("sess-b"),
+        "B's session survives A's suspension"
+    );
+    rig.finish().await;
+}
+
+// Review low, through the real path: the owner allowed a call and the resumed run waits for an agent slot; the task is cancelled
+// there, before its turn starts. The allow paid for nothing, and the audit says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_task_cancelled_before_its_turn_audits_its_ticket_as_unused() {
+    let rig = rig_with(json!({"suspend_after_s": 0}), 2, Some(1)).await;
+    let a = rig.send("TASK-A").await;
+    let card = rig.suspended(&a, None).await;
+    // B takes the only slot A's turn gave back, and keeps it until `a-saved` exists.
+    let b = rig.send("HOLD-B").await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &b,
+        "running",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    rig.answer(true).await;
+    // The resumed run has the ticket and waits for a slot.
+    let start = std::time::Instant::now();
+    while rig.task(&a).await["waiting_for"].is_null() {
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "{}",
+            rig.task(&a).await
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    rig.client
+        .call("crewmate_cancel", json!({"id": rig.crewmate, "task": a}))
+        .await
+        .unwrap();
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "cancelled",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    // The runner leaves its wait for a slot (and so drops the ticket) a moment after the store has the cancel.
+    let start = std::time::Instant::now();
+    let unused = loop {
+        let u = rig.audit("approval_ticket_unused").await;
+        if !u.is_empty() || start.elapsed() > atlas_core::scaling::HANG {
+            break u;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(unused.len(), 1, "{unused:?}");
+    assert_eq!(unused[0]["req"], card["action"]["req"], "{unused:?}");
+    assert!(rig.audit("approval_ticket_used").await.is_empty());
+    assert_eq!(
+        rig.runs().iter().filter(|r| r[0] == "a").count(),
+        1,
+        "the resumed turn never started"
+    );
+    std::fs::write(rig.log.join("a-saved"), "").unwrap();
     rig.finish().await;
 }

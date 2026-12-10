@@ -391,6 +391,13 @@ impl Turn<'_> {
                 crewmate.id, self.pane_key
             );
         }
+        #[cfg(test)]
+        {
+            let hook = super::testing::TEST_AFTER_SESSION_SAVED.lock().clone();
+            if let Some(hook) = hook {
+                hook(&turn.session);
+            }
+        }
         if let Some(u) = &turn.usage {
             // The counters of the day take the turn first, so a record that cannot be written still counts as spent. The
             // turn that uses a limit up is told (audit, one notice a day); it is never cut short, and the task goes on to

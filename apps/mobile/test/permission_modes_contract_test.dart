@@ -64,16 +64,19 @@ void main() {
       expect(by['crewmate-opencode']!.approvalSupported, isTrue);
     });
 
-    test('an engine with no sealed directory is told, and a sealed one is not', () {
-      // Written by `crew::tests::codex_home` from a real list: an isolated codex whose home the helper could not make.
-      final unsealed = CrewmateEntry.fromJson(
-        (_fixture('crewmate_unsealed.json')).cast(),
-      );
-      expect(unsealed.engineUnsealed, isTrue);
-      expect(unsealed.approvalSupported, isTrue);
-      final sealed = CrewmateEntry.fromJson(_modes('crewmate_bypass'));
-      expect(sealed.engineUnsealed, isFalse);
-    });
+    test(
+      'an engine with no sealed directory is told, and a sealed one is not',
+      () {
+        // Written by `crew::tests::codex_home` from a real list: an isolated codex whose home the helper could not make.
+        final unsealed = CrewmateEntry.fromJson(
+          (_fixture('crewmate_unsealed.json')).cast(),
+        );
+        expect(unsealed.engineUnsealed, isTrue);
+        expect(unsealed.approvalSupported, isTrue);
+        final sealed = CrewmateEntry.fromJson(_modes('crewmate_bypass'));
+        expect(sealed.engineUnsealed, isFalse);
+      },
+    );
 
     test(
       'an older hostd without `mode` is read from `approval` (auto was Bypass)',

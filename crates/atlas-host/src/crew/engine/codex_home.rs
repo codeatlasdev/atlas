@@ -460,6 +460,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     fn engine(model: &str) -> EngineConfig {
         EngineConfig {
             kind: "codex".into(),

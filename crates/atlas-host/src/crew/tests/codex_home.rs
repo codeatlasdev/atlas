@@ -45,25 +45,6 @@ async fn listed(client: &HostClient, id: &str) -> Value {
 }
 
 /// Stop the daemon, change what it left on disk with `between`, start another on the same directory.
-/// Stop the daemon, change what it left on disk with `between`, start another on the same directory.
-/// What the phone reads (`test/permission_modes_contract_test.dart`): the fields the warning is made of, from a real list.
-fn fixture(name: &str, live: &Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures")
-        .join(name);
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(&path, serde_json::to_string_pretty(live).unwrap() + "\n").unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|_| {
-        panic!("{name} missing: run UPDATE_FIXTURES=1 cargo test -p atlas-host crew::tests::codex_home")
-    }))
-    .unwrap();
-    assert_eq!(
-        &stored, live,
-        "{name} changed: rerun with UPDATE_FIXTURES=1"
-    );
-}
-
 async fn restart(client: HostClient, dir: &Path, r: &Rig, between: impl FnOnce()) -> HostClient {
     client.call("shutdown", json!({})).await.ok();
     drop(client);

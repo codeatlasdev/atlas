@@ -23,6 +23,7 @@ pub(crate) fn dir(runtime: &Path) -> PathBuf {
     runtime.join("opencode-config")
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 /// What hostd puts in `opencode/opencode.json`: the model and the provider's base URL of the engine settings, nothing
 /// else (the plugin and the permission floor come from the inline config of each turn).
 pub(crate) fn config_json(engine: &EngineConfig) -> Value {

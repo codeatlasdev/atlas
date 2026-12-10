@@ -301,9 +301,10 @@ impl Agui {
 
     /// A connection that has not said who it is takes a place among the unauthenticated, and is always let in: a source
     /// that already holds its share (4) lets its own oldest go, and over the total (16) the oldest of all does. So one
-    /// source, at any pace, cannot keep another out. Behind a reverse proxy every connection has the proxy's address:
-    /// the proxy's own limits are what protects the endpoint there. `left()` when it authenticates or ends.
+    /// source, at any pace, cannot keep another out. Behind a reverse proxy every connection has the proxy's address, so
+    /// the 4 places are shared and the proxy's own limits are what protects the endpoint there. `left()` when it authenticates or ends.
     fn arrive(self: &Arc<Self>, ip: std::net::IpAddr) -> Arrival {
+        let ip = source_of(ip);
         let id = self
             .next_connection
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1424,6 +1425,17 @@ async fn put(sock: &mut TcpStream, bytes: &[u8], deadline: Duration) -> bool {
     )
 }
 
+/// Who a connection counts as: an IPv4 address by itself, an IPv6 one by its /64 (a host holds a whole /64 and can
+/// rotate through it, so the address alone would be no limit).
+fn source_of(ip: std::net::IpAddr) -> std::net::IpAddr {
+    match ip.to_canonical() {
+        std::net::IpAddr::V6(v6) => {
+            std::net::IpAddr::V6((u128::from(v6) & (u128::MAX << 64)).into())
+        }
+        v4 => v4,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1467,6 +1479,26 @@ mod tests {
                 .lock()
                 .iter()
                 .any(|(id, _, _)| *id == last.id)
+        );
+    }
+
+    // A host has a whole /64 of IPv6 addresses: rotating through them does not get it more places.
+    #[tokio::test]
+    async fn rotating_addresses_of_one_ipv6_network_hold_the_places_of_one_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let agui = Arc::new(Agui::new(dir.path()));
+        let mut held = vec![];
+        for i in 0..500u16 {
+            held.push(agui.arrive(ip(&format!("2001:db8:1:2::{i:x}"))));
+        }
+        let places = agui.unauthenticated.lock().len();
+        assert!(places <= 4, "one /64 holds {places} places");
+        // Another network is served, and an IPv4 address is still told apart exactly.
+        let other = agui.arrive(ip("2001:db8:1:3::1"));
+        let v4 = agui.arrive(ip("192.0.2.9"));
+        let q = agui.unauthenticated.lock();
+        assert!(
+            q.iter().any(|(id, _, _)| *id == other.id) && q.iter().any(|(id, _, _)| *id == v4.id)
         );
     }
 }

@@ -802,11 +802,11 @@ fn a_provider_key_of_the_agent_env_files_is_scrubbed_too() {
     std::fs::create_dir_all(f.base.join("agent-env")).unwrap();
     std::fs::write(
         f.base.join("agent-env/omp.env"),
-        "# comment\nOPENROUTER_API_KEY=\"sk-or-1234567890abcdef\"\nSHORT=ab\nMODEL=claude-opus-latest\nBASE_URL=https://openrouter.ai/api/v1\nOPENAI_APIKEY=oa-9999999999999999\nGH_PAT=ghp_1111111111111111\nPATH=/usr/local/bin:/usr/bin\nDB_PASSWORD=pw-777777777777\nGIT_AUTHOR_NAME=Ada-Lovelace-Long\nBYPASS_X=bypass-value-12\nKEYBOARD_X=keyboard-value-1\n",
+        "# comment\nOPENROUTER_API_KEY=\"sk-or-1234567890abcdef\"\nSHORT=ab\nMODEL=claude-opus-latest\nBASE_URL=https://openrouter.ai/api/v1\nOPENAI_APIKEY=oa-9999999999999999\nGH_PAT=ghp_1111111111111111\nPATH=/usr/local/bin:/usr/bin\nDB_PASSWORD=pw-777777777777\nGIT_AUTHOR_NAME=Ada-Lovelace-Long\nBYPASS_X=bypass-value-12\nKEYBOARD_X=keyboard-value-1\nNGROK_AUTHTOKEN=ngrok-tok-4444444\nDJANGO_SECRETKEY=django-sk-5555555\nOAUTH_CLIENTSECRET=oauth-cs-66666666\nSLACK_WEBHOOK_URL=https://hooks.slack.test/services/T000/B000/XXXXXXXX\nDATABASE_URL=postgres://dbuser:dbpass-81@db.internal:5432/appdb\nPLAIN_URL=https://plain.example.test/path\n",
     )
     .unwrap();
     let a = Audit::new(&f.base);
-    let said = "the key is sk-or-1234567890abcdef, and ab stays; model claude-opus-latest at https://openrouter.ai/api/v1; oa-9999999999999999 and ghp_1111111111111111 on /usr/local/bin:/usr/bin; pw-777777777777; Ada-Lovelace-Long, bypass-value-12, keyboard-value-1";
+    let said = "the key is sk-or-1234567890abcdef, and ab stays; model claude-opus-latest at https://openrouter.ai/api/v1; oa-9999999999999999 and ghp_1111111111111111 on /usr/local/bin:/usr/bin; pw-777777777777; Ada-Lovelace-Long, bypass-value-12, keyboard-value-1; ngrok-tok-4444444 django-sk-5555555 oauth-cs-66666666 https://hooks.slack.test/services/T000/B000/XXXXXXXX postgres://dbuser:dbpass-81@db.internal:5432/appdb https://plain.example.test/path";
     for out in [a.scrubbed("c0", said), a.scrubbed_full("c0", said)] {
         assert!(!out.contains("sk-or-1234567890abcdef"), "{out}");
         assert!(
@@ -826,6 +826,22 @@ fn a_provider_key_of_the_agent_env_files_is_scrubbed_too() {
                 && out.contains("keyboard-value-1"),
             "{out}"
         );
+        // A word that ends in key, token or secret is one too, and a webhook address is a credential.
+        assert!(
+            !out.contains("ngrok-tok-4444444")
+                && !out.contains("django-sk-5555555")
+                && !out.contains("oauth-cs-66666666")
+                && !out.contains("hooks.slack.test"),
+            "{out}"
+        );
+        // A URL hides only its user and password: the host and the database stay readable.
+        assert!(
+            !out.contains("dbuser")
+                && !out.contains("dbpass-81")
+                && out.contains("@db.internal:5432/appdb"),
+            "{out}"
+        );
+        assert!(out.contains("https://plain.example.test/path"), "{out}");
         // Only what is named like a secret is one: a model name, a base URL and a PATH are configuration.
         assert!(
             out.contains("claude-opus-latest")

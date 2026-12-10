@@ -22,18 +22,21 @@ pub(super) fn secrets_of(store: &CrewStore, crewmate_id: &str) -> Vec<(String, S
     v
 }
 
-/// Whether an env variable of the agent env files is a secret by its name: provider keys and tokens, not a model name
-/// or a base URL (which are configuration, and would damage every audit line they appear in).
-fn secret_name(name: &str) -> bool {
+/// What of an agent env variable is secret, by its name: provider keys and tokens, not a model name or a base URL (which
+/// are configuration, and would damage every audit line they appear in).
+enum Secret {
+    /// The whole value.
+    Value,
+    /// A `*_URL` / `*_DSN`: only the `user:pass@` part of the address.
+    Userinfo,
+    Nothing,
+}
+
+fn secret_of<'a>(name: &str, value: &'a str) -> Option<&'a str> {
     // Whole words, so GIT_AUTHOR_NAME, BYPASS_X and KEYBOARD_X are configuration and OPENAI_APIKEY, GH_PAT and
-    // DB_PASSWORD are secrets. PATH is not a PAT.
+    // DB_PASSWORD are secrets. PATH is not a PAT. A word that ends in KEY, TOKEN or SECRET (AUTHTOKEN, SECRETKEY,
+    // CLIENTSECRET) is one too, and a WEBHOOK address is a credential in itself.
     const WORDS: &[&str] = &[
-        "KEY",
-        "APIKEY",
-        "ACCESSKEY",
-        "PRIVATEKEY",
-        "TOKEN",
-        "SECRET",
         "PASS",
         "PASSWORD",
         "PASSWD",
@@ -44,10 +47,30 @@ fn secret_name(name: &str) -> bool {
         "AUTH",
         "AUTHORIZATION",
         "PAT",
+        "WEBHOOK",
     ];
-    name.to_ascii_uppercase()
-        .split('_')
-        .any(|w| WORDS.contains(&w))
+    const ENDINGS: &[&str] = &["KEY", "TOKEN", "SECRET"];
+    let upper = name.to_ascii_uppercase();
+    let mut words = upper.split('_');
+    let kind = if words
+        .clone()
+        .any(|w| WORDS.contains(&w) || ENDINGS.iter().any(|e| w.ends_with(e)))
+    {
+        Secret::Value
+    } else if matches!(words.next_back(), Some("URL" | "DSN" | "URI")) {
+        Secret::Userinfo
+    } else {
+        Secret::Nothing
+    };
+    match kind {
+        Secret::Value => Some(value),
+        Secret::Userinfo => {
+            let rest = &value[value.find("://")? + 3..];
+            let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+            authority.rsplit_once('@').map(|(userinfo, _)| userinfo)
+        }
+        Secret::Nothing => None,
+    }
 }
 
 /// What the agent env files held when last read: their names, sizes and times, and the secrets they gave.
@@ -91,8 +114,10 @@ pub(super) fn agent_env_secrets(base: &std::path::Path) -> Vec<(String, String)>
             }
             if let Some((k, val)) = line.split_once('=') {
                 let (k, val) = (k.trim(), val.trim().trim_matches('"'));
-                if secret_name(k) && val.len() >= MIN_SECRET_LEN {
-                    v.push((k.to_string(), val.to_string()));
+                if let Some(secret) = secret_of(k, val)
+                    && secret.len() >= MIN_SECRET_LEN
+                {
+                    v.push((k.to_string(), secret.to_string()));
                 }
             }
         }

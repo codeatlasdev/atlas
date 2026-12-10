@@ -73,6 +73,10 @@ pub struct ReviewGate {
     /// could not start, hostd restarted before it ended. The run is then a failure; `exit_code` may still say how it died.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Where hostd kept the whole output of the run (`crew/<id>/gates/<run>.log` in its own store), so the failing line of
+    /// a gate whose output is longer than what the agent is told is never lost. Absent for a run with no output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
 }
 
 fn ran() -> bool {
@@ -94,6 +98,7 @@ impl ReviewGate {
             heavy,
             running: false,
             error: None,
+            log: None,
         }
     }
 
@@ -129,6 +134,7 @@ impl ReviewGate {
             heavy: false,
             running: false,
             error: None,
+            log: None,
         }
     }
 }

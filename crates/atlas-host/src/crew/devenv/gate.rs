@@ -81,11 +81,75 @@ fn tail(text: &str) -> &str {
     &text[start..]
 }
 
+/// The most of a run's output hostd keeps in its store: the start (what was built, the first failures) and the end (the
+/// summary), with what lies between left out and said so. A cargo workspace's test run prints megabytes.
+const LOG_HEAD: usize = 1 << 20;
+const LOG_TAIL: usize = 3 << 20;
+/// How many logs of one crewmate are kept (the newest).
+const LOG_KEEP: usize = 30;
+
+/// `text` as stored: all of it when it fits, else its head and its tail around a line that says how much is missing.
+fn bounded(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.len() <= LOG_HEAD + LOG_TAIL {
+        return text.into();
+    }
+    let mut head = LOG_HEAD;
+    while !text.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail_at = text.len() - LOG_TAIL;
+    while !text.is_char_boundary(tail_at) {
+        tail_at += 1;
+    }
+    format!(
+        "{}\n[... {} bytes of the output left out here ...]\n{}",
+        &text[..head],
+        tail_at - head,
+        &text[tail_at..]
+    )
+    .into()
+}
+
+/// Keep the whole output of run `run_id` in `dir` (the crewmate's `gates/` folder in hostd's store, which no crewmate
+/// can read) and drop the oldest logs past [`LOG_KEEP`]. `None` when there is nothing to keep or it cannot be written (said
+/// on stderr: the run's result does not depend on it).
+fn write_log(dir: &std::path::Path, run_id: &str, text: &str) -> Option<std::path::PathBuf> {
+    if text.is_empty() {
+        return None;
+    }
+    let path = dir.join(format!("{run_id}.log"));
+    let written =
+        std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, bounded(text).as_bytes()));
+    if let Err(e) = written {
+        // i18n-ignore: log
+        eprintln!(
+            "atlas crew: cannot keep the output of gate run {run_id} in {}: {e}",
+            dir.display()
+        );
+        return None;
+    }
+    let mut logs: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "log"))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    logs.sort();
+    for (_, old) in logs.iter().rev().skip(LOG_KEEP) {
+        let _ = std::fs::remove_file(old);
+    }
+    Some(path)
+}
+
 /// What a run that ended left: its verdict as the review shows it, and the end of its output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Done {
     gate: ReviewGate,
+    /// What the agent is told: the end of the output (and the path of the whole of it, once stored).
     output: String,
+    /// The whole output, to store; empty for a run that left none.
+    full: String,
 }
 
 /// What a run of `command` that ended as `out` says. A process the kernel killed under the heavy budget is the gate's
@@ -107,11 +171,13 @@ fn conclude(command: &str, out: Result<Output, String>, now: u64) -> Done {
             Done {
                 gate,
                 output: tail(&text).to_string(),
+                full: text,
             }
         }
         Err(error) => Done {
             gate: ReviewGate::failed(command.to_string(), None, error, now),
             output: String::new(),
+            full: String::new(),
         },
     }
 }
@@ -345,7 +411,15 @@ fn start(hub: &Arc<Hub>, crewmate_id: &str, task_id: &str) -> Result<String, Str
     );
     tokio::spawn(async move {
         let out = output(&Ctx::of(&hub, &crewmate_id).exec(), cmd, &cancel, "gate").await;
-        let done = conclude(&gate, out, crate::crew::now_s());
+        let mut done = conclude(&gate, out, crate::crew::now_s());
+        // The whole output stays in hostd's store; the agent is told the end of it and where the rest is.
+        let dir = hub.crew.store.crewmate_dir(&crewmate_id).join("gates");
+        if let Some(path) = write_log(&dir, &run_id, &done.full) {
+            let path = path.to_string_lossy().into_owned();
+            done.output = format!("{}\n[full output: {path}]", done.output);
+            done.gate.log = Some(path);
+        }
+        done.full = String::new();
         // Recorded before anyone waiting is told: a `gate_status` that says finished finds the audit line and the review.
         finish(&hub, &crewmate_id, &task_id, &run_id, &done.gate);
         let _ = tx.send(Some(done));
@@ -366,6 +440,7 @@ fn finish(hub: &Hub, crewmate_id: &str, task_id: &str, run_id: &str, gate: &Revi
             "exit_code": gate.exit_code,
             "heavy": true,
             "error": gate.error,
+            "log": gate.log,
         }),
     );
     fill_review(hub, crewmate_id, task_id, gate);
@@ -568,6 +643,7 @@ mod tests {
         let (tx, rx) = watch::channel(gate.map(|gate| Done {
             gate,
             output: String::new(),
+            full: String::new(),
         }));
         let run = Run {
             n,
@@ -657,5 +733,61 @@ mod tests {
         runs.insert("g-4".into(), orphan);
         drop(tx);
         assert!(runs.running_of("t3").is_none());
+    }
+
+    // #992: the failing line of a long gate is far above the 6000 characters the agent is told. It is in the log hostd keeps,
+    // and the log is named in what the agent reads.
+    #[test]
+    fn a_failing_line_outside_the_tail_is_in_the_stored_log() {
+        let text = format!(
+            "error: test failed: a_wrong_sudo_password\nassertion `left == right` failed\n{}ok\n",
+            "line of passing output\n".repeat(2000)
+        );
+        assert!(
+            !tail(&text).contains("a_wrong_sudo_password"),
+            "the tail must not reach it"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_log(&dir.path().join("gates"), "g-1", &text).expect("a log");
+        let kept = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(kept, text, "a run that fits is kept whole");
+        assert!(kept.contains("error: test failed: a_wrong_sudo_password"));
+        assert!(
+            write_log(&dir.path().join("gates"), "g-2", "").is_none(),
+            "no output, no log"
+        );
+    }
+
+    #[test]
+    fn a_log_past_its_bound_keeps_the_head_and_the_tail_and_says_what_it_left_out() {
+        let text = format!(
+            "FIRST failure\n{}LAST summary\n",
+            "x".repeat(LOG_HEAD + LOG_TAIL + 5000)
+        );
+        let kept = bounded(&text);
+        assert!(kept.len() < LOG_HEAD + LOG_TAIL + 200, "{}", kept.len());
+        assert!(kept.starts_with("FIRST failure") && kept.ends_with("LAST summary\n"));
+        assert!(kept.contains("bytes of the output left out here"));
+        // A cut inside a multi-byte character still gives valid text.
+        let wide = "é".repeat((LOG_HEAD + LOG_TAIL) / 2 + 7);
+        assert!(bounded(&wide).contains("left out"));
+    }
+
+    #[test]
+    fn only_the_newest_logs_of_a_crewmate_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..LOG_KEEP + 5 {
+            write_log(dir.path(), &format!("g-{i:03}"), "out").unwrap();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        let mut names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names.len(), LOG_KEEP);
+        assert_eq!(names[0], "g-005.log");
+        assert_eq!(names.last().unwrap(), &format!("g-{:03}.log", LOG_KEEP + 4));
     }
 }

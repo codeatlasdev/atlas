@@ -463,6 +463,10 @@ fn pin(review: &mut Value) {
     if review["gate"]["ran_at"].is_u64() {
         review["gate"]["ran_at"] = json!(1700000100);
     }
+    // The stored output of the run: hostd's folder of the test's temp dir, and the run's random id.
+    if review["gate"]["log"].is_string() {
+        review["gate"]["log"] = json!("crew/crewmate-review/gates/g-run.log");
+    }
     for c in review["captures"].as_array_mut().into_iter().flatten() {
         c["path"] = json!(format!(
             ".atlas/attachments/task-review-1/{}",
@@ -760,6 +764,14 @@ async fn audit_of(client: &HostClient, id: &str, kind: &str) -> Vec<Value> {
         .clone()
 }
 
+/// The path of the stored output on the task's review.
+async fn after_log(client: &HostClient, id: &str, task: &str) -> String {
+    stored_task(client, id, task).await["review"]["gate"]["log"]
+        .as_str()
+        .expect("the review names the stored output")
+        .to_string()
+}
+
 async fn stored_task(client: &HostClient, id: &str, task: &str) -> Value {
     let v = client
         .call("crewmate_tasks", json!({"id": id, "limit": 20}))
@@ -873,8 +885,24 @@ async fn a_gate_that_outlives_the_tool_call_wait_is_recorded_after_the_turn_ends
             .unwrap()
             .contains("the-late-gate-says-no")
     );
+    // The whole output is in hostd's store, and the audit, the review and what the agent reads name it.
+    let log = after_log(&client, &id, &task).await;
+    assert!(
+        std::fs::read_to_string(&log)
+            .unwrap()
+            .contains("the-late-gate-says-no"),
+        "{log}"
+    );
+    assert!(
+        result["output"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("[full output: {log}]")),
+        "{result}"
+    );
     let recorded = audit_of(&client, &id, "gate_run").await;
     assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0]["log"], json!(log));
     assert_eq!(recorded[0]["run_id"], json!(run_id));
     assert_eq!(recorded[0]["task_id"], json!(task));
     assert_eq!(recorded[0]["exit_code"], 3);

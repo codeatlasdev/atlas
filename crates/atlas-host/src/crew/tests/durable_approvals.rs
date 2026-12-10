@@ -1485,6 +1485,51 @@ fn a_link_on_the_way_is_not_walked_and_what_it_points_at_counts_for_nothing() {
     assert_ne!(digest("real/f"), before);
 }
 
+// Round 5, Low: a regular file hostd cannot read (a crewmate's `chmod 600` when hostd is another user) is not a state: its contents
+// are unknown, so it is no state and the allow is void. (As root every file reads: nothing to test.)
+#[cfg(unix)]
+#[test]
+fn a_file_hostd_cannot_read_is_no_state() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let f = tmp.path().join("run.sh");
+    std::fs::write(&f, "echo ok\n").unwrap();
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&f).is_ok() {
+        return;
+    }
+    assert!(file_digest(tmp.path(), "run.sh", &mut (1u64 << 60)).is_none());
+    assert!(digest_all(tmp.path(), vec!["run.sh".into()], &json!({})).is_none());
+}
+
+// Round 5, Low: a file over what is read counts by size and time, and its own inode and change time: `touch -d` puts the time
+// back but the change time (ctime) cannot be set by hand, so an edit that keeps the size and the time still changes the state.
+#[cfg(unix)]
+#[test]
+fn a_big_file_edited_keeping_its_size_and_time_is_a_new_state() {
+    use std::io::{Seek, SeekFrom, Write};
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("big.bin");
+    let mut f = std::fs::File::create(&path).unwrap();
+    f.set_len(MAX_HASHED + 1024).unwrap();
+    f.write_all(b"one").unwrap();
+    drop(f);
+    let digest = || file_digest(tmp.path(), "big.bin", &mut (1u64 << 60)).unwrap();
+    let before = digest();
+    let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
+    // The change time has a granularity: let it tick.
+    std::thread::sleep(Duration::from_millis(50));
+    let mut f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    f.seek(SeekFrom::Start(0)).unwrap();
+    f.write_all(b"two").unwrap();
+    f.set_modified(mtime).unwrap();
+    drop(f);
+    let meta = std::fs::metadata(&path).unwrap();
+    assert_eq!(meta.len(), MAX_HASHED + 1024);
+    assert_eq!(meta.modified().unwrap(), mtime, "the time was put back");
+    assert_ne!(digest(), before);
+}
+
 #[test]
 fn a_state_past_the_budget_is_no_state() {
     let tmp = tempfile::tempdir().unwrap();

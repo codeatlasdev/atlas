@@ -504,9 +504,10 @@ pub(crate) fn named_files(dir: &std::path::Path, input: &Value) -> Vec<String> {
 }
 
 /// A digest of one file of the tree: its contents (read without following a link anywhere on the way), the target of a link, or
-/// what the file is when it is too large or cannot be read. `left` is the bytes still to be read (`None` when it runs out).
-/// No part of the path but the last is ever followed: a directory on the way that is a link, or any failure to read, hashes as a
-/// fixed value, so nothing that a link points at (its size, its time) goes into the hash.
+/// what the file is when it is too large (size, time, inode and change time). `left` is the bytes still to be read. `None` when
+/// that runs out, and when a regular file cannot be read: its contents are unknown, so there is no state.
+/// No part of the path but the last is ever followed: a directory on the way that is a link hashes as a fixed value, so nothing
+/// that a link points at (its size, its time) goes into the hash.
 pub(crate) fn file_digest(dir: &std::path::Path, rel: &str, left: &mut u64) -> Option<[u8; 32]> {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
@@ -550,6 +551,16 @@ pub(crate) fn file_digest(dir: &std::path::Path, rel: &str, left: &mut u64) -> O
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                     .map_or(0, |d| d.as_nanos());
                 h.update(format!("big:{}:{nanos}", meta.len()).as_bytes());
+                // Its own inode and change time too: the time can be put back by hand, the change time cannot.
+                #[cfg(unix)]
+                {
+                    // tree-access: the inode and change time from the lstat above
+                    use std::os::unix::fs::MetadataExt;
+                    h.update(
+                        format!(":{}:{}:{}", meta.ino(), meta.ctime(), meta.ctime_nsec())
+                            .as_bytes(),
+                    );
+                }
             } else {
                 if *left < meta.len() {
                     return None;
@@ -560,7 +571,8 @@ pub(crate) fn file_digest(dir: &std::path::Path, rel: &str, left: &mut u64) -> O
                         h.update(b"file:");
                         h.update(&bytes);
                     }
-                    Err(_) => h.update(b"unread"),
+                    // A regular file that cannot be read (its mode, another user) is a file whose contents are unknown.
+                    Err(_) => return None,
                 }
             }
         // tree-access: the kind from the lstat above, nothing is opened

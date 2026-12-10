@@ -5,8 +5,9 @@
  * Every time the desktop syncs with a crew server it asks for the head (`seq` and hash) of the logs it shows and gives
  * back the heads it remembers; hostd answers whether each remembered line is still in its log with the same hash. A
  * log the server edited and re-chained, or cut short, no longer holds a pinned line: that is the only way anyone but
- * the server can tell (the chain alone cannot see its own tail). A pin that fails stays, so the warning stays until the
- * person accepts the new history.
+ * the server can tell (the chain alone cannot see its own tail). The server returns the raw lines from the pinned one
+ * to the head and this computer checks them itself (`judgePins`): what the server says about the pins is never taken
+ * on trust. A pin that fails stays, so the warning stays until the person accepts the new history.
  */
 import { toast } from "@codeatlasdev/ui";
 import { invoke } from "@tauri-apps/api/core";
@@ -29,16 +30,35 @@ export interface AuditPin {
 	alerted?: boolean;
 }
 
-export type PinStatus = "ok" | "changed" | "shorter" | "aged_out" | "no_log";
+export type PinStatus = "ok" | "changed" | "shorter" | "aged_out" | "too_long" | "no_log";
 
+/**
+ * A pinned line that is not provably in the server's log any more: `changed` (re-chained or edited), `shorter` (cut),
+ * `aged_out` (older than anything the server keeps: retention, or a log rewritten from just past the pin), `too_long`
+ * (more lines than a proof carries) or `key_changed` (another signing key than the one first seen).
+ */
 export interface ChainChange {
 	log: string;
 	seq: number;
-	status: "changed" | "shorter";
+	/** The pinned hash (empty for `key_changed`). */
+	hash: string;
+	status: "changed" | "shorter" | "aged_out" | "too_long" | "key_changed";
+	/** The head the server reports now, what accepting would pin. */
+	head?: { seq: number; hash: string };
 	/** When this machine saw the line (unix seconds). */
 	since: number;
 	/** The first time this change is reported: the one that notifies. */
 	fresh: boolean;
+}
+
+/** A history the person accepted, kept on this computer next to the pins. */
+export interface AcceptedHistory {
+	log: string;
+	seq: number;
+	hash: string;
+	status: ChainChange["status"];
+	head?: { seq: number; hash: string };
+	at: number;
 }
 
 const KEY = (host: string) => `crew:audit-pins:${host}`;
@@ -80,9 +100,14 @@ export function headArgs(logs: string[], pins: AuditPin[]) {
 	};
 }
 
+interface ProofLines {
+	lines: string[];
+	truncated: boolean;
+}
+
 interface HeadReply {
-	heads: { log: string; seq: number; hash: string }[];
-	pins: { log: string; seq: number; status: PinStatus }[];
+	heads: { log: string; seq: number; hash: string; key_id?: string }[];
+	pins: { log: string; seq: number; status: PinStatus; proof?: ProofLines | null }[];
 }
 
 function parseHead(reply: unknown): HeadReply | null {
@@ -97,11 +122,81 @@ function parseHead(reply: unknown): HeadReply | null {
 	return { heads, pins };
 }
 
+async function sha256Hex(text: string): Promise<string> {
+	const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+	return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function seqOf(line: string): number | null {
+	try {
+		const v: unknown = JSON.parse(line);
+		const s = (v as { seq?: unknown } | null)?.seq;
+		return typeof s === "number" && Number.isSafeInteger(s) ? s : null;
+	} catch {
+		return null;
+	}
+}
+
 /**
- * Fold a `crew_audit_head` reply into the pins. A log whose pin failed keeps that pin (the warning stays) and is
- * reported; a log whose pin held, or that had none, moves its pin to the new head. A log the server no longer has
- * loses its pin (a deleted crewmate is not a rewrite).
+ * What this computer decides from a proof, mirroring `atlas_core::audit_chain::check_proof`: `lines` are the raw lines
+ * of the log from the pinned `seq` to the head; the pinned line must be there with the pinned hash, every next line
+ * the next `seq` naming the hash of the one before it, and the last must be the head.
  */
+export async function checkProof(
+	pin: { seq: number; hash: string },
+	proof: ProofLines | null | undefined,
+	head: { seq: number; hash: string },
+): Promise<"ok" | "changed" | "too_long"> {
+	if (proof?.truncated) return "too_long";
+	const lines = proof?.lines ?? [];
+	if (!lines.length) return head.seq === pin.seq && head.hash === pin.hash ? "ok" : "changed";
+	if (seqOf(lines[0]) !== pin.seq || (await sha256Hex(lines[0])) !== pin.hash) return "changed";
+	let seq = pin.seq;
+	let hash = pin.hash;
+	for (const l of lines.slice(1)) {
+		let prev: unknown;
+		try {
+			prev = (JSON.parse(l) as { prev_hash?: unknown } | null)?.prev_hash;
+		} catch {
+			return "changed";
+		}
+		if (seqOf(l) !== seq + 1 || (typeof prev === "string" && prev !== hash)) return "changed";
+		seq += 1;
+		hash = await sha256Hex(l);
+	}
+	return seq === head.seq && hash === head.hash ? "ok" : "changed";
+}
+
+/**
+ * The reply with every pin's status decided here: `no_log` and `aged_out` are the server's to say (nothing to check),
+ * the rest comes from the lines it returned. A server that answers `ok` without lines that prove it is `changed`.
+ */
+export async function judgePins(reply: unknown, pins: AuditPin[]): Promise<unknown> {
+	const head = parseHead(reply);
+	if (!head) return reply;
+	const judged = await Promise.all(
+		head.pins.map(async (p) => {
+			const h = head.heads.find((x) => x.log === p.log);
+			const pin = pins.find((x) => x.log === p.log && x.seq === p.seq);
+			if (p.status === "no_log" || p.status === "aged_out" || !h || !pin) return p;
+			if (h.seq < pin.seq) return { ...p, status: "shorter" as const };
+			return { ...p, status: await checkProof(pin, p.proof, h) };
+		}),
+	);
+	return { ...head, pins: judged };
+}
+
+/** The signing key against the one first seen on this server: `first` (nothing stored yet), `same`, `changed`. */
+export function keyState(stored: string | null, keyId: string | undefined): "none" | "first" | "same" | "changed" {
+	if (!keyId) return "none";
+	if (!stored) return "first";
+	return stored === keyId ? "same" : "changed";
+}
+
+const KEY_ID = (host: string) => `crew:audit-key:${host}`;
+const KEY_ALERTED = (host: string) => `crew:audit-key-alerted:${host}`;
+
+/** Fold a `crew_audit_head` reply, judged by `judgePins`, into the pins. */
 export function applyHead(
 	reply: unknown,
 	pins: AuditPin[],
@@ -112,13 +207,16 @@ export function applyHead(
 	const changes: ChainChange[] = [];
 	const failed = new Set<string>();
 	for (const p of head.pins) {
-		if (p.status !== "changed" && p.status !== "shorter") continue;
+		if (p.status === "ok" || p.status === "no_log") continue;
 		const pin = pins.find((x) => x.log === p.log && x.seq === p.seq);
+		const h = head.heads.find((x) => x.log === p.log);
 		failed.add(p.log);
 		changes.push({
 			log: p.log,
 			seq: p.seq,
+			hash: pin?.hash ?? "",
 			status: p.status,
+			head: h && { seq: h.seq, hash: h.hash },
 			since: pin?.seen ?? nowSeconds,
 			fresh: !pin?.alerted,
 		});
@@ -221,6 +319,22 @@ export function chainSummary(r: LogReport): string {
 	}
 }
 
+/** What went wrong with a pin, for the person who is asked to accept it. */
+export function changeStatusLabel(status: ChainChange["status"]): string {
+	switch (status) {
+		case "changed":
+			return m.crew_settings_audit_chain_status_changed();
+		case "shorter":
+			return m.crew_settings_audit_chain_status_shorter();
+		case "aged_out":
+			return m.crew_settings_audit_chain_status_aged_out();
+		case "too_long":
+			return m.crew_settings_audit_chain_status_too_long();
+		default:
+			return m.crew_settings_audit_chain_status_key_changed();
+	}
+}
+
 /** The notification of a changed history. */
 export function changeText(c: ChainChange, locale: string): { title: string; body: string } {
 	const when = new Date(c.since * 1000).toLocaleString(locale);
@@ -232,8 +346,8 @@ export function changeText(c: ChainChange, locale: string): { title: string; bod
 
 /**
  * One sync of the pins (the store calls it, lazily): ask for the heads of `logs` and give back the ones this computer
- * remembers, keep what the server says, tell the person once about a history that changed. `null` when the server
- * could not be asked (a sync never fails for this).
+ * remembers, check what the server returns, tell the person once about a history that changed. `null` when the server
+ * could not be asked (a sync never fails for this). The signing key is pinned too: another key is a change.
  */
 export async function syncAuditChain(
 	key: string,
@@ -241,13 +355,24 @@ export async function syncAuditChain(
 	call: (cmd: string, args: Record<string, unknown>) => Promise<unknown>,
 ): Promise<ChainChange[] | null> {
 	let reply: unknown;
+	const known = loadPins(localStorage, key);
 	try {
-		reply = await call("crew_audit_head", headArgs(logs, loadPins(localStorage, key)));
+		reply = await call("crew_audit_head", headArgs(logs, known));
 	} catch {
 		return null;
 	}
-	const { pins, changes } = applyHead(reply, loadPins(localStorage, key), Math.floor(Date.now() / 1000));
+	const now = Math.floor(Date.now() / 1000);
+	const { pins, changes } = applyHead(await judgePins(reply, known), loadPins(localStorage, key), now);
 	savePins(localStorage, key, pins);
+	const keyId = parseHead(reply)?.heads.find((h) => typeof h.key_id === "string")?.key_id;
+	const stored = localStorage.getItem(KEY_ID(key));
+	const state = keyState(stored, keyId);
+	if (state === "first" && keyId) localStorage.setItem(KEY_ID(key), keyId);
+	if (state === "changed" && keyId) {
+		const alerted = localStorage.getItem(KEY_ALERTED(key)) === keyId;
+		changes.push({ log: "key", seq: 0, hash: "", status: "key_changed", since: now, fresh: !alerted });
+		localStorage.setItem(KEY_ALERTED(key), keyId);
+	}
 	for (const c of changes.filter((c) => c.fresh)) {
 		const text = changeText(c, appLocale());
 		toast.error(`${text.title}. ${text.body}`);
@@ -256,7 +381,33 @@ export async function syncAuditChain(
 	return changes;
 }
 
-/** The person accepted a changed history: forget the pins of `logs`; the next sync pins the current heads. */
-export function acceptAuditChain(key: string, logs: string[]): void {
+const ACCEPTED = (host: string) => `crew:audit-accepted:${host}`;
+
+export function loadAccepted(host: string): AcceptedHistory[] {
+	try {
+		const v: unknown = JSON.parse(localStorage.getItem(ACCEPTED(host)) ?? "[]");
+		return Array.isArray(v) ? (v as AcceptedHistory[]) : [];
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * The person accepted `changes`: forget the failed pins (the next sync pins the current heads) and keep what was
+ * accepted. The server records the same in its own log (`crew_audit_accept`), which is the caller's to do.
+ */
+export function acceptAuditChain(key: string, changes: ChainChange[]): void {
+	const logs = changes.map((c) => c.log);
 	savePins(localStorage, key, acceptHistory(loadPins(localStorage, key), logs));
+	if (changes.some((c) => c.status === "key_changed")) localStorage.removeItem(KEY_ID(key));
+	const at = Math.floor(Date.now() / 1000);
+	const kept = [
+		...changes.map(({ log, seq, hash, status, head }) => ({ log, seq, hash, status, head, at })),
+		...loadAccepted(key),
+	].slice(0, 50);
+	try {
+		localStorage.setItem(ACCEPTED(key), JSON.stringify(kept));
+	} catch {
+		// Same as the pins: an extra, never a reason to fail.
+	}
 }

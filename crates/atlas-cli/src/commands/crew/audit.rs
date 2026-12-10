@@ -326,11 +326,12 @@ impl VerifyArgs {
         }
         let mut alerts = vec![];
         for p in answer["pins"].as_array().into_iter().flatten() {
-            let status = p["status"].as_str().unwrap_or("");
-            if matches!(status, "changed" | "shorter") {
-                let rec = known.pins.iter().find(|k| {
-                    Some(k.log.as_str()) == p["log"].as_str() && Some(k.seq) == p["seq"].as_u64()
-                });
+            let rec = known.pins.iter().find(|k| {
+                Some(k.log.as_str()) == p["log"].as_str() && Some(k.seq) == p["seq"].as_u64()
+            });
+            // Decided here, from the lines the server returned: its own verdict is only what it thinks.
+            let status = rec.map_or("no_log", |r| local_pin_status(r, p, &answer["heads"]));
+            if matches!(status, "changed" | "shorter" | "aged_out" | "too_long") {
                 alerts.push((
                     p["log"].as_str().unwrap_or("").to_string(),
                     p["seq"].as_u64().unwrap_or(0),
@@ -359,7 +360,14 @@ impl VerifyArgs {
             for (log, seq, status, seen) in &alerts {
                 println!(
                     "\x1b[31m!\x1b[0m {}",
-                    if status == "shorter" {
+                    if status == "aged_out" || status == "too_long" {
+                        t!(
+                            "cmd_crew_audit_pin_unverified",
+                            log = log.as_str(),
+                            seq = *seq,
+                            since = *seen
+                        )
+                    } else if status == "shorter" {
                         t!(
                             "cmd_crew_audit_pin_shorter",
                             log = log.as_str(),
@@ -412,6 +420,52 @@ impl VerifyArgs {
             save_pins(&path, &pins)?;
         }
         exit_for(code)
+    }
+}
+
+/// What this machine decides about a pin from the lines the server returned (never from the server's own verdict):
+/// `ok`, `changed`, `shorter` (the log ends before the pinned line), `aged_out` (the pinned line is older than anything
+/// the server keeps: it may be retention or a log rewritten from just past it, so it is reported), `too_long` (more
+/// lines than a proof carries) or `no_log`.
+fn local_pin_status(rec: &PinRec, entry: &Value, heads: &Value) -> &'static str {
+    let Some(h) = heads
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|h| h["log"] == entry["log"])
+    else {
+        return "no_log";
+    };
+    let (Some(hs), Some(hh)) = (h["seq"].as_u64(), h["hash"].as_str()) else {
+        return "no_log";
+    };
+    match entry["status"].as_str() {
+        Some("no_log") => return "no_log",
+        Some("aged_out") => return "aged_out",
+        _ => {}
+    }
+    if hs < rec.seq {
+        return "shorter";
+    }
+    let lines: Vec<String> = entry["proof"]["lines"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l.as_str().map(str::to_string))
+        .collect();
+    let pin = Pin {
+        log: rec.log.clone(),
+        seq: rec.seq,
+        hash: rec.hash.clone(),
+    };
+    let head = ac::Head {
+        seq: hs,
+        hash: hh.to_string(),
+    };
+    match ac::check_proof(&pin, &lines, entry["proof"]["truncated"] == true, &head) {
+        ac::PinStatus::Ok => "ok",
+        ac::PinStatus::TooLong => "too_long",
+        _ => "changed",
     }
 }
 
@@ -724,6 +778,44 @@ mod tests {
             4
         );
         assert!(check_file(&file, Some("not a key")).is_err());
+    }
+
+    // M2: the pin is judged by the lines, not by the server's word.
+    #[test]
+    fn a_pin_is_judged_from_the_proof_and_a_server_saying_ok_is_not_believed() {
+        let proof: Value = serde_json::from_str(
+            &std::fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../testdata/crew/crew_audit_proof.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let pin = &proof["pin"];
+        let rec = PinRec {
+            log: "crew".into(),
+            seq: pin["seq"].as_u64().unwrap(),
+            hash: pin["hash"].as_str().unwrap().into(),
+            seen: 1,
+        };
+        let heads =
+            json!([{"log": "crew", "seq": proof["head"]["seq"], "hash": proof["head"]["hash"]}]);
+        let entry = json!({"log": "crew", "seq": rec.seq, "status": "ok",
+                           "proof": {"lines": proof["lines"], "truncated": false}});
+        assert_eq!(local_pin_status(&rec, &entry, &heads), "ok");
+        // One line of the proof edited, the server still says ok: changed.
+        let mut lines = proof["lines"].as_array().unwrap().clone();
+        lines[1] = json!(lines[1].as_str().unwrap().replacen(
+            "\"kind\":",
+            "\"kind\":\"x\",\"k2\":",
+            1
+        ));
+        let bad = json!({"log": "crew", "seq": rec.seq, "status": "ok", "proof": {"lines": lines, "truncated": false}});
+        assert_eq!(local_pin_status(&rec, &bad, &heads), "changed");
+        let long = json!({"log": "crew", "seq": rec.seq, "status": "ok", "proof": {"lines": [], "truncated": true}});
+        assert_eq!(local_pin_status(&rec, &long, &heads), "too_long");
+        let aged = json!({"log": "crew", "seq": rec.seq, "status": "aged_out", "proof": null});
+        assert_eq!(local_pin_status(&rec, &aged, &heads), "aged_out");
     }
 
     #[test]

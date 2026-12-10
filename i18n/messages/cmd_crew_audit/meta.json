@@ -17,6 +17,7 @@
 	"cmd_crew_audit_partial": "Status of an audit log with lines an older Atlas wrote, not chained",
 	"cmd_crew_audit_pin_changed": "A pinned audit head no longer matches",
 	"cmd_crew_audit_pin_shorter": "A pinned audit head is past the end of the log",
+	"cmd_crew_audit_pin_unverified": "A pinned audit head could not be proven against the server's log (aged out or too long)",
 	"cmd_crew_audit_sig_invalid": "Export signature does not verify",
 	"cmd_crew_audit_sig_trusted": "Export signature checked and the key is the one given",
 	"cmd_crew_audit_sig_untrusted": "Export signature valid, key unknown",

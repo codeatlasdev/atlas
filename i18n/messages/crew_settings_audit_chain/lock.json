@@ -1,6 +1,11 @@
 {
   "pt-BR": {
     "crew_settings_audit_chain_accept": "6d4a00f072cf",
+    "crew_settings_audit_chain_accept_confirm": "b20c0719f630",
+    "crew_settings_audit_chain_accept_hint": "e86518e345bd",
+    "crew_settings_audit_chain_accept_row": "cd323a80a1df",
+    "crew_settings_audit_chain_accept_title": "bc001e9f0e39",
+    "crew_settings_audit_chain_accepted_before": "f3a37e24c76f",
     "crew_settings_audit_chain_broken": "bdfd558cd626",
     "crew_settings_audit_chain_changed_body": "ae74805d74e4",
     "crew_settings_audit_chain_changed_chip": "080c04f0a419",
@@ -10,6 +15,11 @@
     "crew_settings_audit_chain_ok": "4fc3e27e1b3f",
     "crew_settings_audit_chain_ok_from_start": "72656aa71a6d",
     "crew_settings_audit_chain_partial": "bb65ac6e0112",
+    "crew_settings_audit_chain_status_aged_out": "d95a3bae127c",
+    "crew_settings_audit_chain_status_changed": "14f3a6916036",
+    "crew_settings_audit_chain_status_key_changed": "39abfc71ed58",
+    "crew_settings_audit_chain_status_shorter": "1ff188238922",
+    "crew_settings_audit_chain_status_too_long": "2eb6e68f15da",
     "crew_settings_audit_chain_unsupported": "fd227ef34623",
     "crew_settings_audit_chain_verify": "8bf43718ab3a",
     "crew_settings_audit_chain_verifying": "022a26c84056"

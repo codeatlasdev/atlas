@@ -695,15 +695,31 @@ class CrewStore {
 		this.servers[idx] = { ...this.servers[idx], auditChanges: [...kept, ...changes] };
 	}
 
-	/** The person accepted a changed history: forget the failed pins; the next sync pins the current heads. */
+	/**
+	 * The person confirmed a changed history: the server records who accepted it (`crew_audit_accept`), then this
+	 * computer forgets the failed pins; the next sync pins the current heads. A server that cannot record it is not
+	 * accepted (the warning stays).
+	 */
 	async acceptAuditHistory(key: string): Promise<void> {
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (idx < 0) return;
-		const { acceptAuditChain } = await import("#lib/crew/settings/auditChain.ts");
-		acceptAuditChain(
-			key,
-			(this.servers[idx].auditChanges ?? []).map((c) => c.log),
+		const changes = this.servers[idx].auditChanges ?? [];
+		await Promise.all(
+			changes
+				.filter((c) => c.status !== "key_changed" && c.head)
+				.map((c) =>
+					hostCall("crew_audit_accept", {
+						...hostArgs(key),
+						log: c.log,
+						seq: c.seq,
+						hash: c.hash,
+						new_seq: c.head?.seq,
+						new_hash: c.head?.hash,
+					}),
+				),
 		);
+		const { acceptAuditChain } = await import("#lib/crew/settings/auditChain.ts");
+		acceptAuditChain(key, changes);
 		this.servers[idx] = { ...this.servers[idx], auditChanges: [] };
 		await this.checkAuditChain(key, true);
 	}

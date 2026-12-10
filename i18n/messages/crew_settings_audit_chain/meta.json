@@ -1,5 +1,10 @@
 {
 	"crew_settings_audit_chain_accept": "Audit section: stop warning about a changed history and pin the current one",
+	"crew_settings_audit_chain_accept_confirm": "Audit chain: confirm accepting",
+	"crew_settings_audit_chain_accept_hint": "Audit chain: what accepting does",
+	"crew_settings_audit_chain_accept_row": "Audit chain: one failed pin and the head it would be replaced by",
+	"crew_settings_audit_chain_accept_title": "Audit chain: confirmation title before re-pinning",
+	"crew_settings_audit_chain_accepted_before": "Audit chain: a history accepted earlier on this computer",
 	"crew_settings_audit_chain_broken": "Audit section: the hash chain fails at a line",
 	"crew_settings_audit_chain_changed_body": "Notification body when a pinned audit head no longer matches",
 	"crew_settings_audit_chain_changed_chip": "Audit section chip: a pinned line is not what this computer saw",
@@ -9,6 +14,11 @@
 	"crew_settings_audit_chain_ok": "Audit section: the hash chain verifies from the oldest line kept",
 	"crew_settings_audit_chain_ok_from_start": "Audit section: the hash chain verifies and reaches the first line",
 	"crew_settings_audit_chain_partial": "Audit section: lines an older hostd wrote, not yet sealed",
+	"crew_settings_audit_chain_status_aged_out": "Audit chain: pinned line older than the retained history",
+	"crew_settings_audit_chain_status_changed": "Audit chain: why a pinned line failed the check",
+	"crew_settings_audit_chain_status_key_changed": "Audit chain: the signing key changed",
+	"crew_settings_audit_chain_status_shorter": "Audit chain: pinned line past the end of the log",
+	"crew_settings_audit_chain_status_too_long": "Audit chain: the proof was longer than a client checks",
 	"crew_settings_audit_chain_unsupported": "Audit section: the server has no crew_audit_chain",
 	"crew_settings_audit_chain_verify": "Audit section: button that checks the hash chain on the server",
 	"crew_settings_audit_chain_verifying": "Audit section: while the chain is checked"

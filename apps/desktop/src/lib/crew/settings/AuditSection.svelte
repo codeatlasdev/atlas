@@ -16,7 +16,11 @@
 		type AuditGroup,
 	} from "#lib/crew/settings/audit.ts";
 	import { crew as crewStore } from "#lib/stores/crew.svelte.ts";
-	import { chainSummary } from "#lib/crew/settings/auditChain.ts";
+	import {
+		chainSummary,
+		changeStatusLabel,
+		loadAccepted,
+	} from "#lib/crew/settings/auditChain.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -28,6 +32,22 @@
 	// A pinned line the server no longer holds: the history was cut or rewritten since this computer saw it.
 	const changes = $derived(server?.auditChanges ?? []);
 	const mine = $derived(settings.chain?.logs[0]);
+	// Accepting is two steps: the person sees what they are accepting, then confirms.
+	let confirming = $state(false);
+	let acceptError = $state("");
+	const accepted = $derived(server && changes.length === 0 ? loadAccepted(server.key).slice(0, 3) : []);
+	const short = (h: string) => h.slice(0, 12);
+
+	async function accept() {
+		if (!server) return;
+		acceptError = "";
+		try {
+			await crewStore.acceptAuditHistory(server.key);
+			confirming = false;
+		} catch (e) {
+			acceptError = String(e);
+		}
+	}
 
 	// Loaded when the section opens, not with the dialog: a long log is not worth reading until someone asks.
 	$effect(() => {
@@ -87,10 +107,47 @@
 			<span>
 				{m.crew_settings_audit_chain_changed_chip({ since: when(Math.min(...changes.map((c) => c.since))) })}
 			</span>
-			<button class="btn" onclick={() => server && void crewStore.acceptAuditHistory(server.key)}>
+			<button class="btn" onclick={() => (confirming = !confirming)}>
 				{m.crew_settings_audit_chain_accept()}
 			</button>
 		</div>
+		{#if confirming}
+			<div class="chain chain-bad" role="alertdialog" aria-label={m.crew_settings_audit_chain_accept_title()}>
+				<strong>{m.crew_settings_audit_chain_accept_title()}</strong>
+				<ul class="accept-rows">
+					{#each changes as c (c.log + c.seq)}
+						<li>
+							{#if c.head}
+								{m.crew_settings_audit_chain_accept_row({
+									log: c.log,
+									seq: c.seq,
+									hash: short(c.hash),
+									head: c.head.seq,
+									headHash: short(c.head.hash),
+								})}
+							{:else}
+								{c.log}
+							{/if}
+							<span class="row-hint">{changeStatusLabel(c.status)}</span>
+						</li>
+					{/each}
+				</ul>
+				<p class="row-hint">{m.crew_settings_audit_chain_accept_hint()}</p>
+				{#if acceptError}<p class="row-hint">{acceptError}</p>{/if}
+				<span class="head-actions">
+					<button class="btn" onclick={() => void accept()}>
+						{m.crew_settings_audit_chain_accept_confirm()}
+					</button>
+					<button class="btn" onclick={() => (confirming = false)}>{m.common_action_cancel()}</button>
+				</span>
+			</div>
+		{/if}
+	{:else if accepted.length}
+		{#each accepted as a (a.log + a.at)}
+			<p class="row-hint">
+				{m.crew_settings_audit_chain_accepted_before({ log: a.log, seq: a.seq, when: when(a.at) })}
+			</p>
+		{/each}
 	{/if}
 	{#if server?.auditChainCap}
 		<div class="chain" class:chain-bad={mine?.status === "broken"}>
@@ -151,6 +208,16 @@
 	.chain-bad {
 		color: var(--danger, #d33);
 		font-weight: 600;
+	}
+	.chain[role="alertdialog"] {
+		flex-direction: column;
+		align-items: flex-start;
+		font-weight: 400;
+	}
+	.accept-rows {
+		margin: 0;
+		padding-left: 16px;
+		overflow-wrap: anywhere;
 	}
 	.audit-card {
 		flex: 1;

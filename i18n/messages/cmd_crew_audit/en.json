@@ -17,6 +17,7 @@
 	"cmd_crew_audit_partial": "partly chained",
 	"cmd_crew_audit_pin_changed": "The server's audit history changed since this machine last saw it ({since}): {log} line {seq} is not what was seen.",
 	"cmd_crew_audit_pin_shorter": "The server's audit history changed since this machine last saw it ({since}): {log} now ends before line {seq}.",
+	"cmd_crew_audit_pin_unverified": "This computer cannot confirm the server's audit history from {log} line {seq} (seen {since}): the line is older than anything the server keeps, or too many lines came after it. Check the log before you trust it.",
 	"cmd_crew_audit_sig_invalid": "The signature does not verify: the file was changed after it was signed.",
 	"cmd_crew_audit_sig_trusted": "Signature valid, made by the trusted key {key}.",
 	"cmd_crew_audit_sig_untrusted": "Signature valid for key {key}, which you have not said to trust: compare it with the fingerprint from 'atlas crew audit key' and run again with --key.",

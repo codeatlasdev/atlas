@@ -4,9 +4,13 @@
 // never by hand.
 import { describe, expect, test } from "bun:test";
 import fixture from "../../../../../../testdata/crew/crew_audit_chain.json" with { type: "json" };
+import proofFixture from "../../../../../../testdata/crew/crew_audit_proof.json" with { type: "json" };
 import {
 	acceptHistory,
 	applyHead,
+	checkProof,
+	judgePins,
+	keyState,
 	hasAuditChainCap,
 	headArgs,
 	loadPins,
@@ -36,6 +40,68 @@ describe("the real replies", () => {
 		expect(hasAuditChainCap(["crew"])).toBe(false);
 		expect(hasAuditChainCap(undefined)).toBe(false);
 	});
+});
+
+// M2: the pin is judged from the lines the server returned, never from the verdict it states.
+describe("the proof is checked on this computer", () => {
+	const { pin, lines, head } = proofFixture;
+	const proof = { lines, truncated: false };
+
+	test("the real lines from the pin to the head prove it", async () => {
+		expect(await checkProof(pin, proof, head)).toBe("ok");
+		expect(await checkProof(pin, { lines: [], truncated: false }, pin)).toBe("ok");
+	});
+
+	test("an edited, dropped or re-chained line is a change, whatever the server says", async () => {
+		const edited = [lines[0], lines[1].replace('"seq"', '"x":1,"seq"'), ...lines.slice(2)];
+		expect(await checkProof(pin, { lines: edited, truncated: false }, head)).toBe("changed");
+		expect(await checkProof(pin, { lines: [lines[0], lines[2]], truncated: false }, head)).toBe("changed");
+		expect(await checkProof({ ...pin, hash: "0".repeat(64) }, proof, head)).toBe("changed");
+		expect(await checkProof(pin, proof, { ...head, hash: "0".repeat(64) })).toBe("changed");
+		expect(await checkProof(pin, { lines: [], truncated: false }, head)).toBe("changed");
+	});
+
+	test("more lines than a proof carries is not ok", async () => {
+		expect(await checkProof(pin, { lines: [], truncated: true }, head)).toBe("too_long");
+	});
+
+	test("judgePins replaces an ok that has no proof, keeps no_log and aged_out", async () => {
+		const pins = [{ ...pin, seen: NOW }];
+		const heads = [{ log: pin.log, seq: head.seq, hash: head.hash }];
+		const ask = (status, p) => judgePins({ heads, pins: [{ log: pin.log, seq: pin.seq, status, proof: p }] }, pins);
+		expect((await ask("ok", proof)).pins[0].status).toBe("ok");
+		expect((await ask("ok", null)).pins[0].status).toBe("changed");
+		expect((await ask("ok", { lines: lines.slice(0, 2), truncated: false })).pins[0].status).toBe("changed");
+		expect((await ask("ok", { lines: [], truncated: true })).pins[0].status).toBe("too_long");
+		expect((await ask("aged_out", null)).pins[0].status).toBe("aged_out");
+		expect((await ask("no_log", null)).pins[0].status).toBe("no_log");
+		const cut = await judgePins(
+			{ heads: [{ log: pin.log, seq: pin.seq - 1, hash: "a".repeat(64) }], pins: [{ log: pin.log, seq: pin.seq, status: "ok" }] },
+			pins,
+		);
+		expect(cut.pins[0].status).toBe("shorter");
+	});
+
+	// M1 on the client: a log re-chained from just past the pin is reported, not re-pinned in silence.
+	test("aged_out and too_long are reported and keep the pin", () => {
+		const { pins } = applyHead({ heads: fixture.head.heads, pins: [] }, [], NOW);
+		for (const status of ["aged_out", "too_long"]) {
+			const r = applyHead(
+				{ heads: fixture.head.heads, pins: [{ log: "crew", seq: pins.find((p) => p.log === "crew").seq, status }] },
+				pins,
+				NOW + 1,
+			);
+			expect(r.changes[0]).toMatchObject({ log: "crew", status, fresh: true });
+			expect(r.pins.find((p) => p.log === "crew").hash).toBe(pins.find((p) => p.log === "crew").hash);
+		}
+	});
+});
+
+test("the signing key is pinned: another key is a change, no key is nothing", () => {
+	expect(keyState(null, undefined)).toBe("none");
+	expect(keyState(null, "SHA256:a")).toBe("first");
+	expect(keyState("SHA256:a", "SHA256:a")).toBe("same");
+	expect(keyState("SHA256:a", "SHA256:b")).toBe("changed");
 });
 
 describe("owner-side pins", () => {
@@ -77,7 +143,9 @@ describe("owner-side pins", () => {
 			{
 				log: "crew",
 				seq: pins.find((p) => p.log === "crew").seq,
+				hash: pins.find((p) => p.log === "crew").hash,
 				status: "changed",
+				head: { seq: heads[0].seq, hash: "e".repeat(64) },
 				since: NOW,
 				fresh: true,
 			},

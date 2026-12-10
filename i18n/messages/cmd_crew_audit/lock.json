@@ -18,6 +18,7 @@
     "cmd_crew_audit_partial": "11f5198b7a4e",
     "cmd_crew_audit_pin_changed": "9898746e5cc1",
     "cmd_crew_audit_pin_shorter": "a7196629f3f2",
+    "cmd_crew_audit_pin_unverified": "fdfe111fb9a7",
     "cmd_crew_audit_sig_invalid": "7644736fefe4",
     "cmd_crew_audit_sig_trusted": "f33e5f0ea55c",
     "cmd_crew_audit_sig_untrusted": "f8f62321da38",

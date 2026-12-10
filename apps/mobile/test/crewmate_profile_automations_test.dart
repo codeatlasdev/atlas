@@ -146,11 +146,13 @@ Future<void> _settle(WidgetTester t) async {
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
 void main() {
-  // iPhone 14 width; taller than its 852 so the profile (which grew by the Containers row) still builds the Automations section.
-  const size = Size(393, 920);
+  const size = Size(393, 852); // iPhone 14 logical pixels
+  // The profile grew by the Containers row: these two tests need the Automations section built, so they get more height (the
+  // goldens keep the iPhone size they were made at).
+  const tall = Size(393, 920);
 
   testWidgets('profile with 2 automations lists both', (t) async {
-    await t.binding.setSurfaceSize(size);
+    await t.binding.setSurfaceSize(tall);
     final transport = _CrewmateTransport(_crewmateListWith2Triggers);
     await t.pumpWidget(
       _wrap(
@@ -198,7 +200,7 @@ void main() {
   );
 
   testWidgets('profile with no automations shows empty-state hint', (t) async {
-    await t.binding.setSurfaceSize(size);
+    await t.binding.setSurfaceSize(tall);
     final transport = _CrewmateTransport(_crewmateListEmpty);
     await t.pumpWidget(
       _wrap(

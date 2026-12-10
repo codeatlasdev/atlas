@@ -999,15 +999,7 @@ pub(crate) async fn decide(
     // The call the owner allowed while the task was suspended, made again by the resumed turn: one use.
     let ticket = match ticket_for(hub, pane, &tool, payload, &auto) {
         Some(t)
-            if ticket_tree_holds(
-                hub,
-                &crewmate_id,
-                &task_id,
-                &tool,
-                &payload["tool_input"],
-                &t,
-            )
-            .await =>
+            if ticket_tree_holds(hub, &crewmate_id, &task_id, &payload["tool_input"], &t).await =>
         {
             Some(t)
         }
@@ -1418,7 +1410,6 @@ async fn ticket_tree_holds(
     hub: &Hub,
     crewmate_id: &str,
     task_id: &str,
-    tool: &str,
     input: &Value,
     t: &Ticket,
 ) -> bool {
@@ -1428,7 +1419,7 @@ async fn ticket_tree_holds(
     let Ok(crewmate) = hub.crew.store.load_crewmate(crewmate_id) else {
         return false;
     };
-    super::runner::suspend::tree_state(hub, &crewmate, task_id, tool, input)
+    super::runner::suspend::tree_state(hub, &crewmate, task_id, input)
         .await
         .as_ref()
         == Some(expected)

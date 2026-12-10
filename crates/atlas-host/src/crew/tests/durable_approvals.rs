@@ -33,10 +33,14 @@ if [ "$who" = a ]; then
   cmd="echo r15 >> README.md"
   [ -f "$LOG/change" ] && [ -n "$SID" ] && cmd="echo changed >> README.md"
   # Work the owner would see in the tree when the call is held: a tracked file already modified before the call.
-  grep -q '^work$' README.md || echo work >> README.md
+  [ -f "$LOG/huge" ] || grep -q '^work$' README.md || echo work >> README.md
   # The call names a script the agent just wrote, in a tree whose `.gitignore` hides every untracked file.
   [ -f "$LOG/script" ] && { echo '*' > .gitignore; echo 'echo ok' > run.sh; cmd="sh run.sh"; }
   # A tracked file git is told not to look at.
+  # A tree with more files than a state may cost, or whose files are too many bytes to read, or with one huge changed file.
+  [ -f "$LOG/many" ] && seq 1 5001 | sed 's/^/m/' | xargs touch
+  [ -f "$LOG/big" ] && for i in $(seq 1 40); do head -c 8000000 /dev/zero > big$i; done
+  [ -f "$LOG/huge" ] && [ -z "$SID" ] && head -c 70000000 /dev/zero > README.md
   [ -f "$LOG/skip" ] && { git update-index --skip-worktree README.md; cmd="echo r15"; }
   # The turn of A stays alive until B has posted.
   case "$last" in *HOLD-A*) while [ ! -f "$LOG/b-done" ]; do sleep 0.05; done;; esac
@@ -1420,5 +1424,180 @@ async fn cancelling_a_decided_task_before_it_resumes_releases_what_it_kept() {
     }
     assert!(!hub.crew.approvals.take_kept(&a), "nothing is left marked");
     std::fs::write(rig.log.join("a-saved"), "").unwrap();
+    rig.finish().await;
+}
+
+// ── what the tree check reads (round 4) ──────────────────────────────────────────────────────────────────────
+
+use crate::crew::runner::suspend::{
+    MAX_FILES, MAX_HASHED, MAX_TOTAL, digest_all, file_digest, is_plain, named_files,
+};
+
+#[test]
+fn only_plain_paths_under_the_tree_are_read() {
+    for bad in [
+        "../../hostd.token",
+        "/etc/passwd",
+        "a/../../b",
+        "",
+        "./x/../..",
+    ] {
+        assert!(!is_plain(bad), "{bad:?}");
+    }
+    for good in ["run.sh", "src/main.rs", "a b/c.txt"] {
+        assert!(is_plain(good), "{good:?}");
+    }
+    // A call that names such paths names no file of the tree.
+    let tmp = tempfile::tempdir().unwrap();
+    let names = named_files(
+        tmp.path(),
+        &json!({"command": "cat ../../hostd.token /etc/passwd ok.txt", "file_path": "../x"}),
+    );
+    assert!(names.contains(&"ok.txt".to_string()), "{names:?}");
+    assert!(names.iter().all(|n| is_plain(n)), "{names:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_on_the_way_is_not_walked_and_what_it_points_at_counts_for_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("tree");
+    let outside = tmp.path().join("outside");
+    std::fs::create_dir_all(dir.join("real")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("link")).unwrap();
+    let digest = |rel: &str| file_digest(&dir, rel, &mut (1u64 << 60)).unwrap();
+    // The directory `link` points at: its file's size and time never enter the hash.
+    std::fs::write(outside.join("secret"), "one").unwrap();
+    let before = digest("link/secret");
+    std::fs::write(outside.join("secret"), "a longer second text").unwrap();
+    assert_eq!(digest("link/secret"), before);
+    // A link as the last part is what it says: retargeting it (`run.sh -> other.sh`) changes the state.
+    std::os::unix::fs::symlink("a.sh", dir.join("run.sh")).unwrap();
+    let before = digest("run.sh");
+    std::fs::remove_file(dir.join("run.sh")).unwrap();
+    std::os::unix::fs::symlink("b.sh", dir.join("run.sh")).unwrap();
+    assert_ne!(digest("run.sh"), before);
+    // And a file that is read is read by its contents.
+    std::fs::write(dir.join("real/f"), "x").unwrap();
+    let before = digest("real/f");
+    std::fs::write(dir.join("real/f"), "y").unwrap();
+    assert_ne!(digest("real/f"), before);
+}
+
+#[test]
+fn a_state_past_the_budget_is_no_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let names = |n: usize| -> Vec<String> {
+        (0..n)
+            .map(|i| {
+                std::fs::write(dir.join(format!("f{i}")), "").unwrap();
+                format!("f{i}")
+            })
+            .collect()
+    };
+    assert!(digest_all(dir, names(MAX_FILES), &json!({})).is_some());
+    assert!(digest_all(dir, names(MAX_FILES + 1), &json!({})).is_none());
+    // Bytes: sparse files of the largest size that is read, one past what the budget allows.
+    let big = tmp.path().join("big");
+    std::fs::create_dir_all(&big).unwrap();
+    let per = MAX_HASHED;
+    let fit = (MAX_TOTAL / per) as usize;
+    let make = |n: usize| -> Vec<String> {
+        (0..n)
+            .map(|i| {
+                let f = std::fs::File::create(big.join(format!("b{i}"))).unwrap();
+                f.set_len(per).unwrap();
+                format!("big/b{i}")
+            })
+            .collect()
+    };
+    assert!(digest_all(dir, make(fit), &json!({})).is_some());
+    assert!(digest_all(dir, make(fit + 1), &json!({})).is_none());
+}
+
+// Round 4, Med: a tree that costs more than the budget is no state: nothing changed in it, and the allow is void all the same
+// (fails closed), through the real runner and a real git tree.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tree_over_the_budget_voids_the_allow() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    std::fs::create_dir_all(&rig.log).unwrap();
+    std::fs::write(rig.log.join("many"), "").unwrap();
+    let a = rig.send("TASK-A").await;
+    let first = rig.suspended(&a, None).await;
+    assert!(
+        first["action"]["tree"]
+            .as_str()
+            .unwrap()
+            .contains("unverified:"),
+        "{first}"
+    );
+    let req = first["action"]["req"].as_str().unwrap().to_string();
+    rig.answer(true).await;
+    rig.suspended(&a, Some(&req)).await;
+    assert!(!rig.audit("approval_ticket_void").await.is_empty());
+    assert!(rig.audit("approval_ticket_used").await.is_empty());
+    rig.finish().await;
+}
+
+// Round 4, Med: reading a big tree is blocking work and runs on the blocking pool: with a single worker for the whole hostd, a
+// task that ticks every few milliseconds is not held up while a tree of several hundred megabytes is read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn hashing_a_big_tree_does_not_hold_up_the_runtime() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    std::fs::create_dir_all(&rig.log).unwrap();
+    std::fs::write(rig.log.join("big"), "").unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let probe = {
+        let stop = stop.clone();
+        tokio::spawn(async move {
+            let (mut last, mut worst) = (std::time::Instant::now(), Duration::ZERO);
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                worst = worst.max(last.elapsed());
+                last = std::time::Instant::now();
+            }
+            worst
+        })
+    };
+    let a = rig.send("TASK-A").await;
+    rig.suspended(&a, None).await;
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let worst = probe.await.unwrap();
+    assert!(
+        worst < Duration::from_millis(300),
+        "the runtime was held for {worst:?} while the tree was read"
+    );
+    rig.finish().await;
+}
+
+// Round 4, Low (liveness): a changed file is hashed by hostd whatever its size, so the tree of a task that changed a huge file
+// can be verified (a whole binary diff is cut at 64 MiB by the helper, and the state was then never the same twice).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_huge_changed_file_does_not_make_the_tree_unverifiable() {
+    let rig = rig(json!({"suspend_after_s": 0})).await;
+    std::fs::create_dir_all(&rig.log).unwrap();
+    std::fs::write(rig.log.join("huge"), "").unwrap();
+    let a = rig.send("TASK-A").await;
+    let first = rig.suspended(&a, None).await;
+    assert!(
+        !first["action"]["tree"]
+            .as_str()
+            .unwrap()
+            .contains("unverified:"),
+        "{first}"
+    );
+    rig.answer(true).await;
+    wait_task_state(
+        &rig.client,
+        &rig.crewmate,
+        &a,
+        "done",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    assert!(rig.audit("approval_ticket_void").await.is_empty());
+    assert_eq!(rig.audit("approval_ticket_used").await.len(), 1);
     rig.finish().await;
 }

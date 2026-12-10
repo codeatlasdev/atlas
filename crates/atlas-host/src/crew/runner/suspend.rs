@@ -282,7 +282,7 @@ pub(super) async fn after_turn(
     // Only while the file still names it: another task may have saved its own meanwhile, which is not ours to wipe.
     release_session(&hub.crew.store, &crewmate.id, &pin);
     let holds_queue = !matches!(crewmate.project, Some(ProjectRef::Git { .. }));
-    let tree = tree_state(hub, crewmate, &task.id, &tool, &call.payload["tool_input"]).await;
+    let tree = tree_state(hub, crewmate, &task.id, &call.payload["tool_input"]).await;
     let action = TaskAction::Approval(Box::new(ApprovalCard {
         req: call.req.clone(),
         tool: tool.clone(),
@@ -341,46 +341,47 @@ pub(super) async fn after_turn(
     After::Parked
 }
 
-/// The state of the task's Git work tree: `<HEAD>:<hash of its contents>`. The hash is over
-/// - `git diff HEAD --binary` (what tracked files hold, staged or not; no external diff, no textconv),
-/// - every untracked file that is not ignored, by path and contents, and
-/// - the files the call itself names (the paths of its input, and the words of a command that are files under the tree), ignored
-///   files included: a `.gitignore` of `*` hides every untracked file from the list above, but not `run.sh` from the call that runs it.
+/// The state of the task's Git work tree: `<HEAD>:<hash of its contents>`. hostd hashes the contents of
+/// - every file `git diff --name-only HEAD` lists (what tracked files hold, staged or not),
+/// - every untracked file that is not ignored,
+/// - the files marked `skip-worktree` or `assume-unchanged`, which git never diffs (a sparse checkout has them by design), and
+/// - the files the call itself names (the paths of its input, and the words of its command), ignored files included: a
+///   `.gitignore` of `*` hides every untracked file from the lists above, but not `run.sh` from the call that runs it.
 ///
-/// Contents are read by hostd without following a link (a file larger than [`MAX_HASHED`] counts by its size and time).
-/// A file that carries a `skip-worktree` or `assume-unchanged` flag is one git hides edits to, so those count by their own contents
-/// too, and a state that cannot be computed at all is no state: it gives a value that never equals another, so the allow is void
-/// and the call is asked again. `None` only for a task with no Git tree (a folder, no project). Not covered, said so: ignored files the call does
-/// not name (`node_modules`, `.env`), the shared `.git` (hooks, config), anything outside the tree. When hostd runs git itself it
-/// turns `core.fsmonitor` and `core.untrackedCache` off; as the crewmate's user the helper takes no `-c`, and a `.git/config` the
-/// crewmate could write is the existing limit of that trust boundary.
+/// It reads the files itself (`hash-object` is not a subcommand of the helper that runs git as the crewmate, and a changed file of
+/// any size is hashed, where a whole binary diff is cut at the helper's 64 MiB), without following a link, on a blocking thread, and
+/// within a budget ([`MAX_FILES`] files, [`MAX_TOTAL`] bytes). A path git lists that is not a plain path under the tree, a state past
+/// the budget and one that cannot be computed are no state: they give a value that never equals another, so the allow is void and the
+/// call is asked again (a tree of that size asks again every time: the cost of failing closed). `None` only for a task with no Git
+/// tree (a folder, no project).
+///
+/// Not covered, said so: ignored files the call does not name (`node_modules`, `.env`), the shared `.git` (hooks, config), anything
+/// outside the tree, and the few milliseconds between the hook's answer and the tool running (a sibling of the same user can swap a
+/// file in that window). When hostd runs git itself it turns `core.fsmonitor` and `core.untrackedCache` off; as the crewmate's user
+/// the helper takes no `-c`, and a `.git/config` the crewmate could write is the existing limit of that trust boundary.
 pub(crate) async fn tree_state(
     hub: &Hub,
     crewmate: &Crewmate,
     task_id: &str,
-    tool: &str,
     input: &Value,
 ) -> Option<String> {
     if !matches!(crewmate.project, Some(ProjectRef::Git { .. })) {
         return None;
     }
     let dir = approval::work_dir_of(hub, crewmate, Some(task_id));
-    match hashed_tree(hub, &dir, tool, input).await {
+    match hashed_tree(hub, &dir, input).await {
         Some(state) => Some(state),
         None => Some(format!("unverified:{}", crate::paths::new_id())),
     }
 }
 
-/// Bytes of a file that are read to hash it.
-const MAX_HASHED: u64 = 8 * 1024 * 1024;
+/// Bytes of a file that are read to hash it; a larger one counts by its size and time.
+pub(crate) const MAX_HASHED: u64 = 8 * 1024 * 1024;
+/// Files, and bytes read, one state may cost.
+pub(crate) const MAX_FILES: usize = 5_000;
+pub(crate) const MAX_TOTAL: u64 = 256 * 1024 * 1024;
 
-async fn hashed_tree(
-    hub: &Hub,
-    dir: &std::path::Path,
-    tool: &str,
-    input: &Value,
-) -> Option<String> {
-    use sha2::{Digest, Sha256};
+async fn hashed_tree(hub: &Hub, dir: &std::path::Path, input: &Value) -> Option<String> {
     let git = hub.crew.store.git_in(dir);
     // hostd's own git does not trust the repository's config for what it only reads; the helper takes no `-c`.
     let plain: &[&str] = if git.is_crewmate() {
@@ -395,43 +396,67 @@ async fn hashed_tree(
     };
     let run = |args: &'static [&'static str]| git_text(&git, dir, plain, args);
     let head = run(&["rev-parse", "HEAD"]).await?;
-    // `S` skip-worktree, lower case assume-unchanged: git does not look at those files, so `git diff` cannot vouch for them
-    // (a sparse checkout has them by design: they count by their own contents, as hostd reads them).
+    // `S` skip-worktree, lower case assume-unchanged: git does not look at those files, so `git diff` cannot vouch for them.
     let flags = run(&["ls-files", "-v", "-z"]).await?;
-    let hidden: Vec<String> = flags
+    let hidden = flags
         .split('\0')
         .filter(|e| {
             e.chars()
                 .next()
                 .is_some_and(|t| t == 'S' || t.is_ascii_lowercase())
         })
-        .filter_map(|e| e.get(2..))
-        .map(str::to_string)
-        .collect();
-    let diff = run(&["diff", "HEAD", "--binary", "--no-ext-diff", "--no-textconv"]).await?;
+        .filter_map(|e| e.get(2..));
+    let changed = run(&["diff", "--name-only", "-z", "--no-renames", "HEAD"]).await?;
     let untracked = run(&["ls-files", "-z", "-o", "--exclude-standard"]).await?;
-    let mut h = Sha256::new();
-    h.update(diff.as_bytes());
-    let mut files: Vec<String> = untracked
+    let listed: Vec<String> = changed
         .split('\0')
-        .filter(|l| !l.is_empty())
+        .chain(untracked.split('\0'))
+        .chain(hidden)
+        .filter(|p| !p.is_empty())
         .map(str::to_string)
         .collect();
-    files.extend(hidden);
-    files.extend(named_files(dir, tool, input));
+    // What git lists is the tree's own paths: anything else (`..`, an absolute path) is not read.
+    if !listed.iter().all(|p| is_plain(p)) {
+        return None;
+    }
+    let (dir, input) = (dir.to_path_buf(), input.clone());
+    // Reading files is blocking work, and a tree can hold any number of them: never on a worker of the runtime.
+    let digest = tokio::task::spawn_blocking(move || digest_all(&dir, listed, &input))
+        .await
+        .ok()??;
+    Some(format!("{}:{digest}", head.trim()))
+}
+
+/// A path of plain parts only: no `..`, no root, nothing empty.
+pub(crate) fn is_plain(p: &str) -> bool {
+    !p.is_empty()
+        && std::path::Path::new(p)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
+/// The digest of `files` and of the files the call names, under [`MAX_FILES`] and [`MAX_TOTAL`] (`None` past them).
+pub(crate) fn digest_all(
+    dir: &std::path::Path,
+    mut files: Vec<String>,
+    input: &Value,
+) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    files.extend(named_files(dir, input));
     files.sort();
     files.dedup();
+    if files.len() > MAX_FILES {
+        return None;
+    }
+    let mut left = MAX_TOTAL;
+    let mut h = Sha256::new();
     for rel in &files {
         h.update(b"\0");
         h.update(rel.as_bytes());
         h.update(b"\0");
-        h.update(file_digest(dir, rel));
+        h.update(file_digest(dir, rel, &mut left)?);
     }
-    Some(format!(
-        "{}:{}",
-        head.trim(),
-        hex::encode(&h.finalize()[..12])
-    ))
+    Some(hex::encode(&h.finalize()[..12]))
 }
 
 /// `git <plain> <args>` in `dir`: its output, or `None` when it fails.
@@ -447,9 +472,9 @@ async fn git_text(
         .ok()
 }
 
-/// The files under `dir` that the call names: the paths of its input, and the words of its command or argv that are files.
-/// Relative to `dir`, with nothing outside it.
-fn named_files(dir: &std::path::Path, _tool: &str, input: &Value) -> Vec<String> {
+/// The paths the call names, as plain paths under `dir`: those of its input, and the words of its command or argv (a word that is
+/// no file hashes as missing, and costs nothing).
+pub(crate) fn named_files(dir: &std::path::Path, input: &Value) -> Vec<String> {
     let mut words: Vec<String> = approval::paths_of(input);
     let mut text: Vec<&str> = vec![];
     if let Some(c) = input["command"].as_str() {
@@ -467,60 +492,85 @@ fn named_files(dir: &std::path::Path, _tool: &str, input: &Value) -> Vec<String>
                 .map(str::to_string),
         );
     }
-    let mut out = vec![];
-    for w in words.into_iter().take(64) {
-        let path = std::path::Path::new(&w);
-        let rel = match path.strip_prefix(dir) {
-            Ok(r) => r.to_path_buf(),
-            Err(_) if path.is_absolute() => continue,
-            Err(_) => path.to_path_buf(),
-        };
-        if rel
-            .components()
-            .any(|c| !matches!(c, std::path::Component::Normal(_)))
-        {
-            continue;
-        }
-        // tree-access: only whether it is a file (a link is one too, never followed), under hostd's own look
-        if std::fs::symlink_metadata(dir.join(&rel)).is_ok_and(|m| !m.is_dir()) {
-            out.push(rel.to_string_lossy().into_owned());
-        }
-    }
-    out
+    words
+        .into_iter()
+        .take(64)
+        .filter_map(|w| {
+            let path = std::path::Path::new(&w);
+            let rel = path.strip_prefix(dir).unwrap_or(path);
+            rel.to_str().filter(|r| is_plain(r)).map(str::to_string)
+        })
+        .collect()
 }
 
-/// A digest of one file of the tree: its contents (read without following a link anywhere on the way), the target of a link,
-/// or what the file is when it is too large or cannot be read.
-fn file_digest(dir: &std::path::Path, rel: &str) -> [u8; 32] {
+/// A digest of one file of the tree: its contents (read without following a link anywhere on the way), the target of a link, or
+/// what the file is when it is too large or cannot be read. `left` is the bytes still to be read (`None` when it runs out).
+/// No part of the path but the last is ever followed: a directory on the way that is a link, or any failure to read, hashes as a
+/// fixed value, so nothing that a link points at (its size, its time) goes into the hash.
+pub(crate) fn file_digest(dir: &std::path::Path, rel: &str, left: &mut u64) -> Option<[u8; 32]> {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
-    // tree-access: the file's own kind, no link followed
-    match std::fs::symlink_metadata(dir.join(rel)) {
-        Err(_) => h.update(b"missing"),
-        Ok(m) if m.file_type().is_symlink() => {
+    let parts: Vec<_> = std::path::Path::new(rel).components().collect();
+    let mut at = dir.to_path_buf();
+    for (n, part) in parts.iter().enumerate() {
+        at.push(part);
+        // tree-access: the kind of each part of the path, no link followed
+        let Ok(meta) = std::fs::symlink_metadata(&at) else {
+            h.update(b"missing");
+            return Some(h.finalize().into());
+        };
+        if n + 1 < parts.len() {
+            // A directory on the way that is not a real directory is not walked.
+            // tree-access: the kind from the lstat above, nothing is opened
+            if !meta.is_dir() {
+                h.update(b"unread");
+                return Some(h.finalize().into());
+            }
+            continue;
+        }
+        if meta.file_type().is_symlink() {
             h.update(b"link:");
             // tree-access: the target of a link is only read, never followed
-            if let Ok(t) = std::fs::read_link(dir.join(rel)) {
+            if let Ok(t) = std::fs::read_link(&at) {
                 h.update(t.to_string_lossy().as_bytes());
             }
-        }
-        Ok(m) => match crate::crew::spawn::layout::read_bytes_beneath(dir, rel, MAX_HASHED).ok() {
-            Some(b) => {
-                h.update(b"file:");
-                h.update(&b);
+        // tree-access: the kind from the lstat above, nothing is opened
+        } else if meta.is_file() {
+            #[cfg(unix)]
+            {
+                // tree-access: the mode bits from the lstat above
+                use std::os::unix::fs::PermissionsExt;
+                h.update(meta.permissions().mode().to_le_bytes());
             }
-            None => {
+            if meta.len() > MAX_HASHED {
                 use std::time::UNIX_EPOCH;
-                let nanos = m
+                let nanos = meta
                     .modified()
                     .ok()
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                     .map_or(0, |d| d.as_nanos());
-                h.update(format!("unread:{}:{nanos}", m.len()).as_bytes());
+                h.update(format!("big:{}:{nanos}", meta.len()).as_bytes());
+            } else {
+                if *left < meta.len() {
+                    return None;
+                }
+                match crate::crew::spawn::layout::read_bytes_beneath(dir, rel, MAX_HASHED) {
+                    Ok(bytes) => {
+                        *left -= bytes.len() as u64;
+                        h.update(b"file:");
+                        h.update(&bytes);
+                    }
+                    Err(_) => h.update(b"unread"),
+                }
             }
-        },
+        // tree-access: the kind from the lstat above, nothing is opened
+        } else if meta.is_dir() {
+            h.update(b"dir");
+        } else {
+            h.update(b"special");
+        }
     }
-    h.finalize().into()
+    Some(h.finalize().into())
 }
 
 /// Empty the crewmate's `session.json` if it still holds `pin`'s session.
@@ -1213,8 +1263,7 @@ pub(super) async fn resume_from_card(
     let d = decision?;
     // The tree is not what it was when the run ended: the files the call runs may be others now, so the owner's allow does not
     // stand and the call is asked again if the agent still wants it.
-    let changed =
-        tree.is_some() && tree_state(hub, crewmate, &task.id, &tool, &tool_input).await != tree;
+    let changed = tree.is_some() && tree_state(hub, crewmate, &task.id, &tool_input).await != tree;
     let tree_now = tree;
     if d.allow && changed {
         hub.crew.audit.record(

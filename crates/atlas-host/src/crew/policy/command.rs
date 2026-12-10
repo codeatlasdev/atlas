@@ -177,7 +177,12 @@ impl Reader<'_> {
             match name.as_str() {
                 "sudo" | "doas" => argv = skip_options(&argv[1..], SUDO_WITH_VALUE),
                 "env" => {
-                    argv = skip_options(&argv[1..], &["-u", "-C", "-S", "--unset", "--chdir"]);
+                    // `env -S 'cmd args'` splits its value into the command it runs: a command line, like `sh -c`.
+                    if let Some(line) = env_split_string(&argv) {
+                        self.line(&line, depth + 1, dir);
+                        return;
+                    }
+                    argv = skip_options(&argv[1..], &["-u", "-C", "--unset", "--chdir"]);
                     // `env X=1 cmd`: the assignments after the options.
                     while argv.first().is_some_and(|w| is_assignment(w)) {
                         argv.remove(0);
@@ -194,6 +199,61 @@ impl Reader<'_> {
                         &["-i", "-o", "-e", "--input", "--output", "--error"],
                     )
                 }
+                // Wrappers that run the command after their own options and positionals.
+                "flock" => {
+                    if let Some(line) = option_value(&argv, &["-c", "--command"]) {
+                        self.line(&line, depth + 1, dir);
+                        return;
+                    }
+                    // The lock file (or descriptor) comes before the command.
+                    let mut rest = skip_options(
+                        &argv[1..],
+                        &["-w", "--timeout", "-E", "--conflict-exit-code"],
+                    );
+                    if !rest.is_empty() {
+                        rest.remove(0);
+                    }
+                    argv = rest;
+                }
+                "taskset" => {
+                    let has_list = argv
+                        .iter()
+                        .any(|a| matches!(a.as_str(), "-c" | "--cpu-list"));
+                    let mut rest = skip_options(&argv[1..], &["-c", "--cpu-list"]);
+                    // The CPU mask comes before the command unless `-c` gave a list.
+                    if !has_list && !rest.is_empty() {
+                        rest.remove(0);
+                    }
+                    argv = rest;
+                }
+                "chrt" => {
+                    let mut rest = skip_options(&argv[1..], &[]);
+                    // The priority.
+                    if !rest.is_empty() {
+                        rest.remove(0);
+                    }
+                    argv = rest;
+                }
+                "unshare" => {
+                    argv = skip_options(&argv[1..], &["-S", "-G", "-R", "-w", "--root", "--wd"])
+                }
+                "nsenter" => {
+                    argv = skip_options(
+                        &argv[1..],
+                        &["-t", "--target", "-S", "-G", "-r", "-w", "--root", "--wd"],
+                    )
+                }
+                "strace" | "ltrace" => argv = skip_options(&argv[1..], STRACE_WITH_VALUE),
+                "rlwrap" => {
+                    argv = skip_options(
+                        &argv[1..],
+                        &[
+                            "-b", "-C", "-f", "-F", "-H", "-l", "-M", "-P", "-q", "-s", "-S", "-w",
+                            "-z",
+                        ],
+                    )
+                }
+                "firejail" => argv = skip_options(&argv[1..], &[]),
                 // `busybox sh`: the applet is the program.
                 "busybox" | "toybox" => argv = argv[1..].to_vec(),
                 "nice" => argv = skip_options(&argv[1..], &["-n", "--adjustment"]),
@@ -429,6 +489,73 @@ fn drop_git_options(mut argv: Vec<String>) -> (Vec<String>, Vec<(String, String)
 /// `w` as one shell word, so a line made of words reads back as the same words.
 fn quote(w: &str) -> String {
     format!("'{}'", w.replace('\'', "'\\''"))
+}
+
+/// strace's options that take the next word.
+const STRACE_WITH_VALUE: &[&str] = &[
+    "-e", "-o", "-p", "-s", "-u", "-E", "-I", "-a", "-P", "-b", "-O", "-S", "-X", "-U", "-A", "-D",
+];
+
+/// The word after the first of `names` in `argv`, or the part after `name=`: how `-c cmd` and `--command=cmd` give a command line.
+fn option_value(argv: &[String], names: &[&str]) -> Option<String> {
+    let mut i = 1;
+    while i < argv.len() {
+        let a = argv[i].as_str();
+        if names.contains(&a) {
+            return argv.get(i + 1).cloned();
+        }
+        if let Some(v) = names
+            .iter()
+            .filter(|n| n.starts_with("--"))
+            .find_map(|n| a.strip_prefix(&format!("{n}=")))
+        {
+            return Some(v.to_string());
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The command line `env -S` / `--split-string` carries, followed by the words after it: `env -S 'git push origin main'`,
+/// `env -iS'x y'`, `env --split-string='x y' z`.
+fn env_split_string(argv: &[String]) -> Option<String> {
+    let mut i = 1;
+    while i < argv.len() {
+        let a = argv[i].as_str();
+        if a == "--" || !a.starts_with('-') || a.len() < 2 {
+            return None;
+        }
+        let value = if a == "-S" || a == "--split-string" {
+            argv.get(i + 1).cloned().map(|v| (v, i + 2))
+        } else if let Some(v) = a.strip_prefix("--split-string=") {
+            Some((v.to_string(), i + 1))
+        } else if !a.starts_with("--") && a[1..].contains('S') {
+            // `-iS` / `-S'x y'`: the value follows the S in the cluster, or is the next word.
+            let at = a.find('S').unwrap_or(1);
+            let tail = &a[at + 1..];
+            if tail.is_empty() {
+                argv.get(i + 1).cloned().map(|v| (v, i + 2))
+            } else {
+                Some((tail.to_string(), i + 1))
+            }
+        } else {
+            None
+        };
+        if let Some((v, next)) = value {
+            let rest = argv[next.min(argv.len())..]
+                .iter()
+                .map(|w| quote(w))
+                .collect::<Vec<_>>()
+                .join(" ");
+            return Some(format!("{v} {rest}"));
+        }
+        // `-u name` and `-C dir` take a word.
+        if matches!(a, "-u" | "-C" | "--unset" | "--chdir") {
+            i += 1;
+        }
+        i += 1;
+    }
+    None
 }
 
 const SUDO_WITH_VALUE: &[&str] = &[
@@ -766,6 +893,24 @@ mod tests {
             "stdbuf -o 0 git push origin main",
             "stdbuf -oL -eL git push origin main",
             "busybox git push origin main",
+            "env -S 'git push origin main'",
+            "env -S'git push origin main'",
+            "env -iS 'git push origin main'",
+            "env --split-string='git push origin main'",
+            "env -i -u HOME -S 'git push origin main'",
+            "env -S 'git push origin' main",
+            "flock /tmp/l git push origin main",
+            "flock -w 5 /tmp/l git push origin main",
+            "flock -c 'git push origin main' /tmp/l",
+            "taskset -c 0 git push origin main",
+            "taskset 0x1 git push origin main",
+            "chrt -f 10 git push origin main",
+            "unshare -n git push origin main",
+            "unshare -S 0 git push origin main",
+            "nsenter -t 1 -n git push origin main",
+            "strace -f -o /tmp/x git push origin main",
+            "rlwrap git push origin main",
+            "firejail --net=none git push origin main",
         ] {
             assert!(
                 has(line, &["git", "push", "origin", "main"])

@@ -447,6 +447,18 @@ fn starting_another_agent_from_a_gated_engine_is_held_for_every_origin() {
             ("opencode run --auto go", "default.nested-engine-opencode"),
             ("env X=1 nohup claude -p hi", "default.nested-engine-claude"),
             ("omp -p hi", "default.nested-engine-omp"),
+            // N2 of the second review: a wrapper that only runs the command after its own options.
+            ("env -S 'codex exec x'", "default.nested-engine-codex"),
+            (
+                "env --split-string='opencode run --auto go'",
+                "default.nested-engine-opencode",
+            ),
+            ("flock /tmp/l codex exec x", "default.nested-engine-codex"),
+            (
+                "strace -f -o /tmp/t claude -p hi",
+                "default.nested-engine-claude",
+            ),
+            ("unshare -n codex exec x", "default.nested-engine-codex"),
         ] {
             assert_eq!(
                 verdict("codex", origin, line),
@@ -466,6 +478,57 @@ fn starting_another_agent_from_a_gated_engine_is_held_for_every_origin() {
             verdict("claude", origin, "codex exec x"),
             None,
             "{origin:?}"
+        );
+    }
+}
+
+// N2 of the second security review of #962: `env -S` and the wrappers that were never unwrapped hid what they ran from every
+// default rule. They are read through like `sh -c`, so a shell that reads stdin, a push to main and a nested agent are still seen.
+#[test]
+fn env_split_string_and_the_other_wrappers_do_not_hide_what_they_run() {
+    let t = dir();
+    let store = PolicyStore::new(t.path());
+    let verdict = |engine: &'static str, line: &str| {
+        let input = json!({ "command": line });
+        let call = Call {
+            tool: "Bash",
+            input: &input,
+            work_dir: Some(t.path()),
+            no_auto: false,
+        };
+        let who = Who {
+            origin: Origin::Owner,
+            engine,
+            crewmate: "c1",
+            project: None,
+            task: None,
+        };
+        store.verdict(&who, &call).map(|h| (h.id, h.effect))
+    };
+    for line in [
+        "env -S 'bash -i'",
+        "env --split-string=bash\\ -i",
+        "flock /tmp/l sh",
+        "nsenter -t 1 -n python3",
+        "rlwrap sh",
+        "firejail --net=none bash -i",
+    ] {
+        assert_eq!(
+            verdict("codex", line),
+            Some(("default.stdin-interpreter".to_string(), Effect::Hold)),
+            "{line}"
+        );
+    }
+    // The push defaults bind an unattended task: the same wrappers do not hide `git push origin main` from them.
+    for line in [
+        "env -S 'git push origin main'",
+        "flock -w 5 /tmp/l git push origin main",
+        "strace -f git push origin main",
+    ] {
+        assert_eq!(
+            verdict_for(t.path(), Origin::Automatic, line),
+            Some(PUSH.0.to_string()).map(|id| (id, PUSH.1)),
+            "{line}"
         );
     }
 }

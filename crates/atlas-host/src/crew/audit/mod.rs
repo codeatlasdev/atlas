@@ -242,7 +242,11 @@ impl Audit {
             state.seq = Some(seq);
             entry["seq"] = seq.into();
             let line = entry.to_string();
-            if let Some(d) = path.parent() {
+            // A crewmate's folder is never made here (checked above): a line for one deleted since fails to open
+            // instead of bringing the folder back with only an audit in it.
+            if crewmate.is_none()
+                && let Some(d) = path.parent()
+            {
                 std::fs::create_dir_all(d)?;
             }
             if std::fs::metadata(&path).is_ok_and(|m| m.len() + line.len() as u64 > self.max_bytes)

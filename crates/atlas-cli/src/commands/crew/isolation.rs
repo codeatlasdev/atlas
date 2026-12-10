@@ -23,6 +23,13 @@ use atlas_host::crew::spawn::validate::{CM_ROOT, USER_PREFIX, slug_of};
 
 use super::layout::{Account, INSTALL_DIR};
 
+/// The mount family, refused to the spawn helper and everything it starts (`SystemCallFilter=~`): the helper holds `CAP_SYS_ADMIN`
+/// (to join a crewmate's namespace), which could otherwise unmount or remount the read-only views `ProtectSystem=` and
+/// `ProtectHome=` are made of. `chroot` is left out on purpose: the capture runner's Chromium sandbox uses it, and every crewmate
+/// process inherits this filter.
+pub const MOUNT_SYSCALLS: &str =
+    "mount umount2 pivot_root move_mount fsopen fsmount fsconfig fspick open_tree mount_setattr";
+
 /// systemd unit names (without suffix) of the spawn helper.
 pub const SPAWN_UNIT: &str = "atlas-crew-spawn";
 /// ... of the provisioning service.
@@ -118,7 +125,8 @@ ProtectKernelTunables=yes\n\
 ProtectControlGroups=yes\n\
 RestrictSUIDSGID=yes\n\
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK\n\
-LockPersonality=yes\n"
+LockPersonality=yes\n\
+SystemCallFilter=~{MOUNT_SYSCALLS}\n"
     )
 }
 
@@ -406,14 +414,20 @@ sudo {INSTALL_DIR}/atlas crew-spawn --provision-user {user} {crew} \
 pub fn uninstall_script() -> String {
     let release = release_ports_step();
     let net_down = net_down_step();
-    // What a build that offered `--containers` left on a server: the AppArmor profile (unloaded, then removed), the sysctl file and the `docker` link
-    // crewmates find first. (The sysctl itself stays as it is until the next boot; it may have been the admin's choice too.)
+    // A container's processes run as ids of the crewmate's subuid range, not as the crewmate: they are in the crewmate's cgroup
+    // leaf (ended by `cgroup.kill`, which a kernel before 5.14 lacks) and, for what left it, in the range `/etc/subuid` names.
+    let kill_leaves = format!(
+        "for k in /sys/fs/cgroup/system.slice/{SPAWN_UNIT}.service/cm-*/cgroup.kill; do [ -e \"$k\" ] && echo 1 | sudo tee \"$k\" >/dev/null 2>&1; done"
+    );
+    let kill_range = "r=$(awk -F: -v u=\"$u\" '$1==u{print $2\" \"$3; exit}' /etc/subuid 2>/dev/null); \
+if [ -n \"$r\" ]; then set -- $r; ps -eo pid=,uid= | awk -v s=\"$1\" -v e=$(($1+$2)) '$2>=s && $2<e{print $1}' | xargs -r sudo kill -KILL 2>/dev/null; fi;";
     let containers_down = format!(
-        "sudo apparmor_parser -R /etc/apparmor.d/atlas-crew-rootlesskit 2>/dev/null || true; \
-sudo rm -f /etc/apparmor.d/atlas-crew-rootlesskit /etc/sysctl.d/61-atlas-crew-userns.conf {ENGINES_DIR}/docker"
+        "{}; sudo rm -f {ENGINES_DIR}/docker",
+        legacy_userns_cleanup()
     );
     format!(
-        "for u in $(getent passwd | cut -d: -f1 | grep -E '^{USER_PREFIX}[0-9a-f]{{12}}$'); do \
+        "{kill_leaves}; for u in $(getent passwd | cut -d: -f1 | grep -E '^{USER_PREFIX}[0-9a-f]{{12}}$'); do \
+{kill_range} \
 sudo pkill -KILL -u \"$u\" 2>/dev/null || true; sudo userdel \"$u\" 2>/dev/null || true; done; \
 sudo systemctl stop {SPAWN_UNIT}.socket {SPAWN_UNIT}.service {PROVISION_UNIT}.socket {PROVISION_UNIT}.service {EGRESS_UNIT}.service {NET_UNIT}.service {NET_DOCKER_UNIT}.service 2>/dev/null || true; \
 sudo systemctl disable {SPAWN_UNIT}.socket {PROVISION_UNIT}.socket {EGRESS_UNIT}.service {NET_UNIT}.service {NET_DOCKER_UNIT}.service 2>/dev/null || true; \
@@ -427,6 +441,16 @@ sudo rm -f /etc/systemd/system/{SPAWN_UNIT}.socket /etc/systemd/system/{SPAWN_UN
 sudo rm -rf {CM_ROOT} /etc/atlas-crew /run/atlas-crew; \
 sudo systemctl daemon-reload 2>/dev/null || true"
     )
+}
+
+/// What a build that offered `--containers` left on a server: the AppArmor profile that let `rootlesskit` create user namespaces
+/// (unloaded, then removed) and the sysctl file that allowed them to every local user. Run by install, update and uninstall, so a
+/// server that kept them does not keep that exposure. (The running sysctl stays as it is until the next boot: it may have been
+/// the admin's own choice too.)
+pub fn legacy_userns_cleanup() -> String {
+    "sudo apparmor_parser -R /etc/apparmor.d/atlas-crew-rootlesskit 2>/dev/null || true; \
+sudo rm -f /etc/apparmor.d/atlas-crew-rootlesskit /etc/sysctl.d/61-atlas-crew-userns.conf"
+        .to_string()
 }
 
 /// Shell that takes the namespace mode off a server: the tables, every crewmate's veth (its namespace goes with the last
@@ -626,6 +650,7 @@ pub fn install_actions_with(
     )));
     // The namespace mode is decided before the helpers start and before any crewmate is provisioned: both read what it records.
     v.push(Action::Run(net_setup_step(net)));
+    v.push(Action::Run(legacy_userns_cleanup()));
     v.extend(start_steps().into_iter().map(Action::Run));
     v.push(Action::Run(gh_shim_step()));
     for (agent, cmd) in engines {
@@ -827,6 +852,50 @@ mod tests {
         assert!(s.contains("CapabilityBoundingSet=") && s.contains("CAP_SYS_ADMIN"));
         // setns and unshare (the namespaces) are not mount calls, and the filter is a deny list, never an allow list.
         assert!(!s.contains("SystemCallFilter=@") && !s.contains("SystemCallFilter=setns"));
+    }
+
+    // Security review of #980 (F1): the helper holds CAP_SYS_ADMIN too, so it and everything it starts get the mount family denied
+    // (chroot is not in it: Chromium's sandbox uses it).
+    #[test]
+    fn the_spawn_helper_cannot_call_the_mount_syscalls_and_keeps_chroot() {
+        let u = service_unit();
+        let s = section(&u, "Service");
+        assert!(
+            s.contains("SystemCallFilter=~mount umount2 pivot_root move_mount fsopen fsmount fsconfig fspick open_tree mount_setattr\n"),
+            "{s}"
+        );
+        assert!(
+            !s.contains("chroot") && !s.contains("SystemCallFilter=@"),
+            "{s}"
+        );
+    }
+
+    // Security review of #980 (F2, F4, F10): the server that ran the build with `--containers` loses its AppArmor profile and
+    // sysctl at install, update and uninstall, and uninstall ends the crewmates' cgroups and subuid ranges before their users go.
+    #[test]
+    fn install_update_and_uninstall_remove_the_legacy_userns_profile_and_uninstall_kills_the_leaves_and_ranges()
+     {
+        let cleanup = legacy_userns_cleanup();
+        assert!(cleanup.contains("apparmor_parser -R /etc/apparmor.d/atlas-crew-rootlesskit"));
+        assert!(cleanup.contains("/etc/sysctl.d/61-atlas-crew-userns.conf"));
+        assert!(
+            install_actions(&acct(), &[], &[])
+                .iter()
+                .any(|a| matches!(a, Action::Run(sh) if *sh == cleanup))
+        );
+        assert!(super::super::binary::swap_script(30).contains(&cleanup));
+        let sh = uninstall_script();
+        assert!(sh.contains(&cleanup));
+        let at = |n: &str| sh.find(n).unwrap_or_else(|| panic!("{n} in {sh}"));
+        assert!(
+            at("cgroup.kill") < at("userdel"),
+            "the leaves end before the users go"
+        );
+        assert!(
+            at("/etc/subuid") < at("userdel"),
+            "the ranges end before the users go"
+        );
+        assert!(sh.contains("kill -KILL"));
     }
 
     #[test]

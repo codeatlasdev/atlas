@@ -732,6 +732,7 @@ impl Host for System {
     }
 
     fn net(&self, user: &str) -> io::Result<()> {
+        let _lock = netns::NetState::lock(&self.net_state)?;
         slug_of(user).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
         let mut net = netns::NetState::load(&self.net_state)?;
         if !net.enabled {
@@ -746,6 +747,7 @@ impl Host for System {
     }
 
     fn net_remove(&self, user: &str) -> io::Result<()> {
+        let _lock = netns::NetState::lock(&self.net_state)?;
         let mut net = netns::NetState::load(&self.net_state)?;
         let addr = net.addr_of(user);
         self.nets.remove(user, addr.as_ref())?;
@@ -756,6 +758,7 @@ impl Host for System {
     }
 
     fn net_info(&self, user: &str) -> io::Result<Option<NetInfo>> {
+        let _lock = netns::NetState::lock(&self.net_state)?;
         slug_of(user).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
         let mut net = netns::NetState::load(&self.net_state)?;
         if !net.enabled {
@@ -852,12 +855,12 @@ impl System {
     /// crewmate with none has none. The range comes from the counter above `2^31` (never given twice) and overlaps nothing in
     /// `/etc/subuid` or `/etc/subgid`; `usermod`'s failure is the caller's, not ignored.
     fn give_subids(&self, user: &str) -> io::Result<()> {
+        let _lock = netns::NetState::lock(&self.net_state)?;
         slug_of(user).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
         let mut net = netns::NetState::load(&self.net_state)?;
-        if !net.enabled || !net.containers {
+        if !net.enabled {
             return Err(io::Error::other(
-                "containers are not available on this server yet: the container daemons will run in a unit of their own, \
-                 tracked in https://github.com/codeatlasdev/atlas/issues/1003",
+                "this server does not run crewmates in network namespaces",
             ));
         }
         let (uids, gids) = (
@@ -1177,6 +1180,8 @@ impl Service {
             cm_root: CM_ROOT.to_string(),
         };
         let system = System::new(cfg.clone());
+        // A state file from the build that offered containers loses that switch (#1003).
+        let _ = netns::drop_legacy_containers(&system.net_state);
         // The namespaces systemd kept across a restart of this service: agents running in them keep their network.
         system.nets.adopt_recovered();
         Self::new(cfg, crew_uid, Box::new(system))
@@ -2534,10 +2539,9 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
     }
     // ---- namespace mode (#968) ----------------------------------------------------------------------------------------
 
-    fn turn_on(sb: &Sandbox, containers: bool) {
+    fn turn_on(sb: &Sandbox) {
         let st = netns::NetState {
             enabled: true,
-            containers,
             ..Default::default()
         };
         st.save(&sb.system.net_state).unwrap();
@@ -2566,7 +2570,7 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
     #[test]
     fn in_namespace_mode_each_crewmate_gets_an_address_and_both_tables_are_written() {
         let sb = sandbox(&[A, B]);
-        turn_on(&sb, false);
+        turn_on(&sb);
         sb.system.net(A).unwrap();
         sb.system.net(B).unwrap();
         let ia = sb.system.net_info(A).unwrap().unwrap();
@@ -2618,7 +2622,7 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
     #[test]
     fn only_root_may_ask_for_a_namespace_and_hostd_may_ask_where_a_crewmate_sits() {
         let sb = sandbox(&[A]);
-        turn_on(&sb, false);
+        turn_on(&sb);
         let svc = Service::new(cfg(), 990, Box::new(sb.system));
         let (r, fd) = svc.handle_from(990, ProvRequest::NetnsFd { user: A.into() });
         assert!(
@@ -2644,7 +2648,7 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
     #[test]
     fn the_accepts_docker_needs_are_added_once_and_only_where_docker_has_its_chain() {
         let sb = sandbox(&[A]);
-        turn_on(&sb, false);
+        turn_on(&sb);
         let bin = sb.system.sbin[0].clone();
         let log = std::path::Path::new(&bin).join("ipt.log");
         let state = std::path::Path::new(&bin).join("ipt.rules");
@@ -2694,12 +2698,9 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         )
         .unwrap();
         std::fs::set_permissions(&um, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // The server has no containers installed: nothing is given, and the request says why.
-        turn_on(&sb, false);
-        sb.system.net(A).unwrap();
-        assert!(!log.exists(), "no containers, no range");
+        // A server not in namespace mode has no ranges to give.
         assert!(sb.system.subids(A).is_err());
-        turn_on(&sb, true);
+        turn_on(&sb);
         // Provisioning and asking for the network give no range: only the request does.
         sb.system.net(A).unwrap();
         sb.system.net(B).unwrap();
@@ -2753,7 +2754,7 @@ atlas-cm-AAAAAAAAAAAA:x:994:994::/x:/bin/false\n";
         let um = std::path::Path::new(&bin).join("usermod");
         std::fs::write(&um, "#!/bin/sh\necho nope >&2\nexit 1\n").unwrap();
         std::fs::set_permissions(&um, std::fs::Permissions::from_mode(0o755)).unwrap();
-        turn_on(&sb, true);
+        turn_on(&sb);
         sb.system.net(A).unwrap();
         assert!(sb.system.subids(A).is_err());
         let net = netns::NetState::load(&sb.system.net_state).unwrap();

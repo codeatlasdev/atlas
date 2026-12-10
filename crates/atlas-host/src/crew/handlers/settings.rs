@@ -434,12 +434,13 @@ pub(crate) async fn set_limits(
         }
         Some(n) => Some(Some(n)),
     };
-    // Containers are the crewmate's own rootless Docker: they need the crewmate to run as its own Linux user.
-    if containers == Some(true) && store.isolated(id).is_none() {
+    // Containers are the crewmate's own rootless Docker. Until the daemons have a unit of their own (#1003) nothing starts one, so
+    // turning them on would only make every task of the crewmate fail: refused here, with the reason. Turning them off is allowed.
+    if containers == Some(true) {
         return Err(invalid_argument(
             "containers",
             "invalid",
-            "containers need a crew server with one Linux user per crewmate (`atlas crew install`)",
+            crate::crew::spawn::layout::CONTAINERS_UNAVAILABLE,
         )
         .into());
     }

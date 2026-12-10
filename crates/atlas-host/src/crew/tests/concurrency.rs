@@ -498,3 +498,28 @@ echo edit >> README.md
     crate::crew::runner::set_test_agent_bin(None);
     client.call("shutdown", json!({})).await.ok();
 }
+
+// Until the daemons have a unit of their own (#1003) the owner cannot turn containers on (a setting nothing could honour
+// would only make every task of the crewmate fail), and turning them off still works.
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_containers_on_is_refused_with_the_reason_and_off_is_not() {
+    let tmp = tempfile::tempdir().unwrap();
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = super::fixture::create_crewmate(&client, "C").await;
+    let e = client
+        .call(
+            "crewmate_limits_set",
+            serde_json::json!({"id": id, "containers": true}),
+        )
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("issues/1003"), "{e:#}");
+    client
+        .call(
+            "crewmate_limits_set",
+            serde_json::json!({"id": id, "containers": false}),
+        )
+        .await
+        .unwrap();
+    client.call("shutdown", serde_json::json!({})).await.ok();
+}

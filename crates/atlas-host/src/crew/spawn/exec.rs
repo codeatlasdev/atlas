@@ -168,7 +168,6 @@ pub fn spawn_capped(
         Becoming {
             identity: identity_for(ids)?,
             netns,
-            daemon: false,
             leaf,
             tty: matches!(req.mode, Mode::Pty),
             cwd: &req.cwd,
@@ -217,13 +216,6 @@ pub(super) struct Becoming<'a> {
     /// before anything of the crewmate's exists in it: from then on its loopback is its own, and nothing it starts can
     /// see the host's network. `None` is the host's namespace (a server not in namespace mode).
     pub netns: Option<RawFd>,
-    /// The crewmate's container daemon. Every other process of a crewmate has `no_new_privs` and an empty bounding set; the
-    /// daemon's tree has neither: rootlesskit runs the setuid-root `newuidmap` and `newgidmap` to map the crewmate's subuid
-    /// range (`no_new_privs` makes it fail with "write to uid_map failed: Operation not permitted", and it needs several
-    /// capabilities besides), and the processes it starts get their capabilities in their own user namespace limited by the
-    /// bounding set they inherit. The daemon is the crewmate's uid with an empty permitted set, as unprivileged as any user's
-    /// process on a server: the cost of containers, which the owner chose for this crewmate.
-    pub daemon: bool,
     /// The fd of the crewmate's leaf `cgroup.procs` (see `cgroup::Leaf::procs_fd`), `None` without a cap.
     pub leaf: Option<RawFd>,
     /// Take stdin (a pty slave) as the controlling terminal.
@@ -244,7 +236,6 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
     let Becoming {
         identity,
         netns,
-        daemon,
         leaf,
         tty,
         cwd,
@@ -303,22 +294,16 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
                 // Nothing the helper is allowed to have stays available to the crewmate's descendants: the bounding set
                 // is emptied while this process still holds `CAP_SETPCAP`, then `setuid` clears the rest. Best effort on
                 // `EPERM` only (a unit from before the capability was added): `no_new_privs` and the uid change still hold.
-                // Not for the container daemon (`Becoming::daemon`): its processes get their capabilities inside the
-                // user namespace rootlesskit makes, limited by the bounding set they inherit (an empty one made `mkdir`
-                // fail with "operation not permitted" while a layer was extracted, found on the real server), and
-                // `newuidmap` needs several. It is an ordinary unprivileged process tree.
                 #[cfg(target_os = "linux")]
-                if !daemon
-                    && !empty_bounding_set(|cap| {
-                        if libc::prctl(libc::PR_CAPBSET_DROP, cap, 0, 0, 0) == 0 {
-                            0
-                        } else {
-                            io::Error::last_os_error()
-                                .raw_os_error()
-                                .unwrap_or(libc::EIO)
-                        }
-                    })
-                {
+                if !empty_bounding_set(|cap| {
+                    if libc::prctl(libc::PR_CAPBSET_DROP, cap, 0, 0, 0) == 0 {
+                        0
+                    } else {
+                        io::Error::last_os_error()
+                            .raw_os_error()
+                            .unwrap_or(libc::EIO)
+                    }
+                }) {
                     return Err(failed(STEP_CAPBSET));
                 }
                 if libc::setgroups(0, std::ptr::null()) != 0 {
@@ -332,7 +317,7 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
                 }
             }
             #[cfg(target_os = "linux")]
-            if !daemon && libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
+            if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
                 return Err(failed(STEP_NO_NEW_PRIVS));
             }
             // What a crewmate process creates is for its owner and its group (hostd's way in), never for another

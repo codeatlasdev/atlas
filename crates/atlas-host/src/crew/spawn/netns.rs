@@ -33,10 +33,14 @@ pub use super::layout::{
 pub const DEFAULT_PREFIX: &str = "198.18.0.0/15";
 /// The crewmate's side of its veth, inside its namespace.
 pub const PEER_IF: &str = "vc";
-/// First uid of the ranges rootless containers map (`/etc/subuid`): 2^31, above every `SUB_UID_MAX` a distribution ships
-/// (`/etc/login.defs` allows 600 100 000 by default, and a human user's range is cut from the bottom of it), so a crewmate's
-/// range cannot overlap a person's. One 65 536-wide block per crewmate that has containers, never given to another.
-pub const SUBID_BASE: u32 = 2_147_483_648;
+/// First uid of the ranges rootless containers map (`/etc/subuid`): `0x7000_0000`. Above everything that hands out ids from below:
+/// `SUB_UID_MAX` of `/etc/login.defs` (600 100 000 by default, a person's range is cut from the bottom of it) and systemd's
+/// container range (ends at `0x6FFF_FFFF`); below 2^31, because some tools read a `uid_t` as signed (systemd's own uid
+/// documentation says to avoid ids from there up). One 65 536-wide block per crewmate that has containers, never given to
+/// another, [`SUBID_RANGES`] blocks in all.
+pub const SUBID_BASE: u32 = 0x7000_0000;
+/// How many blocks fit between [`SUBID_BASE`] and 2^31.
+pub const SUBID_RANGES: u32 = (0x8000_0000 - SUBID_BASE) / SUBID_COUNT;
 /// Width of one crewmate's subuid/subgid range.
 pub const SUBID_COUNT: u32 = 65_536;
 
@@ -131,10 +135,6 @@ pub struct NetState {
     /// Slot of every crewmate that has one. Freed when the crewmate is deleted.
     #[serde(default)]
     pub slots: BTreeMap<String, u32>,
-    /// Whether rootless containers are installed on this server: a crewmate that has them turned on is then given a subuid/subgid
-    /// range, and no other crewmate is.
-    #[serde(default)]
-    pub containers: bool,
     /// The range index (a block of [`SUBID_COUNT`] above [`SUBID_BASE`]) of every crewmate that was given one. Kept after the
     /// crewmate is deleted: an index is never given twice, so a later crewmate cannot own files or processes the earlier one
     /// left in a container.
@@ -152,7 +152,6 @@ impl Default for NetState {
             enabled: false,
             prefix: DEFAULT_PREFIX.to_string(),
             slots: BTreeMap::new(),
-            containers: false,
             subid_ranges: BTreeMap::new(),
             subid_next: 0,
         }
@@ -195,7 +194,35 @@ impl NetState {
                 format!("{}: {e}", path.display()),
             )
         })?;
+        // A range index outside the block would wrap into ids of real users: a corrupt or tampered file is refused, never read.
+        if state.subid_next > SUBID_RANGES
+            || state.subid_ranges.values().any(|i| *i >= SUBID_RANGES)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: a subuid range index is out of bounds", path.display()),
+            ));
+        }
         Ok(state)
+    }
+
+    /// Hold the file's lock (`<path>.lock`, `flock`) until the guard is dropped. Whoever reads the state, changes it and writes it
+    /// back (the provisioning service for every crewmate, `crew install`'s `--net-setup`) takes it first, so two of them never
+    /// write back an older address or range counter over the other's.
+    pub fn lock(path: &Path) -> io::Result<NetLock> {
+        use std::os::fd::AsRawFd;
+        let mut lock = path.as_os_str().to_owned();
+        lock.push(".lock");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock)?;
+        // SAFETY: flock on a descriptor this function owns.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(NetLock(file))
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
@@ -237,33 +264,44 @@ impl NetState {
     /// The subuid/subgid range of `user`: `(start, count)`, when it was given one.
     pub fn subids_of(&self, user: &str) -> Option<(u32, u32)> {
         let index = *self.subid_ranges.get(user)?;
-        Some((SUBID_BASE + index * SUBID_COUNT, SUBID_COUNT))
+        let start = index
+            .checked_mul(SUBID_COUNT)
+            .and_then(|o| SUBID_BASE.checked_add(o))?;
+        (index < SUBID_RANGES).then_some((start, SUBID_COUNT))
     }
 
     /// The range of `user`: the one it has, else the next that no crewmate ever had and that overlaps none of `taken`
     /// (`(start, count)` pairs already in `/etc/subuid` and `/etc/subgid` for someone else).
     pub fn subids_for(&mut self, user: &str, taken: &[(u32, u32)]) -> Result<(u32, u32), String> {
         slug_of(user).map_err(|e| e.to_string())?;
-        if let Some(r) = self.subids_of(user) {
-            return Ok(r);
-        }
-        let last = (u32::MAX - SUBID_BASE) / SUBID_COUNT;
-        let mut index = self.subid_next;
-        while index < last {
-            let start = SUBID_BASE + index * SUBID_COUNT;
+        let overlaps = |start: u32| {
             let end = start + SUBID_COUNT;
-            index += 1;
-            if taken
+            taken
                 .iter()
-                .any(|(s, c)| *s < end && start < s.saturating_add(*c))
-            {
+                .find(|(s, c)| *s < end && start < s.saturating_add(*c))
+        };
+        // The range it has is checked again every time: a root tool or the admin may have written an overlapping line since.
+        if let Some((start, count)) = self.subids_of(user) {
+            return match overlaps(start) {
+                Some((s, c)) => Err(format!(
+                    "the range {start}-{} of this crewmate overlaps {s}:{c} in /etc/subuid or /etc/subgid",
+                    start + count - 1
+                )),
+                None => Ok((start, count)),
+            };
+        }
+        let mut index = self.subid_next;
+        while index < SUBID_RANGES {
+            let start = SUBID_BASE + index * SUBID_COUNT;
+            index += 1;
+            if overlaps(start).is_some() {
                 continue;
             }
             self.subid_ranges.insert(user.to_string(), index - 1);
             self.subid_next = index;
             return Ok((start, SUBID_COUNT));
         }
-        Err("all the subuid ranges above 2^31 are used".to_string())
+        Err(format!("all {SUBID_RANGES} subuid ranges are used"))
     }
 }
 
@@ -283,6 +321,25 @@ pub fn has_subid_range(text: &str, user: &str, start: u32, count: u32) -> bool {
     text.lines()
         .any(|l| l.trim() == format!("{user}:{start}:{count}"))
 }
+
+/// Rewrite `path` without the `containers` switch of the build that offered containers (#1003 removed it): a state file that has it
+/// is read and written back once, so a server that updates (which restarts the provisioning service) no longer carries
+/// "containers on". Nothing to do for a file without it, or no file. `true` when it was rewritten.
+pub fn drop_legacy_containers(path: &Path) -> io::Result<bool> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Ok(false);
+    };
+    if !text.contains("\"containers\"") {
+        return Ok(false);
+    }
+    let _lock = NetState::lock(path)?;
+    NetState::load(path)?.save(path)?;
+    Ok(true)
+}
+
+/// The lock of [`NetState::lock`]: released when dropped.
+#[derive(Debug)]
+pub struct NetLock(#[allow(dead_code)] std::fs::File);
 
 /// Whether the server runs crewmates in namespaces, as the spawn helper asks it for every spawn. Unreadable counts as on
 /// when a file is there at all: a helper that cannot tell must not start a crewmate on the host's loopback.
@@ -493,8 +550,6 @@ pub struct SetupOpts {
     pub prefix: Option<String>,
     /// Turn namespace mode off (crewmates share the host's loopback behind their `meta skuid` chains, as before #968).
     pub off: bool,
-    /// Rootless containers are installed: every crewmate gets a subuid/subgid range.
-    pub containers: bool,
 }
 
 /// Decide, by looking at this machine, whether crewmates can run in namespaces, and record the answer in `state_path`.
@@ -505,11 +560,11 @@ pub struct SetupOpts {
 /// no crewmate has), checks the rules text with `nft -c`, and removes it all again.
 #[cfg(target_os = "linux")]
 pub fn setup(opts: &SetupOpts, state_path: &Path) -> Result<Vec<String>, String> {
+    let _lock = NetState::lock(state_path).map_err(|e| e.to_string())?;
     let mut state = NetState::load(state_path).map_err(|e| e.to_string())?;
     let mut said = vec![];
     if opts.off {
         state.enabled = false;
-        state.containers = opts.containers || state.containers;
         state.save(state_path).map_err(|e| e.to_string())?;
         said.push("network namespaces are off: crewmates share this server's loopback".to_string());
         return Ok(said);
@@ -572,7 +627,6 @@ pub fn setup(opts: &SetupOpts, state_path: &Path) -> Result<Vec<String>, String>
     }
     state.enabled = true;
     state.prefix = prefix.to_string();
-    state.containers = opts.containers || state.containers;
     state.save(state_path).map_err(|e| e.to_string())?;
     said.push(format!(
         "network namespaces are on: each crewmate has its own loopback and a /30 of {prefix} ({} crewmates fit)",
@@ -1299,6 +1353,118 @@ mod tests {
         Policy::default()
     }
 
+    // A server that ran the build that offered containers has `"containers": true` in its state: it is ignored, and the next
+    // write drops it (the old build's switch is gone, nothing reads it).
+    // `crew update` restarts the provisioning service: a legacy "containers on" is gone from the file after that.
+    #[test]
+    fn the_legacy_containers_switch_is_dropped_from_the_state_file_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("netns.json");
+        assert!(!drop_legacy_containers(&path).unwrap(), "no file: nothing");
+        std::fs::write(
+            &path,
+            r#"{"version":1,"enabled":true,"prefix":"198.18.0.0/15","slots":{"atlas-cm-aaaaaaaaaaaa":3},"containers":true}"#,
+        )
+        .unwrap();
+        assert!(drop_legacy_containers(&path).unwrap());
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("containers"), "{text}");
+        assert_eq!(
+            NetState::load(&path).unwrap().slots.len(),
+            1,
+            "the slots stay"
+        );
+        assert!(!drop_legacy_containers(&path).unwrap(), "once");
+    }
+
+    #[test]
+    fn a_legacy_state_file_with_containers_on_is_read_and_rewritten_without_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("netns.json");
+        std::fs::write(
+            &path,
+            r#"{"version":1,"enabled":true,"prefix":"198.18.0.0/15","slots":{},"containers":true}"#,
+        )
+        .unwrap();
+        let s = NetState::load(&path).unwrap();
+        assert!(s.enabled);
+        s.save(&path).unwrap();
+        assert!(
+            !std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("containers")
+        );
+    }
+
+    // N4: an index from a corrupt or tampered file would wrap into the ids of real users.
+    #[test]
+    fn a_range_index_outside_the_block_is_refused_when_the_file_is_read_and_never_wraps() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("netns.json");
+        let mut s = NetState::default();
+        let u = user('a');
+        s.subid_ranges.insert(u.clone(), SUBID_RANGES);
+        s.save(&path).unwrap();
+        assert!(NetState::load(&path).is_err());
+        s.subid_ranges.insert(u.clone(), u32::MAX / 2);
+        assert_eq!(s.subids_of(&u), None, "a huge index is no range");
+        s.subid_ranges.insert(u.clone(), SUBID_RANGES - 1);
+        s.subid_next = SUBID_RANGES + 1;
+        s.save(&path).unwrap();
+        assert!(NetState::load(&path).is_err(), "a counter past the block");
+        s.subid_next = SUBID_RANGES;
+        s.save(&path).unwrap();
+        let ok = NetState::load(&path).unwrap();
+        let (start, count) = ok.subids_of(&u).unwrap();
+        assert_eq!(
+            start as u64 + count as u64,
+            0x8000_0000,
+            "the last block ends at 2^31"
+        );
+    }
+
+    // N2: a range a crewmate already has is checked again at every request.
+    #[test]
+    fn a_range_that_someone_else_now_overlaps_is_refused_naming_the_colliding_line() {
+        let mut s = NetState::default();
+        let a = user('a');
+        let (start, _) = s.subids_for(&a, &[]).unwrap();
+        let e = s.subids_for(&a, &[(start + 10, 5)]).unwrap_err();
+        assert!(
+            e.contains("overlaps") && e.contains(&format!("{}:5", start + 10)),
+            "{e}"
+        );
+        assert_eq!(s.subids_for(&a, &[(start + 65_536, 5)]).unwrap().0, start);
+    }
+
+    // N3: two writers (the provisioning service and the install) never write an older state over the other's.
+    #[test]
+    fn concurrent_read_change_write_cycles_under_the_lock_lose_no_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = std::sync::Arc::new(dir.path().join("netns.json"));
+        NetState::default().save(&path).unwrap();
+        let threads: Vec<_> = (0..8u8)
+            .map(|n| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for k in 0..10u8 {
+                        let _l = NetState::lock(&path).unwrap();
+                        let mut s = NetState::load(&path).unwrap();
+                        let u = format!("atlas-cm-{n:02x}{k:02x}00000000");
+                        // (a read-modify-write with a pause in the middle, where an unlocked writer would lose the other's slot)
+                        s.slot_for(&u).unwrap();
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                        s.save(&path).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(NetState::load(&path).unwrap().slots.len(), 80);
+    }
+
     #[test]
     fn what_a_crewmates_chain_lets_out_carries_the_mark_docker_user_accepts_and_nothing_else_is_accepted()
      {
@@ -1421,7 +1587,10 @@ mod tests {
         let mut s = NetState::default();
         let (a, b, c) = (user('a'), user('b'), user('c'));
         let first = s.subids_for(&a, &[]).unwrap();
-        assert!(first.0 > 600_100_000 * 3, "above SUB_UID_MAX: {first:?}");
+        assert!(
+            first.0 > 600_100_000 && first.0 < 0x8000_0000,
+            "above SUB_UID_MAX: {first:?}"
+        );
         assert_eq!(
             s.subids_for(&a, &[]).unwrap(),
             first,

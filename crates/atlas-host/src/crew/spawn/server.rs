@@ -259,8 +259,6 @@ pub struct Server {
     user_caps: Mutex<HashMap<String, (u64, cgroup::CapSource)>>,
     sessions: Mutex<HashMap<u64, Entry>>,
     next: AtomicU64,
-    /// The container daemon of each crewmate that has one running (`containers`).
-    daemons: Mutex<HashMap<String, std::process::Child>>,
 }
 
 impl Server {
@@ -270,7 +268,6 @@ impl Server {
             user_caps: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
-            daemons: Mutex::new(HashMap::new()),
         })
     }
 
@@ -388,21 +385,16 @@ impl Server {
             } => (self.set_user_memory_cap(&user, bytes, source), None),
             Request::MemoryCap => (Response::MemoryCap(self.cfg.memory.status()), None),
             Request::Git(g) => git::run(&self.cfg, &g),
-            Request::ContainersUp { user } => {
-                match super::containers::up(&self.cfg, &self.daemons, &user) {
-                    Ok(()) => (Response::Done, None),
-                    Err(e) => (
-                        Response::Error {
-                            reason: format!("containers: {e}"),
-                        },
-                        None,
-                    ),
-                }
-            }
-            Request::ContainersDown { user } => {
-                super::containers::down(&self.daemons, &user);
-                (Response::Done, None)
-            }
+            // The container daemons wait for a unit of their own (#1003): the one helper unit keeps every protection it has, so it
+            // never builds a daemon, whatever the owner's setting or an old state file says.
+            Request::ContainersUp { .. } => (
+                Response::Error {
+                    reason: super::layout::CONTAINERS_UNAVAILABLE.to_string(),
+                },
+                None,
+            ),
+            // Nothing runs, so there is nothing to end.
+            Request::ContainersDown { .. } => (Response::Done, None),
             Request::Version => (
                 Response::Version {
                     version: env!("CARGO_PKG_VERSION").to_string(),
@@ -603,6 +595,17 @@ impl Server {
         if let Err(e) = self.cfg.memory.kill_leaf(user) {
             return Response::Error {
                 reason: format!("ending the crewmate's cgroup: {e}"),
+            };
+        }
+        // Whatever the leaf held or did not (no memory cap, no leaf): the ids of its subuid range.
+        if let Some((start, count)) =
+            super::netns::NetState::load(std::path::Path::new(super::netns::NET_STATE_FILE))
+                .ok()
+                .and_then(|n| n.subids_of(user))
+            && let Err(e) = kill_uid_range(start, count)
+        {
+            return Response::Error {
+                reason: format!("ending the crewmate's subuid range: {e}"),
             };
         }
         match kill_uid(ids.uid) {
@@ -882,6 +885,38 @@ pub fn listener_from_fd(fd: std::os::fd::OwnedFd) -> UnixListener {
 
 #[cfg(test)]
 mod tests {
+    // #1003: the helper never builds a container daemon, whatever the owner's setting or an old state file says; `Down` has
+    // nothing to end and answers done.
+    #[test]
+    fn a_request_to_start_containers_is_refused_with_the_issue_and_nothing_is_started() {
+        let r = super::super::testing::rig();
+        let who = atlas_core::sys::PeerCred {
+            uid: 0,
+            gid: 0,
+            pid: 1,
+        };
+        let (resp, fd) = r.server.handle(
+            who,
+            0,
+            Request::ContainersUp {
+                user: "atlas-cm-3f2a9c1e5b7d".into(),
+            },
+        );
+        assert!(fd.is_none());
+        let Response::Error { reason } = resp else {
+            panic!("{resp:?}")
+        };
+        assert!(reason.contains("issues/1003"), "{reason}");
+        let (resp, _) = r.server.handle(
+            who,
+            0,
+            Request::ContainersDown {
+                user: "atlas-cm-3f2a9c1e5b7d".into(),
+            },
+        );
+        assert!(matches!(resp, Response::Done), "{resp:?}");
+    }
+
     use super::*;
 
     #[test]
@@ -915,7 +950,7 @@ mod tests {
             .arg("30")
             .spawn()
             .unwrap();
-        assert_eq!(kill_uid_range(2_147_483_648, 65_536).unwrap(), 0);
+        assert_eq!(kill_uid_range(0x7fff_0000, 65_536).unwrap(), 0);
         let alive = sibling.try_wait().unwrap().is_none();
         let _ = sibling.kill();
         let _ = sibling.wait();

@@ -56,9 +56,6 @@ pub struct CrewSpawnArgs {
     /// With `--net-setup`: turn namespace mode off
     #[arg(long, requires = "net_setup")]
     pub net_off: bool,
-    /// With `--net-setup`: rootless containers are installed, so each crewmate gets a subuid/subgid range
-    #[arg(long, requires = "net_setup")]
-    pub net_containers: bool,
 }
 
 impl AtlasCommand for CrewSpawnArgs {
@@ -80,7 +77,6 @@ impl AtlasCommand for CrewSpawnArgs {
             let opts = atlas_host::crew::spawn::netns::SetupOpts {
                 prefix: self.net_prefix.clone(),
                 off: self.net_off,
-                containers: self.net_containers,
             };
             let said = atlas_host::crew::spawn::netns::setup(
                 &opts,
@@ -231,7 +227,6 @@ mod tests {
             net_setup: false,
             net_prefix: None,
             net_off: false,
-            net_containers: false,
         }
         .run()
         .await

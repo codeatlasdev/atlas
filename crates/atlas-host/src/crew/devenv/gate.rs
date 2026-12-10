@@ -119,6 +119,7 @@ fn write_log(dir: &std::path::Path, run_id: &str, text: &str) -> Option<std::pat
     }
     let path = dir.join(format!("{run_id}.log"));
     let written =
+        // tree-access: hostd's own store (the crewmate's gates folder).
         std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, bounded(text).as_bytes()));
     if let Err(e) = written {
         // i18n-ignore: log
@@ -128,15 +129,18 @@ fn write_log(dir: &std::path::Path, run_id: &str, text: &str) -> Option<std::pat
         );
         return None;
     }
+    // tree-access: hostd's own store (the crewmate's gates folder).
     let mut logs: Vec<_> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "log"))
+        // tree-access: hostd's own store (the crewmate's gates folder).
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     logs.sort();
     for (_, old) in logs.iter().rev().skip(LOG_KEEP) {
+        // tree-access: hostd's own store (the crewmate's gates folder), never a path of the tree.
         let _ = std::fs::remove_file(old);
     }
     Some(path)

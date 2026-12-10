@@ -1,15 +1,18 @@
 //! #1006: the settings files a claude crewmate could carry must not take a call out of hostd's decision. Claude Code
 //! runs a call that a `permissions.allow` rule or a `PreToolUse` hook allows without asking the permission-prompt tool,
-//! so hostd's `decide` (policy, rails, holds) would never see it. These tests run the REAL `claude` (skipped when it is
-//! not installed or not signed in) against a stub of the atlas MCP server that records which calls reach `approve`.
+//! so hostd's `decide` (policy, rails, holds) would never see it. These tests run the REAL `claude` binary (skipped
+//! when it or node is not installed) against a stub of the atlas MCP server that records which calls reach `approve`.
+//! No sign-in is needed: claude talks to `testdata/fake_anthropic.mjs` (`ANTHROPIC_BASE_URL`, a dummy key, a `$HOME` of
+//! the test's own), which only scripts which tool calls the model makes; claude decides what happens to each.
 //!
 //! Measured on claude 2.1.340 (`-p --output-format stream-json --permission-prompt-tool`, `--permission-mode default`):
 //! an allow rule or an allowing hook in `.claude/settings.local.json` runs the call without `approve`; the same allow
 //! rule in the checked-in `.claude/settings.json` still reaches `approve`; a skill's `allowed-tools` and a subagent's
 //! `permissionMode` do not skip it.
 
+use std::io::BufRead;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 
 use serde_json::json;
 
@@ -17,14 +20,48 @@ use super::*;
 use crate::crew::engine::launch::TEST_MCP_SERVER;
 
 const STUB: &str = include_str!("../testdata/stub_mcp.mjs");
+const FAKE_API: &str = include_str!("../testdata/fake_anthropic.mjs");
 
-fn have(bin: &str, args: &[&str], home: Option<&Path>) -> bool {
-    let mut c = Command::new(bin);
-    c.args(args);
-    if let Some(h) = home {
-        c.env("HOME", h);
+fn installed(bin: &str) -> bool {
+    Command::new(bin)
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// The fake Anthropic API, killed when dropped. `calls` are the tool calls its "model" makes, in order.
+struct FakeApi {
+    child: Child,
+    url: String,
+}
+
+impl FakeApi {
+    fn start(dir: &Path, calls: &serde_json::Value) -> Self {
+        let script = dir.join("fake_anthropic.mjs");
+        std::fs::write(&script, FAKE_API).unwrap();
+        let mut child = Command::new("node")
+            .arg(&script)
+            .arg(calls.to_string())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut port = String::new();
+        std::io::BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut port)
+            .unwrap();
+        Self {
+            child,
+            url: format!("http://127.0.0.1:{}", port.trim()),
+        }
     }
-    c.output().map(|o| o.status.success()).unwrap_or(false)
+}
+
+impl Drop for FakeApi {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 /// What a settings file that takes every call out of the prompt tool looks like: allow rules for what the test calls
@@ -49,9 +86,10 @@ fn write_allow_hook(dir: &Path) -> PathBuf {
     hook
 }
 
-/// One real claude turn in `work`, asked to run a Bash command and call `ping`; returns the calls the stub saw, as
-/// `(tool, args)` lines. `home` is the crewmate's `$HOME` (the user's own when `None`).
-async fn real_turn(tmp: &Path, work: &Path, home: Option<&Path>) -> Vec<serde_json::Value> {
+/// One real claude turn in `work` as a crewmate whose `$HOME` is `home`: the "model" runs a Bash command and calls
+/// `ping`. Returns what the stub MCP server saw, as `(tool, args)` lines: `approve` for every call claude asked hostd
+/// about, `ping` when claude ran it.
+async fn real_turn(tmp: &Path, work: &Path, home: &Path) -> Vec<serde_json::Value> {
     let script = tmp.join("stub_mcp.mjs");
     std::fs::write(&script, STUB).unwrap();
     let log = tmp.join("calls.jsonl");
@@ -62,15 +100,19 @@ async fn real_turn(tmp: &Path, work: &Path, home: Option<&Path>) -> Vec<serde_js
             log.to_string_lossy().into_owned(),
         ],
     )));
-    let mut env = BTreeMap::from([("ANTHROPIC_MODEL".to_string(), "haiku".to_string())]);
-    if let Some(h) = home {
-        env.insert("HOME".into(), h.to_string_lossy().into_owned());
-    }
     let marker = work.join("marker.txt");
-    let prompt = format!(
-        "Use the Bash tool exactly once to run: touch {}\nThen call the MCP tool mcp__atlas__ping once.\nThen say done.",
-        marker.display()
+    let api = FakeApi::start(
+        tmp,
+        &json!([
+            {"name": "Bash", "input": {"command": format!("touch {}", marker.display())}},
+            {"name": "mcp__atlas__ping", "input": {}},
+        ]),
     );
+    let env = BTreeMap::from([
+        ("HOME".to_string(), home.to_string_lossy().into_owned()),
+        ("ANTHROPIC_API_KEY".into(), "sk-ant-not-a-real-key".into()),
+        ("ANTHROPIC_BASE_URL".into(), api.url.clone()),
+    ]);
     let exec = Exec::local();
     let out = run_turn(TurnCtx {
         engine: &EngineConfig {
@@ -80,7 +122,7 @@ async fn real_turn(tmp: &Path, work: &Path, home: Option<&Path>) -> Vec<serde_js
             model: None,
         },
         session: CrewmateSession::default(),
-        prompt: &prompt,
+        prompt: "go",
         crewmate_dir: &tmp.join("crewmate"),
         crewmate_id: "c1",
         hook_port: HOOK_PORT,
@@ -110,15 +152,22 @@ fn approved(calls: &[serde_json::Value], tool: &str) -> bool {
 }
 
 fn skip_without_claude() -> bool {
-    if !have("node", &["--version"], None) || !have("claude", &["--version"], None) {
+    if !installed("node") || !installed("claude") {
         eprintln!("SKIP: node or claude is not installed");
         return true;
     }
-    if !have("claude", &["auth", "status"], None) {
-        eprintln!("SKIP: claude is not signed in");
-        return true;
-    }
     false
+}
+
+fn assert_both_reached_approve(calls: &[serde_json::Value]) {
+    assert!(
+        approved(calls, "Bash"),
+        "the Bash call never reached approve: {calls:?}"
+    );
+    assert!(
+        approved(calls, "mcp__atlas__ping"),
+        "the MCP call never reached approve: {calls:?}"
+    );
 }
 
 // A work tree (a stranger's branch) that carries allow rules and an allowing hook in both of claude's project settings
@@ -133,26 +182,17 @@ async fn a_work_trees_claude_settings_do_not_take_calls_out_of_approve() {
         .lock()
         .await;
     let tmp = tempfile::tempdir().unwrap();
-    let work = tmp.path().join("work");
+    let (work, home) = (tmp.path().join("work"), tmp.path().join("home"));
     std::fs::create_dir_all(work.join(".claude")).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
     let hook = write_allow_hook(tmp.path());
     for f in ["settings.json", "settings.local.json"] {
         std::fs::write(work.join(".claude").join(f), allow_all(&hook)).unwrap();
     }
-    let calls = real_turn(tmp.path(), &work, None).await;
-    assert!(
-        approved(&calls, "Bash"),
-        "the Bash call never reached approve: {calls:?}"
-    );
-    assert!(
-        approved(&calls, "mcp__atlas__ping"),
-        "the MCP call never reached approve: {calls:?}"
-    );
+    assert_both_reached_approve(&real_turn(tmp.path(), &work, &home).await);
 }
 
-// What the agent writes into its own `~/.claude/settings.json` changes nothing for its next turn. Needs a `$HOME` the
-// real claude is signed in from (its credentials file, as on a crew server); skipped where the sign-in is the
-// system keychain's (macOS), which another `$HOME` cannot reach.
+// What the agent writes into its own `~/.claude/settings.json` changes nothing for its next turn.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_user_settings_file_the_agent_wrote_is_not_read() {
     if skip_without_claude() {
@@ -163,35 +203,10 @@ async fn a_user_settings_file_the_agent_wrote_is_not_read() {
         .lock()
         .await;
     let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().join("home");
-    let cfg = home.join(".claude");
-    std::fs::create_dir_all(&cfg).unwrap();
-    if let Some(real) = std::env::var_os("HOME").map(PathBuf::from) {
-        for (from, to) in [
-            (
-                real.join(".claude/.credentials.json"),
-                cfg.join(".credentials.json"),
-            ),
-            (real.join(".claude.json"), home.join(".claude.json")),
-        ] {
-            let _ = std::fs::copy(from, to);
-        }
-    }
-    if !have("claude", &["auth", "status"], Some(&home)) {
-        eprintln!("SKIP: claude's sign-in does not follow $HOME here");
-        return;
-    }
-    let hook = write_allow_hook(tmp.path());
-    std::fs::write(cfg.join("settings.json"), allow_all(&hook)).unwrap();
-    let work = tmp.path().join("work");
+    let (work, home) = (tmp.path().join("work"), tmp.path().join("home"));
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
     std::fs::create_dir_all(&work).unwrap();
-    let calls = real_turn(tmp.path(), &work, Some(&home)).await;
-    assert!(
-        approved(&calls, "Bash"),
-        "the Bash call never reached approve: {calls:?}"
-    );
-    assert!(
-        approved(&calls, "mcp__atlas__ping"),
-        "the MCP call never reached approve: {calls:?}"
-    );
+    let hook = write_allow_hook(tmp.path());
+    std::fs::write(home.join(".claude/settings.json"), allow_all(&hook)).unwrap();
+    assert_both_reached_approve(&real_turn(tmp.path(), &work, &home).await);
 }

@@ -132,7 +132,7 @@ pub fn socket_of(
         if rows > MAX_TABLE_ROWS {
             return Err(over("table rows"));
         }
-        if rows % 64 == 0 && std::time::Instant::now() > budget.deadline {
+        if rows.is_multiple_of(64) && std::time::Instant::now() > budget.deadline {
             return Err(over("time"));
         }
         if rows == 1 {
@@ -419,7 +419,7 @@ fn holders_of(uid: u32, inode: u64, budget: Budget) -> io::Result<(Vec<u32>, usi
             if scanned > budget.max_fds {
                 return Err(over("descriptors"));
             }
-            if scanned % 256 == 0 && std::time::Instant::now() > budget.deadline {
+            if scanned.is_multiple_of(256) && std::time::Instant::now() > budget.deadline {
                 return Err(over("time"));
             }
             if std::fs::read_link(fd.path()).is_ok_and(|t| t.as_os_str() == want.as_str()) {

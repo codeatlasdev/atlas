@@ -309,18 +309,17 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
                 // `newuidmap` needs several. It is an ordinary unprivileged process tree.
                 #[cfg(target_os = "linux")]
                 if !daemon {
-                    // `CAP_SETPCAP` (8) is what allows each drop, so it goes last.
-                    let mut cap = 0;
-                    while cap < 64 {
-                        if cap != CAP_SETPCAP
-                            && libc::prctl(libc::PR_CAPBSET_DROP, cap, 0, 0, 0) != 0
-                            && io::Error::last_os_error().raw_os_error() != Some(libc::EINVAL)
-                        {
-                            break;
+                    if !empty_bounding_set(|cap| {
+                        if libc::prctl(libc::PR_CAPBSET_DROP, cap, 0, 0, 0) == 0 {
+                            0
+                        } else {
+                            io::Error::last_os_error()
+                                .raw_os_error()
+                                .unwrap_or(libc::EIO)
                         }
-                        cap += 1;
+                    }) {
+                        return Err(failed(STEP_CAPBSET));
                     }
-                    libc::prctl(libc::PR_CAPBSET_DROP, CAP_SETPCAP, 0, 0, 0);
                 }
                 if libc::setgroups(0, std::ptr::null()) != 0 {
                     return Err(failed(STEP_SETGROUPS));
@@ -366,6 +365,23 @@ const STEP_FSIZE: u8 = 9;
 const CAP_SETPCAP: libc::c_ulong = 8;
 #[cfg(target_os = "linux")]
 const STEP_NETNS: u8 = 10;
+#[cfg(target_os = "linux")]
+const STEP_CAPBSET: u8 = 11;
+
+/// Drop every capability from the bounding set with `drop` (the errno it failed with, 0 for success). `CAP_SETPCAP` (8) is what
+/// allows each drop, so it goes last. A capability number the kernel does not know (`EINVAL`) ends the range; any other error
+/// means the set was not emptied, and the process must not go on to run a crewmate's code with it.
+#[cfg(target_os = "linux")]
+fn empty_bounding_set(mut drop: impl FnMut(libc::c_ulong) -> i32) -> bool {
+    for cap in (0..64).filter(|c| *c != CAP_SETPCAP) {
+        match drop(cap) {
+            0 => {}
+            libc::EINVAL => break,
+            _ => return false,
+        }
+    }
+    matches!(drop(CAP_SETPCAP), 0)
+}
 
 /// A close-on-exec pipe the forked child reports its failing step on; the read end is non-blocking.
 fn step_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
@@ -406,6 +422,8 @@ fn step_failed(rd: &OwnedFd) -> Option<&'static str> {
         STEP_FSIZE => "setting the file size limit",
         #[cfg(target_os = "linux")]
         STEP_NETNS => "joining the network namespace",
+        #[cfg(target_os = "linux")]
+        STEP_CAPBSET => "emptying the bounding set",
         #[cfg(target_os = "linux")]
         STEP_NO_NEW_PRIVS => "no_new_privs",
         _ => "an unknown step",
@@ -550,6 +568,47 @@ pub fn lookup(user: &str) -> io::Result<Ids> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_bounding_set_is_dropped_up_to_the_kernels_last_capability_and_setpcap_last() {
+        let mut order = vec![];
+        let ok = empty_bounding_set(|cap| {
+            order.push(cap);
+            if cap > 40 { libc::EINVAL } else { 0 }
+        });
+        assert!(ok);
+        assert_eq!(order.last(), Some(&CAP_SETPCAP), "{order:?}");
+        assert_eq!(
+            order[..order.len() - 2],
+            (0..=40).filter(|c| *c != CAP_SETPCAP).collect::<Vec<_>>()[..],
+            "{order:?}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_drop_other_than_an_unknown_capability_stops_the_spawn_before_anything_is_run() {
+        for errno in [libc::EPERM, libc::EACCES, libc::EIO] {
+            let mut seen = vec![];
+            let ok = empty_bounding_set(|cap| {
+                seen.push(cap);
+                if cap == 5 { errno } else { 0 }
+            });
+            assert!(!ok, "errno {errno}");
+            assert_eq!(
+                seen,
+                [0, 1, 2, 3, 4, 5],
+                "it went on after the failure: {seen:?}"
+            );
+        }
+        // The last drop, the one that gives up the right to drop, is checked too.
+        assert!(!empty_bounding_set(|cap| if cap == CAP_SETPCAP {
+            libc::EPERM
+        } else {
+            0
+        }));
+    }
+
     use super::*;
     use std::io::{Read, Write};
     use std::os::unix::fs::PermissionsExt;

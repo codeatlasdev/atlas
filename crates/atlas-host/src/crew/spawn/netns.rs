@@ -257,7 +257,11 @@ pub fn netns_ruleset(users: &[NetUser], prefix: &Prefix) -> String {
         out.push_str(&format!("  chain fwd_{chain} {{\n"));
         out.push_str(&deny_rules(policy));
         out.push_str("    ct state established,related accept\n");
-        out.push_str(&dns_rules(policy));
+        // No resolver to forward to means no lookups, not lookups to any address: port 53 to a VPC's resolver or to an
+        // arbitrary host is what the private drop below is there to refuse.
+        if !policy.dns.is_empty() {
+            out.push_str(&dns_rules(policy));
+        }
         for dest in &policy.allow {
             let fam = if dest.contains(':') { "ip6" } else { "ip" };
             out.push_str(&format!("    {fam} daddr {dest} accept\n"));
@@ -743,7 +747,7 @@ mod linux {
 
     use std::path::Path;
 
-    use super::{DnsForwarder, NetAddr, PEER_IF, Resolvers, run_tool, sys};
+    use super::{DnsForwarder, NetAddr, PEER_IF, Resolvers, run_tool, slug_of, sys};
 
     /// What `ip` runs, in order, to connect a namespace: `host` in the host's namespace, `inner` inside the crewmate's.
     /// `own_pid` is the process whose namespace the host end of the veth moves to.
@@ -821,6 +825,23 @@ mod linux {
                     listening: vec![],
                 },
             );
+        }
+
+        /// Take every namespace systemd handed back as this process started ([`super::fdstore::recovered`]): a restart of the
+        /// provisioning service must not end the network of an agent that is still running in one. A stored name that is not a
+        /// crewmate's is released.
+        pub fn adopt_recovered(&self) {
+            self.adopt_stored(super::fdstore::recovered());
+        }
+
+        /// [`Self::adopt_recovered`] for descriptors the caller has.
+        pub fn adopt_stored(&self, stored: Vec<(String, OwnedFd)>) {
+            for (name, fd) in stored {
+                match name.strip_prefix(super::fdstore::NAME_PREFIX) {
+                    Some(user) if slug_of(user).is_ok() => self.adopt(user, fd),
+                    _ => super::fdstore::remove(&name),
+                }
+            }
         }
 
         /// Make `user`'s namespace if this process does not hold one, connect it, and answer lookups in it. Idempotent. Fails
@@ -934,6 +955,8 @@ mod stub {
 
     impl Namespaces {
         pub fn adopt(&self, _user: &str, _fd: OwnedFd) {}
+
+        pub fn adopt_recovered(&self) {}
         pub fn ensure(&self, _user: &str, _addr: &NetAddr, _res: &Resolvers) -> io::Result<()> {
             Err(io::ErrorKind::Unsupported.into())
         }
@@ -1185,6 +1208,8 @@ impl DnsForwarder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    use std::os::fd::AsRawFd as _;
 
     fn user(c: char) -> String {
         format!("atlas-cm-{}", c.to_string().repeat(12))
@@ -1192,6 +1217,28 @@ mod tests {
 
     fn pol() -> Policy {
         Policy::default()
+    }
+
+    #[test]
+    fn a_server_with_no_resolver_to_forward_to_opens_no_port_53_at_all() {
+        let mut s = NetState::default();
+        let a = user('a');
+        s.slot_for(&a).unwrap();
+        let mut p = Policy::default();
+        let rules = netns_ruleset(
+            &[(a.clone(), p.clone(), s.addr_of(&a).unwrap())],
+            &s.prefix().unwrap(),
+        );
+        assert!(!rules.contains("dport 53"), "{rules}");
+        p.dns = vec!["1.1.1.1".to_string()];
+        let rules = netns_ruleset(
+            &[(a.clone(), p, s.addr_of(&a).unwrap())],
+            &s.prefix().unwrap(),
+        );
+        assert!(
+            rules.contains("ip daddr { 1.1.1.1 } meta l4proto { udp, tcp } th dport 53 accept"),
+            "{rules}"
+        );
     }
 
     #[test]
@@ -1566,6 +1613,51 @@ mod tests {
             host[0].join(" "),
             "ip addr add 198.18.0.1/30 dev vh-aaaaaaaaaaaa"
         );
+    }
+
+    /// Needs root (a namespace, a veth): runs in the real-systemd end-to-end job and on a root shell.
+    /// A restart of the provisioning service gets the namespaces back from systemd's store; the crewmate's agent that is still
+    /// running in one must keep it (and its veth), not get a new, empty one at the next `NetnsFd`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_restarted_service_adopts_the_namespace_systemd_kept_and_does_not_rebuild_it() {
+        if atlas_core::sys::euid() != 0
+            || !Path::new("/usr/sbin/ip").exists() && !Path::new("/sbin/ip").exists()
+        {
+            eprintln!("skipped: needs root and iproute2");
+            return;
+        }
+        let user = "atlas-cm-0000000000e2".to_string();
+        let mut s = NetState::default();
+        s.slot_for(&user).unwrap();
+        let addr = s.addr_of(&user).unwrap();
+        let res = Resolvers::default();
+        let before = Namespaces::default();
+        before.ensure(&user, &addr, &res).unwrap();
+        let kept = before.fd(&user).unwrap();
+        // The restarted process: a name of ours, and one that is not a crewmate's (released, not adopted).
+        let stray = before.fd(&user).unwrap();
+        let after = Namespaces::default();
+        after.adopt_stored(vec![
+            (format!("netns-{user}"), kept),
+            ("netns-not-a-crewmate".to_string(), stray),
+        ]);
+        after.ensure(&user, &addr, &res).unwrap();
+        let (a, b) = (before.fd(&user).unwrap(), after.fd(&user).unwrap());
+        assert!(
+            sys::same_namespace(a.as_raw_fd(), b.as_raw_fd()),
+            "the restarted service built another namespace"
+        );
+        assert!(after.fd("netns-not-a-crewmate").is_err());
+        let listing = sys::in_namespace(&b, || {
+            let out = std::process::Command::new("ip")
+                .args(["-br", "addr"])
+                .output()?;
+            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        })
+        .unwrap();
+        assert!(listing.contains("vc@"), "the veth survived: {listing}");
+        before.remove(&user, Some(&addr)).unwrap();
     }
 
     /// Needs root (a namespace, a veth): runs in the real-systemd end-to-end job and on a root shell.

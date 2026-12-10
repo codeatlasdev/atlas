@@ -1121,7 +1121,10 @@ impl Service {
             crew: crew.to_string(),
             cm_root: CM_ROOT.to_string(),
         };
-        Self::new(cfg.clone(), crew_uid, Box::new(System::new(cfg)))
+        let system = System::new(cfg.clone());
+        // The namespaces systemd kept across a restart of this service: agents running in them keep their network.
+        system.nets.adopt_recovered();
+        Self::new(cfg, crew_uid, Box::new(system))
     }
 
     pub fn serve(self: &Arc<Self>, listener: UnixListener) -> io::Result<()> {

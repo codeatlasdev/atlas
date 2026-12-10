@@ -21,7 +21,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::AgentHub;
-use super::hook_auth::{Caller, Verdict, authorize, scrub};
+use super::hook_auth::{Caller, Verdict, authorize, scrub, via_gateway_ok};
 use crate::paths;
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -134,6 +134,12 @@ async fn serve(
     token: &str,
     crew_hub: Option<std::sync::Weak<crate::server::Hub>>,
 ) -> std::io::Result<()> {
+    // Not loopback: the connection came in on a crewmate's gateway address.
+    let via = match stream.local_addr()?.ip() {
+        std::net::IpAddr::V4(a) if !a.is_loopback() => Some(a),
+        std::net::IpAddr::V6(_) => Some(std::net::Ipv4Addr::UNSPECIFIED),
+        _ => None,
+    };
     let (r, mut w) = stream.into_split();
     let mut r = BufReader::new(r);
     let mut line = String::new();
@@ -194,9 +200,13 @@ async fn serve(
         // A crewmate's own token opens its own routes only. Webhook payloads are not JSON, so a body that
         // does not parse is `Null` here (and every rule that needs a field then refuses it).
         let parsed = serde_json::from_slice::<Value>(&body_bytes).unwrap_or(Value::Null);
-        let verdict = caller
-            .as_ref()
-            .map_or(Verdict::Forbidden, |c| authorize(c, &path, &parsed));
+        let verdict = caller.as_ref().map_or(Verdict::Forbidden, |c| {
+            if via_gateway_ok(via, c, gateway_of(c, crew_hub.as_ref())) {
+                authorize(c, &path, &parsed)
+            } else {
+                Verdict::Forbidden
+            }
+        });
         if verdict == Verdict::Forbidden {
             ("403 Forbidden", String::new())
         } else if path.starts_with("/crew/")
@@ -282,6 +292,19 @@ async fn github_webhook(
         &raw,
     )
     .await)
+}
+
+/// The gateway address of the crewmate a token belongs to, when it runs in a namespace.
+fn gateway_of(
+    caller: &Caller,
+    crew_hub: Option<&std::sync::Weak<crate::server::Hub>>,
+) -> Option<std::net::Ipv4Addr> {
+    let Caller::Crewmate(id) = caller else {
+        return None;
+    };
+    let hub = crew_hub?.upgrade()?;
+    let iso = hub.crew.store.isolated(id)?;
+    hub.crew.gateways.addr(&iso.user)
 }
 
 /// Who a presented token is: the global one, a crewmate's own, or nobody (`None`: 401). Compared without

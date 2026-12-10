@@ -50,6 +50,22 @@ pub(crate) enum Verdict {
     Forbidden,
 }
 
+/// A connection that came in on a crewmate's gateway address (`crew::gateway`, `via`) is that crewmate's: only its own token
+/// is for it. A token stolen from crewmate B, or hostd's global one, does not work from A's namespace (the address says
+/// which namespace the connection is from). `own_gateway` is the gateway of the crewmate the token belongs to. A loopback
+/// connection (`via` is `None`) is the server's own and unchanged.
+pub(crate) fn via_gateway_ok(
+    via: Option<std::net::Ipv4Addr>,
+    caller: &Caller,
+    own_gateway: Option<std::net::Ipv4Addr>,
+) -> bool {
+    match (via, caller) {
+        (None, _) => true,
+        (Some(gw), Caller::Crewmate(_)) => own_gateway == Some(gw),
+        (Some(_), Caller::Global) => false,
+    }
+}
+
 /// Decide whether `caller` may `POST path` with `body` (the parsed JSON, `Null` for a body that is not
 /// JSON, as on `/crew/…` routes).
 pub(crate) fn authorize(caller: &Caller, path: &str, body: &Value) -> Verdict {
@@ -104,6 +120,34 @@ fn verdict(ok: bool) -> Verdict {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_connection_on_a_crewmates_gateway_takes_only_that_crewmates_token() {
+        use std::net::Ipv4Addr;
+        let (a, b) = (Ipv4Addr::new(198, 18, 0, 1), Ipv4Addr::new(198, 18, 0, 5));
+        let me = Caller::Crewmate("a".into());
+        // On loopback nothing changes: any caller.
+        assert!(via_gateway_ok(None, &Caller::Global, None));
+        assert!(via_gateway_ok(None, &me, Some(a)));
+        // On A's gateway: A's own token only.
+        assert!(via_gateway_ok(Some(a), &me, Some(a)));
+        assert!(
+            !via_gateway_ok(Some(b), &me, Some(a)),
+            "A's token on B's gateway"
+        );
+        assert!(
+            !via_gateway_ok(Some(a), &Caller::Crewmate("b".into()), Some(b)),
+            "B's token on A's gateway"
+        );
+        assert!(
+            !via_gateway_ok(Some(a), &me, None),
+            "a crewmate with no gateway has none to come in on"
+        );
+        assert!(
+            !via_gateway_ok(Some(a), &Caller::Global, None),
+            "hostd's global token never comes from a namespace"
+        );
+    }
+
     use super::*;
     use serde_json::json;
 

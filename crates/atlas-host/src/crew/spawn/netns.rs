@@ -1305,9 +1305,11 @@ mod tests {
         let mut s = NetState::default();
         let a = user('a');
         s.slot_for(&a).unwrap();
-        let mut p = Policy::default();
-        p.dns = vec!["1.1.1.1".to_string()];
-        p.allow = vec!["100.65.0.9".to_string()];
+        let p = Policy {
+            dns: vec!["1.1.1.1".to_string()],
+            allow: vec!["100.65.0.9".to_string()],
+            ..Default::default()
+        };
         let rules = netns_ruleset(
             &[(a.clone(), p, s.addr_of(&a).unwrap())],
             &s.prefix().unwrap(),

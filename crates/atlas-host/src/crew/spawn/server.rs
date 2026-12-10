@@ -185,6 +185,12 @@ impl Memory {
         match self {
             #[cfg(target_os = "linux")]
             Self::On(pool) => pool.kill_leaf(user),
+            #[cfg(not(target_os = "linux"))]
+            _ => {
+                let _ = user;
+                Ok(())
+            }
+            #[cfg(target_os = "linux")]
             _ => Ok(()),
         }
     }

@@ -69,6 +69,9 @@ impl Event {
     rename_all = "SCREAMING_SNAKE_CASE",
     rename_all_fields = "camelCase"
 )]
+// A wire type read and written one event at a time: the size of its largest variant (a run's input echo) costs nothing
+// worth a box on every construction.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum Body {
     RunStarted {
         thread_id: String,

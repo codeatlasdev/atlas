@@ -172,16 +172,6 @@ impl Stream {
         }
     }
 
-    /// Whether the stream is between runs: nothing is open and the last run ended (or none began).
-    pub(crate) fn settled(&self) -> bool {
-        matches!(self.run, RunState::Closed | RunState::Failed)
-    }
-
-    /// The thread a run named.
-    pub(crate) fn thread_id(&self) -> Option<&str> {
-        self.thread_id.as_deref()
-    }
-
     /// Take one decoded payload. Returns the events that took effect, in long form (a chunk is expanded into its
     /// start, content and end), for a caller that reacts to them; an event dropped as unknown yields nothing.
     pub(crate) fn feed(&mut self, raw: Value) -> Result<Vec<Event>, Violation> {

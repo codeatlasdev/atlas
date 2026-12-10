@@ -111,19 +111,6 @@ impl Projector {
         }
     }
 
-    /// The id of the run being projected (the one a client sees), or of the next one when none is open.
-    pub(crate) fn current_run(&self) -> String {
-        run_id(&self.task_id, self.runs.max(1))
-    }
-
-    pub(crate) fn thread_id(&self) -> &str {
-        &self.thread_id
-    }
-
-    pub(crate) fn is_open(&self) -> bool {
-        self.open
-    }
-
     fn start(&mut self, src: &dyn Source) -> Event {
         self.runs += 1;
         self.open = true;
@@ -134,17 +121,6 @@ impl Projector {
             run_id: run_id(&self.task_id, self.runs),
             protocol_version: Some(PROTOCOL_VERSION.into()),
             parent_run_id: (self.runs == 1).then(|| src.parent_run()).flatten(),
-            input: None,
-        })
-    }
-
-    /// The `RUN_STARTED` of the current run, again: what a client that reconnects mid-run is sent first.
-    pub(crate) fn restart_marker(&self, src: &dyn Source) -> Event {
-        Event::new(Body::RunStarted {
-            thread_id: self.thread_id.clone(),
-            run_id: self.current_run(),
-            protocol_version: Some(PROTOCOL_VERSION.into()),
-            parent_run_id: (self.runs <= 1).then(|| src.parent_run()).flatten(),
             input: None,
         })
     }

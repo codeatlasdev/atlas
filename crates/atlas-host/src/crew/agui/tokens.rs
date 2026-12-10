@@ -110,10 +110,6 @@ impl Tokens {
         paths::write_private(&self.path, &data)
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.list.lock().iter().all(|t| t.revoked)
-    }
-
     /// Mint a token. Returns it and the secret, which is not stored and never shown again.
     pub(crate) fn create(
         &self,
@@ -281,7 +277,6 @@ mod tests {
         assert_eq!(t.authenticate(&sb, 50), Err(Refused::Expired));
         let again = Tokens::load(d.path());
         assert_eq!(again.authenticate(&sa, 10), Err(Refused::Revoked));
-        assert!(again.is_empty() || !again.public().is_empty());
     }
 
     #[test]

@@ -141,7 +141,6 @@ pub(crate) fn phase_of(t: &Task) -> &'static str {
 /// What [`RunLog::emit`] tells the in-process readers of a task's events (the AG-UI stream, `crew::agui::serve`).
 #[derive(Debug, Clone)]
 pub(crate) struct Fed {
-    pub crewmate_id: String,
     pub task_id: String,
     pub seq: u64,
     pub event: Value,
@@ -205,7 +204,6 @@ impl RunLog {
         hub.broadcast_cap(PUSH_RUN_EVENTS, line);
         // No reader is no error: the feed is for whoever listens.
         let _ = self.feed.send(std::sync::Arc::new(Fed {
-            crewmate_id: crewmate_id.to_string(),
             task_id: task_id.to_string(),
             seq,
             event: serde_json::to_value(&event).unwrap_or(Value::Null),

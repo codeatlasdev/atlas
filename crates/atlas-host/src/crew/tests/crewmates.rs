@@ -437,23 +437,8 @@ async fn crewmate_list_json_contract() {
 
     let fixture = json!({ "crewmates": [a_fix, b_fix, c_fix, d_fix], "paused": list["paused"] });
 
-    let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/crewmate_list.json");
-
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(
-            &fixture_path,
-            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-
-    let stored: Value = serde_json::from_str(
-        &std::fs::read_to_string(&fixture_path).expect(
-            "fixture missing — run: UPDATE_FIXTURES=1 cargo test -p atlas-host crewmate_list_json_contract",
-        ),
-    )
-    .unwrap();
+    super::contract::check("crewmate_list.json", &fixture);
+    let stored = super::contract::stored("crewmate_list.json");
 
     // Structural invariant: stored fixture has the same object shape as the live reply.
     let sb = stored["crewmates"].as_array().unwrap();

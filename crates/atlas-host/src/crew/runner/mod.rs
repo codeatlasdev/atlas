@@ -49,7 +49,7 @@ pub(crate) use reporting::Live as ReportingLive;
 #[cfg(test)]
 pub(crate) use reporting::branch_to_report;
 pub(crate) use slots::AgentSlots;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 pub(crate) use slots::BUSY as SERVER_BUSY;
 // Only the unix-only crew tests (tests/prepare.rs) set it: a plain cfg(test) re-export is unused on Windows.
 #[cfg(all(test, unix))]
@@ -438,6 +438,12 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
             // Checked under the same lock `enqueue` and `resume_all` use, so a pause between two
             // tasks can never be missed: the worker ends and the queue stays for `resume_all`.
             if hub.crew.may_start(&crewmate.id).is_err() {
+                runner.worker_active = false;
+                return;
+            }
+            // A stopping daemon starts nothing: what is queued stays queued in the store for the next one (`recover`),
+            // and the task before it ending by the stop does not hand the worker the next to write `running` over it.
+            if hub.is_closing() {
                 runner.worker_active = false;
                 return;
             }

@@ -121,7 +121,7 @@ class _Server implements Transport {
 
   Map<String, Object?> _list() {
     final real = jsonDecode(
-      File('test/fixtures/crewmate_list.json').readAsStringSync(),
+      File('../../testdata/crew/crewmate_list.json').readAsStringSync(),
     ) as Map<String, dynamic>;
     final first = Map<String, Object?>.of(
       (real['crewmates'] as List).first as Map<String, dynamic>,

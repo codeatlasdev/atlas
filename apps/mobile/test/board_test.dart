@@ -82,7 +82,7 @@ void main() {
         // Incident #296: a full server looked like a normal queue. The task comes from the
         // fixture hostd's own serializer wrote, not a hand-written map.
         final fixture = jsonDecode(
-          File('test/fixtures/crewmate_tasks.json').readAsStringSync(),
+          File('../../testdata/crew/crewmate_tasks.json').readAsStringSync(),
         ) as Map<String, dynamic>;
         final busy = CrewmateTask.fromJson(
           ((fixture['tasks'] as List).firstWhere(

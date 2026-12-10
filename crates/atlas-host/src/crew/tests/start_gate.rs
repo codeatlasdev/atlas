@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::attachments::{daemon_with_telegram, fake_telegram, wait_for};
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, use_agent_bin,
+    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, stop_daemon, use_agent_bin,
     wait_task_state,
 };
 use crate::HostClient;
@@ -685,8 +685,7 @@ async fn old_routines_become_schedule_triggers_that_fire_at_the_same_times() {
     use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
     let client = daemon(&dir).await;
     let id = create_crewmate(&client, "Routines").await;
-    client.call("shutdown", json!({})).await.ok();
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(&client, &dir).await;
 
     // Far enough ahead that hostd's own ticker, on the real clock, has nothing due while the test drives time.
     let ran = now() + 10 * DAY;
@@ -760,7 +759,7 @@ fn limit_triggers() -> Value {
 
 // The limits are fields of the automation, come back from `crewmate_list` as they were sent, and an automation
 // that sets none carries none; an explicit null clears one. The reply is the fixture of both apps' parsers
-// (`apps/mobile/test/fixtures/trigger_limits.json`, read by the desktop's test too).
+// (`testdata/crew/trigger_limits.json`, read by the desktop's test too).
 // Regenerate: UPDATE_FIXTURES=1 cargo test -p atlas-host the_limits_of_an_automation_round_trip
 #[tokio::test(flavor = "multi_thread")]
 async fn the_limits_of_an_automation_round_trip_through_crewmate_list() {
@@ -801,23 +800,7 @@ async fn the_limits_of_an_automation_round_trip_through_crewmate_list() {
     );
 
     let fixture = json!({ "triggers": triggers });
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/trigger_limits.json");
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(
-            &path,
-            serde_json::to_string_pretty(&fixture).unwrap() + "\n",
-        )
-        .unwrap();
-    }
-    let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
-        "fixture missing: UPDATE_FIXTURES=1 cargo test -p atlas-host the_limits_of_an_automation_round_trip",
-    ))
-    .unwrap();
-    assert_eq!(
-        stored, fixture,
-        "the fixture of the apps is stale: regenerate it"
-    );
+    super::contract::check("trigger_limits.json", &fixture);
 
     // Echoed back whole (what an editor does for an edit it has nothing to say about), nothing changes; null, a
     // limit is taken off.
@@ -1053,8 +1036,7 @@ async fn a_webhook_delivery_taken_before_the_upgrade_is_not_taken_again() {
         )
         .await
         .unwrap();
-    client.call("shutdown", json!({})).await.ok();
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(&client, &dir).await;
     std::fs::write(
         dir.join("crew").join(&id).join("webhook-deliveries.jsonl"),
         "d-old\n",

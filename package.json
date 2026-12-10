@@ -8,6 +8,7 @@
     "check": "bun scripts/check.ts",
     "sweep": "bun scripts/sh.ts scripts/sweep.sh",
     "pr:merge": "bun scripts/pr-merge.ts",
+    "land": "bun scripts/land.ts",
     "lint:workflows": "bun scripts/sh.ts scripts/lint-workflows.sh",
     "fmt": "cargo fmt --all && cd apps/desktop && bun run format",
     "dup": "bunx jscpd",
@@ -31,6 +32,7 @@
     "mobile:beta": "cd apps/mobile && bundle exec fastlane beta",
     "mobile:release": "bun scripts/sh.ts scripts/mobile-release.sh",
     "desktop:check": "cd apps/desktop && bun install --frozen-lockfile && bun run check",
+    "desktop:test": "bun install --frozen-lockfile --cwd apps/desktop && bun run --cwd apps/desktop icons && bun run --cwd apps/desktop test",
     "desktop:link": "cargo run -q -p atlas-cli -- link --desktop",
     "site:dev": "cd site && bun install --frozen-lockfile && bun run dev",
     "site:build": "cd site && bun install --frozen-lockfile && bun run build",
@@ -58,7 +60,7 @@
     "release:publish": "bun scripts/sh.ts scripts/release.sh --publish",
     "release:notify": "bun scripts/release-notify.ts",
     "release:test": "bun run i18n:install && bun test scripts --timeout 120000 && bun scripts/sh.ts scripts/py.sh -m unittest scripts/test_generate_manifest.py && bun scripts/sh.ts scripts/test-bootstrap-channel.sh && bun scripts/sh.ts scripts/test-labels.sh",
-    "test": "bun run --cwd apps/desktop test && bun run release:test"
+    "test": "bun run desktop:test && bun run release:test"
   },
   "license": "MIT OR Apache-2.0",
   "homepage": "https://atlas.codeatlas.com.br",

@@ -1,10 +1,10 @@
 // @ts-nocheck bun test runtime types are not part of the app tsconfig
 import { describe, expect, test } from "bun:test";
-import cases from "../../__fixtures__/crew-connect-errors.json";
+import cases from "../../../../../../testdata/crew/crew_connect_errors.json";
 import { describeConnectError, folderOf, parseConnectError, privateKeyPath } from "./connectError.ts";
 
 // The payloads are the REAL serialization of the Rust `ConnectError`, produced by running OpenSSH's and the CLI's own
-// sentences through the Rust classifier (`__fixtures__/crew-connect-errors.json`, written by
+// sentences through the Rust classifier (`testdata/crew/crew_connect_errors.json`, written by
 // `UPDATE_FIXTURES=1 cargo test -p atlas-desktop crew_ssh`): never hand-written JSON of what Rust "should" send.
 const named = (name: string) => {
 	const c = cases.find((x) => x.name === name);

@@ -1,7 +1,7 @@
 /**
  * The client half of the dictation commands of hostd (`crew_voice_status`, `crewmate_voice_put`, `crewmate_transcribe`),
  * read defensively: a field an older hostd does not send reads as its default (voice off), and an unknown field is
- * ignored. The shape is `apps/desktop/src/lib/__fixtures__/crew-voice.json`, written by hostd's serializer.
+ * ignored. The shape is `testdata/crew/crew_voice.json`, written by hostd's serializer.
  */
 
 /** The engine as `crew_voice_status` reports it. */

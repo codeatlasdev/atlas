@@ -69,14 +69,12 @@ async fn re_registering_a_token_replaces_its_grant() {
     assert_eq!(t[0]["grant"], "g");
 }
 
-// Contract with the phone. `apps/mobile/test/fixtures/push_register.json` is the args map the phone's
+// Contract with the phone. `testdata/crew/push_register.json` is the args map the phone's
 // registration code really builds (the Flutter test writes it; hostd's `HostCmd` is Deserialize
 // only, so the real parser is the thing to check here). A field renamed on one side fails both.
 #[test]
 fn the_phones_push_register_args_parse_into_the_command() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../apps/mobile/test/fixtures/push_register.json");
-    let args: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect(
+    let args: Value = serde_json::from_str(&std::fs::read_to_string(super::contract::path("push_register.json")).expect(
         "fixture missing: run `flutter test test/push_registration_test.dart` with UPDATE_FIXTURES=1",
     ))
     .unwrap();

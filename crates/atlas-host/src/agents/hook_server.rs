@@ -514,6 +514,18 @@ fn task_of_pane(
     v: &Value,
     tool: &str,
 ) -> Result<String, (&'static str, String)> {
+    task_of_pane_where(hub, crewmate_id, v, tool, is_live)
+}
+
+/// [`task_of_pane`] for a task in any state that has `ok`: `gate_status` reports a run the task started after its turn
+/// ended (a read of the task's own run, nothing a leftover could rewrite), so it answers for a `done` task too.
+fn task_of_pane_where(
+    hub: &crate::server::Hub,
+    crewmate_id: &str,
+    v: &Value,
+    tool: &str,
+    ok: fn(crate::crew::store::TaskState) -> bool,
+) -> Result<String, (&'static str, String)> {
     v["pane_key"]
         .as_str()
         .and_then(|p| crate::crew::pane::task_id(p, crewmate_id))
@@ -521,7 +533,7 @@ fn task_of_pane(
             hub.crew
                 .store
                 .task(crewmate_id, t)
-                .is_some_and(|t| is_live(t.state))
+                .is_some_and(|t| ok(t.state))
         })
         .map(str::to_string)
         .ok_or_else(|| {
@@ -604,7 +616,13 @@ async fn handle_gate(
     status: bool,
 ) -> (&'static str, String) {
     let tool = if status { "gate_status" } else { "gate" };
-    let task_id = match task_of_pane(hub, crewmate_id, v, tool) {
+    let task_id = match task_of_pane_where(
+        hub,
+        crewmate_id,
+        v,
+        tool,
+        if status { |_| true } else { is_live },
+    ) {
         Ok(t) => t,
         Err(e) => return e,
     };

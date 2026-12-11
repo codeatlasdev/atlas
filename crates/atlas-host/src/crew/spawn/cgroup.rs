@@ -1158,6 +1158,7 @@ mod tests {
                 mode: Mode::Pipe,
                 cols: 80,
                 rows: 24,
+                task: None,
             };
             let leaf = pool.heavy_leaf(user).unwrap();
             let started = spawn_capped(&w, &req, nobody, "/tmp", Some(leaf.procs_fd())).unwrap();

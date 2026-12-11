@@ -279,7 +279,7 @@ Each is a test in a real hostd with fake engines (`crew/tests/goals.rs`), red on
 
 ## Open questions for the maintainer
 
-Each has the recommendation this note follows if nobody decides. They are Q129 to Q136 in [open-questions.md](open-questions.md), where the maintainer's decision is recorded: the recommended defaults are adopted for now and stay open for review.
+Each has the recommendation this note follows if nobody decides. They are Q129 to Q136 in [open-questions.md](open-questions.md), where the maintainer records the decisions. None is answered yet.
 
 | # | Question | Recommendation if undecided | Waits |
 |---|---|---|---|

@@ -50,7 +50,7 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 
 ## Goals (R2)
 
-Decided for now in [goals.md](goals.md) (#700): the maintainer adopted each recommended default; they stay open for review.
+Proposed in [goals.md](goals.md) (#700). Unanswered: each row has the default the note recommends, and none is a maintainer decision yet.
 
 | # | Question | Recommendation if undecided | Waits |
 |---|---|---|---|

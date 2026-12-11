@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::fixture::{daemon, fake_agent, hub_of, lock_agent_bin, wait_task_state};
+use super::fixture::{daemon, fake_agent, hub_of, lock_agent_bin, stop_daemon, wait_task_state};
 use crate::HostClient;
 use crate::crew::store::{CrewStore, Task, TaskState};
 use crate::server::Hub;
@@ -1047,8 +1047,7 @@ async fn a_task_that_waited_for_a_delegation_when_hostd_stopped_goes_back_to_wai
         r.crewmate("Reviewer", "bypass").await,
     );
     r.plan(&a, "reply '\"A saw it\"'");
-    r.client.call("shutdown", json!({})).await.ok();
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(&r.client, &r.dir).await;
 
     let store = CrewStore::new(&r.dir);
     let task = |v: Value| serde_json::from_value::<Task>(v).unwrap();

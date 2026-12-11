@@ -10,8 +10,8 @@ use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
 use super::fixture::{
-    Hooks, create_crewmate, daemon, daemon_with, fake_agent, lock_agent_bin, use_agent_bin,
-    wait_task_state,
+    Hooks, create_crewmate, daemon, daemon_with, fake_agent, lock_agent_bin, stop_daemon,
+    use_agent_bin, wait_task_state,
 };
 use crate::HostClient;
 use crate::crew::spawn::testing::{Rig, rig_with};
@@ -636,9 +636,7 @@ async fn limits_are_files_of_their_own_that_a_rolled_back_hostd_and_a_restart_le
     let v: Value = serde_json::from_slice(&std::fs::read(&limits_file).unwrap()).unwrap();
     assert_eq!(v["memory_max"], 2 * GIB);
     assert_eq!(v["from_the_future"], json!({"x": 1}));
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(client, &dir).await;
 
     // The older hostd: it knows crewmate.json and crew.json, and nothing of the rest.
     let old = CrewStore::new(&dir);

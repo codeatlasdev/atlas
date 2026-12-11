@@ -104,3 +104,52 @@ describe("the menu", () => {
 		expect(items(target)).toEqual(["Profile", "Delete"]);
 	});
 });
+
+// #924: the sidebar showed a March date that jumped on its own. hostd sends `last.ts` in Unix SECONDS (`now_s()`);
+// `parseCrewList` turns it into the store's milliseconds, and the row read it as seconds again. The payload is the one
+// the Rust serializer writes (testdata/crew/crewmate_list.json); only the timestamp is moved to the day under test.
+describe("the time of the last task in the row (#924)", () => {
+	const { readFileSync } = require("node:fs");
+	const { join } = require("node:path");
+	const { parseCrewList } = require("./pause.ts");
+	const { inLocale } = require("../../../test/locale.ts");
+	const wire = JSON.parse(
+		readFileSync(join(import.meta.dir, "../../../../../testdata/crew/crewmate_list.json"), "utf8"),
+	);
+	const DAY_S = 24 * 60 * 60;
+
+	/** The crewmate with a `last` task, as the store holds it after `parseCrewList`, its `last.ts` sent at `tsS`. */
+	function stored(tsS: number) {
+		const sent = wire.crewmates.find((c) => c.last);
+		const { crewmates } = parseCrewList({
+			...wire,
+			crewmates: [{ ...sent, last: { ...sent.last, ts: tsS } }],
+		});
+		return crewmates[0];
+	}
+	const timeOf = (target: Element) => target.querySelector(".time").textContent.trim();
+
+	test("hostd sends the timestamp in seconds, the store holds milliseconds", () => {
+		const sent = wire.crewmates.find((c) => c.last).last.ts;
+		expect(sent).toBeLessThan(1e11);
+		expect(stored(sent).last.ts).toBe(sent * 1000);
+	});
+
+	for (const tag of ["en", "pt-BR"] as const) {
+		test(`${tag}: a task from today shows its clock time`, async () => {
+			await inLocale(tag, () => {
+				const { target } = setup({ crewmate: stored(Math.floor(Date.now() / 1000)) });
+				expect(timeOf(target)).toMatch(/^\d{1,2}:\d{2}(\s?[AP]M)?$/);
+			});
+		});
+
+		test(`${tag}: a task from another day shows the short date`, async () => {
+			await inLocale(tag, () => {
+				const tsS = Math.floor(Date.now() / 1000) - 3 * DAY_S;
+				const { target } = setup({ crewmate: stored(tsS) });
+				const day = new Intl.DateTimeFormat(tag, { month: "short", day: "numeric" }).format(tsS * 1000);
+				expect(timeOf(target)).toBe(day);
+			});
+		});
+	}
+});

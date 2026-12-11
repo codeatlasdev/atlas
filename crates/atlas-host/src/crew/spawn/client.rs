@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::cgroup::Oom;
-use super::protocol::{GitReq, Request, Response, SpawnReq};
+use super::protocol::{GitReq, READ_MAX, ReadReq, Request, Response, SpawnReq};
 use super::wire;
 
 /// A reply is not expected to take long (the helper only forks); a helper that does not answer in
@@ -101,6 +101,45 @@ impl Client {
                 io::ErrorKind::InvalidData,
                 format!(
                     "the helper sent {} fds with a git reply, expected 1",
+                    fds.len()
+                ),
+            )),
+            (other, _) => Err(unexpected(other)),
+        }
+    }
+
+    /// The file at `path` as the crewmate `user` reads it, at most [`READ_MAX`] bytes: an error when it is not a regular file, the
+    /// crewmate cannot read it, or it is longer.
+    pub fn read_file(&self, user: &str, path: &str) -> io::Result<Vec<u8>> {
+        use std::io::Read;
+        let req = Request::ReadFile(ReadReq {
+            user: user.into(),
+            path: path.into(),
+        });
+        match self.call_within(&req, Duration::from_secs(30))? {
+            (Response::File { code, timed_out }, mut fds) if fds.len() == 1 => {
+                if timed_out || code != Some(0) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "not a regular file this crewmate can read",
+                    ));
+                }
+                let mut bytes = Vec::new();
+                std::fs::File::from(fds.remove(0))
+                    .take(READ_MAX + 1)
+                    .read_to_end(&mut bytes)?;
+                if bytes.len() as u64 > READ_MAX {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "file over the size cap",
+                    ));
+                }
+                Ok(bytes)
+            }
+            (Response::File { .. }, fds) => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "the helper sent {} fds with a read reply, expected 1",
                     fds.len()
                 ),
             )),

@@ -14,6 +14,7 @@
 //!   work/                          crewmate user, crew group, 2770 (setgid): the checkout; hostd writes it
 //!                                  through the group (attachments), and never runs git in it
 //!   crew-runtime/                  crew user, group crewmate, 0750: what the agent reads, never writes
+//!     codex-home/                  crew user, group crewmate, 1770 (sticky): codex's CODEX_HOME; hostd's files in it are the crewmate's to read only
 //!   memory.md                      crewmate user, crew group, 0660: the agent appends, hostd edits
 //! ```
 //!
@@ -76,6 +77,12 @@ impl Isolated {
     /// the hook endpoint.
     pub fn runtime(&self) -> PathBuf {
         self.dir().join("crew-runtime")
+    }
+
+    /// codex's `CODEX_HOME` for this crewmate: group-writable and sticky, so codex keeps its state here and the
+    /// crewmate still cannot touch the `config.toml` and `hooks.json` hostd renders in it (`engine::codex_home`).
+    pub fn codex_home(&self) -> PathBuf {
+        self.runtime().join("codex-home")
     }
 
     /// The memory file the prompt names: the agent appends to it, so it cannot live in the crew

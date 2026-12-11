@@ -463,8 +463,10 @@ async fn bullet(w: &World, id: &str) -> Outcome {
         "E1" | "E2" | "E3" | "E5" => outcome(e_journal(id)),
         "E4" => Outcome::Pending("DE02"),
         // ── F: meaningful reporting ──
-        "F1" | "F4" | "F5" => Outcome::Pending("R4"),
-        "F2" => Outcome::Pending("R4"),
+        "F1" => outcome(digests::f1().await),
+        "F2" => outcome(digests::f2().await),
+        "F4" => outcome(digests::f4().await),
+        "F5" => outcome(digests::f5().await),
         "F3" => outcome(f3()),
         // ── G: organizational memory ──
         "G1" => outcome(memory::g1()),
@@ -480,7 +482,7 @@ async fn bullet(w: &World, id: &str) -> Outcome {
         "H2" => outcome(org::h2()),
         "H7" => Outcome::Pending("R2"),
         "H8" | "H5" => Outcome::Pending("UX10"),
-        "H9" => Outcome::Pending("R4"),
+        "H9" => outcome(digests::h9().await),
         "H11" => Outcome::Pending("UX06"),
         "H3" => outcome(h_command("crewmate_list", json!({}))),
         "H4" => outcome(h_command("crewmate_tasks", json!({"id": PAT}))),
@@ -1009,6 +1011,7 @@ fn h_command(name: &str, args: Value) -> Check {
         .map_err(|e| format!("{name}: {e}"))
 }
 
+mod digests;
 mod memory;
 mod org;
 #[cfg(test)]

@@ -56,15 +56,21 @@ pub struct Group {
     /// Bytes one agent of this group may use (#807); absent: the server's cap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_memory_max: Option<u64>,
+    /// What the group is for, one or two sentences (#698); absent: none. The first piece of an organization's charter,
+    /// shown by the clients and in a member's prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mission: Option<String>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, Value>,
 }
 
 /// A change to the limits of a group (#807). `None` leaves a limit as it is; `Some(None)` takes it off.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GroupLimits {
     pub max_agents: Option<Option<usize>>,
     pub agent_memory_max: Option<Option<u64>>,
+    /// The mission (#698); `Some(None)` takes it off.
+    pub mission: Option<Option<String>>,
 }
 
 impl Group {
@@ -322,6 +328,7 @@ impl CrewStore {
             created_at: now_s(),
             max_agents: None,
             agent_memory_max: None,
+            mission: None,
             extra: Default::default(),
         };
         self.save_group(&group)?;
@@ -352,6 +359,11 @@ impl CrewStore {
     ) -> Result<(Group, Group), GroupError> {
         let name = name.map(valid_name).transpose()?;
         let projects = projects.map(projects_of).transpose()?;
+        let mission = limits
+            .mission
+            .clone()
+            .map(super::org::valid_mission)
+            .transpose()?;
         if limits.max_agents == Some(Some(0)) {
             return Err(GroupError::Invalid {
                 field: "max_agents",
@@ -378,6 +390,9 @@ impl CrewStore {
         }
         if let Some(m) = limits.agent_memory_max {
             group.agent_memory_max = m;
+        }
+        if let Some(m) = mission {
+            group.mission = m;
         }
         self.save_group(&group)?;
         Ok((before, group))
@@ -434,18 +449,36 @@ impl CrewStore {
 
     /// The group id a crewmate's membership file names, whether or not that group still reads.
     pub(super) fn membership(&self, crewmate_id: &str) -> Option<String> {
+        self.membership_checked(crewmate_id).ok().flatten()
+    }
+
+    /// [`CrewStore::membership`] that tells a file that is not there (`Ok(None)`) from one that cannot be used (`Err`):
+    /// what a rule is bound by must not read "in no group" because of a torn file.
+    pub(super) fn membership_checked(&self, crewmate_id: &str) -> io::Result<Option<String>> {
         if !valid_id(crewmate_id) {
-            return None;
+            return Ok(None);
         }
         #[derive(Deserialize)]
         struct Membership {
             group: String,
         }
-        let data = std::fs::read(self.membership_path(crewmate_id)).ok()?;
-        serde_json::from_slice::<Membership>(&data)
-            .ok()
-            .map(|m| m.group)
-            .filter(|g| valid_id(g))
+        let path = self.membership_path(crewmate_id);
+        let data = match std::fs::read(&path) {
+            Ok(d) => d,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let bad = |why: String| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: {why}", path.display()),
+            )
+        };
+        let m: Membership = serde_json::from_slice(&data).map_err(|e| bad(e.to_string()))?;
+        if !valid_id(&m.group) {
+            return Err(bad("not a group id".into()));
+        }
+        Ok(Some(m.group))
     }
 
     /// Group id → the ids of its members, sorted. A group with no member has no entry.

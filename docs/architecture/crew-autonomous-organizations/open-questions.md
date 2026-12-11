@@ -53,6 +53,23 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q20 | Should a crewmate thread accept client-sent history (AG-UI's model), or only the newest message? | Only the newest message; hostd owns the session. | R10 |
 | Q21 | Should the desktop crew tests keep reading `apps/mobile/test/fixtures`, or should fixtures move to a shared `testdata/` folder? | **Decided 2026-12-09 (#679).** Move to `testdata/crew/`: the Rust tests write every crew contract fixture there and the desktop (bun) and phone (Flutter) tests read it from the same path; a fixture only one client reads may stay in that client's tree, and no file exists in two places. Tests read fixtures, never Rust sources. | B6 |
 
+## Organization memory (R3)
+
+Decided in [organization-memory.md](organization-memory.md) (2026-12-09); listed so a maintainer can overturn them.
+
+| # | Question | Decision | Waits |
+|---|---|---|---|
+| Q22 | May a crewmate write to a scope shared with others (`crew`, `team`, `project`) without the owner approving each record? | **Decided.** The default is `review` for every shared scope (the record is `pending`, never injected), `allow` only for the crewmate's own scope. The owner loosens per scope in `knowledge/policy.json`. | R3 |
+| Q23 | What may a task that descends from a stranger's text (taint) write and read in organization memory? | **Decided.** It may write to its scopes, but the record is always `pending`, carries the taint and, once approved, reaches a prompt only inside the `UNTRUSTED CONTENT` quote. It reads its own crewmate scope only. | R3 |
+| Q24 | Does a crewmate's knowledge move with it when it is exported to another server? | **Decided.** No. Records belong to the organization (the server), not to the crewmate; `store::archive` exports memory only. | R3 |
+| Q25 | Is the `team` scope a group or R1's team? | **Decided.** A group until R1 lands (G1, [crew-groups.md](crew-groups.md)); one function resolves it, so R1 changes one place and no stored record. | R1 |
+## Organization
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q26 | Does `reports_to` imply a delegation allow rule? | **Decided 2026-12-09 ([organization.md](organization.md), #698).** No. Structure is not authority: delegation stays the owner's `delegation` section of the crew file (default hold, Q4). The editor offers one explicit button that writes the pair. | R1, R5, R6 |
+| Q27 | Teams: one per crewmate or several; do they exist in the default group? | **Decided 2026-12-09 ([organization.md](organization.md), #698).** At most one team per crewmate, one level (no team inside a team), and only inside a real group: the default group has no home for a team file. Charters and `reports_to` work there too. | R1, R3, R5 |
+
 ## Questions the audits could not answer from code
 
 These need a run on a real crew server and are part of E1's checklist:

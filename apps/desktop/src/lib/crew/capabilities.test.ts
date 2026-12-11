@@ -83,7 +83,7 @@ describe("capability_list", () => {
 
 	test("reads an empty or an unknown reply as nothing", () => {
 		const nothing = parseCapabilities({});
-		expect(nothing).toMatchObject({ servers: [], grants: [], errors: [], teams: false });
+		expect(nothing).toMatchObject({ servers: [], grants: [], errors: [] });
 		expect(nothing.effective).toBeUndefined();
 		expect(parseCapabilities(null).servers).toEqual([]);
 	});

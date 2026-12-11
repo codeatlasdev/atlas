@@ -8,7 +8,7 @@
 //! capabilities/servers/<name>.json     one external MCP server's definition        ([`server`])
 //! capabilities/crew.json               grants for every crewmate                    ([`grant`])
 //! capabilities/projects/<key>.json     grants for the crewmates of one repository
-//! capabilities/teams/<team id>.json    grants for the members of a team (R1: inert until it is on main, [`scope`])
+//! capabilities/teams/<team id>.json    grants for the members of a team (R1's `team_of`, [`scope`])
 //! capabilities/crewmates/<id>.json     grants for one crewmate
 //! ```
 //!

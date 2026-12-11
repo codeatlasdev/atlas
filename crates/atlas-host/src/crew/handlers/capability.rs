@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 use crate::crew::actor::Actor;
 use crate::crew::capability::{
     self, BUILTIN, CORE, Loaded, grant,
-    scope::teams_supported,
     server::{self, Server},
     store::Scope,
 };
@@ -24,7 +23,6 @@ pub const FORBIDDEN: &str = "crew.capability.forbidden";
 pub const NOT_FOUND: &str = "crew.capability.not_found";
 pub const INVALID: &str = "crew.capability.invalid";
 pub const CORE_TOOL: &str = "crew.capability.core";
-pub const NO_TEAMS: &str = "crew.capability.no_teams";
 pub const LIMIT: &str = "crew.capability.limit";
 
 pub(crate) fn forbidden_coded() -> Coded {
@@ -56,14 +54,6 @@ pub(crate) fn core_coded(text: &str) -> Coded {
     Coded::new(CORE_TOOL, json!({}), text)
 }
 
-pub(crate) fn no_teams_coded() -> Coded {
-    Coded::new(
-        NO_TEAMS,
-        json!({}),
-        "this crew server has no teams yet: grant at the crew, a project or a crewmate",
-    )
-}
-
 pub(crate) fn limit_coded(max: usize) -> Coded {
     Coded::new(
         LIMIT,
@@ -93,11 +83,13 @@ fn scope_of(hub: &Hub, scope: &str, id: Option<&str>) -> Result<Scope, Failure> 
                 )
             }),
         ("team", Some(id)) => {
-            if !teams_supported() {
-                return Err(no_teams_coded().into());
-            }
             if !valid_id(id) {
                 return Err(invalid("id", "not a team id"));
+            }
+            // R1's teams: a grant is written for a team that exists (the file of a team deleted later stays on disk
+            // and applies to nobody).
+            if hub.crew.store.find_team(id).is_none() {
+                return Err(super::org::team_not_found(id).into());
             }
             Ok(Scope::Team(id.to_string()))
         }
@@ -191,7 +183,6 @@ pub(crate) fn list_value(
         "servers": servers,
         "grants": grants,
         "errors": errors,
-        "teams": teams_supported(),
     });
     if let Some(id) = crewmate {
         let c = store.load_crewmate(&id).map_err(|_| not_found_coded(&id))?;

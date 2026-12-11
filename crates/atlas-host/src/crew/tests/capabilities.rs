@@ -559,8 +559,37 @@ async fn a_definition_is_checked_and_a_name_omp_could_not_tell_apart_is_refused(
     }
 }
 
+// R1's teams (#698): a grants file under `capabilities/teams/<team id>.json` covers the members of that team, read
+// through `CrewStore::try_team_of`: the crewmate's own team, nobody else's.
+async fn in_group(rig: &Rig, crewmate: &str, group: &str) {
+    rig.client
+        .call(
+            "crewmate_set_group",
+            json!({"id": crewmate, "group": group}),
+        )
+        .await
+        .unwrap();
+}
+
+/// Whether `name`'s tools are granted to `crewmate`, and the scope that decided, as the owner's screen reads it.
+async fn server_view(rig: &Rig, crewmate: &str, name: &str) -> (bool, Value) {
+    let list = rig
+        .client
+        .call("capability_list", json!({"crewmate": crewmate}))
+        .await
+        .unwrap();
+    let s = list["effective"]["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == name)
+        .unwrap_or_else(|| panic!("{name} not listed: {list}"))
+        .clone();
+    (s["granted"] == true, s["scope"].clone())
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn the_team_scope_is_refused_until_teams_exist() {
+async fn a_team_grant_for_a_team_that_does_not_exist_is_refused() {
     let rig = rig("claude", "bypass").await;
     let err = rig
         .client
@@ -570,7 +599,136 @@ async fn the_team_scope_is_refused_until_teams_exist() {
         )
         .await
         .unwrap_err();
-    assert_eq!(code_of(&err), "crew.capability.no_teams");
+    assert_eq!(code_of(&err), "crew.team.not_found");
+    assert!(
+        !rig.dir.join("capabilities").exists(),
+        "nothing was written"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn team_grants_apply_to_members_only_and_follow_a_move() {
+    let rig = rig("claude", "bypass").await;
+    store_task(&rig, "t1", None);
+    add_server(&rig, "docs", json!({"read": {"class": "read"}}), true).await;
+    let group = rig
+        .client
+        .call("group_create", json!({"name": "Atlas"}))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let other_group = rig
+        .client
+        .call("group_create", json!({"name": "Other"}))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let team = rig
+        .client
+        .call("team_create", json!({"group": group, "name": "Builders"}))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Pat is in the team; a teammate of the group that is not in it, one with no group, and one in another group are not.
+    in_group(&rig, &rig.id, &group).await;
+    rig.client
+        .call("crewmate_org_set", json!({"id": rig.id, "team": team}))
+        .await
+        .unwrap();
+    let not_in_team = super::fixture::create_crewmate(&rig.client, "Sam").await;
+    in_group(&rig, &not_in_team, &group).await;
+    let no_group = super::fixture::create_crewmate(&rig.client, "Kim").await;
+    let elsewhere = super::fixture::create_crewmate(&rig.client, "Lee").await;
+    in_group(&rig, &elsewhere, &other_group).await;
+
+    rig.client
+        .call(
+            "capability_set",
+            json!({"scope": "team", "id": team, "set": [allow("docs-for-builders", "docs")]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        server_view(&rig, &rig.id, "docs").await,
+        (true, json!("team"))
+    );
+    for id in [&not_in_team, &no_group, &elsewhere] {
+        assert!(!server_view(&rig, id, "docs").await.0, "{id}");
+    }
+    // The call itself, not only the screen: Pat's agent reaches the server.
+    assert_eq!(
+        rig.decided("t1", "mcp__docs__read", json!({})).await,
+        json!({"behavior": "allow"})
+    );
+
+    // Moved out of the team: the file stays where it is and applies to nobody.
+    rig.client
+        .call("crewmate_org_set", json!({"id": rig.id, "team": null}))
+        .await
+        .unwrap();
+    assert!(!server_view(&rig, &rig.id, "docs").await.0);
+    store_task(&rig, "t2", None);
+    let reply = rig.decided("t2", "mcp__docs__read", json!({})).await;
+    assert_eq!(reply["behavior"], "deny", "{reply}");
+    assert!(
+        rig.dir
+            .join(format!("capabilities/teams/{team}.json"))
+            .exists()
+    );
+}
+
+// A torn `org.json` cannot say "no team": that would skip a `deny` of the team's file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_team_whose_membership_cannot_be_read_refuses_instead_of_reading_no_team() {
+    let rig = rig("claude", "bypass").await;
+    let group = rig
+        .client
+        .call("group_create", json!({"name": "Atlas"}))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let team = rig
+        .client
+        .call("team_create", json!({"group": group, "name": "Builders"}))
+        .await
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    in_group(&rig, &rig.id, &group).await;
+    rig.client
+        .call("crewmate_org_set", json!({"id": rig.id, "team": team}))
+        .await
+        .unwrap();
+    rig.client
+        .call(
+            "capability_set",
+            json!({"scope": "team", "id": team, "set": [
+                {"id": "no-capture", "effect": "deny", "tools": ["capture"], "reason": "not for builders"}]}),
+        )
+        .await
+        .unwrap();
+    let err = tool(&rig, "capture").await.unwrap_err();
+    assert!(err.contains("not for builders"), "{err}");
+
+    std::fs::write(rig.dir.join(format!("crew/{}/org.json", rig.id)), b"{torn").unwrap();
+    let err = tool(&rig, "capture").await.unwrap_err();
+    assert!(
+        !err.contains("not for builders") && !err.is_empty(),
+        "refused as unreadable, not allowed as 'no team': {err}"
+    );
+    assert!(
+        tool(&rig, "capture").await.is_err(),
+        "still refused on the next call"
+    );
 }
 
 // ── the contract: Rust → every client (`testdata/crew/`), from the real output ───────────

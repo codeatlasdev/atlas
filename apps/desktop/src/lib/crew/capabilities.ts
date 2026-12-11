@@ -94,7 +94,6 @@ export interface CapabilityList {
 	servers: ServerDef[];
 	grants: GrantFile[];
 	errors: { file: string; error: string }[];
-	teams: boolean;
 	effective?: Effective;
 }
 
@@ -212,7 +211,6 @@ export function parseCapabilities(raw: unknown): CapabilityList {
 			];
 		}),
 		errors: arr(o.errors).map((e) => ({ file: str(obj(e).file), error: str(obj(e).error) })),
-		teams: o.teams === true,
 		effective,
 	};
 }

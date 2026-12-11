@@ -75,6 +75,7 @@ pub(crate) fn apply(hub: &Hub, crewmate_id: &str, project: &ProjectRef, by: &Act
         return;
     };
     let scope = Scope::Project(key.clone());
+    let _write = hub.crew.policy.write_lock();
     if !matches!(hub.crew.policy.load(&scope), Loaded::Missing) {
         return;
     }

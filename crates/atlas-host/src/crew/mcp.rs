@@ -172,7 +172,8 @@ async fn call_tool(
         "approve" => tool_approve(args, client, env).await,
         "my_capabilities" => tool_my_capabilities(client, env).await,
         // Hostd does the work: these only relay, as capture and locate do.
-        "delegate" | "task_status" | "my_tasks" => post_task_tool(name, args, client, env).await,
+        "delegate" | "task_status" | "my_tasks" | "knowledge_add" | "knowledge_search"
+        | "knowledge_retract" => post_task_tool(name, args, client, env).await,
         "gate" => post_task_tool("gate", Value::Null, client, env).await,
         project if devenv::TOOLS.contains(&project) => {
             tool_project(project, args, client, env).await
@@ -630,6 +631,8 @@ fn crew_tools() -> Value {
     // The delegation tools (`crew::delegation`), each backed by a hook route of the same name.
     if let Some(list) = all.as_array_mut() {
         list.extend(crate::crew::delegation::tool_schemas());
+        // The organization-memory tools (`crew::knowledge`), each backed by a hook route of the same name.
+        list.extend(crate::crew::knowledge::agent::tool_schemas());
     }
     all
 }
@@ -812,6 +815,9 @@ mod tests {
                 "capture",
                 "delegate",
                 "gate",
+                "knowledge_add",
+                "knowledge_retract",
+                "knowledge_search",
                 "locate",
                 "my_capabilities",
                 "my_tasks",

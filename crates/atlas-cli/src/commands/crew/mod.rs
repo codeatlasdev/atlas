@@ -11,6 +11,7 @@
 //! - `pause`     stop every crewmate's work and hold the queues; `resume` starts them again
 //! - `login`     open an interactive agent sign-in session as the crew user
 //! - `voice`     install the speech engine behind dictation (whisper.cpp, pinned and verified)
+//! - `toolchain` install the Rust toolchain a repository pins, once, for every crewmate (`sync`, `status`)
 //! - `pair`      pair a phone directly with a crew server (QR + code, no desktop or Mac needed)
 //!
 //! `layout` has the names on the server and the migration of one installed as "Atlas Bot".
@@ -28,6 +29,7 @@ mod pair;
 mod privileged;
 #[cfg(all(test, unix))]
 mod server_sim;
+mod toolchain;
 mod transfer;
 mod update;
 mod voice;
@@ -79,6 +81,8 @@ pub enum CrewCommands {
     Browsers(browsers::BrowsersArgs),
     /// Install or check dictation's speech engine (pinned whisper.cpp built on the server, and its model)
     Voice(voice::VoiceArgs),
+    /// Install the Rust toolchain a project pins into the server's shared home, once for every crewmate, or check it
+    Toolchain(toolchain::ToolchainArgs),
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
     #[command(hide = true, name = "git-credential")]
     GitCredential(GitCredentialArgs),
@@ -138,6 +142,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Pair(a) => a.run().await,
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,
+            CrewCommands::Toolchain(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
             CrewCommands::McpExec(a) => a.run().await,
         }

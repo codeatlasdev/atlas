@@ -36,6 +36,8 @@ pub(crate) enum CrewEvent {
     CrewAttention,
     /// The registry of MCP servers or a grants file changed (`crew::capability`): clients read `capability_list` again.
     CapabilityChanged,
+    /// A knowledge record or the knowledge policy changed (`crew::knowledge`).
+    KnowledgeChanged,
 }
 
 impl CrewEvent {
@@ -51,6 +53,7 @@ impl CrewEvent {
             Self::CrewRun => "crew_run",
             Self::CrewAttention => "crew_attention",
             Self::CapabilityChanged => "capability_changed",
+            Self::KnowledgeChanged => "knowledge_changed",
         }
     }
 
@@ -66,6 +69,7 @@ impl CrewEvent {
             "crew_run" => Self::CrewRun,
             "crew_attention" => Self::CrewAttention,
             "capability_changed" => Self::CapabilityChanged,
+            "knowledge_changed" => Self::KnowledgeChanged,
             _ => return None,
         })
     }
@@ -94,6 +98,8 @@ pub(crate) fn crew_event_scope(ev: CrewEvent) -> Option<Scope> {
         CrewEvent::CrewAttention => Some(Scope::Read),
         // Which file changed, never what it says.
         CrewEvent::CapabilityChanged => Some(Scope::Read),
+        // Which scope and record changed, never their text: the phone lists the records again.
+        CrewEvent::KnowledgeChanged => Some(Scope::Read),
     }
 }
 
@@ -119,6 +125,19 @@ pub(crate) fn crewmate_updated(crewmate_id: &str) -> String {
 /// Clients list the groups again.
 pub(crate) fn group_changed(group_id: &str) -> String {
     json!({"ev": CrewEvent::GroupChanged.name(), "group_id": group_id}).to_string()
+}
+
+/// `{"ev":"knowledge_changed","scope":…,"id":…}`: a knowledge record was added, changed, decided or deleted (`scope` and `id`
+/// name it), or the policy changed (both left out). Clients list the records again.
+pub(crate) fn knowledge_changed(scope: &str, id: &str) -> String {
+    let mut v = json!({"ev": CrewEvent::KnowledgeChanged.name()});
+    if !scope.is_empty() {
+        v["scope"] = json!(scope);
+    }
+    if !id.is_empty() {
+        v["id"] = json!(id);
+    }
+    v.to_string()
 }
 
 /// `{"ev":"crew_paused","paused":bool}`: the kill switch flipped (`crew_pause` / `crew_resume`).
@@ -162,7 +181,8 @@ pub(crate) fn crew_event_cap(ev: CrewEvent) -> Option<&'static str> {
         | CrewEvent::CrewPaused
         | CrewEvent::CrewmateApprovalUnanswered
         | CrewEvent::CapabilityChanged
-        | CrewEvent::CrewEngineAuth => None,
+        | CrewEvent::CrewEngineAuth
+        | CrewEvent::KnowledgeChanged => None,
     }
 }
 
@@ -273,6 +293,7 @@ mod tests {
             CrewEvent::CrewRun,
             CrewEvent::CrewAttention,
             CrewEvent::CapabilityChanged,
+            CrewEvent::KnowledgeChanged,
         ] {
             assert_eq!(CrewEvent::from_name(ev.name()), Some(ev), "{ev:?}");
         }
@@ -302,6 +323,7 @@ mod tests {
             CrewEvent::CrewmateApprovalUnanswered,
             CrewEvent::CrewEngineAuth,
             CrewEvent::CapabilityChanged,
+            CrewEvent::KnowledgeChanged,
         ] {
             assert_eq!(crew_event_cap(ev), None, "{ev:?}");
         }

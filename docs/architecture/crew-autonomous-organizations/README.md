@@ -19,6 +19,8 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [dependency-graph.md](dependency-graph.md) | What must exist before what, and the critical path |
 | [crew-groups.md](crew-groups.md) | Several crews on one server: the revised answer to Q2, the word "group", the on-disk layout #805 to #807 and #685 build on (#804) |
 | [capabilities.md](capabilities.md) | The capability registry, per-scope grants and external MCP servers (R7, #704): the versioned files, how a tool and a call are decided, how a server runs for an isolated crewmate (uid, network, secrets and the R8 seam), classification, audit, the screens and rollback |
+| [organization-memory.md](organization-memory.md) | R3: scoped knowledge records with provenance, taint, a prompt budget and owner review (#699) |
+| [organization.md](organization.md) | Teams, charters, `reports_to` and the org graph inside a group: the files, the policy composition, the API R3, R5 and R6 call (#698) |
 | [recommended-architecture.md](recommended-architecture.md) | The smallest evolution, as recommendations with what exists, what is missing, why, dependencies, alternatives, risks and acceptance criteria |
 | [implementation-sequence.md](implementation-sequence.md) | The phases of `1.5.0-alpha.29`, the end-to-end acceptance, and what follows |
 | [open-questions.md](open-questions.md) | Decisions for the maintainer, with a default recommendation each |

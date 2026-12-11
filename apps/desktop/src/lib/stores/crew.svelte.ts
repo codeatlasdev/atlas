@@ -36,6 +36,12 @@ import {
 } from "#lib/crew/groups.ts";
 import { crewmateKey } from "#lib/crew/crewmateKey.ts";
 import {
+	parseTeamPolicy,
+	type DelegationDirection,
+	type OrgChange,
+	type TeamPolicyView,
+} from "#lib/crew/org.ts";
+import {
 	STATUS_COMMAND,
 	hasStatusCap,
 	statusActions,
@@ -106,6 +112,8 @@ interface ServerEntry {
 	groupStatusCap?: boolean;
 	/** Whether the server reports `group_config` (group instructions, secrets and defaults, #805). */
 	groupConfigCap?: boolean;
+	/** Whether the server reports `crew_org` (teams, charters and `reports_to`, #698). */
+	orgCap?: boolean;
 	/** Whether the last `crewmate_list` call succeeded. */
 	ok: boolean;
 	/** Why the last `crewmate_list` failed (shown in the sidebar with Retry). */
@@ -120,6 +128,8 @@ function hostArgs(key: string): Record<string, unknown> {
 type TimerHandle = ReturnType<typeof setTimeout>;
 
 class CrewStore {
+	/** Counts the `knowledge_changed` pushes: the organization-memory card reads its records again when it moves (#699). */
+	knowledgeRevision = $state(0);
 	/** All configured crew server entries (local always at index 0). */
 	/** Bumped by the `capability_changed` push: a screen that shows the registry reads it again when this moves. */
 	capabilitiesRev = $state(0);
@@ -383,6 +393,11 @@ class CrewStore {
 	async setGroupProjects(hostKey: string, id: string, projects: string[]): Promise<void> {
 		await hostCall("group_update", { ...hostArgs(hostKey), id, projects });
 		await this.refreshHost(hostKey);
+	}
+
+	/** Whether the server of `hostKey` has teams and a place for every crewmate (`crew_org`, #698); the commands are in `crew/org/orgActions.ts`. */
+	orgCapOf(hostKey: string): boolean {
+		return this.servers.find((s) => s.key === hostKey)?.orgCap === true;
 	}
 
 	// ─── tasks ────────────────────────────────────────────────────────────────
@@ -763,7 +778,7 @@ class CrewStore {
 	}
 	// ─── internal ─────────────────────────────────────────────────────────────
 
-	private async refreshHost(key: string): Promise<void> {
+	async refreshHost(key: string): Promise<void> {
 		const idx = this.servers.findIndex((h) => h.key === key);
 		if (idx < 0) return;
 		try {
@@ -837,6 +852,7 @@ class CrewStore {
 					groups,
 					groupStatusCap: reader.statusCap,
 					groupConfigCap: reader.configCap,
+					orgCap: reader.orgCap,
 				});
 			}
 		} catch {
@@ -900,6 +916,11 @@ class CrewStore {
 		if (payload.ev === "capability_changed") {
 			// The registry or a grants file changed: the screens that show it read it again.
 			this.capabilitiesRev += 1;
+			return;
+		}
+		if (payload.ev === "knowledge_changed") {
+			// A record was added, decided or retracted (an agent, this client or another): the open card reads again.
+			this.knowledgeRevision++;
 			return;
 		}
 		if (payload.ev === "group_changed") {

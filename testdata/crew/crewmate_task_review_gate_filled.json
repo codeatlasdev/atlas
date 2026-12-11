@@ -31,5 +31,6 @@
   "started_at": 1700000005,
   "state": "done",
   "summarized": false,
-  "ts": 1700000000
+  "ts": 1700000000,
+  "waited_s": 0
 }

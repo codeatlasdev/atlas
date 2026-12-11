@@ -31,6 +31,7 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [agui.md](agui.md) | AG-UI both ways (R9 #706, R10 #707): an AG-UI agent as a crewmate and crewmate runs as an AG-UI stream, one event model; who executes a tool call and so what hostd can enforce, auth, scopes, redaction and rate limits of the stream, pinned 1.0 schema, measured against the official client (Q85 to Q89) |
 | [implementation-sequence.md](implementation-sequence.md) | The phases of `1.5.0-alpha.29`, the end-to-end acceptance, and what follows |
 | [open-questions.md](open-questions.md) | Decisions for the maintainer, with a default recommendation each |
+| [digests.md](digests.md) | R4: digests and value reports from measured data: what is recorded today, what a digest may claim, cadence, delivery through the notification policy, scopes (R1 team through one resolver), the `--json` report (#701) |
 | [adr/](adr/README.md) | Proposed architecture decisions |
 | [rfc.md](rfc.md) | The RFC this baseline answers |
 

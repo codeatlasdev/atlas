@@ -141,6 +141,9 @@ const QUICK: &[&str] = &[
     "crew_audit_accept",
     "crew_audit_head",
     "crew_audit_key",
+    "crew_digest_get",
+    "crew_digest_list",
+    "crew_digest_set",
     "crew_replays",
     "crew_github_app_manifest",
     "crew_github_connect_resume",
@@ -274,6 +277,8 @@ const LONG: &[&str] = &[
     "crew_github_logout",
     "crew_engine_status",
     "crew_engine_login",
+    // Reads every task log of the scope, and asks GitHub about the pull requests the tasks opened.
+    "crew_value",
     "crewmate_delete",
     // A rehearsal plays a recorded task through the real runner: a hostd, a task and its files, in a scratch directory.
     "crew_dry_run",

@@ -111,6 +111,18 @@ Decided in [organization-memory.md](organization-memory.md) (2026-12-09); listed
 | Q73 | Does the phone's `mobile/audit.log` (what a paired phone commanded; unbounded, no lock, no `seq`) join the chain? | Yes, in the same PR: it goes through the same writer (one `write` per line under a lock, a `seq`, the same bounds as the crew logs), because "who did what from a phone" is evidence too. Its existing lines are sealed by `audit_chain_started`. If the maintainer prefers a smaller R14, it stays out and the note says so. | R14 |
 | Q74 | Anchor heads outside the machine (a timestamp authority, a public ledger, git notes) so a rewrite by the crew user is detectable without the owner's pin? | No for v1 (a network service and a trust root this baseline avoids). The pin on the owner's machine and the owner countersignature cover it; an anchor is a later option for customers that need to prove a time to a third party. | R14 |
 
+## Digests and value reports (R4)
+
+Raised by [digests.md](digests.md) (#701, 2026-12-09). Each row says what the note builds if nobody decides.
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q75 | Is a digest on by default, and is a window with nothing in it sent? | **Decided 2026-12-09 (maintainer, as written).** Off until the owner enables one (a preset in Settings: daily 08:00 or weekly Monday 08:00), so a server that never does keeps today's messages. A window with no finished task and nothing needing a person is not sent; the history records `sent: false`. A scheme that opens a task in the app from a digest is a later addition: today links are pull request and issue URLs only. | R4 |
+| Q76 | Which channels does a digest use, and does it reach the desktop? | **Decided 2026-12-09 (maintainer, as written).** The notification policy's `digest` channels, default Telegram only and held by quiet hours (N1). Push (`{kind: "digest"}`, no count or name) is opt-in through `channels.digest`. Desktop and phone have no push of their own for it (no `crew_digest` event): they list the digests when their screen opens. | R4 |
+| Q77 | May a digest say a pull request was merged, given hostd does not record it? | **Decided 2026-12-09 (maintainer, with one change).** Only from a lookup at build time (`pulls/<n>` through the crew's GitHub App installation token, never a `gh` login, at most 25 per report, 5 s each, stamped `checked_at`, `unknown` on any failure, `lookup: false` turns it off). No webhook store in R4; recording `pull_request` events is a later item if owners want merge counts for installs without a lookup. | R4 |
+| Q78 | May an owner enter a baseline ("this routine takes me 20 minutes") so a report can show time saved? | **Decided 2026-12-09 (maintainer, as written).** No. R4 reports elapsed time and counts of tasks and never multiplies one by an estimate. If it is ever added it is a separate section labelled "your estimate", never mixed into a measured total, and R2's goals are the place where an owner states what a metric means. | R2 |
+| Q79 | Who may read or change digests, and do agents ever see them? | **Decided 2026-12-09 (maintainer, as written).** Owner clients read and change them; a phone reads (`read` scope) and changes nothing, like the policy; a `crewmate:<id>` connection is refused both. A digest is never put in a prompt, an agent route or R3's organization memory: text about other crewmates' work is text an agent would trust. Scopes are crew, group and crewmate; the team scope switches on with R1's `team_members` and is refused before. | R4, R1 |
+
 ## Questions the audits could not answer from code
 
 These need a run on a real crew server and are part of E1's checklist:

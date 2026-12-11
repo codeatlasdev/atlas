@@ -78,6 +78,33 @@ pub struct HostdArgs {
     /// With `--crew-import`: give crewmates whose id exists new ids instead of refusing
     #[arg(long, requires = "crew_import")]
     pub rename: bool,
+    /// Print what the crew did in a window as one JSON object (the value report: tasks, what needs you, work, spend,
+    /// elapsed; a figure the records do not hold is left out, never 0). Asks the running daemon, else reads the files
+    /// (`atlas crew value` runs this on a crew server)
+    #[arg(long, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "audit_tool"])]
+    pub crew_value: bool,
+    /// With `--crew-value`: how far back the window starts: `90m`, `24h`, `7d`, or a unix time
+    #[arg(
+        long,
+        value_name = "SPAN",
+        default_value = "24h",
+        requires = "crew_value"
+    )]
+    pub since: String,
+    /// With `--crew-value`: when the window ends, a unix time (default now)
+    #[arg(long, value_name = "UNIX", requires = "crew_value")]
+    pub until: Option<u64>,
+    /// With `--crew-value`: `crew` (default), `group:<id>` or `crewmate:<id>`
+    #[arg(
+        long,
+        value_name = "SCOPE",
+        default_value = "crew",
+        requires = "crew_value"
+    )]
+    pub scope: String,
+    /// With `--crew-value`: do not ask GitHub what became of the pull requests the tasks opened
+    #[arg(long, requires = "crew_value")]
+    pub no_lookup: bool,
     /// Run one audit request (JSON on stdin) over the files of this dir and print the answer: `atlas crew audit verify|export|key`
     /// run this on a crew server as the crew user (the daemon need not run)
     #[arg(long, hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import"])]
@@ -208,6 +235,30 @@ impl AtlasCommand for HostdArgs {
         }
         if self.restart {
             restart_host(&dir, bundled).await?;
+            return Ok(());
+        }
+        if self.crew_value {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let since = atlas_host::crew::since_from(&self.since, now).map_err(|e| anyhow!(e))?;
+            let until = self.until.unwrap_or(now);
+            let report = match HostClient::connect_dir(&dir, "cli").await {
+                Ok(c) => {
+                    let (kind, id) = match self.scope.split_once(':') {
+                        Some((k, i)) => (k, Some(i)),
+                        None => (self.scope.as_str(), None),
+                    };
+                    c.call(
+                        "crew_value",
+                        json!({"since": since, "until": until, "scope": kind, "id": id, "lookup": !self.no_lookup}),
+                    )
+                    .await?
+                }
+                Err(_) => atlas_host::crew::value_from_files(&dir, since, until, &self.scope)
+                    .map_err(|e| anyhow!(e))?,
+            };
+            println!("{}", serde_json::to_string_pretty(&report)?);
             return Ok(());
         }
         if self.crew_export {

@@ -28,6 +28,7 @@ mod status;
 mod tasklog;
 pub(crate) use status::Status;
 mod usage;
+mod waiting;
 pub use origin::{GithubOrigin, GithubOriginKind, GithubUser};
 
 /// `<hostd dir>/crew/<id>/`: hostd's own record of a crewmate (definition, tasks, memory, AG-UI files). Hostd's alone: an
@@ -212,6 +213,27 @@ pub struct UsageRecord {
     pub cost_usd: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
+}
+
+impl UsageRecord {
+    /// Add what `other` (a later turn of the same task) used: a count the engine reported in either is summed, a count
+    /// neither reported stays absent (never 0), the model is the latest.
+    pub fn add(&mut self, other: &UsageRecord) {
+        fn sum<T: std::ops::Add<Output = T> + Copy>(a: &mut Option<T>, b: Option<T>) {
+            if let Some(b) = b {
+                *a = Some(a.map_or(b, |a| a + b));
+            }
+        }
+        sum(&mut self.input_tokens, other.input_tokens);
+        sum(&mut self.output_tokens, other.output_tokens);
+        sum(&mut self.cache_read, other.cache_read);
+        sum(&mut self.cache_write, other.cache_write);
+        sum(&mut self.cost_usd, other.cost_usd);
+        sum(&mut self.duration_ms, other.duration_ms);
+        if other.model.is_some() {
+            self.model = other.model.clone();
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -596,6 +618,9 @@ pub struct Task {
     /// says so instead of a bare "Queued". Cleared when the agent starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_for: Option<String>,
+    /// What the task's turns used, added up as each turn ends (`UsageRecord::add`). Absent for a task whose engine
+    /// reports none (a terminal agent). A task that ended before the total existed holds its last turn only, so a sum
+    /// of this field over old tasks undercounts: `usage.jsonl` is the record of spend.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<UsageRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -653,6 +678,16 @@ pub struct Task {
     /// Absent while the task has nothing to review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Review>,
+    /// Seconds the task spent waiting for a person: parked on a card, a tool call held for an answer, a question
+    /// (`ask_user`). Counted by the task log where the state changes ([`tasklog`]), so every path that parks or releases
+    /// a task is covered; `finished_at - started_at - waited_s` is the time the agent had the task (it still includes
+    /// the wait for a delegated task, which is no person's). Absent for a task that began before the count existed: its
+    /// waits were never measured, which is not the same as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waited_s: Option<u64>,
+    /// When the wait in progress began; absent while the task is not waiting for a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_since: Option<u64>,
 }
 
 /// How a task that is `done` ended (`Task::outcome`).
@@ -718,6 +753,8 @@ impl Task {
             run: Run::default(),
             outcome: None,
             review: None,
+            waited_s: Some(0),
+            waiting_since: None,
         }
     }
 }
@@ -1283,6 +1320,12 @@ impl CrewStore {
             .unwrap_or_default()
     }
 
+    /// Walk every task of a crewmate, last state per id, in no order, without copying the log (`read_tasks` clones what
+    /// it returns). `f` runs under the task-log lock: it must be quick and must not call the store.
+    pub fn scan_tasks(&self, crewmate_id: &str, mut f: impl FnMut(&Task)) {
+        self.with_log(crewmate_id, false, |_, log| log.for_each(&mut f));
+    }
+
     pub fn read_memory(&self, crewmate_id: &str) -> String {
         let path = self.memory_path(crewmate_id);
         if self.isolated(crewmate_id).is_some() {
@@ -1391,8 +1434,9 @@ impl CrewStore {
         })
     }
 
-    /// Append a usage record to `<crewmate_dir>/usage.jsonl` with engine_kind + timestamp. Past
-    /// [`USAGE_MAX_BYTES`] the file is rotated (see [`usage::rotate`]); [`Self::read_usage`] sums both.
+    /// Append a usage record to `<crewmate_dir>/usage.jsonl` with engine_kind + timestamp, for a turn that belongs to
+    /// no task of this crewmate's log. Past [`USAGE_MAX_BYTES`] the file is rotated (see [`usage::rotate`]);
+    /// [`Self::read_usage`] sums both.
     pub fn append_usage(
         &self,
         crewmate_id: &str,
@@ -1400,10 +1444,38 @@ impl CrewStore {
         ts: u64,
         usage: &UsageRecord,
     ) -> io::Result<()> {
+        self.write_usage(crewmate_id, engine_kind, ts, None, usage)
+    }
+
+    /// [`Self::append_usage`] for a turn of the task `task_id`: the record names it (`task_id`), so what a task spent is
+    /// readable from the file and a window of records can be told from the tasks of that window. Records written before
+    /// this existed have no `task_id`.
+    pub fn append_usage_of_task(
+        &self,
+        crewmate_id: &str,
+        engine_kind: &str,
+        ts: u64,
+        task_id: &str,
+        usage: &UsageRecord,
+    ) -> io::Result<()> {
+        self.write_usage(crewmate_id, engine_kind, ts, Some(task_id), usage)
+    }
+
+    fn write_usage(
+        &self,
+        crewmate_id: &str,
+        engine_kind: &str,
+        ts: u64,
+        task_id: Option<&str>,
+        usage: &UsageRecord,
+    ) -> io::Result<()> {
         let dir = self.writable_dir(crewmate_id)?;
         let mut rec = serde_json::to_value(usage).unwrap_or_default();
         rec["engine"] = serde_json::json!(engine_kind);
         rec["ts"] = serde_json::json!(ts);
+        if let Some(t) = task_id {
+            rec["task_id"] = serde_json::json!(t);
+        }
         let path = dir.join(usage::LIVE);
         let len = jsonl::append_line(&path, &rec.to_string(), false)?;
         if len > self.usage_max
@@ -1433,7 +1505,7 @@ impl CrewStore {
         };
         for d in dirs {
             let id_from_dir = d.file_name().map(|n| n.to_string_lossy().to_string());
-            for line in usage::read_lines(&d) {
+            for line in usage::read_lines(&d, since) {
                 if let Ok(mut rec) = serde_json::from_str::<serde_json::Value>(&line)
                     && rec["ts"].as_u64().unwrap_or(0) >= since
                 {

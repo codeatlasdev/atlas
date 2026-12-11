@@ -50,19 +50,20 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 
 ## Routing (R5)
 
-Proposed in [routing.md](routing.md) (#702). Unanswered: each row has the default the note recommends, and none is a maintainer decision yet.
+From [routing.md](routing.md) (#702). These are open: the note builds on the recommendation of each until the maintainer answers.
 
 | # | Question | Recommendation if undecided | Waits |
 |---|---|---|---|
-| Q120 | Should a candidate whose pair is `allow` outrank one whose pair is `hold`? | No. Rank by load only; the owner who wants a card-free path writes an allow rule for the role ([routing.md](routing.md), #702). | R5 |
-| Q121 | May the phone add and remove role labels, given that an allow rule applies to whoever carries the label? | Yes (`act`, as R1 lets it set a team); routing rules are desktop-only. | R5 |
+| Q120 | Should a candidate whose pair is `allow` outrank one whose pair is `hold`? | No. Rank by load only; the owner who wants a card-free path writes an allow rule for the role. | R5 |
+| Q121 | May the phone edit role labels, given that adding one an `allow` routing rule names switches the rule on and skips the owner's card? | Removing a label, and adding one no allow rule names, are `act`; adding one an allow rule names (or a team such a rule names) is desktop-only, enforced by hostd. | R5 |
 | Q122 | Should the charter's `owns` globs join the ranking or the eligibility? | Not in R5; add after R4's digests show misroutes. | R5, R4 |
 | Q123 | When nobody has the role, fall back to the caller's manager? | No. Refuse with `no_candidate` naming the manager; the agent chooses. | R5 |
-| Q124 | Defaults of `max_fanout` (5) and `max_tree` (12); does `max_tree` bound explicit `to` delegations too? | 5 and 12, routed calls only, so W2's behaviour is byte-identical. | R5 |
+| Q124 | Defaults of `max_fanout` (5) and `max_tree` (12); does `max_tree` bound explicit `to` delegations too? | 5 and 12, routed calls only; `max_fanout` counts every outstanding routed child, waited or not. | R5 |
 | Q125 | Does a routing rule also decide an explicit `to`? | Yes: one question, one answer, whichever road the agent took. | R5 |
 | Q126 | Pull routing (a role queue members claim from) instead of push at send time? | Not now; measure imbalance from R4's digests first. | R4, later |
 | Q127 | Should "Allow and remember" on a routed card exist? | Yes, desktop only, audited. | R5 |
 | Q128 | Should `roster` show names and load to every agent of the group? | Yes, bounded to the group, names quoted, counts and state words only. | R5 |
+| Q129 | Should role labels travel with an export and import (R1's `from_archive` clears them today)? | No in R5: an archive must not be able to switch on an allow rule; the import report names the crewmates that had labels. | R5, R1 |
 
 ## Questions the audits could not answer from code
 

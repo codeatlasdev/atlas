@@ -38,6 +38,10 @@ pub(crate) fn crewmate_dir_in(base: &Path, id: &str) -> PathBuf {
 /// The store directory under the hostd dir.
 const DIR: &str = "crew";
 
+/// Where a deleted crewmate's folder waits to be removed (`delete_crewmate_dir`): beside `crew/`, so it is never
+/// listed as a crewmate.
+const TRASH: &str = "crew-deleted";
+
 /// Folders of the store directory that are not a crewmate's: hostd's policy files (`policy::DIR`).
 fn is_not_a_crewmate(name: &str) -> bool {
     name == super::policy::DIR
@@ -957,16 +961,81 @@ impl CrewStore {
     /// Remove `crew/<id>/` and refuse every later write to it (`is_deleted`): a turn that was still
     /// running recorded its end with `append_task`, which recreated the directory without its
     /// `crewmate.json`.
+    ///
+    /// The directory is renamed out of `crew/` first (one atomic step, under the locks every writer takes) and removed
+    /// from there: `remove_dir_all` on the live path fails with "Directory not empty" when anything makes a file in it
+    /// while it walks it (a read of the task log saving `tasks.idx`, an audit line, a runner's last write), and leaves
+    /// the folder half removed. Under its new name no path a writer holds reaches it.
     pub fn delete_crewmate_dir(&self, id: &str) -> io::Result<()> {
+        let dir = self.crewmate_dir(id);
         let mut deleted = DELETED.lock();
         deleted.push((self.base.clone(), id.to_string()));
-        // The index of its task log goes with it (its lock is taken after `DELETED`, as by every write).
-        if let Some(logs) = tasklog::LOGS.lock().as_mut() {
-            logs.remove(&self.tasks_path(id));
-        }
-        match std::fs::remove_dir_all(self.crewmate_dir(id)) {
+        // The index of its task log goes with it (its lock is taken after `DELETED`, as by every write), and stays held
+        // across the rename: no read is half way into the log, saving its index, while the folder moves.
+        let aside = {
+            let mut logs = tasklog::LOGS.lock();
+            if let Some(logs) = logs.as_mut() {
+                logs.remove(&self.tasks_path(id));
+            }
+            self.set_aside(&dir, id)
+        };
+        drop(deleted);
+        let gone = match aside {
+            Ok(Some(aside)) => aside,
+            Ok(None) => return Ok(()),
+            // Not movable (another filesystem, a handle open on Windows): removed where it is, as before.
+            Err(_) => dir,
+        };
+        match std::fs::remove_dir_all(&gone) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
+        }
+    }
+
+    /// Remove what a crash left in `crew-deleted/` between the rename and the removal of a delete. Blocking: the
+    /// server runs it on a thread of its own. A link is unlinked, never followed, so nothing outside is removed.
+    pub(crate) fn sweep_deleted(&self) {
+        let trash = self.base.join(TRASH);
+        // A `crew-deleted` that is itself a link is not ours to empty.
+        if !std::fs::symlink_metadata(&trash).is_ok_and(|m| m.is_dir()) {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(&trash) else {
+            return;
+        };
+        for e in rd.filter_map(Result::ok) {
+            let path = e.path();
+            let res = if e.file_type().is_ok_and(|t| t.is_dir()) {
+                std::fs::remove_dir_all(&path)
+            } else {
+                std::fs::remove_file(&path)
+            };
+            match res {
+                // i18n-ignore: log
+                Ok(()) => eprintln!(
+                    "atlas crew: removed {}, left by a delete that was cut short",
+                    path.display()
+                ),
+                // i18n-ignore: log
+                Err(err) => eprintln!("atlas crew: cannot remove {}: {err}", path.display()),
+            }
+        }
+    }
+
+    /// Move `dir` to a name nothing resolves: `Ok(None)` when there is no such folder.
+    fn set_aside(&self, dir: &Path, id: &str) -> io::Result<Option<PathBuf>> {
+        static NTH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let trash = self.base.join(TRASH);
+        std::fs::create_dir_all(&trash)?;
+        let aside = trash.join(format!(
+            "{id}-{}-{}",
+            std::process::id(),
+            NTH.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        match std::fs::rename(dir, &aside) {
+            Ok(()) => Ok(Some(aside)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
         }
     }
 
@@ -1384,6 +1453,7 @@ pub mod group_config;
 mod group_tests;
 pub mod groups;
 mod hooktoken;
+pub mod org;
 pub(crate) use hooktoken::constant_time_eq;
 #[cfg(test)]
 mod log_tests;

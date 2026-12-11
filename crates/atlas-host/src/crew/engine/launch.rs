@@ -75,6 +75,10 @@ impl Cmd {
 pub struct Exec {
     #[cfg(unix)]
     iso: Option<(Client, String)>,
+    /// A dry run: the engine's turn is this recorded stream and no process may start (`engine::dry`).
+    dry: Option<std::sync::Arc<super::dry::Replay>>,
+    /// What this turn prints is kept as a replay file (`crew::record`): the crewmate's recording is on.
+    rec: Option<std::sync::Arc<crate::crew::record::Recorder>>,
 }
 
 impl Exec {
@@ -88,6 +92,7 @@ impl Exec {
     pub fn isolated(client: Client, user: String) -> Self {
         Self {
             iso: Some((client, user)),
+            ..Self::default()
         }
     }
 
@@ -106,6 +111,28 @@ impl Exec {
             let _ = path;
             Err("not an isolated turn".to_string())
         }
+    }
+
+    /// A dry run: turns are answered from `replay`, and any other process is refused.
+    pub fn dry_run(replay: std::sync::Arc<super::dry::Replay>) -> Self {
+        Self {
+            dry: Some(replay),
+            ..Self::default()
+        }
+    }
+
+    /// This executor, and what the turn prints kept by `rec`.
+    pub(crate) fn with_recorder(
+        mut self,
+        rec: Option<std::sync::Arc<crate::crew::record::Recorder>>,
+    ) -> Self {
+        self.rec = rec;
+        self
+    }
+
+    /// The recorded turn of a dry run.
+    pub fn replay(&self) -> Option<&std::sync::Arc<super::dry::Replay>> {
+        self.dry.as_ref()
     }
 
     /// Whether the process runs as the crewmate's own user (through the helper).
@@ -255,7 +282,19 @@ pub async fn output(
     cancel: &TurnCancel,
     name: &str,
 ) -> Result<Output, String> {
+    refuse_in_dry_run(exec, name)?;
     output_lines(exec, cmd, cancel, name, None).await
+}
+
+/// A dry run starts no process: anything that is not the engine's own turn ends here.
+fn refuse_in_dry_run(exec: &Exec, name: &str) -> Result<(), String> {
+    if exec.dry.is_some() {
+        // i18n-ignore: error text of a dry run's refusal, shown in its report
+        return Err(format!(
+            "{name}: a dry run starts no process (crew.dry_run.spawn)"
+        ));
+    }
+    Ok(())
 }
 
 /// [`output`] that also tells `on_line` of each complete line of stdout as it is printed, while the
@@ -267,6 +306,29 @@ pub async fn output_lines(
     name: &str,
     on_line: Option<&mut LineSink<'_>>,
 ) -> Result<Output, String> {
+    let Some(rec) = exec.rec.clone() else {
+        return output_lines_to(exec, cmd, cancel, name, on_line).await;
+    };
+    let mut inner = on_line;
+    let mut tee = move |line: &str| {
+        rec.push_line(line);
+        if let Some(f) = inner.as_deref_mut() {
+            f(line);
+        }
+    };
+    output_lines_to(exec, cmd, cancel, name, Some(&mut tee)).await
+}
+
+async fn output_lines_to(
+    exec: &Exec,
+    cmd: Cmd,
+    cancel: &TurnCancel,
+    name: &str,
+    on_line: Option<&mut LineSink<'_>>,
+) -> Result<Output, String> {
+    if let Some(replay) = &exec.dry {
+        return Ok(replay.play(&cmd, on_line));
+    }
     #[cfg(unix)]
     if let Some((client, user)) = &exec.iso {
         return output_isolated(client, user, &cmd, cancel, name, on_line).await;
@@ -310,6 +372,46 @@ pub struct Rpc {
 /// Start `cmd` with its stdin and stdout connected to the caller. The process is not expected to exit
 /// by itself: the engine drops the handle when the turn is over.
 pub async fn rpc(exec: &Exec, cmd: Cmd, name: &str) -> Result<Rpc, String> {
+    let mut rpc = rpc_inner(exec, cmd, name).await?;
+    if let Some(rec) = exec.rec.clone() {
+        rpc.reader = Box::new(TeeRead {
+            inner: rpc.reader,
+            rec,
+        });
+    }
+    Ok(rpc)
+}
+
+/// A reader that tells a recorder what it reads (`crew::record`).
+struct TeeRead {
+    inner: Box<dyn AsyncRead + Unpin + Send>,
+    rec: std::sync::Arc<crate::crew::record::Recorder>,
+}
+
+impl AsyncRead for TeeRead {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let r = std::pin::Pin::new(&mut self.inner).poll_read(cx, buf);
+        if let std::task::Poll::Ready(Ok(())) = &r {
+            self.rec.push(&buf.filled()[before..]);
+        }
+        r
+    }
+}
+
+async fn rpc_inner(exec: &Exec, cmd: Cmd, name: &str) -> Result<Rpc, String> {
+    if let Some(replay) = &exec.dry {
+        return Ok(Rpc {
+            writer: Box::new(tokio::io::sink()),
+            reader: Box::new(std::io::Cursor::new(replay.stdout.clone().into_bytes())),
+            guard: Box::new(()),
+            oom: None,
+        });
+    }
     #[cfg(unix)]
     if let Some((client, user)) = &exec.iso {
         return rpc_isolated(client, user, &cmd, name).await;

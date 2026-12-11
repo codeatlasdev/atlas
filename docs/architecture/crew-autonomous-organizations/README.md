@@ -18,6 +18,7 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [architecture-gap-analysis.md](architecture-gap-analysis.md) | The gaps ranked by what they block (S1 to S3) and the recommendation that closes each |
 | [dependency-graph.md](dependency-graph.md) | What must exist before what, and the critical path |
 | [crew-groups.md](crew-groups.md) | Several crews on one server: the revised answer to Q2, the word "group", the on-disk layout #805 to #807 and #685 build on (#804) |
+| [hook-task-binding.md](hook-task-binding.md) | A hook call is the task that makes it: binding the caller of a hook route to its task through the spawn helper, so a sibling or a leftover cannot name another task's pane (#951) |
 | [dry-run-evals.md](dry-run-evals.md) | Dry run without tokens or repositories: a scratch hostd with a dry-run engine, replay of recorded transcripts (versioned format), per-step policy and gate decisions as a diff of two runs, and the scenario suite A to H with per-scenario scores on a schedule (#708) |
 | [engine-wrapper.md](engine-wrapper.md) | Codex and opencode tool calls through hostd's decision (R16, #713): the mechanism per engine, measured on codex 0.172.0 and opencode 2.0.16, what is covered and what is not, and why not a PATH shim |
 | [organization-memory.md](organization-memory.md) | R3: scoped knowledge records with provenance, taint, a prompt budget and owner review (#699) |

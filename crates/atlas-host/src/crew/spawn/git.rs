@@ -429,6 +429,7 @@ mod tests {
             resolve: super::super::exec::lookup,
             memory: std::sync::Arc::new(super::super::server::Memory::Off("test".into())),
             egress: || Ok(()),
+            sessions_file: None,
         };
         let (resp, fd) = run(
             &cfg,

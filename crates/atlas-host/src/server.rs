@@ -128,6 +128,48 @@ pub(crate) struct Hub {
 }
 
 impl Hub {
+    /// A hub on `dir` that listens on nothing and starts nothing: no socket, no hook server, no ticker, no Telegram, relay
+    /// or push, no phone link. The crew dry run's hub (`crew::dry_run`, #708): its runner, gate and approval code are
+    /// the real ones, and nothing outside `dir` can be reached through it.
+    pub(crate) fn scratch(dir: &Path) -> Result<Arc<Hub>> {
+        std::fs::create_dir_all(dir)?;
+        let lock = lock_pid(dir)?;
+        let scroll_dir = paths::scrollback_dir(dir);
+        std::fs::create_dir_all(&scroll_dir)?;
+        let (lsp_tx, _lsp_rx) = mpsc::channel(1);
+        let hub = Arc::new(Hub {
+            sessions: Mutex::new(HashMap::new()),
+            scroll_dir,
+            dir: dir.to_path_buf(),
+            started: Instant::now(),
+            token: String::new(),
+            next_conn: AtomicU64::new(1),
+            pending: Pending::default(),
+            hello_timeout: HELLO_TIMEOUT,
+            stop: Notify::new(),
+            closing: AtomicBool::new(false),
+            handed_off: Arc::new(Notify::new()),
+            upgraded: tokio::sync::Mutex::new(false),
+            lock,
+            lsp: atlas_lsp::Manager::new(dir, atlas_lsp::Config::default(), lsp_tx),
+            subscribers: Mutex::new(HashMap::new()),
+            wants: Mutex::new(HashMap::new()),
+            conn_origins: Mutex::new(HashMap::new()),
+            lsp_docs: Mutex::new(HashMap::new()),
+            agents: Arc::new(crate::agents::AgentHub::default()),
+            mobile: Arc::new(crate::mobile::Mobile::load(dir, false)?.loopback_only(true)),
+            crew: crate::crew::CrewHub::new(dir, None, None),
+            crew_host: true,
+            registry: dir.to_path_buf(),
+            desktop: Default::default(),
+            update: crate::update::Update::new(None),
+            crew_relay: Arc::new(crate::crew::relay::CrewRelay::new(dir, dir, None)),
+            lab: None,
+        });
+        hub.crew.attach(Arc::downgrade(&hub));
+        Ok(hub)
+    }
+
     /// Where the desktop's project registry lives (see [`ServeOpts::registry`]).
     pub(crate) fn data_dir(&self) -> &Path {
         &self.registry
@@ -1359,7 +1401,10 @@ pub(crate) async fn answer(
         cmd @ (HostCmd::CrewSettingsSet { .. }
         | HostCmd::CrewmateLimitsSet { .. }
         | HostCmd::CrewPolicyGet { .. }
-        | HostCmd::CrewPolicySet { .. }) => {
+        | HostCmd::CrewPolicySet { .. }
+        | HostCmd::CrewDryRun { .. }
+        | HostCmd::CrewReplays { .. }
+        | HostCmd::CrewmateRecordingSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
         // Organization memory fails with codes a client writes its own sentence from (`crew.knowledge.*`).
@@ -1765,6 +1810,9 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewSettingsSet { .. }
         | HostCmd::CrewPolicyGet { .. }
         | HostCmd::CrewPolicySet { .. }
+        | HostCmd::CrewDryRun { .. }
+        | HostCmd::CrewReplays { .. }
+        | HostCmd::CrewmateRecordingSet { .. }
         | HostCmd::CrewmateLimitsSet { .. }
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }

@@ -437,7 +437,8 @@ pub(crate) fn taint(hub: &Hub, crewmate_id: &str, task_id: &str, server: &str) {
 #[derive(Debug, Default)]
 pub(crate) struct Rendered {
     pub servers: Vec<McpServer>,
-    /// `(server, code)`: `definition` (it cannot be read), `engine` (the engine's calls do not reach hostd's decision).
+    /// `(server, code)`: `definition` (it cannot be read), `engine` (the engine's calls do not reach hostd's decision),
+    /// `secret` (a secret it needs is missing or revoked for this crewmate).
     pub unavailable: Vec<(String, &'static str)>,
     /// A server in `servers` whose answers, descriptions and instructions the owner did not vouch for: the model reads
     /// them from the first turn, so the task is tainted before it starts.
@@ -447,20 +448,54 @@ pub(crate) struct Rendered {
 /// What starts an external server for the engine: the crew's own atlas, `crew mcp-exec`, which rebuilds the server's
 /// environment from nothing (`crew::mcp_exec`): the engine's environment holds the hook token and the crewmate's
 /// secrets, and a third-party server sees neither. The definition's `env` travels as `--env` pairs.
+///
+/// A server that needs secrets (#991) is started one level deeper, by `atlas crew secret exec` (R8): it leases each
+/// secret when the server starts (audited with the task, refused after a revoke) into the environment of the process it
+/// execs, and `mcp-exec --keep NAME` lets exactly those names through to the server. The names are in the config; the
+/// values are in no file and not in the engine's environment.
 pub(crate) fn wrapped(def: &server::Server, exe: &str) -> McpServer {
     let mut args = vec!["crew".to_string(), "mcp-exec".into(), "--".into()];
+    for name in &def.secrets {
+        args.push("--keep".into());
+        args.push(name.clone());
+    }
     for (k, v) in &def.env {
         args.push("--env".into());
         args.push(format!("{k}={v}"));
     }
     args.push(def.command.clone());
     args.extend(def.args.iter().cloned());
+    if !def.secrets.is_empty() {
+        let mut outer = vec!["crew".to_string(), "secret".into(), "exec".into()];
+        for name in &def.secrets {
+            outer.push("--env".into());
+            outer.push(format!("{name}={name}"));
+        }
+        outer.push("--".into());
+        outer.push(exe.to_string());
+        outer.extend(args);
+        args = outer;
+    }
     McpServer {
         name: def.name.clone(),
         command: exe.to_string(),
         args,
         env: BTreeMap::new(),
     }
+}
+
+/// The secrets `def` names that crewmate `crewmate_id` cannot lease now: it has none of that name (its own or its
+/// group's), or the owner revoked it. Says nothing of a value.
+pub(crate) fn missing_secrets(
+    store: &CrewStore,
+    crewmate_id: &str,
+    def: &server::Server,
+) -> Vec<String> {
+    def.secrets
+        .iter()
+        .filter(|n| !store.can_lease_secret(crewmate_id, n))
+        .cloned()
+        .collect()
 }
 
 /// The external servers `c` is granted, in name order, and why any that is granted is not rendered. `exe` is the crew's
@@ -495,6 +530,9 @@ pub(crate) fn render(
             Loaded::Missing => {}
             Loaded::Unreadable(_) => out.unavailable.push((name, "definition")),
             Loaded::Ok(_) if !can => out.unavailable.push((name, "engine")),
+            Loaded::Ok(def) if !missing_secrets(store, &c.id, &def).is_empty() => {
+                out.unavailable.push((name, "secret"));
+            }
             Loaded::Ok(def) => {
                 out.untrusted |= !def.trusted_output;
                 out.servers.push(wrapped(&def, exe));
@@ -576,12 +614,22 @@ pub(crate) struct ServerView {
     pub granted: bool,
     /// Handed to the engine at the next turn.
     pub rendered: bool,
-    /// Why it is not granted or not rendered: `not_granted`, `revoked`, `unreadable`, `definition`, `engine`.
+    /// Why it is not granted or not rendered: `not_granted`, `revoked`, `unreadable`, `definition`, `engine`, `secret`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<&'static str>,
+    /// The secrets it needs, by name, and whether this crewmate can lease each now.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<SecretView>,
     pub tools: Vec<ExternalTool>,
+}
+
+/// A secret a server needs: its name, never its value.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct SecretView {
+    pub name: String,
+    pub available: bool,
 }
 
 /// What one crewmate has: every tool of hostd's own server and every registered server, with what decided.
@@ -672,7 +720,22 @@ pub(crate) fn effective(caps: &CapabilityStore, store: &CrewStore, c: &Crewmate)
                         .collect()
                 })
                 .unwrap_or_default();
+            let missing = defined
+                .map(|d| missing_secrets(store, &c.id, d))
+                .unwrap_or_default();
+            let secrets = defined
+                .map(|d| {
+                    d.secrets
+                        .iter()
+                        .map(|n| SecretView {
+                            name: n.clone(),
+                            available: !missing.contains(n),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             let (rendered, code) = match (granted, defined, supports) {
+                (true, Some(_), true) if !missing.is_empty() => (false, Some("secret")),
                 (true, Some(_), true) => (true, code),
                 (true, Some(_), false) => (false, Some("engine")),
                 (true, None, _) => (false, Some("definition")),
@@ -685,6 +748,7 @@ pub(crate) fn effective(caps: &CapabilityStore, store: &CrewStore, c: &Crewmate)
                 rendered,
                 code,
                 scope,
+                secrets,
                 tools: tool_list,
             }
         })
@@ -728,6 +792,8 @@ pub(crate) fn agent_view(hub: &Hub, c: &Crewmate) -> Value {
                 "label": s.label,
                 "available": s.rendered,
                 "code": s.code,
+                // Names only: the agent asks the owner for these with `ask_user`.
+                "missing_secrets": s.secrets.iter().filter(|x| !x.available).map(|x| &x.name).collect::<Vec<_>>(),
                 "tools": s.tools.iter().filter(|t| t.granted).map(|t| json!({"name": t.name, "class": t.class})).collect::<Vec<_>>(),
             })
         })
@@ -796,7 +862,7 @@ mod tests {
         assert_eq!(rendered.command, "/crew/atlas");
         assert!(rendered.env.is_empty());
         // The engine runs `<command> <args>` with its own environment, which holds the token and the secrets.
-        let (env, argv) = crate::crew::mcp_exec::parse(&rendered.args[3..]).unwrap();
+        let spec = crate::crew::mcp_exec::parse(&rendered.args[3..]).unwrap();
         let engines_env = [
             ("PATH", "/usr/bin:/bin"),
             ("ATLAS_HOOK_TOKEN", "tok-123"),
@@ -805,7 +871,7 @@ mod tests {
             ("OPENAI_API_KEY", "sk-secret"),
         ]
         .map(|(k, v)| (k.to_string(), v.to_string()));
-        let out = crate::crew::mcp_exec::command(&argv, &env, engines_env)
+        let out = crate::crew::mcp_exec::command(&spec, engines_env)
             .unwrap()
             .output()
             .unwrap();

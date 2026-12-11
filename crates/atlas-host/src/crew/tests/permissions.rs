@@ -764,7 +764,7 @@ async fn claude_is_always_launched_in_ask_mode_even_for_a_bypass_crewmate_and_is
         );
         assert_eq!(
             args[pos("--permission-prompt-tool") + 1],
-            "atlas:approve",
+            "mcp__atlas__approve",
             "{mode}"
         );
         assert!(

@@ -802,8 +802,12 @@ pub(crate) async fn post_for_test(
     path: &str,
     body: &Value,
 ) -> Result<String, String> {
-    let env = env_for_test(hostd_dir, crewmate_id, "")?;
-    post_hook(&reqwest::Client::new(), &env, "test", path, body).await
+    // The turn's secret is the one hostd registered for the pane the body names, as the engine's env would carry it.
+    let pane = body["pane_key"].as_str().unwrap_or_default();
+    let env = env_for_test(hostd_dir, crewmate_id, pane)?;
+    let mut body = body.clone();
+    body["turn"] = json!(env.turn_secret);
+    post_hook(&reqwest::Client::new(), &env, "test", path, &body).await
 }
 
 /// The names `tools/list` offers this crewmate through hostd, as the agent's MCP client reads them.

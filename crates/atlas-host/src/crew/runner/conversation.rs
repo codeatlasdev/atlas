@@ -279,6 +279,10 @@ impl Turn<'_> {
                     failed,
                 } => (id, tool, input, output, failed),
             };
+            // A dry run says what hostd decides for the call (`dry_run::decided`); it never asks anybody.
+            if let Some(dry) = hub.crew.dry_run() {
+                dry.decided(hub, &crewmate.id, &task_id, work_dir, tool, args);
+            }
             crate::crew::journal::feed::engine_finished(
                 hub,
                 &crewmate.id,
@@ -309,7 +313,9 @@ impl Turn<'_> {
         };
         // Where the agent reads what the engine writes for it, and who runs the process: one answer per task.
         let crewmate_dir = self.ctx.runtime_dir(hub, &crewmate.id);
-        let exec = self.ctx.exec();
+        // The recording of this crewmate, when the owner turned it on (`crew::record`): what the engine prints.
+        let recorder = crate::crew::record::start(hub, &crewmate.id);
+        let exec = self.ctx.exec().with_recorder(recorder.clone());
         // What the agent is told about its permissions goes before the prompt: the fragment when it was not told
         // its current mode yet (a first turn, a resumed task, a mode changed since), and what the owner said.
         let prompt = format!(
@@ -339,6 +345,9 @@ impl Turn<'_> {
             exec: &exec,
         })
         .await;
+        if let Some(r) = &recorder {
+            r.finish(hub, &crewmate.id, &task_id, &self.engine_cfg.kind, &prompt);
+        }
         drop(wall);
         // The steps of a turn that failed are the task's too (the engine ran before it failed).
         task.steps = live.into_inner().steps;
@@ -388,33 +397,54 @@ async fn answer_action_turn(
     let Some(hub_arc) = hub.crew.hub_arc() else {
         return;
     };
-    match resolve_action(&hub_arc, &crewmate.id, &task.id, action).await {
-        Some(follow_up) => {
-            // The action stays on the task: with `answer` it lets the chat show what was asked and what the user
-            // picked. The task is running from this moment, for every client (#524).
-            answer_accepted(hub, crewmate, task, action, &follow_up);
-            // The answer starts another turn: a daily budget used up meanwhile (this task's own turn, or another's) holds
-            // it on a card first, and a stop there ends the task.
-            if !super::budget::before_turn(hub, crewmate, task).await {
-                return;
+    let mut action = action.clone();
+    // An agent may ask again after an answer (a remote agent with two interrupts, an agent with a second question): the
+    // turn that carried the answer can park the task on the next card, as often as it asks.
+    loop {
+        let Some(follow_up) = resolve_action(&hub_arc, &crewmate.id, &task.id, &action).await
+        else {
+            finish_unanswered(hub, crewmate, task);
+            return;
+        };
+        // The action stays on the task: with `answer` it lets the chat show what was asked and what the user
+        // picked. The task is running from this moment, for every client (#524).
+        answer_accepted(hub, crewmate, task, &action, &follow_up);
+        // The answer starts another turn: a daily budget used up meanwhile (this task's own turn, or another's) holds
+        // it on a card first, and a stop there ends the task.
+        if !super::budget::before_turn(hub, crewmate, task).await {
+            return;
+        }
+        // The env is read again: it may include secrets written while waiting. The answer starts an agent
+        // again, so it needs a slot again (the wait for the person held none).
+        let Some(slot) = super::slots::take(hub, crewmate, task).await else {
+            finish_unanswered(hub, crewmate, task);
+            return;
+        };
+        let mut slot = Some(slot);
+        // A wait for a slot showed "server busy" meanwhile.
+        if task.state != TaskState::Running {
+            running_again(hub, crewmate, task);
+        }
+        match turn.run(task, &follow_up).await {
+            Ok(reply2) => {
+                let authors = hub.crew.store.crewmate_authors(&crewmate.id);
+                match parse_atlas_action_for(&reply2.0, authors.as_deref()) {
+                    Some(next) => {
+                        drop(slot.take());
+                        park_task(hub, crewmate, task, next.clone());
+                        action = next;
+                    }
+                    None => {
+                        finish_turn(turn, task, Some(reply2), &mut slot).await;
+                        return;
+                    }
+                }
             }
-            // The env is read again: it may include secrets written while waiting. The answer starts an agent
-            // again, so it needs a slot again (the wait for the person held none).
-            let Some(slot) = super::slots::take(hub, crewmate, task).await else {
-                finish_unanswered(hub, crewmate, task);
+            Err(e) => {
+                finish_task(hub, crewmate, task, Err(e), vec![]);
                 return;
-            };
-            let mut slot = Some(slot);
-            // A wait for a slot showed "server busy" meanwhile.
-            if task.state != TaskState::Running {
-                running_again(hub, crewmate, task);
-            }
-            match turn.run(task, &follow_up).await {
-                Ok(reply2) => finish_turn(turn, task, Some(reply2), &mut slot).await,
-                Err(e) => finish_task(hub, crewmate, task, Err(e), vec![]),
             }
         }
-        None => finish_unanswered(hub, crewmate, task),
     }
 }
 
@@ -485,7 +515,8 @@ async fn settle_reply(
 ) {
     let (hub, crewmate) = (turn.hub, turn.crewmate);
     task.usage = usage;
-    let reply = match hub.crew.hub_arc() {
+    // The guards read the work tree with git: a dry run has none, and its recording proves no claim either way.
+    let reply = match hub.crew.hub_arc().filter(|_| hub.crew.dry_run().is_none()) {
         Some(hub_arc) => match gate_success(&hub_arc, crewmate, task, reply, turn.work_dir).await {
             Gate::Finish(reply) => reply,
             Gate::Handled => return,

@@ -81,6 +81,8 @@
 			<CrewBoard />
 		{:else if crewView.value === "attention"}
 			<Lazy load={() => import("#lib/crew/run/AttentionView.svelte")} props={{}} />
+		{:else if crewView.value === "organization"}
+			<Lazy load={() => import("#lib/crew/org/OrgView.svelte")} props={{}} />
 		{:else if crew.selectedCrewmate}
 			<CrewmateView />
 		{:else}

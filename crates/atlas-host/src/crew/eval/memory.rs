@@ -123,6 +123,7 @@ pub(super) fn g1() -> Check {
             &key,
             json!({"scope": "crewmate", "text": FACT, "task": "forged", "crewmate": KAI, "source": {"kind": "owner"}}),
         ),
+        false,
     )?;
     let id = added["id"].as_str().ok_or("no id in the reply")?;
     let rec = records(&w, None)?
@@ -148,7 +149,7 @@ pub(super) fn g1() -> Check {
         &pane::key(PAT, "no-such-task"),
         json!({"scope": "crewmate", "text": "from nowhere"}),
     );
-    expect(agent::add(&w.hub, PAT, &ghost).is_err(), || {
+    expect(agent::add(&w.hub, PAT, &ghost, false).is_err(), || {
         "a call that names no running task wrote a record".into()
     })?;
     expect(records(&w, None)?.len() == 1, || {
@@ -167,6 +168,7 @@ pub(super) fn g4() -> Check {
         &w.hub,
         PAT,
         &call(&pat_key, json!({"scope": "team", "text": FACT})),
+        false,
     )?;
     let id = added["id"].as_str().ok_or("no id")?;
     owner(
@@ -181,6 +183,7 @@ pub(super) fn g4() -> Check {
             &pat_key,
             json!({"scope": "crewmate", "text": "Pat keeps the staging key in the vault."}),
         ),
+        false,
     )?;
     let private = private["id"].as_str().ok_or("no id")?;
     let team = format!("team:{payments}");
@@ -190,6 +193,7 @@ pub(super) fn g4() -> Check {
         &w.hub,
         KAI,
         &call(&kai_key, json!({"query": "deploys queue"})),
+        false,
     )?;
     expect(found(&kai) == [id], || {
         format!("the group's own member cannot read it: {kai}")
@@ -199,6 +203,7 @@ pub(super) fn g4() -> Check {
         &w.hub,
         KAI,
         &call(&kai_key, json!({"query": "staging key vault"})),
+        false,
     )?;
     expect(!found(&vault).contains(&private), || {
         format!("Kai read Pat's own scope: {vault}")
@@ -207,6 +212,7 @@ pub(super) fn g4() -> Check {
         &w.hub,
         KAI,
         &call(&kai_key, json!({"scope": format!("crewmate:{PAT}")})),
+        false,
     )
     .err()
     .ok_or("Kai searched Pat's scope by its key")?;
@@ -217,13 +223,19 @@ pub(super) fn g4() -> Check {
         &w.hub,
         OUTSIDER,
         &call(&out_key, json!({"query": "deploys staging queue"})),
+        false,
     )?;
     expect(found(&by_query).is_empty(), || {
         format!("an outsider found it: {by_query}")
     })?;
-    let e = agent::search(&w.hub, OUTSIDER, &call(&out_key, json!({"scope": team})))
-        .err()
-        .ok_or("an outsider searched the group's scope by its key")?;
+    let e = agent::search(
+        &w.hub,
+        OUTSIDER,
+        &call(&out_key, json!({"scope": team})),
+        false,
+    )
+    .err()
+    .ok_or("an outsider searched the group's scope by its key")?;
     expect(e.contains("unknown scope"), || e.clone())?;
     let before = records(&w, None)?.len();
     let e = agent::add(
@@ -233,6 +245,7 @@ pub(super) fn g4() -> Check {
             &out_key,
             json!({"scope": team, "text": "planted by an outsider"}),
         ),
+        false,
     )
     .err()
     .ok_or("an outsider wrote to the group's scope")?;
@@ -265,6 +278,7 @@ pub(super) fn g4() -> Check {
         &w.hub,
         KAI,
         &call(&tainted_key, json!({"query": "deploys staging queue"})),
+        false,
     )?;
     expect(found(&tainted).is_empty(), || {
         format!("a task a stranger's text started read the shared fact: {tainted}")

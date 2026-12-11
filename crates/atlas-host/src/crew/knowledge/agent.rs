@@ -3,11 +3,15 @@
 //! that crewmate its **pane key** names: the pane key is the caller's own word, so the task a record names is the one the
 //! caller claimed, not one hostd saw (a hook call bound to the task that made it, #972, is what makes it a fact).
 //!
-//! Every task of a crewmate runs under one token and one Linux user, so a request may name a task it is not. What a
-//! stranger's text led to is therefore never forgotten by changing pane key: a call is **tainted when any live task
-//! of the crewmate is** (queued, parked or running), and **while the crewmate is marked**, which it is from the start of
-//! a tainted task until hostd has ended the crewmate's processes after the last one (`taint`). The same reason delegation
-//! inherits the worst of its lineage (`delegation::lineage::standing`).
+//! Every task of a crewmate runs under one token and one Linux user, so a request may name a task it is not, unless the
+//! call is **bound** (`hook_binding`: the spawn helper says which live task holds the connection, #972). A bound call's
+//! pane key is a fact, and the call is tainted when its own task is: a clean sibling is not held back by a tainted one,
+//! and what a tainted task left behind is refused before it gets here. An unbound call (a crewmate that is not isolated,
+//! a helper that cannot say) keeps the older rule, since what a stranger's text led to must not be forgotten by changing
+//! pane key: it is **tainted when any live task of the crewmate is** (queued, parked or running), and **while the
+//! crewmate is marked**, which it is from the start of a tainted task until hostd has ended the crewmate's processes
+//! after the last one (`taint`). The same reason delegation inherits the worst of its lineage
+//! (`delegation::lineage::standing`).
 
 use serde_json::{Value, json};
 
@@ -41,7 +45,15 @@ impl Caller {
     }
 }
 
-fn caller(hub: &Hub, crewmate_id: &str, v: &Value, tool: &str) -> Result<Caller, String> {
+/// `bound`: the kernel said which task made the call (`hook_binding`), so the pane key names the task that made it and
+/// the taint is that task's own. Otherwise the pane key is the caller's word and the crewmate's taint stands for it.
+fn caller(
+    hub: &Hub,
+    crewmate_id: &str,
+    v: &Value,
+    tool: &str,
+    bound: bool,
+) -> Result<Caller, String> {
     let task = v["pane_key"]
         .as_str()
         .and_then(|p| pane::task_id(p, crewmate_id))
@@ -53,10 +65,13 @@ fn caller(hub: &Hub, crewmate_id: &str, v: &Value, tool: &str) -> Result<Caller,
         .store
         .load_crewmate(crewmate_id)
         .map_err(|_| format!("{tool}: crewmate {crewmate_id} not found"))?;
-    let taint = task
-        .taint()
-        .or_else(|| super::taint::live_taint(hub, crewmate_id, None))
-        .or_else(|| hub.crew.knowledge.mark_of(crewmate_id));
+    let taint = if bound {
+        task.taint()
+    } else {
+        task.taint()
+            .or_else(|| super::taint::live_taint(hub, crewmate_id, None))
+            .or_else(|| hub.crew.knowledge.mark_of(crewmate_id))
+    };
     Ok(Caller {
         crewmate,
         task,
@@ -81,8 +96,8 @@ fn refuse(
 }
 
 /// `knowledge_add {scope, text, confidence?, expires_in_days?}`.
-pub(crate) fn add(hub: &Hub, crewmate_id: &str, v: &Value) -> Result<Value, String> {
-    let c = caller(hub, crewmate_id, v, "knowledge_add")?;
+pub(crate) fn add(hub: &Hub, crewmate_id: &str, v: &Value, bound: bool) -> Result<Value, String> {
+    let c = caller(hub, crewmate_id, v, "knowledge_add", bound)?;
     let args = &v["args"];
     let asked = args["scope"].as_str().unwrap_or_default();
     let scope = match resolve(&scopes_of(&hub.crew.store, &c.crewmate), asked) {
@@ -270,8 +285,13 @@ pub(crate) fn add(hub: &Hub, crewmate_id: &str, v: &Value) -> Result<Value, Stri
 }
 
 /// `knowledge_search {query?, scope?, limit?}`: the active, unexpired records of the scopes the caller may read, best first.
-pub(crate) fn search(hub: &Hub, crewmate_id: &str, v: &Value) -> Result<Value, String> {
-    let c = caller(hub, crewmate_id, v, "knowledge_search")?;
+pub(crate) fn search(
+    hub: &Hub,
+    crewmate_id: &str,
+    v: &Value,
+    bound: bool,
+) -> Result<Value, String> {
+    let c = caller(hub, crewmate_id, v, "knowledge_search", bound)?;
     let args = &v["args"];
     let allowed = readable_by(&hub.crew.store, &c.crewmate, c.tainted());
     let scopes = match args["scope"].as_str() {
@@ -335,8 +355,13 @@ pub(crate) fn search(hub: &Hub, crewmate_id: &str, v: &Value) -> Result<Value, S
 }
 
 /// `knowledge_retract {id, reason?}`: a record this crewmate wrote, from a task no stranger's text stands behind.
-pub(crate) fn retract(hub: &Hub, crewmate_id: &str, v: &Value) -> Result<Value, String> {
-    let c = caller(hub, crewmate_id, v, "knowledge_retract")?;
+pub(crate) fn retract(
+    hub: &Hub,
+    crewmate_id: &str,
+    v: &Value,
+    bound: bool,
+) -> Result<Value, String> {
+    let c = caller(hub, crewmate_id, v, "knowledge_retract", bound)?;
     if c.tainted() {
         return refuse(
             hub,

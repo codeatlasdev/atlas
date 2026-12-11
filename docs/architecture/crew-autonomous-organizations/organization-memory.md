@@ -168,4 +168,4 @@ Each of these is a test in a real hostd with fake engines (`crew/tests/knowledge
 3. Desktop panel (crew settings, next to Memory) and the phone screen (crew server options and the profile), i18n en and pt-BR.
 4. Docs, pt-BR, CHANGELOG; the checks listed in the task, including the Windows type-check.
 
-Follow-up: [#1002](https://github.com/codeatlasdev/atlas/issues/1002) narrows the kill to the ended task's sessions once hook calls are bound to their task (#972); until then the clearing ends every process of the crewmate's Linux user, an open engine login terminal included.
+Follow-up: [#1002](https://github.com/codeatlasdev/atlas/issues/1002) (done): where the spawn helper binds hook calls to their task (#972), the taint follows the task, so no mark is set and nothing ends every process of the crewmate's Linux user; a crewmate whose calls are not bound keeps the mark and the reap described above.

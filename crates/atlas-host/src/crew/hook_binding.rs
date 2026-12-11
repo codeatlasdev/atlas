@@ -18,8 +18,9 @@ use crate::server::Hub;
 /// What to do with a request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Verdict {
-    /// Serve it: bound to its task, or not bindable here.
-    Serve,
+    /// Serve it. `bound`: the kernel said which task made the call, so the pane key it carries is a fact, not a claim
+    /// (`false`: not bindable here, a crewmate that is not isolated or a helper that cannot say).
+    Serve { bound: bool },
     /// `403`, with the reason code for the audit.
     #[cfg_attr(not(unix), allow(dead_code))]
     Refuse(String),
@@ -126,7 +127,7 @@ impl Binder {
         let store = &hub.crew.store;
         let Some((setup, iso)) = store.isolation().zip(store.isolated(crewmate_id)) else {
             // No helper: crewmates share the crew user, and there is nothing to bind to.
-            return Verdict::Serve;
+            return Verdict::Serve { bound: false };
         };
         let client = Client::at(&setup.socket);
         // At most `MAX_IN_FLIGHT` lookups of one crewmate at once: a crewmate's processes can post as fast as they like,
@@ -138,7 +139,7 @@ impl Binder {
         };
         // After the place, so a helper that hangs holds at most this crewmate's few places for its 10 s, not every request.
         if !self.capable(hub, &client).await {
-            return Verdict::Serve;
+            return Verdict::Serve { bound: false };
         }
         let mut tries = 0;
         let found = loop {
@@ -170,7 +171,7 @@ impl Binder {
             }
         };
         match crate::agents::hook_auth::bind(&iso.user, claim, found.holders, &found.tasks) {
-            Ok(()) => Verdict::Serve,
+            Ok(()) => Verdict::Serve { bound: true },
             Err(r) => Verdict::Refuse(r.code().to_string()),
         }
     }
@@ -184,7 +185,7 @@ impl Binder {
         _peer: SocketAddr,
         _local: SocketAddr,
     ) -> Verdict {
-        Verdict::Serve
+        Verdict::Serve { bound: false }
     }
 
     /// [`Binder::slot`], waiting up to [`MAX_WAIT`] for one when the crewmate has [`MAX_IN_FLIGHT`] running, unless

@@ -149,7 +149,7 @@ async function ask(tool, input) {{
     const resp = await fetch(`http://127.0.0.1:${{port}}/hook/opencode/decision`, {{
       method: "POST",
       headers: {{ "Content-Type": "application/json", "x-atlas-hook-token": token }},
-      body: JSON.stringify({{ pane_key: pane, payload: {{ tool_name: tool, tool_input: input }} }}),
+      body: JSON.stringify({{ pane_key: pane, turn: process.env.ATLAS_TURN_SECRET || "", payload: {{ tool_name: tool, tool_input: input }} }}),
       signal: AbortSignal.timeout(WAIT_MS),
     }});
     if (!resp.ok) return {{ allow: false, reason: `the approval request failed: hostd answered ${{resp.status}}` }};

@@ -311,9 +311,12 @@ impl CrewHub {
             if super::devenv::has_leftovers(&hub_arc) {
                 tokio::spawn(async move {
                     super::devenv::sweep(&hub_arc).await;
+                    // The holds of suspended tasks first: a recovered task of a crewmate with one tree must not start before them.
+                    runner::suspend::reopen_all(&hub_arc);
                     runner::recover(&hub_arc);
                 });
             } else {
+                runner::suspend::reopen_all(&hub_arc);
                 runner::recover(&hub_arc);
             }
         }

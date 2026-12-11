@@ -1207,6 +1207,7 @@ async fn permission_mode_fixtures_are_real_payloads() {
     );
     pending["action_hash"] = json!("0123456789abcdef0123456789abcdef");
     pending["expires_at"] = json!(1_700_001_800);
+    pending["created_at"] = json!(1_700_000_000);
 
     // The audit entries a decision and a switch leave.
     let mut decision = rig.audit("approval_decision").await[0].clone();

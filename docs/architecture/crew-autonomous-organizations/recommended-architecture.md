@@ -276,7 +276,7 @@ Each recommendation names: what already exists, what is missing, why it is neede
 | R8 | Secrets broker and leases instead of environment variables | A1, O1 | The GitHub App credential helper is the model. |
 | R9 | AG-UI inbound engine kind: any AG-UI agent becomes a crewmate | N2 | Interrupt outcomes map to parked actions one to one (research/study-ag-ui.md §6). |
 | R10 | AG-UI outbound SSE projection of crewmate runs | N2 | Hash-pinned 1.0 schema, own serde types, no SDK dependency. |
-| R11 | Dry-run engine, simulation, eval suite with recorded scenarios | D2, W1 | Promote the test-only fake engine (`engine/mod.rs:241-264`). |
+| R11 | Dry-run engine, simulation, eval suite with recorded scenarios | D2, W1 | Design note [dry-run-evals.md](dry-run-evals.md). The test-only fake engine (`engine/mod.rs:333`) becomes a per-hub engine (`Exec::dry_run`, no process, no network) of a **scratch hostd** built on a read-only snapshot of the live configuration; replay of versioned transcripts (raw engine streams through the real parsers, or neutral events); every replayed call decided by the production `classify_pane` and reported per step; a policy, trigger or budget change is a diff of two runs; scenarios A to H are scored per RFC bullet (`pass`, `fail`, `pending(R<n>)`) against a ratcheted baseline in a scheduled workflow. Recording is opt-in (`recording.json`); nothing new in `crew.json` or `crewmate.json`. |
 | R12 | Live streaming replies and revisioned sync for clients | N2 | stream-json engines; `sync(since)` for cheap phone catch-up. |
 | R13 | CPU and IO limits, per-run wall time | A4 | cgroup `cpu.max`, `io.max`. |
 | R14 | Tamper-evident audit (hash chain) and signed export | O1 | |

@@ -118,6 +118,7 @@ mod tests {
                 source: crate::crew::spawn::cgroup::CapSource::Server,
             },
             Request::MemoryCap,
+            Request::SetHeavyMemory { bytes: 5 << 30 },
             Request::Git(crate::crew::spawn::protocol::GitReq {
                 user: "atlas-cm-3f2a9c1e5b7d".into(),
                 args: vec!["fetch".into(), "--quiet".into()],

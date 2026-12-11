@@ -1489,6 +1489,10 @@ pub enum HostCmd {
         /// is, `0` goes back to the computed default.
         #[serde(default)]
         agent_memory_max: Option<u64>,
+        /// Bytes every heavy job (the `gate` tool's runs) may use together before the kernel kills the gate (at least
+        /// 64 MiB); absent leaves it as it is, `0` goes back to the computed default.
+        #[serde(default)]
+        heavy_memory_max: Option<u64>,
         /// The mode new crewmates start in (`ask`, `edits`, `bypass`); absent leaves it as it is.
         #[serde(default)]
         default_approval: Option<String>,

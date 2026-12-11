@@ -40,7 +40,9 @@
 		"crew.org.self",
 		"crew.org.cycle",
 		"crew.org.too_deep",
-		"crew.org.policy_bound"
+		"crew.org.policy_bound",
+		"crew.audit.forbidden",
+		"crew.audit.key_unavailable"
 	],
 	"errors": [
 		{
@@ -396,6 +398,16 @@
 			},
 			"code": "crew.org.policy_bound",
 			"message": "team t-9f has policy rules or a budget: change this on the desktop"
+		},
+		{
+			"args": {},
+			"code": "crew.audit.forbidden",
+			"message": "only the owner can read the audit chain"
+		},
+		{
+			"args": {},
+			"code": "crew.audit.key_unavailable",
+			"message": "the audit key cannot be read or written: Permission denied (os error 13)"
 		}
 	]
 }

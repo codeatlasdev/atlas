@@ -185,3 +185,22 @@ fn cap(s: String) -> String {
     }
     format!("{}… [truncated, {} bytes in all]", &s[..end], s.len())
 }
+
+/// Whether any string of `v` (a value or a key) holds one of `secrets` or the hook token, as it is now. `prev_hash`
+/// is a hash, not text: a 4-digit secret must never be found inside it.
+pub(super) fn holds_secret(v: &Value, secrets: &[(String, String)], hook_token: &str) -> bool {
+    let hit = |s: &str| {
+        secrets
+            .iter()
+            .any(|(_, val)| val.len() >= MIN_SECRET_LEN && s.contains(val.as_str()))
+            || (hook_token.len() >= MIN_SECRET_LEN && s.contains(hook_token))
+    };
+    match v {
+        Value::String(s) => hit(s),
+        Value::Array(a) => a.iter().any(|x| holds_secret(x, secrets, hook_token)),
+        Value::Object(m) => m
+            .iter()
+            .any(|(k, x)| hit(k) || (k != "prev_hash" && holds_secret(x, secrets, hook_token))),
+        _ => false,
+    }
+}

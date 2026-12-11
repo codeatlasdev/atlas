@@ -28,11 +28,19 @@
 //! The recorders live where the facts are: [`observe`] watches the agent hub for tool calls and
 //! approvals, the runner records task lifecycle, the handlers record changes.
 
+mod accept;
+mod chain;
+#[cfg(test)]
+mod chain_tests;
 mod changes;
+mod export;
+mod key;
 mod observe;
 mod redact;
 #[cfg(test)]
 mod tests;
+pub mod tool;
+mod verify;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -41,8 +49,12 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use serde_json::{Map, Value};
 
+pub(crate) use accept::Refused;
 pub(crate) use changes::{digest, output_digest};
+#[cfg(all(test, unix))]
+pub(crate) use export::head_payload;
 pub(crate) use observe::observe;
+pub(crate) use verify::LogInfo;
 
 use super::store::{CrewStore, jsonl, now_s};
 
@@ -77,8 +89,12 @@ pub(crate) struct Query {
 /// What one log keeps under its lock.
 #[derive(Default)]
 struct LogState {
-    /// The last sequence number written (unknown until first needed).
-    seq: Option<u64>,
+    /// Where the chain stands, as this process last wrote it (unknown until the log is first written).
+    cursor: Option<chain::Cursor>,
+    /// Writes that failed since the last one that worked: `(count, first ts, last ts)`.
+    failures: Option<(u64, u64, u64)>,
+    /// Appends made without the cross-process lock since the last line that says so.
+    lock_misses: u64,
     /// The thread compressing the file this log last set aside: at most one per log.
     archive: Option<std::thread::JoinHandle<()>>,
 }
@@ -95,8 +111,8 @@ pub(crate) struct Audit {
     logs: Mutex<HashMap<PathBuf, Arc<Mutex<LogState>>>>,
     /// The digest of each crewmate's `memory.md` as hostd last saw it (`changes`).
     memory_seen: Mutex<HashMap<String, String>>,
-    /// Test seam: runs in every record at the point the write happens (after the log's lock is released, before the
-    /// file is touched), standing in for a slow disk: a test blocks in it to see which writers are inside at once.
+    /// Test seam: runs in every record at the point the flush happens (after the log's lock is released), standing
+    /// in for a slow disk: a test blocks in it to see which writers are inside at once.
     #[cfg(test)]
     write_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Test seam: how long the archive thread takes before it starts (a slow disk or a busy machine), in ms.
@@ -198,11 +214,16 @@ impl Audit {
             .clone()
     }
 
-    fn path(&self, crewmate: Option<&str>) -> PathBuf {
+    pub(crate) fn path(&self, crewmate: Option<&str>) -> PathBuf {
         match crewmate {
             Some(id) => self.store.crewmate_dir(id).join(FILE),
             None => self.base.join(CREW_FILE),
         }
+    }
+
+    /// The phone commands' log, `<hostd dir>/mobile/audit.log`.
+    pub(crate) fn mobile_path(&self) -> PathBuf {
+        self.base.join("mobile").join("audit.log")
     }
 
     /// Append one entry. `fields` is a JSON object merged into the entry; anything else is ignored.
@@ -246,33 +267,166 @@ impl Audit {
             None => redact::agent_env_secrets(&self.base),
         };
         redact::scrub(&mut entry, &secrets, &redact::hook_token(&self.base));
+        // What decides who may do what is on disk before the decision takes effect.
+        let durable = kind.starts_with("approval_")
+            || kind.starts_with("audit_key_")
+            || kind.starts_with("audit_history_")
+            || entry["field"] == "policy";
+        self.append(&path, entry, durable, crewmate.is_none())
+    }
 
-        let log = self.log(&path);
-        let line = {
+    /// What a paired phone commanded (`mobile/audit.log`): the same chain and bounds as the crew logs. The caller
+    /// has already cut what a person typed down to its size.
+    pub(crate) fn record_phone(&self, node_id: &str, cmd: &str, args: Value) {
+        let entry =
+            serde_json::json!({"ts": now_s(), "node_id": node_id, "cmd": cmd, "args": args});
+        if let Err(e) = self.append(&self.mobile_path(), entry, false, true) {
+            // i18n-ignore: log
+            eprintln!("atlas crew: audit: cannot record a phone command: {e}");
+        }
+    }
+
+    /// Number, chain, rotate and write `entry` (a JSON object), then flush it when `durable`.
+    ///
+    /// Under the log's lock (and the file lock beside it): the log's end is checked against what this process wrote
+    /// last, the line gets its `seq` and the `prev_hash` of the line before it, the log rotates if it is full and the
+    /// line is written. So the order on disk is the order of the chain. The flush, which can take a disk's time, is
+    /// after the locks, on the file that was written. The cursor moves only once the write succeeded: a failed write
+    /// leaves no hole in `seq` and no hash nobody wrote.
+    fn append(
+        &self,
+        path: &Path,
+        entry: Value,
+        durable: bool,
+        make_dir: bool,
+    ) -> std::io::Result<()> {
+        let log = self.log(path);
+        let file = {
             let mut state = log.lock();
-            let seq = match state.seq {
-                Some(n) => n + 1,
-                None => last_seq(&path, self.keep) + 1,
-            };
-            state.seq = Some(seq);
-            entry["seq"] = seq.into();
-            let line = entry.to_string();
-            // A crewmate's folder is never made here (checked above): a line for one deleted since fails to open
-            // instead of bringing the folder back with only an audit in it.
-            if crewmate.is_none()
-                && let Some(d) = path.parent()
-            {
+            // A crewmate's folder is never made here (`try_record` checked it): a line for one deleted since fails to
+            // open instead of bringing the folder back with only an audit in it.
+            if make_dir && let Some(d) = path.parent() {
                 std::fs::create_dir_all(d)?;
             }
-            if std::fs::metadata(&path).is_ok_and(|m| m.len() + line.len() as u64 > self.max_bytes)
-            {
-                self.rotate(&path, &mut state);
+            let (_file_lock, locked) = lock_log(path);
+            if !locked {
+                // Another process holds the log (or the lock file cannot be had): write anyway, say so loudly, and
+                // leave a line in the log itself (`audit_lock_skipped`), so a false alarm in verify has its reason.
+                state.lock_misses += 1;
+                // i18n-ignore: log
+                eprintln!(
+                    "atlas crew: audit: wrote {} without its file lock ({} times)",
+                    path.display(),
+                    state.lock_misses
+                );
             }
-            line
+            let len = std::fs::metadata(path).map_or(0, |m| m.len());
+            let mut markers: Vec<(&str, Value)> = vec![];
+            let (mut seq, mut hash) = match &state.cursor {
+                Some(c) if c.len == len => (c.seq, c.hash.clone()),
+                prior => {
+                    let tail = chain::read_tail(path, self.keep);
+                    match prior {
+                        // The log ends earlier than this process left it: its tail was cut while hostd ran.
+                        Some(p) if tail.seq < p.seq => {
+                            markers.push(chain::shorter_marker(p, tail.seq));
+                            (p.seq, p.hash.clone())
+                        }
+                        // It is as long as before or longer, but the line this process wrote last is not the line
+                        // that is there now: the tail was rewritten (cut and padded back, or replaced). The chain
+                        // goes on from what this process wrote, so the rewrite shows as a break.
+                        Some(p)
+                            if chain::hash_at(path, self.keep, p.seq).as_deref()
+                                != Some(p.hash.as_str()) =>
+                        {
+                            markers.push(chain::rewritten_marker(p, tail.seq));
+                            (p.seq, p.hash.clone())
+                        }
+                        // Lines nobody chained (an older hostd's, or by hand): seal them.
+                        _ if !tail.chained => {
+                            markers.push(chain::marker(&tail));
+                            (tail.seq, tail.hash)
+                        }
+                        // A last line whose number no writer could have reached since this process wrote (a line planted
+                        // at the top of the range turns the audit off for good if it is adopted): not adopted, the chain
+                        // goes on from what this process wrote.
+                        Some(p) if tail.seq > p.seq.saturating_add(MAX_FOREIGN_LINES) => {
+                            markers.push(chain::rewritten_marker(p, tail.seq));
+                            (p.seq, p.hash.clone())
+                        }
+                        // The same with nothing of this process's to go on from: start again, the way back in the
+                        // numbers is a break the verifier shows.
+                        None if tail.seq > MAX_PLAUSIBLE_SEQ => {
+                            markers.push(chain::implausible_marker(&tail));
+                            (0, tail.hash)
+                        }
+                        // Empty, ours, or another chained writer's (the successor of a live upgrade): go on after it.
+                        _ => (tail.seq, tail.hash),
+                    }
+                }
+            };
+            if state.lock_misses > 0 {
+                markers.push((
+                    "audit_lock_skipped",
+                    serde_json::json!({"count": state.lock_misses}),
+                ));
+            }
+            if let Some((count, first_ts, last_ts)) = state.failures {
+                markers.push((
+                    "audit_write_failed",
+                    serde_json::json!({"count": count, "first_ts": first_ts, "last_ts": last_ts}),
+                ));
+            }
+            // A tail planted at the top of the range cannot be numbered after: that is an error, never a wrap.
+            if seq.checked_add(markers.len() as u64 + 1).is_none() {
+                return Err(std::io::Error::other("the audit sequence number overflows"));
+            }
+            let crewmate_id = entry.get("crewmate_id").cloned();
+            let mut lines: Vec<String> = vec![];
+            let mut number = |mut e: Value| {
+                seq += 1;
+                e["seq"] = seq.into();
+                e["prev_hash"] = hash.clone().into();
+                let line = e.to_string();
+                hash = atlas_core::audit_chain::hash_line(&line);
+                lines.push(line);
+            };
+            for (kind, fields) in markers {
+                let mut m = serde_json::json!({"ts": now_s(), "kind": kind});
+                if let Some(id) = &crewmate_id {
+                    m["crewmate_id"] = id.clone();
+                }
+                if let (Some(obj), Value::Object(f)) = (m.as_object_mut(), fields) {
+                    obj.extend(f);
+                }
+                number(m);
+            }
+            number(entry);
+            let added: u64 = lines.iter().map(|l| l.len() as u64 + 1).sum();
+            if std::fs::metadata(path).is_ok_and(|m| m.len() + added > self.max_bytes) {
+                self.rotate(path, &mut state);
+            }
+            let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+            let (file, new_len) = match jsonl::append_lines_unsynced(path, &refs) {
+                Ok(w) => w,
+                Err(e) => {
+                    // The log is not kept: count it, and say so in the log on the next write that works.
+                    let t = now_s();
+                    let f = state.failures.get_or_insert((0, t, t));
+                    f.0 += 1;
+                    f.2 = t;
+                    return Err(e);
+                }
+            };
+            state.failures = None;
+            state.lock_misses = 0;
+            state.cursor = Some(chain::Cursor {
+                seq,
+                hash,
+                len: new_len,
+            });
+            file
         };
-        // What decides who may do what is on disk before the decision takes effect: written and flushed with no
-        // lock held.
-        let durable = kind.starts_with("approval_") || entry["field"] == "policy";
         #[cfg(test)]
         {
             let hook = self.write_hook.lock().clone();
@@ -280,7 +434,32 @@ impl Audit {
                 hook();
             }
         }
-        jsonl::append_line(&path, &line, durable).map(|_| ())
+        if durable {
+            file.sync_data()?;
+        }
+        Ok(())
+    }
+
+    /// Where the log at `path` stands: its last line's `seq` and hash, `None` when it has no numbered line. Read from
+    /// disk under the log's lock, so it is what a reader of the files would find.
+    pub(crate) fn head(&self, path: &Path) -> Option<atlas_core::audit_chain::Head> {
+        let log = self.log(path);
+        let state = log.lock();
+        let _file = lock_log(path);
+        // What this process wrote last, when the file is as long as it left it: no read at all.
+        if let Some(c) = &state.cursor
+            && std::fs::metadata(path).is_ok_and(|m| m.len() == c.len)
+        {
+            return Some(atlas_core::audit_chain::Head {
+                seq: c.seq,
+                hash: c.hash.clone(),
+            });
+        }
+        let t = chain::read_tail(path, self.keep);
+        (!t.empty).then_some(atlas_core::audit_chain::Head {
+            seq: t.seq,
+            hash: t.hash,
+        })
     }
 
     /// `audit.jsonl` → `.1` → `.2` …; the oldest of the `keep` files is handed to a thread that archives it. A step
@@ -494,18 +673,34 @@ fn files_newest_first(path: &Path, keep: usize) -> Vec<PathBuf> {
     v
 }
 
-/// The highest `seq` on disk (0 when there is none): numbering continues after a restart.
-fn last_seq(path: &Path, keep: usize) -> u64 {
-    for p in files_newest_first(path, keep) {
-        let Ok(f) = std::fs::File::open(&p) else {
-            continue;
-        };
-        let last = jsonl::lines(std::io::BufReader::new(f))
-            .filter_map(|l| serde_json::from_str::<Value>(&l.text).ok()?["seq"].as_u64())
-            .last();
-        if let Some(n) = last {
-            return n;
+/// The most lines another writer can have appended to a log since this process wrote its last (the successor of a live
+/// upgrade, for a moment): a tail further on than this is not a writer's.
+const MAX_FOREIGN_LINES: u64 = 4096;
+/// A line number no log reaches (and no client reads back: JavaScript's last safe integer).
+const MAX_PLAUSIBLE_SEQ: u64 = (1 << 53) - 1;
+
+/// The live file's lock, held while a log is numbered, rotated and written: `<log>.lock` beside it (`audit.lock`; a
+/// name no archive or rotated file can have). It orders two hostd processes that hold the same log for a moment, the
+/// old daemon and its successor in a live upgrade: the second waits (at most a second) instead of numbering the same
+/// line. A lock that cannot be had is not an error: the length check of `append` then finds the foreign line.
+fn lock_log(path: &Path) -> (Option<std::fs::File>, bool) {
+    let Ok(f) = atlas_core::sys::owner_only(
+        std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true),
+    )
+    .open(path.with_extension("lock")) else {
+        return (None, false);
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    loop {
+        match atlas_core::sys::try_lock(&f) {
+            Ok(true) => return (Some(f), true),
+            Ok(false) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            _ => return (Some(f), false),
         }
     }
-    0
 }

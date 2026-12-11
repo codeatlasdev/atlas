@@ -25,5 +25,11 @@
 	"mobile_crew_settings_memory_sum": "{sum} de {total}",
 	"mobile_crew_settings_memory_sum_only": "{sum}",
 	"mobile_crew_settings_memory_title": "Limites de memória dos agentes",
-	"mobile_crew_settings_permissions_title": "Permissões"
+	"mobile_crew_settings_permissions_title": "Permissões",
+	"mobile_crew_settings_toolchain_detail": "Uma toolchain para todos os crewmates, instalada uma vez a partir de um computador com atlas crew toolchain sync.",
+	"mobile_crew_settings_toolchain_lacks_channel": "O Rust {channel} não está instalado",
+	"mobile_crew_settings_toolchain_lacks_parts": "O Rust {channel} não tem {parts}",
+	"mobile_crew_settings_toolchain_met": "O Rust {channel} está pronto para os crewmates",
+	"mobile_crew_settings_toolchain_none": "Nada instalado ainda",
+	"mobile_crew_settings_toolchain_title": "Toolchain do Rust"
 }

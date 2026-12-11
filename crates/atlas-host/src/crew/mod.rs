@@ -14,6 +14,7 @@
 //! | `triggers`  | webhook, GitHub, file, service, crewmate-chain and schedule triggers        |
 //! | `capture`   | the `capture` tool: Playwright screenshots of a URL, widths x themes x engines |
 //! | `delegation`| delegation through hostd: `delegate`, `task_status`, `my_tasks`, the carve, the stricter policy (W2) |
+//! | `knowledge` | organization memory: scoped records with provenance, the write policy, the prompt block, the owner's review (R3) |
 //! | `locate`    | the `locate` tool: which route, component and selector draw a region of a screenshot |
 //! | `uigate`    | the `ui_gate` tool: plan per change, rerun only failures, regression replay |
 //! | `schedule`  | cron parsing and time zones: the one reading of a schedule                  |
@@ -30,6 +31,7 @@
 //! | `telegram`, `push` | delivery channels                                                    |
 //! | `mcp`       | the MCP server an engine's agent talks to (`atlas mcp --crewmate <id>`)     |
 //! | `relay`     | the Mac's relay to crew servers, for Atlas Mobile (runs on the Mac)         |
+//! | `toolchain` | the Rust toolchain a repository pins and the shared home that must hold it  |
 //! | `voice`     | dictation: whisper.cpp or a hosted endpoint, hints, replacements, audio rules |
 
 pub(crate) mod actor;
@@ -52,8 +54,10 @@ pub(crate) mod github;
 pub(crate) mod gitrun;
 pub(crate) mod handlers;
 pub(crate) mod journal;
+pub(crate) mod knowledge;
 pub(crate) mod leftovers;
 pub(crate) use handlers::groups;
+pub(crate) use handlers::org;
 mod hub;
 pub mod locate;
 pub mod mcp;
@@ -78,6 +82,7 @@ pub(crate) mod telegram;
 pub(crate) mod test_scope;
 #[cfg(test)]
 mod tests;
+pub mod toolchain;
 pub(crate) mod triggers;
 pub mod uigate;
 pub mod voice;
@@ -86,7 +91,7 @@ pub(crate) mod voice_card;
 
 use serde_json::{Value, json};
 
-use crate::protocol::HostCmd;
+use crate::protocol::{Failure, HostCmd};
 use crate::server::Hub;
 
 pub(crate) use handlers::status::ARCHIVED as CREWMATE_ARCHIVED;
@@ -362,6 +367,22 @@ pub(crate) async fn handle_coded(
         HostCmd::CrewmateTriggersSet { id, triggers } => s::set_triggers(hub, id, triggers),
         HostCmd::CrewmateMemorySet { id, text } => s::set_memory(hub, id, text, origin),
         _ => Err("not a crew command".into()),
+    }
+}
+
+/// `crew_toolchain_status` and `crew_toolchain_record` (`handlers::toolchain`), for the connection that sent them.
+pub(crate) fn toolchain_command(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Failure> {
+    if !hub.crew_host {
+        return Err("this computer is not a crew server (atlas crew install)".into());
+    }
+    match cmd {
+        HostCmd::CrewToolchainStatus {} => handlers::toolchain::status(hub),
+        HostCmd::CrewToolchainRecord {
+            channel,
+            components,
+            targets,
+        } => handlers::toolchain::record(hub, origin, &channel, &components, &targets),
+        _ => Err("not a toolchain command".into()),
     }
 }
 

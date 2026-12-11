@@ -26,6 +26,12 @@
     "mobile_crew_settings_memory_sum": "4be8b97961ff",
     "mobile_crew_settings_memory_sum_only": "550335f41970",
     "mobile_crew_settings_memory_title": "8a6ffcdb4639",
-    "mobile_crew_settings_permissions_title": "7eccb908f0f8"
+    "mobile_crew_settings_permissions_title": "7eccb908f0f8",
+    "mobile_crew_settings_toolchain_detail": "691756509405",
+    "mobile_crew_settings_toolchain_lacks_channel": "db4e4c94b480",
+    "mobile_crew_settings_toolchain_lacks_parts": "b506ce38da48",
+    "mobile_crew_settings_toolchain_met": "8a226913c457",
+    "mobile_crew_settings_toolchain_none": "94521d8ff3bc",
+    "mobile_crew_settings_toolchain_title": "4ccd80f787c3"
   }
 }

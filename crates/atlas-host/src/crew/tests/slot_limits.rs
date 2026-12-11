@@ -10,8 +10,8 @@ use atlas_core::progress::Coded;
 use serde_json::{Value, json};
 
 use super::fixture::{
-    Hooks, create_crewmate, daemon, daemon_with, fake_agent, lock_agent_bin, use_agent_bin,
-    wait_task_state,
+    Hooks, create_crewmate, daemon, daemon_with, fake_agent, lock_agent_bin, stop_daemon,
+    use_agent_bin, wait_task_state,
 };
 use crate::HostClient;
 use crate::crew::spawn::testing::{Rig, rig_with};
@@ -80,6 +80,33 @@ pub(super) fn peak_of(dir: &Path, members: &[&str]) -> usize {
         })
         .max()
         .unwrap_or(0)
+}
+
+/// Waits until `n` agents of `members` are alive at once (`<dir>/live`). A task is `running` a moment before its agent
+/// starts: released earlier, one agent can be gone before the next starts and `peak_of` reads less than ran (#887).
+pub(super) async fn until_live(dir: &Path, members: &[&str], n: usize) {
+    let start = Instant::now();
+    loop {
+        let live = std::fs::read_dir(dir.join("live")).map_or(0, |d| {
+            d.filter_map(Result::ok)
+                .filter(|e| {
+                    let pane = e.file_name();
+                    let pane = pane.to_string_lossy();
+                    members
+                        .iter()
+                        .any(|m| pane.starts_with(&format!("crew:{m}:")))
+                })
+                .count()
+        });
+        if live >= n {
+            return;
+        }
+        assert!(
+            start.elapsed() < atlas_core::scaling::HANG,
+            "{n} agents never ran at once ({live} alive)"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 pub(super) async fn send(client: &HostClient, crewmate: &str) -> String {
@@ -177,7 +204,6 @@ pub(super) async fn set_servers_agents(client: &HostClient, n: usize) {
 // Acceptance: a group limited to 2 agents never runs a third while the other group still gets its slots, and
 // the task its group holds back says "group busy" even though the server has room.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "flaky: the peak can be read before the third agent starts; see #887 (fix: wait for its start marker)"]
 async fn a_group_limited_to_two_agents_never_runs_a_third_while_the_others_keep_their_slots() {
     let _g = Guard::new().await;
     let tmp = tempfile::tempdir().unwrap();
@@ -212,13 +238,14 @@ async fn a_group_limited_to_two_agents_never_runs_a_third_while_the_others_keep_
         .await
         .unwrap();
     running(&client, &a[2], &ta[2]).await;
+    let members: Vec<&str> = a.iter().map(String::as_str).collect();
+    until_live(tmp.path(), &members, 3).await;
 
     std::fs::write(tmp.path().join("release"), "").unwrap();
     for (id, t) in a.iter().zip(&ta) {
         wait_task_state(&client, id, t, "done", atlas_core::scaling::HANG).await;
     }
     wait_task_state(&client, &d, &td, "done", atlas_core::scaling::HANG).await;
-    let members: Vec<&str> = a.iter().map(String::as_str).collect();
     assert_eq!(
         peak_of(tmp.path(), &members),
         3,
@@ -248,27 +275,12 @@ async fn a_group_slot_freed_by_a_finished_task_goes_to_the_waiting_one_and_the_p
         .unwrap();
     let ts = send_in_order(&client, &a, 2).await;
     waits_for(&client, &a[2], &ts[2], "group busy").await;
-    // Both agents have to have started (a task is `running` a moment before its agent writes its start marker): released
-    // earlier, the first one can be gone before the second starts, and the peak read from the markers is 1 (#887).
-    let seen = tmp.path().join("seen");
-    let start = Instant::now();
-    while std::fs::read_to_string(&seen)
-        .unwrap_or_default()
-        .lines()
-        .count()
-        < 2
-    {
-        assert!(
-            start.elapsed() < atlas_core::scaling::HANG,
-            "the two agents never both started"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let members: Vec<&str> = a.iter().map(String::as_str).collect();
+    until_live(tmp.path(), &members, 2).await;
     std::fs::write(tmp.path().join("release"), "").unwrap();
     for (id, t) in a.iter().zip(&ts) {
         wait_task_state(&client, id, t, "done", atlas_core::scaling::HANG).await;
     }
-    let members: Vec<&str> = a.iter().map(String::as_str).collect();
     assert_eq!(peak_of(tmp.path(), &members), 2, "never a third at once");
     client.call("shutdown", json!({})).await.ok();
 }
@@ -636,9 +648,7 @@ async fn limits_are_files_of_their_own_that_a_rolled_back_hostd_and_a_restart_le
     let v: Value = serde_json::from_slice(&std::fs::read(&limits_file).unwrap()).unwrap();
     assert_eq!(v["memory_max"], 2 * GIB);
     assert_eq!(v["from_the_future"], json!({"x": 1}));
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(client, &dir).await;
 
     // The older hostd: it knows crewmate.json and crew.json, and nothing of the rest.
     let old = CrewStore::new(&dir);

@@ -32,6 +32,8 @@ import 'package:atlas_mobile/features/crew/permissions/crewmate_mode_control.dar
 import 'package:atlas_mobile/features/crew/permissions/mode_badge.dart';
 import 'package:atlas_mobile/features/crew/profile/automations_section.dart';
 import 'package:atlas_mobile/features/crew/profile/github_card.dart';
+import 'package:atlas_mobile/features/crew/org/org_calls.dart';
+import 'package:atlas_mobile/features/crew/org/org_edit_sheet.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_dialogs.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_header.dart';
 import 'package:atlas_mobile/features/crew/profile/profile_rows.dart';
@@ -409,6 +411,22 @@ class _CrewmateProfileScreenState extends ConsumerState<CrewmateProfileScreen> {
                         ),
                       ],
                     ),
+
+                    // Team, manager and charter (#698): only on a crew server that has them.
+                    if (ref.watch(orgSupportedProvider(widget.device)))
+                      ProfileGroup(
+                        children: [
+                          ProfileRow(
+                            icon: Icons.account_tree_outlined,
+                            label: context.l10n.mobile_crew_org_edit_row,
+                            onTap: () => showOrgEditSheet(
+                              context,
+                              device: widget.device,
+                              crewmateId: widget.crewmateId,
+                            ),
+                          ),
+                        ],
+                      ),
 
                     ProfileGroup(
                       title: 'How it works',

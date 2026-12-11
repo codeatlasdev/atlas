@@ -8,6 +8,7 @@
     "check": "bun scripts/check.ts",
     "sweep": "bun scripts/sh.ts scripts/sweep.sh",
     "pr:merge": "bun scripts/pr-merge.ts",
+    "land": "bun scripts/land.ts",
     "lint:workflows": "bun scripts/sh.ts scripts/lint-workflows.sh",
     "fmt": "cargo fmt --all && cd apps/desktop && bun run format",
     "dup": "bunx jscpd",

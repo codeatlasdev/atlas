@@ -70,7 +70,10 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, Failure> {
             Ok(json!({"names": store.group_secret_names(&id)}))
         }
         HostCmd::GroupSecretSet { id, key, value } => {
+            // The records of its members are scrubbed with the value that is about to change, and with the new one after.
+            super::super::knowledge::group_secrets_changing(hub, &id);
             store.set_group_secret(&id, &key, &value).map_err(failure)?;
+            super::super::knowledge::group_secrets_changing(hub, &id);
             // The name only, never the value.
             hub.crew
                 .audit
@@ -79,6 +82,7 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, Failure> {
             Ok(json!({}))
         }
         HostCmd::GroupSecretDelete { id, key } => {
+            super::super::knowledge::group_secrets_changing(hub, &id);
             if store.delete_group_secret(&id, &key).map_err(failure)? {
                 hub.crew
                     .audit

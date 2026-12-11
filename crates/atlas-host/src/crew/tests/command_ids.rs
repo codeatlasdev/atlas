@@ -9,19 +9,14 @@ use serde_json::{Value, json};
 
 use super::answers::{Engine, choosing_omp};
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, lock_agent_bin, use_agent_bin, wait_task_state,
+    Hooks, create_crewmate, daemon, fake_agent, lock_agent_bin, stop_daemon, use_agent_bin,
+    wait_task_state,
 };
 use super::permissions::rig;
 use crate::HostClient;
 
 const PROMPT: &str = "PROMPT-TEXT-9c1d7e";
 const ANSWER: &str = "ANSWER-TEXT-4b8f02";
-
-async fn stop(client: HostClient) {
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
-}
 
 async fn tasks(client: &HostClient, id: &str) -> Vec<Value> {
     let v = client
@@ -67,7 +62,7 @@ async fn two_tasks_with_one_command_id_make_one_task_also_after_a_restart() {
     wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
     assert_eq!(tasks(&client, &id).await.len(), 1);
 
-    stop(client).await;
+    stop_daemon(client, &dir).await;
     let client = daemon(&dir).await;
     let third = send_with(&client, &id, "phone-1").await;
     assert_eq!(third["task"]["id"], task, "the restart forgot the id");

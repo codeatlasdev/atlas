@@ -298,6 +298,19 @@
       "optional": [],
       "required": []
     },
+    "crew_toolchain_record": {
+      "optional": [
+        "components",
+        "targets"
+      ],
+      "required": [
+        "channel"
+      ]
+    },
+    "crew_toolchain_status": {
+      "optional": [],
+      "required": []
+    },
     "crew_voice_set": {
       "optional": [
         "enabled",
@@ -446,6 +459,23 @@
       "required": [
         "id",
         "text"
+      ]
+    },
+    "crewmate_org_allow_delegation": {
+      "optional": [],
+      "required": [
+        "id",
+        "to"
+      ]
+    },
+    "crewmate_org_set": {
+      "optional": [
+        "charter",
+        "reports_to",
+        "team"
+      ],
+      "required": [
+        "id"
       ]
     },
     "crewmate_pause": {
@@ -774,6 +804,7 @@
       "optional": [
         "agent_memory_max",
         "max_agents",
+        "mission",
         "name",
         "projects"
       ],
@@ -784,6 +815,48 @@
     "info": {
       "optional": [],
       "required": []
+    },
+    "knowledge_add": {
+      "optional": [
+        "confidence",
+        "expires"
+      ],
+      "required": [
+        "scope",
+        "text"
+      ]
+    },
+    "knowledge_decide": {
+      "optional": [],
+      "required": [
+        "action",
+        "id"
+      ]
+    },
+    "knowledge_list": {
+      "optional": [
+        "limit",
+        "scope",
+        "status"
+      ],
+      "required": []
+    },
+    "knowledge_policy_set": {
+      "optional": [
+        "ttl_days",
+        "write"
+      ],
+      "required": []
+    },
+    "knowledge_update": {
+      "optional": [
+        "confidence",
+        "expires",
+        "text"
+      ],
+      "required": [
+        "id"
+      ]
     },
     "lsp_apply_edit_result": {
       "optional": [],
@@ -1099,6 +1172,30 @@
     "shutdown": {
       "optional": [],
       "required": []
+    },
+    "team_create": {
+      "optional": [
+        "mission"
+      ],
+      "required": [
+        "group",
+        "name"
+      ]
+    },
+    "team_delete": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "team_update": {
+      "optional": [
+        "mission",
+        "name"
+      ],
+      "required": [
+        "id"
+      ]
     },
     "upgrade": {
       "optional": [],

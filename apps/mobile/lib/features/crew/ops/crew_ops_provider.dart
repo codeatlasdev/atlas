@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
 import 'package:atlas_mobile/core/protocol/crew_ops_models.dart';
+import 'package:atlas_mobile/core/protocol/crew_toolchain.dart';
 import 'package:atlas_mobile/core/protocol/crew_voice.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/features/crew/crew_provider.dart';
@@ -86,6 +87,21 @@ final crewVoiceProvider = FutureProvider.autoDispose
         return CrewVoice.off;
       } on DeviceUnavailable {
         return CrewVoice.off;
+      }
+    });
+
+/// The shared Rust toolchain of the crew server (`crew_toolchain_status`, `read` scope). Nothing is shown when the
+/// server is an older hostd that has no such command, refuses, or cannot be reached.
+final crewToolchainProvider = FutureProvider.autoDispose
+    .family<CrewToolchain, MacDevice>((ref, device) async {
+      try {
+        return CrewToolchain.fromJson(
+          await callCrew(ref, device, 'crew_toolchain_status'),
+        );
+      } on StateError {
+        return CrewToolchain.unavailable;
+      } on DeviceUnavailable {
+        return CrewToolchain.unavailable;
       }
     });
 

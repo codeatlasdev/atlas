@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::attachments::{daemon_with_telegram, fake_telegram, wait_for};
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, use_agent_bin,
+    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, stop_daemon, use_agent_bin,
     wait_task_state,
 };
 use crate::HostClient;
@@ -685,8 +685,7 @@ async fn old_routines_become_schedule_triggers_that_fire_at_the_same_times() {
     use_agent_bin(&fake_agent(tmp.path(), "claude", "exit 0"));
     let client = daemon(&dir).await;
     let id = create_crewmate(&client, "Routines").await;
-    client.call("shutdown", json!({})).await.ok();
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(&client, &dir).await;
 
     // Far enough ahead that hostd's own ticker, on the real clock, has nothing due while the test drives time.
     let ran = now() + 10 * DAY;
@@ -1037,8 +1036,7 @@ async fn a_webhook_delivery_taken_before_the_upgrade_is_not_taken_again() {
         )
         .await
         .unwrap();
-    client.call("shutdown", json!({})).await.ok();
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    stop_daemon(&client, &dir).await;
     std::fs::write(
         dir.join("crew").join(&id).join("webhook-deliveries.jsonl"),
         "d-old\n",

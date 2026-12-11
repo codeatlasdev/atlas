@@ -244,6 +244,83 @@ async fn a_choose_card_of_a_terminal_run_takes_one_answer_too() {
     client.call("shutdown", json!({})).await.ok();
 }
 
+// The card is shown the instant it is stored, and an owner who picks at once (a phone already looking at the task, a
+// script) must be heard: the runner is ready for the answer before the card can be seen. The pause after the card
+// is stored stands for the scheduling gap a loaded machine opens there (it failed once on a slow CI runner).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_choose_card_of_a_terminal_run_is_answerable_the_moment_it_is_shown() {
+    let _bin = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new()
+            .done(&CHOOSE.replace("\\n", "\n").replace("\\\"", "\""))
+            .script(),
+    ));
+    crate::crew::runner::TEST_PARK_DELAY.set(Some(Duration::from_millis(1500)));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let id = create_crewmate(&client, "Pty").await;
+    let task = send(&client, &id).await;
+    wait_task_state(
+        &client,
+        &id,
+        &task,
+        "waiting_action",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    use_agent_bin(&fake_agent(
+        tmp.path(),
+        "claude",
+        &Hooks::new().done("went with it").script(),
+    ));
+    answer(&client, &id, &task, "A")
+        .await
+        .expect("the answer to a card that was just shown is taken");
+    let done = wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert_eq!(done["answer"], "A", "{done}");
+    crate::crew::runner::TEST_PARK_DELAY.set(None);
+    crate::crew::runner::set_test_agent_bin(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
+// The same for an engine run: the card is stored, then the runner goes on to wait for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_choose_card_of_an_engine_run_is_answerable_the_moment_it_is_shown() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = choosing_omp(tmp.path());
+    let _engine = Engine::omp(&bin).await;
+    crate::crew::runner::TEST_PARK_DELAY.set(Some(Duration::from_millis(1500)));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    let v = client
+        .call(
+            "crewmate_create",
+            json!({"name": "Gerente", "role": "r", "agent": "omp", "approval": "auto",
+                   "engine": {"kind": "omp"}}),
+        )
+        .await
+        .unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    let task = send(&client, &id).await;
+    wait_task_state(
+        &client,
+        &id,
+        &task,
+        "waiting_action",
+        atlas_core::scaling::HANG,
+    )
+    .await;
+    answer(&client, &id, &task, "A")
+        .await
+        .expect("the answer to a card that was just shown is taken");
+    std::fs::write(tmp.path().join("run/release"), "").unwrap();
+    let done = wait_task_state(&client, &id, &task, "done", atlas_core::scaling::HANG).await;
+    assert_eq!(done["answer"], "A", "{done}");
+    crate::crew::runner::TEST_PARK_DELAY.set(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 /// POST `body` to the hook server of the hostd in `dir` and return the reply body.
 async fn post(dir: &Path, path: &str, body: Value) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

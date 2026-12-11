@@ -1,0 +1,98 @@
+{
+  "counts": {
+    "active": 1,
+    "pending": 2,
+    "retracted": 0
+  },
+  "policy": {
+    "ttl_days": 90,
+    "write": {
+      "crew": "review",
+      "crewmate": "allow",
+      "project": "review",
+      "team": "review"
+    }
+  },
+  "records": [
+    {
+      "confidence": "medium",
+      "expired": false,
+      "expires": 1800000000,
+      "id": "record-1",
+      "rev": 1,
+      "scope": "team:group-1",
+      "sha": "0000000000000000000000000000000000000000000000000000000000000000",
+      "source": {
+        "crewmate": "crewmate-1",
+        "kind": "agent",
+        "task": "task-1"
+      },
+      "status": "pending",
+      "text": "The ledger table is append-only.",
+      "ts": 1800000000,
+      "updated": 1800000000,
+      "v": 1
+    },
+    {
+      "confidence": "medium",
+      "expired": false,
+      "expires": 1800000000,
+      "id": "record-2",
+      "rev": 1,
+      "scope": "crewmate:crewmate-1",
+      "sha": "0000000000000000000000000000000000000000000000000000000000000000",
+      "source": {
+        "crewmate": "crewmate-1",
+        "kind": "agent",
+        "task": "task-2"
+      },
+      "status": "pending",
+      "taint": {
+        "reason": "no_auto",
+        "source": "github"
+      },
+      "text": "A note from a stranger's task.",
+      "ts": 1800000000,
+      "updated": 1800000000,
+      "v": 1
+    },
+    {
+      "confidence": "medium",
+      "expired": false,
+      "id": "record-3",
+      "rev": 1,
+      "scope": "crew",
+      "sha": "0000000000000000000000000000000000000000000000000000000000000000",
+      "source": {
+        "actor": {
+          "device": "desktop",
+          "id": "owner",
+          "kind": "person"
+        },
+        "kind": "owner"
+      },
+      "status": "active",
+      "text": "Deploys go through the staging branch first.",
+      "ts": 1800000000,
+      "updated": 1800000000,
+      "v": 1
+    }
+  ],
+  "scopes": [
+    {
+      "kind": "crew",
+      "label": null,
+      "scope": "crew"
+    },
+    {
+      "kind": "team",
+      "label": "fixture-group",
+      "scope": "team:group-1"
+    },
+    {
+      "kind": "crewmate",
+      "label": "fixture-a",
+      "scope": "crewmate:crewmate-1"
+    }
+  ]
+}

@@ -240,14 +240,19 @@ fn the_oldest_rotated_file_is_archived_one_file_per_rotation() {
     use std::io::Read;
     let f = fx();
     let a = Audit::with_limits(&f.base, 4 * 1024, 3);
+    // A slow archiver, as on a busy CI machine.
+    a.set_archive_delay(std::time::Duration::from_millis(5));
     for i in 0..400 {
         a.record(
             Some("c1"),
             "tool_call",
             json!({"tool_name": "T", "n": i, "pad": "p".repeat(100)}),
         );
+        // A rotation is skipped while the log's previous archive still runs (see `rotate`), so how many archives a
+        // burst makes depends on timing. One archive per rotation holds when each archive is done before the next
+        // record, which is what this test checks, as `rotation_bounds_the_total_size_and_keeps_the_newest` does.
+        a.flush_archives();
     }
-    a.flush_archives();
     let dir = f.store.crewmate_dir("c1");
     let names: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
@@ -364,16 +369,32 @@ fn a_failing_archive_does_not_stop_the_audit() {
 
 // The audit lock is not held across the write: approval lines are fsynced, and N of them at once (omp asks for
 // every tool call) must not queue behind one another's disk flush, for one crewmate's log or for several.
+// Proven by overlap, not by time: the write hook holds each writer until all 8 are inside it at once. A writer
+// that waited for another's write would never see 8 inside, and the wait gives up (the guard is a hang stopper, not
+// a speed bound: when the writes overlap nobody waits for it).
 #[test]
 fn concurrent_approval_lines_do_not_queue_behind_each_others_write() {
-    use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use std::sync::{Arc, Condvar, Mutex as StdMutex};
+    use std::time::Duration;
+    const WRITERS: usize = 8;
     for logs in [1usize, 4] {
         let f = fx();
         let a = Arc::new(Audit::new(&f.base));
-        a.set_write_delay(Duration::from_millis(400));
-        let start = Instant::now();
-        let threads: Vec<_> = (0..8)
+        // (writers inside the hook now, the most that were inside at once)
+        let inside = Arc::new((StdMutex::new((0usize, 0usize)), Condvar::new()));
+        let hook_state = inside.clone();
+        a.set_write_hook(move || {
+            let (m, cv) = &*hook_state;
+            let mut g = m.lock().unwrap();
+            g.0 += 1;
+            g.1 = g.1.max(g.0);
+            cv.notify_all();
+            let (mut g, _) = cv
+                .wait_timeout_while(g, Duration::from_secs(10), |g| g.1 < WRITERS)
+                .unwrap();
+            g.0 -= 1;
+        });
+        let threads: Vec<_> = (0..WRITERS)
             .map(|i| {
                 let a = a.clone();
                 std::thread::spawn(move || {
@@ -386,11 +407,10 @@ fn concurrent_approval_lines_do_not_queue_behind_each_others_write() {
             })
             .collect();
         threads.into_iter().for_each(|t| t.join().unwrap());
-        let took = start.elapsed();
-        // Serialized they would take 8 x 400 ms; a loaded machine may start the threads late, so the bound is wide.
-        assert!(
-            took < Duration::from_millis(1800),
-            "{logs} log(s): 8 writes of 400 ms took {took:?}: they queued"
+        let peak = inside.0.lock().unwrap().1;
+        assert_eq!(
+            peak, WRITERS,
+            "{logs} log(s): only {peak} of {WRITERS} writes were in progress at once: they queued"
         );
         // Every line is whole, and each log's numbering is gapless and unique.
         for c in 0..logs {
@@ -400,7 +420,11 @@ fn concurrent_approval_lines_do_not_queue_behind_each_others_write() {
                 .map(|e| e["seq"].as_u64().unwrap())
                 .collect();
             seqs.sort_unstable();
-            assert_eq!(seqs, (1..=(8 / logs) as u64).collect::<Vec<_>>(), "c{c}");
+            assert_eq!(
+                seqs,
+                (1..=(WRITERS / logs) as u64).collect::<Vec<_>>(),
+                "c{c}"
+            );
         }
     }
 }

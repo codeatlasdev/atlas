@@ -25,5 +25,11 @@
 	"mobile_crew_settings_memory_sum": "Value in the memory caps card of Crew settings when the server's memory is known. {sum} and {total} are already formatted with a unit.",
 	"mobile_crew_settings_memory_sum_only": "Value in the memory caps card of Crew settings when the server's memory is unknown. {sum} is already formatted with a unit.",
 	"mobile_crew_settings_memory_title": "Heading of the memory caps card in Crew settings.",
-	"mobile_crew_settings_permissions_title": "Heading of the permissions card in Crew settings."
+	"mobile_crew_settings_permissions_title": "Heading of the permissions card in Crew settings.",
+	"mobile_crew_settings_toolchain_detail": "Detail of the card. Crew settings on the phone: the Rust toolchain card (read-only)",
+	"mobile_crew_settings_toolchain_lacks_channel": "A project pins a channel the server lacks. channel is 1.100.0. Crew settings on the phone: the Rust toolchain card (read-only)",
+	"mobile_crew_settings_toolchain_lacks_parts": "A project's pin lacks components or targets. parts is a comma list such as clippy, aarch64-apple-darwin. Crew settings on the phone: the Rust toolchain card (read-only)",
+	"mobile_crew_settings_toolchain_met": "A project's pin is met. channel is 1.100.0. Crew settings on the phone: the Rust toolchain card (read-only)",
+	"mobile_crew_settings_toolchain_none": "State of the card when the server has no toolchain. Crew settings on the phone: the Rust toolchain card (read-only)",
+	"mobile_crew_settings_toolchain_title": "Title of the card. Crew settings on the phone: the Rust toolchain card (read-only)"
 }

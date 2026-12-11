@@ -61,6 +61,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
         "the crew user's own ~/.local/bin and `git config --global`, no cwd and no tree",
     ),
     (
+        "crew/knowledge/store.rs",
+        "hostd's own knowledge folder under the hostd dir; file names are ids or hashes made by hostd, never text a caller chose",
+    ),
+    (
         "crew/mcp.rs",
         "hostd's own hook endpoint file (the test client reads it)",
     ),
@@ -93,6 +97,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
     (
         "crew/store/group_config.rs",
         "a group's instructions, secrets and defaults under groups/<id>/, ids checked by valid_id; a crewmate's defaults.json through writable_dir",
+    ),
+    (
+        "crew/store/org.rs",
+        "a group's team files under groups/<id>/teams/ and a crewmate's org.json in its own store directory (through with_live_dir), every id checked by valid_id",
     ),
     (
         "crew/store/groups.rs",

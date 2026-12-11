@@ -1356,6 +1356,15 @@ pub(crate) async fn answer(
         | HostCmd::CrewPolicySet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
+        // Organization memory fails with codes a client writes its own sentence from (`crew.knowledge.*`).
+        cmd @ (HostCmd::KnowledgeList { .. }
+        | HostCmd::KnowledgeAdd { .. }
+        | HostCmd::KnowledgeUpdate { .. }
+        | HostCmd::KnowledgeDecide { .. }
+        | HostCmd::KnowledgePolicySet { .. }) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::knowledge::handle(hub, cmd, &origin)
+        }
         // Crew groups fail with codes a client writes its own sentence from (`crew.group.*`).
         cmd @ (HostCmd::GroupList {}
         | HostCmd::GroupCreate { .. }
@@ -1772,6 +1781,11 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::GroupSecretSet { .. }
         | HostCmd::GroupSecretDelete { .. }
         | HostCmd::GroupDefaultsSet { .. }
+        | HostCmd::KnowledgeList { .. }
+        | HostCmd::KnowledgeAdd { .. }
+        | HostCmd::KnowledgeUpdate { .. }
+        | HostCmd::KnowledgeDecide { .. }
+        | HostCmd::KnowledgePolicySet { .. }
         | HostCmd::TeamCreate { .. }
         | HostCmd::TeamUpdate { .. }
         | HostCmd::TeamDelete { .. }

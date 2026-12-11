@@ -17,6 +17,7 @@
 	import type { KeyMode } from "#lib/crew/voice/dictation.svelte.ts";
 	import { IS_MAC, label as keyLabel } from "#lib/keys.ts";
 	import GithubAppCard from "#lib/crew/settings/GithubAppCard.svelte";
+	import KnowledgeCard from "#lib/crew/settings/KnowledgeCard.svelte";
 	import { secondsLeft, type PairStart } from "#lib/settings/mobile.ts";
 	import { formatBytes } from "#lib/viewers/kind.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -340,6 +341,7 @@
 
 	{#if online}
 		<GithubAppCard hostKey={h.key} serverName={h.name} />
+		<KnowledgeCard hostKey={h.key} />
 	{/if}
 {/each}
 

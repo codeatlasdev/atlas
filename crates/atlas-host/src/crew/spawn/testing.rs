@@ -18,7 +18,11 @@ use super::server::{self, Config, Server};
 /// The user of the fixed crewmate the rig provisions (`3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b`).
 pub const USER: &str = "atlas-cm-3f2a9c1e5b7d";
 
-fn me(_: &str) -> io::Result<Ids> {
+/// The users the helper was asked about (`Config::resolve`), newest last: what a test of hostd's use of it reads.
+pub static RESOLVED: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
+
+fn me(user: &str) -> io::Result<Ids> {
+    RESOLVED.lock().push(user.to_string());
     Ok(Ids {
         uid: atlas_core::sys::euid(),
         gid: atlas_core::sys::egid(),

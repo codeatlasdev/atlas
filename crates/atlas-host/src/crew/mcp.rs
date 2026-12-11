@@ -494,6 +494,8 @@ pub(crate) async fn call_frontend(
         .build()
         .map_err(|e| e.to_string())?;
     let env = Env {
+        // hostd's own process: its hook server always listens on loopback, whatever namespace the crewmate is in.
+        hook_host: "127.0.0.1".into(),
         hook_port: hook_port.to_string(),
         hook_token: hook_token.to_string(),
         crewmate_id: crewmate_id.to_string(),

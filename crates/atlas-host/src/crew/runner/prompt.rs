@@ -341,6 +341,7 @@ fn tz_line(tz: Option<&str>, now_s: i64) -> String {
 
 /// The instructions every agent gets. It says where it runs: the crewmate lives on its own server, so the user's computer
 /// (its paths, mounts, branches) is out of reach; without this an agent kept asking to "mount the Mac folder".
+#[allow(clippy::too_many_arguments)]
 fn task_prompt(
     crewmate: &Crewmate,
     work_dir: &str,

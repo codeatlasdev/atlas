@@ -582,6 +582,8 @@ A restart does not lose a wait: the child is a task of its own, the parent keeps
 
 **A change to `crewmate_task`.** `crewmate_task` from a `crewmate:<id>` connection (an `atlas` command run inside an agent) is refused: it carried none of the checks above. Agents use `delegate`; `crewmate_task` is for the owner.
 
+**Owner-only commands.** Every command that changes what a crewmate may do refuses a `crewmate:<id>` connection with the one code `crew.approval.forbidden`, and leaves the crewmate as it was: `crewmate_set_approval`, `crewmate_create`, `crewmate_update` when it carries `approval`, `agent`, `engine` or `project`, `crewmate_triggers_set`, `crewmate_routine_set`, `crewmate_secret_set`, `crewmate_limits_set`, `crew_settings_set`, `crewmate_pause`, `crewmate_resume`, `crewmate_archive`, `crewmate_budget_raise` and `crew_policy_get`/`crew_policy_set`. What an agent does to itself stays allowed: `crewmate_update` of its name, role, look or replies, and `crewmate_memory_set`.
+
 A [chain trigger](#automations) prompt may use `{{result}}` (what the finished task said, quoted as an agent's text) and `{{task_id}}`. A task a chain trigger starts from a task that descends from a stranger's text is itself under the `no_auto` rail, whatever its trigger says: the taint travels with the reply.
 
 ### Project profiles

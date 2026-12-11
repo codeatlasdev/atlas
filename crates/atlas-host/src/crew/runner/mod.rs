@@ -36,6 +36,7 @@ mod gate;
 mod github;
 mod guard;
 pub(crate) mod isolation;
+mod org_block;
 mod outcome;
 mod profile;
 mod prompt;
@@ -354,6 +355,8 @@ pub(crate) fn cancel_with(
         }
         audit_task(hub, crewmate_id, "task_finished", t);
     });
+    // After the log's lock is let go: clearing a taint mark reads the log.
+    crate::crew::knowledge::taint::task_ended(hub, crewmate_id, task_id);
 
     if is_running {
         kill_running(hub, crewmate_id, task_id);
@@ -438,6 +441,12 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
             // Checked under the same lock `enqueue` and `resume_all` use, so a pause between two
             // tasks can never be missed: the worker ends and the queue stays for `resume_all`.
             if hub.crew.may_start(&crewmate.id).is_err() {
+                runner.worker_active = false;
+                return;
+            }
+            // A stopping daemon starts nothing: what is queued stays queued in the store for the next one (`recover`),
+            // and the task before it ending by the stop does not hand the worker the next to write `running` over it.
+            if hub.is_closing() {
                 runner.worker_active = false;
                 return;
             }

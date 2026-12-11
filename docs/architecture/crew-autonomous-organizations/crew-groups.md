@@ -5,7 +5,7 @@ Design note for [#804](https://github.com/codeatlasdev/atlas/issues/804), the fi
 ## Decisions
 
 - **Q2 is answered.** A crew server hosts **several groups**. A group lives on **one** server and never spans two. A crewmate is in **one** group. A crewmate that names none is in the **implicit default group**, which has no file and no id, so a server that never creates a group behaves exactly as it does today.
-- **Teams (#698) are built inside a group**, later. A team is a subset of one group's crewmates with a charter; it never crosses groups. This follows [Grand Line, Q1](https://github.com/codeatlasdev/atlas/discussions/343): "a squad stays per project".
+- **Teams (#698) are built inside a group** ([organization.md](organization.md)). A team is a subset of one group's crewmates with a charter; it never crosses groups. This follows [Grand Line, Q1](https://github.com/codeatlasdev/atlas/discussions/343): "a squad stays per project".
 - **The user-facing word is group** (pt-BR: **grupo**). Decided by the maintainer on 2026-11-30, checked against `i18n/style/README.md`: rule 4 says one noun per concept in every surface and both languages, and "crew" already names two things there (the Crew feature, and the whole server's team in `i18n/glossary.yaml`). "Organization" is the RFC's word for the entity above teams (R1) and would claim a meaning this note does not give it; a group is smaller than the RFC's organization and larger than a team. The glossary gets `group` / `grupo`; the code uses `group` too (`group_create`, `groups/<id>.json`).
 - **Across servers nothing is shared.** The desktop and the phone list the groups of every server in `crew-servers.json` next to each other and name the server as a property of each group. hostd still never talks to another hostd.
 
@@ -98,7 +98,7 @@ All additive under `PROTO = 2`, behind the capability `crew_groups` in `info.cap
 - **One `groups.json` for every group**: a rename of one group rewrites the others; #805 to #807 would all write the same file.
 - **The word "organization" or "crew"**: see Decisions.
 - **A group that spans servers**: needs hostd to talk to hostd (Q2's old reason). The listing across servers gives the view without the machinery.
-- **Several groups per crewmate**: a crewmate has one workdir, one set of secrets and one pause state; "which group's limits apply" has no good answer. A team (#698) is the tool for overlap.
+- **Several groups per crewmate**: a crewmate has one workdir, one set of secrets and one pause state; "which group's limits apply" has no good answer. Overlap is `reports_to` and delegation rules, not several teams: a crewmate is in at most one team ([organization.md](organization.md)).
 
 ## Risks
 

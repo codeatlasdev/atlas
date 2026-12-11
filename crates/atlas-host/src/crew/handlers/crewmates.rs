@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use super::super::actor::Actor;
 #[cfg(unix)]
 use super::super::spawn::provision::ProvClient;
+use super::super::store::org::OrgSnapshot;
 use super::super::store::{CrewmateLook, EngineConfig, Mode, ProjectRef, TaskState, TriggerKind};
 use super::super::{Crewmate, events, now_s, pane, profile, project, runner, schedule, triggers};
 use crate::paths;
@@ -101,18 +102,25 @@ pub(crate) fn crewmate_state(
 
 /// `CrewmateList`
 pub(crate) fn list(hub: &Hub) -> Result<Value, String> {
+    // The organization is read once for the whole list, not once per crewmate.
+    let org = hub.crew.store.org_snapshot();
     let list: Vec<Value> = hub
         .crew
         .store
         .list_crewmates()
         .into_iter()
-        .map(|b| crewmate_json(hub, b))
+        .map(|b| crewmate_json_in(hub, b, Some(&org)))
         .collect();
     Ok(json!({ "crewmates": list, "paused": hub.crew.is_paused() }))
 }
 
 /// One crewmate as every client reads it (`crewmate_list`, and the reply of `crewmate_set_approval`).
 pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
+    crewmate_json_in(hub, b, None)
+}
+
+/// [`crewmate_json`] with the organization already read (`list` reads it once for every crewmate).
+fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value {
     {
         let running_task = hub.crew.runners.running_task(&b.id);
         let pending_approval = hub.agents.pending_approvals().into_iter().find(|v| {
@@ -218,6 +226,11 @@ pub(crate) fn crewmate_json(hub: &Hub, b: Crewmate) -> Value {
         // The crew group it is in; absent for the default group (a client from before groups ignores it).
         if let Some(group) = hub.crew.store.group_of(&b.id) {
             v["group"] = json!(group);
+        }
+        // Where it sits (#698): its team, its manager and its charter; absent while it has none of them.
+        let place = org.map_or_else(|| hub.crew.store.org_of(&b.id), |o| o.org(&b.id));
+        if !place.is_empty() {
+            v["org"] = json!(place);
         }
         // What this crewmate may use on its own (`limits.json`, #807); absent while it has no limit of its own.
         let limits = hub.crew.store.crewmate_limits(&b.id);
@@ -562,6 +575,8 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         // i18n-ignore: log
         eprintln!("atlas crew: delete {id}: a turn is still running after {DELETE_WAITS:?}");
     }
+    // What it told its team or its crew goes back to the owner while its secrets are still there to scrub with.
+    super::super::knowledge::writer_removed(hub, &id, super::super::knowledge::WRITER_DELETED);
     let name = hub.crew.store.load_crewmate(&id).ok().map(|c| c.name);
     let group = hub.crew.store.group_of(&id);
     // An isolated crewmate's checkout is a full clone in its own directory: it goes with the Linux user
@@ -586,6 +601,11 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         hub.crew.egress.forget(&id);
         Ok::<(), String>(())
     })?;
+    // What was only its own to know goes with it; what it told its team or its crew stays (`crew::knowledge`).
+    hub.crew
+        .knowledge
+        .drop_scope(&crate::crew::knowledge::scope::Scope::Crewmate(id.clone()));
+    hub.crew.knowledge.unmark(&id);
     // A rule that names it would wait for whoever comes with the same id.
     match hub.crew.policy.forget_crewmate_in_delegation(&id) {
         Ok(rules) if !rules.is_empty() => hub.crew.audit.record(

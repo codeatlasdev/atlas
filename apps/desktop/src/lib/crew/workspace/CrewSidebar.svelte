@@ -4,7 +4,7 @@
 	 * server and project, crew-server failure rows and the footer. It also publishes the on-screen order for ⌘1…⌘9.
 	 */
 	import { flip } from "svelte/animate";
-	import { Pause, Pencil, Play, Settings2 } from "@lucide/svelte";
+	import { Pause, Pencil, Play, Settings2, Users } from "@lucide/svelte";
 	import { crewServerLabel, isCrewServerKey } from "#lib/crew/sshTarget.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { shortcutOrder } from "#lib/crew/crewmateOrder.ts";
@@ -66,6 +66,18 @@
 	});
 
 	// The group whose instructions, secrets and defaults are being edited (#805).
+	// A group's teams and mission (#698): opened from its header, resolved from the store when shown.
+	let teamsOpen = $state(false);
+	let teamsFor = $state<{ hostKey: string; groupId: string } | null>(null);
+	const teamsGroup = $derived(
+		teamsFor
+			? crew.servers.find((h) => h.key === teamsFor!.hostKey)?.groups?.find((g) => g.id === teamsFor!.groupId)
+			: undefined,
+	);
+	function editTeams(hostKey: string, groupId: string) {
+		teamsFor = { hostKey, groupId };
+		teamsOpen = true;
+	}
 	let configOpen = $state(false);
 	let configFor = $state<{ hostKey: string; group: CrewGroup } | null>(null);
 	function editGroup(hostKey: string, id: string) {
@@ -141,6 +153,16 @@
 						<Settings2 size={12} />
 					</button>
 				{/if}
+				{#if crew.orgCapOf(g.hostKey)}
+					<button
+						class="group-act"
+						title={m.crew_org_teams_open({ name: g.name })}
+						aria-label={m.crew_org_teams_open({ name: g.name })}
+						onclick={() => editTeams(g.hostKey, g.id)}
+					>
+						<Users size={12} />
+					</button>
+				{/if}
 				{#each crew.groupActionsOf(g.hostKey, g.id) as act (act)}
 					<button
 						class="group-act"
@@ -202,6 +224,26 @@
 
 	<SidebarFooter {onintegrations} {onsettings} {onhelp} />
 </div>
+
+{#if teamsGroup && teamsFor}
+	<Lazy
+		load={() => import("#lib/crew/org/TeamsDialog.svelte")}
+		props={{
+			get open() {
+				return teamsOpen;
+			},
+			set open(v: boolean) {
+				teamsOpen = v;
+			},
+			get hostKey() {
+				return teamsFor?.hostKey ?? "";
+			},
+			get group() {
+				return teamsGroup as CrewGroup;
+			},
+		}}
+	/>
+{/if}
 
 {#if configFor}
 	<!-- Its code loads the first time a group's settings open: the startup bundle does not carry it. -->

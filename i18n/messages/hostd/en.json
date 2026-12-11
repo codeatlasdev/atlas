@@ -11,6 +11,7 @@
 	"hostd_wire_capability_invalid": "That tool server or grant is not valid. Check the fields and try again.",
 	"hostd_wire_capability_limit": "That is more than this crew server keeps: at most {max}. Remove one first.",
 	"hostd_wire_capability_not_found": "This crew server has no crewmate or tool server with that id. Reload the list.",
+	"hostd_wire_capability_secret": "This tool server needs a secret this crewmate cannot use: {name}. Set it for the crewmate or its group (or restore it), then try again.",
 	"hostd_wire_cli_not_found": [
 		{
 			"declarations": [

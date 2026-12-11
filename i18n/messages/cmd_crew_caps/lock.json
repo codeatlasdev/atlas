@@ -2,6 +2,8 @@
   "pt-BR": {
     "cmd_crew_caps_crewmate": "f3657dc3572c",
     "cmd_crew_caps_error": "91cac15b5697",
+    "cmd_crew_caps_missing": "b352d3e7bdb3",
+    "cmd_crew_caps_needs": "55611ee469f0",
     "cmd_crew_caps_servers": "5494332ae6f7"
   }
 }

@@ -206,9 +206,8 @@ mod linux {
             ("login terminal", login.session),
             ("clean agent", agent.session),
         ] {
-            assert_eq!(
-                r.client.wait(s).unwrap().0,
-                false,
+            assert!(
+                !r.client.wait(s).unwrap().0,
                 "the {what} was ended with the tainted task"
             );
         }

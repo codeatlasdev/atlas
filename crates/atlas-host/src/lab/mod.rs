@@ -191,6 +191,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewTelegramSet { .. }
         | C::CrewTelegramLink {}
         | C::CrewVoiceStatus {}
+        | C::CrewToolchainStatus {}
+        | C::CrewToolchainRecord { .. }
         | C::CrewVoiceSet { .. }
         | C::CrewmateVoicePut { .. }
         | C::CrewmateTranscribe { .. }

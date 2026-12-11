@@ -1332,6 +1332,10 @@ pub(crate) async fn answer(
             let origin = hub.origin_of(conn_id);
             crate::crew::voice::handle(hub, cmd, &origin).await
         }
+        cmd @ (HostCmd::CrewToolchainStatus {} | HostCmd::CrewToolchainRecord { .. }) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::toolchain_command(hub, cmd, &origin)
+        }
         // One crewmate's status, and the task an archived crewmate refuses with `crew.crewmate.archived`.
         cmd @ (HostCmd::CrewmatePause { .. }
         | HostCmd::CrewmateResume { .. }
@@ -1746,6 +1750,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewGithubAppRemove {}
         | HostCmd::CrewVoiceStatus {}
         | HostCmd::CrewVoiceSet { .. }
+        | HostCmd::CrewToolchainStatus {}
+        | HostCmd::CrewToolchainRecord { .. }
         | HostCmd::CrewmateVoicePut { .. }
         | HostCmd::CrewmateTranscribe { .. }
         | HostCmd::CrewmatePause { .. }

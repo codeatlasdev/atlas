@@ -58,6 +58,12 @@ Decided in [organization-memory.md](organization-memory.md) (2026-12-09); listed
 | Q23 | What may a task that descends from a stranger's text (taint) write and read in organization memory? | **Decided.** It may write to its scopes, but the record is always `pending`, carries the taint and, once approved, reaches a prompt only inside the `UNTRUSTED CONTENT` quote. It reads its own crewmate scope only. | R3 |
 | Q24 | Does a crewmate's knowledge move with it when it is exported to another server? | **Decided.** No. Records belong to the organization (the server), not to the crewmate; `store::archive` exports memory only. | R3 |
 | Q25 | Is the `team` scope a group or R1's team? | **Decided.** A group until R1 lands (G1, [crew-groups.md](crew-groups.md)); one function resolves it, so R1 changes one place and no stored record. | R1 |
+## Organization
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q26 | Does `reports_to` imply a delegation allow rule? | **Decided 2026-12-09 ([organization.md](organization.md), #698).** No. Structure is not authority: delegation stays the owner's `delegation` section of the crew file (default hold, Q4). The editor offers one explicit button that writes the pair. | R1, R5, R6 |
+| Q27 | Teams: one per crewmate or several; do they exist in the default group? | **Decided 2026-12-09 ([organization.md](organization.md), #698).** At most one team per crewmate, one level (no team inside a team), and only inside a real group: the default group has no home for a team file. Charters and `reports_to` work there too. | R1, R3, R5 |
 
 ## Questions the audits could not answer from code
 

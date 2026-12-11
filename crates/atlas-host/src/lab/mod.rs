@@ -168,6 +168,11 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::KnowledgeUpdate { .. }
         | C::KnowledgeDecide { .. }
         | C::KnowledgePolicySet { .. }
+        | C::TeamCreate { .. }
+        | C::TeamUpdate { .. }
+        | C::TeamDelete { .. }
+        | C::CrewmateOrgSet { .. }
+        | C::CrewmateOrgAllowDelegation { .. }
         | C::CrewmateTask { .. }
         | C::CrewmateAttachmentPut { .. }
         | C::CrewmateAttachment { .. }

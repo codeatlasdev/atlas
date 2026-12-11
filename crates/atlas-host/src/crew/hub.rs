@@ -61,6 +61,10 @@ pub(crate) struct CrewHub {
     /// Senders for user-input actions keyed by task_id.
     pub(crate) action_waiters:
         parking_lot::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<String>>>,
+    /// The receivers of the waiters `expect_action` registered, until the runner takes them (`wait_action`).
+    parked_rx: parking_lot::Mutex<
+        std::collections::HashMap<String, tokio::sync::oneshot::Receiver<String>>,
+    >,
     /// The GitHub reply of each running task that came from GitHub, by task id (`runner::reporting`).
     pub(crate) reporters:
         parking_lot::Mutex<std::collections::HashMap<String, runner::ReportingLive>>,
@@ -132,6 +136,7 @@ impl CrewHub {
             github_login: tokio::sync::Mutex::new(None),
             github_connect_waiters: parking_lot::Mutex::new(vec![]),
             action_waiters: parking_lot::Mutex::new(std::collections::HashMap::new()),
+            parked_rx: parking_lot::Mutex::new(std::collections::HashMap::new()),
             reporters: parking_lot::Mutex::new(std::collections::HashMap::new()),
             tape: runner::Tape::default(),
             journal: Default::default(),
@@ -221,6 +226,10 @@ impl CrewHub {
         // Uploads abandoned before this start (an app killed mid-send) are thrown away now, not at the next
         // upload of their crewmate, which may never come.
         super::attachments::sweep_stale_uploads(&self.store);
+        // The folder of a crewmate whose delete was cut short by a crash: removed off the async runtime, a big one
+        // takes a while.
+        let hub_crew = self.clone();
+        std::thread::spawn(move || hub_crew.store.sweep_deleted());
         super::voice::sweep_at_start(&self.dir);
         self.telegram.set_hub(hub.clone());
         self.telegram.clone().start();
@@ -357,11 +366,27 @@ impl CrewHub {
         }
     }
 
-    /// Register a one-shot waiter for a user-input action; returns the receiver.
+    /// Register a one-shot waiter for a user-input action; returns the receiver. The one `expect_action` registered
+    /// for the card, when there is one: an answer that came in before the runner got here is in it.
     pub(crate) fn wait_action(&self, task_id: String) -> tokio::sync::oneshot::Receiver<String> {
+        if let Some(rx) = self.parked_rx.lock().remove(&task_id) {
+            return rx;
+        }
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.action_waiters.lock().insert(task_id, tx);
         rx
+    }
+
+    /// Be ready for the answer to the card of `task_id` before the card can be seen (a client that sees it answers
+    /// at once): the runner takes the waiter with `wait_action` when it gets to waiting. A task that is already
+    /// waited on (it registered itself) keeps that waiter.
+    pub(crate) fn expect_action(&self, task_id: &str) {
+        if self.action_waiting(task_id) {
+            return;
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.action_waiters.lock().insert(task_id.to_string(), tx);
+        self.parked_rx.lock().insert(task_id.to_string(), rx);
     }
 
     /// Whether a runner is waiting for an answer to this task's action right now (so an answer would be read).
@@ -382,6 +407,7 @@ impl CrewHub {
 
     /// Cancel a waiting user-input action (drops the sender → receiver gets Err).
     pub(crate) fn cancel_action(&self, task_id: &str) {
+        self.parked_rx.lock().remove(task_id);
         self.action_waiters.lock().remove(task_id);
     }
 }

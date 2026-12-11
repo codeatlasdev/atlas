@@ -2,10 +2,11 @@
 //! non-empty) store. These tests use real stores and the real tar.gz bytes, never a mock.
 
 use super::archive::{
-    self, FORMAT_GROUPS, FORMAT_VERSION, ImportError, MANIFEST, Manifest, is_exported, plan_ids,
-    remap_crewmate,
+    self, FORMAT_GROUPS, FORMAT_ORG, FORMAT_VERSION, ImportError, MANIFEST, Manifest, is_exported,
+    plan_ids, remap_crewmate,
 };
 use super::groups::Group;
+use super::org::OrgChange;
 use super::*;
 
 fn crewmate(id: &str, name: &str) -> Crewmate {
@@ -310,14 +311,14 @@ fn the_manifest_records_version_format_crewmates_and_time() {
 fn an_unknown_format_version_is_refused_and_nothing_is_written() {
     let (_t, src) = populated();
     let good = export_bytes(&src, &[], false);
-    let future = rewrite_manifest(&good, |m| m.format = FORMAT_GROUPS + 1);
+    let future = rewrite_manifest(&good, |m| m.format = FORMAT_ORG + 1);
     let t2 = tempfile::tempdir().unwrap();
     let dst = CrewStore::new(t2.path());
 
     let e = archive::import(&dst, &future[..], false).unwrap_err();
 
     assert!(
-        matches!(e, ImportError::UnsupportedFormat(v) if v == FORMAT_GROUPS + 1),
+        matches!(e, ImportError::UnsupportedFormat(v) if v == FORMAT_ORG + 1),
         "{e}"
     );
     assert!(dst.list_crewmates().is_empty());
@@ -1040,4 +1041,211 @@ fn an_imported_group_keeps_keys_it_does_not_know_and_its_files_are_private() {
 #[test]
 fn is_exported_lets_the_membership_file_in() {
     assert!(is_exported("group.json", false));
+}
+
+// ── organization (#698): teams, charters and edges move with their group ─────
+
+/// `grouped()` with a team in Alpha, `bbb` in it reporting to `aaa`, a charter on `aaa`, and a policy file for the team.
+fn organized() -> (tempfile::TempDir, CrewStore, Group, String) {
+    let (t, s, alpha, _beta) = grouped();
+    let team = s
+        .create_team(&alpha.id, "Builders", Some("Build."))
+        .unwrap();
+    s.set_org(
+        "aaa",
+        OrgChange {
+            charter: Some(Some(super::org::Charter {
+                mission: Some("Lead.".into()),
+                owns: vec!["apps/**".into()],
+                ..Default::default()
+            })),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    s.set_org(
+        "bbb",
+        OrgChange {
+            team: Some(Some(team.id.clone())),
+            reports_to: Some(Some("aaa".into())),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let policy = t.path().join("crew/policy/teams");
+    std::fs::create_dir_all(&policy).unwrap();
+    std::fs::write(
+        policy.join(format!("{}.json", team.id)),
+        r#"{"version":1,"rules":[]}"#,
+    )
+    .unwrap();
+    (t, s, alpha, team.id)
+}
+
+#[test]
+fn a_group_with_teams_charters_and_edges_arrives_whole_and_without_the_team_policy() {
+    let (_t, src, alpha, team) = organized();
+    let bytes = export_groups(&src, &[], &[&alpha.id], false);
+    assert_eq!(
+        archive::read_manifest(&bytes[..]).unwrap().format,
+        FORMAT_ORG
+    );
+    let names = entry_names(&bytes);
+    for want in [
+        format!("groups/{}/teams/{team}.json", alpha.id),
+        "crew/aaa/org.json".to_string(),
+        "crew/bbb/org.json".to_string(),
+    ] {
+        assert!(names.contains(&want), "{want} in {names:?}");
+    }
+    assert!(
+        !names.iter().any(|n| n.contains("policy")),
+        "a team's policy is the new server's owner's to set: {names:?}"
+    );
+
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+    let report = archive::import(&dst, &bytes[..], false).unwrap();
+    assert_eq!(report.teams.len(), 1);
+    assert!(
+        report.teams[0].had_policy,
+        "the team had a policy file where it was exported: the import says its members arrive without it"
+    );
+    assert_eq!(dst.team_of("bbb").as_deref(), Some(team.as_str()));
+    assert_eq!(dst.org_of("bbb"), src.org_of("bbb"));
+    assert_eq!(dst.org_of("aaa"), src.org_of("aaa"));
+    assert_eq!(dst.org_of("bbb").reports_to.as_deref(), Some("aaa"));
+    assert_eq!(dst.list_teams(&alpha.id), src.list_teams(&alpha.id));
+    assert!(!t2.path().join("crew/policy").exists());
+}
+
+// A team with no policy file says so too: only the teams that had rules are reported as having lost them.
+#[test]
+fn a_team_that_had_no_policy_is_not_reported_as_having_lost_one() {
+    let (t, src, alpha, team) = organized();
+    std::fs::remove_file(t.path().join(format!("crew/policy/teams/{team}.json"))).unwrap();
+    let bytes = export_groups(&src, &[], &[&alpha.id], false);
+    let t2 = tempfile::tempdir().unwrap();
+    let report = archive::import(&CrewStore::new(t2.path()), &bytes[..], false).unwrap();
+    assert_eq!(report.teams.len(), 1);
+    assert!(!report.teams[0].had_policy);
+}
+
+// Keys an archive carries that this version does not know are not stored: an archive is no way to write what a later hostd
+// will read as its own.
+#[test]
+fn unknown_keys_of_an_archive_are_not_stored() {
+    let org = super::org::OrgFile::from_archive(
+        br#"{"team":"t","charter":{"mission":"m","capabilities":["root"]},"lead":"x"}"#,
+    )
+    .unwrap();
+    let again = serde_json::to_value(&org).unwrap();
+    assert_eq!(
+        again,
+        serde_json::json!({"team": "t", "charter": {"mission": "m"}})
+    );
+    let team = super::org::Team::from_archive(
+        br#"{"id":"t","name":"Builders","created_at":1,"lead":"c1"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&team).unwrap(),
+        serde_json::json!({"id": "t", "name": "Builders", "created_at": 1})
+    );
+}
+
+// With `--rename` every id changes: the crewmates, the group and the team. Edges and the team follow, so the graph is the
+// same graph under other names.
+#[test]
+fn rename_remaps_teams_and_edges_and_the_graph_is_the_same() {
+    let (_t, src, alpha, team) = organized();
+    let bytes = export_groups(&src, &[], &[&alpha.id], false);
+    // The target already has those ids (the same archive imported before).
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+    archive::import(&dst, &bytes[..], false).unwrap();
+    let report = archive::import(&dst, &bytes[..], true).unwrap();
+
+    let new = |old: &str| {
+        report
+            .imported
+            .iter()
+            .find(|i| i.old_id == old)
+            .unwrap()
+            .new_id
+            .clone()
+    };
+    let (a2, b2) = (new("aaa"), new("bbb"));
+    assert_ne!(a2, "aaa");
+    let team2 = report.teams[0].new_id.clone();
+    assert_ne!(team2, team);
+    assert_eq!(dst.team_of(&b2), Some(team2.clone()));
+    assert_eq!(dst.org_of(&b2).reports_to, Some(a2.clone()));
+    assert_eq!(dst.manager_chain(&b2), std::slice::from_ref(&a2));
+    assert_eq!(
+        dst.org_of(&a2).charter,
+        src.org_of("aaa").charter,
+        "the charter moves as it was"
+    );
+    // The first copy is not touched by the second.
+    assert_eq!(dst.org_of("bbb").reports_to.as_deref(), Some("aaa"));
+    assert_eq!(dst.team_of("bbb").as_deref(), Some(team.as_str()));
+}
+
+// A manager the archive does not carry names nothing on the new server: the edge is dropped, the charter stays.
+#[test]
+fn an_edge_to_a_crewmate_outside_the_archive_is_dropped_on_import() {
+    let (_t, src, alpha, _team) = organized();
+    let bytes = export_groups(&src, &["bbb"], &[], false);
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+    archive::import(&dst, &bytes[..], false).unwrap();
+    assert!(
+        dst.org_of("bbb").is_empty(),
+        "no team (its group stayed), no manager"
+    );
+    let _ = alpha;
+}
+
+// Nothing in the archive means the older formats: an archive with no team or org file is still format 1 or 2 and imports
+// on an older atlas; one with any is refused by it ("update atlas") instead of losing them.
+#[test]
+fn only_an_archive_with_an_organization_is_format_3_and_format_3_needs_the_files_it_says() {
+    let (_t, src, alpha, _beta) = grouped();
+    let plain = export_groups(&src, &[], &[&alpha.id], false);
+    assert_eq!(
+        archive::read_manifest(&plain[..]).unwrap().format,
+        FORMAT_GROUPS
+    );
+    let (_t, src) = populated();
+    assert_eq!(
+        archive::read_manifest(&export_bytes(&src, &[], false)[..])
+            .unwrap()
+            .format,
+        FORMAT_VERSION
+    );
+    // A team in a format 2 archive is not one an exporter wrote.
+    let (_t, org, alpha, team) = organized();
+    let bytes = export_groups(&org, &[], &[&alpha.id], false);
+    let lying = rewrite_manifest(&bytes, |m| m.format = FORMAT_GROUPS);
+    let t2 = tempfile::tempdir().unwrap();
+    let dst = CrewStore::new(t2.path());
+    assert!(matches!(
+        archive::import(&dst, &lying[..], false),
+        Err(ImportError::BadEntry(_))
+    ));
+    assert!(dst.list_crewmates().is_empty(), "nothing was written");
+    // An unreadable team file refuses the whole import before a byte is written.
+    let mut entries = read_all(&bytes);
+    for (p, data) in &mut entries {
+        if p.ends_with(&format!("teams/{team}.json")) {
+            *data = b"{ nope".to_vec();
+        }
+    }
+    let broken = build(&entries);
+    assert!(matches!(
+        archive::import(&dst, &broken[..], false),
+        Err(ImportError::Unreadable(_))
+    ));
+    assert!(dst.list_crewmates().is_empty() && dst.list_groups().is_empty());
 }

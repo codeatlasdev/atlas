@@ -397,6 +397,23 @@
         "text"
       ]
     },
+    "crewmate_org_allow_delegation": {
+      "optional": [],
+      "required": [
+        "id",
+        "to"
+      ]
+    },
+    "crewmate_org_set": {
+      "optional": [
+        "charter",
+        "reports_to",
+        "team"
+      ],
+      "required": [
+        "id"
+      ]
+    },
     "crewmate_pause": {
       "optional": [],
       "required": [
@@ -723,6 +740,7 @@
       "optional": [
         "agent_memory_max",
         "max_agents",
+        "mission",
         "name",
         "projects"
       ],
@@ -1090,6 +1108,30 @@
     "shutdown": {
       "optional": [],
       "required": []
+    },
+    "team_create": {
+      "optional": [
+        "mission"
+      ],
+      "required": [
+        "group",
+        "name"
+      ]
+    },
+    "team_delete": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "team_update": {
+      "optional": [
+        "mission",
+        "name"
+      ],
+      "required": [
+        "id"
+      ]
     },
     "upgrade": {
       "optional": [],

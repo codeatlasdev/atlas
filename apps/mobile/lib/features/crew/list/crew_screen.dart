@@ -665,11 +665,15 @@ class _CrewOpsMenu extends StatelessWidget {
       key: const Key('crew-ops-menu'),
       tooltip: showServer ? 'Crew options · $serverName' : 'Crew options',
       icon: Icon(Icons.tune_rounded, size: 20, color: c.muted),
-      onSelected: (v) => pushScreen<void>(context, switch (v) {
-        'settings' => CrewSettingsScreen(device: device),
-        'memory' => CrewKnowledgeScreen(device: device),
-        _ => CrewAuditScreen(device: device, title: serverName),
-      }),
+      onSelected: (v) => switch (v) {
+        // Groups, teams and who reports to whom (#698).
+        'org' => context.push('/crew/org'),
+        _ => pushScreen<void>(context, switch (v) {
+          'settings' => CrewSettingsScreen(device: device),
+          'memory' => CrewKnowledgeScreen(device: device),
+          _ => CrewAuditScreen(device: device, title: serverName),
+        }),
+      },
       itemBuilder: (_) => [
         const PopupMenuItem(value: 'settings', child: Text('Crew settings')),
         PopupMenuItem(
@@ -677,6 +681,10 @@ class _CrewOpsMenu extends StatelessWidget {
           child: Text(context.l10n.mobile_crew_knowledge_title),
         ),
         const PopupMenuItem(value: 'audit', child: Text('Crew audit')),
+        PopupMenuItem(
+          value: 'org',
+          child: Text(context.l10n.mobile_crew_org_title),
+        ),
       ],
     );
   }

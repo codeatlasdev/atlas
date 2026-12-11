@@ -174,6 +174,8 @@ mod omp_approval;
 #[cfg(unix)]
 mod omp_mcp;
 #[cfg(unix)]
+mod org;
+#[cfg(unix)]
 mod pause;
 #[cfg(unix)]
 mod permissions;

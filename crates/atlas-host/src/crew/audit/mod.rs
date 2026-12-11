@@ -95,9 +95,10 @@ pub(crate) struct Audit {
     logs: Mutex<HashMap<PathBuf, Arc<Mutex<LogState>>>>,
     /// The digest of each crewmate's `memory.md` as hostd last saw it (`changes`).
     memory_seen: Mutex<HashMap<String, String>>,
-    /// Test seam: how long a write takes (a slow disk's fsync), in milliseconds.
+    /// Test seam: runs in every record at the point the write happens (after the log's lock is released, before the
+    /// file is touched), standing in for a slow disk: a test blocks in it to see which writers are inside at once.
     #[cfg(test)]
-    write_delay_ms: std::sync::atomic::AtomicU64,
+    write_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Test seam: how long the archive thread takes before it starts (a slow disk or a busy machine), in ms.
     #[cfg(test)]
     archive_delay_ms: Arc<std::sync::atomic::AtomicU64>,
@@ -118,7 +119,7 @@ impl Audit {
             logs: Mutex::new(HashMap::new()),
             memory_seen: Mutex::new(HashMap::new()),
             #[cfg(test)]
-            write_delay_ms: std::sync::atomic::AtomicU64::new(0),
+            write_hook: Mutex::new(None),
             #[cfg(test)]
             archive_delay_ms: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
@@ -176,9 +177,8 @@ impl Audit {
     }
 
     #[cfg(test)]
-    pub(crate) fn set_write_delay(&self, d: std::time::Duration) {
-        self.write_delay_ms
-            .store(d.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    pub(crate) fn set_write_hook(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self.write_hook.lock() = Some(Arc::new(hook));
     }
 
     /// The lock of the log at `path`.
@@ -248,7 +248,11 @@ impl Audit {
             state.seq = Some(seq);
             entry["seq"] = seq.into();
             let line = entry.to_string();
-            if let Some(d) = path.parent() {
+            // A crewmate's folder is never made here (checked above): a line for one deleted since fails to open
+            // instead of bringing the folder back with only an audit in it.
+            if crewmate.is_none()
+                && let Some(d) = path.parent()
+            {
                 std::fs::create_dir_all(d)?;
             }
             if std::fs::metadata(&path).is_ok_and(|m| m.len() + line.len() as u64 > self.max_bytes)
@@ -261,10 +265,12 @@ impl Audit {
         // lock held.
         let durable = kind.starts_with("approval_") || entry["field"] == "policy";
         #[cfg(test)]
-        std::thread::sleep(std::time::Duration::from_millis(
-            self.write_delay_ms
-                .load(std::sync::atomic::Ordering::Relaxed),
-        ));
+        {
+            let hook = self.write_hook.lock().clone();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         jsonl::append_line(&path, &line, durable).map(|_| ())
     }
 

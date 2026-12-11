@@ -487,8 +487,14 @@ pub fn render(tag: &str, st: &Status) -> String {
                 eta = eta
             ),
         };
+        // The account first: in a queue several users share (a crew server's) it says whose job holds a slot.
+        let who = if e.job.user.is_empty() {
+            String::new()
+        } else {
+            format!("{} · ", e.job.user)
+        };
         format!(
-            "  {:<18} {:<16} pid {:<7} {}\n    {}\n",
+            "  {:<18} {:<16} pid {:<7} {}\n    {who}{}\n",
             e.job.label, e.job.project, e.job.pid, what, e.job.cwd
         )
     };

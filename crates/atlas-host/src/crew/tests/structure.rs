@@ -176,6 +176,10 @@ const PROGRAMS: &[(&str, &str)] = &[
         "whisper-cli and ffmpeg from hostd's own voice dir (installed by `atlas crew voice install`) or the server's ffmpeg, on files hostd wrote in its own scratch dir, with hostd's own arguments",
     ),
     (
+        "crew/secrets/agent.rs",
+        "`atlas crew secret exec`: the command the agent itself asked for, started by the process that is the crewmate (never by hostd), with the value in its environment alone",
+    ),
+    (
         "crew/github/app/gh_shim.rs",
         "the crewmate's own `gh`, started by the process that is the crewmate (never by hostd), with a token for that call",
     ),

@@ -115,6 +115,8 @@ pub(crate) struct CrewHub {
     pub(crate) hook_binding: super::hook_binding::Binder,
     /// The counters of today per crewmate and the wall time of running tasks (`budget`).
     pub(crate) budget: super::budget::Ledger,
+    /// The live secret leases (`secrets`): memory only.
+    pub(crate) secrets: super::secrets::Broker,
     /// The wake-up of each task that waits for a task it delegated (`delegation`, `runner::delegated`).
     pub(crate) delegations: super::delegation::Wakes,
     /// Who delegated what, and the lock that makes one delegator's calls take turns.
@@ -181,6 +183,7 @@ impl CrewHub {
             devenv: Default::default(),
             hook_binding: Default::default(),
             budget: Default::default(),
+            secrets: Default::default(),
             delegations: Default::default(),
             delegation_book: Default::default(),
             agui: Arc::new(super::agui::serve::Agui::new(dir)),

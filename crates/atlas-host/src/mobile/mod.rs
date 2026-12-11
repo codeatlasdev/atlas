@@ -575,7 +575,26 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         | C::KnowledgeDecide { .. }
         | C::KnowledgePolicySet { .. } => Scope::Act,
         // Groups carry the rules their members work under (#805 to #807): changing them is `act`, reading them `read`.
-        C::GroupList {} | C::GroupInstructions { .. } | C::GroupSecrets { .. } => Scope::Read,
+        C::GroupList {}
+        | C::GroupInstructions { .. }
+        | C::GroupSecrets { .. }
+        | C::CrewmateSecrets { .. } => Scope::Read,
+        // Revoking is the safe direction, from a pocket when a repository leaks; restoring and moving a secret to the
+        // environment are the owner's, at the computer.
+        C::CrewSecretRevoke { .. } => Scope::Act,
+        C::CrewSecretRestore { .. } | C::CrewSecretModeSet { .. } => {
+            return Err("not available on mobile");
+        }
+        // The phone may tighten, never loosen: a secret moved into every member's environment, or one an agent may print,
+        // is the owner's choice at the computer.
+        C::GroupSecretSet {
+            mode, allow_print, ..
+        } => {
+            if mode.as_deref() == Some("env") || *allow_print == Some(true) {
+                return Err("not available on mobile");
+            }
+            Scope::Act
+        }
         C::GroupCreate { .. }
         | C::GroupUpdate { .. }
         | C::GroupDelete { .. }
@@ -585,7 +604,6 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // A group secret is typed on the phone after Face ID like the secret a card asks for; its value never
         // leaves the request (the phone's audit keeps its length, hostd's keeps the name).
         | C::GroupInstructionsSet { .. }
-        | C::GroupSecretSet { .. }
         | C::GroupSecretDelete { .. }
         | C::GroupDefaultsSet { .. }
         | C::CrewmateLimitsSet { .. }

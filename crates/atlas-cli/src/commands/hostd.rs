@@ -116,13 +116,29 @@ pub struct HostdArgs {
     /// With `--crew-login`: the crewmate's id
     #[arg(long, value_name = "ID", hide = true, requires = "crew_login")]
     pub login_as: Option<String>,
+    /// List, revoke, restore or move the secrets of a crew and print the reply as JSON (`atlas crew secrets` runs this
+    /// on a crew server)
+    #[arg(long, value_name = "ACTION", hide = true, value_parser = ["list", "revoke", "restore", "mode"], conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login", "crew_toolchain_record", "crew_containers"])]
+    pub crew_secrets: Option<String>,
+    /// With `--crew-secrets`: whose secrets, `crewmate:<id>` or `group:<id>` (`list` without it lists every owner's)
+    #[arg(long, value_name = "OWNER", hide = true, requires = "crew_secrets")]
+    pub secret_owner: Option<String>,
+    /// With `--crew-secrets`: the secret's name
+    #[arg(long, value_name = "NAME", hide = true, requires = "crew_secrets")]
+    pub secret_name: Option<String>,
+    /// With `--crew-secrets mode`: `lease` or `env`
+    #[arg(long, value_name = "MODE", hide = true, requires = "crew_secrets", value_parser = ["lease", "env"])]
+    pub secret_mode: Option<String>,
+    /// With `--crew-secrets mode`: every secret of the owner
+    #[arg(long, hide = true, requires = "crew_secrets")]
+    pub secret_all: bool,
     /// Turn a crewmate's containers on or off through the running hostd and print the crewmate's `limits` as one JSON line
     /// (`atlas crew containers` runs this on a crew server): `--crew-containers <CREWMATE> <on|off>`, the crewmate by id or name
     #[arg(long, num_args = 2, value_names = ["CREWMATE", "STATE"], hide = true)]
     pub crew_containers: Option<Vec<String>>,
     /// Tell the running daemon what `atlas crew toolchain sync` installed (`{"channel","components","targets"}`), for its
     /// audit: `atlas crew toolchain sync` runs this on a server after it installs
-    #[arg(long, value_name = "JSON", hide = true, conflicts_with_all = ["crew_containers", "stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login"])]
+    #[arg(long, value_name = "JSON", hide = true, conflicts_with_all = ["crew_containers", "stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import", "crew_login", "crew_secrets"])]
     pub crew_toolchain_record: Option<String>,
     /// Lab lane: run a SHADOW hostd that follows your real one (read-only) so a branch can be
     /// validated, with its own pairing and a Lab phone app, without touching your installation. Its
@@ -337,6 +353,17 @@ impl AtlasCommand for HostdArgs {
                 std::process::exit(code);
             }
             return Ok(());
+        }
+        if let Some(action) = &self.crew_secrets {
+            return super::hostd_secrets::run(
+                &dir,
+                action,
+                self.secret_owner.as_deref(),
+                self.secret_name.as_deref(),
+                self.secret_mode.as_deref(),
+                self.secret_all,
+            )
+            .await;
         }
         if let Some(args) = &self.crew_containers {
             let c = HostClient::connect_dir(&dir, "cli")

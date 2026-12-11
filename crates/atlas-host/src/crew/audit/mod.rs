@@ -111,9 +111,10 @@ pub(crate) struct Audit {
     logs: Mutex<HashMap<PathBuf, Arc<Mutex<LogState>>>>,
     /// The digest of each crewmate's `memory.md` as hostd last saw it (`changes`).
     memory_seen: Mutex<HashMap<String, String>>,
-    /// Test seam: how long a write takes (a slow disk's fsync), in milliseconds.
+    /// Test seam: runs in every record at the point the flush happens (after the log's lock is released), standing
+    /// in for a slow disk: a test blocks in it to see which writers are inside at once.
     #[cfg(test)]
-    write_delay_ms: std::sync::atomic::AtomicU64,
+    write_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Test seam: how long the archive thread takes before it starts (a slow disk or a busy machine), in ms.
     #[cfg(test)]
     archive_delay_ms: Arc<std::sync::atomic::AtomicU64>,
@@ -134,7 +135,7 @@ impl Audit {
             logs: Mutex::new(HashMap::new()),
             memory_seen: Mutex::new(HashMap::new()),
             #[cfg(test)]
-            write_delay_ms: std::sync::atomic::AtomicU64::new(0),
+            write_hook: Mutex::new(None),
             #[cfg(test)]
             archive_delay_ms: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
@@ -146,6 +147,12 @@ impl Audit {
     pub(crate) fn scrubbed_full(&self, crewmate: &str, text: &str) -> String {
         let secrets = redact::secrets_of(&self.store, crewmate);
         redact::replace_secrets(text, &secrets, &redact::hook_token(&self.base))
+    }
+
+    /// `text` with the hook token replaced, **not cut**: what the owner wrote for the crew to read (organization memory
+    /// records). The owner's text has no crewmate's secrets to hold back, and a token pasted into it is still a token.
+    pub(crate) fn scrubbed_owner(&self, text: &str) -> String {
+        redact::replace_secrets(text, &[], &redact::hook_token(&self.base))
     }
 
     /// `text` as the audit would store it: the crewmate's secrets and the hook token replaced, capped.
@@ -186,9 +193,8 @@ impl Audit {
     }
 
     #[cfg(test)]
-    pub(crate) fn set_write_delay(&self, d: std::time::Duration) {
-        self.write_delay_ms
-            .store(d.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    pub(crate) fn set_write_hook(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self.write_hook.lock() = Some(Arc::new(hook));
     }
 
     /// The lock of the log at `path`.
@@ -257,7 +263,7 @@ impl Audit {
             || kind.starts_with("audit_key_")
             || kind.starts_with("audit_history_")
             || entry["field"] == "policy";
-        self.append(&path, entry, durable)
+        self.append(&path, entry, durable, crewmate.is_none())
     }
 
     /// What a paired phone commanded (`mobile/audit.log`): the same chain and bounds as the crew logs. The caller
@@ -265,7 +271,7 @@ impl Audit {
     pub(crate) fn record_phone(&self, node_id: &str, cmd: &str, args: Value) {
         let entry =
             serde_json::json!({"ts": now_s(), "node_id": node_id, "cmd": cmd, "args": args});
-        if let Err(e) = self.append(&self.mobile_path(), entry, false) {
+        if let Err(e) = self.append(&self.mobile_path(), entry, false, true) {
             // i18n-ignore: log
             eprintln!("atlas crew: audit: cannot record a phone command: {e}");
         }
@@ -278,11 +284,19 @@ impl Audit {
     /// line is written. So the order on disk is the order of the chain. The flush, which can take a disk's time, is
     /// after the locks, on the file that was written. The cursor moves only once the write succeeded: a failed write
     /// leaves no hole in `seq` and no hash nobody wrote.
-    fn append(&self, path: &Path, entry: Value, durable: bool) -> std::io::Result<()> {
+    fn append(
+        &self,
+        path: &Path,
+        entry: Value,
+        durable: bool,
+        make_dir: bool,
+    ) -> std::io::Result<()> {
         let log = self.log(path);
         let file = {
             let mut state = log.lock();
-            if let Some(d) = path.parent() {
+            // A crewmate's folder is never made here (`try_record` checked it): a line for one deleted since fails to
+            // open instead of bringing the folder back with only an audit in it.
+            if make_dir && let Some(d) = path.parent() {
                 std::fs::create_dir_all(d)?;
             }
             let (_file_lock, locked) = lock_log(path);
@@ -405,10 +419,12 @@ impl Audit {
             file
         };
         #[cfg(test)]
-        std::thread::sleep(std::time::Duration::from_millis(
-            self.write_delay_ms
-                .load(std::sync::atomic::Ordering::Relaxed),
-        ));
+        {
+            let hook = self.write_hook.lock().clone();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         if durable {
             file.sync_data()?;
         }

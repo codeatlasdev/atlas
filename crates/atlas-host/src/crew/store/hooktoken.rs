@@ -17,8 +17,17 @@ impl CrewStore {
             return Ok(t);
         }
         let t = paths::random_hex(24)?;
-        std::fs::create_dir_all(self.crewmate_dir(id))?;
-        paths::write_private(&self.crewmate_dir(id).join(FILE), t.as_bytes())?;
+        // Under the lock a delete holds while it moves the folder: a deleted crewmate gets no token and no folder back.
+        self.with_live_dir(id, |dir| {
+            std::fs::create_dir_all(dir)?;
+            paths::write_private(&dir.join(FILE), t.as_bytes())
+        })
+        .unwrap_or_else(|| {
+            Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("crewmate {id} was deleted"),
+            ))
+        })?;
         Ok(t)
     }
 

@@ -518,3 +518,86 @@ fn slots_come_from_the_env_then_the_config_file_then_half_the_cores() {
     assert_eq!(status_slots(Some("5")), 5, "the environment wins");
     assert_eq!(status_slots(Some("0")), 3, "an invalid value is ignored");
 }
+
+// A crew server (#970): every crewmate has its own HOME, so the queue cannot live under it. The one
+// the server installs (`<cm root>/heavy`, a sticky world-writable directory) is what every caller finds
+// without being told, whichever HOME it has.
+fn crew_heavy(cm_root: &Path, home: &Path, slots: usize) -> Command {
+    let mut c = Command::new(BIN);
+    c.env("ATLAS_LANG", "en")
+        .env("ATLAS_CREW_CM_ROOT", cm_root)
+        .env_remove("ATLAS_HEAVY_DIR")
+        .env("ATLAS_HEAVY_SLOTS", slots.to_string())
+        .env("ATLAS_HEAVY_MAXLOAD", "0")
+        .env("ATLAS_HEAVY_MINMEM", "0")
+        .env("HOME", home)
+        .stdin(Stdio::null());
+    c
+}
+
+fn crew_status(cm_root: &Path, home: &Path) -> Value {
+    let out = crew_heavy(cm_root, home, 1)
+        .args(["heavy", "status", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn crewmates_with_different_homes_share_one_queue_on_a_crew_server() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let cm = tmp.path().join("cm");
+    let shared = cm.join("heavy");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o1777)).unwrap();
+    let homes: Vec<PathBuf> = ["a", "b"]
+        .iter()
+        .map(|n| {
+            let h = tmp.path().join(format!("home-{n}"));
+            std::fs::create_dir_all(&h).unwrap();
+            h
+        })
+        .collect();
+    let (log, release) = (tmp.path().join("events.log"), tmp.path().join("release"));
+
+    let mut holder = crew_heavy(&cm, &homes[0], 1)
+        .args(["run", "--heavy", "--label", "holder", "--", "sh", "-c"])
+        .arg(held_script(&log, "holder", &release))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    // The second crewmate, with a HOME of its own, sees the first one's job.
+    wait_for("holder to run, seen from the other home", HANG, || {
+        (labels(&crew_status(&cm, &homes[1])["running"]) == ["holder"]).then_some(())
+    });
+    // And its own job waits for the only slot instead of running beside it.
+    let marker = tmp.path().join("ran");
+    let mut waiter = crew_heavy(&cm, &homes[1], 1)
+        .args(["run", "--heavy", "--label", "waiter", "--", "touch"])
+        .arg(&marker)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for("waiter to queue", HANG, || {
+        (labels(&crew_status(&cm, &homes[0])["queued"]) == ["waiter"]).then_some(())
+    });
+    assert!(!marker.exists(), "the second crewmate ran beside the first");
+    for h in &homes {
+        assert!(
+            !h.join(".atlas/heavy").exists(),
+            "nothing was queued under a crewmate's own home"
+        );
+    }
+    std::fs::write(&release, b"").unwrap();
+    assert!(holder.wait().unwrap().success());
+    assert!(waiter.wait().unwrap().success());
+    assert!(marker.exists());
+}

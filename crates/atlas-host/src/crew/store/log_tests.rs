@@ -299,6 +299,79 @@ fn a_record_added_to_the_file_behind_the_store_is_read() {
     );
 }
 
+// Deleting a crewmate while something still reads or writes its task log (a runner's last update, a handler listing
+// tasks) never fails half-way: the read of a log that is not indexed saves `tasks.idx`, and a file made inside the
+// directory while `remove_dir_all` walks it is `ENOTEMPTY` ("Directory not empty") with the folder left half removed.
+#[test]
+fn deleting_a_crewmate_never_fails_while_its_task_log_is_in_use() {
+    for round in 0..20 {
+        let (t, s) = store();
+        let id = format!("c{round}");
+        let first = task("old");
+        s.append_task(&id, &first).unwrap();
+        // A big folder: the removal takes long enough for the readers below to land in the middle of it.
+        let dir = s.crewmate_dir(&id);
+        for n in 0..3000 {
+            std::fs::write(dir.join(format!("f{n}")), "x").unwrap();
+        }
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let readers: Vec<_> = (0..4)
+            .map(|_| {
+                let (base, id, tid, stop) = (
+                    t.path().to_path_buf(),
+                    id.clone(),
+                    first.id.clone(),
+                    stop.clone(),
+                );
+                std::thread::spawn(move || {
+                    let s = CrewStore::new(&base);
+                    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        // Not indexed on disk: every read has to build and save it again.
+                        let _ = std::fs::remove_file(s.tasks_path(&id).with_extension("idx"));
+                        as_a_fresh_process(&base);
+                        let _ = s.task(&id, &tid);
+                        let _ = s.update_task(&id, &tid, |t| {
+                            t.title = Some("late".into());
+                            Ok(())
+                        });
+                    }
+                })
+            })
+            .collect();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let deleted = s.delete_crewmate_dir(&id);
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        readers.into_iter().for_each(|r| r.join().unwrap());
+        deleted.unwrap_or_else(|e| panic!("round {round}: delete failed: {e}"));
+        assert!(!dir.exists(), "round {round}: crew/{id}/ is half removed");
+    }
+}
+
+// A delete cut short by a crash leaves its folder in `crew-deleted/`: the sweep at start removes it, and a link inside
+// is unlinked, never followed.
+#[cfg(unix)]
+#[test]
+fn the_sweep_at_start_removes_what_a_cut_short_delete_left_and_follows_no_link() {
+    let (t, s) = store();
+    let outside = t.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep.txt"), "mine").unwrap();
+    let trash = t.path().join(TRASH);
+    let left = trash.join("c-1-0");
+    std::fs::create_dir_all(left.join("runs")).unwrap();
+    std::fs::write(left.join("runs").join("t.jsonl"), "x").unwrap();
+    std::os::unix::fs::symlink(&outside, left.join("link")).unwrap();
+    std::os::unix::fs::symlink(&outside, trash.join("c-2-0")).unwrap();
+
+    s.sweep_deleted();
+
+    assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 0);
+    assert_eq!(
+        std::fs::read_to_string(outside.join("keep.txt")).unwrap(),
+        "mine"
+    );
+}
+
 // #295 with #297: deleting a crewmate drops its index (no tasks are read back from memory), and a late
 // step from a runner that was still going writes nothing and does not recreate `crew/<id>/`.
 #[test]

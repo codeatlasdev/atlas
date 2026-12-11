@@ -62,6 +62,17 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q42 | GitHub App tokens: keep one shared token per repository (up to an hour) with audit and scrub added, or mint one per task and revoke it at the task's end (`DELETE /installation/token`)? | **Decided 2026-12-09 (#705).** Shared, as today, every helper request audited with the task. Per-task tokens cost a mint per task and a revoke that would break a concurrent task of the same repository; choose them only if a leaked token's hour matters more than that. | R8 |
 | Q43 | Storage at rest: a file at 0600 in a 0700 directory (as today), `systemd-creds` for a data key outside the crew home (systemd 250, optional), or an OS keychain? | **Decided 2026-12-09 (#705).** File at 0600 in v1. `systemd-creds` as a later option on servers that have it (it protects a disk image or a backup, not a running host). No keychain: crew servers are Linux and hostd is headless. | R8 |
 | Q44 | May an agent print a leased value (`atlas crew secret get`), or only hand it to a process (`exec`)? | **Decided 2026-12-09 (#705), changed from the first recommendation.** `exec` only by default: a printed value is in the agent's transcript and so in its model provider's logs. `get` is an owner opt-in per secret (`allow_print`), audited with `via: get`. | R8 |
+## Network and containers
+
+Design: [crew-network-and-containers.md](crew-network-and-containers.md) (#968, #969).
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q50 | Which container runtime for an isolated crewmate: rootless Docker or rootless Podman? | Rootless Docker, opt-in and started on demand: it ran a compose file with `healthcheck` + `service_healthy` unchanged; Podman's compose path hung on it in the same setup (cause unproven). Podman is cheaper idle (~50 MB while serving vs ~160 MB PSS). | #969 |
+| Q51 | May the spawn helper and the provisioning service gain `CAP_SYS_ADMIN` (to create and `setns` into a network namespace per crewmate)? | Yes: used in one `pre_exec` step before `setuid`; both are already root-equivalent for files. The alternative is the shared-loopback port range, which does not fix hardcoded ports or docker. | #968 |
+| Q52 | Which address range for the crewmates' veths? | `198.18.0.0/15` (RFC 2544), a `/30` each, `--net-prefix` to move it. | #968 |
+| Q53 | Are containers on for every crewmate or opt-in per crewmate/group? | Opt-in (`containers: true`), lazy start, stop after 10 idle minutes, at most 2 daemons at once. | #969 |
+| Q54 | Do IPv6-only crew servers get the namespace mode? | No: the install self-test keeps them on the current mode (a v6 namespace with ULA + NAT66 is a later change). | #968 |
 ## Hook task binding (#951)
 
 | # | Question | Recommendation if undecided | Waits |

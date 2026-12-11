@@ -38,6 +38,9 @@ pub struct Limits {
     /// is [`DEFAULT_QUEUE_CAP`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_queued: Option<usize>,
+    /// Whether this crewmate has containers (its own rootless Docker, `containers`): off unless the owner turned them on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub containers: Option<bool>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, Value>,
 }

@@ -99,6 +99,8 @@
 	"crew_settings_browsers_row_screenshots_for_ui_work": "label prop of a <Row> component, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). Extracted by i18n:extract: refine this description on review.",
 	"crew_settings_browsers_row_sudo_password": "Placeholder of the field of a <input> element, in BrowsersRow (apps/desktop/src/lib/crew/settings/BrowsersRow.svelte). Extracted by i18n:extract: refine this description on review.",
 	"crew_settings_browsers_row_why": "First sentence of the description of the capture browsers row: why the browsers are offered. Shown with the cost sentence after it (the onboarding step shows the same text from crew/browsers.ts). i18n-allow dnt:build",
+	"crew_settings_containers_hint": "Hint under the Containers row of a crewmate's settings",
+	"crew_settings_containers_label": "Label of the Containers row in a crewmate's settings (Behaviour)",
 	"crew_settings_crewmate_dialog_audit": "Section name in the crewmate settings navigation: the append-only record of what the crewmate did.",
 	"crew_settings_crewmate_dialog_automations": "Section name in the crewmate settings navigation: schedules and triggers.",
 	"crew_settings_crewmate_dialog_delete_confirm": "Confirm dialog text when deleting a crewmate. {name} is the crewmate's name.",

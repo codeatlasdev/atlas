@@ -188,6 +188,9 @@ async fn run_pty_inner(
             vec![],
         );
     }
+    if let Err(e) = crate::crew::containers::ensure(hub, &crewmate.id).await {
+        return (Err(e), vec![]);
+    }
     // Resolve the agent definition.
     let Some(agent_def) = atlas_core::agents::get(&crewmate.agent) else {
         return (Err(format!("unknown agent '{}'", crewmate.agent)), vec![]);

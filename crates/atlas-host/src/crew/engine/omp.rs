@@ -431,6 +431,7 @@ fn write_approval_extension(
 // FAIL-CLOSED: any error, timeout, non-2xx, or malformed reply blocks the tool call.
 
 export default function atlasApproval(pi) {{
+    const HOST  = process.env.ATLAS_HOOK_HOST  || "127.0.0.1";
     const PORT  = process.env.ATLAS_HOOK_PORT  || "{port}";
     const TOKEN = process.env.ATLAS_HOOK_TOKEN || "{token}";
     const PANE  = process.env.ATLAS_PANE_KEY   || "{pane}";
@@ -442,7 +443,7 @@ export default function atlasApproval(pi) {{
         let reason = "the approval request failed";
         try {{
             const resp = await fetch(
-                `http://127.0.0.1:${{PORT}}/hook/omp/decision`,
+                `http://${{HOST}}:${{PORT}}/hook/omp/decision`,
                 {{
                     method: "POST",
                     headers: {{

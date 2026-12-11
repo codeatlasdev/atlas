@@ -93,6 +93,8 @@
 	"crew_settings_browsers_row_screenshots_for_ui_work": "Screenshots for UI work",
 	"crew_settings_browsers_row_sudo_password": "Sudo password",
 	"crew_settings_browsers_row_why": "Crewmates look at the UI they build: the capture, UI gate and locate tools need them.",
+	"crew_settings_containers_hint": "Give this crewmate its own Docker, in its own network: it starts when a task needs it and stops when it is idle. It never touches this server's Docker.",
+	"crew_settings_containers_label": "Containers",
 	"crew_settings_crewmate_dialog_audit": "Audit",
 	"crew_settings_crewmate_dialog_automations": "Automations",
 	"crew_settings_crewmate_dialog_delete_confirm": "Delete \"{name}\"? This cannot be undone.",

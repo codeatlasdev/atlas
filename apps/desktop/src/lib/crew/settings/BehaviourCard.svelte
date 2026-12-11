@@ -73,4 +73,20 @@
 			<option value="off">{m.crew_settings_behaviour_card_never()}</option>
 		</select>
 	</div>
+	<div class="row">
+		<div class="row-text">
+			<span class="row-label">
+				{m.crew_settings_containers_label()}
+				<SaveStatus field={settings.containersField} />
+			</span>
+			<span class="row-hint">{m.crew_settings_containers_hint()}</span>
+		</div>
+		<input
+			type="checkbox"
+			role="switch"
+			checked={crewmate.limits?.containers === true}
+			aria-label={m.crew_settings_containers_label()}
+			onchange={(e) => void settings.saveContainers(crewmate, e.currentTarget.checked)}
+		/>
+	</div>
 </section>

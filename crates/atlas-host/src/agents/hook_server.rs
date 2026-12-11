@@ -21,7 +21,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 use super::AgentHub;
-use super::hook_auth::{Caller, Verdict, authorize, scrub};
+use super::hook_auth::{Caller, Verdict, authorize, scrub, via_gateway_ok};
 use crate::paths;
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -95,16 +95,39 @@ pub(crate) async fn start(
     let token = paths::random_hex(24)?;
     *hub.port.lock() = port;
     write_endpoint(dir, port, &token)?;
+    let handle: Accept = Arc::new(move |stream| {
+        let Ok(peer) = stream.peer_addr() else {
+            return;
+        };
+        let (token, hub, mobile, bh) =
+            (token.clone(), hub.clone(), mobile.clone(), crew_hub.clone());
+        tokio::spawn(async move {
+            let _ = serve(stream, peer, &hub, &mobile, &token, bh).await;
+        });
+    });
+    // The listeners on a crewmate's own address (`crew::gateway`) are served by this very server.
+    *ACCEPT.lock() = Some(handle.clone());
     tokio::spawn(async move {
-        while let Ok((stream, peer)) = listener.accept().await {
-            let (token, hub, mobile, bh) =
-                (token.clone(), hub.clone(), mobile.clone(), crew_hub.clone());
-            tokio::spawn(async move {
-                let _ = serve(stream, peer, &hub, &mobile, &token, bh).await;
-            });
+        while let Ok((stream, _)) = listener.accept().await {
+            handle(stream);
         }
     });
     Ok(())
+}
+
+type Accept = Arc<dyn Fn(TcpStream) + Send + Sync>;
+
+/// How a connection is served: set by [`start`], used by the listeners on the crewmates' gateway addresses.
+static ACCEPT: parking_lot::Mutex<Option<Accept>> = parking_lot::Mutex::new(None);
+
+/// Serve a connection that came in on another listener (a crewmate's gateway address) as the hook server does its own.
+/// Dropped when the hook server has not started: a crewmate cannot report to a hostd that is not listening yet.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) fn accept_extra(stream: TcpStream) {
+    let handle = ACCEPT.lock().clone();
+    if let Some(h) = handle {
+        h(stream);
+    }
 }
 
 async fn serve(
@@ -115,6 +138,12 @@ async fn serve(
     token: &str,
     crew_hub: Option<std::sync::Weak<crate::server::Hub>>,
 ) -> std::io::Result<()> {
+    // Not loopback: the connection came in on a crewmate's gateway address.
+    let via = match stream.local_addr()?.ip() {
+        std::net::IpAddr::V4(a) if !a.is_loopback() => Some(a),
+        std::net::IpAddr::V6(_) => Some(std::net::Ipv4Addr::UNSPECIFIED),
+        _ => None,
+    };
     let local = stream.local_addr()?;
     let (r, mut w) = stream.into_split();
     let mut r = BufReader::new(r);
@@ -176,9 +205,13 @@ async fn serve(
         // A crewmate's own token opens its own routes only. Webhook payloads are not JSON, so a body that
         // does not parse is `Null` here (and every rule that needs a field then refuses it).
         let parsed = serde_json::from_slice::<Value>(&body_bytes).unwrap_or(Value::Null);
-        let verdict = caller
-            .as_ref()
-            .map_or(Verdict::Forbidden, |c| authorize(c, &path, &parsed));
+        let verdict = caller.as_ref().map_or(Verdict::Forbidden, |c| {
+            if via_gateway_ok(via, c, gateway_of(c, crew_hub.as_ref())) {
+                authorize(c, &path, &parsed)
+            } else {
+                Verdict::Forbidden
+            }
+        });
         if verdict == Verdict::Forbidden
             || unbound(
                 caller.as_ref(),
@@ -280,6 +313,19 @@ async fn github_webhook(
         &raw,
     )
     .await)
+}
+
+/// The gateway address of the crewmate a token belongs to, when it runs in a namespace.
+fn gateway_of(
+    caller: &Caller,
+    crew_hub: Option<&std::sync::Weak<crate::server::Hub>>,
+) -> Option<std::net::Ipv4Addr> {
+    let Caller::Crewmate(id) = caller else {
+        return None;
+    };
+    let hub = crew_hub?.upgrade()?;
+    let iso = hub.crew.store.isolated(id)?;
+    hub.crew.gateways.addr(&iso.user)
 }
 
 /// Whether a request of an isolated crewmate's token is refused because the process that made it is not the live task its
@@ -485,6 +531,10 @@ async fn route_crew(
         "git_credential" => crate::crew::github::app::credential_reply(hub, crewmate_id, v).await,
         "secret" => crate::crew::secrets::route::reply(hub, crewmate_id, v).await,
         "secrets" => crate::crew::secrets::route::list(hub, crewmate_id, v),
+        "containers_needed" => {
+            crate::crew::containers::needed(hub, crewmate_id, v);
+            ("200 OK", "{}".to_string())
+        }
         "gate_ready" => handle_gate_ready(hub, crewmate_id, v),
         _ => ("404 Not Found", String::new()),
     }

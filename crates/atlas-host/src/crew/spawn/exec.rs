@@ -125,19 +125,20 @@ pub(super) fn drop_for(have: Ids, want: Ids) -> io::Result<Identity> {
 
 /// [`spawn_as`] with explicit directories and no memory cap.
 pub fn spawn_in(w: &Where<'_>, req: &SpawnReq, ids: Ids, home: &str) -> io::Result<Started> {
-    spawn_capped(w, req, ids, home, None)
+    spawn_capped(w, req, ids, home, None, None)
 }
 
 /// [`spawn_in`] under a memory cap. `leaf` is the fd of the crewmate's leaf `cgroup.procs`
 /// (see `cgroup::Leaf::procs_fd`): the child writes itself into it in `pre_exec`, before `setuid`, so
 /// it never runs outside its memory cap. The fd stays open in the parent (the leaf owns it); the child
-/// only writes to it.
+/// only writes to it. `netns` is the fd of the crewmate's network namespace (see [`Becoming::netns`]).
 pub fn spawn_capped(
     w: &Where<'_>,
     req: &SpawnReq,
     ids: Ids,
     home: &str,
     leaf: Option<RawFd>,
+    netns: Option<RawFd>,
 ) -> io::Result<Started> {
     let dirs = w.engines;
     check_spawn_in(w.cm_root, w.capture, req)
@@ -179,6 +180,7 @@ pub fn spawn_capped(
         &mut cmd,
         Becoming {
             identity: identity_for(ids)?,
+            netns,
             leaf,
             tty: matches!(req.mode, Mode::Pty),
             cwd: &req.cwd,
@@ -190,7 +192,7 @@ pub fn spawn_capped(
 
 /// `<crewmate dir>/tmp`, made `0700` for the crewmate if it is not there (the directory itself is root's, so nothing
 /// in it can have been planted), or `None` when it cannot be (a helper under test with an arbitrary `home`).
-fn private_tmp(home: &str, ids: Ids) -> Option<String> {
+pub(super) fn private_tmp(home: &str, ids: Ids) -> Option<String> {
     let tmp = std::path::Path::new(home).parent()?.join("tmp");
     let c = CString::new(tmp.to_str()?).ok()?;
     // SAFETY: a NUL-terminated path; mkdir and lchown (which does not follow a link) are plain syscalls.
@@ -223,6 +225,10 @@ pub(super) fn identity_for(want: Ids) -> io::Result<Identity> {
 /// ways of running a crewmate's code (an agent, and `git` with the hooks of the crewmate's own config) share.
 pub(super) struct Becoming<'a> {
     pub identity: Identity,
+    /// The crewmate's network namespace, joined **first**, while the child still has the capability `setns` needs and
+    /// before anything of the crewmate's exists in it: from then on its loopback is its own, and nothing it starts can
+    /// see the host's network. `None` is the host's namespace (a server not in namespace mode).
+    pub netns: Option<RawFd>,
     /// The fd of the crewmate's leaf `cgroup.procs` (see `cgroup::Leaf::procs_fd`), `None` without a cap.
     pub leaf: Option<RawFd>,
     /// Take stdin (a pty slave) as the controlling terminal.
@@ -239,8 +245,10 @@ pub(super) struct Becoming<'a> {
 /// `umask(007)`, `chdir`. The helper's unit cannot have `NoNewPrivileges=` (it takes the helper's own `CAP_SETUID` away on
 /// systemd 255), so what that option gave every crewmate process is set here, as the crewmate.
 pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<Child> {
+    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
     let Becoming {
         identity,
+        netns,
         leaf,
         tty,
         cwd,
@@ -266,7 +274,16 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
                 libc::write(step_fd, (&raw const step).cast(), 1);
                 e
             };
-            // First thing, as root: the cgroup file is only writable before the uid changes.
+            // First of all, as root: the namespace, so nothing of the crewmate runs in the host's, not even a moment.
+            #[cfg(target_os = "linux")]
+            if let Some(fd) = netns
+                && libc::setns(fd, libc::CLONE_NEWNET) != 0
+            {
+                return Err(failed(STEP_NETNS));
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = netns;
+            // Then, as root: the cgroup file is only writable before the uid changes.
             #[cfg(target_os = "linux")]
             if let Some(fd) = leaf
                 && super::cgroup::join(fd).is_err()
@@ -305,6 +322,21 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
                 }
             }
             if let Identity::To(ids) = identity {
+                // Nothing the helper is allowed to have stays available to the crewmate's descendants: the bounding set
+                // is emptied while this process still holds `CAP_SETPCAP`, then `setuid` clears the rest. Best effort on
+                // `EPERM` only (a unit from before the capability was added): `no_new_privs` and the uid change still hold.
+                #[cfg(target_os = "linux")]
+                if !empty_bounding_set(|cap| {
+                    if libc::prctl(libc::PR_CAPBSET_DROP, cap, 0, 0, 0) == 0 {
+                        0
+                    } else {
+                        io::Error::last_os_error()
+                            .raw_os_error()
+                            .unwrap_or(libc::EIO)
+                    }
+                }) {
+                    return Err(failed(STEP_CAPBSET));
+                }
                 if libc::setgroups(0, std::ptr::null()) != 0 {
                     return Err(failed(STEP_SETGROUPS));
                 }
@@ -345,6 +377,28 @@ const STEP_NO_NEW_PRIVS: u8 = 7;
 const STEP_CHDIR: u8 = 8;
 const STEP_FSIZE: u8 = 9;
 const STEP_NOFILE: u8 = 10;
+/// `CAP_SETPCAP`: the capability that allows dropping from the bounding set.
+#[cfg(target_os = "linux")]
+const CAP_SETPCAP: libc::c_ulong = 8;
+#[cfg(target_os = "linux")]
+const STEP_NETNS: u8 = 11;
+#[cfg(target_os = "linux")]
+const STEP_CAPBSET: u8 = 12;
+
+/// Drop every capability from the bounding set with `drop` (the errno it failed with, 0 for success). `CAP_SETPCAP` (8) is what
+/// allows each drop, so it goes last. A capability number the kernel does not know (`EINVAL`) ends the range; any other error
+/// means the set was not emptied, and the process must not go on to run a crewmate's code with it.
+#[cfg(target_os = "linux")]
+fn empty_bounding_set(mut drop: impl FnMut(libc::c_ulong) -> i32) -> bool {
+    for cap in (0..64).filter(|c| *c != CAP_SETPCAP) {
+        match drop(cap) {
+            0 => {}
+            libc::EINVAL => break,
+            _ => return false,
+        }
+    }
+    matches!(drop(CAP_SETPCAP), 0)
+}
 
 /// A close-on-exec pipe the forked child reports its failing step on; the read end is non-blocking.
 fn step_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
@@ -384,6 +438,10 @@ fn step_failed(rd: &OwnedFd) -> Option<&'static str> {
         STEP_CHDIR => "entering the working directory",
         STEP_FSIZE => "setting the file size limit",
         STEP_NOFILE => "setting the open files limit",
+        #[cfg(target_os = "linux")]
+        STEP_NETNS => "joining the network namespace",
+        #[cfg(target_os = "linux")]
+        STEP_CAPBSET => "emptying the bounding set",
         #[cfg(target_os = "linux")]
         STEP_NO_NEW_PRIVS => "no_new_privs",
         _ => "an unknown step",
@@ -528,6 +586,47 @@ pub fn lookup(user: &str) -> io::Result<Ids> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_bounding_set_is_dropped_up_to_the_kernels_last_capability_and_setpcap_last() {
+        let mut order = vec![];
+        let ok = empty_bounding_set(|cap| {
+            order.push(cap);
+            if cap > 40 { libc::EINVAL } else { 0 }
+        });
+        assert!(ok);
+        assert_eq!(order.last(), Some(&CAP_SETPCAP), "{order:?}");
+        assert_eq!(
+            order[..order.len() - 2],
+            (0..=40).filter(|c| *c != CAP_SETPCAP).collect::<Vec<_>>()[..],
+            "{order:?}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_drop_other_than_an_unknown_capability_stops_the_spawn_before_anything_is_run() {
+        for errno in [libc::EPERM, libc::EACCES, libc::EIO] {
+            let mut seen = vec![];
+            let ok = empty_bounding_set(|cap| {
+                seen.push(cap);
+                if cap == 5 { errno } else { 0 }
+            });
+            assert!(!ok, "errno {errno}");
+            assert_eq!(
+                seen,
+                [0, 1, 2, 3, 4, 5],
+                "it went on after the failure: {seen:?}"
+            );
+        }
+        // The last drop, the one that gives up the right to drop, is checked too.
+        assert!(!empty_bounding_set(|cap| if cap == CAP_SETPCAP {
+            libc::EPERM
+        } else {
+            0
+        }));
+    }
+
     use super::*;
     use std::io::{Read, Write};
     use std::os::unix::fs::PermissionsExt;
@@ -617,6 +716,104 @@ mod tests {
     // Incident (real-systemd end-to-end test): a spawn failed with a bare "Operation not permitted" and nothing
     // said which of cgroup join, setsid, setgroups, setgid or setuid after the fork had been refused. The
     // step is now in the message (and a failure of chdir or exec, which std reports itself, has none).
+    // A namespace that cannot be joined is its own named step, and nothing of the crewmate runs: the engine is never exec'd.
+    // (`setns` on a descriptor that is not a namespace fails for any caller.)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_namespace_that_cannot_be_joined_is_named_and_starts_nothing() {
+        use std::os::fd::AsRawFd;
+        let f = fixture();
+        let not_a_namespace = std::fs::File::open("/dev/null").unwrap();
+        let err = spawn_capped(
+            &Where {
+                engines: &[f.engines.as_str()],
+                cm_root: &f.root,
+                capture: crate::crew::spawn::layout::CAPTURE_DIR,
+                rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
+            },
+            &req(&f, Mode::Pipe),
+            me(),
+            "/tmp",
+            None,
+            Some(not_a_namespace.as_raw_fd()),
+        )
+        .err()
+        .expect("setns fails");
+        assert!(
+            err.to_string().contains("joining the network namespace"),
+            "{err}"
+        );
+        assert!(
+            !std::path::Path::new(&f.work).join("made").exists(),
+            "the engine must not have started"
+        );
+    }
+
+    /// A child that joins a namespace of its own (a root-only probe: `unshare` needs `CAP_SYS_ADMIN`, which is what the helper
+    /// has and a crewmate never does): afterwards, as the crewmate, its effective, permitted, inheritable, ambient and
+    /// bounding sets are all empty, and its network is only a loopback of its own. Runs as root on a real Linux: the e2e job and a root shell.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn after_the_switch_the_crewmate_holds_no_capability_and_sees_only_its_own_loopback() {
+        use std::os::fd::AsRawFd;
+        if atlas_core::sys::euid() != 0 {
+            eprintln!("skipped: needs root (CAP_SYS_ADMIN to make a namespace)");
+            return;
+        }
+        let Ok(nobody) = lookup("nobody") else {
+            return;
+        };
+        let ns = match super::super::netns::sys::new_namespace() {
+            Ok(fd) => fd,
+            Err(e) => {
+                eprintln!("skipped: no network namespaces here: {e}");
+                return;
+            }
+        };
+        let f = fixture();
+        // A probe in place of the engine: print the capability sets and the interfaces it can see.
+        let bin = std::path::Path::new(&f.engines).join("claude");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\n/usr/bin/grep -E '^Cap(Inh|Prm|Eff|Amb|Bnd):' /proc/self/status\n/usr/bin/awk 'NR>2{gsub(/:.*/,\"\",$1); print \"if=\" $1}' /proc/net/dev\nread l\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let s = spawn_capped(
+            &Where {
+                engines: &[f.engines.as_str()],
+                cm_root: &f.root,
+                capture: crate::crew::spawn::layout::CAPTURE_DIR,
+                rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
+            },
+            &req(&f, Mode::Pipe),
+            nobody,
+            "/tmp",
+            None,
+            Some(ns.as_raw_fd()),
+        );
+        let mut s = match s {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("skipped: {e}");
+                return;
+            }
+        };
+        let mut io = std::fs::File::from(s.fd.try_clone().unwrap());
+        io.write_all(b"x\n").unwrap();
+        let mut out = String::new();
+        io.read_to_string(&mut out).ok();
+        let _ = s.child.wait();
+        for set in ["CapInh", "CapPrm", "CapEff", "CapAmb", "CapBnd"] {
+            assert!(
+                out.contains(&format!("{set}:\t0000000000000000")),
+                "{set} is not empty: {out}"
+            );
+        }
+        let ifs: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("if=")).collect();
+        assert_eq!(ifs, ["lo"], "only the crewmate's own loopback: {out}");
+    }
+
     // The cgroup join exists on Linux only.
     #[cfg(target_os = "linux")]
     #[test]
@@ -637,6 +834,7 @@ mod tests {
             me(),
             "/tmp",
             Some(ro.as_raw_fd()),
+            None,
         )
         .err()
         .expect("the cgroup join fails");

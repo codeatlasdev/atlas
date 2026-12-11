@@ -386,6 +386,7 @@ pub(crate) async fn set_limits(
     memory_max: Option<u64>,
     concurrency: Option<usize>,
     max_queued: Option<usize>,
+    containers: Option<bool>,
 ) -> Result<Value, Failure> {
     let store = &hub.crew.store;
     let crewmate = store
@@ -423,6 +424,16 @@ pub(crate) async fn set_limits(
         }
         Some(n) => Some(Some(n)),
     };
+    // Containers are the crewmate's own rootless Docker. Until the daemons have a unit of their own (#1003) nothing starts one, so
+    // turning them on would only make every task of the crewmate fail: refused here, with the reason. Turning them off is allowed.
+    if containers == Some(true) {
+        return Err(invalid_argument(
+            "containers",
+            "invalid",
+            crate::crew::spawn::layout::CONTAINERS_UNAVAILABLE,
+        )
+        .into());
+    }
     // Each task works in a worktree of the crewmate's clone: a folder or no project has none to give.
     if tasks.is_some_and(|t| t.is_some())
         && !matches!(
@@ -448,6 +459,9 @@ pub(crate) async fn set_limits(
             if let Some(q) = queued {
                 l.max_queued = q;
             }
+            if let Some(c) = containers {
+                l.containers = Some(c).filter(|c| *c);
+            }
         })
         .map_err(|e| format!("limits: {e}"))?;
     for (field, from, to) in [
@@ -466,6 +480,11 @@ pub(crate) async fn set_limits(
             json!(before.max_queued),
             json!(after.max_queued),
         ),
+        (
+            "containers",
+            json!(before.containers.unwrap_or(false)),
+            json!(after.containers.unwrap_or(false)),
+        ),
     ] {
         if from != to {
             hub.crew.audit.record(
@@ -474,6 +493,10 @@ pub(crate) async fn set_limits(
                 json!({"field": field, "from": from, "to": to}),
             );
         }
+    }
+    if before.containers == Some(true) && after.containers.is_none() {
+        // Turned off: its daemon and every container end now.
+        super::super::containers::stop(hub, id, "turned off").await;
     }
     if before != after {
         // A leaf that exists is rewritten at once (the cap is per task slot, so concurrency moves it too).

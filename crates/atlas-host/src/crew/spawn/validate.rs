@@ -176,9 +176,10 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
             .contains(sig)
             .then_some(())
             .ok_or(Refused::BadSignal(*sig)),
-        Request::Reap { user } | Request::SetUserMemoryCap { user, .. } => {
-            slug_of(user).map(|_| ())
-        }
+        Request::Reap { user }
+        | Request::SetUserMemoryCap { user, .. }
+        | Request::ContainersUp { user }
+        | Request::ContainersDown { user } => slug_of(user).map(|_| ()),
         Request::Git(g) => check_git_in(root, g),
         Request::PeerTask { user, peer, local } => {
             slug_of(user)?;

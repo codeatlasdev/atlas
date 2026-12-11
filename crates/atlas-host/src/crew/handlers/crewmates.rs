@@ -238,6 +238,7 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
         if limits.memory_max.is_some()
             || limits.concurrency.is_some()
             || limits.max_queued.is_some()
+            || limits.containers.is_some()
         {
             let mut l = json!({});
             if let Some(m) = limits.memory_max {
@@ -248,6 +249,9 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
             }
             if let Some(n) = limits.max_queued {
                 l["max_queued"] = json!(n);
+            }
+            if let Some(c) = limits.containers {
+                l["containers"] = json!(c);
             }
             v["limits"] = l;
         }
@@ -647,6 +651,11 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
             .map_err(|e| format!("delete: {e}"))?;
         hub.crew.runners.forget(&id);
         hub.crew.egress.forget(&id);
+        // Its gateway listener and container daemon (the daemon's processes ended with the user's).
+        if let Some(user) = crate::crew::spawn::validate::user_for(&id) {
+            hub.crew.gateways.forget(&user);
+        }
+        hub.crew.containers.forget(&id);
         Ok::<(), String>(())
     })?;
     hub.crew.secrets.end_crewmate(&id);

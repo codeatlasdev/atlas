@@ -230,6 +230,8 @@ mod start_gate;
 #[cfg(unix)]
 mod stream_sync;
 #[cfg(unix)]
+mod taint_per_task;
+#[cfg(unix)]
 mod tasks;
 #[cfg(unix)]
 mod telegram;

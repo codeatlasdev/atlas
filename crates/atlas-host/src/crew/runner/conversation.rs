@@ -311,6 +311,10 @@ impl Turn<'_> {
                     failed,
                 } => (id, tool, input, output, failed),
             };
+            // A dry run says what hostd decides for the call (`dry_run::decided`); it never asks anybody.
+            if let Some(dry) = hub.crew.dry_run() {
+                dry.decided(hub, &crewmate.id, &task_id, work_dir, tool, args);
+            }
             crate::crew::journal::feed::engine_finished(
                 hub,
                 &crewmate.id,
@@ -341,7 +345,9 @@ impl Turn<'_> {
         };
         // Where the agent reads what the engine writes for it, and who runs the process: one answer per task.
         let crewmate_dir = self.ctx.runtime_dir(hub, &crewmate.id);
-        let exec = self.ctx.exec();
+        // The recording of this crewmate, when the owner turned it on (`crew::record`): what the engine prints.
+        let recorder = crate::crew::record::start(hub, &crewmate.id);
+        let exec = self.ctx.exec().with_recorder(recorder.clone());
         // What the agent is told about its permissions goes before the prompt: the fragment when it was not told
         // its current mode yet (a first turn, a resumed task, a mode changed since), and what the owner said.
         let prompt = format!(
@@ -373,6 +379,9 @@ impl Turn<'_> {
             exec: &exec,
         })
         .await;
+        if let Some(r) = &recorder {
+            r.finish(hub, &crewmate.id, &task_id, &self.engine_cfg.kind, &prompt);
+        }
         drop(wall);
         // A call the owner allowed that this turn did not make again is not allowed any more.
         super::suspend::drop_tickets(hub, &crewmate.id, &task_id);
@@ -563,7 +572,8 @@ async fn settle_reply(
 ) {
     let (hub, crewmate) = (turn.hub, turn.crewmate);
     task.usage = usage;
-    let reply = match hub.crew.hub_arc() {
+    // The guards read the work tree with git: a dry run has none, and its recording proves no claim either way.
+    let reply = match hub.crew.hub_arc().filter(|_| hub.crew.dry_run().is_none()) {
         Some(hub_arc) => match gate_success(&hub_arc, crewmate, task, reply, turn.work_dir).await {
             Gate::Finish(reply) => reply,
             Gate::Handled => return,

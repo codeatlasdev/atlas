@@ -59,9 +59,10 @@
 
 	let menuOpen = $state(false);
 
+	/** `ts` in milliseconds: `parseCrewList` already turned hostd's seconds into the store's unit. */
 	function fmtTime(ts?: number): string {
 		if (!ts) return "";
-		const d = new Date(ts * 1000);
+		const d = new Date(ts);
 		const now = new Date();
 		if (d.toDateString() === now.toDateString()) {
 			return dateTime(d, { hour: "2-digit", minute: "2-digit" });

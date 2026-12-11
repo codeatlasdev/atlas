@@ -77,7 +77,7 @@
     {
       "agent": "opencode",
       "approval": "auto",
-      "approval_supported": false,
+      "approval_supported": true,
       "engine": {
         "kind": "opencode"
       },

@@ -1,0 +1,16 @@
+{
+  "head": {
+    "hash": "456d6600d82407ca9b1947d93aa241e74d5fc5f880c6753b36d633237292f4b8",
+    "seq": 7
+  },
+  "lines": [
+    "{\"allow_print\":null,\"crewmate_id\":\"crewmate-1\",\"kind\":\"secret_set\",\"mode\":\"lease\",\"name\":\"C_KEY\",\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"seq\":5,\"ts\":1700000000}",
+    "{\"allow_print\":null,\"crewmate_id\":\"crewmate-1\",\"kind\":\"secret_set\",\"mode\":\"lease\",\"name\":\"D_KEY\",\"prev_hash\":\"19d5fd89d856cbf918bc9a50ec40f94d4553ddcf79b5a27435e5f9159841a43f\",\"seq\":6,\"ts\":1700000001}",
+    "{\"allow_print\":null,\"crewmate_id\":\"crewmate-1\",\"kind\":\"secret_set\",\"mode\":\"lease\",\"name\":\"E_KEY\",\"prev_hash\":\"cbc87d3b423bc89f962741d63f8a6c8b6d378c199965a8e3a6bcf9956b6cb2c5\",\"seq\":7,\"ts\":1700000002}"
+  ],
+  "pin": {
+    "hash": "19d5fd89d856cbf918bc9a50ec40f94d4553ddcf79b5a27435e5f9159841a43f",
+    "log": "crew",
+    "seq": 5
+  }
+}

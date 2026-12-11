@@ -104,7 +104,7 @@ Each recommendation names: what already exists, what is missing, why it is neede
 - **Why.** Policy (A1) only binds engines that pass their calls through `classify`. An autonomous codex crewmate is outside every rule in this document.
 - **Shape.** Tasks from automatic or delegated origins are refused on engines without `can_ask` unless the crew policy sets `allow_unattended_engines: true` (audited, shown as a warning on the crewmate). omp gets the atlas MCP server through the same `McpServer` rendering as claude, codex and opencode.
 - **Dependencies.** A1 (origins).
-- **Alternatives.** A hostd shell wrapper around codex and opencode: a real project (a PATH shim cannot see built-in tools) for later, tracked in the roadmap.
+- **Alternatives.** A hostd shell wrapper around codex and opencode: a real project (a PATH shim cannot see built-in tools), now designed as R16 in [engine-wrapper.md](engine-wrapper.md).
 - **Risks.** Owners who run codex crewmates on schedules today lose that until they opt in. The refusal card must say exactly how to opt in.
 - **Acceptance.** A schedule trigger on a codex crewmate without the opt-in parks with a named card; with it, the task runs and the audit records `unattended_engine`. An omp crewmate can call `capture` and `ask_user` (test with `fake_omp.mjs`).
 
@@ -279,9 +279,9 @@ Each recommendation names: what already exists, what is missing, why it is neede
 | R11 | Dry-run engine, simulation, eval suite with recorded scenarios | D2, W1 | Design note [dry-run-evals.md](dry-run-evals.md). The test-only fake engine (`engine/mod.rs:333`) becomes a per-hub engine (`Exec::dry_run`, no process, no network) of a **scratch hostd** built on a read-only snapshot of the live configuration; replay of versioned transcripts (raw engine streams through the real parsers, or neutral events); every replayed call decided by the production `classify_pane` and reported per step; a policy, trigger or budget change is a diff of two runs; scenarios A to H are scored per RFC bullet (`pass`, `fail`, `pending(R<n>)`) against a ratcheted baseline in a scheduled workflow. Recording is opt-in (`recording.json`); nothing new in `crew.json` or `crewmate.json`. |
 | R12 | Live streaming replies and revisioned sync for clients | N2 | stream-json engines; `sync(since)` for cheap phone catch-up. |
 | R13 | CPU and IO limits, per-run wall time | A4 | cgroup `cpu.max`, `io.max`. |
-| R14 | Tamper-evident audit (hash chain) and signed export | O1 | |
+| R14 | Tamper-evident audit (hash chain) and signed export | O1 | Design note [audit-chain.md](audit-chain.md). `prev_hash` (SHA-256 of the previous line's bytes) per log, written under the log's lock so disk order is chain order; the chain crosses rotation and restarts, and an older hostd's lines are a named, later-sealed segment; `atlas crew audit verify` names the line that broke; one ed25519 key per server (`audit-key.json`, 0600, hostd only) signs a one-file `.atlas-audit` export in the sshsig format, verifiable with `ssh-keygen`; the export carries an envelope by default and elides any line that matches a secret; the owner's machine pins heads to catch a cut tail. |
 | R15 | Durable approvals as interrupts (suspend and resume) | A5 | Product decision, see open-questions.md. |
-| R16 | Hostd-side wrapper so codex and opencode calls reach `classify` | A3 | Lets non-asking engines run autonomously under policy. |
+| R16 | Hostd-side wrapper so codex and opencode calls reach `classify` | A3 | Lets non-asking engines run autonomously under policy. Designed in [engine-wrapper.md](engine-wrapper.md): a `PreToolUse` hook for codex and a plugin with a fail-closed permission floor for opencode, both ending in `approval::decide`; no PATH shim, no wire change; what is and is not covered is listed call by call. |
 
 ## 5. What this does not do
 

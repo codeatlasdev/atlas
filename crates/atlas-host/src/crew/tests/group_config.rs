@@ -699,8 +699,6 @@ async fn bad_defaults_and_unknown_groups_are_refused() {
         json!({"engine": {"kind": "emacs"}}),
         json!({"authors": []}),
         json!({"authors": ["everyone"]}),
-        // codex cannot ask: only `bypass` is a mode it can start in.
-        json!({"mode": "ask", "engine": {"kind": "codex"}}),
     ] {
         let e = client
             .call("group_defaults_set", json!({"id": g, "defaults": defaults}))

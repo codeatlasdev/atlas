@@ -93,6 +93,9 @@ pub(crate) struct CrewHub {
     pub(crate) policy: super::policy::PolicyStore,
     /// What each isolated crewmate's egress last came to, and when (`egress`).
     pub(crate) egress: super::egress::Last,
+    /// The isolated crewmates (id to engine) whose codex or opencode does not run in a directory hostd owns (`engine::sealed_home`): what `info`
+    /// and the crewmate list say, so an upgrade never keeps codex on the A3 rules without a reason on screen.
+    pub(crate) unsealed: parking_lot::Mutex<std::collections::BTreeMap<String, String>>,
     /// What the notifier holds, counts and has pushed (`notify`).
     pub(crate) notifier: super::notify::Notifier,
     /// The dev environment of each running task whose repository has a profile (`devenv`).
@@ -155,6 +158,7 @@ impl CrewHub {
             approvals: Default::default(),
             policy: super::policy::PolicyStore::new(dir),
             egress: super::egress::Last::default(),
+            unsealed: Default::default(),
             notifier: Default::default(),
             devenv: Default::default(),
             budget: Default::default(),
@@ -282,6 +286,10 @@ impl CrewHub {
         forward_approvals(hub.clone());
         super::notify::start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {
+            // A codex home the last version never made is made now (the root helper provisions it again), before any
+            // task asks whether codex may run unattended.
+            let for_codex = hub_arc.clone();
+            tokio::task::spawn_blocking(move || super::engine::sealed_home::repair(&for_codex));
             // The stacks a previous hostd left running are stopped before any task comes back: a resumed one starts
             // its services again, on ports the old stack would still hold.
             if super::devenv::has_leftovers(&hub_arc) {

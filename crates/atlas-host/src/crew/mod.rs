@@ -57,6 +57,8 @@ pub(crate) mod handlers;
 pub(crate) mod journal;
 pub(crate) mod knowledge;
 pub(crate) mod leftovers;
+pub use audit::tool as audit_tool;
+pub(crate) use handlers::audit_chain;
 pub(crate) use handlers::groups;
 pub(crate) use handlers::org;
 mod hub;
@@ -123,6 +125,7 @@ pub fn import_archive(
     archive::import(&store::CrewStore::new(dir), input, rename)
 }
 
+pub use engine::gate_cli;
 pub use github::app::gh_shim;
 pub use github::app::helper as git_credential;
 pub(crate) use hub::CrewHub;

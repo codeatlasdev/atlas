@@ -105,6 +105,36 @@
       ],
       "required": []
     },
+    "crew_audit_accept": {
+      "optional": [
+        "hash",
+        "key_id",
+        "log",
+        "new_hash",
+        "new_seq",
+        "seq"
+      ],
+      "required": []
+    },
+    "crew_audit_head": {
+      "optional": [
+        "all",
+        "logs",
+        "pins"
+      ],
+      "required": []
+    },
+    "crew_audit_key": {
+      "optional": [],
+      "required": []
+    },
+    "crew_audit_verify": {
+      "optional": [
+        "archives",
+        "id"
+      ],
+      "required": []
+    },
     "crew_call": {
       "optional": [
         "args"

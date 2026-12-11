@@ -37,6 +37,8 @@ pub(crate) const AGENT_ROUTES: &[&str] = &[
     "secret",
     // The names of the secrets the task may use (never a value): the `secrets` tool.
     "secrets",
+    // The engine's gate reports in for a turn (`atlas crew gate`, opencode's plugin): R16.
+    "gate_ready",
 ];
 
 /// Who the presented token says is calling.
@@ -155,6 +157,7 @@ mod tests {
                 "delegate",
                 "dev",
                 "gate",
+                "gate_ready",
                 "git_credential",
                 "knowledge_add",
                 "knowledge_retract",

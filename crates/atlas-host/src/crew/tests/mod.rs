@@ -101,6 +101,8 @@ mod attachments;
 #[cfg(unix)]
 mod audit;
 #[cfg(unix)]
+mod audit_chain;
+#[cfg(unix)]
 mod audit_fields;
 #[cfg(unix)]
 mod automations;
@@ -110,6 +112,8 @@ mod budget;
 mod capture;
 #[cfg(unix)]
 mod clean_tree;
+#[cfg(unix)]
+mod codex_home;
 #[cfg(unix)]
 mod command_ids;
 #[cfg(unix)]
@@ -128,6 +132,10 @@ mod devenv;
 mod dry_run;
 #[cfg(unix)]
 mod egress;
+#[cfg(unix)]
+mod engine_gate;
+#[cfg(unix)]
+mod engine_gate_real;
 #[cfg(unix)]
 mod engine_login;
 #[cfg(unix)]

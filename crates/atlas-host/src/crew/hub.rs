@@ -74,6 +74,10 @@ pub(crate) struct CrewHub {
     pub(crate) journal: super::journal::Journal,
     /// The typed events of every task's run: their numbers, their files, the push (`run_events`).
     pub(crate) runs: super::run_events::RunLog,
+    /// The cursor over what clients are told, and the numbers of it (`sync`).
+    pub(crate) sync: super::sync::SyncLog,
+    /// The reply of each running task as it is written (`stream`).
+    pub(crate) streams: super::stream::Streams,
     /// What needs a person across every crewmate, and what was last pushed about it (`attention`).
     pub(crate) attention: super::attention::Attention,
     /// The cancel handle of each running engine turn, by task id: `runner::cancel_with` fires it, which
@@ -152,6 +156,8 @@ impl CrewHub {
             tape: runner::Tape::default(),
             journal: Default::default(),
             runs: Default::default(),
+            streams: Default::default(),
+            sync: Default::default(),
             attention: Default::default(),
             turn_cancels: Mutex::new(std::collections::HashMap::new()),
             gates: Default::default(),

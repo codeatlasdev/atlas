@@ -50,7 +50,7 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 
 ## Organization architect
 
-Questions of [architect.md](architect.md) (#703). The maintainer adopted each recommendation as the default on 2026-12-10; they stay open and can change in review.
+Proposed in [architect.md](architect.md) (#703). Unanswered: each row has the default the note recommends, and none is a maintainer decision yet.
 
 | # | Question | Recommendation if undecided | Waits |
 |---|---|---|---|

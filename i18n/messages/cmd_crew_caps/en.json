@@ -1,0 +1,5 @@
+{
+	"cmd_crew_caps_crewmate": "What this crewmate has (engine {engine}); tools that are off, then servers:",
+	"cmd_crew_caps_error": "A file cannot be used: {file}: {error}",
+	"cmd_crew_caps_servers": "External tool servers ({count}):"
+}

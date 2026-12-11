@@ -1033,6 +1033,7 @@ mod tests {
             memory: std::sync::Arc::new(Memory::On(pool)),
             egress: || Ok(()),
             netns: |_| Ok(None),
+            sessions_file: None,
         };
         let server = Server::new(cfg);
         let who = atlas_core::sys::PeerCred {

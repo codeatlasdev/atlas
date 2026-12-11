@@ -45,6 +45,7 @@ pub(crate) mod attachments;
 pub(crate) mod attention;
 pub(crate) mod audit;
 pub(crate) mod budget;
+pub(crate) mod capability;
 pub mod capture;
 pub(crate) mod claims;
 pub(crate) mod containers;
@@ -72,6 +73,7 @@ pub(crate) use handlers::org;
 mod hub;
 pub mod locate;
 pub mod mcp;
+pub mod mcp_exec;
 pub(crate) mod memory_cap;
 pub(crate) mod mirror;
 pub(crate) mod notify;
@@ -133,6 +135,17 @@ pub fn import_archive(
     rename: bool,
 ) -> Result<ImportReport, ImportError> {
     archive::import(&store::CrewStore::new(dir), input, rename)
+}
+
+/// `atlas hostd --crew-capabilities`: the registry of MCP servers and grants (and, with `crewmate`, what that crewmate has),
+/// read from the files directly, so it works with the daemon stopped.
+pub fn capabilities_json(dir: &std::path::Path, crewmate: Option<String>) -> anyhow::Result<Value> {
+    handlers::capability::list_value(
+        &capability::CapabilityStore::new(dir),
+        &store::CrewStore::new(dir),
+        crewmate,
+    )
+    .map_err(|e| anyhow::anyhow!(String::from(e)))
 }
 
 pub use digest::{since_from, value_from_files};
@@ -313,6 +326,46 @@ pub(crate) async fn handle_coded(
             digest::handlers::list(hub, limit, before, origin)
         }
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
+        HostCmd::CapabilityList { crewmate } => handlers::capability::list(hub, crewmate, origin),
+        HostCmd::CapabilitySet {
+            scope,
+            id,
+            set,
+            remove,
+            replace,
+        } => handlers::capability::set(
+            hub,
+            &scope,
+            id,
+            handlers::capability::Edit {
+                set,
+                remove,
+                replace: replace.unwrap_or(false),
+            },
+            origin,
+        ),
+        HostCmd::CrewmateCapabilitySet {
+            id,
+            set,
+            remove,
+            replace,
+        } => handlers::capability::set(
+            hub,
+            "crewmate",
+            Some(id),
+            handlers::capability::Edit {
+                set,
+                remove,
+                replace: replace.unwrap_or(false),
+            },
+            origin,
+        ),
+        HostCmd::CapabilityServerSet { definition } => {
+            handlers::capability::server_set(hub, definition, origin)
+        }
+        HostCmd::CapabilityServerDelete { name } => {
+            handlers::capability::server_delete(hub, &name, origin)
+        }
         HostCmd::CrewPolicySet {
             scope,
             id,

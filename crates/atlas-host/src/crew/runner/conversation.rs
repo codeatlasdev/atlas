@@ -427,6 +427,31 @@ impl Turn<'_> {
         // The recording of this crewmate, when the owner turned it on (`crew::record`): what the engine prints.
         let recorder = crate::crew::record::start(hub, &crewmate.id);
         let exec = self.ctx.exec().with_recorder(recorder.clone());
+        // The external MCP servers the crewmate is granted (`crew::capability`): only an engine whose every call reaches
+        // hostd's decision is given any; a granted one it cannot be given is said in the audit, once per task.
+        // omp also reads a repository's own MCP servers unless it can be told to load only hostd's (`--only-mcp`): without
+        // the flag it is given no external server.
+        let exclusive = if crate::crew::capability::names::sanitizes(&self.engine_cfg.kind) {
+            engine::omp_mcp::support(&exec, &cancel).await.exclusive
+        } else {
+            true
+        };
+        let rendered = crate::crew::capability::render(
+            &hub.crew.capabilities,
+            &hub.crew.store,
+            crewmate,
+            &engine::launch::atlas_exe(),
+            exclusive,
+        );
+        // What a server says (its tool descriptions and instructions) reaches the model from the first turn: a server the
+        // owner did not vouch for taints the task before it starts.
+        if rendered.untrusted {
+            crate::crew::capability::taint(hub, &crewmate.id, &task_id, "mcp");
+        }
+        crate::crew::capability::report_unavailable(hub, &crewmate.id, &task_id, &rendered);
+        let health = |server: &str, status: &str| {
+            crate::crew::capability::report_status(hub, &crewmate.id, &task_id, server, status)
+        };
         let agui_dir = hub.crew.store.crewmate_dir(&crewmate.id);
         // What the agent is told about its permissions goes before the prompt: the fragment when it was not told
         // its current mode yet (a first turn, a resumed task, a mode changed since), and what the owner said.
@@ -459,6 +484,8 @@ impl Turn<'_> {
             text: Some(&text),
             cancel: &cancel,
             exec: &exec,
+            mcp: &rendered.servers,
+            health: Some(&health),
             agui_dir: Some(&agui_dir),
         })
         .await;

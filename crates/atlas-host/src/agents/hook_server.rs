@@ -514,6 +514,11 @@ async fn route_crew(
     };
     // `v` is the body parsed once for the whole request (the binding decided on this same value): no handler reads the
     // bytes again, so no byte sequence can make two parsers disagree about the pane key (#951, F1 of the review).
+    // The grants of the registry (`crew::capability`): a tool revoked for this crewmate is refused at its route, so an
+    // agent that posts the route with its own token meets the same answer as one that calls the tool.
+    if let Some(refused) = crate::crew::capability::guard(hub, crewmate_id, subpath, v) {
+        return refused;
+    }
     match subpath {
         "ask" => handle_ask(hub, crewmate_id, v).await,
         "set_profile" => handle_set_profile(hub, crewmate_id, v),
@@ -524,6 +529,13 @@ async fn route_crew(
         "delegate" => tool_reply(crate::crew::delegation::delegate(hub, crewmate_id, v)),
         "task_status" => tool_reply(crate::crew::delegation::task_status(hub, crewmate_id, v)),
         "my_tasks" => tool_reply(crate::crew::delegation::my_tasks(hub, crewmate_id, v)),
+        "capabilities" => match hub.crew.store.load_crewmate(crewmate_id) {
+            Ok(c) => (
+                "200 OK",
+                crate::crew::capability::agent_view(hub, &c).to_string(),
+            ),
+            Err(_) => ("404 Not Found", String::new()),
+        },
         "knowledge_add" => tool_reply(crate::crew::knowledge::agent::add(
             hub,
             crewmate_id,

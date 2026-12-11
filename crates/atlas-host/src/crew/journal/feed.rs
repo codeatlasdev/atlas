@@ -150,6 +150,9 @@ impl<'a> Feed<'a> {
         };
         let reading = classify::commands(&call);
         let mut kind = classify::classify_reading(&call, &reading, None);
+        if let Some(mcp) = crate::crew::capability::kind_of(self.hub, &self.crewmate, tool) {
+            kind = mcp;
+        }
         if kind.class != Class::External {
             let project = approval::project_key_of(&self.crewmate);
             let who = approval::who_of(&self.crewmate, task.as_ref(), project.as_deref());

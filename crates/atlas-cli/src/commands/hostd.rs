@@ -78,6 +78,13 @@ pub struct HostdArgs {
     /// With `--crew-import`: give crewmates whose id exists new ids instead of refusing
     #[arg(long, requires = "crew_import")]
     pub rename: bool,
+    /// Print the registry of MCP servers and tool grants as JSON, reading the files directly (no daemon needed): what
+    /// `atlas crew capabilities` runs on the server. With `--capabilities-of`, what that crewmate has
+    #[arg(long, hide = true, conflicts_with_all = ["stop", "status", "upgrade", "check", "reconcile", "restart", "takeover", "lab", "crew_pause", "crew_resume", "mobile_pair", "crew_export", "crew_import"])]
+    pub crew_capabilities: bool,
+    /// With `--crew-capabilities`: the crewmate's id
+    #[arg(long, value_name = "ID", hide = true, requires = "crew_capabilities")]
+    pub capabilities_of: Option<String>,
     /// Print what the crew did in a window as one JSON object (the value report: tasks, what needs you, work, spend,
     /// elapsed; a figure the records do not hold is left out, never 0). Asks the running daemon, else reads the files
     /// (`atlas crew value` runs this on a crew server)
@@ -251,6 +258,11 @@ impl AtlasCommand for HostdArgs {
         }
         if self.restart {
             restart_host(&dir, bundled).await?;
+            return Ok(());
+        }
+        if self.crew_capabilities {
+            let v = atlas_host::crew::capabilities_json(&dir, self.capabilities_of)?;
+            println!("{}", serde_json::to_string_pretty(&v)?);
             return Ok(());
         }
         if self.crew_value {

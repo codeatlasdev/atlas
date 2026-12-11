@@ -608,6 +608,8 @@ impl Run {
             tools: None,
             cancel: &TurnCancel::new(),
             exec,
+            mcp: &[],
+            health: None,
             text: None,
             agui_dir: None,
         })

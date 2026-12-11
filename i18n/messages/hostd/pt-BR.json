@@ -6,6 +6,11 @@
 	"hostd_wire_audit_forbidden": "Só o dono pode ler a cadeia da auditoria.",
 	"hostd_wire_audit_key_unavailable": "A chave de auditoria do servidor não pode ser lida nem gravada, então ele não consegue assinar.",
 	"hostd_wire_busy": "O host de terminais está ocupado no momento. Aguarde um instante e tente de novo.",
+	"hostd_wire_capability_core": "Esta ferramenta fica sempre disponível para o crewmate: é por ela que ele fala com você. Não dá para revogá-la.",
+	"hostd_wire_capability_forbidden": "Só o dono pode ver ou mudar o que os crewmates podem usar.",
+	"hostd_wire_capability_invalid": "Esse servidor de ferramentas ou permissão não é válido. Confira os campos e tente de novo.",
+	"hostd_wire_capability_limit": "É mais do que este crew server guarda: no máximo {max}. Remova um antes.",
+	"hostd_wire_capability_not_found": "Este crew server não tem um crewmate ou servidor de ferramentas com esse id. Recarregue a lista.",
 	"hostd_wire_cli_not_found": [
 		{
 			"declarations": [

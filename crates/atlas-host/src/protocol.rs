@@ -175,6 +175,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // for them with `push_wants {caps: ["crew_run_events"]}`, and the `crew_run_since` and `crew_attention`
         // commands (#696). A client that never says `push_wants` is pushed exactly what it always was.
         v.push(PUSH_RUN_EVENTS);
+        // `capability_list`, `capability_set`, `crewmate_capability_set`, `capability_server_set`,
+        // `capability_server_delete` and the `capability_changed` push (#704).
+        v.push("crew_capabilities");
         // `crew_text {crewmate_id, task_id, message_id, offset, text, after_seq, end?, truncated?}` pushes to a client that
         // asked for them with `push_wants {caps: ["crew_stream"]}`, and the `crew_text_since` command (#709).
         v.push(PUSH_STREAM);
@@ -1417,6 +1420,57 @@ pub enum HostCmd {
     /// answer was given, and a `crew_attention {count}` push says when the list changed.
     #[serde(rename = "crew_attention")]
     CrewAttention {},
+    /// What a crewmate may use (cap `crew_capabilities`, #704): `{builtin, servers, grants, errors, effective?}`.
+    /// `builtin` is every tool of hostd's own MCP server, `servers` the registered external servers' definitions (never a
+    /// secret: a definition holds none), `grants` every grants file by scope, `errors` the files that cannot be used, and,
+    /// with `crewmate`, `effective`: what that crewmate has and which scope decided. Phone scope `read`.
+    #[serde(rename = "capability_list")]
+    CapabilityList {
+        #[serde(default)]
+        crewmate: Option<String>,
+    },
+    /// Merge entries into one grants file by entry `id` and drop the ids in `remove` (`scope` is `crew`, `project` with
+    /// `id` = the project key, or `team` with `id` = the team id). Owner clients on a computer only: refused for
+    /// `crewmate:<id>` and for a phone. Audited as `capability_changed`; replies `{scope, id?, file}`.
+    #[serde(rename = "capability_set")]
+    CapabilitySet {
+        scope: String,
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        set: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        remove: Option<Vec<String>>,
+        /// Replace a grants file that cannot be read (after a rollback or a bad edit) with what `set` carries: its old
+        /// text is kept beside it. Without it such a file is refused, so one entry never drops every deny it held.
+        /// Computers only (refused for a phone).
+        #[serde(default)]
+        replace: Option<bool>,
+    },
+    /// [`HostCmd::CapabilitySet`] for crewmate `id`'s own file; the one grant a phone may change (`act`). Replies with
+    /// the crewmate's file and its `effective` view.
+    #[serde(rename = "crewmate_capability_set")]
+    CrewmateCapabilitySet {
+        id: String,
+        #[serde(default)]
+        set: Option<Vec<serde_json::Value>>,
+        #[serde(default)]
+        remove: Option<Vec<String>>,
+        /// As [`HostCmd::CapabilitySet`]'s `replace`; refused for a phone.
+        #[serde(default)]
+        replace: Option<bool>,
+    },
+    /// Add or replace one external MCP server's definition (`crew::capability::server`). Owner clients on a computer
+    /// only. Replies with the definition as stored and its `warnings`.
+    #[serde(rename = "capability_server_set")]
+    CapabilityServerSet {
+        definition: serde_json::Value,
+    },
+    /// Delete a server's definition; grants that name it stay and read as absent. Owner clients on a computer only.
+    #[serde(rename = "capability_server_delete")]
+    CapabilityServerDelete {
+        name: String,
+    },
     /// The `crew_run` events of a task after `seq`, as they were pushed (cap `crew_run_events`, #696): `{events,
     /// last_seq, more}`. At most `limit` (default 200, never more than 500); `more` says there are others after them.
     /// A task the crewmate does not have is an error.
@@ -1807,6 +1861,11 @@ impl From<Failure> for String {
 /// | `crew.group.not_empty` | `id`, `members` (how many) | a group with members is not deleted: move them out first |
 /// | `crew.group.slots_over_server` | `sum` (the groups' `max_agents` added up), `server` (the server's `max_agents`) | the groups' limits add up to more than the server has |
 /// | `crew.group.forbidden` | none | a crewmate's own connection used a group command (to read or to change) |
+/// | `crew.capability.forbidden` | none | a phone asked for a server definition or a grant wider than one crewmate's (a crewmate's own connection gets `crew.approval.forbidden`) |
+/// | `crew.capability.not_found` | `id` | a crewmate or a server the command names does not exist |
+/// | `crew.capability.invalid` | `field` | a definition or a grants entry that does not check (the text says why) |
+/// | `crew.capability.core` | none | a grant names a core tool (`approve`, `ask_user`, `my_capabilities`), which cannot be granted or revoked |
+/// | `crew.capability.limit` | `max` | more grants in a file, or more servers, than hostd keeps |
 /// | `crew.secret.unknown` | `name` | `crew_secret_revoke`, `crew_secret_restore` or `crew_secret_mode_set` named a secret the owner does not hold |
 /// | `crew.dry_run.invalid` | `field` (`replay`, `crewmate`, `policy`, `triggers`, `events`, `origin`, `scratch`), `reason` | the dry run cannot be rehearsed: the text says what is wrong with that field |
 /// | `crew.replay.newer` | `version`, `max` | the replay is a format this atlas does not read: update atlas |
@@ -1856,6 +1915,11 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::groups::FORBIDDEN,
     crate::crew::groups::SLOTS_OVER_SERVER,
     crate::crew::groups::PROJECT_OUTSIDE,
+    crate::crew::handlers::capability::FORBIDDEN,
+    crate::crew::handlers::capability::NOT_FOUND,
+    crate::crew::handlers::capability::INVALID,
+    crate::crew::handlers::capability::CORE_TOOL,
+    crate::crew::handlers::capability::LIMIT,
     crate::crew::secrets::UNKNOWN,
     crate::crew::dry_run::INVALID,
     crate::crew::dry_run::script::NEWER,
@@ -2143,6 +2207,14 @@ mod tests {
             crate::crew::groups::forbidden(),
             crate::crew::groups::slots_over_server(5, 4),
             crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
+            crate::crew::handlers::capability::forbidden_coded(),
+            crate::crew::handlers::capability::not_found_coded("linear"),
+            crate::crew::handlers::capability::invalid_coded(
+                "definition",
+                "name is not a server name",
+            ),
+            crate::crew::handlers::capability::core_coded("grant \"x\": ask_user is a core tool"),
+            crate::crew::handlers::capability::limit_coded(64),
             crate::crew::secrets::unknown("NPM_TOKEN"),
             crate::crew::dry_run::invalid(
                 "events",

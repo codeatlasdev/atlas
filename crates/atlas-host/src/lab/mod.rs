@@ -240,6 +240,11 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewDigestSet { .. }
         | C::CrewDigestList { .. }
         | C::CrewPolicySet { .. }
+        | C::CapabilityList { .. }
+        | C::CapabilitySet { .. }
+        | C::CrewmateCapabilitySet { .. }
+        | C::CapabilityServerSet { .. }
+        | C::CapabilityServerDelete { .. }
         | C::CrewDryRun { .. }
         | C::CrewReplays { .. }
         | C::CrewmateRecordingSet { .. }

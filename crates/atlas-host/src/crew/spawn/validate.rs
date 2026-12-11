@@ -392,7 +392,7 @@ fn check_cwd(cwd: &str, dir: &str) -> Result<(), Refused> {
 }
 
 /// Variable names the child can never set: they change how any binary loads or what it trusts.
-fn env_forbidden(k: &str) -> bool {
+pub(crate) fn env_forbidden(k: &str) -> bool {
     k.starts_with("LD_")
         || k.starts_with("DYLD_")
         || matches!(

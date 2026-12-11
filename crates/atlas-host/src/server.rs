@@ -1513,6 +1513,11 @@ pub(crate) async fn answer(
         | HostCmd::CrewDigestList { .. }
         | HostCmd::CrewPolicyGet { .. }
         | HostCmd::CrewPolicySet { .. }
+        | HostCmd::CapabilityList { .. }
+        | HostCmd::CapabilitySet { .. }
+        | HostCmd::CrewmateCapabilitySet { .. }
+        | HostCmd::CapabilityServerSet { .. }
+        | HostCmd::CapabilityServerDelete { .. }
         | HostCmd::CrewDryRun { .. }
         | HostCmd::CrewReplays { .. }
         | HostCmd::CrewmateRecordingSet { .. }) => {
@@ -1945,6 +1950,11 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewDigestList { .. }
         | HostCmd::CrewPolicyGet { .. }
         | HostCmd::CrewPolicySet { .. }
+        | HostCmd::CapabilityList { .. }
+        | HostCmd::CapabilitySet { .. }
+        | HostCmd::CrewmateCapabilitySet { .. }
+        | HostCmd::CapabilityServerSet { .. }
+        | HostCmd::CapabilityServerDelete { .. }
         | HostCmd::CrewDryRun { .. }
         | HostCmd::CrewReplays { .. }
         | HostCmd::CrewmateRecordingSet { .. }

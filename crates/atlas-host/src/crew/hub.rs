@@ -121,6 +121,9 @@ pub(crate) struct CrewHub {
     pub(crate) delegations: super::delegation::Wakes,
     /// Who delegated what, and the lock that makes one delegator's calls take turns.
     pub(crate) delegation_book: super::delegation::Book,
+    /// The registry of external MCP servers and the grants that say who may use what (`capability`): files under
+    /// `<hostd dir>/capabilities/`.
+    pub(crate) capabilities: super::capability::CapabilityStore,
     /// The outbound AG-UI endpoint: its tokens, its listener, what each token is using (`agui::serve`).
     pub(crate) agui: Arc<super::agui::serve::Agui>,
     /// Set on the scratch hub of a dry run (`dry_run`), never on a live one: the recorded turn its engine plays and the
@@ -186,6 +189,7 @@ impl CrewHub {
             secrets: Default::default(),
             delegations: Default::default(),
             delegation_book: Default::default(),
+            capabilities: super::capability::CapabilityStore::new(dir),
             agui: Arc::new(super::agui::serve::Agui::new(dir)),
             dry: std::sync::OnceLock::new(),
             knowledge: super::knowledge::Knowledge::new(dir),

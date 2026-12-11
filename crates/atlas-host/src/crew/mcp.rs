@@ -134,7 +134,7 @@ async fn dispatch(
         })),
 
         "tools/list" => Ok(json!({
-            "tools": tools_list()
+            "tools": offered(client, env).await
         })),
 
         "tools/call" => {
@@ -180,6 +180,7 @@ async fn call_tool(
         "ui_gate" => tool_ui_gate(args, client, env).await,
         "set_ui" => tool_set_ui(client, env).await,
         "approve" => tool_approve(args, client, env).await,
+        "my_capabilities" => tool_my_capabilities(client, env).await,
         // Hostd does the work: these only relay, as capture and locate do.
         "secrets" => post_task_tool("secrets", Value::Null, client, env).await,
         "delegate" | "task_status" | "my_tasks" | "knowledge_add" | "knowledge_search"
@@ -190,6 +191,57 @@ async fn call_tool(
         }
         other => Err(format!("unknown tool: {other}")),
     }
+}
+
+// ─── what this crewmate may use ───────────────────────────────────────────────
+
+/// What hostd says this crewmate has (`POST /crew/<id>/capabilities`, `crew::capability::agent_view`).
+async fn capabilities_of(
+    client: &reqwest::Client,
+    env: &Env,
+    tool: &str,
+) -> Result<String, String> {
+    post_hook(
+        client,
+        env,
+        tool,
+        &format!("/crew/{}/capabilities", env.crewmate_id),
+        &json!({}),
+    )
+    .await
+}
+
+/// `tools/list`: the tools of this server the crewmate is granted. This is what the model is offered, and no more: hostd
+/// refuses a revoked tool at its route whatever is listed here. If hostd cannot be asked, only the core tools (the
+/// permission channel, `ask_user`, `my_capabilities`) are offered.
+async fn offered(client: &reqwest::Client, env: &Env) -> Value {
+    let granted: Option<Vec<String>> = capabilities_of(client, env, "tools/list")
+        .await
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|v| {
+            v["tools"].as_array().map(|a| {
+                a.iter()
+                    .filter_map(|n| n.as_str().map(str::to_string))
+                    .collect()
+            })
+        });
+    let keep = |name: &str| match &granted {
+        Some(g) => g.iter().any(|n| n == name),
+        None => crate::crew::capability::CORE.contains(&name),
+    };
+    let mut all = tools_list();
+    if let Value::Array(list) = &mut all {
+        list.retain(|t| t["name"].as_str().is_some_and(keep));
+    }
+    all
+}
+
+/// `my_capabilities`: what this crewmate has, what it does not and why.
+async fn tool_my_capabilities(client: &reqwest::Client, env: &Env) -> Result<Value, String> {
+    Ok(text_result(
+        capabilities_of(client, env, "my_capabilities").await?,
+    ))
 }
 
 // ─── the project's tools ──────────────────────────────────────────────────────
@@ -675,6 +727,11 @@ fn crew_tools() -> Value {
                 },
                 "required": ["tool_name", "tool_input"]
             }
+        },
+        {
+            "name": "my_capabilities",
+            "description": "What you may use: the tools of this server you have, the ones you do not (with the reason and which grants decided), and the external MCP servers the owner gave you, with their tools. If you need something you do not have, say so with ask_user: only the owner adds servers and grants tools.",
+            "inputSchema": { "type": "object", "properties": {} }
         }
     ]);
     // The delegation tools (`crew::delegation`), each backed by a hook route of the same name.
@@ -687,17 +744,13 @@ fn crew_tools() -> Value {
     all
 }
 
-/// What the agent's MCP client does for one `tools/call`, against the hostd whose hook endpoint is
-/// in `hostd_dir`: the real dispatch, the real HTTP request, as crewmate `crewmate_id` in pane
-/// `pane_key`. Lets a test cross the whole path (MCP, hook route, hostd, runner).
+/// The agent MCP client's environment for a test: the hook endpoint of the hostd in `hostd_dir`.
 #[cfg(all(test, unix))]
-pub(crate) async fn call_for_test(
+fn env_for_test(
     hostd_dir: &std::path::Path,
     crewmate_id: &str,
     pane_key: &str,
-    tool: &str,
-    arguments: Value,
-) -> Result<Value, String> {
+) -> Result<Env, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let endpoint = std::fs::read_to_string(crate::paths::hook_endpoint(hostd_dir))
         .map_err(|e| format!("no hook endpoint: {e}"))?;
@@ -709,7 +762,7 @@ pub(crate) async fn call_for_test(
             .trim()
             .to_string()
     };
-    let env = Env {
+    Ok(Env {
         hook_host: Some(get("ATLAS_HOOK_HOST"))
             .filter(|h| !h.is_empty())
             .unwrap_or_else(|| "127.0.0.1".to_string()),
@@ -734,9 +787,57 @@ pub(crate) async fn call_for_test(
                 cancel.secret().map(str::to_string)
             })
             .unwrap_or_default(),
-    };
+    })
+}
+
+/// What the agent's MCP client does for one `tools/call`, against the hostd whose hook endpoint is
+/// in `hostd_dir`: the real dispatch, the real HTTP request, as crewmate `crewmate_id` in pane
+/// `pane_key`. Lets a test cross the whole path (MCP, hook route, hostd, runner).
+#[cfg(all(test, unix))]
+pub(crate) async fn call_for_test(
+    hostd_dir: &std::path::Path,
+    crewmate_id: &str,
+    pane_key: &str,
+    tool: &str,
+    arguments: Value,
+) -> Result<Value, String> {
+    let env = env_for_test(hostd_dir, crewmate_id, pane_key)?;
     let params = json!({"name": tool, "arguments": arguments});
     dispatch("tools/call", params, &reqwest::Client::new(), &env).await
+}
+
+/// A POST of `body` to hostd's hook route `path`, as an agent process of the crewmate would send it (what a gate
+/// command of an engine does): the reply body.
+#[cfg(all(test, unix))]
+pub(crate) async fn post_for_test(
+    hostd_dir: &std::path::Path,
+    crewmate_id: &str,
+    path: &str,
+    body: &Value,
+) -> Result<String, String> {
+    // The turn's secret is the one hostd registered for the pane the body names, as the engine's env would carry it.
+    let pane = body["pane_key"].as_str().unwrap_or_default();
+    let env = env_for_test(hostd_dir, crewmate_id, pane)?;
+    let mut body = body.clone();
+    body["turn"] = json!(env.turn_secret);
+    post_hook(&reqwest::Client::new(), &env, "test", path, &body).await
+}
+
+/// The names `tools/list` offers this crewmate through hostd, as the agent's MCP client reads them.
+#[cfg(all(test, unix))]
+pub(crate) async fn offered_for_test(
+    hostd_dir: &std::path::Path,
+    crewmate_id: &str,
+    pane_key: &str,
+) -> Vec<String> {
+    let env = env_for_test(hostd_dir, crewmate_id, pane_key).unwrap();
+    offered(&reqwest::Client::new(), &env)
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str().map(str::to_string))
+        .collect()
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -826,7 +927,7 @@ mod tests {
         assert!(err.starts_with("locate: HTTP error: "), "{err}");
     }
 
-    /// What `atlas:approve` tells Claude Code for hostd's reply to the prompt.
+    /// What `mcp__atlas__approve` tells Claude Code for hostd's reply to the prompt.
     async fn approve_behavior(reply: &'static str) -> Value {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let env = answering("200 OK", reply).await;
@@ -841,7 +942,7 @@ mod tests {
     }
 
     // #524 review of the same class: an approval nobody answered (no one could, or the 30 minutes ran out) came
-    // back from hostd as `{"decision":null}` and `atlas:approve` ALLOWED the tool, so a headless Claude crewmate
+    // back from hostd as `{"decision":null}` and `mcp__atlas__approve` ALLOWED the tool, so a headless Claude crewmate
     // with `approval: ask` ran every command nobody was there to approve. Only an explicit allow allows.
     #[tokio::test]
     async fn only_an_explicit_allow_lets_a_headless_claude_tool_run() {
@@ -893,6 +994,7 @@ mod tests {
                 "knowledge_retract",
                 "knowledge_search",
                 "locate",
+                "my_capabilities",
                 "my_tasks",
                 "secrets",
                 "set_profile",
@@ -955,8 +1057,20 @@ mod tests {
         let result = dispatch("tools/list", Value::Null, &client, &env)
             .await
             .unwrap();
-        // The same list the MCP client is told about.
-        assert_eq!(result["tools"], tools_list());
+        // Nobody answers on that port: hostd cannot say what this crewmate has, so only the core tools are offered
+        // (the permission channel, `ask_user`, `my_capabilities`); the rest wait for hostd to say.
+        let mut offered: Vec<&str> = result["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        offered.sort_unstable();
+        assert_eq!(offered, ["approve", "ask_user", "my_capabilities"]);
+        // Each is the definition the full list carries.
+        for t in result["tools"].as_array().unwrap() {
+            assert!(tools_list().as_array().unwrap().contains(t), "{t}");
+        }
     }
 
     #[tokio::test]

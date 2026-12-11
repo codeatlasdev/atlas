@@ -407,6 +407,7 @@ exit 0
 // A fixed MCP server, so the argv under test does not depend on this test binary's own path.
 fn mcp() -> crate::crew::engine::McpServer {
     crate::crew::engine::McpServer {
+        name: "atlas".into(),
         command: "/usr/bin/atlas".into(),
         args: vec!["mcp".into(), "--crewmate".into(), "c1".into()],
         env: Default::default(),

@@ -679,6 +679,14 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         C::CrewDryRun { .. } | C::CrewReplays { .. } => Scope::Read,
         C::CrewmateRecordingSet { .. } => return Err("not available on mobile"),
         C::CrewPolicySet { .. } => return Err("not available on mobile"),
+        // The registry of external MCP servers (#704): a phone reads it, and grants or revokes at one crewmate's scope.
+        // A server definition names a command that runs as a crewmate with the owner's secrets, and a grant at the crew,
+        // a project or a team reaches every crewmate under it: both are the owner's, on the computer.
+        C::CapabilityList { .. } => Scope::Read,
+        C::CrewmateCapabilitySet { .. } => Scope::Act,
+        C::CapabilitySet { .. } | C::CapabilityServerSet { .. } | C::CapabilityServerDelete { .. } => {
+            return Err("not available on mobile");
+        }
         // Counts, names and URLs of what the crew did; no tool input, prompt or reply (#701). Changing where a digest goes
         // is the owner's, at the computer.
         C::CrewValue { .. } | C::CrewDigestGet {} | C::CrewDigestList { .. } => Scope::Read,

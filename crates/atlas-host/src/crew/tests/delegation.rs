@@ -257,7 +257,7 @@ impl Rig {
         Ok(serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap())
     }
 
-    /// claude's `atlas:approve` for a command of `task` of `id`.
+    /// claude's `mcp__atlas__approve` for a command of `task` of `id`.
     fn approve(&self, id: &str, task: &str, command: &str) -> tokio::task::JoinHandle<Value> {
         let (dir, id, task) = (self.dir.clone(), id.to_string(), task.to_string());
         let args = json!({"tool_name": "Bash", "tool_input": {"command": command}});

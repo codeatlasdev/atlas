@@ -22,6 +22,7 @@
 	import MemorySection from "#lib/crew/settings/MemorySection.svelte";
 	import UsageSection from "#lib/crew/settings/UsageSection.svelte";
 	import AuditSection from "#lib/crew/settings/AuditSection.svelte";
+	import CapabilitiesSection from "#lib/crew/settings/CapabilitiesSection.svelte";
 	import SecretsSection from "#lib/crew/settings/SecretsSection.svelte";
 	import DryRunSection from "#lib/crew/settings/DryRunSection.svelte";
 	import { hasDryRun } from "#lib/crew/dryRun.ts";
@@ -57,6 +58,7 @@
 		| "automations"
 		| "engine"
 		| "organization"
+		| "tools"
 		| "memory"
 		| "secrets"
 		| "usage"
@@ -81,6 +83,9 @@
 		// Teams, who it reports to and its charter (#698): only on a crew server that has them.
 		...(crew.orgCapOf(crew.selected?.hostKey ?? "")
 			? [{ id: "organization" as SectionId, label: m.crew_org_settings_title() }]
+			: []),
+		...(crew.servers.find((h) => h.key === (crew.selected?.hostKey ?? ""))?.capabilitiesCap
+			? [{ id: "tools" as SectionId, label: m.crew_capabilities_nav() }]
 			: []),
 		{ id: "memory" as SectionId, label: m.crew_settings_crewmate_dialog_memory() },
 		{ id: "secrets" as SectionId, label: m.crew_settings_crewmate_dialog_secrets() },
@@ -189,6 +194,8 @@
 					<EngineSection {crewmate} {agentLabel} {provider} />
 				{:else if activeSection === "organization"}
 					<OrgSection {crewmate} />
+				{:else if activeSection === "tools"}
+					<CapabilitiesSection {crewmate} />
 				{:else if activeSection === "memory"}
 					<MemorySection {crewmate} {settings} />
 				{:else if activeSection === "secrets"}

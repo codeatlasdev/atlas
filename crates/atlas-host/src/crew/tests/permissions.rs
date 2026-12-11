@@ -1,7 +1,7 @@
 //! Permission modes per crewmate (#642), through a real hostd: hostd decides every tool call from the rails, the
 //! crewmate's current mode and the task's grants, and a person decides the rest.
 //!
-//! claude's calls cross the real MCP `approve` tool (`atlas:approve`, `mcp::call_for_test`) and the hook route;
+//! claude's calls cross the real MCP `approve` tool (`mcp__atlas__approve`, `mcp::call_for_test`) and the hook route;
 //! omp's cross the REAL generated approval extension run by a fake omp (`fake_omp.mjs`). What a person answers
 //! goes in as `agent_approve`, a switch as `crewmate_set_approval`, exactly as the clients send them.
 
@@ -68,7 +68,7 @@ impl Rig {
         self.work.join(rel).to_string_lossy().into_owned()
     }
 
-    /// What claude's `atlas:approve` tool says for this call: `{"behavior": "allow"}` or a deny with its message.
+    /// What claude's `mcp__atlas__approve` tool says for this call: `{"behavior": "allow"}` or a deny with its message.
     pub(super) fn approve(
         &self,
         task: &str,

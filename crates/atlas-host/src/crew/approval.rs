@@ -2,7 +2,7 @@
 //!
 //! The agent is always launched in ask mode, explicitly, and never with its bypass flags (`engine::claude`,
 //! `engine::omp`, `triggers::yolo_for`), so each call that needs a decision reaches hostd: claude through its
-//! permission-prompt tool (`atlas:approve`), omp through the approval extension, a terminal agent through its
+//! permission-prompt tool (`mcp__atlas__approve`), omp through the approval extension, a terminal agent through its
 //! hook. All of them end in [`decide`], in this order:
 //!
 //! 1. the **rails** no mode removes: protected paths (`.git` internals, agent config, shell rc files, `.env*`,
@@ -407,7 +407,7 @@ fn protected(p: &str, work: Option<&Path>) -> bool {
 }
 
 fn protected_name(c: &str) -> bool {
-    const EXACT: [&str; 29] = [
+    const EXACT: [&str; 31] = [
         ".git",
         ".claude",
         ".omp",
@@ -415,6 +415,8 @@ fn protected_name(c: &str) -> bool {
         ".opencode",
         "opencode.json",
         "opencode.jsonc",
+        ".claude.json",
+        "mcp.json",
         ".mcp.json",
         ".ssh",
         ".gnupg",
@@ -1137,6 +1139,16 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         work_dir: work.as_deref(),
         no_auto: task.as_ref().is_some_and(|t| t.untrusted()),
     };
+    // The registry of MCP servers: a call of a tool nobody registered or granted is denied, in every mode and before the
+    // rails (a rail would make it a card a person can approve with one tap: a deny of the owner's is not theirs to lift
+    // from a card). One that acts outside the work tree waits for a person when the task is not the owner's: that hold
+    // composes with the policy below.
+    let capability = crewmate
+        .as_ref()
+        .and_then(|c| super::capability::verdict(hub, c, task.as_ref(), &call));
+    if let Some(hit) = capability.clone().filter(|h| h.effect == Effect::Deny) {
+        return Auto::Rule(hit);
+    }
     let policy = || {
         let c = crewmate.as_ref()?;
         let project = project_key_of(c);
@@ -1144,6 +1156,7 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
             .crew
             .policy
             .verdict(&who_of(c, task.as_ref(), project.as_deref()), &call);
+        let own = most_restrictive(capability.clone(), own);
         // The deny and hold rules of every crewmate that delegated this task bind it too.
         super::delegation::lineage::restrict(own, task.as_ref(), &call)
     };
@@ -1167,22 +1180,45 @@ pub(crate) async fn decide(
     payload: &Value,
     can_approve: bool,
 ) -> Reply {
-    if super::engine::gate_of(agent).is_none() {
-        return decide_call(hub, agent, pane, turn, payload, can_approve).await;
-    }
-    let (tool, input) = super::engine::gate::normalized(
-        payload["tool_name"].as_str().unwrap_or_default(),
-        &payload["tool_input"],
-    );
-    let mut read = payload.clone();
-    read["tool_name"] = json!(tool);
-    read["tool_input"] = input;
+    let gated = super::engine::gate_of(agent).is_some();
+    // A call of an engine that hostd gates is first read the way `classify` and the policy know it.
+    let read = if gated {
+        let (tool, input) = super::engine::gate::normalized(
+            payload["tool_name"].as_str().unwrap_or_default(),
+            &payload["tool_input"],
+        );
+        let mut read = payload.clone();
+        read["tool_name"] = json!(tool);
+        read["tool_input"] = input;
+        read
+    } else {
+        payload.clone()
+    };
     let reply = decide_call(hub, agent, pane, turn, &read, can_approve).await;
-    if reply.allow == Some(true) && is_headless(hub, pane) {
-        let fingerprint = super::engine::gate::fingerprint(&tool, &read["tool_input"]);
-        hub.crew.approvals.gate_decided(pane, fingerprint);
+    if reply.allow == Some(true) {
+        if gated && is_headless(hub, pane) {
+            let tool = read["tool_name"].as_str().unwrap_or_default();
+            let fingerprint = super::engine::gate::fingerprint(tool, &read["tool_input"]);
+            hub.crew.approvals.gate_decided(pane, fingerprint);
+        }
+        // A call of an external MCP server's tool that runs: its result is text somebody else may have written.
+        if let Some(tool) = read["tool_name"].as_str() {
+            super::capability::note_external_call(hub, pane, tool);
+        }
     }
     reply
+}
+
+/// The more restrictive of two hits (deny, then hold, then allow); `first` on a tie.
+fn most_restrictive(first: Option<Hit>, second: Option<Hit>) -> Option<Hit> {
+    match (first, second) {
+        (Some(a), Some(b)) => Some(if b.effect.rank() > a.effect.rank() {
+            b
+        } else {
+            a
+        }),
+        (a, b) => a.or(b),
+    }
 }
 
 async fn decide_call(
@@ -2026,6 +2062,12 @@ mod tests {
             json!({"file_path": ".omp/extensions/x.ts"}),
             json!({"file_path": ".codex/hooks.json"}),
             json!({"file_path": ".mcp.json"}),
+            // The MCP server lists of the other engines and of the user (#704): they decide which servers load.
+            json!({"file_path": "mcp.json"}),
+            json!({"file_path": "/home/u/.claude.json"}),
+            json!({"file_path": "opencode.json"}),
+            json!({"file_path": "opencode.jsonc"}),
+            json!({"file_path": ".opencode/config.json"}),
             json!({"file_path": "/home/u/.zshrc"}),
             json!({"file_path": "~/.bashrc"}),
             json!({"file_path": "deploy/server.pem"}),

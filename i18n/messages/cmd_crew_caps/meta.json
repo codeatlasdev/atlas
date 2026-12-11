@@ -1,0 +1,5 @@
+{
+	"cmd_crew_caps_crewmate": "Heading of the crewmate part of `atlas crew capabilities --crewmate`. {engine} is the crewmate's engine",
+	"cmd_crew_caps_error": "Line of `atlas crew capabilities` for a registry file hostd cannot read. {file} is its name, {error} the reason",
+	"cmd_crew_caps_servers": "Heading of `atlas crew capabilities`: how many external MCP servers the crew server has registered. {count} is the number"
+}

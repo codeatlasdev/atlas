@@ -6,6 +6,7 @@
 pub(crate) mod agui;
 pub(super) mod audit;
 pub(crate) mod audit_chain;
+pub(crate) mod capability;
 pub(super) mod crewmates;
 pub(super) mod dry_run;
 pub(super) mod group_config;

@@ -172,6 +172,10 @@ const STORE_ONLY: &[(&str, &str)] = &[
 /// through the helper for an isolated crewmate, or hostd's own tool with hostd's own arguments (relative to `src/`).
 const PROGRAMS: &[(&str, &str)] = &[
     (
+        "crew/mcp_exec.rs",
+        "the owner's registered MCP server, started as the crewmate by the engine's own `atlas crew mcp-exec`, never by hostd",
+    ),
+    (
         "crew/voice/engine.rs",
         "whisper-cli and ffmpeg from hostd's own voice dir (installed by `atlas crew voice install`) or the server's ffmpeg, on files hostd wrote in its own scratch dir, with hostd's own arguments",
     ),

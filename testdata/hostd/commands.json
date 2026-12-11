@@ -93,6 +93,35 @@
       "optional": [],
       "required": []
     },
+    "capability_list": {
+      "optional": [
+        "crewmate"
+      ],
+      "required": []
+    },
+    "capability_server_delete": {
+      "optional": [],
+      "required": [
+        "name"
+      ]
+    },
+    "capability_server_set": {
+      "optional": [],
+      "required": [
+        "definition"
+      ]
+    },
+    "capability_set": {
+      "optional": [
+        "id",
+        "remove",
+        "replace",
+        "set"
+      ],
+      "required": [
+        "scope"
+      ]
+    },
     "crew_agui_engine_get": {
       "optional": [],
       "required": [
@@ -536,6 +565,16 @@
       "required": [
         "id",
         "task"
+      ]
+    },
+    "crewmate_capability_set": {
+      "optional": [
+        "remove",
+        "replace",
+        "set"
+      ],
+      "required": [
+        "id"
       ]
     },
     "crewmate_create": {

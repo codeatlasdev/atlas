@@ -26,6 +26,11 @@
 		"crew.group.forbidden",
 		"crew.group.slots_over_server",
 		"crew.group.project_outside",
+		"crew.capability.forbidden",
+		"crew.capability.not_found",
+		"crew.capability.invalid",
+		"crew.capability.core",
+		"crew.capability.limit",
 		"crew.secret.unknown",
 		"crew.dry_run.invalid",
 		"crew.replay.newer",
@@ -292,6 +297,37 @@
 			},
 			"code": "crew.group.project_outside",
 			"message": "https://github.com/acme/beta is not a repository of group Alpha; add it to the group first"
+		},
+		{
+			"args": {},
+			"code": "crew.capability.forbidden",
+			"message": "only the owner can read or change what crewmates may use"
+		},
+		{
+			"args": {
+				"id": "linear"
+			},
+			"code": "crew.capability.not_found",
+			"message": "linear not found"
+		},
+		{
+			"args": {
+				"field": "definition"
+			},
+			"code": "crew.capability.invalid",
+			"message": "name is not a server name"
+		},
+		{
+			"args": {},
+			"code": "crew.capability.core",
+			"message": "grant \"x\": ask_user is a core tool"
+		},
+		{
+			"args": {
+				"max": 64
+			},
+			"code": "crew.capability.limit",
+			"message": "at most 64 entries or servers"
 		},
 		{
 			"args": {

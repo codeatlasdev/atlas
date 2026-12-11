@@ -36,6 +36,8 @@ pub(crate) const AGENT_ROUTES: &[&str] = &[
     "gate_status",
     // The git credential helper of the agent (`atlas crew git-credential`), not its MCP server.
     "git_credential",
+    // What the crewmate may use (`crew::capability`): `tools/list` and the `my_capabilities` tool read it.
+    "capabilities",
     // A secret, as a lease for one operation (`crew::secrets`): `atlas crew secret get` and `exec`.
     "secret",
     // The names of the secrets the task may use (never a value): the `secrets` tool.
@@ -284,6 +286,7 @@ mod tests {
             routes,
             [
                 "ask",
+                "capabilities",
                 "capture",
                 "containers_needed",
                 "delegate",

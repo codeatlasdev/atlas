@@ -1,7 +1,7 @@
 ---
 title: "Referência da CLI"
 source: cli.md
-source_sha: "ec591a8945a9190d01c7cf4b4c36a2da8118b690"
+source_sha: "c210b6be789f0375b67e13b20e9bbb3e899159e9"
 translation: machine
 ---
 
@@ -355,6 +355,7 @@ atlas crew uninstall <ssh-target> [-y|--yes]
 atlas crew export <ssh-target> [-o <FILE>] [--crewmate <ID>]... [--with-secrets]
 atlas crew import <ssh-target> <FILE> [--rename]
 atlas crew status <ssh-target>
+atlas crew capabilities <ssh-target> [--crewmate <ID>] [--json]
 atlas crew logs <ssh-target> [-f|--follow]
 atlas crew login <ssh-target> <omp|claude|codex|opencode>
 atlas crew pair <ssh-target> [--port <N>]

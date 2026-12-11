@@ -70,6 +70,8 @@ pub enum CrewCommands {
     Import(ImportArgs),
     /// Show the crew service status on a server
     Status(StatusArgs),
+    /// Show the external MCP servers and tool grants of a server, and what one crewmate has
+    Capabilities(CapabilitiesArgs),
     /// Stream the crew service logs from a server
     Logs(LogsArgs),
     /// Pause every crewmate on a server: running tasks are cancelled, queues are held, automations skip
@@ -109,9 +111,32 @@ pub enum CrewCommands {
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
     #[command(hide = true, name = "git-credential")]
     GitCredential(GitCredentialArgs),
+    /// Run an external MCP server with a clean environment: what hostd renders for a crewmate's engine, never run by hand
+    #[command(hide = true, name = "mcp-exec")]
+    McpExec(McpExecArgs),
     /// The gate in front of a headless engine's tool calls: asks hostd before each one (codex runs it as a hook)
     #[command(hide = true)]
     Gate(GateArgs),
+}
+
+/// `atlas crew mcp-exec [--env NAME=VALUE]... -- <command> [args]...`: the engine starts this, and this starts the
+/// server with the environment rebuilt from `PATH`, `HOME` and the like plus the `--env` pairs (`atlas_host::crew::mcp_exec`).
+#[derive(Debug, Args)]
+pub struct McpExecArgs {
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+    pub args: Vec<String>,
+}
+
+impl AtlasCommand for McpExecArgs {
+    async fn run(self) -> Result<()> {
+        // A leading `--` separates this program's own arguments from the pairs and the command.
+        let args: &[String] = match self.args.split_first() {
+            Some((d, rest)) if d == "--" => rest,
+            _ => &self.args,
+        };
+        let code = atlas_host::crew::mcp_exec::run(args).map_err(anyhow::Error::msg)?;
+        std::process::exit(code)
+    }
 }
 
 /// `atlas crew gate <engine>`: a hook command of an engine that cannot ask by itself. The event is on stdin; the exit
@@ -151,6 +176,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Export(a) => a.run().await,
             CrewCommands::Import(a) => a.run().await,
             CrewCommands::Status(a) => a.run().await,
+            CrewCommands::Capabilities(a) => a.run().await,
             CrewCommands::Logs(a) => a.run().await,
             CrewCommands::Pause(a) => a.run(true).await,
             CrewCommands::Resume(a) => a.run(false).await,
@@ -167,6 +193,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Eval(a) => a.run().await,
             CrewCommands::Toolchain(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
+            CrewCommands::McpExec(a) => a.run().await,
             CrewCommands::Secrets(a) => a.run().await,
             CrewCommands::Secret(a) => a.run().await,
             CrewCommands::Gate(a) => a.run().await,
@@ -468,6 +495,107 @@ impl AtlasCommand for ImportArgs {
         );
         Ok(())
     }
+}
+
+// ── capabilities ──────────────────────────────────────────────────────────────
+
+#[derive(Debug, Args)]
+pub struct CapabilitiesArgs {
+    /// SSH target for the host (e.g. user@hostname or hostname)
+    pub ssh_target: String,
+    #[command(flatten)]
+    pub ssh: SshPort,
+    /// Only what this crewmate has: its grants and which scope decided each tool
+    #[arg(long, value_name = "ID")]
+    pub crewmate: Option<String>,
+    /// Print the registry as hostd's own `capability_list` reply
+    #[arg(long)]
+    pub json: bool,
+}
+
+impl AtlasCommand for CapabilitiesArgs {
+    async fn run(self) -> Result<()> {
+        let r = self.ssh.remote(&self.ssh_target);
+        // Read from the files as the crew user, so it works with hostd stopped.
+        let of = self
+            .crewmate
+            .as_deref()
+            .map(|id| format!(" --capabilities-of {}", atlas_core::heavy::sh_quote(id)))
+            .unwrap_or_default();
+        let o = r
+            .exec(&format!(
+                "u=$({}); sudo -u \"$u\" {}/atlas hostd --crew-capabilities{of} --dir \"/var/lib/$u/.atlas\"",
+                layout::WHICH_USER,
+                layout::INSTALL_DIR
+            ))
+            .await?;
+        if o.code != 0 {
+            anyhow::bail!("{}", o.stderr.trim());
+        }
+        if self.json {
+            print!("{}", o.stdout);
+            return Ok(());
+        }
+        let v: serde_json::Value = serde_json::from_str(&o.stdout)?;
+        println!("{}", capabilities_text(&v));
+        Ok(())
+    }
+}
+
+/// The registry as lines a person reads. The state words are machine words (`granted`, `revoked`, ...): the same ones
+/// `--json` carries, so nobody has to translate one to find the other.
+fn capabilities_text(v: &serde_json::Value) -> String {
+    let mut out = vec![];
+    let servers = v["servers"].as_array().cloned().unwrap_or_default();
+    out.push(t!("cmd_crew_caps_servers", count = servers.len()));
+    for s in &servers {
+        let name = s["name"].as_str().unwrap_or_default();
+        match s["error"].as_str() {
+            Some(e) => out.push(format!("  {name}: {e}")),
+            None => out.push(format!(
+                "  {name}  {}  {}",
+                s["label"].as_str().unwrap_or_default(),
+                s["command"].as_str().unwrap_or_default()
+            )),
+        }
+    }
+    if let Some(eff) = v.get("effective") {
+        out.push(t!(
+            "cmd_crew_caps_crewmate",
+            engine = eff["engine"].as_str().unwrap_or_default()
+        ));
+        for t in eff["tools"].as_array().into_iter().flatten() {
+            if t["granted"] == true {
+                continue;
+            }
+            out.push(format!(
+                "  {}  {}  {}",
+                t["name"].as_str().unwrap_or_default(),
+                t["code"].as_str().unwrap_or_default(),
+                t["scope"].as_str().unwrap_or_default()
+            ));
+        }
+        for s in eff["servers"].as_array().into_iter().flatten() {
+            out.push(format!(
+                "  {}  {}  {}",
+                s["name"].as_str().unwrap_or_default(),
+                if s["granted"] == true {
+                    "granted"
+                } else {
+                    "off"
+                },
+                s["code"].as_str().unwrap_or_default()
+            ));
+        }
+    }
+    for e in v["errors"].as_array().into_iter().flatten() {
+        out.push(t!(
+            "cmd_crew_caps_error",
+            file = e["file"].as_str().unwrap_or_default(),
+            error = e["error"].as_str().unwrap_or_default()
+        ));
+    }
+    out.join("\n")
 }
 
 // ── status ────────────────────────────────────────────────────────────────────
@@ -893,5 +1021,37 @@ impl LoginArgs {
             std::process::exit(status.code().unwrap_or(1));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod capabilities_tests {
+    use super::capabilities_text;
+    use serde_json::json;
+
+    #[test]
+    fn the_text_lists_servers_what_is_off_and_the_files_that_cannot_be_read() {
+        let v = json!({
+            "servers": [{"name": "docs", "label": "Docs", "command": "npx"}, {"name": "bad", "error": "not json"}],
+            "errors": [{"file": "servers/bad", "error": "not json"}],
+            "effective": {
+                "engine": "claude",
+                "tools": [
+                    {"name": "capture", "granted": false, "code": "revoked", "scope": "crew"},
+                    {"name": "locate", "granted": true}
+                ],
+                "servers": [{"name": "docs", "granted": true}]
+            }
+        });
+        let text = capabilities_text(&v);
+        assert!(text.contains("docs  Docs  npx"), "{text}");
+        assert!(text.contains("bad: not json"), "{text}");
+        assert!(text.contains("capture  revoked  crew"), "{text}");
+        assert!(
+            !text.contains("locate"),
+            "a tool that is on is not listed: {text}"
+        );
+        assert!(text.contains("docs  granted"), "{text}");
+        assert!(text.contains("servers/bad"), "{text}");
     }
 }

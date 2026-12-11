@@ -89,6 +89,7 @@ pub(crate) mod run;
 pub(crate) mod run_events;
 pub(crate) mod runner;
 pub(crate) mod schedule;
+pub mod secrets;
 pub mod spawn;
 pub(crate) mod store;
 pub(crate) mod stream;
@@ -504,10 +505,6 @@ pub(crate) async fn handle_coded(
         HostCmd::CrewmateRoutineSet { id, routines } => {
             approval::owner_only(origin, "change a crewmate's triggers")?;
             s::set_routines(hub, id, routines).map_err(Into::into)
-        }
-        HostCmd::CrewmateSecretSet { id, key, value } => {
-            approval::owner_only(origin, "set a crewmate's secrets")?;
-            s::set_secret(hub, id, key, value).map_err(Into::into)
         }
         HostCmd::CrewmateMemorySet { id, text } => s::set_memory(hub, id, text, origin),
         _ => Err("not a crew command".into()),

@@ -13,6 +13,7 @@ pub(super) mod group_config;
 pub(crate) mod groups;
 pub(crate) mod org;
 pub(crate) mod policy;
+pub(crate) mod secrets;
 pub(super) mod settings;
 pub(crate) mod status;
 pub(super) mod tasks;

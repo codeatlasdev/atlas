@@ -9,19 +9,22 @@
 //! crew.json                     crew-wide settings (never `paused`)
 //! groups/<id>.json              a crew group's file (format 2, only when the export names groups, #804)
 //! groups/<id>/instructions.md  defaults.json   what the group carries for its members (#805)
-//! groups/<id>/secrets.json      only with `secrets: true`
+//! groups/<id>/secrets.json  vault.json  secret-meta.json   only with `secrets: true` (R8, #705: the vault and the meta are format 4)
 //! groups/<id>/teams/<team>.json a team of the group (format 3, #698); its policy file is not carried
 //! crew/<id>/crewmate.json       definition + automations (a pre-rename `bot.json` is written under this name)
 //! crew/<id>/memory.md  tasks.jsonl  usage.jsonl  usage-<date>.jsonl.gz
 //! crew/<id>/group.json          the membership, for a member of an exported group
-//! crew/<id>/secrets.json        only with `secrets: true`
+//! crew/<id>/secrets.json  vault.json  secret-meta.json     only with `secrets: true`
 //! crew/<id>/defaults.json       the automation authors a member took from its group
 //! crew/<id>/org.json            team, reports_to and charter (format 3, #698)
 //! ```
 //!
 //! An archive without groups is format 1 and imports on every atlas that reads the archive at all; one with
 //! groups is format 2, one with teams or a crewmate's `org.json` format 3: an older atlas refuses either whole ("update
-//! atlas") instead of dropping what it does not know.
+//! atlas") instead of dropping what it does not know. One that carries a vault or the secrets' meta files
+//! (`--with-secrets` on a server that has leased secrets) is format 4: an atlas from before R8 would drop them and
+//! import the secrets as if the vault did not exist, so it refuses the archive whole. A format an atlas does not name
+//! is refused.
 //!
 //! Never exported: the `work/` checkout, `session.json` (an agent session id means nothing on another
 //! machine), `<trigger>_seen.jsonl` (per-machine GitHub dedupe), agent sign-in files (they live outside
@@ -39,6 +42,7 @@ use serde::{Deserialize, Serialize};
 use super::group_config::{self, GroupDefaults};
 use super::groups::{Group, MEMBERSHIP, normalize_projects, valid_id, valid_name};
 use super::org::{ORG, OrgFile, Team};
+use super::secrets::{ENV_FILE, META_FILE, Meta, VAULT_FILE};
 use super::{CrewSettings, CrewStore, Crewmate, TriggerKind, now_s};
 use crate::paths;
 
@@ -48,6 +52,22 @@ pub const FORMAT_VERSION: u32 = 1;
 pub const FORMAT_GROUPS: u32 = 2;
 /// An archive that carries teams (`groups/<id>/teams/<team>.json`) or a crewmate's `org.json` (#698).
 pub const FORMAT_ORG: u32 = 3;
+/// An archive that carries `vault.json` or `secret-meta.json` (R8, #705): [`reads`] names the formats this atlas reads
+/// one by one, never "up to".
+pub const FORMAT_SECRETS: u32 = 4;
+
+/// Whether this atlas reads an archive of `format`.
+fn reads(format: u32) -> bool {
+    matches!(
+        format,
+        FORMAT_VERSION | FORMAT_GROUPS | FORMAT_ORG | FORMAT_SECRETS
+    )
+}
+
+/// A file of a crewmate's or a group's directory that holds a credential, or says what one is.
+fn is_secret_file(name: &str) -> bool {
+    matches!(name, ENV_FILE | VAULT_FILE | META_FILE)
+}
 /// The first entry of every archive.
 pub const MANIFEST: &str = "manifest.json";
 const SETTINGS: &str = "crew.json";
@@ -92,7 +112,7 @@ pub enum ImportError {
     Unreadable(String),
     /// A tar without `manifest.json` first: not one of ours.
     NoManifest,
-    /// A `format` this atlas does not read (it reads [`FORMAT_VERSION`] to [`FORMAT_ORG`]).
+    /// A `format` this atlas does not read (see [`reads`]).
     UnsupportedFormat(u32),
     /// An entry or id that could write outside its crewmate's directory, or is not in the layout.
     BadEntry(String),
@@ -110,7 +130,7 @@ impl std::fmt::Display for ImportError {
             Self::NoManifest => write!(f, "not a crew archive (no {MANIFEST} first)"),
             Self::UnsupportedFormat(v) => write!(
                 f,
-                "archive format {v} is not supported by this atlas (it reads formats {FORMAT_VERSION} to {FORMAT_ORG}); update atlas"
+                "archive format {v} is not supported by this atlas (it reads formats {FORMAT_VERSION} to {FORMAT_SECRETS}); update atlas"
             ),
             Self::BadEntry(e) => write!(f, "refused unsafe archive entry: {e}"),
             Self::Collision(ids) => write!(
@@ -185,7 +205,7 @@ pub fn is_exported(name: &str, with_secrets: bool) -> bool {
         | "memory.md"
         | "tasks.jsonl"
         | "usage.jsonl" => true,
-        "secrets.json" => with_secrets,
+        ENV_FILE | VAULT_FILE | META_FILE => with_secrets,
         n => super::usage::is_rotated_name(n),
     }
 }
@@ -318,8 +338,18 @@ pub fn export(
         || crewmates
             .iter()
             .any(|c| store.crewmate_dir(&c.id).join(ORG).exists());
+    // A vault or a meta file in the archive makes it format 4: it is known before the first entry is written.
+    let has_vault = with_secrets
+        && (chosen
+            .iter()
+            .any(|g| holds_vault(&store.groups_dir().join(&g.id)))
+            || crewmates
+                .iter()
+                .any(|c| holds_vault(&store.crewmate_dir(&c.id))));
     let manifest = Manifest {
-        format: if has_org {
+        format: if has_vault {
+            FORMAT_SECRETS
+        } else if has_org {
             FORMAT_ORG
         } else if chosen.is_empty() {
             FORMAT_VERSION
@@ -389,7 +419,7 @@ pub fn export(
                     &mut b,
                     &format!("groups/{}/{file}", g.id),
                     &data,
-                    *file == group_config::SECRETS,
+                    is_secret_file(file),
                 )?,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 // i18n-ignore: context of an error chain (the archive member being read), read in logs
@@ -430,7 +460,9 @@ pub fn export(
             "memory.md",
             "tasks.jsonl",
             "usage.jsonl",
-            "secrets.json",
+            ENV_FILE,
+            VAULT_FILE,
+            META_FILE,
             ORG,
         ]
         .map(String::from)
@@ -457,7 +489,7 @@ pub fn export(
                     &mut b,
                     &format!("crew/{id}/{file}"),
                     &data,
-                    file == "secrets.json",
+                    is_secret_file(&file),
                 )?,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 // i18n-ignore: context of an error chain (the archive member being read), read in logs
@@ -473,13 +505,21 @@ pub fn export(
 const GROUP_FILES: &[&str] = &[
     group_config::INSTRUCTIONS,
     group_config::DEFAULTS,
-    group_config::SECRETS,
+    ENV_FILE,
+    VAULT_FILE,
+    META_FILE,
 ];
+
+/// Whether a directory holds a vault or secret-meta file.
+fn holds_vault(dir: &std::path::Path) -> bool {
+    // tree-access: the crew store's own crew/<id>/ or groups/<id>/ directory (ids from the store's own listings)
+    dir.join(VAULT_FILE).is_file() || dir.join(META_FILE).is_file()
+}
 
 /// Whether a file of a group's directory goes into the archive: its secrets only with `with_secrets`.
 fn group_file_exported(name: &str, with_secrets: bool) -> bool {
     match name {
-        group_config::SECRETS => with_secrets,
+        ENV_FILE | VAULT_FILE | META_FILE => with_secrets,
         n => GROUP_FILES.contains(&n),
     }
 }
@@ -562,7 +602,7 @@ fn parse(r: impl Read) -> Result<Parsed, ImportError> {
                 let m: Manifest = serde_json::from_slice(&data)
                     .map_err(|e| ImportError::Unreadable(format!("manifest: {e}")))?;
                 // Checked as soon as it is read: a future format may change what follows.
-                if !(FORMAT_VERSION..=FORMAT_ORG).contains(&m.format) {
+                if !reads(m.format) {
                     return Err(ImportError::UnsupportedFormat(m.format));
                 }
                 manifest = Some(m);
@@ -778,6 +818,10 @@ pub fn import(store: &CrewStore, r: impl Read, rename: bool) -> Result<ImportRep
             }
             group_config::DEFAULTS => {
                 serde_json::from_slice::<GroupDefaults>(data).map_err(|e| bad(e.to_string()))?;
+            }
+            META_FILE => {
+                serde_json::from_slice::<BTreeMap<String, Meta>>(data)
+                    .map_err(|e| bad(e.to_string()))?;
             }
             _ => {
                 serde_json::from_slice::<BTreeMap<String, String>>(data)

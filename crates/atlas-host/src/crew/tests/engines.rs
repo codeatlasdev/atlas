@@ -151,7 +151,7 @@ exit 0"#,
     client
         .call(
             "crewmate_secret_set",
-            json!({"id": id, "key": "PRIVATE_TOKEN", "value": "xyzSECRET123"}),
+            json!({"mode": "env", "id": id, "key": "PRIVATE_TOKEN", "value": "xyzSECRET123"}),
         )
         .await
         .expect("crewmate_secret_set failed");

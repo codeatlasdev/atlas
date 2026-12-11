@@ -31,6 +31,7 @@ mod isolation;
 mod layout;
 mod pair;
 mod privileged;
+mod secrets;
 #[cfg(all(test, unix))]
 mod server_sim;
 mod toolchain;
@@ -89,6 +90,11 @@ pub enum CrewCommands {
     Browsers(browsers::BrowsersArgs),
     /// Install or check dictation's speech engine (pinned whisper.cpp built on the server, and its model)
     Voice(voice::VoiceArgs),
+    /// List, revoke, restore or move the secrets of a crew server (names and state, never a value)
+    Secrets(Box<secrets::SecretsArgs>),
+    /// A secret as a lease for one operation, from inside a crewmate's task: `get` and `exec`
+    #[command(hide = true)]
+    Secret(Box<secrets::SecretArgs>),
     /// Tamper evidence for a server's audit: verify its hash chain, export it signed, show its signing key
     Audit(audit::AuditArgs),
     /// Rehearse a policy, trigger or budget change on a recorded task: what hostd would decide, no token spent, nothing touched
@@ -188,6 +194,8 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Toolchain(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
             CrewCommands::McpExec(a) => a.run().await,
+            CrewCommands::Secrets(a) => a.run().await,
+            CrewCommands::Secret(a) => a.run().await,
             CrewCommands::Gate(a) => a.run().await,
         }
     }
@@ -628,6 +636,9 @@ impl AtlasCommand for StatusArgs {
         let helpers = helpers::parse(&report);
         let binding = helpers::binding(&helpers, &report);
         let fix = helpers::fix_command(&self.ssh_target, self.ssh.port);
+        // Whether every crewmate has a Linux user of its own (the spawn helper answers): without one they share the crew
+        // user, and a process of one can read another's environment (`/proc/<pid>/environ`).
+        let separate_users = helpers::separate_users(&helpers);
         // codex without a sealed home (`CODEX_HOME` of hostd's): the helper that makes it is older than hostd.
         let hostd_json = serde_json::from_str::<serde_json::Value>(hostd_out).ok();
         let unsealed = helpers::unsealed(hostd_json.as_ref());
@@ -655,6 +666,8 @@ impl AtlasCommand for StatusArgs {
                     },
                 },
                 "helpers": helpers::json(&helpers, server.as_deref()),
+                // `false`: the crewmates share one Linux user; `null`: the server did not say.
+                "isolation": {"separate_users": separate_users},
                 // Whether a hook call is bound to its task (#951), and the Yama setting that limits it.
                 "hook_binding": binding,
                 // The crewmates whose codex has no sealed home: their tasks that are not the owner's wait for the opt-in.
@@ -681,6 +694,9 @@ impl AtlasCommand for StatusArgs {
         );
         for line in helpers::lines(&helpers, server.as_deref(), &fix) {
             println!("{line}");
+        }
+        if separate_users == Some(false) {
+            println!("{}", t!("cmd_crew_shared_user", command = fix.as_str()));
         }
         if let Some(line) = helpers::binding_line(&binding) {
             println!("{line}");

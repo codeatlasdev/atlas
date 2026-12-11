@@ -38,6 +38,10 @@ pub(crate) const AGENT_ROUTES: &[&str] = &[
     "git_credential",
     // What the crewmate may use (`crew::capability`): `tools/list` and the `my_capabilities` tool read it.
     "capabilities",
+    // A secret, as a lease for one operation (`crew::secrets`): `atlas crew secret get` and `exec`.
+    "secret",
+    // The names of the secrets the task may use (never a value): the `secrets` tool.
+    "secrets",
     // The `docker` shim of a crewmate that has no containers: tells the owner (`crew::containers::needed`).
     "containers_needed",
     // The engine's gate reports in for a turn (`atlas crew gate`, opencode's plugin): R16.
@@ -296,6 +300,8 @@ mod tests {
                 "knowledge_search",
                 "locate",
                 "my_tasks",
+                "secret",
+                "secrets",
                 "set_profile",
                 "set_ui",
                 "task_status",

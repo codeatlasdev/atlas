@@ -408,7 +408,7 @@ impl Turn<'_> {
             );
             let mut t = live.lock();
             if t.steps.len() < MAX_STEPS {
-                let step = tool_step(tool, args, t.title.clone());
+                let step = tool_step(hub, &crewmate.id, tool, args, t.title.clone());
                 t.steps.push(step.clone());
                 store_step(hub, &crewmate.id, &t, &step);
                 if let Some(h) = hub.crew.hub_arc() {
@@ -701,6 +701,9 @@ async fn settle_reply(
     env: &BTreeMap<String, String>,
 ) {
     let (hub, crewmate) = (turn.hub, turn.crewmate);
+    // Every field the reply lands in (`reply`, `reply_full`, `spoken`, `result`) is made from this one text: a value
+    // the agent printed (a leased secret, a minted token) is `[secret:NAME]` in all of them.
+    let reply = hub.crew.audit.scrubbed_full(&crewmate.id, &reply);
     // The guards read the work tree with git: a dry run has none, and its recording proves no claim either way.
     let reply = match hub.crew.hub_arc().filter(|_| hub.crew.dry_run().is_none()) {
         Some(hub_arc) => match gate_success(&hub_arc, crewmate, task, reply, turn.work_dir).await {

@@ -232,6 +232,15 @@ impl Rig {
         edit(&mut t);
         CrewStore::new(&self.dir).append_task(id, &t).unwrap();
         self.stored.lock().insert(t.id.clone());
+        // Its runner holds it, as it does a task whose agent is working (a delegation's standing reads those).
+        let hub = crate::crew::hub::TEST_HUBS
+            .lock()
+            .iter()
+            .rev()
+            .find(|(d, _)| *d == self.dir)
+            .and_then(|(_, h)| h.upgrade())
+            .expect("the rig's hostd is up");
+        hub.crew.runners.test_set_running(id, &t.id, true);
         t.id
     }
 
@@ -1372,7 +1381,7 @@ impl Rig {
         self.client
             .call(
                 "crewmate_secret_set",
-                json!({"id": id, "key": key, "value": value}),
+                json!({"mode": "env", "id": id, "key": key, "value": value}),
             )
             .await
             .unwrap();

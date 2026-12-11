@@ -365,9 +365,27 @@ say "8. a second crewmate B: what crewmate A cannot do (isolation)"
 CMB=$(hostd crewmate_create '{"name":"Bee","role":"You are the second crew-e2e crewmate.","agent":"claude","approval":"auto","engine":{"kind":"claude"}}' | jq -r .id)
 SLUGB=${CMB//-/}
 SLUGB=${SLUGB:0:12}
-hostd crewmate_secret_set "$(jq -nc --arg id "$CMB" '{id: $id, key: "E2E_SECRET", value: "bee-secret"}')" >/dev/null
+hostd crewmate_secret_set "$(jq -nc --arg id "$CMB" '{id: $id, key: "E2E_SECRET", value: "bee-secret", mode: "env"}')" >/dev/null
 TB=$(send_task "$CMB" "E2E_OK bee$RANDOM")
 wait_task "$CMB" "$TB" "done" 60
+
+# A leased secret (R8, #705): not in the agent's own environment, read from hostd for one operation, audited with the task,
+# and scrubbed from the reply the task stores. The env secret above is in it, as before.
+hostd crewmate_secret_set "$(jq -nc --arg id "$CMB" '{id: $id, key: "E2E_LEASED", value: "bee-leased-9371"}')" >/dev/null
+TL=$(send_task "$CMB" "E2E_LEASE E2E_LEASED")
+wait_task "$CMB" "$TL" "done" 60
+LEASE_RESULT=$(task_json "$CMB" "$TL" | jq -r .result)
+[[ $LEASE_RESULT == *"environ=absent"* ]] || fail "a leased secret is in the agent's environment: $LEASE_RESULT"
+[[ $LEASE_RESULT == *"[secret:E2E_LEASED]"* ]] || fail "the agent did not get the leased value from hostd, or hostd did not scrub it from the stored reply: $LEASE_RESULT"
+[[ $LEASE_RESULT != *bee-leased-9371* ]] || fail "the leased value is in the stored reply: $LEASE_RESULT"
+hostd crewmate_audit "$(jq -nc --arg id "$CMB" '{id: $id, kind: "secret_read", limit: 5}')" |
+  jq -e --arg t "$TL" '.entries | map(select(.task_id == $t and .name == "E2E_LEASED" and .declared_via == "exec")) | length == 1' >/dev/null ||
+  fail "the read of E2E_LEASED is not in the audit with its task"
+hostd crew_secret_revoke "$(jq -nc --arg id "$CMB" '{crewmate: $id, name: "E2E_LEASED"}')" >/dev/null
+TR=$(send_task "$CMB" "E2E_LEASE E2E_LEASED")
+wait_task "$CMB" "$TR" "done" 60
+[[ $(task_json "$CMB" "$TR" | jq -r .result) == "environ=absent value=" ]] || fail "a revoked secret was handed out"
+echo "secrets: a leased secret is not in the agent's environment, was read once with its task in the audit, scrubbed from the stored reply, and refused after a revoke"
 DIRA=/var/lib/atlas-cm/$SLUG
 DIRB=/var/lib/atlas-cm/$SLUGB
 WORKA=$DIRA/work

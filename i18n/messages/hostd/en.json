@@ -86,6 +86,7 @@
 	"hostd_wire_remote_connecting": "{host} is still connecting; try again in a few seconds",
 	"hostd_wire_remote_unreachable": "{host} is not reachable: {why}",
 	"hostd_wire_replay_newer": "This replay is format {version}, and this Atlas reads up to {max}. Update Atlas.",
+	"hostd_wire_secret_unknown": "This crewmate or group has no secret named {name}. Reload the list.",
 	"hostd_wire_spawn_not_found": "{program} was not found. Install it or check that it is on your PATH.",
 	"hostd_wire_spawn_other": "{program} could not be started. Check that it works in a terminal and try again.",
 	"hostd_wire_spawn_permission_denied": "{program} cannot be run: permission denied. Check that the file is executable.",

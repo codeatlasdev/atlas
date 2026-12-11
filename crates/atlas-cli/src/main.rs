@@ -277,7 +277,10 @@ async fn run() -> Result<()> {
     // by the agent): no update check, no notices.
     let is_mcp = matches!(
         &command,
-        Commands::Crew(a) if matches!(a.command, commands::crew::CrewCommands::GitCredential(_))
+        Commands::Crew(a) if matches!(
+            a.command,
+            commands::crew::CrewCommands::GitCredential(_) | commands::crew::CrewCommands::Secret(_)
+        )
     ) || matches!(
         command,
         Commands::Mcp(_)
@@ -321,7 +324,7 @@ async fn run() -> Result<()> {
         Commands::Setup(args) => args.run().await?,
         Commands::Mcp(args) => args.run().await?,
         Commands::Hook(args) => args.run().await?,
-        Commands::Hostd(args) => args.run().await?,
+        Commands::Hostd(args) => (*args).run().await?,
         Commands::CrewSpawn(args) => args.run().await?,
         Commands::CrashFingerprint(args) => args.run().await?,
         Commands::Term(args) => args.run().await?,

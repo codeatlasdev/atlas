@@ -485,6 +485,8 @@ async fn route(hub: &AgentHub, can_approve: bool, path: &str, v: &Value) -> (&'s
 ///   run id of a run that outlives the tool-call wait (`crew::devenv::gate`)
 /// - `POST /crew/<id>/gate_status`   — the gate_status tool: how a gate run stands, optionally waiting for it
 /// - `POST /crew/<id>/git_credential` — the git credential helper: an installation token for one git operation
+/// - `POST /crew/<id>/secret`         — a secret as a lease for one operation (`crew::secrets`)
+/// - `POST /crew/<id>/secrets`        — the secrets the task may use, by name (the `secrets` tool): never a value
 async fn route_crew(
     hub: &Arc<crate::server::Hub>,
     path: &str,
@@ -556,6 +558,8 @@ async fn route_crew(
         "gate" => handle_gate(hub, crewmate_id, v, false).await,
         "gate_status" => handle_gate(hub, crewmate_id, v, true).await,
         "git_credential" => crate::crew::github::app::credential_reply(hub, crewmate_id, v).await,
+        "secret" => crate::crew::secrets::route::reply(hub, crewmate_id, v).await,
+        "secrets" => crate::crew::secrets::route::list(hub, crewmate_id, v),
         "containers_needed" => {
             crate::crew::containers::needed(hub, crewmate_id, v);
             ("200 OK", "{}".to_string())

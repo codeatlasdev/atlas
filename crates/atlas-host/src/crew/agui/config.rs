@@ -341,13 +341,11 @@ pub(crate) struct Status {
     pub message: Option<String>,
 }
 
-/// The value of the crewmate's own secret `name` (its `secrets.json`): the only place the agent's credential comes from. A
-/// group's secret, an agent-env provider key or any other variable of the run is not one an address can be told to
-/// send.
+/// The value of the crewmate's own secret `name` (`store::secrets::own_secret_in`): the only place the agent's
+/// credential comes from. A group's secret, an agent-env provider key or any other variable of the run is not one an
+/// address can be told to send.
 pub(crate) fn own_secret(dir: &Path, name: &str) -> Option<String> {
-    let all: std::collections::BTreeMap<String, String> =
-        serde_json::from_slice(&std::fs::read(dir.join("secrets.json")).ok()?).ok()?;
-    all.get(name).filter(|v| !v.is_empty()).cloned()
+    crate::crew::store::secrets::own_secret_in(dir, name)
 }
 
 pub(crate) fn load_status(dir: &Path) -> Option<Status> {

@@ -369,10 +369,15 @@ fn answer_action_card(
     match &task.action {
         Some(TaskAction::ProvideSecret { name, .. }) => {
             let name = name.clone();
-            hub.crew
-                .store
-                .set_secret(id, &name, &value)
-                .map_err(|e| format!("set_secret: {e}"))?;
+            // A card's secret is a lease like any other: the agent reads it with `atlas crew secret exec`.
+            super::secrets::put(
+                hub,
+                &crate::crew::store::secrets::Owner::Crewmate(id.to_string()),
+                &name,
+                &value,
+                (None, None, None),
+            )
+            .map_err(|e| format!("set_secret: {}", String::from(e)))?;
             deliver_action(hub, task_id, name)?;
         }
         Some(TaskAction::ConnectGithub { .. }) => {

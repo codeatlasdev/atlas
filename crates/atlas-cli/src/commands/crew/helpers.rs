@@ -89,6 +89,16 @@ pub fn parse(text: &str) -> Vec<Helper> {
         .collect()
 }
 
+/// Whether the crewmates run as Linux users of their own: the spawn helper answers. `Some(false)` when it is listed and
+/// its socket does not accept (no isolation on this server: every crewmate is the crew user and reads the others'
+/// environment), `None` when the server said nothing about helpers.
+pub fn separate_users(helpers: &[Helper]) -> Option<bool> {
+    helpers
+        .iter()
+        .find(|h| h.name == "spawn")
+        .map(|h| h.reachable)
+}
+
 /// A helper against hostd's version. One that answers but reports no version predates the question: behind.
 pub fn state(h: &Helper, hostd: Option<&str>) -> State {
     let Some(hostd) = hostd else {
@@ -230,6 +240,21 @@ mod tests {
             version: version.map(str::to_owned),
             caps: vec![],
         }
+    }
+
+    // The status of a server whose crewmates share one Linux user says so: the spawn helper is listed and not reachable. A
+    // server that answered nothing, or one whose helper accepts, makes no such claim.
+    #[test]
+    fn the_status_tells_a_server_where_crewmates_share_one_user() {
+        let down = parse(
+            r#"{"spawn":{"reachable":false,"version":null},"provision":{"reachable":false,"version":null}}"#,
+        );
+        assert_eq!(separate_users(&down), Some(false));
+        let up = parse(
+            r#"{"spawn":{"reachable":true,"version":"1.5.0"},"provision":{"reachable":true,"version":"1.5.0"}}"#,
+        );
+        assert_eq!(separate_users(&up), Some(true));
+        assert_eq!(separate_users(&parse("")), None);
     }
 
     // #951: a helper that advertises `peer_task` binds hook calls to their task; the server's Yama setting says how far

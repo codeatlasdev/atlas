@@ -89,6 +89,15 @@ pub(crate) fn classify_under(
     call: &Call,
     granted: impl Fn(&str) -> bool,
 ) -> Auto {
+    // A secret read (`crew::secrets`) has no mode and no grant: a rule decides, else it runs, except for a task that read
+    // untrusted content, which waits for the owner. A rule is read before the taint so an `allow` can lift it.
+    if call.tool == super::secrets::TOOL {
+        return match policy() {
+            Some(hit) => Auto::Rule(hit),
+            None if call.no_auto => Auto::Hold(Some("no_auto")),
+            None => Auto::Allow("secret"),
+        };
+    }
     if let Some(rail) = rail(call) {
         return Auto::Hold(Some(rail));
     }
@@ -1108,6 +1117,14 @@ pub(crate) fn classify_pane(hub: &Hub, pane: &str, payload: &Value) -> Auto {
         .as_ref()
         .map(|c| work_dir_of(hub, c, pane::task_id(pane, &c.id)));
     let task = task_of(hub, pane);
+    // A secret is read through a route whose pane key is the caller's own word, with every task of a crewmate under one
+    // token: it is judged as the worst of the crewmate's running tasks, as a delegation is (`lineage::standing_of`).
+    let task = match (&crewmate, task) {
+        (Some(c), Some(t)) if payload["tool_name"] == super::secrets::TOOL => {
+            Some(super::delegation::lineage::standing_of(hub, c, t))
+        }
+        (_, t) => t,
+    };
     let settings = hub.crew.store.load_crew_settings();
     // The crew can take Bypass away; a crewmate still in it (it was set before) is in Ask.
     let mode = match crewmate.as_ref().map_or(Mode::Ask, |c| c.mode) {

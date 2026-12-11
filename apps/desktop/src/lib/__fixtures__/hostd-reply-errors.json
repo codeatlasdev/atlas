@@ -31,6 +31,7 @@
 		"crew.capability.invalid",
 		"crew.capability.core",
 		"crew.capability.limit",
+		"crew.secret.unknown",
 		"crew.dry_run.invalid",
 		"crew.replay.newer",
 		"crew.knowledge.not_found",
@@ -327,6 +328,13 @@
 			},
 			"code": "crew.capability.limit",
 			"message": "at most 64 entries or servers"
+		},
+		{
+			"args": {
+				"name": "NPM_TOKEN"
+			},
+			"code": "crew.secret.unknown",
+			"message": "no secret named NPM_TOKEN for this crewmate"
 		},
 		{
 			"args": {

@@ -148,7 +148,7 @@ pub(super) fn ask(
 }
 
 /// `POST /crew/<id>/<route>` to the hook server; the JSON of a `200`. Also the docker shim's call (`containers_needed`).
-pub(crate) fn ask_route(
+pub fn ask_route(
     ep: &Endpoint,
     route: &str,
     body: &str,

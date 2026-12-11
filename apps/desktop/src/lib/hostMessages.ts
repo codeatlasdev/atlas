@@ -223,6 +223,10 @@ export function render(code: string, args: Record<string, unknown> = {}): string
 			const project = s("project");
 			return project === undefined ? undefined : m.hostd_wire_group_project_outside({ project });
 		}
+		case "crew.secret.unknown": {
+			const name = s("name");
+			return name === undefined ? undefined : m.hostd_wire_secret_unknown({ name });
+		}
 		case "crew.dry_run.invalid": {
 			const reason = s("reason");
 			return reason === undefined ? undefined : m.hostd_wire_dry_run_invalid({ reason });

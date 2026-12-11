@@ -108,6 +108,7 @@
 	"crew_settings_crewmate_dialog_general": "Section name in the crewmate settings navigation: name, role, behaviour.",
 	"crew_settings_crewmate_dialog_memory": "Section name in the crewmate settings navigation: the notes the crewmate keeps. i18n-distinct: a section name of the dialog, free to read differently from the panel tile.",
 	"crew_settings_crewmate_dialog_name_settings": "Tooltip (title attribute) of a <Dialog> component, in CrewmateSettingsDialog (apps/desktop/src/lib/crew/settings/CrewmateSettingsDialog.svelte). {name} is crewmate.name. Extracted by i18n:extract: refine this description on review.",
+	"crew_settings_crewmate_dialog_secrets": "Section of a crewmate's settings that lists its secrets.",
 	"crew_settings_crewmate_dialog_settings": "Title of the settings pane when no section matches (fallback). i18n-distinct: fallback title of a pane, not the audit group.",
 	"crew_settings_crewmate_dialog_usage": "Section name in the crewmate settings navigation: token usage.",
 	"crew_settings_engine_section_anthropic_compatible": "Option of a list in a <option> element, in EngineSection (apps/desktop/src/lib/crew/settings/EngineSection.svelte). Extracted by i18n:extract: refine this description on review.",

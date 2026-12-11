@@ -166,6 +166,9 @@ const groupStatusCap = 'group_status';
 /// The `info.caps` entry of a crew server whose groups carry instructions, secrets and defaults (#805).
 const groupConfigCap = 'group_config';
 
+/// The server has secrets as leases (`crewmate_secrets`, `crew_secret_revoke`, #705).
+const secretsCap = 'crew_secrets';
+
 /// The capability a crew server reports when crewmates have budgets (`budget` and `over_budget` on a listed crewmate, the
 /// `budget` card, `crewmate_budget_raise`, #692).
 const crewBudgetCap = 'crew_budget';

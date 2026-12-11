@@ -244,6 +244,10 @@ fn delete(hub: &Hub, id: &str) -> Result<Value, Failure> {
         GroupError::NotEmpty(members) => not_empty(id, &g.name, members).into(),
         e => failure(e),
     })?;
+    // The group's own scope goes with it (it has no member, and no team to read it).
+    hub.crew
+        .knowledge
+        .drop_scope(&crate::crew::knowledge::scope::Scope::Team(g.id.clone()));
     for t in &teams {
         hub.crew.audit.record(
             None,
@@ -312,6 +316,10 @@ fn set_group(hub: &Hub, id: &str, group: Option<&str>, origin: &str) -> Result<V
         if let Some(outside) = g.outside(crewmate.project.as_ref(), &crewmate.triggers) {
             return Err(project_outside(&g, &outside).into());
         }
+    }
+    // Its secrets, as its readers scrub with them, are about to change: what it wrote to shared scopes goes back to the owner.
+    if store.group_of(id).as_deref() != group {
+        super::super::knowledge::writer_removed(hub, id, super::super::knowledge::WRITER_MOVED);
     }
     let before = store.assign_group(id, group).map_err(failure)?;
     let crewmate = store

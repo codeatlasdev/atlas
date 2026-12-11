@@ -163,6 +163,11 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::GroupSecretSet { .. }
         | C::GroupSecretDelete { .. }
         | C::GroupDefaultsSet { .. }
+        | C::KnowledgeList { .. }
+        | C::KnowledgeAdd { .. }
+        | C::KnowledgeUpdate { .. }
+        | C::KnowledgeDecide { .. }
+        | C::KnowledgePolicySet { .. }
         | C::TeamCreate { .. }
         | C::TeamUpdate { .. }
         | C::TeamDelete { .. }
@@ -186,6 +191,8 @@ pub fn route(cmd: &HostCmd) -> Route {
         | C::CrewTelegramSet { .. }
         | C::CrewTelegramLink {}
         | C::CrewVoiceStatus {}
+        | C::CrewToolchainStatus {}
+        | C::CrewToolchainRecord { .. }
         | C::CrewVoiceSet { .. }
         | C::CrewmateVoicePut { .. }
         | C::CrewmateTranscribe { .. }

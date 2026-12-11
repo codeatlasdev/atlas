@@ -25,6 +25,22 @@ use std::path::{Path, PathBuf};
 /// settings), never a path a crewmate names or a file in a crewmate's tree (relative to `src/`).
 const STORE_ONLY: &[(&str, &str)] = &[
     (
+        "crew/dry_run/mod.rs",
+        "a dry run's scratch directory under the temp dir, and a read of the live hostd directory's recordings by name",
+    ),
+    (
+        "crew/dry_run/snapshot.rs",
+        "copies regular files (never links) of the live crew store into the scratch hostd directory; never a work tree",
+    ),
+    (
+        "crew/eval/mod.rs",
+        "reads the approvals file of a crewmate of the suite's own scratch hostd directory",
+    ),
+    (
+        "crew/record.rs",
+        "a crewmate's recordings and recording.json in the crew store, never in its tree; the reference is checked to be a name",
+    ),
+    (
         "crew/audit/mod.rs",
         "hostd's own audit log under the hostd dir",
     ),

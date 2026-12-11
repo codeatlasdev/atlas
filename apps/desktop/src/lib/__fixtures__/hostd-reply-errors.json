@@ -26,8 +26,9 @@
 		"crew.group.forbidden",
 		"crew.group.slots_over_server",
 		"crew.group.project_outside",
-		"crew.secret.forbidden",
 		"crew.secret.unknown",
+		"crew.dry_run.invalid",
+		"crew.replay.newer",
 		"crew.knowledge.not_found",
 		"crew.knowledge.full",
 		"crew.knowledge.forbidden",
@@ -291,16 +292,27 @@
 			"message": "https://github.com/acme/beta is not a repository of group Alpha; add it to the group first"
 		},
 		{
-			"args": {},
-			"code": "crew.secret.forbidden",
-			"message": "only the owner can change a crew's secrets"
-		},
-		{
 			"args": {
 				"name": "NPM_TOKEN"
 			},
 			"code": "crew.secret.unknown",
 			"message": "no secret named NPM_TOKEN for this crewmate"
+		},
+		{
+			"args": {
+				"field": "events",
+				"reason": "event 2: the crewmate has no enabled trigger of kind webhook to give it to"
+			},
+			"code": "crew.dry_run.invalid",
+			"message": "event 2: the crewmate has no enabled trigger of kind webhook to give it to"
+		},
+		{
+			"args": {
+				"max": 1,
+				"version": 2
+			},
+			"code": "crew.replay.newer",
+			"message": "this replay is format 2; this atlas reads up to 1: update atlas"
 		},
 		{
 			"args": {

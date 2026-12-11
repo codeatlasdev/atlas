@@ -4,12 +4,13 @@
 //! `crew::secrets`; this is the replies, the coded refusals, the audit and the push.
 //!
 //! No reply, event or audit line carries a value, and a crewmate's own connection changes none of it
-//! (`crew.secret.forbidden`).
+//! (`approval::owner_only`, `crew.approval.forbidden`).
 
 use serde_json::{Value, json};
 
+use super::super::approval::owner_only;
 use super::super::events;
-use super::super::secrets::{self as broker, unknown};
+use super::super::secrets::unknown;
 use super::super::store::secrets::{Change, Delivery, Info, Owner, Put};
 use super::groups::failure;
 use crate::protocol::{Failure, HostCmd, invalid_argument};
@@ -153,9 +154,7 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
     if !hub.crew_host {
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
-    if origin.starts_with("crewmate:") {
-        return Err(broker::forbidden().into());
-    }
+    owner_only(origin, "change a crew's secrets")?;
     let store = &hub.crew.store;
     match cmd {
         HostCmd::CrewmateSecretSet {

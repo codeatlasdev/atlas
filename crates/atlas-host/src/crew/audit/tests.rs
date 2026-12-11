@@ -307,14 +307,18 @@ fn the_oldest_rotated_file_is_archived_one_file_per_rotation() {
 fn only_the_newest_archives_are_kept() {
     let f = fx();
     let a = Audit::with_limits(&f.base, 2 * 1024, 2).with_archive_cap(3);
+    // A rotation while the previous archive still runs is skipped (`rotate`, by design), so with a slow archiver (a
+    // Windows runner) a burst makes fewer archives than the cap (#1077). Waiting for each archive makes every rotation
+    // happen; the delay keeps the archiver slow, so the test holds whatever the machine.
+    a.set_archive_delay(std::time::Duration::from_millis(20));
     for i in 0..600 {
         a.record(
             Some("c1"),
             "tool_call",
             json!({"n": i, "pad": "p".repeat(100)}),
         );
+        a.flush_archives();
     }
-    a.flush_archives();
     let mut firsts: Vec<u64> = std::fs::read_dir(f.store.crewmate_dir("c1"))
         .unwrap()
         .filter_map(|e| e.ok()?.file_name().into_string().ok())

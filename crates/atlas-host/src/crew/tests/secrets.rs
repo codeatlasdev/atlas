@@ -325,7 +325,7 @@ async fn a_crewmates_own_connection_changes_no_secret_and_an_unknown_name_is_cod
         ),
     ] {
         let e = own.call(cmd, args).await.unwrap_err();
-        assert_eq!(code_of(&e), "crew.secret.forbidden", "{cmd}");
+        assert_eq!(code_of(&e), "crew.approval.forbidden", "{cmd}");
     }
     assert!(matches!(
         CrewStore::new(&rig.dir).lookup_secret(&rig.id, "NPM_TOKEN"),

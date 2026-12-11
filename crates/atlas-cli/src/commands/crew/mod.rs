@@ -11,6 +11,7 @@
 //! - `pause`     stop every crewmate's work and hold the queues; `resume` starts them again
 //! - `login`     open an interactive agent sign-in session as the crew user
 //! - `voice`     install the speech engine behind dictation (whisper.cpp, pinned and verified)
+//! - `dry-run`   rehearse a policy, trigger or budget change on a recorded task; `replays`, `record` and `eval` go with it
 //! - `toolchain` install the Rust toolchain a repository pins, once, for every crewmate (`sync`, `status`)
 //! - `pair`      pair a phone directly with a crew server (QR + code, no desktop or Mac needed)
 //!
@@ -19,6 +20,7 @@
 mod apt;
 mod binary;
 mod browsers;
+mod dry_run;
 mod helpers;
 pub mod install;
 #[cfg(all(test, unix))]
@@ -85,6 +87,15 @@ pub enum CrewCommands {
     /// A secret as a lease for one operation, from inside a crewmate's task: `get` and `exec`
     #[command(hide = true)]
     Secret(Box<secrets::SecretArgs>),
+    /// Rehearse a policy, trigger or budget change on a recorded task: what hostd would decide, no token spent, nothing touched
+    #[command(name = "dry-run")]
+    DryRun(dry_run::DryRunArgs),
+    /// List the recordings of a crewmate's turns (the replays `dry-run` takes)
+    Replays(dry_run::ReplaysArgs),
+    /// Turn the recording of a crewmate's turns on or off
+    Record(dry_run::RecordArgs),
+    /// Run the scenario suite (the RFC's acceptance scenarios A to H) and score each
+    Eval(dry_run::EvalArgs),
     /// Install the Rust toolchain a project pins into the server's shared home, once for every crewmate, or check it
     Toolchain(toolchain::ToolchainArgs),
     /// The git credential helper of a crewmate: asks hostd for an installation token of the GitHub App
@@ -122,6 +133,10 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Pair(a) => a.run().await,
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,
+            CrewCommands::DryRun(a) => a.run().await,
+            CrewCommands::Replays(a) => a.run().await,
+            CrewCommands::Record(a) => a.run().await,
+            CrewCommands::Eval(a) => a.run().await,
             CrewCommands::Toolchain(a) => a.run().await,
             CrewCommands::GitCredential(a) => a.run().await,
             CrewCommands::Secrets(a) => a.run().await,

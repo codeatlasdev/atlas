@@ -19,6 +19,7 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [dependency-graph.md](dependency-graph.md) | What must exist before what, and the critical path |
 | [crew-groups.md](crew-groups.md) | Several crews on one server: the revised answer to Q2, the word "group", the on-disk layout #805 to #807 and #685 build on (#804) |
 | [secrets-broker.md](secrets-broker.md) | Leases instead of environment variables: delivery modes, the hook route and `atlas crew secret exec`, policy-decided and audited reads, revocation, scrub, storage at rest, rollback, R7 and the GitHub App (#705) |
+| [dry-run-evals.md](dry-run-evals.md) | Dry run without tokens or repositories: a scratch hostd with a dry-run engine, replay of recorded transcripts (versioned format), per-step policy and gate decisions as a diff of two runs, and the scenario suite A to H with per-scenario scores on a schedule (#708) |
 | [organization-memory.md](organization-memory.md) | R3: scoped knowledge records with provenance, taint, a prompt budget and owner review (#699) |
 | [organization.md](organization.md) | Teams, charters, `reports_to` and the org graph inside a group: the files, the policy composition, the API R3, R5 and R6 call (#698) |
 | [recommended-architecture.md](recommended-architecture.md) | The smallest evolution, as recommendations with what exists, what is missing, why, dependencies, alternatives, risks and acceptance criteria |

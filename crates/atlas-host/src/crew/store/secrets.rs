@@ -134,7 +134,6 @@ impl std::fmt::Debug for Put<'_> {
 }
 
 impl<'a> Put<'a> {
-    #[cfg(test)]
     pub fn env(value: &'a str) -> Self {
         Self {
             value,
@@ -380,8 +379,8 @@ impl CrewStore {
         self.save_secrets(owner, META_FILE, &files.meta)
     }
 
-    /// An `env` secret, the way every secret was stored before R8. Tests that need a secret in the agent's environment.
-    #[cfg(test)]
+    /// An `env` secret, the way every secret was stored before R8: for a test or a scenario that needs a secret in the
+    /// agent's environment.
     pub fn set_secret(&self, id: &str, key: &str, value: &str) -> io::Result<()> {
         self.put_secret(&Owner::Crewmate(id.to_string()), key, &Put::env(value))
             .map_err(|e| match e {

@@ -48,18 +48,8 @@ pub const NO_TASK: &str = "crew.secret.no_task";
 pub const PRINT_NOT_ALLOWED: &str = "crew.secret.print_not_allowed";
 pub const AUDIT: &str = "crew.secret.audit";
 pub const PAUSED: &str = "crew.secret.paused";
-pub const FORBIDDEN: &str = "crew.secret.forbidden";
 /// GitHub could not be asked for a token.
 pub const UNAVAILABLE: &str = "crew.secret.unavailable";
-
-/// `crew.secret.forbidden`: a crewmate's own connection changing what it may read.
-pub(crate) fn forbidden() -> Coded {
-    Coded::new(
-        FORBIDDEN,
-        json!({}),
-        "only the owner can change a crew's secrets",
-    )
-}
 
 pub(crate) fn unknown(name: &str) -> Coded {
     Coded::new(

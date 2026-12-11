@@ -33,7 +33,9 @@ pub(super) async fn prepare_task(
     super::profile::template(hub, crewmate);
     // Pre-task: if this is a GitHub project and gh is not logged in, park and wait.
     // A repo the GitHub App covers is reached with installation tokens: no `gh` login to wait for.
-    if !crate::crew::github::app::reaches_project(hub, &crewmate.id).await
+    // A dry run reaches no GitHub: there is no login to wait for.
+    if hub.crew.dry_run().is_none()
+        && !crate::crew::github::app::reaches_project(hub, &crewmate.id).await
         && let Some(reason) = needs_github_auth(crewmate).await
         && let Some(hub_arc) = hub.crew.hub_arc()
     {
@@ -161,6 +163,13 @@ async fn prepare_work_dir(
     crewmate: &Crewmate,
     task: &mut Task,
 ) -> Result<String, String> {
+    // A dry run checks nothing out: its crewmate works in an empty folder of the scratch hub's own.
+    if hub.crew.dry_run().is_some() {
+        let dir = hub.crew.store.crewmate_dir(&crewmate.id).join("work");
+        // tree-access: the scratch hub's own directory, never a crewmate's tree
+        let _ = std::fs::create_dir_all(&dir);
+        return Ok(dir.to_string_lossy().into_owned());
+    }
     let dir = if let Some(proj) = &crewmate.project {
         // Not checked out yet (a first task, or one sent while the background clone runs): say so on the task.
         let iso = hub.crew.store.isolated(&crewmate.id);

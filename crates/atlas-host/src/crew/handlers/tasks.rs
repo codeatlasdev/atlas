@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 
+use super::super::approval::owner_only;
 use super::super::attachments::{self, Sent};
 use super::super::budget;
 use super::super::store::receipts::Done;
@@ -178,12 +179,10 @@ pub(crate) fn budget_raise(
     id: String,
     command_id: Option<&str>,
     origin: &str,
-) -> Result<Value, String> {
-    if origin.starts_with("crewmate:") {
-        return Err("only the owner can raise a budget".into());
-    }
+) -> Result<Value, Failure> {
+    owner_only(origin, "raise a budget")?;
     if hub.crew.store.load_crewmate(&id).is_err() {
-        return Err(format!("crewmate {id} not found"));
+        return Err(format!("crewmate {id} not found").into());
     }
     let raised = hub
         .crew

@@ -60,6 +60,7 @@
 //! | `engine_steps` | a headless engine's task records a step and a `tool_call` audit line per tool call, pushed while it runs (#677) |
 //! | `omp_approval` | omp's `ask` through the real approval extension, under omp's own handler limit and a virtual clock |
 //! | `omp_mcp`     | an omp crewmate calls `capture` and `ask_user` through the atlas MCP server hostd renders for it (#687) |
+//! | `owner_only`  | the commands that change what a crewmate may do refuse a `crewmate:<id>` connection with one code, and leave its file as it was (#1073) |
 //! | `permissions` | permission modes (#642): the rails, each mode on claude and omp, switching, scopes, comments, the AX, Telegram `/mode`, the contract fixtures |
 //! | `policy`      | policy as data (#681): shipped defaults, deny, hold and allow rules, fail closed, owner-only commands |
 //! | `profiles`    | project profiles (#686): the template an assigned repository gets, `.atlas/crew.yaml` per task, the toolchain card, the evidence of a changed profile |
@@ -74,6 +75,7 @@
 //! | `knowledge`   | organization memory (R3, #699): scoped records with provenance, taint pending and quoted as untrusted, the write policy, the prompt block and its caps, owner review, secrets, bounds, the audit, the fixtures |
 //! | `devenv`      | a crewmate's own dev environment and the review of its task (#695): the profile decides what the agent starts, ports of its own, services stopped at every end, the gate through the heavy queue, the `review` object |
 //! | `budget`      | budgets that stop work (#692): tasks per day parks a task on a card, raise and stop, skipped automatic starts, the day's time zone, tokens and cost from recorded engine output, wall time kills the process tree, rebuilt from the files |
+//! | `dry_run`     | a dry run (R11, #708): a recorded task decided by the real approval path under a changed policy, a trigger change on a timeline of events, each engine's recorded stream, nothing outside the scratch hub touched |
 //! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
 
 mod contract;
@@ -122,6 +124,8 @@ mod crewmates;
 mod delegation;
 #[cfg(unix)]
 mod devenv;
+#[cfg(unix)]
+mod dry_run;
 #[cfg(unix)]
 mod egress;
 #[cfg(unix)]
@@ -176,6 +180,8 @@ mod omp_approval;
 mod omp_mcp;
 #[cfg(unix)]
 mod org;
+#[cfg(unix)]
+mod owner_only;
 #[cfg(unix)]
 mod pause;
 #[cfg(unix)]

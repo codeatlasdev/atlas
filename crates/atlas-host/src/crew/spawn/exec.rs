@@ -37,9 +37,11 @@ pub struct Ids {
 }
 
 /// Directories searched for the engine binary, in order. Pinned by the helper, never taken from
-/// the request or from the crewmate's `PATH`.
-pub const ENGINE_DIRS: [&str; 3] = [
+/// the request or from the crewmate's `PATH`. The shared rustup proxies come right after the engines, so a `cargo` an
+/// operator linked into `/usr/local/bin` by hand cannot shadow the pinned toolchain.
+pub const ENGINE_DIRS: [&str; 4] = [
     "/usr/local/lib/atlas-crew/engines",
+    super::layout::RUST_BIN,
     "/usr/local/bin",
     "/usr/bin",
 ];
@@ -68,6 +70,7 @@ pub fn spawn_as(req: &SpawnReq, ids: Ids, home: &str) -> io::Result<Started> {
             engines: &ENGINE_DIRS,
             cm_root: CM_ROOT,
             capture: crate::crew::spawn::layout::CAPTURE_DIR,
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
         },
         req,
         ids,
@@ -81,6 +84,8 @@ pub struct Where<'a> {
     pub cm_root: &'a str,
     /// The capture runtime: `node <capture>/runner.mjs` is the one program besides an engine that may start.
     pub capture: &'a str,
+    /// The shared `RUSTUP_HOME` ([`super::layout::RUSTUP_HOME`]) every process gets, read-only for the crewmate.
+    pub rustup_home: &'a str,
 }
 
 /// What the child must do about its identity before `exec`.
@@ -151,6 +156,14 @@ pub fn spawn_capped(
         cmd.env("TMPDIR", tmp);
     }
     cmd.envs(&req.env);
+    // The Rust toolchain is the server's, not the crewmate's: one shared `RUSTUP_HOME` it can read and not write, and a
+    // `CARGO_HOME` in its own home for the registry and what it builds. `RUSTUP_AUTO_INSTALL=0` makes a toolchain the
+    // owner did not install fail at once with rustup's own message, where rustup would otherwise download one (1.7 GB)
+    // into the crewmate's home. After the request's variables: the helper's values win, so a secret named
+    // `RUSTUP_HOME` cannot send a gate to a toolchain hostd never checked.
+    cmd.env("RUSTUP_HOME", w.rustup_home)
+        .env("CARGO_HOME", std::path::Path::new(home).join(".cargo"))
+        .env("RUSTUP_AUTO_INSTALL", "0");
 
     let (fd, child_end) = match req.mode {
         Mode::Pty => open_pty(req, ids)?,
@@ -551,7 +564,7 @@ mod tests {
         let bin = engines.join("claude");
         std::fs::write(
             &bin,
-            "#!/bin/sh\necho \"uid=$(/usr/bin/id -u) cwd=$(pwd) home=$HOME user=$USER path=$PATH secret=$SECRET ld=${LD_PRELOAD:-none} args=$*\"\nwhile read k v; do [ \"$k\" = NoNewPrivs: ] && echo nnp=$v; done < /proc/self/status\n[ -t 0 ] && echo tty=yes || echo tty=no\nread line; echo got=$line\n: > made; /bin/mkdir madedir\n",
+            "#!/bin/sh\necho \"uid=$(/usr/bin/id -u) cwd=$(pwd) home=$HOME user=$USER path=$PATH secret=$SECRET ld=${LD_PRELOAD:-none} args=$*\"\necho \"rustup=$RUSTUP_HOME cargo=$CARGO_HOME auto=$RUSTUP_AUTO_INSTALL\"\nwhile read k v; do [ \"$k\" = NoNewPrivs: ] && echo nnp=$v; done < /proc/self/status\n[ -t 0 ] && echo tty=yes || echo tty=no\nread line; echo got=$line\n: > made; /bin/mkdir madedir\n",
         )
         .unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -618,6 +631,7 @@ mod tests {
                 engines: &[f.engines.as_str()],
                 cm_root: &f.root,
                 capture: crate::crew::spawn::layout::CAPTURE_DIR,
+                rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
             },
             &req(&f, Mode::Pipe),
             me(),
@@ -653,12 +667,17 @@ mod tests {
     }
 
     fn run(f: &Fixture, mode: Mode) -> String {
+        run_req(f, &req(f, mode))
+    }
+
+    fn run_req(f: &Fixture, req: &SpawnReq) -> String {
         let w = Where {
             engines: &[f.engines.as_str()],
             cm_root: &f.root,
             capture: crate::crew::spawn::layout::CAPTURE_DIR,
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
         };
-        let mut s = spawn_in(&w, &req(f, mode), me(), "/home/x").unwrap();
+        let mut s = spawn_in(&w, req, me(), "/home/x").unwrap();
         let mut io = std::fs::File::from(s.fd.try_clone().unwrap());
         io.write_all(b"hello\n").unwrap();
         let mut out = String::new();
@@ -741,6 +760,50 @@ mod tests {
         assert!(!out.contains("leaked"), "{out}");
     }
 
+    // Incident #990: a crewmate's rustup downloaded the pinned toolchain into its own home (1.7 GB) and then lacked
+    // `rustfmt`. Every process gets the server's one `RUSTUP_HOME`, a `CARGO_HOME` in its own home (the registry and
+    // what it builds are its own to write) and rustup's auto-install off; the request's variables (a crewmate's
+    // secrets are the caller's text) cannot send it anywhere else.
+    #[test]
+    fn a_process_gets_the_shared_rustup_home_its_own_cargo_home_and_no_auto_install() {
+        let f = fixture();
+        let out = run(&f, Mode::Pipe);
+        assert!(
+            out.contains(&format!(
+                "rustup={} cargo=/home/x/.cargo auto=0",
+                crate::crew::spawn::layout::RUSTUP_HOME
+            )),
+            "{out}"
+        );
+        // The fake engine leaves files in its tree: the second run gets a tree of its own.
+        let f = fixture();
+        let mut r = req(&f, Mode::Pipe);
+        for (k, v) in [
+            ("RUSTUP_HOME", "/home/x/.rustup"),
+            ("CARGO_HOME", "/tmp/evil"),
+            ("RUSTUP_AUTO_INSTALL", "1"),
+        ] {
+            r.env.insert(k.into(), v.into());
+        }
+        let out = run_req(&f, &r);
+        assert!(
+            out.contains(&format!(
+                "rustup={} cargo=/home/x/.cargo auto=0",
+                crate::crew::spawn::layout::RUSTUP_HOME
+            )),
+            "a variable of the request replaced the helper's: {out}"
+        );
+    }
+
+    // The rustup proxies of the shared home come before `/usr/local/bin`: a `cargo` linked there by hand (what
+    // #990's operator did) must not shadow the pinned toolchain.
+    #[test]
+    fn the_shared_rustup_proxies_are_searched_after_the_engines_and_before_the_system() {
+        let dirs = ENGINE_DIRS;
+        assert_eq!(dirs[1], crate::crew::spawn::layout::RUST_BIN);
+        assert_eq!(&dirs[2..], ["/usr/local/bin", "/usr/bin"]);
+    }
+
     #[test]
     fn a_refused_request_never_reaches_fork() {
         let f = fixture();
@@ -748,6 +811,7 @@ mod tests {
             engines: &[f.engines.as_str()],
             cm_root: &f.root,
             capture: crate::crew::spawn::layout::CAPTURE_DIR,
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
         };
         for tweak in [
             (|r: &mut SpawnReq| r.argv[0] = "sh".into()) as fn(&mut SpawnReq),
@@ -771,6 +835,7 @@ mod tests {
             engines: &["/nonexistent"],
             cm_root: &f.root,
             capture: crate::crew::spawn::layout::CAPTURE_DIR,
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
         };
         let e = spawn_in(&w, &req(&f, Mode::Pipe), me(), "/h")
             .err()
@@ -859,6 +924,7 @@ mod tests {
             engines: &[f.engines.as_str()],
             cm_root: &f.root,
             capture: crate::crew::spawn::layout::CAPTURE_DIR,
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
         };
         let mut s = spawn_in(&w, &r, ids, &format!("{dir}/home")).unwrap();
         let mut io = std::fs::File::from(s.fd.try_clone().unwrap());
@@ -949,6 +1015,7 @@ mod tests {
             engines: &[f.engines.as_str(), "/usr/bin", "/bin"],
             cm_root: &f.root,
             capture: crate::crew::spawn::layout::CAPTURE_DIR,
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
         };
         let mut r = req(&f, Mode::Pipe);
         r.user = user.into();

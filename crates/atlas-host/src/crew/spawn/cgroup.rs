@@ -787,6 +787,7 @@ mod tests {
             crew_uid: 0,
             cm_root: path(&root),
             capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
             engines: vec![],
             resolve: as_nobody,
             memory: std::sync::Arc::new(Memory::On(pool)),
@@ -878,6 +879,7 @@ mod tests {
                 engines: &[engines_s.as_str(), "/usr/bin", "/bin"],
                 cm_root: &root,
                 capture: crate::crew::spawn::layout::CAPTURE_DIR,
+                rustup_home: crate::crew::spawn::layout::RUSTUP_HOME,
             };
             let req = SpawnReq {
                 user: user.into(),

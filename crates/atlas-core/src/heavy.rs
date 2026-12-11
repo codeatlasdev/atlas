@@ -1,7 +1,8 @@
 //! Machine-wide queue for heavy jobs (builds, test suites, benches): at most N run at once on the
 //! whole machine, whichever worktree, agent or user shell started them, in arrival order.
 //!
-//! Everything lives in one directory (`~/.atlas/heavy`, [`Dir::default_dir`]) and nothing in it
+//! Everything lives in one directory (`~/.atlas/heavy`, or on a crew server the sticky directory every user
+//! shares, [`Dir::default_dir`]) and nothing in it
 //! can go stale:
 //!
 //! * `slot-<i>.lock`: one per slot; the running job holds an exclusive [`sys::try_lock`] on it, so
@@ -9,7 +10,7 @@
 //! * `jobs/<id>.json` + `jobs/<id>.lock`: one record per queued or running job. The job holds the
 //!   `.lock` for its whole life, so a record whose lock is free belongs to a dead job (no pid
 //!   guessing, pids get recycled) and is ignored and swept.
-//! * `history.json`: the last run times per label, the ETA source.
+//! * `history.json` (`history-<user>.json` per user in a shared queue): the last run times per label, the ETA source.
 //!
 //! Fairness is FIFO: a waiter may take a free slot only when it is among the first `free slots`
 //! live queued jobs ordered by id (`<queued_at_ms>-<pid>`). Jobs never skip ahead of an older one.
@@ -62,6 +63,9 @@ pub struct Job {
     /// `<queued_at_ms, zero padded>-<pid>`: sorts in arrival order, unique per process.
     pub id: String,
     pub pid: u32,
+    /// The account that runs the job: who holds a slot, in a queue several users share.
+    #[serde(default)]
+    pub user: String,
     pub label: String,
     /// The command line, for humans.
     pub command: String,
@@ -348,19 +352,44 @@ pub fn job_env_now(slots: usize) -> Vec<(&'static str, String)> {
     })
 }
 
+/// Parent of every crewmate's directory on a crew server (`atlas crew install`).
+pub const CREW_CM_ROOT: &str = "/var/lib/atlas-cm";
+/// Overrides [`CREW_CM_ROOT`] (tests).
+pub const CREW_CM_ROOT_ENV: &str = "ATLAS_CREW_CM_ROOT";
+
+/// Where a crew server keeps the one queue of the machine: `heavy/` in the crewmates' parent directory, which
+/// the provisioning service makes sticky and world-writable. Every isolated crewmate has a `$HOME` of its own,
+/// so a queue under it would be one per crewmate and N crewmates would run N builds at once.
+pub fn shared_dir() -> PathBuf {
+    std::env::var_os(CREW_CM_ROOT_ENV)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(CREW_CM_ROOT))
+        .join("heavy")
+}
+
+/// The queue directory: `env_dir` (an absolute `$ATLAS_HEAVY_DIR`), else `shared` when it is a sticky directory
+/// (a crew server made it: nobody else can, its parent is root's), else `home`'s own `heavy`.
+fn dir_for(env_dir: Option<PathBuf>, shared: &Path, home: &Path) -> PathBuf {
+    env_dir
+        .filter(|p| p.is_absolute())
+        .or_else(|| sys::is_sticky_dir(shared).then(|| shared.to_path_buf()))
+        .unwrap_or_else(|| home.join("heavy"))
+}
+
 impl Dir {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
     }
 
-    /// `$ATLAS_HEAVY_DIR`, else `~/.atlas/heavy`.
+    /// `$ATLAS_HEAVY_DIR`, else the queue of the crew server this machine is ([`shared_dir`]), else
+    /// `~/.atlas/heavy`.
     pub fn default_dir() -> Self {
-        Self::new(
-            std::env::var_os(ENV_DIR)
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .unwrap_or_else(|| crate::paths::atlas_home().join("heavy")),
-        )
+        Self::new(dir_for(
+            std::env::var_os(ENV_DIR).map(PathBuf::from),
+            &shared_dir(),
+            &crate::paths::atlas_home(),
+        ))
     }
 
     pub fn root(&self) -> &Path {
@@ -371,14 +400,57 @@ impl Dir {
         self.root.join("jobs")
     }
 
+    /// The history file this user writes: `history.json` in a private queue, `history-<user>.json` in a shared one
+    /// (a file is only ever written by its owner, so nobody can rewrite what another user recorded).
     fn history_path(&self) -> PathBuf {
-        self.root.join("history.json")
+        if self.shared() {
+            let user: String = sys::current_user()
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || "-_.".contains(c) {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            self.root.join(format!("history-{user}.json"))
+        } else {
+            self.root.join("history.json")
+        }
     }
 
-    fn open_lock(path: &Path) -> io::Result<File> {
+    /// A queue other users write too (a crew server's): the directory has the sticky bit, like `/tmp`.
+    /// Its files are then opened up (0644 records, locks and history) so every user can read them and
+    /// take the locks, and the sticky bit keeps one user from removing or renaming another's.
+    fn shared(&self) -> bool {
+        sys::is_sticky_dir(&self.root)
+    }
+
+    /// Open the lock file `path`, making it when it is missing. An existing one is opened read-only (all a
+    /// lock needs): it may belong to another user.
+    fn open_lock(&self, path: &Path) -> io::Result<File> {
+        let shared = self.shared();
+        let mut tries = 0;
+        loop {
+            match File::open(path) {
+                Ok(f) => return Ok(f),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+                // Made a moment ago by someone whose umask has not yet been overridden (below).
+                Err(e) if shared && e.kind() == io::ErrorKind::PermissionDenied && tries < 20 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Err(e) => return Err(e),
+            }
+        }
         let mut o = OpenOptions::new();
         o.create(true).read(true).write(true).truncate(false);
-        sys::owner_only(&mut o).open(path)
+        let f = sys::owner_only(&mut o).open(path)?;
+        if shared {
+            sys::set_file_mode(&f, 0o644)?;
+        }
+        Ok(f)
     }
 
     /// Join the queue: write the record (state `queued`) and take the job's life lock. The caller
@@ -390,17 +462,25 @@ impl Dir {
         cwd: &Path,
         project: &str,
     ) -> io::Result<Ticket> {
-        fs::create_dir_all(self.jobs())?;
+        let jobs = self.jobs();
+        if !jobs.is_dir() {
+            fs::create_dir_all(&jobs)?;
+            if self.shared() {
+                // Every user adds its own records here and none may touch another's.
+                sys::set_file_mode(&File::open(&jobs)?, 0o1777)?;
+            }
+        }
         let (pid, queued_at) = (std::process::id(), now_ms());
         // The pid is unique among live processes; a sequence number keeps ids of one process apart.
         let id = format!("{queued_at:013}-{pid}-{:04}", next_seq());
-        let life = Self::open_lock(&self.jobs().join(format!("{id}.lock")))?;
+        let life = self.open_lock(&jobs.join(format!("{id}.lock")))?;
         if !sys::try_lock(&life)? {
             return Err(io::Error::other("job id collision"));
         }
         let job = Job {
             id,
             pid,
+            user: sys::current_user(),
             label: label.to_string(),
             command: command.to_string(),
             cwd: cwd.to_string_lossy().into_owned(),
@@ -438,7 +518,8 @@ impl Dir {
             // Never create it: a job finishing right now removes its files, and a sweep that
             // re-created the lock would leave an orphan file nobody cleans. A missing lock is a
             // dead (or just finished) job.
-            let dead = match OpenOptions::new().read(true).write(true).open(&lock) {
+            // Read-only: a lock made by another user is not ours to write, and `flock` needs no more.
+            let dead = match File::open(&lock) {
                 Ok(f) => sys::try_lock(&f).unwrap_or(false),
                 Err(e) => e.kind() == io::ErrorKind::NotFound,
             };
@@ -527,8 +608,34 @@ impl Dir {
         }
     }
 
+    /// The run times of every user of this queue: `history.json` and each `history-<user>.json`, joined.
     fn history(&self) -> History {
-        fs::read(self.history_path())
+        let mut names: Vec<PathBuf> = fs::read_dir(&self.root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    n == "history.json" || (n.starts_with("history-") && n.ends_with(".json"))
+                })
+            })
+            .collect();
+        names.sort();
+        let mut all = History::default();
+        for p in names {
+            for (label, secs) in Self::history_in(&p).runs {
+                let runs = all.runs.entry(label).or_default();
+                runs.extend(secs);
+                let excess = runs.len().saturating_sub(HISTORY_KEEP);
+                runs.drain(..excess);
+            }
+        }
+        all
+    }
+
+    fn history_in(path: &Path) -> History {
+        fs::read(path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default()
@@ -547,13 +654,19 @@ impl Dir {
     /// Remember that a run of `label` took `secs`. Racing writers may lose a sample, never
     /// corrupt the file (write to a temp name, then rename).
     pub fn record_run(&self, label: &str, secs: u64) {
-        let mut h = self.history();
+        let path = self.history_path();
+        let mut h = Self::history_in(&path);
         let runs = h.runs.entry(label.to_string()).or_default();
         runs.push(secs);
         let excess = runs.len().saturating_sub(HISTORY_KEEP);
         runs.drain(..excess);
         if let Ok(b) = serde_json::to_vec(&h) {
-            let _ = crate::fs::write_atomic(&self.history_path(), &b, crate::fs::Mode::Default);
+            let mode = if self.shared() {
+                crate::fs::Mode::Exact(0o644)
+            } else {
+                crate::fs::Mode::Default
+            };
+            let _ = crate::fs::write_atomic(&path, &b, mode);
         }
     }
 }
@@ -578,7 +691,12 @@ impl Ticket {
         crate::fs::write_atomic(
             &path,
             &serde_json::to_vec(&self.job)?,
-            crate::fs::Mode::Default,
+            // Every user of a shared queue reads the records (`atlas heavy status`).
+            if self.dir.shared() {
+                crate::fs::Mode::Exact(0o644)
+            } else {
+                crate::fs::Mode::Default
+            },
         )
     }
 
@@ -600,7 +718,9 @@ impl Ticket {
             return Ok(false);
         }
         for i in 0..slots {
-            let f = Dir::open_lock(&self.dir.root.join(format!("slot-{i}.lock")))?;
+            let f = self
+                .dir
+                .open_lock(&self.dir.root.join(format!("slot-{i}.lock")))?;
             if sys::try_lock(&f)? {
                 self.job.state = State::Running;
                 self.job.started_at = Some(now_ms());
@@ -1061,6 +1181,125 @@ mod tests {
         assert_eq!(h.runs["b"], [5]);
         assert_eq!(average(&h.runs["a"]), Some(16));
         assert_eq!(average(&[]), None);
+    }
+
+    #[cfg(unix)]
+    fn sticky_dir(t: &tempfile::TempDir, name: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let p = t.path().join(name);
+        fs::create_dir_all(&p).unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o1777)).unwrap();
+        p
+    }
+
+    // #970: each isolated crewmate has its own $HOME, so a queue under it is one queue per crewmate.
+    #[test]
+    #[cfg(unix)]
+    fn the_queue_is_the_shared_one_of_a_crew_server_whatever_the_home_unless_the_env_says_otherwise()
+     {
+        let t = tempfile::tempdir().unwrap();
+        let shared = sticky_dir(&t, "cm/heavy");
+        let (home_a, home_b) = (t.path().join("a/.atlas"), t.path().join("b/.atlas"));
+        assert_eq!(dir_for(None, &shared, &home_a), shared);
+        assert_eq!(dir_for(None, &shared, &home_b), shared);
+        let own = t.path().join("own");
+        assert_eq!(dir_for(Some(own.clone()), &shared, &home_a), own);
+        // A relative override is ignored, as before.
+        assert_eq!(dir_for(Some("rel".into()), &shared, &home_a), shared);
+        // No crew install (or a directory anybody could have made, with no sticky bit): the home's own.
+        let plain = t.path().join("plain");
+        fs::create_dir_all(&plain).unwrap();
+        assert_eq!(dir_for(None, &plain, &home_a), home_a.join("heavy"));
+        assert_eq!(
+            dir_for(None, &t.path().join("missing"), &home_b),
+            home_b.join("heavy")
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_shared_queue_opens_its_files_to_every_user_and_a_private_one_does_not() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        let t = tempfile::tempdir().unwrap();
+        let d = Dir::new(sticky_dir(&t, "shared"));
+        let mut a = job(&d, "a");
+        assert!(a.try_start(1).unwrap());
+        a.finish(Some(3));
+        let mut b = job(&d, "b");
+        assert!(b.try_start(1).unwrap());
+        assert_eq!(
+            mode(&d.jobs()),
+            0o1777,
+            "a user may add to it, none may remove another's"
+        );
+        assert_eq!(mode(&d.root().join("slot-0.lock")), 0o644);
+        assert_eq!(mode(&d.jobs().join(format!("{}.json", b.job().id))), 0o644);
+        assert_eq!(mode(&d.jobs().join(format!("{}.lock", b.job().id))), 0o644);
+        assert_eq!(mode(&d.history_path()), 0o644);
+
+        // Not shared: what it always was, for its owner alone.
+        let (_t2, p) = dir();
+        let mut c = job(&p, "c");
+        assert!(c.try_start(1).unwrap());
+        assert_eq!(mode(&p.root().join("slot-0.lock")), 0o600);
+        assert_eq!(mode(&p.jobs().join(format!("{}.lock", c.job().id))), 0o600);
+    }
+
+    // Another user's history is read for the ETAs and never written: each user records into its own file.
+    #[test]
+    #[cfg(unix)]
+    fn a_shared_queue_keeps_one_history_file_per_user_and_reads_them_all() {
+        let t = tempfile::tempdir().unwrap();
+        let d = Dir::new(sticky_dir(&t, "shared"));
+        let theirs = d.root().join("history-someone-else.json");
+        fs::write(&theirs, br#"{"runs":{"gate":[100,200]}}"#).unwrap();
+        d.record_run("gate", 300);
+        assert_eq!(
+            fs::read_to_string(&theirs).unwrap(),
+            r#"{"runs":{"gate":[100,200]}}"#,
+            "the other user's file is untouched"
+        );
+        assert!(
+            d.history_path()
+                .ends_with(format!("history-{}.json", sys::current_user()))
+        );
+        let runs = d.runs();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].secs.len(), 3, "both users' samples count: {runs:?}");
+        assert_eq!(average(&runs[0].secs), Some(200));
+    }
+
+    #[test]
+    fn a_job_records_the_account_that_runs_it() {
+        let (_t, d) = dir();
+        let j = job(&d, "x");
+        assert!(!j.job().user.is_empty());
+        assert_eq!(d.status(1).queued[0].job.user, j.job().user);
+        // A record from before this field existed still reads.
+        let old: Job = serde_json::from_str(
+            r#"{"id":"1","pid":1,"label":"l","command":"c","cwd":"/","project":"p","state":"queued","queued_at":1,"started_at":null,"slot":null}"#,
+        )
+        .unwrap();
+        assert_eq!(old.user, "");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn one_slot_is_one_slot_for_callers_that_find_a_shared_queue_from_different_homes() {
+        let t = tempfile::tempdir().unwrap();
+        let shared = sticky_dir(&t, "cm/heavy");
+        let (a, b) = (
+            Dir::new(dir_for(None, &shared, &t.path().join("a/.atlas"))),
+            Dir::new(dir_for(None, &shared, &t.path().join("b/.atlas"))),
+        );
+        let mut first = job(&a, "first");
+        assert!(first.try_start(1).unwrap());
+        let mut second = job(&b, "second");
+        assert!(!second.try_start(1).unwrap(), "the other crewmate waits");
+        assert_eq!(b.status(1).running.len(), 1);
+        drop(first);
+        assert!(second.try_start(1).unwrap());
     }
 
     #[test]

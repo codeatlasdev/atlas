@@ -219,10 +219,13 @@ pub(crate) fn set_secret(
         .store
         .load_crewmate(&id)
         .map_err(|_| format!("crewmate {id} not found"))?;
+    // What this crewmate wrote is scrubbed with the value it has now before it is replaced, and with the new one after.
+    super::super::knowledge::secrets_changing(hub, &id);
     hub.crew
         .store
         .set_secret(&id, &key, &value)
         .map_err(|e| format!("set_secret: {e}"))?;
+    super::super::knowledge::secrets_changing(hub, &id);
     // The name only, never the value.
     hub.crew
         .audit

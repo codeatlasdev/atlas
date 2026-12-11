@@ -2,6 +2,16 @@
 # A hung test fails instead of hanging the gate (the mcp/hostd suites spawn real processes).
 slow-timeout = { period = "60s", terminate-after = 3 }
 
+# `crew_github_app` skips (with a `SKIPPED:` line) when loopback to its own stand-in server is blocked, as inside an
+# isolated crewmate (#1044, #968); keeping the output of passing tests of that binary makes the skip show in the log.
+[[profile.default.overrides]]
+filter = 'binary(crew_github_app)'
+success-output = "immediate"
+
+[[profile.ci.overrides]]
+filter = 'binary(crew_github_app)'
+success-output = "immediate"
+
 [profile.ci]
 fail-fast = false
 failure-output = "immediate-final"

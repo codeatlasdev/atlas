@@ -7,6 +7,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:atlas_mobile/core/connection/require_mux.dart';
+import 'package:atlas_mobile/core/protocol/crew_org_models.dart';
 import 'package:atlas_mobile/core/protocol/host_info.dart';
 import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/protocol/permission_mode.dart';
@@ -22,6 +23,8 @@ class CrewGroup {
     this.members = const [],
     this.status = 'active',
     this.defaults = const GroupDefaults(),
+    this.mission,
+    this.teams = const [],
   });
   final String id;
   final String name;
@@ -39,6 +42,12 @@ class CrewGroup {
 
   /// What a crewmate created in the group starts from (#805); empty on a server before group config.
   final GroupDefaults defaults;
+
+  /// What the group is for (#698); null when it has none.
+  final String? mission;
+
+  /// Its teams (#698), each with its members; none on a server before teams.
+  final List<CrewTeam> teams;
 
   static List<String> _strings(Object? v) => [
     for (final s in (v as List<dynamic>?) ?? const [])
@@ -58,6 +67,11 @@ class CrewGroup {
       members: _strings(json['members']),
       status: json['status'] is String ? json['status'] as String : 'active',
       defaults: GroupDefaults.tryParse(json['defaults']),
+      mission:
+          json['mission'] is String && (json['mission'] as String).isNotEmpty
+          ? json['mission'] as String
+          : null,
+      teams: parseCrewTeams(json['teams']),
     );
   }
 }

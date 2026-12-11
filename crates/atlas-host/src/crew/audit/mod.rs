@@ -133,6 +133,12 @@ impl Audit {
         redact::replace_secrets(text, &secrets, &redact::hook_token(&self.base))
     }
 
+    /// `text` with the hook token replaced, **not cut**: what the owner wrote for the crew to read (organization memory
+    /// records). The owner's text has no crewmate's secrets to hold back, and a token pasted into it is still a token.
+    pub(crate) fn scrubbed_owner(&self, text: &str) -> String {
+        redact::replace_secrets(text, &[], &redact::hook_token(&self.base))
+    }
+
     /// `text` as the audit would store it: the crewmate's secrets and the hook token replaced, capped.
     pub(crate) fn scrubbed(&self, crewmate: &str, text: &str) -> String {
         let mut v = Value::String(text.to_string());

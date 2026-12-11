@@ -1,0 +1,178 @@
+{
+  "crewmate_list": {
+    "crewmates": [
+      {
+        "group": "group-atlas",
+        "id": "crewmate-aria",
+        "name": "Aria",
+        "org": {
+          "charter": {
+            "escalation": "Ask the boss first.",
+            "mission": "Own the phone app.",
+            "owns": [
+              "apps/mobile/**"
+            ]
+          },
+          "reports_to": "crewmate-boss",
+          "team": "team-builders"
+        },
+        "queued": 0,
+        "role": "r",
+        "state": "idle",
+        "status": "active"
+      },
+      {
+        "group": "group-atlas",
+        "id": "crewmate-bo",
+        "name": "Bo",
+        "org": {
+          "reports_to": "crewmate-aria",
+          "team": "team-builders"
+        },
+        "queued": 0,
+        "role": "r",
+        "state": "idle",
+        "status": "active"
+      },
+      {
+        "group": "group-atlas",
+        "id": "crewmate-boss",
+        "name": "Boss",
+        "org": {
+          "charter": {
+            "mission": "Lead the crew."
+          }
+        },
+        "queued": 0,
+        "role": "r",
+        "state": "idle",
+        "status": "active"
+      },
+      {
+        "id": "crewmate-lone",
+        "name": "Lone",
+        "queued": 0,
+        "role": "r",
+        "state": "idle",
+        "status": "active"
+      }
+    ],
+    "paused": false
+  },
+  "crewmate_org_set": {
+    "agent": "claude",
+    "approval": "auto",
+    "group": "group-atlas",
+    "id": "crewmate-aria",
+    "mode": "bypass",
+    "name": "Aria",
+    "org": {
+      "charter": {
+        "escalation": "Ask the boss first.",
+        "mission": "Own the phone app.",
+        "owns": [
+          "apps/mobile/**"
+        ]
+      },
+      "reports_to": "crewmate-boss",
+      "team": "team-builders"
+    },
+    "queued": 0,
+    "role": "r",
+    "routines": [],
+    "spoken_replies": false,
+    "state": "idle",
+    "status": "active",
+    "triggers": []
+  },
+  "crewmate_policy_team": {
+    "budget": {
+      "tasks_per_day": 3
+    },
+    "error": null,
+    "id": "team-builders",
+    "name": "Builders",
+    "rules": [
+      {
+        "applies_to": {},
+        "effect": "deny",
+        "id": "no-ship",
+        "label": "no-ship",
+        "match": {
+          "argv_prefix": [
+            "make",
+            "ship"
+          ]
+        },
+        "reason": "the team says no"
+      }
+    ]
+  },
+  "group_list": {
+    "groups": [
+      {
+        "created_at": 1700000000,
+        "defaults": {},
+        "id": "group-atlas",
+        "members": [
+          "crewmate-aria",
+          "crewmate-bo",
+          "crewmate-boss"
+        ],
+        "mission": "Keep Atlas shipping.",
+        "name": "Atlas",
+        "projects": [],
+        "status": "active",
+        "teams": [
+          {
+            "created_at": 1700000000,
+            "group": "group-atlas",
+            "id": "team-builders",
+            "members": [
+              "crewmate-aria",
+              "crewmate-bo"
+            ],
+            "name": "Builders",
+            "policy": {
+              "budget": true,
+              "rules": 1
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "team_create": {
+    "created_at": 1700000000,
+    "group": "group-atlas",
+    "id": "team-builders",
+    "members": [],
+    "name": "Builders",
+    "policy": {
+      "budget": false,
+      "rules": 0
+    }
+  },
+  "team_policy": {
+    "budget": {
+      "tasks_per_day": 3
+    },
+    "id": "team-builders",
+    "rules": [
+      {
+        "applies_to": {},
+        "effect": "deny",
+        "id": "no-ship",
+        "label": "no-ship",
+        "match": {
+          "argv_prefix": [
+            "make",
+            "ship"
+          ]
+        },
+        "reason": "the team says no"
+      }
+    ],
+    "scope": "team"
+  }
+}

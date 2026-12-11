@@ -1,0 +1,14 @@
+{
+  "logged_in": {
+    "installed": true,
+    "login": "alice"
+  },
+  "logged_out": {
+    "installed": true,
+    "login": null
+  },
+  "not_installed": {
+    "installed": false,
+    "login": null
+  }
+}

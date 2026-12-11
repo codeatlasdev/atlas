@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::clean_tree::{git, remote, shared_clone};
 use super::fixture::{Hooks, daemon, fake_agent, use_agent_bin, wait_task_state};
 use super::slot_limits::{
-    Guard, group, holding_agent, peak_of, running, send, set_servers_agents, task_of,
+    Guard, group, holding_agent, peak_of, running, send, set_servers_agents, task_of, until_live,
 };
 use crate::HostClient;
 
@@ -211,6 +211,7 @@ async fn concurrent_tasks_each_take_a_server_slot_and_the_extra_one_waits() {
         Some(3),
         "all three were started by the worker, the third waits for its slot: {me}"
     );
+    until_live(tmp.path(), &[id.as_str()], 2).await;
     std::fs::write(tmp.path().join("release"), "").unwrap();
     for t in &ts {
         wait_task_state(&client, &id, t, "done", atlas_core::scaling::HANG).await;

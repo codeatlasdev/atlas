@@ -36,6 +36,7 @@ mod gate;
 mod github;
 mod guard;
 pub(crate) mod isolation;
+mod org_block;
 mod outcome;
 mod profile;
 mod prompt;
@@ -354,6 +355,8 @@ pub(crate) fn cancel_with(
         }
         audit_task(hub, crewmate_id, "task_finished", t);
     });
+    // After the log's lock is let go: clearing a taint mark reads the log.
+    crate::crew::knowledge::taint::task_ended(hub, crewmate_id, task_id);
 
     if is_running {
         kill_running(hub, crewmate_id, task_id);

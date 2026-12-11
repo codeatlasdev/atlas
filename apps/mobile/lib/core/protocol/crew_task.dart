@@ -26,6 +26,7 @@ class TaskAction {
     'dropped',
     'budget',
     'delegation',
+    'approval',
   };
 
   bool get known => knownKinds.contains(kind);
@@ -62,6 +63,10 @@ class TaskAction {
       (data['context_chars'] as num?)?.toInt() ?? 0;
   List<String> get delegationPaths =>
       (data['paths'] as List?)?.cast<String>() ?? const [];
+
+  /// For `approval` actions (a tool call held for the owner, nothing running): the tool and when it expires (unix seconds).
+  String get approvalTool => data['tool'] as String? ?? '';
+  int get approvalExpiresAt => (data['expires_at'] as num?)?.toInt() ?? 0;
 
   /// For `refused` actions: why Atlas's guards refused the work.
   List<String> get reasons =>

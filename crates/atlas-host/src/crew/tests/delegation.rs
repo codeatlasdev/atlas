@@ -53,6 +53,8 @@ struct Rig {
     hub: Arc<Hub>,
     /// What Telegram was told, when the hostd has a bridge to a fake Bot API (`with_telegram`).
     sent: Option<Arc<parking_lot::Mutex<Vec<String>>>>,
+    /// The tasks `running` stored: no agent is behind them. Every other task of these tests (a delegated child) runs for real.
+    stored: parking_lot::Mutex<std::collections::HashSet<String>>,
 }
 
 impl Rig {
@@ -95,6 +97,7 @@ impl Rig {
             client,
             hub,
             sent,
+            stored: Default::default(),
         }
     }
 
@@ -228,6 +231,7 @@ impl Rig {
         t.started_at = Some(crate::crew::now_s());
         edit(&mut t);
         CrewStore::new(&self.dir).append_task(id, &t).unwrap();
+        self.stored.lock().insert(t.id.clone());
         // Its runner holds it, as it does a task whose agent is working (a delegation's standing reads those).
         let hub = crate::crew::hub::TEST_HUBS
             .lock()
@@ -257,7 +261,37 @@ impl Rig {
     fn approve(&self, id: &str, task: &str, command: &str) -> tokio::task::JoinHandle<Value> {
         let (dir, id, task) = (self.dir.clone(), id.to_string(), task.to_string());
         let args = json!({"tool_name": "Bash", "tool_input": {"command": command}});
+        let real = !self.stored.lock().contains(&task);
+        let hub = self.hub.clone();
         tokio::spawn(async move {
+            // A task that runs for real makes its call from its turn: it is there, with its secret, before the call is made. One
+            // that waits in its crewmate's queue behind another has no turn (the call stands in for it, with none).
+            if real {
+                let start = Instant::now();
+                loop {
+                    let state = crate::crew::store::CrewStore::new(&dir)
+                        .task(&id, &task)
+                        .map(|t| t.state);
+                    let has_turn = hub
+                        .crew
+                        .turn_cancels
+                        .lock()
+                        .get(&task)
+                        .is_some_and(|c| c.secret().is_some());
+                    match state {
+                        _ if has_turn => break,
+                        Some(TaskState::Queued)
+                            if start.elapsed() > Duration::from_millis(1500) =>
+                        {
+                            break;
+                        }
+                        Some(TaskState::Queued | TaskState::Running) => {}
+                        _ => break,
+                    }
+                    assert!(start.elapsed() < HANG, "the turn of {task} never started");
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }
             let r = crate::crew::mcp::call_for_test(
                 &dir,
                 &id,
@@ -1443,6 +1477,8 @@ async fn a_child_keeps_the_restrictions_of_its_parent_as_they_were_when_it_was_m
     );
     r.allow(&[(&a, &b)]).await;
     deny_deploy_for(&r, &a).await;
+    // The child's turn is running while its calls are decided (a finished task makes none).
+    r.plan(&b, "hold b-go\nreply '\"ok\"'");
     let parent = r.running(&a, |_| {});
     let told = r
         .tool(
@@ -1455,6 +1491,11 @@ async fn a_child_keeps_the_restrictions_of_its_parent_as_they_were_when_it_was_m
         .unwrap();
     let child = told["task"].as_str().unwrap().to_string();
 
+    // The child's turn is running (held) before its parent's crewmate goes away: no setup of it races the deletion.
+    eventually("the child runs", || async {
+        (r.task(&b, &child).await["state"] == "running").then_some(())
+    })
+    .await;
     // The owner clears the parent's file and the parent's crewmate goes away: the child is bound all the same.
     r.client
         .call(
@@ -2187,6 +2228,8 @@ async fn a_delegation_carries_the_origin_rules_and_repo_rules_of_a_running_sibli
     }))
     .unwrap();
     r.hub.crew.policy.set_repo_rules(&sibling, vec![repo_rule]);
+    // The child's turn is running while its calls are decided (a finished task makes none).
+    r.plan(&b, "hold b-go\nreply '\"ok\"'");
 
     let told = r
         .tool(

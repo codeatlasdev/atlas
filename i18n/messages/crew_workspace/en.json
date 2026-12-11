@@ -17,6 +17,7 @@
 	"crew_workspace_art_how_your_server": "your server",
 	"crew_workspace_attachment_incomplete": "Couldn't load {name}: the crew server stopped sending it. Try again.",
 	"crew_workspace_board_add_trigger": "Add trigger",
+	"crew_workspace_board_approval_needs_ok": "Needs approval to run {tool}",
 	"crew_workspace_board_clear_filters": "Clear filters",
 	"crew_workspace_board_column_done": "Done",
 	"crew_workspace_board_column_task_count": [

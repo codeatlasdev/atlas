@@ -33,6 +33,7 @@
 	"crew_telegram_no_crewmates": "Telegram reply to /crew when the server has no crewmates.",
 	"crew_telegram_not_queued": "Telegram reply when the task's attachments were refused; {reason} is the cause, untranslated.",
 	"crew_telegram_parked_add_trigger": "Telegram message when a crewmate's agent proposes a new automation and the task waits for the owner: {reason} is the agent's own text, untranslated.",
+	"crew_telegram_parked_approval": "Telegram notice that a suspended tool call waits for the owner (nobody could answer when it was held)",
 	"crew_telegram_parked_choose": "Telegram message when a task waits for the owner to pick one of several options: {question} and {options} (one '- option' per line) are the agent's own text, untranslated.",
 	"crew_telegram_parked_connect_github": "Telegram message when a task waits for the owner to connect GitHub: {reason} is the agent's own text, untranslated.",
 	"crew_telegram_parked_delegation": "Telegram message for a delegation card the owner must answer",

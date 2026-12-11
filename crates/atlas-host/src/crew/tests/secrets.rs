@@ -56,6 +56,8 @@ async fn task(rig: &Rig, id: &str, f: impl FnOnce(&mut Task)) -> String {
         .crew
         .runners
         .test_set_running(&rig.id, id, true);
+    // Its turn is running too (what the decision route asks of an engine crewmate's call, as a held read goes through it).
+    super::fixture::register_turn(&rig.dir, id);
     rig.pane(id)
 }
 

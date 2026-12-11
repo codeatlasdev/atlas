@@ -268,7 +268,15 @@ async fn authorize(
             Err(denied(name, Some(&hit.id), hit.feedback()))
         }
         _ => {
-            let reply = approval::decide(hub, agent, pane_key, &payload, true).await;
+            // The agent's own command (`atlas crew secret exec`) does not hold the turn's secret (only its engine and MCP
+            // server do): the read is already bound to a live task of this crewmate (`live_task`, the hook binding), so
+            // hostd presents the turn's own secret itself.
+            let turn = pane::crewmate_id(pane_key)
+                .and_then(|c| pane::task_id(pane_key, c))
+                .and_then(|t| hub.crew.turn_cancels.lock().get(t).cloned())
+                .and_then(|c| c.secret().map(str::to_string));
+            let reply =
+                approval::decide(hub, agent, pane_key, turn.as_deref(), &payload, true).await;
             if reply.allow == Some(true) {
                 Ok(None)
             } else {

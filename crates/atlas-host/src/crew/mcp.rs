@@ -91,6 +91,8 @@ struct Env {
     hook_token: String,
     crewmate_id: String,
     pane_key: String,
+    /// This turn's own secret (`ATLAS_TURN_SECRET`): the decision route accepts the pane's calls only with it.
+    turn_secret: String,
 }
 
 impl Env {
@@ -101,6 +103,7 @@ impl Env {
             crewmate_id: std::env::var("ATLAS_CREWMATE_ID")
                 .unwrap_or_else(|_| crewmate_id.to_string()),
             pane_key: std::env::var("ATLAS_PANE_KEY").unwrap_or_default(),
+            turn_secret: std::env::var("ATLAS_TURN_SECRET").unwrap_or_default(),
         }
     }
 
@@ -431,6 +434,7 @@ async fn tool_approve(args: Value, client: &reqwest::Client, env: &Env) -> Resul
     let path = "/hook/claude/decision";
     let body = json!({
         "pane_key": env.pane_key,
+        "turn": env.turn_secret,
         "payload": args,
     });
     let text = post_hook(client, env, "approve", path, &body).await?;
@@ -444,6 +448,13 @@ async fn tool_approve(args: Value, client: &reqwest::Client, env: &Env) -> Resul
     // A deny carries what hostd says (why, and the person's comment): it is the message claude shows the model.
     let result = match decision {
         Some("allow") => json!({ "behavior": "allow" }),
+        // The call is held for the owner and the run ends here (`runner::suspend`): `interrupt` makes claude end the turn
+        // itself, with its session whole, so it resumes when the owner has answered.
+        Some(_) if reply["suspended"].as_bool() == Some(true) => json!({
+            "behavior": "deny",
+            "message": message.unwrap_or("Suspended: the owner has not answered yet."),
+            "interrupt": true
+        }),
         Some(_) => json!({
             "behavior": "deny",
             "message": message.unwrap_or("Permission denied by the user.")
@@ -510,6 +521,8 @@ pub(crate) async fn call_frontend(
         hook_token: hook_token.to_string(),
         crewmate_id: crewmate_id.to_string(),
         pane_key: pane_key.to_string(),
+        // A frontend tool never asks for a permission (`approve`): the turn secret is that route's.
+        turn_secret: String::new(),
     };
     let out = call_tool(name, args, &client, &env).await?;
     Ok(tool_text(&out))
@@ -693,6 +706,23 @@ pub(crate) async fn call_for_test(
         hook_token: get("ATLAS_HOOK_TOKEN"),
         crewmate_id: crewmate_id.to_string(),
         pane_key: pane_key.to_string(),
+        // What the engine of that turn would have in its env: the secret of the turn the hostd has registered for the task. A
+        // task with no real turn gets one registered here (a call is made by a turn), with no secret.
+        turn_secret: crate::crew::hub::TEST_HUBS
+            .lock()
+            .iter()
+            .rev()
+            .find(|(d, _)| d == hostd_dir)
+            .and_then(|(_, h)| h.upgrade())
+            .and_then(|hub| {
+                let task = pane_key.rsplit(':').next()?;
+                let mut turns = hub.crew.turn_cancels.lock();
+                let cancel = turns
+                    .entry(task.to_string())
+                    .or_insert_with(crate::crew::engine::TurnCancel::new);
+                cancel.secret().map(str::to_string)
+            })
+            .unwrap_or_default(),
     };
     let params = json!({"name": tool, "arguments": arguments});
     dispatch("tools/call", params, &reqwest::Client::new(), &env).await
@@ -737,6 +767,7 @@ mod tests {
             hook_token: "tok".into(),
             crewmate_id: "c1".into(),
             pane_key: "crew:c1:t1".into(),
+            turn_secret: String::new(),
         }
     }
 
@@ -886,6 +917,7 @@ mod tests {
             hook_token: "tok".into(),
             crewmate_id: "bot1".into(),
             pane_key: "pane1".into(),
+            turn_secret: String::new(),
         };
         let result = dispatch("initialize", Value::Null, &client, &env)
             .await
@@ -903,6 +935,7 @@ mod tests {
             hook_token: "tok".into(),
             crewmate_id: "bot1".into(),
             pane_key: "pane1".into(),
+            turn_secret: String::new(),
         };
         let result = dispatch("tools/list", Value::Null, &client, &env)
             .await
@@ -920,6 +953,7 @@ mod tests {
             hook_token: "tok".into(),
             crewmate_id: "bot1".into(),
             pane_key: "pane1".into(),
+            turn_secret: String::new(),
         };
         let result = dispatch("nonexistent/method", Value::Null, &client, &env).await;
         assert!(result.is_err());

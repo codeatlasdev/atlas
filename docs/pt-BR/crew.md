@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "a94f00771161a3439282d4ce553a95c0f62b41f5"
+source_sha: "a3534a673c20b6784f1c7c364a40ae17a9cc9d82"
 translation: machine
 ---
 
@@ -521,6 +521,8 @@ Excluir um crewmate remove as regras de delegação que o citam (auditoria `dele
 Um reinício não perde a espera: a filha é uma tarefa própria, o pai mantém `run.waiting_on = {kind: "child", ref}` e é retomado quando a filha termina. Uma tarefa retida como card também sobrevive a um reinício.
 
 **Uma mudança em `crewmate_task`.** `crewmate_task` vindo de uma conexão `crewmate:<id>` (um comando `atlas` rodado dentro de um agente) é recusado: ele não passava por nenhuma das verificações acima. Os agentes usam `delegate`; `crewmate_task` é do dono.
+
+**Comandos só do dono.** Todo comando que muda o que um crewmate pode fazer recusa uma conexão `crewmate:<id>` com o código único `crew.approval.forbidden` e deixa o crewmate como estava: `crewmate_set_approval`, `crewmate_create`, `crewmate_update` quando traz `approval`, `agent`, `engine` ou `project`, `crewmate_triggers_set`, `crewmate_routine_set`, `crewmate_secret_set`, `crewmate_limits_set`, `crew_settings_set`, `crewmate_pause`, `crewmate_resume`, `crewmate_archive`, `crewmate_budget_raise` e `crew_policy_get`/`crew_policy_set`. O que um agente faz consigo mesmo continua permitido: `crewmate_update` do nome, do papel, do visual ou das respostas, e `crewmate_memory_set`.
 
 O prompt de um [gatilho em cadeia](#automações) pode usar `{{result}}` (o que a tarefa concluída disse, citado como texto de um agente) e `{{task_id}}`. Uma tarefa que um gatilho em cadeia inicia a partir de uma tarefa que descende de texto de um estranho fica ela mesma sob o trilho `no_auto`, diga o que disser o gatilho: a contaminação viaja com a resposta.
 

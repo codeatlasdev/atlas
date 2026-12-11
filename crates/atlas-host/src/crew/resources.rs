@@ -161,6 +161,23 @@ pub fn parse_hold(field: &str, minutes: i64) -> Result<Option<u32>, String> {
     }
 }
 
+/// Why a holder is ended: its hold passed, or the task's wall time did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Limit {
+    Hold,
+    Deadline,
+}
+
+impl Limit {
+    #[cfg(unix)]
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Hold => "hold",
+            Self::Deadline => "deadline",
+        }
+    }
+}
+
 /// The environment variables that bound a heavy-queue job of a crewmate's agent: `ATLAS_HEAVY_DEADLINE` (unix seconds,
 /// when the task's wall limit ends) and `ATLAS_HEAVY_MAX_RUN` (seconds a job may hold a slot). None for a limit that is
 /// not set; a task with neither gets nothing and its jobs run as a person's do.

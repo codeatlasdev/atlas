@@ -24,6 +24,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::resources::Limit;
 use super::spawn::limits::{flocks, major_minor};
 use crate::server::Hub;
 
@@ -32,22 +33,6 @@ use crate::server::Hub;
 pub(crate) const TICK: Duration = Duration::from_secs(10);
 /// A holder hostd asked the helper to end is not asked again for this long (the helper's grace is 10 seconds).
 const ASK_AGAIN_S: u64 = 30;
-
-/// Why a holder is ended: its hold passed, or the task's wall time did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Limit {
-    Hold,
-    Deadline,
-}
-
-impl Limit {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Hold => "hold",
-            Self::Deadline => "deadline",
-        }
-    }
-}
 
 /// One holder of one slot.
 #[derive(Debug, Clone, PartialEq, Eq)]

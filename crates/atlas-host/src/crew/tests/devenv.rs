@@ -1059,7 +1059,7 @@ async fn a_gate_stopped_at_its_hold_is_recorded_as_stopped_by_that_limit() {
     assert_eq!(
         hub.crew
             .gates
-            .note_stopped(&r.id, Some(&label), crate::crew::heavy_guard::Limit::Hold)
+            .note_stopped(&r.id, Some(&label), crate::crew::resources::Limit::Hold)
             .as_deref(),
         Some(r.task.as_str())
     );

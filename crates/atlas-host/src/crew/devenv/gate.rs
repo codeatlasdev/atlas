@@ -43,7 +43,7 @@ use tokio::sync::watch;
 use super::atlas_exe;
 use crate::crew::engine::TurnCancel;
 use crate::crew::engine::launch::{Cmd, Output, output};
-use crate::crew::heavy_guard::Limit;
+use crate::crew::resources::Limit;
 use crate::crew::runner::isolation::Ctx;
 use crate::crew::store::review::ReviewGate;
 use crate::server::Hub;
@@ -213,11 +213,13 @@ struct Run {
     crewmate_id: String,
     task_id: String,
     command: String,
-    /// The label of its job in the heavy queue (`crew <name> <task>`), which is how the guard finds the run of a holder.
+    /// The label of its job in the heavy queue (`crew <name> <task>`), which is how the guard finds the run of a holder
+    /// (the guard is Unix-only).
+    #[cfg_attr(not(unix), allow(dead_code))]
     label: String,
     started_at: u64,
-    bound: Bound,
     /// Set by the guard when it ended this run's holder (see [`Runs::note_stopped`]).
+    #[cfg_attr(not(unix), allow(dead_code))]
     stopped: Arc<Mutex<Option<Limit>>>,
     cancel: TurnCancel,
     /// `None` until the run ends.
@@ -317,6 +319,7 @@ impl Runs {
 
     /// The guard ended the holder labelled `label` of crewmate `crewmate_id` at `limit`: when that is a gate's job, the run
     /// says so when it ends. The id of the task whose gate it is.
+    #[cfg(unix)]
     pub(crate) fn note_stopped(
         &self,
         crewmate_id: &str,
@@ -500,7 +503,6 @@ fn start(hub: &Arc<Hub>, crewmate_id: &str, task_id: &str) -> Result<String, Str
             command: gate.clone(),
             label,
             started_at,
-            bound,
             stopped: stopped.clone(),
             cancel: cancel.clone(),
             done: rx,
@@ -845,6 +847,7 @@ mod tests {
 
     // The guard finds the run of a holder by the label of its job and the crewmate; another crewmate's job of the same
     // label, a run that ended and a holder with no label are not it.
+    #[cfg(unix)]
     #[test]
     fn the_guard_marks_only_the_running_gate_of_the_holders_crewmate_and_label() {
         let runs = Runs::default();
@@ -882,7 +885,6 @@ mod tests {
             command: "x".into(),
             label: format!("crew c {task}"),
             started_at: crate::crew::now_s(),
-            bound: Bound::default(),
             stopped: Arc::default(),
             cancel: TurnCancel::new(),
             done: rx,

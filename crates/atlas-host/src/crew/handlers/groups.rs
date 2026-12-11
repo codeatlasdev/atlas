@@ -138,15 +138,17 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Value, Fai
             &id,
             name.as_deref(),
             projects.as_deref(),
-            max_agents,
-            agent_memory_max,
-            super::resources::RatesIn {
-                cpu_max_pct: agent_cpu_max_pct,
-                io_read_bps_max: agent_io_read_bps_max,
-                io_write_bps_max: agent_io_write_bps_max,
-                heavy_hold_minutes: agent_heavy_hold_minutes,
+            LimitsIn {
+                max_agents,
+                agent_memory_max,
+                rates: super::resources::RatesIn {
+                    cpu_max_pct: agent_cpu_max_pct,
+                    io_read_bps_max: agent_io_read_bps_max,
+                    io_write_bps_max: agent_io_write_bps_max,
+                    heavy_hold_minutes: agent_heavy_hold_minutes,
+                },
+                mission,
             },
-            mission,
         ),
         HostCmd::GroupDelete { id } => delete(hub, &id),
         HostCmd::GroupPause { id } => change_status(hub, &id, Status::Paused, origin),
@@ -191,17 +193,28 @@ fn create(hub: &Hub, name: &str, projects: &[String]) -> Result<Value, Failure> 
     Ok(group_json(hub, &g, &[]))
 }
 
+/// What `GroupUpdate` changes beside the name and the projects, as the wire says it.
+struct LimitsIn {
+    max_agents: Option<usize>,
+    agent_memory_max: Option<u64>,
+    rates: super::resources::RatesIn,
+    mission: Option<String>,
+}
+
 /// `GroupUpdate`
 fn update(
     hub: &Hub,
     id: &str,
     name: Option<&str>,
     projects: Option<&[String]>,
-    max_agents: Option<usize>,
-    agent_memory_max: Option<u64>,
-    rates: super::resources::RatesIn,
-    mission: Option<String>,
+    change: LimitsIn,
 ) -> Result<Value, Failure> {
+    let LimitsIn {
+        max_agents,
+        agent_memory_max,
+        rates,
+        mission,
+    } = change;
     let rates = rates.check("agent_")?;
     // `0` takes a limit off, like `agent_memory_max` of the crew settings.
     let limits = GroupLimits {

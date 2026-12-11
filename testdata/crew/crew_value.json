@@ -1,0 +1,138 @@
+{
+  "basis": {
+    "approvals": {
+      "covered_from": 1772470800,
+      "partial": true,
+      "source": "approvals.jsonl"
+    },
+    "audit": {
+      "source": "audit.jsonl"
+    },
+    "needs_you_now": {
+      "source": "attention"
+    },
+    "tasks": {
+      "source": "tasks.jsonl"
+    },
+    "usage": {
+      "source": "usage.jsonl"
+    }
+  },
+  "elapsed": {
+    "max_s": 600,
+    "median_s": 250,
+    "sum_s": 960,
+    "tasks": 4,
+    "waits": {
+      "tasks": 4,
+      "waited_s": 120,
+      "work_s": 840
+    }
+  },
+  "generated_at": 1772452800,
+  "live": true,
+  "needs_you": {
+    "decided": {
+      "asked": 0,
+      "expired": 0,
+      "median_wait_s": 30,
+      "person": 1,
+      "policy": 0,
+      "system": 0
+    },
+    "now": {
+      "by_kind": {},
+      "count": 0
+    }
+  },
+  "not_measured": [
+    "time_saved",
+    "value_usd"
+  ],
+  "rows": [
+    {
+      "cancelled": 0,
+      "crewmate_id": "crewmate-fixture-a",
+      "done": 1,
+      "failed": 1,
+      "name": "Ana",
+      "quiet": 1,
+      "spend": {
+        "tokens": {
+          "input": 1200,
+          "output": 340
+        },
+        "turns": 1,
+        "usd": 0.0123,
+        "usd_turns": 1
+      }
+    },
+    {
+      "cancelled": 0,
+      "crewmate_id": "crewmate-fixture-b",
+      "done": 1,
+      "failed": 0,
+      "name": "Bia",
+      "quiet": 0
+    }
+  ],
+  "scope": {
+    "kind": "crew"
+  },
+  "spend": {
+    "tokens": {
+      "input": 1200,
+      "output": 340
+    },
+    "turns": 1,
+    "usd": 0.0123,
+    "usd_turns": 1
+  },
+  "tasks": {
+    "by_source": {
+      "desktop": 1,
+      "trigger": 3
+    },
+    "cancelled": 0,
+    "done": 2,
+    "failed": 1,
+    "failed_list": [
+      {
+        "crewmate": "Ana",
+        "crewmate_id": "crewmate-fixture-a",
+        "error": "agent exited (code 1)",
+        "task_id": "task-failed",
+        "url": "https://github.com/acme/web/issues/7"
+      }
+    ],
+    "now": {
+      "in_progress": 0,
+      "parked": 0
+    },
+    "quiet": 1
+  },
+  "version": 1,
+  "window": {
+    "from": 1772452800,
+    "until": 1772539200
+  },
+  "work": {
+    "additions": 120,
+    "deletions": 30,
+    "files_changed": 4,
+    "gate": {
+      "failed": 0,
+      "not_run": 0,
+      "passed": 1
+    },
+    "prs_opened": [
+      {
+        "checked_at": 1772452800,
+        "crewmate_id": "crewmate-fixture-a",
+        "state": "merged",
+        "task_id": "task-done",
+        "url": "https://github.com/acme/web/pull/812"
+      }
+    ]
+  }
+}

@@ -146,6 +146,8 @@
     "cmd_crew_update_step_upload": "2f0975060f9a",
     "cmd_crew_upload_failed": "73467a060521",
     "cmd_crew_useradd_failed": "61d43499a744",
+    "cmd_crew_value_bad_arg": "16c29c1cb68b",
+    "cmd_crew_value_failed": "cc470f8775a8",
     "cmd_crew_version_ahead": "ecbde164799d",
     "cmd_crew_version_behind": "b3ee61942cd5",
     "cmd_crew_version_current": "9e9c9e6507d6",

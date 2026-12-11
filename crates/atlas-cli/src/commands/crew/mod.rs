@@ -77,6 +77,8 @@ pub enum CrewCommands {
     Pause(PauseArgs),
     /// Resume the crewmates on a server after a pause
     Resume(PauseArgs),
+    /// Print what the crew of a server did in a window as one JSON object, from what hostd recorded (no figure it does not hold)
+    Value(ValueArgs),
     /// Open an interactive agent sign-in session as the crew user on a server
     Login(LoginArgs),
     /// Pair a phone with a crew server: prints a QR code and a code; the phone then reaches the server directly
@@ -172,6 +174,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Logs(a) => a.run().await,
             CrewCommands::Pause(a) => a.run(true).await,
             CrewCommands::Resume(a) => a.run(false).await,
+            CrewCommands::Value(a) => a.run().await,
             CrewCommands::Login(a) => a.run().await,
             CrewCommands::Pair(a) => a.run().await,
             CrewCommands::Containers(a) => a.run().await,
@@ -730,6 +733,70 @@ impl PauseArgs {
                 t!("cmd_crew_resumed", target = self.ssh_target.as_str())
             }
         );
+        Ok(())
+    }
+}
+
+// ── value report ──────────────────────────────────────────────────────────────
+
+#[derive(Debug, Args)]
+pub struct ValueArgs {
+    /// SSH target for the host (e.g. user@hostname or hostname)
+    pub ssh_target: String,
+    #[command(flatten)]
+    pub ssh: SshPort,
+    /// How far back the window starts: `90m`, `24h`, `7d`, or a unix time
+    #[arg(long, value_name = "SPAN", default_value = "24h")]
+    pub since: String,
+    /// When the window ends, a unix time (default now)
+    #[arg(long, value_name = "UNIX")]
+    pub until: Option<u64>,
+    /// `crew` (default), `group:<id>` or `crewmate:<id>`
+    #[arg(long, value_name = "SCOPE", default_value = "crew")]
+    pub scope: String,
+    /// Do not ask GitHub what became of the pull requests the tasks opened
+    #[arg(long)]
+    pub no_lookup: bool,
+}
+
+impl ValueArgs {
+    async fn run(self) -> Result<()> {
+        // Both reach a shell on the server: only the characters a span and a scope are made of.
+        for (name, v) in [("--since", &self.since), ("--scope", &self.scope)] {
+            let ok = !v.is_empty()
+                && v.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'));
+            if !ok {
+                bail!("{}", t!("cmd_crew_value_bad_arg", name = name));
+            }
+        }
+        let o = self
+            .ssh
+            .remote(&self.ssh_target)
+            .exec(&layout::value_script(
+                &self.since,
+                self.until,
+                &self.scope,
+                self.no_lookup,
+            ))
+            .await?;
+        if o.code != 0 {
+            let why = if o.stderr.trim().is_empty() {
+                o.stdout.trim()
+            } else {
+                o.stderr.trim()
+            };
+            bail!(
+                "{}",
+                t!(
+                    "cmd_crew_value_failed",
+                    target = self.ssh_target.as_str(),
+                    reason = why
+                )
+            );
+        }
+        // The report is the output: one JSON object, never translated.
+        println!("{}", o.stdout.trim_end());
         Ok(())
     }
 }

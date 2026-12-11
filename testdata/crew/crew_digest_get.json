@@ -1,0 +1,17 @@
+{
+  "digests": [
+    {
+      "cron": "0 8 * * *",
+      "enabled": true,
+      "id": "daily",
+      "last_period_end": 1772452800,
+      "name": "Daily",
+      "next_fire": 1772524800,
+      "scope": {
+        "kind": "crew"
+      },
+      "tz": "UTC"
+    }
+  ],
+  "lookup": true
+}

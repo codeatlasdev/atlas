@@ -223,6 +223,24 @@
         "server"
       ]
     },
+    "crew_digest_get": {
+      "optional": [],
+      "required": []
+    },
+    "crew_digest_list": {
+      "optional": [
+        "before",
+        "limit"
+      ],
+      "required": []
+    },
+    "crew_digest_set": {
+      "optional": [
+        "digests",
+        "lookup"
+      ],
+      "required": []
+    },
     "crew_dry_run": {
       "optional": [
         "events",
@@ -409,6 +427,17 @@
     "crew_toolchain_status": {
       "optional": [],
       "required": []
+    },
+    "crew_value": {
+      "optional": [
+        "id",
+        "lookup",
+        "scope",
+        "until"
+      ],
+      "required": [
+        "since"
+      ]
     },
     "crew_voice_set": {
       "optional": [

@@ -284,6 +284,13 @@ impl ServiceManager {
                     .map(|s| Arc::clone(&s.stopped))
                     .unwrap_or_default();
                 let min_uptime = self.min_uptime;
+                // A foreign process held the port when this spawn started: an open port is then no proof that
+                // OUR process bound it (the second worktree of a repository, an agent's `bun dev`).
+                let foreign_holder = self
+                    .services
+                    .get(name)
+                    .is_some_and(|s| s.sched.port_conflict.is_some());
+                let root = self.root_dir.clone();
                 tokio::spawn(async move {
                     let mut interval = WATCH_STARTUP_INTERVAL;
                     let mut last: Option<ServiceState> = None;
@@ -323,6 +330,26 @@ impl ServiceManager {
                         if !healthy {
                             interval = WATCH_STARTUP_INTERVAL;
                             continue;
+                        }
+                        // The holder found at start may still be the one answering: promote once the port is free
+                        // of foreign processes (ours bound it) and never on the stranger's listener. Its own
+                        // exit is `check_health`'s call and ends the watcher.
+                        if foreign_holder
+                            && last.is_none()
+                            && let Some(port) = watch_port
+                        {
+                            let root = root.clone();
+                            let foreign = tokio::task::spawn_blocking(move || {
+                                matches!(
+                                    crate::runtime::port_conflict::holder_of(&root, port),
+                                    Some(crate::runtime::port_conflict::Holder::Foreign(_))
+                                )
+                            })
+                            .await
+                            .unwrap_or(true);
+                            if foreign {
+                                continue;
+                            }
                         }
                         interval = WATCH_HEALTHY_INTERVAL;
                         let next_state = ServiceState::Running;

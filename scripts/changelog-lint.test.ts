@@ -16,6 +16,33 @@ describe("changelogProblems", () => {
     expect(lines(text)).toEqual([5]);
   });
 
+  // Incident (#1082): a union merge kept two versions of an entry that has no bold title; only the first
+  // sentence was the same, the rest had grown, so the full lines differ.
+  test("an entry without a bold title kept twice is flagged where the older copy is", () => {
+    const text = [
+      "## [Unreleased]",
+      "- Crew: approvals are bound to the exact action (#688). A held call has an `action_hash`.",
+      "- Crew: audit lines name the task, the person and the rule. `approval_decision` has `task_id`, `actor` and `rule`; `tool_call` has `result_digest`. Desktop and Mobile show the new kinds.",
+      "- Crew: every task can carry a `run` record (`crewmate_tasks`): the task it was derived from.",
+      "- Crew: audit lines name the task, the person and the rule. `approval_decision` has `task_id`, `actor` and `rule`; a phone's commands are audited as the phone's. Desktop and Mobile show the new kinds.",
+    ].join("\n");
+    const problems = changelogProblems(text);
+    expect(problems.map((p) => p.line)).toEqual([5]);
+    expect(problems[0]?.message).toContain("first at line 3");
+  });
+
+  test("the same first sentence in two versions, or a period inside a name, is not a duplicate", () => {
+    const text = [
+      "## [1.1.0]",
+      "- Crew: audit lines name the task. a",
+      "- Update `crew.rs` and `crew.json` first. b",
+      "- Update `crew.rs` and `agui.json` first. c",
+      "## [1.0.0]",
+      "- Crew: audit lines name the task. b",
+    ].join("\n");
+    expect(changelogProblems(text)).toEqual([]);
+  });
+
   test("the same title in two versions is not a duplicate", () => {
     const text = ["## [1.1.0]", "- **Faster start.** a", "## [1.0.0]", "- **Faster start.** b"].join("\n");
     expect(changelogProblems(text)).toEqual([]);

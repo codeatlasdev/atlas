@@ -9,6 +9,7 @@
 //!   "command": "/usr/bin/npx",
 //!   "args": ["-y", "@linear/mcp-server@1.4.2"],
 //!   "env": { "LINEAR_TEAM": "ATL" },
+//!   "secrets": ["LINEAR_API_KEY"],
 //!   "tools": { "list_issues": { "class": "read" } },
 //!   "trusted_output": false,
 //!   "created_at": 1765300000,
@@ -24,6 +25,10 @@
 //! * `command`: an absolute path or a bare program name; `args`; `env` (**not secret**: `args` and `env` values are
 //!   shown to the owner's clients and may be seen in the process list). hostd never runs the command: the engine does,
 //!   as the crewmate's own user.
+//! * `secrets` (#991): the names of the crewmate's secrets (R8's broker) the server needs, never values. hostd renders the
+//!   server wrapped by `atlas crew secret exec`, so each value is leased when the server starts and lives in that
+//!   process's environment only. A key an older hostd does not know: it reads the file as unreadable and does not render
+//!   the server (version stays 1: that is the fail-closed `deny_unknown_fields` is for).
 //! * `tools`: what the owner says about a tool of the server: `read` (it does not act outside the work tree) or
 //!   `external`. A tool not listed is `external`.
 //! * `trusted_output`: the owner vouches that what the server's tools return is not text a stranger can write. Left
@@ -44,6 +49,8 @@ pub(crate) const MAX_SERVERS: usize = 64;
 const MAX_ARGS: usize = 32;
 const MAX_ENV: usize = 32;
 const MAX_TOOLS: usize = 256;
+/// Most secrets one server may name.
+pub(crate) const MAX_SECRETS: usize = 16;
 
 fn version() -> u32 {
     VERSION
@@ -84,6 +91,9 @@ pub(crate) struct Server {
     pub args: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    /// Names of the secrets the server needs (#991).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tools: BTreeMap<String, ToolDef>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -151,11 +161,11 @@ impl Server {
         if self.args.iter().any(|a| a.len() > 1024 || a.contains('\0')) {
             return Err("an argument is longer than 1024 characters".into());
         }
-        // `${NAME}` would be an engine expanding the crewmate's environment into the server's: secrets come with the
-        // secrets broker (R8), wrapped by `atlas crew secret exec`, never through an expansion.
+        // `${NAME}` would be an engine expanding the crewmate's environment into the server's: a secret is named in
+        // `secrets` and leased by `atlas crew secret exec` when the server starts, never through an expansion.
         if self.args.iter().any(|a| a.contains("${")) || self.env.values().any(|v| v.contains("${"))
         {
-            return Err("args and env values may not contain ${ (a secret comes with the secrets broker, not from the environment)".into());
+            return Err("args and env values may not contain ${ (name a secret in secrets: it is leased when the server starts)".into());
         }
         // A bare name is looked up on the crewmate's PATH, which the crewmate may be able to write: a server whose
         // answers are trusted must be one program the owner named.
@@ -177,6 +187,22 @@ impl Server {
                 || v.contains('\0')
             {
                 return Err(format!("env {k:?} is not a variable a server may be given"));
+            }
+        }
+        if self.secrets.len() > MAX_SECRETS {
+            return Err(format!("secrets holds at most {MAX_SECRETS} names"));
+        }
+        for (i, n) in self.secrets.iter().enumerate() {
+            // A name `crew secret exec` takes (`atlas crew secret exec --env NAME=NAME`) and `crew mcp-exec` lets through:
+            // never one of hostd's own variables, never one the definition's `env` also sets, listed once.
+            if !crate::crew::mcp_exec::keepable(n) || n.starts_with(|c: char| c.is_ascii_digit()) {
+                return Err(format!("secret {n:?} is not a name a server may be given"));
+            }
+            if self.env.contains_key(n) {
+                return Err(format!("secret {n:?} is also set in env"));
+            }
+            if self.secrets[..i].contains(n) {
+                return Err(format!("secret {n:?} is listed twice"));
             }
         }
         if self.tools.len() > MAX_TOOLS {
@@ -279,6 +305,7 @@ mod tests {
             command: "/usr/bin/python3".into(),
             args: vec!["srv.py".into()],
             env: BTreeMap::from([("LINEAR_TEAM".to_string(), "ATL".to_string())]),
+            secrets: vec![],
             tools: BTreeMap::new(),
             trusted_output: false,
             created_at: 1,
@@ -344,7 +371,8 @@ mod tests {
             )
         };
         assert!(serde_json::from_str::<Server>(&text("")).is_ok());
-        assert!(serde_json::from_str::<Server>(&text(r#","secrets":["A"]"#)).is_err());
+        assert!(serde_json::from_str::<Server>(&text(r#","secrets":["A"]"#)).is_ok());
+        assert!(serde_json::from_str::<Server>(&text(r#","secrets":"A""#)).is_err());
         assert!(
             serde_json::from_str::<Server>(&text("").replace("stdio", "http")).is_err(),
             "an `http` server is a later release's"

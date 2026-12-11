@@ -334,6 +334,7 @@ pub(crate) fn create(
     project: Option<ProjectRef>,
     setup_step: Option<String>,
     group: Option<String>,
+    agui: Option<Value>,
     origin: &str,
 ) -> Result<Value, Failure> {
     let name = valid_name(&name)?;
@@ -384,6 +385,25 @@ pub(crate) fn create(
     if let Some(l) = &look {
         l.validate()?;
     }
+    // A remote AG-UI agent's address is checked now, so one that would be refused makes no crewmate.
+    let agui = match agui {
+        None => None,
+        // Where a crewmate's prompts go is the owner's choice at a desktop or a terminal: not an agent's, and not a
+        // phone's (`crew_agui_engine_set` is not available to it either).
+        Some(_) if origin.starts_with("crewmate:") || origin.starts_with("phone:") => {
+            return Err(
+                "only the owner at a desktop or a terminal chooses where a crewmate's prompts go"
+                    .to_string()
+                    .into(),
+            );
+        }
+        Some(spec) => {
+            if engine.as_ref().map(|e| e.kind.as_str()) != Some(crate::crew::agui::engine::KIND) {
+                return Err("agui needs engine {kind: \"agui\"}".to_string().into());
+            }
+            Some(super::agui::spec_check(hub, &spec)?)
+        }
+    };
     let id = paths::new_id();
     // Its own Linux user and directories come first: a crewmate that cannot be isolated is not made
     // (a definition whose every task fails is worse than a clear refusal now).
@@ -419,6 +439,14 @@ pub(crate) fn create(
     // codex's and opencode's configuration directories are rendered now, so the crewmate is sealed before its first task and
     // the list does not warn about a directory nobody has made yet.
     crate::crew::engine::sealed_home::prepare(hub, &crewmate);
+    if let Some(a) = agui
+        && let Err(e) = super::agui::spec_apply(hub, &id, a, origin)
+    {
+        // The same as a crewmate that was never saved: no half-made one is left behind.
+        let _ = deprovision(hub, &id, true);
+        let _ = hub.crew.store.delete_crewmate_dir(&id);
+        return Err(e.into());
+    }
     if let Some(g) = &group {
         let placed = hub
             .crew

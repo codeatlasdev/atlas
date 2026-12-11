@@ -64,6 +64,18 @@ pub struct GitReq {
     pub timeout_secs: u64,
 }
 
+/// Most a [`ReadReq`] returns; a longer file is refused, never cut.
+pub const READ_MAX: u64 = 64 * 1024;
+
+/// Read `path` as the crewmate `user`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadReq {
+    /// The crewmate whose identity reads it (a provisioned `atlas-cm-<slug>` user).
+    pub user: String,
+    /// An absolute path, as the owner named it.
+    pub path: String,
+}
+
 fn default_cols() -> u16 {
     120
 }
@@ -126,6 +138,10 @@ pub enum Request {
     ContainersDown {
         user: String,
     },
+    /// Read a file as the crewmate: what the crewmate's own user can read, at most [`READ_MAX`] bytes, a regular file only. The reply
+    /// carries the bytes as an fd. For a file hostd must read but whose path the crewmate may have swapped for a link (the owner's
+    /// `OPENCODE_CONFIG`): hostd (which reads every crewmate's sealed files) would follow the link, the crewmate's user cannot.
+    ReadFile(ReadReq),
     /// The version of this helper: `atlas crew status` compares it with hostd's, because a helper that was not
     /// restarted after an update keeps running the old code (#693).
     Version,
@@ -161,6 +177,12 @@ pub enum Response {
     Git {
         code: Option<i32>,
         stderr: String,
+        timed_out: bool,
+    },
+    /// Answer to `ReadFile`: how the reader ended (`0`: the file's bytes are the fd that comes with this reply, rewound to its start;
+    /// anything else: not a regular file, not readable, or over [`READ_MAX`]).
+    File {
+        code: Option<i32>,
         timed_out: bool,
     },
     /// Answer to `Version`.

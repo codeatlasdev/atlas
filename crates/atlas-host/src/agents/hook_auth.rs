@@ -35,6 +35,8 @@ pub(crate) const AGENT_ROUTES: &[&str] = &[
     "git_credential",
     // The `docker` shim of a crewmate that has no containers: tells the owner (`crew::containers::needed`).
     "containers_needed",
+    // The engine's gate reports in for a turn (`atlas crew gate`, opencode's plugin): R16.
+    "gate_ready",
 ];
 
 /// Who the presented token says is calling.
@@ -198,6 +200,7 @@ mod tests {
                 "delegate",
                 "dev",
                 "gate",
+                "gate_ready",
                 "git_credential",
                 "knowledge_add",
                 "knowledge_retract",

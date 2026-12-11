@@ -145,6 +145,7 @@ pub struct PlanCfg {
 /// <dir>/work          crewmate:crew-group 2770   setgid: hostd (group) writes, files keep the group
 /// <dir>/tasks         crewmate:crew-group 2770   a worktree per task when the crewmate runs several at once (#802)
 /// <dir>/crew-runtime  crew:crewmate       0750   hostd writes what the agent reads; the agent cannot change it
+/// <dir>/crew-runtime/codex-home crew:crewmate 1770   codex's CODEX_HOME: the agent writes its state, never hostd's files (sticky)
 /// <dir>/memory.md     crewmate:crew-group 0660   the agent appends, hostd edits
 /// <root>/heavy        crew:crew           1777   the heavy queue every crewmate shares (`atlas run --heavy`, #970)
 /// ```
@@ -185,6 +186,15 @@ pub fn provision_plan(cfg: &PlanCfg, user: &str) -> Result<Vec<Step>, Refused> {
             path: dir.join("run"),
             mode: 0o700,
             owner: Who::CrewmatePrivate,
+        },
+        // codex's own `CODEX_HOME` (R16): codex writes its state there (sessions, sqlite, sign-in), so the crewmate's
+        // group may write; the sticky bit keeps it from changing, deleting or renaming what hostd renders there
+        // (`config.toml`, `hooks.json`), so no hook file it plants can ever be loaded. The parent is not writable
+        // for the crewmate, so it cannot swap the directory itself.
+        Step::Dir {
+            path: dir.join("crew-runtime").join("codex-home"),
+            mode: 0o1770,
+            owner: Who::Crew,
         },
         Step::File {
             path: dir.join("memory.md"),
@@ -1609,6 +1619,7 @@ mod tests {
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/tasks 2770 Crewmate",
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/crew-runtime 750 Crew",
                 "dir /var/lib/atlas-cm/3f2a9c1e5b7d/run 700 CrewmatePrivate",
+                "dir /var/lib/atlas-cm/3f2a9c1e5b7d/crew-runtime/codex-home 1770 Crew",
                 "file /var/lib/atlas-cm/3f2a9c1e5b7d/memory.md 660 Crewmate",
                 "net atlas-cm-3f2a9c1e5b7d",
                 "dir /var/lib/atlas-cm/heavy 1777 CrewOwn",

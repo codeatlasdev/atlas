@@ -50,7 +50,7 @@ pub(super) fn parse_mode(
     mode: Option<&str>,
     engine_kind: Option<&str>,
 ) -> Result<Mode, String> {
-    let cannot_ask = engine_kind.is_some_and(|k| !crate::crew::engine::can_ask(k));
+    let cannot_ask = engine_kind.is_some_and(|k| !crate::crew::engine::decides(k));
     let mode = match mode {
         Some(m) => Mode::parse(m).map_err(|_| format!("invalid approval: {m}"))?,
         None if cannot_ask => Mode::Bypass,
@@ -256,7 +256,7 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
             v["limits"] = l;
         }
         if let Some(engine) = &b.engine {
-            let approval_supported = crate::crew::engine::can_ask(&engine.kind);
+            let approval_supported = crate::crew::engine::decides(&engine.kind);
             v["engine"] = json!({"kind": engine.kind});
             v["approval_supported"] = json!(approval_supported);
         }
@@ -264,6 +264,11 @@ fn crewmate_json_in(hub: &Hub, b: Crewmate, org: Option<&OrgSnapshot>) -> Value 
         // run on it anyway (`allow_unattended_engines`, #687). Absent otherwise.
         if crate::crew::runner::unattended::warns(hub, &b) {
             v["unattended_engine"] = json!(true);
+        }
+        // A codex that does not run in a sealed home of hostd's (a server updated without the root helper that makes it):
+        // its tasks that are not the owner's wait for the A3 opt-in. Absent otherwise.
+        if crate::crew::engine::sealed_home::is_sealed(hub, &b) == Some(false) {
+            v["engine_unsealed"] = json!(true);
         }
         // What it may spend per day and per task, what it used today, and whether a daily limit is used up
         // (`over_budget`); absent for a crewmate nothing limits (`crew::budget`, #692).
@@ -411,6 +416,9 @@ pub(crate) fn create(
         return Err(format!("save_crewmate: {e}").into());
     }
     let _ = hub.crew.store.write_memory(&id, "");
+    // codex's and opencode's configuration directories are rendered now, so the crewmate is sealed before its first task and
+    // the list does not warn about a directory nobody has made yet.
+    crate::crew::engine::sealed_home::prepare(hub, &crewmate);
     if let Some(g) = &group {
         let placed = hub
             .crew

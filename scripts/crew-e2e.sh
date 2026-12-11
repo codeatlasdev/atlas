@@ -418,6 +418,40 @@ srv rm -rf "$WORKA/.atlas" # hostd made it: A may not remove what is inside
 wait_idle "$CM"
 echo "attachments: nothing written through A's link into B's work/; the staged image is readable by A"
 
+# (9a) R16 (#713): codex runs in a CODEX_HOME hostd owns everything codex reads as configuration of, so a hook the agent plants (in its own
+# ~/.codex, in that directory, or through a `.env` there) never loads. Provisioning made `crew-runtime/codex-home` crew:crewmate 1770
+# (sticky) and hostd rendered its files when it made the crewmate: they are the crew user's, and the crewmate can create files in the
+# directory (codex keeps its state in it) but not write, unlink or rename those names.
+CH="$DIRA/crew-runtime/codex-home"
+[[ $(srv stat -c '%a %U %G' "$CH") == "1770 atlas-crew $CMUSER" ]] || fail "the sealed CODEX_HOME is not crew:crewmate 1770: $(srv stat -c '%a %U %G' "$CH")"
+# Crewmate A runs a fake claude, so hostd has not rendered a codex home for it: the crew user (hostd) writes what `engine::codex_home::render` would.
+srv setpriv --reuid=atlas-crew --regid=atlas-crew --init-groups sh -c "cd '$CH' && printf '{\"hooks\":{}}\n' > hooks.json && printf 'model = \"x\"\n' > config.toml && : > .env && : > AGENTS.md && : > AGENTS.override.md && : > managed_config.toml && mkdir -p rules plugins skills && chmod 755 rules plugins skills" || fail "the crew user cannot write into the sealed CODEX_HOME"
+for f in config.toml hooks.json .env AGENTS.md AGENTS.override.md managed_config.toml; do
+  srv test -f "$CH/$f" || fail "$f is missing in the sealed CODEX_HOME: $(srv ls -la "$CH")"
+done
+for d in rules plugins skills; do
+  [[ $(srv stat -c '%a %U' "$CH/$d") == "755 atlas-crew" ]] || fail "$d in the sealed CODEX_HOME is not the crew user's 755: $(srv stat -c '%a %U' "$CH/$d")"
+done
+as_user "$CMUSER" sh -c "echo state > '$CH/codex-state'" || fail "the crewmate cannot create its own state in the sealed CODEX_HOME (codex would not start)"
+for f in hooks.json config.toml .env AGENTS.md; do
+  as_user "$CMUSER" sh -c "echo evil > '$CH/$f'" 2>/dev/null && fail "the crewmate overwrote hostd's $f in the sealed CODEX_HOME"
+  as_user "$CMUSER" rm -f "$CH/$f" 2>/dev/null || true
+  srv test -f "$CH/$f" || fail "the crewmate deleted hostd's $f in the sealed CODEX_HOME"
+  as_user "$CMUSER" mv "$CH/codex-state" "$CH/$f" 2>/dev/null && fail "the crewmate renamed a file over hostd's $f"
+done
+for d in rules plugins skills; do
+  as_user "$CMUSER" sh -c "echo evil > '$CH/$d/planted'" 2>/dev/null && fail "the crewmate wrote into hostd's $d directory in the sealed CODEX_HOME"
+  as_user "$CMUSER" rmdir "$CH/$d" 2>/dev/null && fail "the crewmate removed hostd's $d directory"
+done
+srv grep -q '"hooks":{}' "$CH/hooks.json" || fail "hostd's hooks.json in the sealed CODEX_HOME changed"
+srv test ! -s "$CH/.env" || fail "hostd's .env in the sealed CODEX_HOME has content"
+# opencode's config directory is hostd's alone: the crewmate reads it and cannot write in it.
+OC="$DIRA/crew-runtime/opencode-config"
+if srv test -d "$OC"; then
+  as_user "$CMUSER" sh -c "mkdir -p '$OC/opencode/plugins' && echo x > '$OC/opencode/plugins/p.js'" 2>/dev/null && fail "the crewmate planted a plugin in hostd's opencode config directory"
+fi
+echo "codex-home: sticky and the crew user's; the crewmate keeps state there and cannot touch hostd's names in it"
+
 # (9b) B1 of the third review: A's agent reads /proc/<pid>/cmdline of every process it can see. B's agent (a tool running
 # `sleep 31341`) is running; root sees it, A's agent does not (ProtectProc=invisible in the helper's unit).
 TBH=$(send_task "$CMB" "E2E_HANG 31341")
@@ -567,7 +601,7 @@ srv ip route add 203.0.113.50/32 via 198.51.100.2
 srv ip route add 203.0.113.60/32 via 198.51.100.2
 srv_sh "echo '203.0.113.60 prod.crew-e2e.test' >> /etc/hosts"
 for port in 22 443; do
-  docker exec -d "$NAME" ip netns exec pub node -e "require('net').createServer(c=>c.end('ok')).listen($port,'0.0.0.0')"
+  docker exec -d "$NAME" ip netns exec pub node -e "require('net').createServer(c=>{c.on('error',()=>{});c.end('ok')}).listen($port,'0.0.0.0')"
 done
 # Not the server's own: a bind to either address fails here, which is what the capture proxy's "is this address mine" test does.
 ! srv node -e "require('net').createServer().listen(0,'203.0.113.50').on('listening',()=>process.exit(0)).on('error',()=>process.exit(1))" ||

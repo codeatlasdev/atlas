@@ -610,6 +610,7 @@ impl Run {
             exec,
             mcp: &[],
             health: None,
+            text: None,
             agui_dir: None,
         })
         .await;

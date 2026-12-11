@@ -36,6 +36,7 @@ const { default: TaskMessage } = await import("./TaskMessage.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { applyRun, parseRunLine } = await import("#lib/crew/runEvents.ts");
+const { applyChunk, parseTextChunk } = await import("#lib/crew/streamText.ts");
 const { normalizeTask } = await import("#lib/crew/wire.ts");
 const { settledReview } = await import("./taskReview.ts");
 
@@ -51,6 +52,7 @@ function close() {
 afterEach(() => {
 	close();
 	crew.runs = {};
+	crew.texts = {};
 });
 
 function show(task) {
@@ -112,5 +114,29 @@ describe("tool rows in the thread", () => {
 		t = show(base);
 		const rows = [...t.querySelectorAll("section[aria-label='Tool calls'] li")];
 		expect(rows.map((li) => li.dataset.status)).toEqual(["ok", "failed"]);
+	});
+});
+
+describe("the reply while it is written (R12)", () => {
+	const chunks = fixture("crew_text_chunks.json");
+
+	test("a running task shows what hostd has streamed of its reply, as plain text, and a settled one shows its reply instead", () => {
+		const base = { ...normalizeTask(finished), id: "task-1", steps: [] };
+		let state;
+		for (const raw of chunks.slice(0, 2)) state = applyChunk(state, parseTextChunk(raw)).state;
+		crew.texts = { "task-1": state };
+		let t = show({ ...base, state: "running" });
+		const live = t.querySelector(".stream-text");
+		expect(live?.textContent).toBe("Looking at the failing tests, ");
+		close();
+		// Nothing heard yet: no bubble.
+		crew.texts = {};
+		t = show({ ...base, state: "running" });
+		expect(t.querySelector(".stream-text")).toBeNull();
+		close();
+		// Settled: the task's own reply, never the streamed text.
+		crew.texts = { "task-1": state };
+		t = show({ ...base, state: "done" });
+		expect(t.querySelector(".stream-text")).toBeNull();
 	});
 });

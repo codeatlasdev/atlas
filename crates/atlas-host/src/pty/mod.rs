@@ -52,6 +52,8 @@ const RING_MAX: usize = 2 * 1024 * 1024;
 
 #[cfg(test)]
 pub(crate) use out::with_cap as out_channel_with_cap;
+#[cfg(all(test, unix))]
+pub(crate) use out::with_cap as out_with_cap;
 pub use out::{OUT_CAP, Out, OutRx, Refused, channel as out_channel};
 /// Bounded: a raw reader that falls behind blocks the pty reader (backpressure to
 /// the program, as in a native terminal) instead of hostd buffering without limit.

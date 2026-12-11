@@ -151,6 +151,7 @@ pub(super) async fn turn(
         health: None,
         cancel: &TurnCancel::new(),
         exec: &exec,
+        text: None,
         agui_dir: None,
     })
     .await;

@@ -677,6 +677,11 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
     if let Some(group) = group {
         hub.broadcast(events::group_changed(&group));
     }
+    // A client that keeps a cursor (`crew_sync`) hears of the removal when it asks; no push says it (the ones that do
+    // not keep one read the list after their own delete).
+    hub.crew
+        .sync
+        .note([crate::crew::sync::Key::Crewmate(id.clone())]);
     Ok(json!({}))
 }
 

@@ -69,14 +69,21 @@ pub struct Replay {
 }
 
 impl Replay {
-    /// The process's end, played: `on_line` hears every line of the stream, the files a CLI would have written are
-    /// written where its arguments name them, and the exit is a success.
+    /// The process's end, played: `on_line` hears every line of the stream and the output keeps the lines it keeps (as a
+    /// live run does), the files a CLI would have written are written where its arguments name them, and the exit is a
+    /// success.
     pub(super) fn play(&self, cmd: &Cmd, on_line: Option<&mut LineSink<'_>>) -> Output {
-        if let Some(f) = on_line {
-            for line in self.stdout.lines() {
-                f(line);
+        let stdout = match on_line {
+            Some(f) => {
+                let mut kept = String::with_capacity(self.stdout.len());
+                for line in self.stdout.lines().filter(|l| f(l)) {
+                    kept.push_str(line);
+                    kept.push('\n');
+                }
+                kept
             }
-        }
+            None => self.stdout.clone(),
+        };
         if self.body == Body::Codex
             && let Some(at) = cmd.args.iter().position(|a| a == "--output-last-message")
             && let Some(path) = cmd.args.get(at + 1)
@@ -87,7 +94,7 @@ impl Replay {
         }
         Output {
             code: Some(0),
-            stdout: self.stdout.clone(),
+            stdout,
             stderr: String::new(),
             oom: None,
         }

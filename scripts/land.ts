@@ -266,7 +266,11 @@ export async function update(v: View, root = ROOT): Promise<string | null> {
 		}
 		await gitOk(wt, "commit", "--no-edit", "--signoff");
 	}
-	const lint = await run(["bun", join(wt, "scripts", "changelog-lint.ts")]);
+	const lint = await run([
+		"bun",
+		join(wt, "scripts", "changelog-lint.ts"),
+		join(wt, "CHANGELOG.md"),
+	]);
 	if (lint.code !== 0)
 		return `the merge breaks CHANGELOG.md: ${lint.out || lint.err}`;
 	const push = await git(

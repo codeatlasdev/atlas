@@ -19,10 +19,10 @@ const DEFAULT_LIST: usize = 30;
 const MAX_LIST: usize = 200;
 
 fn owner_only(origin: &str) -> Result<(), Failure> {
-    if origin.starts_with("crewmate:") {
-        return Err("only the owner can read or change digests".into());
-    }
-    Ok(())
+    Ok(crate::crew::approval::owner_only(
+        origin,
+        "read or change digests",
+    )?)
 }
 
 fn bad(field: &str, reason: &str, message: impl Into<String>) -> Failure {

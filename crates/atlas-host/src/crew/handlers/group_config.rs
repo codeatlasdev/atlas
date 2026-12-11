@@ -10,8 +10,10 @@ use serde_json::{Value, json};
 use super::super::events;
 use super::super::store::group_config::GroupDefaults;
 use super::super::store::groups::GroupError;
+use super::super::store::secrets::Owner;
 use super::super::triggers;
 use super::groups::{failure, group_json, members_of};
+use super::secrets;
 use crate::protocol::{Failure, HostCmd, invalid_argument};
 use crate::server::Hub;
 
@@ -67,23 +69,34 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, Failure> {
         }
         HostCmd::GroupSecrets { id } => {
             store.load_group(&id).map_err(failure)?;
-            Ok(json!({"names": store.group_secret_names(&id)}))
+            let secrets = secrets::list_json(hub, &Owner::Group(id));
+            let names: Vec<&Value> = secrets.iter().map(|s| &s["name"]).collect();
+            Ok(json!({"names": names, "secrets": secrets}))
         }
-        HostCmd::GroupSecretSet { id, key, value } => {
-            // The records of its members are scrubbed with the value that is about to change, and with the new one after.
-            super::super::knowledge::group_secrets_changing(hub, &id);
-            store.set_group_secret(&id, &key, &value).map_err(failure)?;
-            super::super::knowledge::group_secrets_changing(hub, &id);
-            // The name only, never the value.
-            hub.crew
-                .audit
-                .record(None, "group_secret_set", json!({"id": id, "name": key}));
-            hub.broadcast(events::group_changed(&id));
+        HostCmd::GroupSecretSet {
+            id,
+            key,
+            value,
+            mode,
+            description,
+            allow_print,
+        } => {
+            store.load_group(&id).map_err(failure)?;
+            secrets::put(
+                hub,
+                &Owner::Group(id),
+                &key,
+                &value,
+                (mode.as_deref(), description.as_deref(), allow_print),
+            )?;
             Ok(json!({}))
         }
         HostCmd::GroupSecretDelete { id, key } => {
+            let owner = Owner::Group(id.clone());
+            // The records of its members are scrubbed with the value that is about to go (`crew::knowledge`).
             super::super::knowledge::group_secrets_changing(hub, &id);
-            if store.delete_group_secret(&id, &key).map_err(failure)? {
+            if store.delete_secret(&owner, &key).map_err(failure)? {
+                hub.crew.secrets.end_secret("group", &id, &key);
                 hub.crew
                     .audit
                     .record(None, "group_secret_deleted", json!({"id": id, "name": key}));

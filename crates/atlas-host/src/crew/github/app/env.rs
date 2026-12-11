@@ -12,7 +12,7 @@ use super::record::Identity;
 /// `co_author` (`Name <email>`) is whom its `commit-msg` hook credits.
 pub(crate) fn git_env(
     exe: &str,
-    who: &Identity,
+    who: Option<&Identity>,
     gh_fallback: bool,
     hooks: Option<&str>,
     co_author: Option<&str>,
@@ -41,9 +41,12 @@ pub(crate) fn git_env(
         env.push((format!("GIT_CONFIG_KEY_{i}"), k));
         env.push((format!("GIT_CONFIG_VALUE_{i}"), v));
     }
+    // No identity: the crewmate carries its own `GITHUB_TOKEN` (a lease), so it commits as itself.
     for who_is in ["AUTHOR", "COMMITTER"] {
-        env.push((format!("GIT_{who_is}_NAME"), who.name.clone()));
-        env.push((format!("GIT_{who_is}_EMAIL"), who.email.clone()));
+        if let Some(who) = who {
+            env.push((format!("GIT_{who_is}_NAME"), who.name.clone()));
+            env.push((format!("GIT_{who_is}_EMAIL"), who.email.clone()));
+        }
     }
     if let Some(c) = co_author {
         env.push(("ATLAS_CO_AUTHOR".to_string(), c.to_string()));
@@ -79,7 +82,7 @@ mod tests {
     // The helper list git ends up with: reset, then the app's helper (asking hostd), then, only when allowed, `gh`.
     #[test]
     fn the_environment_names_the_helper_and_the_bot_and_holds_no_password() {
-        let env = git_env("/opt/at las/atlas", &who(), false, None, None);
+        let env = git_env("/opt/at las/atlas", Some(&who()), false, None, None);
         assert_eq!(get(&env, "GIT_CONFIG_COUNT"), Some("3"));
         assert_eq!(get(&env, "GIT_CONFIG_KEY_0"), Some("credential.helper"));
         assert_eq!(get(&env, "GIT_CONFIG_VALUE_0"), Some(""));
@@ -118,7 +121,7 @@ mod tests {
 
     #[test]
     fn gh_is_the_second_helper_only_for_a_crewmate_that_may_use_the_crew_users_login() {
-        let env = git_env("atlas", &who(), true, None, None);
+        let env = git_env("atlas", Some(&who()), true, None, None);
         assert_eq!(get(&env, "GIT_CONFIG_COUNT"), Some("4"));
         assert_eq!(
             get(&env, "GIT_CONFIG_VALUE_3"),
@@ -126,7 +129,7 @@ mod tests {
         );
         assert!(
             get(
-                &git_env("atlas", &who(), false, None, None),
+                &git_env("atlas", Some(&who()), false, None, None),
                 "GIT_CONFIG_KEY_3"
             )
             .is_none()
@@ -136,7 +139,7 @@ mod tests {
     // A quote in the path must not end the quoting: it would run the rest as a command.
     #[test]
     fn a_quote_in_the_binary_path_stays_inside_the_quoting() {
-        let env = git_env("/tmp/it's/atlas", &who(), false, None, None);
+        let env = git_env("/tmp/it's/atlas", Some(&who()), false, None, None);
         assert_eq!(
             get(&env, "GIT_CONFIG_VALUE_2"),
             Some(r"!'/tmp/it'\''s/atlas' crew git-credential")
@@ -156,7 +159,7 @@ mod tests {
     fn the_hooks_directory_and_the_requester_are_added_when_there_are_any() {
         let env = git_env(
             "atlas",
-            &who(),
+            Some(&who()),
             true,
             Some("/run/hooks"),
             Some("octocat <1+octocat@users.noreply.github.com>"),
@@ -168,7 +171,7 @@ mod tests {
             get(&env, "ATLAS_CO_AUTHOR"),
             Some("octocat <1+octocat@users.noreply.github.com>")
         );
-        let none = git_env("atlas", &who(), false, None, None);
+        let none = git_env("atlas", Some(&who()), false, None, None);
         assert!(get(&none, "ATLAS_CO_AUTHOR").is_none());
         assert!(none.iter().all(|(_, v)| v != "core.hooksPath"));
     }

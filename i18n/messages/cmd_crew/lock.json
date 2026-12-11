@@ -98,6 +98,7 @@
     "cmd_crew_resumed": "932a609e31dc",
     "cmd_crew_reuse_user": "41554f0effd1",
     "cmd_crew_server_removed": "7d58d5f322a6",
+    "cmd_crew_shared_user": "82441049208a",
     "cmd_crew_ssh_launch_failed": "a4884b932092",
     "cmd_crew_ssh_unreachable": "bee4f960e6f7",
     "cmd_crew_step_creating_user": "c9c3d6498818",

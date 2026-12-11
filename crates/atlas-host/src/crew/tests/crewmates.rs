@@ -670,6 +670,9 @@ fn phone_cannot_call_crewmate_secret_set() {
         id: "x".into(),
         key: "k".into(),
         value: "v".into(),
+        mode: None,
+        description: None,
+        allow_print: None,
     };
     let scope = mobile::required_scope(&cmd);
     assert!(
@@ -696,7 +699,7 @@ async fn crewmate_secret_set_creates_0600_file() {
     client
         .call(
             "crewmate_secret_set",
-            json!({"id":id,"key":"MY_KEY","value":"s3cr3t"}),
+            json!({"mode": "env", "id":id,"key":"MY_KEY","value":"s3cr3t"}),
         )
         .await
         .expect("crewmate_secret_set failed");

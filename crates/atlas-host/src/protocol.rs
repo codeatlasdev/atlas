@@ -120,6 +120,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         v.push("crew_containers");
         // `group_instructions*`, `group_secret*`, `group_defaults_set`, `group` on `crewmate_create` (#805).
         v.push("group_config");
+        // Secrets as leases (#705): `mode`, `description` and `allow_print` on `crewmate_secret_set` and
+        // `group_secret_set`, `crewmate_secrets`, `crew_secret_revoke`, `crew_secret_restore`, `crew_secret_mode_set`,
+        // `secrets` on `group_secrets`.
+        v.push("crew_secrets");
         // Teams, a crewmate's team, `reports_to` and charter, a group's `mission` (#698): `team_*`, `crewmate_org_set`,
         // `crewmate_org_allow_delegation`, `teams` and `mission` on a listed group, `org` on a listed crewmate, the `team`
         // scope of `crew_policy_get` and `crew_policy_set`, `team` in `crew_policy_get` of a crewmate.
@@ -268,6 +272,31 @@ fn default_exec_timeout() -> u64 {
 fn default_lines() -> u32 {
     200
 }
+/// The value of a secret in a command: the string itself on the wire, and `[redacted]` in any `Debug` (a log line, a panic
+/// message, a failed assertion), so a future `{cmd:?}` cannot leak it.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub struct SecretText(pub String);
+
+impl std::fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("[redacted]")
+    }
+}
+
+impl std::ops::Deref for SecretText {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for SecretText {
+    fn from(s: &str) -> Self {
+        Self(s.to_string())
+    }
+}
+
 fn default_log_lines() -> usize {
     80
 }
@@ -893,16 +922,26 @@ pub enum HostCmd {
         id: String,
         text: String,
     },
-    /// The names of a group's secrets, sorted: `{names: [...]}`. Never a value.
+    /// The names of a group's secrets, sorted: `{names: [...], secrets: [{name, scope, mode, revoked, allow_print,
+    /// description?, created_at?, leases}]}`. Never a value.
     GroupSecrets {
         id: String,
     },
-    /// Add or replace one secret of a group (`key` is an environment variable name). Every member's agent gets
-    /// it in its environment unless the member has a secret of the same name. Never returned in any reply.
+    /// Add or replace one secret of a group (`key` is an environment variable name). A new one is `lease` (its
+    /// members' agents read it one operation at a time, `crew::secrets`) unless `mode` says `env` (every member's
+    /// agent gets it in its environment, unless the member has a secret of the same name); one that exists keeps its
+    /// mode. `allow_print` lets an agent print the value (`atlas crew secret get`); by default it can only hand it to
+    /// a process. Never returned in any reply.
     GroupSecretSet {
         id: String,
         key: String,
-        value: String,
+        value: SecretText,
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default)]
+        description: Option<String>,
+        #[serde(default)]
+        allow_print: Option<bool>,
     },
     /// Remove one secret of a group (a name it does not hold is not an error).
     GroupSecretDelete {
@@ -1105,10 +1144,52 @@ pub enum HostCmd {
         id: String,
         triggers: Vec<serde_json::Value>,
     },
+    /// Add or replace one secret of a crewmate: `mode`, `description` and `allow_print` as `group_secret_set`.
     CrewmateSecretSet {
         id: String,
         key: String,
-        value: String,
+        value: SecretText,
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default)]
+        description: Option<String>,
+        #[serde(default)]
+        allow_print: Option<bool>,
+    },
+    /// A crewmate's own secrets and the ones it also gets from its group: `{secrets: [...], inherited: [...]}`, each as
+    /// `group_secrets` lists them. Never a value.
+    CrewmateSecrets {
+        id: String,
+    },
+    /// Refuse every later read of a secret (`crewmate` or `group`, one of the two) and end the leases made from it. The
+    /// value stays for the owner to restore or delete. `crew.secret.unknown` for a name the owner does not hold.
+    CrewSecretRevoke {
+        #[serde(default)]
+        crewmate: Option<String>,
+        #[serde(default)]
+        group: Option<String>,
+        name: String,
+    },
+    /// Undo `crew_secret_revoke`.
+    CrewSecretRestore {
+        #[serde(default)]
+        crewmate: Option<String>,
+        #[serde(default)]
+        group: Option<String>,
+        name: String,
+    },
+    /// Move a secret between `lease` and `env` (`all: true` moves every secret of the owner, the migration of the
+    /// secrets that were set before leases; `name` is then ignored).
+    CrewSecretModeSet {
+        #[serde(default)]
+        crewmate: Option<String>,
+        #[serde(default)]
+        group: Option<String>,
+        #[serde(default)]
+        name: String,
+        mode: String,
+        #[serde(default)]
+        all: bool,
     },
     CrewmateAnswer {
         id: String,
@@ -1726,6 +1807,7 @@ impl From<Failure> for String {
 /// | `crew.group.not_empty` | `id`, `members` (how many) | a group with members is not deleted: move them out first |
 /// | `crew.group.slots_over_server` | `sum` (the groups' `max_agents` added up), `server` (the server's `max_agents`) | the groups' limits add up to more than the server has |
 /// | `crew.group.forbidden` | none | a crewmate's own connection used a group command (to read or to change) |
+/// | `crew.secret.unknown` | `name` | `crew_secret_revoke`, `crew_secret_restore` or `crew_secret_mode_set` named a secret the owner does not hold |
 /// | `crew.dry_run.invalid` | `field` (`replay`, `crewmate`, `policy`, `triggers`, `events`, `origin`, `scratch`), `reason` | the dry run cannot be rehearsed: the text says what is wrong with that field |
 /// | `crew.replay.newer` | `version`, `max` | the replay is a format this atlas does not read: update atlas |
 /// | `crew.knowledge.not_found` | `id` | no knowledge record with this id |
@@ -1774,6 +1856,7 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::groups::FORBIDDEN,
     crate::crew::groups::SLOTS_OVER_SERVER,
     crate::crew::groups::PROJECT_OUTSIDE,
+    crate::crew::secrets::UNKNOWN,
     crate::crew::dry_run::INVALID,
     crate::crew::dry_run::script::NEWER,
     crate::crew::knowledge::NOT_FOUND,
@@ -2060,6 +2143,7 @@ mod tests {
             crate::crew::groups::forbidden(),
             crate::crew::groups::slots_over_server(5, 4),
             crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
+            crate::crew::secrets::unknown("NPM_TOKEN"),
             crate::crew::dry_run::invalid(
                 "events",
                 "event 2: the crewmate has no enabled trigger of kind webhook to give it to",

@@ -159,7 +159,8 @@ async fn a_crewmate_connection_adds_no_trigger_and_the_owner_does() {
 async fn a_crewmate_connection_sets_no_secret_and_the_owner_does() {
     let r = rig("claude", "ask").await;
     let own = own_connection(&r).await;
-    let secrets = r.dir.join("crew").join(&r.id).join("secrets.json");
+    // A secret set without a mode is a lease (R8): the vault holds it; `secrets.json` is only for `env` ones.
+    let secrets = r.dir.join("crew").join(&r.id).join("vault.json");
     let e = own
         .call(
             "crewmate_secret_set",

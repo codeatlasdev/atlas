@@ -9,6 +9,7 @@
 use serde_json::Value;
 
 use crate::crew::pane;
+use crate::crew::spawn::protocol::TaskRef;
 
 /// The crew routes (`POST /crew/<id>/<route>`) an agent's MCP server calls with its own token: the one
 /// list, read by [`authorize`]; `hook_server::route_crew` dispatches the same names (a test over a real
@@ -103,6 +104,88 @@ pub(crate) fn authorize(caller: &Caller, path: &str, body: &Value) -> Verdict {
         .as_str()
         .is_some_and(|p| pane::is_pane_of(p, id));
     verdict(agent_ok && pane_ok)
+}
+
+/// Which task a request says it is (#951): the task part of the pane key it carries. Text the caller chose, so a
+/// claim is only ever compared with what the kernel says ([`bind`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Claim<'a> {
+    /// The request carries no pane (`set_profile`, `my_tasks`): it only needs to come from a live task.
+    None,
+    Task(&'a str),
+    /// A pane key that is not of this crewmate's or whose task part is not one plain name.
+    Malformed,
+}
+
+/// The claim of a hook request of crewmate `id`. An empty or absent pane is no claim.
+pub(crate) fn claim_of<'a>(id: &str, body: &'a Value) -> Claim<'a> {
+    match &body["pane_key"] {
+        Value::Null => Claim::None,
+        Value::String(p) if p.is_empty() => Claim::None,
+        Value::String(p) => pane::task_id(p, id).map_or(Claim::Malformed, Claim::Task),
+        _ => Claim::Malformed,
+    }
+}
+
+/// Why a request from an isolated crewmate's token was refused by the binding. `code` is what the audit records.
+/// The binding only runs where there is a spawn helper (Unix); the rules compile everywhere and are tested everywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) enum Refusal {
+    /// The helper found no such connection (it was closed, or it is in no live task's network view).
+    NoConnection,
+    /// Processes hold the socket, none descends from a live task's agent: what an ended task left behind.
+    NoLiveTask,
+    /// The socket is held by processes of two tasks (it was passed between them): it is nobody's.
+    SeveralTasks,
+    /// The caller is another crewmate's process.
+    OtherCrewmate,
+    /// The caller is a live task, not the one its pane key names: a sibling.
+    OtherTask,
+    /// The pane key is not of this crewmate's or names no plain task.
+    MalformedClaim,
+}
+
+impl Refusal {
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::NoConnection => "no_connection",
+            Self::NoLiveTask => "no_live_task",
+            Self::SeveralTasks => "several_tasks",
+            Self::OtherCrewmate => "other_crewmate",
+            Self::OtherTask => "other_task",
+            Self::MalformedClaim => "malformed_claim",
+        }
+    }
+}
+
+/// May a request that claims `claim` be served, given what the spawn helper found on its connection: `holders`
+/// processes hold the socket and `tasks` are the live tasks they descend from. `user` is the crewmate's Linux user.
+/// Pure, so every refusal is a test without a socket.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) fn bind(
+    user: &str,
+    claim: Claim<'_>,
+    holders: usize,
+    tasks: &[TaskRef],
+) -> Result<(), Refusal> {
+    if claim == Claim::Malformed {
+        return Err(Refusal::MalformedClaim);
+    }
+    let task = match tasks {
+        [] if holders == 0 => return Err(Refusal::NoConnection),
+        [] => return Err(Refusal::NoLiveTask),
+        [one] => one,
+        _ => return Err(Refusal::SeveralTasks),
+    };
+    if task.user != user {
+        return Err(Refusal::OtherCrewmate);
+    }
+    match claim {
+        Claim::Task(t) if t != task.task => Err(Refusal::OtherTask),
+        _ => Ok(()),
+    }
 }
 
 /// What a caller's hook event may carry into hostd. A crewmate's own token (an isolated crewmate) comes from a
@@ -350,5 +433,103 @@ mod tests {
         let mut none = json!({"pane_key": "p"});
         scrub(&me(), &mut none);
         assert_eq!(none, json!({"pane_key": "p"}));
+    }
+
+    // ---- #951: a request is the task that makes it ----
+
+    const USER: &str = "atlas-cm-3f2a9c1e5b7d";
+
+    fn task(user: &str, t: &str) -> TaskRef {
+        TaskRef {
+            user: user.into(),
+            task: t.into(),
+        }
+    }
+
+    #[test]
+    fn a_claim_is_the_task_of_the_pane_key_and_nothing_else() {
+        let pane = |p: Value| json!({ "pane_key": p });
+        assert_eq!(
+            claim_of(A, &pane(json!(format!("crew:{A}:t1")))),
+            Claim::Task("t1")
+        );
+        // No pane, an empty one: no claim (`set_profile`, `my_tasks`).
+        assert_eq!(claim_of(A, &json!({})), Claim::None);
+        assert_eq!(claim_of(A, &pane(json!(null))), Claim::None);
+        assert_eq!(claim_of(A, &pane(json!(""))), Claim::None);
+        assert_eq!(claim_of(A, &Value::Null), Claim::None);
+        // A pane that is not of this crewmate, has no task, a task that is not one plain name, or is not text.
+        for bad in [
+            json!(format!("crew:{B}:t1")),
+            json!(format!("crew:{A}")),
+            json!(format!("crew:{A}:")),
+            json!(format!("crew:{A}:../x")),
+            json!(format!("crew:{A}:a/b")),
+            json!("p1"),
+            json!(7),
+            json!(["crew"]),
+        ] {
+            assert_eq!(claim_of(A, &pane(bad.clone())), Claim::Malformed, "{bad}");
+        }
+    }
+
+    // Every row of the design table (docs/architecture/crew-autonomous-organizations/hook-task-binding.md).
+    #[test]
+    fn a_request_is_served_only_as_the_one_live_task_that_holds_its_connection() {
+        let one = [task(USER, "t1")];
+        // The task is the one the pane names, or the request names none.
+        assert_eq!(bind(USER, Claim::Task("t1"), 1, &one), Ok(()));
+        assert_eq!(bind(USER, Claim::None, 3, &one), Ok(()));
+        // Sibling impersonation: a live task naming another.
+        assert_eq!(
+            bind(USER, Claim::Task("t2"), 1, &one),
+            Err(Refusal::OtherTask)
+        );
+        // An ended task's leftover: processes hold the socket, none is a live task's.
+        assert_eq!(
+            bind(USER, Claim::Task("t1"), 2, &[]),
+            Err(Refusal::NoLiveTask)
+        );
+        assert_eq!(bind(USER, Claim::None, 1, &[]), Err(Refusal::NoLiveTask));
+        // Not found at all.
+        assert_eq!(
+            bind(USER, Claim::Task("t1"), 0, &[]),
+            Err(Refusal::NoConnection)
+        );
+        // A socket held across two tasks is nobody's.
+        let two = [task(USER, "t1"), task(USER, "t2")];
+        assert_eq!(
+            bind(USER, Claim::Task("t1"), 2, &two),
+            Err(Refusal::SeveralTasks)
+        );
+        // Another crewmate's process.
+        assert_eq!(
+            bind(
+                USER,
+                Claim::Task("t1"),
+                1,
+                &[task("atlas-cm-4f2a9c1e5b7d", "t1")]
+            ),
+            Err(Refusal::OtherCrewmate)
+        );
+        // A pane that names nothing usable is refused before anything else.
+        assert_eq!(
+            bind(USER, Claim::Malformed, 1, &one),
+            Err(Refusal::MalformedClaim)
+        );
+    }
+
+    #[test]
+    fn every_refusal_has_its_own_code_for_the_audit() {
+        let all = [
+            Refusal::NoConnection,
+            Refusal::NoLiveTask,
+            Refusal::SeveralTasks,
+            Refusal::OtherCrewmate,
+            Refusal::OtherTask,
+            Refusal::MalformedClaim,
+        ];
+        let codes: std::collections::HashSet<_> = all.iter().map(|r| r.code()).collect();
+        assert_eq!(codes.len(), all.len());
     }
 }

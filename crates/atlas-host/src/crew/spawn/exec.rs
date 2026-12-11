@@ -303,6 +303,24 @@ pub(super) fn spawn_becoming(cmd: &mut Command, b: Becoming<'_>) -> io::Result<C
             {
                 return Err(failed(STEP_FSIZE));
             }
+            // At most `NOFILE_LIMIT` open files per process, only ever lowered: a process that holds a million descriptors makes
+            // every lookup of the hook binding (and any scan of `/proc/<pid>/fd`) cost that much (#951, F3 of the review).
+            let mut nofile = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut nofile) == 0 {
+                let max = nofile
+                    .rlim_max
+                    .min(super::peer_task::NOFILE_LIMIT as libc::rlim_t);
+                let lowered = libc::rlimit {
+                    rlim_cur: nofile.rlim_cur.min(max),
+                    rlim_max: max,
+                };
+                if libc::setrlimit(libc::RLIMIT_NOFILE, &lowered) != 0 {
+                    return Err(failed(STEP_NOFILE));
+                }
+            }
             if let Identity::To(ids) = identity {
                 // Nothing the helper is allowed to have stays available to the crewmate's descendants: the bounding set
                 // is emptied while this process still holds `CAP_SETPCAP`, then `setuid` clears the rest. Best effort on
@@ -358,13 +376,14 @@ const STEP_SETUID: u8 = 6;
 const STEP_NO_NEW_PRIVS: u8 = 7;
 const STEP_CHDIR: u8 = 8;
 const STEP_FSIZE: u8 = 9;
+const STEP_NOFILE: u8 = 10;
 /// `CAP_SETPCAP`: the capability that allows dropping from the bounding set.
 #[cfg(target_os = "linux")]
 const CAP_SETPCAP: libc::c_ulong = 8;
 #[cfg(target_os = "linux")]
-const STEP_NETNS: u8 = 10;
+const STEP_NETNS: u8 = 11;
 #[cfg(target_os = "linux")]
-const STEP_CAPBSET: u8 = 11;
+const STEP_CAPBSET: u8 = 12;
 
 /// Drop every capability from the bounding set with `drop` (the errno it failed with, 0 for success). `CAP_SETPCAP` (8) is what
 /// allows each drop, so it goes last. A capability number the kernel does not know (`EINVAL`) ends the range; any other error
@@ -418,6 +437,7 @@ fn step_failed(rd: &OwnedFd) -> Option<&'static str> {
         STEP_SETUID => "setuid",
         STEP_CHDIR => "entering the working directory",
         STEP_FSIZE => "setting the file size limit",
+        STEP_NOFILE => "setting the open files limit",
         #[cfg(target_os = "linux")]
         STEP_NETNS => "joining the network namespace",
         #[cfg(target_os = "linux")]
@@ -840,6 +860,7 @@ mod tests {
             mode,
             cols: 100,
             rows: 30,
+            task: None,
         }
     }
 

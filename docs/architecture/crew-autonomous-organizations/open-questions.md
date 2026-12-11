@@ -64,6 +64,14 @@ Design: [crew-network-and-containers.md](crew-network-and-containers.md) (#968, 
 | Q52 | Which address range for the crewmates' veths? | `198.18.0.0/15` (RFC 2544), a `/30` each, `--net-prefix` to move it. | #968 |
 | Q53 | Are containers on for every crewmate or opt-in per crewmate/group? | Opt-in (`containers: true`), lazy start, stop after 10 idle minutes, at most 2 daemons at once. | #969 |
 | Q54 | Do IPv6-only crew servers get the namespace mode? | No: the install self-test keeps them on the current mode (a v6 namespace with ULA + NAT66 is a later change). | #968 |
+## Hook task binding (#951)
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q55 | When a server's helper is older than hostd and does not know `PeerTask`, should hostd serve hook calls as today (and audit once) or refuse them? | Serve as today, audit `crew.hook_binding_off` once per run and show it in `atlas crew status`: a refused approval breaks every task until the operator re-runs the install. | #951 |
+| Q56 | Identify the calling task by its session or by a per-task cgroup? | Session now (needs only `/proc`, no cgroup v2, no change to the memory-cap tree); a leaf per task when R13 (#710) rewrites the cgroup tree, since a cgroup survives `setsid` and a session does not. | #951, R13 |
+| Q57 | Should the operator be able to require `kernel.yama.ptrace_scope >= 1` for isolation to start? | Report it in `atlas crew status` and the audit, never block: Ubuntu 24.04 has it on, and a server that has it off still gets every other protection. | #951 |
+| Q58 | The time budget of one `PeerTask` lookup on a busy hook path. | 20 ms with 200 processes of the crewmate's user; measured in the helper test, and a larger result is a reason to add a per-user index, not a cache. | #951 |
 
 ## Dry runs and evals
 

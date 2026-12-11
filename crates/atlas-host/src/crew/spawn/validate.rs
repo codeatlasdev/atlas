@@ -93,6 +93,8 @@ pub enum Refused {
     BadEnv(String),
     BadSignal(i32),
     BadSize,
+    BadTask,
+    BadPeer,
     TooLarge,
 }
 
@@ -107,6 +109,12 @@ impl fmt::Display for Refused {
             Self::BadEnv(k) => write!(f, "environment variable not allowed: {k:?}"),
             Self::BadSignal(s) => write!(f, "signal not allowed: {s}"),
             Self::BadSize => f.write_str("terminal size out of range"),
+            Self::BadTask => {
+                f.write_str("a task label is 1 to 64 letters, digits, `-`, `_` or `.`")
+            }
+            Self::BadPeer => {
+                f.write_str("a hook connection is between IPv4 loopback or 198.18.0.0/15 addresses")
+            }
             Self::TooLarge => f.write_str("message too large"),
         }
     }
@@ -173,6 +181,12 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
         | Request::ContainersUp { user }
         | Request::ContainersDown { user } => slug_of(user).map(|_| ()),
         Request::Git(g) => check_git_in(root, g),
+        Request::PeerTask { user, peer, local } => {
+            slug_of(user)?;
+            (hook_address(peer.ip()) && hook_address(local.ip()))
+                .then_some(())
+                .ok_or(Refused::BadPeer)
+        }
         Request::ReadFile(r) => {
             dir_in(root, &r.user)?;
             if !r.path.starts_with('/') || r.path.len() > MAX_ITEM || r.path.contains('\0') {
@@ -189,6 +203,25 @@ pub fn check_in(root: &str, capture: &str, req: &Request, body_len: usize) -> Re
     }
 }
 
+/// An address a hook connection is between: IPv4 loopback, or an address of the crewmates' own network (`198.18.0.0/15`,
+/// the veth of a crewmate in a network namespace of its own, #980: its agent reaches hostd at the host end of the pair).
+fn hook_address(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback() || (v4.octets()[0] == 198 && matches!(v4.octets()[1], 18 | 19))
+        }
+        std::net::IpAddr::V6(_) => false,
+    }
+}
+
+/// A task id as the helper takes it: it is only ever a label (kept in memory and in a JSON file, never a path), but it
+/// is bounded and plain all the same.
+pub fn is_task_label(t: &str) -> bool {
+    (1..=64).contains(&t.len())
+        && t.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
 /// The rules for one spawn request (also what [`check`] runs for `Request::Spawn`).
 pub fn check_spawn(s: &SpawnReq) -> Result<(), Refused> {
     check_spawn_in(CM_ROOT, super::layout::CAPTURE_DIR, s)
@@ -201,6 +234,11 @@ pub fn check_spawn_in(root: &str, capture: &str, s: &SpawnReq) -> Result<(), Ref
     check_runner_env(s, capture)?;
     check_cwd(&s.cwd, &dir)?;
     check_env(s)?;
+    if let Some(t) = &s.task
+        && !is_task_label(t)
+    {
+        return Err(Refused::BadTask);
+    }
     if s.cols == 0 || s.rows == 0 || s.cols > MAX_DIM || s.rows > MAX_DIM {
         return Err(Refused::BadSize);
     }
@@ -396,6 +434,7 @@ mod tests {
             mode: Mode::Pty,
             cols: 120,
             rows: 40,
+            task: None,
         }
     }
 
@@ -991,6 +1030,33 @@ mod tests {
             check(&Request::Reap { user: USER.into() }, MAX_MESSAGE + 1),
             Err(Refused::TooLarge)
         );
+    }
+
+    // #951 with #980: a hook connection is between loopback addresses, or between a crewmate in a network namespace of its
+    // own (`198.18.0.0/15`) and the host end of its pair; nothing else is looked up.
+    #[test]
+    fn a_peer_lookup_is_for_loopback_and_the_crewmate_network_only() {
+        let q = |p: &str, l: &str| Request::PeerTask {
+            user: USER.into(),
+            peer: p.parse().unwrap(),
+            local: l.parse().unwrap(),
+        };
+        for (p, l) in [
+            ("127.0.0.1:50000", "127.0.0.1:47631"),
+            ("198.18.4.2:50000", "198.18.4.1:47631"),
+            ("198.19.255.2:50000", "198.19.255.1:47631"),
+        ] {
+            assert_eq!(check(&q(p, l), 1), Ok(()), "{p} {l}");
+        }
+        for (p, l) in [
+            ("198.20.0.2:5", "198.18.0.1:47631"),
+            ("198.17.0.2:5", "198.18.0.1:47631"),
+            ("10.0.0.2:5", "198.18.0.1:47631"),
+            ("198.18.0.2:5", "8.8.8.8:47631"),
+            ("[::1]:5", "127.0.0.1:47631"),
+        ] {
+            assert_eq!(check(&q(p, l), 1), Err(Refused::BadPeer), "{p} {l}");
+        }
     }
 
     #[test]

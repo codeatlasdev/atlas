@@ -958,6 +958,7 @@ mod tests {
             memory: std::sync::Arc::new(Memory::On(pool)),
             egress: || Ok(()),
             netns: |_| Ok(None),
+            sessions_file: None,
         };
         let (resp, _) = super::super::git::run(
             &cfg,
@@ -1146,6 +1147,7 @@ mod tests {
                 mode: Mode::Pipe,
                 cols: 80,
                 rows: 24,
+                task: None,
             };
             let leaf = pool.leaf(user).unwrap();
             let before = leaf.oom_kills();
@@ -1262,6 +1264,7 @@ mod tests {
                 mode: Mode::Pipe,
                 cols: 80,
                 rows: 24,
+                task: None,
             };
             let leaf = pool.heavy_leaf(user).unwrap();
             let started =

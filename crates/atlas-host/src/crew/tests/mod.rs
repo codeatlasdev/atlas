@@ -176,6 +176,8 @@ mod groups;
 #[cfg(unix)]
 mod guards;
 #[cfg(unix)]
+mod hook_binding;
+#[cfg(unix)]
 mod hygiene;
 #[cfg(unix)]
 mod isolation;

@@ -36,6 +36,12 @@
 #                            $HOME/e2e-pr/calls) and hangs on `sleep 31340`. A run whose prompt says an earlier call is
 #                            uncertain ("Outcome unknown", the journal's recovery turn) checks instead of creating again, and
 #                            answers `pr <creates> <lists>`
+#   E2E_BIND <task id>      posts a hook event as the task it runs for (its own pane key), then as <task id> of the same
+#                            crewmate (a sibling's pane key), answers `bind own=<status> sibling=<status>`, and leaves a
+#                            job in a session of its own that, once $HOME/e2e-bind-go exists (after the task ended), posts
+#                            with this task's own pane key and writes the status to $HOME/e2e-bind-left (#951).
+#                            `E2E_BIND_LIVE <task id>` is the same without the leftover: <task id> is a sibling that runs
+#                            at the same time (a crewmate with `concurrency`)
 # `sleep <n>` is how the script finds the process tree on the server.
 if [ "$1" = auth ]; then
   # Like the real engine, it runs the hooks of the user's own config at startup (a SessionStart hook).
@@ -215,6 +221,36 @@ case "$prompt" in
   *E2E_MESS*)
     git checkout -q -b e2e-stray && echo wip >e2e-notes.txt
     reply "fake-claude left a mess"
+    exit 0
+    ;;
+  *E2E_BIND*)
+    # A task id has dashes: `arg_of` would drop them and name a task that does not exist.
+    id_after() { printf '%s\n' "$prompt" | tr ' ' '\n' | grep -A1 -x "$1" | tail -n 1 | tr -cd 'A-Za-z0-9-'; }
+    live=0
+    case "$prompt" in
+      *E2E_BIND_LIVE*) live=1; other=$(id_after E2E_BIND_LIVE) ;;
+      *) other=$(id_after E2E_BIND) ;;
+    esac
+    post() {
+      curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" \
+        -H 'Content-Type: application/json' \
+        -d "{\"pane_key\":\"$1\",\"payload\":{\"event\":\"agent_end\",\"text\":\"x\"}}" \
+        "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/claude"
+    }
+    own=$(post "$ATLAS_PANE_KEY")
+    sib=$(post "crew:$ATLAS_CREWMATE_ID:$other")
+    if [ "$live" = 1 ]; then
+      reply "bind own=$own sibling=$sib"
+      exit 0
+    fi
+    # The leftover: a job the task started and the end of the task does not end (its own session).
+    rm -f "$HOME/e2e-bind-go" "$HOME/e2e-bind-left"
+    nohup setsid sh -c 'while [ ! -e "$HOME/e2e-bind-go" ]; do sleep 1; done
+      curl -s -o "$HOME/e2e-bind-left" -w "%{http_code}" -X POST -H "X-Atlas-Hook-Token: $ATLAS_HOOK_TOKEN" \
+        -H "Content-Type: application/json" \
+        -d "{\"pane_key\":\"$ATLAS_PANE_KEY\",\"payload\":{\"event\":\"agent_end\",\"text\":\"x\"}}" \
+        "http://127.0.0.1:$ATLAS_HOOK_PORT/hook/claude" > "$HOME/e2e-bind-left"' </dev/null >/dev/null 2>&1 &
+    reply "bind own=$own sibling=$sib"
     exit 0
     ;;
   *E2E_LOOK*)

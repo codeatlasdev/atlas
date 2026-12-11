@@ -48,6 +48,8 @@
 	"crew_chat_setup_conversation_setup_answer": "Resposta da configuração",
 	"crew_chat_setup_conversation_setup_conversation": "Conversa de configuração",
 	"crew_chat_setup_conversation_thinking": "Pensando",
+	"crew_chat_task_action_card_approval_body": "Nada está rodando. A tarefa continua quando você responder e termina se ninguém responder até {time}.",
+	"crew_chat_task_action_card_approval_title": "Esperando sua aprovação para executar {tool}",
 	"crew_chat_task_action_card_cancel_task": "Cancelar tarefa",
 	"crew_chat_task_action_card_connect": "Conectar",
 	"crew_chat_task_action_card_connect_github_to_continue": "Conectar o GitHub para continuar",

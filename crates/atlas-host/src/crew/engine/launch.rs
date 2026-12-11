@@ -217,13 +217,18 @@ pub struct TurnCtx<'a> {
 impl TurnCtx<'_> {
     /// The env hostd owns for this turn. The one list of these names and values: the agent, the
     /// approval extension and the MCP server all read them, so a crewmate secret must never replace them.
-    pub fn atlas_env(&self) -> [(&'static str, String); 5] {
+    pub fn atlas_env(&self) -> [(&'static str, String); 6] {
         [
             ("ATLAS_HOOK_PORT", self.hook_port.to_string()),
             ("ATLAS_HOOK_TOKEN", self.hook_token.to_string()),
             ("ATLAS_CREWMATE_ID", self.crewmate_id.to_string()),
             ("ATLAS_PANE_KEY", self.pane_key.to_string()),
             ("ATLAS_HOOK_DECISION_SECS", "1800".to_string()),
+            // This turn's own: its decisions are tied to it (`TurnCancel::for_turn`). Empty for a handle that is not a turn's.
+            (
+                "ATLAS_TURN_SECRET",
+                self.cancel.secret().unwrap_or_default().to_string(),
+            ),
         ]
     }
 
@@ -271,6 +276,9 @@ impl TurnCtx<'_> {
                 .atlas_env()
                 .into_iter()
                 .filter(|(k, _)| *k != "ATLAS_HOOK_DECISION_SECS")
+                // The turn's secret is never written to a file a sibling task of the crewmate can read: the engine's own env has
+                // it, and claude passes its env to its stdio MCP servers (measured on 2.1.340).
+                .filter(|(k, _)| *k != "ATLAS_TURN_SECRET")
                 .map(|(k, v)| (k.to_string(), v))
                 .collect(),
         }

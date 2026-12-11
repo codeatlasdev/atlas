@@ -48,6 +48,8 @@
 	"crew_chat_setup_conversation_setup_answer": "Setup answer",
 	"crew_chat_setup_conversation_setup_conversation": "Setup conversation",
 	"crew_chat_setup_conversation_thinking": "Thinking",
+	"crew_chat_task_action_card_approval_body": "Nothing is running. The task continues when you answer, and ends if nobody does by {time}.",
+	"crew_chat_task_action_card_approval_title": "Waiting for your approval to run {tool}",
 	"crew_chat_task_action_card_cancel_task": "Cancel task",
 	"crew_chat_task_action_card_connect": "Connect",
 	"crew_chat_task_action_card_connect_github_to_continue": "Connect GitHub to continue",

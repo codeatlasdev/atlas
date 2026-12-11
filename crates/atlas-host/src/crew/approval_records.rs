@@ -271,6 +271,14 @@ pub(crate) fn expired(store: &CrewStore, crewmate: &str, held: &Held, reason: &s
     append(store, crewmate, m);
 }
 
+/// The run ended and the call waits with nothing running (`crew::suspend`): `engine` is the engine kind whose session
+/// is pinned.
+pub(crate) fn suspended(store: &CrewStore, crewmate: &str, held: &Held, engine: &str) {
+    let mut m = held.line("suspended");
+    m.insert("engine".into(), engine.into());
+    m.insert("suspended_at".into(), now_s().into());
+    append(store, crewmate, m);
+}
 /// Calls a restart interrupted, by (crewmate, task, tool, action hash): the id of their record.
 pub(crate) type Interrupted = HashMap<(String, String, String, String), String>;
 
@@ -299,6 +307,15 @@ pub(crate) fn sweep_at_start(crew: &CrewHub) -> Interrupted {
             let end = lines.iter().rev().find(|e| {
                 e["id"] == id && matches!(e["event"].as_str(), Some("decided" | "expired"))
             });
+            // A wait that was suspended is not interrupted by a restart: its task is a card, which hostd announces again
+            // (`crew::suspend::reopen_all`). It ends with an answer or an expiry, as any other.
+            if end.is_none()
+                && lines
+                    .iter()
+                    .any(|e| e["id"] == id && e["event"] == "suspended")
+            {
+                continue;
+            }
             let interrupted = match end {
                 None => false,
                 Some(e) if e["event"] == "expired" && e["reason"] == "restart" => true,
@@ -329,12 +346,32 @@ pub(crate) fn sweep_at_start(crew: &CrewHub) -> Interrupted {
     found
 }
 
+/// What the `agent_approval` event of a crewmate's pane says about the wait (`AgentHub::open`).
+pub(crate) struct EventFields<'a> {
+    pub action_hash: &'a str,
+    /// When the wait ends by itself.
+    pub expires_at: u64,
+    /// When the call was held.
+    pub created_at: u64,
+    pub reasked_of: Option<&'a str>,
+    /// The run may end while the call waits (`crew::suspend`): the agent will not be running during a long wait.
+    pub suspendable: bool,
+    /// It already ended: the task is a card and nothing runs.
+    pub suspended: bool,
+}
+
 /// The event fields every `agent_approval` of a crewmate's pane carries (`AgentHub::open`).
-pub(crate) fn event_fields(action_hash: &str, expires_at: u64, reasked_of: Option<&str>) -> Value {
-    let mut v = json!({"action_hash": action_hash, "expires_at": expires_at});
-    if let Some(old) = reasked_of {
+pub(crate) fn event_fields(f: &EventFields) -> Value {
+    let mut v = json!({"action_hash": f.action_hash, "expires_at": f.expires_at, "created_at": f.created_at});
+    if let Some(old) = f.reasked_of {
         v["reasked_after_restart"] = true.into();
         v["reasked_of"] = old.into();
+    }
+    if f.suspendable {
+        v["suspendable"] = true.into();
+    }
+    if f.suspended {
+        v["suspended"] = true.into();
     }
     v
 }

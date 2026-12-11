@@ -42,6 +42,8 @@ export function attentionTitle(e: AttentionEntry): string {
 					return m.crew_run_attention_card_delegation();
 				case "unattended_engine":
 					return m.crew_run_attention_card_unattended_engine();
+				case "approval":
+					return m.crew_run_attention_card_approval();
 			}
 	}
 	return m.crew_chat_header_needs_you();

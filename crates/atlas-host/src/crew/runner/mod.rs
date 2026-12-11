@@ -17,6 +17,7 @@
 //! | `review`       | the review of a task: branch, PR, files, gate, captures           |
 //! | `action`       | `ATLAS_ACTION` lines: parse, park, wait for the answer            |
 //! | `budget`       | a daily limit used up: park on the budget card, wait, resume or stop |
+//! | `suspend`      | a held call that ends the run: park, wait for the answer, resume the session |
 //! | `delegated`    | a parent that waits for a delegated task: give the slot back, take the second turn |
 //! | `github`       | GitHub login a project needs                                      |
 //! | `reporting`    | a GitHub task's reply comment: posted, edited, finished           |
@@ -56,6 +57,7 @@ pub(crate) use slots::BUSY as SERVER_BUSY;
 #[cfg(all(test, unix))]
 pub(crate) use slots::TEST_MAX_AGENTS;
 mod summary;
+pub(crate) mod suspend;
 mod tape;
 mod tree;
 mod uncertain;
@@ -97,6 +99,8 @@ pub(crate) use action::TEST_PARK_DELAY;
 #[cfg(all(test, unix))]
 pub(crate) use action::parse_atlas_action;
 #[cfg(all(test, unix))]
+pub(crate) use testing::TEST_AFTER_SESSION_SAVED;
+#[cfg(all(test, unix))]
 pub(crate) use testing::{
     TEST_BIN_LOCK, TEST_FORCE_GITHUB_AUTH, TEST_GITHUB_LOGGED_IN, TEST_PAUSE_AFTER_SPAWN,
     TEST_PAUSE_BEFORE_SPAWN, set_test_agent_bin,
@@ -114,6 +118,9 @@ struct CrewmateRunner {
     /// Those of `running` that the owner did not start (a schedule, a webhook, another crewmate, a stranger's text): kept
     /// from the moment the task starts so the egress rules never read the task log to find out (`egress::spec_for`).
     unattended: Vec<String>,
+    /// Tasks suspended at a held call that the crewmate's other tasks wait for: a crewmate with no Git project has one work
+    /// tree and a suspended task keeps it (`suspend::hold_queue`).
+    holds: Vec<String>,
     notify: Arc<tokio::sync::Notify>,
     /// True while a tokio worker task is alive for this crewmate.
     worker_active: bool,
@@ -125,6 +132,7 @@ impl CrewmateRunner {
             queue: VecDeque::new(),
             running: vec![],
             unattended: vec![],
+            holds: vec![],
             notify: Arc::new(tokio::sync::Notify::new()),
             worker_active: false,
         }
@@ -323,16 +331,26 @@ pub(crate) fn cancel_with(
         });
         return Ok(());
     }
+    // A task suspended at a held call waits with no runner and no queue entry: cancelling it ends the wait.
+    if suspend::cancel_card(hub, crewmate_id, task_id) {
+        return Ok(());
+    }
     // The card of a delegation the owner has not answered is a task with no runner either: cancelling it is a denial.
     if crate::crew::delegation::cancel_card(hub, crewmate_id, task_id) {
         return Ok(());
     }
     let is_running;
+    let decided_in_queue;
     {
         let mut map = hub.crew.runners.0.lock();
         if let Some(runner) = map.get_mut(crewmate_id) {
             // Remove from queue if present.
             let before = runner.queue.len();
+            decided_in_queue = runner
+                .queue
+                .iter()
+                .find(|t| t.id == task_id && suspend::is_resume(t))
+                .cloned();
             runner.queue.retain(|t| t.id != task_id);
             let removed_from_queue = runner.queue.len() < before;
             is_running = runner.running.iter().any(|t| t == task_id);
@@ -360,6 +378,10 @@ pub(crate) fn cancel_with(
 
     if is_running {
         kill_running(hub, crewmate_id, task_id);
+    }
+    // The owner had answered its suspended call and it waited to resume: no run will end it, so what it kept goes now.
+    if let Some(t) = decided_in_queue {
+        suspend::cancel_decided(hub, crewmate_id, &t);
     }
 
     // Wake any action or github-connect waiter for this task.
@@ -417,6 +439,25 @@ impl Drop for Running {
     }
 }
 
+/// `task_id` is suspended in the only work tree `crewmate_id` has: its other tasks wait until it is answered.
+pub(crate) fn hold_queue(hub: &Hub, crewmate_id: &str, task_id: &str) {
+    let mut map = hub.crew.runners.0.lock();
+    let runner = map
+        .entry(crewmate_id.to_string())
+        .or_insert_with(CrewmateRunner::new);
+    if !runner.holds.iter().any(|t| t == task_id) {
+        runner.holds.push(task_id.to_string());
+    }
+}
+
+/// The suspended task answered, cancelled or ended: the crewmate's queue goes on.
+pub(crate) fn release_queue(hub: &Hub, crewmate_id: &str, task_id: &str) {
+    if let Some(r) = hub.crew.runners.0.lock().get_mut(crewmate_id) {
+        r.holds.retain(|t| t != task_id);
+        r.notify.notify_one();
+    }
+}
+
 /// The concurrency of a crewmate changed: its worker looks again at how many it may start.
 pub(crate) fn limits_changed(hub: &Hub, crewmate_id: &str) {
     if let Some(r) = hub.crew.runners.0.lock().get(crewmate_id) {
@@ -452,7 +493,8 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                 runner.worker_active = false;
                 return;
             }
-            if !runner.queue.is_empty() && runner.running.len() < at_once {
+            if !runner.queue.is_empty() && runner.running.len() < at_once && runner.holds.is_empty()
+            {
                 let t = runner.queue.pop_front().expect("queue is not empty");
                 runner.running.push(t.id.clone());
                 if t.origin() != crate::crew::policy::Origin::Owner {
@@ -482,15 +524,24 @@ async fn run_worker(hub: Arc<Hub>, crewmate: Crewmate) {
                     let _running = guard;
                     let task_id = task.id.clone();
                     run_one(&hub, &crewmate, task).await;
-                    // The rules the task's repository added end with it.
-                    hub.crew.policy.forget_repo_rules(&task_id);
+                    // A run that ended parked on a suspended call keeps the rules its repository added and the worktree it had
+                    // of its own: the call is decided again under them, and the resumed run continues in that tree. They go
+                    // with the card (`suspend::release_kept`) or when the resumed run ends.
+                    let parked = hub.crew.approvals.take_kept(&task_id);
+                    if !parked {
+                        // The rules the task's repository added end with it.
+                        hub.crew.policy.forget_repo_rules(&task_id);
+                    }
                     // A gate the agent left running outlives its turn (hostd records it, `devenv::gate`): the tree it checks
                     // stays as it is, and the crewmate's next task waits, until it ends.
                     crate::crew::devenv::gate::settle(&hub, &task_id).await;
-                    // What it started in its work tree stops first (any end), then the tree itself goes.
+                    // What it started in its work tree stops first (any end), then the tree itself goes. A parked task's
+                    // services stop too: nothing of it runs while it waits, and the resumed run adopts the profile again.
                     crate::crew::devenv::release(&hub, &task_id).await;
-                    // The worktree a task of its own had goes with it, before the next one may take its place.
-                    tree::release(&hub, &crewmate, &task_id).await;
+                    if !parked {
+                        // The worktree a task of its own had goes with it, before the next one may take its place.
+                        tree::release(&hub, &crewmate, &task_id).await;
+                    }
                 });
             }
         }

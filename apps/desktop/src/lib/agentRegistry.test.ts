@@ -31,6 +31,7 @@ const KEYS: (keyof BuiltinAgent)[] = [
 	"sessions_dir",
 	"setup",
 	"stdin_tool",
+	"suspend",
 	"yolo_args",
 ];
 
@@ -40,6 +41,7 @@ test("every entry has exactly the fields the BuiltinAgent type reads, with the r
 		for (const k of ["id", "label", "bin", "setup", "install", "key_env"]) expect(a[k]).toBeString();
 		expect(a.resume.some((t) => t.includes("{session}"))).toBe(true);
 		expect(typeof a.can_ask).toBe("boolean");
+		expect(typeof a.suspend).toBe("boolean");
 		expect(typeof a.reports_usd).toBe("boolean");
 		expect(typeof a.stdin_tool).toBe("boolean");
 		expect(Array.isArray(a.packages) && a.packages.every((p) => typeof p === "string")).toBe(true);

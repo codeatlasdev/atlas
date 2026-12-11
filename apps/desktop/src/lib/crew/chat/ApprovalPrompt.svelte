@@ -19,6 +19,7 @@
 	} from "#lib/crew/permissionMode.ts";
 	import { kbd, primaryKey } from "#lib/keys.ts";
 	import { fmtTime, formatApprovalInput } from "./taskView.ts";
+	import { dateTime } from "#lib/i18n/fmt.ts";
 	import type { ChatState } from "./chat.svelte.ts";
 	import VoiceMic from "./VoiceMic.svelte";
 	import { voiceStatus } from "#lib/crew/voice/status.svelte.ts";
@@ -103,6 +104,13 @@
 		{/if}
 		{#if pa.reasked_after_restart}
 			<div class="approval-rail">{m.crew_permission_reasked()}</div>
+		{/if}
+		{#if pa.suspended}
+			<div class="approval-rail">
+				{m.crew_permission_suspended({
+					time: pa.expires_at ? dateTime(pa.expires_at * 1000) : "-",
+				})}
+			</div>
 		{/if}
 		<input
 			class="approval-note"

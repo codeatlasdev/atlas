@@ -303,6 +303,24 @@ pub(super) fn log_live_task(dir: &Path, crewmate_id: &str, task_id: &str) -> Str
 }
 
 /// The running hub of the hostd in `dir`, to call a start path (a tick, a trigger, a task finishing) in process.
+/// The turn of `task` is running while it makes a call (no agent is behind the tasks of these tests: a stored task is
+/// registered by hand), which is what the decision route asks of an engine crewmate's call.
+pub(super) fn register_turn(dir: &Path, task: &str) {
+    if let Some(hub) = crate::crew::hub::TEST_HUBS
+        .lock()
+        .iter()
+        .rev()
+        .find(|(d, _)| d == dir)
+        .and_then(|(_, h)| h.upgrade())
+    {
+        hub.crew
+            .turn_cancels
+            .lock()
+            .entry(task.to_string())
+            .or_insert_with(crate::crew::engine::TurnCancel::new);
+    }
+}
+
 pub(super) async fn hub_of(dir: &Path) -> std::sync::Arc<crate::server::Hub> {
     for _ in 0..200 {
         let found = crate::crew::hub::TEST_HUBS

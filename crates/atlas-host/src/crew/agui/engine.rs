@@ -621,6 +621,8 @@ async fn decide(
     let url = format!("http://127.0.0.1:{}/hook/{KIND}/decision", ctx.hook_port);
     let body = json!({
         "pane_key": ctx.pane_key,
+        // This turn's own secret: the decision route takes a pane's calls only from its turn (`runner::suspend::turn_is_calling`).
+        "turn": ctx.cancel.secret(),
         "payload": {"tool_name": format!("mcp__atlas__{tool}"), "tool_input": input},
     });
     let resp = client

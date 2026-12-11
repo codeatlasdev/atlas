@@ -144,6 +144,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `crew_policy_get`, `reasked_after_restart` on an `agent_approval`, `approvals.jsonl` (#688). A client sends
         // the hash and the time to live only to a hostd that reports this.
         v.push("approval_records");
+        // A held call of a headless claude or omp crewmate ends the run and continues the session after the answer
+        // (`approvals` of the crew policy, the `approval` card, `suspended` and `suspendable` on `agent_approval`, #712).
+        v.push("durable_approvals");
         // The limits of an automation (`cooldown_s`, `max_per_hour`, `missed`, `quiet_ok` on a trigger), `max_queued` on
         // `crewmate_limits_set`, `outcome` on a task, the `dropped` card, `trigger_skipped` and `task_dropped` in the
         // audit (#690). Routines are schedule triggers: `routines` of `crewmate_list` is always empty.
@@ -1562,6 +1565,14 @@ pub enum HostCmd {
         /// `capture_sandbox`. Left out, it stays as it is; `crew_policy_get` replies with it for the crew scope.
         #[serde(default)]
         capture_sandbox: Option<String>,
+        /// How a held call waits (cap `durable_approvals`; stored in `policy/approvals.json`; the crew scope only, `hostd.invalid_argument` for another):
+        /// `{hold?: "suspend" | "live", suspend_after_s?: 0 to 1800, expires_hours?: 1 to 336}`. `suspend` (the default) ends
+        /// the run of a headless engine at a held call after `suspend_after_s` seconds (120; at once when nobody can answer)
+        /// and continues its session after the answer, until `expires_hours` (72) pass; `live` keeps the old wait of 30
+        /// minutes with the agent running. Left out, it stays as it is, `{}` goes back to the defaults.
+        /// `crew_policy_get` replies with it as `approvals` (`{}` when the file has none).
+        #[serde(default)]
+        approvals: Option<serde_json::Value>,
     },
     /// Write crew-level reply-summary settings.
     #[serde(rename = "crew_settings_set")]

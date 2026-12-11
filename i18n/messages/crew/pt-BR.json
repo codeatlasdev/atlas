@@ -106,6 +106,7 @@
 	"crew_permission_reasked": "Perguntado de novo após um reinício: o servidor reiniciou enquanto esta chamada esperava.",
 	"crew_permission_settings_mode": "Modo de permissão",
 	"crew_permission_settings_mode_hint": "O que este crewmate pode fazer sem perguntar a você. Também dá para trocar na caixa de mensagem.",
+	"crew_permission_suspended": "O agente não está rodando enquanto isso espera. Ele continua quando você responder. Expira em {time}.",
 	"crew_permission_unattended_warning": "Atenção: tarefas de agendamentos, de outros crewmates e de eventos externos rodam aqui sem aprovação e sem checagem da política, porque o crew permite (allow_unattended_engines).",
 	"crew_status_action_archive": "Arquivar",
 	"crew_status_action_pause": "Pausar",

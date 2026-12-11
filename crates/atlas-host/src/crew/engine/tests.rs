@@ -80,6 +80,19 @@ fn fake_cli(dir: &Path, kind: &str) -> std::path::PathBuf {
 struct Seen {
     env: BTreeMap<String, String>,
     argv: Vec<String>,
+    /// The MCP config the engine was pointed at, when the script copied it (`copy_mcp_config`).
+    mcp_config: Option<String>,
+    /// This turn's own secret (`TurnCancel::for_turn`).
+    turn_secret: String,
+}
+
+/// A fake CLI script that copies the file after `--mcp-config` next to itself before it answers.
+fn copy_mcp_config(script: String) -> String {
+    script.replacen(
+        "/usr/bin/env >",
+        "p=\"\"; for a in \"$@\"; do [ \"$p\" = --mcp-config ] && cp \"$a\" \"$(dirname \"$0\")/mcp.json\"; p=\"$a\"; done\n/usr/bin/env >",
+        1,
+    )
 }
 
 /// Run one turn of `kind` with `secrets` as the crewmate's env and return what its process was started with.
@@ -145,6 +158,7 @@ async fn run_kind_edited(
         model: None,
     };
     let crewmate_dir = tmp.path().join("crewmate");
+    let cancel = TurnCancel::for_turn();
     if matches!(at, Where::Helper) && kind == "codex" {
         provisioned_runtime(&crewmate_dir);
     }
@@ -162,7 +176,7 @@ async fn run_kind_edited(
         work_dir: work.to_str().unwrap(),
         tools: None,
         text: None,
-        cancel: &TurnCancel::new(),
+        cancel: &cancel,
         exec: &exec,
         mcp: &[],
         health: None,
@@ -185,7 +199,33 @@ async fn run_kind_edited(
         .lines()
         .map(str::to_string)
         .collect();
-    Seen { env, argv }
+    let mcp_config = std::fs::read_to_string(tmp.path().join("mcp.json")).ok();
+    Seen {
+        env,
+        argv,
+        mcp_config,
+        turn_secret: cancel.secret().unwrap().to_string(),
+    }
+}
+
+// Re-review: the turn's secret is in the env of the engine's process and never in the MCP config file, which a sibling task of
+// the crewmate (same user) can read for as long as the turn runs. Claude passes its own env to its stdio MCP servers (measured
+// on claude 2.1.340 with a stub server that dumps its env), so the server has it from there.
+#[tokio::test]
+async fn claude_gets_the_turn_secret_from_its_env_and_never_from_the_config_file() {
+    let seen = run_kind_edited("claude", &[], Where::Local, &copy_mcp_config).await;
+    assert_eq!(
+        seen.env.get("ATLAS_TURN_SECRET"),
+        Some(&seen.turn_secret),
+        "the engine's env has it"
+    );
+    let config = seen.mcp_config.expect("the config was copied");
+    assert!(
+        !config.contains(&seen.turn_secret) && !config.contains("ATLAS_TURN_SECRET"),
+        "{config}"
+    );
+    // What the server still reads from the file: its coordinates.
+    assert!(config.contains("ATLAS_HOOK_TOKEN"), "{config}");
 }
 
 // Regression: omp set ATLAS_HOOK_PORT/TOKEN/PANE_KEY BEFORE the crewmate's secrets, so a secret with
@@ -1028,6 +1068,66 @@ async fn codex_records_the_tokens_of_the_vendors_published_sample() {
         out.session.session_id.as_deref(),
         Some("0199a213-81c0-7800-8aa1-bbab2a035a53")
     );
+}
+
+// The measurement behind that, kept as a test: the real `claude` starts its stdio MCP server with its own environment on top of
+// the config's `env`. A fake Anthropic API (`testdata/fake_anthropic.mjs`) lets it run with no sign-in; the server
+// (`testdata/env_dump_mcp.mjs`) writes what it was started with. Skipped where `claude` or `node` is not installed.
+#[test]
+fn the_real_claude_hands_its_own_env_to_its_mcp_server() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    let have = |p: &str| {
+        Command::new(p)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !have("claude") || !have("node") {
+        eprintln!("skipped: needs claude and node on PATH");
+        return;
+    }
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/crew/engine/testdata");
+    let tmp = tempfile::tempdir().unwrap();
+    let mut api = Command::new("node")
+        .arg(data.join("fake_anthropic.mjs"))
+        .arg("[]")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut port = String::new();
+    BufReader::new(api.stdout.take().unwrap())
+        .read_line(&mut port)
+        .unwrap();
+    let dump = tmp.path().join("dump.json");
+    let config = serde_json::json!({"mcpServers": {"atlas": {
+        "command": "node",
+        "args": [data.join("env_dump_mcp.mjs"), dump, "ATLAS_TURN_SECRET", "FROM_CONFIG"],
+        "env": {"FROM_CONFIG": "the-config"},
+    }}});
+    std::fs::write(tmp.path().join("mcp.json"), config.to_string()).unwrap();
+    let out = Command::new("claude")
+        .current_dir(tmp.path())
+        .args(["-p", "--output-format", "stream-json", "--verbose"])
+        .arg("--mcp-config")
+        .arg(tmp.path().join("mcp.json"))
+        .args(["--strict-mcp-config", "--permission-mode", "default", "hi"])
+        .env(
+            "ANTHROPIC_BASE_URL",
+            format!("http://127.0.0.1:{}", port.trim()),
+        )
+        .env("ANTHROPIC_API_KEY", "dummy")
+        .env("ATLAS_TURN_SECRET", "from-the-engines-env")
+        .output()
+        .unwrap();
+    let _ = api.kill();
+    let _ = api.wait();
+    let seen: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&dump).unwrap_or_else(|e| panic!("the server never started: {e}\n{out:?}")),
+    )
+    .unwrap();
+    assert_eq!(seen["FROM_CONFIG"], "the-config", "{seen}");
+    assert_eq!(seen["ATLAS_TURN_SECRET"], "from-the-engines-env", "{seen}");
 }
 
 // ─── The reply as it is written (R12, #709) ──────────────────────────────────────────────────────────────

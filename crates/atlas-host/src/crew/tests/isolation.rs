@@ -343,22 +343,22 @@ printf '{"type":"result","session_id":"ses-iso","result":"cwd=%s cfg=%s secret=%
         reply.contains(&format!("cwd={}", real_work.display())),
         "{reply}"
     );
-    // The MCP config the agent was pointed at is in crew-runtime/, not in the crew home.
+    // The MCP config the agent was pointed at is in crew-runtime/, not in the crew home: one file per task (it names the turn's
+    // own secret), removed when the turn ends.
+    let cfg = reply
+        .split("cfg=")
+        .nth(1)
+        .and_then(|r| r.split(' ').next())
+        .unwrap();
+    let cfg = std::path::Path::new(cfg);
+    assert_eq!(cfg.parent().unwrap(), dir.join("crew-runtime"), "{reply}");
+    let name = cfg.file_name().unwrap().to_string_lossy();
     assert!(
-        reply.contains(&format!(
-            "cfg={}",
-            dir.join("crew-runtime/mcp-config.json").display()
-        )),
-        "{reply}"
+        name.starts_with("mcp-config.") && name.ends_with(&format!("{task_id}.json")),
+        "{name}"
     );
-    assert!(dir.join("crew-runtime/mcp-config.json").is_file());
-    assert!(
-        !hostd
-            .join("crew")
-            .join(&id)
-            .join("mcp-config.json")
-            .exists()
-    );
+    assert!(!cfg.exists(), "nothing keeps the turn's secret after it");
+    assert!(!hostd.join("crew").join(&id).join(name.as_ref()).exists());
     // The secret reached the agent's environment (through the helper's socket, never a file).
     assert!(reply.contains("secret=s3cr3t-value"), "{reply}");
     client.call("shutdown", json!({})).await.ok();

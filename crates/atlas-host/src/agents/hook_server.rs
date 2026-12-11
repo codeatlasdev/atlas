@@ -428,7 +428,9 @@ async fn route(hub: &AgentHub, can_approve: bool, path: &str, v: &Value) -> (&'s
 /// - `POST /crew/<id>/knowledge_add|knowledge_search|knowledge_retract` — the organization-memory tools (`crew::knowledge`)
 /// - `POST /crew/<id>/dev`           — may the task's agent call a project tool (`atlas_start_service`...)? Answers with the
 ///   work tree to run it in (`crew::devenv`), or the reason it may not
-/// - `POST /crew/<id>/gate`          — the gate tool: the profile's gate, run through the heavy queue (`crew::devenv::gate`)
+/// - `POST /crew/<id>/gate`          — the gate tool: start the profile's gate through the heavy queue and answer the result, or the
+///   run id of a run that outlives the tool-call wait (`crew::devenv::gate`)
+/// - `POST /crew/<id>/gate_status`   — the gate_status tool: how a gate run stands, optionally waiting for it
 /// - `POST /crew/<id>/git_credential` — the git credential helper: an installation token for one git operation
 async fn route_crew(
     hub: &Arc<crate::server::Hub>,
@@ -474,7 +476,8 @@ async fn route_crew(
             tool_reply(crate::crew::knowledge::agent::retract(hub, crewmate_id, v))
         }
         "dev" => handle_dev(hub, crewmate_id, v),
-        "gate" => handle_gate(hub, crewmate_id, v).await,
+        "gate" => handle_gate(hub, crewmate_id, v, false).await,
+        "gate_status" => handle_gate(hub, crewmate_id, v, true).await,
         "git_credential" => crate::crew::github::app::credential_reply(hub, crewmate_id, v).await,
         "gate_ready" => handle_gate_ready(hub, crewmate_id, v),
         _ => ("404 Not Found", String::new()),
@@ -592,17 +595,25 @@ fn handle_dev(
     )
 }
 
-/// Handle `POST /crew/<id>/gate`: run the profile's gate for the crewmate's task through the heavy queue.
+/// Handle `POST /crew/<id>/gate` and `/gate_status`: `{pane_key, args}`. The gate of the crewmate's task runs through the
+/// heavy queue and goes on in hostd whatever the agent does; the answer is its result, or `{run_id, state: "running"}`.
 async fn handle_gate(
     hub: &Arc<crate::server::Hub>,
     crewmate_id: &str,
     v: &Value,
+    status: bool,
 ) -> (&'static str, String) {
-    let task_id = match task_of_pane(hub, crewmate_id, v, "gate") {
+    let tool = if status { "gate_status" } else { "gate" };
+    let task_id = match task_of_pane(hub, crewmate_id, v, tool) {
         Ok(t) => t,
         Err(e) => return e,
     };
-    tool_reply(crate::crew::devenv::gate::run(hub, crewmate_id, &task_id).await)
+    let args = &v["args"];
+    tool_reply(if status {
+        crate::crew::devenv::gate::status(hub, crewmate_id, &task_id, args).await
+    } else {
+        crate::crew::devenv::gate::call(hub, crewmate_id, &task_id, args).await
+    })
 }
 
 /// Handle `POST /crew/<id>/ui_gate`: plan, capture, rerun failures or register a regression for the

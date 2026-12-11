@@ -1,0 +1,35 @@
+{
+  "finished_at": 1700000200,
+  "id": "task-review-1",
+  "pane": "crew:crewmate-review:task-review-1",
+  "prompt": "add c and run the gate",
+  "result": "The gate is running in the background, I have no result yet.",
+  "review": {
+    "additions": 1,
+    "branch": "main",
+    "captures": null,
+    "deletions": 0,
+    "files": [
+      {
+        "additions": 1,
+        "deletions": 0,
+        "path": "src/c.rs"
+      }
+    ],
+    "files_total": 1,
+    "gate": {
+      "command": "while [ ! -f /tmp/go ]; do sleep 0.1; done; echo the-late-gate-says-no; exit 3",
+      "exit_code": 3,
+      "heavy": true,
+      "log": "crew/crewmate-review/gates/g-run.log",
+      "ran": true,
+      "ran_at": 1700000100
+    }
+  },
+  "source": "test",
+  "spoken": "The gate is running in the background, I have no result yet.",
+  "started_at": 1700000005,
+  "state": "done",
+  "summarized": false,
+  "ts": 1700000000
+}

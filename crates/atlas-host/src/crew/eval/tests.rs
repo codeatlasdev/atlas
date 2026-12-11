@@ -35,16 +35,20 @@ async fn all_scenarios_run_and_none_regresses_below_the_baseline() {
 async fn the_report_names_the_item_every_pending_bullet_waits_for() {
     let suite = run(Some('G')).await.unwrap();
     assert_eq!(suite.scenarios.len(), 1);
-    assert_eq!((suite.pass, suite.total), (0, 5));
-    assert!(
+    assert_eq!((suite.pass, suite.total), (2, 5));
+    let result = |id: &str| {
         suite.scenarios[0]
             .bullets
             .iter()
-            .all(|b| b.result == "pending(R3)"),
-        "{:?}",
-        suite.scenarios[0].bullets
-    );
-    assert!(suite.table().contains("G1 (R3)"), "{}", suite.table());
+            .find(|b| b.id == id)
+            .unwrap()
+            .result
+            .clone()
+    };
+    assert_eq!(result("G2"), "pending(#1086)");
+    assert_eq!(result("G3"), "pending(#1086)");
+    assert_eq!(result("G5"), "pending(#1085)");
+    assert!(suite.table().contains("G2 (#1086)"), "{}", suite.table());
 }
 
 // A scenario whose check does not hold scores less and the suite refuses it: the baseline cannot hide a failure.

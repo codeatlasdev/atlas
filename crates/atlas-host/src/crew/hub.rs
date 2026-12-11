@@ -79,6 +79,9 @@ pub(crate) struct CrewHub {
     /// The cancel handle of each running engine turn, by task id: `runner::cancel_with` fires it, which
     /// kills the turn's process tree (an engine turn has no pty session to kill).
     pub(crate) turn_cancels: Mutex<std::collections::HashMap<String, super::engine::TurnCancel>>,
+    /// The runs of every task's gate (`devenv::gate`): hostd's, so a run goes on and is recorded after its task's turn
+    /// ended; `kill_running` ends the runs of a task that is cancelled, paused or out of time.
+    pub(crate) gates: super::devenv::gate::Runs,
     /// The kill switch, mirrored from `crew.json` (`paused`): no task runs, no automation fires.
     paused: std::sync::atomic::AtomicBool,
     /// How many agents run at once (`max_agents` in `crew.json`); a task past that waits "server busy".
@@ -153,6 +156,7 @@ impl CrewHub {
             runs: Default::default(),
             attention: Default::default(),
             turn_cancels: Mutex::new(std::collections::HashMap::new()),
+            gates: Default::default(),
             paused: std::sync::atomic::AtomicBool::new(paused),
             agent_slots: runner::AgentSlots::new(max_agents),
             engine_auth: Default::default(),
@@ -290,6 +294,8 @@ impl CrewHub {
         super::notify::start(hub.clone());
         self.agui.start(hub.clone());
         if let Some(hub_arc) = hub.upgrade() {
+            // A gate a previous hostd was running ends with it: its task's review must not say "running" for ever.
+            super::devenv::gate::recover(&hub_arc);
             // A codex home the last version never made is made now (the root helper provisions it again), before any
             // task asks whether codex may run unattended.
             let for_codex = hub_arc.clone();

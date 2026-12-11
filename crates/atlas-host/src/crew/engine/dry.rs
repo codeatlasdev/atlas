@@ -89,6 +89,7 @@ impl Replay {
             code: Some(0),
             stdout: self.stdout.clone(),
             stderr: String::new(),
+            oom: None,
         }
     }
 

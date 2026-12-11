@@ -274,6 +274,15 @@ impl Client {
         }
     }
 
+    /// Set the memory budget of every heavy job together, in bytes (an older helper answers an error: it has no heavy
+    /// node and runs a gate in the crewmate's own leaf).
+    pub fn set_heavy_memory(&self, bytes: u64) -> io::Result<super::cgroup::Status> {
+        match self.call(&Request::SetHeavyMemory { bytes })?.0 {
+            Response::MemoryCap(s) => Ok(s),
+            other => Err(unexpected(other)),
+        }
+    }
+
     /// Give `user`'s leaf a cap of its own, or with `None` the common one (#807); `source` names the setting.
     pub fn set_user_memory_cap(
         &self,

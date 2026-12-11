@@ -970,7 +970,7 @@ LEFTOVER="crew/$CMC/leftover-$T"
 hostd crewmate_audit "$(jq -nc --arg id "$CMC" '{id: $id}')" | jq -e --arg b "$LEFTOVER" '[.entries[] | select(.kind == "leftover_saved" and .branch == $b)] | length == 1' >/dev/null ||
   fail "the audit does not say the leftovers were saved on $LEFTOVER"
 echo "clean tree: the next task started on main with nothing to commit; the leftovers are on $LEFTOVER (committed by C, audited)"
-# (10c) #951: the threat is a sibling that runs at the same time. C gets `concurrency: 2`; task 1 is a long-running tool, and
+# (10d) #951: the threat is a sibling that runs at the same time. C gets `concurrency: 2`; task 1 is a long-running tool, and
 # while it runs task 2 posts with its own pane key (served) and with task 1's (refused: same user, same token, other task).
 hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 2}')" >/dev/null
 T1=$(send_task "$CMC" "E2E_HANG 31346")
@@ -990,6 +990,62 @@ wait_task "$CMC" "$T1" cancelled 30
 hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 0}')" >/dev/null
 wait_idle "$CMC"
 echo "concurrent tasks: task 2's own call 204, task 1's pane key from task 2 403 (audited other_task)"
+
+# (10c) #992: a gate runs in the crew's heavy cgroup (heavy/ under the helper's cgroup, one leaf per job), not in the crewmate's
+# agent leaf, and its result always reaches the task's review. With the agents capped at 256 MiB and the heavy budget at
+# 640 MiB, a gate that allocates 300 MiB (more than the agent's cap, less than the budget) passes and the agent is not
+# touched; one that allocates 1500 MiB is killed by the kernel and the review says THE GATE ran out of memory, under the
+# budget's cap, while the task is still `done`. The review is read after the task ended: hostd records the run itself.
+say "10c. a gate has a memory budget of its own, and its result reaches the review (#992)"
+AGENT_CAP=$((256 << 20))
+HEAVY_CAP=$((640 << 20))
+srv_sh "rm -rf /srv/e2e-gate-src /srv/e2e-gate && mkdir -p /srv/e2e-gate-src/.atlas /srv/e2e-gate && echo 300 > /srv/e2e-gate/mb"
+docker exec -i "$NAME" sh -c 'cat > /srv/e2e-gate-src/.atlas/crew.yaml' <<'EOF'
+gate: sh /srv/e2e-gate/run.sh
+services: []
+EOF
+docker exec -i "$NAME" sh -c 'cat > /srv/e2e-gate/run.sh' <<'EOF'
+#!/bin/sh
+exec perl -e '$x = "a" x ($ARGV[0] << 20); print "allocated\n"; sleep 1' "$(cat /srv/e2e-gate/mb)"
+EOF
+srv_sh "git init -q -b main /srv/e2e-gate-src && git -C /srv/e2e-gate-src add -A && git -C /srv/e2e-gate-src -c user.name=e -c user.email=e@example.com commit -q -m profile &&
+  chown -R atlas-crew:atlas-crew /srv/e2e-gate-src && chmod -R a+rX /srv/e2e-gate-src /srv/e2e-gate"
+hostd crew_settings_set "$(jq -nc --argjson a "$AGENT_CAP" --argjson h "$HEAVY_CAP" '{agent_memory_max: $a, heavy_memory_max: $h}')" >/dev/null ||
+  fail "crew_settings_set refused agent_memory_max / heavy_memory_max"
+hostd crew_settings_get '{}' | jq -e --argjson h "$HEAVY_CAP" '.heavy_memory.bytes == $h and .heavy_memory.source == "setting" and .heavy_memory.applied == true' >/dev/null ||
+  fail "crew_settings_get does not report the heavy budget as applied: $(hostd crew_settings_get '{}' | jq -c .heavy_memory)"
+CMG=$(hostd crewmate_create '{"name":"Gee","role":"You are the gate crew-e2e crewmate.","agent":"claude","approval":"auto","engine":{"kind":"claude"}}' | jq -r .id)
+SLUGG=${CMG//-/}
+SLUGG=${SLUGG:0:12}
+hostd crewmate_update "$(jq -nc --arg id "$CMG" '{id: $id, project: {kind: "git", url: "file:///srv/e2e-gate-src"}}')" >/dev/null
+CG=/sys/fs/cgroup/system.slice/atlas-crew-spawn.service
+# The review's gate has its verdict (the run ended), whenever that is: after the task, if the gate outlived the call.
+gate_settled() { task_json "$CMG" "$1" | jq -e '.review.gate != null and ((.review.gate.running // false) | not)' >/dev/null; }
+T=$(send_task "$CMG" "E2E_GATE small")
+wait_task "$CMG" "$T" "done" 180
+until_true 120 "the first gate's result on the review" gate_settled "$T"
+task_json "$CMG" "$T" | jq -e '.review.gate.exit_code == 0 and (.review.gate.error // null) == null and .review.gate.heavy == true' >/dev/null ||
+  fail "a gate of 300 MiB (above the agent's cap of 256 MiB, under the heavy budget) did not pass: $(task_json "$CMG" "$T" | jq -c .review.gate)"
+[[ $(srv cat "$CG/heavy/memory.max") == "$HEAVY_CAP" ]] || fail "the heavy node's memory.max is not the budget: $(srv cat "$CG/heavy/memory.max")"
+[[ $(srv cat "$CG/cm-$SLUGG/memory.max") == "$AGENT_CAP" ]] || fail "the agent's leaf is not capped at agent_memory_max: $(srv cat "$CG/cm-$SLUGG/memory.max")"
+hostd crewmate_audit "$(jq -nc --arg id "$CMG" '{id: $id, kind: "gate_run", limit: 20}')" | jq -e '[.entries[] | select(.exit_code == 0)] | length == 1' >/dev/null ||
+  fail "the audit does not hold the passing gate_run once: $(hostd crewmate_audit "$(jq -nc --arg id "$CMG" '{id: $id, kind: "gate_run"}')" | jq -c .entries)"
+wait_idle "$CMG"
+srv_sh "echo 1500 > /srv/e2e-gate/mb"
+T2=$(send_task "$CMG" "E2E_GATE big")
+wait_task "$CMG" "$T2" "done" 180
+until_true 120 "the second gate's result on the review" gate_settled "$T2"
+task_json "$CMG" "$T2" | jq -e '.review.gate.error | startswith("the gate ran out of memory (cap 640 MiB)")' >/dev/null ||
+  fail "a gate of 1500 MiB (over the heavy budget) did not fail with the gate's out-of-memory message: $(task_json "$CMG" "$T2" | jq -c .review.gate)"
+task_json "$CMG" "$T2" | jq -e '.state == "done" and ((.error // null) == null)' >/dev/null || fail "the gate's OOM killed or failed the agent's task: $(task_json "$CMG" "$T2")"
+[[ $(srv_sh "grep '^oom_kill ' $CG/cm-$SLUGG/memory.events | cut -d' ' -f2") == 0 ]] || fail "the kernel killed something in the agent's own leaf: $(srv cat "$CG/cm-$SLUGG/memory.events")"
+hostd crewmate_audit "$(jq -nc --arg id "$CMG" '{id: $id, kind: "gate_run", limit: 20}')" | jq -e '[.entries[] | select((.error // "") | startswith("the gate ran out of memory"))] | length == 1' >/dev/null ||
+  fail "the audit does not say the gate ran out of memory"
+echo "gate budget: 300 MiB passed under a 256 MiB agent cap (heavy 640 MiB), 1500 MiB failed as 'the gate ran out of memory', the task stayed done, the agent's leaf had no OOM kill, both runs on the review and in the audit"
+wait_idle "$CMG"
+hostd crew_settings_set '{"agent_memory_max": 0, "heavy_memory_max": 0}' >/dev/null || fail "crew_settings_set could not take the caps off"
+hostd crewmate_delete "$(jq -nc --arg id "$CMG" '{id: $id}')" >/dev/null
+srv_sh "rm -rf /srv/e2e-gate-src /srv/e2e-gate"
 GH_CALLS=$(srv_sh "wc -l < $HOME_DIR/e2e-gh.log")
 hostd crewmate_delete "$(jq -nc --arg id "$CMC" '{id: $id}')" >/dev/null
 srv_sh "rm -rf /usr/local/bin/gh /srv/e2e-src $HOME_DIR/e2e-gh.log"

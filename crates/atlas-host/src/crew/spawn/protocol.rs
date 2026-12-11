@@ -150,6 +150,12 @@ pub enum Request {
         peer: std::net::SocketAddr,
         local: std::net::SocketAddr,
     },
+    /// The memory budget of every heavy job together (bytes; the `heavy_memory_max` setting, or the computed default,
+    /// `cgroup::compute_heavy_cap`): the `memory.max` of the crew-wide heavy node, where the `gate` tool's
+    /// `atlas run --heavy` runs outside the crewmate's own leaf. Answered with `MemoryCap` (the budget now).
+    SetHeavyMemory {
+        bytes: u64,
+    },
 }
 
 /// What [`Response::Version`] lists when the helper answers [`Request::PeerTask`].

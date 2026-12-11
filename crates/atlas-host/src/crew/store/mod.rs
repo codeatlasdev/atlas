@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) mod budget_day;
 pub(crate) mod limits;
 mod mode;
-use crate::paths::{self, Loaded};
+use crate::paths;
 
 pub(crate) mod journal;
 pub(crate) mod jsonl;
@@ -980,7 +980,7 @@ impl CrewStore {
     /// has one, as the only GitHub credential its git processes get (see `gitrun::Git::with_token`).
     pub fn git_for_checkout(&self, id: &str, dir: &Path) -> super::gitrun::Git {
         self.git_in(dir)
-            .with_token(self.secret_env(id).remove("GITHUB_TOKEN"))
+            .with_token(self.secret_value(id, "GITHUB_TOKEN"))
     }
 
     /// Why crewmates cannot run on this server, when isolation is installed but its helper is missing
@@ -1374,66 +1374,6 @@ impl CrewStore {
         paths::write_private(&self.session_path(id), &data)
     }
 
-    /// `<crewmate_dir>/secrets.json` — 0600, never returned in any reply.
-    pub fn secrets_path(&self, id: &str) -> PathBuf {
-        self.crewmate_dir(id).join("secrets.json")
-    }
-
-    /// Add one secret. A `secrets.json` that cannot be parsed is an error (and was set aside by the read):
-    /// it holds every other secret of this crewmate and is never rewritten from `{}`.
-    pub fn set_secret(&self, id: &str, key: &str, value: &str) -> io::Result<()> {
-        let mut secrets = match self.read_secrets(id)? {
-            Secrets::Ok(m) => m,
-            Secrets::Corrupt(aside) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!(
-                        "secrets.json is unreadable and was kept as {}; set the secrets again",
-                        aside.display()
-                    ),
-                ));
-            }
-        };
-        secrets.insert(key.to_string(), value.to_string());
-        let data = serde_json::to_vec(&secrets)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        self.writable_dir(id)?;
-        paths::write_private(&self.secrets_path(id), &data)
-    }
-
-    /// The secrets the crewmate's agent gets as env vars (never expose to callers): its group's, then its own on top,
-    /// so a member's secret of the same name wins (#805).
-    pub fn secret_env(&self, id: &str) -> std::collections::BTreeMap<String, String> {
-        let mut env = self
-            .membership(id)
-            .map(|group| self.group_secret_env(&group))
-            .unwrap_or_default();
-        env.extend(self.own_secret_env(id));
-        env
-    }
-
-    /// Load the crewmate's own secrets as env vars. A corrupt file is set aside
-    /// (logged) and the run goes on without them, so the next `set_secret` starts a clean file.
-    fn own_secret_env(&self, id: &str) -> std::collections::BTreeMap<String, String> {
-        match self.read_secrets(id) {
-            Ok(Secrets::Ok(m)) => m,
-            Ok(Secrets::Corrupt(_)) => Default::default(),
-            Err(e) => {
-                // i18n-ignore: log
-                eprintln!("atlas crew: cannot read secrets of {id}: {e}");
-                Default::default()
-            }
-        }
-    }
-
-    fn read_secrets(&self, id: &str) -> io::Result<Secrets> {
-        Ok(match paths::read_json_or_aside(&self.secrets_path(id))? {
-            Loaded::Missing => Secrets::Ok(Default::default()),
-            Loaded::Ok(m) => Secrets::Ok(m),
-            Loaded::Corrupt(aside) => Secrets::Corrupt(aside),
-        })
-    }
-
     /// Append a usage record to `<crewmate_dir>/usage.jsonl` with engine_kind + timestamp, for a turn that belongs to
     /// no task of this crewmate's log. Past [`USAGE_MAX_BYTES`] the file is rotated (see [`usage::rotate`]);
     /// [`Self::read_usage`] sums both.
@@ -1597,11 +1537,6 @@ impl CrewStore {
     }
 }
 
-enum Secrets {
-    Ok(std::collections::BTreeMap<String, String>),
-    Corrupt(PathBuf),
-}
-
 pub mod archive;
 #[cfg(test)]
 mod archive_tests;
@@ -1611,6 +1546,7 @@ mod group_tests;
 pub mod groups;
 mod hooktoken;
 pub mod org;
+pub mod secrets;
 pub(crate) use hooktoken::constant_time_eq;
 #[cfg(test)]
 mod log_tests;

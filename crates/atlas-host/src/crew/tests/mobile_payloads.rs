@@ -41,7 +41,7 @@ async fn audit_fixtures_are_real_payloads() {
     client
         .call(
             "crewmate_secret_set",
-            json!({"id": id, "key": "GITHUB_TOKEN", "value": "ghp_fixture_value_1"}),
+            json!({"mode": "env", "id": id, "key": "GITHUB_TOKEN", "value": "ghp_fixture_value_1"}),
         )
         .await
         .unwrap();

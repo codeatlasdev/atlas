@@ -28,6 +28,7 @@ pub mod hook;
 pub mod hostd;
 pub(crate) mod hostd_login;
 pub(crate) mod hostd_reconcile;
+pub(crate) mod hostd_secrets;
 pub mod init;
 pub mod install;
 pub mod link;

@@ -658,6 +658,7 @@ pub(crate) async fn delete(hub: &Hub, id: String) -> Result<Value, String> {
         hub.crew.containers.forget(&id);
         Ok::<(), String>(())
     })?;
+    hub.crew.secrets.end_crewmate(&id);
     // What was only its own to know goes with it; what it told its team or its crew stays (`crew::knowledge`).
     hub.crew
         .knowledge
@@ -782,10 +783,11 @@ fn warm_checkout(hub: &Hub, crewmate: &Crewmate) {
     };
     let (id, dir) = (crewmate.id.clone(), hub.crew.dir.clone());
     let iso = hub.crew.store.isolated(&id);
-    let git = hub
-        .crew
-        .store
-        .git_for_checkout(&id, &project::task_tree(&dir, &id, None, iso.as_ref()));
+    let git = crate::crew::secrets::git_for_checkout(
+        hub,
+        &id,
+        &project::task_tree(&dir, &id, None, iso.as_ref()),
+    );
     tokio::spawn(async move {
         if let Err(e) = project::prepare(&project, &id, &dir, iso, &git).await {
             // i18n-ignore: log

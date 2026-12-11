@@ -97,6 +97,7 @@
   "cmd_crew_resumed": "Success line of `atlas crew resume`.",
   "cmd_crew_reuse_user": "Progress line of `atlas crew install` on a server installed as Atlas Bot, whose user is kept.",
   "cmd_crew_server_removed": "Success line of `atlas crew uninstall`.",
+  "cmd_crew_shared_user": "Line of atlas crew status when the spawn helper is not running: crewmates share one Linux user.",
   "cmd_crew_ssh_launch_failed": "Cause line of `atlas crew login` when the ssh program cannot start.",
   "cmd_crew_ssh_unreachable": "Error of every `atlas crew` command when ssh itself fails. {reason} is ssh's own message (English).",
   "cmd_crew_step_creating_user": "Progress line of `atlas crew install`. {user} is the Linux user name.",

@@ -199,6 +199,7 @@
 	"cmd_crew_resumed": "Crew on {target} resumed",
 	"cmd_crew_reuse_user": "Reusing the existing system user {user} (its home {home} holds the crewmates' data)",
 	"cmd_crew_server_removed": "Crew server removed from {target}.",
+	"cmd_crew_shared_user": "Every crewmate runs as the same Linux user on this server, so one crewmate's process can read another's environment and the secrets of a command while it runs. Run {command} to give each crewmate a user of its own.",
 	"cmd_crew_ssh_launch_failed": "Couldn't launch ssh. Check that ssh is installed.",
 	"cmd_crew_ssh_unreachable": "Couldn't connect to {target} over SSH: {reason}",
 	"cmd_crew_step_creating_user": "Creating the {user} user",

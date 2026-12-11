@@ -21,6 +21,7 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [recommended-architecture.md](recommended-architecture.md) | The smallest evolution, as recommendations with what exists, what is missing, why, dependencies, alternatives, risks and acceptance criteria |
 | [implementation-sequence.md](implementation-sequence.md) | The phases of `1.5.0-alpha.29`, the end-to-end acceptance, and what follows |
 | [open-questions.md](open-questions.md) | Decisions for the maintainer, with a default recommendation each |
+| [architect.md](architect.md) | The organization architect (R6, #703): a crew proposed from a description or a repository, as a plan the owner reviews, rehearses and applies; what it may propose, what it can never apply |
 | [adr/](adr/README.md) | Proposed architecture decisions |
 | [rfc.md](rfc.md) | The RFC this baseline answers |
 

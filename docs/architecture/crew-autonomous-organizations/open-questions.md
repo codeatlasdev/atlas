@@ -48,6 +48,23 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q20 | Should a crewmate thread accept client-sent history (AG-UI's model), or only the newest message? | Only the newest message; hostd owns the session. | R10 |
 | Q21 | Should the desktop crew tests keep reading `apps/mobile/test/fixtures`, or should fixtures move to a shared `testdata/` folder? | **Decided 2026-12-09 (#679).** Move to `testdata/crew/`: the Rust tests write every crew contract fixture there and the desktop (bun) and phone (Flutter) tests read it from the same path; a fixture only one client reads may stay in that client's tree, and no file exists in two places. Tests read fixtures, never Rust sources. | B6 |
 
+## Organization architect
+
+Questions of [architect.md](architect.md) (#703). The maintainer adopted each recommendation as the default on 2026-12-10; they stay open and can change in review.
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q137 | Who runs the draft turn on a server with no crewmate yet, the common first-day case? | The owner names a drafter crewmate; with none, the baseline (no model) and `blueprint_submit` from the owner's own coding agent through the CLI or MCP. No dedicated architect Linux user in v1 (it would be one more account with engine credentials). | implementation |
+| Q138 | May a proposal carry capability grants for already-registered servers? | Yes, as an explicit `grants` operation, ticked per operation, applicable only from the computer. Without it a registered server needs a second round by hand. | R7 |
+| Q139 | Are proposed triggers created disabled? | Yes; each has an `enable` tick on the card. | W1 |
+| Q140 | May the phone apply a plan that carries no policy or grant operations (crewmates, teams, triggers only: what `act` already allows)? | No in v1: one rule, "applying is on the computer", is easier to state and audit. Revisit with phone usage. | implementation |
+| Q141 | May a proposal name `mode: bypass`? | No; the owner flips it afterwards with the command they already have. | A1, Q7 |
+| Q142 | Should delegation pairs (builder to reviewer) be proposable? | No: they stay "Suggestions that need your own click", consistent with Q4 and Q26 (structure and proposals are not authority). | W2, R1 |
+| Q143 | Retention: how long are declined and applied blueprints and their `raw.txt` kept? | 20 blueprints, declined ones 30 days, `raw.txt` deleted with its blueprint. | implementation |
+| Q144 | May a repository URL be scanned on a crew server, or only a local path? | Both: a URL through the mirror a task already uses, as the drafter's user. A server with no network access for the drafter gets `crew.blueprint.scan_unreachable` and can still draft from a description. | A4 |
+| Q145 | Is one blueprint one group, or can it span several? | One group (R1 decision 1; Q2): a plan that creates two groups is two blueprints. | R1 |
+| Q146 | Does a goals section (R2) wait for R2 in the format, or ship as an empty reserved section? | Wait: a section is added by the release that writes it; an older validator refuses an unknown key, which is the closed-format rule. | R2 |
+
 ## Questions the audits could not answer from code
 
 These need a run on a real crew server and are part of E1's checklist:

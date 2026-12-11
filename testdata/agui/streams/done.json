@@ -1,0 +1,65 @@
+[
+  {
+    "protocolVersion": "1.0",
+    "runId": "t1",
+    "threadId": "crewmate:c1",
+    "type": "RUN_STARTED"
+  },
+  {
+    "toolCallId": "c1",
+    "toolCallName": "Bash",
+    "type": "TOOL_CALL_START"
+  },
+  {
+    "delta": "{\"summary\":\"cargo test -p atlas-host\"}",
+    "toolCallId": "c1",
+    "type": "TOOL_CALL_ARGS"
+  },
+  {
+    "toolCallId": "c1",
+    "type": "TOOL_CALL_END"
+  },
+  {
+    "content": "ok",
+    "messageId": "r-c1",
+    "metadata": {
+      "dev.atlas": {
+        "duration_ms": 1200,
+        "ok": true
+      }
+    },
+    "role": "tool",
+    "toolCallId": "c1",
+    "type": "TOOL_CALL_RESULT"
+  },
+  {
+    "messageId": "m-t1-4",
+    "role": "assistant",
+    "type": "TEXT_MESSAGE_START"
+  },
+  {
+    "delta": "All green.",
+    "messageId": "m-t1-4",
+    "type": "TEXT_MESSAGE_CONTENT"
+  },
+  {
+    "messageId": "m-t1-4",
+    "type": "TEXT_MESSAGE_END"
+  },
+  {
+    "outcome": {
+      "type": "success"
+    },
+    "runId": "t1",
+    "threadId": "crewmate:c1",
+    "type": "RUN_FINISHED",
+    "usage": [
+      {
+        "cachedInputTokens": 20,
+        "inputTokens": 120,
+        "model": "claude-x",
+        "outputTokens": 30
+      }
+    ]
+  }
+]

@@ -358,6 +358,7 @@ pub async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         "codex" => codex::run(ctx).await,
         "opencode" => opencode::run(ctx).await,
         "omp" => omp::run(ctx).await,
+        crate::crew::agui::engine::KIND => crate::crew::agui::engine::run(ctx).await,
         other => Err(format!("unknown engine kind '{other}'")),
     }
 }

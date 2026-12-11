@@ -112,7 +112,7 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     } = launch::rpc(ctx.exec, cmd, "omp").await?;
 
     let end = tokio::select! {
-        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.cancel) => End::Rpc(r),
+        r = drive_rpc(&mut writer, reader, ctx.prompt, ctx.tools, ctx.text, ctx.cancel) => End::Rpc(r),
         () = ctx.cancel.fired() => End::Stopped("cancelled"),
         () = tokio::time::sleep(turn_timeout()) => End::Stopped("timed out after 2 h"),
     };
@@ -149,12 +149,31 @@ pub(super) async fn run(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
     })
 }
 
+/// [`drive_rpc`] with only a text sink, for a test of what the engine says of the reply.
+#[cfg(all(test, unix))]
+pub(super) async fn drive_rpc_for_test(
+    stdin: &mut (impl tokio::io::AsyncWrite + Unpin),
+    stdout: impl tokio::io::AsyncRead + Unpin,
+    text: &super::TextSink<'_>,
+) -> Result<(String, Option<String>, Option<UsageRecord>), String> {
+    drive_rpc(
+        stdin,
+        stdout,
+        "go",
+        None,
+        Some(text),
+        &super::TurnCancel::new(),
+    )
+    .await
+}
+
 /// Send the prompt, collect the reply, obtain the session file path.
 async fn drive_rpc(
     stdin: &mut (impl tokio::io::AsyncWrite + Unpin),
     stdout: impl tokio::io::AsyncRead + Unpin,
     prompt: &str,
     tools: Option<&super::ToolSink<'_>>,
+    text: Option<&super::TextSink<'_>>,
     cancel: &super::TurnCancel,
 ) -> Result<(String, Option<String>, Option<UsageRecord>), String> {
     let mut lines = BufReader::new(stdout).lines();
@@ -255,7 +274,19 @@ async fn drive_rpc(
             }
             // The usage of a model call is on the assistant's message (`message.usage`, recorded in
             // `testdata/omp.jsonl`): `input`, `output`, `cacheRead`, `cacheWrite` and `cost.total` in US dollars.
+            // The reply as it is written: `text_delta`s of an assistant message (thinking and the partial input of a call
+            // have their own delta types and are not read), and the message's end.
+            Some("message_update") if val["assistantMessageEvent"]["type"] == "text_delta" => {
+                if let (Some(sink), Some(delta)) =
+                    (text, val["assistantMessageEvent"]["delta"].as_str())
+                {
+                    sink(super::TextEvent::Delta(delta));
+                }
+            }
             Some("message_end") if val["message"]["role"] == "assistant" => {
+                if let Some(sink) = text {
+                    sink(super::TextEvent::End);
+                }
                 add_usage(&mut usage, &val["message"]);
             }
             Some("prompt_result") if val.get("id").and_then(|v| v.as_str()) == Some("r1") => {
@@ -530,6 +561,7 @@ mod tests {
             STREAM.as_bytes(),
             "go",
             Some(&sink),
+            None,
             &crate::crew::engine::TurnCancel::new(),
         )
         .await
@@ -569,6 +601,7 @@ mod tests {
             STREAM.as_bytes(),
             "go",
             Some(&sink),
+            None,
             &crate::crew::engine::TurnCancel::new(),
         )
         .await
@@ -653,6 +686,7 @@ mod kill_tests {
                     extra_env: &env,
                     work_dir: dir.to_str().unwrap(),
                     tools: None,
+                    text: None,
                     cancel: &cancel,
                     exec: &crate::crew::engine::Exec::local(),
                     agui_dir: None,

@@ -1,0 +1,11 @@
+{
+  "crewmate_id": "crewmate-1",
+  "ev": "crewmate_task",
+  "rev": 7,
+  "slim": true,
+  "task": {
+    "id": "task-1",
+    "result": "ok",
+    "state": "done"
+  }
+}

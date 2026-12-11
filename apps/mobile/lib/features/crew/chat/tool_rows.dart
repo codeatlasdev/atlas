@@ -13,6 +13,7 @@ import 'package:atlas_mobile/core/protocol/models.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart';
+import 'package:atlas_mobile/features/crew/run/crew_text_provider.dart';
 
 /// `340 ms`, `1.3 s`, `2 min`: a call's duration.
 String toolDuration(int ms) {
@@ -221,6 +222,56 @@ class _ToolRowTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The reply of a running task as the crewmate writes it (`crew_text`, R12): plain text under the tool rows, read
+/// again from hostd when the thread opens on a reply already half written. Nothing until the first word; the settled
+/// reply replaces it once the task is done (markdown is rendered once, not per chunk).
+class LiveReply extends ConsumerStatefulWidget {
+  const LiveReply({
+    super.key,
+    required this.device,
+    required this.crewmateId,
+    required this.taskId,
+  });
+
+  final MacDevice device;
+  final String crewmateId;
+  final String taskId;
+
+  @override
+  ConsumerState<LiveReply> createState() => _LiveReplyState();
+}
+
+class _LiveReplyState extends ConsumerState<LiveReply> {
+  @override
+  void initState() {
+    super.initState();
+    // Not while building: a provider is not changed in the middle of a frame.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref
+          .read(crewTextProvider(widget.device).notifier)
+          .ensure(widget.crewmateId, widget.taskId);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = ref.watch(
+      crewTextProvider(widget.device).select((m) => m[widget.taskId]?.live),
+    );
+    if (text == null) return const SizedBox.shrink();
+    final c = AtlasColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.sm),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.titleMedium!
+            .copyWith(color: c.text, height: 1.45, fontWeight: FontWeight.w400),
       ),
     );
   }

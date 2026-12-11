@@ -110,3 +110,15 @@ Raised by [durable-approvals.md](durable-approvals.md) (#712, 2026-12-09). Q9 is
 | Q32 | Should an approval wait live for a short time before the run ends, or end the run as soon as the call is held? | **Decided 2026-12-09.** Live first: `approvals.suspend_after_s`, default 120, `0` suspends at once, `approvals.hold: "live"` turns durable approvals off. An owner at the desk keeps today's behaviour (no kill, warm prompt cache); only a wait that lasts becomes durable. | R15 |
 | Q33 | When nobody can answer right now (no desktop, no phone, no linked Telegram chat), should the call be suspended instead of denied at once? | **Decided 2026-12-09.** Yes, for every origin. A denial lets the agent carry on without the thing it needed; a suspension makes an unattended crew ask in the morning. The owner is told through the notification policy (`needs_you`). | R15 |
 | Q34 | When an approval expires, does the task fail (as every unanswered card does) or resume with the call denied? | **Decided 2026-12-09.** Fail with `crew.approval.expired`: a run that resumes days later on a denial spends budget nobody is watching. The engine session stays on disk for a new task. The owner is told on expiry through the same channel and quiet rules as any failed task. | R15 |
+
+## Streaming and revisioned sync (R12)
+
+Raised by [streaming-sync.md](streaming-sync.md) (#709, 2026-12-09). Each row says what the note builds if nobody decides.
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q80 | Is the revision log kept on disk, so a phone's cursor survives a restart of hostd? | No. In memory under an epoch: a restart or a cursor older than the 8192-object ring is a snapshot, which is what clients do today. Revisit if `hostd.log` shows restarts more than daily. | R12 |
+| Q81 | Does a crewmate's claude turn always ask for partial messages, or only while a client wants the stream? | Always, for every crewmate whose claude has the flag: the cost is the engine's own stdout (about 67 times the reply, dropped line by line as it is read), and hostd cannot know at spawn whether a phone will open the thread an hour later. A crew policy switch can come with a measured cost. | R12 |
+| Q82 | May a client that asks for `crew_sync` be pushed a slim `crewmate_task` (id, state, result, error) instead of the whole task? | Yes, opt-in only; everyone else keeps the whole task. It cuts the 50 pushes of a 50-step run from about 175 KiB to 5 KiB per client and ends the refetch they cause. | R12 |
+| Q83 | Is streamed text ever stored, so a client that opens the thread after a restart of hostd sees the part already written? | No. Text is a live view of what the task's `reply` becomes; a restart resumes the task as a new turn, and the settled reply is on the task. | R12 |
+| Q84 | May a client see a model's thinking or the partial input of a tool call (`thinking_delta`, `input_json_delta`)? | Never. Dropped at the engine's line, before the sink. Revisit only with a named consumer and the `approve` scope. | R12, R10 |

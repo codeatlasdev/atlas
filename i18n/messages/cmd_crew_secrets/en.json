@@ -1,0 +1,18 @@
+{
+	"cmd_crew_secrets_bad_name": "{what} {value}: letters, digits, _ and - only",
+	"cmd_crew_secrets_bad_reply": "The server answered: {reply}",
+	"cmd_crew_secrets_bad_var": "{value} is not VAR=NAME (letters, digits and underscores)",
+	"cmd_crew_secrets_crewmate": "Crewmate {name} ({id})",
+	"cmd_crew_secrets_failed": "Couldn't change the secrets on {target}: {reason}",
+	"cmd_crew_secrets_flag_may_print": "may print",
+	"cmd_crew_secrets_flag_revoked": "revoked",
+	"cmd_crew_secrets_group": "Group {name} ({id})",
+	"cmd_crew_secrets_mode_env": "environment",
+	"cmd_crew_secrets_mode_lease": "lease",
+	"cmd_crew_secrets_moved": "Secrets moved: {count}",
+	"cmd_crew_secrets_need_name": "Name the secret, or pass --all",
+	"cmd_crew_secrets_need_owner": "Name the owner: --crewmate <id> or --group <id>",
+	"cmd_crew_secrets_none": "No secrets",
+	"cmd_crew_secrets_restored": "Restored {name}",
+	"cmd_crew_secrets_revoked": "Revoked {name}. The value is still valid at its provider: rotate it there."
+}

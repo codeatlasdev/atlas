@@ -1,0 +1,14 @@
+{
+	"mobile_crew_secrets_env": "Delivery of a secret: in the agent's environment.",
+	"mobile_crew_secrets_hint": "Hint under the secrets list of a crewmate's profile.",
+	"mobile_crew_secrets_in_use": "How many tasks hold a lease on a secret now.",
+	"mobile_crew_secrets_inherited": "Heading of the secrets a crewmate also gets from its group.",
+	"mobile_crew_secrets_lease": "Delivery of a secret: read one operation at a time.",
+	"mobile_crew_secrets_may_print": "The owner lets the agent print this secret.",
+	"mobile_crew_secrets_none": "Empty secrets list on the profile.",
+	"mobile_crew_secrets_revoke": "Tooltip of the revoke button of a secret.",
+	"mobile_crew_secrets_revoke_confirm": "Confirmation before revoking a secret from the phone.",
+	"mobile_crew_secrets_revoked": "A secret the owner revoked.",
+	"mobile_crew_secrets_title": "Title of the secrets list of a crewmate's profile.",
+	"mobile_crew_secrets_unsupported": "Shown on the profile when the server has no crewmate_secrets command."
+}

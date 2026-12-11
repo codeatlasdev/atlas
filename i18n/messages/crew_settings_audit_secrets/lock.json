@@ -1,0 +1,15 @@
+{
+  "pt-BR": {
+    "crew_settings_audit_secrets_group": "3358b05ae898",
+    "crew_settings_audit_secrets_kind_denied": "89e6d6ae34ff",
+    "crew_settings_audit_secrets_kind_mode_changed": "cb83d2b3d5ea",
+    "crew_settings_audit_secrets_kind_read": "f73cb828165b",
+    "crew_settings_audit_secrets_kind_restored": "d29131cc2549",
+    "crew_settings_audit_secrets_kind_revoked": "49889dd27bcc",
+    "crew_settings_audit_secrets_line_denied": "58927c2e23cb",
+    "crew_settings_audit_secrets_line_mode_changed": "c9675129f239",
+    "crew_settings_audit_secrets_line_read": "e19f629880dd",
+    "crew_settings_audit_secrets_line_restored": "e5f396298d19",
+    "crew_settings_audit_secrets_line_revoked": "09f7f3cb60e9"
+  }
+}

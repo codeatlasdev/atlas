@@ -22,6 +22,7 @@
 	import MemorySection from "#lib/crew/settings/MemorySection.svelte";
 	import UsageSection from "#lib/crew/settings/UsageSection.svelte";
 	import AuditSection from "#lib/crew/settings/AuditSection.svelte";
+	import SecretsSection from "#lib/crew/settings/SecretsSection.svelte";
 	import DryRunSection from "#lib/crew/settings/DryRunSection.svelte";
 	import { hasDryRun } from "#lib/crew/dryRun.ts";
 	import { hostCall } from "#lib/host.ts";
@@ -52,7 +53,15 @@
 	// ─── section nav ──────────────────────────────────────────────────────────
 
 	type SectionId =
-		"general" | "automations" | "engine" | "organization" | "memory" | "usage" | "audit" | "preview";
+		| "general"
+		| "automations"
+		| "engine"
+		| "organization"
+		| "memory"
+		| "secrets"
+		| "usage"
+		| "audit"
+		| "preview";
 
 	let dryRunCap = $state(false);
 	$effect(() => {
@@ -74,6 +83,7 @@
 			? [{ id: "organization" as SectionId, label: m.crew_org_settings_title() }]
 			: []),
 		{ id: "memory" as SectionId, label: m.crew_settings_crewmate_dialog_memory() },
+		{ id: "secrets" as SectionId, label: m.crew_settings_crewmate_dialog_secrets() },
 		{ id: "usage" as SectionId, label: m.crew_settings_crewmate_dialog_usage() },
 		{ id: "audit" as SectionId, label: m.crew_settings_crewmate_dialog_audit() },
 		// Only on a crew server that can rehearse a change (`crew_dry_run`).
@@ -181,6 +191,8 @@
 					<OrgSection {crewmate} />
 				{:else if activeSection === "memory"}
 					<MemorySection {crewmate} {settings} />
+				{:else if activeSection === "secrets"}
+					<SecretsSection {crewmate} />
 				{:else if activeSection === "audit"}
 					<AuditSection {crewmate} {settings} />
 				{:else if activeSection === "preview"}

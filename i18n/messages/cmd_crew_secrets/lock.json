@@ -1,0 +1,20 @@
+{
+  "pt-BR": {
+    "cmd_crew_secrets_bad_name": "11bc6d9ff994",
+    "cmd_crew_secrets_bad_reply": "459395169c55",
+    "cmd_crew_secrets_bad_var": "81d6b80c77fb",
+    "cmd_crew_secrets_crewmate": "9639dd2f752e",
+    "cmd_crew_secrets_failed": "bfb0e870cc1c",
+    "cmd_crew_secrets_flag_may_print": "eb199db9faa5",
+    "cmd_crew_secrets_flag_revoked": "5b509f63a4ce",
+    "cmd_crew_secrets_group": "88e912af3a88",
+    "cmd_crew_secrets_mode_env": "77c14283c58b",
+    "cmd_crew_secrets_mode_lease": "ec610b1557e1",
+    "cmd_crew_secrets_moved": "8c2ff3a41480",
+    "cmd_crew_secrets_need_name": "8a1f723a7aee",
+    "cmd_crew_secrets_need_owner": "a9a91a14817d",
+    "cmd_crew_secrets_none": "98917bc8dd9a",
+    "cmd_crew_secrets_restored": "43c687fc15ff",
+    "cmd_crew_secrets_revoked": "3c581c7c5d37"
+  }
+}

@@ -1,0 +1,18 @@
+{
+	"cmd_crew_secrets_bad_name": "Error of atlas crew secrets: an id or a name with characters that cannot be sent to the server.",
+	"cmd_crew_secrets_bad_reply": "Error of atlas crew secrets when the server's answer is not the JSON hostd sends.",
+	"cmd_crew_secrets_bad_var": "Error of atlas crew secret exec: an --env argument that is not VAR=NAME.",
+	"cmd_crew_secrets_crewmate": "Heading of a crewmate's secrets in atlas crew secrets list.",
+	"cmd_crew_secrets_failed": "Error of atlas crew secrets. {reason} is the server's own message.",
+	"cmd_crew_secrets_flag_may_print": "Flag in atlas crew secrets list: the owner lets the agent print the value.",
+	"cmd_crew_secrets_flag_revoked": "Flag in atlas crew secrets list: reads are refused.",
+	"cmd_crew_secrets_group": "Heading of a group's secrets in atlas crew secrets list.",
+	"cmd_crew_secrets_mode_env": "Delivery word in atlas crew secrets list: the secret is in the agent's environment.",
+	"cmd_crew_secrets_mode_lease": "Delivery word in atlas crew secrets list: the secret is read one operation at a time.",
+	"cmd_crew_secrets_moved": "Success line of atlas crew secrets mode; the number of secrets that changed delivery.",
+	"cmd_crew_secrets_need_name": "Error of atlas crew secrets mode without a secret name.",
+	"cmd_crew_secrets_need_owner": "Error of atlas crew secrets revoke, restore and mode without an owner.",
+	"cmd_crew_secrets_none": "atlas crew secrets list when no crewmate or group has a secret.",
+	"cmd_crew_secrets_restored": "Success line of atlas crew secrets restore.",
+	"cmd_crew_secrets_revoked": "Success line of atlas crew secrets revoke."
+}

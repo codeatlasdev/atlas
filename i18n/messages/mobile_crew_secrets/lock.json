@@ -1,0 +1,16 @@
+{
+  "pt-BR": {
+    "mobile_crew_secrets_env": "7cb84457d52c",
+    "mobile_crew_secrets_hint": "618535d03818",
+    "mobile_crew_secrets_in_use": "978ced14487e",
+    "mobile_crew_secrets_inherited": "cc4e8d10ec9a",
+    "mobile_crew_secrets_lease": "23bf8b02eb3b",
+    "mobile_crew_secrets_may_print": "77dd5515316d",
+    "mobile_crew_secrets_none": "98917bc8dd9a",
+    "mobile_crew_secrets_revoke": "e669d300663b",
+    "mobile_crew_secrets_revoke_confirm": "d79e7904a850",
+    "mobile_crew_secrets_revoked": "d99a83659f16",
+    "mobile_crew_secrets_title": "3358b05ae898",
+    "mobile_crew_secrets_unsupported": "5fce449f68a0"
+  }
+}

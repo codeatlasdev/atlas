@@ -207,32 +207,6 @@ fn audit_triggers(list: &[Trigger]) -> Value {
     v
 }
 
-/// `CrewmateSecretSet`
-pub(crate) fn set_secret(
-    hub: &Hub,
-    id: String,
-    key: String,
-    value: String,
-) -> Result<Value, String> {
-    // Validate crewmate exists before storing secret.
-    hub.crew
-        .store
-        .load_crewmate(&id)
-        .map_err(|_| format!("crewmate {id} not found"))?;
-    // What this crewmate wrote is scrubbed with the value it has now before it is replaced, and with the new one after.
-    super::super::knowledge::secrets_changing(hub, &id);
-    hub.crew
-        .store
-        .set_secret(&id, &key, &value)
-        .map_err(|e| format!("set_secret: {e}"))?;
-    super::super::knowledge::secrets_changing(hub, &id);
-    // The name only, never the value.
-    hub.crew
-        .audit
-        .record(Some(&id), "secret_set", json!({"name": key}));
-    Ok(json!({}))
-}
-
 /// `CrewTelegramSet`
 pub(crate) fn telegram_set(hub: &Hub, token: Option<String>) -> Result<Value, String> {
     hub.crew

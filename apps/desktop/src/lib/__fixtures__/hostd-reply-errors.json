@@ -26,6 +26,7 @@
 		"crew.group.forbidden",
 		"crew.group.slots_over_server",
 		"crew.group.project_outside",
+		"crew.secret.unknown",
 		"crew.dry_run.invalid",
 		"crew.replay.newer",
 		"crew.knowledge.not_found",
@@ -291,6 +292,13 @@
 			},
 			"code": "crew.group.project_outside",
 			"message": "https://github.com/acme/beta is not a repository of group Alpha; add it to the group first"
+		},
+		{
+			"args": {
+				"name": "NPM_TOKEN"
+			},
+			"code": "crew.secret.unknown",
+			"message": "no secret named NPM_TOKEN for this crewmate"
 		},
 		{
 			"args": {

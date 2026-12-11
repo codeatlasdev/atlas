@@ -1501,8 +1501,7 @@ pub(crate) async fn answer(
         | HostCmd::CrewAguiTokenRevoke { .. }
         | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateTriggersSet { .. }
-        | HostCmd::CrewmateRoutineSet { .. }
-        | HostCmd::CrewmateSecretSet { .. }) => {
+        | HostCmd::CrewmateRoutineSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
         // Settings and limits that can be over what the server has (`crew.group.slots_over_server`).
@@ -1518,6 +1517,15 @@ pub(crate) async fn answer(
         | HostCmd::CrewReplays { .. }
         | HostCmd::CrewmateRecordingSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
+        }
+        // A crewmate's secrets and what the owner does with them: coded (`crew.secret.*`), owner only.
+        cmd @ (HostCmd::CrewmateSecretSet { .. }
+        | HostCmd::CrewmateSecrets { .. }
+        | HostCmd::CrewSecretRevoke { .. }
+        | HostCmd::CrewSecretRestore { .. }
+        | HostCmd::CrewSecretModeSet { .. }) => {
+            let origin = hub.origin_of(conn_id);
+            crate::crew::handlers::secrets::handle(hub, cmd, &origin)
         }
         // Organization memory fails with codes a client writes its own sentence from (`crew.knowledge.*`).
         cmd @ (HostCmd::KnowledgeList { .. }
@@ -1949,7 +1957,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAguiTokenRevoke { .. }
         | HostCmd::CrewmateTriggersSet { .. }
         | HostCmd::CrewmateRoutineSet { .. }
-        | HostCmd::CrewmateSecretSet { .. }
         | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewmateBudgetRaise { .. }
@@ -1970,6 +1977,11 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewAuditAccept { .. }
         | HostCmd::CrewAuditKey {}
         | HostCmd::GroupDefaultsSet { .. }
+        | HostCmd::CrewmateSecretSet { .. }
+        | HostCmd::CrewmateSecrets { .. }
+        | HostCmd::CrewSecretRevoke { .. }
+        | HostCmd::CrewSecretRestore { .. }
+        | HostCmd::CrewSecretModeSet { .. }
         | HostCmd::KnowledgeList { .. }
         | HostCmd::KnowledgeAdd { .. }
         | HostCmd::KnowledgeUpdate { .. }

@@ -1,0 +1,23 @@
+{
+	"crew_secrets_description": "Para que serve (opcional)",
+	"crew_secrets_env_banner": "{count} destes estão no ambiente dos agentes, onde qualquer comando pode lê-los. Mova-os para lease, a menos que um engine precise deles na partida.",
+	"crew_secrets_env_option": "Colocar no ambiente do agente",
+	"crew_secrets_hint_crewmate": "Um segredo novo é emprestado: o agente o lê para um comando com atlas crew secret exec, cada leitura é registrada com a tarefa e termina com ela. Os valores nunca são mostrados.",
+	"crew_secrets_hint_group": "Todos os membros podem ler estes. Um segredo do próprio membro com o mesmo nome vence. Um segredo novo é emprestado; os valores nunca são mostrados.",
+	"crew_secrets_in_use": "{count} em uso",
+	"crew_secrets_inherited": "Do grupo",
+	"crew_secrets_may_print": "Pode imprimir",
+	"crew_secrets_mode_env": "Ambiente",
+	"crew_secrets_mode_lease": "Lease",
+	"crew_secrets_move_all": "Mover todos para lease",
+	"crew_secrets_name": "Nome, como NPM_TOKEN",
+	"crew_secrets_print_option": "Deixar o agente imprimir",
+	"crew_secrets_restore": "Restaurar",
+	"crew_secrets_revoke": "Revogar",
+	"crew_secrets_revoke_confirm": "Revogar {name}? Os agentes não poderão mais lê-lo. O valor continua válido no provedor: troque-o lá.",
+	"crew_secrets_revoked": "Revogado",
+	"crew_secrets_to_env": "Mover para o ambiente",
+	"crew_secrets_to_lease": "Mover para lease",
+	"crew_secrets_unsupported": "Este crew server é anterior aos leases de segredos: atualize-o com atlas crew update.",
+	"crew_secrets_value": "Valor"
+}

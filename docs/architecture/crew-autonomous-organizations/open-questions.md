@@ -50,7 +50,7 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 
 ## Routing (R5)
 
-Decided for now in [routing.md](routing.md) (#702): the maintainer adopted each recommended default; they stay open for review.
+Proposed in [routing.md](routing.md) (#702). Unanswered: each row has the default the note recommends, and none is a maintainer decision yet.
 
 | # | Question | Recommendation if undecided | Waits |
 |---|---|---|---|

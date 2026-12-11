@@ -214,6 +214,7 @@ mod tests {
             crew_uid: 0,
             cm_root: root.to_string_lossy().into_owned(),
             capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
             engines: vec![],
             resolve: super::super::exec::lookup,
             memory: std::sync::Arc::new(super::super::server::Memory::Off("test".into())),

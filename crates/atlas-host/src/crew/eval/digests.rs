@@ -301,6 +301,7 @@ pub(super) async fn h9() -> Check {
         .map_err(String::from)?;
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/crew/crew_value.json");
+    // tree-access: reads a file of this repository (the fixture the clients read), never a crewmate's tree
     let fixture: Value = serde_json::from_str(
         &std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?,
     )

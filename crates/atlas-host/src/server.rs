@@ -1342,7 +1342,9 @@ pub(crate) async fn answer(
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
         | HostCmd::CrewmateMemorySet { .. }
-        | HostCmd::CrewmateTriggersSet { .. }) => {
+        | HostCmd::CrewmateTriggersSet { .. }
+        | HostCmd::CrewmateRoutineSet { .. }
+        | HostCmd::CrewmateSecretSet { .. }) => {
             crate::crew::handle_coded(hub, cmd, &hub.origin_of(conn_id)).await
         }
         // Settings and limits that can be over what the server has (`crew.group.slots_over_server`).
@@ -1657,8 +1659,6 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewRunSince { .. }
         | HostCmd::CrewmateCancel { .. }
         | HostCmd::CrewmateMemory { .. }
-        | HostCmd::CrewmateRoutineSet { .. }
-        | HostCmd::CrewmateSecretSet { .. }
         | HostCmd::CrewmateAnswer { .. }
         | HostCmd::CrewmateUsage { .. }
         | HostCmd::CrewmateAudit { .. }
@@ -1741,6 +1741,8 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::CrewmateCreate { .. }
         | HostCmd::CrewmateUpdate { .. }
         | HostCmd::CrewmateTriggersSet { .. }
+        | HostCmd::CrewmateRoutineSet { .. }
+        | HostCmd::CrewmateSecretSet { .. }
         | HostCmd::CrewmateMemorySet { .. }
         | HostCmd::CrewmateActionAnswer { .. }
         | HostCmd::CrewmateBudgetRaise { .. }

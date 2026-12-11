@@ -53,6 +53,17 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q88 | Where does the outbound endpoint listen? | A listener of its own, off by default (`agui/listener.json`, `crew_agui_set`), `127.0.0.1` unless the owner says otherwise, the port configurable (default 4780) and never the hook server's; reached through the operator's HTTPS like `/github/webhook`; never the hook token. (Changed on the maintainer's go: the first draft shared the hook server's port.) | R10 |
 | Q89 | Is a task that parks on a card and is answered one AG-UI run or two? | Two: `RUN_FINISHED{interrupt}` closes the run and the answer starts `<task>.<n>` on the same thread, as the spec requires of an interrupt; the native `crewmate_task` stays one task. | R9, R10 |
 
+## Network and containers
+
+Design: [crew-network-and-containers.md](crew-network-and-containers.md) (#968, #969).
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q50 | Which container runtime for an isolated crewmate: rootless Docker or rootless Podman? | Rootless Docker, opt-in and started on demand: it ran a compose file with `healthcheck` + `service_healthy` unchanged; Podman's compose path hung on it in the same setup (cause unproven). Podman is cheaper idle (~50 MB while serving vs ~160 MB PSS). | #969 |
+| Q51 | May the spawn helper and the provisioning service gain `CAP_SYS_ADMIN` (to create and `setns` into a network namespace per crewmate)? | Yes: used in one `pre_exec` step before `setuid`; both are already root-equivalent for files. The alternative is the shared-loopback port range, which does not fix hardcoded ports or docker. | #968 |
+| Q52 | Which address range for the crewmates' veths? | `198.18.0.0/15` (RFC 2544), a `/30` each, `--net-prefix` to move it. | #968 |
+| Q53 | Are containers on for every crewmate or opt-in per crewmate/group? | Opt-in (`containers: true`), lazy start, stop after 10 idle minutes, at most 2 daemons at once. | #969 |
+| Q54 | Do IPv6-only crew servers get the namespace mode? | No: the install self-test keeps them on the current mode (a v6 namespace with ULA + NAT66 is a later change). | #968 |
 ## Hook task binding (#951)
 
 | # | Question | Recommendation if undecided | Waits |

@@ -115,6 +115,9 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // `group_update` setting them, `crewmate_limits_set`, `limits` on a listed crewmate, `memory_budget` in
         // `crew_settings_get`, `waiting_for: "group busy"`.
         v.push("crew_limits");
+        // `containers` on `crewmate_limits_set` and in `limits` of a listed crewmate, `containers_*` in the audit, the
+        // `containers_needed` event: a crewmate's own rootless Docker (#969).
+        v.push("crew_containers");
         // `group_instructions*`, `group_secret*`, `group_defaults_set`, `group` on `crewmate_create` (#805).
         v.push("group_config");
         // Teams, a crewmate's team, `reports_to` and charter, a group's `mission` (#698): `team_*`, `crewmate_org_set`,
@@ -827,6 +830,10 @@ pub enum HostCmd {
         /// takes it off (back to 20).
         #[serde(default)]
         max_queued: Option<usize>,
+        /// Whether this crewmate has containers: its own rootless Docker inside its own network namespace, started when a
+        /// task needs it and stopped when it has been idle (cap `crew_containers`). `false` stops the daemon.
+        #[serde(default)]
+        containers: Option<bool>,
     },
     /// Put a crewmate in `group`, or back in the default group when `group` is absent or `null`. Replies with the
     /// crewmate as `crewmate_list` shows it.

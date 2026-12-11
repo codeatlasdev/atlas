@@ -81,6 +81,8 @@ pub enum CrewCommands {
     Login(LoginArgs),
     /// Pair a phone with a crew server: prints a QR code and a code; the phone then reaches the server directly
     Pair(pair::PairArgs),
+    /// Give a crewmate its own containers (rootless Docker in its own network), or take them away
+    Containers(ContainersArgs),
     /// Install or check the browsers behind the crewmates' `capture` tool (Playwright chromium + webkit)
     Browsers(browsers::BrowsersArgs),
     /// Install or check dictation's speech engine (pinned whisper.cpp built on the server, and its model)
@@ -149,6 +151,7 @@ impl AtlasCommand for CrewArgs {
             CrewCommands::Value(a) => a.run().await,
             CrewCommands::Login(a) => a.run().await,
             CrewCommands::Pair(a) => a.run().await,
+            CrewCommands::Containers(a) => a.run().await,
             CrewCommands::Browsers(a) => a.run().await,
             CrewCommands::Voice(a) => a.run().await,
             CrewCommands::Audit(a) => a.run().await,
@@ -690,6 +693,78 @@ impl AtlasCommand for LogsArgs {
         if code != 0 {
             std::process::exit(code);
         }
+        Ok(())
+    }
+}
+
+// ── containers ────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Args)]
+pub struct ContainersArgs {
+    /// SSH target for the crew server (e.g. user@hostname or hostname)
+    pub ssh_target: String,
+    #[command(flatten)]
+    pub ssh: SshPort,
+    /// The crewmate, by id or name
+    pub crewmate: String,
+    /// `on` gives it containers (its own rootless Docker, started when a task needs it and stopped when idle); `off` takes them away
+    #[arg(value_parser = ["on", "off"])]
+    pub state: String,
+    /// Print the result as one JSON object (what Atlas Desktop reads) instead of a sentence
+    #[arg(long)]
+    pub json: bool,
+}
+
+impl AtlasCommand for ContainersArgs {
+    async fn run(self) -> Result<()> {
+        let on = self.state == "on";
+        let script = layout::containers_script(&self.crewmate, on)
+            .with_context(|| t!("cmd_crew_containers_bad_name"))?;
+        let o = self.ssh.remote(&self.ssh_target).exec(&script).await?;
+        if o.code != 0 {
+            let why = if o.stderr.trim().is_empty() {
+                o.stdout.trim()
+            } else {
+                o.stderr.trim()
+            };
+            bail!(
+                "{}",
+                t!(
+                    "cmd_crew_containers_failed",
+                    target = self.ssh_target.as_str(),
+                    reason = why
+                )
+            );
+        }
+        let line = o
+            .stdout
+            .lines()
+            .rev()
+            .find(|l| l.trim_start().starts_with('{'));
+        if self.json {
+            println!("{}", line.unwrap_or("{}"));
+            return Ok(());
+        }
+        let name = line
+            .and_then(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .and_then(|v| v["name"].as_str().map(str::to_string))
+            .unwrap_or_else(|| self.crewmate.clone());
+        println!(
+            "\x1b[32m✓\x1b[0m {}",
+            if on {
+                t!(
+                    "cmd_crew_containers_on",
+                    crewmate = name.as_str(),
+                    target = self.ssh_target.as_str()
+                )
+            } else {
+                t!(
+                    "cmd_crew_containers_off",
+                    crewmate = name.as_str(),
+                    target = self.ssh_target.as_str()
+                )
+            }
+        );
         Ok(())
     }
 }

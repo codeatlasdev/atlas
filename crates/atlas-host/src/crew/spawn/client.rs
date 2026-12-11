@@ -312,6 +312,32 @@ impl Client {
         }
     }
 
+    /// Start `user`'s container daemon (see [`Request::ContainersUp`]); returns when its socket is there.
+    pub fn containers_up(&self, user: &str) -> io::Result<()> {
+        match self
+            .call(&Request::ContainersUp {
+                user: user.to_string(),
+            })?
+            .0
+        {
+            Response::Done => Ok(()),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// End `user`'s container daemon and its containers.
+    pub fn containers_down(&self, user: &str) -> io::Result<()> {
+        match self
+            .call(&Request::ContainersDown {
+                user: user.to_string(),
+            })?
+            .0
+        {
+            Response::Done => Ok(()),
+            other => Err(unexpected(other)),
+        }
+    }
+
     /// End every process of a crewmate's user.
     pub fn reap(&self, user: &str) -> io::Result<()> {
         match self

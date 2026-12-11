@@ -181,6 +181,23 @@ pub fn value_script(since: &str, until: Option<u64>, scope: &str, no_lookup: boo
     )
 }
 
+/// Shell that turns a crewmate's containers on or off: the hostd client runs as the crew user and sends `crewmate_limits_set`
+/// (the same request the desktop and the phone send), printing one JSON line. `crewmate` is an id or a name: letters, digits,
+/// space, `.`, `_` and `-` only, so it is one quoted word to the shell; `None` for anything else.
+pub fn containers_script(crewmate: &str, on: bool) -> Option<String> {
+    let ok = !crewmate.is_empty()
+        && crewmate.len() <= 64
+        && crewmate
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'));
+    ok.then(|| {
+        format!(
+            "u=$({WHICH_USER}); sudo -u \"$u\" {INSTALL_DIR}/atlas hostd --crew-containers '{crewmate}' {} --dir \"/var/lib/$u/.atlas\"",
+            if on { "on" } else { "off" }
+        )
+    })
+}
+
 /// Shell that signs `agent` in as crewmate `id`: the hostd client runs as the crew user and asks hostd for the
 /// engine's login terminal (`crew_engine_login`, the request the phone sends), which the spawn helper starts as the
 /// crewmate under the same confinement as its agents. Never the engine as the crewmate over `sudo`: that runs

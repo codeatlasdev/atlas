@@ -96,10 +96,14 @@ fn run_inner(cfg: &Config, req: &GitReq) -> io::Result<(Response, OwnedFd)> {
     let procs = leaf.as_ref().map(|l| l.procs_fd());
     #[cfg(not(target_os = "linux"))]
     let procs = None;
+    // `git` runs the hooks of the crewmate's own config: in its namespace too, behind its chain.
+    let ns = (cfg.netns)(&req.user)?;
+    let ns_fd = ns.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
     let mut child = spawn_becoming(
         &mut cmd,
         Becoming {
             identity,
+            netns: ns_fd,
             leaf: procs,
             tty: false,
             cwd: &req.cwd,
@@ -429,6 +433,7 @@ mod tests {
             resolve: super::super::exec::lookup,
             memory: std::sync::Arc::new(super::super::server::Memory::Off("test".into())),
             egress: || Ok(()),
+            netns: |_| Ok(None),
             sessions_file: None,
         };
         let (resp, fd) = run(

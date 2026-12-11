@@ -144,6 +144,9 @@ async fn run_kind_edited(
         model: None,
     };
     let crewmate_dir = tmp.path().join("crewmate");
+    if matches!(at, Where::Helper) && kind == "codex" {
+        provisioned_runtime(&crewmate_dir);
+    }
     let out = run_turn(TurnCtx {
         engine: &engine,
         session: CrewmateSession::default(),
@@ -153,6 +156,7 @@ async fn run_kind_edited(
         hook_port: HOOK_PORT,
         hook_token: HOOK_TOKEN,
         pane_key: PANE_KEY,
+        gate_nonce: "",
         extra_env: &extra_env,
         work_dir: work.to_str().unwrap(),
         tools: None,
@@ -457,6 +461,7 @@ async fn try_start_hanging_isolated_turn(timeout: Option<std::time::Duration>) -
                 hook_port: HOOK_PORT,
                 hook_token: HOOK_TOKEN,
                 pane_key: PANE_KEY,
+                gate_nonce: "",
                 extra_env: &env,
                 work_dir: &work,
                 tools: None,
@@ -575,6 +580,7 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
     );
     let exec = Exec::isolated(rig.client.clone(), crate::crew::spawn::testing::USER.into());
     let runtime = tmp.path().join("crew-runtime");
+    provisioned_runtime(&runtime);
     let work = rig.work();
     let engine = EngineConfig {
         kind: "codex".into(),
@@ -592,6 +598,7 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
         hook_port: HOOK_PORT,
         hook_token: HOOK_TOKEN,
         pane_key: PANE_KEY,
+        gate_nonce: "",
         extra_env: &env,
         work_dir: &work.to_string_lossy(),
         tools: None,
@@ -607,6 +614,70 @@ async fn an_isolated_codex_turn_writes_its_reply_file_where_the_crewmate_can_and
         "the reply file is {path:?}, not directly in the crewmate's work tree {work:?}"
     );
     assert!(!path.exists(), "the reply file is left behind");
+}
+
+/// `crew-runtime/` with the `codex-home` provisioning makes in it (`crew:crewmate 0750` and `1770`): what an isolated codex turn
+/// renders hostd's files into.
+fn provisioned_runtime(runtime: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let home = runtime.join("codex-home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::set_permissions(runtime, std::fs::Permissions::from_mode(0o750)).unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o1770)).unwrap();
+}
+
+// M2 of the security review of #962: when hostd cannot make the sealed codex home (the root helper is older than the directory,
+// or the crewmate filled the disk), the turn does not run in the crewmate's own `~/.codex`: it fails and says why, and the
+// engine never starts.
+#[tokio::test]
+async fn an_isolated_codex_turn_does_not_fall_back_to_the_crewmates_own_home() {
+    let _lock = crate::crew::runner::TEST_BIN_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+    let rig = crate::crew::spawn::testing::rig();
+    let tmp = tempfile::tempdir().unwrap();
+    let started = tmp.path().join("started");
+    rig.engine(
+        "codex",
+        &format!("echo started > \"{}\"", started.display()),
+    );
+    let exec = Exec::isolated(rig.client.clone(), crate::crew::spawn::testing::USER.into());
+    // No codex-home in it: nothing for hostd to render into.
+    let runtime = tmp.path().join("crew-runtime");
+    std::fs::create_dir_all(&runtime).unwrap();
+    let engine = EngineConfig {
+        kind: "codex".into(),
+        provider: None,
+        base_url: None,
+        model: None,
+    };
+    let env = BTreeMap::new();
+    let work = rig.work();
+    let err = run_turn(TurnCtx {
+        engine: &engine,
+        session: CrewmateSession::default(),
+        prompt: "go",
+        crewmate_dir: &runtime,
+        crewmate_id: "c1",
+        hook_port: HOOK_PORT,
+        hook_token: HOOK_TOKEN,
+        pane_key: PANE_KEY,
+        gate_nonce: "",
+        extra_env: &env,
+        work_dir: &work.to_string_lossy(),
+        tools: None,
+        cancel: &TurnCancel::new(),
+        exec: &exec,
+    })
+    .await
+    .err()
+    .expect("the turn must fail");
+    assert!(err.contains("sealed codex home"), "{err}");
+    assert!(
+        !started.exists(),
+        "codex started in the crewmate's own home"
+    );
 }
 
 // ─── Tool calls from each engine's own output ────────────────────────────────────────────────────────────
@@ -692,6 +763,7 @@ async fn replay(kind: &str, stream: &str) -> (super::TurnResult, Vec<Call>) {
         hook_port: HOOK_PORT,
         hook_token: HOOK_TOKEN,
         pane_key: PANE_KEY,
+        gate_nonce: "",
         extra_env: &BTreeMap::new(),
         work_dir: work.to_str().unwrap(),
         tools: Some(&sink),
@@ -920,4 +992,103 @@ async fn codex_records_the_tokens_of_the_vendors_published_sample() {
         out.session.session_id.as_deref(),
         Some("0199a213-81c0-7800-8aa1-bbab2a035a53")
     );
+}
+
+// An engine that reads its stdin to the end before it starts (`opencode run` does, when stdin is not a terminal) must not wait
+// for ever through the helper: the child's stdin is a socket, and hostd closes its end of it.
+#[tokio::test]
+async fn an_isolated_engine_that_reads_its_stdin_to_the_end_gets_the_end() {
+    let rig = crate::crew::spawn::testing::rig();
+    rig.engine("codex", "cat > /dev/null\necho got-eof");
+    let exec = Exec::isolated(rig.client.clone(), crate::crew::spawn::testing::USER.into());
+    let cmd = super::launch::Cmd::new("codex", rig.work().to_str().unwrap());
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        super::launch::output(&exec, cmd, &TurnCancel::new(), "codex"),
+    )
+    .await
+    .expect("the engine waited for an EOF that never came")
+    .unwrap();
+    assert!(out.stdout.contains("got-eof"), "{}", out.stdout);
+}
+
+// An isolated opencode crewmate whose owner named an `OPENCODE_CONFIG` file needs the root helper to read it as the crewmate
+// (`Request::ReadFile`). A helper that predates the request either closes the connection (a frame it cannot decode) or answers with
+// an error; both fail the turn with the fix named, and nothing is started: running without the owner's provider would send the
+// task to a model the owner never chose.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_owner_config_a_root_helper_cannot_read_fails_the_turn_and_names_the_fix() {
+    use crate::crew::spawn::protocol::Response;
+    use crate::crew::spawn::wire;
+    use std::os::unix::net::UnixListener;
+
+    for answers in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let sock = tmp.path().join("old-helper.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = seen.clone();
+        std::thread::spawn(move || {
+            while let Ok((conn, _)) = listener.accept() {
+                if let Ok(Some(_)) = wire::recv::<serde_json::Value>(&conn) {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if answers {
+                        let reason = "unknown variant `ReadFile`".to_string();
+                        let _ = wire::send(&conn, &Response::Error { reason }, &[]);
+                    }
+                }
+                // Not answering: the connection closes, as it does for a request an older helper cannot decode.
+            }
+        });
+        let exec = Exec::isolated(
+            crate::crew::spawn::client::Client::at(&sock),
+            crate::crew::spawn::testing::USER.into(),
+        );
+        let engine = EngineConfig {
+            kind: "opencode".into(),
+            provider: None,
+            base_url: None,
+            model: None,
+        };
+        let env = BTreeMap::from([(
+            "OPENCODE_CONFIG".to_string(),
+            "/home/cm/oc.json".to_string(),
+        )]);
+        let dir = tmp.path().join("crewmate");
+        std::fs::create_dir_all(&dir).unwrap();
+        let cancel = TurnCancel::new();
+        let out = run_turn(TurnCtx {
+            engine: &engine,
+            session: CrewmateSession::default(),
+            prompt: "go",
+            crewmate_dir: &dir,
+            crewmate_id: "c1",
+            hook_port: HOOK_PORT,
+            hook_token: HOOK_TOKEN,
+            pane_key: PANE_KEY,
+            gate_nonce: "",
+            extra_env: &env,
+            work_dir: "/work",
+            tools: None,
+            cancel: &cancel,
+            exec: &exec,
+        })
+        .await;
+        let Err(e) = out else {
+            panic!("a turn that could not read the owner's provider must not run");
+        };
+        assert!(
+            e.contains("OPENCODE_CONFIG")
+                && e.contains("atlas crew update")
+                && e.contains("did not start"),
+            "answers={answers}: {e}"
+        );
+        // The only thing the helper was ever asked is the read: no process was spawned.
+        assert_eq!(
+            seen.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "answers={answers}"
+        );
+    }
 }

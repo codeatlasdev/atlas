@@ -1,0 +1,82 @@
+name: Engines real
+
+# crates/atlas-host/src/crew/tests/engine_gate_real.rs runs the REAL `codex` and `opencode` binaries against hostd's gate
+# (R16, #713) with a scripted fake model: a hook or plugin interface that moves between engine releases fails there
+# before it fails in a crewmate's task. The tests skip when a binary is absent, so the gate (`CI`) does not run them; they
+# run here instead: weekly, by hand, and on pull requests that touch the gate, its tests or this file. Not part of the
+# required `CI` check: an engine release or a download outage must not block a merge. The versions are the ones the design
+# note measured (docs/architecture/crew-autonomous-organizations/engine-wrapper.md); moving them is a deliberate change.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+  pull_request:
+    paths:
+      - "crates/atlas-host/src/crew/engine/**"
+      - "crates/atlas-host/src/crew/approval.rs"
+      - "crates/atlas-host/src/crew/policy/**"
+      - "crates/atlas-host/src/crew/runner/conversation.rs"
+      - "crates/atlas-host/src/agents/hook_*.rs"
+      - "crates/atlas-host/src/crew/tests/engine_gate_real.rs"
+      - ".github/workflows/engines-real.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engines-real-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CODEX_VERSION: "0.172.0"
+  OPENCODE_VERSION: "2.0.16"
+
+jobs:
+  real:
+    name: codex and opencode against the gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # `@opencode/cli-linux-x64` is published by the same maintainer as `opencode-ai` (thdxr; repository github.com/anomalyco/opencode), checked
+      # on the registry. Both engines come from the pinned release artifacts of the vendors' own npm registry (the platform tarballs their installers
+      # fetch), checked against a sha256 written here: no package manager runs at job time, and moving a version means moving its sum.
+      - name: Install codex and opencode (pinned, hash-checked)
+        env:
+          CODEX_SHA256: 48a5ee5dba98c7745a48b8d72af84f91880fec5856269627328fd564f60d41a7
+          OPENCODE_SHA256: 08221eb6a781354e9be3b3918ab5b7d91aff2f20739e7e2e0af81bcdc0822c8a
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/codex.tgz "https://registry.npmjs.org/@openai/codex/-/codex-${CODEX_VERSION}-linux-x64.tgz"
+          echo "${CODEX_SHA256}  /tmp/codex.tgz" | sha256sum --check -
+          mkdir -p "$HOME/engines/codex"
+          tar -xzf /tmp/codex.tgz -C "$HOME/engines/codex" --strip-components=1
+          vendor="$HOME/engines/codex/vendor/x86_64-unknown-linux-musl"
+          echo "$vendor/bin" >> "$GITHUB_PATH"
+          echo "$vendor/codex-path" >> "$GITHUB_PATH"
+          curl -fsSL -o /tmp/opencode.tgz "https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-${OPENCODE_VERSION}.tgz"
+          echo "${OPENCODE_SHA256}  /tmp/opencode.tgz" | sha256sum --check -
+          mkdir -p "$HOME/.opencode/bin"
+          tar -xzf /tmp/opencode.tgz -C /tmp package/bin/opencode
+          install -m 0755 /tmp/package/bin/opencode "$HOME/.opencode/bin/opencode"
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
+      # The tests skip a missing binary with a message; here a missing binary is a failure.
+      - name: The engines are there
+        run: |
+          codex --version
+          opencode --version
+          node --version
+
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # No cargo cache on purpose: the job runs third-party binaries, and a restored build directory is what zizmor's
+      # cache-poisoning audit warns about.
+      - name: Run the tests against the real engines
+        run: cargo test -p atlas-host --lib --locked crew::tests::engine_gate_real -- --nocapture

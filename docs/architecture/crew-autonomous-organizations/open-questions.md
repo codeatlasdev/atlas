@@ -57,6 +57,16 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q42 | GitHub App tokens: keep one shared token per repository (up to an hour) with audit and scrub added, or mint one per task and revoke it at the task's end (`DELETE /installation/token`)? | **Decided 2026-12-09 (#705).** Shared, as today, every helper request audited with the task. Per-task tokens cost a mint per task and a revoke that would break a concurrent task of the same repository; choose them only if a leaked token's hour matters more than that. | R8 |
 | Q43 | Storage at rest: a file at 0600 in a 0700 directory (as today), `systemd-creds` for a data key outside the crew home (systemd 250, optional), or an OS keychain? | **Decided 2026-12-09 (#705).** File at 0600 in v1. `systemd-creds` as a later option on servers that have it (it protects a disk image or a backup, not a running host). No keychain: crew servers are Linux and hostd is headless. | R8 |
 | Q44 | May an agent print a leased value (`atlas crew secret get`), or only hand it to a process (`exec`)? | **Decided 2026-12-09 (#705), changed from the first recommendation.** `exec` only by default: a printed value is in the agent's transcript and so in its model provider's logs. `get` is an owner opt-in per secret (`allow_print`), audited with `via: get`. | R8 |
+## Organization memory (R3)
+
+Decided in [organization-memory.md](organization-memory.md) (2026-12-09); listed so a maintainer can overturn them.
+
+| # | Question | Decision | Waits |
+|---|---|---|---|
+| Q22 | May a crewmate write to a scope shared with others (`crew`, `team`, `project`) without the owner approving each record? | **Decided.** The default is `review` for every shared scope (the record is `pending`, never injected), `allow` only for the crewmate's own scope. The owner loosens per scope in `knowledge/policy.json`. | R3 |
+| Q23 | What may a task that descends from a stranger's text (taint) write and read in organization memory? | **Decided.** It may write to its scopes, but the record is always `pending`, carries the taint and, once approved, reaches a prompt only inside the `UNTRUSTED CONTENT` quote. It reads its own crewmate scope only. | R3 |
+| Q24 | Does a crewmate's knowledge move with it when it is exported to another server? | **Decided.** No. Records belong to the organization (the server), not to the crewmate; `store::archive` exports memory only. | R3 |
+| Q25 | Is the `team` scope a group or R1's team? | **Decided.** A group until R1 lands (G1, [crew-groups.md](crew-groups.md)); one function resolves it, so R1 changes one place and no stored record. | R1 |
 ## Organization
 
 | # | Question | Recommendation if undecided | Waits |

@@ -105,6 +105,8 @@ pub(crate) struct CrewHub {
     pub(crate) delegations: super::delegation::Wakes,
     /// Who delegated what, and the lock that makes one delegator's calls take turns.
     pub(crate) delegation_book: super::delegation::Book,
+    /// Organization memory: the records of every scope and their write policy (`knowledge`).
+    pub(crate) knowledge: super::knowledge::Knowledge,
 }
 
 impl CrewHub {
@@ -156,6 +158,7 @@ impl CrewHub {
             secrets: Default::default(),
             delegations: Default::default(),
             delegation_book: Default::default(),
+            knowledge: super::knowledge::Knowledge::new(dir),
         })
     }
 

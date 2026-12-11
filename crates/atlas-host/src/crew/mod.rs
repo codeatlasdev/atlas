@@ -14,6 +14,7 @@
 //! | `triggers`  | webhook, GitHub, file, service, crewmate-chain and schedule triggers        |
 //! | `capture`   | the `capture` tool: Playwright screenshots of a URL, widths x themes x engines |
 //! | `delegation`| delegation through hostd: `delegate`, `task_status`, `my_tasks`, the carve, the stricter policy (W2) |
+//! | `knowledge` | organization memory: scoped records with provenance, the write policy, the prompt block, the owner's review (R3) |
 //! | `locate`    | the `locate` tool: which route, component and selector draw a region of a screenshot |
 //! | `uigate`    | the `ui_gate` tool: plan per change, rerun only failures, regression replay |
 //! | `schedule`  | cron parsing and time zones: the one reading of a schedule                  |
@@ -51,6 +52,7 @@ pub(crate) mod github;
 pub(crate) mod gitrun;
 pub(crate) mod handlers;
 pub(crate) mod journal;
+pub(crate) mod knowledge;
 pub(crate) mod leftovers;
 pub(crate) use handlers::groups;
 pub(crate) use handlers::org;

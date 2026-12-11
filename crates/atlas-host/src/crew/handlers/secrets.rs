@@ -59,6 +59,14 @@ fn delivery(mode: Option<&str>) -> Result<Option<Delivery>, Failure> {
     .transpose()
 }
 
+/// What the owner's secrets are about to be (or just were) changed to: the stored text of what its crewmates wrote.
+fn knowledge_scrub(hub: &Hub, owner: &Owner) {
+    match owner {
+        Owner::Crewmate(id) => super::super::knowledge::secrets_changing(hub, id),
+        Owner::Group(id) => super::super::knowledge::group_secrets_changing(hub, id),
+    }
+}
+
 /// Store one secret of `owner` and say so in the audit (the name and the mode, never the value).
 pub(crate) fn put(
     hub: &Hub,
@@ -68,6 +76,9 @@ pub(crate) fn put(
     (mode, description, allow_print): (Option<&str>, Option<&str>, Option<bool>),
 ) -> Result<(), Failure> {
     let delivery = delivery(mode)?;
+    // The records of the crewmate (or of a group's members) are scrubbed with the value that is about to change, and
+    // with the new one after (`crew::knowledge`).
+    knowledge_scrub(hub, owner);
     hub.crew
         .store
         .put_secret(
@@ -81,6 +92,7 @@ pub(crate) fn put(
             },
         )
         .map_err(failure)?;
+    knowledge_scrub(hub, owner);
     let mode = hub
         .crew
         .store

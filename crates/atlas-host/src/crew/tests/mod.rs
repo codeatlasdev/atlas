@@ -71,6 +71,7 @@
 //! | `start_gate`  | the one gate in front of every automatic start (#690): cooldown, hourly cap, a key claimed once per trigger, missed runs, the queue cap, quiet ends, routines migrated |
 //! | `notify`      | one notification path with a policy per category (#691): parked cards and failures reach a person, quiet runs nobody, bursts become a count, quiet hours, the push privacy |
 //! | `run_events`  | typed run events, `crew_run_since` and the attention list (N2, #696): tool rows for a headless and a terminal task, the cap, the phone's scopes, oldest first until answered |
+//! | `knowledge`   | organization memory (R3, #699): scoped records with provenance, taint pending and quoted as untrusted, the write policy, the prompt block and its caps, owner review, secrets, bounds, the audit, the fixtures |
 //! | `devenv`      | a crewmate's own dev environment and the review of its task (#695): the profile decides what the agent starts, ports of its own, services stopped at every end, the gate through the heavy queue, the `review` object |
 //! | `budget`      | budgets that stop work (#692): tasks per day parks a task on a card, raise and stop, skipped automatic starts, the day's time zone, tokens and cost from recorded engine output, wall time kills the process tree, rebuilt from the files |
 //! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
@@ -157,6 +158,8 @@ mod guards;
 mod hygiene;
 #[cfg(unix)]
 mod isolation;
+#[cfg(unix)]
+mod knowledge;
 #[cfg(unix)]
 mod limits;
 #[cfg(unix)]

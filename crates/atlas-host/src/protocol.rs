@@ -159,6 +159,10 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         // for them with `push_wants {caps: ["crew_run_events"]}`, and the `crew_run_since` and `crew_attention`
         // commands (#696). A client that never says `push_wants` is pushed exactly what it always was.
         v.push(PUSH_RUN_EVENTS);
+        // Organization memory (#699): `knowledge_*` commands, the `knowledge_changed` push, `knowledge_injected`,
+        // `knowledge_added`, `knowledge_changed`, `knowledge_refused` and `knowledge_policy_changed` in the audit, and the
+        // agent tools `knowledge_add`, `knowledge_search`, `knowledge_retract`.
+        v.push("crew_knowledge");
     }
     v
 }
@@ -913,6 +917,56 @@ pub enum HostCmd {
         id: String,
         defaults: crate::crew::store::group_config::GroupDefaults,
     },
+    /// The organization-memory records (cap `crew_knowledge`, #699): `{records, counts: {pending, active, retracted},
+    /// policy, scopes}`. Records of every scope, or of `scope` only (`crew`, `team:<id>`, `project:<url>`,
+    /// `crewmate:<id>`), only those in `status` (`active`, `pending`, `retracted`) when given; what needs a decision
+    /// first, then the newest. At most `limit` (default 100, 500). `scopes` lists every scope the owner can write to,
+    /// with a label. A connection of a crewmate's own is refused (`crew.knowledge.forbidden`).
+    KnowledgeList {
+        #[serde(default)]
+        scope: Option<String>,
+        #[serde(default)]
+        status: Option<String>,
+        #[serde(default)]
+        limit: Option<usize>,
+    },
+    /// The owner writes a record, active at once, with no author but the owner (at most 1500 bytes of text, 200 live records
+    /// in a scope: `crew.knowledge.full`). `expires`: unix seconds in the future. Replies with the record.
+    KnowledgeAdd {
+        scope: String,
+        text: String,
+        #[serde(default)]
+        confidence: Option<String>,
+        #[serde(default)]
+        expires: Option<u64>,
+    },
+    /// Rewrite a record: a new `text` makes the owner its author and clears its taint; `confidence`; `expires` (`0`
+    /// clears it). Replies with the record at its new `rev`.
+    KnowledgeUpdate {
+        id: String,
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        confidence: Option<String>,
+        #[serde(default)]
+        expires: Option<u64>,
+    },
+    /// Decide a record: `approve` (a pending one becomes active; its taint stays), `retract` (hidden from every agent at
+    /// once), `restore` (back to what it was before), `delete` (gone, text included). Replies with the record, `{}` for
+    /// `delete`; `crew.knowledge.not_found` for an unknown id.
+    KnowledgeDecide {
+        id: String,
+        action: String,
+    },
+    /// What an agent's record becomes per scope kind: `write` is `{crew?, team?, project?, crewmate?}` each `allow`,
+    /// `review` or `deny`; `ttl_days` (1 to 365) is how long an agent's record lives. What is absent stays. Replies with
+    /// the policy as `knowledge_list` shows it.
+    KnowledgePolicySet {
+        #[serde(default)]
+        write: Option<Value>,
+        #[serde(default)]
+        ttl_days: Option<u64>,
+    },
     CrewmateTask {
         id: String,
         prompt: String,
@@ -1471,6 +1525,9 @@ impl From<Failure> for String {
 /// | `crew.group.forbidden` | none | a crewmate's own connection used a group command (to read or to change) |
 /// | `crew.secret.forbidden` | none | a crewmate's own connection set, listed, revoked, restored or moved a secret |
 /// | `crew.secret.unknown` | `name` | `crew_secret_revoke`, `crew_secret_restore` or `crew_secret_mode_set` named a secret the owner does not hold |
+/// | `crew.knowledge.not_found` | `id` | no knowledge record with this id |
+/// | `crew.knowledge.full` | `scope` | the scope holds 200 live records: retract or delete some first |
+/// | `crew.knowledge.forbidden` | none | a crewmate's own connection used a knowledge command |
 /// | `crew.team.not_found` | `id` | no team with this id on this server |
 /// | `crew.team.name_taken` | `name` | another team of the group has this name (compared without case) |
 /// | `crew.team.not_empty` | `id`, `members` (how many) | a team with members is not deleted: move them out first |
@@ -1514,6 +1571,9 @@ pub const REPLY_CODES: &[&str] = &[
     crate::crew::groups::PROJECT_OUTSIDE,
     crate::crew::secrets::FORBIDDEN,
     crate::crew::secrets::UNKNOWN,
+    crate::crew::knowledge::NOT_FOUND,
+    crate::crew::knowledge::FULL,
+    crate::crew::knowledge::FORBIDDEN,
     crate::crew::org::TEAM_NOT_FOUND,
     crate::crew::org::TEAM_NAME_TAKEN,
     crate::crew::org::TEAM_NOT_EMPTY,
@@ -1795,6 +1855,9 @@ mod tests {
             crate::crew::groups::outside("g-1a2b", "Alpha", "https://github.com/acme/beta"),
             crate::crew::secrets::forbidden(),
             crate::crew::secrets::unknown("NPM_TOKEN"),
+            crate::crew::knowledge::not_found("k-1a2b"),
+            crate::crew::knowledge::full("team:g-1a2b"),
+            crate::crew::knowledge::forbidden(),
             crate::crew::org::team_not_found("t-9f"),
             crate::crew::org::team_name_taken("Builders"),
             crate::crew::org::team_not_empty("t-9f", 2),

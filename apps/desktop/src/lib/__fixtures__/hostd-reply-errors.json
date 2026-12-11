@@ -28,6 +28,9 @@
 		"crew.group.project_outside",
 		"crew.secret.forbidden",
 		"crew.secret.unknown",
+		"crew.knowledge.not_found",
+		"crew.knowledge.full",
+		"crew.knowledge.forbidden",
 		"crew.team.not_found",
 		"crew.team.name_taken",
 		"crew.team.not_empty",
@@ -298,6 +301,25 @@
 			},
 			"code": "crew.secret.unknown",
 			"message": "no secret named NPM_TOKEN for this crewmate"
+		},
+		{
+			"args": {
+				"id": "k-1a2b"
+			},
+			"code": "crew.knowledge.not_found",
+			"message": "knowledge record k-1a2b not found"
+		},
+		{
+			"args": {
+				"scope": "team:g-1a2b"
+			},
+			"code": "crew.knowledge.full",
+			"message": "the scope team:g-1a2b already holds 200 records; retract or delete some first"
+		},
+		{
+			"args": {},
+			"code": "crew.knowledge.forbidden",
+			"message": "only the owner can use organization memory"
 		},
 		{
 			"args": {

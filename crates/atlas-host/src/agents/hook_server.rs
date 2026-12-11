@@ -348,6 +348,7 @@ async fn route(hub: &AgentHub, can_approve: bool, path: &str, v: &Value) -> (&'s
 /// - `POST /crew/<id>/delegate`      — the delegate tool: hand work to another crewmate (`crew::delegation`)
 /// - `POST /crew/<id>/task_status`   — the task_status tool: how a task the crewmate delegated (or its own) stands
 /// - `POST /crew/<id>/my_tasks`      — the my_tasks tool: what the crewmate delegated
+/// - `POST /crew/<id>/knowledge_add|knowledge_search|knowledge_retract` — the organization-memory tools (`crew::knowledge`)
 /// - `POST /crew/<id>/dev`           — may the task's agent call a project tool (`atlas_start_service`...)? Answers with the
 ///   work tree to run it in (`crew::devenv`), or the reason it may not
 /// - `POST /crew/<id>/gate`          — the gate tool: the profile's gate, run through the heavy queue (`crew::devenv::gate`)
@@ -387,6 +388,17 @@ async fn route_crew(
         "delegate" => tool_reply(crate::crew::delegation::delegate(hub, crewmate_id, &v())),
         "task_status" => tool_reply(crate::crew::delegation::task_status(hub, crewmate_id, &v())),
         "my_tasks" => tool_reply(crate::crew::delegation::my_tasks(hub, crewmate_id, &v())),
+        "knowledge_add" => tool_reply(crate::crew::knowledge::agent::add(hub, crewmate_id, &v())),
+        "knowledge_search" => tool_reply(crate::crew::knowledge::agent::search(
+            hub,
+            crewmate_id,
+            &v(),
+        )),
+        "knowledge_retract" => tool_reply(crate::crew::knowledge::agent::retract(
+            hub,
+            crewmate_id,
+            &v(),
+        )),
         "dev" => handle_dev(hub, crewmate_id, &v()),
         "gate" => handle_gate(hub, crewmate_id, &v()).await,
         "git_credential" => {

@@ -92,6 +92,8 @@ pub(crate) fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, Failure> {
         }
         HostCmd::GroupSecretDelete { id, key } => {
             let owner = Owner::Group(id.clone());
+            // The records of its members are scrubbed with the value that is about to go (`crew::knowledge`).
+            super::super::knowledge::group_secrets_changing(hub, &id);
             if store.delete_secret(&owner, &key).map_err(failure)? {
                 hub.crew.secrets.end_secret("group", &id, &key);
                 hub.crew

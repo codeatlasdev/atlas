@@ -550,6 +550,8 @@ pub fn required_scope(cmd: &HostCmd) -> Result<Scope, &'static str> {
         // are what `crewmate_task` carries, and `push_wants` only chooses which pushes this connection gets (#696).
         | C::CrewAttention {}
         | C::CrewRunSince { .. }
+        | C::CrewTextSince { .. }
+        | C::CrewSync { .. }
         // Where a crewmate's AG-UI agent is, and how its last run went; never the credential.
         | C::CrewAguiEngineGet { .. }
         // The endpoint's address and its tokens by name and prefix: never a secret or a hash.

@@ -1,0 +1,40 @@
+[
+  {
+    "after_seq": 3,
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_text",
+    "message_id": "message-1",
+    "offset": 0,
+    "task_id": "task-1",
+    "text": "Looking at the"
+  },
+  {
+    "after_seq": 3,
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_text",
+    "message_id": "message-1",
+    "offset": 14,
+    "task_id": "task-1",
+    "text": " failing tests, "
+  },
+  {
+    "after_seq": 4,
+    "crewmate_id": "crewmate-1",
+    "ev": "crew_text",
+    "message_id": "message-1",
+    "offset": 30,
+    "task_id": "task-1",
+    "text": "olá ✓"
+  },
+  {
+    "after_seq": 4,
+    "crewmate_id": "crewmate-1",
+    "end": true,
+    "ev": "crew_text",
+    "message_id": "message-1",
+    "offset": 35,
+    "task_id": "task-1",
+    "text": "",
+    "truncated": true
+  }
+]

@@ -6,21 +6,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:atlas_mobile/core/protocol/crew_github.dart';
 
 void main() {
-  test('CrewGithubStatus parses crew_github_status fixture', () {
-    final json = jsonDecode(
-      File('test/fixtures/crew_github_status.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
-    final status = CrewGithubStatus.fromJson(json);
-    expect(status.installed, isTrue);
-    expect(status.login, equals('alice'));
+  // The three answers a real hostd wrote (Rust: the_github_status_over_the_wire_and_its_fixture).
+  final fixture = jsonDecode(
+    File('../../testdata/crew/crew_github_status.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  CrewGithubStatus status(String name) =>
+      CrewGithubStatus.fromJson(fixture[name] as Map<String, dynamic>);
+
+  test('CrewGithubStatus parses a logged in server', () {
+    expect(status('logged_in').installed, isTrue);
+    expect(status('logged_in').login, equals('alice'));
   });
 
-  test('CrewGithubStatus handles null login', () {
-    final status = CrewGithubStatus.fromJson({
-      'installed': true,
-      'login': null,
-    });
-    expect(status.login, isNull);
+  test('CrewGithubStatus handles a null login and a server without gh', () {
+    expect(status('logged_out').installed, isTrue);
+    expect(status('logged_out').login, isNull);
+    expect(status('not_installed').installed, isFalse);
+    expect(status('not_installed').login, isNull);
   });
 
   test('CrewGithubLogin parses crew_github_login_start response', () {

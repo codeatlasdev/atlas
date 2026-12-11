@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::attachments::{daemon_with_telegram, fake_telegram, wait_for};
 use super::fixture::{
-    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, use_agent_bin,
+    Hooks, create_crewmate, daemon, fake_agent, hub_of, lock_agent_bin, stop_daemon, use_agent_bin,
     wait_task_state,
 };
 use crate::HostClient;
@@ -55,9 +55,15 @@ struct Rig {
 }
 
 impl Rig {
-    /// A hostd with Telegram and `engine(tmp)` as its engine, at the real time of day (a fresh day for every test).
+    /// A hostd with Telegram and `engine(tmp)` as its engine, at noon UTC of today: a fresh day for every test, and
+    /// far enough from either midnight that a test moving the clock by hours stays inside it (a test that wants the
+    /// next day says so with [`Rig::at`] or [`Rig::advance`]).
     async fn new(engine: impl FnOnce(&Path) -> Engine) -> Self {
-        Self::at(crate::crew::now_s(), engine).await
+        Self::at(
+            Day::of(crate::crew::now_s(), None).start + 12 * 3600,
+            engine,
+        )
+        .await
     }
 
     async fn at(now: u64, engine: impl FnOnce(&Path) -> Engine) -> Self {
@@ -200,6 +206,24 @@ impl Rig {
                 Instant::now() < end,
                 "only {} of {n} tasks were made",
                 tasks.len()
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Wait until the crewmate's audit has an entry of `kind`; a start that was not skipped fails the test with this
+    /// message instead of waiting for the runner's timeout.
+    async fn wait_audit(&self, id: &str, kind: &str) -> Vec<Value> {
+        let end = Instant::now() + atlas_core::scaling::HANG;
+        loop {
+            let found = self.audit(id, kind).await;
+            if !found.is_empty() {
+                return found;
+            }
+            assert!(
+                Instant::now() < end,
+                "no `{kind}` audit line for {id} (the clock is at {}); did the start go through instead?",
+                self.clock.load(Ordering::SeqCst)
             );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -488,15 +512,10 @@ async fn an_automatic_start_over_budget_is_skipped_audited_and_the_raise_command
     let first = r.task(&id).await;
     r.done(&id, &first).await;
 
-    let t0 = crate::crew::now_s();
+    // Two hours on, still the same UTC day (the rig starts at noon).
+    let t0 = r.clock.load(Ordering::SeqCst);
     tick_schedule(&r.hub, t0 + 7200);
-    let skipped = loop {
-        let found = r.audit(&id, "trigger_skipped").await;
-        if !found.is_empty() {
-            break found;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
+    let skipped = r.wait_audit(&id, "trigger_skipped").await;
     assert_eq!(skipped.len(), 1, "{skipped:?}");
     assert_eq!(skipped[0]["reason"], "budget");
     assert_eq!(skipped[0]["trigger_id"], "nightly");
@@ -547,6 +566,46 @@ async fn an_automatic_start_over_budget_is_skipped_audited_and_the_raise_command
     let tasks = r.wait_tasks(&id, 2).await;
     r.done(&id, tasks[0]["id"].as_str().unwrap()).await;
     assert_eq!(tasks[0]["trigger_id"], "nightly");
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
+// Incident (#959): the test above ticked two hours past the real clock and, run late in the UTC day, that tick was
+// already tomorrow, where the count starts again and the start is rightly not skipped.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automatic_start_after_midnight_is_not_held_by_the_day_before() {
+    let day = Day::of(crate::crew::now_s(), None);
+    let r = Rig::at(day.end - 1800, ok_engine).await;
+    let id = r.engine_crewmate("claude").await;
+    r.limit(&id, json!({"tasks_per_day": 1})).await;
+    r.client
+        .call(
+            "crewmate_triggers_set",
+            json!({"id": id, "triggers": [
+                {"id": "nightly", "kind": {"type": "schedule", "cron": "* * * * *"},
+                 "enabled": true, "prompt": "nightly"}]}),
+        )
+        .await
+        .unwrap();
+    let first = r.task(&id).await;
+    r.done(&id, &first).await;
+
+    // Same day: the limit holds the start.
+    let t0 = r.clock.load(Ordering::SeqCst);
+    tick_schedule(&r.hub, t0 + 600);
+    r.wait_audit(&id, "trigger_skipped").await;
+    assert_eq!(r.tasks(&id).await.len(), 1);
+
+    // An hour on it is the next day: the count starts again and the same trigger starts a task.
+    r.advance(3600);
+    tick_schedule(&r.hub, t0 + 3600);
+    let tasks = r.wait_tasks(&id, 2).await;
+    assert_eq!(tasks[0]["trigger_id"], "nightly");
+    r.done(&id, tasks[0]["id"].as_str().unwrap()).await;
+    assert_eq!(
+        r.audit(&id, "trigger_skipped").await.len(),
+        1,
+        "only the start before midnight was skipped"
+    );
     r.client.call("shutdown", json!({})).await.ok();
 }
 
@@ -827,6 +886,29 @@ async fn a_terminal_task_over_its_wall_time_is_stopped_too() {
     r.client.call("shutdown", json!({})).await.ok();
 }
 
+// Incident (PR #981, Linux CI): the terminal agent's guard was created after the agent, so a clock that moved past the
+// limit between the spawn and the guard (a loaded runner; here a pause the runner takes after the spawn) was the
+// guard's own start: it never saw the limit pass, and the task ran on past it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_task_whose_limit_passes_while_its_agent_starts_is_still_stopped() {
+    let r = Rig::new(|tmp| Engine::Terminal(fake_agent(tmp, "claude", &hanging(tmp)))).await;
+    let id = create_crewmate(&r.client, "Ana").await;
+    r.limit(&id, json!({"wall_minutes_per_task": 1})).await;
+    *crate::crew::runner::TEST_PAUSE_AFTER_SPAWN.lock() = Some(Duration::from_secs(2));
+    let task = r.task(&id).await;
+    wait_task_state(&r.client, &id, &task, "running", atlas_core::scaling::HANG).await;
+    let child = recorded_pid(&r.tmp().join("child.pid")).await;
+    r.advance(61);
+    let failed = wait_task_state(&r.client, &id, &task, "failed", atlas_core::scaling::HANG).await;
+    *crate::crew::runner::TEST_PAUSE_AFTER_SPAWN.lock() = None;
+    assert_eq!(failed["error_code"], "crew.budget.wall_time", "{failed}");
+    assert!(
+        wait_gone(child).await,
+        "the stop left the agent's child {child} running"
+    );
+    r.client.call("shutdown", json!({})).await.ok();
+}
+
 // Time a task spends parked on a card for a person is not run time: a task that waited ten minutes for an answer is
 // stopped one minute after it runs again, not at once.
 #[tokio::test(flavor = "multi_thread")]
@@ -984,13 +1066,6 @@ async fn the_budget_section_is_checked_scoped_kept_with_the_rules_and_audited() 
 
 // ── rebuilt from the files ───────────────────────────────────────────────────────────────────────────────────
 
-/// Stop `client`'s daemon and wait until its socket is gone, so the next `daemon` binds a new one.
-async fn stop(client: HostClient) {
-    client.call("shutdown", json!({})).await.ok();
-    drop(client);
-    tokio::time::sleep(Duration::from_millis(600)).await;
-}
-
 // The counters are not kept in memory only: a restarted hostd finds today's tokens in `usage.jsonl` and today's tasks
 // in the task log, and a raise (a file of its own) is still there.
 #[tokio::test(flavor = "multi_thread")]
@@ -1019,7 +1094,7 @@ async fn a_restart_rebuilds_the_days_counters_from_the_usage_and_task_files() {
         )
         .await
         .unwrap();
-    stop(client).await;
+    stop_daemon(client, &dir).await;
 
     // What the dead daemon left: 110 tokens of today, and two tasks that started today.
     let store = CrewStore::new(&dir);

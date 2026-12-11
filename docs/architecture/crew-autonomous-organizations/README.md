@@ -18,6 +18,8 @@ Verified architecture baseline for the RFC [Atlas Crew: Autonomous Organizations
 | [architecture-gap-analysis.md](architecture-gap-analysis.md) | The gaps ranked by what they block (S1 to S3) and the recommendation that closes each |
 | [dependency-graph.md](dependency-graph.md) | What must exist before what, and the critical path |
 | [crew-groups.md](crew-groups.md) | Several crews on one server: the revised answer to Q2, the word "group", the on-disk layout #805 to #807 and #685 build on (#804) |
+| [organization-memory.md](organization-memory.md) | R3: scoped knowledge records with provenance, taint, a prompt budget and owner review (#699) |
+| [organization.md](organization.md) | Teams, charters, `reports_to` and the org graph inside a group: the files, the policy composition, the API R3, R5 and R6 call (#698) |
 | [recommended-architecture.md](recommended-architecture.md) | The smallest evolution, as recommendations with what exists, what is missing, why, dependencies, alternatives, risks and acceptance criteria |
 | [streaming-sync.md](streaming-sync.md) | R12 (#709): the reply as it is written (claude partial messages, measured at 12 characters per delta), one revision counter and `crew_sync` so a phone back after an hour reads a delta, told backpressure, old clients, and how R10's AG-UI stream is a projection of the same events |
 | [implementation-sequence.md](implementation-sequence.md) | The phases of `1.5.0-alpha.29`, the end-to-end acceptance, and what follows |

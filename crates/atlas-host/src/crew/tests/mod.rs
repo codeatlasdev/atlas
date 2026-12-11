@@ -71,6 +71,7 @@
 //! | `notify`      | one notification path with a policy per category (#691): parked cards and failures reach a person, quiet runs nobody, bursts become a count, quiet hours, the push privacy |
 //! | `stream_sync` | a reply that streams (`crew_text`, scrubbed, `crew_text_since`) and `crew_sync`: snapshot, unchanged, delta, numbered slim pushes, a told slow client (R12, #709) |
 //! | `run_events`  | typed run events, `crew_run_since` and the attention list (N2, #696): tool rows for a headless and a terminal task, the cap, the phone's scopes, oldest first until answered |
+//! | `knowledge`   | organization memory (R3, #699): scoped records with provenance, taint pending and quoted as untrusted, the write policy, the prompt block and its caps, owner review, secrets, bounds, the audit, the fixtures |
 //! | `devenv`      | a crewmate's own dev environment and the review of its task (#695): the profile decides what the agent starts, ports of its own, services stopped at every end, the gate through the heavy queue, the `review` object |
 //! | `budget`      | budgets that stop work (#692): tasks per day parks a task on a card, raise and stop, skipped automatic starts, the day's time zone, tokens and cost from recorded engine output, wall time kills the process tree, rebuilt from the files |
 //! | `webhook_delivery` | webhook deliveries: a replayed id enqueues one task (across a restart), the full body in a file (#676) |
@@ -158,6 +159,8 @@ mod hygiene;
 #[cfg(unix)]
 mod isolation;
 #[cfg(unix)]
+mod knowledge;
+#[cfg(unix)]
 mod limits;
 #[cfg(unix)]
 mod locate;
@@ -171,6 +174,8 @@ mod old_crons;
 mod omp_approval;
 #[cfg(unix)]
 mod omp_mcp;
+#[cfg(unix)]
+mod org;
 #[cfg(unix)]
 mod pause;
 #[cfg(unix)]
@@ -205,6 +210,8 @@ mod tasks;
 mod telegram;
 #[cfg(unix)]
 mod tool_journal;
+#[cfg(unix)]
+mod toolchain;
 #[cfg(unix)]
 mod triggers;
 #[cfg(unix)]

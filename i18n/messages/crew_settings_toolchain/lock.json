@@ -1,0 +1,17 @@
+{
+  "pt-BR": {
+    "crew_settings_toolchain_row_address_hint": "34c21d7b3d8e",
+    "crew_settings_toolchain_row_admin_ssh_address": "41b7e1f99191",
+    "crew_settings_toolchain_row_description": "fc0a5e8a2df4",
+    "crew_settings_toolchain_row_install": "4d361c6c79ef",
+    "crew_settings_toolchain_row_install_log": "57ba8f43ac27",
+    "crew_settings_toolchain_row_installed": "9d0346f4c3ec",
+    "crew_settings_toolchain_row_installing": "06acc3b076b8",
+    "crew_settings_toolchain_row_label": "4ccd80f787c3",
+    "crew_settings_toolchain_row_lacks_channel": "db4e4c94b480",
+    "crew_settings_toolchain_row_lacks_parts": "b506ce38da48",
+    "crew_settings_toolchain_row_met": "8a226913c457",
+    "crew_settings_toolchain_row_none": "94521d8ff3bc",
+    "crew_settings_toolchain_row_sudo_password": "fea9a1842fc3"
+  }
+}

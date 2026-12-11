@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "ce9d2039917711ed8c3d91f5d221c297022b3dbb"
+source_sha: "0c4ccd731604fb094ed3eb0c276c75b9292935d2"
 translation: machine
 ---
 
@@ -1354,6 +1354,7 @@ O que um crewmate fez e quem decidiu o quê, salvo no crew server em `<crewmate 
 | `capture_sandbox` | o Chromium de uma captura iniciou sem o sandbox dele | `chromium_sandbox` (`false`), `reason`, `required` (a política do crew), `refused` (`true` quando a política exigia o sandbox e a captura foi recusada por isso) |
 | `egress_applied` | as [regras de egress](#egress-por-crewmate) de um crewmate foram gravadas e o conjunto difere do anterior (mudança de política, início de tarefa, renovação) | `ssh`, `hosts` (`{nome: [endereços]}`), `ports`, `unresolved` (nomes que não resolveram desta vez), `why` (`policy`, `task`, `refresh`) |
 | `leftover_saved` | uma tarefa começou e achou mudanças ou commits que a anterior deixou na árvore: foram commitados num branch | `task_id` (a nova tarefa), `branch` (`crew/<id do crewmate>/leftover-<id da tarefa>`), `left_by` (a tarefa que os deixou) |
+| `project_prepare_failed` | o checkout do projeto de uma tarefa falhou antes de o agente começar (um clone incompleto é removido, então a próxima tarefa clona de novo) | `task_id`, `error` (o que fazer está na mensagem) |
 | `leftover_pruned` | uma tarefa começou e um branch de sobras não era mais mantido (30 dias e a tarefa terminada, ou além dos 50 mais recentes do crewmate): foi apagado | `task_id` (a tarefa que o deixou), `branch` |
 | `task_branch_delete_failed` | uma tarefa que rodou em um worktree próprio terminou e um branch dela (`atlas/<id do crewmate>/task-<id da tarefa>/<base>`) não pôde ser apagado (um lock antigo, um nome que o spawn helper recusa); o fim da tarefa é um sucesso mesmo assim | `task_id`, `branch`, `error` |
 | `task_unproven_ui` | uma tarefa `ui` terminou sem duas capturas do agente | `task_id`, `reason`, `captures` |

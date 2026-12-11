@@ -248,6 +248,16 @@ impl Rig {
     }
 }
 
+/// The absolute path of `name` on this machine, if it is installed: a fake engine runs with a `PATH` of the rig's engine
+/// directory alone (the helper pins it), so a script names the tools it needs by path.
+#[cfg(target_os = "linux")]
+pub fn tool(name: &str) -> Option<String> {
+    ["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin"]
+        .iter()
+        .map(|d| format!("{d}/{name}"))
+        .find(|p| std::path::Path::new(p).is_file())
+}
+
 pub fn rig() -> Rig {
     rig_with(server::Memory::Off("tests run without a cgroup".into()))
 }
@@ -281,6 +291,7 @@ fn rig_full(memory: server::Memory, egress: fn() -> io::Result<()>) -> Rig {
         resolve: me,
         memory: Arc::new(memory),
         egress,
+        sessions_file: Some(dir.path().join("sessions.json")),
     });
     let sock = dir.path().join("spawn.sock");
     let listener = server::bind(&sock).unwrap();

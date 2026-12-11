@@ -58,6 +58,15 @@ Decisions this baseline cannot take from the code. Each has the recommendation t
 | Q88 | Where does the outbound endpoint listen? | A listener of its own, off by default (`agui/listener.json`, `crew_agui_set`), `127.0.0.1` unless the owner says otherwise, the port configurable (default 4780) and never the hook server's; reached through the operator's HTTPS like `/github/webhook`; never the hook token. (Changed on the maintainer's go: the first draft shared the hook server's port.) | R10 |
 | Q89 | Is a task that parks on a card and is answered one AG-UI run or two? | Two: `RUN_FINISHED{interrupt}` closes the run and the answer starts `<task>.<n>` on the same thread, as the spec requires of an interrupt; the native `crewmate_task` stays one task. | R9, R10 |
 
+## Hook task binding (#951)
+
+| # | Question | Recommendation if undecided | Waits |
+|---|---|---|---|
+| Q55 | When a server's helper is older than hostd and does not know `PeerTask`, should hostd serve hook calls as today (and audit once) or refuse them? | Serve as today, audit `crew.hook_binding_off` once per run and show it in `atlas crew status`: a refused approval breaks every task until the operator re-runs the install. | #951 |
+| Q56 | Identify the calling task by its session or by a per-task cgroup? | Session now (needs only `/proc`, no cgroup v2, no change to the memory-cap tree); a leaf per task when R13 (#710) rewrites the cgroup tree, since a cgroup survives `setsid` and a session does not. | #951, R13 |
+| Q57 | Should the operator be able to require `kernel.yama.ptrace_scope >= 1` for isolation to start? | Report it in `atlas crew status` and the audit, never block: Ubuntu 24.04 has it on, and a server that has it off still gets every other protection. | #951 |
+| Q58 | The time budget of one `PeerTask` lookup on a busy hook path. | 20 ms with 200 processes of the crewmate's user; measured in the helper test, and a larger result is a reason to add a per-user index, not a cache. | #951 |
+
 ## Dry runs and evals
 
 | # | Question | Recommendation if undecided | Waits |

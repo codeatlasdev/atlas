@@ -174,14 +174,9 @@ pub(crate) fn guard(
     hub: &Hub,
     crewmate_id: &str,
     sub: &str,
-    body: &str,
+    body: &Value,
 ) -> Option<(&'static str, String)> {
-    let parsed = if sub == "dev" {
-        serde_json::from_str::<Value>(body).unwrap_or_default()
-    } else {
-        Value::Null
-    };
-    let tool = route_tool(sub, &parsed)?;
+    let tool = route_tool(sub, body)?;
     let c = hub.crew.store.load_crewmate(crewmate_id).ok()?;
     let files = scope::files(&hub.crew.capabilities, &hub.crew.store, &c);
     let (code, text, scope_name) = match builtin_decision(&files, &tool) {

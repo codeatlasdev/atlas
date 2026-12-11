@@ -17,6 +17,7 @@
 //! | `exec`     | fork, drop to the crewmate's user, exec, return the pty master           |
 //! | `git`      | run git as a crewmate in its own tree (hostd never runs git there itself)  |
 //! | `peer`     | who is on the other end of the socket (`SO_PEERCRED`)                    |
+//! | `peer_task`| which task holds a hook connection: its process descends from that task's agent (#951) |
 //! | `server`   | the helper's loop: sessions, signals, exit codes, `atlas crew-spawn`     |
 //! | `client`   | hostd's side: ask the helper, get the master back                        |
 //! | `provision`| the second root service: create/remove a crewmate's user, egress rules   |
@@ -36,6 +37,8 @@ pub mod git;
 pub mod layout;
 #[cfg(unix)]
 pub mod peer;
+#[cfg(unix)]
+pub mod peer_task;
 pub mod protocol;
 #[cfg(unix)]
 pub mod provision;

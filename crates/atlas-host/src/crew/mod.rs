@@ -128,7 +128,8 @@ pub(crate) use store::{Crewmate, Task, now_s};
 
 /// The crew commands whose failure can carry a code (`crew.crewmate.archived`, `crew.group.project_outside`), or that
 /// need to know who asked: `crewmate_task`, one crewmate's status, and the definition commands a group's repositories
-/// bound (`crewmate_create`, `crewmate_update`, `crewmate_triggers_set`). Called from `server::answer`.
+/// bound (`crewmate_create`, `crewmate_update`, `crewmate_triggers_set`). The owner-only ones refuse a `crewmate:<id>`
+/// connection here (`approval::owner_only`). Called from `server::answer`.
 pub(crate) async fn handle_coded(
     hub: &Hub,
     cmd: HostCmd,
@@ -188,7 +189,7 @@ pub(crate) async fn handle_coded(
         )
         .map_err(Into::into),
         HostCmd::CrewmateBudgetRaise { id, command_id } => {
-            t::budget_raise(hub, id, command_id.as_deref(), origin).map_err(Into::into)
+            t::budget_raise(hub, id, command_id.as_deref(), origin)
         }
         HostCmd::CrewPolicyGet { scope, id } => handlers::policy::get(hub, scope, id, origin),
         HostCmd::CrewPolicySet {
@@ -224,9 +225,7 @@ pub(crate) async fn handle_coded(
             concurrency,
             max_queued,
         } => {
-            if origin.starts_with("crewmate:") {
-                return Err("only the owner can change a crewmate's limits".into());
-            }
+            approval::owner_only(origin, "change a crewmate's limits")?;
             s::set_limits(hub, &id, memory_max, concurrency, max_queued).await
         }
         HostCmd::CrewSettingsSet {
@@ -238,6 +237,8 @@ pub(crate) async fn handle_coded(
             allow_bypass,
             public_url,
         } => {
+            // The crew's mode default, `allow_bypass` and slot caps bound every crewmate: not an agent's to move.
+            approval::owner_only(origin, "change the crew's settings")?;
             // Where GitHub sends the App's payloads (private repos' issues and comments) is the owner's to choose at
             // the computer: a phone's scope does not reach it, like the App's own setup.
             if public_url.is_some() && origin.starts_with("phone:") {
@@ -272,20 +273,23 @@ pub(crate) async fn handle_coded(
             project,
             setup_step,
             group,
-        } => c::create(
-            hub,
-            name,
-            role,
-            agent,
-            mode.or(approval),
-            workdir,
-            look,
-            engine,
-            project,
-            setup_step,
-            group,
-            origin,
-        ),
+        } => {
+            approval::owner_only(origin, "create a crewmate")?;
+            c::create(
+                hub,
+                name,
+                role,
+                agent,
+                mode.or(approval),
+                workdir,
+                look,
+                engine,
+                project,
+                setup_step,
+                group,
+                origin,
+            )
+        }
         HostCmd::CrewmateUpdate {
             id,
             name,
@@ -313,7 +317,18 @@ pub(crate) async fn handle_coded(
             spoken_replies,
             origin,
         ),
-        HostCmd::CrewmateTriggersSet { id, triggers } => s::set_triggers(hub, id, triggers),
+        HostCmd::CrewmateTriggersSet { id, triggers } => {
+            approval::owner_only(origin, "change a crewmate's triggers")?;
+            s::set_triggers(hub, id, triggers)
+        }
+        HostCmd::CrewmateRoutineSet { id, routines } => {
+            approval::owner_only(origin, "change a crewmate's triggers")?;
+            s::set_routines(hub, id, routines).map_err(Into::into)
+        }
+        HostCmd::CrewmateSecretSet { id, key, value } => {
+            approval::owner_only(origin, "set a crewmate's secrets")?;
+            s::set_secret(hub, id, key, value).map_err(Into::into)
+        }
         HostCmd::CrewmateMemorySet { id, text } => s::set_memory(hub, id, text, origin),
         _ => Err("not a crew command".into()),
     }
@@ -389,8 +404,6 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         HostCmd::CrewAudit { since, limit, kind } => a::read(hub, None, since, limit, kind),
 
         HostCmd::CrewmateMemory { id } => s::memory(hub, id),
-        HostCmd::CrewmateRoutineSet { id, routines } => s::set_routines(hub, id, routines),
-        HostCmd::CrewmateSecretSet { id, key, value } => s::set_secret(hub, id, key, value),
         HostCmd::CrewTelegramSet { token } => s::telegram_set(hub, token),
         HostCmd::CrewTelegramLink {} => s::telegram_link(hub),
         HostCmd::CrewTelegramStatus {} => s::telegram_status(hub),

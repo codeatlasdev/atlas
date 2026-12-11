@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::super::actor::Actor;
+use super::super::approval::owner_only;
 #[cfg(unix)]
 use super::super::spawn::provision::ProvClient;
 use super::super::store::org::OrgSnapshot;
@@ -473,6 +474,10 @@ pub(crate) fn update(
     spoken_replies: Option<bool>,
     origin: &str,
 ) -> Result<Value, Failure> {
+    // A crewmate edits its own name, role, look and replies; what it runs as, with what and where is the owner's.
+    if approval.is_some() || agent.is_some() || engine.is_some() || project.is_some() {
+        owner_only(origin, "change a crewmate's mode, agent, engine or project")?;
+    }
     let mut crewmate = hub
         .crew
         .store

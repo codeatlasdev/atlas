@@ -323,7 +323,7 @@ async fn only_the_owner_writes_the_registry_and_a_phone_only_one_crewmates_grant
         ),
     ] {
         let err = me.call(cmd, args).await.unwrap_err();
-        assert_eq!(code_of(&err), "crew.capability.forbidden", "{cmd}");
+        assert_eq!(code_of(&err), "crew.approval.forbidden", "{cmd}");
     }
     assert!(
         !rig.dir.join("capabilities").exists(),

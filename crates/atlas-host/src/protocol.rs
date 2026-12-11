@@ -1492,7 +1492,7 @@ impl From<Failure> for String {
 /// | `hostd.invalid_argument` | `field`, `reason` (`bad_base64` \| `empty` \| `no_parent` \| `invalid`) | what it always said |
 /// | `crew.approval.bypass_disabled` | none | `bypass is not allowed on this crew` |
 /// | `crew.approval.unsupported_engine` | `engine`, `mode` | `<engine> has no approval channel: it always runs unattended` |
-/// | `crew.approval.forbidden` | none | `only the owner can change a permission mode` |
+/// | `crew.approval.forbidden` | none | `only the owner can <what>`: a crewmate's own connection used a command that changes what a crewmate may do (a permission mode, create, update's mode, agent, engine or project, triggers, secrets, limits, settings) |
 /// | `crew.crewmate.archived` | `id` | `crewmate <id> is archived` |
 /// | `crew.github_app.exists` | none | an app is already set up |
 /// | `crew.github_app.code_expired` | none | the manifest code is used or past its hour |
@@ -1510,7 +1510,7 @@ impl From<Failure> for String {
 /// | `crew.group.not_empty` | `id`, `members` (how many) | a group with members is not deleted: move them out first |
 /// | `crew.group.slots_over_server` | `sum` (the groups' `max_agents` added up), `server` (the server's `max_agents`) | the groups' limits add up to more than the server has |
 /// | `crew.group.forbidden` | none | a crewmate's own connection used a group command (to read or to change) |
-/// | `crew.capability.forbidden` | none | a crewmate's own connection (or a phone, for a server or a wider grant) used the registry of MCP servers and grants |
+/// | `crew.capability.forbidden` | none | a phone asked for a server definition or a grant wider than one crewmate's (a crewmate's own connection gets `crew.approval.forbidden`) |
 /// | `crew.capability.not_found` | `id` | a crewmate or a server the command names does not exist |
 /// | `crew.capability.invalid` | `field` | a definition or a grants entry that does not check (the text says why) |
 /// | `crew.capability.core` | none | a grant names a core tool (`approve`, `ask_user`, `my_capabilities`), which cannot be granted or revoked |
@@ -1823,7 +1823,7 @@ mod tests {
             invalid_argument("org", "invalid", "org: not a GitHub login"),
             crate::crew::approval::bypass_disabled(),
             crate::crew::approval::unsupported_engine("codex", crate::crew::store::Mode::Ask),
-            crate::crew::approval::forbidden(),
+            crate::crew::approval::refusal("change a permission mode"),
             crate::crew::approval::stale(),
             crate::crew::handlers::status::archived("crewmate-1"),
             crate::crew::github::app::exists(),

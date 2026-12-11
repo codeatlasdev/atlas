@@ -61,6 +61,7 @@
 //! | `engine_steps` | a headless engine's task records a step and a `tool_call` audit line per tool call, pushed while it runs (#677) |
 //! | `omp_approval` | omp's `ask` through the real approval extension, under omp's own handler limit and a virtual clock |
 //! | `omp_mcp`     | an omp crewmate calls `capture` and `ask_user` through the atlas MCP server hostd renders for it (#687) |
+//! | `owner_only`  | the commands that change what a crewmate may do refuse a `crewmate:<id>` connection with one code, and leave its file as it was (#1073) |
 //! | `permissions` | permission modes (#642): the rails, each mode on claude and omp, switching, scopes, comments, the AX, Telegram `/mode`, the contract fixtures |
 //! | `policy`      | policy as data (#681): shipped defaults, deny, hold and allow rules, fail closed, owner-only commands |
 //! | `profiles`    | project profiles (#686): the template an assigned repository gets, `.atlas/crew.yaml` per task, the toolchain card, the evidence of a changed profile |
@@ -181,6 +182,8 @@ mod omp_approval;
 mod omp_mcp;
 #[cfg(unix)]
 mod org;
+#[cfg(unix)]
+mod owner_only;
 #[cfg(unix)]
 mod pause;
 #[cfg(unix)]

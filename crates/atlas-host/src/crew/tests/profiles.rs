@@ -669,16 +669,22 @@ async fn an_isolated_crewmate_whose_project_pins_rust_the_shared_home_lacks_is_p
             "rustfmt-preview-x86_64-unknown-linux-gnu",
         ],
     );
+    let first = reasons;
     answer(&h, &id, &task, "retry").await;
+    // The audit line is written before the new card is parked, and the task shows the old card until then: wait for
+    // the card to change, not for the audit line.
     let start = std::time::Instant::now();
-    while h.audit(Some(&id), "profile_blocked").await.len() < 2 {
+    let reasons = loop {
+        let now = reasons_of(&h, &id, &task).await;
+        if now != first {
+            break now;
+        }
         assert!(
             start.elapsed() < HANG,
             "retry did not check the toolchain again"
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let reasons = reasons_of(&h, &id, &task).await;
+    };
     assert!(
         reasons[0].contains("clippy, aarch64-apple-darwin") && !reasons[0].contains("rustfmt,"),
         "only what is missing is named: {reasons:?}"

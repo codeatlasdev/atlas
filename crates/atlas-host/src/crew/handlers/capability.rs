@@ -1,7 +1,7 @@
 //! `capability_list`, `capability_set`, `crewmate_capability_set`, `capability_server_set` and
 //! `capability_server_delete` (#704): the owner reads and writes the registry (`crew::capability`).
 //!
-//! Every write is the owner's: a connection that names itself `crewmate:<id>` is refused (`crew.capability.forbidden`),
+//! Every write is the owner's: a connection that names itself `crewmate:<id>` is refused (`crew.approval.forbidden`, `approval::owner_only`),
 //! and a phone may write only one crewmate's own grants (the wire's scope table, and again here). No value of a server's
 //! `env` or `args` is in an audit line: they are the owner's text and may name a host or a project.
 
@@ -62,11 +62,10 @@ pub(crate) fn limit_coded(max: usize) -> Coded {
     )
 }
 
-/// A connection of a crewmate's own process never reads or writes the registry.
+/// A connection of a crewmate's own process never reads or writes the registry: the one owner-only check of every
+/// command that changes what a crewmate may do (`crew.approval.forbidden`, #1073).
 fn refuse_crewmate(origin: &str) -> Result<(), Failure> {
-    if origin.starts_with("crewmate:") {
-        return Err(forbidden());
-    }
+    crate::crew::approval::owner_only(origin, "read or change what crewmates may use")?;
     Ok(())
 }
 

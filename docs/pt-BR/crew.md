@@ -1,7 +1,7 @@
 ---
 title: "Atlas Crew"
 source: crew.md
-source_sha: "fdaf3f55f66af0e7ad0332429d836a201b8e77a6"
+source_sha: "1449dfe3962645293b7973680d8372bce6bf5474"
 translation: machine
 ---
 
@@ -519,6 +519,8 @@ Excluir um crewmate remove as regras de delegação que o citam (auditoria `dele
 Um reinício não perde a espera: a filha é uma tarefa própria, o pai mantém `run.waiting_on = {kind: "child", ref}` e é retomado quando a filha termina. Uma tarefa retida como card também sobrevive a um reinício.
 
 **Uma mudança em `crewmate_task`.** `crewmate_task` vindo de uma conexão `crewmate:<id>` (um comando `atlas` rodado dentro de um agente) é recusado: ele não passava por nenhuma das verificações acima. Os agentes usam `delegate`; `crewmate_task` é do dono.
+
+**Comandos só do dono.** Todo comando que muda o que um crewmate pode fazer recusa uma conexão `crewmate:<id>` com o código único `crew.approval.forbidden` e deixa o crewmate como estava: `crewmate_set_approval`, `crewmate_create`, `crewmate_update` quando traz `approval`, `agent`, `engine` ou `project`, `crewmate_triggers_set`, `crewmate_routine_set`, `crewmate_secret_set`, `crewmate_limits_set`, `crew_settings_set`, `crewmate_pause`, `crewmate_resume`, `crewmate_archive`, `crewmate_budget_raise` e `crew_policy_get`/`crew_policy_set`. O que um agente faz consigo mesmo continua permitido: `crewmate_update` do nome, do papel, do visual ou das respostas, e `crewmate_memory_set`.
 
 O prompt de um [gatilho em cadeia](#automações) pode usar `{{result}}` (o que a tarefa concluída disse, citado como texto de um agente) e `{{task_id}}`. Uma tarefa que um gatilho em cadeia inicia a partir de uma tarefa que descende de texto de um estranho fica ela mesma sob o trilho `no_auto`, diga o que disser o gatilho: a contaminação viaja com a resposta.
 
@@ -1117,7 +1119,7 @@ capabilities/crewmates/<id>.json     permissões de um crewmate
 
 Um `deny` do registro é decidido antes das travas: uma tarefa contaminada ou que toca um caminho protegido recebe uma negativa, não um cartão que um toque aprovaria. Um servidor que você não marcou como `trusted_output` contamina a tarefa quando ela começa, porque as descrições e instruções das ferramentas dele chegam ao modelo no primeiro turno. Uma permissão vale na próxima chamada (um servidor ou permissão novos são renderizados no próximo turno). **O resultado de uma ferramenta externa contamina a tarefa**: quando uma chamada dessas roda, a tarefa passa a ser marcada como tendo lido texto que outra pessoa pode ter escrito (`run.taint`, auditado como `task_tainted`), e as chamadas seguintes encontram a trava de uma tarefa de desconhecido, a menos que o servidor seja `trusted_output`. As travas também protegem as listas de servidores MCP de todo engine: `.mcp.json`, `mcp.json`, `.claude.json`, `opencode.json`, `opencode.jsonc`, `.opencode` e `.codex`.
 
-**Como usar.** Só você escreve o registro, num computador: uma conexão do próprio processo de um crewmate é recusada (`crew.capability.forbidden`) e nenhuma rota de agente escreve nele. No Atlas Desktop: **Ajustes → Atlas Crew → Servidores de ferramentas externos** adiciona, edita e exclui servidores e dá um a todos os crewmates; a página **Ferramentas** de um crewmate liga ou desliga cada ferramenta e servidor para ele e diz de quem são as permissões que recusam. No Atlas Mobile: o perfil do crewmate tem as mesmas chaves no escopo dele (`act`); não escreve servidor nem permissão mais ampla (`crew.capability.forbidden`). A `my_capabilities` diz ao agente o que ele tem; o resto ele pede a você com `ask_user`.
+**Como usar.** Só você escreve o registro, num computador: uma conexão do próprio processo de um crewmate é recusada (`crew.approval.forbidden`, a checagem de todo comando só do dono) e nenhuma rota de agente escreve nele. No Atlas Desktop: **Ajustes → Atlas Crew → Servidores de ferramentas externos** adiciona, edita e exclui servidores e dá um a todos os crewmates; a página **Ferramentas** de um crewmate liga ou desliga cada ferramenta e servidor para ele e diz de quem são as permissões que recusam. No Atlas Mobile: o perfil do crewmate tem as mesmas chaves no escopo dele (`act`); não escreve servidor nem permissão mais ampla (`crew.capability.forbidden`). A `my_capabilities` diz ao agente o que ele tem; o resto ele pede a você com `ask_user`.
 
 | Comando | Args | Resposta |
 |---|---|---|
@@ -1126,7 +1128,7 @@ Um `deny` do registro é decidido antes das travas: uma tarefa contaminada ou qu
 | `crewmate_capability_set` | `{id, set?, remove?}` | o arquivo do crewmate e sua vista `effective`. Escopo mobile `act` |
 | `capability_server_set`, `capability_server_delete` | `{definition}`, `{name}` | a definição com seus `warnings`, `{}`. Indisponível no mobile |
 
-Códigos `crew.capability.forbidden`, `.not_found`, `.invalid`, `.core`, `.limit`, e `crew.team.not_found` para um escopo `team` que não nomeia nenhuma equipe. Push `capability_changed {scope, id}` (escopo de celular `read`). Auditoria: `mcp_server_changed {name, change, fields, by}` (nunca um valor de `args` ou `env`), `capability_changed {scope, id, added, removed, changed, by, actor}`, `capability_denied {tool, code, scope}`, `mcp_server_unavailable {task_id, server, code}` e `task_tainted {task_id, source: "mcp", server}`. `atlas crew capabilities <ssh-target> [--crewmate <id>] [--json]` mostra o registro a partir dos arquivos, com o hostd parado.
+Códigos `crew.capability.forbidden` (um celular pediu a definição de um servidor ou uma permissão mais ampla), `.not_found`, `.invalid`, `.core`, `.limit`, e `crew.team.not_found` para um escopo `team` que não nomeia nenhuma equipe. Push `capability_changed {scope, id}` (escopo de celular `read`). Auditoria: `mcp_server_changed {name, change, fields, by}` (nunca um valor de `args` ou `env`), `capability_changed {scope, id, added, removed, changed, by, actor}`, `capability_denied {tool, code, scope}`, `mcp_server_unavailable {task_id, server, code}` e `task_tainted {task_id, source: "mcp", server}`. `atlas crew capabilities <ssh-target> [--crewmate <id>] [--json]` mostra o registro a partir dos arquivos, com o hostd parado.
 
 **Rollback.** Um hostd anterior a este recurso nunca lê `capabilities/`: **toda ferramenta que você revogou volta a ser oferecida** (e chamável) e os servidores externos não são renderizados, que é a exposição de hoje e nada mais larga. Se uma revogação precisa valer num rollback, ponha-a também numa regra de política. Nada se perde; voltar a atualizar restaura os dois. Uma restrição que precisa valer num rollback vai numa regra de [política](#política), que todo hostd lê.
 

@@ -7,6 +7,8 @@ use std::path::Path;
 use super::{Exec, TEST_ENGINE_PROGRAM, ToolEvent, TurnCancel, TurnCtx, run_turn};
 use crate::crew::store::{CrewmateSession, EngineConfig};
 
+mod claude_settings_tests;
+
 /// The hook endpoint the turn is given, and the values a hostile crewmate secret tries to put there.
 const HOOK_PORT: u16 = 4711;
 const HOOK_TOKEN: &str = "real-hook-token";
@@ -835,6 +837,33 @@ async fn claude_loads_only_the_server_hostd_rendered() {
         "right after the config it names: {:?}",
         seen.argv
     );
+}
+
+// #1006: claude reads `.claude/settings.json`, `.claude/settings.local.json` and `~/.claude/settings.json` unless told
+// otherwise, and a `permissions.allow` rule or hook in one of them runs a call without asking the permission-prompt
+// tool, so hostd's decision never sees it. `--setting-sources ""` loads none of the three; the same flag goes through
+// the spawn helper unchanged (an empty value is a real argument).
+#[tokio::test]
+async fn claude_is_told_to_read_no_settings_file_locally_and_through_the_helper() {
+    for at in [Where::Local, Where::Helper] {
+        let seen = run_kind_on("claude", &[], at).await;
+        let flag = seen
+            .argv
+            .iter()
+            .position(|a| a == "--setting-sources")
+            .unwrap_or_else(|| panic!("no --setting-sources: {:?}", seen.argv));
+        assert_eq!(
+            seen.argv.get(flag + 1).map(String::as_str),
+            Some(""),
+            "{:?}",
+            seen.argv
+        );
+        assert!(
+            !seen.argv.iter().any(|a| a == "--settings"),
+            "no settings file of hostd's to widen anything: {:?}",
+            seen.argv
+        );
+    }
 }
 
 #[tokio::test]

@@ -1,0 +1,61 @@
+name: AG-UI agents
+
+# A real LangGraph agent and a real Mastra agent as crewmates (crates/atlas-host/src/crew/tests/agui_real_agents.rs). They
+# need Python and Node packages that CI's other jobs do not install, and they move when those frameworks release: so this
+# runs on a schedule and when what it exercises changes, not on every pull request.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "crates/atlas-host/src/crew/agui/**"
+      - "crates/atlas-host/src/crew/tests/agui_real_agents.rs"
+      - "scripts/agui/agents/**"
+      - ".github/workflows/agui-agents.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  agents:
+    name: LangGraph and Mastra
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true
+
+      - name: Rust toolchain
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+
+      - name: System libraries
+        timeout-minutes: 10
+        uses: ./.github/actions/apt-packages
+        with:
+          packages: libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev libssl-dev
+
+      - name: Python packages (ag-ui-langgraph)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/agui-venv"
+          "$RUNNER_TEMP/agui-venv/bin/pip" install --quiet -r scripts/agui/agents/requirements.txt
+
+      - name: Mastra packages
+        run: bun install --frozen-lockfile --cwd scripts/agui/agents/mastra
+
+      - name: The agents as crewmates
+        env:
+          ATLAS_AGUI_PYTHON: ${{ runner.temp }}/agui-venv/bin/python
+        run: cargo test -p atlas-host --lib --locked agui_real -- --ignored --test-threads=1

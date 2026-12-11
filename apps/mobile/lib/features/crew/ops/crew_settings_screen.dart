@@ -12,6 +12,7 @@ import 'package:atlas_mobile/core/ui/async_view.dart';
 import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/components.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
+import 'package:atlas_mobile/features/crew/ops/agui_card.dart';
 import 'package:atlas_mobile/features/crew/ops/crew_ops_provider.dart';
 import 'package:atlas_mobile/features/crew/ops/engine_signin.dart';
 import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
@@ -290,6 +291,9 @@ class _FormState extends ConsumerState<_Form> {
               ],
             ),
           ),
+        // Only on a crew server that has AG-UI: no extra child of the list otherwise.
+        if (ref.watch(aguiProvider(widget.device)).value != null)
+          AguiCard(device: widget.device),
         const SizedBox(height: Space.sm),
         Row(
           children: [

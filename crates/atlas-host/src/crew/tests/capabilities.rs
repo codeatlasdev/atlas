@@ -223,6 +223,18 @@ async fn a_revoked_tool_is_refused_at_its_route_and_not_offered() {
     let denied = rig.audit("capability_denied").await;
     assert_eq!(denied.len(), 2, "{denied:?}");
     assert_eq!(denied[0]["code"], "revoked");
+    // `tools/list`, as the agent's MCP client reads it through hostd: the revoked tools are not offered, the rest are.
+    let offered = crate::crew::mcp::offered_for_test(&rig.dir, &rig.id, &rig.pane("t1")).await;
+    assert!(
+        !offered.iter().any(|n| n == "capture" || n == "set_ui"),
+        "{offered:?}"
+    );
+    assert!(
+        ["locate", "ask_user", "approve", "my_capabilities"]
+            .iter()
+            .all(|n| offered.iter().any(|o| o == n)),
+        "{offered:?}"
+    );
     // What the crewmate is told it has.
     let mine: Value = serde_json::from_str(
         tool(&rig, "my_capabilities").await.unwrap()["content"][0]["text"]

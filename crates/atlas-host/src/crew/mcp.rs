@@ -637,17 +637,13 @@ fn crew_tools() -> Value {
     all
 }
 
-/// What the agent's MCP client does for one `tools/call`, against the hostd whose hook endpoint is
-/// in `hostd_dir`: the real dispatch, the real HTTP request, as crewmate `crewmate_id` in pane
-/// `pane_key`. Lets a test cross the whole path (MCP, hook route, hostd, runner).
+/// The agent MCP client's environment for a test: the hook endpoint of the hostd in `hostd_dir`.
 #[cfg(all(test, unix))]
-pub(crate) async fn call_for_test(
+fn env_for_test(
     hostd_dir: &std::path::Path,
     crewmate_id: &str,
     pane_key: &str,
-    tool: &str,
-    arguments: Value,
-) -> Result<Value, String> {
+) -> Result<Env, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let endpoint = std::fs::read_to_string(crate::paths::hook_endpoint(hostd_dir))
         .map_err(|e| format!("no hook endpoint: {e}"))?;
@@ -659,14 +655,45 @@ pub(crate) async fn call_for_test(
             .trim()
             .to_string()
     };
-    let env = Env {
+    Ok(Env {
         hook_port: get("ATLAS_HOOK_PORT"),
         hook_token: get("ATLAS_HOOK_TOKEN"),
         crewmate_id: crewmate_id.to_string(),
         pane_key: pane_key.to_string(),
-    };
+    })
+}
+
+/// What the agent's MCP client does for one `tools/call`, against the hostd whose hook endpoint is
+/// in `hostd_dir`: the real dispatch, the real HTTP request, as crewmate `crewmate_id` in pane
+/// `pane_key`. Lets a test cross the whole path (MCP, hook route, hostd, runner).
+#[cfg(all(test, unix))]
+pub(crate) async fn call_for_test(
+    hostd_dir: &std::path::Path,
+    crewmate_id: &str,
+    pane_key: &str,
+    tool: &str,
+    arguments: Value,
+) -> Result<Value, String> {
+    let env = env_for_test(hostd_dir, crewmate_id, pane_key)?;
     let params = json!({"name": tool, "arguments": arguments});
     dispatch("tools/call", params, &reqwest::Client::new(), &env).await
+}
+
+/// The names `tools/list` offers this crewmate through hostd, as the agent's MCP client reads them.
+#[cfg(all(test, unix))]
+pub(crate) async fn offered_for_test(
+    hostd_dir: &std::path::Path,
+    crewmate_id: &str,
+    pane_key: &str,
+) -> Vec<String> {
+    let env = env_for_test(hostd_dir, crewmate_id, pane_key).unwrap();
+    offered(&reqwest::Client::new(), &env)
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str().map(str::to_string))
+        .collect()
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

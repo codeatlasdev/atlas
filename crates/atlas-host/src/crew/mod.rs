@@ -320,6 +320,7 @@ pub(crate) async fn handle_coded(
             grant_ttl_minutes,
             egress,
             capture_sandbox,
+            approvals,
         } => handlers::policy::set(
             hub,
             scope,
@@ -333,6 +334,7 @@ pub(crate) async fn handle_coded(
                 grant_ttl_minutes,
                 egress,
                 capture_sandbox,
+                approvals,
             },
             origin,
         ),

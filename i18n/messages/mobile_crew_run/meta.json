@@ -15,6 +15,7 @@
 	"mobile_crew_run_attention_approval": "Attention list: a tool call is held until the owner allows or denies it; {tool} is the tool's name.",
 	"mobile_crew_run_attention_budget": "Attention list: a task is parked because a daily budget of the crewmate is used up.",
 	"mobile_crew_run_attention_card_add_trigger": "Attention list: the crewmate proposes an automation the owner may add.",
+	"mobile_crew_run_attention_card_approval": "Attention list label of a task suspended at a tool call",
 	"mobile_crew_run_attention_card_choose": "Attention list: a task is parked until the owner picks one of the options.",
 	"mobile_crew_run_attention_card_connect_github": "Attention list: a task is parked until GitHub is connected.",
 	"mobile_crew_run_attention_card_delegation": "Attention list: a task another crewmate delegated is held until the owner allows or denies it.",

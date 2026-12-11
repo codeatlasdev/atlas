@@ -299,6 +299,7 @@
     "crew_policy_set": {
       "optional": [
         "allow_unattended_engines",
+        "approvals",
         "budget",
         "capture_sandbox",
         "delegation",

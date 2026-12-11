@@ -26,6 +26,7 @@ import 'package:atlas_mobile/features/crew/chat/action/retry_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/text_action.dart';
 import 'package:atlas_mobile/features/crew/chat/action/trigger_action.dart';
 import 'package:atlas_mobile/features/crew/chat/attachments.dart';
+import 'package:atlas_mobile/features/crew/widgets/approval_parts.dart';
 import 'package:atlas_mobile/features/crew/widgets/pill_buttons.dart';
 import 'package:atlas_mobile/features/crew/chat/crewmate_card_frame.dart';
 import 'package:atlas_mobile/features/crew/chat/image_source.dart';
@@ -331,6 +332,32 @@ class _TaskActionCardState extends ConsumerState<TaskActionCard> {
                 onPressed: busy ? null : _cancel,
               ),
             ],
+          ),
+        ],
+      ),
+      // A tool call is held and nothing runs: the answer goes through the held call (`agent_approve`), here the owner only reads it.
+      'approval' => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.l10n.mobile_crew_approval_card_title(action.approvalTool),
+            style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+              fontWeight: FontWeight.w600,
+              color: AtlasColors.of(context).text,
+            ),
+          ),
+          const SizedBox(height: Space.sm),
+          Text(
+            context.l10n.mobile_crew_approval_card_body(
+              approvalExpiry(context, action.approvalExpiresAt),
+            ),
+            style: Theme.of(context).textTheme.bodySmall!
+                .copyWith(color: AtlasColors.of(context).muted),
+          ),
+          const SizedBox(height: Space.md),
+          OutlinePillButton(
+            label: context.l10n.mobile_crew_uncertain_cancel_task,
+            onPressed: busy ? null : _cancel,
           ),
         ],
       ),

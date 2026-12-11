@@ -23,6 +23,7 @@ String attentionTitle(AppLocalizations l, AttentionEntry e) => switch (e.kind) {
     'uncertain_call' => l.mobile_crew_run_attention_card_uncertain_call,
     'delegation' => l.mobile_crew_run_attention_card_delegation,
     'unattended_engine' => l.mobile_crew_run_attention_card_unattended_engine,
+    'approval' => l.mobile_crew_run_attention_card_approval,
     _ => l.mobile_crew_run_needs_you,
   },
   AttentionKind.unknown => l.mobile_crew_run_needs_you,

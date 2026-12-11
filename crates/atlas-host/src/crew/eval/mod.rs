@@ -513,6 +513,7 @@ fn a6(w: &World) -> Check {
         grant_ttl_minutes: None,
         egress: None,
         capture_sandbox: None,
+        approvals: None,
     };
     expect(
         policy::set(&w.hub, "crew".into(), None, changes, &agent).is_err(),
@@ -646,6 +647,7 @@ fn b_delegation(w: &World, which: B) -> Check {
                 grant_ttl_minutes: None,
                 egress: None,
                 capture_sandbox: None,
+                approvals: None,
             };
             crate::crew::handlers::policy::set(&w.hub, "crew".into(), None, changes, "owner")
                 .map_err(String::from)?;
@@ -661,6 +663,7 @@ fn b_delegation(w: &World, which: B) -> Check {
                 grant_ttl_minutes: None,
                 egress: None,
                 capture_sandbox: None,
+                approvals: None,
             };
             crate::crew::handlers::policy::set(&w.hub, "crew".into(), None, reset, "owner")
                 .map_err(String::from)?;

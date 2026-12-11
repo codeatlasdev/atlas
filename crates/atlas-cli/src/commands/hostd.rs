@@ -250,6 +250,16 @@ impl AtlasCommand for HostdArgs {
                 };
                 println!("{line}");
             }
+            for team in r.teams.iter().filter(|t| t.had_policy) {
+                println!(
+                    "{}",
+                    t!(
+                        "cmd_hostd_imported_team_policy",
+                        name = &team.name,
+                        new_id = &team.new_id
+                    )
+                );
+            }
             return Ok(());
         }
         if let Some(engine) = &self.crew_login {

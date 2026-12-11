@@ -35,6 +35,7 @@
 //! | `voice`     | dictation: whisper.cpp or a hosted endpoint, hints, replacements, audio rules |
 
 pub(crate) mod actor;
+pub(crate) mod agui;
 pub(crate) mod approval;
 pub(crate) mod approval_records;
 pub(crate) mod attachments;
@@ -146,6 +147,65 @@ pub(crate) async fn handle_coded(
         return Err("this computer is not a crew server (atlas crew install)".into());
     }
     match cmd {
+        HostCmd::CrewAguiSet {
+            enabled,
+            bind,
+            port,
+            cors_origins,
+            allow_remote,
+        } => {
+            approval::owner_only(origin, "change the AG-UI endpoint")?;
+            handlers::agui::set(hub, enabled, bind, port, cors_origins, allow_remote, origin)
+                .map_err(Into::into)
+        }
+        HostCmd::CrewAguiTokenCreate {
+            name,
+            scopes,
+            crewmates,
+            trusted,
+            expires_in_days,
+        } => {
+            approval::owner_only(origin, "create an AG-UI token")?;
+            handlers::agui::token_create(
+                hub,
+                name,
+                scopes,
+                crewmates,
+                trusted,
+                expires_in_days,
+                origin,
+            )
+            .map_err(Into::into)
+        }
+        HostCmd::CrewAguiTokenRevoke { id } => {
+            approval::owner_only(origin, "revoke an AG-UI token")?;
+            handlers::agui::token_revoke(hub, &id, origin).map_err(Into::into)
+        }
+        HostCmd::CrewAguiEngineSet {
+            id,
+            url,
+            auth,
+            tools,
+            max_history_bytes,
+            state_bytes,
+            idle_secs,
+        } => {
+            approval::owner_only(origin, "choose where a crewmate's prompts go")?;
+            handlers::agui::engine_set(
+                hub,
+                handlers::agui::EngineSet {
+                    id,
+                    url,
+                    auth,
+                    tools,
+                    max_history_bytes,
+                    state_bytes,
+                    idle_secs,
+                },
+                origin,
+            )
+            .map_err(Into::into)
+        }
         HostCmd::CrewmatePause { id } => st::change(hub, &id, st::Change::Pause, origin),
         HostCmd::CrewmateResume { id } => st::change(hub, &id, st::Change::Resume, origin),
         HostCmd::CrewmateArchive { id } => st::change(hub, &id, st::Change::Archive, origin),
@@ -309,6 +369,7 @@ pub(crate) async fn handle_coded(
             project,
             setup_step,
             group,
+            agui,
         } => {
             approval::owner_only(origin, "create a crewmate")?;
             c::create(
@@ -323,6 +384,7 @@ pub(crate) async fn handle_coded(
                 project,
                 setup_step,
                 group,
+                agui,
                 origin,
             )
         }
@@ -412,6 +474,9 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
         } => t::attachment(hub, id, task, name, offset, limit),
         HostCmd::CrewmateTasks { id, limit } => t::tasks(hub, id, limit),
         HostCmd::CrewAttention {} => Ok(attention::read(hub)),
+        HostCmd::CrewAguiEngineGet { id } => handlers::agui::engine_get(hub, &id),
+        HostCmd::CrewAguiGet {} => Ok(handlers::agui::get(hub)),
+
         HostCmd::CrewRunSince {
             id,
             task,

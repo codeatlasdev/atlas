@@ -93,6 +93,56 @@
       "optional": [],
       "required": []
     },
+    "crew_agui_engine_get": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
+    "crew_agui_engine_set": {
+      "optional": [
+        "auth",
+        "idle_secs",
+        "max_history_bytes",
+        "state_bytes",
+        "tools"
+      ],
+      "required": [
+        "id",
+        "url"
+      ]
+    },
+    "crew_agui_get": {
+      "optional": [],
+      "required": []
+    },
+    "crew_agui_set": {
+      "optional": [
+        "allow_remote",
+        "bind",
+        "cors_origins",
+        "enabled",
+        "port"
+      ],
+      "required": []
+    },
+    "crew_agui_token_create": {
+      "optional": [
+        "expires_in_days",
+        "trusted"
+      ],
+      "required": [
+        "crewmates",
+        "name",
+        "scopes"
+      ]
+    },
+    "crew_agui_token_revoke": {
+      "optional": [],
+      "required": [
+        "id"
+      ]
+    },
     "crew_attention": {
       "optional": [],
       "required": []
@@ -412,6 +462,7 @@
     },
     "crewmate_create": {
       "optional": [
+        "agui",
         "approval",
         "engine",
         "group",

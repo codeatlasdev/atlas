@@ -1,0 +1,6 @@
+AG-UI protocol 1.0
+upstream: https://github.com/ag-ui-protocol/ag-ui
+commit:   fdbca490 (2026-09-17, "feat(spec): freeze the draft as 1.0"); schema.json unchanged on upstream main e7a89e1d (2026-12-08)
+file:     spec/1.0/schema.json
+sha256:   4b5c93226838a0e72d88e6c5df20633c686c49fcb75d9be2815c6cbf9e48e71a
+corpus:   testdata/agui/conformance/streams (spec/1.0/conformance/streams at the same commit, MIT)

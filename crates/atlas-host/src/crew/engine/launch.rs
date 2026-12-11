@@ -673,16 +673,17 @@ mod mcp_tests {
         }
     }
 
-    // A crewmate with no registry is rendered as before: what an older hostd wrote, byte for byte.
+    // A crewmate with no registry is rendered as before: what an older hostd wrote (compared as JSON values: the key
+    // order of an object depends on whether another crate of the build turns on serde_json's `preserve_order`).
     #[test]
     fn with_no_external_server_the_config_is_what_it_always_was() {
         assert_eq!(
-            claude_json(&[atlas()]).to_string(),
-            r#"{"mcpServers":{"atlas":{"args":["mcp","--crewmate","c1"],"command":"/usr/bin/atlas","env":{"ATLAS_CREWMATE_ID":"c1"}}}}"#
+            claude_json(&[atlas()]),
+            json!({"mcpServers": {"atlas": {"args": ["mcp", "--crewmate", "c1"], "command": "/usr/bin/atlas", "env": {"ATLAS_CREWMATE_ID": "c1"}}}})
         );
         assert_eq!(
-            omp_json(&[atlas()]).to_string(),
-            r#"{"mcpServers":{"atlas":{"args":["mcp","--crewmate","c1"],"command":"/usr/bin/atlas","env":{"ATLAS_CREWMATE_ID":"c1"},"type":"stdio"}}}"#
+            omp_json(&[atlas()]),
+            json!({"mcpServers": {"atlas": {"args": ["mcp", "--crewmate", "c1"], "command": "/usr/bin/atlas", "env": {"ATLAS_CREWMATE_ID": "c1"}, "type": "stdio"}}})
         );
         assert_eq!(
             atlas()

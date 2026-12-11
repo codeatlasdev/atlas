@@ -1339,6 +1339,7 @@ mod tests {
                 mode: Mode::Pipe,
                 cols: 80,
                 rows: 24,
+                task: None,
             };
             super::super::exec::spawn_capped(&w, &req, self.nobody, "/tmp", Some(procs)).unwrap()
         }
@@ -1804,10 +1805,12 @@ mod tests {
             crew_uid: 0,
             cm_root: rig.root.clone(),
             capture_dir: crate::crew::spawn::layout::CAPTURE_DIR.into(),
+            rustup_home: crate::crew::spawn::layout::RUSTUP_HOME.into(),
             engines: vec![],
             resolve: as_nobody,
             memory: std::sync::Arc::new(Memory::Off("not under test".into())),
             egress: || Ok(()),
+            sessions_file: None,
         };
         let holds = |pid: u32| {
             std::fs::read_to_string("/proc/locks")

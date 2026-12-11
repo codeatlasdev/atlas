@@ -189,7 +189,7 @@ pub(super) fn g4() -> Check {
     let kai = agent::search(
         &w.hub,
         KAI,
-        &call(&kai_key, json!({"query": "deploys staging"})),
+        &call(&kai_key, json!({"query": "deploys queue"})),
     )?;
     expect(found(&kai) == [id], || {
         format!("the group's own member cannot read it: {kai}")

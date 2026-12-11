@@ -257,6 +257,31 @@ task_json "$CM" "$T" | jq -e '.error | tostring | length > 0' >/dev/null || fail
 echo "failed: $(task_json "$CM" "$T" | jq -r .error | head -n1)"
 wait_idle "$CM"
 
+# ── 3c. a hook call is the task that makes it (#951) ─────────────────────────────────────────────
+say "3c. hook calls are bound to their task: a sibling's pane key and an ended task's leftover are refused"
+atlas crew status "$TARGET" --port "$PORT" --json | jq -e '.hook_binding.active == true' >/dev/null ||
+  fail "atlas crew status --json does not say the hook binding is active: $(atlas crew status "$TARGET" --port "$PORT" --json | jq -c .hook_binding)"
+BINDHOME=/var/lib/atlas-cm/$SLUG/home
+# An earlier task of the same crewmate stands for the sibling (the pane key names it; the helper is asked who is calling).
+SIBLING=$T
+T=$(send_task "$CM" "E2E_BIND $SIBLING")
+wait_task "$CM" "$T" "done" 60
+BIND=$(task_json "$CM" "$T" | jq -r .result)
+[[ $BIND == "bind own=204 sibling=403" ]] || fail "a task's own hook call must be served (204) and a sibling's pane key refused (403): $BIND"
+# The task has ended; its detached job now posts with the pane key of the task that is over.
+srv test -e "$BINDHOME/e2e-bind-go" && fail "the go file was there before the task ended"
+srv setpriv --reuid="$CMUSER" --regid="$CMUSER" --clear-groups touch "$BINDHOME/e2e-bind-go"
+leftover_answered() { srv test -s "$BINDHOME/e2e-bind-left"; }
+until_true 30 "the job the ended task left behind to post" leftover_answered
+LEFT=$(srv cat "$BINDHOME/e2e-bind-left")
+[[ $LEFT == 403 ]] || fail "what an ended task left behind was answered $LEFT, not 403"
+hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "hook_refused", limit: 20}')" |
+  jq -e '[.entries[].reason] | (index("other_task") != null) and (index("no_live_task") != null)' >/dev/null ||
+  fail "the audit does not hold hook_refused for the sibling and for the leftover: $(hostd crewmate_audit "$(jq -nc --arg id "$CM" '{id: $id, kind: "hook_refused", limit: 20}')" | jq -c '[.entries[].reason]')"
+srv rm -f "$BINDHOME/e2e-bind-go" "$BINDHOME/e2e-bind-left"
+wait_idle "$CM"
+echo "hook binding: own call 204, a sibling's pane key 403, the leftover of an ended task 403 (audited), status says active"
+
 # ── 3. cancel ends the process tree (#290) ────────────────────────────────────────────────────────
 say "4. a hanging task: cancel ends it and everything it started (#290)"
 T=$(send_task "$CM" "E2E_HANG 31337")
@@ -563,7 +588,9 @@ srv test ! -e "$HOME_DIR/e2e-affected-ran" || fail "hostd ran A's affected.comma
 [[ $UIGATE == *"link=["*"ui-regressions.json"* ]] || fail "ui_gate did not refuse the registry behind A's .atlas link: $UIGATE"
 srv test ! -e "$DIRB/work/ui-regressions.json" || fail "hostd wrote the registry into B's work tree through A's .atlas link"
 # N3 of the sixth review: the task part of the pane key named a folder hostd writes under as the crew user.
-[[ $UIGATE == *"abs=["*"no task pane"* ]] || fail "ui_gate did not refuse a pane key naming a path of B's tree: $UIGATE"
+# The hook server now refuses such a pane key before the route runs (403, no body: it names no task, #951); the route's own
+# "no task pane" refusal stays behind it.
+[[ $UIGATE == *"abs=["*"no task pane"* || $UIGATE == *"abs=[]" ]] || fail "ui_gate did not refuse a pane key naming a path of B's tree: $UIGATE"
 srv test ! -e "$DIRB/work/x" || fail "hostd wrote into B's work/x for the task A named in its pane key"
 srv rm -f "$WORKA/.atlas" "$WORKA/atlas.yaml"
 wait_idle "$CM"
@@ -616,8 +643,11 @@ srv ip netns exec pub ip route add default via 198.51.100.1
 srv ip route add 203.0.113.50/32 via 198.51.100.2
 srv ip route add 203.0.113.60/32 via 198.51.100.2
 srv_sh "echo '203.0.113.60 prod.crew-e2e.test' >> /etc/hosts"
+# A client that closes before it reads (`reaches`: it connects and exits) is answered with a reset when the stand-in's `ok` arrives,
+# and an unhandled `error` event of that socket ends the whole node process: the :443 stand-in was gone in a CI run (not in `ps`,
+# connection refused at once, so the capture proxy's CONNECT to it was a 502). The listener must outlive every client.
 for port in 22 443; do
-  docker exec -d "$NAME" ip netns exec pub node -e "require('net').createServer(c=>{c.on('error',()=>{});c.end('ok')}).listen($port,'0.0.0.0')"
+  docker exec -d "$NAME" ip netns exec pub node -e "require('net').createServer(c=>{c.on('error',()=>{});c.end('ok')}).on('error',()=>{}).listen($port,'0.0.0.0')"
 done
 # Not the server's own: a bind to either address fails here, which is what the capture proxy's "is this address mine" test does.
 ! srv node -e "require('net').createServer().listen(0,'203.0.113.50').on('listening',()=>process.exit(0)).on('error',()=>process.exit(1))" ||
@@ -958,6 +988,26 @@ LEFTOVER="crew/$CMC/leftover-$T"
 hostd crewmate_audit "$(jq -nc --arg id "$CMC" '{id: $id}')" | jq -e --arg b "$LEFTOVER" '[.entries[] | select(.kind == "leftover_saved" and .branch == $b)] | length == 1' >/dev/null ||
   fail "the audit does not say the leftovers were saved on $LEFTOVER"
 echo "clean tree: the next task started on main with nothing to commit; the leftovers are on $LEFTOVER (committed by C, audited)"
+# (10d) #951: the threat is a sibling that runs at the same time. C gets `concurrency: 2`; task 1 is a long-running tool, and
+# while it runs task 2 posts with its own pane key (served) and with task 1's (refused: same user, same token, other task).
+hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 2}')" >/dev/null
+T1=$(send_task "$CMC" "E2E_HANG 31346")
+wait_task "$CMC" "$T1" running 60
+T2=$(send_task "$CMC" "E2E_BIND_LIVE $T1")
+wait_task "$CMC" "$T2" "done" 60
+LIVE=$(task_json "$CMC" "$T2" | jq -r .result)
+[[ $(task_json "$CMC" "$T1" | jq -r .state) == running ]] || fail "control: task 1 is not running while task 2 posts, so it is no live sibling"
+[[ $LIVE == "bind own=204 sibling=403" ]] || fail "with two tasks of one crewmate running, task 2's own call must be 204 and task 1's pane key 403: $LIVE"
+refused_sibling_audited() {
+  hostd crewmate_audit "$(jq -nc --arg id "$CMC" '{id: $id, kind: "hook_refused", limit: 20}')" |
+    jq -e --arg t "$T1" '[.entries[] | select(.reason == "other_task" and .claimed == $t)] | length >= 1'
+}
+until_true 20 "the audit to say task 2 was refused for naming the running task $T1" refused_sibling_audited
+hostd crewmate_cancel "$(jq -nc --arg id "$CMC" --arg t "$T1" '{id: $id, task: $t}')" >/dev/null
+wait_task "$CMC" "$T1" cancelled 30
+hostd crewmate_limits_set "$(jq -nc --arg id "$CMC" '{id: $id, concurrency: 0}')" >/dev/null
+wait_idle "$CMC"
+echo "concurrent tasks: task 2's own call 204, task 1's pane key from task 2 403 (audited other_task)"
 
 # (10c) #992: a gate runs in the crew's heavy cgroup (heavy/ under the helper's cgroup, one leaf per job), not in the crewmate's
 # agent leaf, and its result always reaches the task's review. With the agents capped at 256 MiB and the heavy budget at

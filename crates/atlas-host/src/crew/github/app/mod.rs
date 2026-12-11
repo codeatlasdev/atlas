@@ -98,7 +98,7 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd, origin: &str) -> Result<Valu
 
 /// `POST /crew/<id>/git_credential` of the hook server: the installation token git needs for one operation of
 /// crewmate `crewmate_id`'s task. The route is open to the crewmate's own hook token only (`hook_auth`), and the
-/// pane key must name one of its tasks.
+/// pane key must name one of its live tasks.
 pub(crate) async fn credential_reply(
     hub: &Arc<Hub>,
     crewmate_id: &str,

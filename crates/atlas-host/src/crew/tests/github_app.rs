@@ -266,7 +266,14 @@ exit 0"#,
         "no token is made to start a task"
     );
 
-    // git asks the helper: the helper asks hostd over the agent's own hook endpoint.
+    // git asks the helper: the helper asks hostd over the agent's own hook endpoint. The agent of the real task would still be
+    // running while git asks; this one finished, so the task is put back to running (a token is only for a live task, #951).
+    crate::crew::store::CrewStore::new(&dir)
+        .update_task(&id, &task_id, |t| {
+            t.state = crate::crew::store::TaskState::Running;
+            Ok(())
+        })
+        .unwrap();
     let env_for_shim = env.clone();
     let lookup = move |k: &str| env.get(k).cloned();
     let (out, err) = tokio::task::spawn_blocking(move || {

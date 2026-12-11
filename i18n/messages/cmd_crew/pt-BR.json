@@ -295,6 +295,8 @@
 	"cmd_crew_update_step_upload": "Enviando {path} para {host}",
 	"cmd_crew_upload_failed": "Não foi possível enviar o binário: {reason}",
 	"cmd_crew_useradd_failed": "Não foi possível criar o usuário do crew: {reason}",
+	"cmd_crew_value_bad_arg": "{name} só pode ter letras, dígitos, ':', '-' e '_'",
+	"cmd_crew_value_failed": "Não foi possível ler o relatório de valor de {target}: {reason}",
 	"cmd_crew_version_ahead": "atlas {server} (à frente da versão {cli} desta CLI)",
 	"cmd_crew_version_behind": "atlas {server} (atrás da versão {cli} desta CLI: rode `atlas crew update`)",
 	"cmd_crew_version_current": "atlas {version} (atualizado)",

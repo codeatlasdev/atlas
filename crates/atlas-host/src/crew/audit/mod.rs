@@ -557,6 +557,25 @@ impl Audit {
         out.truncate(q.limit);
         out
     }
+
+    /// `(seq, ts)` of the oldest entry the readable files of this log still hold, `None` for a log with no entry. With
+    /// `seq` above 1 older entries existed and were archived or dropped: a count over a window that starts before `ts`
+    /// is missing what they held.
+    pub(crate) fn oldest(&self, crewmate: Option<&str>) -> Option<(u64, u64)> {
+        let path = self.path(crewmate);
+        let log = self.log(&path);
+        let _writer = log.lock(); // not mid-rotation
+        files_newest_first(&path, self.keep)
+            .into_iter()
+            .rev()
+            .find_map(|p| {
+                let f = std::fs::File::open(p).ok()?;
+                jsonl::lines(std::io::BufReader::new(f)).find_map(|l| {
+                    let v: Value = serde_json::from_str(&l.text).ok()?;
+                    Some((v["seq"].as_u64()?, v["ts"].as_u64()?))
+                })
+            })
+    }
 }
 
 /// `<log>.<first seq>.archiving`: a rotated file waiting to be compressed.

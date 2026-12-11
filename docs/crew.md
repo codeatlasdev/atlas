@@ -1155,6 +1155,50 @@ On top of the channels, for every report:
 
 The system notifications of Atlas Desktop and the notifications of the phone's own app are drawn by the apps from the task events they receive; the policy above is what the crew server sends to Telegram and to the push relay.
 
+## Digests and the value report
+
+A **value report** says what the crew did in a window, from what hostd recorded and nothing else. A **digest** is that report, sent on a schedule through the [notification policy](#notification-policy) (category `digest`). Neither takes an agent turn: hostd reads its own files.
+
+**No figure the records do not hold.** A number is shown only when the record it comes from has it exactly; otherwise it is left out (never `0`), and the report names what it never claims in `not_measured` (`time_saved`, `value_usd`: Atlas never multiplies a count by an estimate). A crewmate that runs its agent in a terminal records no usage, so it has no spend; codex reports tokens and no cost, so a cost covers `usd_turns` of `turns`; a pull request's state is known only from a lookup (below). A record file that lost its oldest lines says so: `basis.<section>` carries `partial` and `covered_from`, and the digest prints "approvals only from <date>".
+
+**What is in it** (`crew_value`, `atlas hostd --crew-value`):
+
+| Section | What it counts | Source |
+|---|---|---|
+| `tasks` | `done`, `quiet`, `failed`, `cancelled` that ended in the window; by source; what is running or parked now; the failed ones with their error, cut and with the crewmate's secrets taken out, and a link to the GitHub issue or pull request they answered | the task log |
+| `needs_you` | what waits for a person now, with the oldest age (the running daemon; offline only the parked cards); how held calls ended in the window (by you, by a policy rule, by the mode, unanswered) and the median wait for you | the attention list, `approvals.jsonl` |
+| `work` | pull requests the tasks opened, files and lines changed, the gate's results (passed, failed, not run) | the tasks' `review` |
+| `spend` | tokens, and the cost the engines reported, for the turns in the window | `usage.jsonl` |
+| `elapsed` | start to end of the tasks that ended `done` or `failed`, and, for the tasks whose waits were counted, how much of it was waiting for a person | the task log |
+| `skipped` | starts the gate skipped, by reason; starts dropped; stops by a daily budget | the audit |
+| `rows` | the counts and the spend of each crewmate that did something | the same |
+
+**Elapsed is not work time.** `elapsed` runs from the task's last start to its end and includes every wait. A task now also records `waited_s`: the seconds it waited for a person (parked on a card, a tool call held for an answer, an `ask_user` question), counted where the task is stored, so every path that parks or releases it is covered. `elapsed.waits` subtracts them for the tasks that have it; a task that began before this existed is not in `waits`, because "no wait" and "never counted" are different. The wait for a delegated task is no person's, and stays in the work time.
+
+**Task usage.** A task's `usage` is the sum of its turns (it used to be the last turn only), and every line of `usage.jsonl` carries the `task_id` of its turn. Budgets never read the task's field (they read the turns as they end), so no limit was ever miscounted; the desktop's reply footer now shows the task's total. Tasks that ended before this keep their last turn.
+
+### Digests
+
+A digest is off until you configure one. `crew_digest_set {digests: [{id, name?, cron, tz?, scope, enabled}], lookup?}` (Desktop: Settings → Atlas Crew → Digest) writes `<hostd dir>/digests/config.json`, a file of its own (never `crew.json`): `cron` is the five fields of an automation, `tz` the IANA zone it is read in (UTC when left out), `scope` is `{kind: "crew"}`, `{kind: "group", id}` or `{kind: "crewmate", id}` (`team` once teams exist). Presets: daily `0 8 * * *`, weekly `0 8 * * 1`. Up to 8 digests.
+
+- **Periods tile.** A digest covers the span between its previous occurrence and this one, so consecutive digests leave no gap and overlap nowhere. The first begins when you enable it: no history is made up.
+- **One per period.** Each period is claimed on disk (`digests/claims.jsonl`) before it is made: a restart never repeats it. After downtime of days there is **one** digest, for the newest occurrence, over at most the last 7 days (it says "Window shortened to 7 days").
+- **Nothing to say, nothing sent.** A window with no finished task and nothing waiting for you is recorded (`sent: false, reason: "nothing"`) and not sent.
+- **Delivery is the notification policy's.** Default: Telegram only, held during quiet hours (`done` and `digest` are held by default) and delivered when they end. Add `"digest": ["telegram", "push"]` to `notify.channels` for push; a push carries `{kind: "digest"}` and nothing else. Telegram speaks the server's language; the text carries counts, crewmate names, error lines and links, never a prompt, a result or a reply.
+- **History.** Every digest made is kept in `digests/history.jsonl` with its report (`crew_digest_list`), so what was claimed stays whatever happens to the logs later.
+- **Pull request states.** The tasks' pull requests are listed as opened. What became of them is asked of GitHub when the report is made, through the **crew's GitHub App token** and never a `gh` login (at most 25 pull requests, 5 seconds each): `merged`, `closed`, `open`, or `unknown` with no `checked_at` when no installation covers the repository, GitHub did not answer or the cap was passed. `lookup: false` turns the lookup off, and the report then names `pr_merged_without_lookup` in `not_measured`.
+
+### Commands
+
+| Command | Meaning |
+|---|---|
+| `crew_value {since, until?, scope?, id?, lookup?}` | the report of a window (at most 400 days) as JSON; cap `crew_value`; Mobile scope `read` |
+| `crew_digest_get {}` | `{digests: [{…, next_fire?, last_period_end?}], lookup, error?}` |
+| `crew_digest_set {digests?, lookup?}` | replace the digests and/or the switch; checked as a whole (`hostd.invalid_argument` with `field: "digests"`); owner clients only, never from a phone |
+| `crew_digest_list {limit?, before?}` | `{entries: [{id, until, sent, reason?, report}]}`, newest first |
+
+All four are refused to a `crewmate:<id>` connection: a digest is about other crewmates' work, and an agent trusts text it reads. `atlas hostd --crew-value [--since 24h|7d|<unix>] [--until <unix>] [--scope crew|group:<id>|crewmate:<id>] [--no-lookup]` prints the report as one JSON object (the running daemon answers; with none the files are read and `live` is `false`), and `atlas crew value <ssh-target> …` runs it on a server. Scope `team` is refused (`hostd.invalid_argument`, `field: "scope"`, `reason: "unsupported"`) until teams exist. A hostd from before this does not report the cap `crew_value`; Desktop and Mobile hide the screens, and rolling hostd back leaves `digests/` untouched and unread.
+
 ## Dry run, replay and the scenario suite
 
 A policy, a trigger or a budget can be tried on a task that already happened, before it is applied, without a token spent and without a repository touched. `atlas crew dry-run` (and the `crew_dry_run` command, the "Preview this change" step of the policy editor and the `atlas_crew_dry_run` MCP tool) builds a **scratch hostd** in a temporary directory, copies this server's configuration into it read only (the crew's settings, the policy files, one crewmate's definition, limits and task log, the groups; never a secret), applies the change to the copy, and plays a recording through it. The scratch hostd is the real runner, gate and approval code, with no listener, no ticker, no Telegram, push or relay, no GitHub and no work tree, and its engine is the recording: **it starts no process and opens no connection**. Its steps are the report:
@@ -1852,6 +1896,8 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 | `crew_replays` | `{crewmate}` | `{recording: {enabled, keep}, replays: [{ref, file, bytes, modified}]}`, names and sizes only. Cap `crew_dry_run`, Mobile scope `read` |
 | `crewmate_recording_set` | `{id, enabled, keep?}` | `{recording: {enabled, keep}}`; turns the recording of the crewmate's turns on or off, audited as `config_changed {field: "recording"}`. Cap `crew_dry_run`, not on mobile |
 | `crewmate_budget_raise` | `{id, command_id?}` | `{raised: [{limit, from, to}]}`; "raise for today" with no card, see [Budgets](#budgets). Cap `crew_budget`, Mobile scope `act` |
+| `crew_value` | `{since, until?, scope?, id?, lookup?}` | the value report of a window; see [Digests and the value report](#digests-and-the-value-report). Cap `crew_value`, Mobile scope `read` |
+| `crew_digest_get`, `crew_digest_set`, `crew_digest_list` | `{}`, `{digests?, lookup?}`, `{limit?, before?}` | the digest configuration, the same after a change (owner only, not from a phone), the digests that were made. Cap `crew_value`, Mobile scope `read` for `get` and `list` |
 | `crew_attention` | `{}` | `{entries:[{id, kind, crewmate_id, crewmate_name, task_id, since, age_s, answer, …}]}`, oldest first; see [Run events and what needs you](#run-events-and-what-needs-you). Cap `crew_run_events`, Mobile scope `read` |
 | `crew_run_since` | `{id, task, seq?, limit?}` | `{events, last_seq, more, truncated}`: the `crew_run` events after `seq`, at most 500. Cap `crew_run_events`, Mobile scope `read` |
 | `crew_text_since` | `{id, task, message?, offset?}` | `{messages: [{message_id, start, text, ended, truncated}], settled, more}`: what hostd holds of a running task's reply from a message and the characters of it the client has, at most 64 KiB; see [The reply as it is written, and catching up](#the-reply-as-it-is-written-and-catching-up). Cap `crew_stream`, Mobile scope `read` |
@@ -1948,7 +1994,7 @@ Same NDJSON socket as every hostd command (`~/.atlas/hostd.sock`, or the crew se
 - `error_code` (absent unless set): the stable name of `error` when hostd ended the task itself: `crew.budget.wall_time` (the limit it ran under is `run.budget.wall_minutes`) or `crew.budget.stopped` ([Budgets](#budgets)); clients word it in their own language.
 - `outcome` (absent unless set): `quiet`, a `done` task of an automation with `quiet_ok` whose agent had nothing to report; nobody was notified ([One gate in front of every start](#one-gate-in-front-of-every-start)).
 - `state`: `queued`, `running`, `waiting_action`, `done`, `failed` or `cancelled`.
-- `steps` may be empty; `started_at` and `finished_at` are absent until reached. Other optional fields: `reply`, `reply_full`, `summarized`, `title`, `preparing`, `ask`, `action`, `answer`, `usage`, `trigger_id`, `tz`, `resumed` (a restart interrupted it and it started again) and `restarts` (how many).
+- `steps` may be empty; `started_at` and `finished_at` are absent until reached. Other optional fields: `reply`, `reply_full`, `summarized`, `title`, `preparing`, `ask`, `action`, `answer`, `usage` (the sum of the task's turns), `waited_s` and `waiting_since` (seconds the task waited for a person, and since when it has been waiting; [Digests and the value report](#digests-and-the-value-report)), `trigger_id`, `tz`, `resumed` (a restart interrupted it and it started again) and `restarts` (how many).
 - `attachments` (absent without images): the images sent with the prompt, `[{name, mime, bytes_len, sha256, path, source?}]`. `name` is one safe file name unique within the task, `mime` comes from the file's own bytes, `path` is where the agent finds it in its work dir (`.atlas/attachments/<task id>/<name>`). The bytes are never part of a task: fetch them with `crewmate_attachment`. See [Images on tasks](#images-on-tasks). `source` is `"agent"` for a capture the crewmate took and absent for what you sent.
 - `spoken` (string, always present, `""` until the task finishes or when there is nothing to read): what a client reads aloud ([Spoken replies](#spoken-replies)).
 - `ui` (absent unless true): the task is a [UI task](#ui-tasks-and-proof).

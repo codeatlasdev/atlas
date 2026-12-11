@@ -295,6 +295,8 @@
 	"cmd_crew_update_step_upload": "Uploading {path} to {host}",
 	"cmd_crew_upload_failed": "Binary upload failed: {reason}",
 	"cmd_crew_useradd_failed": "Creating the crew user failed: {reason}",
+	"cmd_crew_value_bad_arg": "{name} may only hold letters, digits, ':', '-' and '_'",
+	"cmd_crew_value_failed": "Could not read the value report from {target}: {reason}",
 	"cmd_crew_version_ahead": "atlas {server} (ahead of this CLI's {cli})",
 	"cmd_crew_version_behind": "atlas {server} (behind this CLI's {cli}: run `atlas crew update`)",
 	"cmd_crew_version_current": "atlas {version} (up to date)",

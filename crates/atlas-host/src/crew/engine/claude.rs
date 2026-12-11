@@ -35,10 +35,18 @@ async fn run_turn(ctx: TurnCtx<'_>) -> Result<TurnResult, String> {
         // Only this server: not the user's `~/.claude.json`, the project's `.mcp.json` or a plugin's. Those can carry
         // `atlas mcp` unscoped (what `atlas setup` writes), with the project tools no profile decides.
         .arg("--strict-mcp-config")
+        // No settings file at all (an empty list of sources: not the work tree's `.claude/settings.json` or
+        // `settings.local.json`, not the crewmate's `~/.claude/settings.json`). Claude runs a call that a
+        // `permissions.allow` rule or a `PreToolUse` hook allows without asking the prompt tool, so a repo
+        // (a stranger's branch) or the agent itself could take its calls out of hostd's decision (#1006). Sign-in
+        // (`~/.claude/.credentials.json`) and the sessions stay where claude keeps them; only managed policy,
+        // which the crewmate cannot write, still applies.
+        .arg("--setting-sources")
+        .arg("")
         .arg("--permission-mode")
         .arg("default")
         .arg("--permission-prompt-tool")
-        .arg("atlas:approve");
+        .arg("mcp__atlas__approve");
 
     if let Some(sid) = &ctx.session.session_id {
         cmd.arg("--resume").arg(sid);

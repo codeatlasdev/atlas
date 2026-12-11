@@ -9,5 +9,11 @@
 	"mobile_crew_settings_memory_sum": "{sum} of {total}",
 	"mobile_crew_settings_memory_sum_only": "{sum}",
 	"mobile_crew_settings_memory_title": "Agent memory caps",
-	"mobile_crew_settings_permissions_title": "Permissions"
+	"mobile_crew_settings_permissions_title": "Permissions",
+	"mobile_crew_settings_toolchain_detail": "One toolchain for every crewmate, installed once from a computer with atlas crew toolchain sync.",
+	"mobile_crew_settings_toolchain_lacks_channel": "Rust {channel} is not installed",
+	"mobile_crew_settings_toolchain_lacks_parts": "Rust {channel} lacks {parts}",
+	"mobile_crew_settings_toolchain_met": "Rust {channel} is ready for crewmates",
+	"mobile_crew_settings_toolchain_none": "Nothing installed yet",
+	"mobile_crew_settings_toolchain_title": "Rust toolchain"
 }

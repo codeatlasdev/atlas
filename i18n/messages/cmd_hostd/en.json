@@ -124,6 +124,7 @@
 	"cmd_hostd_imported_group_renamed": "imported group {name} ({new_id}), was {old_id}",
 	"cmd_hostd_imported_group_renamed_name": "imported group {name} ({new_id}), was named {old_name}",
 	"cmd_hostd_imported_renamed": "imported {name} ({new_id}), was {old_id}",
+	"cmd_hostd_imported_team_policy": "imported team {name} ({new_id}); it had policy rules where it was exported and they do not travel: set them again with crew_policy_set",
 	"cmd_hostd_kept": "Kept as is. Restart it later: atlas hostd --restart (or quit the terminals and run atlas hostd --reconcile).",
 	"cmd_hostd_login_no_terminal": "hostd answered without a terminal",
 	"cmd_hostd_mode_ask": "Ask",
@@ -136,6 +137,8 @@
 	"cmd_hostd_pair_no_address": "the pairing endpoint has no address a phone could dial (no relay, no LAN address): is this machine online?",
 	"cmd_hostd_profile_gate_queued": "{path} has the gate \"{gate}\", which starts with `atlas run`: drop `atlas run --heavy --` from it, the gate tool already runs the gate in the heavy queue. Fix the file and retry, or choose Override to run without a gate.",
 	"cmd_hostd_profile_invalid": "{path} cannot be used: {error}. Fix the file and retry, or choose Override to run without it.",
+	"cmd_hostd_profile_rust_missing": "The project pins Rust {channel} ({file}), which this server has not installed for crewmates: a crewmate cannot download a toolchain. Install it from your computer with `{command}`, then retry, or choose Override to run without the check.",
+	"cmd_hostd_profile_rust_parts_missing": "The project pins Rust {channel} ({file}), and the shared toolchain of this server lacks {parts}: a crewmate cannot download them. Install them from your computer with `{command}`, then retry, or choose Override to run without the check.",
 	"cmd_hostd_profile_tool_missing": "{path} needs {tool} (from \"{command}\"), which is not installed for this crewmate on this server. Install it and retry, or choose Override to run without it.",
 	"cmd_hostd_project_down_still_stopping": "Atlas (pid {pid}) is still stopping the stack",
 	"cmd_hostd_reconcile_upgraded": [

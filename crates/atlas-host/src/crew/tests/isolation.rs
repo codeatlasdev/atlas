@@ -703,7 +703,7 @@ async fn every_agent_route_reaches_its_handler_with_the_crewmates_own_token() {
         .unwrap()
         .to_string();
     let pane = format!("crew:{a}:no-such-task");
-    for sub in crate::agents::hook_auth::AGENT_ROUTES {
+    for &sub in crate::agents::hook_auth::AGENT_ROUTES {
         if sub == "ask" {
             continue;
         }

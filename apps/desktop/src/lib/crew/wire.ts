@@ -2,6 +2,7 @@
  * The boundary between hostd's wire shapes and the UI's: hostd sends unix seconds, every timestamp the UI holds is
  * milliseconds. The store calls these once per response so no component ever sees seconds.
  */
+import { parseOrg } from "#lib/crew/org.ts";
 import type { Crewmate, CrewmateTask, TaskAction } from "#lib/crew.ts";
 
 const toMs = (secs: number | undefined) => (secs != null ? secs * 1000 : secs);
@@ -65,6 +66,10 @@ export function normalizeCrewmate(c: Crewmate): Crewmate {
 	const out: Crewmate = { ...c, state: state === "working" && parked ? "needs_you" : state };
 	// Absent stays absent (an older crew server: active, see `statusOf`); a value this build does not know is `unknown`.
 	if (c.status != null) out.status = knownState(CREWMATE_STATUSES, c.status);
+	// Where it sits (#698): read tolerantly, a key of an unexpected type is dropped.
+	const org = parseOrg(c.org);
+	if (org) out.org = org;
+	else delete out.org;
 	if (c.waiting_task) out.waiting_task = { ...c.waiting_task, action: knownAction(c.waiting_task.action) };
 	if (c.last) out.last = { ...c.last, state: knownState(TASK_STATES, c.last.state), ts: c.last.ts * 1000 };
 	return out;

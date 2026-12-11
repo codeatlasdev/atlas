@@ -433,6 +433,7 @@ mod tests {
             job: Job {
                 id: format!("{n:013}-4242-0000"),
                 pid: 4242,
+                user: "mvilacad".into(),
                 label: "gate".into(),
                 command: "bun run check".into(),
                 cwd: "/work/atlas-wt-a".into(),

@@ -8,6 +8,7 @@
 //! ```text
 //! <hostd dir>/crew/policy/crew.json                     every crewmate of the server
 //! <hostd dir>/crew/policy/projects/<project key>.json   crewmates on one repository
+//! <hostd dir>/crew/policy/teams/<team id>.json          the members of one team (`crew::store::org`, #698)
 //! <hostd dir>/crew/policy/crewmates/<crewmate id>.json  one crewmate
 //! ```
 //!
@@ -32,7 +33,7 @@
 //!
 //! Steps 2 to 4 are [`PolicyStore::verdict`]: the rules that apply to the task ([`Origin`], engine) and match the
 //! call are collected from hostd's shipped [`defaults`], then `crew.json`, then the project file, then the
-//! crewmate file, then the repository's own rules ([`crate::crew::profile`], `repo`, held in memory for the task
+//! team file (when the crewmate is in a team, `rules` and `budget` only), then the crewmate file, then the repository's own rules ([`crate::crew::profile`], `repo`, held in memory for the task
 //! that read them); **the most restrictive matching rule wins** (deny, then hold, then allow), the first of them
 //! in that order on a tie. So a file can add restrictions anywhere and loosen only what no deny or hold names,
 //! never what the shipped defaults hold or deny. The repository's rules are deny and hold only: an allow there
@@ -44,7 +45,10 @@
 //! **Fail closed.** A file that exists and cannot be used (unreadable, not JSON, an unknown field or version, a rule
 //! that does not check, larger than 256 KiB) holds every call it could have allowed: the verdict is a hold by the
 //! rule `policy.unreadable`, after the deny and hold rules that still read. `crew_policy_get` reports the error and
-//! a valid `crew_policy_set` repairs the file. A file of a project the crewmate is not on is not read.
+//! a valid `crew_policy_set` repairs the file. A file of a project the crewmate is not on is not read. A crewmate whose
+//! place cannot be read (its `org.json`, its group membership or its team's file, `CrewStore::try_team_of`) holds the same
+//! way: the rules of the team it may be in might apply. A team's file is never deleted by hostd (team ids are not reused,
+//! so the file left binds nobody and the owner's rules stay on disk).
 //!
 //! # For the next items
 //!
@@ -82,11 +86,12 @@ pub(crate) const DIR: &str = "policy";
 /// The longest policy file hostd reads.
 const MAX_FILE: u64 = 256 * 1024;
 
-/// Which file: the crew's, one project's (by [`project_key`]) or one crewmate's (by id).
+/// Which file: the crew's, one project's (by [`project_key`]), one team's (by id) or one crewmate's (by id).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Scope {
     Crew,
     Project(String),
+    Team(String),
     Crewmate(String),
 }
 
@@ -95,6 +100,7 @@ impl Scope {
         match self {
             Scope::Crew => "crew",
             Scope::Project(_) => "project",
+            Scope::Team(_) => "team",
             Scope::Crewmate(_) => "crewmate",
         }
     }
@@ -102,7 +108,7 @@ impl Scope {
     pub(crate) fn id(&self) -> Option<&str> {
         match self {
             Scope::Crew => None,
-            Scope::Project(k) | Scope::Crewmate(k) => Some(k),
+            Scope::Project(k) | Scope::Team(k) | Scope::Crewmate(k) => Some(k),
         }
     }
 }
@@ -140,7 +146,7 @@ pub(crate) struct Hit {
     pub label: String,
     pub reason: String,
     pub effect: Effect,
-    /// `default`, `crew`, `project`, `crewmate`, `repo` (the repository's `.atlas/crew.yaml`), `policy` for hostd's
+    /// `default`, `crew`, `project`, `team`, `crewmate`, `repo` (the repository's `.atlas/crew.yaml`), `policy` for hostd's
     /// own rule about an unreadable file, or `parent`: a rule of a crewmate that delegated the task (`crew::delegation`).
     pub scope: &'static str,
 }
@@ -230,18 +236,31 @@ pub(crate) struct Listed {
 /// The policy files of a hostd dir, and the rules the repositories of running tasks add.
 pub(crate) struct PolicyStore {
     root: PathBuf,
+    /// Where a crewmate's team is read from (`CrewStore::team_of`): the same files the crew store owns.
+    store: crate::crew::store::CrewStore,
     /// What each running task's repository adds (`.atlas/crew.yaml`, deny and hold only), by task id: read when
     /// the task starts (`crate::crew::profile`), dropped when it ends. Never written to disk: the repository
     /// is read again at the next task.
     repo: parking_lot::Mutex<std::collections::HashMap<String, std::sync::Arc<Vec<Rule>>>>,
+    /// Held by whoever reads a file and writes it back ([`PolicyStore::write_lock`]).
+    write: parking_lot::Mutex<()>,
 }
 
 impl PolicyStore {
     pub(crate) fn new(hostd_dir: &Path) -> Self {
         Self {
             root: hostd_dir.join("crew").join(DIR),
+            store: crate::crew::store::CrewStore::new(hostd_dir),
             repo: Default::default(),
+            write: Default::default(),
         }
+    }
+
+    /// Held across load, edit and save by every writer of a policy file: two owner clients (or the desktop and the phone's
+    /// relay) that write at once would otherwise each save what it loaded, and the second save would drop the first's
+    /// change, a deny rule among them. [`PolicyStore::save`] does not take it: the caller holds it for the whole edit.
+    pub(crate) fn write_lock(&self) -> parking_lot::MutexGuard<'_, ()> {
+        self.write.lock()
     }
 
     /// The rules `task`'s repository adds, until [`PolicyStore::forget_repo_rules`] (an empty list forgets them).
@@ -272,6 +291,7 @@ impl PolicyStore {
                 "{}.json",
                 key.replace('%', "%25").replace('/', "%2F")
             )),
+            Scope::Team(id) => self.root.join("teams").join(format!("{id}.json")),
             Scope::Crewmate(id) => self.root.join("crewmates").join(format!("{id}.json")),
         }
     }
@@ -356,7 +376,13 @@ impl PolicyStore {
         let crew = section(Scope::Crew);
         // A crewmate id is checked like the verdict does: it names a file.
         if crate::crew::store::groups::valid_id(crewmate_id) {
-            crew.tightest(&section(Scope::Crewmate(crewmate_id.to_string())))
+            // A team that cannot be read limits nothing here: its members' calls wait under `policy.unreadable` (`files_for`).
+            let team = match self.store.try_team_of(crewmate_id) {
+                Ok(Some(t)) => section(Scope::Team(t)),
+                _ => Default::default(),
+            };
+            crew.tightest(&team)
+                .tightest(&section(Scope::Crewmate(crewmate_id.to_string())))
         } else {
             crew
         }
@@ -384,6 +410,7 @@ impl PolicyStore {
         &self,
         crewmate_id: &str,
     ) -> std::io::Result<Vec<String>> {
+        let _write = self.write_lock();
         let Loaded::Ok(mut file) = self.load(&Scope::Crew) else {
             return Ok(vec![]);
         };
@@ -428,6 +455,7 @@ impl PolicyStore {
                 "projects",
                 (|k| Scope::Project(unescape(&k))) as fn(String) -> Scope,
             ),
+            ("teams", Scope::Team),
             ("crewmates", Scope::Crewmate),
         ] {
             // tree-access: hostd's own policy folders under the hostd dir
@@ -508,15 +536,23 @@ impl PolicyStore {
     /// The files that apply to `who`, and what is wrong with the ones that cannot be used.
     fn files_for(&self, who: &Who) -> (Vec<(&'static str, rule::File)>, Vec<String>) {
         let mut scopes = vec![(Scope::Crew, "crew")];
+        let mut broken = vec![];
         if let Some(k) = who.project {
             scopes.push((Scope::Project(k.to_string()), "project"));
         }
         // A pane key is the agent's own text: an id that is not one names no file.
         if crate::crew::store::groups::valid_id(who.crewmate) {
+            // Only the team the crewmate is in now: a file of a team it left, or of one that is gone, binds nobody. Where
+            // the crewmate's place cannot be read, its team's rules might apply: the calls wait like for a policy file
+            // that cannot be read.
+            match self.store.try_team_of(who.crewmate) {
+                Ok(Some(team)) => scopes.push((Scope::Team(team), "team")),
+                Ok(None) => {}
+                Err(e) => broken.push(e),
+            }
             scopes.push((Scope::Crewmate(who.crewmate.to_string()), "crewmate"));
         }
         let mut files = vec![];
-        let mut broken = vec![];
         for (scope, name) in scopes {
             match self.load(&scope) {
                 Loaded::Missing => {}
